@@ -1,5 +1,5 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Facades;
 
@@ -74,10 +74,10 @@ public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
         return Task.CompletedTask;
     }
 
-    public Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class =>
-        L.View.EnableKeyboardShortcutsAsync(dotNetRef, keys);
+    public Task EnableKeyboardShortcutsAsync(string[] keys) =>
+        L.View.EnableKeyboardShortcutsAsync(keys);
 
-    public Task ApplyFrameAsync(object frame) => L.OwnShip.ApplyFrameAsync(frame);
+    public Task ApplyFrameAsync(FramePayload frame) => L.OwnShip.ApplyFrameAsync(frame);
     public Task<double[]?> GetMapCenterAsync() => L.View.GetMapCenterAsync();
     public Task SetRangeScaleHiddenAsync(bool hidden) => L.View.SetRangeScaleHiddenAsync(hidden);
 }

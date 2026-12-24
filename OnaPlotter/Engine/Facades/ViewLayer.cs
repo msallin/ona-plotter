@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.JSInterop;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 
@@ -253,9 +252,9 @@ public sealed class ViewLayer : IViewLayer, IDisposable
         return Task.CompletedTask;
     }
 
-    /// <summary>The page's reference is not used: the GL chart's keys reach
-    /// the page through its <see cref="IMapPageCallbacks"/>.</summary>
-    public Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class =>
+    /// <summary>The keys reach the page through its
+    /// <see cref="IMapPageCallbacks"/>.</summary>
+    public Task EnableKeyboardShortcutsAsync(string[] keys) =>
         _keyboard.EnableAsync(keys);
 
     public Task<double[]?> GetMapCenterAsync()

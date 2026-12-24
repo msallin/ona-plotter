@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -33,16 +34,16 @@ namespace OnaPlotter.Tests.Components;
 /// the services of Program.cs over a server that has no plugin (every REST
 /// call neither the fakes below nor <see cref="Answer"/> answers is a 404),
 /// the settings in memory and
-/// a fake clock. The GL engine is the real one over a
-/// <see cref="FakeGlBridge"/>; on Leaflet every call of the page to its map
-/// module lands in <see cref="LeafletCalls"/>. Fill the fakes first, then
+/// a fake clock. The chart engine is the real one over a
+/// <see cref="FakeGlBridge"/>, and every call of the page to it lands in
+/// <see cref="Log"/>. Fill the fakes first, then
 /// <see cref="RenderAsync"/>.
 /// </summary>
 internal sealed class MapPageFixture : IAsyncDisposable
 {
     private readonly BunitContext _ctx = new();
-    private readonly MapEngineKind _engine;
-    private readonly BunitJSModuleInterop _leaflet;
+    private readonly ChartCallRecorder _recorder = new();
+    private GlMapEngineSession? _engine;
     private IRenderedComponent<MapPage>? _cut;
 
     public FakeGlBridge Bridge { get; } = new();
@@ -60,27 +61,20 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// of <see cref="Charts"/>.</summary>
     public Func<Task<List<SignalkChart>>>? ChartsHook { get; set; }
 
-    /// <summary>The engine starts once this completes.</summary>
+    /// <summary>The renderer has loaded once this completes; the browser
+    /// has none when it fails.</summary>
     public Task EngineGate { get; set; } = Task.CompletedTask;
 
     public FakeTrackApi Track { get; } = new();
-    public HookedKv Storage { get; } = new()
-    {
-        // The first-visit cards were read on an earlier visit.
-        Values = { ["hints.welcome.v1.dismissed"] = "1", ["hints.mapLongPress.v1.dismissed"] = "1" },
-    };
 
     /// <summary>The server's answer to a REST call no fake below answers;
     /// null for a 404.</summary>
     public Func<HttpRequestMessage, Task<HttpResponseMessage>?>? Answer { get; set; }
 
-    public MapPageFixture(MapEngineKind engine = MapEngineKind.Gl)
+    public MapPageFixture()
     {
-        _engine = engine;
         Toasts = new ToastService(Time);
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
-        _leaflet = _ctx.JSInterop.SetupModule(LeafletMapEngineSession.ModulePath);
-        _leaflet.Mode = JSRuntimeMode.Loose;
         AddServices(_ctx.Services);
     }
 
@@ -90,7 +84,11 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<TimeProvider>(Time);
         s.AddSingleton(new HttpClient(new Server(this)));
         s.AddSingleton<ISignalKBaseUrl>(ApiTestHelpers.FixedBaseUrl());
-        s.AddSingleton<IKeyValueStore>(Storage);
+        s.AddSingleton<IKeyValueStore>(new InMemoryKv
+        {
+            // The first-visit cards were read on an earlier visit.
+            Values = { ["hints.welcome.v1.dismissed"] = "1", ["hints.mapLongPress.v1.dismissed"] = "1" },
+        });
         s.AddSingleton<IToastService>(Toasts);
         s.AddSingleton<IConfirmationService>(Confirmations);
         s.AddSingleton<ITokenStore, TokenStore>();
@@ -104,7 +102,6 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IChartSettings>(Settings);
         s.AddSingleton<IMarinePoiSettings>(Settings);
         s.AddSingleton<IServerSettings>(Settings);
-        s.AddSingleton<IMapEngineSettings>(Settings);
 
         s.AddSingleton<NavigationData>();
         s.AddSingleton(new TrackBuffer(Time));
@@ -159,16 +156,22 @@ internal sealed class MapPageFixture : IAsyncDisposable
             sp.GetRequiredService<ISignalkClient>(), () => null, Time,
             sp.GetRequiredService<ILogger<RouteForecastService>>()));
 
-        s.AddSingleton<JsRadarOverlayHost>();
         s.AddSingleton<SwitchableRadarOverlayHost>();
         s.AddSingleton<IRadarOverlayHost>(sp => sp.GetRequiredService<SwitchableRadarOverlayHost>());
         s.AddSingleton<RadarOverlayManager>();
         s.AddSingleton<MapSurfacesHolder>();
-        s.AddSingleton(sp => new MapEngineFactory(sp.GetRequiredService<IJSRuntime>(), Settings, Toasts,
+        s.AddSingleton(sp => new MapEngineFactory(Toasts,
             sp.GetRequiredService<ILogger<MapEngineFactory>>(), sp.GetRequiredService<NavigationManager>(),
-            sp.GetRequiredService<JsRadarOverlayHost>(), sp.GetRequiredService<SwitchableRadarOverlayHost>(),
+            sp.GetRequiredService<SwitchableRadarOverlayHost>(),
             sp.GetRequiredService<MapSurfacesHolder>(), sp.GetRequiredService<IClientCapabilities>(),
-            loadGl: async _ => { await EngineGate; return Bridge; }, Time));
+            loadGl: async _ => { await EngineGate; return Bridge; }, Time)
+        {
+            Decorate = engine =>
+            {
+                _engine = (GlMapEngineSession)engine;
+                return new RecordingMapSession(engine, _recorder);
+            },
+        });
     }
 
     public IRenderedComponent<MapPage> Cut => _cut ?? throw new InvalidOperationException("RenderAsync first.");
@@ -180,56 +183,45 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>The engine's health as the engine raises it.</summary>
     public MapEngineHealth Health => (MapEngineHealth)Surfaces.Health;
 
-    /// <summary>How often the page called each function of the Leaflet map
-    /// module. Read it on the page's dispatcher (<see cref="Until"/>).</summary>
-    public Dictionary<string, int> LeafletCalls => _leaflet.Invocations.CountBy(i => i.Identifier).ToDictionary();
+    /// <summary>The chart engine itself, behind <see cref="Log"/>.</summary>
+    public GlMapEngineSession Engine => _engine!;
 
-    /// <summary>The calls <see cref="LeafletCalls"/> counts, grouped by
-    /// function; <see cref="RecordLeaflet"/> has them in order.</summary>
-    public IReadOnlyList<JSRuntimeInvocation> LeafletLog => [.. _leaflet.Invocations];
+    /// <summary>Every call of the page to its chart, oldest first. Read it
+    /// on the page's dispatcher (<see cref="Until"/>).</summary>
+    public IReadOnlyList<ChartCall> Log => _recorder.Calls;
 
-    /// <summary>The page's void calls to the Leaflet map module from here
-    /// on, in the order they are made (unlike
-    /// <see cref="LeafletLog"/>). Read it on the page's dispatcher.</summary>
-    public IReadOnlyList<JSRuntimeInvocation> RecordLeaflet()
-    {
-        var calls = new List<JSRuntimeInvocation>();
-        _leaflet.SetupVoid(call =>
-        {
-            calls.Add(call);
-            return false;
-        });
-        return calls;
-    }
+    /// <summary>How often the page called each function of
+    /// <see cref="Log"/>.</summary>
+    public Dictionary<string, int> Calls => Log.CountBy(c => c.Function).ToDictionary();
 
-    /// <summary>The Leaflet calls that took <paramref name="id"/> as their
+    /// <summary>The functions called with <paramref name="id"/> as their
     /// first argument, oldest first. Read it on the page's
     /// dispatcher.</summary>
-    public IReadOnlyList<string> LeafletCallsFor(string id) =>
-        [.. _leaflet.Invocations.Where(i => i.Arguments.Count > 0 && Equals(i.Arguments[0], id)).Select(i => i.Identifier)];
+    public IReadOnlyList<string> CallsFor(string id) =>
+        [.. Log.Where(c => c.Arguments.Count > 0 && Equals(c.Arguments[0], id)).Select(c => c.Function)];
 
-    /// <summary>Keeps every call of this Leaflet function waiting for the
-    /// returned handler's result.</summary>
-    public JSRuntimeInvocationHandler HoldLeaflet(string function) => _leaflet.SetupVoid(function, _ => true);
+    /// <summary>The arguments of the last call of this function; null before
+    /// the first. Read it on the page's dispatcher.</summary>
+    public IReadOnlyList<object?>? LastCall(string function) =>
+        Log.LastOrDefault(c => c.Function == function)?.Arguments;
+
+    /// <summary>Keeps the calls of this function waiting until the returned
+    /// source completes.</summary>
+    public TaskCompletionSource Hold(string function) => _recorder.Hold(function);
 
     /// <summary>The address the app is at.</summary>
     public string Address => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
 
     public void GoTo(string address) => _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo(address);
 
-    /// <summary>The helm dragged the anchor's handle on the Leaflet chart to
-    /// this position, as the page reads it.</summary>
+    /// <summary>The helm dragged the anchor's handle to this position, as
+    /// the page reads it.</summary>
     public void DragAnchorTo(double lat, double lon) =>
-        _leaflet.Setup<AnchorLatLng?>("getAnchorMovedLatLng").SetResult(new(lat, lon));
+        _recorder.Answers["GetAnchorMovedLatLng"] = () => Task.FromResult<AnchorLatLng?>(new(lat, lon));
 
     /// <summary>Reading where the anchor was dragged to fails.</summary>
     public void FailAnchorDrag() =>
-        _leaflet.Setup<AnchorLatLng?>("getAnchorMovedLatLng").SetException(new JSException("chart broke"));
-
-    /// <summary>The arguments of the last call of this Leaflet function; null
-    /// before the first. Read it on the page's dispatcher.</summary>
-    public IReadOnlyList<object?>? LastLeafletCall(string function) =>
-        _leaflet.Invocations[function].LastOrDefault().Arguments;
+        _recorder.Answers["GetAnchorMovedLatLng"] = () => Task.FromException<AnchorLatLng?>(new JSException("chart broke"));
 
     /// <summary>Where the page reloaded the app to, oldest first.</summary>
     public IReadOnlyList<string> Reloads =>
@@ -252,26 +244,19 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// being read.</param>
     public async Task OpenAsync(string? link = null, bool beforeResources = false)
     {
-        if (!EngineGate.IsCompleted) _ = HoldLeafletAsync(_leaflet.SetupVoid("initMap", _ => true));
         Signalk.MarkConnectionOpened();
         // On the page's dispatcher, as in the app: the page reads what this writes.
         var resources = _ctx.Renderer.Dispatcher.InvokeAsync(() => Resources.RefreshAllAsync(cause: "startup"));
         if (!beforeResources) await resources;
         _ctx.Services.GetRequiredService<NavigationManager>()
-            .NavigateTo($"map?mapEngine={(_engine == MapEngineKind.Gl ? "gl" : "leaflet")}{(link is null ? "" : "&" + link)}");
+            .NavigateTo(link is null ? "map" : "map?" + link);
         _cut = _ctx.Render<MapPage>();
-    }
-
-    private async Task HoldLeafletAsync(JSRuntimeInvocationHandler start)
-    {
-        await EngineGate;
-        start.SetVoidResult();
     }
 
     /// <summary>Waits until the start is through and the chart drew.</summary>
     public Task ReadyAsync() => Until(() =>
     {
-        if (_engine == MapEngineKind.Gl && Bridge.Events is not null) Bridge.Settle();
+        if (Bridge.FrameRequested) Bridge.Frame();
         return Cut.FindAll("[data-map-ready='1']").Count == 1;
     });
 
@@ -334,17 +319,6 @@ internal sealed class MapPageFixture : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _ctx.DisposeAsync();
-
-    internal sealed class HookedKv : InMemoryKv
-    {
-        /// <summary>Runs before a key is removed.</summary>
-        public Func<string, Task>? RemoveHook { get; set; }
-        public override async Task RemoveAsync(string key, CancellationToken ct = default)
-        {
-            if (RemoveHook is { } hook) await hook(key);
-            await base.RemoveAsync(key, ct);
-        }
-    }
 
     private sealed class Server(MapPageFixture page) : HttpMessageHandler
     {

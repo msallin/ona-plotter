@@ -189,17 +189,17 @@ public class AtonLayerControllerTests
         var store = new AtonStore();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:111", 47.0, 8.0);
         SeedAton(store, "atons.urn:mrn:imo:mmsi:222", 47.1, 8.1);
-        var js = new RecordingJsRef();
-        var svc = new AtonLayerController(new MapAisJs(js), store);
-        var drawn = await js.WireOf(svc.PushAsync);
-        await Assert.That(await js.WireOf(svc.PushAsync)).IsEmpty();
+        var js = new ChartCallRecorder();
+        var svc = new AtonLayerController(js.Surface<IMapAisJs>(), store);
+        var drawn = await js.CallsOf(svc.PushAsync);
+        await Assert.That(await js.CallsOf(svc.PushAsync)).IsEmpty();
 
-        var first = await js.WireOf(svc.ResetAsync);
-        var second = await js.WireOf(svc.ResetAsync);
+        var first = await js.CallsOf(svc.ResetAsync);
+        var second = await js.CallsOf(svc.ResetAsync);
 
         await Assert.That(first).IsEquivalentTo(drawn, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(second).IsEquivalentTo(drawn, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // Back to the diff: the next unchanged push sends nothing.
-        await Assert.That(await js.WireOf(svc.PushAsync)).IsEmpty();
+        await Assert.That(await js.CallsOf(svc.PushAsync)).IsEmpty();
     }
 }

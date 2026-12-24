@@ -200,13 +200,10 @@ anything on screen use `viewportSize()`, `toLayoutPoint()` and
 `historyMapLayer.js` renders the History page's separate map, unless
 Engine A draws it (below).
 
-**Engine A.** The C# map engine (`OnaPlotter/Engine/`) over a thin
-WebGL2 renderer (`wwwroot/js/gl/`), the alternative to Leaflet. Its
-current contract is `docs/engine/contract.md`: reviews check code against
-it, and a contract change changes that page in the same commit.
-- *Where it runs.* On the chart (`/map`) and History, from the setting
-  (`mapEngine.v1 = gl`, the Settings picker) or `?mapEngine=gl` (one
-  boot, never saved). The default is Leaflet.
+**The map engine.** C# (`OnaPlotter/Engine/`) over a thin WebGL2 renderer
+(`wwwroot/js/gl/`). It draws the chart (`/map`) and History. Its current
+contract is `docs/engine/contract.md`: reviews check code against it, and a
+contract change changes that page in the same commit.
 - *Layering.* The engine is a layer below the app: nothing in
   `OnaPlotter.Engine.*` references Services, Components, Models, ASP.NET
   Core or JS interop, except `.Layers`, `.Facades` (the engine behind the
@@ -222,31 +219,22 @@ it, and a contract change changes that page in the same commit.
   which redraws, never straight to the bridge.
 - *Pages.* `GlHistoryMap` (History) and `GlMapEngineSession` (the
   chart's `IMapEngineSession`) share `GlMapLifetime`: start once with
-  `TileBudget.For(IsSlowClient)`, the test hooks, a start
-  that throws raises `Failed`, and a page that leaves before the engine
-  had its chance (never started, never shown) takes its boot attempt
-  back; the attempt clears once the engine has settled (20 s after its
-  first frame, or the page hidden or left after it), and a page hidden or
-  reloaded within 5 s of being shown takes it back
-  (`MapEngineBootAttempt`). `MapEngineFactory` makes the renderer and GPU context in its
-  create step, within `GlLoadTimeout`, so a failure or hang there falls
-  back to Leaflet for the session. On `Failed` after that (a start that
-  throws, frames that keep failing, a renderer or a lost context that
+  `TileBudget.For(IsSlowClient)` and the test hooks. `MapEngineFactory`
+  makes the renderer and GPU context in its create step, within
+  `GlLoadTimeout`, and never throws for a browser that can't: the map then
+  has no renderer and its start raises `Failed`. So does a start that
+  throws, frames that keep failing, and a renderer or a lost context that
   does not come back within `ContextRestoreTimeoutMs` and one restore
-  request) it applies the boot guard's rule (`RecordFailureAsync`); the
-  page, chart or History, then reloads straight into Leaflet
-  (`MapEngine.LeafletFallbackUri`, never twice), once nothing it would lose
-  is open or being written, no drop, raise or stop still waits for a live
-  stream (and 5 s after that, to read how it ended: `EngineFallbackHold`)
-  and, where no service worker controls the page, the server answers.
-  The start after the reload says why.
+  request. On `Failed` the page says so in the map's area
+  (`ChartUnavailable`) and goes on without a chart; nothing reloads by
+  itself.
 - *Chart features.* Each `IMap*Js` surface is a facade
   (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
   that forwards every call to the one feature contract owning it
   (`GlMapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
   anchor, editing and marine POI are their `IMap*Js` surfaces). The
   `MapControlState` (what the page set and no setting holds) is recorded
-  around every engine by
+  around the engine by
   `StateRecordingControls` / `StateRecordingAis` (`MapSurfaces`), so the
   facades are pure forwarders. Before the engine starts and after the
   page leaves they reach `GlMapLayers.Silent` (`NoOpLayers`, which do
@@ -268,8 +256,7 @@ it, and a contract change changes that page in the same commit.
   transform. Names come from `domHookKinds.js` (`ATTR`). The History map sets
   its zoom-button state at mount. Both pages mark their map element
   `data-map-ready` (`"1"` once the engine drew its first frame and the
-  page restored its state) and `data-map-engine` through
-  `MapReadyHook`, on every engine.
+  page restored its state) through `MapReadyHook`.
 - *Tests.* Allocating nothing per steady frame is a design goal, kept
   in the code and in review; tests are functional and don't assert it
   (contract §12). The Playwright GL legs run with

@@ -30,9 +30,9 @@ public class MapPageStartTests
     private static List<SignalkChart> List(params string[] ids) => [.. BuiltInCharts.All, .. ids.Select(Chart)];
 
     // A returning helm with charts c1 and c2 and a waypoint.
-    private static MapPageFixture Page(MapEngineKind engine)
+    private static MapPageFixture Page()
     {
-        var page = new MapPageFixture(engine);
+        var page = new MapPageFixture();
         page.Settings.EnabledChartIds = new HashSet<string> { "c1", "c2" };
         page.Settings.ChartsSeeded = true;
         page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
@@ -40,10 +40,8 @@ public class MapPageStartTests
     }
 
     // The server charts put on the chart, each as often as it was added.
-    private static List<string> Drawn(MapPageFixture page, MapEngineKind engine) => engine == MapEngineKind.Gl
-        ? [.. page.Bridge.Sources.Values.Where(u => u.Contains("/c1/") || u.Contains("/c2/")).Select(u => u.Contains("/c1/") ? "c1" : "c2").Order()]
-        : [.. page.LeafletLog.Where(i => i.Identifier == "addChartLayer").Select(i => (string)i.Arguments[0]!)
-            .Where(id => !BuiltInCharts.IsBuiltIn(id)).Order()];
+    private static List<string> Drawn(MapPageFixture page) =>
+        [.. page.Bridge.Sources.Values.Where(u => u.Contains("/c1/") || u.Contains("/c2/")).Select(u => u.Contains("/c1/") ? "c1" : "c2").Order()];
 
     private static Task ReconnectAsync(MapPageFixture page) => page.Cut.InvokeAsync(() =>
     {
@@ -54,11 +52,9 @@ public class MapPageStartTests
     });
 
     [Test]
-    [Arguments(MapEngineKind.Gl)]
-    [Arguments(MapEngineKind.Leaflet)]
-    public async Task The_Chart_List_Is_Asked_For_While_The_Engine_Starts_And_Drawn_Once_It_Is_Up(MapEngineKind engine)
+    public async Task The_Chart_List_Is_Asked_For_While_The_Engine_Starts_And_Drawn_Once_It_Is_Up()
     {
-        await using var page = Page(engine);
+        await using var page = Page();
         var engineUp = new TaskCompletionSource();
         page.EngineGate = engineUp.Task;
         int asked = 0;
@@ -67,38 +63,34 @@ public class MapPageStartTests
         await page.OpenAsync();
         await page.Cut.InvokeAsync(() => { });
         await Assert.That(asked).IsEqualTo(1);
-        await Assert.That(Drawn(page, engine)).IsEmpty();
+        await Assert.That(Drawn(page)).IsEmpty();
 
         engineUp.SetResult();
         await page.ReadyAsync();
-        await page.Until(() => Drawn(page, engine).Count >= 2);
-        await Assert.That(Drawn(page, engine)).IsEquivalentTo(["c1", "c2"]);
+        await page.Until(() => Drawn(page).Count >= 2);
+        await Assert.That(Drawn(page)).IsEquivalentTo(["c1", "c2"]);
         await Assert.That(asked).IsEqualTo(1);
     }
 
     [Test]
     public async Task Charts_Come_After_The_Resources()
     {
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         page.Charts.AddRange(List("c1", "c2"));
-
-        var log = page.RecordLeaflet();
 
         await page.RenderAsync();
 
-        var calls = log.Select(i => i.Identifier).ToList();
-        await Assert.That(calls.IndexOf("addWaypointMarker")).IsGreaterThanOrEqualTo(0);
-        await Assert.That(calls.IndexOf("addChartLayer")).IsGreaterThan(calls.LastIndexOf("addWaypointMarker"));
+        var calls = page.Log.Select(c => c.Function).ToList();
+        await Assert.That(calls.IndexOf("AddWaypointMarker")).IsGreaterThanOrEqualTo(0);
+        await Assert.That(calls.IndexOf("AddChartLayer")).IsGreaterThan(calls.LastIndexOf("AddWaypointMarker"));
     }
 
     // The charts plugin comes up while the engine starts: the first answer
     // holds only the built-ins, the one after the reconnect all charts.
     [Test]
-    [Arguments(MapEngineKind.Gl)]
-    [Arguments(MapEngineKind.Leaflet)]
-    public async Task A_List_That_Changes_While_The_Engine_Starts_Is_Drawn(MapEngineKind engine)
+    public async Task A_List_That_Changes_While_The_Engine_Starts_Is_Drawn()
     {
-        await using var page = Page(engine);
+        await using var page = Page();
         var engineUp = new TaskCompletionSource();
         page.EngineGate = engineUp.Task;
         int asked = 0;
@@ -109,27 +101,27 @@ public class MapPageStartTests
 
         engineUp.SetResult();
         await page.ReadyAsync();
-        await page.Until(() => Drawn(page, engine).Count >= 2);
-        await Assert.That(Drawn(page, engine)).IsEquivalentTo(["c1", "c2"]);
+        await page.Until(() => Drawn(page).Count >= 2);
+        await Assert.That(Drawn(page)).IsEquivalentTo(["c1", "c2"]);
     }
 
     [Test]
     public async Task A_List_That_Does_Not_Come_Holds_Up_Only_The_Charts()
     {
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
         page.Routes.Routes.Add(Route("r1"));
         var answer = new TaskCompletionSource<List<SignalkChart>>();
         page.ChartsHook = () => answer.Task;
 
         await page.OpenAsync();
-        await page.Until(() => page.LeafletCalls.ContainsKey("updateRoute") && page.LeafletCalls.ContainsKey("setFollow"));
-        await Assert.That(Drawn(page, MapEngineKind.Leaflet)).IsEmpty();
+        await page.Until(() => page.Calls.ContainsKey("UpdateRoute") && page.Calls.ContainsKey("SetFollow"));
+        await Assert.That(Drawn(page)).IsEmpty();
 
         answer.SetResult(List("c1", "c2"));
         await page.ReadyAsync();
-        await page.Until(() => Drawn(page, MapEngineKind.Leaflet).Count >= 2);
-        await Assert.That(Drawn(page, MapEngineKind.Leaflet)).IsEquivalentTo(["c1", "c2"]);
+        await page.Until(() => Drawn(page).Count >= 2);
+        await Assert.That(Drawn(page)).IsEquivalentTo(["c1", "c2"]);
     }
 
     [Test]
@@ -137,14 +129,14 @@ public class MapPageStartTests
     [Arguments(false)]
     public async Task Without_The_Servers_List_The_Page_Starts_And_The_Next_One_Is_Drawn(bool isThrown)
     {
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         int asked = 0;
         page.ChartsHook = () => ++asked > 1 ? Task.FromResult(List("c1", "c2"))
             : isThrown ? Task.FromException<List<SignalkChart>>(new InvalidOperationException("broken list"))
             : Task.FromResult(List());
 
         await page.RenderAsync();
-        await Assert.That(Drawn(page, MapEngineKind.Leaflet)).IsEmpty();
+        await Assert.That(Drawn(page)).IsEmpty();
         if (!isThrown)
         {
             await page.ClickAsync("Layers panel");
@@ -153,20 +145,20 @@ public class MapPageStartTests
         }
 
         await ReconnectAsync(page);
-        await page.Until(() => Drawn(page, MapEngineKind.Leaflet).Count >= 2);
+        await page.Until(() => Drawn(page).Count >= 2);
     }
 
     [Test]
     public async Task Buddies_That_Do_Not_Come_Hold_Up_Nothing_And_Count_Once_They_Do()
     {
         const string friend = "urn:mrn:imo:mmsi:123456789";
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         page.Charts.AddRange(List("c1", "c2"));
         var answer = new TaskCompletionSource<HttpResponseMessage>();
         page.Answer = request => request.RequestUri!.AbsolutePath == SignalKUrls.BuddiesPath ? answer.Task : null;
 
         await page.RenderAsync();
-        await page.Until(() => Drawn(page, MapEngineKind.Leaflet).Count == 2);
+        await page.Until(() => Drawn(page).Count == 2);
 
         await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
         await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
@@ -179,7 +171,7 @@ public class MapPageStartTests
     public async Task An_Older_Buddy_List_Does_Not_Replace_A_Newer_One()
     {
         const string friend = "vessels.urn:mrn:imo:mmsi:123456789";
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         var first = new TaskCompletionSource<HttpResponseMessage>();
         int reads = 0;
         page.Answer = request =>
@@ -204,7 +196,7 @@ public class MapPageStartTests
     public async Task A_Buddy_Removed_Just_Before_The_Page_Is_Left_Is_No_Buddy_Any_More()
     {
         const string friend = "urn:mrn:imo:mmsi:123456789";
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         var after = new TaskCompletionSource<HttpResponseMessage>();
         int reads = 0;
         page.Answer = request =>
@@ -228,7 +220,7 @@ public class MapPageStartTests
     public async Task A_Removed_Buddy_Is_None_Any_More_When_The_List_Cannot_Be_Read_Again()
     {
         const string friend = "urn:mrn:imo:mmsi:123456789";
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         int reads = 0;
         page.Answer = request =>
             request.RequestUri!.AbsolutePath == SignalKUrls.BuddiesPath && ++reads > 1 ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway))
@@ -251,7 +243,7 @@ public class MapPageStartTests
     public async Task A_Page_Whose_First_Buddy_List_Is_Outdated_Reads_It_Again()
     {
         const string friend = "urn:mrn:imo:mmsi:123456789";
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         var first = new TaskCompletionSource<HttpResponseMessage>();
         int reads = 0;
         page.Answer = request =>
@@ -270,11 +262,9 @@ public class MapPageStartTests
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
 
     [Test]
-    [Arguments(MapEngineKind.Gl)]
-    [Arguments(MapEngineKind.Leaflet)]
-    public async Task On_A_New_Device_The_Defaults_Of_A_List_That_Came_Before_The_Engine_Are_Drawn(MapEngineKind engine)
+    public async Task On_A_New_Device_The_Defaults_Of_A_List_That_Came_Before_The_Engine_Are_Drawn()
     {
-        await using var page = NewDevice(engine);
+        await using var page = NewDevice();
         var engineUp = new TaskCompletionSource();
         page.EngineGate = engineUp.Task;
         await page.OpenAsync();
@@ -283,37 +273,35 @@ public class MapPageStartTests
         engineUp.SetResult();
         await page.ReadyAsync();
 
-        await page.Until(() => Drawn(page, engine).Count > 0);
-        await Assert.That(Drawn(page, engine)).IsEquivalentTo(["c1"]);
+        await page.Until(() => Drawn(page).Count > 0);
+        await Assert.That(Drawn(page)).IsEquivalentTo(["c1"]);
         await Assert.That(page.Settings.ChartsSeeded).IsTrue();
     }
 
     [Test]
     public async Task A_Fault_While_The_Defaults_Are_Seeded_Does_Not_Stop_The_Start()
     {
-        await using var page = NewDevice(MapEngineKind.Leaflet);
+        await using var page = NewDevice();
         page.Settings.ChartsSeededFault = new InvalidOperationException("a subscriber threw");
 
         await page.RenderAsync();
 
-        await page.Until(() => Drawn(page, MapEngineKind.Leaflet).Contains("c1"));
+        await page.Until(() => Drawn(page).Contains("c1"));
     }
 
     // Nothing saved yet; of the server's charts only c1 is a default.
-    private static MapPageFixture NewDevice(MapEngineKind engine)
+    private static MapPageFixture NewDevice()
     {
-        var page = new MapPageFixture(engine);
+        var page = new MapPageFixture();
         page.Charts.AddRange(List("c1", "c2"));
         page.Charts.Single(c => c.Identifier == "c1").Name = "Seamap";
         return page;
     }
 
     [Test]
-    [Arguments(MapEngineKind.Gl)]
-    [Arguments(MapEngineKind.Leaflet)]
-    public async Task A_Page_Left_While_The_Engine_Starts_Draws_And_Saves_None_Of_The_Charts_That_Came(MapEngineKind engine)
+    public async Task A_Page_Left_While_The_Engine_Starts_Draws_And_Saves_None_Of_The_Charts_That_Came()
     {
-        await using var page = NewDevice(engine);
+        await using var page = NewDevice();
         page.Settings.EnabledChartIds = new HashSet<string> { "c2" };
         var engineUp = new TaskCompletionSource();
         page.EngineGate = engineUp.Task;
@@ -326,7 +314,7 @@ public class MapPageStartTests
         await page.Cut.InvokeAsync(engineUp.SetResult);
         await page.Cut.InvokeAsync(() => { });
 
-        await Assert.That(Drawn(page, engine)).IsEmpty();
+        await Assert.That(Drawn(page)).IsEmpty();
         await Assert.That(page.Settings.ChartsSeeded).IsFalse();
     }
 
@@ -334,12 +322,12 @@ public class MapPageStartTests
     [Test]
     public async Task A_Page_Left_As_Its_Charts_Arrive_Draws_And_Saves_None()
     {
-        await using var page = NewDevice(MapEngineKind.Leaflet);
+        await using var page = NewDevice();
         page.Settings.EnabledChartIds = new HashSet<string> { "c2" };
         var answer = new TaskCompletionSource<List<SignalkChart>>();
         page.ChartsHook = () => answer.Task;
         await page.OpenAsync();
-        await page.Until(() => page.LeafletCalls.ContainsKey("setFollow"));
+        await page.Until(() => page.Calls.ContainsKey("SetFollow"));
 
         Task left = Task.CompletedTask;
         await page.Cut.InvokeAsync(() =>
@@ -350,7 +338,7 @@ public class MapPageStartTests
         await left;
         await page.Cut.InvokeAsync(() => { });
 
-        await Assert.That(page.LeafletCalls.ContainsKey("addChartLayer")).IsFalse();
+        await Assert.That(page.Calls.ContainsKey("AddChartLayer")).IsFalse();
         await Assert.That(page.Settings.ChartsSeeded).IsFalse();
     }
 
@@ -358,7 +346,7 @@ public class MapPageStartTests
     // server has not answered yet for any of them.
     private static async Task<(MapPageFixture Page, TaskCompletionSource Lists)> OpenBeforeListsAsync(string link)
     {
-        var page = Page(MapEngineKind.Leaflet);
+        var page = Page();
         page.Routes.Routes.AddRange([Route("r1"), Route("r2")]);
         page.Notes.Notes.Add(new() { Id = "n1", Title = "Shop", Position = new() { Latitude = 47, Longitude = 8 } });
         page.Regions.Regions.Add(new() { Id = "g1", Name = "Reef", OuterRings = [[[47, 8], [47, 8.1], [47.1, 8.1]]] });
@@ -371,7 +359,7 @@ public class MapPageStartTests
     [Test]
     public async Task Routes_That_Come_After_The_Start_Are_Drawn_When_Switched_On_And_Stay_Switched_On()
     {
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
         page.Routes.Routes.AddRange([Route("r1"), Route("r2")]);
         var list = new TaskCompletionSource();
@@ -380,8 +368,8 @@ public class MapPageStartTests
         await page.ReadyAsync();
 
         list.SetResult();
-        await page.Until(() => page.LeafletCallsFor("r1").Contains("updateRoute"));
-        await Assert.That(page.LeafletCallsFor("r2")).IsEmpty();
+        await page.Until(() => page.CallsFor("r1").Contains("UpdateRoute"));
+        await Assert.That(page.CallsFor("r2")).IsEmpty();
 
         await page.ToggleLayerAsync("Routes", "Route r2", on: true);
         await Assert.That(page.Settings.EnabledRouteIds).IsEquivalentTo(["r1", "r2"]);
@@ -391,7 +379,7 @@ public class MapPageStartTests
     [Test]
     public async Task A_Route_Switched_On_Before_The_List_Is_Read_Leaves_The_Other_Choices()
     {
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
         var list = new TaskCompletionSource();
         page.Routes.LoadHook = () => list.Task;
@@ -407,22 +395,22 @@ public class MapPageStartTests
     }
 
     [Test]
-    [Arguments("focus=route:r1", "fitBounds", "updateRoute")]
-    [Arguments("edit=route:r1", "loadRouteForEdit", null)]
-    [Arguments("focus=waypoint:w1", "panTo", "addWaypointMarker")]
-    [Arguments("focus=note:n1", "openNotePopup", "addNoteMarker")]
-    [Arguments("focus=region:g1", "focusRegion", "addRegion")]
+    [Arguments("focus=route:r1", "FitBounds", "UpdateRoute")]
+    [Arguments("edit=route:r1", "LoadRouteForEdit", null)]
+    [Arguments("focus=waypoint:w1", "PanTo", "AddWaypointMarker")]
+    [Arguments("focus=note:n1", "OpenNotePopup", "AddNoteMarker")]
+    [Arguments("focus=region:g1", "FocusRegion", "AddRegion")]
     public async Task A_Link_Waits_For_What_It_Is_About(string link, string shown, string? drawn)
     {
         var (page, lists) = await OpenBeforeListsAsync(link);
         await using var _ = page;
-        await page.Until(() => page.LeafletCalls.ContainsKey("setFollow"));
-        await Assert.That(page.LeafletCalls.ContainsKey(shown)).IsFalse();
+        await page.Until(() => page.Calls.ContainsKey("SetFollow"));
+        await Assert.That(page.Calls.ContainsKey(shown)).IsFalse();
 
         lists.SetResult();
-        await page.Until(() => page.LeafletCalls.ContainsKey(shown));
+        await page.Until(() => page.Calls.ContainsKey(shown));
 
-        var calls = page.LeafletLog.Select(i => i.Identifier).ToList();
+        var calls = page.Log.Select(c => c.Function).ToList();
         if (drawn is not null) await Assert.That(calls.IndexOf(drawn)).IsBetween(0, calls.IndexOf(shown));
         await page.ReadyAsync();
         await Assert.That(page.Toasts.Active).IsEmpty();
@@ -432,7 +420,7 @@ public class MapPageStartTests
     [Test]
     public async Task A_Link_Waits_For_No_Other_List()
     {
-        await using var page = Page(MapEngineKind.Leaflet);
+        await using var page = Page();
         page.Routes.Routes.Add(Route("r1"));
         var routes = new TaskCompletionSource();
         var notes = new TaskCompletionSource();
@@ -441,7 +429,7 @@ public class MapPageStartTests
         await page.OpenAsync("focus=route:r1", beforeResources: true);
 
         routes.SetResult();
-        await page.Until(() => page.LeafletCalls.ContainsKey("fitBounds"));
+        await page.Until(() => page.Calls.ContainsKey("FitBounds"));
         await page.ReadyAsync();
 
         await Assert.That(page.Resources.IsLoaded).IsFalse();
@@ -468,7 +456,7 @@ public class MapPageStartTests
     {
         var (page, lists) = await OpenBeforeListsAsync("focus=route:r1");
         await using var _ = page;
-        await page.Until(() => page.LeafletCalls.ContainsKey("setFollow"));
+        await page.Until(() => page.Calls.ContainsKey("SetFollow"));
 
         await page.LeaveAsync();
         page.GoTo("history");

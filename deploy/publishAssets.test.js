@@ -125,20 +125,21 @@ describe('Release publish precache', () => {
 
     /** Modules C# imports, as wwwroot paths. Matches the literals
      *  JS.InvokeAsync("import", ...) receives, e.g.
-     *  "./js/platform/audioAlert.js" -> "js/platform/audioAlert.js". */
+     *  "./js/platform/audioAlert.js" -> "js/platform/audioAlert.js", and
+     *  GlBridge.ModulePath, "js/gl/glInterop.js". */
     function csharpImports() {
         const skip = (p, e) => e.isDirectory() && ['bin', 'obj', 'wwwroot'].includes(e.name);
         const found = new Set();
         for (const file of walk(appDir, skip)) {
             if (!/\.(cs|razor)$/.test(file)) continue;
-            for (const m of fs.readFileSync(file, 'utf8').matchAll(/"\.\/(js\/[\w./-]+\.js)"/g)) found.add(m[1]);
+            for (const m of fs.readFileSync(file, 'utf8').matchAll(/"(?:\.\/)?(js\/[\w./-]+\.js)"/g)) found.add(m[1]);
         }
         return found;
     }
 
     /** Closes a set of published modules over their imports:
-     *  `export * from './leafletInterop.5QWJ3KXR.js'`, minified
-     *  `from"./geoMath.js"`, `import("./x.js")` and `import "./x.js"`. */
+     *  `import('../glInterop.7HD2KQ1M.js' + hash)`, minified
+     *  `from"./glCamera.js"`, `import("./x.js")` and `import "./x.js"`. */
     function withImports(out, modules) {
         const all = new Set(modules);
         for (const rel of all) {
@@ -160,15 +161,15 @@ describe('Release publish precache', () => {
         outs.push(out);
         const cached = await precached(out);
         const entries = csharpImports();
-        // Sanity: the scan sees the chart, History and layout imports.
-        for (const rel of ['js/leafletInterop.js', 'js/historyMapLayer.js', 'js/deadman.js']) {
+        // Sanity: the scan sees the chart, its popups' and the layout's imports.
+        for (const rel of ['js/gl/glInterop.js', 'js/gl/glPopup.js', 'js/deadman.js']) {
             assert.ok(entries.has(rel), `C# import scan found ${[...entries]}`);
         }
         for (const rel of entries) assert.ok(fs.existsSync(path.join(out, rel)), `C# imports missing ${rel}`);
 
         const runtime = withImports(out, entries);
-        const bundles = [...runtime].filter((rel) => /^js\/leafletInterop\.[A-Z0-9]{8}\.js$/.test(rel));
-        assert.equal(bundles.length, 1, 'the published leafletInterop.js re-exports its hashed bundle');
+        const bundles = [...runtime].filter((rel) => /^js\/glInterop\.[A-Z0-9]{8}\.js$/.test(rel));
+        assert.equal(bundles.length, 1, 'the published glInterop.js re-exports its hashed bundle');
         for (const rel of runtime) assert.ok(cached.has(rel), `${rel} is imported at runtime but not precached`);
     });
 

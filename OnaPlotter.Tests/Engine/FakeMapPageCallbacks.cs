@@ -54,10 +54,6 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
 
     public Task OnUnsnoozeVessel(string context, string? name) => Record($"unsnooze {context} {name}");
 
-    public void OnPageHidden() => Calls.Add("hidden");
-
-    public void OnPageVisible() => Calls.Add("visible");
-
     public Task DeleteWaypoint(string id) => Record($"DeleteWaypoint {id}");
     public Task WaypointFocus(string id) => Record($"WaypointFocus {id}");
     public Task WaypointGoTo(string id) => Record($"WaypointGoTo {id}");

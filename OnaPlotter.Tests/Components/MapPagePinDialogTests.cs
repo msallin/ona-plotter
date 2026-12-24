@@ -14,7 +14,7 @@ public class MapPagePinDialogTests
     [Test]
     public async Task A_Waypoint_Is_Saved_As_Entered_Where_The_Chart_Was_Pressed()
     {
-        await using var page = await new MapPageFixture(MapEngineKind.Leaflet).RenderAsync();
+        await using var page = await new MapPageFixture().RenderAsync();
         NewWaypoint? saved = null;
         page.Waypoints.CreateHook = wp =>
         {
@@ -35,7 +35,7 @@ public class MapPagePinDialogTests
     [Test]
     public async Task A_Refused_Save_Keeps_The_Dialog_And_Cancel_Closes_It()
     {
-        await using var page = await new MapPageFixture(MapEngineKind.Leaflet).RenderAsync();
+        await using var page = await new MapPageFixture().RenderAsync();
         page.Waypoints.CreateHook = _ => ResourceWriteResult<SignalkWaypoint>.Refused("read only");
         await page.OpenContextMenuAsync();
         await page.ClickAsync("Create Waypoint");
@@ -52,7 +52,7 @@ public class MapPagePinDialogTests
     [Test]
     public async Task A_Note_Asks_For_A_Title()
     {
-        await using var page = await new MapPageFixture(MapEngineKind.Leaflet).RenderAsync();
+        await using var page = await new MapPageFixture().RenderAsync();
         await page.OpenContextMenuAsync();
 
         await page.ClickAsync("Add Note");

@@ -15,7 +15,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <item><b>The own trail</b> (<c>trackRuns.js</c>): seeded from the page's
 /// runs (<see cref="SetColoredTrackAsync"/>) and grown by one segment per
 /// emitted frame track (<see cref="AppendFix"/>, from the own-ship layer),
-/// capped at <see cref="TrackRuns.LeafletMaxSegments"/> by dropping the
+/// capped at <see cref="TrackRuns.SegmentCap"/> by dropping the
 /// oldest (<see cref="TrackRuns"/>). Its line records live in a ring
 /// numbered like the trail's segments and go to a <see cref="ChunkedBatch"/>
 /// as the ring's two halves, so a fix encodes one record and re-uploads the
@@ -48,11 +48,11 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
 
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
-    private readonly TrackRuns _runs = new(TrackRuns.LeafletMaxSegments);
+    private readonly TrackRuns _runs = new(TrackRuns.SegmentCap);
     private readonly ChunkedBatch _trail;
     private readonly ChunkedBatch _server;
     private readonly CameraOrigin _origin = new();
-    private readonly float[] _trailRing = new float[TrackRuns.LeafletMaxSegments * LineRecord.Floats];
+    private readonly float[] _trailRing = new float[TrackRuns.SegmentCap * LineRecord.Floats];
     private Rgba[] _palette = [];
     private long _themeVersion;
 
@@ -262,13 +262,13 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
 
         int count = (int)(end - first);
         int start = Slot(first);
-        int headCount = Math.Min(count, TrackRuns.LeafletMaxSegments - start);
+        int headCount = Math.Min(count, TrackRuns.SegmentCap - start);
         var head = _trailRing.AsSpan(start * LineRecord.Floats, headCount * LineRecord.Floats);
         var tail = _trailRing.AsSpan(0, (count - headCount) * LineRecord.Floats);
         _trail.Set(origin, head, tail, first, from, TrailOrder);
     }
 
-    private static int Slot(long segment) => (int)(segment % TrackRuns.LeafletMaxSegments);
+    private static int Slot(long segment) => (int)(segment % TrackRuns.SegmentCap);
 
     // The server track split for the current clip (or whole).
     private void SplitServer(MapCamera camera)

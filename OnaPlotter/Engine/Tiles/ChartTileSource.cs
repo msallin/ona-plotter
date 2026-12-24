@@ -24,8 +24,7 @@ public sealed record ChartTileSource
     /// cache keys by the host's int source handle instead
     /// (<see cref="TileKey.Source"/>).</param>
     /// <param name="minZoom">Lowest zoom the chart draws at; below it the
-    /// chart is hidden, as Leaflet's layer <c>minZoom</c>. Non-positive or
-    /// NaN becomes <see cref="FallbackMinZoom"/>; clamped to at most the
+    /// chart is hidden. Non-positive or NaN becomes <see cref="FallbackMinZoom"/>; clamped to at most the
     /// native maximum.</param>
     /// <param name="maxNativeZoom">Highest zoom the server has tiles for.
     /// Non-positive or NaN becomes <see cref="FallbackMaxNativeZoom"/>;
@@ -34,8 +33,8 @@ public sealed record ChartTileSource
     /// resolved through <c>ChartUpscale.Effective</c>; negative is 0.</param>
     /// <param name="bounds">Chart coverage in degrees, or null for the whole
     /// world. As in the charts API, <c>West &gt; East</c> means the chart
-    /// spans the antimeridian. Malformed bounds are ignored like
-    /// <c>chartBoundsBoxes</c> does, so the chart still draws.</param>
+    /// spans the antimeridian. Malformed bounds are ignored, so the chart
+    /// still draws.</param>
     /// <param name="tileSizePx">Pixel edge of the tile images:
     /// <see cref="RetinaTileSizePx"/> or, for anything else,
     /// <see cref="StandardTileSizePx"/>. The tile grid is the same either
@@ -70,8 +69,7 @@ public sealed record ChartTileSource
     public int UpscaleLevels { get; }
 
     /// <summary>Highest zoom the chart draws at: the declared native zoom
-    /// plus <see cref="UpscaleLevels"/>, fixed at construction as Leaflet's
-    /// <c>withOverzoom</c> fixes <c>maxZoom</c>. A downshift lowers only
+    /// plus <see cref="UpscaleLevels"/>, fixed at construction. A downshift lowers only
     /// <see cref="MaxNativeZoom"/>, so the visible band stays and the lower
     /// tiles stretch further.</summary>
     public int MaxZoom { get; }
@@ -96,7 +94,8 @@ public sealed record ChartTileSource
     public ChartTileSource WithMaxNativeZoom(int maxNativeZoom) =>
         this with { MaxNativeZoom = Math.Clamp(maxNativeZoom, MinZoom, MaxZoom) };
 
-    // Same acceptance rule as chartBoundsBoxes in geoMath.js.
+    // Finite, south below north and within the poles; longitudes may be
+    // unwrapped by up to one world.
     private static bool IsValid(GeoBounds b) =>
         double.IsFinite(b.West) && double.IsFinite(b.South) && double.IsFinite(b.East) && double.IsFinite(b.North)
         && b.South >= -90 && b.North <= 90 && b.South <= b.North

@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Tiles;
@@ -38,73 +37,6 @@ public class GlMapLifetimeTests
         await Assert.That(page.Stopped).IsTrue();
     }
 
-    private sealed class SettleRig
-    {
-        public readonly FakeGlBridge Bridge = new();
-        public readonly FakePageVisibility Page = new();
-        public readonly FakeTimeProvider Time = new();
-        public readonly GlMapLifetime Life;
-        public readonly GlEngineHost Host;
-        public int Settled;
-
-        public SettleRig()
-        {
-            Life = new GlMapLifetime(Bridge, new RecordingLogger<GlMapLifetimeTests>(), "[test]", gridPhaseMs: 0,
-                visibility: Page, time: Time);
-            Life.Health.Settled += () => Settled++;
-            Host = Life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, static _ => { })!;
-        }
-    }
-
-    public enum Ending { Waited, Hidden, Left, Released }
-
-    [Test]
-    [Arguments(Ending.Waited)]
-    [Arguments(Ending.Hidden)]
-    [Arguments(Ending.Left)]
-    [Arguments(Ending.Released)]
-    public async Task An_Engine_That_Drew_Settles_Once(Ending ending)
-    {
-        var rig = new SettleRig();
-        void End()
-        {
-            switch (ending)
-            {
-                case Ending.Waited: rig.Time.Advance(GlMapLifetime.SettleTime); break;
-                case Ending.Hidden: rig.Page.OnHidden!(true); break;
-                case Ending.Left: rig.Life.MarkDisposed(); break;
-                case Ending.Released: rig.Life.Dispose(); break;
-            }
-        }
-
-        rig.Bridge.Frame();
-        await Assert.That(rig.Settled).IsEqualTo(0);
-        End();
-        await Assert.That(rig.Settled).IsEqualTo(1);
-        rig.Time.Advance(GlMapLifetime.SettleTime);
-        rig.Life.Dispose();
-        await Assert.That(rig.Settled).IsEqualTo(1);
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task An_Engine_That_Failed_Or_Never_Drew_Never_Settles(bool drew)
-    {
-        var rig = new SettleRig();
-        if (drew)
-        {
-            rig.Bridge.Frame();
-            rig.Host.OnRendererFailed(rig.Bridge.Clock);
-        }
-
-        rig.Page.OnHidden!(true);
-        rig.Time.Advance(GlMapLifetime.SettleTime);
-        rig.Life.Dispose();
-
-        await Assert.That(rig.Settled).IsEqualTo(0);
-    }
-
     private static TileBudget Budget => new(400 * TileBudget.StandardTileBytes, 1.0, 1);
 
     [Test]
@@ -131,15 +63,13 @@ public class GlMapLifetimeTests
     [Test]
     public async Task Leaving_Before_The_Start_Survives_A_Renderer_That_Does_Not_Unmount()
     {
-        int abandoned = 0;
         var bridge = new FakeGlBridge { ThrowOnUnmount = true };
         var log = new RecordingLogger<GlMapLifetimeTests>();
-        var life = new GlMapLifetime(bridge, log, "[test]", () => abandoned++, gridPhaseMs: 0, visibility: new FakePageVisibility());
+        var life = new GlMapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
 
         life.Dispose();
 
         await Assert.That(log.Entries.Single().Message).IsEqualTo("[test] dispose failed on the GL map");
-        await Assert.That(abandoned).IsEqualTo(1);
     }
 
     [Test]

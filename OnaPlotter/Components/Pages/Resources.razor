@@ -198,7 +198,7 @@
                                         @onclick="() => OpenOnMap(TypeWaypoint, w.Id, edit: false)">View</button>
                                 @* Edit hidden on MOB waypoints: the pin stays as
                                    raised, the record every plotter correlates with
-                                   the MOB alarm. The C# JSInvokable + EditWaypointName
+                                   the MOB alarm. OpenOnMap and EditWaypointName
                                    refuse for the same reason as defense-in-depth. *@
                                 @if (!w.IsMob)
                                 {
@@ -886,7 +886,7 @@
     /// Feature (point + title / description / createdAt properties)
     /// and routes through the file-transfer helper's shareOrCopy -
     /// system share sheet on iPad / Android, clipboard fallback on
-    /// desktop. Mirror of the popup-side <c>NoteShare</c> JSInvokable
+    /// desktop. Mirror of the popup-side <c>NoteShare</c>
     /// on Map.razor.cs so the helm gets the same affordance from
     /// either surface.</summary>
     private async Task ShareNote(SignalkNote n)

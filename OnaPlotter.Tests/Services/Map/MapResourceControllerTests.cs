@@ -571,10 +571,10 @@ public class MapResourceControllerTests
         // pin is the first marker the restored chart gets, then the other
         // waypoints (a cleared MOB among them), notes and regions; a
         // second reset sends the same.
-        var js = new RecordingJsRef();
+        var js = new ChartCallRecorder();
         var created = new DateTime(2026, 7, 1, 14, 32, 7, DateTimeKind.Utc);
         var clock = new FakeTimeProvider(new DateTimeOffset(created.AddMinutes(3)));
-        var ctrl = new MapResourceController(new MapResourceJs(js),
+        var ctrl = new MapResourceController(js.Surface<IMapResourceJs>(),
             new MobRaiseTime(clock, new ServerNotificationStore(clock)));
         SignalkWaypoint[] waypoints =
         [
@@ -588,40 +588,40 @@ public class MapResourceControllerTests
         (rocks.Name, rocks.IsHazard) = ("Rocks", true);
         SignalkRegion[] regions = [rocks];
 
-        var first = await js.WireOf(() => Reset(ctrl, waypoints, notes, regions));
-        var second = await js.WireOf(() => Reset(ctrl, waypoints, notes, regions));
+        var first = await js.CallsOf(() => Reset(ctrl, waypoints, notes, regions));
+        var second = await js.CallsOf(() => Reset(ctrl, waypoints, notes, regions));
 
         await Assert.That(first.Select(w => w[..w.IndexOf('[')])).IsEquivalentTo(
-            ["removeWaypointMarker", "addWaypointMarker", "addWaypointMarker", "addWaypointMarker", "addNoteMarker", "addRegion"],
+            ["RemoveWaypointMarker", "AddWaypointMarker", "AddWaypointMarker", "AddWaypointMarker", "AddNoteMarker", "AddRegion"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // Remove-then-add: drawn even by a layer that still holds the id.
-        await Assert.That(first[0]).IsEqualTo("removeWaypointMarker[\"mob\"]");
+        await Assert.That(first[0]).IsEqualTo("RemoveWaypointMarker[\"mob\"]");
         await Assert.That(first[1]).IsEqualTo(
-            "addWaypointMarker[\"mob\",47.2,8.2,\"MOB: 14:32:07\",\"2026-07-01T14:32:07.0000000Z\",true,true]");
-        await Assert.That(first[2]).StartsWith("addWaypointMarker[\"w1\"");
-        await Assert.That(first[3]).StartsWith("addWaypointMarker[\"old\"");
+            "AddWaypointMarker[\"mob\",47.2,8.2,\"MOB: 14:32:07\",\"2026-07-01T14:32:07.0000000Z\",true,true]");
+        await Assert.That(first[2]).StartsWith("AddWaypointMarker[\"w1\"");
+        await Assert.That(first[3]).StartsWith("AddWaypointMarker[\"old\"");
         await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // The same markers a first draw sends, in a safety-first order.
         await Assert.That(first.Skip(1).Order()).IsEquivalentTo(
-            (await js.WireOf(() => ctrl.DrawAllAsync(waypoints, notes, regions))).Order(),
+            (await js.CallsOf(() => ctrl.DrawAllAsync(waypoints, notes, regions))).Order(),
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
     public async Task Reset_Leaves_Hidden_Notes_And_Regions_Hidden()
     {
-        var js = new RecordingJsRef();
-        var ctrl = NewController(new MapResourceJs(js));
+        var js = new ChartCallRecorder();
+        var ctrl = NewController(js.Surface<IMapResourceJs>());
         SignalkNote[] notes = [new() { Id = "n1", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
         SignalkRegion[] regions = [Region("r1")];
         SignalkWaypoint[] waypoints = [new() { Id = "w1", Latitude = 47.0, Longitude = 8.0 }];
         await ctrl.SetNotesVisibleAsync(false, notes);
         await ctrl.SetRegionsVisibleAsync(false, regions);
 
-        var wire = await js.WireOf(() => Reset(ctrl, waypoints, notes, regions));
+        var wire = await js.CallsOf(() => Reset(ctrl, waypoints, notes, regions));
 
         await Assert.That(wire.Length).IsEqualTo(1);
-        await Assert.That(wire[0]).StartsWith("addWaypointMarker[\"w1\"");
+        await Assert.That(wire[0]).StartsWith("AddWaypointMarker[\"w1\"");
     }
 
     [Test]

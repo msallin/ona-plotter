@@ -1,4 +1,3 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Engine;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -7,10 +6,7 @@ namespace OnaPlotter.Services.Js;
 
 /// <summary>
 /// <see cref="IMapControlsJs"/> that records the state a <see cref="MapControlState"/>
-/// holds, then forwards to the engine's controls.
-/// One recorder for every engine (<see cref="MapSurfaces"/> wraps each
-/// session's controls in it), so the state a reset replays is the same
-/// whichever engine draws. A value is recorded before the call, so the state
+/// holds, then forwards to the engine's controls. A value is recorded before the call, so the state
 /// holds what the page asked for even when the call is lost or the engine is
 /// gone.
 /// </summary>
@@ -72,10 +68,10 @@ public sealed class StateRecordingControls(IMapControlsJs inner, MapControlState
     public Task ClearSearchPinAsync() => _inner.ClearSearchPinAsync();
     public Task RefreshPaletteAsync() => _inner.RefreshPaletteAsync();
 
-    public Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class =>
-        _inner.EnableKeyboardShortcutsAsync(dotNetRef, keys);
+    public Task EnableKeyboardShortcutsAsync(string[] keys) =>
+        _inner.EnableKeyboardShortcutsAsync(keys);
 
-    public Task ApplyFrameAsync(object frame) => _inner.ApplyFrameAsync(frame);
+    public Task ApplyFrameAsync(FramePayload frame) => _inner.ApplyFrameAsync(frame);
     public Task<double[]?> GetMapCenterAsync() => _inner.GetMapCenterAsync();
     public Task SetRangeScaleHiddenAsync(bool hidden) => _inner.SetRangeScaleHiddenAsync(hidden);
 }

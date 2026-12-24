@@ -119,19 +119,11 @@ public partial class Map
     private async Task EndRouteEditForGoodAsync(RouteEdit edit)
     {
         using var held = RouteDraftStore.Hold(edit.DraftId);
-        _routeEditsEnding++;
-        try
-        {
-            await EndRouteEditAsync();
-            if (!edit.HasDraft) return;
-            edit.DraftDropped();
-            await ClearRouteDraftAsync(edit.DraftId);
-        }
-        finally { _routeEditsEnding--; }
+        await EndRouteEditAsync();
+        if (!edit.HasDraft) return;
+        edit.DraftDropped();
+        await ClearRouteDraftAsync(edit.DraftId);
     }
-
-    // How many edits are on their way out, drafts included.
-    private int _routeEditsEnding;
 
     /// <summary>Drops the draft of an edit. Best effort: one that stays is
     /// offered once more, and the helm discards it then.</summary>
@@ -265,7 +257,6 @@ public partial class Map
     /// route by id and routes through the existing <see cref="EditRoute"/>
     /// flow so the popup path behaves identically to the Layers-panel
     /// Edit button.</summary>
-    [JSInvokable]
     public async Task EditRouteById(string id)
     {
         var route = _routes.Find(id);
@@ -291,7 +282,7 @@ public partial class Map
     /// <summary>Whether a route can be edited: an empty editor would read as
     /// "route lost". Tells the helm when not.</summary>
     /// <param name="route">The route.</param>
-    /// <param name="coords">Its readable points in Leaflet order.</param>
+    /// <param name="coords">Its readable points, each <c>[lat, lon]</c>.</param>
     private bool HasPointsToEdit(SignalkRoute route, out double[][] coords)
     {
         coords = ParseRouteCoords(route);

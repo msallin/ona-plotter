@@ -226,11 +226,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     public bool IsContextLost => _lost;
 
-    /// <summary>Whether a frame ever ran with a visible viewport: a map
-    /// that was mounted, visible and never drew did fail to start, while
-    /// one hidden behind the table view never had the chance.</summary>
-    public bool HasBeenVisible { get; private set; }
-
     /// <summary>Frames drawn (tests).</summary>
     public long DrawCount { get; private set; }
 
@@ -572,7 +567,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         // Draw.
         _drawAhead = false;
         if (!Camera.IsVisible) return;
-        HasBeenVisible = true;
         if (!_dirty) return;
         _dirty = false;
         _bridge.Draw();

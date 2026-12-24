@@ -80,7 +80,7 @@ public sealed record RouteGeometry(double[][] Coords, RoutePointMeta?[]? PointMe
     /// 200 for one without points, or with one that cannot be read: every
     /// later point would be miscounted.</summary>
     public static ApiResult<RouteGeometry> Of(SignalkRoute? route) =>
-        route?.Feature?.Geometry?.Coordinates.ToLeafletLineString() is { } coords && IsWhole(route, coords)
+        route?.Feature?.Geometry?.Coordinates.ToLineString() is { } coords && IsWhole(route, coords)
             ? ApiResult<RouteGeometry>.Ok(new(coords, RoutePointMetaMerge.ForParsedRoute(route)))
             : ApiResult<RouteGeometry>.Fail("route without readable points", (int)HttpStatusCode.OK);
 

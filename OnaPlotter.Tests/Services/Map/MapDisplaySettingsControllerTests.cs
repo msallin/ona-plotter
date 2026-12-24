@@ -72,8 +72,8 @@ public class MapDisplaySettingsControllerTests
         public Task ShowFirstFixAsync(double lat, double lon, double zoom) => throw new NotSupportedException();
         public Task ZoomByLevelsAsync(bool zoomIn, double levels) => throw new NotSupportedException();
         public Task ZoomByStepAsync(bool zoomIn) => throw new NotSupportedException();
-        public Task EnableKeyboardShortcutsAsync<T>(Microsoft.JSInterop.DotNetObjectReference<T> dotNetRef, string[] keys) where T : class => throw new NotSupportedException();
-        public Task ApplyFrameAsync(object frame) => throw new NotSupportedException();
+        public Task EnableKeyboardShortcutsAsync(string[] keys) => throw new NotSupportedException();
+        public Task ApplyFrameAsync(FramePayload frame) => throw new NotSupportedException();
         public Task<double[]?> GetMapCenterAsync() => throw new NotSupportedException();
         public Task SetRangeScaleHiddenAsync(bool hidden) => throw new NotSupportedException();
         public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => throw new NotSupportedException();
@@ -506,32 +506,6 @@ public class MapDisplaySettingsControllerTests
         await Assert.That(js.Calls.Count).IsEqualTo(10);
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
         await Assert.That(logger.Entries[0].Level).IsEqualTo(Microsoft.Extensions.Logging.LogLevel.Error);
-    }
-
-    [Test]
-    public async Task FailedControlsPush_ThroughTheProductionWrapper_IsRetried()
-    {
-        // MapControlsJs swallows most JS failures; this pins that a failed
-        // display-settings push still reaches the controller, so the next
-        // settings change sends the value again.
-        var jsRef = new RecordingJsRef();
-        var controls = new MapControlsJs(jsRef, new RecordingLogger<MapControlsJs>());
-        var settings = new FakeSettings();
-        var js = new RecordingMapJs();
-        var logger = new RecordingLogger<MapDisplaySettingsController>();
-        var sut = new MapDisplaySettingsController(settings, controls, js, js, logger);
-        await sut.PushAllAsync();
-        jsRef.Calls.Clear();
-
-        settings.OwnCogVectorMinutes = 5;
-        jsRef.ThrowJsExceptionNext = true;
-        await sut.PushChangedAsync();
-        jsRef.Calls.Clear();
-        settings.TideVisible = !settings.TideVisible;
-        await sut.PushChangedAsync();
-
-        await Assert.That(jsRef.Calls.Select(c => c.id)).Contains("setCogVectorMinutes");
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
     }
 
     [Test]

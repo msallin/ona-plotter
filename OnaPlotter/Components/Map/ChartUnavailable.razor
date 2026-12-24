@@ -1,0 +1,41 @@
+@inject NavigationManager Nav
+
+@*
+    The notice in the map area of the Map and History pages when the chart
+    engine cannot draw (IMapEngineHealth.Failed): what is wrong and what to
+    do about it. Nothing retries by itself; the rest of the page goes on.
+*@
+@if (!_closed)
+{
+    <div class="chart-unavailable" role="alert" data-ona-chart-unavailable>
+        <h2 class="chart-unavailable-title">Chart unavailable</h2>
+        <p>
+            @(HasDrawn
+                ? "The chart stopped and could not restart."
+                : "The chart could not start.")
+            Reload the page. If that does not help, update the browser or turn
+            on hardware acceleration in its settings: the chart needs WebGL2.
+        </p>
+        <p>Everything else, alarms included, keeps working.</p>
+        <div class="chart-unavailable-actions">
+            <button type="button" class="btn btn-primary" @onclick="Reload">Reload</button>
+            @if (Closable)
+            {
+                <button type="button" class="btn btn-secondary" @onclick="() => _closed = true">Close</button>
+            }
+        </div>
+    </div>
+}
+
+@code {
+    /// <summary>The chart drew before it failed.</summary>
+    [Parameter] public bool HasDrawn { get; set; }
+
+    /// <summary>Something useful is underneath (the Map page's relative
+    /// plot), so the helm can close the notice.</summary>
+    [Parameter] public bool Closable { get; set; }
+
+    private bool _closed;
+
+    private void Reload() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
+}

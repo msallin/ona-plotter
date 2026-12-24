@@ -349,7 +349,7 @@ public class ResourceUpdatePreservationTests
     /// <summary>What an edit of <paramref name="route"/> to these points
     /// writes.</summary>
     private static RouteChanges MovedTo(SignalkRoute route, double[][] coords, IReadOnlyList<RoutePointMeta?>? pointMeta = null) =>
-        new(coords, pointMeta, [route.Feature!.Geometry!.Coordinates.ToLeafletLineString()]);
+        new(coords, pointMeta, [route.Feature!.Geometry!.Coordinates.ToLineString()]);
 
     [Test]
     public async Task Route_Edit_KeepsFieldsItDoesNotWrite_ReplacesTheShape()
@@ -439,7 +439,7 @@ public class ResourceUpdatePreservationTests
         var api = new RouteApi(server.Http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
         var route = (await api.GetAllAsync()).Single();
 
-        await api.UpdateAsync(route, MovedTo(route, route.Feature!.Geometry!.Coordinates.ToLeafletLineString()));
+        await api.UpdateAsync(route, MovedTo(route, route.Feature!.Geometry!.Coordinates.ToLineString()));
 
         await Assert.That(server.Put.TryGetProperty("start", out _)).IsEqualTo(start);
         await Assert.That(server.Put.TryGetProperty("end", out _)).IsEqualTo(end);

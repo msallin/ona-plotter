@@ -3,8 +3,8 @@
 // (GlInteropParityTests pins both directions, names and arity), over the
 // one live renderer (glRenderer.js, held by glSession.js). C# imports the
 // module and calls connect() once per app, then createRenderer() per map,
-// which throws when the browser gives no fitting WebGL2 context so the
-// factory can fall back to Leaflet, and returns the renderer's handle.
+// which throws when the browser gives no fitting WebGL2 context (the page
+// then says so), and returns the renderer's handle.
 // Every call after takes that handle first: a call for a renderer that is
 // no longer the live one (unmounted, or replaced by another map's) does
 // nothing and returns the neutral value. So a map torn down after the next
@@ -21,7 +21,7 @@ const ASSEMBLY_EXPORTS_PATH = ['OnaPlotter', 'Engine', 'Interop', 'GlExports'];
 
 let net = null;
 const session = createSession();
-let makeRenderer = (allowSoftware) => createGlRenderer(browserEnv(), net, { allowSoftware });
+let makeRenderer = () => createGlRenderer(browserEnv(), net);
 
 /**
  * node:test's way in, not part of the C# surface (GlInteropParityTests
@@ -69,9 +69,9 @@ export async function connect(assemblyName) {
 }
 
 /** Makes a renderer (replacing a live one) and returns its handle. */
-export function createRenderer(allowSoftware) {
+export function createRenderer() {
     if (!net) throw new Error('gl: connect() first');
-    return session.create(() => makeRenderer(allowSoftware === true));
+    return session.create(() => makeRenderer());
 }
 
 /** Mounts renderer `id`; a handle that is no longer live does nothing. */

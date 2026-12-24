@@ -315,7 +315,7 @@ public class GlAisLayerTests
         await Assert.That((At(own, LineRecord.X1, LineRecord.Y1) - rig.ScreenOf(Lat - 0.004, Lon + 0.01)).Length).IsLessThan(0.01);
 
         // A new fix moves it.
-        object[] fixes =
+        FramePayload[] fixes =
         [
             OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests.Frame(lat: Lat - 0.006, lon: Lon + 0.0001),
             OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests.Frame(lat: Lat - 0.006, lon: Lon),

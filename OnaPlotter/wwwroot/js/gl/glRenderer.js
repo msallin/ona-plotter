@@ -25,9 +25,8 @@
 // lost the wake timer still runs for the one timer C# arms then, its
 // restore deadline: a context that does not come back is asked to restore
 // once, then C# reports the engine failed. A restore whose rebuild throws
-// reports RendererFailed. Either way the chart page falls back: the app
-// reloads into Leaflet (History says so, and the next boot of a saved
-// choice is Leaflet).
+// reports RendererFailed. Either way the page says that the chart is
+// unavailable; the rest of the app goes on.
 //
 // reinit() is a loss and a restore on purpose (the test API's
 // "reinit"): it loses the context through the extension and restores it
@@ -68,16 +67,10 @@ export const CONTEXT_ATTRIBUTES = Object.freeze({
     premultipliedAlpha: true,
     preserveDrawingBuffer: false,
     powerPreference: 'default',
-    // A software rasteriser (SwiftShader, llvmpipe) draws a moving chart
-    // at a few frames a second: the factory falls back to Leaflet
-    // instead. CI passes ?glSoftware=1 (allowSoftware) to test on one.
-    failIfMajorPerformanceCaveat: true,
+    // A software rasteriser (SwiftShader, llvmpipe) draws a moving chart at
+    // a few frames a second, which beats no chart.
+    failIfMajorPerformanceCaveat: false,
 });
-
-/** The context attributes, accepting a software context when asked. */
-export function contextAttributes(allowSoftware) {
-    return allowSoftware ? { ...CONTEXT_ATTRIBUTES, failIfMajorPerformanceCaveat: false } : CONTEXT_ATTRIBUTES;
-}
 
 /** The largest atlas side: 4096, or less where the GPU's textures are smaller. */
 export const ATLAS_MAX_SIZE = 4096;
@@ -109,13 +102,12 @@ export function packCssColor(normalized) {
  *        MutationObserver,
  *        devicePixelRatio(), userAgent, platform }
  * net: the C# exports (GlExports).
- * Throws when the browser gives no fitting WebGL2 context (none, a
- * software one without allowSoftware, or a depth buffer under
- * MIN_DEPTH_BITS): the factory falls back to Leaflet.
+ * Throws when the browser gives no fitting WebGL2 context (none, or one
+ * with a depth buffer under MIN_DEPTH_BITS).
  */
-export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
+export function createGlRenderer(env, net) {
     const canvas = env.document.createElement('canvas');
-    const gl = canvas.getContext('webgl2', contextAttributes(allowSoftware));
+    const gl = canvas.getContext('webgl2', CONTEXT_ATTRIBUTES);
     if (!gl) throw new Error('gl: WebGL2 is not available');
     // Taken now: a lost context answers getExtension with null, and the
     // restore needs this object.

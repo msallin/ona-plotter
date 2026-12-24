@@ -1,5 +1,5 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Engine;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Js;
 
@@ -141,18 +141,14 @@ public interface IMapControlsJs
     /// fixed at construction.</summary>
     Task RefreshPaletteAsync();
 
-    /// <summary>Wire keyboard shortcuts to the given .NET reference so
-    /// JS-side keydown handlers can call back into <c>OnKeyShortcut</c>.
-    /// Only <paramref name="keys"/> (lower-cased KeyboardEvent.key values)
-    /// are forwarded; everything else stays with the browser. Generic on
-    /// the call site's component type so this Services namespace doesn't
-    /// need to know about <c>Map</c>.</summary>
-    Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class;
+    /// <summary>Send <paramref name="keys"/> (lower-cased KeyboardEvent.key
+    /// values) to <see cref="IMapPageCallbacks.OnKeyShortcut"/>; every other
+    /// key but the arrows stays with the browser.</summary>
+    Task EnableKeyboardShortcutsAsync(string[] keys);
 
     /// <summary>Push a per-tick frame snapshot (position, track
-    /// segment, course line, current arrow, laylines). One bridge
-    /// crossing per tick instead of N individual interop calls.</summary>
-    Task ApplyFrameAsync(object frame);
+    /// segment, course line, current arrow, laylines).</summary>
+    Task ApplyFrameAsync(FramePayload frame);
 
     /// <summary>Returns the current map centre as <c>[lat, lon]</c>.
     /// Null when the JS side has torn down or when the JS map ref

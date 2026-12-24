@@ -47,11 +47,10 @@ public readonly record struct TrackSegment(WorldPoint Start, WorldPoint End, int
 /// </summary>
 public sealed class TrackRuns
 {
-    /// <summary>The cap the Leaflet trail uses (<c>MAX_TRACK_SEGMENTS</c>):
-    /// 1000 segments at the 5 s emit cadence
+    /// <summary>The cap of the own-ship trail: 1000 segments at the 5 s emit cadence
     /// (<see cref="MapFrameBuilder.TrackEmitIntervalMs"/>) is about 83
     /// minutes, the span of the C# track buffer.</summary>
-    public const int LeafletMaxSegments = 1000;
+    public const int SegmentCap = 1000;
 
     private readonly TrackSegment[] _ring;
     // Array index of the oldest live segment.

@@ -178,9 +178,7 @@ public sealed class AppSettingsService : IAppSettings
         _rememberSession,
         _rememberPassword,
         _storedUsername,
-        _storedPassword,
-        _mapEngine,
-        _mapEngineBootAttempts
+        _storedPassword
     ];
 
     private Task Persist<T>(Setting<T> setting) => Save(setting.Key, setting.Stored);
@@ -1573,42 +1571,6 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetStoredUsernameAsync(string value) => SetQuietAsync(_storedUsername, value ?? "");
 
     public Task SetStoredPasswordAsync(string value) => SetQuietAsync(_storedPassword, value ?? "");
-
-    // Stored as text ("gl"; no key, or "leaflet", is Leaflet); anything
-    // else is pinned to "leaflet" on load so a value from a newer build never
-    // strands the chart.
-    public OnaPlotter.Services.Js.MapEngineKind MapEngine => OnaPlotter.Services.Js.MapEngine.Parse(_mapEngine.Value);
-    private readonly Setting<string> _mapEngine = Setting.Text(
-        SettingKeys.MapEngine, OnaPlotter.Services.Js.MapEngine.ToStored(OnaPlotter.Services.Js.MapEngine.Fallback),
-        normalize: v => OnaPlotter.Services.Js.MapEngine.ToStored(OnaPlotter.Services.Js.MapEngine.Parse(v)));
-
-    public int MapEngineBootAttempts => _mapEngineBootAttempts.Value;
-    private readonly Setting<int> _mapEngineBootAttempts = Setting.Whole(
-        SettingKeys.MapEngineBootAttempts, 0, normalize: v => Math.Max(0, v));
-
-    public async Task SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind value)
-    {
-        await SetMapEngineQuietAsync(value);
-        OnSettingsChanged?.Invoke();
-    }
-
-    // Leaflet is the missing key: removing it works on a full storage too,
-    // so the way back to Leaflet always sticks.
-    public async Task SetMapEngineQuietAsync(OnaPlotter.Services.Js.MapEngineKind value)
-    {
-        _mapEngine.Assign(OnaPlotter.Services.Js.MapEngine.ToStored(value));
-        if (value == OnaPlotter.Services.Js.MapEngine.Fallback) await RemoveKey(_mapEngine.Key);
-        else await Persist(_mapEngine);
-    }
-
-    public async Task<bool> SetMapEngineBootAttemptsAsync(int value)
-    {
-        int stored = _mapEngineBootAttempts.Value;
-        _mapEngineBootAttempts.Assign(value);
-        if (await Save(_mapEngineBootAttempts.Key, _mapEngineBootAttempts.Stored)) return true;
-        _mapEngineBootAttempts.Assign(stored);
-        return false;
-    }
 
     /// <summary>Normalise a helm-supplied SignalK server URL into
     /// scheme + host + port (no path, no query, no fragment, host

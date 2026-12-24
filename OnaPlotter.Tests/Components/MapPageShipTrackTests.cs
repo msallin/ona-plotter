@@ -24,12 +24,11 @@ public class MapPageShipTrackTests
 
     /// <summary>A page over a server that records the boat all the time, by
     /// a clock that is <c>behind</c> the page's.</summary>
-    private sealed class Passage(string resolution, TimeSpan behind = default, MapEngineKind engine = MapEngineKind.Leaflet)
+    private sealed class Passage(string resolution, TimeSpan behind = default)
     {
         private static readonly DateTime Start = TestClock.FixedUtcNow.AddDays(-2);
 
-        public MapPageFixture Page { get; } = new(engine);
-        private IReadOnlyList<JSRuntimeInvocation> _calls = [];
+        public MapPageFixture Page { get; } = new();
         public bool HistoryFails { get; set; }
         /// <summary>Only the request for the fine end of a coarse track fails.</summary>
         public bool FineEndFails { get; set; }
@@ -61,7 +60,6 @@ public class MapPageShipTrackTests
             Page.Settings.ServerTrackResolution = resolution;
             Page.Settings.ServerTrackDuration = Span(resolution) < TimeSpan.FromMinutes(5) ? "1h" : "1d";
             Page.Track.Answer = History;
-            _calls = Page.RecordLeaflet();
             await Page.RenderAsync();
             await SendAsync($$"""{"name":"sk","version":"2.0.0","self":"vessels.self","timestamp":"{{Stamp}}"}""");
             return this;
@@ -82,7 +80,7 @@ public class MapPageShipTrackTests
         public async Task<object?[]> LastCallAsync(string function)
         {
             object?[] arguments = [];
-            await Page.Cut.InvokeAsync(() => arguments = [.. _calls.Last(c => c.Identifier == function).Arguments]);
+            await Page.Cut.InvokeAsync(() => arguments = [.. Page.Log.Last(c => c.Function == function).Arguments]);
             return arguments;
         }
 
@@ -97,7 +95,7 @@ public class MapPageShipTrackTests
                 Page.Time.Advance(Fix);
                 Sailed += Fix;
                 await SendPositionAsync();
-                if (engine == MapEngineKind.Gl) await Page.Cut.InvokeAsync(() => Page.Bridge.Settle());
+                await Page.Cut.InvokeAsync(() => Page.Bridge.Settle());
             }
         }
 
@@ -109,23 +107,10 @@ public class MapPageShipTrackTests
             List<double[]> trail = [];
             await Page.Cut.InvokeAsync(() =>
             {
-                if (engine == MapEngineKind.Gl)
-                {
-                    var track = (OwnTrackLayer)((GlOverlays)Page.Surfaces.Overlays).L.Track;
-                    server = track.ServerCoords ?? [];
-                    foreach (var s in track.Trail.Head.ToArray().Concat(track.Trail.Tail.ToArray()))
-                        trail.Add([Projection.ToLatLon(s.Start).Lat, Projection.ToLatLon(s.End).Lat]);
-                    return;
-                }
-                foreach (var call in _calls)
-                {
-                    if (call.Identifier == "setServerTrack") server = (double[][])call.Arguments[0]!;
-                    else if (call.Identifier == "clearServerTrack") server = [];
-                    else if (call.Identifier == "setColoredTrack")
-                        trail = [.. ((TrackPolylineRun[])call.Arguments[0]!).SelectMany(r => Lines([.. r.Coords.Select(c => c[0])]))];
-                    else if (call.Arguments.OfType<FramePayload>().FirstOrDefault() is { Track: { } segment })
-                        trail.Add([segment[3], segment[0]]);
-                }
+                var track = (OwnTrackLayer)((GlOverlays)Page.Engine.Overlays).L.Track;
+                server = track.ServerCoords ?? [];
+                foreach (var s in track.Trail.Head.ToArray().Concat(track.Trail.Tail.ToArray()))
+                    trail.Add([Projection.ToLatLon(s.Start).Lat, Projection.ToLatLon(s.End).Lat]);
             });
             double boat = LatitudeAt(ServerNow);
             return [.. Lines([.. server.Select(c => c[0])]).Concat(trail)
@@ -172,11 +157,9 @@ public class MapPageShipTrackTests
     }
 
     [Test]
-    [Arguments(MapEngineKind.Leaflet)]
-    [Arguments(MapEngineKind.Gl)]
-    public async Task Stays_One_Line_While_The_History_Fails_And_After(MapEngineKind engine)
+    public async Task Stays_One_Line_While_The_History_Fails_And_After()
     {
-        var passage = new Passage("15m", engine: engine);
+        var passage = new Passage("15m");
         await using var page = passage.Page;
         await passage.OpenAsync();
         await passage.SailAsync(TimeSpan.FromMinutes(14));
@@ -324,11 +307,9 @@ public class MapPageShipTrackTests
     }
 
     [Test]
-    [Arguments(MapEngineKind.Leaflet)]
-    [Arguments(MapEngineKind.Gl)]
-    public async Task Fit_Track_Shows_The_Way_Sailed_With_The_Page_Open_Not_The_Server_Tracks_Day(MapEngineKind engine)
+    public async Task Fit_Track_Shows_The_Way_Sailed_With_The_Page_Open_Not_The_Server_Tracks_Day()
     {
-        var passage = new Passage("5m", engine: engine);
+        var passage = new Passage("5m");
         await using var page = passage.Page;
         await passage.OpenAsync();
         await passage.SailAsync(TimeSpan.FromMinutes(30));
@@ -337,13 +318,9 @@ public class MapPageShipTrackTests
         await page.ClickAsync("Fit track (T)");
 
         double south = passage.LatitudeBefore(passage.Sailed - Fix), north = passage.LatitudeBefore(TimeSpan.Zero);
-        if (engine == MapEngineKind.Leaflet)
-        {
-            var box = (await passage.LastCallAsync("fitBounds")).Take(4).Select(v => Math.Round((double)v!, 6));
-            await Assert.That(box).IsEquivalentTo([Math.Round(south, 6), 8, Math.Round(north, 6), 8],
-                TUnit.Assertions.Enums.CollectionOrdering.Matching);
-            return;
-        }
+        var box = (await passage.LastCallAsync("FitBounds")).Take(4).Select(v => Math.Round((double)v!, 6));
+        await Assert.That(box).IsEquivalentTo([Math.Round(south, 6), 8, Math.Round(north, 6), 8],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await page.Cut.InvokeAsync(() => page.Bridge.Settle(200));
         var center = await page.Surfaces.Controls.GetMapCenterAsync();
         await Assert.That(center![0]).IsEqualTo((south + north) / 2).Within(1e-4);
@@ -360,6 +337,6 @@ public class MapPageShipTrackTests
 
         await page.ClickAsync("Fit track (T)");
 
-        await Assert.That(await passage.LastCallAsync("zoomToBoat")).IsEmpty();
+        await Assert.That(await passage.LastCallAsync("ZoomToBoat")).IsEmpty();
     }
 }

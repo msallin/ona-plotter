@@ -209,65 +209,6 @@ public class MapFrameBuilderTests
     }
 
     [Test]
-    public async Task FramePos_SerialisesTheKeysApplyFrameReads()
-    {
-        // Blazor's JS interop uses JsonSerializerDefaults.Web (camelCase).
-        // applyFrame reads these keys; a rename would leave the chart
-        // unrotated or the radar without a heading, silently.
-        var nav = NavAt(47.4, 8.5, sogMs: 2.0, cogRad: 1.5, headingRad: 3.14);
-        var pos = new MapFrameBuilder().Build(nav).Pos!.Value;
-        using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(pos,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
-        var root = json.RootElement;
-        await Assert.That(root.GetProperty("iconTrueRad").GetDouble()).IsEqualTo(3.14);
-        await Assert.That(root.GetProperty("cogTrueRad").GetDouble()).IsEqualTo(1.5);
-        await Assert.That(root.GetProperty("headingTrueRad").GetDouble()).IsEqualTo(3.14);
-        await Assert.That(root.GetProperty("sogMs").GetDouble()).IsEqualTo(2.0);
-        await Assert.That(root.GetProperty("readout").GetProperty("heading").GetString()).IsEqualTo("180°T");
-        await Assert.That(root.GetProperty("readout").GetProperty("cog").GetString()).IsEqualTo("86°T");
-    }
-
-    private static System.Text.Json.JsonElement Wire(FramePayload frame) =>
-        System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(frame,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web))).RootElement;
-
-    [Test]
-    public async Task FramePayload_WireKeys_ClearsAndStopping()
-    {
-        // applyFrame reads frame.clearCurrent, frame.clearLaylines and
-        // frame.course.stopping (Blazor interop serialises with the Web
-        // defaults): pin the keys so a rename can't silently leave a
-        // stale arrow or a wrong dim on the chart.
-        var b = new MapFrameBuilder { CourseStopping = true };
-        var nav = NavAt(47.4, 8.5);
-        nav.ApplyCourseNextPointPosition(47.6, 8.7);
-        var json = Wire(b.Build(nav));
-
-        await Assert.That(json.GetProperty("clearCurrent").GetBoolean()).IsTrue();
-        await Assert.That(json.GetProperty("clearLaylines").GetBoolean()).IsTrue();
-        await Assert.That(json.GetProperty("course").GetProperty("stopping").GetBoolean()).IsTrue();
-        await Assert.That(json.GetProperty("course").GetProperty("arrivalRadiusMeters").GetDouble()).IsEqualTo(0.0);
-    }
-
-    [Test]
-    public async Task FramePayload_WireOmitsFalseClears()
-    {
-        // A frame that draws the arrow and the laylines carries neither
-        // clear: false is the default JS reads for a missing key.
-        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1 };
-        var nav = NavAt(47.4, 8.5);
-        nav.Apply("environment.wind.directionTrue", 3.14);
-        nav.Apply("environment.current.setTrue", 1.57);
-        nav.Apply("environment.current.drift", 0.5);
-        var json = Wire(b.Build(nav));
-
-        await Assert.That(json.TryGetProperty("clearCurrent", out _)).IsFalse();
-        await Assert.That(json.TryGetProperty("clearLaylines", out _)).IsFalse();
-        await Assert.That(json.TryGetProperty("current", out _)).IsTrue();
-        await Assert.That(json.TryGetProperty("laylines", out _)).IsTrue();
-    }
-
-    [Test]
     public async Task FirstFix_Emits_Position_But_No_TrackSegment()
     {
         // Track segments need BOTH endpoints - the first tick after
@@ -619,19 +560,5 @@ public class MapFrameBuilderTests
         // Present without a fix too: a measurement needs no own position.
         await Assert.That(new MapFrameBuilder().Build(new NavigationData { PreferMagneticCourse = true }).BearingRef.Suffix)
             .IsEqualTo("T");
-    }
-
-    [Test]
-    public async Task BearingRef_SerialisesTheKeysApplyFrameReads()
-    {
-        var nav = NavAt(47.4, 8.5);
-        nav.PreferMagneticCourse = true;
-        nav.Apply("navigation.magneticVariation", Rad(12));
-        using var json = System.Text.Json.JsonDocument.Parse(System.Text.Json.JsonSerializer.Serialize(
-            new MapFrameBuilder().Build(nav),
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)));
-        var r = json.RootElement.GetProperty("bearingRef");
-        await Assert.That(r.GetProperty("suffix").GetString()).IsEqualTo("M");
-        await Assert.That(r.GetProperty("offsetDeg").GetDouble()).IsEqualTo(-12).Within(1e-9);
     }
 }

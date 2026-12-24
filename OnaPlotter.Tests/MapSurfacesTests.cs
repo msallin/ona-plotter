@@ -1,106 +1,59 @@
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
+using OnaPlotter.Tests.Engine;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the Map page teardown through <see cref="MapSurfaces"/> on
-/// Leaflet: <see cref="MapSurfaces.MarkDisposed"/> gates every surface
-/// first, then <see cref="MapSurfaces.DisposeAsync"/> issues the page's
-/// raw teardown calls in their fixed order and disposes the module, once.
+/// Pins the Map page teardown through <see cref="MapSurfaces"/>:
+/// <see cref="MapSurfaces.MarkDisposed"/> gates every surface first, then
+/// <see cref="MapSurfaces.DisposeAsync"/> releases the engine, once.
 /// </summary>
 public class MapSurfacesTests
 {
-    private const string TeardownSequence =
-        "clearActiveRoute,clearCourseLine,clearLaylines,clearCurrentArrow,clearWeatherOverlay,disableKeyboardShortcuts,dispose";
-
-    /// <summary>Records calls like <see cref="RecordingJsRef"/> and also
-    /// counts disposals.</summary>
-    private sealed class CountingJsRef : Microsoft.JSInterop.IJSObjectReference
+    private static async Task<(MapSurfaces Surfaces, FakeGlBridge Bridge, MapSurfacesHolder Holder)> StartAsync()
     {
-        public List<(string id, object?[] args)> Calls { get; } = [];
-        public int Disposals { get; private set; }
-
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
-        {
-            Calls.Add((identifier, args ?? []));
-            return ValueTask.FromResult<TValue>(default!);
-        }
-
-        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args)
-        {
-            Calls.Add((identifier, args ?? []));
-            return ValueTask.FromResult<TValue>(default!);
-        }
-
-        public ValueTask DisposeAsync() { Disposals++; return ValueTask.CompletedTask; }
-    }
-
-    private static (MapSurfaces Surfaces, CountingJsRef Module, MapSurfacesHolder Holder) Make()
-    {
-        var module = new CountingJsRef();
-        var state = new MapControlState();
-        var session = new LeafletMapEngineSession(module, new RecordingLogger<MapSurfacesTests>(),
-            new JsRadarOverlayHost(), new SwitchableRadarOverlayHost());
+        var bridge = new FakeGlBridge();
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<MapSurfacesTests>(),
+            new SwitchableRadarOverlayHost(), _ => { });
         var holder = new MapSurfacesHolder();
-        var surfaces = new MapSurfaces(session, state, holder.Withdraw);
+        var surfaces = new MapSurfaces(session, new MapControlState(), holder.Withdraw);
         holder.Publish(surfaces);
-        return (surfaces, module, holder);
+        await surfaces.InitAsync(TestMapInit.At(60.1, 24.9));
+        bridge.Settle();
+        return (surfaces, bridge, holder);
     }
 
     [Test]
-    public async Task DisposeAsync_Issues_The_Teardown_Calls_In_Order_Then_Disposes_The_Module()
-    {
-        var (surfaces, module, _) = Make();
-
-        await surfaces.DisposeAsync();
-
-        await Assert.That(string.Join(",", module.Calls.Select(c => c.id))).IsEqualTo(TeardownSequence);
-        await Assert.That(module.Calls.All(c => c.args.Length == 0)).IsTrue();
-        await Assert.That(module.Disposals).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task MarkDisposed_Gates_Every_Surface_But_Not_The_Teardown()
+    public async Task MarkDisposed_Gates_Every_Surface_And_The_Teardown_Still_Runs()
     {
         // The page's dispose order: gate first, stop timers (in-flight
         // calls land as no-ops), then tear down.
-        var (surfaces, module, _) = Make();
+        var (surfaces, bridge, _) = await StartAsync();
 
         surfaces.MarkDisposed();
+        int frames = bridge.FrameRequests;
+        int batches = bridge.Batches.Count;
         await surfaces.Controls.PanToAsync(1, 2);
-        await surfaces.Ais.SetHarborModeAsync(true);
-        await surfaces.Overlays.ClearWeatherOverlayAsync();
-        await surfaces.Resources.ClearRegionsAsync();
-        await surfaces.Route.ClearActiveRouteAsync();
+        await surfaces.Resources.AddWaypointMarkerAsync("w1", 60.1, 24.9, "Buoy", null, false, false);
         await surfaces.Anchor.ClearAnchorAsync();
-        await surfaces.MarinePoi.SetMarinePoisVisibleAsync(true);
-        await surfaces.Edit.StopPolygonEditAsync();
-        await Assert.That(module.Calls).IsEmpty();
+        await Assert.That(surfaces.Reinit()).IsFalse();
+        await Assert.That((bridge.FrameRequests, bridge.Batches.Count)).IsEqualTo((frames, batches));
+        await Assert.That(bridge.Log).DoesNotContain("unmount");
 
         await surfaces.DisposeAsync();
-        await Assert.That(string.Join(",", module.Calls.Select(c => c.id))).IsEqualTo(TeardownSequence);
+        await surfaces.DisposeAsync();
+        await Assert.That(bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
         await Assert.That(surfaces.IsDisposed).IsTrue();
-    }
-
-    [Test]
-    public async Task DisposeAsync_Twice_Tears_Down_Once()
-    {
-        var (surfaces, module, _) = Make();
-
-        await surfaces.DisposeAsync();
-        await surfaces.DisposeAsync();
-
-        await Assert.That(module.Calls.Count).IsEqualTo(7);
-        await Assert.That(module.Disposals).IsEqualTo(1);
     }
 
     [Test]
     public async Task MarkDisposed_Withdraws_From_The_Holder()
     {
-        var (surfaces, _, holder) = Make();
+        var (surfaces, _, holder) = await StartAsync();
 
         surfaces.MarkDisposed();
         surfaces.MarkDisposed();
@@ -109,23 +62,10 @@ public class MapSurfacesTests
     }
 
     [Test]
-    public async Task Teardown_Survives_A_Page_That_Is_Already_Gone()
-    {
-        var module = new RecordingJsRef { ThrowDisconnectedNext = true };
-        var state = new MapControlState();
-        var surfaces = new MapSurfaces(new LeafletMapEngineSession(module, new RecordingLogger<MapSurfacesTests>(),
-            new JsRadarOverlayHost(), new SwitchableRadarOverlayHost()), state);
-
-        await surfaces.DisposeAsync();
-
-        await Assert.That(module.Calls.Count).IsEqualTo(7);
-    }
-
-    [Test]
     public async Task Holder_Withdraw_Of_Other_Surfaces_Keeps_The_Current_One()
     {
-        var (current, _, holder) = Make();
-        var (other, _, _) = Make();
+        var (current, _, holder) = await StartAsync();
+        var (other, _, _) = await StartAsync();
 
         holder.Withdraw(other);
 
@@ -133,13 +73,8 @@ public class MapSurfacesTests
     }
 
     [Test]
-    public async Task Constructor_Rejects_Null_Parts()
-    {
+    public async Task Constructor_Rejects_A_Missing_Engine() =>
         await Assert.That(() => new MapSurfaces(null!, new MapControlState())).Throws<ArgumentNullException>();
-        await Assert.That(() => new LeafletMapEngineSession(null!, new RecordingLogger<MapSurfacesTests>(),
-            new JsRadarOverlayHost(), new SwitchableRadarOverlayHost()))
-            .Throws<ArgumentNullException>();
-    }
 
     [Test]
     public async Task Health_FirstFrame_Fires_Once()

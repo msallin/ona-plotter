@@ -1,5 +1,4 @@
 using System.Collections.Immutable;
-using System.Text.Json.Serialization;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
@@ -9,19 +8,15 @@ using OnaPlotter.Services.Settings;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// One marine POI as <c>marinePoiLayer.setMarinePois</c> renders it, and the
-/// GL chart's marine POI layer reads it: the category by its enum name on
-/// the wire (the JS switch branches on a stable identifier, not a number
-/// the enum might re-order), the OSM tags the popup lists.
+/// One marine POI as the chart draws it, with the OSM tags the popup lists.
 /// </summary>
 public sealed record MarinePoiPayload(
-    [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("category"), JsonConverter(typeof(JsonStringEnumConverter<MarinePoiCategory>))]
+    string Id,
     MarinePoiCategory Category,
-    [property: JsonPropertyName("lat")] double Lat,
-    [property: JsonPropertyName("lon")] double Lon,
-    [property: JsonPropertyName("name")] string? Name,
-    [property: JsonPropertyName("tags")] IReadOnlyDictionary<string, string> Tags);
+    double Lat,
+    double Lon,
+    string? Name,
+    IReadOnlyDictionary<string, string> Tags);
 
 /// <summary>
 /// Owns the OSM marine-POI overlay's runtime: the cache-first render
@@ -29,9 +24,9 @@ public sealed record MarinePoiPayload(
 /// per-category enable mask threaded from <see cref="IMarinePoiSettings"/>.
 ///
 /// <para><b>Lifecycle</b>. Instantiated by Map.razor in
-/// <c>OnAfterRenderAsync</c> once the JS module ref is up. Map.razor
+/// <c>OnAfterRenderAsync</c> once the chart's surfaces exist. Map.razor
 /// calls <see cref="OnBoundsChangedAsync"/> from its existing
-/// <c>OnMapBoundsChanged</c> JSInvokable and
+/// <c>OnMapBoundsChanged</c> and
 /// <see cref="OnSettingsChangedAsync"/> from the
 /// <see cref="IAppSettings.OnSettingsChanged"/> fan-out. <see cref="DisposeAsync"/>
 /// runs on page tear-down; <see cref="ResetAsync"/> when the chart engine
@@ -121,7 +116,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     // instance, so retaining it allocates nothing) and the master
     // visibility flag. A reset re-pushes exactly these. Null until the
     // first push of each.
-    private object[]? _drawnPois;
+    private MarinePoiPayload[]? _drawnPois;
     private bool? _drawnVisible;
 
     public MarinePoiController(
@@ -141,9 +136,8 @@ public sealed class MarinePoiController : IAsyncDisposable
     }
 
     /// <summary>
-    /// Master visible flag the JS layer carries. We always send the
-    /// cache snapshot to JS regardless; the JS layer's visibility
-    /// flag controls whether markers are added to the map.
+    /// Master visible flag of the layer. The cache snapshot is always
+    /// sent; the layer's flag decides whether it is drawn.
     /// <para>The overlay is on iff at least one category is enabled -
     /// helm hides the layer by unticking every category, no separate
     /// master toggle.</para>
@@ -154,8 +148,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// Map page reports a new viewport. Cache-render immediately,
     /// then schedule a fetch.
     /// <para>Skips when the bbox is degenerate (NaN / infinity / zero
-    /// area). Leaflet occasionally hands C# such a bbox during page
-    /// reload, before the map container has finished laying out;
+    /// area), as a container that isn't laid out yet would give;
     /// forwarding it would fire a useless Overpass call against a
     /// 0-area bbox and stamp the controller's viewport state with a
     /// non-renderable region. The next real moveend re-arms the
@@ -181,10 +174,9 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// <list type="bullet">
     ///   <item><description>NaN / infinity from a half-initialised
     ///     map.</description></item>
-    ///   <item><description>Out-of-range latitudes (Leaflet clamps to
-    ///     ±85.05 for Web Mercator but JS can still pass garbage).</description></item>
-    ///   <item><description>Zero-area bboxes from a pre-layout
-    ///     <c>getBounds()</c>.</description></item>
+    ///   <item><description>Out-of-range latitudes.</description></item>
+    ///   <item><description>Zero-area bboxes from before the map's
+    ///     layout.</description></item>
     /// </list>
     /// A viewport across the antimeridian is fine, also with
     /// <c>west &gt; east</c>.
@@ -247,7 +239,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     }
 
     /// <summary>
-    /// Once-on-init: push the persisted visibility flag so the JS
+    /// Once-on-init: push the persisted visibility flag so the
     /// layer's master gate is in sync from first paint, and seed the
     /// settings-change diff-cache so the first OnSettingsChanged tick
     /// after init doesn't false-trigger a re-render on a non-marine-POI
@@ -277,7 +269,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         return _js.SetMarinePoisVisibleAsync(visible);
     }
 
-    private Task PushPoisAsync(object[] pois)
+    private Task PushPoisAsync(MarinePoiPayload[] pois)
     {
         _drawnPois = pois;
         return _js.SetMarinePoisAsync(pois);
@@ -305,7 +297,7 @@ public sealed class MarinePoiController : IAsyncDisposable
             return;
         }
         var pois = await _cache.QueryAsync(_south, _west, _north, _east, enabled);
-        await PushPoisAsync(ProjectForJs(pois));
+        await PushPoisAsync(ToPayloads(pois));
     }
 
     /// <summary>
@@ -441,13 +433,9 @@ public sealed class MarinePoiController : IAsyncDisposable
         return b.ToImmutable();
     }
 
-    /// <summary>
-    /// The array the renderers take (<see cref="MarinePoiPayload"/> per
-    /// POI), as <c>object[]</c>: the interop surface's own type.
-    /// </summary>
-    private static object[] ProjectForJs(IReadOnlyList<MarinePoi> pois)
+    private static MarinePoiPayload[] ToPayloads(IReadOnlyList<MarinePoi> pois)
     {
-        var arr = new object[pois.Count];
+        var arr = new MarinePoiPayload[pois.Count];
         for (int i = 0; i < pois.Count; i++)
         {
             var p = pois[i];

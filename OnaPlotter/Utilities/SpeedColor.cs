@@ -4,9 +4,7 @@ namespace OnaPlotter.Utilities;
 /// Maps a speed-over-ground (m/s) into a CSS rgb(...) string for
 /// track-segment colouring. Track renderers group points by
 /// <see cref="SpeedBuckets.Bucket"/> and colour each run with
-/// <see cref="BucketPalette"/>, which the map receives once at
-/// <c>initMap</c>; the JS side only indexes the palette. Tests pin the
-/// exact rgb tuples at the boundary speeds (0 / 3 / 6 / 8+ knots).
+/// <see cref="PaletteFor"/>. Tests pin the exact rgb tuples at the boundary speeds (0 / 3 / 6 / 8+ knots).
 ///
 /// <para>Two-stage linear interpolation:
 /// <list type="bullet">

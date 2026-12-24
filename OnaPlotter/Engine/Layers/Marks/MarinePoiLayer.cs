@@ -10,24 +10,19 @@ namespace OnaPlotter.Engine.Layers.Marks;
 
 /// <summary>
 /// The OSM marine points of interest on the GL chart
-/// (<see cref="IMapMarinePoiJs"/>, behind <see cref="GlMarinePoi"/>), after
-/// <c>marinePoiLayer.js</c>: every <see cref="MarinePoiPayload"/> of
-/// <see cref="MarinePoiController"/>'s snapshots is a mark
-/// (<see cref="MarkSet{T}"/>) drawn with its category's symbol in its own
-/// box (<see cref="SizeOf"/>), centred on its position. Leaflet pins the
-/// smaller SVGs by their 28 px box's centre (a few px up and left of the
-/// POI) and takes clicks on that whole 28 px box; here the mouse takes the
-/// symbol's own box, and a finger the 44 px floor.
+/// (<see cref="IMapMarinePoiJs"/>, behind <see cref="GlMarinePoi"/>): every
+/// <see cref="MarinePoiPayload"/> of <see cref="MarinePoiController"/>'s
+/// snapshots is a mark (<see cref="MarkSet{T}"/>) drawn with its category's
+/// symbol in its own box (<see cref="SizeOf"/>), centred on its position.
+/// The mouse takes the symbol's own box, a finger the 44 px floor.
 /// <list type="bullet">
 /// <item><b>Names</b> are <see cref="LabelPriority.Poi"/>, the lowest: they
-/// take what room the rest leave. Leaflet shows them only in the
-/// popup.</item>
+/// take what room the rest leave.</item>
 /// <item><b>Order</b>: under the AtoNs and the AIS targets
 /// (<see cref="Order"/>).</item>
 /// </list>
-/// Hidden from the start, as on Leaflet (every category is opt-in); the page
-/// pushes whether any category is on. Entries of another type than
-/// <see cref="MarinePoiPayload"/> are skipped. Popups are the popup host's:
+/// Hidden from the start (every category is opt-in); the page pushes whether
+/// any category is on. Popups are the popup host's:
 /// <see cref="TryResolveHit"/> gives the payload a hit landed on, with its
 /// OSM id and tags.
 /// </summary>
@@ -37,7 +32,7 @@ public sealed class MarinePoiLayer : IMapMarinePoiJs, IDisposable
     /// their names in <see cref="SceneSlot.Labels"/>: under the AtoNs'.</summary>
     public const int Order = -20;
 
-    private readonly MarkSet<object> _set;
+    private readonly MarkSet<MarinePoiPayload> _set;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -46,14 +41,14 @@ public sealed class MarinePoiLayer : IMapMarinePoiJs, IDisposable
         Span<SpriteSpec> sprites = stackalloc SpriteSpec[MarinePoiCategory.PumpOut - MarinePoiCategory.Fuel + 1];
         for (var category = MarinePoiCategory.Fuel; category <= MarinePoiCategory.PumpOut; category++)
             sprites[category - MarinePoiCategory.Fuel] = new MarkLook(ShapeOf(category), SizeOf(category), false, "", false).Sprite;
-        _set = new MarkSet<object>(host, glyphs, Reader.Instance, sprites, Order, LabelPriority.Poi, visible: false);
+        _set = new MarkSet<MarinePoiPayload>(host, glyphs, Reader.Instance, sprites, Order, LabelPriority.Poi, visible: false);
     }
 
     /// <summary>The marks (tests).</summary>
-    internal MarkSet<object> Set => _set;
+    internal MarkSet<MarinePoiPayload> Set => _set;
 
     /// <summary>Draws the snapshot: the POIs it holds, as it holds them.</summary>
-    public Task SetMarinePoisAsync(object[] pois)
+    public Task SetMarinePoisAsync(MarinePoiPayload[] pois)
     {
         ArgumentNullException.ThrowIfNull(pois);
         _set.Replace(pois);
@@ -72,31 +67,14 @@ public sealed class MarinePoiLayer : IMapMarinePoiJs, IDisposable
     public void SetNamesShown(bool shown) => _set.SetNamesShown(shown);
 
     /// <summary>The POI a hit landed on; false for anything else.</summary>
-    public bool TryResolveHit(in HitResult hit, out MarinePoiPayload poi)
-    {
-        if (_set.TryResolve(hit, out object payload) && payload is MarinePoiPayload p)
-        {
-            poi = p;
-            return true;
-        }
-        poi = null!;
-        return false;
-    }
+    public bool TryResolveHit(in HitResult hit, out MarinePoiPayload poi) => _set.TryResolve(hit, out poi);
 
     /// <summary>The POI shown under a hit's key now, and where (the popup
     /// follows it); false once it left or while the POIs are hidden.</summary>
-    public bool TryGetShown(long key, out MarinePoiPayload poi, out WorldPoint world)
-    {
-        if (_set.TryGetShown(key, out object payload, out world) && payload is MarinePoiPayload p)
-        {
-            poi = p;
-            return true;
-        }
-        poi = null!;
-        return false;
-    }
+    public bool TryGetShown(long key, out MarinePoiPayload poi, out WorldPoint world) =>
+        _set.TryGetShown(key, out poi, out world);
 
-    /// <summary>A category's symbol (<c>buildMarinePoiSvg</c>'s branches).</summary>
+    /// <summary>A category's symbol.</summary>
     public static SpriteShape ShapeOf(MarinePoiCategory category) => category switch
     {
         MarinePoiCategory.Fuel => SpriteShape.PoiFuel,
@@ -111,7 +89,7 @@ public sealed class MarinePoiLayer : IMapMarinePoiJs, IDisposable
         _ => throw new ArgumentOutOfRangeException(nameof(category), category, "unknown marine POI category"),
     };
 
-    /// <summary>A category's box, CSS px: its SVG's own size.</summary>
+    /// <summary>A category's box, CSS px.</summary>
     public static float SizeOf(MarinePoiCategory category) => category switch
     {
         MarinePoiCategory.Fuel or MarinePoiCategory.Marina or MarinePoiCategory.Harbour => 28,
@@ -123,14 +101,14 @@ public sealed class MarinePoiLayer : IMapMarinePoiJs, IDisposable
     /// <summary>Takes the POIs off the engine. Idempotent.</summary>
     public void Dispose() => _set.Dispose();
 
-    private sealed class Reader : IMarkReader<object>
+    private sealed class Reader : IMarkReader<MarinePoiPayload>
     {
         public static readonly Reader Instance = new();
 
-        public bool TryRead(object item, out string id, out double lat, out double lon, out MarkLook look)
+        public bool TryRead(MarinePoiPayload p, out string id, out double lat, out double lon, out MarkLook look)
         {
             look = default;
-            if (item is not MarinePoiPayload p || string.IsNullOrEmpty(p.Id) || !double.IsFinite(p.Lat)
+            if (string.IsNullOrEmpty(p.Id) || !double.IsFinite(p.Lat)
                 || !double.IsFinite(p.Lon) || p.Category is < MarinePoiCategory.Fuel or > MarinePoiCategory.PumpOut)
             {
                 id = "";

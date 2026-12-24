@@ -1,4 +1,3 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -39,7 +38,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) => Task.CompletedTask;
     public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => Task.CompletedTask;
     public Task ClearSearchPinAsync() => Task.CompletedTask;
-    public Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class => Task.CompletedTask;
+    public Task EnableKeyboardShortcutsAsync(string[] keys) => Task.CompletedTask;
     public Task<double[]?> GetMapCenterAsync() => NoCenter;
     public Task SetRangeScaleHiddenAsync(bool hidden) => Task.CompletedTask;
 
@@ -47,7 +46,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task SetBigTypeAsync(bool enabled) => Task.CompletedTask;
 
     // Own ship.
-    public Task ApplyFrameAsync(object frame) => Task.CompletedTask;
+    public Task ApplyFrameAsync(FramePayload frame) => Task.CompletedTask;
     public Task ClearLaylinesAsync() => Task.CompletedTask;
     public Task SetShipLinesVisibleAsync(bool enabled) => Task.CompletedTask;
     public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Task.CompletedTask;
@@ -73,7 +72,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     // AtoN, marine POI.
     public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
     public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
-    public Task SetMarinePoisAsync(object[] pois) => Task.CompletedTask;
+    public Task SetMarinePoisAsync(MarinePoiPayload[] pois) => Task.CompletedTask;
     public Task SetMarinePoisVisibleAsync(bool visible) => Task.CompletedTask;
 
     // Charts, weather.

@@ -96,7 +96,6 @@ public sealed class SettingsPageTests
         s.AddSingleton<IKeyValueStore>(storage);
         s.AddSingleton<IAppSettings>(settings);
         s.AddSingleton<IServerSettings>(settings);
-        s.AddSingleton<IMapEngineSettings>(settings);
         s.AddSingleton<IToastService>(new FakeToastService());
         s.AddSingleton<IConfirmationService>(new FakeConfirmationService());
         s.AddSingleton<INotificationsApi>(NoopNotificationsApi.Instance);

@@ -170,8 +170,8 @@ public class ActiveRouteControllerTests
         public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => Task.CompletedTask;
         public Task ClearSearchPinAsync() => Task.CompletedTask;
         public Task RefreshPaletteAsync() => Task.CompletedTask;
-        public Task EnableKeyboardShortcutsAsync<T>(Microsoft.JSInterop.DotNetObjectReference<T> dotNetRef, string[] keys) where T : class => Task.CompletedTask;
-        public Task ApplyFrameAsync(object frame) => Task.CompletedTask;
+        public Task EnableKeyboardShortcutsAsync(string[] keys) => Task.CompletedTask;
+        public Task ApplyFrameAsync(FramePayload frame) => Task.CompletedTask;
         public Task<double[]?> GetMapCenterAsync() => Task.FromResult<double[]?>(null);
     }
 
@@ -1606,16 +1606,16 @@ public class ActiveRouteControllerTests
 
     // --- ResetAsync ------------------------------------------------------
 
-    private static (ActiveRouteController Sync, RecordingJsRef Js, FakeRouteApi Api,
+    private static (ActiveRouteController Sync, ChartCallRecorder Js, FakeRouteApi Api,
         System.Runtime.CompilerServices.StrongBox<bool> StopPending) NewRecordingSync()
     {
-        var js = new RecordingJsRef();
+        var js = new ChartCallRecorder();
         var api = new FakeRouteApi();
         // Stands in for StopNavigationFlow.StopInProgress.
         var stopPending = new System.Runtime.CompilerServices.StrongBox<bool>(false);
         var sync = new ActiveRouteController(
-            new MapRouteJs(js),
-            new MapControlsJs(js, new RecordingLogger<ActiveRouteControllerTests>()),
+            js.Surface<IMapRouteJs>(),
+            js.Surface<IMapControlsJs>(),
             api,
             isCourseStopping: () => stopPending.Value,
             time: new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)));
@@ -1636,17 +1636,17 @@ public class ActiveRouteControllerTests
         await sync.SetWaypointForecastAsync("/resources/routes/r1", false, [Leg(1, "14:20"), Leg(2, "15:40")]);
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.7, 11.4, pointIndex: 2), enabled, []);
         stopPending.Value = true;
-        string drawnRoute = js.Wire().Single(w => w.StartsWith("setActiveRoute["));
-        string drawnLabels = js.Wire().Single(w => w.StartsWith("setActiveRouteWaypointLabels["));
+        string drawnRoute = js.Calls.Single(c => c.Function == "SetActiveRoute").ToString();
+        string drawnLabels = js.Calls.Single(c => c.Function == "SetActiveRouteWaypointLabels").ToString();
 
-        var first = await js.WireOf(sync.ResetAsync);
-        var second = await js.WireOf(sync.ResetAsync);
+        var first = await js.CallsOf(sync.ResetAsync);
+        var second = await js.CallsOf(sync.ResetAsync);
 
         // The stopping dim rides on the redraw itself.
         string stoppingRoute = drawnRoute.Replace(",false]", ",true]", StringComparison.Ordinal);
         await Assert.That(stoppingRoute).IsNotEqualTo(drawnRoute);
         await Assert.That(first).IsEquivalentTo(
-            ["setRangeScaleHidden[true]", "removeRoute[\"r1\"]", stoppingRoute, drawnLabels],
+            ["SetRangeScaleHidden[true]", "RemoveRoute[\"r1\"]", stoppingRoute, drawnLabels],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(drawnRoute).Contains(",2,\"r1\",\"Test Route\",");
         await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -1867,7 +1867,7 @@ public class ActiveRouteControllerTests
     public async Task Reset_Without_A_Route_Only_Restores_The_Range_Chip()
     {
         var (sync, js, api, _) = NewRecordingSync();
-        await Assert.That(await js.WireOf(sync.ResetAsync)).IsEmpty();
+        await Assert.That(await js.CallsOf(sync.ResetAsync)).IsEmpty();
 
         // Activated while not shown in Layers, then deactivated: the overlay
         // is gone and the chip back. The reset must not remove the saved
@@ -1876,7 +1876,7 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
         await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
 
-        await Assert.That(await js.WireOf(sync.ResetAsync)).IsEquivalentTo(["setRangeScaleHidden[false]"]);
+        await Assert.That(await js.CallsOf(sync.ResetAsync)).IsEquivalentTo(["SetRangeScaleHidden[false]"]);
         // The page's rule for drawing the saved polyline agrees.
         await Assert.That(sync.ActiveRouteRegularSuppressed).IsNull();
         await Assert.That(sync.SuppressesSavedRoute("r1")).IsFalse();
@@ -1895,13 +1895,13 @@ public class ActiveRouteControllerTests
         var enabled = new HashSet<string> { "r1" };
         var activating = sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), enabled, []);
 
-        var wire = await js.WireOf(sync.ResetAsync);
+        var wire = await js.CallsOf(sync.ResetAsync);
         api.Gate.SetResult();
         await activating;
 
-        await Assert.That(wire).IsEquivalentTo(["setRangeScaleHidden[true]", "removeRoute[\"r1\"]"],
+        await Assert.That(wire).IsEquivalentTo(["SetRangeScaleHidden[true]", "RemoveRoute[\"r1\"]"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(js.Wire().Count(w => w.StartsWith("setActiveRoute["))).IsEqualTo(1);
+        await Assert.That(js.Count("SetActiveRoute")).IsEqualTo(1);
     }
 
     [Test]
@@ -1916,12 +1916,12 @@ public class ActiveRouteControllerTests
         noLeg.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
         await sync.SyncAsync(noLeg, new HashSet<string>(), []);
         await sync.SetWaypointForecastAsync("/resources/routes/r1", false, [Leg(1, "14:20")]);
-        await Assert.That(js.Wire().Count(w => w.StartsWith("setActiveRouteWaypointLabels["))).IsEqualTo(1);
+        await Assert.That(js.Count("SetActiveRouteWaypointLabels")).IsEqualTo(1);
 
         await sync.ResetAsync();
         js.Calls.Clear();
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
 
-        await Assert.That(js.Wire().Count(w => w.StartsWith("setActiveRouteWaypointLabels["))).IsEqualTo(1);
+        await Assert.That(js.Count("SetActiveRouteWaypointLabels")).IsEqualTo(1);
     }
 }

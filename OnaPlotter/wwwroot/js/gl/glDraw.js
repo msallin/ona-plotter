@@ -35,7 +35,7 @@
 // Depth precision. A slice holds 2^(DEPTH_BITS - 8) groups' worth of
 // steps: 256 coverage levels per group; the number of groups per depth
 // clear follows from the context's depth bits (at least 16, or the
-// renderer refuses the context and C# falls back to Leaflet).
+// renderer refuses the context and the page has no chart).
 //
 // Per frame nothing here creates an object, array, closure or string: the
 // uniforms are packed into Float32Arrays made once. That is by

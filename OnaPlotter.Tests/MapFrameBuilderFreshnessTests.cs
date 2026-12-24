@@ -203,26 +203,6 @@ public class MapFrameBuilderFreshnessTests
     }
 
     [Test]
-    public async Task StaleFlags_SerialiseAs_TheNamesApplyFrameReads()
-    {
-        var b = new Boat();
-        b.AllLive();
-        var options = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web);
-        // Live: the flags are omitted on the wire.
-        var live = System.Text.Json.JsonSerializer.Serialize(b.Builder.Build(b.Nav), options);
-        await Assert.That(live).DoesNotContain("positionStale");
-        await Assert.That(live).DoesNotContain("Stale\"");
-        // Stale fix: positionStale is on the wire, the rotation's C#-only
-        // flags never are.
-        b.Age(InstrumentFreshness.PositionStaleAfter);
-        var stale = System.Text.Json.JsonSerializer.Serialize(b.Builder.Build(b.Nav), options);
-        await Assert.That(stale).Contains("\"positionStale\":true");
-        await Assert.That(stale).Contains("\"clearCurrent\":true");
-        await Assert.That(stale).Contains("\"clearLaylines\":true");
-        await Assert.That(stale).DoesNotContain("headingStale");
-    }
-
-    [Test]
     public async Task Track_NeverBridgesAGpsOutage()
     {
         // Five minutes without a fix, then a fix 3 NM on: no straight

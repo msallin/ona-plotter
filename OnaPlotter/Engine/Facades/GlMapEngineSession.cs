@@ -32,18 +32,17 @@ namespace OnaPlotter.Engine.Facades;
 /// that labels only adds its source. <see cref="GlLabelStyle"/> keeps every
 /// label in the theme and type size of the page.</para>
 /// <para>Shares its life with the History map (<see cref="GlMapLifetime"/>):
-/// a start that throws raises <see cref="IMapEngineHealth.Failed"/> (the
-/// factory then reloads the page into Leaflet), a page that leaves before
-/// the engine had its chance takes its boot attempt back, and every call
-/// after <see cref="MarkDisposed"/> is a silent no-op.</para>
+/// a start without a renderer, or one that throws, raises
+/// <see cref="IMapEngineHealth.Failed"/>, and every call after that or after
+/// <see cref="MarkDisposed"/> is a silent no-op.</para>
 /// </summary>
 public sealed class GlMapEngineSession : IMapEngineSession
 {
-    /// <summary>The chart's zoom step: Leaflet's <c>zoomSnap</c> on this
-    /// map.</summary>
+    /// <summary>The chart's zoom step: gestures, buttons and fitting land on
+    /// half zoom levels.</summary>
     public const double ZoomStep = 0.5;
 
-    /// <summary>The camera's lowest zoom, Leaflet's default on this map.</summary>
+    /// <summary>The camera's lowest zoom: the whole world.</summary>
     public const double MinZoom = 0;
 
     private readonly GlMapLifetime _life;
@@ -56,34 +55,29 @@ public sealed class GlMapEngineSession : IMapEngineSession
     private readonly Func<GlMapLayerContext, GlMapLayers> _wire;
     private GlMapLayers? _wired;
 
-    /// <param name="bridge">This map's renderer, created with its context.</param>
+    /// <param name="bridge">This map's renderer, created with its context;
+    /// null when the browser could not load or create one.</param>
     /// <param name="logger">The Map page's logger.</param>
     /// <param name="radarHost">The app's radar host, pointed at this
     /// engine's by <see cref="AttachRadarHost"/>.</param>
     /// <param name="notify">Tells the helm of something the chart cannot
     /// show.</param>
-    /// <param name="onAbandoned">Called when the page leaves before the
-    /// engine had its chance to draw: the factory takes the boot attempt
-    /// back.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
-    /// <param name="time">The clock of <see cref="GlMapLifetime.SettleTime"/>;
-    /// the system's when null.</param>
-    public GlMapEngineSession(IGlBridge bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
-        Action<string> notify, Action? onAbandoned = null, double? gridPhaseMs = null, TimeProvider? time = null)
-        : this(bridge, logger, radarHost, Wire, notify, onAbandoned, gridPhaseMs, time)
+    public GlMapEngineSession(IGlBridge? bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
+        Action<string> notify, double? gridPhaseMs = null)
+        : this(bridge, logger, radarHost, Wire, notify, gridPhaseMs)
     {
     }
 
     /// <param name="wire">Builds the layers (tests stand in their own).</param>
-    internal GlMapEngineSession(IGlBridge bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
-        Func<GlMapLayerContext, GlMapLayers> wire, Action<string> notify, Action? onAbandoned = null,
-        double? gridPhaseMs = null, TimeProvider? time = null)
+    internal GlMapEngineSession(IGlBridge? bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
+        Func<GlMapLayerContext, GlMapLayers> wire, Action<string> notify, double? gridPhaseMs = null)
     {
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _wire = wire;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
-        _life = new GlMapLifetime(bridge, logger, "[map]", onAbandoned, gridPhaseMs, time: time);
+        _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs);
         _radar = new GlRadarHost();
         Controls = new GlControls(_layers);
         Ais = new GlAis(_layers);
@@ -95,7 +89,6 @@ public sealed class GlMapEngineSession : IMapEngineSession
         Edit = new GlEdit(_layers);
     }
 
-    public MapEngineKind Kind => MapEngineKind.Gl;
     public IMapControlsJs Controls { get; }
     public IMapAisJs Ais { get; }
     public IMapOverlaysJs Overlays { get; }
@@ -124,13 +117,12 @@ public sealed class GlMapEngineSession : IMapEngineSession
     /// <see cref="TileBudget.For"/> the page's slow-client flag, and asks for
     /// the first frame. A start that fails is logged and reported as
     /// <see cref="IMapEngineHealth.Failed"/>; it does not throw, so the page
-    /// stays up. The view, keyboard and context menu reach the page through
-    /// <see cref="MapInitRequest.Callbacks"/>, never through its <see cref="MapInitRequest.DotNetRef"/>.</summary>
+    /// stays up.</summary>
     /// <exception cref="InvalidOperationException">Initialised twice.</exception>
     public Task InitAsync(MapInitRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var host = _life.Start(request.ElementId, TileBudget.For(request.IsSlowClient), MinZoom, request.Options.MaxZoom,
+        var host = _life.Start(request.ElementId, TileBudget.For(request.IsSlowClient), MinZoom, request.MaxZoom,
             host =>
             {
                 host.Camera.ZoomStep = ZoomStep;
@@ -241,9 +233,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
         _life.MarkDisposed();
     }
 
-    /// <summary>Releases the engine and its renderer; the boot attempt is
-    /// taken back when the engine never had its chance to draw. Never
-    /// throws.</summary>
+    /// <summary>Releases the engine and its renderer. Never throws.</summary>
     public ValueTask TeardownAsync()
     {
         MarkDisposed();
@@ -268,15 +258,5 @@ public sealed class GlMapEngineSession : IMapEngineSession
             try { layer.Dispose(); }
             catch (Exception ex) { _life.Logged($"disposing {layer.GetType().Name}", ex); }
         }
-    }
-
-    /// <summary>Lets the renderer go without taking a boot attempt back:
-    /// the factory does that for a page that left during its import.</summary>
-    public ValueTask ReleaseAsync()
-    {
-        MarkDisposed();
-        DisposeLayers();
-        _life.Release();
-        return ValueTask.CompletedTask;
     }
 }

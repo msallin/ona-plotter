@@ -73,17 +73,12 @@ internal sealed class FakeWaypointApi : IWaypointApi
             : ApiResult<SignalkWaypoint>.Fail("not found", 404));
     /// <summary>The server's answer to a create.</summary>
     public Func<NewWaypoint, ResourceWriteResult<SignalkWaypoint>>? CreateHook { get; set; }
-    /// <summary>Runs before a create is answered.</summary>
-    public Func<Task>? BeforeCreate { get; set; }
-    public async Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default)
-    {
-        if (BeforeCreate is { } hook) await hook();
-        return CreateHook?.Invoke(waypoint) ?? ResourceWriteResult<SignalkWaypoint>.Stored(new SignalkWaypoint
+    public Task<ResourceWriteResult<SignalkWaypoint>> CreateAsync(NewWaypoint waypoint, CancellationToken ct = default)
+        => Task.FromResult(CreateHook?.Invoke(waypoint) ?? ResourceWriteResult<SignalkWaypoint>.Stored(new SignalkWaypoint
         {
             Id = waypoint.Id, Name = waypoint.Name, Description = waypoint.Description,
             Latitude = waypoint.Latitude, Longitude = waypoint.Longitude,
-        });
-    }
+        }));
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
     public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint waypoint, string? name, string? description,
@@ -137,13 +132,8 @@ internal sealed class FakeRegionApi : IRegionApi
         => Task.FromResult(Regions.Find(r => r.Id == id) is { } region
             ? ApiResult<SignalkRegion>.Ok(region)
             : ApiResult<SignalkRegion>.Fail("not found", 404));
-    /// <summary>Runs before a new circle is answered.</summary>
-    public Func<Task>? CircleHook { get; set; }
-    public async Task<ResourceWriteResult<SignalkRegion>> CreateCircleAsync(NewRegion region, double lat, double lon, double radiusMeters, CancellationToken ct = default)
-    {
-        if (CircleHook is { } hook) await hook();
-        return ResourceWriteResult<SignalkRegion>.Stored(new SignalkRegion { Id = region.Id, Name = region.Name });
-    }
+    public Task<ResourceWriteResult<SignalkRegion>> CreateCircleAsync(NewRegion region, double lat, double lon, double radiusMeters, CancellationToken ct = default)
+        => Task.FromResult(ResourceWriteResult<SignalkRegion>.Stored(new SignalkRegion { Id = region.Id, Name = region.Name }));
     /// <summary>The server's answer to a new polygon.</summary>
     public Func<NewRegion, ResourceWriteResult<SignalkRegion>>? CreateHook { get; set; }
     public Task<ResourceWriteResult<SignalkRegion>> CreatePolygonAsync(NewRegion region, double[][] vertices, CancellationToken ct = default)

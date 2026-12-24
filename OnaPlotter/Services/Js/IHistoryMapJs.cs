@@ -3,15 +3,13 @@ using OnaPlotter.Engine;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// What the History map reports to its page. Engine-neutral: the Leaflet
-/// map relays its JS callbacks here (<see cref="HistoryMapJs"/>), the GL
-/// map calls it from C#. Calls come after the event that caused them,
+/// What the History map reports to its page. Calls come after the event that caused them,
 /// never from inside a map call the page made.
 /// </summary>
 public interface IHistoryMapCallbacks
 {
     /// <summary>The viewport settled after a pan, zoom or programmatic
-    /// move (Leaflet's <c>moveend</c>), as south, west, north, east degrees.</summary>
+    /// move, as south, west, north, east degrees.</summary>
     void OnHistoryViewportChanged(double south, double west, double north, double east);
 
     /// <summary>The helm tapped or clicked a segment; the index is into
@@ -24,19 +22,15 @@ public interface IHistoryMapCallbacks
 /// layers, the trip segments, the boat and playback markers and the
 /// viewport read-back, plus the engine's health and context-loss hooks.
 /// The page that created it disposes it: that removes the map and
-/// releases its module, and every call after is a silent no-op.
+/// releases its renderer, and every call after is a silent no-op.
 /// </summary>
 public interface IHistoryMapJs : IAsyncDisposable
 {
-    /// <summary>The engine drawing this map.</summary>
-    MapEngineKind Kind { get; }
-
     /// <summary>Raises <see cref="IMapEngineHealth.FirstFrame"/> once the
     /// map has drawn after <see cref="InitAsync"/>.</summary>
     IMapEngineHealth Health { get; }
 
-    /// <summary>Forced context loss for tests; engines without a GPU
-    /// context return <see cref="NoGpuContextTestApi.Instance"/>.</summary>
+    /// <summary>Forced context loss, for tests.</summary>
     IMapTestApi TestApi { get; }
 
     /// <summary>Mount the map in <paramref name="elementId"/>.
@@ -53,11 +47,10 @@ public interface IHistoryMapJs : IAsyncDisposable
 
     Task SetBoatMarkerAsync(double lat, double lon, string color);
 
-    /// <summary><paramref name="leafletBounds"/> is
-    /// <c>[[south, west], [north, east]]</c>
-    /// (<see cref="HistoryMapJs.ToLeafletBounds"/>), null for unclipped.</summary>
+    /// <summary><paramref name="bounds"/> is <c>[west, south, east, north]</c>
+    /// as the charts API gives them, null for unclipped.</summary>
     Task AddChartLayerAsync(string id, string url, int minZoom, int maxZoom,
-        double opacity, double[][]? leafletBounds);
+        double opacity, double[]? bounds);
 
     Task RemoveChartLayerAsync(string id);
 
@@ -70,7 +63,6 @@ public interface IHistoryMapJs : IAsyncDisposable
     Task MovePlaybackMarkerAsync(double lat, double lon);
 
     /// <summary>Current viewport as <c>[south, west, north, east]</c>, or
-    /// null when the map is not ready, the page is tearing down, or the
-    /// read-back was malformed.</summary>
+    /// null when the map is not ready or the page is tearing down.</summary>
     Task<double[]?> GetViewportBoundsAsync();
 }

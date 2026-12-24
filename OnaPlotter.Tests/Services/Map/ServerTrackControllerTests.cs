@@ -493,20 +493,20 @@ public class ServerTrackControllerTests
         // Offline when the context is lost: a re-fetch would fail and clear
         // the track, so the reset re-pushes the same coordinates, with the
         // clip flag the helm set since.
-        var js = new RecordingJsRef();
+        var js = new ChartCallRecorder();
         var api = new FakeTrackApi();
-        var ctrl = new ServerTrackController(new MapOverlaysJs(js), api, _time, _ => { });
+        var ctrl = new ServerTrackController(js.Surface<IMapOverlaysJs>(), api, _time, _ => { });
         await ctrl.ToggleAsync(true);
-        var drawn = (double[][])js.Calls.Single(c => c.id == "setServerTrack").args[0]!;
+        var drawn = (double[][])js.Calls.Single(c => c.Function == "SetServerTrack").Arguments[0]!;
         await ctrl.SetWithinBoundsAsync(true);
         api.Result = null;
 
-        var first = await js.WireOf(ctrl.ResetAsync);
-        var second = await js.WireOf(ctrl.ResetAsync);
+        var first = await js.CallsOf(ctrl.ResetAsync);
+        var second = await js.CallsOf(ctrl.ResetAsync);
 
         await Assert.That(api.Calls.Count).IsEqualTo(1);
         await Assert.That(first).IsEquivalentTo(
-            [$"setServerTrack{System.Text.Json.JsonSerializer.Serialize(new object?[] { drawn, true })}"]);
+            [$"SetServerTrack{System.Text.Json.JsonSerializer.Serialize(new object?[] { drawn, true })}"]);
         await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -514,18 +514,18 @@ public class ServerTrackControllerTests
     public async Task Reset_Sends_Nothing_When_No_Track_Is_Drawn()
     {
         // Hidden, never shown, or shown with an empty / failed fetch.
-        var js = new RecordingJsRef();
+        var js = new ChartCallRecorder();
         var api = new FakeTrackApi();
-        var ctrl = new ServerTrackController(new MapOverlaysJs(js), api, _time, _ => { });
-        await Assert.That(await js.WireOf(ctrl.ResetAsync)).IsEmpty();
+        var ctrl = new ServerTrackController(js.Surface<IMapOverlaysJs>(), api, _time, _ => { });
+        await Assert.That(await js.CallsOf(ctrl.ResetAsync)).IsEmpty();
 
         await ctrl.ToggleAsync(true);
         await ctrl.ToggleAsync(false);
-        await Assert.That(await js.WireOf(ctrl.ResetAsync)).IsEmpty();
+        await Assert.That(await js.CallsOf(ctrl.ResetAsync)).IsEmpty();
 
         api.Result = [];
         await ctrl.ToggleAsync(true);
-        await Assert.That(await js.WireOf(ctrl.ResetAsync)).IsEmpty();
+        await Assert.That(await js.CallsOf(ctrl.ResetAsync)).IsEmpty();
     }
 
     [Test]

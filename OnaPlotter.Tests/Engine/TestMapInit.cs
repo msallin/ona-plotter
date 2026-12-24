@@ -9,7 +9,7 @@ internal static class TestMapInit
 {
     public static MapInitRequest At(double lat, double lon, int zoom = 14, bool slowClient = false, int maxZoom = 23,
         IMapPageCallbacks? callbacks = null, IEditSessionState? edits = null, IMapPopupHost? popups = null) =>
-        new("mapDiv", lat, lon, zoom, new object(), slowClient, new MapInitOptions(maxZoom, ["#000"]),
+        new("mapDiv", lat, lon, zoom, slowClient, maxZoom,
             callbacks ?? new FakeMapPageCallbacks(), edits ?? new FakeEditSession(), popups ?? new FakePopupHost());
 }
 

@@ -107,9 +107,9 @@ describe('stateDeclarations', () => {
 describe('Release bundle and separately loaded modules', () => {
     it('share only modules without state of their own', async () => {
         const separate = moduleImportsInCSharp().filter(m => !ENTRIES.includes(m));
-        assert.ok(separate.includes('hudLayout.js') && separate.includes('historyMapLayer.js'),
+        assert.ok(separate.includes('hudLayout.js') && separate.includes('gl/glPopup.js'),
             `C# module imports not found: ${separate.join(', ')}`);
-        // Every Release bundle (the chart's and Engine A's) against them.
+        // Every Release bundle against them.
         const bundled = await graphOf(ENTRIES);
         const loose = await graphOf(separate);
         const shared = [...bundled].filter(m => loose.has(m)).sort();

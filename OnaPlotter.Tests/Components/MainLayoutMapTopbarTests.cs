@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Layout;
 using OnaPlotter.Components.Shared;
+using OnaPlotter.Engine.Interop;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -19,6 +20,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Signalk;
 using OnaPlotter.Services.State;
+using OnaPlotter.Tests.Engine;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -66,16 +68,16 @@ public class MainLayoutMapTopbarTests
         public required BunitContext Ctx { get; init; }
         public required FakeSettings Settings { get; init; }
         public required IRenderedComponent<MainLayout> Cut { get; init; }
-        /// <summary>The map module. Its surfaces are published only for a
-        /// rig made with a map; otherwise nothing may reach it.</summary>
-        public required RecordingJsRef Map { get; init; }
+        /// <summary>The calls to the map. Its surfaces are published only for
+        /// a rig made with a map; otherwise nothing may reach it.</summary>
+        public required ChartCallRecorder Map { get; init; }
         public required BunitJSModuleInterop Theme { get; init; }
         public required SignalkClient Signalk { get; init; }
         public required ServerNotificationStore Notifications { get; init; }
         public required FakeCourseApi Course { get; init; }
 
-        public IEnumerable<string> MapCalls(string id)
-            => Map.Calls.Where(c => c.id == id).Select(c => c.id);
+        public IEnumerable<string> MapCalls(string function)
+            => Map.Calls.Where(c => c.Function == function).Select(c => c.Function);
 
         public int ThemeCalls(string id) => Theme.Invocations[id].Count;
 
@@ -111,6 +113,7 @@ public class MainLayoutMapTopbarTests
         // As in the app, where the alarms hear of a notification first.
         notifications.OnPathChanged += _ => alarms.Evaluate(signalk.Data, []);
         var holder = new MapSurfacesHolder();
+        var map = new ChartCallRecorder();
 
         ctx.Services.AddSingleton(signalk);
         ctx.Services.AddSingleton<IAppSettings>(settings);
@@ -130,9 +133,11 @@ public class MainLayoutMapTopbarTests
         var nav = ctx.Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("map");
 
-        var mapJs = new ImportRecordingJsRuntime();
-        var factory = new MapEngineFactory(mapJs, settings, toasts, NullLogger<MapEngineFactory>.Instance, nav,
-            new JsRadarOverlayHost(), new SwitchableRadarOverlayHost(), holder);
+        var factory = new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance, nav,
+            new SwitchableRadarOverlayHost(), holder, loadGl: _ => Task.FromResult<IGlBridge>(new FakeGlBridge()))
+        {
+            Decorate = engine => new RecordingMapSession(engine, map),
+        };
         var surfaces = await factory.CreateAsync(NullLogger.Instance);
         if (withMap) factory.Publish(surfaces);
 
@@ -140,7 +145,7 @@ public class MainLayoutMapTopbarTests
         return new Rig
         {
             Ctx = ctx, Settings = settings, Cut = cut,
-            Map = mapJs.Modules[LeafletMapEngineSession.ModulePath], Theme = themeModule,
+            Map = map, Theme = themeModule,
             Signalk = signalk, Notifications = notifications, Course = course,
         };
     }
@@ -225,7 +230,7 @@ public class MainLayoutMapTopbarTests
         await RaiseSettingsChangedAsync(rig);
         await RaiseSettingsChangedAsync(rig);
 
-        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+        await Assert.That(rig.MapCalls("RefreshPalette").Count()).IsEqualTo(1);
         // First render, then this one change: once each per pair.
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(2);
         await Assert.That(rig.ThemeCalls("setNightMode")).IsEqualTo(2);
@@ -239,7 +244,7 @@ public class MainLayoutMapTopbarTests
         rig.Settings.NightMode = true;
         await RaiseSettingsChangedAsync(rig);
 
-        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+        await Assert.That(rig.MapCalls("RefreshPalette").Count()).IsEqualTo(1);
     }
 
     [Test]
@@ -254,7 +259,7 @@ public class MainLayoutMapTopbarTests
         rig.Settings.NightMode = true;
         await RaiseSettingsChangedAsync(rig);
 
-        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+        await Assert.That(rig.MapCalls("RefreshPalette").Count()).IsEqualTo(1);
     }
 
     [Test]
@@ -266,7 +271,7 @@ public class MainLayoutMapTopbarTests
         rig.Settings.KeepScreenAwake = !rig.Settings.KeepScreenAwake;
         await RaiseSettingsChangedAsync(rig);
 
-        await Assert.That(rig.MapCalls("refreshPalette")).IsEmpty();
+        await Assert.That(rig.MapCalls("RefreshPalette")).IsEmpty();
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(1);
         await Assert.That(rig.ThemeCalls("setNightMode")).IsEqualTo(1);
     }
@@ -292,11 +297,11 @@ public class MainLayoutMapTopbarTests
 
         await FlipOsSchemeAsync(rig, true);
         await FlipOsSchemeAsync(rig, true);
-        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(1);
+        await Assert.That(rig.MapCalls("RefreshPalette").Count()).IsEqualTo(1);
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(2);
 
         await FlipOsSchemeAsync(rig, false);
-        await Assert.That(rig.MapCalls("refreshPalette").Count()).IsEqualTo(2);
+        await Assert.That(rig.MapCalls("RefreshPalette").Count()).IsEqualTo(2);
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(3);
         await Assert.That(rig.Theme.Invocations["setTheme"][^1].Arguments[0]).IsEqualTo("system");
     }
@@ -308,7 +313,7 @@ public class MainLayoutMapTopbarTests
 
         await FlipOsSchemeAsync(rig, true);
 
-        await Assert.That(rig.MapCalls("refreshPalette")).IsEmpty();
+        await Assert.That(rig.MapCalls("RefreshPalette")).IsEmpty();
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(1);
     }
 
@@ -336,7 +341,7 @@ public class MainLayoutMapTopbarTests
 
         await FlipOsSchemeAsync(rig, true);
 
-        await Assert.That(rig.MapCalls("refreshPalette")).IsEmpty();
+        await Assert.That(rig.MapCalls("RefreshPalette")).IsEmpty();
         await Assert.That(rig.ThemeCalls("observeSystemScheme")).IsEqualTo(1);
     }
 
@@ -348,10 +353,9 @@ public class MainLayoutMapTopbarTests
         await rig.Cut.Find("button[aria-label='Zoom in']").ClickAsync(new());
         await rig.Cut.Find("button[aria-label='Zoom out']").ClickAsync(new());
 
-        var zooms = rig.Map.Calls.Where(c => c.id is "zoomIn" or "zoomOut").ToList();
-        await Assert.That(zooms.Select(c => c.id)).IsEquivalentTo(["zoomIn", "zoomOut"],
+        var zooms = rig.Map.Calls.Where(c => c.Function == "ZoomByLevels").Select(c => c.ToString());
+        await Assert.That(zooms).IsEquivalentTo(["ZoomByLevels[true,1]", "ZoomByLevels[false,1]"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(zooms.All(c => (double)c.args[0]! == 1)).IsTrue();
     }
 
     [Test]
@@ -375,10 +379,10 @@ public class MainLayoutMapTopbarTests
             .InvokeAsync(new PlaceResult("Hanko", "Hanko, Finland", 59.82, 22.97, "photon")));
         await rig.Cut.InvokeAsync(() => search.Instance.Parameters.Get(x => x.OnCleared).InvokeAsync());
 
-        var fly = rig.Map.Calls.Single(c => c.id == "flyToSearchResult");
-        await Assert.That(fly.args).IsEquivalentTo(new object?[] { 59.82, 22.97, null },
+        var fly = rig.Map.Calls.Single(c => c.Function == "FlyToSearchResult");
+        await Assert.That(fly.Arguments).IsEquivalentTo(new object?[] { 59.82, 22.97, null },
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(rig.MapCalls("clearSearchPin").Count()).IsEqualTo(1);
+        await Assert.That(rig.MapCalls("ClearSearchPin").Count()).IsEqualTo(1);
     }
 
     [Test]

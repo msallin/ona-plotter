@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json.Serialization;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -7,10 +6,9 @@ namespace OnaPlotter.Utilities;
 /// <summary>
 /// Pure-function helpers used by the History page to turn
 /// <see cref="TrackPoint"/>+<see cref="TrackSegment"/> pairs into the
-/// per-segment payload <c>historyMapLayer.js::renderSegments</c> draws:
-/// coordinate slice, render style, colour and pre-formatted hover tooltip.
-/// Every styling decision lives here; the JS side only maps the payload
-/// onto Leaflet layers.
+/// per-segment payload the History map draws: coordinate slice, render
+/// style, colour and pre-formatted hover tooltip. Every styling decision
+/// lives here; the map only draws the payload.
 /// </summary>
 public static class HistorySegmentRender
 {
@@ -24,7 +22,7 @@ public static class HistorySegmentRender
     public const string StyleStationaryDot = "stationaryDot";
 
     // Colours are CSS colours or "var(--token, fallback)" theme references
-    // that historyMapLayer.js resolves against the live :root properties,
+    // that the map resolves against the live :root properties,
     // so a theme flip recolours the track on the next render.
 
     /// <summary>First trip colour: the live-track token, so a one-trip
@@ -46,25 +44,25 @@ public static class HistorySegmentRender
         "#60a5fa", "#f87171", "#22d3ee", "#fb923c",
     ];
 
-    /// <summary>Per-segment payload for <c>historyMapLayer.js</c>.
+    /// <summary>One segment as the History map draws it.
     /// <para><c>Index</c> is the segment's position in the full segments
     /// array, reported back on a map click so the trip-detail panel opens
     /// the right segment even when one-point segments were dropped from
     /// the payload.</para>
     /// <para><c>Coords</c> is <c>[[lat, lon], ...]</c>. <c>Tooltip</c> is
-    /// rendered by Leaflet as HTML, so the formatter only emits plain text
-    /// plus <c>&lt;br&gt;</c> / <c>&lt;b&gt;</c>.</para>
+    /// rendered as HTML, so the formatter only emits plain text plus
+    /// <c>&lt;br&gt;</c> / <c>&lt;b&gt;</c>.</para>
     /// <para><c>Depths</c> is the parallel per-point depth array (m, null
     /// element when a point had no depth sample) used for the "Depth here"
-    /// hover line; null for a segment with no depth at all so the JS skips
-    /// the per-point lookup.</para></summary>
+    /// hover line; null for a segment with no depth at all, so the hover
+    /// skips the per-point lookup.</para></summary>
     public sealed record SegmentPayload(
-        [property: JsonPropertyName("index")] int Index,
-        [property: JsonPropertyName("coords")] double[][] Coords,
-        [property: JsonPropertyName("style")] string Style,
-        [property: JsonPropertyName("color")] string Color,
-        [property: JsonPropertyName("tooltip")] string Tooltip,
-        [property: JsonPropertyName("depths")] double?[]? Depths);
+        int Index,
+        double[][] Coords,
+        string Style,
+        string Color,
+        string Tooltip,
+        double?[]? Depths);
 
     /// <summary>Slice each segment's points out of the chronological
     /// <paramref name="points"/> array and pair them with style, colour
@@ -126,7 +124,7 @@ public static class HistorySegmentRender
         return output;
     }
 
-    /// <summary>Format a segment's stats for the Leaflet hover
+    /// <summary>Format a segment's stats for the hover
     /// tooltip. Stationary segments lead with the dwell duration;
     /// moving segments lead with distance because that's what the
     /// helm wants to see first for a passage segment. SOG / TWS

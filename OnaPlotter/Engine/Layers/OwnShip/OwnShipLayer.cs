@@ -205,14 +205,14 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     // --- IOwnShipLayer -----------------------------------------------------------------------
 
-    public Task ApplyFrameAsync(object frame)
+    public Task ApplyFrameAsync(FramePayload frame)
     {
-        if (_disposed || frame is not FramePayload payload) return Task.CompletedTask;
-        bool fix = Step(PosStep, payload) && payload.Pos is not null;
-        Step(TrackStep, payload);
-        if (fix || payload.Course is null) Step(CourseStep, payload);
-        Step(CurrentStep, payload);
-        Step(LaylinesStep, payload);
+        if (_disposed) return Task.CompletedTask;
+        bool fix = Step(PosStep, frame) && frame.Pos is not null;
+        Step(TrackStep, frame);
+        if (fix || frame.Course is null) Step(CourseStep, frame);
+        Step(CurrentStep, frame);
+        Step(LaylinesStep, frame);
         _host.RequestFrame();
         return Task.CompletedTask;
     }

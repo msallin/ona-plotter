@@ -54,7 +54,7 @@ public class RouteEditTests
         public RouteEdit Open()
         {
             var route = Store.GetRoute(Id)!;
-            return new(route, route.Feature!.Geometry!.Coordinates.ToLeafletLineString());
+            return new(route, route.Feature!.Geometry!.Coordinates.ToLineString());
         }
 
         public async Task<ResourceWriteResult<SignalkRoute>> Save(RouteEdit edit, string name, double[][] coords)
@@ -125,7 +125,7 @@ public class RouteEditTests
 
         await Assert.That(r.Error!).Contains("another client changed its waypoints");
         await Assert.That(boat.Writes).IsEqualTo(0);
-        await Assert.That(boat.Store.GetRoute(Id)!.Feature!.Geometry!.Coordinates.ToLeafletLineString().Length).IsEqualTo(3);
+        await Assert.That(boat.Store.GetRoute(Id)!.Feature!.Geometry!.Coordinates.ToLineString().Length).IsEqualTo(3);
     }
 
     [Test]

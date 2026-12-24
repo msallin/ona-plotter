@@ -10,9 +10,10 @@ namespace OnaPlotter.Engine.Facades;
 /// the engine has reported the event (<see cref="IMapEngineHealth"/>), or at once when the browser
 /// has no such extension, or after <paramref name="eventTimeout"/>
 /// (<see cref="DefaultEventTimeout"/>) on <paramref name="time"/> (the
-/// system clock when null) if the browser never answers.
+/// system clock when null) if the browser never answers. Without a renderer
+/// (<paramref name="bridge"/> null) there is nothing to lose: both do nothing.
 /// </summary>
-public sealed class GlTestApi(IGlBridge bridge, IMapEngineHealth health, TimeSpan? eventTimeout = null, TimeProvider? time = null)
+public sealed class GlTestApi(IGlBridge? bridge, IMapEngineHealth health, TimeSpan? eventTimeout = null, TimeProvider? time = null)
     : IMapTestApi
 {
     /// <summary>Longest wait for the browser's context event.</summary>
@@ -34,7 +35,7 @@ public sealed class GlTestApi(IGlBridge bridge, IMapEngineHealth health, TimeSpa
         health.Failed += OnEvent;
         try
         {
-            if (!act(bridge)) return;
+            if (bridge is null || !act(bridge)) return;
             using var timeout = new CancellationTokenSource(_timeout, time ?? TimeProvider.System);
             using var _ = timeout.Token.Register(() => done.TrySetResult());
             await done.Task;

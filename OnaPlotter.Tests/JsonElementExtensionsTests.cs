@@ -61,12 +61,12 @@ public class JsonElementExtensionsTests
     }
 
     [Test]
-    public async Task ToLeafletLineString_ConvertsLonLatToLatLon()
+    public async Task ToLineString_ConvertsLonLatToLatLon()
     {
         // GeoJSON [[lon, lat], ...] -> Leaflet [[lat, lon], ...]
         var json = "[[8.5,47.4],[9.0,48.0]]";
         using var doc = JsonDocument.Parse(json);
-        var coords = doc.RootElement.ToLeafletLineString();
+        var coords = doc.RootElement.ToLineString();
 
         await Assert.That(coords.Length).IsEqualTo(2);
         await Assert.That(coords[0][0]).IsEqualTo(47.4);
@@ -76,17 +76,17 @@ public class JsonElementExtensionsTests
     }
 
     [Test]
-    public async Task ToLeafletLineString_EmptyForMalformed()
+    public async Task ToLineString_EmptyForMalformed()
     {
         using var doc = JsonDocument.Parse("{}");
-        var coords = doc.RootElement.ToLeafletLineString();
+        var coords = doc.RootElement.ToLineString();
         await Assert.That(coords.Length).IsEqualTo(0);
     }
 
     [Test]
-    public async Task ReadableLineStringIndices_MatchesWhatToLeafletLineStringKeeps()
+    public async Task ReadableLineStringIndices_MatchesWhatToLineStringKeeps()
     {
-        // Same skip rule as ToLeafletLineString: null member, string
+        // Same skip rule as ToLineString: null member, string
         // member, a one-number position and one past a pole are left out.
         var json = """[[8.5,47.4],[9.0,null],["x",1],[1],[48.0,120.0],[48.0,-90.1],[9.1,48.1,2.0],[9.1,-90]]""";
         using var doc = JsonDocument.Parse(json);
@@ -94,7 +94,7 @@ public class JsonElementExtensionsTests
         var indices = doc.RootElement.ReadableLineStringIndices();
 
         await Assert.That(string.Join(",", indices)).IsEqualTo("0,6,7");
-        await Assert.That(doc.RootElement.ToLeafletLineString().Length).IsEqualTo(indices.Length);
+        await Assert.That(doc.RootElement.ToLineString().Length).IsEqualTo(indices.Length);
     }
 
     [Test]

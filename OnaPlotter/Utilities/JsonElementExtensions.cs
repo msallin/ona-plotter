@@ -41,7 +41,7 @@ public static class JsonElementExtensions
     /// Parses a GeoJSON LineString 'coordinates' array ([[lon,lat], ...])
     /// and returns Leaflet-ordered [lat, lon] pairs.
     /// </summary>
-    public static double[][] ToLeafletLineString(this JsonElement coordinates)
+    public static double[][] ToLineString(this JsonElement coordinates)
     {
         if (coordinates.ValueKind != JsonValueKind.Array) return [];
         var result = new List<double[]>(coordinates.GetArrayLength());
@@ -55,7 +55,7 @@ public static class JsonElementExtensions
 
     /// <summary>
     /// Indices into a GeoJSON LineString 'coordinates' array of the
-    /// positions <see cref="ToLeafletLineString"/> keeps, in order. Lets
+    /// positions <see cref="ToLineString"/> keeps, in order. Lets
     /// per-point data stored parallel to the raw array (a route's
     /// coordinatesMeta) be lined up with the parsed points.
     /// <code>

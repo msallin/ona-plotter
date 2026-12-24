@@ -1,25 +1,31 @@
 using System.Reflection;
+using OnaPlotter.Engine.Facades;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Radar;
+using OnaPlotter.Tests.Engine;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pins the write-through of the map's global state into
-/// <see cref="MapControlState"/> by the engine-neutral recorders
+/// <see cref="MapControlState"/> by the recorders around the chart's surfaces
 /// (<see cref="StateRecordingControls"/>, <see cref="StateRecordingAis"/>):
-/// every state setter assigns its value (the last one wins), even when the JS
-/// call is lost or the wrapper is already disposed, and calls that do not
-/// set state leave it alone.
+/// every state setter assigns its value (the last one wins), even before the
+/// chart started or after it is gone, and calls that do not set state leave
+/// it alone.
 /// </summary>
 public class MapControlStateTests
 {
-    private static (StateRecordingControls Controls, StateRecordingAis Ais, MapControlState State, RecordingJsRef Js) Make()
+    private static (StateRecordingControls Controls, StateRecordingAis Ais, MapControlState State, GlMapEngineSession Engine) Make()
     {
-        var js = new RecordingJsRef();
+        var engine = new GlMapEngineSession(new FakeGlBridge(), new RecordingLogger<MapControlStateTests>(),
+            new SwitchableRadarOverlayHost(), _ => { });
         var state = new MapControlState();
-        return (new StateRecordingControls(new MapControlsJs(js, new RecordingLogger<MapControlStateTests>()), state),
-            new StateRecordingAis(new MapAisJs(js), state), state, js);
+        return (new StateRecordingControls(engine.Controls, state),
+            new StateRecordingAis(engine.Ais, state), state, engine);
     }
 
     private static readonly PropertyInfo[] Members = typeof(MapControlState).GetProperties();
@@ -74,19 +80,12 @@ public class MapControlStateTests
     }
 
     [Test]
-    public async Task Recorded_Even_When_The_JS_Call_Is_Lost_Or_The_Wrapper_Disposed()
+    public async Task Recorded_Even_When_The_Chart_Has_Not_Started_Or_Is_Gone()
     {
-        var js = new RecordingJsRef();
-        var state = new MapControlState();
-        var innerControls = new MapControlsJs(js, new RecordingLogger<MapControlStateTests>());
-        var innerAis = new MapAisJs(js);
-        var controls = new StateRecordingControls(innerControls, state);
-        var ais = new StateRecordingAis(innerAis, state);
+        var (controls, ais, state, engine) = Make();
 
-        js.ThrowDisconnectedNext = true;
         await controls.SetFollowAsync(true);
-        innerControls.MarkDisposed();
-        innerAis.MarkDisposed();
+        engine.MarkDisposed();
         await controls.SetNightModeAsync(true);
         await ais.SetHarborModeAsync(true);
 
@@ -101,7 +100,7 @@ public class MapControlStateTests
         var (controls, ais, state, _) = Make();
 
         await controls.PanToAsync(60, 25);
-        await controls.ApplyFrameAsync(new object());
+        await controls.ApplyFrameAsync(new MapFrameBuilder().Build(new NavigationData()));
         await controls.ZoomByStepAsync(true);
         await controls.RefreshPaletteAsync();
         await controls.SetBigTypeAsync(true);

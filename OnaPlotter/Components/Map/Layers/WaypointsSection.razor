@@ -27,8 +27,7 @@
            accidentally strip isMob/isActive/mobAlarmId or kill the
            persistent-history pin during an active rescue. Pruning a
            MOB entry is intentionally a Resources-page operation
-           (manage-history surface). The C# JSInvokables + handlers
-           also refuse on wp.IsMob as defense-in-depth. *@
+           (manage-history surface). The handlers also refuse on wp.IsMob as defense-in-depth. *@
         @if (!wp.IsMob)
         {
             <button class="map-btn route-action-btn"

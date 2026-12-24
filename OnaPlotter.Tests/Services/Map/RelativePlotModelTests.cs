@@ -707,10 +707,10 @@ public class RelativePlotModelTests
 
     // --- AIS age -----------------------------------------------------------------------------
 
-    private static AisLayerController NewAisLayer(AisStore store, RecordingJsRef js, TimeProvider time)
+    private static AisLayerController NewAisLayer(AisStore store, ChartCallRecorder js, TimeProvider time)
     {
         var tracker = new MooredVesselTracker();
-        return new AisLayerController(new MapAisJs(js), store, tracker,
+        return new AisLayerController(js.Surface<IMapAisJs>(), store, tracker,
             new CpaThreatEvaluator(tracker), new FakeSettings(), FakeCollisionAlertSource.None,
             new ServerNotificationStore(), FakeSnoozeLedger.None, time);
     }
@@ -732,8 +732,8 @@ public class RelativePlotModelTests
         var store = new AisStore();
         var (lat, lon) = At(0, 300);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", lat, lon);
-        var js = new RecordingJsRef();
-        js.Returns["updateAisTargets"] = true;
+        var js = new ChartCallRecorder();
+        js.Answers["UpdateAisTargets"] = () => Task.FromResult(true);
         var ais = NewAisLayer(store, js, time);
         var m = NewModel();
 
@@ -892,8 +892,8 @@ public class RelativePlotModelTests
         }
         var (sartLat, sartLon) = At(33, 700);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:970000001", sartLat, sartLon, mmsi: "970000001");
-        var js = new RecordingJsRef();
-        js.Returns["updateAisTargets"] = true;
+        var js = new ChartCallRecorder();
+        js.Answers["UpdateAisTargets"] = () => Task.FromResult(true);
         var ais = NewAisLayer(store, js, time);
         var nav = new NavigationData();
         nav.ApplyPosition(OwnLat, OwnLon);

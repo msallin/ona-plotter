@@ -15,8 +15,8 @@ namespace OnaPlotter.Tests.Engine;
 /// chart page's GL map mounts its canvas at the page's view with the
 /// client's tile budget and draws a first frame; every surface reaches the
 /// feature layers;
-/// the radar host opens nothing and says why; and teardown, abandon and a
-/// start that fails follow the History map's rules
+/// the radar host follows the engine; and teardown and a start that fails
+/// (or has no renderer) follow the History map's rules
 /// (<see cref="GlMapLifetime"/>).
 /// </summary>
 public class GlMapEngineSessionTests
@@ -28,7 +28,7 @@ public class GlMapEngineSessionTests
         public Rig(FakeGlBridge? bridge = null, bool init = true, bool slowClient = false)
         {
             Bridge = bridge ?? new FakeGlBridge();
-            Session = new GlMapEngineSession(Bridge, Log, Radar, _ => { }, () => Abandoned++, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, Radar, _ => { }, gridPhaseMs: 0);
             if (!init) return;
             Session.InitAsync(Request(slowClient)).GetAwaiter().GetResult();
         }
@@ -37,7 +37,6 @@ public class GlMapEngineSessionTests
         public RecordingLogger<GlMapEngineSessionTests> Log { get; } = new();
         public SwitchableRadarOverlayHost Radar { get; } = new();
         public GlMapEngineSession Session { get; }
-        public int Abandoned { get; private set; }
         public GlEngineHost Host => Session.Host!;
     }
 
@@ -60,7 +59,6 @@ public class GlMapEngineSessionTests
         var center = Projection.ToLatLon(rig.Host.Camera.Center);
         await Assert.That(center.Lat).IsEqualTo(Lat).Within(1e-9);
         await Assert.That(center.Lon).IsEqualTo(Lon).Within(1e-9);
-        await Assert.That(rig.Session.Kind).IsEqualTo(MapEngineKind.Gl);
         // The chart page's zoom buttons are the topbar's: the map draws none.
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.ZoomButtons).IsNull();
@@ -451,6 +449,22 @@ public class GlMapEngineSessionTests
     }
 
     [Test]
+    public async Task Without_A_Renderer_The_Start_Reports_Failed_And_The_Surfaces_Stay_Silent()
+    {
+        // The renderer did not load; its loader has logged why.
+        var log = new RecordingLogger<GlMapEngineSessionTests>();
+        var session = new GlMapEngineSession(null, log, new SwitchableRadarOverlayHost(), _ => { });
+
+        await session.InitAsync(Request());
+        foreach (var (_, call) in EverySurfaceCall(session)) await call();
+        await session.TeardownAsync();
+
+        await Assert.That(session.Health.HasFailed).IsTrue();
+        await Assert.That(session.Health.HasDrawnFirstFrame).IsFalse();
+        await Assert.That(log.Entries).IsEmpty();
+    }
+
+    [Test]
     public async Task An_Engine_That_Cannot_Be_Built_Reports_Failed_And_Releases_The_Renderer()
     {
         // The host itself throws (a zoom range below the minimum): inside
@@ -464,7 +478,6 @@ public class GlMapEngineSessionTests
         await Assert.That(rig.Bridge.Log).IsEquivalentTo(new[] { "unmount" });
         await rig.Session.TeardownAsync();
         await Assert.That(rig.Bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
-        await Assert.That(rig.Abandoned).IsEqualTo(0);
     }
 
     private sealed class OwnedLayer : IDisposable
@@ -596,10 +609,10 @@ public class GlMapEngineSessionTests
         await Assert.That(rig.Bridge.ContextRestores).IsEqualTo(1);
     }
 
-    // --- Teardown and abandon ----------------------------------------------------------------
+    // --- Teardown ----------------------------------------------------------------------------
 
     [Test]
-    public async Task Teardown_Unmounts_Once_And_Keeps_A_Drawn_Boot_Counted()
+    public async Task Teardown_Unmounts_Once()
     {
         var rig = new Rig();
         rig.Bridge.Frame();
@@ -611,45 +624,15 @@ public class GlMapEngineSessionTests
         await Assert.That(rig.Bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
         await Assert.That(rig.Bridge.Log).Contains("disconnect");
         await Assert.That(rig.Bridge.WakeDelayMs).IsNull();
-        await Assert.That(rig.Abandoned).IsEqualTo(0);
     }
 
     [Test]
-    public async Task Teardown_Before_Init_Takes_The_Attempt_Back_And_Lets_The_Renderer_Go()
+    public async Task Teardown_Before_Init_Lets_The_Renderer_Go()
     {
         var rig = new Rig(init: false);
 
         await rig.Session.TeardownAsync();
 
-        await Assert.That(rig.Abandoned).IsEqualTo(1);
-        await Assert.That(rig.Bridge.Log).IsEquivalentTo(new[] { "unmount" });
-    }
-
-    [Test]
-    public async Task A_Map_Never_Shown_Is_Abandoned_And_One_Shown_That_Never_Drew_Is_Not()
-    {
-        var hidden = new Rig(new FakeGlBridge { Width = 0, Height = 0 });
-        hidden.Bridge.Settle();
-        await hidden.Session.TeardownAsync();
-        await Assert.That(hidden.Abandoned).IsEqualTo(1);
-
-        var broken = new Rig(new FakeGlBridge { ThrowOnDraw = true });
-        await Assert.That(() => broken.Bridge.Frame()).Throws<InvalidOperationException>();
-        await broken.Session.TeardownAsync();
-        await Assert.That(broken.Abandoned).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Release_Lets_The_Renderer_Go_Without_Taking_An_Attempt_Back()
-    {
-        // The factory takes the attempt back itself for a page that left
-        // during its import.
-        var rig = new Rig(init: false);
-
-        await rig.Session.ReleaseAsync();
-        await rig.Session.TeardownAsync();
-
-        await Assert.That(rig.Abandoned).IsEqualTo(0);
         await Assert.That(rig.Bridge.Log).IsEquivalentTo(new[] { "unmount" });
     }
 
@@ -661,7 +644,6 @@ public class GlMapEngineSessionTests
         await rig.Session.TeardownAsync();
 
         await Assert.That(rig.Session.Health.HasFailed).IsTrue();
-        await Assert.That(rig.Abandoned).IsEqualTo(0);
         await Assert.That(rig.Log.Entries.Single(e => e.Level == LogLevel.Error).Message).Contains("[map] the GL map failed to start");
         await Assert.That(rig.Bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
     }

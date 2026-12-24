@@ -9,8 +9,8 @@ namespace OnaPlotter.Components.Pages;
 
 /// <summary>
 /// The page half of the engine reset protocol (contract §9.1, the Map
-/// page's reset): the relative-plot fallback while the chart engine has no
-/// GPU context, the re-push of everything this page put on the chart when
+/// page's reset): the relative-plot fallback while the chart engine cannot
+/// draw, the re-push of everything this page put on the chart when
 /// the context comes back, and a deferred reinit on a tile stall.
 /// <see cref="MapEngineReset"/> owns the order and the deferral,
 /// <see cref="MapPageResetSteps"/> what each step re-pushes; the page
@@ -35,20 +35,20 @@ public partial class Map : IMapResetPage
     private OnaPlotter.Components.Map.RelativePlotFallback? _fallback;
 
     /// <summary>The one model the fallback draws; built every tick while
-    /// the context is lost.</summary>
+    /// the fallback shows.</summary>
     private RelativePlotModel RelativePlot => _relativePlot ??= new RelativePlotModel(RelativePlotLogger);
 
-    /// <summary>True while the chart engine has no GPU context: the
-    /// fallback shows and <c>.map-container</c> carries
+    /// <summary>True while the chart engine has no GPU context, and for good
+    /// once it failed: the fallback shows and <c>.map-container</c> carries
     /// <c>chart-engine-lost</c>.</summary>
-    private bool ChartEngineLost => _engineReset is { ContextLost: true };
+    private bool ChartEngineLost => _engineReset is { ContextLost: true } || _mapReady.HasFailed;
 
     /// <summary>An edit the helm has in progress: a route or polygon edit, a
     /// measurement and, when <paramref name="anchorMove"/> counts too, an
-    /// anchor move. A reinit waits for all of them. The GL context menu
+    /// anchor move. A reinit waits for all of them. The chart's context menu
     /// (<see cref="MapInitRequest.Edits"/>) stays shut only for the edits
-    /// that own the chart's presses, as on the Leaflet chart: the anchor's
-    /// handle captures its own drag.</summary>
+    /// that own the chart's presses: the anchor's handle captures its own
+    /// drag.</summary>
     private sealed class PageEdits(Map page, bool anchorMove) : IEditSessionState
     {
         public bool IsActive => page.routeEditMode || page.polygonEditMode || page.measureActive
@@ -65,6 +65,9 @@ public partial class Map : IMapResetPage
         _engineHealth.ContextLost += HandleEngineContextLost;
         _engineHealth.ContextRestored += HandleEngineContextRestored;
         _engineHealth.TilesStalled += HandleEngineTilesStalled;
+        _engineHealth.Failed += HandleEngineFailed;
+        // It may have failed to start before this.
+        if (_engineHealth.HasFailed) HandleEngineFailed();
     }
 
     private void DetachEngineReset()
@@ -74,6 +77,7 @@ public partial class Map : IMapResetPage
             health.ContextLost -= HandleEngineContextLost;
             health.ContextRestored -= HandleEngineContextRestored;
             health.TilesStalled -= HandleEngineTilesStalled;
+            health.Failed -= HandleEngineFailed;
         }
         _engineHealth = null;
         _engineReset?.Dispose();
@@ -84,6 +88,16 @@ public partial class Map : IMapResetPage
         if (_engineReset is not { } reset || _disposing) return Task.CompletedTask;
         reset.OnContextLost();
         // The picture at once, from the last frame.
+        UpdateRelativePlot(_lastRotation ?? default, _lastCourse);
+        StateHasChanged();
+        return Task.CompletedTask;
+    });
+
+    /// <summary>The engine draws nothing any more: the fallback stays, with
+    /// the notice over it (<c>ChartUnavailable</c>).</summary>
+    private void HandleEngineFailed() => _ = RunOnPageAsync(() =>
+    {
+        if (_disposing) return Task.CompletedTask;
         UpdateRelativePlot(_lastRotation ?? default, _lastCourse);
         StateHasChanged();
         return Task.CompletedTask;
@@ -124,22 +138,21 @@ public partial class Map : IMapResetPage
     }
 
     /// <summary>Per data tick, after the chart's own pushes: the fallback's
-    /// picture while the context is lost (only the fallback re-renders), and
+    /// picture while it shows (only the fallback re-renders), and
     /// a deferred reinit once the edit that held it ended. A failure here is
     /// logged once per streak and never reaches the tick.</summary>
     private void TickEngineReset(FrameRotation rotation, FrameCourseLine? course)
     {
         _lastCourse = course;
-        if (_engineReset is not { } reset) return;
+        if (_engineReset is null) return;
         try
         {
-            if (reset.ContextLost)
+            if (ChartEngineLost)
             {
                 UpdateRelativePlot(rotation, course);
                 if (_fallback is not null) _ = _fallback.RefreshAsync();
             }
             PollDeferredReinit();
-            PollHeldFallback();
             _plotFailure.Recover();
         }
         catch (Exception ex)
@@ -155,54 +168,6 @@ public partial class Map : IMapResetPage
     private void PollDeferredReinit()
     {
         if (_engineReset?.PollDeferred() is { } outcome) ReportReinit(outcome);
-    }
-
-    private EngineFallbackHold? _fallbackHold;
-
-    /// <summary>What a reload would lose or cut off.</summary>
-    private bool HoldsReload => HasInputOpen || HasWriteUnderWay;
-
-    /// <summary>The helm has something open that is not stored. A
-    /// measurement is drawn again in a moment, so it does not count.</summary>
-    private bool HasInputOpen => ShapeEditing || _pinDraft is not null || regionDialogVisible || AnchorPanelOpen
-        || Confirmations.IsPending;
-
-    /// <summary>A request whose answer the helm has yet to hear, or an edit's
-    /// draft on its way out, which would be offered again.</summary>
-    private bool HasWriteUnderWay => RouteSaves.InFlight || RegionSaves.InFlight || PinSaves.InFlight
-        || _routeEditsEnding > 0 || _anchor.IsBusy || AnchorDrop.RequestInFlight || _anchor.IsRaising || _mobOpInFlight;
-
-    /// <summary>A drop, a raise or a stop was sent and the stream has yet to show
-    /// it: the warning when it never does would be lost. On a live link
-    /// these waits end within seconds. Null without one: they last, and the
-    /// chart must not.</summary>
-    private bool? AwaitsConfirmation => SignalkClient.IsConnected
-        ? AnchorDrop.Pending || _anchor.IsRaiseUnsettled || StopFlow.StopInProgress
-        : null;
-
-    /// <summary>The engine failed: <paramref name="reload"/> replaces it by
-    /// Leaflet, once nothing on the page holds it.</summary>
-    private void FallBackWhenPageAllows(Action reload)
-    {
-        _fallbackHold ??= new EngineFallbackHold(() => HoldsReload, Toasts, () => AwaitsConfirmation, Time);
-        _fallbackHold.Set(reload);
-        PollHeldFallback();
-    }
-
-    private void PollHeldFallback()
-    {
-        if (_fallbackHold?.Release() is not { } reload) return;
-        _ = RunOnPageAsync(async () =>
-        {
-            // First the render that takes the edit's NavigationLock away:
-            // until then the browser asks before it reloads.
-            StateHasChanged();
-            await Task.Yield();
-            if (_disposing) return;
-            // The helm may have opened something meanwhile: that holds it too.
-            _fallbackHold!.Set(reload);
-            _fallbackHold.Release()?.Invoke();
-        });
     }
 
     private void UpdateRelativePlot(FrameRotation rotation, FrameCourseLine? course)
