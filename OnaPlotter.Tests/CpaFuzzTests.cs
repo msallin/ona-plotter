@@ -61,49 +61,24 @@ public class CpaFuzzTests
     }
 
     [Test]
-    public async Task Compute_NaNInputs_AlwaysReturnNull()
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)]
+    [Arguments(double.NegativeInfinity)]
+    public async Task Compute_ANonFiniteInput_IsNull(double bad)
     {
-        // NaN propagation through Math.Sin / Cos / Sqrt would yield a
-        // NaN CpaNm that compares false against any threshold and
-        // silently disables the alarm. The IsFinite guards in Compute
-        // exist precisely to short-circuit before that happens.
+        // A NaN CPA compares false against every threshold and would switch
+        // the alarm off without a word.
         var rng = new Random(Seed ^ 1);
-        for (int i = 0; i < 500; i++)
+        for (int i = 0; i < 400; i++)
         {
-            // Pick one position to be NaN.
-            int pick = rng.Next(8);
             double[] args = [
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
                 rng.NextDouble() * Math.PI * 2.0, rng.NextDouble() * MaxSogMs,
                 rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
                 rng.NextDouble() * Math.PI * 2.0, rng.NextDouble() * MaxSogMs,
             ];
-            args[pick] = double.NaN;
-            var r = Cpa.Compute(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
-            await Assert.That(r).IsNull();
-        }
-    }
-
-    [Test]
-    public async Task Compute_InfiniteInputs_AlwaysReturnNull()
-    {
-        // Symmetric guard against Infinity inputs (an unbounded SOG
-        // coming from a buggy AIS-decoder bridge, or a cog of +Inf
-        // from a divide-by-zero somewhere upstream).
-        var rng = new Random(Seed ^ 2);
-        for (int i = 0; i < 500; i++)
-        {
-            int pick = rng.Next(8);
-            double sign = rng.Next(2) == 0 ? -1.0 : 1.0;
-            double[] args = [
-                rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, rng.NextDouble() * MaxSogMs,
-                rng.NextDouble() * 60.0 - 30.0, rng.NextDouble() * 60.0 - 30.0,
-                rng.NextDouble() * Math.PI * 2.0, rng.NextDouble() * MaxSogMs,
-            ];
-            args[pick] = sign * double.PositiveInfinity;
-            var r = Cpa.Compute(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7]);
-            await Assert.That(r).IsNull();
+            args[i % args.Length] = bad;
+            await Assert.That(Cpa.Compute(args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7])).IsNull();
         }
     }
 

@@ -68,10 +68,17 @@ public class CollisionAlertSourceTests
     // --- coverage from a report ---------------------------------------
 
     [Test]
-    public async Task FreshReport_NothingRaised_Covers()
+    [Arguments("nothing raised")]
+    [Arguments("evaluating")] // the plugin's heartbeat says that it runs
+    [Arguments("unrelated")] // an alarm on a path that is not a collision of a boat
+    public async Task FreshReport_Covers(string besides)
     {
         var r = new Rig();
+        if (besides == "evaluating") r.Status(true, r.Now);
         var v = r.Target(reportedAt: r.Now);
+        if (besides == "unrelated")
+            r.Store.Apply("notifications.security.collision.urn_mrn_imo_mmsi_1", "alarm", "m");
+
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
     }
 
@@ -169,13 +176,25 @@ public class CollisionAlertSourceTests
     }
 
     [Test]
-    public async Task PluginAlarmsSwitchedOffHere_NeverCovers()
+    [Arguments("rule off")] // nothing would show for a covered boat
+    [Arguments("setting off")]
+    [Arguments("disconnected")]
+    [Arguments("not evaluating")]
+    public async Task WithoutTheServersAlerts_NeverCovers(string reason)
     {
-        // Nothing would show for a covered boat.
         var r = new Rig();
         var v = r.Target(reportedAt: r.Now);
         r.Store.Apply(PluginPath, "alarm", "m");
-        r.Settings.DisabledAlarmRulesSet.Add("CPA SERVER");
+        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
+
+        switch (reason)
+        {
+            case "rule off": r.Settings.DisabledAlarmRulesSet.Add("CPA SERVER"); break;
+            case "setting off": r.Settings.UseServerCollisionAlerts = false; break;
+            case "disconnected": r.Client.Disconnect(); break;
+            default: r.Status(false, r.Now); break;
+        }
+
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
     }
 
@@ -218,15 +237,6 @@ public class CollisionAlertSourceTests
         r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
             status: new NotificationStatus(false, true, true, true, true));
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
-    }
-
-    [Test]
-    public async Task UnrelatedNotifications_DoNotCount()
-    {
-        var r = new Rig();
-        var v = r.Target(reportedAt: r.Now);
-        r.Store.Apply("notifications.security.collision.urn_mrn_imo_mmsi_1", "alarm", "m");
-        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
     }
 
     // --- only the plugin's own data, once it showed itself -------------
@@ -341,26 +351,6 @@ public class CollisionAlertSourceTests
     // --- never covered ------------------------------------------------
 
     [Test]
-    public async Task SettingOff_NeverCovers()
-    {
-        var r = new Rig();
-        r.Settings.UseServerCollisionAlerts = false;
-        var v = r.Target(reportedAt: r.Now);
-        r.Store.Apply(PluginPath, "alarm", "m");
-        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
-    }
-
-    [Test]
-    public async Task Disconnected_NeverCovers()
-    {
-        var r = new Rig();
-        var v = r.Target(reportedAt: r.Now);
-        r.Store.Apply(PluginPath, "alarm", "m");
-        r.Client.Disconnect();
-        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
-    }
-
-    [Test]
     public async Task Paused_NeverCovers()
     {
         // The plugin keeps reporting while paused but raises nothing.
@@ -386,25 +376,6 @@ public class CollisionAlertSourceTests
         var v = r.Target(reportedAt: r.Now);
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
         await Assert.That(r.Source.Quiet).IsEqualTo(quiet);
-    }
-
-    [Test]
-    public async Task FreshEvaluatingHeartbeat_KeepsCoverage()
-    {
-        var r = new Rig();
-        r.Status(true, r.Now);
-        var v = r.Target(reportedAt: r.Now);
-        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
-    }
-
-    [Test]
-    public async Task HeartbeatNotEvaluating_HandsEverythingBack()
-    {
-        var r = new Rig();
-        r.Status(false, r.Now);
-        var v = r.Target(reportedAt: r.Now);
-        r.Store.Apply(PluginPath, "alarm", "m");
-        await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
     }
 
     [Test]

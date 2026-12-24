@@ -43,21 +43,16 @@ public class ActiveRouteWaypointHitTests
     }
 
     [Test]
-    public async Task PressNearWaypoint_WithinReach_ReturnsIt()
+    [Arguments(100.0, ActiveRouteWaypointHit.HitRadiusPx, 2)] // a finger about 10 px beside the dot
+    [Arguments(Reach - 1, ActiveRouteWaypointHit.HitRadiusPx, 2)]
+    [Arguments(Reach + 1, ActiveRouteWaypointHit.HitRadiusPx, null)]
+    [Arguments(300.0, ActiveRouteWaypointHit.HitRadiusPx, null)] // the neighbours are further away still
+    [Arguments(300.0, 40.0, 2)] // a wider reach of 380 m
+    public async Task PressBesideAWaypoint_HitsWithinTheReach(double metresNorth, double radiusPx, int? expected)
     {
-        // A finger landing 100 m (about 10 px) beside the dot.
-        var (lat, lon) = NorthOf(Route[2], 100);
-        int? got = ActiveRouteWaypointHit.Resolve(Route, 0, lat, lon, Mpp);
-        await Assert.That(got).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task PressFarFromEveryWaypoint_ReturnsNull()
-    {
-        // 300 m north of WP 3, and the neighbours are further away still.
-        var (lat, lon) = NorthOf(Route[2], 300);
-        int? got = ActiveRouteWaypointHit.Resolve(Route, 0, lat, lon, Mpp);
-        await Assert.That(got).IsNull();
+        var (lat, lon) = NorthOf(Route[2], metresNorth);
+        int? got = ActiveRouteWaypointHit.Resolve(Route, 0, lat, lon, Mpp, hitRadiusPx: radiusPx);
+        await Assert.That(got).IsEqualTo(expected);
     }
 
     [Test]
@@ -79,25 +74,12 @@ public class ActiveRouteWaypointHitTests
     }
 
     [Test]
-    public async Task NullCoords_ReturnsNull()
+    public async Task WithoutAUsableRoute_ReturnsNull()
     {
-        int? got = ActiveRouteWaypointHit.Resolve(null, 0, 48.0, 7.8, Mpp);
-        await Assert.That(got).IsNull();
-    }
-
-    [Test]
-    public async Task EmptyCoords_ReturnsNull()
-    {
-        int? got = ActiveRouteWaypointHit.Resolve([], 0, 48.0, 7.8, Mpp);
-        await Assert.That(got).IsNull();
-    }
-
-    [Test]
-    public async Task SingleCoordinate_ReturnsNull()
-    {
-        // The renderer draws nothing for a one-point "route".
-        int? got = ActiveRouteWaypointHit.Resolve([[48.0, 7.8]], null, 48.0, 7.8, Mpp);
-        await Assert.That(got).IsNull();
+        // The renderer draws nothing for a route of one point either.
+        double[][]?[] routes = [null, [], [[48.0, 7.8]], [null!, [48.0]]];
+        foreach (var route in routes)
+            await Assert.That(ActiveRouteWaypointHit.Resolve(route, null, 48.0, 7.8, Mpp)).IsNull();
     }
 
     [Test]
@@ -131,45 +113,12 @@ public class ActiveRouteWaypointHitTests
     }
 
     [Test]
-    public async Task OnlyMalformedEntries_ReturnsNull()
-    {
-        double[][] coords = [null!, [48.01]];
-        int? got = ActiveRouteWaypointHit.Resolve(coords, null, 48.01, 7.82, Mpp);
-        await Assert.That(got).IsNull();
-    }
-
-    [Test]
     public async Task DistanceEqualToReach_IsAHit()
     {
         // Pick the scale from the measured distance so the boundary is exact.
         var (lat, lon) = NorthOf(Route[2], 200);
         double d = GeoMath.HaversineMeters(lat, lon, Route[2][0], Route[2][1]);
         int? got = ActiveRouteWaypointHit.Resolve(Route, 0, lat, lon, d / ActiveRouteWaypointHit.HitRadiusPx);
-        await Assert.That(got).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task OneMetreBeyondReach_IsNotAHit()
-    {
-        var (lat, lon) = NorthOf(Route[2], Reach + 1);
-        int? got = ActiveRouteWaypointHit.Resolve(Route, 0, lat, lon, Mpp);
-        await Assert.That(got).IsNull();
-    }
-
-    [Test]
-    public async Task OneMetreInsideReach_IsAHit()
-    {
-        var (lat, lon) = NorthOf(Route[2], Reach - 1);
-        int? got = ActiveRouteWaypointHit.Resolve(Route, 0, lat, lon, Mpp);
-        await Assert.That(got).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task CustomRadius_WidensTheReach()
-    {
-        // 300 m is out of the default 24 px reach but inside 40 px (380 m).
-        var (lat, lon) = NorthOf(Route[2], 300);
-        int? got = ActiveRouteWaypointHit.Resolve(Route, 0, lat, lon, Mpp, hitRadiusPx: 40);
         await Assert.That(got).IsEqualTo(2);
     }
 }

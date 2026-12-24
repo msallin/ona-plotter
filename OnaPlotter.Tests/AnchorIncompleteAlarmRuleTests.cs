@@ -80,20 +80,15 @@ public class AnchorIncompleteAlarmRuleTests
     }
 
     [Test]
-    public async Task Clears_Once_Radius_Set()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Clears_Once_The_Radius_Is_Set_Or_The_Anchor_Is_Up(bool radiusSet)
     {
         var r = new Rig();
         r.Drop();
-        r.Client.Data.Apply("navigation.anchor.maxRadius", 40.0);
-        await Assert.That(r.Rule.Check(r.CtxAfter(20))).IsNull();
-    }
+        if (radiusSet) r.Client.Data.Apply("navigation.anchor.maxRadius", 40.0);
+        else r.Client.Data.ClearAnchor();
 
-    [Test]
-    public async Task Clears_Once_Anchor_Raised()
-    {
-        var r = new Rig();
-        r.Drop();
-        r.Client.Data.ClearAnchor();
         await Assert.That(r.Rule.Check(r.CtxAfter(20))).IsNull();
     }
 

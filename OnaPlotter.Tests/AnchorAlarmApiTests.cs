@@ -65,40 +65,36 @@ public class AnchorAlarmApiTests
     }
 
     [Test]
-    public async Task DropAsync_404_Returns_Failure_With_StatusCode()
+    [Arguments("drop", 404)] // the plugin is not installed: the toast asks for v2.0.0+
+    [Arguments("drop", 403)] // a read-only role: the toast says permission denied
+    [Arguments("raise", 405)]
+    [Arguments("position", 403)]
+    public async Task ARefusal_IsAFailureWithTheStatus(string call, int status)
     {
-        // Plugin not installed - /plugins/anchoralarm prefix absent.
-        // Caller toast routes to "v2.0.0+ required".
-        var (client, _) = CapturingClient(status: HttpStatusCode.NotFound);
-        var api = NewApi(client);
+        var (client, _) = CapturingClient(status: (HttpStatusCode)status);
 
-        var r = await api.DropAsync();
+        var r = await CallAsync(NewApi(client), call);
 
         await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.StatusCode).IsEqualTo(404);
+        await Assert.That(r.StatusCode).IsEqualTo(status);
     }
 
-    [Test]
-    public async Task DropAsync_403_Returns_Failure_With_StatusCode()
+    private static Task<ApiResult> CallAsync(AnchorAlarmApi api, string call) => call switch
     {
-        // Auth misconfig - read-only role can't write. Caller toast
-        // routes to "permission denied" via StatusCode disambiguation.
-        var (client, _) = CapturingClient(status: HttpStatusCode.Forbidden);
-        var api = NewApi(client);
-
-        var r = await api.DropAsync();
-
-        await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.StatusCode).IsEqualTo(403);
-    }
+        "drop" => api.DropAsync(),
+        "raise" => api.RaiseAsync(),
+        _ => api.SetPositionAsync(54.0, 11.0),
+    };
 
     [Test]
-    public async Task DropAsync_NetworkException_Returns_Failure()
+    [Arguments("drop")]
+    [Arguments("raise")]
+    [Arguments("position")]
+    public async Task ANetworkFailure_IsAFailureWithItsMessage(string call)
     {
         var client = ThrowingClient(new HttpRequestException("connection refused"));
-        var api = NewApi(client);
 
-        var r = await api.DropAsync();
+        var r = await CallAsync(NewApi(client), call);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.Error).IsNotNull();
@@ -147,49 +143,19 @@ public class AnchorAlarmApiTests
     }
 
     [Test]
-    public async Task SetMaxRadius_Zero_EmitsZeroNotOmitted()
-    {
-        // Boundary: radius of 0 must emit `"value": 0`, not omit the
-        // key entirely. A future refactor that swaps to
-        // DefaultIgnoreCondition.WhenWritingDefault would silently
-        // drop the property - caught here.
-        var (client, log) = CapturingClient();
-        var api = NewApi(client);
-
-        await api.SetMaxRadiusAsync(0);
-
-        using var doc = JsonDocument.Parse(log[0].Body);
-        await Assert.That(doc.RootElement.GetProperty("value").ValueKind)
-            .IsEqualTo(JsonValueKind.Number);
-        await Assert.That(doc.RootElement.GetProperty("value").GetInt32()).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SetMaxRadius_IntMaxValue_RoundTrips()
+    [Arguments(0)] // sent as 0, not left out as a default value
+    [Arguments(int.MaxValue)]
+    [Arguments(-30)] // the plugin refuses it and the helm sees why: no silent clamp here
+    public async Task SetMaxRadius_SendsTheValueAsItIs(int metres)
     {
         var (client, log) = CapturingClient();
-        var api = NewApi(client);
 
-        await api.SetMaxRadiusAsync(int.MaxValue);
-
-        using var doc = JsonDocument.Parse(log[0].Body);
-        await Assert.That(doc.RootElement.GetProperty("value").GetInt32()).IsEqualTo(int.MaxValue);
-    }
-
-    [Test]
-    public async Task SetMaxRadius_Negative_ShipsLiteralValue()
-    {
-        // Pin the policy: negative radius ships through as-is
-        // (rejected by plugin server-side), not silently clamped to
-        // 0. Forces the helm-facing error to the right layer (the
-        // plugin's response, not a silent client-side normalisation).
-        var (client, log) = CapturingClient();
-        var api = NewApi(client);
-
-        await api.SetMaxRadiusAsync(-30);
+        await NewApi(client).SetMaxRadiusAsync(metres);
 
         using var doc = JsonDocument.Parse(log[0].Body);
-        await Assert.That(doc.RootElement.GetProperty("value").GetInt32()).IsEqualTo(-30);
+        var value = doc.RootElement.GetProperty("value");
+        await Assert.That(value.ValueKind).IsEqualTo(JsonValueKind.Number);
+        await Assert.That(value.GetInt32()).IsEqualTo(metres);
     }
 
     // ---- RaiseAsync (PUT navigation.anchor.position with null) ----
@@ -214,18 +180,6 @@ public class AnchorAlarmApiTests
         using var doc = JsonDocument.Parse(log[0].Body);
         await Assert.That(doc.RootElement.TryGetProperty("value", out var value)).IsTrue();
         await Assert.That(value.ValueKind).IsEqualTo(JsonValueKind.Null);
-    }
-
-    [Test]
-    public async Task RaiseAsync_405_Returns_Failure()
-    {
-        var (client, _) = CapturingClient(status: HttpStatusCode.MethodNotAllowed);
-        var api = NewApi(client);
-
-        var r = await api.RaiseAsync();
-
-        await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.StatusCode).IsEqualTo(405);
     }
 
     // ---- SetPositionAsync (PUT navigation.anchor.position {lat,lon}) ----
@@ -253,32 +207,5 @@ public class AnchorAlarmApiTests
         await Assert.That(value.ValueKind).IsEqualTo(JsonValueKind.Object);
         await Assert.That(value.GetProperty("latitude").GetDouble()).IsEqualTo(54.321);
         await Assert.That(value.GetProperty("longitude").GetDouble()).IsEqualTo(11.234);
-    }
-
-    [Test]
-    public async Task SetPosition_403_Returns_Failure_With_StatusCode()
-    {
-        // Read-only helm role can't write position; caller routes the
-        // toast to "permission denied" via StatusCode.
-        var (client, _) = CapturingClient(status: HttpStatusCode.Forbidden);
-        var api = NewApi(client);
-
-        var r = await api.SetPositionAsync(54.0, 11.0);
-
-        await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.StatusCode).IsEqualTo(403);
-    }
-
-    [Test]
-    public async Task SetPosition_NetworkException_Returns_Failure()
-    {
-        var client = ThrowingClient(new HttpRequestException("connection refused"));
-        var api = NewApi(client);
-
-        var r = await api.SetPositionAsync(54.0, 11.0);
-
-        await Assert.That(r.Success).IsFalse();
-        await Assert.That(r.Error).IsNotNull();
-        await Assert.That(r.Error!).Contains("connection refused");
     }
 }

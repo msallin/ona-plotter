@@ -153,35 +153,17 @@ public class CollisionAlertsPauseServiceTests
     // --- Harbor off ---------------------------------------------------
 
     [Test]
-    public async Task HarborOff_ResumesTheOwnPause()
+    [Arguments(null, 1)]
+    // The pause has not come back over the socket yet (slow self tier), so the
+    // flag is unknown or still says running. The pause went out: undo it.
+    [Arguments(null, null)]
+    [Arguments(0, null)]
+    public async Task HarborOff_ResumesTheOwnPause(int? pausedBefore, int? echoed)
     {
         var r = new Rig();
+        if (pausedBefore is { } before) r.Paused(before);
         await r.HarborAsync(true);
-        r.Paused(1);
-        await r.HarborAsync(false);
-        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false });
-    }
-
-    [Test]
-    public async Task HarborOff_BeforeThePauseEchoes_StillResumes()
-    {
-        // The pause flag hasn't come back over the socket yet (unknown):
-        // resume anyway, so the plugin is not left paused.
-        var r = new Rig();
-        await r.HarborAsync(true);
-        await r.HarborAsync(false);
-        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false });
-    }
-
-    [Test]
-    public async Task QuickOnOff_BeforeThePauseEchoes_StillResumes()
-    {
-        // The plugin reads 0 (running); Harbor on and off again before the
-        // paused = 1 echo arrives (slow self tier). The flag still says 0,
-        // but the pause went out: it must be undone.
-        var r = new Rig();
-        r.Paused(0);
-        await r.HarborAsync(true);
+        if (echoed is { } after) r.Paused(after);
         await r.HarborAsync(false);
         await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
@@ -320,30 +302,19 @@ public class CollisionAlertsPauseServiceTests
     // --- Harbor mode rolled back by the page --------------------------
 
     [Test]
-    public async Task HarborRolledBack_DataEventFirst_ResumesOnce()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task HarborRolledBack_ResumesOnce(bool dataEventFirst)
     {
         // The pause went out, then the chart update failed and the page
-        // turned Harbor mode back off. The next data event resumes; the
-        // page's own call afterwards sends nothing more.
+        // turned Harbor mode back off. Whichever comes first resumes, a
+        // data event or the page's own call; the other sends nothing more.
         var r = new Rig();
         await r.HarborAsync(true);
         r.Settings.HarborMode = false;
-        r.Client.RaiseDataChanged();
+        if (dataEventFirst) r.Client.RaiseDataChanged();
         await r.Service.HarborModeChangedAsync(false);
         r.Client.RaiseDataChanged();
-
-        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task HarborRolledBack_PageCallFirst_ResumesOnce()
-    {
-        var r = new Rig();
-        await r.HarborAsync(true);
-        r.Settings.HarborMode = false;
-        await r.Service.HarborModeChangedAsync(false);
-        r.Client.RaiseDataChanged();
-
         await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
