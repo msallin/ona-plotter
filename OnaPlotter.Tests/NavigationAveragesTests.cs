@@ -17,9 +17,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class NavigationAveragesTests
 {
-    private static FakeTimeProvider NewClock() =>
-        new(new DateTimeOffset(2026, 5, 5, 12, 0, 0, TimeSpan.Zero));
-
     /// <summary>Production NavigationAverages built through its
     /// subscription-free test constructor, fed via SampleForTest.</summary>
     private sealed class SampleHarness
@@ -30,7 +27,7 @@ public class NavigationAveragesTests
 
         public SampleHarness()
         {
-            Clock = NewClock();
+            Clock = TestClock.New();
             Avg = new NavigationAverages(Clock);
         }
 

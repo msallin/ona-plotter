@@ -15,12 +15,10 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class ServiceClockTests
 {
-    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
-
     [Test]
     public async Task DeadmanTracker_StartsAtConstruction_AndTouchStampsClock()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var tracker = new DeadmanTracker(clock);
         await Assert.That(tracker.LastInteractionUtc).IsEqualTo(TestClock.FixedUtcNow);
 
@@ -32,7 +30,7 @@ public class ServiceClockTests
     [Test]
     public async Task ToastService_ExpiresOnTheInjectedClock_PinnedStays()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var toasts = new ToastService(clock);
         toasts.Show("short", ToastLevel.Info, durationSec: 4);
         toasts.Pinned("MOB 47 30.000N");
@@ -47,7 +45,7 @@ public class ServiceClockTests
     [Test]
     public async Task TrackBuffer_DepthTrend_WindowedOnTheInjectedClock()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var track = new TrackBuffer(clock);
         TrackPoint At(int minutesAgo, double depth) => new(
             TestClock.FixedUtcNow.AddMinutes(-minutesAgo), 0, 0, null, null, null,
@@ -64,7 +62,7 @@ public class ServiceClockTests
     [Test]
     public async Task PageStates_DefaultWindows_FromTheLocalClock()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("Test+02", TimeSpan.FromHours(2), "Test+02", "Test+02"));
         var localNow = new DateTime(2025, 1, 1, 14, 0, 0, DateTimeKind.Local);
 
@@ -86,7 +84,7 @@ public class ServiceClockTests
             body = req.Content!.ReadAsStringAsync().Result;
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("\"n1\"") };
         });
-        var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), NewClock(), NullLogger<NoteApi>.Instance);
+        var api = new NoteApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<NoteApi>.Instance);
 
         await api.CreateAsync(new("n1", "Anchorage", "Good holding", 47.0, 8.0));
 
@@ -102,7 +100,7 @@ public class ServiceClockTests
             url = req.RequestUri!.ToString();
             return new HttpResponseMessage(HttpStatusCode.NotFound);
         });
-        var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), NewClock(), NullLogger<TrackApi>.Instance);
+        var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TestClock.New(), NullLogger<TrackApi>.Instance);
 
         await api.GetServerTrackPointsAsync(new DateTimeOffset(TestClock.FixedUtcNow.AddHours(-1)), null, null);
 
@@ -115,7 +113,7 @@ public class ServiceClockTests
         // Stores with a system-clock convenience constructor must still
         // get the registered TimeProvider when DI builds them, as
         // Program.cs does.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(new FakeSettings());

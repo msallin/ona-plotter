@@ -5,20 +5,17 @@ namespace OnaPlotter.Tests;
 
 public class RollingScalarSeriesTests
 {
-    private static FakeTimeProvider NewClock() =>
-        new(new DateTimeOffset(2026, 5, 5, 12, 0, 0, TimeSpan.Zero));
-
     [Test]
     public async Task Mean_Empty_Null()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsNull();
     }
 
     [Test]
     public async Task Mean_OneSample_NoWarmup_ReturnsValue()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(5);
         await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsEqualTo(5.0);
     }
@@ -26,7 +23,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Mean_MultipleSamples_AveragesAll()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(2);
         s.Add(4);
         s.Add(6);
@@ -36,7 +33,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Mean_NonFinite_Dropped()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(2);
         s.Add(double.NaN);
         s.Add(double.PositiveInfinity);
@@ -47,7 +44,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Mean_WindowExceedsRetention_Null()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(5);
         await Assert.That(s.Mean(TimeSpan.FromMinutes(2), warmupRatio: 0)).IsNull();
     }
@@ -55,7 +52,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Mean_DifferentWindows_FromSameBuffer()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(10), clock);
         // Sample at t=0: 10
         s.Add(10);
@@ -71,7 +68,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Eviction_OldSamplesPastRetention_Dropped()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), clock);
         s.Add(99);
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -82,7 +79,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Warmup_BeforeHalfWindow_Null()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(2), clock);
         s.Add(5);
         clock.Advance(TimeSpan.FromSeconds(20));
@@ -93,7 +90,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Warmup_AfterHalfWindow_ReturnsMean()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(2), clock);
         s.Add(10);
         clock.Advance(TimeSpan.FromSeconds(31));
@@ -105,7 +102,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Stats_FewerThanTwoSamples_Null()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         // sigma is undefined for n=1 so we surface null.
         await Assert.That(s.Stats(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsNull();
         s.Add(5);
@@ -115,7 +112,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Stats_GustLullSigma_Computed()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(8);
         s.Add(10);
         s.Add(12);
@@ -141,7 +138,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task SnapshotIn_Empty_ReturnsEmpty()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
         await Assert.That(snap.Count).IsEqualTo(0);
     }
@@ -149,7 +146,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task SnapshotIn_ReturnsSamplesInWindowOldestFirst()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), clock);
         s.Add(1);
         clock.Advance(TimeSpan.FromSeconds(10));
@@ -171,7 +168,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task SnapshotIn_DropsSamplesOutsideWindow()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(5), clock);
         s.Add(1);   // t=0
         clock.Advance(TimeSpan.FromSeconds(60));
@@ -188,7 +185,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task SnapshotIn_WindowExceedsRetention_ReturnsEmpty()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(5);
         var snap = s.SnapshotIn(TimeSpan.FromMinutes(2));
         await Assert.That(snap.Count).IsEqualTo(0);
@@ -202,7 +199,7 @@ public class RollingScalarSeriesTests
         // History seed lands samples at their server timestamps; the
         // mean over the seeded window reads them back. Pinned because
         // the wind-page seed depends on past-stamp insertion working.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
         s.Seed(new[]
@@ -224,7 +221,7 @@ public class RollingScalarSeriesTests
         // A clock-skewed history server should never push the buffer
         // past "now" - the newest-to-oldest scan would early-break in
         // the wrong place. Future samples drop silently.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
         s.Seed(new[]
@@ -244,7 +241,7 @@ public class RollingScalarSeriesTests
         // sample older than the cutoff. If the buffer wasn't monotonic
         // an out-of-order sample beyond the break point would be
         // silently excluded from the mean - the worst kind of bug.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
         s.Seed(new[]
@@ -262,7 +259,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Seed_DropsSamplesPastRetention()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(10), clock);
         s.Seed(new[]
@@ -277,7 +274,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Seed_DropsNonFinite()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(10), clock);
         s.Seed(new[]
@@ -296,7 +293,7 @@ public class RollingScalarSeriesTests
         // The page seeds at mount, then live deltas append via Add.
         // Mean over a window straddling both regions must include all
         // of them - this is the seam where seed and live data meet.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
         s.Seed(new[]
@@ -318,7 +315,7 @@ public class RollingScalarSeriesTests
         // A second seed call with the same data must not double-count.
         // Each sample's timestamp <= existing newest fails the order
         // check, so re-seeding is a no-op.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(60), clock);
         var batch = new[]
@@ -338,7 +335,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task ChartIn_Empty_ReturnsEmpty()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
 
         var c = s.ChartIn(TimeSpan.FromSeconds(30), 600);
 
@@ -353,7 +350,7 @@ public class RollingScalarSeriesTests
     [Arguments(61)]
     public async Task ChartIn_WindowOutOfRange_ReturnsEmpty(int seconds)
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(1);
 
         await Assert.That(s.ChartIn(TimeSpan.FromSeconds(seconds), 600).Count).IsEqualTo(0);
@@ -365,7 +362,7 @@ public class RollingScalarSeriesTests
     [Arguments(int.MinValue)]
     public async Task ChartIn_FewerThanTwoVertices_Throws(int maxVertices)
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
 
         await Assert.That(() => s.ChartIn(TimeSpan.FromSeconds(30), maxVertices))
             .ThrowsExactly<ArgumentOutOfRangeException>();
@@ -374,7 +371,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task ChartIn_UnderLimit_EmitsEverySampleWithStats()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(5), clock);
         s.Add(100);                       // falls out of the 30 s window
         clock.Advance(TimeSpan.FromSeconds(60));
@@ -399,7 +396,7 @@ public class RollingScalarSeriesTests
     {
         // Two hours of 1 Hz TWS: 7,200 samples with one 40 kn gust spike
         // that the stride skips. The axis max must still see it.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromHours(3), clock);
         for (int i = 0; i < 7200; i++)
         {
@@ -424,7 +421,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task ChartIn_ProjectsBeforeMeasuring()
     {
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(1.0);
         s.Add(2.0);
 
@@ -439,7 +436,7 @@ public class RollingScalarSeriesTests
     [Test]
     public async Task Version_ChangesOnAddSeedAndEvictionOnly()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingScalarSeries(TimeSpan.FromMinutes(1), clock);
         long v0 = s.Version;
 

@@ -7,9 +7,6 @@ public class RollingDirectionSeriesTests
 {
     private static readonly double Pi = Math.PI;
 
-    private static FakeTimeProvider NewClock() =>
-        new(new DateTimeOffset(2026, 5, 5, 12, 0, 0, TimeSpan.Zero));
-
     /// <summary>Assert two angles in radians are within
     /// <paramref name="tolDeg"/> on the unit circle (handles wrap).</summary>
     private static async Task AssertAngleNearAsync(double? actualRad, double expectedRad, double tolDeg = 0.5)
@@ -22,14 +19,14 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Mean_Empty_Null()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         await Assert.That(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0)).IsNull();
     }
 
     [Test]
     public async Task Mean_StraddlingZero_NearZero()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(350 * Pi / 180);
         s.Add(10 * Pi / 180);
         await AssertAngleNearAsync(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0), 0);
@@ -38,7 +35,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Mean_AcrossSouth_AtSouth()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(175 * Pi / 180);
         s.Add(185 * Pi / 180);
         await AssertAngleNearAsync(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0), Pi);
@@ -47,7 +44,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Mean_ZeroWeight_NotIncluded()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(Pi / 2, weight: 1);    // 90 deg, included
         s.Add(0, weight: 0);          // ignored (zero-weight)
         await AssertAngleNearAsync(s.Mean(TimeSpan.FromSeconds(30), warmupRatio: 0), Pi / 2);
@@ -56,7 +53,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Mean_NegativeWeight_Dropped()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(Pi / 2);
         s.Add(0, weight: -1);
         await Assert.That(s.Count).IsEqualTo(1);
@@ -65,7 +62,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Mean_NonFiniteAngle_Dropped()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(double.NaN);
         s.Add(double.PositiveInfinity);
         await Assert.That(s.Count).IsEqualTo(0);
@@ -74,7 +71,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Mean_DifferentWindows_FromSameBuffer()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), clock);
         s.Add(0);                                  // t=0, north
         clock.Advance(TimeSpan.FromMinutes(5));
@@ -88,7 +85,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Eviction_OldSamplesPastRetention_Dropped()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), clock);
         s.Add(Pi / 2);
         clock.Advance(TimeSpan.FromMinutes(2));
@@ -100,7 +97,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task ShiftRate_FewerThanFiveSamples_Null()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), TestClock.New());
         for (int i = 0; i < 4; i++) s.Add(Pi / 4);
         await Assert.That(s.ShiftRateDegPerMin(TimeSpan.FromMinutes(5), warmupRatio: 0)).IsNull();
     }
@@ -110,7 +107,7 @@ public class RollingDirectionSeriesTests
     [Arguments(-1)] // backing: 0, 359, 358 degrees and so on, unwrapped
     public async Task ShiftRate_FollowsASteadyShift(int degPerMin)
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), clock);
         for (int i = 0; i <= 5; i++)
         {
@@ -128,7 +125,7 @@ public class RollingDirectionSeriesTests
     public async Task ShiftRate_AcrossZero_UnwrapHandlesIt()
     {
         // Wind veering through north: 358°, 359°, 0°, 1°, 2° -> slope +1°/min
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), clock);
         double[] degSeq = [358, 359, 0, 1, 2];
         foreach (var deg in degSeq)
@@ -153,14 +150,14 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task SnapshotIn_Empty_ReturnsEmpty()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         await Assert.That(s.SnapshotIn(TimeSpan.FromSeconds(30)).Count).IsEqualTo(0);
     }
 
     [Test]
     public async Task SnapshotIn_DefaultsToSkippingZeroWeight()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(Pi / 2, weight: 1);
         s.Add(0, weight: 0);   // skipped (stationary frame)
         s.Add(Pi / 4, weight: 1);
@@ -174,7 +171,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task SnapshotIn_DropsSamplesOutsideWindow()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(5), clock);
         s.Add(0);                                  // t=0
         clock.Advance(TimeSpan.FromSeconds(60));
@@ -195,7 +192,7 @@ public class RollingDirectionSeriesTests
     {
         // History seed: drop past samples in at their server timestamps.
         // Circular mean over the seeded window must read them back.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(60), clock);
         s.Seed(new[]
@@ -212,7 +209,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Seed_DropsFutureSamples()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(60), clock);
         s.Seed(new[]
@@ -230,7 +227,7 @@ public class RollingDirectionSeriesTests
     {
         // Same monotonicity contract as the scalar series: out-of-order
         // samples drop silently so the early-break query stays correct.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(60), clock);
         s.Seed(new[]
@@ -250,7 +247,7 @@ public class RollingDirectionSeriesTests
         // window. Without seed it stays "Awaiting samples" for the first
         // few minutes; with seed it's live from page mount. Pin a
         // veering pattern and check the slope sign + magnitude.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var now = clock.GetUtcNow().UtcDateTime;
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(60), clock);
         // 5 samples spanning the last 5 minutes, veering 0 -> 20 deg.
@@ -275,7 +272,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task ChartIn_SkipsZeroWeightAndProjects()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(0.0);
         s.Add(Math.PI / 2, weight: 0);    // dead-calm reading: not charted
         s.Add(Math.PI);
@@ -292,7 +289,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task ChartIn_OverLimit_Decimates()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingDirectionSeries(TimeSpan.FromHours(3), clock);
         for (int i = 0; i < 5000; i++) { s.Add(1.0); clock.Advance(TimeSpan.FromSeconds(1)); }
 
@@ -305,7 +302,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task ChartIn_AllZeroWeight_ReturnsEmpty()
     {
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), NewClock());
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), TestClock.New());
         s.Add(1.0, weight: 0);
 
         await Assert.That(s.ChartIn(TimeSpan.FromSeconds(30), 600).Count).IsEqualTo(0);
@@ -314,7 +311,7 @@ public class RollingDirectionSeriesTests
     [Test]
     public async Task Version_ChangesOnAddAndEviction()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(1), clock);
         long v0 = s.Version;
         s.Add(1.0);
