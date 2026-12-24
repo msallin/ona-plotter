@@ -4,7 +4,7 @@
 // its pixels are read where the chart projects the points (north up).
 
 import { expect } from './fixtures.js';
-import { CORS_HEADERS, screenPointOf, twoFrames, drawnCamera } from './helpers.js';
+import { CORS_HEADERS, screenPointOf, drawnCamera } from './helpers.js';
 import { drawnAround, solidPng, withoutChrome } from './chartPixels.js';
 
 /** --map-measure, the colour of the ruler's points and lines. */
@@ -133,17 +133,4 @@ export async function touchDrag(page, from, to) {
     }
     await touch('touchEnd', []);
     await cdp.detach();
-}
-
-/** Turns the chart to `bearing` (degrees) round `centre` and waits
- * for the frame. */
-export async function turnTo(page, centre, zoom, bearing) {
-    // The chart reads a gesture with its next frame, by the camera of then:
-    // one made just before belongs to the chart not turned yet.
-    await twoFrames(page);
-    await page.evaluate(([lat, lon, z, b]) => {
-        window.__onaMap.setCamera(lat, lon, z, b);
-        window.__onaMap.endCamera();
-    }, [centre.latitude, centre.longitude, zoom, bearing]);
-    await expect.poll(async () => (((await drawnCamera(page)).bearing % 360) + 360) % 360, { message: 'the chart turned' }).toBeCloseTo(bearing, 3);
 }
