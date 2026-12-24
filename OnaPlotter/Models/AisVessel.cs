@@ -162,6 +162,7 @@ public sealed class AisVessel
     /// drops are silent. Reset only on object destruction (a vessel
     /// that disappears from AIS range and re-enters gets a fresh
     /// log entry, which is what we want for forensics).</summary>
+    private readonly ILogger? _logger;
     private bool _buddyDropLogged;
 
     /// <summary>
@@ -214,8 +215,9 @@ public sealed class AisVessel
     /// <summary>System clock; <see cref="OnaPlotter.Services.AisStore"/> passes its own.</summary>
     public AisVessel(string context) : this(context, TimeProvider.System) { }
 
-    public AisVessel(string context, TimeProvider time)
+    public AisVessel(string context, TimeProvider time, ILogger? logger = null)
     {
+        _logger = logger;
         Context = context;
         IsDistressBeacon = AisSart.IsDistressBeacon(null, context);
         _time = time;
@@ -491,15 +493,14 @@ public sealed class AisVessel
                 //
                 // Observability: one-shot warn log per context the
                 // first time we see the path so a hostile AIS source
-                // spamming `buddy: true` leaves a trail in the SK
-                // server log. Subsequent attempts on the same context
+                // spamming `buddy: true` leaves a trail in the
+                // browser console. Subsequent attempts on the same context
                 // are silent to avoid log flooding.
                 if (!_buddyDropLogged)
                 {
                     _buddyDropLogged = true;
-                    Console.WriteLine(
-                        $"[ais] dropped wire-side `buddy` delta for {Context}" +
-                        $" (REST seed only; further drops on this context silent)");
+                    _logger?.LogWarning(
+                        "[ais] {Context} calls itself a buddy; ignored, only the buddy list counts (said once per vessel)", Context);
                 }
                 return false;
 

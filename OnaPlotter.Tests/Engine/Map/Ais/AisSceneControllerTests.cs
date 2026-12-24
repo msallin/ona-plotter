@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Map.Ais;
@@ -62,7 +63,7 @@ public class AisSceneControllerTests
             Store = new AisStore(Time);
             var tracker = new MooredVesselTracker();
             Controller = new AisLayerController(Js, Store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
-                FakeCollisionAlertSource.None, new ServerNotificationStore(), FakeSnoozeLedger.None, Time);
+                FakeCollisionAlertSource.None, new ServerNotificationStore(), FakeSnoozeLedger.None, Time, NullLogger<AisLayerController>.Instance);
         }
 
         public void Fix(string context, double lat, double lon, string? name = null)

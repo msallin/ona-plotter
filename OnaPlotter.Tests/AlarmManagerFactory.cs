@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests;
@@ -10,5 +11,5 @@ internal static class AlarmManagerFactory
 {
     public static AlarmManager Create(IEnumerable<IAlarmRule> rules, TimeProvider time,
         FakeSettings? settings = null, IKeyValueStore? kv = null)
-        => new(rules, kv ?? new InMemoryKv(), settings ?? new FakeSettings(), time);
+        => new(rules, kv ?? new InMemoryKv(), settings ?? new FakeSettings(), time, NullLogger<AlarmManager>.Instance);
 }

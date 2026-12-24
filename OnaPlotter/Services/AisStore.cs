@@ -37,6 +37,7 @@ public sealed class AisStore
     private AisVessel[]? _cachedSnapshot;
     private DateTime _lastPruneTime;
     private readonly TimeProvider _time;
+    private readonly ILogger<AisStore>? _logger;
     private int _version;
     private int _snapshotVersion = -1;
     private readonly ServerTime _serverTime;
@@ -53,8 +54,9 @@ public sealed class AisStore
     /// Production constructor. Reads the helm-configured prune window from
     /// <see cref="IMapDisplaySettings.AisRemoveMinutes"/>.
     /// </summary>
-    public AisStore(IMapDisplaySettings settings, TimeProvider time)
+    public AisStore(IMapDisplaySettings settings, TimeProvider time, ILogger<AisStore>? logger = null)
     {
+        _logger = logger;
         _settings = settings;
         _time = time;
         _serverTime = new ServerTime(time);
@@ -168,7 +170,7 @@ public sealed class AisStore
 
     private AisVessel CreateVessel(string ctx)
     {
-        var v = new AisVessel(ctx, _time);
+        var v = new AisVessel(ctx, _time, _logger);
         if (ctx.StartsWith(RadarContextPrefix, StringComparison.Ordinal))
         {
             v.Source = TargetSource.Radar;

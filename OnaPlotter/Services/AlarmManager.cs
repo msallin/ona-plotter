@@ -86,6 +86,7 @@ public sealed class AlarmManager : IAlarmManager
     private readonly IReadOnlyList<IAlarmRule> _rules;
     private readonly Dictionary<string, SnoozedTarget> _snoozed = [];
     private readonly TimeProvider _time;
+    private readonly ILogger<AlarmManager> _logger;
     private readonly IKeyValueStore _kv;
     private readonly IAppSettings _settings;
     private bool _initialized;
@@ -294,12 +295,13 @@ public sealed class AlarmManager : IAlarmManager
     // per-alarm IAlarmAcknowledger handle the bridge rule attaches to
     // AlarmInfo, not through a SignalK API held here.
     public AlarmManager(IEnumerable<IAlarmRule> rules, IKeyValueStore kv, IAppSettings settings,
-        TimeProvider time)
+        TimeProvider time, ILogger<AlarmManager> logger)
     {
         _rules = rules.OrderBy(r => r.Priority).ToList();
         _time = time;
         _kv = kv;
         _settings = settings;
+        _logger = logger;
     }
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
@@ -333,16 +335,16 @@ public sealed class AlarmManager : IAlarmManager
         // taking down the alarm pipeline.
         catch (System.Text.Json.JsonException ex)
         {
-            Console.WriteLine($"[alarm.snooze] hydrate skipped: malformed json: {ex.Message}");
+            _logger.LogWarning(ex, "[alarm.snooze] the stored snoozes cannot be read; none is in force");
         }
         catch (Microsoft.JSInterop.JSException ex)
         {
-            Console.WriteLine($"[alarm.snooze] hydrate skipped: localStorage unavailable: {ex.Message}");
+            _logger.LogWarning(ex, "[alarm.snooze] the browser storage cannot be read; no snooze is in force");
         }
         catch (Microsoft.JSInterop.JSDisconnectedException) { /* page tear-down race */ }
         catch (ArgumentException ex)
         {
-            Console.WriteLine($"[alarm.snooze] hydrate skipped: {ex.Message}");
+            _logger.LogWarning(ex, "[alarm.snooze] the stored snoozes are not usable; none is in force");
         }
     }
 
@@ -356,11 +358,11 @@ public sealed class AlarmManager : IAlarmManager
         }
         catch (System.Text.Json.JsonException ex)
         {
-            Console.WriteLine($"[alarm.snooze] persist skipped: serialize: {ex.Message}");
+            _logger.LogWarning(ex, "[alarm.snooze] the snoozes were not stored; a reload forgets them");
         }
         catch (Microsoft.JSInterop.JSException ex)
         {
-            Console.WriteLine($"[alarm.snooze] persist skipped: localStorage: {ex.Message}");
+            _logger.LogWarning(ex, "[alarm.snooze] the browser storage cannot be written; a reload forgets the snoozes");
         }
         catch (Microsoft.JSInterop.JSDisconnectedException) { /* page tear-down */ }
     }
