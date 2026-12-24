@@ -5,7 +5,9 @@ namespace OnaPlotter.Services.Mob;
 /// plugins raise at <c>notifications.mob.&lt;name&gt;</c>, which has the key
 /// <c>name</c>; the path the Signal K specification names,
 /// <c>notifications.mob</c>, has no name and is its own key. So a key is
-/// never empty.
+/// never empty. A name that reads as such a path itself
+/// (<c>notifications.mob.notifications.mob.x</c>) could be taken for that
+/// one: the whole path is the key there too.
 /// <para>Plotters name each MOB's path by a UUID of its own. Any other path
 /// is shared: several devices may raise there at once. Each of their MOBs is
 /// kept under a path of its own, the server's with the raiser appended
@@ -24,8 +26,8 @@ internal static class MobPath
 
     /// <summary>Whether a MOB is raised at <paramref name="path"/>, the
     /// server's or one with its raiser.</summary>
-    public static bool Is(string path) =>
-        path.StartsWith(Bare, StringComparison.Ordinal)
+    public static bool Is(ReadOnlySpan<char> path) =>
+        path.StartsWith(Bare)
         && (path.Length == Bare.Length || path[Bare.Length] is '.' or RaiserMark);
 
     /// <summary>The key of the MOB at a path that <see cref="Is"/> one.</summary>
@@ -71,9 +73,12 @@ internal static class MobPath
     /// <c>notifications</c>.</summary>
     public static string ApiPathOf(string key) => Of(key)[Root.Length..];
 
-    private static ReadOnlySpan<char> NameSpan(ReadOnlySpan<char> path) =>
-        path.Length > Prefix.Length && path[Prefix.Length] != RaiserMark && path.StartsWith(Prefix)
-            ? path[Prefix.Length..] : path;
+    private static ReadOnlySpan<char> NameSpan(ReadOnlySpan<char> path)
+    {
+        if (path.Length <= Prefix.Length || path[Prefix.Length] == RaiserMark || !path.StartsWith(Prefix)) return path;
+        var name = path[Prefix.Length..];
+        return Is(name) ? path : name;
+    }
 
     // The last mark: an alarm id has none.
     private static ReadOnlySpan<char> ServerSpan(string path) =>
