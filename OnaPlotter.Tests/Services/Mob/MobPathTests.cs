@@ -11,6 +11,8 @@ public class MobPathTests
     [Arguments("notifications.mob.a.b", "a.b", "mob.a.b")]
     [Arguments("notifications.mob", "notifications.mob", "mob")]
     [Arguments("notifications.mob.", "notifications.mob.", "mob.")]
+    [Arguments("notifications.mob.notifications.mob", "notifications.mob.notifications.mob", "mob.notifications.mob")]
+    [Arguments("notifications.mob.notifications.mob.x", "notifications.mob.notifications.mob.x", "mob.notifications.mob.x")]
     public async Task Key_Leads_Back_To_The_Path(string path, string key, string apiPath)
     {
         await Assert.That(MobPath.Is(path)).IsTrue();
@@ -23,6 +25,7 @@ public class MobPathTests
     [Arguments("notifications.mob.beacon", "beacon|id", "beacon")]
     [Arguments("notifications.mob", "notifications.mob|id", "notifications.mob")]
     [Arguments("notifications.mob.", "notifications.mob.|id", "notifications.mob.")]
+    [Arguments("notifications.mob.notifications.mob.x", "notifications.mob.notifications.mob.x|id", "notifications.mob.notifications.mob.x")]
     public async Task Path_With_Its_Raiser_Is_A_Mob_And_Leads_Back(string serverPath, string key, string name)
     {
         var path = MobPath.ForRaiser(serverPath, new("id", "source"));

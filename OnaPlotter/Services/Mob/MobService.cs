@@ -906,7 +906,7 @@ public sealed class MobService : IMobService, IDisposable
         // the store: every MOB up at this moment, whoever raised it. Keys
         // are copied before the first clear changes the collection.
         foreach (var id in _pending.Where(p => !p.Value.Raise.ClearRequested).Select(p => p.Key).ToArray()) CancelMob(id);
-        foreach (var path in _store.Active.Select(n => n.Path).Where(MobPath.Is).ToArray()) CancelMob(MobPath.KeyOf(path));
+        foreach (var path in _store.Active.Select(n => n.Path).Where(p => MobPath.Is(p)).ToArray()) CancelMob(MobPath.KeyOf(path));
         return Task.CompletedTask;
     }
 
