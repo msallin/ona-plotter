@@ -368,10 +368,11 @@ public sealed class ChartLayerController
     /// It returns once the choice is saved and marked, without waiting
     /// for the layers: a refused add retries for up to 14 s, which must
     /// not hold up the Map page's bootstrap.
-    /// <para>On a first boot with the server offline only the built-ins
-    /// are listed, so no Signal K "seamap" chart is seeded: seeding is a
-    /// one-time default, and enabling charts that turn up later would
-    /// override whatever the helm picked meanwhile.</para>
+    /// <para>Only the built-ins are listed when the server is offline,
+    /// refuses the read or has not finished scanning its charts, so no
+    /// Signal K "seamap" chart is seeded: seeding is a one-time default,
+    /// and enabling charts that turn up later would override whatever the
+    /// helm picked meanwhile.</para>
     /// </summary>
     public async Task SeedDefaultsOnceAsync(IReadOnlyList<SignalkChart> listed)
     {

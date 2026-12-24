@@ -16,6 +16,8 @@ public sealed class AisStore
     private readonly ConcurrentDictionary<string, AisVessel> _vessels = new();
     private readonly HashSet<string> _buddyContexts = new(StringComparer.Ordinal);
     private readonly Lock _buddyLock = new();
+    private int _buddyReadsSent;
+    private int _buddyReadHeld;
     // Block-listed contexts (own-boat, identified after the fact). Uses
     // ConcurrentDictionary so reads in Apply() on the WebSocket thread
     // don't race a write from Evict() or a future UI-thread caller.
@@ -268,7 +270,17 @@ public sealed class AisStore
     }
 
     /// <summary>
-    /// Replaces the buddy-context set and retags every tracked vessel. Fed
+    /// The number of a buddy-list read about to be sent, for
+    /// <see cref="UpdateBuddies"/>. Counted here, not by the page that
+    /// reads: a read can outlive its page and overlap the next one's.
+    /// </summary>
+    public int BeginBuddyRead() => Interlocked.Increment(ref _buddyReadsSent);
+
+    /// <summary>
+    /// Replaces the buddy-context set and retags every tracked vessel;
+    /// false, and no change, when the answer to a later read is already
+    /// held. An older list could name a vessel the helm has removed, which
+    /// would keep it out of the collision alarm. Fed
     /// from the REST seed of sbender9/signalk-buddylist-plugin at startup.
     /// Vessels that join later are tagged on creation in <see cref="Apply"/>.
     /// <para>
@@ -280,11 +292,13 @@ public sealed class AisStore
     /// new buddy set consistently - never a half-applied one.
     /// </para>
     /// </summary>
-    public void UpdateBuddies(IEnumerable<string> buddyContexts)
+    public bool UpdateBuddies(IEnumerable<string> buddyContexts, int read)
     {
         bool changed = false;
         lock (_buddyLock)
         {
+            if (read < _buddyReadHeld) return false;
+            _buddyReadHeld = read;
             _buddyContexts.Clear();
             foreach (var ctx in buddyContexts) _buddyContexts.Add(ctx);
 
@@ -304,6 +318,7 @@ public sealed class AisStore
             Interlocked.Increment(ref _version);
             OnAisUpdated?.Invoke();
         }
+        return true;
     }
 
     /// <summary>

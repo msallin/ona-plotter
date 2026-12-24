@@ -859,8 +859,6 @@
     // menu is visible.
     private OnaPlotter.Services.Map.PressedWaypoint? contextMenuWp;
     private IReadOnlyList<SignalkBuddy> loadedBuddies = [];
-    private int _buddyReadsSent;
-    private int _buddyReadHeld;
     // Note / Region / Waypoint CRUD state lives in the Map.razor.cs
     // code-behind; they all share the context-menu -> dialog ->
     // save shape and moving them out keeps this file focused on
@@ -3235,14 +3233,15 @@
     /// from the Refresh button on the Buddies panel.</summary>
     private async Task RefreshBuddiesAsync()
     {
-        int read = ++_buddyReadsSent;
+        int read = AisStore.BeginBuddyRead();
         var refreshed = await BuddyListApi.GetAllAsync();
         // The read of the start can still be out when the helm changes a
-        // buddy: an older answer never replaces a newer one.
-        if (refreshed is null || read < _buddyReadHeld) return;
-        _buddyReadHeld = read;
+        // buddy. A list that comes after the page is left still counts for
+        // the alarms.
+        if (refreshed is null
+            || !AisStore.UpdateBuddies(refreshed.Select(b => $"vessels.{b.Urn}"), read)
+            || _disposing) return;
         loadedBuddies = refreshed;
-        AisStore.UpdateBuddies(refreshed.Select(b => $"vessels.{b.Urn}"));
         await InvokeAsync(StateHasChanged);
     }
 
