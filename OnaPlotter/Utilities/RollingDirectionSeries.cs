@@ -81,31 +81,6 @@ public sealed class RollingDirectionSeries
     public int Count => _buffer.Count;
 
     /// <summary>
-    /// Snapshot of every sample within the trailing
-    /// <paramref name="window"/>, oldest to newest, in radians (the
-    /// raw stored angle, not the unit-vector form). Zero-weight
-    /// samples are skipped by default; pass
-    /// <paramref name="includeZeroWeight"/> = true to include them
-    /// (chart renderers that want every published reading).
-    /// </summary>
-    public IReadOnlyList<TimeSeriesSample> SnapshotIn(TimeSpan window, bool includeZeroWeight = false)
-    {
-        if (window <= TimeSpan.Zero || window > MaxRetention) return [];
-        var now = _buffer.Now;
-        _buffer.EvictOlderThan(now - MaxRetention);
-        int firstIdx = _buffer.FirstIndexSince(now - window);
-        if (firstIdx == _buffer.End) return [];
-        var result = new List<TimeSeriesSample>(_buffer.End - firstIdx);
-        for (int i = firstIdx; i < _buffer.End; i++)
-        {
-            var s = _buffer[i];
-            if (!includeZeroWeight && s.Weight <= 0) continue;
-            result.Add(new TimeSeriesSample(s.Ts, s.AngleRad));
-        }
-        return result;
-    }
-
-    /// <summary>
     /// Chart view of the trailing <paramref name="window"/>: at most
     /// about <paramref name="maxVertices"/> stride-sampled vertices plus
     /// min / max / mean over every non-zero-weight in-window sample, read

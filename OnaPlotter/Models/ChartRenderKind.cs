@@ -44,10 +44,6 @@ public static class ChartRenderKindText
     /// type "S-57" -> "S-57"; type "tilelayer", format "tiff" -> "TIFF";
     /// no type or format -> "Unsupported".</para>
     /// </summary>
-    public static string? Badge(SignalkChart chart) => Badge(chart, chart.RenderKind);
-
-    /// <summary><see cref="Badge(SignalkChart)"/> for a caller that already
-    /// holds <paramref name="kind"/> (a render loop working it out once per row).</summary>
     public static string? Badge(SignalkChart chart, ChartRenderKind kind) => kind switch
     {
         ChartRenderKind.RasterXyz => null,

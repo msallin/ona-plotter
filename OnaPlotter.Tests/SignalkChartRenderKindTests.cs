@@ -146,7 +146,7 @@ public class SignalkChartRenderKindTests
     {
         var chart = new SignalkChart { Type = type, Format = format, Url = url };
 
-        await Assert.That(ChartRenderKindText.Badge(chart)).IsEqualTo(expected);
+        await Assert.That(ChartRenderKindText.Badge(chart, chart.RenderKind)).IsEqualTo(expected);
     }
 
     // ---- Classified again when the descriptor changes

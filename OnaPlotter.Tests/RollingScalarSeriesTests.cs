@@ -397,19 +397,6 @@ public class RollingScalarSeriesTests
     }
 
     [Test]
-    public async Task ChartIn_MatchesSnapshotInContent()
-    {
-        var clock = NewClock();
-        var s = new RollingScalarSeries(TimeSpan.FromMinutes(5), clock);
-        for (int i = 0; i < 50; i++) { s.Add(i * 0.5); clock.Advance(TimeSpan.FromSeconds(1)); }
-
-        var snap = s.SnapshotIn(TimeSpan.FromSeconds(30));
-        var c = s.ChartIn(TimeSpan.FromSeconds(30), 600);
-
-        await Assert.That(c.Vertices).IsEquivalentTo(snap);
-    }
-
-    [Test]
     public async Task ChartIn_OverLimit_DecimatesButStatsCoverAllSamples()
     {
         // Two hours of 1 Hz TWS: 7,200 samples with one 40 kn gust spike

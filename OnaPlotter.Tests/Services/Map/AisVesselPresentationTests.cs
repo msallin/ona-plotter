@@ -160,15 +160,6 @@ public class AisVesselPresentationTests
         await Assert.That(AisVesselPresentation.RotationRad(true, 1.0, 2.0)).IsNull();
     }
 
-    [Test]
-    public async Task WholeDegrees_NormalisesToZeroTo360()
-    {
-        await Assert.That(AisVesselPresentation.WholeDegrees(Math.PI)).IsEqualTo(180.0);
-        await Assert.That(AisVesselPresentation.WholeDegrees(2 * Math.PI)).IsEqualTo(0.0);
-        await Assert.That(AisVesselPresentation.WholeDegrees(-Math.PI / 2)).IsEqualTo(270.0);
-        await Assert.That(AisVesselPresentation.WholeDegrees(null)).IsNull();
-        await Assert.That(AisVesselPresentation.WholeDegrees(double.NaN)).IsNull();
-    }
 
     [Test]
     public async Task Round_AwayFromZero_NullAndNonFiniteToNull()

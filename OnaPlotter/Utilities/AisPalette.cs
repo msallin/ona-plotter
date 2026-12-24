@@ -25,21 +25,6 @@ public static class AisPalette
     public const string Military   = "#8a7a7a";  // muted brown-gray
     public const string Sar        = "#d17056";  // terracotta ("rescue orange" toned down)
     public const string Default    = "#e0c9a6";  // warm cream for unclassified
-    public const string Danger     = "#c4453e";  // warm brick - CPA alarm
-    public const string Buddy      = "#e9c46a";  // honey gold
-
-    /// <summary>
-    /// Pick the rendering colour for an AIS target. Buddies always win
-    /// (intentional friendly boats - no red overlay even if close);
-    /// danger overlays second (CPA alarm active); ship-type third;
-    /// unknown fourth.
-    /// </summary>
-    public static string Color(string? shipType, bool isDanger, bool isBuddy)
-    {
-        if (isBuddy) return Buddy;
-        if (isDanger) return Danger;
-        return ShipTypeColor(shipType);
-    }
 
     /// <summary>Maps a SignalK <c>design.aisShipType</c> string to the
     /// closest palette entry by substring match. Returns the Default

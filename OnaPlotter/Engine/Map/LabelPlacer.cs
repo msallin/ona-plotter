@@ -318,11 +318,6 @@ public sealed class LabelPlacer : IDisposable
         return true;
     }
 
-    /// <summary>Places again, for a change no source version or camera
-    /// event reports: the Danger stage at the next Tick, a pass as the
-    /// schedule allows.</summary>
-    public void Invalidate() => _dataDirty = true;
-
     /// <summary>
     /// Runs once per frame, after the layers updated their data and the
     /// atlas measured new labels: runs the Danger stage if the camera or the

@@ -88,9 +88,10 @@ public static class CogSourceResolver
     /// <summary>
     /// Resolve the COG angle (radians) using the helm's pick, with
     /// a deterministic fallback chain. Returns null when none of the
-    /// candidate fields are published. A readout value: magnetic when
-    /// the chain lands on a magnetic step; see <see cref="ResolveReading"/>
-    /// for the reference and <see cref="ResolveTrue"/> for geometry.
+    /// candidate fields are published. A readout value with the north it
+    /// is measured from: a magnetic pick on a server without magnetic COG
+    /// falls back to the true one, and the label has to follow. See
+    /// <see cref="ResolveTrue"/> for geometry.
     /// </summary>
     /// <param name="source">Helm-picked source.</param>
     /// <param name="data">Live navigation snapshot (for raw fields).</param>
@@ -101,19 +102,6 @@ public static class CogSourceResolver
     /// in that case so the chart isn't blank.</param>
     /// <param name="smoothedMagnetic">30s mean of magnetic-COG. Same
     /// null semantics as <paramref name="smoothedTrue"/>.</param>
-    public static double? Resolve(
-        CogSource source,
-        NavigationData data,
-        double? smoothedTrue,
-        double? smoothedMagnetic)
-        => ResolveReading(source, data, smoothedTrue, smoothedMagnetic)?.Rad;
-
-    /// <summary>
-    /// <see cref="Resolve"/> with the north the value is measured from,
-    /// for a readout that prints its reference: a magnetic pick on a
-    /// server without magnetic COG falls back to the true one, and the
-    /// label has to follow.
-    /// </summary>
     public static DirectionReading? ResolveReading(
         CogSource source,
         NavigationData data,
@@ -131,7 +119,7 @@ public static class CogSourceResolver
     /// <summary>
     /// The COG in radians from TRUE north, for anything drawn on the
     /// chart (the own COG vector, course-up). Same pick and fallback
-    /// chain as <see cref="Resolve"/>, but a magnetic step is turned to
+    /// chain as <see cref="ResolveReading"/>, but a magnetic step is turned to
     /// true with the published variation
     /// (<see cref="NavigationData.MagneticToTrue"/>) and skipped without
     /// one: an uncorrected magnetic course on the true-north chart is off
