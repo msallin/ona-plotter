@@ -11,12 +11,11 @@ namespace OnaPlotter.Components.Map;
 /// The chart page's <see cref="IMapPopupHost"/>: one popup and one tooltip
 /// at a time, each a box the engine places (<c>data-ona-anchor</c>, its id).
 /// The popups' actions go to the page's own callbacks
-/// (<see cref="IMapPageCallbacks"/>, the Leaflet popups' <c>[JSInvokable]</c>s);
-/// a popup closes from its close button (where Leaflet's has one), from
+/// (<see cref="IMapPageCallbacks"/>);
+/// a popup closes from its close button (where it has one), from
 /// Escape inside it, from <see cref="ClosePopup()"/> (the page's Esc, an
 /// action that closes it), or when the engine closes it (a tap elsewhere, its
-/// feature gone). Focus is left where it is on open and close, as on
-/// Leaflet.
+/// feature gone). Focus is left where it is on open and close.
 /// <para>Calls from the engine come outside the renderer's dispatcher and
 /// are taken onto it; after the page leaves (<see cref="Dispose"/>) they are
 /// ignored.</para>
@@ -99,8 +98,7 @@ public partial class MapPopupHost
     }
 
     /// <summary>Runs a popup action on the page's callbacks; one that throws
-    /// is logged (as the Leaflet popups' <c>.catch(() => {})</c>, which drops
-    /// it) and never reaches the error UI.</summary>
+    /// is logged and never reaches the error UI.</summary>
     public async Task Call(Func<IMapPageCallbacks, Task> action, string what)
     {
         try { await action(Callbacks); }
@@ -156,9 +154,8 @@ public partial class MapPopupHost
 
     // --- Chrome --------------------------------------------------------------------------------
 
-    /// <summary>A popup's outer box as its Leaflet popup's options give it:
-    /// its <c>data-ona-popup</c> kind, class, <c>maxWidth</c> and close
-    /// button (Leaflet's default unless the layer turns it off), and the name
+    /// <summary>A popup's outer box: its <c>data-ona-popup</c> kind, class,
+    /// width limit, whether it has a close button, and the name
     /// a screen reader gives the dialog.</summary>
     internal readonly record struct Chrome(string Kind, string ClassName, int MaxWidthPx, bool CloseButton, string Label);
 
@@ -176,7 +173,7 @@ public partial class MapPopupHost
         _ => new("", "", 300, true, ""),
     };
 
-    /// <summary>A tooltip's class (its Leaflet tooltip's <c>className</c>).</summary>
+    /// <summary>A tooltip's class.</summary>
     internal static string TooltipClassOf(MapTooltip tooltip) => tooltip switch
     {
         WaypointTooltip => "bearing-tooltip",

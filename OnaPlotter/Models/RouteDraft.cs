@@ -5,7 +5,7 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// In-progress route edit serialised to localStorage. Captures
 /// everything needed to resume the edit on a fresh page load:
-/// the coords (lat/lon pairs, Leaflet order), the helm-typed name,
+/// the coords ([lat, lon] pairs), the helm-typed name,
 /// and the source route's id when editing an existing route in
 /// place. The save instant is recorded so the restore prompt can
 /// say "from 12 minutes ago" rather than just "your last session".
@@ -22,7 +22,7 @@ public sealed record RouteDraft(
     /// re-restored drafts pick up where the helm left off in the
     /// name field too.</summary>
     [property: JsonPropertyName("name")] string? Name,
-    /// <summary>Vertex list in Leaflet [lat, lon] order. Kept as
+    /// <summary>Vertex list in [lat, lon] order. Kept as
     /// a flat double[][] (not a typed wrapper) so it round-trips
     /// through System.Text.Json without a custom converter.</summary>
     [property: JsonPropertyName("coords")] double[][] Coords,
@@ -84,7 +84,7 @@ public sealed record NewRouteDraft(
     [property: JsonPropertyName("sent")] SentRoute[] Sent,
     [property: JsonPropertyName("originalLost")] bool IsOriginalLost = false);
 
-/// <summary>The name and the points (Leaflet order) a save sent.</summary>
+/// <summary>The name and the points ([lat, lon] pairs) a save sent.</summary>
 public sealed record SentRoute(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("coords")] double[][] Coords);

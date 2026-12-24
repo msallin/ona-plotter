@@ -3,9 +3,8 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Synthesises the OpenStreetMap + OpenSeaMap chart descriptors
-/// instead of hardcoding them as Leaflet base layers in
-/// <c>leafletInterop.js</c>. They flow through the
+/// Synthesises the OpenStreetMap + OpenSeaMap chart descriptors.
+/// They flow through the
 /// regular chart pipeline (<c>ChartApi.GetAllAsync</c> →
 /// <c>ChartLayerController.ToggleAsync</c> →
 /// <c>IMapOverlaysJs.AddChartLayerAsync</c>) so the helm gets the
@@ -58,7 +57,7 @@ public static class BuiltInCharts
             Attribution = "<a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">&copy; OpenStreetMap</a>",
             // Trusted: this string is hardcoded inside the WASM
             // bundle; AttributionSanitizer passes it through to
-            // Leaflet's innerHTML sink unchanged so the ODbL credit
+            // the credit line's innerHTML sink unchanged so the ODbL credit
             // renders as a clickable link.
             IsTrustedAttribution = true,
             Opacity = 1.0,
@@ -77,7 +76,7 @@ public static class BuiltInCharts
             // Trusted (same rationale as the OSM entry above).
             IsTrustedAttribution = true,
             // 0.8 only reaches the History page's built-in base layers.
-            // On the Map page OpenSeaMap is an overlay and chartStack.js
+            // On the Map page OpenSeaMap is an overlay and ChartStack
             // always draws it at 1.0.
             Opacity = 0.8,
         },

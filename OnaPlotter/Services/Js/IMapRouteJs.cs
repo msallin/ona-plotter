@@ -1,12 +1,9 @@
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// Typed C# wrapper over the leafletInterop.js route + active-route
-/// surface. Covers the saved-route polylines (update / remove) and the
+/// The chart's route + active-route surface. Covers the saved-route polylines (update / remove) and the
 /// active-course overlay (set / clear / dim-while-stopping / hide
-/// during edit / live ETA push). Same JSDisconnected / ObjectDisposed
-/// swallow as the other Map* JS wrappers so call sites stop
-/// re-implementing the dance.
+/// during edit / live ETA push).
 /// </summary>
 public interface IMapRouteJs
 {
@@ -18,7 +15,7 @@ public interface IMapRouteJs
     /// <param name="coords">Its points, <c>[lat, lon]</c> each.</param>
     /// <param name="totalNm">Its length for the popup's
     /// "<c>N WP &middot; X.X nm</c>" line, worked out here
-    /// (<c>RouteProgress.TotalDistanceMeters</c>) so that JS need not.</param>
+    /// (<c>RouteProgress.TotalDistanceMeters</c>).</param>
     /// <param name="pointLabels">Parallel to <paramref name="coords"/>: the
     /// text in each waypoint dot's tooltip next to the route name and number
     /// (see <c>RoutePointLabels</c>); null when no point has one.</param>
@@ -29,7 +26,7 @@ public interface IMapRouteJs
 
     /// <summary>Render the active course overlay - the leg polyline +
     /// next-WP marker. <paramref name="wpIndex"/> is the
-    /// 0-based index of the leg currently being navigated; the JS side
+    /// 0-based index of the leg currently being navigated; the chart
     /// dims earlier legs as "passed". <paramref name="totalNm"/> is the
     /// route length shown in the tap-the-line popup. <paramref name="stopping"/>
     /// draws it dimmed for a pending Stop Navigation.</summary>

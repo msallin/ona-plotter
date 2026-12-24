@@ -9,8 +9,8 @@ namespace OnaPlotter.Services.Js;
 /// sizes of the HUD stacks, the edit bar and the Layers button on the
 /// page's <c>.map-container</c>, and app.css lays the overlays out by them. It
 /// also tells what part of the chart the HUD leaves free, for a camera fit.
-/// The page owns it, not the map engine: the HUD is the page's own markup,
-/// the same over either engine, and stays up when an engine fails.
+/// The page owns it, not the map engine: the HUD is the page's own markup
+/// and stays up when the engine fails.
 /// <code>
 /// _hudLayout = new HudLayout(JS, Logger);
 /// _ = _hudLayout.AttachAsync("mapDiv");   // once the page has rendered

@@ -39,7 +39,7 @@ public static class JsonElementExtensions
 
     /// <summary>
     /// Parses a GeoJSON LineString 'coordinates' array ([[lon,lat], ...])
-    /// and returns Leaflet-ordered [lat, lon] pairs.
+    /// and returns [lat, lon] pairs.
     /// </summary>
     public static double[][] ToLineString(this JsonElement coordinates)
     {

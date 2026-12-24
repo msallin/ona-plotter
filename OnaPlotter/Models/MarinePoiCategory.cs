@@ -2,7 +2,7 @@ namespace OnaPlotter.Models;
 
 /// <summary>
 /// Sailor-facing category for an OSM marine POI. Drives icon shape /
-/// colour in the JS layer and the per-category checkbox set in the
+/// colour on the chart and the per-category checkbox set in the
 /// Layers panel.
 ///
 /// <para>The category is derived from OSM tags by
@@ -18,9 +18,8 @@ namespace OnaPlotter.Models;
 ///     <see cref="OnaPlotter.Services.Pois.OverpassQueryBuilder"/>.</description></item>
 ///   <item><description>Add the tag-to-category mapping branch in
 ///     <see cref="OnaPlotter.Services.Pois.OverpassResponseParser.ClassifyTags"/>.</description></item>
-///   <item><description>Add the SVG icon in
-///     <c>wwwroot/js/marinePoiLayer.js</c>'s
-///     <c>buildMarinePoiSvg</c>.</description></item>
+///   <item><description>Add its <c>SpriteShape</c> and draw it in
+///     <c>wwwroot/js/gl/glMarkSprites.js</c>.</description></item>
 ///   <item><description>Add the per-category toggle row in
 ///     <c>Components/Map/Layers/MarineServicesSection.razor</c>.</description></item>
 ///   <item><description>Add the persisted-bool field in

@@ -114,7 +114,7 @@ public sealed class TrackApi : ITrackApi
     /// <summary>Parses the position-only response. Each <c>data</c>
     /// entry is <c>[timestamp, value]</c>; the value shape differs by
     /// provider (see <see cref="TryParsePosition"/>). Returns
-    /// Leaflet-ordered <c>[lat, lon]</c> pairs, null when nothing
+    /// <c>[lat, lon]</c> pairs, null when nothing
     /// usable came back.</summary>
     internal static double[][]? ParsePositionResponse(JsonElement root)
     {
@@ -182,12 +182,11 @@ public sealed class TrackApi : ITrackApi
 
         if (bbox is TrackBbox b)
         {
-            // bbox query convention: south,west,north,east. Same order
-            // Leaflet's Bounds.toBBoxString uses, same order GeoJSON's
-            // bbox member uses (modulo lon/lat swap - GeoJSON is
-            // (west,south,east,north); we go (south,west,north,east)
-            // here because that's the order signalk-parquet's bbox
-            // extension accepts and our server is the source of truth).
+            // bbox query convention: south,west,north,east. GeoJSON's
+            // bbox member is (west,south,east,north); this one is
+            // (south,west,north,east) because that's the order
+            // signalk-parquet's bbox extension accepts and our server
+            // is the source of truth.
             // Servers that don't recognise bbox just ignore it; the
             // page falls back to client-side filtering.
             url += "&bbox="

@@ -267,7 +267,7 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<bool> _aisLabelsVisible = Setting.Bool(SettingKeys.AisLabelsVisible, true);
     public double WeatherOverlayOpacity => _weatherOverlayOpacity.Value;
     // Floor / ceiling pulled from the shared WeatherOpacity helper
-    // so the slider, the service, and the JS leaflet layer all
+    // so the slider, the service, and the chart layer all
     // share one source of truth. Belt-and-suspenders clamp here
     // protects against a bad caller / future API path that
     // bypasses the slider's min/max attributes.
@@ -302,8 +302,8 @@ public sealed class AppSettingsService : IAppSettings
     // Defaults ON so a fresh helm gets readable tiles past a chart's
     // native max out of the box. Without this, a chart that declares
     // (or quietly downshifts to) maxzoom 16 leaves the helm staring at
-    // grey tiles at z17/z18 with no 404 in the network panel - Leaflet
-    // simply doesn't fire requests above the layer's maxZoom. The
+    // grey tiles at z17/z18 with no 404 in the network panel - the
+    // chart fetches nothing above a layer's maxZoom. The
     // helm's escape hatch (Settings -> Display -> Chart upscale) still
     // works either direction. OSM + OpenSeaMap opt out via AllowUpscale
     // = false so the basemap doesn't compete with a GPU-upscaled SK
@@ -1508,7 +1508,7 @@ public sealed class AppSettingsService : IAppSettings
         }
         // Basic sanity bounds; out-of-range likely means a corrupt
         // entry rather than a legitimate pick. World-wrapping at 180
-        // is handled by Leaflet itself.
+        // is handled by the chart itself.
         if (lat < -90 || lat > 90 || lon < -540 || lon > 540 || zoom < 0 || zoom > 25)
         {
             Console.WriteLine($"[Settings] mapView.v1 out of range ('{raw}'). Starting fresh.");

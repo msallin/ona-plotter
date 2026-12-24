@@ -143,7 +143,7 @@ public static class ResourceExporter
         return JsonSerializer.Serialize(feature, OnaGeoJsonContext.Default.GeoJsonRouteFeature);
     }
 
-    /// <summary>The points of a route in Leaflet order; null without any, and
+    /// <summary>The points of a route, <c>[lat, lon]</c> each; null without any, and
     /// when one of them cannot be read: a line that leaves one out has a leg
     /// nobody planned.</summary>
     private static double[][]? WholeLine(SignalkRoute route) =>
@@ -349,7 +349,7 @@ public static class ResourceExporter
     /// only - <see cref="SignalkRegion.OuterRings"/> already drops
     /// inner holes during parse, matching the rendering pipeline.
     /// Order: each ring is closed (first == last) per RFC 7946; the
-    /// model carries Leaflet-order [lat, lon] which we swap to
+    /// model carries [lat, lon] which we swap to
     /// [lon, lat] here.</summary>
     public static string? RegionGeoJson(SignalkRegion r)
     {

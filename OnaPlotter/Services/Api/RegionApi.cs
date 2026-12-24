@@ -126,7 +126,7 @@ public sealed class RegionApi : IRegionApi
     }
 
     /// <summary>The stored geometry of an editable region with
-    /// <paramref name="vertices"/> (Leaflet order, open) in place of the outer
+    /// <paramref name="vertices"/> ([lat, lon] pairs, open) in place of the outer
     /// ring of the polygon at <paramref name="index"/>; a vertex that stayed
     /// keeps its stored position.
     /// <c>MultiPolygon [[A, hole], [B]], 0, A' -> MultiPolygon [[A', hole], [B]]</c></summary>
@@ -146,7 +146,7 @@ public sealed class RegionApi : IRegionApi
         return new { type = "MultiPolygon", coordinates = polygons };
     }
 
-    /// <summary>Why these vertices (Leaflet order, open) cannot be an
+    /// <summary>Why these vertices ([lat, lon] pairs, open) cannot be an
     /// outline, for the helm; null when they can.</summary>
     private static string? FlawOf(double[][]? vertices)
     {
@@ -161,7 +161,7 @@ public sealed class RegionApi : IRegionApi
 
     /// <summary>
     /// Extracts every outer ring from a GeoJSON Polygon or MultiPolygon
-    /// <c>coordinates</c> element. Output rings are in Leaflet-native
+    /// <c>coordinates</c> element. Output rings are in
     /// <c>[lat, lon]</c> order and do NOT include holes. Returns an
     /// empty list for geometry types we don't understand.
     /// A ring that is no outline (<see cref="RegionRing.IsOutline"/>) is left
@@ -204,7 +204,7 @@ public sealed class RegionApi : IRegionApi
         foreach (var coord in ring.EnumerateArray())
         {
             if (coord.ToLatLonPoint() is not { } p) return null;
-            corners[n++] = [p.Latitude, p.Longitude]; // swap to Leaflet order
+            corners[n++] = [p.Latitude, p.Longitude]; // swap to [lat, lon]
         }
         return corners;
     }

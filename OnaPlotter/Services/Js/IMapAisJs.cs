@@ -3,11 +3,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// Typed C# wrapper over the leafletInterop.js AIS / AtoN / harbor-mode
-/// surface. Groups the per-tick AIS push, the AtoN snapshot push, the
+/// The chart's AIS / AtoN / harbor-mode surface. Groups the per-tick AIS push, the AtoN snapshot push, the
 /// own-MMSI seed, the AtoN visibility toggle, and the harbor-mode
-/// name switch into one feature contract so call sites stop re-implementing
-/// the JSDisconnected / ObjectDisposed dance.
+/// name switch into one feature contract.
 /// </summary>
 public interface IMapAisJs
 {
@@ -18,7 +16,7 @@ public interface IMapAisJs
     /// the caller must resend a full snapshot.</summary>
     Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update);
 
-    /// <summary>Push the current AtoN snapshot. The JS side renders
+    /// <summary>Push the current AtoN snapshot. The chart renders
     /// each entry as a static buoy / beacon symbol; static enough not
     /// to need a tick timer.</summary>
     Task SetAtonsAsync(OnaPlotter.Services.Map.AtonPayload[] atons);
@@ -30,17 +28,17 @@ public interface IMapAisJs
     /// <summary>Toggle AIS vessel name labels (per-target tooltips).
     /// Disabling tears down all existing labels + suppresses creation
     /// on subsequent ticks. Harbor mode independently suppresses
-    /// labels; the JS layer treats this flag as the persistent helm
+    /// labels; the chart treats this flag as the persistent helm
     /// preference and harbor mode as the transient declutter, taking
     /// the AND of both.</summary>
     Task SetAisLabelsVisibleAsync(bool visible);
 
-    /// <summary>Seed the JS side with own-vessel MMSI once the SignalK
-    /// hello resolves it. Used by the self-popup HTML to fetch the
+    /// <summary>Hand the chart the own-vessel MMSI once the SignalK
+    /// hello resolves it. Used by the own boat's popup to fetch the
     /// country flag from the same endpoint AIS markers do.</summary>
     Task SetOwnMmsiAsync(string mmsi);
 
-    /// <summary>Seed the JS side with own-vessel VHF callsign when
+    /// <summary>Hand the chart the own-vessel VHF callsign when
     /// the SignalK feed delivers communication.callsignVhf on self.
     /// Surfaces in the ownship chart popup so the helm can read
     /// MMSI + callsign onto the VHF mic during distress comms

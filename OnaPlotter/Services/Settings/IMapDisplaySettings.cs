@@ -121,8 +121,8 @@ public interface IMapDisplaySettings
     /// <summary>Chart upscale ("overzoom") master flag. Off by
     /// default; see design draft for the rationale (helms who don't
     /// ask for it shouldn't see pixelated tiles past native zoom).
-    /// When true, chart tile layers are wrapped so Leaflet GPU-
-    /// upscales tiles at <c>maxNativeZoom</c> when the helm zooms
+    /// When true, the chart GPU-upscales a layer's
+    /// tiles at <c>maxNativeZoom</c> when the helm zooms
     /// past it.</summary>
     bool ChartUpscaleEnabled { get; }
 
@@ -243,8 +243,7 @@ public interface IMapDisplaySettings
 
     /// <summary>How many concentric rings to draw when
     /// <see cref="RadarRangeRingsEnabled"/> is true. Default 4
-    /// (quarter / half / three-quarter / full range). Clamped 1..8
-    /// on the JS side; below 1 there's nothing to draw, above 8 the
+    /// (quarter / half / three-quarter / full range). Drawn as 1..8; below 1 there's nothing to draw, above 8 the
     /// chart turns into a bullseye.</summary>
     int RadarRangeRingsCount { get; }
 

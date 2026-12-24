@@ -42,7 +42,7 @@ public static class SignalKUrls
     ///   }
     ///
     /// Position values are [lon, lat] (GeoJSON order); caller flips
-    /// to Leaflet's [lat, lon].
+    /// to [lat, lon].
     /// </summary>
     public const string HistoryValuesPath = "/signalk/v2/api/history/values";
 

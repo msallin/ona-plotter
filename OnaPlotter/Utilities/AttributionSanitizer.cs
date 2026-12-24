@@ -3,8 +3,8 @@ using System.Net;
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Sanitises chart attribution strings before they cross into Leaflet's
-/// <c>AttributionControl</c>, which renders the value with
+/// Sanitises chart attribution strings before they reach the chart's
+/// credit line, which renders the value with
 /// <c>innerHTML</c>. A SignalK chart provider is an in-scope trust
 /// boundary (the helm picks the URL of the chart server; a hostile or
 /// compromised provider would otherwise have a script-execution sink
@@ -25,21 +25,19 @@ namespace OnaPlotter.Utilities;
 /// <see cref="OnaPlotter.Services.Map.ChartLayerController"/> +
 /// the <c>IsTrustedAttribution</c> flag on
 /// <see cref="OnaPlotter.Models.SignalkChart"/>. Removing it puts the
-/// raw chart-provider string back into Leaflet's innerHTML; do NOT
+/// raw chart-provider string back into that innerHTML; do NOT
 /// drop without replacing.</para>
 /// </summary>
 public static class AttributionSanitizer
 {
     /// <summary>
-    /// Returns a value safe to forward to Leaflet's
-    /// <c>attribution</c> option. Trusted strings pass through
+    /// Returns a value safe to forward to the
+    /// chart's credit line. Trusted strings pass through
     /// unchanged (used for the built-in OSM + OpenSeaMap entries
     /// shipped in the WASM bundle). Untrusted strings are HTML-
     /// escaped so any tags / scripts / event handlers render as
     /// literal text rather than executing in the helm origin.
-    /// Null becomes the empty string (the JS layer's
-    /// <c>attribution || ''</c> idiom would do the same; we mirror
-    /// it on the C# side so the value is non-null at the boundary).
+    /// Null becomes the empty string so the value is non-null at the boundary.
     /// </summary>
     public static string Sanitize(string? raw, bool trusted)
     {

@@ -4,8 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// The chart page's popup host for an engine that draws its features itself
-/// (the GL chart; Leaflet keeps its own popups): <c>MapPopupHost.razor</c>,
+/// The chart page's popup host, <c>MapPopupHost.razor</c>,
 /// which renders the content of the popup and the tooltip the engine opened,
 /// anchored boxes the engine then places on every frame. The engine calls it
 /// after the frame or event that opened or closed one, never inside it.
@@ -41,7 +40,7 @@ public interface IMapPopupControl
 
     /// <summary>Puts (<paramref name="lat"/>, <paramref name="lon"/>) at the
     /// chart's centre at <paramref name="minZoom"/> or closer: a MOB popup's
-    /// GO, as Leaflet's <c>setView([lat, lon], max(zoom, 15))</c>.</summary>
+    /// GO.</summary>
     void ShowPosition(double lat, double lon, double minZoom);
 }
 
@@ -49,21 +48,19 @@ public interface IMapPopupControl
 /// <see cref="MapTooltip"/>.</summary>
 public abstract record MapAnchored;
 
-/// <summary>A popup's content: what the Leaflet popup of the same feature
-/// shows (<c>data-ona-popup</c> names its kind, <c>domHookKinds.js</c>
+/// <summary>A popup's content (<c>data-ona-popup</c> names its kind, <c>domHookKinds.js</c>
 /// <c>POPUP</c>).</summary>
 public abstract record MapPopup : MapAnchored;
 
 /// <summary>A hover tooltip's content.</summary>
 public abstract record MapTooltip : MapAnchored;
 
-/// <summary>An AIS target's popup (<c>aisLayer.js</c> <c>buildAisPopupHtml</c>):
+/// <summary>An AIS target's popup:
 /// the vessel as the last push left it, live while the popup shows.</summary>
-/// <param name="SignalKBaseUrl">The server the flag image comes from
-/// (<c>setSignalKBaseUrl</c>); null for none yet.</param>
+/// <param name="SignalKBaseUrl">The server the flag image comes from; null for none yet.</param>
 public sealed record AisPopup(AisVesselPayload Vessel, AisVesselStatic Static, string? SignalKBaseUrl) : MapPopup;
 
-/// <summary>The own boat's popup (<c>ownBoatPopup.js</c>), from the last
+/// <summary>The own boat's popup, from the last
 /// frame's fix when it opened.</summary>
 public sealed record OwnBoatPopup(FramePos Fix, string? Mmsi, string? Callsign, string? SignalKBaseUrl) : MapPopup;
 
@@ -72,7 +69,7 @@ public sealed record OwnBoatPopup(FramePos Fix, string? Mmsi, string? Callsign, 
 public sealed record WaypointPopup(string Id, string Name, double Lat, double Lon, string? CreatedAtIso,
     bool ClearedMob) : MapPopup;
 
-/// <summary>An active MOB's popup (<c>buildMobPopupHtml</c>): raised when,
+/// <summary>An active MOB's popup: raised when,
 /// how long ago (as it opened), where, and the own MMSI to read onto the
 /// VHF.</summary>
 public sealed record MobPopup(string Id, double Lat, double Lon, DateTimeOffset RaisedAt, string? OwnMmsi) : MapPopup;
@@ -85,8 +82,7 @@ public sealed record RoutePopup(string Id, string? Name, int WaypointCount, doub
 public sealed record NotePopup(string Id, string? Title, string? Description, double Lat, double Lon,
     string? CreatedAtIso) : MapPopup;
 
-/// <summary>A region's popup (<c>regionLayer.js</c>
-/// <c>buildRegionPopupHtml</c>): a circle's centre and radius, else a
+/// <summary>A region's popup: a circle's centre and radius, else a
 /// polygon's centroid and vertex count.</summary>
 public sealed record RegionPopup(string Id, string? Title, string? Description, bool IsHazard, double? AreaSqM,
     double? CenterLat, double? CenterLon, double? RadiusMeters, double? CentroidLat, double? CentroidLon,

@@ -2,14 +2,13 @@ namespace OnaPlotter.Services;
 
 /// <summary>
 /// Environment-derived capabilities of the client device. Consumed by
-/// the Map page (and AIS layer) to gate perf-heavy effects like SVG
-/// drop-shadows / detectRetina tile fetches / synced AIS updates
-/// during a drag. These are NOT user preferences - they're detected
+/// the Map page (and AIS layer) to size the tile caches and to gate
+/// synced AIS updates during a drag. These are NOT user preferences - they're detected
 /// once at startup from <c>navigator</c> and stay fixed for the
 /// session, so they live in their own service rather than IAppSettings.
 ///
 /// <para>Detection runs on the C# side so any decision based on
-/// the flag (which Leaflet renderer to use, whether to push AIS
+/// the flag (how many tiles to keep, whether to push AIS
 /// during a pan) sits on the C# side where the rest of the rendering
 /// and alarm logic lives. JS just receives the resolved boolean.</para>
 /// </summary>
@@ -17,8 +16,8 @@ public interface IClientCapabilities
 {
     /// <summary>True for low-power devices (Raspberry Pi, ARM tablet,
     /// any client reporting <c>navigator.hardwareConcurrency &lt;= 4</c>).
-    /// Drives Leaflet's preferCanvas, tile updateWhenIdle, detectRetina,
-    /// and the AIS layer's "skip pushes during a drag" gate.
+    /// Drives the chart's tile budget
+    /// (<see cref="OnaPlotter.Engine.Tiles.TileBudget.For"/>) and the AIS layer's "skip pushes during a drag" gate.
     /// <para>Defaults to <c>false</c> until <see cref="InitializeAsync"/>
     /// runs, so a pre-bootstrap consumer reads the desktop-class
     /// behaviour and a slow Pi only loses one or two render frames

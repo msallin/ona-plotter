@@ -1,18 +1,9 @@
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// Typed C# wrapper over the leafletInterop.js anchor-watch surface.
-/// Instead of bare <c>module.InvokeVoidAsync("setAnchor", ...)</c>
-/// scattered across Map.razor and its partials (each call site
-/// re-implementing JSDisconnected / ObjectDisposed / JSException
-/// tolerance), the interop surface is grouped by feature area into
-/// a typed C# contract. A typo in a JS function name fails at
-/// compile time rather than silently at runtime.
-///
-/// <para>The other feature areas (AIS, route, edit, resource,
-/// overlays, controls) follow the same shape. Each implementation
-/// centralises the "JS-side disconnect during teardown" tolerance so
-/// call sites don't repeat the try/catch dance.</para>
+/// The chart's anchor-watch surface. The other feature areas (AIS, route,
+/// edit, resource, overlays, controls) have a contract each of the same
+/// shape.
 /// </summary>
 public interface IMapAnchorJs
 {
@@ -72,7 +63,5 @@ public interface IMapAnchorJs
     Task<AnchorLatLng?> GetAnchorMovedLatLngAsync();
 }
 
-/// <summary>Lat/lon pair returned from the anchor move-handle JS.
-/// Property names match the JS object's <c>{ lat, lon }</c> shape
-/// (Blazor's interop JSON is case-insensitive).</summary>
+/// <summary>Lat/lon pair the anchor's move handle was left at.</summary>
 public readonly record struct AnchorLatLng(double Lat, double Lon);

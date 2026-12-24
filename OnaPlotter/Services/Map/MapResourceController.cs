@@ -40,7 +40,7 @@ public sealed class MapResourceController
     }
 
     /// <summary>
-    /// Push a fresh waypoint / note / region batch to the JS layer.
+    /// Push a fresh waypoint / note / region batch to the chart.
     /// Used at page init; the CRUD flow on Map.razor.cs pushes
     /// individual markers as the helm creates / deletes them.
     /// </summary>
@@ -137,7 +137,7 @@ public sealed class MapResourceController
                 n.CreatedAt?.ToString("o", System.Globalization.CultureInfo.InvariantCulture))
             : Task.CompletedTask;
 
-    // Region polygons: OuterRings is in Leaflet [lat, lon] order already,
+    // Region polygons: OuterRings is in [lat, lon] order already,
     // one ring per polygon (MultiPolygon produces multiple). Without a valid
     // one there is nothing to draw; RegionFlawNotices tells the helm.
     private Task AddRegionAsync(SignalkRegion r) =>

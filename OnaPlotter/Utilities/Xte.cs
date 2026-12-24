@@ -4,7 +4,7 @@ namespace OnaPlotter.Utilities;
 /// Cross-track-error severity classifier. Drives the perpendicular XTE
 /// tick colour drawn on the map (green / amber / red) and matches the
 /// thresholds the Settings legend documents to the helm. Pure
-/// classification with no rendering side-effects so the JS layer can
+/// classification with no rendering side-effects so the chart can
 /// render the result without re-implementing the bands.
 /// </summary>
 public static class Xte

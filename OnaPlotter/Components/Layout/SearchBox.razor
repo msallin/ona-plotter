@@ -121,12 +121,12 @@
 
     /// <summary>Fired when the helm picks a result from the dropdown
     /// (mouse click or Enter on a highlighted row). Parent flies the
-    /// map + drops a search-pin via the leaflet JS interop.</summary>
+    /// map and drops a search pin.</summary>
     [Parameter] public EventCallback<PlaceResult> OnPicked { get; set; }
 
     /// <summary>Fired when the helm clears the input (clear button
-    /// or Escape on an empty query). Parent should tear down the
-    /// search-pin on the JS side.</summary>
+    /// or Escape on an empty query). Parent should remove the
+    /// search pin.</summary>
     [Parameter] public EventCallback OnCleared { get; set; }
 
     /// <summary>Fired when the phone-width search expands (true) or

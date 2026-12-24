@@ -329,8 +329,8 @@
             @* "Add Route" enters route-edit mode so the helm can plot from
                anywhere on the chart without first hunting for the button
                on the HUD. Seeding the first waypoint at the right-click
-               point would be friendly, but the JS side assumes fresh
-               state on startRouteEdit; leaving it to the next tap
+               point would be friendly, but a route edit starts from
+               fresh state; leaving it to the next tap
                keeps the flow debuggable. *@
             <button class="ctx-menu-item" @onclick="StartRouteFromContextMenu">Add Route</button>
             <button class="ctx-menu-item" @onclick="NavigateHere">Navigate Here</button>
@@ -1135,7 +1135,7 @@
         bool found = await _aisJs.FocusVesselAsync(context);
         if (!found)
         {
-            // The JS side couldn't find the marker - vessel aged
+            // The chart couldn't find the marker - vessel aged
             // out, AIS filter hid it, or the list was stale.
             // Toast + put follow back where it was so the helm
             // doesn't lose their view for a no-op tap.
@@ -1533,9 +1533,8 @@
         _frameBuilder.InvalidateRenderer();
         _lastSentFrame = null;
 
-        // Tell the JS side where the SignalK server lives so its
-        // origin-bound URLs (flag images today; future direct hits
-        // tomorrow) target the configured server rather than the
+        // Tell the chart where the SignalK server lives so its
+        // origin-bound URLs (flag images) target the configured server rather than the
         // page origin. With the default same-origin setup this
         // pushes "" and existing relative URLs keep working.
         await _controlsJs.SetSignalKBaseUrlAsync(SkBaseUrl.BaseUrl);
@@ -2104,7 +2103,7 @@
     /// changed.</summary>
     private OnaPlotter.Components.Map.MapHud? _hud;
 
-    /// <summary>The GL chart's popup host (<see cref="OnaPlotter.Services.Js.MapInitRequest.Popups"/>).</summary>
+    /// <summary>The chart's popup host (<see cref="OnaPlotter.Services.Js.MapInitRequest.Popups"/>).</summary>
     private OnaPlotter.Components.Map.MapPopupHost? _popups;
 
     /// <summary>The page-level values that need a full page render: the
@@ -2286,7 +2285,7 @@
             // course-line layer can draw the ring at the active WP.
             // Single source of truth: navigation.course.arrivalCircle
             // from the SK v2 Course API. Null (server doesn't publish)
-            // becomes 0, which the JS layer treats as "hide the ring"
+            // becomes 0, which the chart treats as "hide the ring"
             // - matches the server's actual state rather than guessing
             // a local default the autopilot would not agree with.
             _frameBuilder.ArrivalRadiusMeters =
@@ -2547,9 +2546,9 @@
 
     /// <summary>Helm flipped the "Show laylines" toggle. Persist;
     /// the per-tick frame already reads Settings.LaylinesVisible
-    /// directly so no extra JS push is needed - when the flag goes
-    /// false the next applyFrame skips the laylines branch and the
-    /// JS layer drops the polylines on its own. We do call the
+    /// directly so no extra push is needed - when the flag goes
+    /// false the next frame carries no laylines and the
+    /// chart drops them on its own. We do call the
     /// explicit clear here so the lines vanish on the same tick the
     /// helm flipped the switch instead of "next time the boat
     /// moves" (idle moment, no fix yet).</summary>
@@ -2718,7 +2717,7 @@
         contextMenuX = px;
         contextMenuY = py;
         contextMenuMapHeight = mapHeight;
-        // metersPerPixel is the map scale at the press, measured by the JS mux.
+        // metersPerPixel is the map scale at the press.
         contextMenuWp = _activeRouteSync?.ResolvePressedWaypoint(Data, lat, lon, metersPerPixel);
         contextMenuVisible = true;
         await InvokeAsync(StateHasChanged);

@@ -10,7 +10,7 @@ namespace OnaPlotter.Services.Map;
 /// <summary>
 /// Builds the rendered AIS-target state from an <see cref="AisStore"/>
 /// snapshot and pushes what changed through <see cref="IMapAisJs"/>.
-/// Owns every presentation decision so the JS layer is a renderer:
+/// Owns every presentation decision so the chart only draws them:
 /// <list type="bullet">
 /// <item><description>CPA + COLREGS classification (<c>Utilities.Cpa</c>,
 /// <c>Utilities.Colregs</c>), dead-reckoned like the alarm rule.</description></item>
@@ -320,8 +320,8 @@ public sealed class AisLayerController
         }
         catch (Exception ex)
         {
-            // Topmost handler for a per-tick push: a stale Leaflet handle
-            // or JS regression must not reach Blazor's error UI and empty
+            // Topmost handler for a per-tick push: a failure in
+            // the renderer must not reach Blazor's error UI and empty
             // the chart. What the renderer holds is now unknown, so the
             // next tick resends everything. Console.WriteLine (not
             // Console.Error) so errorRelayBoot.js doesn't relay this
@@ -797,8 +797,7 @@ public sealed class AisLayerController
     }
 
     /// <summary>Wire string for the threat band. Pinned in
-    /// <c>AisLayerControllerTests</c>; <c>aisLayer.js</c> reads
-    /// <c>'alarm'</c> for the popup's danger styling.</summary>
+    /// <c>AisLayerControllerTests</c>; <c>AisCpaBand</c> reads it.</summary>
     internal static string ThreatToWireString(Cpa.Threat t) => t switch
     {
         Cpa.Threat.Alarm => "alarm",

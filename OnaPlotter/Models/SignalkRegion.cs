@@ -73,7 +73,7 @@ public sealed class SignalkRegion : IStoredResource
     /// <summary>
     /// Outer rings extracted from <see cref="Feature"/>, one array per
     /// polygon (a MultiPolygon yields multiple). Each ring is
-    /// <c>[[lat, lon], ...]</c> in Leaflet-native order (GeoJSON
+    /// <c>[[lat, lon], ...]</c> order (GeoJSON
     /// <c>[lon, lat]</c> has been swapped). Inner holes are ignored -
     /// SignalK regions in the wild almost never use them and rendering
     /// a single outer boundary is the 99% case. Only valid outlines are in

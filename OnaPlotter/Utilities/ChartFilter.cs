@@ -53,10 +53,7 @@ public static class ChartFilter
     }
 
     /// <summary>True when every channel is at the identity default and
-    /// no CSS filter needs to be applied (skip the JS hop entirely).
-    /// Lets the JS side clear <c>style.filter</c> rather than parking
-    /// an inert <c>contrast(1) saturate(1) brightness(1)</c> string
-    /// that browsers still hand to the compositor.</summary>
+    /// no filter needs to be applied.</summary>
     public static bool IsIdentity(int contrastPct, int saturationPct, int brightnessPct) =>
         contrastPct == DefaultPercent
         && saturationPct == DefaultPercent
@@ -65,11 +62,10 @@ public static class ChartFilter
     /// <summary>
     /// Format the CSS filter string for the given percentages.
     /// Returns the empty string when every channel is at identity -
-    /// the JS side reads that as "clear the inline style.filter".
+    /// the chart reads that as "no filter".
     /// <para>
-    /// Inputs are clamped here as well as at the setters, so a JS-
-    /// pushed override or a corrupted localStorage value can't drive
-    /// the compositor with an out-of-range filter string.</para>
+    /// Inputs are clamped here as well as at the setters, so a
+    /// corrupted localStorage value can't make an out-of-range filter.</para>
     /// <para>
     /// Output shape (example for 130 / 110 / 95):
     /// <c>contrast(1.30) saturate(1.10) brightness(0.95)</c>

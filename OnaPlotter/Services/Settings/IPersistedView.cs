@@ -17,7 +17,7 @@ public interface IPersistedView
     /// <summary>Last known map view centre longitude.</summary>
     double? MapViewLon { get; }
 
-    /// <summary>Last known map zoom level (Leaflet integer).</summary>
+    /// <summary>Last known map zoom level, a whole number.</summary>
     int? MapViewZoom { get; }
 
     /// <summary>Persist the map centre + zoom so the next session

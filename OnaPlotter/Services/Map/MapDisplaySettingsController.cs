@@ -95,8 +95,7 @@ public sealed class MapDisplaySettingsController(
                 : ais.SetAtonsVisibleAsync(now.AtonsVisible);
             var aisLabels = !all && l.AisLabelsVisible == now.AisLabelsVisible ? Task.CompletedTask
                 : ais.SetAisLabelsVisibleAsync(now.AisLabelsVisible);
-            // Leaflet's labels follow the page's CSS class; a map that draws
-            // its own labels is told.
+            // The chart draws its own labels, so CSS does not reach them.
             var bigType = !all && l.BigType == now.BigType ? Task.CompletedTask
                 : controls.SetBigTypeAsync(now.BigType);
             var chartFilter = !all && l.ChartFilter == now.ChartFilter ? Task.CompletedTask

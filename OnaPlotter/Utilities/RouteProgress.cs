@@ -66,9 +66,7 @@ public static class RouteProgress
     /// Total leg-by-leg distance of the route in metres. Used by the
     /// HUD's "Route total" line to display passed / total NM in one
     /// chip rather than just the remaining distance the SignalK course
-    /// API publishes. Haversine on a sphere of mean Earth radius;
-    /// matches the JS-side formula in leafletInterop.js so the two
-    /// numbers stay reconcilable.
+    /// API publishes. Haversine on a sphere of mean Earth radius.
     /// </summary>
     public static double TotalDistanceMeters(double[][] coords)
     {

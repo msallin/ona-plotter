@@ -10,7 +10,7 @@ namespace OnaPlotter.Services.Api;
 /// <see cref="HttpRequestException"/> when the request fails, as it does
 /// for every resource type; everything else returns an
 /// <see cref="ApiResult"/> so callers can tell what went wrong.
-/// Coordinates are exchanged as Leaflet-ordered [lat, lon] pairs.
+/// Coordinates are exchanged as [lat, lon] pairs.
 /// </summary>
 public interface IRouteApi
 {
@@ -54,7 +54,7 @@ public interface IRouteApi
 
 /// <summary>What the helm changed on a route; null is what was left alone,
 /// where the server's value stands.</summary>
-/// <param name="Coords">The new points in Leaflet order.</param>
+/// <param name="Coords">The new points, <c>[lat, lon]</c> each.</param>
 /// <param name="PointMeta">The names and descriptions of
 /// <paramref name="Coords"/>, for those that are not where a stored point is:
 /// that one keeps the server's.</param>
@@ -71,7 +71,7 @@ public sealed record RouteChanges(double[][]? Coords, IReadOnlyList<RoutePointMe
     public bool IsEmpty => Coords is null && Name is null;
 }
 
-/// <summary>A route's points in Leaflet <c>[lat, lon]</c> order and,
+/// <summary>A route's points in <c>[lat, lon]</c> order and,
 /// parallel to them, each point's coordinatesMeta entry (null when the
 /// route carries none).</summary>
 public sealed record RouteGeometry(double[][] Coords, RoutePointMeta?[]? PointMeta)

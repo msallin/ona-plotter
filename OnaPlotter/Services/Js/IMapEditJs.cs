@@ -60,7 +60,7 @@ public interface IMapEditJs
 
     /// <summary>Returns the current polygon-edit vertices (open ring -
     /// no closing duplicate). Null when no polygon is being edited, and
-    /// when the JS side has torn down.</summary>
+    /// when the chart has torn down.</summary>
     Task<double[][]?> GetPolygonEditCoordsAsync();
 
     /// <summary>Toggle the bearing-line measure tool. While active,

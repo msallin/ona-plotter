@@ -3,7 +3,7 @@ namespace OnaPlotter.Utilities;
 /// <summary>
 /// Shared clamp limits + percent-to-fraction conversion for the
 /// rain-radar overlay opacity. Single source of truth so the slider
-/// (5-95 %), the C# setting (0.05-0.95), and the JS leaflet layer
+/// (5-95 %), the C# setting (0.05-0.95), and the chart layer
 /// (0.05-0.95) can't drift independently. Code review surfaced the
 /// triple-clamp drift risk - if any of the three sites lowers the
 /// floor without updating the others, the constraint becomes
@@ -44,7 +44,7 @@ public static class WeatherOpacity
     public static int ClampPercent(int percent)
         => Math.Clamp(percent, MinPercent, MaxPercent);
 
-    /// <summary>Convert a slider percent to the leaflet-layer
+    /// <summary>Convert a slider percent to the layer's
     /// fraction. Includes the clamp so the math is one-stop -
     /// callers don't need to remember to clamp before dividing.
     /// </summary>

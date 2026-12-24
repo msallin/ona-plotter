@@ -3,8 +3,7 @@ using OnaPlotter.Engine;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// Typed C# wrapper over the leafletInterop.js user-placed-resource
-/// surface: waypoints, notes, regions, and the circle preview used by
+/// The chart's user-placed-resource surface: waypoints, notes, regions, and the circle preview used by
 /// the new-region dialog. These all share the "draw / undraw a single
 /// marker by id" lifecycle plus a few "clear all" + "focus" helpers,
 /// so they live on the same wrapper rather than fragmenting into three
@@ -21,7 +20,7 @@ public interface IMapResourceJs
     /// (waypoints from peer SignalK clients or pre-feature
     /// OnaPlotter versions don't carry the field).
     /// <para><paramref name="isMob"/> stamps the marker as a Man-
-    /// Overboard pin: the JS layer renders it with the pulsing red
+    /// Overboard pin: the chart renders it with the pulsing red
     /// icon + the "MOB" overlay instead of the regular waypoint
     /// dot. <paramref name="isActive"/> controls whether the
     /// pulse is animating; cleared MOBs (isActive=false) keep the

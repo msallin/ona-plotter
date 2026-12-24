@@ -85,7 +85,7 @@ public sealed class SignalkChart
     public bool AllowUpscale { get; set; } = true;
 
     /// <summary>
-    /// HTML attribution string rendered in Leaflet's bottom-right
+    /// HTML attribution string rendered in the chart's bottom-right
     /// corner whenever this layer is on the map. SK chart-server
     /// charts don't ship attribution today (the helm picks the chart,
     /// the server doesn't preach about it), so the default is empty.
@@ -93,8 +93,8 @@ public sealed class SignalkChart
     /// ODbL / CC-BY-SA-required credit + link so the helm satisfies
     /// the licence as soon as a basemap is enabled.
     ///
-    /// <para>NOTE: this string lands in Leaflet's <c>AttributionControl</c>
-    /// which uses <c>innerHTML</c>. Untrusted SK-server-supplied
+    /// <para>NOTE: this string lands in the chart's credit line
+    /// (<c>glChrome.js</c>), which uses <c>innerHTML</c>. Untrusted SK-server-supplied
     /// values are HTML-escaped via
     /// <see cref="OnaPlotter.Utilities.AttributionSanitizer"/> before
     /// forwarding; only entries with
@@ -108,7 +108,7 @@ public sealed class SignalkChart
     /// Marks the <see cref="Attribution"/> string as safe to render
     /// as HTML. Defaults to false so any value coming over the wire
     /// from an SK chart provider is treated as untrusted text and
-    /// HTML-escaped before reaching Leaflet's <c>innerHTML</c> sink.
+    /// HTML-escaped before reaching that <c>innerHTML</c> sink.
     /// Set explicitly to true only for entries synthesised inside
     /// the WASM bundle (the built-in OSM + OpenSeaMap entries in
     /// <see cref="OnaPlotter.Utilities.BuiltInCharts"/>). JSON-ignored
@@ -121,7 +121,7 @@ public sealed class SignalkChart
     /// Descriptor opacity (0..1): 0.8 by default, 1.0 for the built-in
     /// OSM, 0.8 for OpenSeaMap (pinned in <c>BuiltInCharts</c>). On the
     /// Map page it is only the layer's initial opacity: the chart stack
-    /// (<c>chartStack.js</c>) then sets every layer's opacity, base
+    /// (<see cref="OnaPlotter.Engine.Charts.ChartStack"/>) then sets every layer's opacity, base
     /// charts 1.0 alone or a 1.0 -> 0.45 ramp when stacked, overlay
     /// charts (<see cref="IsOverlay"/>) always 1.0 because they carry
     /// their own transparency. On the History page, SignalK charts use a

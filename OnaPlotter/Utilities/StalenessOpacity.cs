@@ -48,10 +48,8 @@ public static class StalenessOpacity
     private const int StepsPerUnit = 20;
 
     /// <summary>
-    /// Returns the inline-style opacity for a marker of the given age,
-    /// or <c>null</c> when the marker is fresh (caller clears any
-    /// previous inline opacity so the CSS default applies). String form
-    /// so the JS layer can write it to <c>style.opacity</c> verbatim.
+    /// Returns the opacity for a marker of the given age, as text, or
+    /// <c>null</c> when the marker is fresh and fully opaque.
     /// </summary>
     /// <param name="ageSeconds">Seconds since the last AIS evidence.</param>
     /// <param name="fadedSeconds">Age at which the marker pins at the

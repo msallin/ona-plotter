@@ -26,10 +26,10 @@ public interface IMarinePoiService
     /// the controller's responsibility, not the service's. Null when the
     /// fetch failed or was cancelled.
     /// </summary>
-    /// <param name="south">Leaflet south bound.</param>
-    /// <param name="west">Leaflet west bound.</param>
-    /// <param name="north">Leaflet north bound.</param>
-    /// <param name="east">Leaflet east bound.</param>
+    /// <param name="south">South bound.</param>
+    /// <param name="west">West bound.</param>
+    /// <param name="north">North bound.</param>
+    /// <param name="east">East bound.</param>
     /// <param name="categories">Enabled categories. Empty -> empty
     /// result (no Overpass round-trip).</param>
     /// <param name="ct">Cancels in-flight HTTP when the helm pans

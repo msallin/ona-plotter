@@ -26,7 +26,7 @@ public interface IRegionApi
     /// <summary>
     /// Creates a freeform polygon region, like <see cref="CreateCircleAsync"/>,
     /// from a list of <c>[lat, lon]</c>
-    /// vertices (Leaflet order). The first vertex is automatically
+    /// vertices. The first vertex is automatically
     /// repeated at the end to close the ring, per GeoJSON. Requires at
     /// least 3 distinct vertices; fails otherwise with an "invalid
     /// input" error so the caller can toast the reason.
@@ -61,7 +61,7 @@ public sealed record NewRegion(string Id, string Name, string Description, bool 
 
 /// <summary>What the helm changed on a region; null is what was left alone,
 /// where the server's value stands.</summary>
-/// <param name="Vertices">The new outline in Leaflet order, open.</param>
+/// <param name="Vertices">The new outline in <c>[lat, lon]</c> order, open.</param>
 /// <param name="KnownOutlines">The outline <paramref name="Vertices"/>
 /// replaces, in every state the server may hold it: as the edit opened it, and
 /// as earlier saves whose answer was lost sent it (they may have been
