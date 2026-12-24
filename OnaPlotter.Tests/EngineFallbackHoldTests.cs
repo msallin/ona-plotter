@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Js;
@@ -39,6 +40,37 @@ public class EngineFallbackHoldTests
         held = false;
         await Assert.That(hold.Release() is null).IsFalse();
         await Assert.That(toasts.Active).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Reload_Leaves_Time_To_Read_The_News_The_Page_Waited_For()
+    {
+        bool? awaitsNews = true;
+        var time = new FakeTimeProvider();
+        var hold = new EngineFallbackHold(() => false, new ToastService(), () => awaitsNews, time);
+        hold.Set(() => { });
+        time.Advance(TimeSpan.FromSeconds(30));
+        await Assert.That(hold.Release() is null).IsTrue();
+
+        awaitsNews = false;
+        await Assert.That(hold.Release() is null).IsTrue();
+        time.Advance(EngineFallbackHold.ReadTime - TimeSpan.FromSeconds(1));
+        await Assert.That(hold.Release() is null).IsTrue();
+        time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(hold.Release() is null).IsFalse();
+    }
+
+    [Test]
+    public async Task News_That_Cannot_Come_Any_More_Hold_Nothing()
+    {
+        bool? awaitsNews = true;
+        var hold = new EngineFallbackHold(() => false, new ToastService(), () => awaitsNews, new FakeTimeProvider());
+        hold.Set(() => { });
+        await Assert.That(hold.Release() is null).IsTrue();
+
+        awaitsNews = null;
+
+        await Assert.That(hold.Release() is null).IsFalse();
     }
 
     [Test]

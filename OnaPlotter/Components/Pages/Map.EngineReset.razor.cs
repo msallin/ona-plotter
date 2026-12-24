@@ -160,7 +160,7 @@ public partial class Map : IMapResetPage
     private EngineFallbackHold? _fallbackHold;
 
     /// <summary>What a reload would lose or cut off.</summary>
-    private bool HoldsReload => HasInputOpen || HasWriteUnderWay || AwaitsConfirmation;
+    private bool HoldsReload => HasInputOpen || HasWriteUnderWay;
 
     /// <summary>The helm has something open that is not stored. A
     /// measurement is drawn again in a moment, so it does not count.</summary>
@@ -172,17 +172,19 @@ public partial class Map : IMapResetPage
     private bool HasWriteUnderWay => RouteSaves.InFlight || RegionSaves.InFlight || PinSaves.InFlight
         || _routeEditsEnding > 0 || _anchor.IsBusy || AnchorDrop.RequestInFlight || _anchor.IsRaising || _mobOpInFlight;
 
-    /// <summary>The server took a drop or a stop and the stream has yet to
-    /// show it: the warning when it never does would be lost. Only on a live
-    /// link, where both waits end within seconds; without one they last, and
-    /// the chart must not.</summary>
-    private bool AwaitsConfirmation => (AnchorDrop.Pending || StopFlow.StopInProgress) && SignalkClient.IsConnected;
+    /// <summary>A drop, a raise or a stop was sent and the stream has yet to show
+    /// it: the warning when it never does would be lost. On a live link
+    /// these waits end within seconds. Null without one: they last, and the
+    /// chart must not.</summary>
+    private bool? AwaitsConfirmation => SignalkClient.IsConnected
+        ? AnchorDrop.Pending || _anchor.IsRaiseUnsettled || StopFlow.StopInProgress
+        : null;
 
     /// <summary>The engine failed: <paramref name="reload"/> replaces it by
     /// Leaflet, once nothing on the page holds it.</summary>
     private void FallBackWhenPageAllows(Action reload)
     {
-        _fallbackHold ??= new EngineFallbackHold(() => HoldsReload, Toasts);
+        _fallbackHold ??= new EngineFallbackHold(() => HoldsReload, Toasts, () => AwaitsConfirmation, Time);
         _fallbackHold.Set(reload);
         PollHeldFallback();
     }

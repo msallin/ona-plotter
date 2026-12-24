@@ -378,6 +378,13 @@ public class MapPageEngineResetTests
 
         answer.SetResult();
         await save;
+        // A raise is through once the stream shows it.
+        if (write == "anchor")
+        {
+            await page.ReceiveAsync(Self, ("navigation.anchor.position", "null"));
+            await page.Until(() => page.Cut.FindAll("button[title='Raise anchor (A)']").Count == 0);
+            page.Time.Advance(TimeSpan.FromSeconds(9));
+        }
         await ReloadsOnceAsync(page);
     }
 
@@ -402,6 +409,29 @@ public class MapPageEngineResetTests
 
         page.Signalk.MarkConnectionClosed();
         page.Cut.Render();
+        await ReloadsOnceAsync(page);
+    }
+
+    [Test]
+    public async Task A_Raise_To_Be_Confirmed_Holds_The_Reload_Until_Its_Wait_Ends_Also_On_A_Silent_Link()
+    {
+        await using var page = await GlPageAsync();
+        page.Answer = request => IsAnchorWrite(request) ? Task.FromResult(Done()) : null;
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
+            ("navigation.anchor.position", """{"latitude":47,"longitude":8}"""), ("navigation.anchor.maxRadius", "30"));
+        await page.Until(() => page.Cut.FindAll("button[title='Raise anchor (A)']").Count == 1);
+        await page.ClickAsync("Raise anchor (A)");
+        await page.ClickElementAsync(".map-controls button[title='Tap again to raise anchor']");
+
+        await FailEngineAsync(page);
+        await Assert.That(SaysTheChartStopped(page)).IsTrue();
+        await Assert.That(page.Reloads).IsEmpty();
+
+        page.Time.Advance(TimeSpan.FromSeconds(6));
+        await page.Until(() => page.Toasts.Active.Any(t => t.Message.EndsWith("still anchored")));
+        page.Time.Advance(TimeSpan.FromSeconds(3));
+        await Assert.That(page.Reloads).IsEmpty();
+        page.Time.Advance(TimeSpan.FromSeconds(6));
         await ReloadsOnceAsync(page);
     }
 

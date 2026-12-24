@@ -236,8 +236,10 @@ it, and a contract change changes that page in the same commit.
   request) it applies the boot guard's rule (`RecordFailureAsync`); the
   page, chart or History, then reloads straight into Leaflet
   (`MapEngine.LeafletFallbackUri`, never twice), once nothing it would lose
-  is open or being written and, where no service worker controls the page,
-  the server answers. The start after the reload says why.
+  is open or being written, no drop, raise or stop still waits for a live
+  stream (and 5 s after that, to read how it ended: `EngineFallbackHold`)
+  and, where no service worker controls the page, the server answers.
+  The start after the reload says why.
 - *Chart features.* Each `IMap*Js` surface is a facade
   (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
   that forwards every call to the one feature contract owning it
@@ -1118,7 +1120,7 @@ without an answer says that the watch may be gone; "Anchor raised" or the
 watchdog's "still anchored" follows. A refused raise says so when the anchor is
 gone all the same, or another one is down by now. All this is settled on the
 message (`FollowMessageAsync`), not in the data tick, which can fail or hang in an
-earlier step.
+earlier step; for a silent link the 3 s AIS timer calls it too.
 Not covered: a raise and a new drop that reach us as one change, because they came
 in one message or during an outage. The page then sees an anchor that moved: our
 raise ends with "still anchored", an open Adjust panel stays, and its Set gives the

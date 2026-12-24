@@ -454,6 +454,22 @@ public class ServerAnchorControllerTests
     }
 
     [Test]
+    public async Task A_Preview_Picked_For_A_New_Anchor_Outlives_The_Old_Ones_Drawing()
+    {
+        var (sync, js, _, _) = NewSync();
+        await sync.SyncAsync(Incomplete(54.5, 11.2));
+        await sync.PreviewRadiusAsync(42);
+        sync.FollowAnchorGone();
+        await sync.PreviewRadiusAsync(60);
+
+        js.Ordered.Clear();
+        await sync.SyncAsync(Incomplete(54.6, 11.3));
+
+        await Assert.That(js.Ordered.Last()).IsEqualTo("radius:60");
+        await Assert.That(js.Ordered).DoesNotContain("radius:42");
+    }
+
+    [Test]
     public async Task End_Preview_Redraws_The_Server_Radius_Even_When_It_Did_Not_Change()
     {
         // Helm previews 75 m and taps Set, but the server keeps 40 m (it

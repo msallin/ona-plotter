@@ -98,10 +98,10 @@ public sealed class AnchorWatchFlow
     /// change is here.</summary>
     public bool IsRaising { get; private set; }
 
-    // From the tap until the anchor is gone, the raise is refused, or the
-    // watchdog gives up on it. The anchor looks "active", but no write may
-    // follow the raise: it could bring the anchor or its radius back.
-    private bool IsRaiseUnsettled => IsRaising || _drawing is { RaisePending: true };
+    /// <summary>From the tap until the anchor is gone, the raise is refused, or
+    /// the watchdog gives up on it. The anchor looks "active", but no write may
+    /// follow the raise: it could bring the anchor or its radius back.</summary>
+    public bool IsRaiseUnsettled => IsRaising || _drawing is { RaisePending: true };
 
     private bool IsRadiusPanelOpen => Panel is { Step: not AnchorPanelStep.Drop };
 
@@ -391,8 +391,10 @@ public sealed class AnchorWatchFlow
             // From here there is nothing left to stop.
             _set = null;
             // Also without an answer: the server may have it, and what comes
-            // over the stream then is ours.
-            if (result.Success || result.IsOutcomeUnknown) _drop.OwnRadius = _awaitedEcho = meters;
+            // over the stream then is ours. Without an anchor nothing comes, and
+            // the next one's radius is not ours.
+            if ((result.Success || result.IsOutcomeUnknown) && (Data.AnchorActive || _drop.Pending))
+                _drop.OwnRadius = _awaitedEcho = meters;
             if (!result.Success)
             {
                 // What stopped it has the word.
@@ -524,7 +526,8 @@ public sealed class AnchorWatchFlow
     /// through or waited for too long, and that the radius panel closes when no
     /// anchor is down and none on its way. Not left to the data tick: a new
     /// anchor can be here before it, and a step of it that fails or hangs would
-    /// keep the raise unsettled, and Set refused.</summary>
+    /// keep the raise unsettled, and Set refused. Also on a timer, for a
+    /// silent link.</summary>
     public async Task FollowMessageAsync()
     {
         // Before the raise is settled below.
