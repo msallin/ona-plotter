@@ -40,13 +40,15 @@ public sealed class AtonLayerController
 {
     private readonly IMapAisJs _aisJs;
     private readonly AtonStore _atonStore;
+    private readonly ILogger<AtonLayerController> _logger;
     private bool _dirty;
     private int _lastPushedVersion = -1;
 
-    public AtonLayerController(IMapAisJs aisJs, AtonStore atonStore)
+    public AtonLayerController(IMapAisJs aisJs, AtonStore atonStore, ILogger<AtonLayerController> logger)
     {
         _aisJs = aisJs ?? throw new ArgumentNullException(nameof(aisJs));
         _atonStore = atonStore ?? throw new ArgumentNullException(nameof(atonStore));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>The store changed; the next <see cref="PushIfDirtyAsync"/>
@@ -90,10 +92,7 @@ public sealed class AtonLayerController
         catch (Microsoft.JSInterop.JSException ex)
         {
             _dirty = true;
-            // Console.WriteLine (not Console.Error) so the handled JS
-            // regression doesn't surface as an unhandled error via
-            // errorRelayBoot.js's console.error wrapper.
-            Console.WriteLine($"[interop] PushAtons: {ex.Message}");
+            _logger.LogWarning(ex, "[aton] the marks were not drawn; the next tick sends them again");
         }
     }
 

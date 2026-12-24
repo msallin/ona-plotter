@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Map;
@@ -248,7 +249,7 @@ public class AtonLayerTests
             DeltaValue.FromPosition(lat, lon));
         store.Apply("atons.urn:mrn:imo:mmsi:992000001", "atonType", DeltaValue.FromElement(System.Text.Json.JsonDocument.Parse("""{"id":28,"name":"Isolated danger"}""").RootElement));
         store.Apply("atons.urn:mrn:imo:mmsi:992000001", "name", DeltaValue.FromString("Wreck"));
-        var controller = new AtonLayerController(new GlAisAtons(rig.Atons), store);
+        var controller = new AtonLayerController(new GlAisAtons(rig.Atons), store, NullLogger<AtonLayerController>.Instance);
 
         await controller.ResetAsync();
         rig.Bridge.Settle();

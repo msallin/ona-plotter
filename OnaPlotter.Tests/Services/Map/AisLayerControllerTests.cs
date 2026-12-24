@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -70,7 +71,8 @@ public class AisLayerControllerTests
         new(js, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(),
             source ?? FakeCollisionAlertSource.None, notifications ?? new ServerNotificationStore(),
             snoozes ?? FakeSnoozeLedger.None,
-            time ?? new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc)));
+            time ?? new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc)),
+            NullLogger<AisLayerController>.Instance);
 
     /// <summary>A target 1000 m north of own ship (heading north at
     /// 5 m/s) heading west at 5 m/s, placed east so it crosses own course

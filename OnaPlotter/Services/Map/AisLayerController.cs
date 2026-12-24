@@ -53,6 +53,7 @@ public sealed class AisLayerController
     private readonly ServerNotificationStore _notifications;
     private readonly ISnoozeLedger _snoozes;
     private readonly TimeProvider _time;
+    private readonly ILogger<AisLayerController> _logger;
     private readonly AisTrailBuffer _trailBuffer = new();
 
     /// <summary>What the renderer holds per context, as of the last
@@ -132,7 +133,8 @@ public sealed class AisLayerController
         ICollisionAlertSource collisionSource,
         ServerNotificationStore notifications,
         ISnoozeLedger snoozes,
-        TimeProvider time)
+        TimeProvider time,
+        ILogger<AisLayerController> logger)
     {
         _aisJs = aisJs ?? throw new ArgumentNullException(nameof(aisJs));
         _aisStore = aisStore ?? throw new ArgumentNullException(nameof(aisStore));
@@ -143,6 +145,7 @@ public sealed class AisLayerController
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _snoozes = snoozes ?? throw new ArgumentNullException(nameof(snoozes));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _latest = _sent;
     }
 
@@ -323,11 +326,9 @@ public sealed class AisLayerController
             // Topmost handler for a per-tick push: a failure in
             // the renderer must not reach Blazor's error UI and empty
             // the chart. What the renderer holds is now unknown, so the
-            // next tick resends everything. Console.WriteLine (not
-            // Console.Error) so errorRelayBoot.js doesn't relay this
-            // handled-and-recovered case.
+            // next tick resends everything.
             _needsFull = true;
-            Console.WriteLine($"[interop] PushAisTargets: {ex.GetType().Name}: {ex.Message}");
+            _logger.LogWarning(ex, "[ais] the targets were not drawn; the next tick sends them all");
         }
     }
 
@@ -435,9 +436,8 @@ public sealed class AisLayerController
                 // Per-vessel firewall: a corrupt record or math edge case
                 // must not poison the rest of the snapshot. Includes the
                 // inputs so a recurring offender is reconstructable.
-                Console.WriteLine(
-                    $"[ais] BuildSnapshot skipped {v.Context}: {ex.GetType().Name}: {ex.Message}" +
-                    $" (lat={v.Latitude} lon={v.Longitude} cog={v.CourseOverGround} sog={v.SpeedOverGround})");
+                _logger.LogWarning(ex, "[ais] {Context} not drawn (lat={Lat} lon={Lon} cog={Cog} sog={Sog})",
+                    v.Context, v.Latitude, v.Longitude, v.CourseOverGround, v.SpeedOverGround);
             }
         }
         _trailBuffer.EndSweep();
@@ -608,10 +608,9 @@ public sealed class AisLayerController
     {
         if ((nowUtc - _lastSkipFiniteLogUtc) < SkipLogInterval) return;
         _lastSkipFiniteLogUtc = nowUtc;
-        Console.WriteLine(
-            $"[ais] BuildSnapshot finite-check skipped {v.Context}:" +
-            $" lat={v.Latitude} lon={v.Longitude} cog={v.CourseOverGround} sog={v.SpeedOverGround}" +
-            $" (rate-limited to one log/min)");
+        _logger.LogWarning(
+            "[ais] {Context} not drawn, a number is not finite (lat={Lat} lon={Lon} cog={Cog} sog={Sog}; at most one such line a minute)",
+            v.Context, v.Latitude, v.Longitude, v.CourseOverGround, v.SpeedOverGround);
     }
 
     private static OwnContext? TryBuildOwnContext(NavigationData ownship, string ownVesselType)

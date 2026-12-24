@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -170,16 +171,21 @@ public class AisStoreTests
         // source for the buddy flag is the REST seed of the
         // sbender9/signalk-buddylist-plugin, which lands here via
         // <see cref="AisStore.UpdateBuddies"/>; deltas on the `buddy`
-        // path are silently dropped to close the spoof vector.
-        var store = new AisStore();
+        // path are dropped to close the spoof vector, and said once in
+        // the log however often the vessel repeats them.
+        var log = new RecordingLogger<AisStore>();
+        var store = new AisStore(new FakeSettings(), TimeProvider.System, log);
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:666", "navigation.position", pos);
 
         var buddyTrue = JsonSerializer.SerializeToElement(true);
         store.Apply("vessels.urn:mrn:imo:mmsi:666", "buddy", buddyTrue);
+        store.Apply("vessels.urn:mrn:imo:mmsi:666", "buddy", buddyTrue);
 
         await Assert.That(store.GetVessels()[0].IsBuddy).IsFalse()
             .Because("wire-side buddy deltas must NOT toggle IsBuddy - REST seed only");
+        await Assert.That(log.Entries.Count(e => e.Level == LogLevel.Warning
+            && e.Message.Contains("mmsi:666", StringComparison.Ordinal))).IsEqualTo(1);
     }
 
     [Test]

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -50,7 +51,7 @@ public class AtonLayerControllerTests
     {
         var store = new AtonStore();
         var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store);
+        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
 
         await svc.PushAsync();
 
@@ -65,7 +66,7 @@ public class AtonLayerControllerTests
         store.Apply("atons.urn:mrn:imo:mmsi:1", "name", Parse("\"NO_POS\""));
         SeedAton(store, "atons.urn:mrn:imo:mmsi:2", 47.0, 8.0);
         var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store);
+        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
 
         await svc.PushAsync();
 
@@ -80,7 +81,7 @@ public class AtonLayerControllerTests
         store.Apply("atons.urn:mrn:imo:mmsi:111", "atonType",
             Parse("{\"id\":1,\"name\":\"Reference\"}"));
         var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store);
+        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
 
         await svc.PushAsync();
 
@@ -128,7 +129,7 @@ public class AtonLayerControllerTests
         // the service dirty; the AIS tick then pushes once.
         var store = new AtonStore();
         var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store);
+        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
         store.OnAtonsUpdated += svc.MarkDirty;
 
         for (int i = 0; i < 50; i++) SeedAton(store, $"atons.urn:mrn:imo:mmsi:{i}", 47 + i * 0.001, 8.0);
@@ -144,7 +145,7 @@ public class AtonLayerControllerTests
     {
         var store = new AtonStore();
         var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store);
+        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
 
         await svc.PushIfDirtyAsync();
 
@@ -157,7 +158,7 @@ public class AtonLayerControllerTests
         var store = new AtonStore();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store);
+        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
 
         await svc.PushAsync();
         svc.MarkDirty();
@@ -172,7 +173,7 @@ public class AtonLayerControllerTests
         var store = new AtonStore();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
         var js = new FakeAisJs { ThrowNext = true };
-        var svc = new AtonLayerController(js, store);
+        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
 
         await svc.PushAsync();
         await svc.PushIfDirtyAsync();
@@ -190,7 +191,7 @@ public class AtonLayerControllerTests
         SeedAton(store, "atons.urn:mrn:imo:mmsi:111", 47.0, 8.0);
         SeedAton(store, "atons.urn:mrn:imo:mmsi:222", 47.1, 8.1);
         var js = new ChartCallRecorder();
-        var svc = new AtonLayerController(js.Surface<IMapAisJs>(), store);
+        var svc = new AtonLayerController(js.Surface<IMapAisJs>(), store, NullLogger<AtonLayerController>.Instance);
         var drawn = await js.CallsOf(svc.PushAsync);
         await Assert.That(await js.CallsOf(svc.PushAsync)).IsEmpty();
 
