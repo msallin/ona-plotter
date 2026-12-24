@@ -52,9 +52,10 @@ public sealed class TileGeometryBuilder
     internal const int LinePointsPerStep = 5_000;
 
     // Kept from tile to tile: room for polygons several times the largest
-    // real ones, and for the records of a few of the heaviest real tiles.
+    // real ones, and twice what the heaviest real tiles in a row need for
+    // their records.
     private const int KeptPoints = 100_000;
-    private const int KeptRecordFloats = 4 * 1024 * 1024;
+    private const int KeptRecordFloats = 8 * 1024 * 1024;
 
     // What the next step does.
     private enum Step : byte { Idle, Layer, Feature, Lines, Polygon, StartFill, Fill, Join, Done }
@@ -132,8 +133,8 @@ public sealed class TileGeometryBuilder
     public long RecordBytes => sizeof(float) * ((long)Fills.Length + Casings.Length + Lines.Length);
 
     /// <summary>The polygons left out because they cross themselves too
-    /// often, have more than <see cref="DecodeLimits.MaxPolygonPoints"/> or
-    /// are too small to see.</summary>
+    /// often, have more points than <see cref="DecodeLimits"/> allows or are
+    /// too small to see.</summary>
     public int DroppedPolygons { get; private set; }
 
     /// <summary>Starts a tile, dropping one not finished.</summary>
@@ -295,18 +296,19 @@ public sealed class TileGeometryBuilder
         _pointCount = _ringCount = 0;
         int read = 0;
         bool thinnedAway = false, ofRoles = _feature.WindingReliable, outside = false;
+        int most = ofRoles ? DecodeLimits.MaxPolygonPoints : DecodeLimits.MaxUnsortedPolygonPoints;
         do
         {
             var ring = _feature.Part(_nextPart++);
             // The holes of a polygon that is not in the tile, or is too small.
             // More rings do not make one that is too large smaller.
-            if (outside || _pointCount > DecodeLimits.MaxPolygonPoints) continue;
+            if (outside || _pointCount > most) continue;
             read += ring.Length / 2;
             thinnedAway |= !AddRing(ring);
             outside = ofRoles && _ringCount == 0;
         }
         while (_nextPart < _feature.PartCount && !(ofRoles && _feature.PartIsExterior[_nextPart] == _feature.PartIsExterior[0]));
-        if (_pointCount > DecodeLimits.MaxPolygonPoints) DroppedPolygons++;
+        if (_pointCount > most) DroppedPolygons++;
         else if (_ringCount > 0) _step = Step.StartFill;
         else if (thinnedAway) DroppedPolygons++;
         return 1 + read;

@@ -253,30 +253,50 @@ public class TileGeometryBuilderTests
     }
 
     [Test]
-    [Arguments("water")]
-    [Arguments("transportation")]
-    public async Task At_Most_16_MB_Of_Records_A_Tile(string layer)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task At_Most_16_MB_Of_Records_A_Tile(bool roads)
     {
-        // A triangle of water is 144 bytes with its shore, a road of two
-        // segments with its casing too.
-        const int parts = DecodeLimits.MaxRecordBytes / 144 + 1;
-        int[][] triangles = [.. Enumerable.Range(0, parts).Select(i =>
-        {
-            int x = 10 + 10 * (i % 400), y = 10 + 10 * (i / 400);
-            return new[] { x, y, x + 8, y, x, y + 8 };
-        })];
-        byte[] Tile(int count) => new MvtWriter().Layer(layer, l =>
-        {
-            foreach (int[][] some in triangles.Take(count).Chunk(50_000))
+        // One feature again and again. Lines: 5000 segments of 72 bytes with
+        // their casing. Polygons: 1000 triangles of 144 bytes with their shore.
+        byte[] feature = roads
+            ? new ProtoWriter().Packed(2, [0, 0]).Varint(3, 2).Packed(4, MvtLayerWriter.Commands(
+                [[.. Enumerable.Range(0, 5001).SelectMany(i => new[] { i % 2 * 100, i % 4000 })]], close: false)).ToArray()
+            : new ProtoWriter().Varint(3, 3).Packed(4, MvtLayerWriter.Commands([.. Enumerable.Range(0, 1000).Select(i =>
             {
-                if (layer == "water") l.Polygon(some, ("class", "lake"));
-                else l.Line(some, ("class", "primary"));
-            }
-        }).ToArray();
-        var over = BuiltTile.Of(Tile(parts), 8);
+                int x = 10 + 10 * (i % 100), y = 10 + 10 * (i / 100);
+                return new[] { x, y, x + 8, y, x, y + 8 };
+            })], close: true)).ToArray();
+        int perFeature = roads ? 5000 * 72 : 1000 * 144;
+        BuiltTile Of(int features) => BuiltTile.Of(Tile(roads ? "transportation" : "water", l =>
+        {
+            l.Tag("class", "primary");
+            for (int i = 0; i < features; i++) l.Message(feature);
+        }), 8);
+
+        // The size is what the limit counts.
+        await Assert.That(Of(1).RecordBytes).IsEqualTo(perFeature + 6 * 3 * 4);
+        var over = Of(DecodeLimits.MaxRecordBytes / perFeature + 1);
         await Assert.That(over.Failure).IsEqualTo(DecodeFailure.TooManyRecords);
         await Assert.That(over.RecordBytes).IsEqualTo(0);
-        await Assert.That(BuiltTile.Of(Tile(parts - 1000), 8).Failure).IsEqualTo(DecodeFailure.None);
+    }
+
+    [Test]
+    public async Task All_Polygons_Of_A_Version_1_Feature_May_Have_100_000_Points_Together()
+    {
+        // Too many for one polygon, but these are 600 lakes.
+        static int[][] Lakes(int points)
+        {
+            var rng = new Random(9);
+            return [.. Enumerable.Range(0, 600).Select(i => Star(rng, 1000 + 2000 * (i % 5), 270 + 540 * (i / 5), 240, 260, points))];
+        }
+        BuiltTile Of(int[][] lakes, uint version) =>
+            BuiltTile.Of(Tile("water", l => l.Polygon(lakes), version, extent: 65536), 8, options: new BuilderOptions(ThinPx: 0));
+        int[][] legal = Lakes(100);
+        var built = Of(legal, version: 1);
+        await Assert.That(built.DroppedPolygons).IsEqualTo(0);
+        await Assert.That(built.Area(Palette.Water)).IsEqualTo(Of(legal, version: 2).Area(Palette.Water)).Within(1e-6);
+        await Assert.That(Of(Lakes(170), version: 1).DroppedPolygons).IsEqualTo(1);
     }
 
     [Test]

@@ -130,8 +130,9 @@ public sealed class VectorTileStore
     /// broken off for another, as the builder would have to start it over;
     /// else one on screen before one near it, and the first come of those.
     /// While the camera is busy a parked tile holds up the others too: tiles
-    /// have such polygons rarely, and gestures are short. A tile without an id has nobody to report to and waits for one. Null
-    /// when there is none.</summary>
+    /// have such polygons rarely, and gestures are short. A tile without an id
+    /// has nobody to report to and waits for one. Null when there is
+    /// none.</summary>
     public VectorTileEntry? PickNext(bool cameraBusy)
     {
         VectorTileEntry? visible = null, first = null;
