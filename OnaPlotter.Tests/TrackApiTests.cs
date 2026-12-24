@@ -38,32 +38,6 @@ public class TrackApiTests
     }
 
     [Test]
-    public async Task History_Array_Value_Shape_Parses()
-    {
-        // signalk-parquet default: position value is [lon, lat].
-        // Pin the parse + axis swap so a palette tweak doesn't
-        // silently render the track mirrored across the meridian.
-        string body = """
-        {
-            "context": "vessels.urn:mrn:imo:mmsi:123",
-            "range": {"from":"2026-04-23T14:00:00Z","to":"2026-04-23T15:00:00Z"},
-            "values": [{"path":"navigation.position","method":"first"}],
-            "data": [
-                ["2026-04-23T14:00:00Z", [-76.82, 24.60]],
-                ["2026-04-23T14:00:30Z", [-76.83, 24.61]]
-            ]
-        }
-        """;
-        var pts = await HistoryApi(body).GetServerTrackAsync("1h");
-
-        await Assert.That(pts).IsNotNull();
-        await Assert.That(pts!.Length).IsEqualTo(2);
-        // [lat, lon] for the chart; swapped from the [lon, lat] source.
-        await Assert.That(pts[0][0]).IsEqualTo(24.60);
-        await Assert.That(pts[0][1]).IsEqualTo(-76.82);
-    }
-
-    [Test]
     public async Task History_Object_Value_Shape_Parses()
     {
         // Some influx-backed history plugins emit {latitude,
@@ -72,62 +46,19 @@ public class TrackApiTests
         // server has configured.
         string body = """
         {
+            "values": [{"path":"navigation.position","method":"first"}],
             "data": [
                 ["2026-04-23T14:00:00Z", {"latitude": 47.40, "longitude": 8.50}],
                 ["2026-04-23T14:00:30Z", {"latitude": 47.41, "longitude": 8.51}]
             ]
         }
         """;
-        var pts = await HistoryApi(body).GetServerTrackAsync("1h");
+        var pts = await HistoryApi(body).GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(2);
-        await Assert.That(pts[0][0]).IsEqualTo(47.40);
-        await Assert.That(pts[0][1]).IsEqualTo(8.50);
-    }
-
-    [Test]
-    public async Task History_Skips_Null_And_Malformed_Entries()
-    {
-        // Gaps in the recording (GPS outage) surface as null values
-        // at aggregated timestamps. Skip them rather than crash or
-        // inject a zero-island into the track.
-        string body = """
-        {
-            "data": [
-                ["2026-04-23T14:00:00Z", [-76.82, 24.60]],
-                ["2026-04-23T14:00:15Z", null],
-                ["2026-04-23T14:00:30Z", [-76.83]],
-                ["2026-04-23T14:00:45Z", [-76.84, 24.62]]
-            ]
-        }
-        """;
-        var pts = await HistoryApi(body).GetServerTrackAsync("1h");
-
-        await Assert.That(pts).IsNotNull();
-        await Assert.That(pts!.Length).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task History_Builds_ISO8601_Query_Params_From_Shorthand()
-    {
-        // Pin that "1h" -> PT1H, "1d" -> P1D, and that the History
-        // API URL carries paths + duration + resolution query params
-        // as the spec demands. A plugin that ignores the resolution
-        // parameter would return recorder-cadence data; a plugin
-        // that ignores the path param would return nothing.
-        string? capturedQuery = null;
-        string body = """{"data":[["2026-04-23T14:00:00Z",[-76,24]]]}""";
-        var api = HistoryApi(body, req => { capturedQuery = req.RequestUri?.Query; });
-
-        await api.GetServerTrackAsync("1h", "30s");
-        await Assert.That(capturedQuery).IsNotNull();
-        await Assert.That(capturedQuery!).Contains("paths=navigation.position");
-        await Assert.That(capturedQuery).Contains("duration=PT1H");
-        await Assert.That(capturedQuery).Contains("resolution=30s");
-
-        await api.GetServerTrackAsync("3d", "1m");
-        await Assert.That(capturedQuery).Contains("duration=P3D");
+        await Assert.That(pts[0].Latitude).IsEqualTo(47.40);
+        await Assert.That(pts[0].Longitude).IsEqualTo(8.50);
     }
 
     [Test]
@@ -143,28 +74,6 @@ public class TrackApiTests
         // doesn't return zero-window (no matches) silently.
         await Assert.That(TrackApi.ToIsoDuration("")).IsEqualTo("P1D");
         await Assert.That(TrackApi.ToIsoDuration("garbage")).IsEqualTo("P1D");
-    }
-
-    [Test]
-    public async Task History_Empty_Data_Returns_Null()
-    {
-        // Provider installed but no data in the window -> null so
-        // the History page shows the "no track data" hint instead
-        // of an empty map.
-        var pts = await HistoryApi("""{"data":[]}""").GetServerTrackAsync("1h");
-        await Assert.That(pts).IsNull();
-    }
-
-    [Test]
-    public async Task History_Missing_Endpoint_Returns_Null()
-    {
-        // No history provider installed -> /history/values returns
-        // 404. Returns null; there are no track-endpoint fallbacks.
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.NotFound));
-        var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
-        var pts = await api.GetServerTrackAsync("1h");
-        await Assert.That(pts).IsNull();
     }
 
     // -----------------------------------------------------------------
@@ -387,6 +296,7 @@ public class TrackApiTests
 
     [Test]
     [Arguments("null")]
+    [Arguments("[-76.83]")]
     [Arguments("[-76.82, 95.0]")]
     [Arguments("[1e999, 24.6]")]
     [Arguments("""{"latitude": -95.0, "longitude": -76.82}""")]
@@ -457,10 +367,11 @@ public class TrackApiTests
         string body = """{"values":[{"path":"navigation.position","method":"first"}],"data":[["2026-04-23T14:00:00Z",[-76,24]]]}""";
         var api = HistoryApi(body, req => { capturedQuery = req.RequestUri?.Query; });
 
-        await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+        await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h", resolution: "1m");
 
         await Assert.That(capturedQuery).IsNotNull();
         await Assert.That(capturedQuery!).Contains("duration=PT1H");
+        await Assert.That(capturedQuery).Contains("resolution=1m");
         await Assert.That(capturedQuery!.Contains("from=")).IsFalse();
     }
 
@@ -563,14 +474,16 @@ public class TrackApiTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)] // the history provider answers 500
-    public async Task RichFetch_AFailedRequest_ReturnsNull(bool transport)
+    [Arguments(null)] // no connection
+    [Arguments(HttpStatusCode.InternalServerError)]
+    [Arguments(HttpStatusCode.NotFound)] // no history provider
+    [Arguments(HttpStatusCode.BadRequest)] // the server's answer without a provider, or to parameters it refuses
+    public async Task RichFetch_AFailedRequest_ReturnsNull(HttpStatusCode? status)
     {
         // The History page then shows its empty state.
-        var http = ApiTestHelpers.MockClient(_ => transport
-            ? throw new HttpRequestException("dns fail")
-            : new HttpResponseMessage(HttpStatusCode.InternalServerError));
+        var http = ApiTestHelpers.MockClient(_ => status is { } refused
+            ? new HttpResponseMessage(refused)
+            : throw new HttpRequestException("dns fail"));
         var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
 
         var pts = await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
@@ -581,9 +494,7 @@ public class TrackApiTests
     [Test]
     public async Task RichFetch_EmptyData_ReturnsNull()
     {
-        // Provider installed but no data in the window. Same fallback
-        // shape as position-only GetServerTrackAsync; pinned independently
-        // here so a regression on the rich path can't escape.
+        // Provider installed but no data in the window.
         string body = """
         {
             "values":[{"path":"navigation.position","method":"first"}],
@@ -733,28 +644,5 @@ public class TrackApiTests
         await Assert.That(capturedQuery!).Contains("navigation.position");
         await Assert.That(capturedQuery!.Contains("environment.depth.belowTransducer")).IsFalse();
         await Assert.That(capturedQuery!.Contains("navigation.headingTrue")).IsFalse();
-    }
-
-    [Test]
-    public async Task History_BadRequest_Returns_Null()
-    {
-        // signalk-server returns 400 (not 404) for /history/values when
-        // it has a history-route handler registered but the request
-        // shape doesn't match the registered OpenAPI spec, or when the
-        // provider plugin rejects the params. Same outcome as 404 from
-        // the page's perspective: TrackApi returns null and the History
-        // page shows the "no track data" hint instead of a stale map.
-        // Pinned because the CI dev SignalK image hits this path on
-        // every page load and the smoke test relies on the empty-state
-        // fallback (no exception, no Blazor crash UI).
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.BadRequest)
-            {
-                Content = new StringContent("""{"error":"history provider not configured"}""",
-                    System.Text.Encoding.UTF8, "application/json"),
-            });
-        var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
-        var pts = await api.GetServerTrackAsync("1h");
-        await Assert.That(pts).IsNull();
     }
 }

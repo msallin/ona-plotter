@@ -221,10 +221,6 @@ public class NavigationAveragesTests
 
         public StubTrackApi(OnaPlotter.Models.TrackPoint[]? points) { _points = points; }
 
-        public Task<double[][]?> GetServerTrackAsync(
-            string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
-            => Task.FromResult<double[][]?>(null);
-
         public Task<OnaPlotter.Models.TrackPoint[]?> GetServerTrackPointsAsync(
             DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s",
