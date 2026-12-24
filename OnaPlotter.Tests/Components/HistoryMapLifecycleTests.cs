@@ -27,7 +27,8 @@ namespace OnaPlotter.Tests.Components;
 /// Pins the History page's ownership of its map: a page left while the
 /// renderer still loads lets it go when it arrives and starts nothing on
 /// it, and an engine that cannot draw says so in the map area while the
-/// trips stay usable. Also pins the points an open trip panel is given.
+/// trips stay usable. Also pins the points an open trip panel is given and
+/// what becomes of a trip saved as a route.
 /// </summary>
 public class HistoryMapLifecycleTests
 {
@@ -44,7 +45,7 @@ public class HistoryMapLifecycleTests
     /// <summary>A History page rig that draws on what <paramref name="loadGl"/>
     /// gives (null: a renderer that did not load).</summary>
     private static BunitContext NewContext(Func<Task<IGlBridge>> loadGl, ITrackApi trackApi, IChartApi chartApi,
-        FakeSettings? settings = null)
+        FakeSettings? settings = null, IRouteApi? routes = null)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -62,7 +63,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton(trackApi);
         ctx.Services.AddSingleton(chartApi);
-        ctx.Services.AddSingleton(new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
+        ctx.Services.AddSingleton(new ResourceStore(routes ?? new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
             new FakeRegionApi(), signalk, NullLogger<ResourceStore>.Instance));
         ctx.Services.AddSingleton<ISignalKBaseUrl>(baseUrl);
         ctx.Services.AddSingleton(signalk);
@@ -228,5 +229,43 @@ public class HistoryMapLifecycleTests
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new());
         await Eventually.Is(() => Shown()[0].Latitude == 50);
         await Assert.That(Shown().Count).IsEqualTo(60);
+    }
+
+    [Test]
+    public async Task A_Trip_Whose_Save_Got_No_Answer_Is_One_Route_After_The_Next_Try()
+    {
+        List<(string Id, string Name)> sent = [];
+        bool answers = false;
+        var routes = new FakeRouteApi
+        {
+            CreateHook = (id, name) =>
+            {
+                sent.Add((id, name));
+                var route = new SignalkRoute { Id = id, Name = name };
+                return answers
+                    ? ResourceWriteResult<SignalkRoute>.Stored(route)
+                    : ResourceWriteResult<SignalkRoute>.Failed(route, "timeout", null);
+            },
+        };
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), new OneTripApi(), new FakeChartApi(), routes: routes);
+        var confirmations = new FakeConfirmationService();
+        ctx.Services.AddSingleton<IConfirmationService>(confirmations);
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
+        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
+        async Task<string> SaveAsync(string name)
+        {
+            confirmations.AutoPromptValue = name;
+            await cut.FindAll(".trip-action-btn").Single(b => b.TextContent == "Save").ClickAsync(new());
+            return toasts.Shown[^1].Message;
+        }
+
+        await Assert.That(await SaveAsync("Out")).Contains("Saving again writes over it");
+        answers = true;
+        await Assert.That(await SaveAsync("Out and back")).IsEqualTo("Saved as route 'Out and back'");
+
+        await Assert.That(sent).IsEquivalentTo([(sent[0].Id, "Out"), (sent[0].Id, "Out and back")]);
+        await Assert.That(Guid.Parse(sent[0].Id).Version).IsEqualTo(4);
     }
 }

@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using AngleSharp.Dom;
 using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -43,6 +44,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
 {
     private readonly BunitContext _ctx = new();
     private readonly ChartCallRecorder _recorder = new();
+    private readonly Dictionary<string, FakeResourceServer> _kept = [];
     private GlMapEngineSession? _engine;
     private IRenderedComponent<MapPage>? _cut;
 
@@ -72,8 +74,21 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// null for a 404.</summary>
     public Func<HttpRequestMessage, Task<HttpResponseMessage>?>? Answer { get; set; }
 
-    public MapPageFixture()
+    /// <summary>What the browser keeps, for a page opened after another
+    /// one.</summary>
+    public InMemoryKv Storage { get; init; } = new()
     {
+        // The first-visit cards were read on an earlier visit.
+        Values = { ["hints.welcome.v1.dismissed"] = "1", ["hints.mapLongPress.v1.dismissed"] = "1" },
+    };
+
+    /// <param name="keepsResources">The routes, waypoints, notes and regions
+    /// are on a server that keeps what it is given (<see cref="Kept"/>),
+    /// instead of in the fakes.</param>
+    public MapPageFixture(bool keepsResources = false)
+    {
+        if (keepsResources)
+            foreach (var type in new[] { "routes", "waypoints", "notes", "regions" }) _kept[type] = new(type);
         Toasts = new ToastService(Time);
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         AddServices(_ctx.Services);
@@ -86,11 +101,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IPageVisibility>(Visibility);
         s.AddSingleton(new HttpClient(new Server(this)));
         s.AddSingleton<ISignalKBaseUrl>(ApiTestHelpers.FixedBaseUrl());
-        s.AddSingleton<IKeyValueStore>(new InMemoryKv
-        {
-            // The first-visit cards were read on an earlier visit.
-            Values = { ["hints.welcome.v1.dismissed"] = "1", ["hints.mapLongPress.v1.dismissed"] = "1" },
-        });
+        s.AddSingleton<IKeyValueStore>(_ => Storage);
         s.AddSingleton<IToastService>(Toasts);
         s.AddSingleton<IConfirmationService>(Confirmations);
         s.AddSingleton<ITokenStore, TokenStore>();
@@ -119,10 +130,20 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IPolarService, PolarService>();
 
         s.AddSingleton<IChartApi>(_ => new ChartList(this));
-        s.AddSingleton<IRouteApi>(Routes);
-        s.AddSingleton<IWaypointApi>(Waypoints);
-        s.AddSingleton<INoteApi>(Notes);
-        s.AddSingleton<IRegionApi>(Regions);
+        if (_kept.Count == 0)
+        {
+            s.AddSingleton<IRouteApi>(Routes);
+            s.AddSingleton<IWaypointApi>(Waypoints);
+            s.AddSingleton<INoteApi>(Notes);
+            s.AddSingleton<IRegionApi>(Regions);
+        }
+        else
+        {
+            s.AddSingleton<IRouteApi, RouteApi>();
+            s.AddSingleton<IWaypointApi, WaypointApi>();
+            s.AddSingleton<INoteApi, NoteApi>();
+            s.AddSingleton<IRegionApi, RegionApi>();
+        }
         s.AddSingleton<ICourseApi, CourseApi>();
         s.AddSingleton<IAutopilotApi, AutopilotApi>();
         s.AddSingleton<IAnchorAlarmApi, AnchorAlarmApi>();
@@ -154,7 +175,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<PointForecastCache>();
         s.AddSingleton<PointForecastSource>();
         s.AddSingleton<WeatherForecastStore>();
-        s.AddSingleton(sp => new RouteForecastService(Routes, sp.GetRequiredService<PointForecastSource>(),
+        s.AddSingleton(sp => new RouteForecastService(sp.GetRequiredService<IRouteApi>(), sp.GetRequiredService<PointForecastSource>(),
             sp.GetRequiredService<ISignalkClient>(), () => null, Time,
             sp.GetRequiredService<ILogger<RouteForecastService>>()));
 
@@ -181,6 +202,12 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public MapSurfaces Surfaces => _ctx.Services.GetRequiredService<MapSurfacesHolder>().Current!;
     public ResourceStore Resources => _ctx.Services.GetRequiredService<ResourceStore>();
     public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
+
+    /// <summary>The resources of this type on the server.</summary>
+    public FakeResourceServer Kept(string type) => _kept[type];
+
+    /// <summary>What the toasts on the screen say.</summary>
+    public IEnumerable<string> Told => Toasts.Active.Select(t => t.Message);
 
     /// <summary>The engine's health as the engine raises it.</summary>
     public MapEngineHealth Health => (MapEngineHealth)Surfaces.Health;
@@ -309,15 +336,38 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public void PassDataTick() => Time.Advance(TimeSpan.FromMilliseconds(150));
 
     /// <summary>Ticks or clears the checkbox row <paramref name="name"/> of
-    /// the Layers panel's <paramref name="section"/>, opening either when
-    /// closed.</summary>
-    public async Task ToggleLayerAsync(string section, string name, bool on)
+    /// the Layers panel's <paramref name="section"/>.</summary>
+    public async Task ToggleLayerAsync(string section, string name, bool on) =>
+        await await InLayersAsync(section, name, "input[type=checkbox]", box => box.ChangeAsync(new() { Value = on }));
+
+    /// <summary>Clicks the button titled <paramref name="title"/> in the row
+    /// <paramref name="name"/> of the Layers panel's
+    /// <paramref name="section"/>.</summary>
+    public async Task ClickInLayersAsync(string section, string name, string title) =>
+        await await InLayersAsync(section, name, $"button[title='{title}']", button => button.ClickAsync(new()));
+
+    /// <summary>Starts <paramref name="act"/> on what
+    /// <paramref name="selector"/> finds in a row of the Layers panel, once
+    /// it is there. The panel is opened with its section when closed.</summary>
+    private async Task<Task> InLayersAsync(string section, string name, string selector, Func<IElement, Task> act)
     {
         if (Cut.FindAll(".chart-panel").Count == 0) await ClickAsync("Layers panel");
-        var header = Cut.FindAll(".section-toggle").Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == section));
-        if (header.GetAttribute("aria-expanded") == "false") await header.ClickAsync(new());
-        await Cut.FindAll(".chart-item").Single(r => r.QuerySelector(".chart-name")?.TextContent.Trim() == name)
-            .QuerySelector("input[type=checkbox]")!.ChangeAsync(new() { Value = on });
+        await Cut.InvokeAsync(() =>
+        {
+            var header = Cut.FindAll(".section-toggle").Single(h => h.ChildNodes.Any(n => n.TextContent.Trim() == section));
+            return header.GetAttribute("aria-expanded") == "false" ? header.ClickAsync(new()) : Task.CompletedTask;
+        });
+        // Found and acted on in one go, so no render comes in between.
+        Task? acted = null;
+        await Until(() =>
+        {
+            var found = Cut.FindAll(".chart-item").SingleOrDefault(r =>
+                r.QuerySelector(".chart-name")?.ChildNodes.Any(n => n is IText && n.TextContent.Trim() == name) == true)
+                ?.QuerySelector(selector);
+            if (found is not null) acted = act(found);
+            return found is not null;
+        }, $"'{selector}' of '{name}' in {section}");
+        return acted!;
     }
 
     public ValueTask DisposeAsync() => _ctx.DisposeAsync();
@@ -326,6 +376,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
             page.Answer?.Invoke(request)?.WaitAsync(ct)
+            ?? page._kept.Values.FirstOrDefault(k => k.Has(request))?.AnswerAsync(request, ct)
             ?? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
 
