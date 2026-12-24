@@ -236,17 +236,15 @@ public class HudLayoutTests
     }
 
     [Test]
-    public async Task The_Module_Has_What_Is_Called_And_The_Worker_Keeps_It()
+    public async Task The_Module_Has_What_Is_Called()
     {
         string root = OnaPlotter.Tests.Engine.RenderPartsTests.RepoRoot();
         string path = HudLayout.ModulePath["./".Length..];
         string js = await File.ReadAllTextAsync(Path.Combine(root, "OnaPlotter", "wwwroot", path));
-        string sw = await File.ReadAllTextAsync(Path.Combine(root, "OnaPlotter", "wwwroot", "service-worker.js"));
 
         var exports = Regex.Matches(js, @"export function (\w+)").Select(m => m.Groups[1].Value).ToList();
         await Assert.That(exports).Contains("observeBottomStack");
         await Assert.That(exports).Contains("detachBottomStack");
         await Assert.That(exports).Contains("measureOverlays");
-        await Assert.That(sw).Contains($"new URL('{path}', SCOPE)");
     }
 }

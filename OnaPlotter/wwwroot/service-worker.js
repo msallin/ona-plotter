@@ -34,11 +34,12 @@ const IS_PUBLISHED_BUILD = PUBLISHED_ASSETS.length > 0;
 // One build's files. Only that build's install writes them into
 // CACHE_NAME, and the worker answers them from CACHE_NAME alone, so a page
 // never mixes two builds and an offline launch finds the whole build. A
-// later build reaches the page only once its worker has taken over.
-const APP_SHELL = [...new Set([
+// later build reaches the page only once its worker has taken over. The
+// files named here are those outside _framework/ and js/, which
+// PUBLISHED_ASSETS covers.
+const APP_SHELL = [
     SCOPE,
-    // The scoped component styles linked from index.html: neither a js/
-    // module nor under _framework/.
+    // The scoped component styles linked from index.html.
     new URL('OnaPlotter.styles.css', SCOPE).toString(),
     new URL('css/app.css', SCOPE).toString(),
     // Render-blocking stylesheet and the HUD font: without them an
@@ -47,36 +48,6 @@ const APP_SHELL = [...new Set([
     new URL('fonts/InterVariable.woff2', SCOPE).toString(),
     new URL('favicon.svg', SCOPE).toString(),
     new URL('manifest.json', SCOPE).toString(),
-    // errorRelayBoot.js is loaded synchronously from index.html before
-    // the Blazor runtime so the relay listeners are armed in time to
-    // catch boot-time exceptions. Precaching it here means a stale
-    // copy is invalidated cleanly when CACHE_NAME bumps; without it
-    // the catch-all opportunistic cache could pin an old broken copy.
-    new URL('js/errorRelayBoot.js', SCOPE).toString(),
-    // The relative-plot fallback's renderer stands in for the chart when
-    // the GPU context is lost, which can be offline: it must be in the
-    // shell, not left to the opportunistic cache.
-    new URL('js/relativePlot.js', SCOPE).toString(),
-    // The chart's renderer entry, so the maps can start offline; a
-    // Release build also lists it and its hashed bundle in
-    // PUBLISHED_ASSETS.
-    new URL('js/gl/glInterop.js', SCOPE).toString(),
-    // The chart's keyboard listener, overlay probe, range-scale chip,
-    // popup frame and page visibility listener, which C# imports on their
-    // own (outside the bundle), and the key filters they import at their
-    // own URL.
-    new URL('js/gl/glKeyboard.js', SCOPE).toString(),
-    new URL('js/gl/glPageOverlay.js', SCOPE).toString(),
-    new URL('js/gl/glPopup.js', SCOPE).toString(),
-    new URL('js/gl/glRangeScale.js', SCOPE).toString(),
-    new URL('js/gl/glVisibility.js', SCOPE).toString(),
-    new URL('js/gl/glEditCursor.js', SCOPE).toString(),
-    new URL('js/keyboardShortcuts.js', SCOPE).toString(),
-    // The chart page's HUD measuring (C# HudLayout): without it an offline
-    // start's corner cards do not keep clear of the route card.
-    new URL('js/hudLayout.js', SCOPE).toString(),
-    // What the app's tabs tell each other (C# TabHolds).
-    new URL('js/tabHolds.js', SCOPE).toString(),
     // PNG icons for the iPad / iOS home-screen install path. The SVG
     // is still listed as a manifest icon (Android handles SVG fine)
     // but Safari needs the rasterised versions for apple-touch-icon
@@ -84,10 +55,8 @@ const APP_SHELL = [...new Set([
     new URL('apple-touch-icon-180.png', SCOPE).toString(),
     new URL('icon-192.png', SCOPE).toString(),
     new URL('icon-512.png', SCOPE).toString(),
-    // The Set guards against an entry listed twice, which cache.addAll
-    // would reject.
     ...PUBLISHED_ASSETS.map((rel) => new URL(rel, SCOPE).toString())
-])];
+];
 // The deployment's configuration, which staging and the Docker host
 // rewrite per deployment without a new build. It is not part of any
 // build: fetched network-first and kept in a cache of its own.
