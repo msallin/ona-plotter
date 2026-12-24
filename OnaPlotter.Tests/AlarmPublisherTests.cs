@@ -449,7 +449,7 @@ public class AlarmPublisherTests
         await pub.DisposeAsync();
 
         await Assert.That(api.Cleared.Count).IsEqualTo(2);
-        await Assert.That(tracker.OwnedPaths.Count).IsEqualTo(0);
+        await Assert.That(api.Raised.Any(r => tracker.IsOwnedPath(r.Path))).IsFalse();
     }
 
     [Test]

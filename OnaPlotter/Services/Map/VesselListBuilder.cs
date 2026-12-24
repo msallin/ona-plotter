@@ -155,7 +155,6 @@ public sealed class VesselListBuilder
                 DistanceNm: distNm,
                 Bearing: own.ShowTrue(brgDeg * GeoMath.DegToRad),
                 SogKn: v.SpeedOverGround * Format.MsToKnots,
-                ShipType: v.ShipType,
                 IsBuddy: v.IsBuddy,
                 ColregsLabel: colregs is { Category: var cat and not Colregs.Category.Indeterminate }
                     ? Colregs.ShortLabel(cat) : null,

@@ -520,8 +520,8 @@ public class RelativePlotModelTests
 
         await Assert.That(m.Targets.Length).IsEqualTo(RelativePlotModel.MaxTargets);
         await Assert.That(m.Targets.ToArray().Any(t => t.Context is "sart" or "aismob" or "epirb")).IsFalse();
-        await Assert.That(m.Beacons.ToArray().Select(b => (b.Context, b.Category))).IsEquivalentTo(
-            [("sart", "SART"), ("aismob", "MOB"), ("epirb", "EPIRB")], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(m.Beacons.ToArray().Select(b => b.Category)).IsEquivalentTo(
+            ["SART", "MOB", "EPIRB"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(m.Range.RangeNm).IsEqualTo(48.0);
         var epirb = m.Beacons[2];
         await Assert.That(epirb.Pinned).IsTrue();
@@ -540,8 +540,8 @@ public class RelativePlotModelTests
             p.AddTarget(Payload("near", 0, 300), Beacon("EPIRB"));
         });
 
-        await Assert.That(m.Beacons.ToArray().Select(b => (b.Context, b.Placed)))
-            .IsEquivalentTo([("sart", false), ("near", true)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(m.Beacons.ToArray().Select(b => (b.Category, b.Placed)))
+            .IsEquivalentTo([("SART", false), ("EPIRB", true)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(m.Packed[RelativePlotLayout.BeaconCount]).IsEqualTo(1.0);
         await Assert.That(m.Range.RangeNm).IsEqualTo(RelativePlotModel.DefaultMinRangeNm);
     }
@@ -606,7 +606,6 @@ public class RelativePlotModelTests
 
         await Assert.That(m.Mobs.Length).IsEqualTo(3);
         await Assert.That(m.Mobs[0].Placed).IsFalse();
-        await Assert.That(m.Mobs[0].Latitude).IsNull();
         await Assert.That(m.Mobs[0].Elapsed).IsEqualTo(TimeSpan.FromSeconds(30));
         await Assert.That(m.Mobs[1].Placed).IsTrue();
         await Assert.That(m.Mobs[2].Placed).IsFalse();
@@ -775,7 +774,6 @@ public class RelativePlotModelTests
         var far = Build(p => p.SetLeg(new FrameCourseLine(farLat, farLon, -5, false)));
         await Assert.That(far.Leg!.Value.Clipped).IsTrue();
         await AssertNear(far.Leg.Value.X, far.Range.RangeNm * Nm, 1e-6);
-        await AssertNear(far.Leg.Value.DistanceM, 20 * Nm, 1);
         await Assert.That(far.Leg.Value.ArrivalRadiusM).IsEqualTo(0.0);
         // The leg doesn't widen the scale.
         await Assert.That(far.Range.RangeNm).IsEqualTo(1.5);

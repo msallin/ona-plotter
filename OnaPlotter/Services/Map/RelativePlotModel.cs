@@ -78,7 +78,7 @@ public readonly record struct RelativePlotTarget(
 /// beacon (an own fix to place it against) has meaningful relative
 /// fields.</summary>
 public readonly record struct RelativePlotBeacon(
-    string Context, string Category,
+    string Category,
     double X, double Y,
     double DistanceM,
     double BearingDeg,
@@ -89,7 +89,6 @@ public readonly record struct RelativePlotBeacon(
 /// position and an own fix) has meaningful relative fields;
 /// <see cref="Elapsed"/> is null when the raise time is unknown.</summary>
 public readonly record struct RelativePlotMob(
-    double? Latitude, double? Longitude,
     double X, double Y,
     double DistanceM,
     double BearingDeg,
@@ -97,10 +96,10 @@ public readonly record struct RelativePlotMob(
     bool Placed,
     bool Pinned);
 
-/// <summary>The leg to the next waypoint: its end in screen metres, the
-/// distance and the arrival radius. <see cref="Clipped"/> when the
+/// <summary>The leg to the next waypoint: its end in screen metres and
+/// the arrival radius. <see cref="Clipped"/> when the
 /// waypoint lies beyond the plot and the line ends on the rim.</summary>
-public readonly record struct RelativePlotLeg(double X, double Y, double DistanceM, double ArrivalRadiusM, bool Clipped);
+public readonly record struct RelativePlotLeg(double X, double Y, double ArrivalRadiusM, bool Clipped);
 
 /// <summary>The anchor watch circle in screen metres.</summary>
 public readonly record struct RelativePlotAnchor(double X, double Y, double RadiusM, bool Incomplete, bool Raising);
@@ -327,7 +326,7 @@ public sealed class RelativePlotModel
             var (bx, by, bDistance, bBearing) = placed ? Place(payload.Lat, payload.Lon) : default;
             if (_beaconCount == _beacons.Length) Array.Resize(ref _beacons, _beacons.Length * 2);
             _beacons[_beaconCount++] = new RelativePlotBeacon(
-                payload.Context, category, bx, by, bDistance, bBearing, placed, Pinned: false);
+                category, bx, by, bDistance, bBearing, placed, Pinned: false);
             return;
         }
         if (!HasOwnPosition || !known) return;
@@ -364,7 +363,7 @@ public sealed class RelativePlotModel
         if (placed) (x, y, distance, bearingDeg) = Place(latitude!.Value, longitude!.Value);
         if (_mobCount == _mobs.Length) Array.Resize(ref _mobs, _mobs.Length * 2);
         _mobs[_mobCount++] = new RelativePlotMob(
-            known ? latitude : null, known ? longitude : null, x, y, distance, bearingDeg, elapsed, placed, Pinned: false);
+            x, y, distance, bearingDeg, elapsed, placed, Pinned: false);
     }
 
     /// <summary>Sets the leg to the next waypoint from the page's frame
@@ -450,7 +449,7 @@ public sealed class RelativePlotModel
             bool clipped = _legDistanceM > rangeM;
             double d = clipped ? rangeM : _legDistanceM;
             var (x, y) = Screen(_legBearingRad, d);
-            Leg = new RelativePlotLeg(x, y, _legDistanceM, _legArrivalM, clipped);
+            Leg = new RelativePlotLeg(x, y, _legArrivalM, clipped);
         }
         Anchor = null;
         if (anchorShown)

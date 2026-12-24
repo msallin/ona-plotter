@@ -478,7 +478,7 @@ internal sealed class MobBoat : IDisposable
         ForgetOldAlarms();
         return _alarms.ToDictionary(a => a.Key, a => new ServerNotificationEnvelope(
             a.Value.Context, MobPath.Of(a.Value.Tail),
-            new ServerNotificationDto(a.Key, a.Value.State, a.Value.Message, ["visual", "sound"],
+            new ServerNotificationDto(a.Key, a.Value.State, a.Value.Message,
                 new NotificationStatusDto(false, false, false, true),
                 a.Value.Position, a.Value.RaisedAt?.UtcDateTime,
                 a.Value.Data is { } at ? JsonSerializer.SerializeToElement(

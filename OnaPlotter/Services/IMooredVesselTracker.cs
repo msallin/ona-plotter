@@ -15,16 +15,9 @@ public interface IMooredVesselTracker
     /// the SOG-dwell heuristic.</summary>
     bool IsMoored(AisVessel v, DateTime now);
 
-    /// <summary>Drops dwell-state for vessels no longer in the active
-    /// context set so a long session doesn't leak memory on every AIS
-    /// target that ever appeared.</summary>
-    void Cleanup(IReadOnlyCollection<string> activeContexts);
-
-    /// <summary>Vessel-collection overload for hot paths. Internal short-
-    /// circuit returns when nothing is tracked, so the caller doesn't pay
-    /// for a HashSet build in the common no-moored-targets case (which is
-    /// almost every CPA / harbour-filter tick on open water). The vessels
-    /// arg is enumerated only when there's at least one tracked entry to
-    /// consider for removal.</summary>
+    /// <summary>Drops the dwell state of vessels that are gone, so a long
+    /// session doesn't keep every AIS target that ever appeared. The
+    /// vessels are only enumerated when something is tracked, which on
+    /// open water is almost never.</summary>
     void Cleanup(IEnumerable<AisVessel> activeVessels);
 }

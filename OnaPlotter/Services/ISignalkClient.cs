@@ -25,12 +25,6 @@ public interface ISignalkClient
     /// counting what the browser had queued during a sleep.</summary>
     bool IsDataStale { get; }
 
-    /// <summary>MMSI from the server's self URN, when known.</summary>
-    string? OwnMmsi { get; }
-
-    /// <summary>Own-boat VHF callsign, when the server publishes it.</summary>
-    string? OwnCallsign { get; }
-
     /// <summary>Whether a delta or resource context is this boat, null while
     /// the server has not said yet which one is. No context is this
     /// boat.</summary>
@@ -47,7 +41,4 @@ public interface ISignalkClient
     /// <summary>(type, id, value) for every <c>resources.&lt;type&gt;.&lt;id&gt;</c>
     /// delta; value is a Null-kind element on delete.</summary>
     event Action<string, string, JsonElement>? OnResourceDelta;
-
-    /// <summary>Skip the current reconnect backoff and retry now.</summary>
-    void ReconnectNow();
 }

@@ -169,17 +169,15 @@ public sealed class RollingScalarSeries
         double sigma = Math.Sqrt(sumSq / n);
         double gust = Math.Max(0, max - mean);
         double lull = Math.Max(0, mean - min);
-        return new WindowStats(mean, min, max, sigma, gust, lull);
+        return new WindowStats(mean, sigma, gust, lull);
     }
 }
 
 /// <summary>Stat tuple over a windowed sample set. <see cref="Gust"/>
-/// and <see cref="Lull"/> are pre-computed convenience values:
-/// gust = Max - Mean, lull = Mean - Min, both clamped at zero.</summary>
+/// is how far the highest sample lies above the mean, <see cref="Lull"/>
+/// how far the lowest lies below it; neither is negative.</summary>
 public readonly record struct WindowStats(
     double Mean,
-    double Min,
-    double Max,
     double Sigma,
     double Gust,
     double Lull);

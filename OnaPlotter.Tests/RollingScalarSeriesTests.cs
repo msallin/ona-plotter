@@ -122,8 +122,6 @@ public class RollingScalarSeriesTests
         var st = s.Stats(TimeSpan.FromSeconds(30), warmupRatio: 0);
         await Assert.That(st).IsNotNull();
         await Assert.That(st!.Value.Mean).IsEqualTo(10.0);
-        await Assert.That(st.Value.Min).IsEqualTo(8.0);
-        await Assert.That(st.Value.Max).IsEqualTo(12.0);
         await Assert.That(st.Value.Gust).IsEqualTo(2.0);    // 12 - 10
         await Assert.That(st.Value.Lull).IsEqualTo(2.0);    // 10 - 8
         // Population sigma over (8,10,12): sqrt((4+0+4)/3) = sqrt(8/3) ~= 1.633

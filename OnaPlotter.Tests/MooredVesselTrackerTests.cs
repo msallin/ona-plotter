@@ -75,38 +75,20 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task Cleanup_DropsVesselsNotInActiveSet()
-    {
-        var t = new MooredVesselTracker();
-        t.IsMoored(Vessel("ctx1", 0.1), DateTime.UtcNow);
-        t.IsMoored(Vessel("ctx2", 0.1), DateTime.UtcNow);
-        t.IsMoored(Vessel("ctx3", 0.1), DateTime.UtcNow);
-        await Assert.That(t.TrackedCount).IsEqualTo(3);
-
-        t.Cleanup(new HashSet<string> { "ctx2" });
-
-        await Assert.That(t.TrackedCount).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task Cleanup_EmptyActiveSet_ClearsAll()
     {
         var t = new MooredVesselTracker();
         t.IsMoored(Vessel("ctx1", 0.1), DateTime.UtcNow);
         t.IsMoored(Vessel("ctx2", 0.1), DateTime.UtcNow);
 
-        t.Cleanup(new HashSet<string>());
+        t.Cleanup([]);
 
         await Assert.That(t.TrackedCount).IsEqualTo(0);
     }
 
     [Test]
-    public async Task CleanupVessels_HotPathOverload_DropsAndKeepsCorrectly()
+    public async Task Cleanup_DropsTheVesselsThatAreGone()
     {
-        // The vessels-collection overload is the hot-path entry from
-        // CpaAlarmRule + HarborAisFilter. Walk the same scenario as
-        // Cleanup_DropsVesselsNotInActiveSet but via the new overload
-        // to pin behaviour matches the string-set version.
         var t = new MooredVesselTracker();
         t.IsMoored(Vessel("ctx1", 0.1), DateTime.UtcNow);
         t.IsMoored(Vessel("ctx2", 0.1), DateTime.UtcNow);
@@ -122,9 +104,9 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task CleanupVessels_PartialEnumerationFault_LeavesTrackerStateIntact()
+    public async Task Cleanup_PartialEnumerationFault_LeavesTrackerStateIntact()
     {
-        // The hot-path Cleanup overload builds a HashSet of active
+        // Cleanup builds a HashSet of active
         // contexts by enumerating activeVessels. If that enumeration
         // tears (ConcurrentDictionary "collection was modified", or a
         // custom IEnumerable faulting), a partial active set would
@@ -159,10 +141,10 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task CleanupVessels_NoTrackedDwellers_IsNoOpNoEnumeration()
+    public async Task Cleanup_NoTrackedDwellers_IsNoOpNoEnumeration()
     {
         // The hot-path optimisation: when nothing is tracked, the
-        // overload must short-circuit BEFORE enumerating the vessels
+        // cleanup must short-circuit BEFORE enumerating the vessels
         // collection. We pin this with a deliberately throwing IEnumerable
         // - if Cleanup tries to iterate it, the test fails with a
         // surfaced exception. Steady-state open-water tick (no dwellers)

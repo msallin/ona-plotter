@@ -91,10 +91,6 @@ public interface ICpaThreatEvaluator
 
     /// <summary>Drops state for targets no longer in <paramref name="vessels"/>.</summary>
     void Cleanup(IReadOnlyCollection<AisVessel> vessels);
-
-    /// <summary>Drops the state of one target: the next evaluation
-    /// starts it fresh.</summary>
-    void Forget(string context);
 }
 
 /// <inheritdoc cref="ICpaThreatEvaluator"/>
@@ -298,6 +294,5 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
         foreach (var ctx in gone) _states.Remove(ctx);
     }
 
-    /// <inheritdoc/>
-    public void Forget(string context) => _states.Remove(context);
+    private void Forget(string context) => _states.Remove(context);
 }
