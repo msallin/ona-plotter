@@ -6665,14 +6665,8 @@ html:fullscreen .chart-panel {
 
 /* ===== Add menu (popover from the bottom-bar Add button) =====
    The flyout itself reuses .ctrl-more-menu / .ctrl-more-item styling;
-   what's specific to the Add menu is just the outside-click backdrop
-   below and the small "target: map centre" caption at the bottom. */
-.map-fab-backdrop {
-    position: fixed;
-    inset: 0;
-    z-index: calc(var(--z-controls) - 1);
-    background: transparent;
-}
+   what's specific to the Add menu is just the small "target: map
+   centre" caption at the bottom. */
 .map-fab-hint {
     display: block;
     padding: 4px 12px 2px;
@@ -6704,7 +6698,8 @@ html:fullscreen .chart-panel {
 }
 .ctrl-btn { position: relative; }  /* anchor for ::after */
 
-.ctrl-more-backdrop {
+/* Behind the Add and the More menu: a tap outside closes them. */
+.menu-backdrop {
     position: fixed;
     inset: 0;
     z-index: calc(var(--z-controls) - 1);

@@ -83,7 +83,7 @@ function pickStep(rng) {
 
 /** The chart with what it holds, and what lies over it while a menu or panel is
  * open: a tap there closes that. */
-const CHART = '[data-ona-map], .panel-backdrop, .map-fab-backdrop, .ctrl-more-backdrop';
+const CHART = '[data-ona-map], .panel-backdrop, .menu-backdrop';
 
 /** The first of `places` where {@link CHART} is on top. */
 const firstOnChart = (page, places) => page.evaluate(([all, chart]) =>
