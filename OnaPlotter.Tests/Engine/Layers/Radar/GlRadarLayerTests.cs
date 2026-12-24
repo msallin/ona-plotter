@@ -20,10 +20,11 @@ namespace OnaPlotter.Tests.Engine.Layers.Radar;
 /// spoke transport on fake time: a radar overlay opens its socket, its
 /// spokes reach the GPU as R8 rows (straight from the picture, each frame
 /// only the rows that changed) under a premultiplied colour table, the
-/// picture sits on Leaflet's square about the boat and turns with the chart, NO FIX takes it off the chart, the stream's closes keep
-/// or clear it as <c>radarSpokeSocket.js</c> does, a GPU under 8192 px
-/// splits an 8192-spoke picture, a context restore brings it back, and two
-/// radars draw side by side.
+/// picture sits on Leaflet's square about the boat and turns with the
+/// chart, NO FIX takes it off the chart, the stream's closes keep or clear
+/// it as <c>radarSpokeSocket.js</c> does, a GPU under 8192 px splits an
+/// 8192-spoke picture, a context restore brings it back, and two radars
+/// draw side by side.
 /// </summary>
 public class GlRadarLayerTests
 {
@@ -194,18 +195,17 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.Has(p.Picture)).IsTrue();
 
-        // The fix goes stale (the frame gives no position): off the chart,
-        // its picture cleared (it was placed where the boat was).
+        // The fix goes stale (the frame gives no position). The next spoke
+        // cannot be placed: off the chart, the old echoes cleared (they were
+        // placed where the boat was), and the stream says NO FIX. The
+        // picture keeps painting.
         rig.Layer.SetBoat(null, null, 0);
-        rig.Bridge.Settle();
-        await Assert.That(rig.Has(p.Picture)).IsFalse();
-        await Assert.That(rig.Has(p.Rings)).IsFalse();
-        await Assert.That(p.Image.Cells.ContainsAnyExcept((byte)0)).IsFalse();
-        // Spokes keep painting off the chart; the stream says NO FIX.
         rig.Socket.Frame(Spoke(3));
         rig.Bridge.Settle();
         await Assert.That(rig.States[^1]).IsEqualTo("r1 noFix");
         await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.Has(p.Rings)).IsFalse();
+        await Assert.That(p.Image.Row(0).ContainsAnyExcept((byte)0)).IsFalse();
         await Assert.That(p.Image.Row(3)[25]).IsEqualTo((byte)10);
 
         // The fix returns: placed with what it painted meanwhile, live on
@@ -698,17 +698,22 @@ public class GlRadarLayerTests
         visibility.OnHidden!(true);
         rig.Time.Advance(TimeSpan.FromSeconds(hiddenSeconds));
         visibility.OnHidden(false);
+        // Every reading is stale until fresh data arrives, the fix too.
+        rig.Layer.SetBoat(null, null, null);
         rig.Bridge.Settle();
 
         // What the first frame after the show draws.
-        await Assert.That(rig.Texture(p.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0)).IsEqualTo(kept);
+        await Assert.That(EchoesOnChart()).IsEqualTo(kept);
         await Assert.That(rig.States[^1]).IsEqualTo("r1 connecting");
 
         // No spoke by its fifth second: blank.
         rig.Time.Advance(TimeSpan.FromSeconds(5));
         rig.Bridge.Settle();
-        await Assert.That(rig.Texture(p.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
+        await Assert.That(EchoesOnChart()).IsFalse();
         await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
+
+        bool EchoesOnChart() => rig.Has(p.Picture)
+            && rig.Texture(p.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0);
     }
 
     [Test]
