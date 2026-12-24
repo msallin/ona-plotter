@@ -139,7 +139,6 @@ public class RenderPartsTests
 
         await Assert.That(Regex.Match(js, @"SPRITE_STRIDE = (\d+)").Groups[1].Value).IsEqualTo(SpriteSpec.Stride.ToString());
         await Assert.That(Regex.Match(js, @"SHAPE_CIRCLE = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.Circle).ToString());
-        await Assert.That(Regex.Match(js, @"SHAPE_VESSEL = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.Vessel).ToString());
         await Assert.That(Regex.Match(js, @"SHAPE_CHEVRON = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.Chevron).ToString());
         await Assert.That(Regex.Match(js, @"SHAPE_RADAR_TARGET = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.RadarTarget).ToString());
         await Assert.That(Regex.Match(js, @"SHAPE_BEACON = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.Beacon).ToString());

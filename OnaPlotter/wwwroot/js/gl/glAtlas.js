@@ -15,7 +15,6 @@ import { drawMarkSprite, isMarkSprite } from './glMarkSprites.js';
 
 export const SPRITE_STRIDE = 7;
 export const SHAPE_CIRCLE = 0;
-export const SHAPE_VESSEL = 1;
 export const SHAPE_CHEVRON = 2;
 export const SHAPE_RADAR_TARGET = 3;
 export const SHAPE_BEACON = 4;
@@ -316,18 +315,7 @@ function drawSprite(ctx, specs, i, x, y, px, dpr) {
     const size = specs[o + 1] * dpr;
     const stroke = specs[o + 2] * dpr;
     ctx.beginPath();
-    if (shape === SHAPE_VESSEL) {
-        const half = size / 2;
-        const beam = size * 0.225;
-        ctx.moveTo(0, -half);
-        ctx.lineTo(beam, -half * 0.2);
-        ctx.lineTo(beam, half);
-        ctx.lineTo(-beam, half);
-        ctx.lineTo(-beam, -half * 0.2);
-        ctx.closePath();
-    } else {
-        ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
-    }
+    ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
     ctx.fillStyle = cssRgba(specs[o + 3]);
     ctx.fill();
     if (stroke > 0) {
