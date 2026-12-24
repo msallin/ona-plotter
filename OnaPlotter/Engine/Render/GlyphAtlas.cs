@@ -774,7 +774,6 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             _room.WaitForHold();
             return;
         }
-        RoomTrials++;
         _room.TrialStarts(_frameMs);
         if (!Trial(waiting, out var missed) || !_room.MayCompact(_frameMs, waiting, missed))
         {
@@ -797,9 +796,6 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         missed = Pack(_trial, assign: false, out int heldMissed);
         return missed.FewerUrgentThan(waiting) || (heldMissed == 0 && missed.All < waiting.All);
     }
-
-    /// <summary>Repacks tried for the stale room (tests).</summary>
-    internal int RoomTrials { get; private set; }
 
     /// <summary>Whether a repack tried now would compact, regardless of
     /// intervals; for tests that check no such state is left at rest.

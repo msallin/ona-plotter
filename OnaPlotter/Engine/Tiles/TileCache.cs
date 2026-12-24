@@ -267,9 +267,8 @@ internal sealed class TileCache
         while (_lru.First is { } node) RemoveNode(node);
     }
 
-    /// <summary>Resident keys from most to least recently used (diagnostics
-    /// and tests).</summary>
-    public IReadOnlyList<TileKey> KeysByRecency()
+    /// <summary>Resident keys from most to least recently used (tests).</summary>
+    internal IReadOnlyList<TileKey> KeysByRecency()
     {
         var keys = new List<TileKey>(_index.Count);
         foreach (var e in _lru) keys.Add(e.Key);

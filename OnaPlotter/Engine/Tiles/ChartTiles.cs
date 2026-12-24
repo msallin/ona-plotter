@@ -19,7 +19,7 @@ public enum SwapPolicy
     /// 404 says nothing about the pyramid either: such a source never
     /// downshifts (it keeps its declared metadata, and so do its
     /// replacements), and its 404'd visible tiles are asked again every
-    /// <see cref="MapFrame.RetryMaxMs"/>, so a glitch frame fills in.</summary>
+    /// <see cref="TileRetryPolicy.RetryMaxMs"/>, so a glitch frame fills in.</summary>
     Freshness,
 }
 

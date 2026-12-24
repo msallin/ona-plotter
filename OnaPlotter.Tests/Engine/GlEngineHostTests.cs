@@ -322,7 +322,7 @@ public class GlEngineHostTests
         rig.Bridge.ClearLog();
 
         rig.Bridge.Frame(0);
-        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(MapFrame.RetryBaseMs);
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(TileRetryPolicy.RetryBaseMs);
         // Nothing runs until the timer fires: the loop is at rest.
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         rig.Bridge.StrayFrame(100);
@@ -336,7 +336,7 @@ public class GlEngineHostTests
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame(0);
         await AssertAskedAgain(rig, requested);
-        await Assert.That(rig.Bridge.WakeDelayMs!.Value).IsGreaterThan(MapFrame.RetryBaseMs);
+        await Assert.That(rig.Bridge.WakeDelayMs!.Value).IsGreaterThan(TileRetryPolicy.RetryBaseMs);
 
         // Everything in: no deadline, the timer is cleared.
         rig.Bridge.Settle();
@@ -395,7 +395,7 @@ public class GlEngineHostTests
         rig.Bridge.Clock = failedAt + 10;
         rig.Bridge.FrameAt(failedAt);
 
-        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(MapFrame.RetryBaseMs - 10);
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(TileRetryPolicy.RetryBaseMs - 10);
     }
 
     [Test]
@@ -1199,7 +1199,7 @@ public class GlEngineHostTests
         await Assert.That(() => rig.Bridge.Frame(0)).Throws<InvalidOperationException>();
 
         // The retry's timer is armed and the pressed finger keeps the loop going.
-        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(MapFrame.RetryBaseMs);
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(TileRetryPolicy.RetryBaseMs);
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
     }
 
@@ -1233,7 +1233,7 @@ public class GlEngineHostTests
 
         await Assert.That(() => rig.Bridge.Frame(0)).Throws<InvalidOperationException>();
 
-        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(MapFrame.RetryBaseMs);
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(TileRetryPolicy.RetryBaseMs);
     }
 
     [Test]
