@@ -23,7 +23,7 @@ namespace OnaPlotter.Services.Map;
 /// <item><description>A Stop Navigation belongs to <see cref="StopNavigationFlow"/>; this controller only asks whether one is in progress (no re-route from the chart menu, the route drawn dimmed).</description></item>
 /// </list>
 ///
-/// Lifecycle: the page constructs once the JS module is loaded and
+/// Lifecycle: the page constructs it once the chart engine has opened,
 /// forwards <see cref="SyncAsync"/> from <c>HandleDataChanged</c>, and
 /// <see cref="ResetAsync"/> when the chart engine lost its state.
 /// Disposal is implicit - the wrapped <see cref="IMapRouteJs"/> is
@@ -558,12 +558,11 @@ public sealed class ActiveRouteController
         await _controlsJs.SetRangeScaleHiddenAsync(active);
         if (change != _change) return false;
 
-        // The active overlay drawn by setActiveRoute would
-        // otherwise sit on top of the regular polyline for the
-        // same route id, producing a visible double-stroke that confuses
-        // progress-vs-plan reading.
-        // Hide the regular polyline of the new active route, and
-        // restore the previous one if we suppressed it.
+        // The active route's own drawing would otherwise sit on top of the
+        // regular polyline for the same route id, producing a visible
+        // double-stroke that confuses progress-vs-plan reading. Hide the
+        // regular polyline of the new active route, and restore the previous
+        // one if we suppressed it.
         if (_activeRouteRegularSuppressed is string prev && prev != newActiveId)
         {
             // Before the call: a switch back to it during the call

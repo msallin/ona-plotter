@@ -67,33 +67,29 @@ public enum LabelLook : byte
     /// <summary>A CPA chip with the warning border, laid out as
     /// <see cref="CpaDanger"/>.</summary>
     CpaWarn = 2,
-    /// <summary>The own COG vector's tip label (<c>.vector-label</c>): a
-    /// dark 10 px pill with light blue ink, the same in every theme.</summary>
+    /// <summary>The own COG vector's tip label: a dark 10 px pill with light
+    /// blue ink, the same in every theme.</summary>
     Vector = 3,
-    /// <summary>A distance ring's label (<c>.distance-ring-label</c>):
+    /// <summary>A distance ring's label:
     /// 10 px bold ink, no box.</summary>
     RangeRing = 4,
-    /// <summary>An inner radar range ring's label (<c>.radar-ring-label</c>):
+    /// <summary>An inner radar range ring's label:
     /// 10 px weight 500 in <c>--map-radar-ring-label</c>, no box.</summary>
     RadarRing = 5,
-    /// <summary>The outer (active) radar ring's label
-    /// (<c>.radar-ring-label--active</c>): 11 px bold in
+    /// <summary>The outer (active) radar ring's label: 11 px bold in
     /// <c>--map-radar-ring-label-active</c>, no box.</summary>
     RadarRingActive = 6,
-    /// <summary>The active route's next-waypoint label
-    /// (<c>.route-wp-tooltip</c>): 11 px semibold white on the bearing
-    /// colour, the same in every type size.</summary>
+    /// <summary>The active route's next-waypoint label: 11 px semibold white
+    /// on the bearing colour, the same in every type size.</summary>
     RouteWaypoint = 7,
-    /// <summary>The number in an edit handle (<c>.edit-wp-circle</c>):
+    /// <summary>The number in an edit handle:
     /// 11 px bold white, no box.</summary>
     EditNumber = 8,
-    /// <summary>A measured leg's label and a drag's distance
-    /// (<c>.measure-tooltip</c>): 11.5 px in the app's ink on a bordered
-    /// panel.</summary>
+    /// <summary>A measured leg's label and a drag's distance: 11.5 px in the
+    /// app's ink on a bordered panel.</summary>
     Measure = 9,
-    /// <summary>The length of a leg of the route being edited
-    /// (<c>.route-edit-leg-tooltip</c>): 10.5 px on a small bordered
-    /// panel.</summary>
+    /// <summary>The length of a leg of the route being edited: 10.5 px on a
+    /// small bordered panel.</summary>
     RouteLeg = 10,
 }
 

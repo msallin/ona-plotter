@@ -162,7 +162,7 @@ public class ChartPortsTests
     [Test]
     public async Task Stack_OverlaysStayOpaque_AndDoNotJoinTheRamp()
     {
-        // The JS module's worked example.
+        // Two base charts and an overlay above the first one.
         var o = Opacities([(50, false), (51, true), (52, false), (53, false)]);
         await Assert.That(o[0]).IsEqualTo(1.0);
         await Assert.That(o[1]).IsEqualTo(1.0);

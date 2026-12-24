@@ -322,7 +322,7 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<bool> _chartUpscaleEnabled = Setting.Bool(SettingKeys.ChartUpscaleEnabled, true);
     public int ChartUpscaleLevels => _chartUpscaleLevels.Value;
     // Clamp via the shared helper so a future caller / corrupted
-    // localStorage value can't drive the JS-side decorator out of
+    // localStorage value can't drive the chart's upscaling out of
     // its tested 0..3 range.
     private readonly Setting<int> _chartUpscaleLevels = Setting.Whole(
         SettingKeys.ChartUpscaleLevels,

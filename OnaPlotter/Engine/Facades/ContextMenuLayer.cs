@@ -15,26 +15,24 @@ public interface IPageOverlay
 }
 
 /// <summary>
-/// The chart's "create here" menu. A touch long-press (700 ms
-/// still within 8 px) or a right-click opens it wherever it lands, over
-/// route lines and AIS targets too: the helm
-/// long-presses beside a route to put a waypoint there. Only a press that
-/// something claimed opens nothing: a pointer a layer captured
-/// (<see cref="GestureRecognizer.TryCapture"/>, which never long-presses)
-/// and any press during an edit. A long-press whose point an
+/// The chart's "create here" menu. A touch long-press (700 ms still within 8
+/// px) or a right-click opens it wherever it lands, over route lines and AIS
+/// targets too: the helm long-presses beside a route to put a waypoint there.
+/// Only a press that something claimed opens nothing: a pointer a layer
+/// captured (<see cref="GestureRecognizer.TryCapture"/>, which never
+/// long-presses) and any press during an edit. A long-press whose point an
 /// alarm banner or the auth chip covers by the time it fires
 /// (<see cref="IPageOverlay"/>: a banner that popped in under the held
 /// finger) opens nothing, and one that opens the menu buzzes
 /// (<see cref="LongPressVibrateMs"/>). A tap on open chart (a miss of
-/// <see cref="GlEngineHost.HitTest"/>; a tap on a feature is that
-/// feature's) closes an open menu. While an edit owns the presses (<see cref="IEditSessionState"/>,
-/// the page's: a route or polygon edit, or a measurement, whose layer
-/// answers its own long-press) neither happens.
-/// <para>The page gets the point, where the
-/// menu goes (the press, kept 5 px from the left and
-/// <see cref="MenuWidthPx"/> from the right edge, inside the height), the
-/// map's height (<c>ContextMenuPlacement</c> picks the direction from it),
-/// and the ground metres per CSS px at the point.</para>
+/// <see cref="GlEngineHost.HitTest"/>; a tap on a feature is that feature's)
+/// closes an open menu. While an edit owns the presses
+/// (<see cref="IEditSessionState"/>, the page's: a route or polygon edit, or
+/// a measurement, whose layer answers its own long-press) neither happens.
+/// <para>The page gets the point, where the menu goes (the press, kept 5 px
+/// from the left and <see cref="MenuWidthPx"/> from the right edge, inside
+/// the height), the map's height (<c>ContextMenuPlacement</c> picks the
+/// direction from it), and the ground metres per CSS px at the point.</para>
 /// </summary>
 public sealed class ContextMenuLayer : IDisposable
 {

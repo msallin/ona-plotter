@@ -8,14 +8,14 @@ using OnaPlotter.Services.Js;
 namespace OnaPlotter.Components.Map;
 
 /// <summary>
-/// The chart page's <see cref="IMapPopupHost"/>: one popup and one tooltip
-/// at a time, each a box the engine places (<c>data-ona-anchor</c>, its id).
-/// The popups' actions go to the page's own callbacks
-/// (<see cref="IMapPageCallbacks"/>);
-/// a popup closes from its close button (where it has one), from
-/// Escape inside it, from <see cref="ClosePopup()"/> (the page's Esc, an
-/// action that closes it), or when the engine closes it (a tap elsewhere, its
-/// feature gone). Focus is left where it is on open and close.
+/// The chart page's <see cref="IMapPopupHost"/>: one popup and one tooltip at
+/// a time, each a box the engine places (<c>data-ona-anchor</c>, its id). The
+/// popups' actions go to the page's own callbacks
+/// (<see cref="IMapPageCallbacks"/>); a popup closes from its close button
+/// (where it has one), from Escape inside it, from <see cref="ClosePopup()"/>
+/// (the page's Esc, an action that closes it), or when the engine closes it
+/// (a tap elsewhere, its feature gone). Focus is left where it is on open and
+/// close.
 /// <para>Calls from the engine come outside the renderer's dispatcher and
 /// are taken onto it; after the page leaves (<see cref="Dispose"/>) they are
 /// ignored.</para>

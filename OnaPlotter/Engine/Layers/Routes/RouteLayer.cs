@@ -61,8 +61,8 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// <summary>The fill of a passed waypoint's dot, a fixed slate.</summary>
     public const string PassedToken = "#64748b";
 
-    // The label's point text is at most min(10rem, 30vw) wide
-    // (.route-wp-point-next), taken as characters of the 11 px label font.
+    // The label's point text is at most 160 px and 30 % of the viewport
+    // wide, taken as characters of the 11 px label font.
     private const double PointTextMaxPx = 160;
     private const double PointTextViewportShare = 0.3;
     private const double PointCharPx = 6;

@@ -2,13 +2,13 @@ namespace OnaPlotter.Engine.Tiles;
 
 /// <summary>
 /// One raster chart's tile pyramid as the engine sees it. The constructor
-/// coerces chart metadata the way <c>addChartLayer</c> does, so a buggy or
-/// hostile chart server cannot produce an empty or inverted pyramid.
+/// coerces chart metadata, so a buggy or hostile chart server cannot produce
+/// an empty or inverted pyramid.
 /// </summary>
 public sealed record ChartTileSource
 {
     /// <summary>Native zoom used when the metadata's is missing, zero,
-    /// negative or NaN (<c>addChartLayer</c>'s fallback).</summary>
+    /// negative or NaN.</summary>
     public const int FallbackMaxNativeZoom = 18;
 
     /// <summary>Minimum zoom used when the metadata's is zero, negative or NaN.</summary>

@@ -27,8 +27,7 @@ describe('UiTests sources', () => {
 });
 
 describe('README DOM hook contract', () => {
-    // The kind table under "Popup kinds:".
-    // Input:  "| `ais` | an AIS target |"
+    // The kind table under "Popup kinds:". Input: "| `ais` | an AIS target |"
     // Yields: "ais"
     function kindsUnder(readme, heading) {
         const after = readme.slice(readme.indexOf(heading) + heading.length);

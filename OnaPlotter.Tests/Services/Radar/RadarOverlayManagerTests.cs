@@ -648,18 +648,18 @@ public class RadarOverlayManagerTests
     public async Task OnHostModuleReplaced_Clears_Enabled_So_Next_Poll_Restarts_Overlay()
     {
         // Guards against a blank radar overlay: navigate Map -> SailSteer ->
-        // Map. The page disposes its JS module and mounts a new one,
+        // Map. The page closes its chart engine and opens a new one,
         // but the singleton manager still thinks the radar is "on" -
-        // EnableAsync's idempotency guard then skips startRadarOverlay
-        // on the new module, leaving the canvas blank even though the
+        // EnableAsync's idempotency guard then skips StartOverlayAsync
+        // on the new engine, leaving the radar blank even though the
         // layers-panel checkbox shows on. The reset call must clear
-        // the JS-side memory so the next OnRadarListUpdatedAsync
-        // re-issues StartOverlayAsync against the new module.
+        // the enabled set so the next OnRadarListUpdatedAsync
+        // re-issues StartOverlayAsync against the new engine.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
         await Assert.That(host.Started.Count).IsEqualTo(1);
 
-        // Simulate Map.razor disposing + remounting with a new module.
+        // Simulate Map.razor closing and opening with a new engine.
         mgr.OnHostModuleReplaced();
         await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsFalse();
 
@@ -672,9 +672,9 @@ public class RadarOverlayManagerTests
     [Test]
     public async Task OnHostModuleReplaced_Does_Not_Call_Stop_On_Old_Module()
     {
-        // The old JS module is already disposed by the page; calling
+        // The old engine is already closed by the page; calling
         // Stop on its ids would just be noise (and against the new
-        // module would also be wrong - it doesn't know those overlays).
+        // engine would also be wrong - it doesn't know those overlays).
         // The reset must drop the enabled set silently, not via Disable.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));

@@ -177,7 +177,8 @@ public readonly record struct ShownReference(NorthReference Reference, double Of
     /// <summary><see cref="Show"/> as label text (<see cref="Directions.Text"/>).</summary>
     public string Text(double? trueRad) => Directions.Text(Show(trueRad));
 
-    /// <summary>The form a frame carries: the suffix and the offset in degrees.</summary>
+    /// <summary>The form a frame carries: the suffix and the offset in
+    /// degrees.</summary>
     public ShownReferenceWire ToWire() =>
         new(new DirectionReading(0, Reference).Suffix, OffsetRad * 180.0 / Math.PI);
 }

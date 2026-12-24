@@ -33,10 +33,9 @@ namespace OnaPlotter.Tests.Components;
 /// The Map page as the app runs it, on a chart engine without a browser:
 /// the services of Program.cs over a server that has no plugin (every REST
 /// call neither the fakes below nor <see cref="Answer"/> answers is a 404),
-/// the settings in memory and
-/// a fake clock. The chart engine is the real one over a
-/// <see cref="FakeGlBridge"/>, and every call of the page to it lands in
-/// <see cref="Log"/>. Fill the fakes first, then
+/// the settings in memory and a fake clock. The chart engine is the real one
+/// over a <see cref="FakeGlBridge"/>, and every call of the page to it lands
+/// in <see cref="Log"/>. Fill the fakes first, then
 /// <see cref="RenderAsync"/>.
 /// </summary>
 internal sealed class MapPageFixture : IAsyncDisposable

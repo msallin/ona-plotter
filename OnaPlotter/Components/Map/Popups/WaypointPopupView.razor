@@ -41,6 +41,6 @@
 
     [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
 
-    // latLonDms(lat, lon, ', '): the hover tooltip's form, so the two agree.
+    // The hover tooltip's form, so the two agree.
     private string Coords => Format.LatLonDms(Popup.Lat, Popup.Lon, ", ");
 }

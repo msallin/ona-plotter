@@ -99,7 +99,7 @@ public static class RangeScale
         return labels;
     }
 
-    // rangeScaleLabel: steps of 1 nm and above are integers; below 1 nm
+    // Steps of 1 nm and above are integers; below 1 nm
     // trailing zeros and an orphaned dot go ("0.50" reads as false
     // precision, a chartplotter shows "0.5 nm").
     // Input: 0.5 -> "0.5 nm"; 0.05 -> "0.05 nm"; 5 -> "5 nm"

@@ -204,9 +204,9 @@ test('keyboard shortcut ? opens and Esc closes the shortcut overlay', async ({ p
     await page.goto('map');
     await waitForMapReady(page);
     // Wait for the JS keyboard listener to actually attach.
-    // Map.razor.OnAfterRenderAsync calls enableKeyboardShortcuts AFTER
-    // initMap + many other async setup steps, so '[data-ona-map]'
-    // is in the DOM well before the listener exists. The handler
+    // Map.razor.OnAfterRenderAsync enables the shortcuts after the
+    // engine has opened and many other async setup steps, so
+    // '[data-ona-map]' is in the DOM well before the listener exists. The handler
     // stamps html[data-ona-key-shortcuts="on"] when it attaches; wait
     // for that as the deterministic ready signal.
     await page.waitForSelector('html[data-ona-key-shortcuts="on"]',

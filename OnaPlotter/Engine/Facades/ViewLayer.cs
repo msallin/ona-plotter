@@ -5,10 +5,9 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// The chart's view (<see cref="IViewLayer"/>): the camera commands,
-/// follow, orientation, the bounds report, the keyboard
-/// (<see cref="KeyboardLayer"/>) and the context menu
-/// (<see cref="ContextMenuLayer"/>).
+/// The chart's view (<see cref="IViewLayer"/>): the camera commands, follow,
+/// orientation, the bounds report, the keyboard (<see cref="KeyboardLayer"/>)
+/// and the context menu (<see cref="ContextMenuLayer"/>).
 ///
 /// <para><b>Camera commands</b> animate through one
 /// <see cref="CameraAnimator"/> (an Input stage): <c>PanTo</c> and
@@ -36,11 +35,11 @@ namespace OnaPlotter.Engine.Facades;
 /// while following.</para>
 ///
 /// <para><b>Bounds.</b> Each settle of the camera (an interaction, an
-/// animation or a resize came to rest) is
-/// reported to the page <see cref="BoundsDebounceMs"/> later, coalesced:
-/// a timer on the injected <see cref="TimeProvider"/>,
-/// so the wait runs no frames. The first report goes when the view is made.
-/// Follow never rests: it reports at once when it has moved the chart
+/// animation or a resize came to rest) is reported to the page
+/// <see cref="BoundsDebounceMs"/> later, coalesced:
+/// a timer on the injected <see cref="TimeProvider"/>, so the wait runs no
+/// frames. The first report goes when the view is made. Follow never rests:
+/// it reports at once when it has moved the chart
 /// <see cref="FollowReportFraction"/> of the view since the last report.
 /// While the chart may turn (course-up, head-up) the bounds are those of
 /// every bearing (<see cref="MapCamera.CircumscribedBounds"/>), so a small

@@ -338,7 +338,7 @@ public class MapCameraTests
     [Test]
     public async Task Follow_TargetSitsOnAnchor_ThroughZoomBearingAndResize()
     {
-        // Own boat 10 % of the height above centre, as followPan places it.
+        // Own boat 10 % of the height above centre, as following places it.
         var cam = new MapCamera(IpadW, IpadH);
         var boat = Projection.ToWorld(54.3233, 10.1394);
         cam.Follow(boat, MapCamera.DefaultFollowOffsetFraction);

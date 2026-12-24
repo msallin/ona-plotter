@@ -8,12 +8,11 @@ using static OnaPlotter.Tests.Engine.Radar.RadarPaletteTests;
 namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
-/// <see cref="RadarPolarImage"/>: the paint rules of
-/// <c>radarLayer.paint.test.js</c> restated on rows and cells (placement,
-/// cell reduction, the stamp rule, sparse fill, reset), plus the dirty
-/// rows a renderer uploads. The capture replay
+/// <see cref="RadarPolarImage"/>: the paint rules on rows and cells
+/// (placement, cell reduction, the stamp rule, sparse fill, reset), plus
+/// the dirty rows a renderer uploads. The capture replay
 /// (<see cref="RadarCaptureOracleTests"/>) checks the same rules against
-/// what the JS paints from real spokes.
+/// what a reference painter made of recorded spokes.
 /// <para>Default geometry: 64 spokes, maxSpokeLength 16, so 4 cells per
 /// row; row 16 is east, 32 south, 48 west with heading 0.</para>
 /// </summary>
@@ -137,9 +136,8 @@ public class RadarPolarImageTests
     [Test]
     public async Task APriorityTie_GoesToTheEarlierByte_ForHistoryAndForDoppler()
     {
-        // The JS twin: radarPaint.test.mjs "a priority tie goes to the
-        // earlier byte". Bytes 1/2 history, 3/4 doppler: one priority per
-        // pair, two colours each.
+        // Bytes 1/2 history, 3/4 doppler: one priority per pair, two
+        // colours each.
         var legend = new RadarLegend
         {
             Pixels =
@@ -160,7 +158,6 @@ public class RadarPolarImageTests
     [Test]
     public async Task AZeroAlphaByte_PaintsNothing_AndNeverWinsACell()
     {
-        // The JS twin: "a zero-alpha byte paints nothing and never wins a cell".
         var legend = new RadarLegend
         {
             Pixels = [Px("normal", 0, 0, 0, 0), Px("normal", 0xff, 0, 0, 0), Px("normal", 0, 0, 0xff, 0xff)],

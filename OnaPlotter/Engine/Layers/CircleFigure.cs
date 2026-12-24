@@ -8,12 +8,12 @@ internal readonly record struct RingStyle(bool Visible, Rgba Color, float WidthP
     double FillOpacity);
 
 /// <summary>
-/// One circle on the chart, a fill and an edge batch: the anchor watch's
-/// and the region editor's preview. It is the Mercator circle at its
-/// centre's latitude, written
-/// relative to the centre, so a move or a world copy change re-sets the
-/// records at the new origin without writing them again, and a circle that
-/// is as it was sets nothing. Its buffers grow to the chords it needs.
+/// One circle on the chart, a fill and an edge batch: the anchor watch's and
+/// the region editor's preview. It is the Mercator circle at its centre's
+/// latitude, written relative to the centre, so a move or a world copy change
+/// re-sets the records at the new origin without writing them again, and a
+/// circle that is as it was sets nothing. Its buffers grow to the chords it
+/// needs.
 /// </summary>
 internal sealed class CircleFigure : IDisposable
 {
@@ -70,9 +70,8 @@ internal sealed class CircleFigure : IDisposable
 
     /// <summary>A radius in metres as world units on the Mercator plane at
     /// <paramref name="latDeg"/>, on the mean earth radius the alarm look's
-    /// distance (<see cref="Utilities.GeoMath.HaversineMeters"/>) uses
-    /// too, so the anchor circle's edge is
-    /// where its colour turns.</summary>
+    /// distance (<see cref="Utilities.GeoMath.HaversineMeters"/>) uses too,
+    /// so the anchor circle's edge is where its colour turns.</summary>
     public static double RadiusWorld(double meters, double latDeg) =>
         meters / (2 * Math.PI * Utilities.GeoMath.EarthRadiusMeters
             * Math.Cos(Math.Clamp(latDeg, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180));

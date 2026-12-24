@@ -4829,8 +4829,8 @@ html, body {
     --map-anchor-ok: #ff9a9a;
     --map-own: #ff6f6f;
     --map-cog-vector: #ffa0a0;
-    /* Radar rings sit in overlayPane, outside the pane filter that
-       red-shifts the sweep, so they take night tokens instead. */
+    /* The night colour filter that red-shifts the radar sweep leaves
+       the radar rings out, so they take night tokens instead. */
     --map-radar-ring: rgba(255, 120, 120, 0.55);
     --map-radar-ring-label: rgba(255, 130, 130, 0.85);
     --map-radar-ring-label-active: #ffcccc;
@@ -7088,8 +7088,8 @@ html:fullscreen .chart-panel {
     height: 2px;
     align-self: center;
 }
-/* Passed leg: cyan dotted, dim. Mirrors the dashArray '2,6'
-   round-cap dots drawn on the map for already-crossed legs of the
+/* Passed leg: cyan dotted, dim. Mirrors the round dots (2 px long,
+   6 px apart) drawn on the map for already-crossed legs of the
    active route. CSS native "dotted" border produces evenly spaced
    round dots which match the rendered look closely enough for a
    swatch. Opacity 0.5 mirrors the on-map opacity. */
@@ -7133,8 +7133,8 @@ html:fullscreen .chart-panel {
     align-self: center;
     border-radius: 2px;
 }
-/* Active WP: cyan filled circle matching .active-wp-marker on the
-   chart (the marker uses --map-bearing so it reads as the same
+/* Active WP: cyan filled circle matching the destination marker on
+   the chart (which uses --map-bearing so it reads as the same
    "active navigation" family as the bearing line + numbered
    waypoint dots). */
 .legend-active-wp {
@@ -7524,7 +7524,7 @@ html:fullscreen .chart-panel {
 .theme-effective-light .ona-gl-map {
     background: var(--sk-bg);
 }
-/* Night mode: tile gaps (region the tile pane covers before tiles
+/* Night mode: tile gaps (region a chart covers before its tiles
    arrive, holes between charts, post-pan unloaded blocks) read as
    pale grey/white from the default chart background. On
    a red-shifted helm a flash of white at the edge of the chart

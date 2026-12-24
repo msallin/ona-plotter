@@ -1,6 +1,5 @@
 /**
- * Pure filters for the chart's global keydown handler
- * (gl/glKeyboard.js).
+ * Pure filters for the chart's global keydown handler (gl/glKeyboard.js).
  */
 
 /**

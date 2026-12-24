@@ -18,8 +18,9 @@ public readonly record struct FitInsets(double Left, double Top, double Right, d
 /// </summary>
 public static class CameraFit
 {
-    /// <summary>The centre and zoom that fit <paramref name="min"/>..<paramref name="max"/>
-    /// (world units, any order) into the camera's viewport.</summary>
+    /// <summary>The centre and zoom that fit
+    /// <paramref name="min"/>..<paramref name="max"/> (world units, any
+    /// order) into the camera's viewport.</summary>
     /// <param name="paddingPx">Padding on each side, CSS px.</param>
     /// <param name="snap">The zoom step the result lands on; 0 for none.</param>
     /// <param name="bearingDeg">The camera bearing the box is fitted at

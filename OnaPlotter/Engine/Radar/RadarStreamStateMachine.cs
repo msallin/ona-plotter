@@ -53,11 +53,11 @@ namespace OnaPlotter.Engine.Radar;
 /// <item>States are reported on change only, as the
 /// <see cref="SpokeStreamState"/> strings.</item>
 /// </list>
-/// <para>The watchdog is one
-/// timer armed for the next deadline, so a stream goes stale exactly
-/// <see cref="StaleAfter"/> after its last spoke and an idle machine arms
-/// nothing. It also looks once a second (<see cref="SleepLook"/>), for a
-/// picture or a socket aged by a sleep; a frame arms nothing.</para>
+/// <para>The watchdog is one timer armed for the next deadline, so a stream
+/// goes stale exactly <see cref="StaleAfter"/> after its last spoke and an
+/// idle machine arms nothing. It also looks once a second
+/// (<see cref="SleepLook"/>), for a picture or a socket aged by a sleep; a
+/// frame arms nothing.</para>
 /// <para>Single-threaded: every call and callback comes on one thread
 /// (Blazor WebAssembly's), as the transport contract promises. An event
 /// handler may dispose, pause or resume the machine; the step that raised

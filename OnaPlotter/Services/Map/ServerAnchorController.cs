@@ -19,14 +19,13 @@ namespace OnaPlotter.Services.Map;
 /// a preview (revert, Set) redraws the server's anchor whether or not it
 /// changed.</para>
 ///
-/// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available; per-tick syncs come
-/// from <c>HandleDataChanged</c>; raised manually via
-/// <see cref="MarkRaisePending"/> when the helm taps the Anchor
-/// button so the watchdog window opens at the same moment as the
-/// REST round-trip. Disposal is implicit - the wrapped
-/// <see cref="IMapAnchorJs"/> is marked disposed by the page, after
-/// which interop calls become silent no-ops.
+/// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c> once the
+/// chart engine has opened; per-tick syncs come from
+/// <c>HandleDataChanged</c>; raised manually via
+/// <see cref="MarkRaisePending"/> when the helm taps the Anchor button so the
+/// watchdog window opens at the same moment as the REST round-trip. Disposal
+/// is implicit - the wrapped <see cref="IMapAnchorJs"/> is marked disposed by
+/// the page, after which interop calls become silent no-ops.
 ///
 /// Threading: Blazor WASM is single-threaded; the controller assumes
 /// every public call runs on the renderer's synchronisation context,
@@ -59,9 +58,7 @@ public sealed class ServerAnchorController
     private DateTime? _raisePendingUtc;
     /// <summary>Tracks the last-pushed "incomplete" state (pin set
     /// but radius not yet armed). Diffed against the live state on
-    /// each tick so we only push the JS toggle when it actually
-    /// changes - the JS-side `setAnchorIncomplete` is idempotent
-    /// but free is free.</summary>
+    /// each tick so it is pushed only when it changes.</summary>
     private bool _incompletePushed;
     /// <summary>Radius the page is previewing on the ring (a chip tap or
     /// Auto), or null. Held while no anchor is drawn, so an Auto preview
@@ -213,10 +210,9 @@ public sealed class ServerAnchorController
 
         if (data.AnchorActive)
         {
-            // v2.0.0+ two-step intermediate state: position is pinned
-            // but the helm hasn't set MaxRadius yet. The chart hides
-            // the circle and labels the pin "Radius not set"
-            // (setAnchorIncomplete); the placeholder only gives the
+            // v2.0.0+ two-step intermediate state: position is pinned but the
+            // helm hasn't set MaxRadius yet. The chart hides the circle and
+            // labels the pin "Radius not set"; the placeholder only gives the
             // Set-radius panel's chip previews a circle to resize.
             bool incomplete = data.AnchorIncomplete;
             double radius = data.AnchorMaxRadius ?? PlaceholderRadiusMeters;

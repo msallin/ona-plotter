@@ -54,11 +54,11 @@ public readonly record struct FrameRotation(
 /// heading or COG (<see cref="FrameRotation"/>); a magnetic one without a
 /// published variation would leave the bow (or the course) off straight
 /// up by the local variation.
-/// <para>Without one the chart shows north up and the page says so with a chip. Holding the
-/// last angle instead would freeze a turned chart that no longer follows
-/// the boat while still reading as head-up, and on a fresh start there
-/// is no last angle to hold: north up is the one orientation that is
-/// right without the missing value.</para>
+/// <para>Without one the chart shows north up and the page says so with a
+/// chip. Holding the last angle instead would freeze a turned chart that no
+/// longer follows the boat while still reading as head-up, and on a fresh
+/// start there is no last angle to hold: north up is the one orientation that
+/// is right without the missing value.</para>
 /// </summary>
 public static class ChartRotation
 {

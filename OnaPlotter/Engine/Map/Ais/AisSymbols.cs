@@ -16,13 +16,13 @@ public static class AisSymbols
     /// <summary>Outline triangle of a radar ARPA target (<c>RADAR_ICON_SIZE</c>).</summary>
     public const float RadarIconPx = 26;
 
-    /// <summary>Bullseye of a SART, MOB or EPIRB beacon (the 44 px
-    /// <c>sart-icon</c>), unlike a vessel on purpose.</summary>
+    /// <summary>Bullseye of a SART, MOB or EPIRB beacon, unlike a vessel on
+    /// purpose.</summary>
     public const float BeaconIconPx = 44;
 
     /// <summary>Outer size of the CPA-alarm pulse ring at its widest: a
-    /// 10 px ring with a 2 px border (14 px), scaled to 3.2 by the
-    /// <c>cpa-danger-pulse</c> animation (app.css), so 44.8 px.</summary>
+    /// 10 px ring with a 2 px border (14 px), scaled to 3.2 at
+    /// the end of the pulse, so 44.8 px.</summary>
     public const float PulseRingPx = 14 * 3.2f;
 
     /// <summary>

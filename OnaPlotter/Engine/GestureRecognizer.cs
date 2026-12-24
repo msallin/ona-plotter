@@ -185,8 +185,8 @@ public sealed class GestureRecognizer
     /// <summary>Default <see cref="TouchPanSlopPx"/>.</summary>
     public const double DefaultTouchPanSlopPx = LongPressMaxMovePx;
 
-    /// <summary>Mouse movement before a press becomes a drag. Mice do not long-press; right-click opens the
-    /// context menu.</summary>
+    /// <summary>Mouse movement before a press becomes a drag. Mice do not
+    /// long-press; right-click opens the context menu.</summary>
     public const double MouseDragThresholdPx = 3;
 
     /// <summary>Longest gap from a tap's release to the next press for a
@@ -216,9 +216,8 @@ public sealed class GestureRecognizer
     /// <c>1 - (1 - t)^(1 / easeLinearity)</c>.</summary>
     public const double EaseLinearity = 0.2;
 
-    /// <summary>Cap on the fling speed, px/s. It
-    /// bounds a coast computed from two samples a fraction of a
-    /// millisecond apart.</summary>
+    /// <summary>Cap on the fling speed, px/s. It bounds a coast computed from
+    /// two samples a fraction of a millisecond apart.</summary>
     public const double InertiaMaxSpeed = 8000;
 
     /// <summary>Finger distance below which a pinch does not scale (two
@@ -790,8 +789,8 @@ public sealed class GestureRecognizer
         _sampleCount++;
     }
 
-    // Drops samples more than the
-    // window older than `t`, keeping at least one.
+    // Drops samples more than the window older than `t`, keeping at least
+    // one.
     private void PruneSamples(double t)
     {
         while (_sampleCount > 1 && t - _sampleT[_sampleStart] > InertiaWindowMs)

@@ -697,10 +697,11 @@ the helm to tap the topbar "Update ready" chip (`UpdateChip`,
 only. Each `UpdateChecker` tick re-checks for a waiting worker and, while
 the host has a new build and none waits, asks the browser to fetch it
 again (a failed install is retried, after "storage full" only at the next
-launch; the Settings build stamp shows the last failure). Never reload unattended at the helm. Each window is served
-from the build it loaded (the worker records it per window; a window
-recorded under a minute ago counts as open, since `clients.matchAll()`
-lists it only once loaded). Only caches of builds that activated are ever
+launch; the Settings build stamp shows the last failure). Never reload
+unattended at the helm. Each window is served from the build it
+loaded (the worker records it per window; a window recorded under a
+minute ago counts as open, since `clients.matchAll()` lists it only once
+loaded). Only caches of builds that activated are ever
 pruned, so the active worker never deletes a waiting build's cache;
 an install takes its build off that list until it activates again (a
 rollback), unrecorded `ona-plotter-*` caches go on `activate` with no newer
@@ -841,8 +842,8 @@ on a waypoint still where it was planned.
 `type` "overlay"; an id with `overlay` as a whole `-` / `_` / `.` / `:`
 delimited word, e.g. `usace-surveys-overlay`; built-in `openseamap`; an
 id containing `seamark`; or a `/seamark/` tile path; all
-case-insensitive) puts a chart in `chartOverlayPane` (z 260), above the
-weather radar pane (z 250); base charts stay in `tilePane` (z 200). An
+case-insensitive) puts a chart in `SceneSlot.ChartOverlays`, above the
+weather radar; base charts stay in `SceneSlot.BaseCharts` below it. An
 overlay that matches none of these draws under the rain and can be
 hidden under a base chart. Footgun: @signalk/charts-plugin copies the
 MBTiles-spec `type` ("overlay" | "baselayer") only from a tile
@@ -855,9 +856,8 @@ id. Convention: name an overlay MBTiles file with an `-overlay` token
 (`ChartStack`): base charts ramp 1.0 (bottom) to 0.45 (top), a lone
 base chart stays 1.0, overlays always render at 1.0 because they carry
 their own alpha; the descriptor's `Opacity` is only the initial value.
-Overzoom is per chart:
-`ChartLayerController` resolves the upscale levels (helm setting x the
-chart's `AllowUpscale`) and `ChartTileSource` applies
+Overzoom is per chart: `ChartLayerController` resolves the upscale levels
+(helm setting x the chart's `AllowUpscale`) and `ChartTileSource` applies
 them; the built-in OSM / OpenSeaMap opt out.
 
 **Radar overlay needs Radar API 3.4.0+.** `RadarOverlayManager` decides; the

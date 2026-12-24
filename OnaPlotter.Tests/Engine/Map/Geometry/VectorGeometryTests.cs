@@ -53,7 +53,7 @@ public class VectorGeometryTests
         await Assert.That(() => new GeoPosition(lat, lon)).Throws<ArgumentOutOfRangeException>();
     }
 
-    // --- Destination (geoMath.test.js destPoint) ---
+    // --- Destination ---
 
     [Test]
     public async Task Destination_ZeroDistance_IsTheStart()
@@ -73,7 +73,7 @@ public class VectorGeometryTests
     [Test]
     public async Task Destination_IsTheGreatCirclePoint()
     {
-        // node: destPoint(47, 8, 0, 5 * 10 * 60) = vectorEnd(47, 8, 0, 5)
+        // 3000 m due north on the sphere: 10 minutes at 5 m/s.
         await AssertWorld(VectorGeometry.Destination(47, 8, 0, 3000), 47.02697964817756, 8);
     }
 
@@ -351,7 +351,8 @@ public class VectorGeometryTests
     [Arguments(3.0, 50.89625678358024, -1.387034779455541)]
     public async Task CurrentArrow_End_ScalesWithTheDrift(double drift, double endLat, double endLon)
     {
-        // node: destPoint(50.9, -1.4, 2.0, clamp(drift * 400, 200, 1000)).
+        // The great-circle point from the boat on 2.0 rad, 400 m per m/s of
+        // drift, at least 200 m and at most 1000 m.
         var boat = new GeoPosition(50.9, -1.4);
         var arrow = new CurrentArrow();
         await Assert.That(arrow.Update(boat, new FrameCurrentArrow(50.9, -1.4, 2.0, drift))).IsTrue();

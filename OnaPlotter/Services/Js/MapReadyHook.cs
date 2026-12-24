@@ -6,8 +6,8 @@ namespace OnaPlotter.Services.Js;
 /// The page half of the Playwright readiness hooks
 /// (<c>OnaPlotter.UiTests/README.md</c>, "DOM hooks"): what the Map and
 /// History pages render as <c>data-map-ready</c> on their map element
-/// (<see cref="Ready"/>): <c>"0"</c> from the page's first render,
-/// <c>"1"</c> once both the engine drew its first frame
+/// (<see cref="Ready"/>): <c>"0"</c> from the page's first render, <c>"1"</c>
+/// once both the engine drew its first frame
 /// (<see cref="IMapEngineHealth.FirstFrame"/>) and the page finished its
 /// bootstrap (<see cref="MarkPageReady"/>: the state it restores is on the
 /// map and its first-run overlays are decided), in either order. The page

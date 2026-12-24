@@ -24,10 +24,10 @@ namespace OnaPlotter.Services.Map;
 /// the live trail covers the time since its end (<see cref="DrawnEnd"/>,
 /// <see cref="LiveTrail"/>).
 ///
-/// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available. Disposal is implicit
-/// via the wrapper's MarkDisposed. <see cref="ResetAsync"/> re-pushes the
-/// drawn track after the chart engine lost its state.
+/// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c> once the
+/// chart engine has opened. Disposal is implicit via the wrapper's
+/// MarkDisposed. <see cref="ResetAsync"/> re-pushes the drawn track after the
+/// chart engine lost its state.
 /// </summary>
 public sealed class ServerTrackController
 {
@@ -62,8 +62,8 @@ public sealed class ServerTrackController
     private readonly Action<string> _emptyResultInfo;
 
     private bool _visible;
-    // Helm-picked history window. Settings-seeded; the JS-side render
-    // works the same whichever window applies.
+    // Helm-picked history window. Settings-seeded; the chart draws the
+    // track the same way whichever window applies.
     private string _duration;
     // Sampling resolution sent to the SK History API. Settings-seeded;
     // the History page uses the same ladder (1s..4h) so a helm who
@@ -208,9 +208,9 @@ public sealed class ServerTrackController
     public void CatchUp(TimeSpan missed) =>
         _holeWait = Shorter(_holeWait, missed >= CatchUpInterval ? CatchUpInterval : MinRefreshInterval);
 
-    /// <summary>Helm flipped the within-current-view toggle. No
-    /// re-fetch: the JS module owns the cached coord array and
-    /// re-clips on this toggle and on subsequent pan/zoom events.</summary>
+    /// <summary>Helm flipped the within-current-view toggle. No re-fetch: the
+    /// chart holds the whole track and re-clips on this toggle and on
+    /// subsequent pan/zoom events.</summary>
     public Task SetWithinBoundsAsync(bool within)
     {
         _withinBounds = within;

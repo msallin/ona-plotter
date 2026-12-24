@@ -3,9 +3,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// The chart's AIS / AtoN / harbor-mode surface. Groups the per-tick AIS push, the AtoN snapshot push, the
-/// own-MMSI seed, the AtoN visibility toggle, and the harbor-mode
-/// name switch into one feature contract.
+/// The chart's AIS / AtoN / harbor-mode surface. Groups the per-tick AIS
+/// push, the AtoN snapshot push, the own-MMSI seed, the AtoN visibility
+/// toggle, and the harbor-mode name switch into one feature contract.
 /// </summary>
 public interface IMapAisJs
 {

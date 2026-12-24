@@ -1,15 +1,14 @@
-// The anchor watch on the chart: drop, move
-// and set, as the helm does it, with the stream stubbed (like
-// anchor-incomplete.spec.js) and the server's replies answered here. The
-// canvas has no per-feature DOM, so the spec reads its pixels
-// (glPixels.js): the amber pin of a dropped anchor where the server put
-// it, labelled "Radius not set"; the amber preview circle of the Auto pick
-// and of a radius chip, never green or red; the same pin under the finger
-// after a drag on its handle (and gone from where it was); the position the
-// Set sends being where it was dragged to; and, once the server arms it, the
-// watch circle round it, red while the boat lies outside it and green once
-// the boat lies inside. Chart tiles are refused, so the most common colour
-// is the empty chart.
+// The anchor watch on the chart: drop, move and set, as the helm does it,
+// with the stream stubbed (like anchor-incomplete.spec.js) and the server's
+// replies answered here. The canvas has no per-feature DOM, so the spec reads
+// its pixels (glPixels.js): the amber pin of a dropped anchor where the
+// server put it, labelled "Radius not set"; the amber preview circle of the
+// Auto pick and of a radius chip, never green or red; the same pin under the
+// finger after a drag on its handle (and gone from where it was); the
+// position the Set sends being where it was dragged to; and, once the server
+// arms it, the watch circle round it, red while the boat lies outside it and
+// green once the boat lies inside. Chart tiles are refused, so the most
+// common colour is the empty chart.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test anchor-gl.spec.js --project chromium
 
@@ -111,9 +110,9 @@ test.describe('The anchor watch on the chart', () => {
 
         // The panel opens on Auto. Its preview reaches the chart only when
         // the page drew the anchor first (a preview before the anchor is
-        // dropped is lost), so whatever is drawn at the Auto
-        // radius is never a watch's green or red.
-        // Auto has a number only while the fix is live.
+        // dropped is lost), so whatever is drawn at the Auto radius is never
+        // a watch's green or red. Auto has a number only while the fix is
+        // live.
         let auto = NaN;
         await expect.poll(async () => {
             auto = parseInt((await page.locator(PANEL + ' .anchor-edit-auto').innerText()).replace(/\D+/g, ' ').trim(), 10);

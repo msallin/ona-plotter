@@ -251,7 +251,7 @@ public class ServerAnchorControllerTests
     public async Task Radius_Change_Above_Threshold_Pushes_Update()
     {
         // Helm dials the radius up; controller forwards via the diff-only
-        // updateAnchorRadius path (cheap; doesn't re-create the marker).
+        // radius update (cheap; doesn't re-create the marker).
         var (sync, js, _, _) = NewSync();
         await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
         await sync.SyncAsync(WithAnchor(54.5, 11.2, 35));

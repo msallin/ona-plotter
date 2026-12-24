@@ -1,8 +1,8 @@
 // Tests for gl/glMarkSprites.js: the AtoN and marine POI marks, rasterised
 // into the sprite atlas (glAtlas.js rasterizeSprites) on a fake 2D canvas:
 // every shape draws in its own box, in its fixed colours, a virtual
-// AtoN dashed. Run with: node --test
-// OnaPlotter/wwwroot/js/__tests__/glMarkSprites.test.mjs
+// AtoN dashed.
+// Run with: node --test OnaPlotter/wwwroot/js/__tests__/glMarkSprites.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

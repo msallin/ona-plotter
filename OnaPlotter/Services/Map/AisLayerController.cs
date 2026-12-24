@@ -35,8 +35,8 @@ namespace OnaPlotter.Services.Map;
 /// appended / trimmed since the last push, and removed contexts. See
 /// <see cref="AisUpdatePayload"/>.</para>
 ///
-/// Lifecycle: instantiated by Map.razor once the JS module reference is
-/// available. The page kicks <see cref="PushAsync"/> on a 3 s timer;
+/// Lifecycle: instantiated by Map.razor once the chart engine has
+/// opened. The page kicks <see cref="PushAsync"/> on a 3 s timer;
 /// tests drive it directly.
 ///
 /// Threading: Blazor WASM is single-threaded; assumes every call runs on
@@ -196,7 +196,7 @@ public sealed class AisLayerController
     }
 
     /// <summary>
-    /// Builds and pushes the current AIS state. A JS-side failure is
+    /// Builds and pushes the current AIS state. A failed push is
     /// caught and logged so a hot-path bug doesn't take down the Blazor
     /// render pass; the next tick resends a full snapshot. A tick that
     /// lands while a push is in flight is skipped.

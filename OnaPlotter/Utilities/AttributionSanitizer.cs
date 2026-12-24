@@ -31,13 +31,12 @@ namespace OnaPlotter.Utilities;
 public static class AttributionSanitizer
 {
     /// <summary>
-    /// Returns a value safe to forward to the
-    /// chart's credit line. Trusted strings pass through
-    /// unchanged (used for the built-in OSM + OpenSeaMap entries
-    /// shipped in the WASM bundle). Untrusted strings are HTML-
-    /// escaped so any tags / scripts / event handlers render as
-    /// literal text rather than executing in the helm origin.
-    /// Null becomes the empty string so the value is non-null at the boundary.
+    /// Returns a value safe to forward to the chart's credit line. Trusted
+    /// strings pass through unchanged (used for the built-in OSM + OpenSeaMap
+    /// entries shipped in the WASM bundle). Untrusted strings are
+    /// HTML-escaped so any tags / scripts / event handlers render as literal text
+    /// rather than executing in the helm origin. Null becomes the empty
+    /// string so the value is non-null at the boundary.
     /// </summary>
     public static string Sanitize(string? raw, bool trusted)
     {

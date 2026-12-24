@@ -45,44 +45,41 @@ public sealed record LabelLookStyle(
 /// <item><see cref="LabelLook.Name"/>: 11 px in the map font at a line height
 /// of 1.5, padding 2 x 6 px, no border, radius 4 px.</item>
 /// <item><see cref="LabelLook.CpaDanger"/> and <see cref="LabelLook.CpaWarn"/>:
-/// <c>.cpa-label</c>: the title in bold 11.5 px on line 1, the figures at
+/// the CPA chips: the title in bold 11.5 px on line 1, the figures at
 /// 11 px weight 500 on line 2, line height 1.25, padding 3 x 8 px, a 1 px
 /// red (<c>--sev-danger</c>) or amber (<c>--sev-warn</c>) border, radius
 /// 4 px.</item>
-/// <item><see cref="LabelLook.Vector"/>: <c>.vector-label</c>, the own COG
-/// vector's tip label: 10 px weight 500 at the map's line height of 1.5,
-/// padding 2 x 6 px, a 1 px faint white border, radius 4 px, a dark fill
-/// and light blue ink in every theme and type size (its rules are
-/// <c>!important</c> and have no theme or big-type variant).</item>
+/// <item><see cref="LabelLook.Vector"/>: the own COG vector's tip label: 10
+/// px weight 500 at the map's line height of 1.5, padding 2 x 6 px, a 1 px
+/// faint white border, radius 4 px, a dark fill and light blue ink in every
+/// theme and type size.</item>
 /// <item><see cref="LabelLook.RadarRing"/> and <see cref="LabelLook.RadarRingActive"/>:
-/// <c>.radar-ring-label</c> (10 px weight 500) and its <c>--active</c>
-/// variant (11 px bold), line height 1, no box, ink from
+/// the radar's range rings: 10 px weight 500, the active one 11 px bold,
+/// line height 1, no box, ink from
 /// <c>--map-radar-ring-label</c> and <c>--map-radar-ring-label-active</c>
-/// (night mode redefines both); the text halo and the dimmed unit are left
-/// out.</item>
-/// <item><see cref="LabelLook.RouteWaypoint"/>: <c>.route-wp-tooltip</c>, the
-/// active route's next-waypoint label: 11 px weight 600 in white on
-/// <c>--map-bearing</c> at 0.92, line height 1.5, padding 2 x 6 px, no
-/// border, radius 4 px, in every theme and type size (<c>!important</c>).</item>
-/// <item><see cref="LabelLook.EditNumber"/>: the number in
-/// <c>.edit-wp-circle</c>: 11 px bold white, no box, in every theme and type
+/// (night mode redefines both), with no text halo.</item>
+/// <item><see cref="LabelLook.RouteWaypoint"/>: the active route's
+/// next-waypoint label: 11 px weight 600 in white on <c>--map-bearing</c> at
+/// 0.92, line height 1.5, padding 2 x 6 px, no border, radius 4 px, in every
+/// theme and type size.</item>
+/// <item><see cref="LabelLook.EditNumber"/>: the number in a
+/// route edit's handle: 11 px bold white, no box, in every theme and type
 /// size.</item>
-/// <item><see cref="LabelLook.Measure"/>: <c>.measure-tooltip</c>: 11.5 px
+/// <item><see cref="LabelLook.Measure"/>: a measured distance: 11.5 px
 /// weight 500, line height 1.3, padding 4 x 10 px, a 1 px border, radius
 /// 6 px, in every type size.</item>
-/// <item><see cref="LabelLook.RouteLeg"/>: <c>.route-edit-leg-tooltip</c>:
+/// <item><see cref="LabelLook.RouteLeg"/>: the length of an edited leg:
 /// 10.5 px weight 500, line height 1.2, padding 1 x 6 px, a 1 px border
 /// (violet on the dark theme), radius 4 px, in every type size.</item>
-/// <item><see cref="LabelLook.RangeRing"/>: <c>.distance-ring-label</c>:
+/// <item><see cref="LabelLook.RangeRing"/>: a distance ring's label:
 /// 10 px bold ink with no box, slate-300 on the dark theme and slate-600 on
 /// the light one, with a 1 px clear edge each side (the box is transparent)
-/// so its empty pill has a size. Its text halo (<c>text-shadow</c>) is left
-/// out, as the tooltip shadow is.</item>
+/// so its empty pill has a size. It has no text halo.</item>
 /// </list>
 /// Each comes in the dark and light theme and in big type
 /// (<see cref="For"/>). Spaces collapse as in HTML (<c>glAtlas.js</c>).
-/// The tooltip's 1-3 px drop shadow is left out: it would fall outside the
-/// box the placer reserves, and the boxes are opaque or nearly so.
+/// No look has a drop shadow: it would fall outside the box the placer
+/// reserves, and the boxes are opaque or nearly so.
 /// <para>When adding a <see cref="LabelLook"/>: add its style to every table
 /// here (<see cref="Of"/> is the exhaustive switch the compiler points at).</para>
 /// </summary>
@@ -124,18 +121,15 @@ public sealed class LabelLooks
     private static LabelLookStyle Ring(string text) =>
         new(10, 600, 10, 600, NameLineHeight, 1, 0, 0, 0, "transparent", text, "transparent");
 
-    // .radar-ring-label: line height 1, no box, the same clear edge; the
-    // active ring's label heavier. Ink from the theme's (and night mode's)
-    // tokens. Left out, as for the distance rings: the text halo and the
-    // dimmed " nm" unit span.
+    // Line height 1, no box, the same clear edge; the active ring's label
+    // heavier. Ink from the theme's (and night mode's) tokens.
     private static readonly LabelLookStyle RadarRingLabel =
         new(10, 500, 10, 500, 1, 1, 0, 0, 0, "transparent", "var(--map-radar-ring-label, #94a3b8)", "transparent");
 
     private static readonly LabelLookStyle RadarRingActiveLabel =
         new(11, 700, 11, 700, 1, 1, 0, 0, 0, "transparent", "var(--map-radar-ring-label-active, #e2e8f0)", "transparent");
 
-    // .route-wp-tooltip: !important throughout, so one style for every theme
-    // and type size; its fill follows the token.
+    // One style for every theme and type size; its fill follows the token.
     private static readonly LabelLookStyle RouteWaypointLabel =
         new(11, 600, 11, 600, NameLineHeight, 6, 2, 0, 4, "var(--map-bearing, #06b6d4)", "#ffffff", "transparent") { FillOpacity = 0.92 };
 

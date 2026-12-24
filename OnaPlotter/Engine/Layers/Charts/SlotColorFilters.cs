@@ -7,23 +7,23 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// The chart filter and night mode of the chart as slot colour chains:
 /// <list type="bullet">
 /// <item><b>The chart filter</b> (<see cref="ChartFilter"/>'s contrast,
-/// saturation and brightness, <c>applyChartFilter</c> on every chart layer's
-/// container) is on the chart slots, <see cref="SceneSlot.BaseCharts"/> and
-/// <see cref="SceneSlot.ChartOverlays"/>, never on the weather or the radar.</item>
-/// <item><b>Night mode</b> (<c>setNightMode</c>'s
-/// <see cref="AppendNight"/> chain on the tile, weather, chart-overlay and radar
-/// panes) is on <see cref="SceneSlot.BaseCharts"/>,
-/// <see cref="SceneSlot.WeatherTiles"/>, <see cref="SceneSlot.ChartOverlays"/>
-/// and <see cref="SceneSlot.RadarSweep"/>, after the chart filter as the
-/// pane's filter comes after its layers'. Icons, labels and tracks keep
+/// saturation and brightness) is on the chart slots,
+/// <see cref="SceneSlot.BaseCharts"/> and
+/// <see cref="SceneSlot.ChartOverlays"/>, never on the weather or the
+/// radar.</item>
+/// <item><b>Night mode</b> (the <see cref="AppendNight"/> chain) is on
+/// <see cref="SceneSlot.BaseCharts"/>, <see cref="SceneSlot.WeatherTiles"/>,
+/// <see cref="SceneSlot.ChartOverlays"/> and
+/// <see cref="SceneSlot.RadarSweep"/>, after the chart filter, so it
+/// red-shifts the picture the helm has set. Icons, labels and tracks keep
 /// their C# night palettes, so no alarm colour is ever filtered.</item>
-/// <item><b>The night wash</b> (<see cref="AppendNightWash"/>, the colour
-/// app.css multiplies into the chart page's tile pane at night) is on
-/// <see cref="SceneSlot.BaseCharts"/> alone, between the two: it lies inside
-/// the pane, over its layers. Only a chart built with it has it.</item>
+/// <item><b>The night wash</b> (<see cref="AppendNightWash"/>, a colour
+/// multiplied into the base charts at night) is on
+/// <see cref="SceneSlot.BaseCharts"/> alone, between the two. Only a chart
+/// built with it has it.</item>
 /// </list>
 /// Each chain is composed by <see cref="ColorChain"/> (exact against the
-/// CSS chain, clamps included) and sent only when its floats change.
+/// same chain of CSS filters, clamps included) and sent only when its floats change.
 /// Allocates nothing. Not thread safe.
 /// </summary>
 public sealed class SlotColorFilters
@@ -43,9 +43,8 @@ public sealed class SlotColorFilters
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="nightWash">Whether night mode also washes the base
-    /// charts: on the chart page. The History page takes
-    /// the night filter alone, which looks nearly the same as the filter without
-    /// the wash.</param>
+    /// charts, as on the chart page. The History page takes the night filter
+    /// alone.</param>
     public SlotColorFilters(GlEngineHost host, bool nightWash)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));

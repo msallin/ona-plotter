@@ -11,10 +11,10 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// that read as measuring scaffolding, each labelled at its north edge
 /// (<see cref="LabelAnchor"/>). Off by default; independent of harbour mode.
 ///
-/// <para><b>Settings</b> are coerced: a base that is
-/// not positive and finite and a count below 1 keep the value held, and the
-/// count stops at <see cref="MaxCount"/>. Labels are built once per change
-/// of the settings, never per fix.</para>
+/// <para><b>Settings</b> are coerced: a base that is not positive and finite
+/// and a count below 1 keep the value held, and the count stops at
+/// <see cref="MaxCount"/>. Labels are built once per change of the settings,
+/// never per fix.</para>
 ///
 /// <para><b>Geometry.</b> A ring is the circle on the Mercator plane at the
 /// boat's latitude, <see cref="Segments"/> chords, so a fix moves the rings
@@ -120,10 +120,10 @@ internal sealed class DistanceRings
     }
 
     /// <summary>
-    /// The ring's reading: below 1 nm two decimals
-    /// without trailing zeros, below 10 nm one decimal without a trailing
-    /// ".0", else whole miles.
-    /// Example: 0.5 -> "0.5 nm"; 0.25 -> "0.25 nm"; 1.5 -> "1.5 nm"; 2 -> "2 nm"; 12.4 -> "12 nm".
+    /// The ring's reading: below 1 nm two decimals without trailing zeros,
+    /// below 10 nm one decimal without a trailing ".0", else whole miles.
+    /// Example: 0.5 -> "0.5 nm"; 0.25 -> "0.25 nm"; 1.5 -> "1.5 nm"; 2 -> "2
+    /// nm"; 12.4 -> "12 nm".
     /// </summary>
     internal static string LabelText(double nm)
     {

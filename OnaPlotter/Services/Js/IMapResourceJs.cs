@@ -3,11 +3,11 @@ using OnaPlotter.Engine;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// The chart's user-placed-resource surface: waypoints, notes, regions, and the circle preview used by
-/// the new-region dialog. These all share the "draw / undraw a single
-/// marker by id" lifecycle plus a few "clear all" + "focus" helpers,
-/// so they live on the same wrapper rather than fragmenting into three
-/// near-identical contracts.
+/// The chart's user-placed-resource surface: waypoints, notes, regions, and
+/// the circle preview used by the new-region dialog. These all share the
+/// "draw / undraw a single marker by id" lifecycle plus a few "clear all" +
+/// "focus" helpers, so they live on the same wrapper rather than fragmenting
+/// into three near-identical contracts.
 /// </summary>
 public interface IMapResourceJs
 {

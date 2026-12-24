@@ -111,11 +111,10 @@ public sealed class TrackApi : ITrackApi
         return result.Success ? result.Value : null;
     }
 
-    /// <summary>Parses the position-only response. Each <c>data</c>
-    /// entry is <c>[timestamp, value]</c>; the value shape differs by
-    /// provider (see <see cref="TryParsePosition"/>). Returns
-    /// <c>[lat, lon]</c> pairs, null when nothing
-    /// usable came back.</summary>
+    /// <summary>Parses the position-only response. Each <c>data</c> entry is
+    /// <c>[timestamp, value]</c>; the value shape differs by provider (see
+    /// <see cref="TryParsePosition"/>). Returns <c>[lat, lon]</c> pairs, null
+    /// when nothing usable came back.</summary>
     internal static double[][]? ParsePositionResponse(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object) return null;
@@ -182,13 +181,12 @@ public sealed class TrackApi : ITrackApi
 
         if (bbox is TrackBbox b)
         {
-            // bbox query convention: south,west,north,east. GeoJSON's
-            // bbox member is (west,south,east,north); this one is
-            // (south,west,north,east) because that's the order
-            // signalk-parquet's bbox extension accepts and our server
-            // is the source of truth.
-            // Servers that don't recognise bbox just ignore it; the
-            // page falls back to client-side filtering.
+            // bbox query convention: south,west,north,east. GeoJSON's bbox
+            // member is (west,south,east,north); this one is
+            // (south,west,north,east) because that's the order the
+            // signalk-parquet bbox extension accepts and our server is the
+            // source of truth. Servers that don't recognise bbox just ignore
+            // it; the page falls back to client-side filtering.
             url += "&bbox="
                 + Uri.EscapeDataString(string.Format(CultureInfo.InvariantCulture,
                     "{0},{1},{2},{3}", b.South, b.West, b.North, b.East));

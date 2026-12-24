@@ -6,7 +6,7 @@ namespace OnaPlotter.Services.Api;
 /// Client for the Signal K Radar API 3.4.0 REST surface. Everything
 /// that's not spoke data goes through here: device discovery, live
 /// state, capabilities / legend, and control writes. The binary spoke
-/// stream is opened JS-side (we hand it the URL constructed via
+/// stream is the radar layer's own WebSocket (it is handed the URL from
 /// <see cref="SignalKUrls.RadarSpokeWs"/>). ARPA target polling is
 /// not exposed yet - the consumer (overlay markers) doesn't exist;
 /// adding the call now would force an API shape (3-state null,

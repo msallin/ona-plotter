@@ -1,14 +1,13 @@
 namespace OnaPlotter.Engine.Charts;
 
 /// <summary>
-/// When a chart's metadata claims a
-/// higher native zoom than its tiles reach, repeated 404s at the current
-/// cap lower the cap by one, never below <c>minZoom + 1</c>. Internal to
-/// <see cref="Tiles.ChartTiles"/>, which feeds it every failure and load
-/// of its chart and applies a new cap with
-/// <see cref="Tiles.ChartTileSource.WithMaxNativeZoom"/> (keeping the
-/// chart's visible band, <see cref="Tiles.ChartTileSource.MaxZoom"/>), so
-/// the cap has one owner and the host calls nothing.
+/// When a chart's metadata claims a higher native zoom than its tiles reach,
+/// repeated 404s at the current cap lower the cap by one, never below
+/// <c>minZoom + 1</c>. Internal to <see cref="Tiles.ChartTiles"/>, which
+/// feeds it every failure and load of its chart and applies a new cap with
+/// <see cref="Tiles.ChartTileSource.WithMaxNativeZoom"/> (keeping the chart's
+/// visible band, <see cref="Tiles.ChartTileSource.MaxZoom"/>), so the cap has
+/// one owner and the host calls nothing.
 ///
 /// <para>Only HTTP 404s on visible tiles at the cap count. A network
 /// failure (status 0) on a boat's flaky wifi says nothing about the

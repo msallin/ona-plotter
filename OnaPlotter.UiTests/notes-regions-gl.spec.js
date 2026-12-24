@@ -1,12 +1,12 @@
-// Notes, regions and the new region's circle preview on the chart, with the stream and the saved resources stubbed.
-// The canvas has no per-feature DOM, so the spec reads its pixels
-// (glPixels.js): a region's fill is the empty chart seen through its colour,
-// also over the antimeridian and never in a concave region's notch; a
-// hazard has its red edge and glyph; a note its pin. A tap and the Layers
-// panel's Focus open their popups, a hover the note's tooltip; the Add
-// Region dialog previews its circle until it closes. All of them are back
-// after a context loss. Chart tiles are refused, so everything else is the
-// empty chart.
+// Notes, regions and the new region's circle preview on the chart, with the
+// stream and the saved resources stubbed. The canvas has no per-feature DOM,
+// so the spec reads its pixels (glPixels.js): a region's fill is the empty
+// chart seen through its colour, also over the antimeridian and never in a
+// concave region's notch; a hazard has its red edge and glyph; a note its
+// pin. A tap and the Layers panel's Focus open their popups, a hover the
+// note's tooltip; the Add Region dialog previews its circle until it closes.
+// All of them are back after a context loss. Chart tiles are refused, so
+// everything else is the empty chart.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test notes-regions-gl.spec.js --project chromium
 

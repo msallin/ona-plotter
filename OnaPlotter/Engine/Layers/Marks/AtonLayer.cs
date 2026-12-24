@@ -25,9 +25,9 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// <item><b>Order</b>: under the AIS targets (<see cref="Order"/>) and over
 /// the marine POIs, in the icons and the labels alike.</item>
 /// </list>
-/// Shown from the start; the page pushes the setting.
-/// Popups are the popup host's: <see cref="TryResolveHit"/> gives the
-/// payload a hit landed on, with its title, subtitle and detail.
+/// Shown from the start; the page pushes the setting. Popups are the popup
+/// host's: <see cref="TryResolveHit"/> gives the payload a hit landed on,
+/// with its title, subtitle and detail.
 /// </summary>
 public sealed class AtonLayer : IAtonLayer, IDisposable
 {
@@ -36,7 +36,7 @@ public sealed class AtonLayer : IAtonLayer, IDisposable
     /// layer's (0 and up), over the marine POIs'.</summary>
     public const int Order = -10;
 
-    /// <summary>An AtoN's box, CSS px (<c>iconSize: [28, 28]</c>).</summary>
+    /// <summary>An AtoN's box, CSS px.</summary>
     public const float SizePx = 28;
 
     private readonly MarkSet<AtonPayload> _set;

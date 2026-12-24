@@ -1,4 +1,5 @@
-// GPU context loss on the chart: with the dev Signal K stack's fake data, a MOB waypoint and an anchor watch,
+// GPU context loss on the chart: with the dev Signal K stack's fake data, a
+// MOB waypoint and an anchor watch,
 //   - a lost context shows the relative-plot fallback over the chart, the
 //     MOB in its legend, and leaves the alarm banner on top, taking a press;
 //   - loseContext() then restoreContext() ten times over, and a burst of

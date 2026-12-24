@@ -18,12 +18,12 @@ namespace OnaPlotter.Services.Map;
 /// (nothing sent yet, a faulted call), and the next push sends every
 /// value.</para>
 ///
-/// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAllAsync"/>
-/// once after <c>initMap</c> and the engine reset once its context is back
-/// (<see cref="MapEngineReset"/>).
-/// <see cref="PushChangedAsync"/> runs from the settings-changed fan-out,
-/// <see cref="PreviewChartFilterAsync"/> from the chart-filter slider
-/// drag. A JS failure is logged and forgets the snapshot, never thrown:
+/// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAllAsync"/> once
+/// after the chart engine has opened, and the engine reset once its context
+/// is back (<see cref="MapEngineReset"/>). <see cref="PushChangedAsync"/>
+/// runs from the settings-changed fan-out,
+/// <see cref="PreviewChartFilterAsync"/> from the chart-filter slider drag. A
+/// JS failure is logged and forgets the snapshot, never thrown:
 /// the callers fire and forget, and a failed visibility push must not
 /// stop the page's init.</para>
 ///

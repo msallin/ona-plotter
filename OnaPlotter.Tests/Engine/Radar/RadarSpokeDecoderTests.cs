@@ -5,9 +5,8 @@ using static OnaPlotter.Tests.Engine.Radar.RadarFrames;
 namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
-/// <see cref="RadarSpokeDecoder"/>: the cases of
-/// <c>__tests__/radarProtobuf.test.mjs</c> (its oracle), then what the port
-/// does stricter than the JS, and the varint edges.
+/// <see cref="RadarSpokeDecoder"/>: the frames the server sends, the
+/// malformed ones it refuses, and the varint edges.
 /// </summary>
 public class RadarSpokeDecoderTests
 {

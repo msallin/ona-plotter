@@ -1073,7 +1073,7 @@ public class ActiveRouteControllerTests
     public async Task Active_Route_Suppresses_Regular_Polyline_When_Enabled()
     {
         // The same id as a saved-route polyline + a brand-new active
-        // route: controller calls removeRoute on the regular polyline
+        // route: the controller takes the regular polyline off the chart
         // so the active overlay doesn't double-stroke.
         var (sync, js, api, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];

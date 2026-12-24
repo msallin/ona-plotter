@@ -48,8 +48,8 @@ public interface IMapPopupControl
 /// <see cref="MapTooltip"/>.</summary>
 public abstract record MapAnchored;
 
-/// <summary>A popup's content (<c>data-ona-popup</c> names its kind, <c>domHookKinds.js</c>
-/// <c>POPUP</c>).</summary>
+/// <summary>A popup's content (<c>data-ona-popup</c> names its kind,
+/// <c>domHookKinds.js</c> <c>POPUP</c>).</summary>
 public abstract record MapPopup : MapAnchored;
 
 /// <summary>A hover tooltip's content.</summary>
@@ -57,11 +57,12 @@ public abstract record MapTooltip : MapAnchored;
 
 /// <summary>An AIS target's popup:
 /// the vessel as the last push left it, live while the popup shows.</summary>
-/// <param name="SignalKBaseUrl">The server the flag image comes from; null for none yet.</param>
+/// <param name="SignalKBaseUrl">The server the flag image comes from; null
+/// for none yet.</param>
 public sealed record AisPopup(AisVesselPayload Vessel, AisVesselStatic Static, string? SignalKBaseUrl) : MapPopup;
 
-/// <summary>The own boat's popup, from the last
-/// frame's fix when it opened.</summary>
+/// <summary>The own boat's popup, from the last frame's fix when it
+/// opened.</summary>
 public sealed record OwnBoatPopup(FramePos Fix, string? Mmsi, string? Callsign, string? SignalKBaseUrl) : MapPopup;
 
 /// <summary>A saved waypoint's popup, or a cleared MOB's
@@ -69,9 +70,8 @@ public sealed record OwnBoatPopup(FramePos Fix, string? Mmsi, string? Callsign, 
 public sealed record WaypointPopup(string Id, string Name, double Lat, double Lon, string? CreatedAtIso,
     bool ClearedMob) : MapPopup;
 
-/// <summary>An active MOB's popup: raised when,
-/// how long ago (as it opened), where, and the own MMSI to read onto the
-/// VHF.</summary>
+/// <summary>An active MOB's popup: raised when, how long ago (as it opened),
+/// where, and the own MMSI to read onto the VHF.</summary>
 public sealed record MobPopup(string Id, double Lat, double Lon, DateTimeOffset RaisedAt, string? OwnMmsi) : MapPopup;
 
 /// <summary>A saved route's popup, or the active route's
@@ -94,8 +94,8 @@ public sealed record AtonPopup(AtonPayload Aton) : MapPopup;
 /// <summary>A marine POI's popup: its name, category and OSM tags.</summary>
 public sealed record MarinePoiPopup(MarinePoiPayload Poi) : MapPopup;
 
-/// <summary>A waypoint's hover tooltip (<c>formatWaypointTooltip</c>): its
-/// name (or short id) above its position.</summary>
+/// <summary>A waypoint's hover tooltip: its name (or short id) above its
+/// position.</summary>
 public sealed record WaypointTooltip(string Id, string Name, double Lat, double Lon) : MapTooltip;
 
 /// <summary>A saved route's vertex under the mouse: "Harbour run [3] · Buoy

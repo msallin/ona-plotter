@@ -1,8 +1,8 @@
-// A hazard area whose outline the server has wrong: it is
-// not on the chart, and a notice names it, as the hazard alarm does not
-// cover it. A hazard whose outline is valid is drawn all the same. The
-// stream, the course and the saved resources are stubbed; the chart is one
-// dark colour, so the hazard's fill and edge can be told from it.
+// A hazard area whose outline the server has wrong: it is not on the chart,
+// and a notice names it, as the hazard alarm does not cover it. A hazard
+// whose outline is valid is drawn all the same. The stream, the course and
+// the saved resources are stubbed; the chart is one dark colour, so the
+// hazard's fill and edge can be told from it.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test hazard-notice.spec.js
 

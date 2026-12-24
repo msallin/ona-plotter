@@ -100,8 +100,8 @@ public sealed class HudBands
 /// viewport alone; the tip slides along the edge to stay on the anchor, and
 /// is hidden once the box had to leave the anchor.</item>
 /// <item><b>A tooltip</b> sits right of its anchor, centred on it, the given
-/// offset away, or left of it when it
-/// does not fit right; kept inside the same bounds.</item>
+/// offset away, or left of it when it does not fit right; kept inside the
+/// same bounds.</item>
 /// <item><b>Auto-pan</b> (<see cref="AutoPan"/>) is the view's move that
 /// lets a popup sit above its anchor, for the popups that ask for it.</item>
 /// </list>
@@ -169,12 +169,12 @@ public static class PopupPlacement
     }
 
     /// <summary>
-    /// How far to move the
-    /// view (CSS px along the screen axes, the chart moving the other way,
-    /// <see cref="CameraAnimator.PanBy"/>) for the popup to fit above its
-    /// anchor, tip included, inside the same bounds <see cref="Popup"/> keeps
-    /// it in; zero when it fits. Not rounded, so the popup is on its anchor
-    /// once the pan ends. Where it cannot fit, its top-left wins.
+    /// How far to move the view (CSS px along the screen axes, the chart
+    /// moving the other way, <see cref="CameraAnimator.PanBy"/>) for the
+    /// popup to fit above its anchor, tip included, inside the same bounds
+    /// <see cref="Popup"/> keeps it in; zero when it fits. Not rounded, so
+    /// the popup is on its anchor once the pan ends. Where it cannot fit, its
+    /// top-left wins.
     /// </summary>
     public static ScreenPoint AutoPan(ScreenPoint anchor, double gapPx, double width, double height,
         double viewWidth, double viewHeight, HudBands hud)

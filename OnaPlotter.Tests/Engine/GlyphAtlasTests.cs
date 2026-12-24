@@ -792,9 +792,9 @@ public class GlyphAtlasTests
         var name = rig.Glyphs.LookMetrics(LabelLook.Name);
         var chip = rig.Glyphs.LookMetrics(LabelLook.CpaDanger);
 
-        // .ais-label: 11 px at 1.5; padding 2 x 6 (+1 px of rounding).
+        // A name: 11 px at 1.5; padding 2 x 6 (+1 px of rounding).
         await Assert.That(name).IsEqualTo(new LabelLookMetrics(16.5f, 13.75f, 7, 3));
-        // .cpa-label: the 11.5 px bold title line at 1.25; padding 3 x 8, border 1.
+        // A CPA chip: the 11.5 px bold title line at 1.25; padding 3 x 8, border 1.
         await Assert.That(chip).IsEqualTo(new LabelLookMetrics(14.375f, 14.375f, 10, 5));
         await Assert.That(rig.Glyphs.LookMetrics(LabelLook.CpaWarn)).IsEqualTo(chip);
 
@@ -889,8 +889,8 @@ public class GlyphAtlasTests
         var name = looks.NameStyle;
         var chip = looks.CpaWarnStyle;
 
-        // .map-container.big-type: .ais-label 14 px at 1.15, padding 3 x 7;
-        // .cpa-label 14 px, title 15.5 px, padding 5 x 10.
+        // Big type: a name 14 px at 1.15, padding 3 x 7; a CPA chip 14 px,
+        // title 15.5 px, padding 5 x 10.
         await Assert.That((name.FontPx, name.LineHeight, name.PaddingYPx, name.PaddingXPx))
             .IsEqualTo(bigType ? (14.0, 1.15, 3.0, 7.0) : (11.0, 1.5, 2.0, 6.0));
         await Assert.That((chip.FontPx, chip.TitlePx, chip.PaddingYPx, chip.PaddingXPx))

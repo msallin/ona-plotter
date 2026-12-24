@@ -12,11 +12,10 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="GlMapEngineSession"/> through <see cref="FakeGlBridge"/>: the
-/// chart page's map mounts its canvas at the page's view with the
-/// client's tile budget and draws a first frame; every surface reaches the
-/// feature layers;
-/// the radar host follows the engine; and teardown and a start that fails
-/// (or has no renderer) follow the History map's rules
+/// chart page's map mounts its canvas at the page's view with the client's
+/// tile budget and draws a first frame; every surface reaches the feature
+/// layers; the radar host follows the engine; and teardown and a start that
+/// fails (or has no renderer) follow the History map's rules
 /// (<see cref="GlMapLifetime"/>).
 /// </summary>
 public class GlMapEngineSessionTests

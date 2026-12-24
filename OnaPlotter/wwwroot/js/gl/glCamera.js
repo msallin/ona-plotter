@@ -90,14 +90,13 @@ export function cameraScreenPoint(cam, lat, lon, out) {
 }
 
 /**
- * Copies the camera into `out` with its centre moved by under half a
- * device pixel so the world's pixel grid lands on device pixels: at a
- * whole zoom every tile corner
- * then sits on a device pixel and a tile's texels map 1:1, crisp instead
- * of resampled half a texel off. Only for a camera with no rotation (a
- * turned grid has no pixel alignment to keep); otherwise a plain copy.
- * Example: W 1001 px, ratio 1, centre 0.5 at scale 256: screen x of world
- * 0.5 is 500.5, so the centre moves by half a pixel to land it on 501.
+ * Copies the camera into `out` with its centre moved by under half a device
+ * pixel so the world's pixel grid lands on device pixels: at a whole zoom
+ * every tile corner then sits on a device pixel and a tile's texels map 1:1,
+ * crisp instead of resampled half a texel off. Only for a camera with no
+ * rotation (a turned grid has no pixel alignment to keep); otherwise a plain
+ * copy. Example: W 1001 px, ratio 1, centre 0.5 at scale 256: screen x of
+ * world 0.5 is 500.5, so the centre moves by half a pixel to land it on 501.
  */
 export function snapToDevicePixels(cam, dpr, out) {
     out.set(cam);

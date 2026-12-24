@@ -43,8 +43,8 @@ main {
     flex-shrink: 0;
     /* No width transition: animating width reflows <main> and resizes
        the chart on every frame. The rail snaps to its new width in a
-       single layout pass (MainLayout then nudges the chart to re-measure
-       once) and only the rail's contents animate, below. */
+       single layout pass, so the chart takes its new size once, and only
+       the rail's contents animate, below. */
     /* Clips the sliding contents during the toggle animation and keeps
        Safari from drawing a stray scrollbar track on the narrow rail. */
     overflow: hidden;

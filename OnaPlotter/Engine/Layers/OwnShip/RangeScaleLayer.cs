@@ -60,8 +60,8 @@ public sealed class NoRangeScaleChip : IRangeScaleChip
 /// follows it with the nice-round reading for the camera
 /// (<see cref="RangeScale.ForCamera"/>, the ground distance at the centre's
 /// latitude), and fades <see cref="LingerMs"/> after the camera comes to rest
-/// (<see cref="MapCamera.BoundsChanged"/>). The
-/// page hides it while the active-route card holds its place
+/// (<see cref="MapCamera.BoundsChanged"/>). The page hides it while the
+/// active-route card holds its place
 /// (<see cref="ViewLayer.RangeScaleHidden"/>). The chip is DOM over the
 /// canvas, so it stays upright whatever the chart's bearing.
 /// <para>A Layers stage: a frame without a zoom change sends nothing, and a

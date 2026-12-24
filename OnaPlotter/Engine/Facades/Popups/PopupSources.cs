@@ -32,8 +32,8 @@ public interface IPopupFeature
     /// tooltip: from the anchor to the box's side.</summary>
     double GapPx { get; }
 
-    /// <summary>Whether the chart pans to show the whole popup (not for an AtoN or a POI).
-    /// A tooltip never pans.</summary>
+    /// <summary>Whether the chart pans to show the whole popup (not for an
+    /// AtoN or a POI). A tooltip never pans.</summary>
     bool AutoPan { get; }
 
     /// <summary>The box's content; read on open and whenever
@@ -85,8 +85,8 @@ internal static class PopupGaps
     public const double TooltipRight = 16;
 }
 
-/// <summary>The own boat's popup: the last frame's
-/// fix when it opened, following the boat.</summary>
+/// <summary>The own boat's popup: the last frame's fix when it opened,
+/// following the boat.</summary>
 public sealed class OwnBoatPopups(OwnShipLayer ownShip, GlAisLayer ais) : IPopupSource
 {
     public IPopupFeature? Popup(in HitResult hit, WorldPoint at) =>
@@ -127,9 +127,9 @@ public sealed class OwnBoatPopups(OwnShipLayer ownShip, GlAisLayer ais) : IPopup
 }
 
 /// <summary>An AIS target's popup, from a tap on its marker, its crosses or
-/// its closest-approach segment, and
-/// from <see cref="GlAisLayer.FocusVesselAsync"/>; live while it shows
-/// (the vessel's every push), closed when the vessel leaves.</summary>
+/// its closest-approach segment, and from
+/// <see cref="GlAisLayer.FocusVesselAsync"/>; live while it shows (the
+/// vessel's every push), closed when the vessel leaves.</summary>
 public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
 {
     private readonly GlAisLayer _ais;
@@ -201,14 +201,14 @@ public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
 /// is hidden.</summary>
 public static class MarkPopups
 {
-    /// <summary><c>buildAtonPopupHtml</c>.</summary>
+    /// <summary>The aids' to navigation popups.</summary>
     public static IPopupSource Atons(AtonLayer atons)
     {
         ArgumentNullException.ThrowIfNull(atons);
         return new Source<AtonPayload>(atons.TryResolveHit, atons.TryGetShown, a => new AtonPopup(a));
     }
 
-    /// <summary><c>buildMarinePoiPopupHtml</c>.</summary>
+    /// <summary>The marine POIs' popups.</summary>
     public static IPopupSource MarinePois(MarinePoiLayer pois)
     {
         ArgumentNullException.ThrowIfNull(pois);

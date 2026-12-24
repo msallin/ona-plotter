@@ -9,11 +9,10 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="GlWeatherLayer"/> through the engine host and
-/// <see cref="FakeGlBridge"/>: RainViewer's
-/// zooms, the helm's opacity as a clamped whole-layer tint, a new frame
-/// staged behind the drawn one without a blank, a frame with holes that
-/// never takes over (the previous one stays), and the credit while it
-/// shows.
+/// <see cref="FakeGlBridge"/>: RainViewer's zooms, the helm's opacity as a
+/// clamped whole-layer tint, a new frame staged behind the drawn one without
+/// a blank, a frame with holes that never takes over (the previous one
+/// stays), and the credit while it shows.
 /// </summary>
 public class GlWeatherLayerTests
 {

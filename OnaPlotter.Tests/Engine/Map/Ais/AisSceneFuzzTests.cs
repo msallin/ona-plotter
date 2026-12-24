@@ -313,9 +313,8 @@ public class AisSceneFuzzTests
     // --- the reference renderer --------------------------------------------
 
     /// <summary>
-    /// <c>updateAisTargets</c> and <c>applyTrailUpdate</c> over a
-    /// dictionary, applied to a copy that replaces the held state only
-    /// when the update is accepted.
+    /// The update rules, written plainly over a dictionary: applied to a
+    /// copy that replaces the held state only when the update is accepted.
     /// </summary>
     private sealed class Reference
     {

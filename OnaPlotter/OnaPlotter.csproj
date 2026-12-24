@@ -70,8 +70,8 @@
 
   <!-- Don't ship the JS test files to clients. They run locally
        under Node's built-in test runner against the wwwroot/js
-       interop layer; their production siblings (aisLayer.js,
-       geoMath.js, etc.) are what the browser actually loads. The
+       interop layer; the modules they test (gl/glRenderer.js,
+       hudLayout.js, etc.) are what the browser actually loads. The
        default content glob would otherwise pull *.test.js + the
        __tests__ directory into the published bundle, adding weight
        and handing a small attack surface to anyone curious about

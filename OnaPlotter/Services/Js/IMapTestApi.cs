@@ -14,7 +14,8 @@ namespace OnaPlotter.Services.Js;
 ///         WGS84 degrees.</description></item>
 ///       <item><description><c>out[1]</c> longitude of the viewport centre,
 ///         WGS84 degrees, wrapped to <c>[-180, 180)</c> (the camera's
-///         unwrapped centre after crossing the antimeridian is folded).</description></item>
+///         unwrapped centre after crossing the antimeridian is
+///         folded).</description></item>
 ///       <item><description><c>out[2]</c> the 256-px Web-Mercator zoom,
 ///         <c>log2(worldWidthCssPx / 256)</c>, whatever tile size is
 ///         drawn with: <c>MapCamera.Zoom</c>, which is

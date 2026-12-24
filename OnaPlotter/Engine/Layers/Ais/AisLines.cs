@@ -11,16 +11,14 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// markers:
 /// <list type="bullet">
 /// <item><see cref="Vectors"/>: each COG vector, 1.5 px dashed 6 4 in the
-/// vector tone's colour, with its tip as a 5 px dot (<c>renderVector</c>,
-/// <c>flushVectorTips</c>);</item>
+/// vector tone's colour, with its tip as a 5 px dot;</item>
 /// <item><see cref="Overlays"/>: each CPA overlay's projection from the
 /// target to its closest-approach point (0.8 px, dashed 2 7, at 0.5) and the
 /// closest-approach segment between the two points (1.6 px at 0.85), red for
-/// an alarm, amber for a warning (<c>renderCpaOverlay</c>). With an own
-/// CPA point the own boat's projection to it is drawn too, styled as the
-/// target's, from the own fix the own-ship layer feeds
-/// (<see cref="GlAisLayer.SetBoatPosition"/>); without an own CPA point
-/// only the target side is drawn.</item>
+/// an alarm, amber for a warning. With an own CPA point the own boat's
+/// projection to it is drawn too, styled as the target's, from the own fix
+/// the own-ship layer feeds (<see cref="GlAisLayer.SetBoatPosition"/>);
+/// without an own CPA point only the target side is drawn.</item>
 /// </list>
 /// Every line starts at the marker's world copy (<see cref="AisMarkers.Drawn"/>)
 /// and continues from it, written relative to the layer's origin near the

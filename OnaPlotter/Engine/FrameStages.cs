@@ -2,9 +2,9 @@ namespace OnaPlotter.Engine;
 
 /// <summary>
 /// The fixed phases of an engine frame, in the order they run
-/// (<c>docs/engine/contract.md</c> §2.1). The host does
-/// its own work at the start of a phase, then runs the stages registered for
-/// it, in the order they were added.
+/// (<c>docs/engine/contract.md</c> §2.1). The host does its own work at the
+/// start of a phase, then runs the stages registered for it, in the order
+/// they were added.
 /// <list type="number">
 /// <item><see cref="Input"/>: the pointer records go to the gestures, then
 /// the gesture tick (the camera moves and settles), then hover.</item>

@@ -70,8 +70,8 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 }
 
 /// <summary>
-/// LRU bookkeeping of resident tile textures. The textures live on the GPU
-/// (JS side); this class decides which ones to free so the memory they
+/// LRU bookkeeping of resident tile textures. The textures live on the GPU,
+/// in the renderer; this class decides which ones to free so the memory they
 /// take stays inside the <see cref="TileBudget"/>.
 ///
 /// <para><b>Pages.</b> The renderer keeps tiles as the layers of texture

@@ -1,8 +1,7 @@
-// The measure tool, driven the way the helm does: the
-// Measure button, clicks, taps and drags on the chart, and "Measure to
-// here" / "Measure from here" of the right-click menu. The boat's fix comes
-// from a stubbed stream; no SignalK server. The ruler is read from the
-// canvas (editScene.js).
+// The measure tool, driven the way the helm does: the Measure button, clicks,
+// taps and drags on the chart, and "Measure to here" / "Measure from here" of
+// the right-click menu. The boat's fix comes from a stubbed stream; no
+// SignalK server. The ruler is read from the canvas (editScene.js).
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \

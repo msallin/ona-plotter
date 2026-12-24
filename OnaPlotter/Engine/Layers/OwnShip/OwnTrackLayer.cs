@@ -12,20 +12,20 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <see cref="SpeedColor.PaletteFor"/> indexed by the bucket every segment
 /// carries, the night palette in night mode):
 /// <list type="bullet">
-/// <item><b>The own trail</b>: seeded from the page's
-/// runs (<see cref="SetColoredTrackAsync"/>) and grown by one segment per
-/// emitted frame track (<see cref="AppendFix"/>, from the own-ship layer),
-/// capped at <see cref="TrackRuns.SegmentCap"/> by dropping the
-/// oldest (<see cref="TrackRuns"/>). Its line records live in a ring
-/// numbered like the trail's segments and go to a <see cref="ChunkedBatch"/>
-/// as the ring's two halves, so a fix encodes one record and re-uploads the
-/// one or two chunks it touches.</item>
-/// <item><b>The server track</b> (<c>setServerTrack</c>): split into
-/// same-bucket strokes (<see cref="TrackSplit"/>), clipped to the view padded
-/// by half its size each way when the helm asks for it, and split again
-/// only once the view leaves that box (checked on a camera change while no
-/// gesture runs, so a follow pan counts and a drag does not until it rests).
-/// Drawn over the trail.</item>
+/// <item><b>The own trail</b>: seeded from the page's runs
+/// (<see cref="SetColoredTrackAsync"/>) and grown by one segment per emitted
+/// frame track (<see cref="AppendFix"/>, from the own-ship layer), capped at
+/// <see cref="TrackRuns.SegmentCap"/> by dropping the oldest
+/// (<see cref="TrackRuns"/>). Its line records live in a ring numbered like
+/// the trail's segments and go to a <see cref="ChunkedBatch"/> as the ring's
+/// two halves, so a fix encodes one record and re-uploads the one or two
+/// chunks it touches.</item>
+/// <item><b>The server track</b>: split into same-bucket strokes
+/// (<see cref="TrackSplit"/>), clipped to the view padded by half its size
+/// each way when the helm asks for it, and split again only once the view
+/// leaves that box (checked on a camera change while no gesture runs, so a
+/// follow pan counts and a drag does not until it rests). Drawn over the
+/// trail.</item>
 /// </list>
 /// Records are relative to an origin near the camera (<see cref="CameraOrigin"/>)
 /// with every segment placed next to it; a new origin or palette re-encodes

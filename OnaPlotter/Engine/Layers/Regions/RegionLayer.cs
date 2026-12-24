@@ -8,10 +8,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Regions;
 
 /// <summary>
-/// The saved regions on the chart: every
-/// ring a translucent fill and its edge in <see cref="SceneSlot.Regions"/>,
-/// under the tracks and every icon, a hazard in red with a warning glyph at
-/// its focus.
+/// The saved regions on the chart: every ring a translucent fill and its edge
+/// in <see cref="SceneSlot.Regions"/>, under the tracks and every icon, a
+/// hazard in red with a warning glyph at its focus.
 ///
 /// <para><b>What is drawn.</b> A ring is read by <see cref="RegionRings"/>
 /// and filled by <see cref="PolygonFill"/>, exactly where a tap on it lands
@@ -72,7 +71,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     /// A ring that takes more is cut over several frames.</summary>
     public const int MaxFrameWork = 1_000_000;
 
-    /// <summary>The warning glyph (<c>.region-hazard-glyph</c>).</summary>
+    /// <summary>The warning glyph of a hazard region.</summary>
     public static readonly SpriteSpec HazardGlyph =
         new(SpriteShape.RegionHazard, 24, 0, Rgba.Transparent, Rgba.Transparent);
 

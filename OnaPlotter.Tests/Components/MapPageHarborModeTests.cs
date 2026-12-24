@@ -14,9 +14,9 @@ public class MapPageHarborModeTests
 {
     private const string Self = "vessels.self";
 
-    /// <summary>A page with a moored boat on the chart and the
-    /// Collision Alerts plugin at work; its
-    /// pause writes land in <paramref name="paused"/> and are answered by
+    /// <summary>A page with a moored boat on the chart and the Collision
+    /// Alerts plugin at work; its pause writes land in
+    /// <paramref name="paused"/> and are answered by
     /// <paramref name="answer"/>.</summary>
     private static async Task<MapPageFixture> PageAsync(List<string> paused, Task<HttpStatusCode> answer)
     {

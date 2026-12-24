@@ -100,11 +100,10 @@ export function packCssColor(normalized) {
 /**
  * env: { document, window, now, raf, cancelRaf, setTimeout, clearTimeout,
  *        fetch, createImageBitmap, createCanvas(w, h), ResizeObserver,
- *        MutationObserver,
- *        devicePixelRatio(), userAgent, platform }
+ *        MutationObserver, devicePixelRatio(), userAgent, platform }
  * net: the C# exports (GlExports).
- * Throws when the browser gives no fitting WebGL2 context (none, or one
- * with a depth buffer under MIN_DEPTH_BITS).
+ * Throws when the browser gives no fitting WebGL2 context (none, or one with
+ * a depth buffer under MIN_DEPTH_BITS).
  */
 export function createGlRenderer(env, net) {
     const canvas = env.document.createElement('canvas');
@@ -259,8 +258,9 @@ export function createGlRenderer(env, net) {
         loader.reset();
         pool.reset();
         // The restore makes new stores (buildGpu), but until then these are
-        // what uploads and frees act on: none may free an object of the context that is gone. The owners send
-        // their content again after the restore.
+        // what uploads and frees act on: none may free an object of the
+        // context that is gone. The owners send their content again after the
+        // restore.
         textures.forgetAll();
         store.forgetAll();
         atlas = null;

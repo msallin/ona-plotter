@@ -79,10 +79,10 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// <summary>A waypoint's disc, CSS px.</summary>
     public const float WaypointDiameterPx = 12;
 
-    /// <summary>The waypoint disc's edge, CSS px (<c>weight: 2</c>).</summary>
+    /// <summary>The waypoint disc's edge, CSS px.</summary>
     public const float WaypointStrokePx = 2;
 
-    /// <summary>A MOB's disc, CSS px (<c>.mob-pulse</c>, 20 px).</summary>
+    /// <summary>A MOB's disc, CSS px.</summary>
     public const float MobDiameterPx = 20;
 
     /// <summary>A moved MOB label's leader, CSS px.</summary>
@@ -111,10 +111,10 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// <see cref="SceneSlot.CpaOverlays"/>.</summary>
     public const int OverlayOrder = 100;
 
-    /// <summary>The MOB colour (<c>MapColors.mob</c>).</summary>
+    /// <summary>The MOB colour.</summary>
     public const string MobColor = "var(--map-mob, #ef4444)";
 
-    /// <summary>The waypoint colour (<c>MapColors.waypoint</c>).</summary>
+    /// <summary>The waypoint colour.</summary>
     public const string WaypointColor = "var(--ann-waypoint, #c76f51)";
 
     // A label's key is its pin's key times KeyKinds plus its kind.

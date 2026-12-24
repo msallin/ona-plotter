@@ -41,9 +41,9 @@ public enum SpriteShape
     /// <see cref="SpriteSpec.SizePx"/> square.</summary>
     Cross = 8,
 
-    // The aids to navigation, each in its fixed
-    // IALA Region A colours in its 28 px box (SpriteSpec.SizePx 28); Fill
-    // and Stroke are not used. SpriteVariant.Virtual dashes the outline.
+    // The aids to navigation, each in its fixed IALA Region A colours in its
+    // 28 px box (SpriteSpec.SizePx 28); Fill and Stroke are not used.
+    // SpriteVariant.Virtual dashes the outline.
 
     /// <summary>North cardinal: black over yellow, reading "N".</summary>
     AtonNorth = 9,
@@ -101,16 +101,17 @@ public enum SpriteShape
 
     // The annotations' symbols (glAnnotationSprites.js).
 
-    /// <summary>A note's pin: a
-    /// 22 x 28 px card with a tail in <see cref="SpriteSpec.Fill"/>, edged
-    /// in <see cref="SpriteSpec.Stroke"/>, centred in a 28 px box
-    /// (<see cref="SpriteSpec.SizePx"/> 28) with its tip at the bottom.</summary>
+    /// <summary>A note's pin: a 22 x 28 px card with a tail in
+    /// <see cref="SpriteSpec.Fill"/>, edged in
+    /// <see cref="SpriteSpec.Stroke"/>, centred in a 28 px box
+    /// (<see cref="SpriteSpec.SizePx"/> 28) with its tip at the
+    /// bottom.</summary>
     NotePin = 30,
     /// <summary>A hazard region's warning glyph: a red disc with a triangle,
     /// 24 px, in its own colours.</summary>
     RegionHazard = 31,
-    /// <summary>The place-search pin: a 14 px dot
-    /// edged in <see cref="SpriteSpec.Stroke"/> in a light blue halo.</summary>
+    /// <summary>The place-search pin: a 14 px dot edged in
+    /// <see cref="SpriteSpec.Stroke"/> in a light blue halo.</summary>
     SearchPin = 32,
 }
 

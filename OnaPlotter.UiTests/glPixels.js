@@ -129,10 +129,10 @@ export async function drawnCamera(page) {
 }
 
 /**
- * The colour ([r, g, b]) of the canvas pixel at each of `points`
- * ({ latitude, longitude }), from the drawn camera (north up): for an area,
- * whose colour is the one below it seen through its fill. Null for a point
- * outside the canvas. `canvas` may be the map's element.
+ * The colour ([r, g, b]) of the canvas pixel at each of `points` ({ latitude,
+ * longitude }), from the drawn camera (north up): for an area, whose colour
+ * is the one below it seen through its fill. Null for a point outside the
+ * canvas. `canvas` may be the map's element.
  */
 export async function colorsAt(page, canvas, points) {
     const png = (await canvas.screenshot({ scale: 'css' })).toString('base64');

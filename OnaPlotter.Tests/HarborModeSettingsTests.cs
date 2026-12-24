@@ -45,7 +45,7 @@ public class HarborModeSettingsTests
     public async Task SetHarborModeAsync_FiresOnSettingsChanged()
     {
         // The bar's More-menu Harbor button + the AIS push +
-        // CpaAlarmRule + the JS setHarborMode call all hang off the
+        // CpaAlarmRule + the chart's harbor mode all hang off the
         // OnSettingsChanged event. Without the fire, only the C#
         // flag would change; the rest of the bundle would lag until
         // the next unrelated settings tick.

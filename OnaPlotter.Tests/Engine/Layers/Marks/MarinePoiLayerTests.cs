@@ -11,10 +11,10 @@ namespace OnaPlotter.Tests.Engine.Layers.Marks;
 
 /// <summary>
 /// <see cref="MarinePoiLayer"/> through <see cref="FakeGlBridge"/>: the OSM
-/// marine points of interest on the chart.
-/// Hidden until a category is on, every category has its symbol in its own
-/// box centred on the POI, the controller's re-push of the same array costs
-/// nothing, names are the lowest labels, and a tap names the POI.
+/// marine points of interest on the chart. Hidden until a category is on,
+/// every category has its symbol in its own box centred on the POI, the
+/// controller's re-push of the same array costs nothing, names are the lowest
+/// labels, and a tap names the POI.
 /// </summary>
 public class MarinePoiLayerTests
 {

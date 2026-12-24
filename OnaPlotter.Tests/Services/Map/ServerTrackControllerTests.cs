@@ -398,8 +398,8 @@ public class ServerTrackControllerTests
     [Test]
     public async Task Push_Carries_SpeedBucket_Triples_Not_Pairs()
     {
-        // Server-track parity with the local trail requires the JS
-        // layer to receive [lat, lon, speedBucket] triples so it can
+        // Server-track parity with the local trail requires the
+        // chart to receive [lat, lon, speedBucket] triples so it can
         // colour runs from the C# palette. Pin the shape so a
         // regression back to [lat, lon] pairs (and the grey single-
         // line render) breaks this test.
@@ -475,8 +475,8 @@ public class ServerTrackControllerTests
     [Test]
     public async Task Within_Bounds_Toggle_Skips_Refetch()
     {
-        // The JS module owns the cached coord array; clip-to-bounds
-        // is a JS-side decision that doesn't need a fresh HTTP.
+        // The chart holds the whole track and clips it itself, so the
+        // toggle doesn't need a fresh HTTP.
         var (ctrl, js, api, _) = New();
         await ctrl.ToggleAsync(true);
 

@@ -2,9 +2,8 @@ using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Engine.Layers.Anchor;
 
-/// <summary>The pin's looks: a fresh pin (edge 3), one
-/// marked incomplete (amber, edge 2), one armed after being incomplete
-/// (edge 1).</summary>
+/// <summary>The pin's looks: a fresh pin (edge 3), one marked incomplete
+/// (amber, edge 2), one armed after being incomplete (edge 1).</summary>
 internal enum PinLook
 {
     Fresh = 0,
@@ -13,9 +12,9 @@ internal enum PinLook
 }
 
 /// <summary>
-/// How the anchor watch looks in each of its states, as pure functions of the layer's state
-/// (<see cref="AnchorLayer"/>) rather than of the order the styles were
-/// set in:
+/// How the anchor watch looks in each of its states, as pure functions of the
+/// layer's state (<see cref="AnchorLayer"/>) rather than of the order the
+/// styles were set in:
 /// <list type="bullet">
 /// <item><b>Armed:</b> the pin and the rode line and trail in
 /// <c>--map-anchor-ok</c>; the circle 2 px dashed 6 4, filled at 0.06, in
@@ -36,10 +35,10 @@ internal static class AnchorLook
     public const string OkToken = "var(--map-anchor-ok, #22c55e)";
     public const string DragToken = "var(--map-anchor-drag, #ef4444)";
 
-    /// <summary>The incomplete amber, not a palette colour (<c>INCOMPLETE_COLOR</c>).</summary>
+    /// <summary>The incomplete amber, not a palette colour.</summary>
     public static readonly Rgba Amber = new(0xf5, 0x9e, 0x0b, 255);
 
-    /// <summary>The pin's diameter (<c>circleMarker</c> radius 5).</summary>
+    /// <summary>The pin's diameter.</summary>
     public const float PinDiameterPx = 10;
 
     /// <summary>The pin's edge: 3 for a fresh pin, 2 once
@@ -75,9 +74,9 @@ internal static class AnchorLook
     public const float TrailGapPx = 4;
     public const double TrailOpacity = 0.55;
 
-    /// <summary>The move handle (<c>.anchor-move-handle-dot</c>): a 30 px
-    /// amber ring (2 px border) over an amber 0.25 fill, a 2 px dark
-    /// <c>box-shadow</c> round it and an 8 px amber dot in the middle.</summary>
+    /// <summary>The move handle: a 30 px amber ring (2 px border) over an
+    /// amber 0.25 fill, a 2 px dark ring round it and an 8 px amber dot in
+    /// the middle.</summary>
     public const float HandleDiameterPx = 30;
     public const float HandleBorderPx = 2;
     public const float HandleShadowPx = 2;

@@ -31,12 +31,11 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <para><b>Freshness.</b> The frame decides what is drawn
 /// (<see cref="MapFrameBuilder"/>: a stale fix carries no COG or SOG, so no
 /// vector; no course, current or laylines; true angles only), and this layer
-/// draws exactly that: it never reads an angle the frame did not resolve.
-/// A stale fix keeps the faded boat and draws nothing else from it: no
-/// distance rings, no MOB line, no own CPA projection.
-/// A frame without a figure leaves it as drawn, or clears it, by the figure's
-/// own rule: the course line clears on
-/// <see cref="FramePayload.ClearCourse"/>, the current arrow on
+/// draws exactly that: it never reads an angle the frame did not resolve. A
+/// stale fix keeps the faded boat and draws nothing else from it: no distance
+/// rings, no MOB line, no own CPA projection. A frame without a figure leaves
+/// it as drawn, or clears it, by the figure's own rule: the course line
+/// clears on <see cref="FramePayload.ClearCourse"/>, the current arrow on
 /// <see cref="FramePayload.ClearCurrent"/>, the laylines on
 /// <see cref="FramePayload.ClearLaylines"/>; otherwise they stay as drawn. A
 /// step of the frame that throws (a non-finite value) is logged once until it
@@ -54,8 +53,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <para><b>Labels</b> (an <see cref="ILabelSource"/>): the boat is a
 /// protected <see cref="LabelPriority.OwnShip"/> symbol, its Danger prefix,
 /// so no other label covers it; the COG vector's label is an
-/// <see cref="LabelPriority.OwnShip"/> label 6 px right of the tip
-/// (<c>.chart-label--right</c>); each distance ring's label is a
+/// <see cref="LabelPriority.OwnShip"/> label 6 px right of the tip;
+/// each distance ring's label is a
 /// <see cref="LabelPriority.Poi"/> label centred on its north edge.</para>
 ///
 /// <para><b>Rotation.</b> Lines are in world units and the chevron turns with
@@ -82,12 +81,10 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// <summary>A moved label's leader, CSS px.</summary>
     public const float LeaderWidthPx = 1.5f;
 
-    /// <summary>The vector label's left edge right of the tip, CSS px
-    /// (<c>.chart-label--right</c>'s 6 px).</summary>
+    /// <summary>The vector label's left edge right of the tip, CSS px.</summary>
     public const float VectorLabelOffsetPx = 6;
 
-    /// <summary>The COG vector's look-ahead until the page sets one
-    /// (<c>ownCogMinutes</c>).</summary>
+    /// <summary>The COG vector's look-ahead until the page sets one.</summary>
     public const double DefaultCogMinutes = 10;
 
     private const long BoatKey = 1;
@@ -257,8 +254,8 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     }
 
     /// <summary>The COG vector's look-ahead; a value that is not positive and
-    /// finite keeps the last one (<c>setCogVectorMinutes</c>). The AIS
-    /// vectors' is the AIS controller's.</summary>
+    /// finite keeps the last one. The AIS vectors' is the AIS
+    /// controller's.</summary>
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes)
     {
         if (_disposed || !double.IsFinite(ownMinutes) || ownMinutes <= 0 || ownMinutes == _cogMinutes) return Task.CompletedTask;
@@ -302,8 +299,8 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     }
 
     /// <summary>Hides the destination marker while the active route draws its
-    /// own at the waypoint (<c>setCourseMarkerSuppressed</c>); after lifting
-    /// it the next page frame with a course draws it.</summary>
+    /// own at the waypoint; after lifting it the next page frame with a
+    /// course draws it.</summary>
     public void SetCourseMarkerSuppressed(bool suppressed)
     {
         if (_disposed) return;

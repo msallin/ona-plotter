@@ -5,8 +5,8 @@ namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// <see cref="IMapControlsJs"/> on the engine: each call goes to the feature
-/// layer that owns it (<see cref="GlMapLayers"/>). A pure
-/// forwarder: the control state is recorded around it
+/// layer that owns it (<see cref="GlMapLayers"/>). A pure forwarder: the
+/// control state is recorded around it
 /// (<see cref="StateRecordingControls"/>). Once the session is marked
 /// disposed every call is a silent no-op.
 /// </summary>

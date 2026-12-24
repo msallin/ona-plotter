@@ -838,8 +838,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         if (_disposed) return;
         Camera.SetViewport(width, height, devicePixelRatio);
         Tiles.MarkRingsStale();
-        // A resize moves the bounds;
-        // a gesture in progress settles when it ends.
+        // A resize moves the bounds; a gesture in progress settles when it
+        // ends.
         if (Gestures.IsIdle) Camera.Settle();
         // The backing store changed even when the CSS size did not.
         Redraw();

@@ -58,8 +58,8 @@ internal sealed class HistoryTrackLayer : IHitSource
 
     /// <summary>Replaces every segment. Colours come resolved
     /// (<paramref name="resolveColor"/>, the live theme); orders start at
-    /// <paramref name="firstOrder"/> in payload order, so later segments paint on top.
-    /// Returns the next free order.</summary>
+    /// <paramref name="firstOrder"/> in payload order, so later segments
+    /// paint on top. Returns the next free order.</summary>
     public int Render(SceneBuffers scene, SpriteAtlas atlas, IReadOnlyList<HistorySegmentRender.SegmentPayload> payload,
         Func<string, Rgba> resolveColor, MapCamera camera, int firstOrder)
     {

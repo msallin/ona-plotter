@@ -967,10 +967,10 @@
         MapSurfaces.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: false, 1) : Task.CompletedTask;
 
     /// <summary>
-    /// Topbar SearchBox -> picked PlaceResult. Flies the map and
-    /// drops the search-pin. The pin replaces any previous one. A null zoom keeps the current zoom
-    /// but lifts it to a sensible minimum (12) so a world-zoom helm
-    /// searching a city doesn't end up looking at a continent.
+    /// Topbar SearchBox -> picked PlaceResult. Flies the map and drops the
+    /// search-pin. The pin replaces any previous one. A null zoom keeps the
+    /// current zoom but lifts it to a sensible minimum (12) so a world-zoom
+    /// helm searching a city doesn't end up looking at a continent.
     /// </summary>
     private Task HandlePlacePicked(OnaPlotter.Services.Places.PlaceResult result)
         => MapSurfaces.Current is { } map

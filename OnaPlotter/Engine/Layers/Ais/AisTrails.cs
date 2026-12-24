@@ -7,8 +7,8 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <summary>
 /// The AIS trails in <see cref="SceneSlot.Tracks"/>: per target a
 /// <see cref="ChunkedBatch"/> of line records, one segment per record, the
-/// dashed slate of <c>renderTrail</c> (1.2 px, dashed 2 4, <c>#94a3b8</c>
-/// at 0.5), drawn once the trail holds two points.
+/// 1.2 px wide, dashed 2 4 in <c>#94a3b8</c> at 0.5, drawn once the trail
+/// holds two points.
 /// <para><b>Incremental.</b> The records live in a ring numbered like the
 /// trail's points (<see cref="AisTrail"/>: segment <c>k</c> runs from point
 /// <c>k</c> to <c>k + 1</c>), so a fix appended and one trimmed write one

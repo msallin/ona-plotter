@@ -7,11 +7,11 @@ namespace OnaPlotter.Services.Map;
 /// Owns the Layers-panel weather-overlay state: on/off + opacity. The
 /// preview/commit split for opacity matters because a slider drag
 /// fires up to ~20 events; persisting on each tick would hit
-/// localStorage repeatedly. Preview pushes the live opacity to JS;
+/// localStorage repeatedly. Preview pushes the live opacity to the chart;
 /// the commit on slider-release writes it through Settings.
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available. Cleared via
+/// once the chart engine has opened. Cleared via
 /// <see cref="ToggleAsync"/>(false) on user toggle or via the JS
 /// wrapper's MarkDisposed on page unload. <see cref="ResetAsync"/>
 /// re-adds it after the chart engine lost its state.

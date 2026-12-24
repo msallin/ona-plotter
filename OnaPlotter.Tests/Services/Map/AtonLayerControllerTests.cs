@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests.Services.Map;
 /// <summary>
 /// Pins the AtoN payload and the push coalescing. AtonStore and
 /// AtonTypeCatalog have their own coverage; these tests verify the
-/// wiring between them and the JS-side push.
+/// wiring between them and the push to the chart.
 /// </summary>
 public class AtonLayerControllerTests
 {

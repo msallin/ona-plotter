@@ -49,7 +49,7 @@ public class LaylineGeometryTests
     [Test]
     public async Task Endpoints_LieFiveMilesOut()
     {
-        // node: destPoint from the boat on 0.3 -/+ 0.75 rad and from the
+        // Great-circle points from the boat on 0.3 -/+ 0.75 rad and from the
         // waypoint on those + pi, all 5 nm.
         var l = new LaylineGeometry();
         await Assert.That(l.Update(Boat, WithWaypoint)).IsEqualTo(LaylineChanges.Boat | LaylineChanges.Waypoint);

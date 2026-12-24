@@ -5,10 +5,9 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
 /// <summary>
-/// <see cref="RangeScale"/>. The pick cases port <c>rangeScale.test.js</c>
-/// one for one (ladder pick, width clamp, floor, degenerate samples,
-/// labels); the camera sample is checked against the arc along the
-/// parallel it measures.
+/// <see cref="RangeScale"/>: the pick (ladder step, width clamp, floor,
+/// degenerate samples, labels); the camera sample is checked against the arc
+/// along the parallel it measures.
 /// </summary>
 public class RangeScaleTests
 {

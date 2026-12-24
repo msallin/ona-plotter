@@ -5,11 +5,11 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
-/// The pin on a place-search result (<c>.search-pin-dot</c>): the view's
+/// The pin on a place-search result: the view's
 /// <see cref="ViewLayer.SearchPin"/>, drawn as a dot in a halo that pulses
-/// six times when it is set (<c>search-pin-pulse</c>; still under the
-/// system's reduced motion) and then rests. It takes no pointer. Frames are
-/// asked for only while it pulses on screen. Allocation free per frame.
+/// six times when it is set (never under the system's reduced motion) and
+/// then rests. It takes no pointer. Frames are asked for only while it pulses
+/// on screen. Allocation free per frame.
 /// </summary>
 internal sealed class SearchPinLayer : IFrameStage, IDisposable
 {
@@ -20,11 +20,11 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
     public const float SizePx = 14;
     public const string StrokeToken = "var(--sk-accent, #38bdf8)";
 
-    /// <summary>One pulse, and how many (<c>1.4s ease-in-out 6</c>).</summary>
+    /// <summary>One pulse (ease-in-out), and how many.</summary>
     public const double PulseMs = 1400;
     public const int Pulses = 6;
 
-    // The keyframe at half a pulse: scale 1.15, opacity 0.8.
+    // Half way through a pulse: scale 1.15, opacity 0.8.
     private const double PulseScale = 0.15;
     private const double PulseFade = 0.2;
 

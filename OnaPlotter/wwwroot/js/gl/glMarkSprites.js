@@ -55,10 +55,10 @@ export function isMarkSprite(shape) {
     return shape >= SHAPE_ATON_NORTH && shape <= SHAPE_POI_PUMP_OUT;
 }
 
-// SVG path data of a circle (two half arcs), so it crosses as one Path2D.
-// It starts at 3 o'clock and runs clockwise, as SVG draws a <circle>, which
-// fixes where a dashed outline's dashes fall.
-// Example: circle(14, 14, 9) -> 'M23,14 A9,9 0 1 1 5,14 A9,9 0 1 1 23,14 Z'
+// SVG path data of a circle (two half arcs), so it crosses as one Path2D. It
+// starts at 3 o'clock and runs clockwise, as SVG draws a <circle>, which
+// fixes where a dashed outline's dashes fall. Example: circle(14, 14, 9) ->
+// 'M23,14 A9,9 0 1 1 5,14 A9,9 0 1 1 23,14 Z'
 export function circle(cx, cy, r) {
     return `M${cx + r},${cy} A${r},${r} 0 1 1 ${cx - r},${cy} A${r},${r} 0 1 1 ${cx + r},${cy} Z`;
 }
@@ -138,7 +138,7 @@ function drawAton(ctx, shape, dash) {
     }
 }
 
-// buildMarinePoiSvg, branch by branch, each in its own viewBox.
+// The marine POI marks, each in its own box of units.
 function drawPoi(ctx, shape) {
     switch (shape) {
         case SHAPE_POI_FUEL:

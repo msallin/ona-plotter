@@ -44,9 +44,9 @@ public static class TrackPolylineGrouping
         if (points is null || points.Count < 2) return [];
 
         var runs = new List<TrackPolylineRun>();
-        // The bucket of the FIRST transition (i=1) seeds the run, and points[0] is the run's initial coord. A
-        // single uniform-speed track therefore produces exactly one
-        // run with N coords.
+        // The bucket of the FIRST transition (i=1) seeds the run, and
+        // points[0] is the run's initial coord. A single uniform-speed track
+        // therefore produces exactly one run with N coords.
         int runBucket = SpeedBuckets.Bucket(points[1][2]);
         var runCoords = new List<double[]> { new[] { points[0][0], points[0][1] } };
 

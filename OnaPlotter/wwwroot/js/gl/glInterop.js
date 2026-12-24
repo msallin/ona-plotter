@@ -1,15 +1,15 @@
 // The renderer's surface for C#: exactly the functions
 // Engine/Interop/GlBridge.cs imports with [JSImport(name, "gl")]
-// (GlInteropParityTests pins both directions, names and arity), over the
-// one live renderer (glRenderer.js, held by glSession.js). C# imports the
-// module and calls connect() once per app, then createRenderer() per map,
-// which throws when the browser gives no fitting WebGL2 context (the page
-// then says so), and returns the renderer's handle.
-// Every call after takes that handle first: a call for a renderer that is
-// no longer the live one (unmounted, or replaced by another map's) does
-// nothing and returns the neutral value. So a map torn down after the next
-// map started can neither unmount, draw into nor clear the wake timer of
-// the new map's renderer, and a late call never throws into C#.
+// (GlInteropParityTests pins both directions, names and arity), over the one
+// live renderer (glRenderer.js, held by glSession.js). C# imports the module
+// and calls connect() once per app, then createRenderer() per map, which
+// throws when the browser gives no fitting WebGL2 context (the page then says
+// so), and returns the renderer's handle. Every call after takes that handle
+// first: a call for a renderer that is no longer the live one (unmounted, or
+// replaced by another map's) does nothing and returns the neutral value. So a
+// map torn down after the next map started can neither unmount, draw into nor
+// clear the wake timer of the new map's renderer, and a late call never
+// throws into C#.
 //
 // Spans from C# arrive as MemoryViews valid during the call only; every
 // function here consumes them before it returns.

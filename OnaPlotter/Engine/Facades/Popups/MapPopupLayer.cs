@@ -19,9 +19,9 @@ namespace OnaPlotter.Engine.Facades;
 /// popup.</item>
 /// <item><b>Hover.</b> The mouse over a feature with a tooltip opens it; off
 /// it, it closes. Moving on over the same feature does nothing.</item>
-/// <item><b>A finger or pen</b> cannot hover: its tap opens the tooltip
-/// along with the popup, and the next tap elsewhere, one
-/// that closes the feature's popup or one during an edit closes it.</item>
+/// <item><b>A finger or pen</b> cannot hover: its tap opens the tooltip along
+/// with the popup, and the next tap elsewhere, one that closes the feature's
+/// popup or one during an edit closes it.</item>
 /// <item><b>Content</b> goes to the page's host (<see cref="IMapPopupHost"/>)
 /// after the frame or event, never inside it: on open, and again whenever
 /// the feature says it changed (an AIS target's every push), the same box
@@ -39,12 +39,12 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="IPopupFrame.Place"/>, a CSS transform). Following a moving
 /// camera allocates nothing and re-renders nothing in Blazor.</item>
 /// <item><b>Auto-pan.</b> A popup whose feature asks for it
-/// (<see cref="IPopupFeature.AutoPan"/>) that
-/// cannot sit on its anchor once first measured moves the chart so it fits
-/// above it (<see cref="PopupPlacement.AutoPan"/>). It waits for a camera move or turn under way
-/// (the focus that opened it) and gives way to the helm's hand on the chart
-/// and to following the boat, where the popup sits where it can. It comes
-/// again only when the box is opened again (a tap elsewhere on the same
+/// (<see cref="IPopupFeature.AutoPan"/>) that cannot sit on its anchor once
+/// first measured moves the chart so it fits above it
+/// (<see cref="PopupPlacement.AutoPan"/>). It waits for a camera move or turn
+/// under way (the focus that opened it) and gives way to the helm's hand on
+/// the chart and to following the boat, where the popup sits where it can. It
+/// comes again only when the box is opened again (a tap elsewhere on the same
 /// route): a live popup's new size must not undo a pan of the helm's
 /// own.</item>
 /// <item><b>The page</b> closes a popup (<see cref="IMapPopupControl.Closed"/>)
