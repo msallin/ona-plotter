@@ -3,18 +3,15 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the chart-upscale (overzoom) helper. Removable contract:
-/// if the feature gets ripped out, this test class deletes alongside
-/// <see cref="ChartUpscale"/> + the JS decorator + the Settings flag.
+/// Pins the chart-upscale (overzoom) helper.
 /// </summary>
 public class ChartUpscaleTests
 {
     [Test]
     public async Task Constants_HoldExpectedValues()
     {
-        // Pinned because the Settings UI <input min/max>, the JS
-        // decorator clamp, and the persistence loader all reference
-        // these values; drift breaks the contract across surfaces.
+        // Pinned because the Settings UI <input min/max> and the
+        // persistence loader both reference these values.
         // The analyzer thinks comparing constants is pointless -
         // it is, at compile time, but the assertion still runs at
         // test time, which is precisely the drift signal we want.
@@ -49,7 +46,7 @@ public class ChartUpscaleTests
     {
         // Even a configured value of 5 must be ignored when the master
         // flag is off - the call site uses Effective to collapse the
-        // two settings into a single integer the JS decorator can use.
+        // two settings into a single integer the chart layer can use.
         await Assert.That(ChartUpscale.Effective(false, 5)).IsEqualTo(0);
         await Assert.That(ChartUpscale.Effective(false, 2)).IsEqualTo(0);
         await Assert.That(ChartUpscale.Effective(false, 0)).IsEqualTo(0);

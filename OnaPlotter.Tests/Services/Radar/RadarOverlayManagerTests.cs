@@ -676,7 +676,7 @@ public class RadarOverlayManagerTests
     {
         // The sticky-off preference is the user's deliberate choice
         // for the session. A page nav must not silently re-enable an
-        // overlay the helm turned off; sticky survives the JS reset.
+        // overlay the helm turned off; sticky survives the reset.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
         await mgr.OnUserToggleAsync(Radar("r1", "transmit"), enabled: false);
@@ -713,7 +713,7 @@ public class RadarOverlayManagerTests
     public async Task OnHostModuleReplaced_Resets_Range_Cache_So_Range_Repushed()
     {
         // PushRangeUpdates skips ids whose range matches _lastRange;
-        // after a JS reset the new module knows no ranges, so the
+        // after a reset the new module knows no ranges, so the
         // diff cache must clear too or the first post-reset range
         // change would be suppressed.
         var (mgr, host, _) = NewManager();

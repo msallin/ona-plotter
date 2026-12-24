@@ -105,7 +105,7 @@ public class CourseLineGeometryTests
         await Assert.That(c.HasRing).IsTrue();
     }
 
-    // --- Behaviour beyond the JS test ---
+    // --- What the chart draws ---
 
     [Test]
     public async Task Geometry_RunsFromTheBoatToTheWaypoint_WithTheRingAroundIt()

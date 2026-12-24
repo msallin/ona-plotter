@@ -480,9 +480,9 @@ public class MapFrameBuilderTests
     [Test]
     public async Task Laylines_WpCoords_Only_When_Active_Course()
     {
-        // With active course, WP coords pass through so JS can draw
+        // With active course, WP coords pass through so the chart can draw
         // layline intercepts with the destination. Without, WP coords
-        // are null and JS draws bare laylines from own-boat outward.
+        // are null and the chart draws bare laylines from own-boat outward.
         var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1 };
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);

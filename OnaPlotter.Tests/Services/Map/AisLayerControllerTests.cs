@@ -1040,7 +1040,7 @@ public class AisLayerControllerTests
     {
         // Two vessels: one with both dimensions set via the canonical
         // SK shapes, one with neither. Pin (a) values flow through to
-        // the JS payload verbatim, and (b) absence stays null (the JS
+        // the payload verbatim, and (b) absence stays null (the
         // popup's "no dimensions" path branches on null/non-null -
         // a defaulted-to-0 leak here would render "0m / 0m").
         var store = new AisStore();

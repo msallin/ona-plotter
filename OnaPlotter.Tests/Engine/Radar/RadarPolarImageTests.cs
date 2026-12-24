@@ -43,10 +43,10 @@ public class RadarPolarImageTests
     [Arguments(3, 1)]
     [Arguments(4, 1)]
     [Arguments(16, 4)]
-    [Arguments(18, 4)]           // odd: the JS canvas rounds down to 8 px, radius 4
+    [Arguments(18, 4)]           // 4.5 rounds down
     [Arguments(512, 128)]
     [Arguments(1024, 256)]
-    public async Task CellsFor_IsTheJsCanvasRadius(int maxSpokeLength, int cells)
+    public async Task CellsFor_IsAQuarterOfTheSpoke_AtLeastOne(int maxSpokeLength, int cells)
     {
         await Assert.That(RadarPolarImage.CellsFor(maxSpokeLength)).IsEqualTo(cells);
     }
@@ -127,7 +127,7 @@ public class RadarPolarImageTests
     [Test]
     public async Task ATie_KeepsTheFirstCell()
     {
-        // Two bytes 2: equal priority, the first wins (strict >), as the JS.
+        // Two bytes 2: equal priority, the first wins (strict >).
         var image = Image(maxSpokeLength: 32);
         Paint(image, 16, Cells(32, (4, 2), (5, 2)));
         await Assert.That(image.Row(16)[1]).IsEqualTo((byte)2);

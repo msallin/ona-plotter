@@ -1557,11 +1557,9 @@ public class AppSettingsServiceTests
     }
 
     // === Chart upscale persistence ===
-    // The setter clamps in C#, the JS decorator clamps in JS, the
-    // Settings input clamps in HTML; this test covers the LOAD path
-    // - a corrupt localStorage entry must collapse into [0, 3].
-    // Without these guards the JS decorator could see (e.g.) -1 and
-    // the chart would render with a broken maxZoom calculation.
+    // The setter and the Settings input clamp too; these tests cover
+    // the LOAD path: a corrupt localStorage entry must collapse into
+    // the range, or the chart would compute a broken max zoom.
 
     [Test]
     public async Task ChartUpscale_DefaultsWhenStorageEmpty()

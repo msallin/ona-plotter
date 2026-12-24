@@ -142,15 +142,15 @@ public class RadarSpokeMathTests
     [Arguments(1.4999999999999998, 1.0)]
     [Arguments(-7.396, -7.0)]
     [Arguments(4503599627370497.0, 4503599627370497.0)]
-    public async Task RoundHalfUp_IsJsMathRound(double x, double expected)
+    public async Task RoundHalfUp_RoundsHalvesTowardsPlusInfinity(double x, double expected)
     {
         await Assert.That(RadarSpokeMath.RoundHalfUp(x)).IsEqualTo(expected);
     }
 
     [Test]
-    public async Task HeadingToSpokeOffset_AHalfSpokeRoundsUp_AsTheJsDoes()
+    public async Task HeadingToSpokeOffset_AHalfSpokeRoundsUp()
     {
-        // 2.5 spokes of 2048: banker's rounding would give 2, the JS 3.
+        // 2.5 spokes of 2048: banker's rounding would give 2.
         double heading = 2.5 * 2 * Math.PI / 2048;
         await Assert.That(RadarSpokeMath.HeadingToSpokeOffset(heading, 2048)).IsEqualTo(3);
     }
