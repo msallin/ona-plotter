@@ -3,7 +3,9 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Synthesises the OpenStreetMap + OpenSeaMap chart descriptors. They flow
+/// Synthesises the OpenStreetMap + OpenSeaMap chart descriptors, and that of
+/// the vector base map, which is listed only while its setting is on
+/// (<see cref="OnaPlotter.Services.Map.VectorBaseMap"/>). They flow
 /// through the regular chart pipeline (<c>ChartApi.GetAllAsync</c> →
 /// <c>ChartLayerController.ToggleAsync</c> →
 /// <c>IMapOverlaysJs.AddChartLayerAsync</c>) so the helm gets the same
@@ -13,12 +15,12 @@ namespace OnaPlotter.Utilities;
 /// offline-friendly fallback behaviour (the boat doesn't need to host a
 /// basemap tileset).
 ///
-/// <para>Identifiers (<c>osm</c>, <c>openseamap</c>) are deliberately
+/// <para>Identifiers (<c>osm</c>, <c>openseamap</c>, <c>osm-vector</c>) are deliberately
 /// short and lowercase so they survive any future SK chart server
 /// that happens to also publish a chart with the same name - a
 /// real SK chart would be prefixed with the plugin's namespace
 /// (<c>signalk-charts-foo:osm</c>), so collisions are unlikely.
-/// Both charts disable upscale (<see cref="SignalkChart.AllowUpscale"/>
+/// All disable upscale (<see cref="SignalkChart.AllowUpscale"/>
 /// = false) because helm field-tested that an upscaled basemap on
 /// top of a GPU-upscaled SignalK chart reads as a flicker.</para>
 /// </summary>
@@ -34,6 +36,10 @@ public static class BuiltInCharts
     /// <see cref="OsmIdentifier"/>.</summary>
     public const string OpenSeaMapIdentifier = "openseamap";
 
+    /// <summary>Chart identifier for the vector base map. Same
+    /// persistence-key contract as <see cref="OsmIdentifier"/>.</summary>
+    public const string OsmVectorIdentifier = "osm-vector";
+
     /// <summary>The credit OpenFreeMap, OpenMapTiles and OpenStreetMap ask
     /// for.</summary>
     internal const string VectorBaseAttribution =
@@ -41,7 +47,8 @@ public static class BuiltInCharts
         + "<a href=\"https://www.openmaptiles.org/\" target=\"_blank\" rel=\"noreferrer\">&copy; OpenMapTiles</a> "
         + "Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a>";
 
-    /// <summary>The two synthetic basemap / seamark charts. Returned as an immutable read-only list
+    /// <summary>The synthetic basemap / seamark charts every list starts
+    /// with. Returned as an immutable read-only list
     /// so callers can foreach without surprising a downstream
     /// modification.</summary>
     public static IReadOnlyList<SignalkChart> All { get; } =
@@ -88,10 +95,41 @@ public static class BuiltInCharts
         },
     ];
 
-    /// <summary>True when an identifier matches one of the synthetic
-    /// charts. Used by tests and by call sites that need to short-
-    /// circuit "this is a built-in" logic without iterating
-    /// <see cref="All"/>.</summary>
+    /// <summary>The vector base map: a reference map of roads, coastline and
+    /// land cover from OpenStreetMap, the only vector tiles Ona has a style
+    /// for.</summary>
+    /// <param name="tileUrl">Its tile address; null while none is known, and
+    /// the chart is then listed but not drawn.</param>
+    public static SignalkChart VectorBase(string? tileUrl) => new()
+    {
+        Identifier = OsmVectorIdentifier,
+        Name = "OpenStreetMap vector",
+        Description = "Experimental reference map from OpenStreetMap. Not a nautical chart.",
+        // Said outright, so the chart is a vector one without an address too.
+        Format = "pbf",
+        Url = tileUrl,
+        HasVectorStyle = true,
+        // The zooms the tiles have data for.
+        MinZoom = 0,
+        MaxZoom = 14,
+        AllowUpscale = false,
+        Attribution = VectorBaseAttribution,
+        // Trusted (same rationale as the OSM entry above): the fixed credit,
+        // never the one the network sends.
+        IsTrustedAttribution = true,
+        Opacity = 1.0,
+    };
+
+    /// <summary>True when an identifier names one of the synthetic charts,
+    /// listed now or not: the server is never asked again for a saved
+    /// one.</summary>
     public static bool IsBuiltIn(string id) =>
-        id == OsmIdentifier || id == OpenSeaMapIdentifier;
+        id is OsmIdentifier or OpenSeaMapIdentifier or OsmVectorIdentifier;
+
+    /// <summary>True when <paramref name="chart"/> is one of the synthetic
+    /// charts. A server may list a chart of its own as
+    /// <see cref="OsmVectorIdentifier"/> while the vector base map is off;
+    /// that one is not.</summary>
+    public static bool IsBuiltIn(SignalkChart chart) =>
+        chart.HasVectorStyle || chart.Identifier is OsmIdentifier or OpenSeaMapIdentifier;
 }

@@ -24,7 +24,7 @@ public class ChartApiTests
     /// before built-ins were added; the test assertions are mostly
     /// unchanged from that era.</summary>
     private static List<SignalkChart> SkOnly(IEnumerable<SignalkChart> all)
-        => all.Where(c => !BuiltInCharts.IsBuiltIn(c.Identifier)).ToList();
+        => all.Where(c => !BuiltInCharts.IsBuiltIn(c)).ToList();
 
     [Test]
     public async Task GetAllAsync_AlwaysPrefixesBuiltIns()
@@ -34,7 +34,7 @@ public class ChartApiTests
         // the Layers panel's "basemap on top" convention stays stable
         // and the chart-order persistence treats built-ins as the
         // baseline z-stack.
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => "{}"), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => "{}"));
         var charts = await api.GetAllAsync();
 
         await Assert.That(charts.Count).IsGreaterThanOrEqualTo(2);
@@ -69,7 +69,7 @@ public class ChartApiTests
         }
         """;
         var http = ApiTestHelpers.JsonClient(_ => body);
-        var api = new ChartApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(http);
 
         var skCharts = SkOnly(await api.GetAllAsync());
 
@@ -92,7 +92,7 @@ public class ChartApiTests
             "noaa": { "name": "NOAA", "tilemapUrl": "https://noaa/{z}/{x}/{y}" }
         }
         """;
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var charts = await api.GetAllAsync();
 
@@ -106,7 +106,7 @@ public class ChartApiTests
     public async Task GetAllAsync_Reads_A_Zoom_Sent_As_Text()
     {
         var body = """{ "noaa": { "tilemapUrl": "https://noaa/{z}/{x}/{y}", "minzoom": "3", "maxzoom": 18 } }""";
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var noaa = (await api.GetAllAsync()).Single(c => c.Identifier == "noaa");
 
@@ -138,7 +138,7 @@ public class ChartApiTests
             }
         }
         """;
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var skCharts = SkOnly(await api.GetAllAsync());
 
@@ -156,7 +156,7 @@ public class ChartApiTests
         // A lot of signalk-charts-provider installs omit the inner
         // "identifier" field. The dict key is the canonical id then.
         var body = """{ "my-chart": { "name": "X", "tilemapUrl": "https://x/{z}/{x}/{y}" } }""";
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var skCharts = SkOnly(await api.GetAllAsync());
 
@@ -173,7 +173,7 @@ public class ChartApiTests
         var body = """
         { "noaa": { "name":"NOAA","tilemapUrl":"/signalk/chart-tiles/noaa/{z}/{x}/{y}" } }
         """;
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var skCharts = SkOnly(await api.GetAllAsync());
 
@@ -190,7 +190,7 @@ public class ChartApiTests
         var body = """
         { "external-osm": { "tilemapUrl":"https://tile.openstreetmap.org/{z}/{x}/{y}.png" } }
         """;
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var skCharts = SkOnly(await api.GetAllAsync());
 
@@ -210,7 +210,7 @@ public class ChartApiTests
             "working":  { "name":"X","tilemapUrl":"https://x/{z}/{x}/{y}" }
         }
         """;
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var skCharts = SkOnly(await api.GetAllAsync());
 
@@ -223,7 +223,7 @@ public class ChartApiTests
     {
         // Empty SK chart list (no plugins, fresh install) still gives
         // the helm a usable Layers panel via the built-in basemaps.
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => "{}"), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => "{}"));
 
         var charts = await api.GetAllAsync();
         var skCharts = SkOnly(charts);
@@ -243,7 +243,7 @@ public class ChartApiTests
         // SK-derived" rather than "completely empty Layers panel".
         var http = ApiTestHelpers.MockClient(_ =>
             new HttpResponseMessage(HttpStatusCode.InternalServerError));
-        var api = new ChartApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(http);
 
         var charts = await api.GetAllAsync();
 
@@ -261,9 +261,53 @@ public class ChartApiTests
             "url":"https://b/{z}/{x}/{y}"
         } }
         """;
-        var api = new ChartApi(ApiTestHelpers.JsonClient(_ => body), ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => body));
 
         var skCharts = SkOnly(await api.GetAllAsync());
         await Assert.That(skCharts[0].GetTileUrl()).IsEqualTo("https://a/{z}/{x}/{y}");
+    }
+
+    private const string ClaimsTheVectorBase = """
+        {
+            "osm-vector": {
+                "name": "Server vector", "format": "pbf", "tilemapUrl": "https://x/{z}/{x}/{y}",
+                "hasVectorStyle": true, "HasVectorStyle": true, "isRenderable": true
+            },
+            "noaa": { "name": "NOAA", "tilemapUrl": "https://noaa/{z}/{x}/{y}" }
+        }
+        """;
+
+    [Test]
+    public async Task The_Vector_Base_Map_Is_Listed_Only_While_Its_Setting_Is_On()
+    {
+        const string Saved = "https://tiles.example/{z}/{x}/{y}.pbf";
+        var settings = new FakeSettings { VectorBaseTileUrl = Saved };
+        var api = ApiTestHelpers.ChartApi(
+            ApiTestHelpers.JsonClient(_ => ClaimsTheVectorBase), ApiTestHelpers.VectorBase(settings));
+        async Task<string> Listed() => string.Join(",", (await api.GetAllAsync()).Select(c => c.Name));
+
+        await Assert.That(await Listed()).IsEqualTo("OpenStreetMap,OpenSeaMap,Server vector,NOAA");
+
+        int changes = 0;
+        api.BuiltInsChanged += () => changes++;
+        await settings.SetVectorBasePrototypeAsync(true);
+        // The built-in owns its id now, and has the saved address.
+        await Assert.That(await Listed()).IsEqualTo("OpenStreetMap,OpenSeaMap,OpenStreetMap vector,NOAA");
+        await Assert.That(api.BuiltIns[^1].GetTileUrl()).IsEqualTo(Saved);
+        await Assert.That(changes).IsEqualTo(1);
+
+        await settings.SetVectorBasePrototypeAsync(false);
+        await Assert.That(await Listed()).IsEqualTo("OpenStreetMap,OpenSeaMap,Server vector,NOAA");
+    }
+
+    [Test]
+    public async Task A_Server_Chart_Cannot_Claim_The_Vector_Style()
+    {
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => ClaimsTheVectorBase));
+
+        var chart = (await api.GetAllAsync()).Single(c => c.Identifier == "osm-vector");
+
+        await Assert.That(chart.HasVectorStyle).IsFalse();
+        await Assert.That(chart.IsRenderable).IsFalse();
     }
 }

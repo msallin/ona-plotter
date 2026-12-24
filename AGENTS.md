@@ -88,8 +88,12 @@ applied descriptor counts as not applied and the loops draw the desired
 state again (a call out at the reset removes before it adds, and retry
 waits end at once on a fresh schedule). The controller calls only the
 `IMapOverlaysJs` chart methods, one call in flight per id. The built-ins
-own `osm` / `openseamap` (`ChartApi` drops server charts that
-claim them). Never
+own `osm` / `openseamap`, and `osm-vector` while the vector base map is
+switched on in Settings (`ChartApi` drops server charts that claim a listed
+one's id). That map (`VectorBaseMap`, `BuiltInCharts.VectorBase`) is the only
+vector chart Ona draws: `SignalkChart.HasVectorStyle` is set in code and never
+read from JSON. `OpenFreeMapSource` keeps its tile address, on an `HttpClient`
+of its own because the shared one sends the Signal K login along. Never
 prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
 is empty until then, and signalk-server doesn't await a plugin's

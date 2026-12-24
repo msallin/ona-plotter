@@ -118,6 +118,16 @@ public sealed class SignalkChart
     public bool IsTrustedAttribution { get; set; } = false;
 
     /// <summary>
+    /// Ona has a style of its own for this chart's vector tiles, so it can
+    /// draw them (<see cref="IsRenderable"/>). Only
+    /// <see cref="OnaPlotter.Utilities.BuiltInCharts.VectorBase"/> sets it.
+    /// JSON-ignored: a chart from the server is never drawn with it, whatever
+    /// its descriptor claims.
+    /// </summary>
+    [JsonIgnore]
+    public bool HasVectorStyle { get; init; }
+
+    /// <summary>
     /// Descriptor opacity (0..1): 0.8 by default, 1.0 for the built-in
     /// OSM, 0.8 for OpenSeaMap (pinned in <c>BuiltInCharts</c>). On the
     /// Map page it is only the layer's initial opacity: the chart stack
@@ -174,8 +184,8 @@ public sealed class SignalkChart
     /// <summary>
     /// How this chart's tiles would be drawn, from <see cref="Type"/>,
     /// <see cref="Format"/> and the tile URL's file extension, all compared
-    /// case-insensitively. Ona draws <see cref="ChartRenderKind.RasterXyz"/>
-    /// only; see <see cref="IsRenderable"/>. A chart is refused only on
+    /// case-insensitively. Which kinds Ona draws:
+    /// <see cref="IsRenderable"/>. A chart is refused only on
     /// positive evidence that it is not raster: refusing a raster chart
     /// costs the helm a chart, and tile servers name their tiles freely.
     /// <list type="number">
@@ -210,11 +220,17 @@ public sealed class SignalkChart
         }
     }
 
-    /// <summary>True when Ona can draw the chart, i.e. it is
-    /// <see cref="ChartRenderKind.RasterXyz"/>. Anything else is listed but
+    /// <summary>True when Ona can draw the chart: a
+    /// <see cref="ChartRenderKind.RasterXyz"/> one, or vector tiles it has a
+    /// style for (<see cref="HasVectorStyle"/>). Anything else is listed but
     /// cannot be enabled.</summary>
     [JsonIgnore]
-    public bool IsRenderable => RenderKind == ChartRenderKind.RasterXyz;
+    public bool IsRenderable => RenderKind switch
+    {
+        ChartRenderKind.RasterXyz => true,
+        ChartRenderKind.VectorPbf => HasVectorStyle,
+        _ => false,
+    };
 
     // Works out RenderKind and IsOverlay from the descriptor as it is now.
     private void Classify()

@@ -232,7 +232,7 @@ public class ResourceHttpTests
         // server does; a timeout or a garbage body must not escape.
         foreach (var http in new[] { NetworkDownClient(), TimeoutClient(), MalformedClient() })
         {
-            var api = new ChartApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+            var api = ApiTestHelpers.ChartApi(http);
             var charts = await api.GetAllAsync();
             await Assert.That(charts.Count).IsEqualTo(OnaPlotter.Utilities.BuiltInCharts.All.Count);
         }
@@ -242,7 +242,7 @@ public class ResourceHttpTests
     public async Task ChartApi_ServerError_FallsBackToBuiltIns()
     {
         var http = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.BadGateway));
-        var api = new ChartApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<ChartApi>.Instance);
+        var api = ApiTestHelpers.ChartApi(http);
 
         var charts = await api.GetAllAsync();
 

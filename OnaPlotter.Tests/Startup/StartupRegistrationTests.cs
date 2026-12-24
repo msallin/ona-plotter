@@ -26,7 +26,7 @@ public class StartupRegistrationTests
     {
         var descriptors = HostedDescriptors();
 
-        await Assert.That(descriptors.Count).IsEqualTo(7);
+        await Assert.That(descriptors.Count).IsEqualTo(8);
         await Assert.That(descriptors[0].ImplementationType).IsEqualTo(typeof(SettingsBootstrap));
         await Assert.That(descriptors[1].ImplementationType).IsEqualTo(typeof(ConnectionBootstrap));
         await Assert.That(descriptors[2].ImplementationType).IsEqualTo(typeof(SafetyBootstrap));
@@ -36,6 +36,8 @@ public class StartupRegistrationTests
         await Assert.That(descriptors[4].ImplementationFactory).IsNotNull();
         await Assert.That(descriptors[5].ImplementationFactory).IsNotNull();
         await Assert.That(descriptors[6].ImplementationFactory).IsNotNull();
+        // The vector base map reads its setting as it starts.
+        await Assert.That(descriptors[7].ImplementationFactory).IsNotNull();
     }
 
     [Test]
@@ -95,6 +97,18 @@ public class StartupRegistrationTests
         var hosted = HostedDescriptors()[3].ImplementationFactory!(provider);
 
         await Assert.That(hosted).IsSameReferenceAs(provider.GetRequiredService<UpdateChecker>());
+    }
+
+    [Test]
+    public async Task VectorBaseMap_Hosted_Registration_Forwards_To_The_Singleton()
+    {
+        var services = new ServiceCollection();
+        services.AddSingleton(ApiTestHelpers.VectorBase(new FakeSettings()));
+        services.AddOnaStartup();
+        using var provider = services.BuildServiceProvider();
+
+        await Assert.That(HostedDescriptors()[7].ImplementationFactory!(provider))
+            .IsSameReferenceAs(provider.GetRequiredService<OnaPlotter.Services.Map.VectorBaseMap>());
     }
 
     // Sees a request inside the clock advance that fires the check.

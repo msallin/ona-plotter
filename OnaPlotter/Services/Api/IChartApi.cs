@@ -10,4 +10,12 @@ namespace OnaPlotter.Services.Api;
 public interface IChartApi
 {
     Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default);
+
+    /// <summary>The built-in charts <see cref="GetAllAsync"/> starts with
+    /// now.</summary>
+    IReadOnlyList<SignalkChart> BuiltIns { get; }
+
+    /// <summary><see cref="BuiltIns"/> changed: the vector base map was
+    /// switched on or off, or got another tile address.</summary>
+    event Action? BuiltInsChanged;
 }

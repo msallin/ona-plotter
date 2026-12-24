@@ -9,7 +9,8 @@ public static class StartupServiceCollectionExtensions
     /// <c>UpdateChecker</c>, <c>AuthSession</c>, <c>SignalkClient</c>,
     /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>TimeProvider</c>,
     /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>,
-    /// <c>WeatherForecastStore</c> and <c>RouteForecastService</c> to be
+    /// <c>WeatherForecastStore</c>, <c>RouteForecastService</c> and
+    /// <c>VectorBaseMap</c> to be
     /// registered as singletons.
     /// <para>
     /// Hosted services start sequentially in registration order, before
@@ -42,6 +43,9 @@ public static class StartupServiceCollectionExtensions
         // WEATHER alarm read the store whichever page is mounted.
         services.AddSingleton<Weather.WeatherPoller>();
         services.AddHostedService(sp => sp.GetRequiredService<Weather.WeatherPoller>());
+        // Asks for the vector base map's tile address while its setting is on,
+        // so the address is known before the chart page needs it.
+        services.AddHostedService(sp => sp.GetRequiredService<Map.VectorBaseMap>());
         return services;
     }
 }

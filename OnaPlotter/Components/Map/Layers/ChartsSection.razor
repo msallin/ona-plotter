@@ -52,16 +52,17 @@
     var enabledInOrder = Charts.Where(c => Enabled.Contains(c.Identifier)).ToList();
     @foreach (var chart in Charts)
     {
-        @* A chart Ona cannot draw (vector, style, S-57, WMS, ...) stays
+        @* A chart Ona cannot draw (server vector, style, S-57, WMS, ...) stays
            listed so the helm sees the server has it, but greyed with a
            format badge, the reason in plain text (touch screens show no
            tooltip) and a disabled, unticked checkbox: enabling it would
            draw nothing. Unticked even when the persisted quick-bar set
            names it, since it gets no chip there either. *@
         var kind = chart.RenderKind;
-        bool renderable = kind == ChartRenderKind.RasterXyz;
+        bool renderable = chart.IsRenderable;
         string? badge = ChartRenderKindText.Badge(chart, kind);
-        string? refusal = ChartRenderKindText.Refusal(kind);
+        string? refusal = ChartRenderKindText.Refusal(chart);
+        string? missing = refusal is null ? ChartRenderKindText.MissingTiles(chart) : null;
         bool inQuickBar = renderable && QuickBarCharts.Contains(chart.Identifier);
         bool rendering = Enabled.Contains(chart.Identifier);
         int listIdx = rendering ? enabledInOrder.FindIndex(c => c.Identifier == chart.Identifier) : -1;
@@ -88,6 +89,10 @@
                 @if (refusal is not null)
                 {
                     <div class="chart-desc chart-refusal">@refusal</div>
+                }
+                @if (missing is not null)
+                {
+                    <div class="chart-desc chart-refusal">@missing</div>
                 }
                 @if (chart.Description is not null)
                 {

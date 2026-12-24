@@ -2682,4 +2682,65 @@ public class ChartLayerControllerTests
 
         await Assert.That(js.AddAttempts).IsEqualTo(1);
     }
+
+    // --- The vector base map ---
+
+    private static SignalkChart VectorBase(string? url = "https://tiles.example/{z}/{x}/{y}.pbf") =>
+        BuiltInCharts.VectorBase(url);
+
+    [Test]
+    public async Task The_Vector_Base_Map_Starts_Below_Every_Chart()
+    {
+        // Its land areas would hide a nautical chart drawn already.
+        var saved = new ChartFakeSettings(enabled: ["osm", "sk-a"], quickBar: ["osm", "sk-a"], order: ["osm", "sk-a"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(), Chart("sk-a"), Chart("sk-b")]);
+
+        await ctrl.EnableAsync([Chart("sk-b"), VectorBase()]);
+
+        await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo("osm-vector,osm,sk-a,sk-b");
+        await Assert.That(js.Added).Contains("osm-vector");
+        await Assert.That(errors).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Vector_Base_Map_Without_An_Address_Is_Kept_And_Drawn_Once_It_Has_One()
+    {
+        // First start at sea: no internet and no saved address.
+        const string Waiting = "waiting for the internet; it appears once there is a connection";
+        var (ctrl, js, settings, _, errors) = New();
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(null)]);
+
+        await ctrl.ToggleQuickBarAsync(VectorBase(null), true);
+
+        await Assert.That(_infos).IsEquivalentTo([("OpenStreetMap vector", Waiting)]);
+        await Assert.That(errors).IsEmpty();
+        await Assert.That(js.Added).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).Contains("osm-vector");
+        await Assert.That(ctrl.SavedNotDrawn).IsEquivalentTo(
+            [new ChartLayerController.SavedChart("osm-vector", "OpenStreetMap vector", Waiting)]);
+
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase()]);
+
+        await Assert.That(js.Added).IsEquivalentTo(["osm-vector"]);
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Vector_Base_Map_Switched_Off_In_Settings_Keeps_Its_Choice_Quietly()
+    {
+        var saved = new ChartFakeSettings(enabled: ["osm-vector"], quickBar: ["osm-vector"], order: ["osm-vector"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+
+        await ctrl.RestoreAsync(BuiltInCharts.All);
+
+        await Assert.That(js.Added).IsEmpty();
+        await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
+        await Assert.That(errors.Concat(_infos)).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm-vector"]);
+    }
+
+    [Test]
+    public async Task The_Vector_Base_Map_Is_Not_Switched_On_For_The_Helm() =>
+        await Assert.That(ChartLayerController.IsSeedDefault(VectorBase())).IsFalse();
 }

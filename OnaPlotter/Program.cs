@@ -71,6 +71,8 @@ builder.Services.AddSingleton<IMarinePoiSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
 builder.Services.AddSingleton<IServerSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
+builder.Services.AddSingleton<IVectorBaseSettings>(
+    sp => sp.GetRequiredService<IAppSettings>());
 // In-progress route-edit snapshots survive a page reload via
 // localStorage. The store is consulted on app start so a save that
 // failed mid-edit (no network, not logged in, accidental refresh)
@@ -156,6 +158,15 @@ builder.Services.AddSingleton<AutoAdvanceService>();
 // SignalK REST API clients (one per concern).
 builder.Services.AddSingleton<ISignalKBaseUrl, SignalKBaseUrl>();
 builder.Services.AddSingleton<IChartApi, ChartApi>();
+// The vector base map's tile address. An HttpClient of its own: the shared
+// one would send the boat's Signal K login to openfreemap.org.
+builder.Services.AddSingleton(sp => new OnaPlotter.Services.Map.OpenFreeMapSource(
+    new HttpClient { Timeout = TimeSpan.FromSeconds(8) },
+    sp.GetRequiredService<IVectorBaseSettings>(),
+    sp.GetRequiredService<ISignalkClient>(),
+    sp.GetRequiredService<ILogger<OnaPlotter.Services.Map.OpenFreeMapSource>>(),
+    sp.GetRequiredService<TimeProvider>()));
+builder.Services.AddSingleton<OnaPlotter.Services.Map.VectorBaseMap>();
 builder.Services.AddSingleton<IRouteApi, RouteApi>();
 builder.Services.AddSingleton<IWaypointApi, WaypointApi>();
 builder.Services.AddSingleton<INoteApi, NoteApi>();

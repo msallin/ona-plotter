@@ -330,9 +330,9 @@
                            Ona cannot draw is listed greyed with its format
                            badge and cannot be ticked. *@
                         var kind = chart.RenderKind;
-                        bool renderable = kind == OnaPlotter.Models.ChartRenderKind.RasterXyz;
+                        bool renderable = chart.IsRenderable;
                         string? badge = OnaPlotter.Models.ChartRenderKindText.Badge(chart, kind);
-                        string? refusal = OnaPlotter.Models.ChartRenderKindText.Refusal(kind);
+                        string? refusal = OnaPlotter.Models.ChartRenderKindText.Refusal(chart);
                         <label class="@(renderable ? "d-flex align-items-center gap-2 history-charts-item" : "d-flex align-items-center gap-2 history-charts-item chart-item-unsupported")"
                                title="@refusal">
                             <input type="checkbox"
@@ -616,7 +616,8 @@
             // empty list - the Charts button just doesn't render.
             try
             {
-                availableCharts = await ChartApi.GetAllAsync();
+                // The vector base map is drawn on the chart page only.
+                availableCharts = [.. (await ChartApi.GetAllAsync()).Where(c => !c.HasVectorStyle)];
             }
             catch (HttpRequestException) { availableCharts = []; }
 

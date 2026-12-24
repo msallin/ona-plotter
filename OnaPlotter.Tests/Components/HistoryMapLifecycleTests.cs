@@ -208,6 +208,23 @@ public class HistoryMapLifecycleTests
     }
 
     [Test]
+    public async Task The_Vector_Base_Map_Is_Not_Offered()
+    {
+        // History draws raster tiles only.
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new OneTripApi(),
+            new FakeChartApi([.. OnaPlotter.Utilities.BuiltInCharts.All,
+                OnaPlotter.Utilities.BuiltInCharts.VectorBase("https://tiles.example/{z}/{x}/{y}.pbf")]));
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Contains("Charts (")));
+
+        await cut.FindAll("button").Single(b => b.TextContent.Contains("Charts (")).ClickAsync(new());
+
+        await Assert.That(cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim()))
+            .IsEquivalentTo(["OpenStreetMap", "OpenSeaMap"]);
+    }
+
+    [Test]
     public async Task The_Open_Trip_Keeps_Its_Points_Through_A_Render_And_Follows_A_New_Load()
     {
         var gl = new FakeGlBridge();

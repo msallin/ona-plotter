@@ -48,6 +48,16 @@ public class ChartCatalogTests
             return answer;
         }
 
+        public IReadOnlyList<SignalkChart> BuiltIns { get; private set; } = BuiltInCharts.All;
+        public event Action? BuiltInsChanged;
+        public bool HasBuiltInsListeners => BuiltInsChanged is not null;
+
+        public void ChangeBuiltIns(IReadOnlyList<SignalkChart> builtIns)
+        {
+            BuiltIns = builtIns;
+            BuiltInsChanged?.Invoke();
+        }
+
         public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
         {
             Task<List<SignalkChart>> answer;
@@ -605,4 +615,45 @@ public class ChartCatalogTests
 
         await Assert.That(rig.Api.Calls).IsEqualTo(1);
     }
+
+    // --- Built-ins changing ---
+
+    [Test]
+    public async Task Changed_Built_Ins_Are_Taken_Without_A_Fetch()
+    {
+        // The vector base map's address comes while the chart page is open.
+        var rig = New(connected: true, enabled: ["sk-a"]);
+        rig.Api.Answer(WithServer("sk-a"));
+        await rig.Catalog.StartAsync();
+        await Assert.That(rig.Changes.Count).IsEqualTo(1);
+
+        rig.Api.ChangeBuiltIns([.. BuiltInCharts.All, BuiltInCharts.VectorBase(null)]);
+
+        await Assert.That(string.Join(",", Ids(rig.Catalog.Charts))).IsEqualTo("osm,openseamap,osm-vector,sk-a");
+        await Assert.That(rig.Changes.Count).IsEqualTo(2);
+        await Assert.That(rig.Api.Calls).IsEqualTo(1);
+        rig.Catalog.Dispose();
+        await Assert.That(rig.Api.HasBuiltInsListeners).IsFalse();
+    }
+
+    [Test]
+    public async Task Built_Ins_Changing_Before_The_First_List_Wait_For_It()
+    {
+        var rig = New(connected: true);
+        var answer = rig.Api.Hold();
+        var start = rig.Catalog.StartAsync();
+
+        rig.Api.ChangeBuiltIns([.. BuiltInCharts.All, BuiltInCharts.VectorBase(null)]);
+        await Assert.That(rig.Catalog.Charts).IsEmpty();
+        await Assert.That(start.IsCompleted).IsFalse();
+
+        answer.SetResult(WithServer("sk-bahamas"));
+        await start;
+        rig.Catalog.Dispose();
+    }
+
+    [Test]
+    public async Task A_Saved_Vector_Base_Map_That_Is_Switched_Off_Is_Not_Asked_For() =>
+        await Assert.That(ChartCatalog.NeedsRefetch(true, BuiltIns(), new HashSet<string> { "osm-vector" }, new HashSet<string>()))
+            .IsFalse();
 }
