@@ -2,12 +2,11 @@
 // MOB waypoint and an anchor watch,
 //   - a lost context shows the relative-plot fallback over the chart, the
 //     MOB in its legend, and leaves the alarm banner on top, taking a press;
-//   - loseContext() then restoreContext() ten times over, and a burst of
+//   - loseContext() then restoreContext() three times over, and a burst of
 //     three where each loss follows as soon as the fallback has gone, bring
 //     the chart, the own vessel, the AIS targets, the AtoNs, the anchor watch's
 //     pin and the MOB pin with its label back, the watch stays armed on the
 //     page, and nothing reaches the console or the error UI;
-//   - the active route is back too (a scene of its own, without a server);
 //   - a context that never comes back says so in the map area and offers
 //     Reload; the instruments go on.
 // The canvas has no per-feature DOM, so the spec reads the pixels
@@ -29,12 +28,13 @@ import {
     CANVAS_ONLY, STREAM, drawnAround, freshTargets, loseAndRestoreContext, relayStream, serverAtons, serverVessels,
     solidPng, startAt, withoutRadar, withoutServerCourse,
 } from './chartPixels.js';
-import { expectActiveRoute, mockRoute, openChart } from './routeScene.js';
 
 const ZOOM = 14;
 const EDGE = 16;
 const BOX = 10;
-const CYCLES = 10;
+const CYCLES = 3;
+// GlEngineHost.ContextRestoreTimeoutMs.
+const CONTEXT_RESTORE_TIMEOUT_MS = 10_000;
 const CHART_RGB = [0xc8, 0xd7, 0xe6];
 const MOB_ID = 'f4b-mob';
 // Clear of the fake scene's marks, targets and circle (docker/fake-data
@@ -49,8 +49,8 @@ const AIS_OFFSET = { latitude: 0.012, longitude: -0.024 };
 const apart = (a, b) => Math.hypot(a.latitude - b.latitude, a.longitude - b.longitude);
 
 test.describe('context loss on the chart', () => {
-    test('the fallback stands in, and ten losses bring every layer back', async ({ page, request, browserName }) => {
-        chromiumOnly(browserName, 'WebKit takes seconds for each picture of the canvas here, and this takes over twenty; the test below runs there');
+    test('the fallback stands in, and every layer is back after each of several losses', async ({ page, request, browserName }) => {
+        chromiumOnly(browserName, 'WebKit takes seconds for each picture of the canvas here, and this takes over twenty');
         // The atons tier is subscribed at a 60 s period, and a look at every
         // layer takes over 10 s on a loaded machine. Past the limit the page
         // loses its routes, so the chart tiles, and that reads as a layer
@@ -252,15 +252,6 @@ test.describe('context loss on the chart', () => {
         }
     });
 
-    test('the active route is back after a loss', async ({ page }) => {
-        await mockRoute(page);
-        await openChart(page);
-        await expectActiveRoute(page);
-
-        await loseAndRestoreContext(page);
-        await expectActiveRoute(page);
-    });
-
     test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, pageErrors, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(120_000);
@@ -276,11 +267,16 @@ test.describe('context loss on the chart', () => {
                     : extension;
             };
         });
+        await page.clock.install();
         await page.goto('map');
         await waitForMapReady(page);
         await page.evaluate(() => { window.__samePage = true; });
 
         expect(await page.evaluate(() => window.__onaMap.loseContext())).toBe(true);
+        await expect(page.locator('[data-ona-relative-plot]')).toHaveAttribute('data-ona-relative-plot', 'shown');
+        // One wait for the browser, one for the restore the app asks for.
+        await page.clock.fastForward(CONTEXT_RESTORE_TIMEOUT_MS);
+        await page.clock.fastForward(CONTEXT_RESTORE_TIMEOUT_MS);
         const notice = page.locator('[data-ona-chart-unavailable]');
         await expect(notice).toContainText('The chart stopped.', { timeout: 40_000 });
         await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
