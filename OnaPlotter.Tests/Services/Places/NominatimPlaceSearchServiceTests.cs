@@ -210,35 +210,22 @@ public class NominatimPlaceSearchServiceTests
     }
 
     [Test]
-    public async Task SearchAsync_Returns_Empty_On_Non_2xx()
+    [Arguments("status")]
+    [Arguments("network")]
+    [Arguments("malformed")]
+    public async Task SearchAsync_AFailedRequest_ReturnsEmpty(string failure)
     {
-        var handler = new RecordingHandler("[]") { Status = HttpStatusCode.TooManyRequests };
-        var http = new HttpClient(handler);
-        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance);
+        HttpMessageHandler handler = failure switch
+        {
+            "status" => new RecordingHandler("[]") { Status = HttpStatusCode.TooManyRequests },
+            "network" => new ThrowingHandler(),
+            _ => new RecordingHandler("{not-json"),
+        };
+        var svc = new NominatimPlaceSearchService(
+            new HttpClient(handler), NullLogger<NominatimPlaceSearchService>.Instance);
 
         var r = await svc.SearchAsync("Berlin");
-        await Assert.That(r.Count).IsEqualTo(0);
-    }
 
-    [Test]
-    public async Task SearchAsync_Returns_Empty_On_Network_Failure()
-    {
-        var handler = new ThrowingHandler();
-        var http = new HttpClient(handler);
-        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance);
-
-        var r = await svc.SearchAsync("Berlin");
-        await Assert.That(r.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SearchAsync_Returns_Empty_On_Malformed_Json()
-    {
-        var handler = new RecordingHandler("{not-json");
-        var http = new HttpClient(handler);
-        var svc = new NominatimPlaceSearchService(http, NullLogger<NominatimPlaceSearchService>.Instance);
-
-        var r = await svc.SearchAsync("Berlin");
         await Assert.That(r.Count).IsEqualTo(0);
     }
 

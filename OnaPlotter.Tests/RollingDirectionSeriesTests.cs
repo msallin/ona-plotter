@@ -106,34 +106,22 @@ public class RollingDirectionSeriesTests
     }
 
     [Test]
-    public async Task ShiftRate_SteadyVeer_PositiveSlope()
+    [Arguments(1)] // veering
+    [Arguments(-1)] // backing: 0, 359, 358 degrees and so on, unwrapped
+    public async Task ShiftRate_FollowsASteadyShift(int degPerMin)
     {
-        // TWD veering 1 deg per minute over 5 minutes.
         var clock = NewClock();
         var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), clock);
         for (int i = 0; i <= 5; i++)
         {
-            s.Add(i * Pi / 180);   // 0°, 1°, 2°, 3°, 4°, 5°
+            s.Add(degPerMin * i * Pi / 180);
             clock.Advance(TimeSpan.FromMinutes(1));
         }
-        var rate = s.ShiftRateDegPerMin(TimeSpan.FromMinutes(10), warmupRatio: 0);
-        await Assert.That(rate).IsNotNull();
-        await Assert.That(Math.Abs(rate!.Value - 1.0)).IsLessThan(0.1);
-    }
 
-    [Test]
-    public async Task ShiftRate_SteadyBack_NegativeSlope()
-    {
-        var clock = NewClock();
-        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(10), clock);
-        for (int i = 0; i <= 5; i++)
-        {
-            s.Add(-i * Pi / 180);   // 0°, -1° (=359°), ... but the unwrap should produce a steady -1 slope
-            clock.Advance(TimeSpan.FromMinutes(1));
-        }
         var rate = s.ShiftRateDegPerMin(TimeSpan.FromMinutes(10), warmupRatio: 0);
+
         await Assert.That(rate).IsNotNull();
-        await Assert.That(Math.Abs(rate!.Value + 1.0)).IsLessThan(0.1);
+        await Assert.That(Math.Abs(rate!.Value - degPerMin)).IsLessThan(0.1);
     }
 
     [Test]

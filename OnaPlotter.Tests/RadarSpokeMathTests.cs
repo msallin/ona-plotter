@@ -12,25 +12,17 @@ public class RadarSpokeMathTests
 {
     [Test]
     [Arguments(0.0, 4096, 0)]
-    [Arguments(Math.PI / 2, 4096, 1024)]                // east -> 1024 of 4096
-    [Arguments(Math.PI, 4096, 2048)]                    // south
-    [Arguments(3 * Math.PI / 2, 4096, 3072)]            // west
-    public async Task HeadingToSpokeOffset_CardinalCases(
-        double headingRad, int spokes, int expected)
-    {
-        await Assert.That(RadarSpokeMath.HeadingToSpokeOffset(headingRad, spokes))
-            .IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments(-Math.PI / 2, 4096, 3072)]                   // west of north, wrapped
-    [Arguments(2 * Math.PI, 4096, 0)]                       // a full turn
+    [Arguments(Math.PI / 2, 4096, 1024)] // east
+    [Arguments(Math.PI, 4096, 2048)] // south
+    [Arguments(3 * Math.PI / 2, 4096, 3072)] // west
+    [Arguments(-Math.PI / 2, 4096, 3072)] // west of north, wrapped
+    [Arguments(2 * Math.PI, 4096, 0)] // a full turn
     [Arguments(-2 * Math.PI, 4096, 0)]
-    [Arguments(1e12, 2048, 1834)]                           // an unwrapped feed's heading: no int overflow
+    [Arguments(1e12, 2048, 1834)] // an unwrapped feed's heading: no int overflow
     [Arguments(-1e12, 2048, 214)]
     [Arguments(double.NaN, 2048, 0)]
     [Arguments(double.PositiveInfinity, 2048, 0)]
-    public async Task HeadingToSpokeOffset_WrapsIntoTheRevolution(double headingRad, int spokes, int expected)
+    public async Task HeadingToSpokeOffset_IsASpokeOfTheRevolution(double headingRad, int spokes, int expected)
     {
         await Assert.That(RadarSpokeMath.HeadingToSpokeOffset(headingRad, spokes)).IsEqualTo(expected);
     }

@@ -24,10 +24,14 @@ public class RoutePointMetaMergeTests
         meta is null ? "null" : string.Join("|", meta.Select(m => m is null ? "-" : $"{m.Name}/{m.Description}"));
 
     [Test]
-    public async Task Apply_UnchangedRoute_IsIdentity()
+    [Arguments(new[] { 0, 1, 2 })] // an unchanged route
+    [Arguments(null)]
+    [Arguments(new[] { 0, 1 })] // origins of another step: do not index past the end
+    public async Task Apply_WhenTheCountsAgree_KeepsMetaByIndex(int[]? origins)
     {
-        var result = RoutePointMetaMerge.Apply(Source, [0, 1, 2], 3);
+        var result = RoutePointMetaMerge.Apply(Source, origins, 3);
         await Assert.That(Show(result)).IsEqualTo(Show(Source));
+        await Assert.That(result).IsNotSameReferenceAs(Source);
     }
 
     [Test]
@@ -60,33 +64,10 @@ public class RoutePointMetaMergeTests
     }
 
     [Test]
-    public async Task Apply_NullOrigins_SameCount_KeepsMeta()
-    {
-        var result = RoutePointMetaMerge.Apply(Source, null, 3);
-        await Assert.That(Show(result)).IsEqualTo(Show(Source));
-        await Assert.That(result).IsNotSameReferenceAs(Source);
-    }
-
-    [Test]
-    public async Task Apply_NullOrigins_DifferentCount_DropsMeta()
-    {
-        await Assert.That(RoutePointMetaMerge.Apply(Source, null, 4)).IsNull();
-    }
-
-    [Test]
-    public async Task Apply_OriginsOfAnotherStep_SameCountAsSource_KeepsByIndex()
-    {
-        // Origins length disagrees with the point count: fall back to
-        // the count check rather than index past the end.
-        var result = RoutePointMetaMerge.Apply(Source, [0, 1], 3);
-        await Assert.That(Show(result)).IsEqualTo(Show(Source));
-    }
-
-    [Test]
-    public async Task Apply_OriginsShorterThanCount_DifferentSourceCount_DropsMeta()
-    {
-        await Assert.That(RoutePointMetaMerge.Apply(Source, [0], 2)).IsNull();
-    }
+    [Arguments(null, 4)]
+    [Arguments(new[] { 0 }, 2)]
+    public async Task Apply_WhenTheCountsDisagree_DropsMeta(int[]? origins, int pointCount) =>
+        await Assert.That(RoutePointMetaMerge.Apply(Source, origins, pointCount)).IsNull();
 
     [Test]
     public async Task Apply_OriginOutOfRange_ReadsAsNoMeta()

@@ -381,12 +381,10 @@ public class TrackSegmenterTests
     }
 
     [Test]
-    public async Task MovingThenStationaryAtTail_DebouncedFlip_SplitsIntoTwo()
+    [Arguments(4, true)] // past the 3 min debounce
+    [Arguments(2, false)] // absorbed into the moving run
+    public async Task StationaryAtTheTail_SplitsOnlyPastTheDebounce(int minutesAtAnchor, bool splits)
     {
-        // 30 min sailing, then 4 min at anchor at the end of the
-        // window. The trailing 4 min crosses the 3-min DebounceWindow
-        // so the segmenter must commit the flip and emit two
-        // segments.
         var pts = new List<TrackPoint>();
         double lat = 47.4;
         for (int i = 0; i < 30; i++)
@@ -394,36 +392,12 @@ public class TrackSegmenterTests
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 3.0));
             lat += 0.00161;
         }
-        for (int i = 30; i < 34; i++)
+        for (int i = 30; i < 30 + minutesAtAnchor; i++)
             pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 0.1));
 
         var segs = TrackSegmenter.Segment(pts);
 
-        await Assert.That(segs.Length).IsEqualTo(2);
-        await Assert.That(segs[0].IsStationary).IsFalse();
-        await Assert.That(segs[1].IsStationary).IsTrue();
-    }
-
-    [Test]
-    public async Task MovingThenStationaryAtTail_BelowDebounce_StaysOne()
-    {
-        // 30 min sailing, then 2 min at anchor. The trailing 2 min
-        // doesn't cross the 3-min debounce window so the segmenter
-        // absorbs it back into the moving run.
-        var pts = new List<TrackPoint>();
-        double lat = 47.4;
-        for (int i = 0; i < 30; i++)
-        {
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 3.0));
-            lat += 0.00161;
-        }
-        for (int i = 30; i < 32; i++)
-            pts.Add(Pt(T0, TimeSpan.FromMinutes(i), lat, 8.5, sog: 0.1));
-
-        var segs = TrackSegmenter.Segment(pts);
-
-        await Assert.That(segs.Length).IsEqualTo(1);
-        await Assert.That(segs[0].IsStationary).IsFalse();
+        await Assert.That(segs.Select(s => s.IsStationary).SequenceEqual(splits ? [false, true] : [false])).IsTrue();
     }
 
     [Test]

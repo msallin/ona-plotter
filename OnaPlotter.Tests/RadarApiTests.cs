@@ -213,14 +213,18 @@ public class RadarApiTests
     }
 
     [Test]
-    [Arguments(HttpStatusCode.InternalServerError)]
-    [Arguments(HttpStatusCode.BadGateway)]
-    [Arguments(HttpStatusCode.Unauthorized)]
-    public async Task ListHttpError_ReturnsNull(HttpStatusCode status)
+    [Arguments("{}", HttpStatusCode.InternalServerError)]
+    [Arguments("{}", HttpStatusCode.BadGateway)]
+    [Arguments("{}", HttpStatusCode.Unauthorized)]
+    // A proxy or a provider in the middle of a restart answers 200 without a list.
+    [Arguments("null", HttpStatusCode.OK)]
+    [Arguments("\"radars\"", HttpStatusCode.OK)]
+    [Arguments("42", HttpStatusCode.OK)]
+    public async Task AFailedListRead_ReturnsNull(string body, HttpStatusCode status)
     {
-        // A server hiccup on flaky wifi is a failed read: the manager
-        // keeps the radars and overlays it has instead of emptying them.
-        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json("{}", status) });
+        // Null, not an empty list: the manager keeps the radars and overlays
+        // it has instead of closing them.
+        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json(body, status) });
 
         await Assert.That(await api.GetAllAsync()).IsNull();
         await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
@@ -234,21 +238,6 @@ public class RadarApiTests
 
         await Assert.That(await down.GetAllAsync()).IsNull();
         await Assert.That(await malformed.GetAllAsync()).IsNull();
-    }
-
-    [Test]
-    [Arguments("null")]
-    [Arguments("\"radars\"")]
-    [Arguments("42")]
-    public async Task ListBodyThatIsNoListOrMap_ReturnsNull(string body)
-    {
-        // A proxy or a provider mid-restart answering 200 with a bare
-        // JSON null is a failed read: an empty list would let two such
-        // answers prune every radar and close their overlays.
-        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json(body) });
-
-        await Assert.That(await api.GetAllAsync()).IsNull();
-        await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
     }
 
     [Test]

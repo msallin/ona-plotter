@@ -44,21 +44,14 @@ public class SignalkDraftSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_404_LeavesDraftUntouched()
+    [Arguments(HttpStatusCode.NotFound, "")] // no design data on the server
+    [Arguments(HttpStatusCode.OK, "[1,2,3]")] // not an object
+    public async Task SeedAsync_NothingUsable_LeavesDraftUntouched(HttpStatusCode status, string body)
     {
-        // No design data on server - silent no-op at Debug level.
-        var (seeder, data, _) = Build(HttpStatusCode.NotFound, "");
-        await seeder.SeedAsync(CancellationToken.None);
-        await Assert.That(data.DraftFromSignalK).IsNull();
-    }
+        var (seeder, data, _) = Build(status, body);
 
-    [Test]
-    public async Task SeedAsync_NonObjectBody_LeavesDraftUntouched()
-    {
-        // Defensive: a server returning an array or a bare number
-        // shouldn't crash; the seeder bails on non-object.
-        var (seeder, data, _) = Build(HttpStatusCode.OK, "[1,2,3]");
         await seeder.SeedAsync(CancellationToken.None);
+
         await Assert.That(data.DraftFromSignalK).IsNull();
     }
 

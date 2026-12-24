@@ -29,27 +29,17 @@ public class MapWelcomeQueryTests
     [Arguments("https://boat.local/map?welcome=true")]
     [Arguments("https://boat.local/map?welcome=yes")]
     [Arguments("https://boat.local/map?welcome=")]
-    // A Contains("welcome=1") would match all of these and open the card on a
-    // URL the helm never asked for.
     [Arguments("https://boat.local/map?other=welcome=1")]
     [Arguments("https://boat.local/map?id=welcome=1abc")]
     [Arguments("https://boat.local/map?notwelcome=1")]
     [Arguments("https://boat.local/map?welcomes=1")]
-    public async Task ShouldForceShow_OnlyForWelcomeEqualsOne(string uri)
-    {
-        await Assert.That(Map.ShouldForceShowFromUri(uri)).IsFalse();
-    }
-
-    [Test]
+    // No usable address: must not crash the page while it starts.
     [Arguments(null)]
     [Arguments("")]
     [Arguments("not-a-uri")]
     [Arguments("://broken")]
-    public async Task ShouldForceShow_MalformedOrEmpty_ReturnsFalse(string? uri)
+    public async Task ShouldForceShow_OnlyForWelcomeEqualsOne(string? uri)
     {
-        // Defensive: a malformed Nav.Uri must not crash OnInitialized;
-        // the helper returns false and the welcome card stays gated
-        // on the normal dismissed-flag path.
         await Assert.That(Map.ShouldForceShowFromUri(uri)).IsFalse();
     }
 

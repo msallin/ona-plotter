@@ -468,40 +468,22 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    [Arguments(null, 1)]    // null -> default 1
-    [Arguments(0, 1)]       // zero -> default
-    [Arguments(-5, 1)]      // negative -> default (the load-bearing case)
-    [Arguments(2, 2)]       // positive -> pass through
-    public async Task Toggle_On_MinZoom_NegativeOrNull_ClampedToOne(int? input, int expected)
-    {
-        // A hostile or buggy chart provider sending negative MinZoom
-        // would otherwise reach the JS layer where the `|| 1` falsy
-        // idiom doesn't catch negatives - the layer's calibrator
-        // floor (`native <= minZ + 1`) would misfire.
-        var (ctrl, js, _, _, _) = New();
-        var chart = Chart("c1");
-        chart.MinZoom = input;
-
-        await ctrl.ToggleAsync(chart, true);
-
-        await Assert.That(js.MinZoomCalls[0]).IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments(null, 18)]   // null -> default 18
-    [Arguments(0, 18)]      // zero -> default
-    [Arguments(-1, 18)]     // negative -> default (the load-bearing case)
-    [Arguments(15, 15)]     // positive -> pass through
-    [Arguments(22, 22)]     // upper-edge -> pass through (Leaflet caps via map maxZoom anyway)
-    public async Task Toggle_On_MaxZoom_NegativeOrNull_ClampedToEighteen(int? input, int expected)
+    [Arguments(null, null, 1, 18)]
+    [Arguments(0, 0, 1, 18)]
+    [Arguments(-5, -1, 1, 18)] // the case that the `|| 1` of the JS side lets through
+    [Arguments(2, 15, 2, 15)]
+    [Arguments(2, 22, 2, 22)] // the map caps it anyway
+    public async Task Toggle_On_ZoomsThatAreNone_GetTheDefaults(int? min, int? max, int expectedMin, int expectedMax)
     {
         var (ctrl, js, _, _, _) = New();
         var chart = Chart("c1");
-        chart.MaxZoom = input;
+        chart.MinZoom = min;
+        chart.MaxZoom = max;
 
         await ctrl.ToggleAsync(chart, true);
 
-        await Assert.That(js.MaxZoomCalls[0]).IsEqualTo(expected);
+        await Assert.That(js.MinZoomCalls[0]).IsEqualTo(expectedMin);
+        await Assert.That(js.MaxZoomCalls[0]).IsEqualTo(expectedMax);
     }
 
     [Test]
@@ -1086,24 +1068,15 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Chip_On_For_A_Mid_Order_Chart_Pushes_The_Saved_Order()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Turning_On_A_Mid_Order_Chart_Pushes_The_Saved_Order(bool quickBar)
     {
         // JS stacks the new layer on top; the push puts b back under c.
         var (ctrl, js) = await MidOrderRig();
 
-        await ctrl.ToggleAsync(Chart("sk-b"), true);
-
-        await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
-        await Assert.That(js.OrderPushes[0]).IsEquivalentTo(
-            ["sk-a", "sk-b", "sk-c"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Quick_Bar_Tick_For_A_Mid_Order_Chart_Pushes_The_Saved_Order()
-    {
-        var (ctrl, js) = await MidOrderRig();
-
-        await ctrl.ToggleQuickBarAsync(Chart("sk-b"), true);
+        if (quickBar) await ctrl.ToggleQuickBarAsync(Chart("sk-b"), true);
+        else await ctrl.ToggleAsync(Chart("sk-b"), true);
 
         await Assert.That(js.OrderPushes.Count).IsEqualTo(1);
         await Assert.That(js.OrderPushes[0]).IsEquivalentTo(

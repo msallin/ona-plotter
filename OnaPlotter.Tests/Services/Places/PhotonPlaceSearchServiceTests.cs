@@ -138,60 +138,25 @@ public class PhotonPlaceSearchServiceTests
     }
 
     [Test]
-    public async Task SearchAsync_Skips_LatLon_When_Position_Null()
+    public async Task SearchAsync_WithoutAUsablePosition_SkipsLatLon()
     {
-        // Before the first SK position fix lands the thunk returns
-        // null - skip the bias params (Photon uses global ranking).
-        var handler = new RecordingHandler();
-        var http = new HttpClient(handler);
-        var svc = new PhotonPlaceSearchService(
-            http,
-            NullLogger<PhotonPlaceSearchService>.Instance,
-            selfPosition: () => null);
+        // No provider, no position fix yet, or not a number: Photon then ranks
+        // globally, and the URL stays valid.
+        Func<(double Lat, double Lon)?>?[] providers = [null, () => null, () => (double.NaN, 13.0582)];
+        foreach (var selfPosition in providers)
+        {
+            var handler = new RecordingHandler();
+            var svc = new PhotonPlaceSearchService(
+                new HttpClient(handler),
+                NullLogger<PhotonPlaceSearchService>.Instance,
+                selfPosition: selfPosition);
 
-        await svc.SearchAsync("marina");
+            await svc.SearchAsync("marina");
 
-        var url = handler.LastRequest!.RequestUri!.AbsoluteUri;
-        await Assert.That(url.Contains("lat=")).IsFalse();
-        await Assert.That(url.Contains("lon=")).IsFalse();
-    }
-
-    [Test]
-    public async Task SearchAsync_Skips_LatLon_When_Position_Provider_Null()
-    {
-        // No provider injected at all (e.g., from a test rig that
-        // doesn't care about geo bias) - still works, just without
-        // the lat/lon params.
-        var handler = new RecordingHandler();
-        var http = new HttpClient(handler);
-        var svc = new PhotonPlaceSearchService(
-            http,
-            NullLogger<PhotonPlaceSearchService>.Instance,
-            selfPosition: null);
-
-        await svc.SearchAsync("marina");
-
-        var url = handler.LastRequest!.RequestUri!.AbsoluteUri;
-        await Assert.That(url.Contains("lat=")).IsFalse();
-    }
-
-    [Test]
-    public async Task SearchAsync_Skips_LatLon_When_Position_Not_Finite()
-    {
-        // Defensive: NaN / Infinity slipping through (shouldn't happen
-        // but the chart-resource path taught us not to trust upstream
-        // sanitisation). Skip the bias params so the URL stays valid.
-        var handler = new RecordingHandler();
-        var http = new HttpClient(handler);
-        var svc = new PhotonPlaceSearchService(
-            http,
-            NullLogger<PhotonPlaceSearchService>.Instance,
-            selfPosition: () => (double.NaN, 13.0582));
-
-        await svc.SearchAsync("marina");
-
-        var url = handler.LastRequest!.RequestUri!.AbsoluteUri;
-        await Assert.That(url.Contains("lat=")).IsFalse();
+            var url = handler.LastRequest!.RequestUri!.AbsoluteUri;
+            await Assert.That(url).DoesNotContain("lat=");
+            await Assert.That(url).DoesNotContain("lon=");
+        }
     }
 
     private sealed class ThrowingHandler : HttpMessageHandler

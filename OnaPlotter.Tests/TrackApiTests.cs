@@ -563,29 +563,18 @@ public class TrackApiTests
     }
 
     [Test]
-    public async Task RichFetch_TransportFailure_ReturnsNull()
+    [Arguments(true)]
+    [Arguments(false)] // the history provider answers 500
+    public async Task RichFetch_AFailedRequest_ReturnsNull(bool transport)
     {
-        // ResourceHttp catches HttpRequestException internally on the
-        // position-only GetServerTrackAsync path; the rich path has its own
-        // try/catch. Pin both the catch and the null return so a
-        // refactor that drops the wrapper goes red.
-        var http = ApiTestHelpers.MockClient(_ => throw new HttpRequestException("dns fail"));
+        // The History page then shows its empty state.
+        var http = ApiTestHelpers.MockClient(_ => transport
+            ? throw new HttpRequestException("dns fail")
+            : new HttpResponseMessage(HttpStatusCode.InternalServerError));
         var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
-        var pts = await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
-        await Assert.That(pts).IsNull();
-    }
 
-    [Test]
-    public async Task RichFetch_5xx_ReturnsNull()
-    {
-        // 5xx from the history provider plugin (e.g. signalk-parquet
-        // hitting a corrupt parquet file). History page falls back to
-        // the empty-state hint instead of trying to render undefined
-        // data.
-        var http = ApiTestHelpers.MockClient(_ =>
-            new HttpResponseMessage(HttpStatusCode.InternalServerError));
-        var api = new TrackApi(http, ApiTestHelpers.FixedBaseUrl(), TimeProvider.System, NullLogger<TrackApi>.Instance);
         var pts = await api.GetServerTrackPointsAsync(from: null, to: null, timespan: "1h");
+
         await Assert.That(pts).IsNull();
     }
 
