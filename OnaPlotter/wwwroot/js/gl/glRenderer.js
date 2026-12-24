@@ -13,8 +13,7 @@
 // nothing. A frame first uploads a few of the decoded tiles that wait
 // (glTiles.js), and asks for the next itself while more do. The wake
 // timer calls C#'s Wake(now), which decides whether anything is due; the
-// browser's `online` event calls NetworkOnline(now). The work per frame
-// is measured for the bench.
+// browser's `online` event calls NetworkOnline(now).
 //
 // Context loss. On webglcontextlost the default is prevented (so the
 // browser restores), the loop and the wake timer stop, every request is
@@ -55,10 +54,6 @@ import { cameraToHandle, cameraScreenPoint, CAM_LENGTH } from './glCamera.js';
 import { resolveColor as resolveCssVar } from '../cssColor.js';
 import { ATTR, ENGINE } from '../domHookKinds.js';
 import { installTestHandle, removeTestHandle } from '../mapTestHandle.js';
-import {
-    setFrameCostProvider, releaseFrameCostProvider, setTextureBytesProvider, releaseTextureBytesProvider,
-    setPendingTilesProvider, releasePendingTilesProvider,
-} from '../benchProviders.js';
 
 /** The DOM hook on the map container (README "DOM hooks"). */
 export const MAP_ATTR = ATTR.map;
@@ -161,13 +156,10 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     let rafId = 0;
     let wakeId = 0;
     let restoreId = 0;
-    let frameCostMs = NaN;
     let atlas = null;
     // The sprite atlas texture's { width, height, end } (rasterizeSprites).
     let sheet = null;
     let glyphs = null;
-    let glyphWidth = 0;
-    let glyphHeight = 0;
     let parent = null;
     let host = null;
     let input = null;
@@ -208,12 +200,10 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     const onFrame = (t) => {
         rafId = 0;
         if (lost) return;
-        const start = env.now();
         // Before the engine's frame, which then draws them. The next frame
         // takes the rest, also on a chart that is otherwise still.
         if (loader.uploadReady(t)) requestFrame();
         net.Frame(t);
-        frameCostMs = env.now() - start;
     };
     // Also while lost: C# keeps its context-restore deadline on it.
     const onWake = () => {
@@ -221,20 +211,10 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         net.Wake(env.now());
     };
     const onOnline = () => net.NetworkOnline(env.now());
-    const frameCost = () => frameCostMs;
-    // What the GPU holds: the tile pages (with their slack) and the atlases.
-    const textureBytes = () => pool.allocatedBytes + (sheet ? sheet.width * sheet.height * 4 : 0) + glyphWidth * glyphHeight * 4 + textures.bytes;
-    const pendingTiles = () => net.PendingTiles();
 
     function requestFrame() {
         if (rafId !== 0 || lost) return;
         rafId = env.raf(onFrame);
-    }
-
-    function forgetGlyphs() {
-        glyphs = null;
-        glyphWidth = 0;
-        glyphHeight = 0;
     }
 
     // A 2D texture for an atlas, bound on `unit`, linear and clamped.
@@ -286,14 +266,13 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         loader.reset();
         pool.reset();
         // The restore makes new stores (buildGpu), but until then these are
-        // what uploads, frees and the memory numbers act on: none may count
-        // or free an object of the context that is gone. The owners send
+        // what uploads and frees act on: none may free an object of the context that is gone. The owners send
         // their content again after the restore.
         textures.forgetAll();
         store.forgetAll();
         atlas = null;
         sheet = null;
-        forgetGlyphs();
+        glyphs = null;
         net.ContextLost(env.now());
         if (reiniting) {
             reiniting = false;
@@ -422,8 +401,6 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         },
         loseContext,
         restoreContext,
-        get depthBits() { return depthBits; },
-        get groupsPerClear() { return drawer.groupsPerClear; },
     };
 
     function ensureInts(length) {
@@ -435,7 +412,6 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         canvas,
         gl,
         get isLost() { return lost; },
-        get frameCostMs() { return frameCostMs; },
         get tiles() { return loader; },
         get pool() { return pool; },
         get textures() { return textures; },
@@ -471,9 +447,6 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             measure();
             host.setAttribute(MAP_ATTR, ENGINE.gl);
             installTestHandle(handle);
-            setFrameCostProvider(frameCost);
-            setTextureBytesProvider(textureBytes);
-            setPendingTilesProvider(pendingTiles);
         },
 
         unmount() {
@@ -490,9 +463,6 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             env.window.removeEventListener('online', onOnline);
             chrome?.destroy();
             removeTestHandle(handle);
-            releaseFrameCostProvider(frameCost);
-            releaseTextureBytesProvider(textureBytes);
-            releasePendingTilesProvider(pendingTiles);
             canvas.removeEventListener('webglcontextlost', onLost);
             canvas.removeEventListener('webglcontextrestored', onRestored);
             loader.destroy();
@@ -505,7 +475,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             }
             atlas = null;
             sheet = null;
-            forgetGlyphs();
+            glyphs = null;
             // Let the drawing buffer go also when the context is lost (no
             // extension call can reach a lost context); the canvas is
             // garbage once dropped.
@@ -638,12 +608,10 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             const placements = placementView.slice();
             if (reset) {
                 if (glyphs) gl.deleteTexture(glyphs);
-                forgetGlyphs();
+                glyphs = null;
                 if (!(width > 0 && height > 0)) return;
                 glyphs = createAtlasTexture(UNIT_GLYPHS);
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-                glyphWidth = width;
-                glyphHeight = height;
                 const canvas = rasterizeLabels(env.createCanvas, dpr, family, looks, texts, placements, count);
                 if (canvas) {
                     uploadCanvas(canvas, 0, 0);

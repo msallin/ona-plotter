@@ -6,8 +6,8 @@
 // the event timing. JS recognises nothing.
 //
 //   - touch-action: none on the canvas, setPointerCapture on every
-//     pointerdown (a capture the browser refuses, as for the bench's
-//     synthetic pointers, is no reason to drop the press);
+//     pointerdown (a capture the browser refuses, as for a
+//     test's synthetic pointers, is no reason to drop the press);
 //   - pointerdown also starts the animation frame loop at once;
 //   - lostpointercapture sends Cancel for its pointer; window blur, the
 //     page turning hidden and a press on an alarm banner cancel every
@@ -124,8 +124,8 @@ export function attachInput(canvas, sink, env) {
         try {
             canvas.setPointerCapture(e.pointerId);
         } catch {
-            // NotFoundError for a pointer the browser does not know (the
-            // bench's synthetic fingers): the press goes on uncaptured.
+            // NotFoundError for a pointer the browser does not know (a
+            // test's synthetic finger): the press goes on uncaptured.
         }
         if (e.pointerType === 'mouse') canvas.classList.add('ona-gl-dragging');
         readRect();

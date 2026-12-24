@@ -9,7 +9,7 @@ import { test, expect, EXPECTED_ENGINE } from './fixtures.js';
 import { CORS_HEADERS, collectErrors, openChartWithoutServer } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { MAP_ONLY, installPixelReader, solidPng } from './glPixels.js';
-import { encodePng, TILE_SIZE } from '../scripts/make-test-chart.mjs';
+import { encodePng, TILE_SIZE } from './gridChart.js';
 
 // Every layer shows this colour, so by day the chart is one flat colour.
 const DAY = [200, 204, 208];

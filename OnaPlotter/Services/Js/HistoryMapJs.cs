@@ -2,7 +2,6 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using OnaPlotter.Engine;
-using OnaPlotter.Services.Bench;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Js;
@@ -60,13 +59,11 @@ public sealed class HistoryMapJs : IHistoryMapJs
         _module = module ?? throw new ArgumentNullException(nameof(module));
         _js = new SafeJsModule(module);
         _logger = logger;
-        Bench = new LeafletBenchJs(_js);
     }
 
     public MapEngineKind Kind => MapEngineKind.Leaflet;
     public IMapEngineHealth Health => _health;
     public IMapTestApi TestApi => NoGpuContextTestApi.Instance;
-    public IBenchApi Bench { get; }
 
     /// <summary>OSM basemap plus the OpenSeaMap seamark overlay, taken
     /// from <see cref="BuiltInCharts"/> so the tile URLs and attributions

@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using OnaPlotter.Engine;
-using OnaPlotter.Services.Bench;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 
@@ -28,8 +27,6 @@ public sealed class LeafletMapEngineSession : IMapEngineSession
     private readonly MapOverlaysJs _overlays;
     private readonly MapResourceJs _resources;
     private readonly MapEditJs _edit;
-    // The bench scene's handle on the module, gated with the surfaces.
-    private readonly SafeJsModule _benchJs;
 
     /// <param name="controlsLogger">Category for the controls wrapper's
     /// handled-error log (the Map page's logger).</param>
@@ -47,8 +44,6 @@ public sealed class LeafletMapEngineSession : IMapEngineSession
         _overlays = new MapOverlaysJs(module);
         _resources = new MapResourceJs(module);
         _edit = new MapEditJs(module);
-        _benchJs = new SafeJsModule(module);
-        Bench = new LeafletBenchJs(_benchJs);
     }
 
     public MapEngineKind Kind => MapEngineKind.Leaflet;
@@ -62,9 +57,6 @@ public sealed class LeafletMapEngineSession : IMapEngineSession
     public IMapEditJs Edit => _edit;
     public IMapEngineHealth Health => _health;
     public IMapTestApi TestApi => NoGpuContextTestApi.Instance;
-    /// <summary>The bench scene on the chart page (<c>/map?bench=</c>), the
-    /// Leaflet rotation baseline: unlike the History map this one turns.</summary>
-    public IBenchApi? Bench { get; }
 
     /// <summary>Raw call: initMap mounts Leaflet and hooks the JS side
     /// into the page's callback reference, so no wrapper covers it. A
@@ -106,7 +98,6 @@ public sealed class LeafletMapEngineSession : IMapEngineSession
         _resources.MarkDisposed();
         _controls.MarkDisposed();
         _edit.MarkDisposed();
-        _benchJs.MarkDisposed();
     }
 
     /// <summary>Bare interop: the wrappers are already gated by

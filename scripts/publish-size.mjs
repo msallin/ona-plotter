@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 /**
- * Download size of a published bundle, for the bake-off's "publish size
- * delta vs master (brotli)" row: what a cold client fetches, counted as
- * the server sends it. Each file counts at the size of its `.br` sibling
+ * Download size of a published bundle: what a cold client fetches,
+ * counted as the server sends it. Each file counts at the size of its `.br` sibling
  * when precompress wrote one (scripts/precompress.mjs; deploy/index.js
  * serves those), else at its own size (images and fonts are already
  * compressed). The `.br` and `.gz` siblings themselves are not counted

@@ -22,7 +22,6 @@ using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Services.State;
 using OnaPlotter.Services.Weather;
-using OnaPlotter.Tests.Bench;
 using OnaPlotter.Tests.Engine;
 using OnaPlotter.Tests.Services.Resources;
 using MapPage = OnaPlotter.Components.Pages.Map;

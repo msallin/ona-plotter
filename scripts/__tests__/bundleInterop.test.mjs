@@ -1,8 +1,8 @@
 // A module that both the Release interop bundle and a separately loaded
 // module import runs as two copies in Release: one inlined in the bundle,
 // one at its own js/ URL. Such a module must hold no state of its own, or
-// the two copies drift apart (an engine registering into one copy, the
-// bench runner reading the other). This test builds the bundle's module
+// the two copies drift apart (one side writing into one copy, the
+// other reading the second). This test builds the bundle's module
 // graph with esbuild, the way scripts/bundle-interop.mjs does, and the
 // graph of every module C# imports on its own, and checks each module the
 // two share.
@@ -33,8 +33,8 @@ function appSources(dir = join(ROOT, 'OnaPlotter')) {
 
 /**
  * The js/ modules C# imports, from their string literals.
- * Input:  ModulePath = "./js/bench.js";   "import", "./js/platform/viewport.js"
- * Yields: "bench.js", "platform/viewport.js"
+ * Input:  ModulePath = "./js/historyMapLayer.js";   "import", "./js/platform/viewport.js"
+ * Yields: "historyMapLayer.js", "platform/viewport.js"
  */
 function moduleImportsInCSharp() {
     const found = new Set();
@@ -93,7 +93,7 @@ describe('stateDeclarations', () => {
             "const LIMIT = 50;",
             "export const MAP_ATTR = 'data-ona-map';",
             "export const FEATURE = Object.freeze({ a: 'a' });",
-            "export const providers = (globalThis.__onaBenchProviders ??= {",
+            "export const providers = (globalThis.__onaProviders ??= {",
             "function f() {",
             "    let local = 1;",
             "    const inner = new Map();",
@@ -102,15 +102,12 @@ describe('stateDeclarations', () => {
         assert.deepEqual(stateDeclarations(src), []);
     });
 
-    it('catches bench.js, the runner state that must load as one copy', () => {
-        assert.ok(stateDeclarations(readFileSync(join(JS, 'bench.js'), 'utf8')).length > 0);
-    });
 });
 
 describe('Release bundle and separately loaded modules', () => {
     it('share only modules without state of their own', async () => {
         const separate = moduleImportsInCSharp().filter(m => !ENTRIES.includes(m));
-        assert.ok(separate.includes('bench.js') && separate.includes('historyMapLayer.js'),
+        assert.ok(separate.includes('hudLayout.js') && separate.includes('historyMapLayer.js'),
             `C# module imports not found: ${separate.join(', ')}`);
         // Every Release bundle (the chart's and Engine A's) against them.
         const bundled = await graphOf(ENTRIES);

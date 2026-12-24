@@ -7,7 +7,6 @@ using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Bench;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
 
@@ -123,13 +122,9 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     /// <summary>Raised by the engine; the factory counts boots on it.</summary>
     public IMapEngineHealth Health => _life.Health;
 
-    /// <summary>The context-loss hooks for this map (bench, tests); each
+    /// <summary>The context-loss hooks for this map (tests); each
     /// completes when the engine has reported the loss or the restore.</summary>
     public IMapTestApi TestApi => _life.TestApi;
-
-    /// <summary>The bench scene; calls before <see cref="InitAsync"/> (or
-    /// after dispose) do nothing.</summary>
-    public IBenchApi Bench => _life.Bench;
 
     /// <summary>The engine, once <see cref="InitAsync"/> ran (tests).</summary>
     internal GlEngineHost? Host => _life.Host;
@@ -144,9 +139,8 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         // layer maxZoom.
         double maxZoom = 0;
         foreach (var b in baseLayers) maxZoom = Math.Max(maxZoom, b.MaxZoom);
-        _life.Start(elementId, _budget, MinZoom, maxZoom > MinZoom ? maxZoom : ChartUpscale.MapMaxZoom, _nextOrder, host =>
+        _life.Start(elementId, _budget, MinZoom, maxZoom > MinZoom ? maxZoom : ChartUpscale.MapMaxZoom, host =>
         {
-            _nextOrder++;
             _callbacks = callbacks;
             host.Camera.ZoomStep = ZoomStep;
             _filters = new SlotColorFilters(host, nightWash: false);

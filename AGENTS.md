@@ -222,7 +222,7 @@ it, and a contract change changes that page in the same commit.
   which redraws, never straight to the bridge.
 - *Pages.* `GlHistoryMap` (History) and `GlMapEngineSession` (the
   chart's `IMapEngineSession`) share `GlMapLifetime`: start once with
-  `TileBudget.For(IsSlowClient)`, the test hooks and bench scene, a start
+  `TileBudget.For(IsSlowClient)`, the test hooks, a start
   that throws raises `Failed`, and a page that leaves before the engine
   had its chance (never started, never shown) takes its boot attempt
   back; the attempt clears once the engine has settled (20 s after its
@@ -319,7 +319,7 @@ track records true (`OwnTrackRecorder`), so GPX `<course>` is true.
 **Release bundle.** `dotnet publish -c Release` (needs `npm ci` for
 esbuild) minifies JS / CSS, bundles each interop entry (`leafletInterop.js`,
 `gl/glInterop.js`) and its imports into one flat hashed module
-(`scripts/bundle-interop.mjs`; `bench.js` stays shared), writes every
+(`scripts/bundle-interop.mjs`), writes every
 published `_framework/` file and `js/` module into the service worker's
 `PUBLISHED_ASSETS` precache list and stamps `CACHE_NAME` from those
 contents (`scripts/stamp-cache-name.mjs`; a new bundle or module under
@@ -608,9 +608,8 @@ Point OnaPlotter at it: edit `OnaPlotter/wwwroot/appsettings.json` ->
 
 ### Fake radar
 
-`FAKE_RADAR=1 scripts/dev-sk.sh up` (on by default in `bench`, where it
-starts in standby so loop runs carry no radar overlay;
-`FAKE_RADAR_POWER=transmit|standby|off` picks the power at start) serves a
+`FAKE_RADAR=1 scripts/dev-sk.sh up`
+(`FAKE_RADAR_POWER=transmit|standby|off` picks the power at start) serves a
 radar on the Radar API 3.4 routes through the `docker/fake-radar`
 provider plugin: a synthetic sweep (two targets, a coastline north of
 the scene centre, clutter), or a replay of
@@ -679,8 +678,6 @@ yesterday's WASM with today's HTML.
 - `Services/Alarms/*AlarmRule.cs` - rule-per-file, DI-registered.
 - `Services/Map/*` - diff-and-push `*Controller`s around JS interop.
 - `Services/Signalk/*` - delta dispatcher, per-store handlers, REST seeders.
-- `Services/Bench/*` - the `?bench=` runs: script, runner, statistics
-  (cards in `Components/Bench`).
 - `Engine/*` - the C# map engine (contract: `docs/engine/contract.md`):
   camera, frame loop and gestures at its root, `Render`, `Tiles`, `Map`,
   `Charts` and `Radar` below the app, `Layers/*` per feature, `Facades` behind the

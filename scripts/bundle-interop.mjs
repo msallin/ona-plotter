@@ -27,8 +27,7 @@
 // Release (the re-exports), so both get one module instance per entry.
 // The bundles are built from the SOURCE tree: a published copy may
 // already be a re-export from a previous publish into the same folder.
-// The bench scene (leafletBench.js) loads on demand, as its own file
-// (LAZY). Modules C# imports on their own (historyMapLayer.js, bench.js,
+// Modules C# imports on their own (historyMapLayer.js,
 // platform/*, visibility.js, deadman.js, searchBoxJs.js,
 // alarmBannerLayout.js, hudLayout.js, keyValueStore.js, Engine A's
 // gl/glKeyboard.js, gl/glPageOverlay.js, gl/glPopup.js,
@@ -36,10 +35,8 @@
 // separate files, so a module both sides import runs as two copies: one
 // inlined here, one at its js/ URL. Such a module must keep no state of
 // its own (mapTestHandle.js: the handle lives on window;
-// domHooks.leaflet.js: its install guard on L; benchProviders.js: its
-// registry on globalThis), and a module with state stays on one side: the
-// engines register with the bench through benchProviders.js, so bench.js
-// (the runner's state) is never bundled.
+// domHooks.leaflet.js: its install guard on L), and a module with
+// state stays on one side.
 // scripts/__tests__/bundleInterop.test.mjs fails when a shared module
 // holds state.
 
@@ -53,11 +50,6 @@ export const ENTRIES = ['leafletInterop.js', 'gl/glInterop.js'];
 
 // The entries that C# asks for again after a failure, under another fragment.
 const RETRIED = new Set(['gl/glInterop.js']);
-
-// Modules an entry imports with import() that stay files of their own, so a
-// page that never needs them never loads them. Written './<name>.js' in a
-// module of js/, which names the same file from the flat bundle.
-const LAZY = ['./leafletBench.js'];
 
 // Earlier bundles in the publish folder: "<name>.<HASH>.js", flat.
 export const HASHED_BUNDLE = /^[\w-]+\.[A-Z0-9]{8}\.js$/;
@@ -75,7 +67,6 @@ export async function bundleInterop(srcJsDir, outJsDir, entries = ENTRIES) {
     const result = await build({
         entryPoints: entries.map((e) => join(srcJsDir, e)),
         bundle: true,
-        external: LAZY,
         format: 'esm',
         minify: true,
         entryNames: '[name].[hash]',

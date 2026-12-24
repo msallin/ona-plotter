@@ -1,13 +1,12 @@
-// window.__onaMap: the engine-neutral handle tests and the bench read a
-// map through (documented on IMapTestApi). Every
-// engine installs one for its live map and removes it with the map, so
-// bench.js and the Playwright specs never touch an engine's internals.
+// window.__onaMap: the handle tests read a map through (documented on
+// IMapTestApi). Every engine installs one for its live map and removes it
+// with the map, so the Playwright specs never touch an engine's internals.
 //
 // Contract, per engine:
 //   cameraInto(out: Float64Array) -> void
 //     Writes the camera of the engine's latest drawn frame into
 //     out[0..CAMERA_LENGTH), returns nothing and allocates nothing of its
-//     own (the bench calls it on every frame while it probes input):
+//     own (a test may call it on every frame):
 //       out[CAMERA_LAT]     latitude of the viewport centre, WGS84 degrees;
 //       out[CAMERA_LON]     longitude of the viewport centre, WGS84 degrees,
 //                           wrapped to [-180, 180) (an engine that pans
@@ -30,30 +29,26 @@
 //     change read here is a change on screen.
 //
 //   setCamera(lat, lon, zoom, bearingDeg) -> void
-//     The inverse of cameraInto, for the bench camera loop
-//     (benchCameraLoop.js), which calls it once per animation frame:
+//     The inverse of cameraInto, called once per animation frame:
 //     move to this view, in the units cameraInto reports (WGS84 degrees,
 //     the 256-px Web-Mercator zoom, the bearing that points up), as ONE
-//     STEP OF A GESTURE: no animation, no zoom snapping (the loop's zoom
-//     is fractional all the way), and none of the end-of-move work a
+//     STEP OF A GESTURE: no animation, no zoom snapping (the zoom
+//     may be fractional), and none of the end-of-move work a
 //     settled camera triggers (bounds reports to C#, tile pruning, label
 //     placement on settle, moveend-style callbacks). Those run once, on
-//     endCamera, as they do once when a finger lifts. A run of calls is
-//     what a helm's pinch-and-drag costs, so every engine is measured
-//     doing the same work. The engine draws the view on its next frame.
+//     endCamera, as they do once when a finger lifts. The engine draws the view on its next frame.
 //     It returns nothing and allocates nothing of its own beyond what the
 //     engine's own camera write costs.
 //     An engine that cannot rotate this map (the History page on
 //     Leaflet, which is north-up only) ignores bearingDeg; its cameraInto
-//     then keeps reporting 0, and the loop records the run as not turned
-//     (BenchResult.cameraTurned).
+//     then keeps reporting 0.
 //
 //   endCamera() -> void
 //     Ends a run of setCamera calls the way a gesture ends: the camera
 //     settles where the last call left it and the end-of-move work runs
 //     once. A call without a run in progress does nothing.
 //
-// The bench's synthetic fingers (benchTouch.js) are PointerEvents whose
+// A test's synthetic fingers are PointerEvents whose
 // pointer ids the browser never saw, so setPointerCapture throws for
 // them (NotFoundError): an engine that captures pointers must tolerate
 // that failure rather than drop the gesture.

@@ -40,7 +40,7 @@ const BOX = 10;
 // here.
 const CLEAR_PX = 40;
 // Looked at one by one, some two seconds each: enough for the dev stack's
-// five, a bound on a bench stack's hundreds.
+// five, a bound on a crowded stack's hundreds.
 const MAX_LOOKED_AT = 20;
 
 // The fake scene's ship types (docker/fake-data/scene.js), by AIS code: the
@@ -56,7 +56,7 @@ const SHIP_TYPES = {
 };
 // Per channel. The markers fill at 0.9, so on the light chart their colour is
 // up to 15 off. This keeps the default stack's four types apart, and all but
-// Tug and Tanker of a bench stack's, and none passes for an untyped target.
+// Tug and Tanker of a crowded stack's, and none passes for an untyped target.
 const COLOR_TOLERANCE = 20;
 
 /**

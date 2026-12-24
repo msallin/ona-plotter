@@ -262,7 +262,7 @@ test('aisDeltas: static fields on static sends only, the report every send', () 
         assert.deepEqual(paths(d), ['', 'navigation.position', 'navigation.speedOverGround',
             'navigation.courseOverGroundTrue', 'design.aisShipType', 'communication.callsignVhf']);
     }
-    assert.deepEqual(first[5].updates[0].values[0].value, { name: 'BENCH 006', mmsi: '211999006' });
+    assert.deepEqual(first[5].updates[0].values[0].value, { name: 'TARGET 006', mmsi: '211999006' });
     assert.equal(first[5].updates[0].values.at(-1).value, 'BN006');
     for (const d of aisDeltas(cfg, targets, 2, TS, 1)) {
         assert.deepEqual(paths(d), ['navigation.position', 'navigation.speedOverGround', 'navigation.courseOverGroundTrue']);

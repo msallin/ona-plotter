@@ -2,7 +2,6 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Engine.Map.Labels;
-using OnaPlotter.Services.Bench;
 using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.Map.Ais.AisPayloads;
@@ -39,7 +38,7 @@ public class AisLabelPlacementTests
 
     private static LabelPlacer Placer(MapCamera camera, params ILabelSource[] sources)
     {
-        var placer = new LabelPlacer(camera, BenchLabelScenes.Metrics, budgetMs: 1e9, minPassInterval: TimeSpan.Zero);
+        var placer = new LabelPlacer(camera, CrowdLabelScenes.Metrics, budgetMs: 1e9, minPassInterval: TimeSpan.Zero);
         foreach (var source in sources) placer.AddSource(source);
         return placer;
     }

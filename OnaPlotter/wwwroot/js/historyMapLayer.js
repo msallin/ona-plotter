@@ -16,7 +16,6 @@
 
 import { resolveColor } from './cssColor.js';
 import { installTestHandle, removeTestHandle, leafletTestHandle } from './mapTestHandle.js';
-import { attachLeafletBench } from './leafletBenchLoader.js';
 import { installDomHooks, markMap, unmarkMap } from './domHooks.leaflet.js';
 import { retryFailedTiles } from './tileRetry.js';
 
@@ -26,8 +25,6 @@ export { resolveColor };
 let map = null;
 // window.__onaMap for the History map (mapTestHandle.js); north-up.
 let testHandle = null;
-// The bench on this map (leafletBenchLoader.js).
-let bench = null;
 let dotNetRef = null;
 let boatMarker = null;
 let playbackMarker = null;
@@ -110,7 +107,6 @@ export function initHistoryMap(elementId, lat, lon, zoom, baseLayers, ref) {
     map = L.map(elementId, { zoomControl: true }).setView([lat, lon], zoom);
     testHandle = leafletTestHandle(map);
     installTestHandle(testHandle);
-    bench = attachLeafletBench(map);
     for (const b of baseLayers || []) {
         retryFailedTiles(L.tileLayer(b.url, {
             maxZoom: b.maxZoom,
@@ -130,8 +126,6 @@ export function initHistoryMap(elementId, lat, lon, zoom, baseLayers, ref) {
 
 export function disposeHistoryMap() {
     if (testHandle) { removeTestHandle(testHandle); testHandle = null; }
-    bench?.dispose();
-    bench = null;
     if (map) { unmarkMap(map); map.remove(); }
     map = null;
     dotNetRef = null;
@@ -269,29 +263,4 @@ export function setPlaybackMarker(lat, lon, color) {
 
 export function movePlaybackMarker(lat, lon) {
     if (playbackMarker) playbackMarker.setLatLng([lat, lon]);
-}
-
-// ------------------------------------------------------------ bench scene
-// IBenchApi on the History map (LeafletBenchJs in C#). Every call
-// replaces what it sets. The History map is north-up only, so a bearing
-// is accepted and ignored: the Leaflet rotation baseline runs on the
-// chart page (/map?bench=...), whose map can turn.
-
-export function benchSetLabels(labels) {
-    return bench?.call('setLabels', labels);
-}
-
-/** @param {number[]} packed [lat, lon, headingDeg, labelIdx, ...] */
-export function benchSetIcons(packed) {
-    return bench?.call('setIcons', packed);
-}
-
-/** @param {number[]} lonLat [lon, lat, ...]; bucket one speed bucket per
- *  point; palette the colour per bucket. */
-export function benchSetTrack(lonLat, bucket, palette) {
-    return bench?.call('setTrack', lonLat, bucket, palette);
-}
-
-export function benchSetBearing() {
-    // North-up map: nothing to turn.
 }

@@ -1,5 +1,5 @@
-// Chart tiles on Engine A's chart (WebGL2, ?mapEngine=gl), against the bench's
-// grid chart (scripts/make-test-chart.mjs), served by this spec as the charts
+// Chart tiles on Engine A's chart (WebGL2, ?mapEngine=gl), against a grid chart
+// (gridChart.js), served by this spec as the charts
 // plugin serves it. With ona-grid the only chart on and the camera on a tile
 // corner at a whole zoom:
 //   - every canvas pixel of the four tiles around it is the tile's own
@@ -10,7 +10,7 @@
 //     CSS night filter, drawn by the browser's own functions;
 //   - with a boosted chart filter and night mode saved, every pixel is the
 //     tile through the filter, then the wash and the night filter.
-// No SignalK server. Tiles from the real plugin: bench-chart-tiles.spec.js.
+// No SignalK server.
 //
 //   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
 
@@ -18,9 +18,8 @@ import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fix
 import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
 import { collectErrors, CORS_HEADERS } from './helpers.js';
 import { CANVAS_ONLY, STREAM, installPixelReader, serveResources, setCamera } from './glPixels.js';
-import { boundsAround, encodePng, metadataFor, renderTile, TEST_CHARTS, TILE_SIZE, tileOf } from '../scripts/make-test-chart.mjs';
+import { encodePng, GRID, gridMetadata, renderTile, TILE_SIZE, tileOf } from './gridChart.js';
 
-const GRID = TEST_CHARTS[0];
 const CENTRE = { lat: 43.2, lon: -7.6 };
 const Z = 14;
 const NIGHT = 'brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)';
@@ -47,7 +46,7 @@ function offsetBy({ lat, lon }, dx, dy, z) {
 }
 
 /** The PNG of the grid chart's tile (x, y) at z. */
-const tilePng = (z, x, y) => encodePng(TILE_SIZE, TILE_SIZE, renderTile(GRID, z, x, y));
+const tilePng = (z, x, y) => encodePng(TILE_SIZE, TILE_SIZE, renderTile(z, x, y));
 
 /**
  * Opens the chart with ona-grid alone, the camera on the corner of the
@@ -76,10 +75,7 @@ async function openOnCorner(page, saved = {}) {
     await serveResources(page, {
         waypoints: {}, routes: {}, notes: {}, regions: {},
         charts: {
-            [GRID.id]: {
-                identifier: GRID.id, ...metadataFor(GRID, boundsAround(CENTRE.lat, CENTRE.lon)),
-                tilemapUrl: `/signalk/chart-tiles/${GRID.id}/{z}/{x}/{y}`,
-            },
+            [GRID.id]: gridMetadata(CENTRE.lat, CENTRE.lon),
         },
     });
     await page.route(new RegExp(`/signalk/chart-tiles/${GRID.id}/\\d+/\\d+/\\d+$`), (route) => {
@@ -168,7 +164,7 @@ test.describe('charts on Engine A', () => {
     test.use({ serviceWorkers: 'block' });
 
     test('grid chart tiles land on their exact pixels; night mode is the Leaflet chart\'s wash and filter', async ({ page, browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet places <img> tiles (bench-chart-tiles.spec.js)');
+        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet places <img> tiles');
         chromiumOnly(browserName, SHORT_GL_RUN);
         const errors = collectErrors(page);
         const view = await openOnCorner(page);

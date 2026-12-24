@@ -258,9 +258,8 @@ public sealed class LabelPlacer : IDisposable
     /// none is running.</summary>
     internal int DeferredCount => _pass.Deferred;
 
-    /// <summary>Passes completed and published since the placer was made,
-    /// for health and the bench (and the tests that pin when a pass
-    /// publishes).</summary>
+    /// <summary>Passes completed and published since the placer was made
+    /// (the tests pin when a pass publishes).</summary>
     public long PassesCompleted { get; private set; }
 
     /// <summary>Labels the last completed pass dropped for a collision.</summary>
@@ -277,8 +276,8 @@ public sealed class LabelPlacer : IDisposable
     public int UnmeasuredCount => _pass.UnmeasuredCount;
 
     /// <summary>Danger labels shown at a reused or estimated size, pending
-    /// the atlas (<see cref="PlacedLabel.IsPending"/>); for health and the
-    /// bench, it should stay at 0 beyond the odd frame.</summary>
+    /// the atlas (<see cref="PlacedLabel.IsPending"/>); it
+    /// should stay at 0 beyond the odd frame.</summary>
     internal int UnmeasuredDanger => _danger.PendingCount;
 
     /// <summary>Candidates skipped as invalid: in the sources' Danger

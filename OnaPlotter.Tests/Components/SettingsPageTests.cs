@@ -10,7 +10,6 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Services.Weather;
-using OnaPlotter.Tests.Bench;
 
 namespace OnaPlotter.Tests.Components;
 

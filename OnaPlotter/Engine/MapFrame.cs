@@ -478,10 +478,10 @@ public sealed class MapFrame
     /// recently used).</summary>
     public IReadOnlyList<ChartTiles> Charts => _charts;
 
-    /// <summary>Selections that changed (bench and tests).</summary>
+    /// <summary>Selections that changed (tests).</summary>
     public long SelectCount { get; private set; }
 
-    /// <summary>Retain passes run (bench and tests).</summary>
+    /// <summary>Retain passes run (tests).</summary>
     public long RetainCount { get; private set; }
 
     /// <summary>GPU memory of the tile textures, by whole texture

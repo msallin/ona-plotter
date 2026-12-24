@@ -776,11 +776,11 @@ public class MapEngineFactoryTests
         await using var surfaces = await rig.Factory.CreateAsync(MapLog);
         await surfaces.InitAsync(Init());
 
-        // Each frame has something new to draw (the bench turns the chart),
+        // Each frame has something new to draw (the camera turns),
         // and each draw throws.
         for (int i = 0; i < GlEngineHost.MaxFailedFrames; i++)
         {
-            await surfaces.Bench!.SetBearingAsync(10 * (i + 1));
+            bridge.Events!.OnCameraStep(43.2, -7.6, 13, 10 * (i + 1));
             await Assert.That(() => bridge.StrayFrame()).Throws<InvalidOperationException>();
         }
 
@@ -957,7 +957,7 @@ public class MapEngineFactoryTests
     [Test]
     public async Task Plain_Leaflet_Override_Boots_Leaflet_Once_And_Persists_Nothing()
     {
-        // A bench or Playwright leg over a persisted GL.
+        // A Playwright leg over a persisted GL.
         var rig = Make(uri: "https://boat.local/map?mapEngine=leaflet", persisted: MapEngineKind.Gl);
 
         await using var surfaces = await rig.Factory.CreateAsync(MapLog);
@@ -1144,25 +1144,6 @@ public class MapEngineFactoryTests
 
         await Assert.That(surfaces.TestApi).IsSameReferenceAs(NoGpuContextTestApi.Instance);
         await Assert.That(rig.Js.Modules[LeafletMapEngineSession.ModulePath].Calls).IsEmpty();
-    }
-
-    [Test]
-    public async Task Leaflet_Map_Bench_Turns_The_Chart_And_Goes_Quiet_With_The_Surfaces()
-    {
-        // The chart page is Leaflet's rotation baseline: its bench scene
-        // drives the page's own module, and is gated like every surface.
-        var rig = Make();
-        var surfaces = await rig.Factory.CreateAsync(MapLog);
-        var module = rig.Js.Modules[LeafletMapEngineSession.ModulePath];
-
-        await surfaces.Bench!.SetBearingAsync(30);
-        await Assert.That(module.Calls.Select(c => c.id)).IsEquivalentTo(new[] { "benchSetBearing" });
-        await Assert.That(module.Calls[0].args[0]).IsEqualTo(30.0);
-
-        surfaces.MarkDisposed();
-        await surfaces.Bench.SetIconsAsync([1, 2, 3, 0]);
-        await Assert.That(module.Calls.Count(c => c.id == "benchSetIcons")).IsEqualTo(0);
-        await surfaces.DisposeAsync();
     }
 
     [Test]

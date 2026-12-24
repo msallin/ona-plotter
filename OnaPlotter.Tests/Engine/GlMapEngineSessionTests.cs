@@ -580,24 +580,7 @@ public class GlMapEngineSessionTests
         public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default) => Task.FromResult(true);
     }
 
-    // --- Bench and test hooks ---------------------------------------------------------------
-
-    [Test]
-    public async Task The_Bench_Draws_On_The_Chart_And_Goes_Quiet_With_The_Session()
-    {
-        var rig = new Rig();
-        rig.Bridge.Frame();
-
-        await rig.Session.Bench!.SetLabelsAsync(["A"]);
-        await rig.Session.Bench.SetIconsAsync([Lat, Lon, 90, 0]);
-        rig.Bridge.Settle();
-        int batches = rig.Bridge.Batches.Count;
-        await Assert.That(batches).IsGreaterThan(0);
-
-        rig.Session.MarkDisposed();
-        await rig.Session.Bench.SetTrackAsync([Lon, Lat, Lon + 0.01, Lat], [0, 0]);
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-    }
+    // --- Test hooks ---------------------------------------------------------------------
 
     [Test]
     public async Task The_Test_Api_Drops_And_Restores_The_Context()

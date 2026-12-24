@@ -347,8 +347,7 @@ public sealed class GestureRecognizer
 
     /// <summary>Records skipped because they did not parse (non-finite
     /// fields, unknown type or kind codes, a batch whose length is not a
-    /// multiple of <see cref="PointerBatch.Stride"/>). Reported in the bench
-    /// JSON; non-zero means the JS packer and this layout disagree.</summary>
+    /// multiple of <see cref="PointerBatch.Stride"/>). Non-zero means the JS packer and this layout disagree.</summary>
     public long MalformedRecords { get; private set; }
 
     /// <summary>True when no pointer is down and nothing is pending

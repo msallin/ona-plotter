@@ -26,7 +26,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
   - `.Layers`: layers that draw app data;
   - `.Facades`: the engine behind the app's interfaces (`GlHistoryMap`,
     `GlMapEngineSession` and its `IMap*Js` facades, `GlMapLifetime`,
-    `NoOpLayers`, `NoRadarHost`, `GlRadarHost`, `GlBench`, `GlTestApi`);
+    `NoOpLayers`, `NoRadarHost`, `GlRadarHost`, `GlTestApi`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
 - `EngineLayeringTests` enforces this by reflection over every signature,
   generic constraint, attribute (with its `typeof` arguments), local and
@@ -276,8 +276,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   move that ends or stops settles the camera once the gestures are idle, and
   so does the end of an eased turn; a turn that snaps does not.
 - A program that places the camera itself (`GlEngineHost.CameraTaken`:
-  `MoveCamera`, a bench step) stops the move and settles the camera itself;
-  a bench step, which sets the bearing, stops the turn too, and its
+  `MoveCamera`, a step of the test handle's `setCamera`) stops the move and
+  settles the camera itself; a `setCamera` step, which sets the bearing, stops the turn too, and its
   bearing stays until the orientation's angle next changes.
 - A turn of 10° or more from the last target eases; a smaller one snaps,
   or moves the end of a running turn.
@@ -667,8 +667,7 @@ same before the next batch.
   it after the facade's layers and before the host. The chart session
   starts with `placesLabels: true`, so the atlas is the host's label
   metrics and a layer that labels only adds its source; the layers reach it
-  as `GlMapLayerContext.Glyphs`. The bench scene, created by the first
-  bench call, labels its icons from it. The History map places no labels (no
+  as `GlMapLayerContext.Glyphs`. The History map places no labels (no
   placer). See `GlMapEngineSessionTests` and `GlHistoryMapTests`.
 - **Per frame.** When the source set or a `LabelVersion` changed, it reads
   the placer's sources (and the sources added to it directly, which it
@@ -919,8 +918,7 @@ same before the next batch.
   `UNPACK_ALIGNMENT` 1 for the call), on unit 3. The span crosses as a
   `MemoryView` with no copy in C# (an `ArraySegment<byte>` such as
   `RadarPolarImage.RowRun` converts to it); JS copies it into one reused
-  staging array (CPU memory, up to twice the largest upload, not in the
-  bench's texture bytes). The upload format follows the storage (RED for
+  staging array (CPU memory, up to twice the largest upload). The upload format follows the storage (RED for
   R8, RGBA for RGBA8). Rows outside the texture or a length that does not
   match throw on both sides; a texture the renderer does not hold is a
   no-op.
@@ -943,7 +941,6 @@ same before the next batch.
   `MaxTextureSize()` again while its textures are not resident; the radar
   splits anew (§10.5). A restored context with under 16 depth bits fails
   as one whose programs do not build (`RendererFailed`).
-- The bench's texture bytes include them.
 - See `GpuTextureTests`, `glTextures.test.mjs` and `glRenderer.test.mjs`.
 
 ### 5.5 Slot colour chain
@@ -1817,8 +1814,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   the notes', the circle preview's, the search pin's and the edit tools':
   Layers stages; the anchor's, the waypoints' and the routes' label writers,
   the edit tools' drawing: Labels stages; the theme colours of §10.8: Input
-  stages), and the bench scene's once a bench call created it; steady
-  frames and 1 Hz fixes allocate
+  stages); steady frames and 1 Hz fixes allocate
   nothing. See `GlMapEngineSessionTests`,
   `GlAisLayerTests`, `ViewLayerTests`, `OwnShipLayerTests`,
   `RangeScaleLayerTests`, `AnchorLayerTests`, `RegionLayerTests` and

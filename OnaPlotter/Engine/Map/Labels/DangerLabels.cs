@@ -56,7 +56,7 @@ namespace OnaPlotter.Engine.Map.Labels;
 /// <see cref="MaxScannedPerRun"/> blocked stretches have been swept. The rest
 /// take step 6 at once (the hard obstacles are few: a sweep of them is
 /// cheap). A real harbour has a handful of Danger labels and
-/// never meets the caps; the bench's 400-label scenes are what they are for.</para>
+/// never meets the caps; they bound a scene with hundreds of them.</para>
 ///
 /// <para><b>Unmeasured.</b> A text the metrics do not have keeps the size it
 /// was last placed at for the same (source, key), or else the look's

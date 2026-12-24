@@ -179,7 +179,7 @@ public class MapEngineBootGuardTests
     [Test]
     public async Task Plain_Leaflet_Override_Lasts_One_Boot_And_Writes_Nothing()
     {
-        // A bench or Playwright run on ?mapEngine=leaflet over a persisted
+        // A Playwright run on ?mapEngine=leaflet over a persisted
         // GL, even with GL's counter due: Leaflet for this boot only.
         var (guard, settings, toasts, _) = Make(MapEngineKind.Gl, attempts: 1);
 

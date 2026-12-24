@@ -211,17 +211,15 @@ public class HistoryMapJsTests
 }
 
 /// <summary>
-/// Pins the History map's bench surfaces: a Leaflet map without a GPU
-/// context, its first frame raised once the map is up, and the bench scene
-/// on the module's benchSet* exports (north-up: the bearing is passed and
-/// ignored on the JS side).
+/// Pins the History map's engine surfaces: a Leaflet map without a GPU
+/// context, its first frame raised once the map is up.
 /// </summary>
-public class HistoryMapJsBenchTests
+public class HistoryMapJsHealthTests
 {
     [Test]
     public async Task Is_Leaflet_Without_Gpu_Hooks()
     {
-        var sut = new HistoryMapJs(new RecordingJsRef(), new RecordingLogger<HistoryMapJsBenchTests>());
+        var sut = new HistoryMapJs(new RecordingJsRef(), new RecordingLogger<HistoryMapJsHealthTests>());
         await Assert.That(sut.Kind).IsEqualTo(MapEngineKind.Leaflet);
         await Assert.That(sut.TestApi).IsSameReferenceAs(NoGpuContextTestApi.Instance);
     }
@@ -230,7 +228,7 @@ public class HistoryMapJsBenchTests
     public async Task First_Frame_Is_Raised_Once_The_Map_Is_Up()
     {
         var fake = new RecordingJsRef();
-        var sut = new HistoryMapJs(fake, new RecordingLogger<HistoryMapJsBenchTests>());
+        var sut = new HistoryMapJs(fake, new RecordingLogger<HistoryMapJsHealthTests>());
         int frames = 0;
         sut.Health.FirstFrame += () => frames++;
 
@@ -246,7 +244,7 @@ public class HistoryMapJsBenchTests
     public async Task A_Failed_Init_Draws_No_First_Frame()
     {
         var fake = new RecordingJsRef { ThrowJsExceptionNext = true };
-        var sut = new HistoryMapJs(fake, new RecordingLogger<HistoryMapJsBenchTests>());
+        var sut = new HistoryMapJs(fake, new RecordingLogger<HistoryMapJsHealthTests>());
 
         await Assert.That(() => sut.InitAsync("historyMapDiv", 0, 0, 3, HistoryMapJs.DefaultBaseLayers, new HistoryMapJsTests.RecordingCallbacks()))
             .Throws<Microsoft.JSInterop.JSException>();
@@ -257,28 +255,10 @@ public class HistoryMapJsBenchTests
     public async Task A_Map_Disposed_Before_Its_Init_Draws_No_First_Frame()
     {
         var fake = new RecordingJsRef();
-        var sut = new HistoryMapJs(fake, new RecordingLogger<HistoryMapJsBenchTests>());
+        var sut = new HistoryMapJs(fake, new RecordingLogger<HistoryMapJsHealthTests>());
         await sut.DisposeAsync();
         await sut.InitAsync("historyMapDiv", 0, 0, 3, HistoryMapJs.DefaultBaseLayers, new HistoryMapJsTests.RecordingCallbacks());
         await Assert.That(sut.Health.HasDrawnFirstFrame).IsFalse();
     }
 
-    [Test]
-    public async Task Bench_Scene_Goes_To_The_Module_And_Stops_With_The_Map()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new HistoryMapJs(fake, new RecordingLogger<HistoryMapJsBenchTests>());
-
-        await sut.Bench.SetLabelsAsync(["A", "B"]);
-        await sut.Bench.SetIconsAsync([43.2, -7.6, 90, 1]);
-        await sut.Bench.SetTrackAsync([-7.6, 43.2, -7.59, 43.21], [1, 2]);
-        await sut.Bench.SetBearingAsync(30);
-        await sut.DisposeAsync();
-        await sut.Bench.SetIconsAsync([1, 2, 3, 0]);
-
-        await Assert.That(fake.Calls.Select(c => c.id)).IsEquivalentTo(new[]
-        {
-            "benchSetLabels", "benchSetIcons", "benchSetTrack", "benchSetBearing", "disposeHistoryMap",
-        }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
 }

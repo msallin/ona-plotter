@@ -390,17 +390,6 @@ public static partial class GlExports
     }
 
     [JSExport]
-    public static int PendingTiles()
-    {
-        try { return Target?.PendingTiles ?? 0; }
-        catch (Exception ex)
-        {
-            Fail(nameof(PendingTiles), ex);
-            return 0;
-        }
-    }
-
-    [JSExport]
     public static void Pointer(double type, double pointerId, double x, double y, double dx, double dy,
         double timeMs, double buttons, double kind)
     {

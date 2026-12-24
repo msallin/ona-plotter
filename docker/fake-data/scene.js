@@ -185,7 +185,7 @@ export function buildAisTargets(cfg) {
         const sog = moving ? (0.5 + rng() * 11.5) * KN : 0;
         const cog = rng() * 2 * Math.PI;
         extras.push({
-            kind: 'extra', name: `BENCH ${id}`, mmsi: String(MMSI_BASE + i),
+            kind: 'extra', name: `TARGET ${id}`, mmsi: String(MMSI_BASE + i),
             shipType, callsign: `BN${id}`, northM, eastM, sog, cog,
         });
     }

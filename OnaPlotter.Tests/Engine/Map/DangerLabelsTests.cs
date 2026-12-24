@@ -46,8 +46,8 @@ public class DangerLabelsTests
     public async Task FourHundredDangerLabels_OnOneSpotOrCrowded_AreAllPlaced(bool oneSpot)
     {
         var camera = Camera();
-        var scene = oneSpot ? BenchLabelScenes.OneSpot(camera) : BenchLabelScenes.AlarmCrowd(camera);
-        var placer = new LabelPlacer(camera, BenchLabelScenes.Metrics, budgetMs: Unbounded, minPassInterval: TimeSpan.Zero);
+        var scene = oneSpot ? CrowdLabelScenes.OneSpot(camera) : CrowdLabelScenes.AlarmCrowd(camera);
+        var placer = new LabelPlacer(camera, CrowdLabelScenes.Metrics, budgetMs: Unbounded, minPassInterval: TimeSpan.Zero);
         placer.AddSource(new FakeLabelSource(scene));
 
         placer.Tick(0);
@@ -60,10 +60,10 @@ public class DangerLabelsTests
     public async Task CrowdedScenes_AreTheSameEveryTime()
     {
         var camera = Camera();
-        var crowd = BenchLabelScenes.AlarmCrowd(camera);
-        await Assert.That(crowd.SequenceEqual(BenchLabelScenes.AlarmCrowd(camera))).IsTrue();
+        var crowd = CrowdLabelScenes.AlarmCrowd(camera);
+        await Assert.That(crowd.SequenceEqual(CrowdLabelScenes.AlarmCrowd(camera))).IsTrue();
         await Assert.That(crowd.All(c => c.Priority == LabelPriority.Danger)).IsTrue();
-        await Assert.That(BenchLabelScenes.OneSpot(camera).Select(c => c.Anchor).Distinct().Count()).IsEqualTo(1);
+        await Assert.That(CrowdLabelScenes.OneSpot(camera).Select(c => c.Anchor).Distinct().Count()).IsEqualTo(1);
     }
 
     [Test]

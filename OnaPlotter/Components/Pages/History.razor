@@ -163,10 +163,6 @@
              class="@(viewMode == "table" ? "history-map-hidden" : "")"
              data-map-engine="@_mapReady.Engine"
              data-map-ready="@(viewMode == "table" ? null : _mapReady.Ready)"></div>
-        @if (_bench is not null)
-        {
-            <OnaPlotter.Components.Bench.BenchRunnerCard Request="_bench" Target="_benchTarget" />
-        }
 
         @if (viewMode == "table" && segments is { Length: > 0 })
         {
@@ -545,7 +541,6 @@
         resolution = State.Resolution;
         viewMode = State.ViewMode;
         Settings.OnSettingsChanged += HandleSettingsChanged;
-        InitBench();
     }
 
     // Night mode as last told to the map.
@@ -641,14 +636,6 @@
             // Drill-down from /stats uses this to "show me these
             // trips" without forcing a re-pick of the date range.
             ApplyQueryParams();
-
-            // ?bench=: the map goes to the bench run, and no trip is
-            // drawn on it.
-            if (OfferBenchTarget())
-            {
-                _mapReady.MarkPageReady();
-                return;
-            }
 
             // Auto-load the (possibly query-overridden) timespan.
             // LoadTrack relies on the event dispatcher's render-on-yield
