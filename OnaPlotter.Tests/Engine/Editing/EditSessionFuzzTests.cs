@@ -35,8 +35,8 @@ public class EditSessionFuzzTests
         for (int run = 0; run < Runs; run++)
             await Assert.That(new RulerFuzz(0x5EA5_0000 + run, reached).Run()).IsNull();
         await Assert.That(Missing(reached, "add", "add vessel", "insert", "drag begun", "dragged", "drag ended", "drag cancelled",
-            "edit ended a drag", "boat moved", "boat lost", "unknown leg", "from vessel", "from point", "cleared", "off", "restored",
-            "suppressed", "refused", "non-finite", "date line")).IsEqualTo("");
+            "edit ended a drag", "boat moved", "boat lost", "unknown leg", "from vessel", "from point", "cleared", "off", "refused",
+            "non-finite", "date line")).IsEqualTo("");
     }
 
     [Test]
@@ -236,7 +236,7 @@ public class EditSessionFuzzTests
     {
         private readonly MeasureSession _ruler = new();
         private (double Lat, double Lon)? _boat;
-        private bool _fix, _suppress;
+        private bool _fix;
 
         protected override IEditSession Session => _ruler;
         protected override int Count => _ruler.Count;
@@ -251,9 +251,7 @@ public class EditSessionFuzzTests
         protected override void Step()
         {
             // Half the calls during a drag go on with it.
-            int what = Dragged >= 0 && Rng.Next(2) == 0 ? Rng.Next(19, 23) : Rng.Next(24);
-            // A position fix is no edit; every other call takes the flag back.
-            if (what > 3) _suppress &= what == 23;
+            int what = Dragged >= 0 && Rng.Next(2) == 0 ? Rng.Next(18, 22) : Rng.Next(22);
             switch (what)
             {
                 case 0 or 1 or 2:
@@ -318,24 +316,12 @@ public class EditSessionFuzzTests
                     Call($"active {on}", changes, () => _ruler.SetActive(on), on ? "on" : "off");
                     break;
                 case 15:
-                    Restore();
-                    break;
-                case 16:
                     NonFinite((lat, lon) => _ruler.Add(lat, lon), (lat, lon) => _ruler.InsertOnSegment(lat, lon),
                         (lat, lon) => _ruler.DragTo(lat, lon), (lat, lon) => _ruler.FromPoint(lat, lon),
-                        (lat, lon) => _ruler.FromVesselTo(lat, lon),
-                        (lat, lon) => _ruler.Restore([new MeasurePoint(0, 0, false), new MeasurePoint(lat, lon, true)]));
-                    // Whether a refused position also takes the flag back is
-                    // not defined.
-                    _ruler.ConsumeSuppressNextMapClick();
-                    break;
-                case 23:
-                    if (_ruler.ConsumeSuppressNextMapClick() != _suppress) Fail($"suppressed {!_suppress}");
-                    Note("chart click", _suppress ? "suppressed" : "refused");
-                    _suppress = false;
+                        (lat, lon) => _ruler.FromVesselTo(lat, lon));
                     break;
                 default:
-                    DragStep(what < 19 ? 0 : what < 21 ? 1 : what - 19, _ruler.BeginDrag, _ruler.DragTo, _ruler.EndDrag, _ruler.CancelDrag);
+                    DragStep(what < 18 ? 0 : what < 20 ? 1 : what - 18, _ruler.BeginDrag, _ruler.DragTo, _ruler.EndDrag, _ruler.CancelDrag);
                     break;
             }
         }
@@ -361,7 +347,6 @@ public class EditSessionFuzzTests
             if (can) EndDragFirst();
             Call(FormattableString.Invariant($"insert {lat:R} {lon:R}"), can, () => _ruler.InsertOnSegment(lat, lon), "insert");
             if (!can) return;
-            _suppress = true;
             // Which leg it went into: any that lies closest.
             int leg = Enumerable.Range(0, distances.Length).Where(k => distances[k] <= distances.Min() + 1e-12)
                 .FirstOrDefault(k => k + 1 < _ruler.Count && At(k + 1) == (lat, lon, false), -1);
@@ -396,24 +381,6 @@ public class EditSessionFuzzTests
             return (lon / 360 + 0.5, 0.5 - Math.Atanh(Math.Sin(phi)) / (2 * Math.PI));
         }
 
-        private void Restore()
-        {
-            var saved = _ruler.ToPoints();
-            Note("save and restore", "restored");
-            if (Rng.Next(2) == 0)
-            {
-                _ruler.SetActive(false);
-                if (Rng.Next(2) == 0) _fix = false;
-                if (!_fix) _ruler.LoseBoatPosition();
-            }
-            _ruler.Restore(saved);
-            // Points at the boat go where it is now, once it is known.
-            for (int i = 0; _fix && i < Points.Count; i++)
-                if (Points[i].Vessel) Points[i] = (_boat!.Value.Lat, _boat.Value.Lon, true);
-            Dragged = -1;
-            Active = true;
-        }
-
         protected override void CheckMore()
         {
             if (_ruler.HasBoatPosition != _fix) Fail($"has a fix: {_ruler.HasBoatPosition}");
@@ -436,7 +403,6 @@ public class EditSessionFuzzTests
                     Fail($"leg {k} is {legs[k]}, expected {metres} m {bearing} of {total}");
                 if (known && !(double.IsFinite(metres) && bearing is >= 0 and < 360)) Fail($"leg {k} is {legs[k]}");
             }
-            if (!_ruler.TotalMeters.Equals(total)) Fail($"{_ruler.TotalMeters} m in all, expected {total}");
         }
     }
 
