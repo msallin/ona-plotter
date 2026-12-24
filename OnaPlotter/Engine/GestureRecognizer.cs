@@ -178,12 +178,14 @@ public sealed class GestureRecognizer
     /// <summary>Stillness needed before a touch becomes a long-press.</summary>
     public const double LongPressMs = 700;
 
-    /// <summary>Movement budget of a long-press, and the default
-    /// <see cref="TouchPanSlopPx"/>.</summary>
-    public const double LongPressMaxMovePx = 8;
-
-    /// <summary>Default <see cref="TouchPanSlopPx"/>.</summary>
-    public const double DefaultTouchPanSlopPx = LongPressMaxMovePx;
+    /// <summary>
+    /// Movement before a touch or pen press becomes a pan; the same
+    /// distance cancels the long-press. Decided product behaviour (user
+    /// decision 2026-12-20), so a cold or rocking finger that wobbles while
+    /// holding still neither pans the chart nor loses its long-press. A
+    /// mouse drags after <see cref="MouseDragThresholdPx"/>.
+    /// </summary>
+    public const double TouchPanSlopPx = 8;
 
     /// <summary>Mouse movement before a press becomes a drag. Mice do not
     /// long-press; right-click opens the context menu.</summary>
@@ -267,7 +269,6 @@ public sealed class GestureRecognizer
     private Phase _phase = Phase.Idle;
     private bool _interacting;
     private double _lastT;
-    private double _touchPanSlopPx = DefaultTouchPanSlopPx;
 
     private readonly double[] _sampleT = new double[SampleCapacity];
     private readonly ScreenPoint[] _sampleP = new ScreenPoint[SampleCapacity];
@@ -313,25 +314,6 @@ public sealed class GestureRecognizer
 
     /// <summary>Raised for each discrete gesture, in input order.</summary>
     public event Action<GestureEvent>? Recognized;
-
-    /// <summary>
-    /// Movement before a touch or pen press becomes a pan; the same
-    /// distance cancels the long-press. Decided product behaviour (user
-    /// decision 2026-12-20): 8 px, the long-press envelope, so a cold or
-    /// rocking finger that wobbles while holding still neither pans the
-    /// chart nor loses its long-press. A mouse drags after
-    /// <see cref="MouseDragThresholdPx"/>.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">Negative or not finite.</exception>
-    public double TouchPanSlopPx
-    {
-        get => _touchPanSlopPx;
-        set
-        {
-            if (!double.IsFinite(value) || value < 0) throw new ArgumentOutOfRangeException(nameof(value), value, "slop must be a finite, non-negative distance");
-            _touchPanSlopPx = value;
-        }
-    }
 
     /// <summary>Whether a double-tap zooms in. Off in edit modes; the
     /// <see cref="GestureKind.DoubleTap"/> event is raised either way.</summary>
@@ -851,7 +833,7 @@ public sealed class GestureRecognizer
     }
 
     private bool InSlop(in Pointer p, ScreenPoint pos) =>
-        (pos - p.Start).Length <= (p.Kind == PointerKind.Mouse ? MouseDragThresholdPx : _touchPanSlopPx);
+        (pos - p.Start).Length <= (p.Kind == PointerKind.Mouse ? MouseDragThresholdPx : TouchPanSlopPx);
 
     private int Find(int id)
     {
