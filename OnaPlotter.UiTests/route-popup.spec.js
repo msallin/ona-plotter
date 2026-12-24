@@ -121,7 +121,7 @@ test.describe('Route popups', () => {
         // On Leaflet the hit line (36 px) and the waypoint hit discs are
         // elements at opacity 0; the dim must not paint them in at 30 %,
         // nor the restore at 100 %. One hit line plus discs on WP 1 and
-        // WP 3 (WP 2 is the pulse).
+        // WP 3 (WP 2 has the destination marker).
         const leg = page.locator(feature(FEATURE.activeRouteLeg)).last();
         const expectTargetsInvisible = async () => {
             await expect(page.locator(feature(FEATURE.activeRouteHit))).toHaveCount(1);

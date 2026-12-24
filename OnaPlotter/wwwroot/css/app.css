@@ -7873,29 +7873,35 @@ html:fullscreen .chart-panel {
    eyes; vector overlays are untouched so the AIS palette / laylines /
    course line keep their hues. */
 .night-mode-global .leaflet-tile-pane::after {
-    content: "";
-    /* The tile pane is a zero-size box at the map-pane origin; the
-       wash is oversized so it covers every tile however far the chart
-       is panned. A flat colour layer blended with multiply is one
-       compositing op per frame, whereas a CSS filter chain would
-       re-filter the whole pane on every zoom-animation frame. The
-       pane's own z-index makes it a stacking context, so the blend
-       touches chart tiles only, never vector overlays or markers.
-       The chart page adds a filter to the pane (setNightMode in
-       leafletInterop.js), which WebKit paints only while this box
-       gives the pane something with a size. The GL chart multiplies
-       the same colour in (SlotColorFilters.AppendNightWash). */
-    position: absolute;
-    left: -50000px;
-    top: -50000px;
-    width: 100000px;
-    height: 100000px;
+    /* A flat colour layer blended with multiply is one compositing op
+       per frame, whereas a CSS filter chain would re-filter the whole
+       pane on every zoom-animation frame. The pane's own z-index makes
+       it a stacking context, so the blend touches chart tiles only,
+       never vector overlays or markers. The GL chart multiplies the
+       same colour in (SlotColorFilters.AppendNightWash). */
     z-index: 1000;
     /* Multiplying by this rust tone maps white land to roughly
        brightness 0.4 + sepia + red shift while keeping land / water /
        label contrast. */
     background: #b05a40;
     mix-blend-mode: multiply;
+}
+/* The tile panes are zero-size boxes at the map-pane origin; this box
+   covers every tile however far the chart is panned. The wash above
+   needs it, and so does the night filter the chart page sets on these
+   panes (setNightMode in leafletInterop.js): WebKit paints a pane's
+   filter only where something in the pane has a size, and tiles do not
+   count. The weather and overlay chart panes get it only while they
+   show a layer. */
+.night-mode-global .leaflet-tile-pane::after,
+.night-mode-global .leaflet-weather-pane:not(:empty)::after,
+.night-mode-global .leaflet-chartOverlay-pane:not(:empty)::after {
+    content: "";
+    position: absolute;
+    left: -50000px;
+    top: -50000px;
+    width: 100000px;
+    height: 100000px;
     pointer-events: none;
 }
 

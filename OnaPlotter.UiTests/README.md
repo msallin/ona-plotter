@@ -64,6 +64,8 @@ bigger stack. The main ones:
 - **charts-gl.spec.js** (`MAP_ENGINE=gl`): chart tiles land on their exact
   pixels, and night mode and the chart filters look as the CSS filters on
   Leaflet do. No SignalK server.
+- **night-overlays.spec.js** (both engines): night mode dims the overlay
+  charts and the rain radar with the base chart. No SignalK server.
 - **popups-gl.spec.js** (`MAP_ENGINE=gl`): a tap on an AIS target and on
   an AtoN opens their popups over them; the popup follows a pan; a tap on
   open chart, a second tap on the mark and Escape close it.

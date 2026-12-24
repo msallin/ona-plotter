@@ -1403,7 +1403,8 @@ export function setNightMode(enabled, speedPaletteForMode) {
     // The weather overlay, the overlay charts and the radar sweep have
     // their own panes above the base charts; they get the same
     // red-shift so a bright precipitation, seamark or radar layer
-    // doesn't break the night palette.
+    // doesn't break the night palette. WebKit paints the filter of a
+    // tile pane only with the box app.css puts in it at night.
     for (const name of ['tilePane', 'weatherPane', CHART_OVERLAY_PANE, RADAR_PANE]) {
         const pane = map.getPane(name);
         if (!pane) continue;
