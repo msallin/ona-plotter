@@ -1,17 +1,16 @@
-// Popups on Engine A's chart (WebGL2, ?mapEngine=gl): the canvas has no
-// element per feature, so the spec finds a feature by where the engine draws
+// Popups on the chart: the canvas has no
+// element per feature, so the spec finds a feature by where the chart draws
 // it (window.__onaMap.screenPointOf, README "DOM hooks") and taps there.
 // With the dev Signal K stack's fake-data scene, a tap on an AIS target and
-// on an AtoN opens that feature's popup ([data-ona-popup]) with the Leaflet
-// popup's content, placed over the feature; the popup follows the camera;
+// on an AtoN opens that feature's popup ([data-ona-popup]) with its
+// name and figures, placed over the feature; the popup follows the camera;
 // a tap on open chart, a second tap on the mark and Escape (in the popup or
 // on the page) close it; nothing shows #blazor-error-ui.
 //
-//   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
+//   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test popups-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, popup, POPUP, SHORT_GL_RUN } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
 import {
     collectErrors, waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen,
 } from './helpers.js';
@@ -27,10 +26,9 @@ const boxOf = (page, kind) => page.locator(popup(kind)).evaluate((el) => {
     return { x: r.x, y: r.y, w: r.width, h: r.height, below: side.includes('below') };
 });
 
-test.describe('Popups on Engine A', () => {
+test.describe('Popups on the chart', () => {
     test.beforeEach(async ({ browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet popups are dom-hooks.spec.js\'s');
-        chromiumOnly(browserName, SHORT_GL_RUN);
+        chromiumOnly(browserName, SHORT_RUN);
     });
 
     test('a tap on an AIS target opens its popup over it, the popup follows the camera, a tap on open chart closes it',
@@ -64,7 +62,7 @@ test.describe('Popups on Engine A', () => {
             // Over its target: centred on it (unless the edge holds it), the
             // tip's point on it, once placed at the size it settled to (the
             // flag image comes in after the first render), the chart panned
-            // for it where the HUD left no room (Leaflet's autoPan).
+            // for it where the HUD left no room.
             let box = null;
             await expect.poll(async () => {
                 const at = await screenPointOf(page, await nowAt());
@@ -128,7 +126,7 @@ test.describe('Popups on Engine A', () => {
         await expect(box.locator('.aton-popup strong')).toHaveText(aton.name);
         await expect(box.locator('.ona-popup-close-button')).toHaveAttribute('aria-label', 'Close popup');
 
-        // The mark again: its popup closes, as a Leaflet marker's does.
+        // The mark again: its popup closes.
         const mark = await screenPointOf(page, aton);
         await page.mouse.click(mark.x, mark.y);
         await expect(box).toHaveCount(0);

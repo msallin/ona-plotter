@@ -10,7 +10,7 @@ import { setCrosshair } from '../gl/glEditCursor.js';
 test('the measuring class goes on and off the GL map', () => {
     const classes = new Set();
     const map = { classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } };
-    const page = { querySelector: (sel) => (sel === '[data-ona-map="gl"]' ? map : null) };
+    const page = { querySelector: (sel) => (sel === '[data-ona-map]' ? map : null) };
     const doc = { getElementById: (id) => (id === 'chart' ? page : null) };
     setCrosshair('chart', true, doc);
     assert.deepEqual([...classes], ['ona-gl-measuring']);

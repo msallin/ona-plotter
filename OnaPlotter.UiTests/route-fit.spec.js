@@ -3,7 +3,7 @@
 // none under a card or the control bar.
 //
 // No SignalK server: the route is mocked (routeScene.js) and its waypoints
-// found where the engine draws them.
+// found where the chart draws them.
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \

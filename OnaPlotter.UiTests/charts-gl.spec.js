@@ -1,4 +1,4 @@
-// Chart tiles on Engine A's chart (WebGL2, ?mapEngine=gl), against a grid chart
+// Chart tiles on the chart, against a grid chart
 // (gridChart.js), served by this spec as the charts
 // plugin serves it. With ona-grid the only chart on and the camera on a tile
 // corner at a whole zoom:
@@ -6,16 +6,14 @@
 //     pixel (the grid, the z/x/y label, the border and the diagonal in
 //     place, not flipped, stretched or shifted);
 //   - with night mode on (the topbar's button), every pixel is the tile
-//     as the Leaflet chart shows it: the night wash multiplied in, then the
-//     CSS night filter, drawn by the browser's own functions;
+//     with the night wash multiplied in, then through the CSS night filter, drawn by the browser's own functions;
 //   - with a boosted chart filter and night mode saved, every pixel is the
 //     tile through the filter, then the wash and the night filter.
 // No SignalK server.
 //
-//   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { collectErrors, CORS_HEADERS } from './helpers.js';
 import { CANVAS_ONLY, STREAM, installPixelReader, serveResources, setCamera } from './glPixels.js';
 import { encodePng, GRID, gridMetadata, renderTile, TILE_SIZE, tileOf } from './gridChart.js';
@@ -25,7 +23,7 @@ const Z = 14;
 const NIGHT = 'brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)';
 // What app.css multiplies into the tiles at night, below that filter.
 const NIGHT_WASH = '#b05a40';
-// The browser rounds to 8 bits between filter functions; the GL chain
+// The browser rounds to 8 bits between filter functions; the chart's chain
 // does not (ColorChainTests: within 3.5 / 255 of Chromium's).
 const FILTER_TOLERANCE = 4;
 
@@ -159,13 +157,12 @@ async function expectTiles(page, view, look, tolerance, message) {
     expect(result.worst).toBeLessThanOrEqual(tolerance);
 }
 
-test.describe('charts on Engine A', () => {
+test.describe('charts on the canvas', () => {
     // A worker would ask for the tiles itself, past page.route.
     test.use({ serviceWorkers: 'block' });
 
-    test('grid chart tiles land on their exact pixels; night mode is the Leaflet chart\'s wash and filter', async ({ page, browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet places <img> tiles');
-        chromiumOnly(browserName, SHORT_GL_RUN);
+    test('grid chart tiles land on their exact pixels; night mode is the night wash and the night filter', async ({ page, browserName }) => {
+        chromiumOnly(browserName, SHORT_RUN);
         const errors = collectErrors(page);
         const view = await openOnCorner(page);
 
@@ -180,8 +177,7 @@ test.describe('charts on Engine A', () => {
     });
 
     test('a boosted chart filter at night is the filter, then the wash and the night filter', async ({ page, browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet sets CSS filters (the reference itself)');
-        chromiumOnly(browserName, SHORT_GL_RUN);
+        chromiumOnly(browserName, SHORT_RUN);
         const errors = collectErrors(page);
         const view = await openOnCorner(page, {
             'ona.chartContrastPercent.v1': '150',

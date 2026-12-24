@@ -20,9 +20,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test active-route-nav.spec.js
 
-import { test, expect, feature, EXPECTED_ENGINE, FEATURE, MAP_ENGINE } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
-import { withMapEngine } from './mapEngine.js';
+import { test, expect } from './fixtures.js';
 import { waitForMapReady } from './helpers.js';
 import { ROUTE, expectActiveRoute, mockRoute, openChart, viewRoute } from './routeScene.js';
 
@@ -41,11 +39,6 @@ test.describe('Active route survives page navigation', () => {
     async function expectRouteAndAnchor(page) {
         await expectActiveRoute(page);
         await expect(page.locator('.map-container')).not.toHaveAttribute('data-anchor-state', 'none');
-        // On Leaflet the ring is an element too (Engine A's is pixels:
-        // anchor-gl.spec.js).
-        if (EXPECTED_ENGINE === ENGINE.leaflet) {
-            await expect(page.locator(feature(FEATURE.anchorRing))).toHaveCount(1);
-        }
     }
 
     test('active route + anchor coexist on first mount', async ({ page }) => {
@@ -56,7 +49,7 @@ test.describe('Active route survives page navigation', () => {
         await expectRouteAndAnchor(page);
     });
 
-    test('navigate Map -> Dashboard -> Map does not DELETE the course', async ({ page, baseURL }) => {
+    test('navigate Map -> Dashboard -> Map does not DELETE the course', async ({ page }) => {
         // Track every DELETE the page sends to the SK course endpoint.
         // None may fire on Map mount while both anchor + course are
         // active server-side.
@@ -74,14 +67,7 @@ test.describe('Active route survives page navigation', () => {
         await page.click('a[title="Dashboard"]');
         await page.waitForURL(url => !url.pathname.endsWith('/map'), { timeout: 5000 });
 
-        // The Chart link carries no engine override, so with one the app
-        // is sent to the same address with it; the page mounts anew
-        // without a reload either way.
-        if (MAP_ENGINE) {
-            await page.evaluate(url => window.Blazor.navigateTo(url), withMapEngine('map', baseURL, MAP_ENGINE));
-        } else {
-            await page.click('a[title="Chart"]');
-        }
+        await page.click('a[title="Chart"]');
         await page.waitForURL(url => url.pathname.endsWith('/map'), { timeout: 5000 });
         await waitForMapReady(page);
         await viewRoute(page);

@@ -1,4 +1,4 @@
-// The anchor watch on Engine A's chart (WebGL2, ?mapEngine=gl): drop, move
+// The anchor watch on the chart: drop, move
 // and set, as the helm does it, with the stream stubbed (like
 // anchor-incomplete.spec.js) and the server's replies answered here. The
 // canvas has no per-feature DOM, so the spec reads its pixels
@@ -11,10 +11,9 @@
 // the boat lies inside. Chart tiles are refused, so the most common colour
 // is the empty chart.
 //
-//   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ npx playwright test anchor-gl.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test anchor-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { collectErrors, controllableStream, waitForMapReady } from './helpers.js';
 import {
     CANVAS_ONLY, NO_ALARM_BANNERS, centreOn, destination, drawnAround, drawnCamera, pageAt, startAt, withoutRadar,
@@ -44,10 +43,9 @@ async function look(page, canvas, points, box) {
 /** The point `metres` from `p` at `bearingDeg`. */
 const offset = (p, metres, bearingDeg) => destination(p, bearingDeg * Math.PI / 180, metres);
 
-test.describe('The anchor watch on Engine A', () => {
+test.describe('The anchor watch on the chart', () => {
     test('drop, preview a radius, drag the pin on its handle and set: the chart and the server agree', async ({ page, browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: the Leaflet anchor is SVG and DOM');
-        chromiumOnly(browserName, SHORT_GL_RUN);
+        chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(90_000);
         const errors = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });
@@ -112,8 +110,8 @@ test.describe('The anchor watch on Engine A', () => {
             .filter(s => s.inside && s.colored > 0).length;
 
         // The panel opens on Auto. Its preview reaches the chart only when
-        // the page drew the anchor first (on either engine a preview before
-        // the anchor is dropped is lost), so whatever is drawn at the Auto
+        // the page drew the anchor first (a preview before the anchor is
+        // dropped is lost), so whatever is drawn at the Auto
         // radius is never a watch's green or red.
         // Auto has a number only while the fix is live.
         let auto = NaN;

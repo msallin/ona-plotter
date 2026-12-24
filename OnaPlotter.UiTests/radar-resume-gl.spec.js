@@ -1,4 +1,4 @@
-// The radar on Engine A's chart (WebGL2, ?mapEngine=gl) when the page shows
+// The radar on the chart when the page shows
 // again after it was hidden, against the Docker fake radar
 // (docker/fake-radar, FAKE_RADAR=1):
 //   - away for under the 5 s after which echoes are stale, the last picture
@@ -12,12 +12,11 @@
 //
 // The page's visibility is emulated (document.hidden and the event).
 //
-//   RADAR=1 MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
+//   RADAR=1 BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test radar-resume-gl.spec.js --project chromium
 // Without RADAR=1 it skips.
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { collectErrors, emulateVisibility } from './helpers.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, STRONG_ECHO, canvasShot, countRadarPixels, openChart, prepareChart, radarPixels, relaySpokes,
@@ -31,13 +30,12 @@ const STALE_MS = 5_000;
 const FRESH_MS = STALE_MS - 500;
 
 test.skip(process.env.RADAR !== '1', 'needs the fake radar (FAKE_RADAR=1) and RADAR=1');
-test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'the GL chart\'s radar (MAP_ENGINE=gl)');
 
 /** The canvas pixels in the strong echoes' colour. */
 const echoPixels = (page) => radarPixels(page, [STRONG_ECHO]);
 
 test('shown again, the last picture is back only while it is fresh, and never as live', async ({ page, browserName }) => {
-    chromiumOnly(browserName, SHORT_GL_RUN);
+    chromiumOnly(browserName, SHORT_RUN);
     test.setTimeout(300_000);
     const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await prepareChart(page);

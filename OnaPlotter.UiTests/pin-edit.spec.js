@@ -1,4 +1,4 @@
-// Waypoints and notes from their dialog on the chart, on either engine, and a
+// Waypoints and notes from their dialog on the chart, and a
 // trip saved as a route on the History page, when something goes wrong: a lost
 // answer, the context menu opened elsewhere meanwhile, a note that is gone, a
 // waypoint that becomes a MOB one. The

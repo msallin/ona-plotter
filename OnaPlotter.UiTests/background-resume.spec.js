@@ -1,5 +1,4 @@
-// The Map page back from the background, the gate's "backgrounding"
-// behaviour (plan 3.6.5, docs/engine/contract.md 9.2), on either engine: a
+// The Map page back from the background (docs/engine/contract.md 9.2): a
 // tablet sleeps, and while it does its link to the server dies without a
 // close and its chart requests fail. Once the page shows again
 //   - a new link to the server is open;
@@ -16,15 +15,13 @@
 // order of events at the wake only a device shows. The
 // stream is the server's, plus one target of this spec's own, clear of the
 // scene. The built-in OSM chart is served one flat colour, so what is drawn
-// over it can be told apart on both engines; OpenSeaMap is served empty.
+// over it can be told apart; OpenSeaMap is served empty.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test background-resume.spec.js
-//   (and with MAP_ENGINE=gl)
 
 import net from 'node:net';
-import { test, expect, EXPECTED_ENGINE } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect } from './fixtures.js';
 import { collectErrors, emulateVisibility, fulfillJson, waitForMapReady } from './helpers.js';
 import { centreOn, installPixelReader, MAP_ONLY, pageAt, solidPng, startAt } from './glPixels.js';
 import { FETCH_TIMEOUT_MS } from '../OnaPlotter/wwwroot/js/gl/glTiles.js';
@@ -32,20 +29,19 @@ import { expectActiveRoute, expectNoActiveRoute, mockRoute, openChart } from './
 
 // Shorter than what is left of the usual 60 s of silence that end a link.
 const BACK = { timeout: 30_000, intervals: [100] };
-// Shorter than what either engine leaves, without a resume, before it asks
-// again for a chart whose server is away (GL's next probe is 30 s or more
-// after the last) or whose requests hang (Leaflet's are dropped 75 s after a
-// show).
+// Shorter than what the chart leaves, without a resume, before it asks again
+// for tiles whose server is away: the next probe is 30 s or more after the
+// last.
 const CHART_BACK = { timeout: 20_000, intervals: [100] };
 // Longer than the requests of one view are apart on a busy machine, so a
-// request this long after the last is a retry. GL's first ones come sooner and
-// don't count; its probes, up to 60 s apart, do.
+// request this long after the last is a retry. The first ones come sooner and
+// don't count; the probes, up to 60 s apart, do.
 const RETRY_GAP_MS = 4_000;
 // Between two levels, as after a pinch, and with the chart's deepest tiles
-// (19): failing, they lower Leaflet's cap, which has to come back.
+// (19).
 const ZOOM = 18.5;
 const CHART_RGB = [0xc8, 0xd7, 0xe6];
-// All chart, but for a seam a pixel wide between scaled tiles on Leaflet.
+// All chart, but for a seam a pixel wide between scaled tiles.
 const BARE = 0.95;
 // North of the fake scene (docker/fake-data scene.js), so only this spec's
 // target is in view.
@@ -100,7 +96,6 @@ async function openFlatChart(page) {
         }
         return route.fulfill(tile);
     });
-    // Refused, Leaflet would draw broken-image frames over the chart.
     await page.route(/tiles\.openseamap\.org\//, (route) => route.fulfill(clear));
 
     await page.goto('map');
@@ -227,7 +222,7 @@ test('after a resume the chart whose tiles failed or hung is drawn', async ({ pa
     const server = await openFlatChart(page);
 
     // A view not loaded yet, asked for while its server is away. After a
-    // retry just refused, only the resume brings GL's chart in time
+    // retry just refused, only the resume brings the chart in time
     // (CHART_BACK).
     server.state = 'down';
     await centreOn(page, AWAY, ZOOM);
@@ -235,15 +230,6 @@ test('after a resume the chart whose tiles failed or hung is drawn', async ({ pa
     expect(await bareChart(page, AWAY, 40)).toBeLessThan(0.01);
 
     await hide(page);
-    if (EXPECTED_ENGINE !== ENGINE.gl) {
-        // Leaflet's next retry may come sooner. The network is not back at
-        // the first show, so what that asks for hangs, and in time only
-        // another show drops it (CHART_BACK).
-        server.state = 'hangs';
-        await show(page);
-        await expect.poll(() => server.hanging, { message: 'asked again on the show' }).toBeGreaterThan(0);
-        await hide(page);
-    }
     server.state = 'up';
     await show(page);
     await expect.poll(() => bareChart(page, AWAY, 40),
@@ -264,7 +250,7 @@ test('after a resume the chart whose tiles failed or hung is drawn', async ({ pa
     await hide(page);
     server.state = 'up';
     await show(page);
-    // GL drops a request itself FETCH_TIMEOUT_MS after it: only the resume
+    // The chart drops a request itself FETCH_TIMEOUT_MS after it: only the resume
     // brings the chart before.
     const timeout = FETCH_TIMEOUT_MS - 2_000 - (performance.now() - server.hungAt);
     expect(timeout, 'time left to see the resume').toBeGreaterThan(0);

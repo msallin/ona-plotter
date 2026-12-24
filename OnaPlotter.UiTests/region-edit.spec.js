@@ -1,4 +1,4 @@
-// Drawing and editing hazard regions on either engine when something goes
+// Drawing and editing hazard regions when something goes
 // wrong: a save the server refuses, another client changing the region
 // meanwhile, a lost answer, a region that could not be read. The own boat is
 // in the area, so what the helm must get from a stored region is there to see:

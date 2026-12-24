@@ -200,7 +200,7 @@ test('mount builds its own element in the page\'s, and installs the test handle'
     assert.ok(r.host.className.includes('ona-gl-map'));
     assert.equal(r.parent.classes.size, 0, 'the page\'s element keeps its own classes');
     // The map container's DOM hook, set once input and chrome are attached.
-    assert.equal(r.host.attributes['data-ona-map'], 'gl');
+    assert.equal(r.host.attributes['data-ona-map'], '');
     assert.equal(r.parent.attributes['data-ona-map'], undefined);
     assert.equal(typeof globalThis.__onaMap.cameraInto, 'function');
     assert.throws(() => r.renderer.mount('nope'), /no element #nope/);

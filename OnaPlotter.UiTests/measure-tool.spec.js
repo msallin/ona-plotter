@@ -1,15 +1,14 @@
-// The measure tool on either engine, driven the way the helm does: the
+// The measure tool, driven the way the helm does: the
 // Measure button, clicks, taps and drags on the chart, and "Measure to
 // here" / "Measure from here" of the right-click menu. The boat's fix comes
-// from a stubbed stream; no SignalK server. The ruler is read as the engine
-// draws it (editScene.js).
+// from a stubbed stream; no SignalK server. The ruler is read from the
+// canvas (editScene.js).
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test measure-tool.spec.js
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly } from './fixtures.js';
 import { centreOn, controllableStream, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './glPixels.js';
 import {
@@ -18,7 +17,6 @@ import {
 
 const ZOOM = 14;
 const at = (latitude, longitude) => ({ latitude, longitude });
-const onBoat = position => ({ ...position, vessel: true });
 const BOAT = at(48.0, 7.85);
 // Within 150 px of the boat: clear of the HUD in the corners.
 const EAST = at(48.004, 7.862);
@@ -52,7 +50,7 @@ test.describe('Measure tool', () => {
         await expect(fix).toContainText('48');
         await expect(fix).not.toHaveClass(/\bhud-value-dead\b/);
         await chooseAt(page, EAST, 'Measure to here');
-        await expectRuler(page, [onBoat(BOAT), EAST]);
+        await expectRuler(page, [BOAT, EAST]);
     }
 
     /** A ruler from WEST to EAST. */
@@ -74,7 +72,7 @@ test.describe('Measure tool', () => {
 
         send([{ path: 'navigation.position', value: SOUTH }]);
 
-        await expectRuler(page, [onBoat(SOUTH), EAST]);
+        await expectRuler(page, [SOUTH, EAST]);
     });
 
     test('a click on a leg adds a point in it, and a drag moves one', async ({ page }) => {
@@ -106,7 +104,6 @@ test.describe('Measure tool', () => {
     });
 
     test('on a turned chart a drag puts the point where the pointer let go', async ({ page }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'Leaflet\'s chart does not turn');
         await measureAcross(page);
         await turnTo(page, BOAT, ZOOM, 130);
 
@@ -127,8 +124,6 @@ test.describe('Measure tool', () => {
                 await page.touchscreen.tap(x, y);
             };
             await tapAt(WEST);
-            // Leaflet zooms on two taps within 200 ms, however far apart.
-            if (EXPECTED_ENGINE !== ENGINE.gl) await page.waitForTimeout(300);
             await tapAt(EAST);
             await expectRuler(page, [WEST, EAST]);
 

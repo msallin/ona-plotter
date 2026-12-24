@@ -1,5 +1,4 @@
-// Notes, regions and the new region's circle preview on Engine A's chart
-// (WebGL2, ?mapEngine=gl), with the stream and the saved resources stubbed.
+// Notes, regions and the new region's circle preview on the chart, with the stream and the saved resources stubbed.
 // The canvas has no per-feature DOM, so the spec reads its pixels
 // (glPixels.js): a region's fill is the empty chart seen through its colour,
 // also over the antimeridian and never in a concave region's notch; a
@@ -9,10 +8,9 @@
 // after a context loss. Chart tiles are refused, so everything else is the
 // empty chart.
 //
-//   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ npx playwright test notes-regions-gl.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test notes-regions-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, popup, POPUP, SHORT_GL_RUN } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
 import { collectErrors, controllableStream, screenPointOf, tapUntilOpen, waitForMapReady } from './helpers.js';
 import {
     CANVAS_ONLY, centreOn, colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt,
@@ -60,17 +58,16 @@ async function chartOnly(page, read) {
     }
 }
 
-/** The colour of the engine's `variable`, as the theme has it now. */
+/** The colour of the CSS `variable`, as the theme has it now. */
 const token = (page, variable) => page.evaluate((v) =>
     getComputedStyle(document.documentElement).getPropertyValue(v).trim(), variable);
 
-test.describe('Notes and regions on Engine A', () => {
+test.describe('Notes and regions on the chart', () => {
     let errors;
     let canvas;
 
     test.beforeEach(async ({ page, browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: the Leaflet notes and regions are DOM and SVG');
-        chromiumOnly(browserName, SHORT_GL_RUN);
+        chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(120_000);
         errors = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });

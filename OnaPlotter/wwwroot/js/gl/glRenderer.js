@@ -35,7 +35,7 @@
 // DOM. The renderer mounts into an element of its own inside the page's
 // map element, so Blazor's element keeps its classes and children and
 // unmount leaves it as it was. That element is the map container of the
-// data-ona-* hooks (OnaPlotter.UiTests/README.md): data-ona-map="gl" once
+// data-ona-* hooks (OnaPlotter.UiTests/README.md): data-ona-map once
 // the canvas, the input handlers and the chrome are attached.
 
 import { createPrograms } from './glPrograms.js';
@@ -51,7 +51,7 @@ import { attachInput } from './glInput.js';
 import { createChrome } from './glChrome.js';
 import { cameraToHandle, cameraScreenPoint, CAM_LENGTH } from './glCamera.js';
 import { resolveColor as resolveCssVar } from '../cssColor.js';
-import { ATTR, ENGINE } from '../domHookKinds.js';
+import { ATTR } from '../domHookKinds.js';
 import { installTestHandle, removeTestHandle } from '../mapTestHandle.js';
 
 /** The DOM hook on the map container (README "DOM hooks"). */
@@ -437,7 +437,7 @@ export function createGlRenderer(env, net) {
             env.window.addEventListener('online', onOnline);
             watchRatio();
             measure();
-            host.setAttribute(MAP_ATTR, ENGINE.gl);
+            host.setAttribute(MAP_ATTR, '');
             installTestHandle(handle);
         },
 

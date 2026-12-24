@@ -218,7 +218,7 @@ test.describe('HUD layout', () => {
 
             // Blazor error UI must NOT be visible. Console errors are
             // logged but not asserted against - the WS mock handshake
-            // and Leaflet tile noise produce benign chatter that varies
+            // and chart tile noise produce benign chatter that varies
             // by browser engine; the visual + layout asserts above are
             // what catch real regressions.
             await assertBlazorErrorNotVisible();
@@ -280,9 +280,8 @@ async function startEdit(page, kind = 'Route') {
 }
 
 // First point on a coarse grid over the map where a tap lands on bare
-// chart: inside #mapDiv, not on a feature that takes taps (marker,
-// vector, interactive tooltip), a popup or the map's chrome (README
-// "DOM hooks").
+// chart: inside #mapDiv, not on a popup or the map's chrome
+// (README "DOM hooks").
 async function freeChartPoint(page) {
     return page.evaluate(() => {
         const r = document.getElementById('mapDiv').getBoundingClientRect();
@@ -292,8 +291,7 @@ async function freeChartPoint(page) {
                 const y = r.y + r.height * fy;
                 const el = document.elementFromPoint(x, y);
                 if (el?.closest('#mapDiv')
-                    && !el.closest('[data-ona-feature], [data-ona-popup], [data-ona-attribution], '
-                        + '[data-ona-zoom-in], [data-ona-zoom-out]')) {
+                    && !el.closest('[data-ona-popup], [data-ona-attribution], [data-ona-zoom-in], [data-ona-zoom-out]')) {
                     return { x, y };
                 }
             }

@@ -1,4 +1,4 @@
-// Aids to navigation on Engine A's chart (WebGL2, ?mapEngine=gl): with the
+// Aids to navigation on the chart: with the
 // dev Signal K stack's fake-data AtoNs (docker/fake-data/scene.js ATONS),
 // the chart draws each mark the server reports where the server puts it, in
 // its IALA colours, and never shows #blazor-error-ui. The canvas has no
@@ -9,11 +9,10 @@
 // is drawn anywhere else. Then the Layers setting hides them, which leaves
 // the chart empty, and shows them again, without a new snapshot.
 //
-//   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
+//   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test aton-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly } from './fixtures.js';
 import { collectErrors } from './helpers.js';
 import {
     CANVAS_ONLY, centreOn, drawnAround, onlyServerAtons, serverAtons, startAt, withoutRadar,
@@ -47,14 +46,13 @@ const SYMBOL = {
 // symbol may lie a pixel off on either axis.
 const OFFSETS = [-1, 0, 1].flatMap((x) => [-1, 0, 1].map((y) => [x, y]));
 
-test.describe('AtoNs on Engine A', () => {
+test.describe('AtoNs on the chart', () => {
     test('draws every AtoN the server reports at its position; the toggle hides them and brings them back', async ({ page, request, browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: the Leaflet marks are DOM elements');
         chromiumOnly(browserName, 'a picture scaled down from WebKit\'s two device pixels per CSS pixel blends a symbol\'s small fills');
         // The atons tier is subscribed at a 60 s period.
         test.setTimeout(180_000);
         const errors = collectErrors(page);
-        // The built-in OSM and OpenSeaMap charts draw on the GL chart: their
+        // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.
         await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, (route) => route.abort());
         await withoutRadar(page);

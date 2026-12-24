@@ -1,4 +1,4 @@
-// Editing a saved route and a saved region on either engine, opened from the
+// Editing a saved route and a saved region, opened from the
 // Layers panel and driven the way the helm does: taps, drags, the vertex
 // list and the edit bar. What a save sends is what the spec checks: the
 // edited points and, untouched, everything else the resource holds. No
@@ -8,8 +8,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test route-edit.spec.js
 
-import { test, expect, chromiumOnly, feature, EXPECTED_ENGINE, FEATURE } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly } from './fixtures.js';
 import { centreOn, controllableStream, emulateVisibility, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { loseAndRestoreContext, startAt } from './glPixels.js';
 import {
@@ -17,7 +16,6 @@ import {
     touchDrag, turnTo,
 } from './editScene.js';
 
-const GL = EXPECTED_ENGINE === ENGINE.gl;
 const ZOOM = 14;
 const at = (latitude, longitude) => ({ latitude, longitude });
 const MIDDLE = at(48.0, 7.85);
@@ -130,8 +128,8 @@ test.describe('Editing on the chart', () => {
      * the panel's rounding). */
     const near = (a, b) => Math.abs(a.latitude - b.latitude) < 1.5e-4 && Math.abs(a.longitude - b.longitude) < 2e-4;
 
-    /** Waits until the editor holds `points`, in the panel's list and, on
-     * Engine A, as handles on the canvas. */
+    /** Waits until the editor holds `points`, in the panel's list and as
+     * handles on the canvas. */
     async function expectEditing(page, points) {
         const texts = editPoints(page);
         await expect.poll(async () => {
@@ -141,7 +139,6 @@ test.describe('Editing on the chart', () => {
             });
             return shown.length === points.length && shown.every((s, i) => near(s, points[i]));
         }, { message: `the list to show ${JSON.stringify(points)}` }).toBe(true);
-        if (!GL) return;
         await expect.poll(async () => Math.min(...await pixelsAt(page, points, EDIT_COLOR, HANDLE_HALF)),
             { message: 'the handles on the canvas' }).toBeGreaterThanOrEqual(HANDLE_PIXELS);
     }
@@ -221,7 +218,6 @@ test.describe('Editing on the chart', () => {
     });
 
     test('a region over the date line takes a drag across it', async ({ page }) => {
-        test.skip(!GL, 'Leaflet draws its two sides a world apart');
         await edit(page, 'Regions', REGION_OVER_DATE_LINE.name, DATE_LINE);
         const points = REGION_OVER_DATE_LINE.feature.geometry.coordinates[0].slice(0, 4).map(position);
         await expectEditing(page, points);
@@ -392,11 +388,9 @@ test.describe('Editing on the chart', () => {
         await waitForMapReady(page);
         await centreOn(page, MIDDLE, ZOOM);
         /** Waits until the active route's last leg shows from `from`, or none of it does (null). */
-        const expectLastLeg = from => (GL
-            ? expect.poll(async () => (await pixelsAt(page, [between(from ?? second, third)], LEG_COLOR, LEG_HALF, LEG_TOLERANCE))[0] >= LEG_PIXELS,
-                { message: 'the active route\'s last leg' }).toBe(from !== null)
-            : expect.poll(async () => await page.locator(feature(FEATURE.activeRouteLeg)).count() > 0,
-                { message: 'the active route\'s legs' }).toBe(from !== null));
+        const expectLastLeg = from => expect.poll(
+            async () => (await pixelsAt(page, [between(from ?? second, third)], LEG_COLOR, LEG_HALF, LEG_TOLERANCE))[0] >= LEG_PIXELS,
+            { message: 'the active route\'s last leg' }).toBe(from !== null);
         await expectLastLeg(second);
         await editRoute(page);
         const moved = at(48.0045, 7.846);
@@ -409,7 +403,7 @@ test.describe('Editing on the chart', () => {
         const course = page.waitForResponse(/\/navigation\/course$/);
         await page.evaluate(() => window.__setHidden(false));
         await course;
-        if (GL) await loseAndRestoreContext(page);
+        await loseAndRestoreContext(page);
 
         await expectEditing(page, [first, moved, third]);
         await expectLastLeg(null);
@@ -418,7 +412,6 @@ test.describe('Editing on the chart', () => {
     });
 
     test('on a turned chart taps and drags land where the pointer is', async ({ page }) => {
-        test.skip(!GL, 'Leaflet\'s chart does not turn');
         await editRoute(page);
         await turnTo(page, MIDDLE, ZOOM, 130);
         const [first, second, third] = ROUTE_AT;
