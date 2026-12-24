@@ -15,7 +15,7 @@
 // change to evaluate the design.
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
+import { seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
@@ -161,8 +161,6 @@ async function stubSignalk(page, delta) {
 test.describe('HUD layout', () => {
     for (const vp of VIEWPORTS) {
         test(`${vp.name} (${vp.width}x${vp.height})`, async ({ page }) => {
-            const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
-
             await stubSignalk(page, buildDelta());
             await page.addInitScript(({ bigType, expandAll }) => {
                 if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
@@ -209,14 +207,6 @@ test.describe('HUD layout', () => {
                 'hud-stack-bl', 'hud-stack-br',
                 'hud-stack-bc',
             ]));
-
-            // Blazor error UI must NOT be visible. Console errors are
-            // logged but not asserted against - the WS mock handshake
-            // and chart tile noise produce benign chatter that varies
-            // by browser engine; the visual + layout asserts above are
-            // what catch real regressions.
-            await assertBlazorErrorNotVisible();
-            if (errors.length) console.log(`[${vp.name}] console errors:`, errors);
         });
     }
 });
@@ -305,7 +295,6 @@ async function expectCornerCardsVisible(page, visible) {
 test.describe('HUD while editing a route', () => {
     for (const vp of EDIT_VIEWPORTS) {
         test(`underway: corner cards hide, safety strip stays clear, Cancel restores (${vp.name})`, async ({ page }) => {
-            const { assertBlazorErrorNotVisible } = collectErrors(page);
             await openMap(page, vp, buildDelta({ depth: 6.4 }));
             await expectCornerCardsVisible(page, true);
 
@@ -339,12 +328,10 @@ test.describe('HUD while editing a route', () => {
 
             await expect(strip).toHaveCount(0);
             await expectCornerCardsVisible(page, true);
-            await assertBlazorErrorNotVisible();
         });
     }
 
     test('at rest: corner cards hide, strip shows, Cancel restores', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await openMap(page, EDIT_VIEWPORTS[0], buildDelta({ sog: 0, depth: 6.4 }));
 
         await startEdit(page);
@@ -359,7 +346,6 @@ test.describe('HUD while editing a route', () => {
         await expect(page.locator('.route-edit-bar')).toHaveCount(0);
         await expect(strip).toHaveCount(0);
         await expectCornerCardsVisible(page, true);
-        await assertBlazorErrorNotVisible();
     });
 
     // The mocked delta has the autopilot in AUTO. An engaged autopilot
@@ -379,7 +365,6 @@ test.describe('HUD while editing a route', () => {
         for (const withAnchor of [false, true]) {
             const label = withAnchor ? 'with anchor drag card' : 'alone';
             test(`engaged autopilot card ${label}: Stby tappable, chart clear (${vp.name})`, async ({ page }) => {
-                const { assertBlazorErrorNotVisible } = collectErrors(page);
                 await page.addInitScript(() => {
                     localStorage.setItem('ona.showAutopilotHud.v1', 'true');
                 });
@@ -455,7 +440,6 @@ test.describe('HUD while editing a route', () => {
                     const box = await page.locator(sel).boundingBox();
                     expect(overlaps(apBox, box), `autopilot card overlaps ${sel}`).toBe(false);
                 }
-                await assertBlazorErrorNotVisible();
             });
         }
     }
@@ -463,7 +447,6 @@ test.describe('HUD while editing a route', () => {
     // A short, narrow window (below the phone-landscape width) still
     // places the strip clear of the edit controls.
     test('safety strip clears the edit controls on a short narrow map (500x420)', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await openMap(page, { width: 500, height: 420 }, buildDelta({ depth: 6.4 }));
         await startEdit(page);
         const strip = page.locator('.hud-safety-strip');
@@ -473,7 +456,6 @@ test.describe('HUD while editing a route', () => {
             const box = await page.locator(sel).boundingBox();
             expect(overlaps(stripBox, box), `strip overlaps ${sel}`).toBe(false);
         }
-        await assertBlazorErrorNotVisible();
     });
 
 
@@ -481,7 +463,6 @@ test.describe('HUD while editing a route', () => {
     // the edit bar.
     for (const vp of EDIT_VIEWPORTS) {
         test(`anchor drag alarm card clears the edit bar (${vp.name})`, async ({ page }) => {
-            const { assertBlazorErrorNotVisible } = collectErrors(page);
             await openMap(page, vp, buildDelta({
                 depth: 6.4,
                 extra: ANCHOR_DRAGGING,
@@ -494,7 +475,6 @@ test.describe('HUD while editing a route', () => {
             const cardBox = await card.boundingBox();
             const barBox = await page.locator('.route-edit-bar').boundingBox();
             expect(overlaps(cardBox, barBox), 'anchor card overlaps .route-edit-bar').toBe(false);
-            await assertBlazorErrorNotVisible();
         });
     }
 });
@@ -633,7 +613,6 @@ test.describe('Planning on a portrait phone', () => {
     });
 
     test('new route: chips step aside, hint until the first waypoint, chart stays clear', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await seedQuickBarCharts(page);
         await openMap(page, PLANNING_PHONE, buildDelta({ depth: 6.4 }));
         await expectQuickChips(page);
@@ -698,11 +677,9 @@ test.describe('Planning on a portrait phone', () => {
         await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
         await expect(bar).toHaveCount(0);
         await expect(chips.first()).toBeVisible();
-        await assertBlazorErrorNotVisible();
     });
 
     test('stored route: the list opens as a sheet of touch-sized rows', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await seedQuickBarCharts(page);
         await stubSignalk(page, buildDelta({ depth: 6.4 }));
         await stubStoredRoute(page);
@@ -745,7 +722,6 @@ test.describe('Planning on a portrait phone', () => {
 
         await page.locator('.route-edit-list-header').click();
         await expect(rows).toHaveCount(0);
-        await assertBlazorErrorNotVisible();
     });
 
     // The smallest phone with everything lifted above the edit bar: an
@@ -761,7 +737,6 @@ test.describe('Planning on a portrait phone', () => {
         test.use({ viewport: { width: 375, height: 667 } });
 
         test('stored route, autopilot and anchor drag: the open list clears the bar and the anchor card', async ({ page }) => {
-            const { assertBlazorErrorNotVisible } = collectErrors(page);
             await page.addInitScript(() => {
                 localStorage.setItem('ona.showAutopilotHud.v1', 'true');
             });
@@ -811,12 +786,10 @@ test.describe('Planning on a portrait phone', () => {
             const bar = page.locator('.route-edit-bar');
             await expectTappable(bar.getByRole('button', { name: 'Save', exact: true }), 'Save');
             await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
-            await assertBlazorErrorNotVisible();
         });
     });
 
     test('Harbor mode: its chip stays while planning, the edit overlay below it', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await seedQuickBarCharts(page);
         await openMap(page, PLANNING_PHONE, buildDelta({ depth: 6.4 }));
         await expectQuickChips(page);
@@ -839,7 +812,6 @@ test.describe('Planning on a portrait phone', () => {
         const listBox = await page.locator('.route-edit-list').boundingBox();
         expect(listBox.y, 'list below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
         await expectNoOverlaps(page, PLANNING_OVERLAYS);
-        await assertBlazorErrorNotVisible();
     });
 });
 
@@ -855,7 +827,6 @@ test.describe('Planning on a landscape phone', () => {
     });
 
     test('Harbor mode: the open list stops above the edit bar', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await seedQuickBarCharts(page);
         await stubSignalk(page, buildDelta({ depth: 6.4 }));
         await stubStoredRoute(page);
@@ -873,7 +844,6 @@ test.describe('Planning on a landscape phone', () => {
             'open list overlaps .route-edit-bar').toBe(false);
         await expectTappable(bar.getByRole('button', { name: 'Save', exact: true }), 'Save');
         await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
-        await assertBlazorErrorNotVisible();
     });
 });
 
@@ -884,7 +854,6 @@ test.describe('Planning on a portrait tablet', () => {
     });
 
     test('chips stay, the list opens expanded, Reverse keeps its word', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await seedQuickBarCharts(page);
         await openMap(page, PLANNING_TABLET, buildDelta({ depth: 6.4 }));
         await expectQuickChips(page);
@@ -899,7 +868,6 @@ test.describe('Planning on a portrait tablet', () => {
         const reverse = page.locator('.route-edit-bar .route-edit-reverse');
         await expect(reverse.locator('.route-edit-reverse-label')).toBeVisible();
         await expect(reverse.locator('.route-edit-reverse-glyph')).toBeHidden();
-        await assertBlazorErrorNotVisible();
     });
 });
 
@@ -992,7 +960,6 @@ test.describe('Alarm banner while editing a route or region', () => {
             // 3 region vertices.
             for (const { kind, points } of [{ kind: 'Route', points: 2 }, { kind: 'Region', points: 3 }]) {
                 test(`${kind}: SHALLOW banner, edit bar and autopilot Stby all take a tap`, async ({ page }) => {
-                    const { assertBlazorErrorNotVisible } = collectErrors(page);
                     await page.addInitScript(() => {
                         localStorage.setItem('ona.showAutopilotHud.v1', 'true');
                     });
@@ -1031,7 +998,6 @@ test.describe('Alarm banner while editing a route or region', () => {
                     await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
                     await expect(bar).toHaveCount(0);
                     expect(await bannerAtBottom(page, vp), 'banner at the bottom after editing').toBe(vp.compact);
-                    await assertBlazorErrorNotVisible();
                 });
             }
 
@@ -1041,7 +1007,6 @@ test.describe('Alarm banner while editing a route or region', () => {
             for (const depth of [6.4, 1.5]) {
                 const label = depth < 3 ? 'SHALLOW + anchor drag' : 'anchor drag';
                 test(`${label}: banner clears the anchor card and the edit bar`, async ({ page }) => {
-                    const { assertBlazorErrorNotVisible } = collectErrors(page);
                     await openMap(page, vp, buildDelta({
                         depth,
                         extra: ANCHOR_DRAGGING,
@@ -1073,7 +1038,6 @@ test.describe('Alarm banner while editing a route or region', () => {
                         expect(overlaps(bannerBox, await page.locator('.hud-safety-strip').boundingBox()),
                             'banner overlaps .hud-safety-strip').toBe(false);
                     }
-                    await assertBlazorErrorNotVisible();
                 });
             }
         });
@@ -1099,7 +1063,6 @@ test.describe('Alarm banner during an anchor drag', () => {
             // seconds later in its own delta, as on a boat, so the page
             // must pick it up from a data tick, not from its first render.
             test('anchor card opens set-radius; chips, Set, Close, banner and Stby take a tap', async ({ page }) => {
-                const { assertBlazorErrorNotVisible } = collectErrors(page);
                 await page.addInitScript(() => {
                     localStorage.setItem('ona.showAutopilotHud.v1', 'true');
                 });
@@ -1151,14 +1114,12 @@ test.describe('Alarm banner during an anchor drag', () => {
                 await expect(panel).toHaveCount(0);
                 expect(await bannerAtBottom(page, vp), 'banner at the bottom after Close').toBe(false);
                 await expectTappable(card, 'anchor alarm card after Close');
-                await assertBlazorErrorNotVisible();
             });
 
             // The drag ends (the boat swings back inside the radius) while
             // SHALLOW keeps a banner up: on a phone it returns to the
             // thumb zone.
             test('drag clears: the banner returns to the bottom', async ({ page }) => {
-                const { assertBlazorErrorNotVisible } = collectErrors(page);
                 const signalk = await openMap(page, vp, buildDelta({ depth: 1.5, extra: ANCHOR_DRAGGING }));
                 const stack = page.locator('.alarm-banner-stack');
                 await expect(stack).toContainText('SHALLOW');
@@ -1172,7 +1133,6 @@ test.describe('Alarm banner during an anchor drag', () => {
                 await expect(page.locator('.page')).not.toHaveClass(/\bpage-map-anchor-dragging\b/);
                 await expect(stack).toContainText('SHALLOW');
                 expect(await bannerAtBottom(page, vp), 'banner at the bottom once the drag clears').toBe(true);
-                await assertBlazorErrorNotVisible();
             });
 
             // Without an anchor alarm the phone banner stays in the thumb
@@ -1198,7 +1158,6 @@ test.describe('Toasts below the alarm banner', () => {
     });
 
     test(`Undo toast clears the banner while editing (${vp.name})`, async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         // An active destination so Stop navigation (and its Undo toast)
         // is offered.
         await openMap(page, vp, buildDelta({
@@ -1221,7 +1180,6 @@ test.describe('Toasts below the alarm banner', () => {
             'toast overlaps the alarm banner').toBe(false);
         await expectTappable(toast.locator('.toast-action', { hasText: 'Undo' }), 'Undo');
         await expectBannerTappable(page);
-        await assertBlazorErrorNotVisible();
     });
 });
 
@@ -1257,7 +1215,6 @@ test.describe('Anchor drag beside the autopilot card', () => {
             });
 
             test('anchor card and every autopilot control take a tap', async ({ page }) => {
-                const { assertBlazorErrorNotVisible } = collectErrors(page);
                 await page.addInitScript((bigType) => {
                     localStorage.setItem('ona.showAutopilotHud.v1', 'true');
                     if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
@@ -1320,7 +1277,6 @@ test.describe('Anchor drag beside the autopilot card', () => {
                     await expectTappable(nudge, `autopilot nudge "${(await nudge.textContent()).trim()}"`);
                 }
                 await expectTappable(card, 'anchor alarm card');
-                await assertBlazorErrorNotVisible();
             });
         });
     }
@@ -1406,7 +1362,6 @@ test.describe('Layers panel opens from its button', () => {
             });
 
             test('with anchor watch on it opens from the button', async ({ page }) => {
-                const { assertBlazorErrorNotVisible } = collectErrors(page);
                 // The full autopilot card widens the bottom-right corner,
                 // so on a 1024 px iPad the bar reaches under it too.
                 if (!vp.phone) {
@@ -1493,11 +1448,9 @@ test.describe('Layers panel opens from its button', () => {
                     expect(Math.abs(leftInset - rightInset), 'sheet spans the map').toBeLessThanOrEqual(1);
                     expect(leftInset, 'sheet spans the map').toBeLessThanOrEqual(16);
                 }
-                await assertBlazorErrorNotVisible();
             });
 
             test('an alarm draws over the open panel and takes a tap', async ({ page }) => {
-                const { assertBlazorErrorNotVisible } = collectErrors(page);
                 // Default delta: 2.0 m under the 3.0 m threshold, SHALLOW.
                 await openMap(page, vp, buildDelta());
                 const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
@@ -1508,7 +1461,6 @@ test.describe('Layers panel opens from its button', () => {
                 await banner.locator('.alarm-mute').click();
                 await expect(banner.locator('.alarm-muted')).toBeVisible();
                 await expect(page.locator('.chart-panel')).toBeVisible();
-                await assertBlazorErrorNotVisible();
             });
         });
     }

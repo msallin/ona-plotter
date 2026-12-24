@@ -7,7 +7,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test hazard-notice.spec.js
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, controllableStream, waitForMapReady } from './helpers.js';
+import { controllableStream, waitForMapReady } from './helpers.js';
 import { darkChart } from './editScene.js';
 import {
     colorsAt, MAP_ONLY, mix, near, serveResources, startAt, withoutRadar, withoutServerCourse, withoutVesselList,
@@ -35,7 +35,6 @@ const southEdge = (longitude) => [-1, 0, 1].flatMap((y) => Array.from({ length: 
 const OPEN = { latitude: 43.1970, longitude: -7.5990 };
 
 test('a hazard area with an invalid outline is named in a notice, a valid one is drawn', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await darkChart(page);
     await serveResources(page, { regions: { shoal: SHOAL, cables: CABLES }, notes: {}, waypoints: {}, routes: {}, charts: {} });
@@ -66,7 +65,4 @@ test('a hazard area with an invalid outline is named in a notice, a valid one is
         };
     }, { message: 'the valid hazard drawn, the other not', timeout: 20_000 })
         .toEqual({ cables: true, cablesEdge: true, shoal: true });
-
-    await assertBlazorErrorNotVisible();
-    expect(errors).toEqual([]);
 });

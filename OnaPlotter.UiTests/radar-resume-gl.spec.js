@@ -17,7 +17,7 @@
 // Without RADAR=1 it skips.
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, emulateVisibility } from './helpers.js';
+import { emulateVisibility } from './helpers.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, STRONG_ECHO, canvasShot, countRadarPixels, openChart, prepareChart, radarPixels, relaySpokes,
     revolution,
@@ -37,7 +37,6 @@ const echoPixels = (page) => radarPixels(page, [STRONG_ECHO]);
 test('shown again, the last picture is back only while it is fresh, and never as live', async ({ page, browserName }) => {
     chromiumOnly(browserName, SHORT_RUN);
     test.setTimeout(300_000);
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await prepareChart(page);
     await emulateVisibility(page);
     const relay = await relaySpokes(page);
@@ -90,7 +89,4 @@ test('shown again, the last picture is back only while it is fresh, and never as
     relay.feed = FEED.server;
     await expect(chip).toHaveText(/TRANSMIT/i, { timeout: LOOK_TIMEOUT });
     await expect.poll(() => echoPixels(page), { timeout: LOOK_TIMEOUT }).toBeGreaterThan(live / 2);
-
-    await assertBlazorErrorNotVisible();
-    expect(errors).toEqual([]);
 });

@@ -11,7 +11,7 @@
 //     npx playwright test popups-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
-import { collectErrors, waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing } from './helpers.js';
+import { waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing } from './helpers.js';
 
 const ZOOM = 15;
 // PopupPlacement.TipPx plus the marker gap: the tip's point over the anchor.
@@ -32,7 +32,6 @@ test.describe('Popups on the chart', () => {
     test('a tap on an AIS target opens its popup over it, the popup follows the camera, a tap on open chart closes it',
         async ({ page, request }) => {
             test.setTimeout(180_000);
-            const errors = collectErrors(page);
             await blockBaseTiles(page);
             await page.goto('map');
             await waitForMapReady(page);
@@ -97,14 +96,10 @@ test.describe('Popups on the chart', () => {
             expect(empty, 'an empty chart point').not.toBeNull();
             await page.mouse.click(empty.x, empty.y);
             await expect(page.locator(popup(POPUP.ais))).toHaveCount(0);
-
-            await errors.assertBlazorErrorNotVisible();
-            expect(errors.errors).toEqual([]);
         });
 
     test('a tap on an AtoN opens its popup with its name; a second tap and Escape close it', async ({ page, request }) => {
         test.setTimeout(240_000);
-        const errors = collectErrors(page);
         await blockBaseTiles(page);
         await page.goto('map');
         await waitForMapReady(page);
@@ -135,8 +130,5 @@ test.describe('Popups on the chart', () => {
         await open();
         await page.keyboard.press('Escape');
         await expect(box).toHaveCount(0);
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 });

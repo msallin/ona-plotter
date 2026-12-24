@@ -5,7 +5,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test night-overlays.spec.js --project webkit
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, collectErrors, openChartWithoutServer } from './helpers.js';
+import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { MAP_ONLY, installPixelReader, solidPng } from './glPixels.js';
 import { encodePng, TILE_SIZE } from './gridChart.js';
@@ -47,7 +47,6 @@ test.describe('Night mode over the base chart', () => {
     test.use({ serviceWorkers: 'block' });
 
     test('dims the overlay chart and the rain radar', async ({ page }) => {
-        const errors = collectErrors(page);
         // The clear half of a seamark tile shows the rain radar over the base chart.
         const served = { seamarks: 0, rain: 0 };
         const serve = (pattern, body, name) => page.route(pattern, (route) => {
@@ -68,8 +67,5 @@ test.describe('Night mode over the base chart', () => {
         await page.locator('.topbar-night-btn').evaluate((button) => button.click());
         await expect.poll(() => shareOf(page, map, NIGHT_SEAMARK), { timeout: 10_000 }).toBeGreaterThan(0.45);
         await expect.poll(() => shareOf(page, map, NIGHT_RAIN), { timeout: 10_000 }).toBeGreaterThan(0.45);
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 });

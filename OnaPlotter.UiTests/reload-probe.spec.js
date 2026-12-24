@@ -18,6 +18,9 @@ let hasWorker;
 
 test.use({ storageState: undefined });
 
+// The browser logs a server that is gone, and a worker that is not there.
+test.beforeEach(({ pageErrors }) => pageErrors.allow(/./));
+
 test.beforeEach(async () => {
     isDown = false;
     server = http.createServer((request, response) => {

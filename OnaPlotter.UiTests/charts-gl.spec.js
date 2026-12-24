@@ -14,7 +14,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, CORS_HEADERS, setCamera } from './helpers.js';
+import { CORS_HEADERS, setCamera } from './helpers.js';
 import { CANVAS_ONLY, STREAM, installPixelReader, serveResources } from './glPixels.js';
 import { encodePng, GRID, gridMetadata, renderTile, TILE_SIZE, tileOf } from './gridChart.js';
 
@@ -163,7 +163,6 @@ test.describe('charts on the canvas', () => {
 
     test('grid chart tiles land on their exact pixels; night mode is the night wash and the night filter', async ({ page, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
-        const errors = collectErrors(page);
         const view = await openOnCorner(page);
 
         await expectTiles(page, view, {}, 1, 'the grid tiles drawn pixel for pixel');
@@ -171,14 +170,10 @@ test.describe('charts on the canvas', () => {
         // The topbar's Night button (hidden above, so clicked from the page).
         await page.locator('.topbar-night-btn').evaluate((button) => button.click());
         await expectTiles(page, view, { night: true }, FILTER_TOLERANCE, 'night mode draws the wash, then the CSS night filter');
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 
     test('a boosted chart filter at night is the filter, then the wash and the night filter', async ({ page, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
-        const errors = collectErrors(page);
         const view = await openOnCorner(page, {
             'ona.chartContrastPercent.v1': '150',
             'ona.chartSaturationPercent.v1': '150',
@@ -188,8 +183,5 @@ test.describe('charts on the canvas', () => {
 
         await expectTiles(page, view, { filter: 'contrast(1.50) saturate(1.50) brightness(1.20)', night: true }, FILTER_TOLERANCE,
             'the chart filter, then the wash and the night filter, as CSS draws them');
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 });
