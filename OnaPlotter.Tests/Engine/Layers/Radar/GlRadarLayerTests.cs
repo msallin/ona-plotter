@@ -978,12 +978,15 @@ public class GlRadarLayerTests
         var p = await rig.Start(spokes: spokes, length: 256);
         await rig.Layer.SetRadarBearingCorrectionAsync(-3);
         var random = new Random(12);
-        for (int f = 0; f < 40; f++)
+        const int frames = 40;
+        int perFrame = Math.Max(8, spokes / 64);
+        for (int f = 0; f < frames; f++)
         {
             var batch = new List<TestSpoke>();
-            for (int k = 0; k < Math.Max(8, spokes / 64); k++)
+            for (int k = 0; k < perFrame; k++)
             {
-                uint angle = (uint)random.Next(spokes);
+                // One sweep round, so no echo ages out.
+                uint angle = (uint)((f * perFrame + k) * spokes / (frames * perFrame));
                 batch.Add(new TestSpoke(angle, Range, RadarFrames.Cells(256, (random.Next(256), (byte)random.Next(1, 16)),
                     (random.Next(256), (byte)random.Next(1, 16)))));
             }

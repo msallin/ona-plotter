@@ -32,7 +32,9 @@ namespace OnaPlotter.Engine.Radar;
 /// keep each other's echoes.</item>
 /// <item>Sparse radars (<c>hasSparseSpokes</c>) fill the rows back to
 /// the previous painted spoke when the gap is under 1/32 of a
-/// revolution; a larger jump is a dropped frame or a heading step.</item>
+/// revolution; a larger jump is a dropped frame or a heading step.
+/// Another radar's skipped rows only lose what is over two revolutions
+/// old.</item>
 /// <item>True motion: a painted row stays where the antenna was, whatever
 /// the boat does next (<see cref="MoveAntenna"/>, <see cref="Origins"/>).
 /// The canvas, which moves with the boat, has no such thing.</item>
@@ -256,7 +258,7 @@ public sealed class RadarPolarImage
             }
             else
             {
-                PlaceSkipped(last + 1, gap - 1);
+                PlaceSkipped(last + 1, gap - 1, seq);
             }
         }
         _lastDisplayIndex = index;
@@ -273,12 +275,16 @@ public sealed class RadarPolarImage
 
     // Rows a radar sends no spoke for come along with their neighbours: left
     // behind, their origins would lead the shader's search astray from the
-    // echoes beside them. One with echoes keeps its own.
-    private void PlaceSkipped(int first, int count)
+    // echoes beside them. One with echoes keeps its own, but an echo two
+    // revolutions old goes: after a turn a radar that skips spokes can miss
+    // the rows it painted before.
+    private void PlaceSkipped(int first, int count, uint seq)
     {
+        uint keepFrom = (uint)Math.Max(0, seq - 2L * Spokes);
         for (int k = 0; k < count; k++)
         {
             int row = (first + k) % Spokes;
+            ClearBefore(row, keepFrom);
             if (!HasEchoes(row)) Origins.Place(row, hasEchoes: false);
         }
     }
@@ -311,7 +317,8 @@ public sealed class RadarPolarImage
     /// The stream paused with the picture kept: every echo in it is old from
     /// here on. A spoke painted next replaces its row whole, whatever the
     /// angle the pause ended at, and fills no gap from a spoke before it;
-    /// <see cref="ClearOld"/> takes what was not repainted. Clears what is
+    /// <see cref="ClearOld"/> takes what was not repainted, and a row a spoke
+    /// skips on resuming can lose its echoes at once. Clears what is
     /// still old from an earlier call first, so no echo stays over two pauses.
     /// </summary>
     public void KeepAsOld()
@@ -329,23 +336,26 @@ public sealed class RadarPolarImage
     public void ClearOld()
     {
         if (_oldBelow == 0) return;
-        int cells = CellsPerSpoke;
-        for (int row = 0; row < Spokes; row++)
-        {
-            var rowCells = _cells.AsSpan(row * cells, cells);
-            var rowStamp = _stamp.AsSpan(row * cells, cells);
-            bool changed = false;
-            for (int p = 0; p < cells; p++)
-            {
-                if (rowCells[p] == 0 || rowStamp[p] >= _oldBelow) continue;
-                rowCells[p] = 0;
-                changed = true;
-            }
-            if (!changed) continue;
-            MarkDirty(row);
-            if (!HasEchoes(row)) Origins.Emptied(row);
-        }
+        for (int row = 0; row < Spokes; row++) ClearBefore(row, _oldBelow);
         _oldBelow = 0;
+    }
+
+    // Clears the row's echoes stamped below the limit.
+    private void ClearBefore(int row, uint limit)
+    {
+        int cells = CellsPerSpoke;
+        var rowCells = _cells.AsSpan(row * cells, cells);
+        var rowStamp = _stamp.AsSpan(row * cells, cells);
+        bool changed = false;
+        for (int p = 0; p < cells; p++)
+        {
+            if (rowCells[p] == 0 || rowStamp[p] >= limit) continue;
+            rowCells[p] = 0;
+            changed = true;
+        }
+        if (!changed) return;
+        MarkDirty(row);
+        if (!HasEchoes(row)) Origins.Emptied(row);
     }
 
     // Counts revolutions on. Before the sequence number would overflow the

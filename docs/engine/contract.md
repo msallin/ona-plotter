@@ -2254,7 +2254,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   a thin wedge there was seen by both, and shows one of them, or by
   neither, and stays empty until the sweep has passed. An empty row
   skipped in a short gap between two spokes is placed with them, so a radar
-  that sends only every second one keeps its echoes under way.
+  that sends only every second one keeps its echoes under way. A skipped
+  row's echoes go once they are two revolutions old: after a turn such a
+  radar can miss the rows it painted before. While the heading swings,
+  younger ones in the skipped rows can still hide some fresh echoes.
 - **No GPU room.** While a texture of the picture is not held outside a
   context loss (the GPU made no room for it), nothing of the picture is on
   the chart (no picture, rings or labels) and its painted frames are
