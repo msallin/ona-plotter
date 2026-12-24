@@ -25,14 +25,13 @@ namespace OnaPlotter.Engine.Map;
 ///
 /// <para><b>Geometry.</b> Features are given in world units, as layers
 /// keep them, and taken in the world copy the engine draws them in, by
-/// <see cref="WorldWrap"/>'s rule: an icon, and the first point of a line
-/// or polygon, in the copy the camera shows (<see cref="WorldWrap.NearView"/>);
-/// every further point of a line or ring next to the point before it. With
+/// <see cref="WorldWrap"/>'s rule: an icon, and the first point of a line,
+/// in the copy the camera shows (<see cref="WorldWrap.NearView"/>); every
+/// further point of a line next to the point before it. With
 /// more than one world on screen, a tap on a repeated copy hits only what is
 /// drawn there, the tiles, and a passage longer than half a world is hit
 /// along its whole drawn length. A layer that places its shape itself says
-/// where (<see cref="TestPlacedPolyline"/>, the shift of
-/// <see cref="TestPolygon(in HitTarget, ReadOnlySpan{WorldPoint}, double)"/>).
+/// where (<see cref="TestPlacedPolyline"/>, <see cref="TestPolygon"/>).
 /// The camera is a similarity transform
 /// (rotation and uniform scale), so a line's distance is measured in world
 /// units (<see cref="SegmentMath"/>) and scaled to pixels, with no
@@ -62,8 +61,6 @@ public sealed class HitTester
 
     private const double MinHalfTargetPx = MinTargetPx / 2;
 
-    private static readonly int[] SingleRing = [0];
-
     private MapCamera? _camera;
     private WorldPoint _touchWorld;
     private double _scale;
@@ -92,9 +89,6 @@ public sealed class HitTester
     /// bounds rejection, so it rejects by the reach the tester applies.</summary>
     public double ReachPx(double halfPx) => Reach(halfPx);
 
-    /// <summary>The pointer the current query is for.</summary>
-    public PointerKind Pointer { get; private set; }
-
     /// <summary>Starts a query for <paramref name="pointer"/> at
     /// <paramref name="point"/>, forgetting the previous one.</summary>
     /// <exception cref="ArgumentOutOfRangeException">The point is NaN or infinite.</exception>
@@ -105,7 +99,6 @@ public sealed class HitTester
             throw new ArgumentOutOfRangeException(nameof(point), point, "the touch point must be finite");
         _camera = camera;
         Point = point;
-        Pointer = pointer;
         bool mouse = pointer == PointerKind.Mouse;
         _slack = mouse ? MouseTolerancePx : 0;
         _minHalf = mouse ? 0 : MinHalfTargetPx;
@@ -241,86 +234,25 @@ public sealed class HitTester
 
     /// <summary>
     /// Tests the inside of the polygon <paramref name="ring"/> (closed
-    /// implicitly, last point back to the first) by the even-odd rule.
-    /// Returns whether the touch is inside, whether or not it wins.
+    /// implicitly, last point back to the first) by the even-odd rule. Its
+    /// layer unwrapped the ring and draws it <paramref name="shift"/> worlds
+    /// along X from its points: no point is moved to another copy, however
+    /// long its edge. Returns whether the touch is inside, whether or not it
+    /// wins. A ring of fewer than three points encloses nothing, and any NaN
+    /// or infinite point makes it a miss.
     /// </summary>
-    public bool TestPolygon(in HitTarget target, ReadOnlySpan<WorldPoint> ring) =>
-        TestPolygon(target, ring, SingleRing, null);
-
-    /// <summary>The same for a ring its layer unwrapped and draws
-    /// <paramref name="shift"/> worlds along X from its points: no point is
-    /// moved to another copy, however long its edge.</summary>
-    public bool TestPolygon(in HitTarget target, ReadOnlySpan<WorldPoint> ring, double shift) =>
-        TestPolygon(target, ring, SingleRing, shift);
-
-    /// <summary>
-    /// Tests the inside of a polygon with holes: <paramref name="points"/>
-    /// holds its rings one after another, ring <c>k</c> starting at
-    /// <c>ringStarts[k]</c> and each closed implicitly. Inside is by the
-    /// even-odd rule across all rings, so a touch in a hole (or on an island
-    /// inside a hole) is decided by how many rings enclose it. A ring of
-    /// fewer than three points encloses nothing. Returns whether the touch
-    /// is inside, whether or not it wins; any NaN or infinite point makes it
-    /// a miss.
-    /// Example: an outer square and a smaller square inside it as a second
-    /// ring; a touch between the two is inside, one in the inner square is
-    /// not.
-    /// </summary>
-    /// <exception cref="ArgumentException"><paramref name="ringStarts"/>
-    /// does not start at 0, does not increase, or points past the end.</exception>
-    public bool TestPolygon(in HitTarget target, ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts) =>
-        TestPolygon(target, points, ringStarts, null);
-
-    private bool TestPolygon(in HitTarget target, ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, double? shift)
+    public bool TestPolygon(in HitTarget target, ReadOnlySpan<WorldPoint> ring, double shift)
     {
         _ = Camera;
-        if (ringStarts.IsEmpty || ringStarts[0] != 0)
-            throw new ArgumentException($"polygon {target.Batch}/{target.Key}: the first ring starts at 0", nameof(ringStarts));
-        for (int k = 1; k < ringStarts.Length; k++)
-        {
-            if (ringStarts[k] <= ringStarts[k - 1] || ringStarts[k] >= points.Length)
-                throw new ArgumentException($"polygon {target.Batch}/{target.Key}: ring starts must increase within the points", nameof(ringStarts));
-        }
-        foreach (var p in points)
+        foreach (var p in ring)
         {
             if (!IsFinite(p)) return false;
         }
-        if (points.Length < 3) return false;
-        double firstX = Drawn(points[0], null, shift).X;
-        bool inside = false;
-        for (int k = 0; k < ringStarts.Length; k++)
-        {
-            int start = ringStarts[k];
-            int end = k + 1 < ringStarts.Length ? ringStarts[k + 1] : points.Length;
-            if (end - start >= 3 && OddCrossings(points[start..end], firstX, shift)) inside = !inside;
-        }
-        if (!inside) return false;
-        Offer(new HitResult(HitKind.Fill, target, 0, -1));
-        return true;
+        if (ring.Length < 3) return false;
+        bool inside = EvenOdd.Contains(ring, _touchWorld with { X = _touchWorld.X - shift });
+        if (inside) Offer(new HitResult(HitKind.Fill, target, 0, -1));
+        return inside;
     }
-
-    // Whether a horizontal ray from the touch to the right crosses the ring
-    // an odd number of times, the ring's first point next to the polygon's.
-    private bool OddCrossings(ReadOnlySpan<WorldPoint> ring, double polygonFirstX, double? shift)
-    {
-        var first = Drawn(ring[0], polygonFirstX, shift);
-        var a = first;
-        bool odd = false;
-        for (int i = 1; i <= ring.Length; i++)
-        {
-            var b = i < ring.Length ? Drawn(ring[i], a.X, shift) : first;
-            odd ^= EvenOdd.Crosses(a.X, a.Y, b.X, b.Y, _touchWorld.X, _touchWorld.Y);
-            a = b;
-        }
-        return odd;
-    }
-
-    // A point where it is drawn: moved by its layer's shift, else next to the
-    // point before it, else (the first) in the copy the camera shows.
-    private WorldPoint Drawn(WorldPoint p, double? previousX, double? shift) =>
-        shift is double by ? new WorldPoint(p.X + by, p.Y)
-        : previousX is double before ? new WorldPoint(WorldWrap.Continue(p.X, before), p.Y)
-        : WorldWrap.NearView(p, _camera!);
 
     private double Reach(double half) => Math.Max(half + _slack, _minHalf);
 

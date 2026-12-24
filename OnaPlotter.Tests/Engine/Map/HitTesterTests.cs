@@ -40,7 +40,7 @@ public class HitTesterTests
         await Assert.That(tester.Result.IsHit).IsFalse();
         await Assert.That(() => tester.TestIcon(Vessel, new WorldPoint(0.5, 0.5), IconRect.Centered(10, 10))).Throws<InvalidOperationException>();
         await Assert.That(() => tester.TestPolyline(Route, [new WorldPoint(0.5, 0.5)], 2)).Throws<InvalidOperationException>();
-        await Assert.That(() => tester.TestPolygon(Region, [new WorldPoint(0.5, 0.5)])).Throws<InvalidOperationException>();
+        await Assert.That(() => tester.TestPolygon(Region, [new WorldPoint(0.5, 0.5)], 0)).Throws<InvalidOperationException>();
     }
 
     [Test]
@@ -308,40 +308,6 @@ public class HitTesterTests
     }
 
     [Test]
-    public async Task Polygon_WithAHole_EvenOddAcrossRings()
-    {
-        // An outer square 200..700, a hole 350..550 inside it, and an island
-        // 420..480 inside the hole.
-        var camera = Camera();
-        WorldPoint[] rings =
-        [
-            W(camera, 200, 200), W(camera, 700, 200), W(camera, 700, 700), W(camera, 200, 700),
-            W(camera, 350, 350), W(camera, 550, 350), W(camera, 550, 550), W(camera, 350, 550),
-            W(camera, 420, 420), W(camera, 480, 420), W(camera, 480, 480), W(camera, 420, 480),
-        ];
-        int[] starts = [0, 4, 8];
-        foreach (var (x, y, inside) in new[] { (250.0, 250.0, true), (400.0, 400.0, false), (450.0, 450.0, true), (800.0, 450.0, false) })
-        {
-            var tester = Query(camera, x, y);
-            await Assert.That(tester.TestPolygon(Region, rings, starts)).IsEqualTo(inside).Because($"({x}, {y})");
-        }
-    }
-
-    [Test]
-    public async Task Polygon_RingStartsMustBeWellFormed()
-    {
-        var camera = Camera();
-        WorldPoint[] ring = [W(camera, 200, 200), W(camera, 700, 200), W(camera, 700, 700), W(camera, 200, 700)];
-        var tester = Query(camera, 400, 400);
-        await Assert.That(() => tester.TestPolygon(Region, ring, [])).Throws<ArgumentException>();
-        await Assert.That(() => tester.TestPolygon(Region, ring, [1])).Throws<ArgumentException>();
-        await Assert.That(() => tester.TestPolygon(Region, ring, [0, 0])).Throws<ArgumentException>();
-        await Assert.That(() => tester.TestPolygon(Region, ring, [0, 4])).Throws<ArgumentException>();
-        // A ring of fewer than three points encloses nothing.
-        await Assert.That(tester.TestPolygon(Region, ring, [0, 2])).IsFalse();
-    }
-
-    [Test]
     public async Task Polygon_NaNAfterTheFirstVertex_IsAMiss()
     {
         // Without the check the NaN edges would just drop out and leave an
@@ -349,7 +315,7 @@ public class HitTesterTests
         var camera = Camera();
         WorldPoint[] ring = [W(camera, 500, 200), W(camera, 500, 400), new WorldPoint(double.NaN, 0.3), W(camera, 200, 300)];
         var tester = Query(camera, 400, 300);
-        await Assert.That(tester.TestPolygon(Region, ring)).IsFalse();
+        await Assert.That(tester.TestPolygon(Region, ring, 0)).IsFalse();
     }
 
     [Test]
@@ -369,7 +335,7 @@ public class HitTesterTests
         tester.Begin(camera, copy, PointerKind.Touch);
         await Assert.That(tester.TestIcon(Vessel, vessel, IconRect.Centered(10, 10))).IsFalse();
         await Assert.That(tester.TestPolyline(Route, [new WorldPoint(0.4, 0.5), new WorldPoint(0.6, 0.5)], 2)).IsFalse();
-        await Assert.That(tester.TestPolygon(Region, [new WorldPoint(0.4, 0.4), new WorldPoint(0.6, 0.4), new WorldPoint(0.6, 0.6)])).IsFalse();
+        await Assert.That(tester.TestPolygon(Region, [new WorldPoint(0.4, 0.4), new WorldPoint(0.6, 0.4), new WorldPoint(0.6, 0.6)], 0)).IsFalse();
     }
 
     [Test]
@@ -384,8 +350,8 @@ public class HitTesterTests
         await Assert.That(tester.TestIcon(Vessel, new WorldPoint(0.5, double.PositiveInfinity), IconRect.Centered(10, 10))).IsFalse();
         await Assert.That(tester.TestPolyline(Route, [nan], 4)).IsFalse();
         await Assert.That(tester.TestPolyline(Route, [nan, W(camera, 500, 300)], 4)).IsFalse();
-        await Assert.That(tester.TestPolygon(Region, [nan, W(camera, 300, 200), W(camera, 500, 400)])).IsFalse();
-        await Assert.That(tester.TestPolygon(Region, [W(camera, 300, 200), nan, W(camera, 500, 400)])).IsFalse();
+        await Assert.That(tester.TestPolygon(Region, [nan, W(camera, 300, 200), W(camera, 500, 400)], 0)).IsFalse();
+        await Assert.That(tester.TestPolygon(Region, [W(camera, 300, 200), nan, W(camera, 500, 400)], 0)).IsFalse();
         await Assert.That(tester.Result.IsHit).IsFalse();
         // A good segment of a line with one broken vertex still hits.
         await Assert.That(tester.TestPolyline(Route, [W(camera, 300, 300), W(camera, 500, 300), nan], 2)).IsTrue();
@@ -467,7 +433,7 @@ public class HitTesterTests
         WorldPoint[] u = [W(camera, 200, 200), W(camera, 400, 200), W(camera, 400, 500), W(camera, 600, 500),
             W(camera, 600, 200), W(camera, 700, 200), W(camera, 700, 600), W(camera, 200, 600)];
         var tester = Query(camera, x, y);
-        await Assert.That(tester.TestPolygon(Region, u)).IsEqualTo(inside);
+        await Assert.That(tester.TestPolygon(Region, u, 0)).IsEqualTo(inside);
         if (!inside) return;
         await Assert.That(tester.Result).IsEqualTo(new HitResult(HitKind.Fill, Region, 0, -1));
     }
@@ -477,8 +443,8 @@ public class HitTesterTests
     {
         var camera = Camera();
         var tester = Query(camera, 400, 300);
-        await Assert.That(tester.TestPolygon(Region, [])).IsFalse();
-        await Assert.That(tester.TestPolygon(Region, [W(camera, 300, 200), W(camera, 500, 400)])).IsFalse();
+        await Assert.That(tester.TestPolygon(Region, [], 0)).IsFalse();
+        await Assert.That(tester.TestPolygon(Region, [W(camera, 300, 200), W(camera, 500, 400)], 0)).IsFalse();
     }
 
     [Test]
@@ -491,9 +457,9 @@ public class HitTesterTests
         WorldPoint[] copy = strip.Select(p => p with { X = p.X - 1 }).ToArray();
         camera.SetBearing(90);
         var tester = Query(camera, 683 + 0, 512 - 80);
-        await Assert.That(tester.TestPolygon(Region, copy)).IsTrue();
+        await Assert.That(tester.TestPolygon(Region, copy, 1)).IsTrue();
         tester.Begin(camera, new ScreenPoint(683 + 80, 512), PointerKind.Touch);
-        await Assert.That(tester.TestPolygon(Region, copy)).IsFalse();
+        await Assert.That(tester.TestPolygon(Region, copy, 1)).IsFalse();
     }
 
     [Test]
@@ -506,7 +472,6 @@ public class HitTesterTests
         WorldPoint[] wide = [new(0.1, 0.45), new(0.4, 0.45), new(0.7, 0.45), new(0.87, 0.45), new(0.87, 0.55), new(0.4, 0.55), new(0.1, 0.55)];
         var tester = new HitTester();
         tester.Begin(camera, camera.WorldToScreen(new WorldPoint(0.8, 0.5)), PointerKind.Mouse);
-        await Assert.That(tester.TestPolygon(Region, wide)).IsFalse();
         await Assert.That(tester.TestPolygon(Region, wide, 0)).IsTrue();
         await Assert.That(tester.TestPolygon(Region, wide, 1)).IsFalse();
 
@@ -551,7 +516,7 @@ public class HitTesterTests
         // region under both loses to either.
         var camera = Camera();
         var tester = Query(camera, 415, 300);
-        tester.TestPolygon(Region, [W(camera, 300, 200), W(camera, 600, 200), W(camera, 600, 400), W(camera, 300, 400)]);
+        tester.TestPolygon(Region, [W(camera, 300, 200), W(camera, 600, 200), W(camera, 600, 400), W(camera, 300, 400)], 0);
         await Assert.That(tester.Result.Kind).IsEqualTo(HitKind.Fill);
         tester.TestPolyline(Route, [W(camera, 100, 300), W(camera, 700, 300)], 2);
         await Assert.That(tester.Result.Kind).IsEqualTo(HitKind.Line);
@@ -618,7 +583,6 @@ public class HitTesterTests
         {
             tester.Begin(camera, new ScreenPoint(400, y), pointer);
             await Assert.That(tester.TestPolyline(Route, [a, b], 3.5f)).IsEqualTo(hit).Because($"{pointer} at {y}");
-            await Assert.That(tester.Pointer).IsEqualTo(pointer);
         }
         var icon = W(camera, 600, 300);
         tester.Begin(camera, new ScreenPoint(611, 300), PointerKind.Mouse);
@@ -627,7 +591,6 @@ public class HitTesterTests
         await Assert.That(tester.TestIcon(Vessel, icon, IconRect.Centered(20, 20))).IsFalse();
         tester.Begin(camera, new ScreenPoint(622, 300), PointerKind.Touch);
         await Assert.That(tester.TestIcon(Vessel, icon, IconRect.Centered(20, 20))).IsTrue();
-        await Assert.That(tester.Pointer).IsEqualTo(PointerKind.Touch);
     }
 
     [Test]
@@ -684,7 +647,7 @@ public class HitTesterTests
             {
                 case 0: offers.Add(t => t.TestIcon(target, p, IconRect.Centered(size, 12))); break;
                 case 1: offers.Add(t => t.TestPolyline(target, [p, q], 3)); break;
-                default: offers.Add(t => t.TestPolygon(target, [p, q, W(camera, 400, 300 + 200)])); break;
+                default: offers.Add(t => t.TestPolygon(target, [p, q, W(camera, 400, 300 + 200)], 0)); break;
             }
         }
         HitResult? winner = null;
