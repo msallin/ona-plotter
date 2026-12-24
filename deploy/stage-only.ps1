@@ -1,9 +1,13 @@
-# stage-only.ps1: copy of the staging steps from deploy.ps1 (no scp).
-# Builds wwwroot is assumed to already exist at deploy/publish/wwwroot
-# (run dotnet publish first or use deploy.ps1 -SkipBuild).
+# Patches the published wwwroot for its place under the Signal K server and
+# stages it as a webapp in deploy/staging/<WebappName>. Neither builds nor
+# deploys: deploy/publish/wwwroot must hold a publish. deploy.ps1 calls this
+# between its publish and its upload; run alone it stages for the test server.
+param(
+    [string]$WebappName = "signalk-onaplotter"
+)
+
 $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
-$WebappName = "signalk-onaplotter"
 $WwwRootSrc = Join-Path $RepoRoot "deploy/publish/wwwroot"
 $StagingDir = Join-Path $RepoRoot "deploy/staging"
 $WebappStaging = Join-Path $StagingDir $WebappName
@@ -43,8 +47,10 @@ $versionMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
 $version = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { (Get-Date -Format "1.0.yyyyMMdd.HHmm") }
 
 # deploy/package.json is the published manifest; stamp this build's
-# version, ship the shim's tests (the App Store runs npm test) and the
-# App Store screenshots it lists.
+# version. index.js is the dep-free plugin shim (SPA fallback so client
+# routes like /signalk-onaplotter/map survive a reload, error relay,
+# br/gzip serving); its tests and the App Store screenshots ship too,
+# since the App Store runs npm test and shows the listed images.
 foreach ($f in "package.json", "index.js", "index.test.js") {
     Copy-Item -Path (Join-Path $PSScriptRoot $f) -Destination (Join-Path $WebappStaging $f)
 }
