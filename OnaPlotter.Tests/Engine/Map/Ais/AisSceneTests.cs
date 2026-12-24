@@ -301,7 +301,6 @@ public class AisSceneTests
         int s = SlotOf(scene, A);
         await Assert.That(scene.Context(s)).IsEqualTo(A);
         await Assert.That(scene.Payload(s)).IsSameReferenceAs(v);
-        await Assert.That(scene.NowUtc).IsEqualTo(NowUtc);
         await Assert.That(scene.Positions[s]).IsEqualTo(Projection.ToWorld(54.3, 10.2));
         await Assert.That(scene.Rotations[s]).IsEqualTo(2.5);
         await Assert.That(scene.MarkerTones[s]).IsEqualTo(AisTone.Danger);
@@ -580,23 +579,6 @@ public class AisSceneTests
     }
 
     [Test]
-    public async Task LastAcceptedUtc_FollowsTheAcceptedUpdates()
-    {
-        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var scene = NewScene(time);
-        await Assert.That(scene.LastAcceptedUtc).IsNull();
-        scene.Apply(Full(1, Vessel(A, identity: Identity())));
-        await Assert.That(scene.LastAcceptedUtc).IsEqualTo(time.GetUtcNow());
-        var accepted = time.GetUtcNow();
-        time.Advance(TimeSpan.FromSeconds(3));
-        await Assert.That(scene.Apply(Delta(3, 7, []))).IsEqualTo(AisUpdateResult.StaleBase);
-        await Assert.That(scene.Apply(Full(4, Vessel(C)))).IsEqualTo(AisUpdateResult.UnknownVessel);
-        await Assert.That(scene.LastAcceptedUtc).IsEqualTo(accepted);
-        scene.Apply(Full(5, Vessel(A, identity: Identity())));
-        await Assert.That(scene.LastAcceptedUtc).IsEqualTo(accepted + TimeSpan.FromSeconds(3));
-    }
-
-    [Test]
     public async Task Constructor_RequiresItsDependencies()
     {
         await Assert.That(() => new AisScene(null!, NullLogger<AisScene>.Instance)).Throws<ArgumentNullException>();
@@ -638,10 +620,10 @@ public class AisSceneTests
         var scene = Holding(1, Vessel(A, identity: Identity()));
         long version = scene.Version;
         await Assert.That(() => scene.Apply(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => scene.Apply(new AisUpdatePayload(2, 1, NowUtc, null!, []))).Throws<ArgumentException>();
+        await Assert.That(() => scene.Apply(new AisUpdatePayload(2, 1, null!, []))).Throws<ArgumentException>();
         await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
         scene = Holding(1, Vessel(A, identity: Identity()));
-        await Assert.That(() => scene.Apply(new AisUpdatePayload(2, -1, NowUtc, [], null!))).Throws<ArgumentException>();
+        await Assert.That(() => scene.Apply(new AisUpdatePayload(2, -1, [], null!))).Throws<ArgumentException>();
         await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
         await Assert.That(scene.Count).IsEqualTo(1);
         await Assert.That(scene.Version).IsEqualTo(version);

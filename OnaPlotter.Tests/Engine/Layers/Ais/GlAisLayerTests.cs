@@ -803,11 +803,11 @@ public class GlAisLayerTests
     {
         var rig = new Rig();
         await Assert.That(await rig.Layer.UpdateAisTargetsAsync(null!)).IsFalse();
-        await Assert.That(rig.Push(new AisUpdatePayload(1, -1, NowUtc, null!, []))).IsFalse();
-        await Assert.That(rig.Push(new AisUpdatePayload(2, -1, NowUtc, null!, []))).IsFalse();
+        await Assert.That(rig.Push(new AisUpdatePayload(1, -1, null!, []))).IsFalse();
+        await Assert.That(rig.Push(new AisUpdatePayload(2, -1, null!, []))).IsFalse();
         await Assert.That(rig.Log.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning)).IsEqualTo(1);
         await Assert.That(rig.Push(Full(3, Target(A, Lat, Lon)))).IsTrue();
-        await Assert.That(rig.Push(new AisUpdatePayload(4, -1, NowUtc, null!, []))).IsFalse();
+        await Assert.That(rig.Push(new AisUpdatePayload(4, -1, null!, []))).IsFalse();
         await Assert.That(rig.Log.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning)).IsEqualTo(2);
     }
 

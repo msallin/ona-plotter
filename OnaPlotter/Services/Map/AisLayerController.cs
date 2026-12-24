@@ -456,7 +456,6 @@ public sealed class AisLayerController
         var update = new AisUpdatePayload(
             Seq: seq,
             BaseSeq: full ? AisUpdatePayload.FullSnapshot : _seq,
-            NowUtc: nowUtc.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
             Vessels: changed.ToArray(),
             Removed: removed);
         bool accepted = await _aisJs.UpdateAisTargetsAsync(update);

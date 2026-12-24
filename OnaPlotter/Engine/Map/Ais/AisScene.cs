@@ -207,18 +207,6 @@ public sealed class AisScene
     /// <see cref="NoSequence"/> before the first and after a refusal.</summary>
     public int HeldSeq { get; private set; } = NoSequence;
 
-    /// <summary>The sender's clock (<see cref="AisUpdatePayload.NowUtc"/>)
-    /// as of the last accepted update, for "N min ago" readings that
-    /// must not depend on the browser clock.</summary>
-    public string? NowUtc { get; private set; }
-
-    /// <summary>The time of the last accepted update (by the injected
-    /// clock), or null before the first. It cannot tell staleness on its
-    /// own: the controller sends nothing while nothing changed, so a quiet
-    /// harbour and a dead link look alike here, and a stale-AIS warning
-    /// needs the sender's heartbeat as well.</summary>
-    public DateTimeOffset? LastAcceptedUtc { get; private set; }
-
     /// <summary>Entries and removed contexts skipped as malformed since the
     /// scene was made, plus refusals a skipped entry caused (see the class
     /// summary). A sender in good health keeps it at 0.</summary>
@@ -271,8 +259,6 @@ public sealed class AisScene
         // A skipped entry's data is lost to a delta stream: refuse the next
         // delta so the sender resends everything (see the class summary).
         HeldSeq = _skipped > 0 ? NoSequence : update.Seq;
-        NowUtc = update.NowUtc;
-        LastAcceptedUtc = _time.GetUtcNow();
         if (_unreported > 0) ReportMalformed(update.Seq);
         return AisUpdateResult.Accepted;
     }
