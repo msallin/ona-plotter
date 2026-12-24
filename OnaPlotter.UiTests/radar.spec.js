@@ -9,6 +9,7 @@
 //     picture (NO DATA) and reopen 3 s later;
 //   - a 401 on the upgrade (a bad token; the real server refuses it) shows
 //     NO DATA and retries 3 s later, never an error-toast loop.
+// The waits to the millisecond: GlRadarLayerTests.
 // It also reads the real shader's picture: the synthetic scene's target
 // is red where the chart says it is (and not at its mirror image), north-up
 // and head-up, stays there while the boat moves on, and comes back after a
@@ -21,7 +22,9 @@
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { serverGet, SK_URL, drawnCamera } from './helpers.js';
-import { destination, freshTargets, serverVessels } from './chartPixels.js';
+import {
+    STREAM, destination, drawnAround, freshTargets, relayStream, serverVessels, withoutWaypointValues,
+} from './chartPixels.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, OVERLAY_OPACITY, SCENE, SPOKES, STRONG_ECHO,
     canvasShot, openChart, prepareChart, radarPixels, recordChip, relaySpokes, revolution,
@@ -118,6 +121,21 @@ async function clearTarget(page) {
     return best;
 }
 
+const metresApart = (a, b) => Math.hypot(a.latitude - b.latitude,
+    (a.longitude - b.longitude) * Math.cos(a.latitude * Math.PI / 180)) * 111_320;
+
+/** A stream frame with the own boat's position moved by `ahead` (degrees). */
+function boatAhead(frame, selfId, ahead) {
+    if (frame === null || !String(frame).includes('navigation.position')) return frame;
+    const delta = JSON.parse(String(frame));
+    if (delta.context !== 'vessels.self' && delta.context !== `vessels.${selfId}`) return frame;
+    for (const { value } of delta.updates.flatMap((u) => u.values ?? []).filter((v) => v.path === 'navigation.position')) {
+        value.latitude += ahead.latitude;
+        value.longitude += ahead.longitude;
+    }
+    return JSON.stringify(delta);
+}
+
 /** The spoke angle off the bow, in spokes, that points away from `spot`. */
 async function angleAwayFrom(page, spot) {
     const { self } = await serverVessels(page.request);
@@ -135,6 +153,7 @@ test.describe('radar on the chart', () => {
     });
 
     test('a 1011 and a lost link clear the picture and reopen in 3 s; a 1008 keeps it and reopens at once', async ({ page }) => {
+        await page.clock.install();
         const relay = await relaySpokes(page);
         const { sockets } = relay;
         await openChart(page);
@@ -157,12 +176,10 @@ test.describe('radar on the chart', () => {
         // the next socket 3 s later.
         relay.feed = FEED.blank;
         step = (await chipTexts()).length;
-        const t1011 = Date.now();
         await sockets[0].route.close({ code: 1011, reason: 'server error' });
         await expect.poll(shown, { timeout: LOOK_TIMEOUT }).toContainEqual(expect.stringMatching(/NO DATA/));
+        await page.clock.fastForward(3_000);
         await expect.poll(() => sockets.length, { timeout: LOOK_TIMEOUT }).toBe(2);
-        expect(sockets[1].openedAt - t1011).toBeGreaterThanOrEqual(2_700);
-        expect(sockets[1].openedAt - t1011).toBeLessThan(5_000);
         await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: LOOK_TIMEOUT });
         const cleared = await radarPixels(page, colours);
         expect(cleared).toBeLessThan(live * 0.05);
@@ -188,12 +205,10 @@ test.describe('radar on the chart', () => {
         // read as 1008): closed, the picture gone, 3 s again (the spokes
         // that flowed restarted the backoff ladder).
         step = (await chipTexts()).length;
-        const tLost = Date.now();
         await sockets[2].server.close();
         await expect.poll(shown, { timeout: LOOK_TIMEOUT }).toContainEqual(expect.stringMatching(/NO DATA/));
+        await page.clock.fastForward(3_000);
         await expect.poll(() => sockets.length, { timeout: LOOK_TIMEOUT }).toBe(4);
-        expect(sockets[3].openedAt - tLost).toBeGreaterThanOrEqual(2_700);
-        expect(sockets[3].openedAt - tLost).toBeLessThan(5_000);
         await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: LOOK_TIMEOUT });
         expect(await radarPixels(page, colours)).toBeLessThan(cleared + picture * 0.2);
     });
@@ -226,25 +241,39 @@ test.describe('radar on the chart', () => {
 
     test('an echo stays over the ground while the boat moves on, with no new spoke to paint it again', async ({ page }) => {
         const relay = await relaySpokes(page);
+        const { self: { id: selfId } } = await serverVessels(page.request);
+        // How far the page's boat is ahead of the server's.
+        const ahead = { latitude: 0, longitude: 0 };
+        await page.routeWebSocket(STREAM, (ws) => relayStream(ws, (frame) => boatAhead(withoutWaypointValues(frame), selfId, ahead)));
         await openChart(page);
         const { target } = await clearTarget(page);
-        const moved = async (from) => {
-            const { self } = await serverVessels(page.request);
-            return Math.hypot(self.latitude - from.latitude,
-                (self.longitude - from.longitude) * Math.cos(from.latitude * Math.PI / 180)) * 111_320;
-        };
         await revolution(relay);
         // The blank spokes wipe or shift what they pass: away from the target.
         relay.blankAngle = await angleAwayFrom(page, target);
         relay.feed = FEED.blank;
-        const { self: start } = await serverVessels(page.request);
-        test.skip(start.sog === 0, 'the fake boat is stopped (FAKE_TRACK_LOOPS)');
         const [before] = await redAround(page, [target]);
         expect(before).toBeGreaterThan(5);
 
         // Over 20 px at this zoom: a picture carried along would have taken
-        // the echo off its spot.
-        await expect.poll(() => moved(start), { message: 'metres the boat went', timeout: 60_000 }).toBeGreaterThan(150);
+        // the echo off its spot. The boat goes where the chart is emptiest,
+        // so its marker tells when it is there.
+        const canvas = page.locator('[data-ona-map] canvas').first();
+        const drawnAt = async (offsets) => {
+            const { self } = await serverVessels(page.request);
+            const places = offsets.map(({ latitude, longitude }) =>
+                ({ latitude: self.latitude + latitude, longitude: self.longitude + longitude }));
+            return (await drawnAround(page, canvas, null, places, null, 6, 0)).map((p) => p.drawn);
+        };
+        const { self } = await serverVessels(page.request);
+        const steps = [0, 45, 90, 135, 180, 225, 270, 315]
+            .map((bearing) => destination(self, bearing * Math.PI / 180, 200))
+            .filter((p) => metresApart(p, target) > 150)
+            .map((p) => ({ latitude: p.latitude - self.latitude, longitude: p.longitude - self.longitude }));
+        const drawn = await drawnAt(steps);
+        const emptiest = drawn.indexOf(Math.min(...drawn));
+        Object.assign(ahead, steps[emptiest]);
+        await expect.poll(async () => (await drawnAt([ahead]))[0], { message: 'the boat at its new place', timeout: LOOK_TIMEOUT })
+            .toBeGreaterThan(drawn[emptiest] + 20);
         expect((await redAround(page, [target]))[0]).toBeGreaterThan(before / 2);
     });
 

@@ -2,13 +2,12 @@
 // again after it was hidden, against the Docker fake radar
 // (docker/fake-radar, FAKE_RADAR=1):
 //   - away for under the 5 s after which echoes are stale, the last picture
-//     is on the chart at once, said to be no live data, and it goes when it
-//     reaches those 5 s without a spoke;
-//   - away for longer, no old echo shows; the picture returns with the
-//     spokes.
+//     is on the chart at once, said to be no live data;
+//   - it goes when it reaches those 5 s without a spoke, and the picture
+//     returns with the spokes.
 // The spoke stream carries nothing while the spec holds it, so what shows
-// then is the old picture. The exact ages are for the unit tests
-// (RadarStreamStateMachineTests).
+// then is the old picture. The exact ages, and a page away for longer, are for
+// the unit tests (RadarStreamStateMachineTests, GlRadarLayerTests).
 //
 // The page's visibility is emulated (document.hidden and the event).
 //
@@ -71,6 +70,7 @@ test('shown again, the last picture is back only while it is fresh, and never as
         if (!['error', 'warning'].includes(m.type()) || m.text().includes('net::ERR_FAILED')) return;
         consoleLines.push({ at: Date.now(), text: m.text().slice(0, 500) });
     });
+    await page.clock.install();
     await prepareChart(page);
     await emulateVisibility(page);
     const relay = await relaySpokes(page);
@@ -111,20 +111,11 @@ test('shown again, the last picture is back only while it is fresh, and never as
     await expect(chip).toHaveText(/NO DATA/);
 
     // Without a spoke it goes when it is 5 s old.
+    await page.clock.fastForward(STALE_MS);
     await expect.poll(() => echoPixels(page), { timeout: LOOK_TIMEOUT }).toBeLessThan(live / 10);
     await expect(chip).toHaveText(/NO DATA/);
 
-    // A picture again, then away for longer than it is fresh.
-    relay.feed = FEED.server;
-    await expect(chip).toHaveText(/TRANSMIT/i, { timeout: LOOK_TIMEOUT });
-    await expect.poll(() => echoPixels(page), { timeout: LOOK_TIMEOUT }).toBeGreaterThan(live / 2);
-    relay.feed = FEED.none;
-    await page.evaluate(() => window.__setHidden(true));
-    await page.waitForTimeout(STALE_MS + 500);
-    await page.evaluate(() => window.__setHidden(false));
-    expect(await echoPixels(page)).toBeLessThan(live / 10);
-    await expect(chip).toHaveText(/NO DATA/);
-
+    // The picture returns with the spokes.
     relay.feed = FEED.server;
     await expect(chip).toHaveText(/TRANSMIT/i, { timeout: LOOK_TIMEOUT });
     await expect.poll(() => echoPixels(page), { timeout: LOOK_TIMEOUT }).toBeGreaterThan(live / 2);

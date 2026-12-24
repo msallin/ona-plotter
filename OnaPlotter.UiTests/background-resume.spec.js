@@ -6,7 +6,8 @@
 //   - the chart whose tiles failed, or were still being asked for, is drawn.
 // A link that lives is kept through a resume, one that is still connecting is
 // closed when it is given up, and a route another device
-// activated during the sleep is drawn after one that replaced the link. How
+// activated during the sleep is drawn after one that replaced the link, and
+// again after a lost GPU context. How
 // soon each of this happens is for the unit tests on a fake clock
 // (StreamWatchdogTests, SignalkClientResumeTests, AisPushTimerTests).
 //
@@ -23,7 +24,7 @@
 import net from 'node:net';
 import { test, expect } from './fixtures.js';
 import { emulateVisibility, fulfillJson, waitForMapReady, centreOn } from './helpers.js';
-import { installPixelReader, MAP_ONLY, pageAt, solidPng, startAt } from './chartPixels.js';
+import { installPixelReader, loseAndRestoreContext, MAP_ONLY, pageAt, solidPng, startAt } from './chartPixels.js';
 import { FETCH_TIMEOUT_MS } from '../OnaPlotter/wwwroot/js/gl/glTiles.js';
 import { expectActiveRoute, expectNoActiveRoute, mockRoute, openChart } from './routeScene.js';
 
@@ -33,10 +34,8 @@ const BACK = { timeout: 30_000, intervals: [100] };
 // for tiles whose server is away: the next probe is 30 s or more after the
 // last.
 const CHART_BACK = { timeout: 20_000, intervals: [100] };
-// Longer than the requests of one view are apart on a busy machine, so a
-// request this long after the last is a retry. The first ones come sooner and
-// don't count; the probes, up to 60 s apart, do.
-const RETRY_GAP_MS = 4_000;
+// OriginLinks: a chart whose server is away is asked for again within this.
+const PROBE_MS = 60_000;
 // Between two levels, as after a pinch, and with the chart's deepest tiles
 // (19).
 const ZOOM = 18.5;
@@ -72,22 +71,18 @@ async function bareChart(page, point, half) {
 /** Opens the chart on VIEW, bare of controls, with the built-in chart one flat
  *  colour. Returns that chart's server: `state` 'up', 'down' (refuses) or
  *  'hangs' (never answers), `hanging` the requests it left unanswered (the
- *  first at `hungAt`), and `retried` whether it refused a retry, not just a
- *  view's first requests. */
+ *  first at `hungAt`), and `refused` those it refused. */
 async function openFlatChart(page) {
     await page.setViewportSize({ width: 1280, height: 800 });
     await startAt(page, VIEW, ZOOM);
     await emulateVisibility(page);
-    const server = { state: 'up', hanging: 0, hungAt: 0, retried: false };
-    let refusedAt = Infinity;
+    const server = { state: 'up', hanging: 0, hungAt: 0, refused: 0 };
     const png = (rgba) => ({ status: 200, contentType: 'image/png', body: solidPng(rgba),
         headers: { 'access-control-allow-origin': '*', 'cache-control': 'no-store' } });
     const [tile, clear] = [png(CHART_RGB), png([0, 0, 0, 0])];
     await page.route(/tile\.openstreetmap\.org\//, (route) => {
         if (server.state === 'down') {
-            const now = performance.now();
-            server.retried ||= now - refusedAt > RETRY_GAP_MS;
-            refusedAt = now;
+            server.refused++;
             return route.abort();
         }
         if (server.state === 'hangs') {
@@ -212,14 +207,27 @@ test('a link whose server never answers the connect is closed when it is given u
 
 test('after a resume the chart whose tiles failed or hung is drawn', async ({ page }) => {
     test.setTimeout(180_000);
+    await page.clock.install();
     const server = await openFlatChart(page);
+    /** Waits until the view's requests have all come. */
+    const settled = async (count) => {
+        let before = 0;
+        await expect.poll(() => {
+            const same = server[count] > 0 && server[count] === before;
+            before = server[count];
+            return same;
+        }, { intervals: [500], message: 'the whole view asked for' }).toBe(true);
+    };
 
     // A view not loaded yet, asked for while its server is away. After a
     // retry just refused, only the resume brings the chart in time
     // (CHART_BACK).
     server.state = 'down';
     await centreOn(page, AWAY, ZOOM);
-    await expect.poll(() => server.retried, { timeout: 95_000, intervals: [50], message: 'a retry' }).toBe(true);
+    await settled('refused');
+    const asked = server.refused;
+    await page.clock.fastForward(PROBE_MS);
+    await expect.poll(() => server.refused, { intervals: [50], message: 'a retry' }).toBeGreaterThan(asked);
     expect(await bareChart(page, AWAY, 40)).toBeLessThan(0.01);
 
     await hide(page);
@@ -233,12 +241,7 @@ test('after a resume the chart whose tiles failed or hung is drawn', async ({ pa
     server.state = 'hangs';
     server.hanging = 0;
     await centreOn(page, AWAY_TOO, ZOOM);
-    let before = 0;
-    await expect.poll(() => {
-        const settled = server.hanging > 0 && server.hanging === before;
-        before = server.hanging;
-        return settled;
-    }, { intervals: [500], message: 'the whole view asked for' }).toBe(true);
+    await settled('hanging');
     expect(await bareChart(page, AWAY_TOO, 40)).toBeLessThan(0.01);
     await hide(page);
     server.state = 'up';
@@ -251,7 +254,7 @@ test('after a resume the chart whose tiles failed or hung is drawn', async ({ pa
         { timeout, intervals: [100], message: 'the chart that hung' }).toBeGreaterThan(BARE);
 });
 
-test('a route activated during the sleep is drawn after a resume that replaced the link', async ({ page }) => {
+test('a route activated during the sleep is drawn after a resume that replaced the link, and after a lost context', async ({ page }) => {
     await emulateVisibility(page);
     await mockRoute(page);
     let active = false;
@@ -268,5 +271,8 @@ test('a route activated during the sleep is drawn after a resume that replaced t
     // The scene's stream answers no query, as a dead link; the next one
     // reads the course again.
     await page.evaluate(() => window.__setHidden(false));
+    await expectActiveRoute(page);
+
+    await loseAndRestoreContext(page);
     await expectActiveRoute(page);
 });
