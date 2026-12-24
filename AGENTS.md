@@ -551,10 +551,9 @@ FUZZ_CLICKS=200 npm run test:fuzz                   # on demand: 200 random step
   page showed `#blazor-error-ui` or raised errors; one that provokes
   errors allows them with `pageErrors.allow(pattern)`.
 - When fuzz finds a crash, reproduce with the logged `FUZZ_SEED` and the
-  same `FUZZ_CLICKS`, fix
-  the C#/JS root cause, then add the specific sequence as a named
-  smoke test (so it becomes a regression case rather than a
-  fuzz-might-find-it-again case).
+  same `FUZZ_CLICKS`, fix the C#/JS root cause, then add the specific
+  sequence as a named smoke test (so it becomes a regression case rather
+  than a fuzz-might-find-it-again case).
 
 Coverage report: `dotnet run --project OnaPlotter.Tests - --coverage`
 produces a `.coverage` file; merge with `dotnet-coverage merge ... -f
