@@ -6,7 +6,7 @@
 
 import { test, expect, popup, POPUP } from './fixtures.js';
 import { drawnCamera, screenPointOf, stopFollowing, tapUntilOpen, waitForMapReady } from './helpers.js';
-import { freshTargets, serverAtons, serverVessels } from './glPixels.js';
+import { freshTargets, serverAtons, serverVessels } from './chartPixels.js';
 
 /** Centre of the page's own map element, in client px. */
 async function mapCentre(page, selector) {
@@ -105,7 +105,7 @@ test.describe('DOM hooks on the chart page', () => {
     });
 
     // A feature has no element of its own: a tap where the chart draws it
-    // (screenPointOf) opens its popup (popups-gl.spec.js covers more).
+    // (screenPointOf) opens its popup (popups.spec.js covers more).
     test('a tap on the own boat opens the own-boat popup', async ({ page, request }) => {
         await tapUntilOpen(page, POPUP.ownBoat, async () => (await serverVessels(request)).self);
         await expect(page.locator(popup(POPUP.ownBoat))).toContainText('Own boat');

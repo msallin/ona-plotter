@@ -1,7 +1,7 @@
 // The anchor watch on the chart: drop, move and set, as the helm does it,
 // with the stream stubbed (like anchor-incomplete.spec.js) and the server's
 // replies answered here. The canvas has no per-feature DOM, so the spec reads
-// its pixels (glPixels.js): the amber pin of a dropped anchor where the
+// its pixels (chartPixels.js): the amber pin of a dropped anchor where the
 // server put it, labelled "Radius not set"; the amber preview circle of the
 // Auto pick and of a radius chip, never green or red; the same pin under the
 // finger after a drag on its handle (and gone from where it was); the
@@ -10,13 +10,13 @@
 // green once the boat lies inside. Chart tiles are refused, so the most
 // common colour is the empty chart.
 //
-//   BASE_URL=http://localhost:5282/ npx playwright test anchor-gl.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test anchor.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { controllableStream, waitForMapReady, blockBaseTiles, centreOn, drawnCamera } from './helpers.js';
 import {
     NO_ALARM_BANNERS, destination, drawnAround, pageAt, startAt, withoutChrome, withoutRadar, withoutServerWaypoints,
-} from './glPixels.js';
+} from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
 // About 130 m north of the boat: clear of the own-boat marker.

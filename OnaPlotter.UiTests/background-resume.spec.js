@@ -23,7 +23,7 @@
 import net from 'node:net';
 import { test, expect } from './fixtures.js';
 import { emulateVisibility, fulfillJson, waitForMapReady, centreOn } from './helpers.js';
-import { installPixelReader, MAP_ONLY, pageAt, solidPng, startAt } from './glPixels.js';
+import { installPixelReader, MAP_ONLY, pageAt, solidPng, startAt } from './chartPixels.js';
 import { FETCH_TIMEOUT_MS } from '../OnaPlotter/wwwroot/js/gl/glTiles.js';
 import { expectActiveRoute, expectNoActiveRoute, mockRoute, openChart } from './routeScene.js';
 

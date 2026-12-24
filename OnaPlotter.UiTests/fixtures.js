@@ -42,7 +42,7 @@ export function chromiumOnly(browserName, why) {
     test.skip(browserName !== 'chromium', `Chromium only: ${why}`);
 }
 
-/** Why most of the *-gl specs are. */
+/** Why most of its callers are. */
 export const SHORT_RUN = 'to keep the run short; other specs draw on WebKit too';
 
 // The popup selector (README "DOM hooks"); the kinds come from

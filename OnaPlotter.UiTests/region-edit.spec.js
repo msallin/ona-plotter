@@ -12,7 +12,7 @@
 
 import { test, expect, popup, POPUP } from './fixtures.js';
 import { centreOn, controllableStream, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
-import { startAt } from './glPixels.js';
+import { startAt } from './chartPixels.js';
 import {
     answerDialog, clickAt, darkChart, dialog, editBar, editPoints, mouseDrag, openLayersAt, toast, toggleLayers,
 } from './editScene.js';
