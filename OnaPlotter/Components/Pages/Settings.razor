@@ -66,6 +66,477 @@
 
 <div class="row g-4" style="max-width: 1200px;">
 
+    @* Each card carries its own switch, so threshold and arm sit together. *@
+    <div class="col-12 mt-3">
+        <h5 class="page-section-header">Alarms</h5>
+    </div>
+
+    @* Master switch. Server notifications ignore it; the Collision
+       Alerts plugin follows the CPA card (AlarmRuleId.CollisionAlerts). *@
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="All alarms from this plotter">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="alarms-master-switch"
+                                   checked="@AllAlarmsEnabled"
+                                   @onchange="OnAllAlarmsToggleChanged" />
+                            <label class="form-check-label fw-bold" for="alarms-master-switch">
+                                All alarms from this plotter: @AlarmsOnText
+                            </label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Alarms from the server still sound.
+                    </Hint>
+                    <More>
+                        Those come from server plugins, for example depth, MOB, anchor and Collision Alerts.
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="SHALLOW">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Shallow" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Shallow" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the water is too shallow.
+                    </Hint>
+                    <More>
+                        <p>Uses the depth below the keel; without it, below the depth sensor; without that, from the surface. The last two read more water than you have under the keel.</p>
+                        <p><code>environment.depth.belowKeel</code><br /><code>environment.depth.belowTransducer</code><br /><code>environment.depth.belowSurface</code></p>
+                        <p>After you dismiss it, it stays quiet until the depth has been clear for 5 minutes.</p>
+                    </More>
+                </SettingField>
+                <SettingField Name="Depth less than" For="depth-alarm">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="depth-alarm" type="number" class="form-control" step="0.5" min="0" max="50"
+                                   aria-label="Depth alarm threshold in meters"
+                                   value="@AppSettings.DepthAlarmThreshold"
+                                   @onchange="(e) => OnDepthChanged(e)" />
+                            <span class="input-group-text">m</span>
+                        </div>
+                    </ChildContent>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    @* CPA alarm: sailing area, the two tiers, warning sound, plugin source. *@
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <CpaAlarmCard />
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="APPROACH">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Approach" />
+                    </Head>
+                    <Hint>
+                        Sounds on arrival at a waypoint. The distance is set under Course.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="POSITION LOST">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.PositionLost" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.PositionLost" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when GPS position, speed or course stops for 30 s. CPA and HAZARD can't warn until they are back.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="DEPTH LOST">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.DepthLost" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.DepthLost" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the depth stops for 30 s. SHALLOW can't warn until it is back.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="DEADMAN">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Deadman" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Deadman" />
+                    </ChildContent>
+                    <Hint>
+                        Watch alarm: sounds if nobody touches the app for the set time.
+                    </Hint>
+                    <More>
+                        More urgent after twice this time.
+                    </More>
+                </SettingField>
+                <SettingField Name="By day" For="deadman-day">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="deadman-day" type="number" class="form-control" step="1" min="0" max="120"
+                                   aria-label="Deadman watch timer in minutes, 0 disables"
+                                   value="@AppSettings.DeadmanTimeoutMinutes"
+                                   @onchange="(e) => OnDeadmanTimeoutChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        0 = off.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="In Night Mode" For="deadman-night">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="deadman-night" type="number" class="form-control" step="1" min="0" max="120"
+                                   aria-label="Night-mode deadman timer in minutes, 0 uses day value"
+                                   value="@AppSettings.DeadmanNightMinutes"
+                                   @onchange="(e) => OnDeadmanNightChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        0 = same as by day.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="WIND SHIFT">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.WindShift" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.WindShift" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the true wind changes direction by more than the set angle.
+                    </Hint>
+                    <More>
+                        Compares the true wind direction now with the direction one period ago, once per period. A shift that swings back in between is not noticed.
+                    </More>
+                </SettingField>
+                <SettingField Name="Change of more than" For="wind-shift-angle">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="wind-shift-angle" type="number" class="form-control" step="5" min="5" max="90"
+                                   aria-label="Wind shift alarm threshold in degrees"
+                                   value="@AppSettings.WindShiftAlarmThreshold"
+                                   @onchange="(e) => OnWindShiftChanged(e)" />
+                            <span class="input-group-text">deg</span>
+                        </div>
+                    </ChildContent>
+                </SettingField>
+                <SettingField Name="Compared over" For="wind-shift-lookback">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="wind-shift-lookback" type="number" class="form-control" step="1" min="1" max="30"
+                                   aria-label="Wind shift lookback window in minutes"
+                                   value="@AppSettings.WindShiftLookbackMinutes"
+                                   @onchange="(e) => OnWindShiftLookbackChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Shorter reacts faster, longer is steadier.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="Minimum true wind" For="wind-shift-min">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="wind-shift-min" type="number" class="form-control" step="0.5" min="0" max="20"
+                                   aria-label="Wind shift minimum true wind speed in knots"
+                                   value="@AppSettings.WindShiftMinTrueWindSpeed"
+                                   @onchange="(e) => OnWindShiftMinTwsChanged(e)" />
+                            <span class="input-group-text">kn</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        No alarm in less wind than this. 0 = always on.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="WEATHER">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Weather" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Weather" />
+                    </ChildContent>
+                    <Hint>
+                        Weather warnings for your position.
+                    </Hint>
+                    <More>
+                        Needs a weather plugin that passes on warnings: signalk-openweather-provider does, open-meteo doesn't.
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="SART">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Sart" />
+                    </Head>
+                    <Hint>
+                        Sounds when an emergency beacon (SART, MOB, EPIRB) appears on AIS.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="HAZARD">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Hazard" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Hazard" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds inside an area you marked as a hazard. Doesn't know charted rocks.
+                    </Hint>
+                    <More>
+                        Mark and manage hazard areas under Resources.
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="Snooze duration" For="snooze-duration">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="snooze-duration" type="number" class="form-control" step="1" min="1" max="120"
+                                   aria-label="Snooze duration in minutes"
+                                   value="@AppSettings.SnoozeDurationMinutes"
+                                   @onchange="(e) => OnSnoozeDurationChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Silences one target for this long, even if it gets closer.
+                    </Hint>
+                    <More>
+                        Short in harbours, longer for a distant ship that stays in range for hours. Emergency beacons can't be snoozed.
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12 mt-3">
+        <h5 class="page-section-header">Anchor</h5>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="ANCHOR DRAG">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorDrag" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorDrag" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the boat leaves the circle you set when anchoring. No circle, no alarm.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    @* Anchor dropped without an alarm radius. *@
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="ANCHOR NOT ARMED">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorIncomplete" />
+                    </Head>
+                    <ChildContent>
+                        <div class="input-group">
+                            <span class="input-group-text">After</span>
+                            <input type="number" id="anchor-incomplete-minutes"
+                                   class="form-control" step="1" min="1" max="60"
+                                   aria-label="Minutes after dropping without a radius before the anchor-not-armed alarm"
+                                   @bind:get="AnchorIncompleteMinutesText"
+                                   @bind:set="OnAnchorIncompleteMinutesSetAsync" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the anchor is down this long with no circle set. Until then nothing checks for dragging.
+                    </Hint>
+                    <More>
+                        Sounds until you set the circle or raise the anchor, more urgently after twice this time. Stays quiet while the anchor plugin's own Incomplete Anchor Alarm shows, or after you silenced or acknowledged that one.
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="ANCHOR TIDE">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorTide" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorTide" />
+                    </ChildContent>
+                    <Hint>
+                        Warns when low tide will leave too little water under the keel.
+                    </Hint>
+                    <More>
+                        <p>Needs tide data (signalk-tides or signalk-tides-api plugin) and a depth. A depth below the keel is enough by itself; a depth below the sensor also needs the boat's draft, <code>design.draft</code> in the server's vessel settings.</p>
+                    </More>
+                </SettingField>
+                <SettingField Name="Water under the keel at low tide" For="anchor-tide-margin">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="anchor-tide-margin" type="number" class="form-control" step="0.1" min="0" max="5"
+                                   aria-label="Anchor tide safety margin in meters"
+                                   value="@AppSettings.AnchorTideSafetyMargin"
+                                   @onchange="(e) => OnAnchorTideMarginChanged(e)" />
+                            <span class="input-group-text">m</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Add more for soft mud.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="Look-ahead" For="anchor-tide-horizon">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input type="number" id="anchor-tide-horizon"
+                                   class="form-control" step="1" min="1" max="168"
+                                   aria-label="Anchor tide look-ahead in hours"
+                                   @bind:get="AnchorTideHorizonText"
+                                   @bind:set="OnAnchorTideHorizonSetAsync" />
+                            <span class="input-group-text">h</span>
+                        </div>
+                        <div class="anchor-tide-check small">
+                            @if (SignalkClient.Data.TideHeightNow is not null)
+                            {
+                                var tideData = SignalkClient.Data;
+                                @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
+                                {
+                                    <span class="tide-station-far d-block">
+                                        Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters) away: the prediction may differ from the tide here.
+                                    </span>
+                                }
+                                <span class="text-muted d-block">
+                                    @(TideCoverageNow() switch
+                                    {
+                                        TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
+                                        TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
+                                        _ => "Next low only (no tides resource on the server)",
+                                    })
+                                </span>
+                            }
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Checks the low tides it knows of in this time. 24 h covers one night.
+                    </Hint>
+                    <More>
+                        A night can hold two unequal lows. Seeing past the next one needs the tide plugin's <code>tides</code> resource.
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="Extra metres on the Auto circle" For="anchor-auto-margin">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input type="number" id="anchor-auto-margin"
+                                   class="form-control" step="0.5" min="0" max="20"
+                                   aria-label="Anchor auto radius safety margin in meters"
+                                   value="@AppSettings.AnchorAutoRadiusSafetyMargin"
+                                   @onchange="(e) => OnAnchorAutoRadiusMarginChanged(e)" />
+                            <span class="input-group-text">m</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Added when you tap Auto on the anchor panel. Enter your chain length there, or tap Auto after the boat has swung.
+                    </Hint>
+                    <More>
+                        <p>Default 5 m; raise it in windy anchorages. Auto circle = swing + fall of tide + these metres, rounded up to 5 m and at least 20 m.</p>
+                        <ul class="mb-0 ps-3">
+                            <li>Swing: the furthest the boat has been from the anchor since the drop, or what the chain length allows if that is more.</li>
+                            <li>Fall of tide: from now to the lowest low tide within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h). 0 without tide data.</li>
+                        </ul>
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Display</h5>
     </div>
@@ -819,477 +1290,6 @@
                     </Hint>
                     <More>
                         Default 50 m, range 5-1000 m. Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    @* Each card carries its own switch, so threshold and arm sit together. *@
-    <div class="col-12 mt-3">
-        <h5 class="page-section-header">Alarms</h5>
-    </div>
-
-    @* Master switch. Server notifications ignore it; the Collision
-       Alerts plugin follows the CPA card (AlarmRuleId.CollisionAlerts). *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="All alarms from this plotter">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   id="alarms-master-switch"
-                                   checked="@AllAlarmsEnabled"
-                                   @onchange="OnAllAlarmsToggleChanged" />
-                            <label class="form-check-label fw-bold" for="alarms-master-switch">
-                                All alarms from this plotter: @AlarmsOnText
-                            </label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Alarms from the server still sound.
-                    </Hint>
-                    <More>
-                        Those come from server plugins, for example depth, MOB, anchor and Collision Alerts.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="SHALLOW">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Shallow" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Shallow" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the water is too shallow.
-                    </Hint>
-                    <More>
-                        <p>Uses the depth below the keel; without it, below the depth sensor; without that, from the surface. The last two read more water than you have under the keel.</p>
-                        <p><code>environment.depth.belowKeel</code><br /><code>environment.depth.belowTransducer</code><br /><code>environment.depth.belowSurface</code></p>
-                        <p>After you dismiss it, it stays quiet until the depth has been clear for 5 minutes.</p>
-                    </More>
-                </SettingField>
-                <SettingField Name="Depth less than" For="depth-alarm">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="depth-alarm" type="number" class="form-control" step="0.5" min="0" max="50"
-                                   aria-label="Depth alarm threshold in meters"
-                                   value="@AppSettings.DepthAlarmThreshold"
-                                   @onchange="(e) => OnDepthChanged(e)" />
-                            <span class="input-group-text">m</span>
-                        </div>
-                    </ChildContent>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    @* CPA alarm: sailing area, the two tiers, warning sound, plugin source. *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <CpaAlarmCard />
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="APPROACH">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Approach" />
-                    </Head>
-                    <Hint>
-                        Sounds on arrival at a waypoint. The distance is set under Course.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="POSITION LOST">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.PositionLost" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.PositionLost" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when GPS position, speed or course stops for 30 s. CPA and HAZARD can't warn until they are back.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="DEPTH LOST">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.DepthLost" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.DepthLost" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the depth stops for 30 s. SHALLOW can't warn until it is back.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="DEADMAN">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Deadman" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Deadman" />
-                    </ChildContent>
-                    <Hint>
-                        Watch alarm: sounds if nobody touches the app for the set time.
-                    </Hint>
-                    <More>
-                        More urgent after twice this time.
-                    </More>
-                </SettingField>
-                <SettingField Name="By day" For="deadman-day">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="deadman-day" type="number" class="form-control" step="1" min="0" max="120"
-                                   aria-label="Deadman watch timer in minutes, 0 disables"
-                                   value="@AppSettings.DeadmanTimeoutMinutes"
-                                   @onchange="(e) => OnDeadmanTimeoutChanged(e)" />
-                            <span class="input-group-text">min</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        0 = off.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="In Night Mode" For="deadman-night">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="deadman-night" type="number" class="form-control" step="1" min="0" max="120"
-                                   aria-label="Night-mode deadman timer in minutes, 0 uses day value"
-                                   value="@AppSettings.DeadmanNightMinutes"
-                                   @onchange="(e) => OnDeadmanNightChanged(e)" />
-                            <span class="input-group-text">min</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        0 = same as by day.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="WIND SHIFT">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.WindShift" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.WindShift" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the true wind changes direction by more than the set angle.
-                    </Hint>
-                    <More>
-                        Compares the true wind direction now with the direction one period ago, once per period. A shift that swings back in between is not noticed.
-                    </More>
-                </SettingField>
-                <SettingField Name="Change of more than" For="wind-shift-angle">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="wind-shift-angle" type="number" class="form-control" step="5" min="5" max="90"
-                                   aria-label="Wind shift alarm threshold in degrees"
-                                   value="@AppSettings.WindShiftAlarmThreshold"
-                                   @onchange="(e) => OnWindShiftChanged(e)" />
-                            <span class="input-group-text">deg</span>
-                        </div>
-                    </ChildContent>
-                </SettingField>
-                <SettingField Name="Compared over" For="wind-shift-lookback">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="wind-shift-lookback" type="number" class="form-control" step="1" min="1" max="30"
-                                   aria-label="Wind shift lookback window in minutes"
-                                   value="@AppSettings.WindShiftLookbackMinutes"
-                                   @onchange="(e) => OnWindShiftLookbackChanged(e)" />
-                            <span class="input-group-text">min</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Shorter reacts faster, longer is steadier.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="Minimum true wind" For="wind-shift-min">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="wind-shift-min" type="number" class="form-control" step="0.5" min="0" max="20"
-                                   aria-label="Wind shift minimum true wind speed in knots"
-                                   value="@AppSettings.WindShiftMinTrueWindSpeed"
-                                   @onchange="(e) => OnWindShiftMinTwsChanged(e)" />
-                            <span class="input-group-text">kn</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        No alarm in less wind than this. 0 = always on.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="WEATHER">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Weather" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Weather" />
-                    </ChildContent>
-                    <Hint>
-                        Weather warnings for your position.
-                    </Hint>
-                    <More>
-                        Needs a weather plugin that passes on warnings: signalk-openweather-provider does, open-meteo doesn't.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="SART">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Sart" />
-                    </Head>
-                    <Hint>
-                        Sounds when an emergency beacon (SART, MOB, EPIRB) appears on AIS.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="HAZARD">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Hazard" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.Hazard" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds inside an area you marked as a hazard. Doesn't know charted rocks.
-                    </Hint>
-                    <More>
-                        Mark and manage hazard areas under Resources.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Snooze duration" For="snooze-duration">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="snooze-duration" type="number" class="form-control" step="1" min="1" max="120"
-                                   aria-label="Snooze duration in minutes"
-                                   value="@AppSettings.SnoozeDurationMinutes"
-                                   @onchange="(e) => OnSnoozeDurationChanged(e)" />
-                            <span class="input-group-text">min</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Silences one target for this long, even if it gets closer.
-                    </Hint>
-                    <More>
-                        Short in harbours, longer for a distant ship that stays in range for hours. Emergency beacons can't be snoozed.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-12 mt-3">
-        <h5 class="page-section-header">Anchor</h5>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="ANCHOR DRAG">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorDrag" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorDrag" />
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the boat leaves the circle you set when anchoring. No circle, no alarm.
-                    </Hint>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    @* Anchor dropped without an alarm radius. *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="ANCHOR NOT ARMED">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorIncomplete" />
-                    </Head>
-                    <ChildContent>
-                        <div class="input-group">
-                            <span class="input-group-text">After</span>
-                            <input type="number" id="anchor-incomplete-minutes"
-                                   class="form-control" step="1" min="1" max="60"
-                                   aria-label="Minutes after dropping without a radius before the anchor-not-armed alarm"
-                                   @bind:get="AnchorIncompleteMinutesText"
-                                   @bind:set="OnAnchorIncompleteMinutesSetAsync" />
-                            <span class="input-group-text">min</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Sounds when the anchor is down this long with no circle set. Until then nothing checks for dragging.
-                    </Hint>
-                    <More>
-                        Sounds until you set the circle or raise the anchor, more urgently after twice this time. Stays quiet while the anchor plugin's own Incomplete Anchor Alarm shows, or after you silenced or acknowledged that one.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="ANCHOR TIDE">
-                    <Head>
-                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorTide" />
-                    </Head>
-                    <ChildContent>
-                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorTide" />
-                    </ChildContent>
-                    <Hint>
-                        Warns when low tide will leave too little water under the keel.
-                    </Hint>
-                    <More>
-                        <p>Needs tide data (signalk-tides or signalk-tides-api plugin) and a depth. A depth below the keel is enough by itself; a depth below the sensor also needs the boat's draft, <code>design.draft</code> in the server's vessel settings.</p>
-                    </More>
-                </SettingField>
-                <SettingField Name="Water under the keel at low tide" For="anchor-tide-margin">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input id="anchor-tide-margin" type="number" class="form-control" step="0.1" min="0" max="5"
-                                   aria-label="Anchor tide safety margin in meters"
-                                   value="@AppSettings.AnchorTideSafetyMargin"
-                                   @onchange="(e) => OnAnchorTideMarginChanged(e)" />
-                            <span class="input-group-text">m</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Add more for soft mud.
-                    </Hint>
-                </SettingField>
-                <SettingField Name="Look-ahead" For="anchor-tide-horizon">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input type="number" id="anchor-tide-horizon"
-                                   class="form-control" step="1" min="1" max="168"
-                                   aria-label="Anchor tide look-ahead in hours"
-                                   @bind:get="AnchorTideHorizonText"
-                                   @bind:set="OnAnchorTideHorizonSetAsync" />
-                            <span class="input-group-text">h</span>
-                        </div>
-                        <div class="anchor-tide-check small">
-                            @if (SignalkClient.Data.TideHeightNow is not null)
-                            {
-                                var tideData = SignalkClient.Data;
-                                @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
-                                {
-                                    <span class="tide-station-far d-block">
-                                        Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters) away: the prediction may differ from the tide here.
-                                    </span>
-                                }
-                                <span class="text-muted d-block">
-                                    @(TideCoverageNow() switch
-                                    {
-                                        TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
-                                        TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
-                                        _ => "Next low only (no tides resource on the server)",
-                                    })
-                                </span>
-                            }
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Checks the low tides it knows of in this time. 24 h covers one night.
-                    </Hint>
-                    <More>
-                        A night can hold two unequal lows. Seeing past the next one needs the tide plugin's <code>tides</code> resource.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Extra metres on the Auto circle" For="anchor-auto-margin">
-                    <ChildContent>
-                        <div class="input-group">
-                            <input type="number" id="anchor-auto-margin"
-                                   class="form-control" step="0.5" min="0" max="20"
-                                   aria-label="Anchor auto radius safety margin in meters"
-                                   value="@AppSettings.AnchorAutoRadiusSafetyMargin"
-                                   @onchange="(e) => OnAnchorAutoRadiusMarginChanged(e)" />
-                            <span class="input-group-text">m</span>
-                        </div>
-                    </ChildContent>
-                    <Hint>
-                        Added when you tap Auto on the anchor panel. Enter your chain length there, or tap Auto after the boat has swung.
-                    </Hint>
-                    <More>
-                        <p>Default 5 m; raise it in windy anchorages. Auto circle = swing + fall of tide + these metres, rounded up to 5 m and at least 20 m.</p>
-                        <ul class="mb-0 ps-3">
-                            <li>Swing: the furthest the boat has been from the anchor since the drop, or what the chain length allows if that is more.</li>
-                            <li>Fall of tide: from now to the lowest low tide within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h). 0 without tide data.</li>
-                        </ul>
                     </More>
                 </SettingField>
             </div>
