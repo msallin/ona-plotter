@@ -161,7 +161,7 @@ public class MapEngineResetTests
         var second = h.Reset.OnContextRestoredAsync();
 
         // Distress ran at once, the charts step still out.
-        await WaitUntil(() => h.Steps.Ran.Count == Expected.Length + 1);
+        await Eventually.Is(() => h.Steps.Ran.Count == Expected.Length + 1);
         await Assert.That(h.Steps.Ran[^1]).IsEqualTo(MapEngineResetStep.Distress);
         await Assert.That(gate.Task.IsCompleted).IsFalse();
         await Assert.That(h.Reset.IsRunning).IsTrue();
@@ -184,10 +184,10 @@ public class MapEngineResetTests
         h.Steps.Hold = (MapEngineResetStep.Routes, gate);
 
         var first = h.Reset.OnContextRestoredAsync();
-        await WaitUntil(() => h.Steps.Ran.Contains(MapEngineResetStep.Routes));
+        await Eventually.Is(() => h.Steps.Ran.Contains(MapEngineResetStep.Routes));
         h.Reset.OnContextLost();
         var second = h.Reset.OnContextRestoredAsync();
-        await WaitUntil(() => h.Steps.Ran.Count(s => s == MapEngineResetStep.Distress) == 2);
+        await Eventually.Is(() => h.Steps.Ran.Count(s => s == MapEngineResetStep.Distress) == 2);
 
         gate.SetResult();
         await first;
@@ -372,17 +372,5 @@ public class MapEngineResetTests
         h.Time.Advance(TimeSpan.FromSeconds(1));
         await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
         await Assert.That(h.Reinits).IsEqualTo(2);
-    }
-
-    /// <summary>Waits for work the reset continues after a yield; throws
-    /// after 10 s.</summary>
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not met");
-            await Task.Yield();
-        }
     }
 }
