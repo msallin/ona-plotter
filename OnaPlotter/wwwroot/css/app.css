@@ -4203,8 +4203,8 @@ html, body {
     background: var(--hud-card-bg);
     border: 1px solid var(--hud-card-stroke-in);
     border-radius: var(--hud-card-radius);
-    /* Two-stroke instrument edge + feathered halo, mirroring .hud-card
-       at line 1336. The outer stroke keeps the silhouette readable
+    /* Two-stroke instrument edge + feathered halo, mirroring .hud-card.
+       The outer stroke keeps the silhouette readable
        against varied chart underneath, the halo lifts it off the
        topbar. */
     box-shadow:
@@ -7297,10 +7297,10 @@ html:fullscreen .chart-panel {
 }
 
 /* Light themes: the chart's background follows the theme so any tile
-   gap shows the page bg rather than the default #ddd grey. theme-effective-light is set on <html> by
-   themeApply.js. Tile imagery itself stays unfiltered; the light
-   theme is about the HUD cards, not the chart, and the HUD card
-   token flips carry that. */
+   gap shows the page bg rather than the default #ddd grey.
+   theme-effective-light is set on <html> by themeApply.js. Tile imagery
+   itself stays unfiltered; the light theme is about the HUD cards, not the
+   chart, and the HUD card token flips carry that. */
 .theme-effective-light .ona-gl-map {
     background: var(--sk-bg);
 }
@@ -8878,14 +8878,14 @@ div.rotation-fallback-chip { cursor: default; }
 }
 
 /* Note, waypoint and region popup: an accent matching the pin or the
-   polygon stroke, so the popup reads as "from this". Title bold, body pre-wrapped (line breaks preserved), delete button stays
-   visually quiet until hover to avoid the "I might click it by accident"
-   fear.
-   -
-   The wrapper background flips through the base
-   .ona-popup-content-wrapper rule (var(--panel-bg-strong)) so the popup is dark slate on dark theme and a clean
-   cream card on light. The accent renders fine on either bg.
-   -
+   polygon stroke, so the popup reads as "from this". Title bold, body
+   pre-wrapped (line breaks preserved), delete button visually quiet until
+   hover to avoid the "I might click it by accident" fear.
+
+   The wrapper background flips through the base .ona-popup-content-wrapper
+   rule (var(--panel-bg-strong)), so the popup is dark slate on the dark
+   theme and a clean cream card on light. The accent renders fine on either.
+
    Inner element colours (title, coords, body, delete-btn) are theme
    tokens, since hardcoded values vanish on one theme or the other
    (pale gold / near-white text on the cream card). Title pulls the accent

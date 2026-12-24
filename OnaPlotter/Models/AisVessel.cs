@@ -156,13 +156,14 @@ public sealed class AisVessel
     /// being applied.</summary>
     public DateTime CreatedUtc { get; }
 
+    private readonly ILogger? _logger;
+
     /// <summary>One-shot guard for the wire-side `buddy` delta drop
     /// log. Per-vessel field so one offender doesn't suppress the
     /// log for other contexts; first hit per vessel logs, subsequent
     /// drops are silent. Reset only on object destruction (a vessel
     /// that disappears from AIS range and re-enters gets a fresh
     /// log entry, which is what we want for forensics).</summary>
-    private readonly ILogger? _logger;
     private bool _buddyDropLogged;
 
     /// <summary>
@@ -254,7 +255,6 @@ public sealed class AisVessel
     /// age.</param>
     public bool Apply(string path, DeltaValue rawValue, in Observation seen)
     {
-
         // Only advance the staleness clock when this delta carries actual AIS
         // evidence (see AisEvidencePaths). The empty-path identity-object
         // branch below recurses through Apply for each sub-key, so leaves of
