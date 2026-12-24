@@ -1,96 +1,13 @@
-using Microsoft.JSInterop;
-using Microsoft.JSInterop.Infrastructure;
 using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the IMapAnchorJs wrapper around the leafletInterop.js
-/// anchor-watch surface. Tests hit the four happy paths via a
-/// recording fake JSObjectReference (<see cref="RecordingJsRef"/>). What the facades do when the
-/// page goes away is in <see cref="MapFacadeLifetimeTests"/>.
+/// What the anchor facade reads back.
+/// The plain calls are in <see cref="MapFacadeCallTests"/>.
 /// </summary>
 public class MapAnchorJsTests
 {
-    [Test]
-    public async Task SetAnchorAsync_PassesAllArgs()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAnchorJs(fake);
-
-        await sut.SetAnchorAsync(54.5, 11.2, 30, true);
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setAnchor");
-        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(4);
-        await Assert.That(fake.Calls[0].args[0]).IsEqualTo(54.5);
-        await Assert.That(fake.Calls[0].args[1]).IsEqualTo(11.2);
-        await Assert.That(fake.Calls[0].args[2]).IsEqualTo(30.0);
-        await Assert.That((bool)fake.Calls[0].args[3]!).IsTrue();
-    }
-
-    [Test]
-    public async Task ClearAnchorAsync_NoArgs()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAnchorJs(fake);
-
-        await sut.ClearAnchorAsync();
-
-        await Assert.That(fake.Calls.Count).IsEqualTo(1);
-        await Assert.That(fake.Calls[0].id).IsEqualTo("clearAnchor");
-        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SetAnchorRaisingAsync_PassesBool()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAnchorJs(fake);
-
-        await sut.SetAnchorRaisingAsync(true);
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setAnchorRaising");
-        await Assert.That((bool)fake.Calls[0].args[0]!).IsTrue();
-    }
-
-    [Test]
-    public async Task UpdateAnchorRadiusAsync_PassesDouble()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAnchorJs(fake);
-
-        await sut.UpdateAnchorRadiusAsync(45.5);
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("updateAnchorRadius");
-        await Assert.That(fake.Calls[0].args[0]).IsEqualTo(45.5);
-    }
-
-    [Test]
-    public async Task SetAnchorMoveModeAsync_PassesBool()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAnchorJs(fake);
-
-        await sut.SetAnchorMoveModeAsync(true);
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setAnchorMoveMode");
-        await Assert.That((bool)fake.Calls[0].args[0]!).IsTrue();
-    }
-
-    [Test]
-    public async Task SetAnchorPositionAsync_PassesLatLon()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAnchorJs(fake);
-
-        await sut.SetAnchorPositionAsync(54.5, 11.2);
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setAnchorPosition");
-        await Assert.That(fake.Calls[0].args[0]).IsEqualTo(54.5);
-        await Assert.That(fake.Calls[0].args[1]).IsEqualTo(11.2);
-    }
-
     [Test]
     public async Task GetAnchorMovedLatLngAsync_CallsGetter()
     {
@@ -121,17 +38,5 @@ public class MapAnchorJsTests
 
         await Assert.That(result).IsNull();
         await Assert.That(fake.Calls.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task JsException_Propagates()
-    {
-        // A real JS-side bug must surface so the regression doesn't
-        // hide behind the lifecycle swallow. The wrapper only
-        // tolerates "page is going away" noise.
-        var fake = new RecordingJsRef { ThrowJsExceptionNext = true };
-        var sut = new MapAnchorJs(fake);
-
-        await Assert.ThrowsAsync<JSException>(() => sut.SetAnchorAsync(1, 2, 3, false));
     }
 }
