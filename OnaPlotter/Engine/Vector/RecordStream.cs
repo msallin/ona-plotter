@@ -9,6 +9,9 @@ internal sealed class RecordStream
 
     public ReadOnlySpan<float> Floats => _floats.AsSpan(0, _count);
 
+    /// <summary>The floats there is room for without growing.</summary>
+    public int Capacity => _floats.Length;
+
     /// <summary>Room for <paramref name="floats"/> more, to be written
     /// whole.</summary>
     public Span<float> Append(int floats)
@@ -20,4 +23,11 @@ internal sealed class RecordStream
     }
 
     public void Clear() => _count = 0;
+
+    /// <summary>Clears it and gives its room up.</summary>
+    public void Release()
+    {
+        _count = 0;
+        _floats = [];
+    }
 }

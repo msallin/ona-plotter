@@ -11,15 +11,10 @@ namespace OnaPlotter.Engine.Vector;
 /// zoom.</param>
 /// <param name="LargePolygonPoints">A polygon of more points waits until
 /// large ones are allowed, so a gesture stays smooth.</param>
-/// <param name="EarWorkPerStep">The most vertices to look at per step of ear
-/// cutting. <see cref="PolygonFill.Continue"/> takes no such bound yet and
-/// cuts a polygon's ears in one go, so this has no effect until it
-/// does.</param>
 public sealed record BuilderOptions(
     double ThinPx = 0.5,
     int DisplayTilePx = 512,
-    int LargePolygonPoints = 5_000,
-    int EarWorkPerStep = 20_000);
+    int LargePolygonPoints = 5_000);
 
 /// <summary>
 /// Turns one indexed tile into what the renderer draws: a stream of
@@ -38,9 +33,9 @@ public sealed record BuilderOptions(
 /// on there the next time. What is built does not depend on where it
 /// stopped.</para>
 ///
-/// <para>One builder makes one tile at a time and reuses its buffers; its
-/// <see cref="PolygonFill"/> is its own while it does. Not thread
-/// safe.</para>
+/// <para><b>Memory.</b> One builder makes one tile at a time and reuses its
+/// buffers. Those a tile out of the ordinary made large are given up after
+/// it. Not thread safe.</para>
 /// </summary>
 public sealed class TileGeometryBuilder
 {
@@ -53,11 +48,19 @@ public sealed class TileGeometryBuilder
     /// the triangles depend on how it is divided.</summary>
     internal const int FillWorkPerStep = 50_000;
 
+    /// <summary>Points of a feature's lines written per step.</summary>
+    internal const int LinePointsPerStep = 5_000;
+
+    // Kept from tile to tile: room for polygons several times the largest
+    // real ones, and for the records of a few of the heaviest real tiles.
+    private const int KeptPoints = 100_000;
+    private const int KeptRecordFloats = 4 * 1024 * 1024;
+
     // What the next step does.
-    private enum Step : byte { Idle, Layer, Feature, Polygon, StartFill, Fill, Join, Done }
+    private enum Step : byte { Idle, Layer, Feature, Lines, Polygon, StartFill, Fill, Join, Done }
 
     private readonly VectorStyle _style;
-    private readonly PolygonFill _fill;
+    private PolygonFill _fill = new();
     private readonly BuilderOptions _options;
     private readonly StyleMatcher _matcher;
     private readonly MvtFeatureBuffer _feature = new();
@@ -65,6 +68,8 @@ public sealed class TileGeometryBuilder
     // The records of each rule, then those of the tile.
     private readonly RecordStream[] _ruleFills, _ruleLines;
     private readonly RecordStream _fills = new(), _casings = new(), _lines = new();
+    // All of them.
+    private readonly RecordStream[] _streams;
 
     // The tile.
     private Step _step;
@@ -73,6 +78,7 @@ public sealed class TileGeometryBuilder
     private StylePalette _palette;
     private int _layerCount;
     private int _pointsDecoded;
+    private long _recordFloats;
 
     // Where it is: the layer, the feature of it that comes next, the part of
     // the current feature that comes next, and that feature's rule.
@@ -90,16 +96,15 @@ public sealed class TileGeometryBuilder
     private int[] _ringStarts = [];
     private int _ringCount;
 
-    public TileGeometryBuilder(VectorStyle style, PolygonFill fill, BuilderOptions? options = null)
+    public TileGeometryBuilder(VectorStyle style, BuilderOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(style);
-        ArgumentNullException.ThrowIfNull(fill);
         _style = style;
-        _fill = fill;
         _options = options ?? new BuilderOptions();
         _matcher = new StyleMatcher(style);
         _ruleFills = Streams(style.Rules.Length);
         _ruleLines = Streams(style.Rules.Length);
+        _streams = [.. _ruleFills, .. _ruleLines, _fills, _casings, _lines];
 
         static RecordStream[] Streams(int count) => [.. Enumerable.Range(0, count).Select(_ => new RecordStream())];
     }
@@ -127,7 +132,8 @@ public sealed class TileGeometryBuilder
     public long RecordBytes => sizeof(float) * ((long)Fills.Length + Casings.Length + Lines.Length);
 
     /// <summary>The polygons left out because they cross themselves too
-    /// often or are too small to see.</summary>
+    /// often, have more than <see cref="DecodeLimits.MaxPolygonPoints"/> or
+    /// are too small to see.</summary>
     public int DroppedPolygons { get; private set; }
 
     /// <summary>Starts a tile, dropping one not finished.</summary>
@@ -177,7 +183,8 @@ public sealed class TileGeometryBuilder
         return _step == Step.Done;
     }
 
-    /// <summary>Forgets the tile; the buffers are kept for the next.</summary>
+    /// <summary>Forgets the tile; the buffers are kept for the next, unless
+    /// they are far larger than tiles need.</summary>
     public void Reset()
     {
         _step = Step.Idle;
@@ -185,11 +192,23 @@ public sealed class TileGeometryBuilder
         Failure = DecodeFailure.None;
         DroppedPolygons = 0;
         _pointsDecoded = _layer = _nextFeature = _nextPart = 0;
-        foreach (var stream in _ruleFills) stream.Clear();
-        foreach (var stream in _ruleLines) stream.Clear();
-        _fills.Clear();
-        _casings.Clear();
-        _lines.Clear();
+        _recordFloats = 0;
+        long room = 0;
+        foreach (var stream in _streams)
+        {
+            stream.Clear();
+            room += stream.Capacity;
+        }
+        if (room > KeptRecordFloats) foreach (var stream in _streams) stream.Release();
+        GiveUpPolygonRoom();
+    }
+
+    // The fill's buffers are as large as the polygons it had.
+    private void GiveUpPolygonRoom()
+    {
+        if (_points.Length <= KeptPoints) return;
+        _points = [];
+        _fill = new PolygonFill();
     }
 
     // Takes one step; the work it took.
@@ -199,6 +218,7 @@ public sealed class TileGeometryBuilder
         {
             case Step.Layer: return NextLayer(tile, index);
             case Step.Feature: return NextFeature(tile, index);
+            case Step.Lines: return NextLines();
             case Step.Polygon: return NextPolygon();
             case Step.StartFill:
                 _fill.Start(Points, RingStarts);
@@ -241,16 +261,13 @@ public sealed class TileGeometryBuilder
         _pointsDecoded += _feature.PointCount;
         if (failure == DecodeFailure.None && _pointsDecoded > DecodeLimits.MaxPoints) failure = DecodeFailure.TooManyPoints;
         if (failure != DecodeFailure.None) return Fail(failure);
-        _rule = _matcher.Match(tile, index, _feature);
+        _rule = _matcher.Match(_feature);
         if (_rule >= 0)
         {
             bool fills = _style.Rules[_rule].Part == StylePart.Fill;
-            if (fills && _feature.Type == MvtGeometryType.Polygon)
-            {
-                _nextPart = 0;
-                _step = Step.Polygon;
-            }
-            else if (!fills && _feature.Type == MvtGeometryType.LineString) WriteLines();
+            _nextPart = 0;
+            if (fills && _feature.Type == MvtGeometryType.Polygon) _step = Step.Polygon;
+            else if (!fills && _feature.Type == MvtGeometryType.LineString) _step = Step.Lines;
         }
         return 1 + _feature.PointCount;
     }
@@ -282,13 +299,15 @@ public sealed class TileGeometryBuilder
         {
             var ring = _feature.Part(_nextPart++);
             // The holes of a polygon that is not in the tile, or is too small.
-            if (outside) continue;
+            // More rings do not make one that is too large smaller.
+            if (outside || _pointCount > DecodeLimits.MaxPolygonPoints) continue;
             read += ring.Length / 2;
             thinnedAway |= !AddRing(ring);
             outside = ofRoles && _ringCount == 0;
         }
         while (_nextPart < _feature.PartCount && !(ofRoles && _feature.PartIsExterior[_nextPart] == _feature.PartIsExterior[0]));
-        if (_ringCount > 0) _step = Step.StartFill;
+        if (_pointCount > DecodeLimits.MaxPolygonPoints) DroppedPolygons++;
+        else if (_ringCount > 0) _step = Step.StartFill;
         else if (thinnedAway) DroppedPolygons++;
         return 1 + read;
     }
@@ -326,23 +345,34 @@ public sealed class TileGeometryBuilder
             else WriteFill();
             _step = Step.Polygon;
         }
-        return _fill.Work - before;
+        long work = _fill.Work - before;
+        if (HasTooManyRecords) Fail(DecodeFailure.TooManyRecords);
+        return work;
     }
 
     private void WriteFill()
     {
         var rule = _style.Rules[_rule];
-        WriteTriangles(_fill.Triangles, _palette[rule.Color]);
+        WriteTriangles(_ruleFills[_rule], _fill.Triangles, _extent, _palette[rule.Color]);
         if (!rule.Outline) return;
         for (int r = 0; r < _ringCount; r++) WriteOutline(PolygonFill.Ring(Points, RingStarts, r), _palette[rule.Color]);
     }
 
-    private void WriteTriangles(ReadOnlySpan<WorldPoint> corners, Rgba color)
+    private bool HasTooManyRecords => _recordFloats * sizeof(float) > DecodeLimits.MaxRecordBytes;
+
+    // Room in one of the streams the features are written to, counted.
+    private Span<float> Append(RecordStream stream, int floats)
     {
-        var records = _ruleFills[_rule].Append(corners.Length * TriangleVertex.Floats);
+        _recordFloats += floats;
+        return stream.Append(floats);
+    }
+
+    private void WriteTriangles(RecordStream into, ReadOnlySpan<WorldPoint> corners, int extent, Rgba color)
+    {
+        var records = Append(into, corners.Length * TriangleVertex.Floats);
         for (int i = 0; i < corners.Length; i++)
         {
-            var at = ToWorld(corners[i]);
+            var at = ToWorld(corners[i], extent);
             TriangleVertex.Write(records.Slice(i * TriangleVertex.Floats, TriangleVertex.Floats), (float)at.X, (float)at.Y, color);
         }
     }
@@ -357,8 +387,8 @@ public sealed class TileGeometryBuilder
         {
             if (!IsAlongEdge(from.X, to.X) && !IsAlongEdge(from.Y, to.Y))
             {
-                WorldPoint a = ToWorld(from), b = ToWorld(to);
-                LineRecord.Write(stream.Append(LineRecord.Floats), (float)a.X, (float)a.Y, (float)b.X, (float)b.Y, 0, OutlinePx, 0, 0, color);
+                WorldPoint a = ToWorld(from, _extent), b = ToWorld(to, _extent);
+                LineRecord.Write(Append(stream, LineRecord.Floats), (float)a.X, (float)a.Y, (float)b.X, (float)b.Y, 0, OutlinePx, 0, 0, color);
             }
             from = to;
         }
@@ -368,13 +398,16 @@ public sealed class TileGeometryBuilder
 
     // Divided first, so a point on the far edge is exactly the tile's size
     // away for any extent, where the next tile starts.
-    private WorldPoint ToWorld(WorldPoint p) => new(p.X / _extent * _tileSize, p.Y / _extent * _tileSize);
+    private WorldPoint ToWorld(WorldPoint p, int extent) => new(p.X / extent * _tileSize, p.Y / extent * _tileSize);
 
-    private void WriteLines()
+    // Writes the feature's next lines.
+    private int NextLines()
     {
-        for (int part = 0; part < _feature.PartCount; part++)
+        int read = 0;
+        while (_nextPart < _feature.PartCount && read < LinePointsPerStep)
         {
-            var line = _feature.Part(part);
+            var line = _feature.Part(_nextPart++);
+            read += line.Length / 2;
             Buffers.EnsureCapacityDiscarding(ref _points, line.Length / 2);
             _pointCount = 0;
             for (int i = 2; i < line.Length; i += 2)
@@ -390,6 +423,9 @@ public sealed class TileGeometryBuilder
             }
             WritePiece();
         }
+        if (_nextPart == _feature.PartCount) _step = Step.Feature;
+        if (HasTooManyRecords) Fail(DecodeFailure.TooManyRecords);
+        return read;
     }
 
     // Writes the points gathered as one line, and forgets them.
@@ -401,7 +437,7 @@ public sealed class TileGeometryBuilder
         points = points[..left];
         // A loop too small to see is left with its two equal ends.
         if (left < 2 || left == 2 && points[0] == points[1]) return;
-        foreach (ref var p in points) p = ToWorld(p);
+        foreach (ref var p in points) p = ToWorld(p, _extent);
         var rule = _style.Rules[_rule];
         float width = rule.Width.At(_dataZoom);
         WriteLine(points, _ruleLines[_rule], width, rule, rule.Color);
@@ -409,15 +445,14 @@ public sealed class TileGeometryBuilder
     }
 
     private void WriteLine(ReadOnlySpan<WorldPoint> points, RecordStream into, float width, in StyleRule rule, PaletteColor color) =>
-        Polylines.WriteRecords(points, default, width, rule.DashPx, rule.GapPx, _palette[color], into.Append((points.Length - 1) * LineRecord.Floats));
+        Polylines.WriteRecords(points, default, width, rule.DashPx, rule.GapPx, _palette[color], Append(into, (points.Length - 1) * LineRecord.Floats));
 
     // Joins the rules' records to the tile's streams, top first.
     private int Join()
     {
         foreach (int rule in _style.FillWriteOrder)
         {
-            _rule = rule;
-            if (_style.Rules[rule].Layer.Length == 0) WriteBackground();
+            if (_style.Rules[rule].Layer.Length == 0) WriteBackground(rule);
             var records = _ruleFills[rule].Floats;
             records.CopyTo(_fills.Append(records.Length));
         }
@@ -426,16 +461,17 @@ public sealed class TileGeometryBuilder
             var records = _ruleLines[rule].Floats;
             records.CopyTo(_lines.Append(records.Length));
         }
+        GiveUpPolygonRoom();
         _step = Step.Done;
         return _fills.Floats.Length + _lines.Floats.Length;
     }
 
-    private void WriteBackground()
+    // A quad over the tile, a square of one unit.
+    private void WriteBackground(int rule)
     {
-        var rule = _style.Rules[_rule];
-        if (_dataZoom < rule.MinZoom || _dataZoom > rule.MaxZoom) return;
-        _extent = 1;
+        var style = _style.Rules[rule];
+        if (_dataZoom < style.MinZoom || _dataZoom > style.MaxZoom) return;
         WorldPoint northWest = new(0, 0), northEast = new(1, 0), southEast = new(1, 1), southWest = new(0, 1);
-        WriteTriangles([northWest, northEast, southEast, northWest, southEast, southWest], _palette[rule.Color]);
+        WriteTriangles(_ruleFills[rule], [northWest, northEast, southEast, northWest, southEast, southWest], extent: 1, _palette[style.Color]);
     }
 }

@@ -168,6 +168,23 @@ public class MvtReaderTests
     }
 
     [Test]
+    public async Task At_Most_262_144_Keys_And_Values_Over_All_Layers()
+    {
+        // Empty keys and empty values: two bytes each.
+        static ProtoWriter Entries(int keys, int values)
+        {
+            var bytes = new byte[2 * (keys + values)];
+            for (int i = 0; i < keys + values; i++) bytes[2 * i] = (byte)(i < keys ? 0x1A : 0x22);
+            return new ProtoWriter().Raw(bytes);
+        }
+        const int half = DecodeLimits.MaxTableEntries / 2;
+        byte[] first = Layer(Entries(half, half - 1));
+        await Assert.That(Refusal([.. first, .. Layer(Entries(1, 0))])).IsEqualTo(DecodeFailure.None);
+        await Assert.That(Refusal([.. first, .. Layer(Entries(2, 0))])).IsEqualTo(DecodeFailure.TooManyTableEntries);
+        await Assert.That(Refusal([.. first, .. Layer(Entries(0, 2))])).IsEqualTo(DecodeFailure.TooManyTableEntries);
+    }
+
+    [Test]
     public async Task At_Most_500_000_Features_Over_All_Layers()
     {
         // Empty features: two bytes each.

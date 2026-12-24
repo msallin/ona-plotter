@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Vector;
 
@@ -38,7 +37,7 @@ internal sealed class BuiltTile
     public static BuiltTile Of(byte[] tile, int zoom, VectorStyle? style = null, StylePalette? palette = null,
         BuilderOptions? options = null, Func<int>? quantum = null)
     {
-        var builder = new TileGeometryBuilder(style ?? OsmBaseStyle.Style, new PolygonFill(), options);
+        var builder = new TileGeometryBuilder(style ?? OsmBaseStyle.Style, options);
         var index = new MvtTileIndex();
         var failure = MvtReader.Index(tile, index);
         if (failure != DecodeFailure.None) throw new InvalidOperationException($"{failure}");

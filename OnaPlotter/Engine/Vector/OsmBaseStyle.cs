@@ -19,10 +19,11 @@ public static class OsmBaseStyle
     // tile of OsmBaseStyleTests wants a feature for it.
     public static VectorStyle Style { get; } = new(Id,
     [
-        new("", default, 0, MaxZoom, StylePart.Fill, PaletteColor.Land),
+        new("", new("", []), 0, MaxZoom, StylePart.Fill, PaletteColor.Land),
         Cover("landcover", 0, PaletteColor.Ice, "ice"),
-        Cover("landcover", 4, PaletteColor.Wood, "wood"),
+        // Woods lie inside the farmland drawn around them.
         Cover("landcover", 6, PaletteColor.Grass, "grass", "farmland"),
+        Cover("landcover", 4, PaletteColor.Wood, "wood"),
         Cover("landcover", 8, PaletteColor.Sand, "sand"),
         Cover("landcover", 8, PaletteColor.Wetland, "wetland"),
         Cover("landuse", 8, PaletteColor.BuiltUp, "residential", "commercial", "industrial", "retail"),
