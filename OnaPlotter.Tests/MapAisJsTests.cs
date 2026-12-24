@@ -1,4 +1,3 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -6,10 +5,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the IMapAisJs wrapper around the leafletInterop.js AIS / AtoN
-/// surface. Same shape as <see cref="MapAnchorJsTests"/>: happy paths
-/// via the recording fake, results and propagation via its throw-next
-/// flags. A page that goes away: <see cref="MapFacadeLifetimeTests"/>.
+/// What the AIS facade answers, and the form of its payloads on the wire.
+/// The plain calls are in <see cref="MapFacadeCallTests"/>.
 /// </summary>
 public class MapAisJsTests
 {
@@ -112,67 +109,6 @@ public class MapAisJsTests
         await Assert.That(v.TryGetProperty("opacity", out _)).IsFalse();
         await Assert.That(v.TryGetProperty("label", out _)).IsFalse();
         await Assert.That(v.TryGetProperty("cpaNm", out _)).IsFalse();
-    }
-
-    [Test]
-    public async Task SetAtonsAsync_ForwardsArrayAsSingleArg()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAisJs(fake);
-        var atons = new OnaPlotter.Services.Map.AtonPayload[] { new("buoy1", 1, 2, "Lateral", "Port", false, "B1", null, null) };
-
-        await sut.SetAtonsAsync(atons);
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setAtons");
-        await Assert.That(fake.Calls[0].args.Length).IsEqualTo(1);
-        await Assert.That(fake.Calls[0].args[0]).IsSameReferenceAs(atons);
-    }
-
-    [Test]
-    public async Task SetAtonsVisibleAsync_PassesBool()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAisJs(fake);
-
-        await sut.SetAtonsVisibleAsync(true);
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setAtonsVisible");
-        await Assert.That((bool)fake.Calls[0].args[0]!).IsTrue();
-    }
-
-    [Test]
-    public async Task SetOwnMmsiAsync_PassesString()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAisJs(fake);
-
-        await sut.SetOwnMmsiAsync("123456789");
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setOwnMmsi");
-        await Assert.That(fake.Calls[0].args[0]).IsEqualTo("123456789");
-    }
-
-    [Test]
-    public async Task SetHarborModeAsync_PassesBool()
-    {
-        var fake = new RecordingJsRef();
-        var sut = new MapAisJs(fake);
-
-        await sut.SetHarborModeAsync(false);
-
-        await Assert.That(fake.Calls[0].id).IsEqualTo("setHarborMode");
-        await Assert.That((bool)fake.Calls[0].args[0]!).IsFalse();
-    }
-
-    [Test]
-    public async Task JsException_Propagates()
-    {
-        // A real JS-side regression must surface so it doesn't hide
-        // behind the lifecycle swallow.
-        var fake = new RecordingJsRef { ThrowJsExceptionNext = true };
-        var sut = new MapAisJs(fake);
-
-        await Assert.ThrowsAsync<JSException>(() => sut.SetHarborModeAsync(true));
     }
 
     [Test]
