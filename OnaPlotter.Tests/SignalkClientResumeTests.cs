@@ -266,6 +266,31 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    [Arguments("", false)]
+    [Arguments("/other", null)]
+    public async Task Which_Vessel_Is_Ours_Is_Open_Again_On_Another_Server(string path, bool? isOwn)
+    {
+        const string vessel = "vessels.urn:mrn:imo:mmsi:244000002";
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        rig.Client.SetSelfContext("vessels.urn:mrn:imo:mmsi:244000001");
+        bool? onConnect = true;
+        rig.Client.OnConnectionChanged += () =>
+        {
+            if (rig.Client.IsConnected) onConnect = rig.Client.IsOwnVessel(vessel);
+        };
+
+        server.ChangeBaseUrl(path);
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, connection: 2);
+        await Assert.That(onConnect).IsEqualTo(isOwn);
+
+        await rig.HearsAsync(server, 2, $$"""{"name":"b","version":"2.0.0","self":"{{vessel}}"}""");
+        await Assert.That(rig.Client.IsOwnVessel(vessel)).IsEqualTo(isOwn is null);
+    }
+
+    [Test]
     public async Task A_Link_Made_Again_Is_Of_Another_Attempt()
     {
         await using var server = StreamServer.Started();
@@ -620,6 +645,7 @@ public class SignalkClientResumeTests
         private readonly List<WebSocket?> _sockets = [];
         private readonly List<(int Connection, string Id)> _queries = [];
         private int _port;
+        private string _path = "";
         private int _hangs;
         private int _refuses;
 
@@ -659,11 +685,18 @@ public class SignalkClientResumeTests
             }
         }
 
-        public string BaseUrl => $"http://127.0.0.1:{_port}";
-        public Uri StreamUri(string subscribe = "none") => new($"ws://127.0.0.1:{_port}/signalk/v1/stream?subscribe={subscribe}");
+        public string BaseUrl => $"http://127.0.0.1:{_port}{_path}";
+        public Uri StreamUri(string subscribe = "none") => new($"ws://127.0.0.1:{_port}{_path}/signalk/v1/stream?subscribe={subscribe}");
         public event Action? OnBaseUrlChanged;
         public string Combine(string path) => BaseUrl + path;
-        public void ChangeBaseUrl() => OnBaseUrlChanged?.Invoke();
+
+        /// <summary>The same address again as after a login, or another
+        /// one with a path.</summary>
+        public void ChangeBaseUrl(string path = "")
+        {
+            _path = path;
+            OnBaseUrlChanged?.Invoke();
+        }
 
         /// <summary>Handshakes seen so far.</summary>
         public int Count
