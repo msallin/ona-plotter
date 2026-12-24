@@ -108,11 +108,11 @@ public class HistoryMapLifecycleTests
 
         var cut = ctx.Render<History>();
         string? Ready() => cut.Find("#historyMapDiv").GetAttribute("data-map-ready");
-        await WaitUntilAsync(() => gl.Events is not null);
+        await Eventually.Is(() => gl.Events is not null);
         await Assert.That(Ready()).IsEqualTo("0");
 
         gl.Frame();
-        await WaitUntilAsync(() => Ready() == "1");
+        await Eventually.Is(() => Ready() == "1");
     }
 
     [Test]
@@ -129,7 +129,7 @@ public class HistoryMapLifecycleTests
                 && !m.AsSpan().SequenceEqual(ColorMatrixLayout.Identity);
         }
 
-        await WaitUntilAsync(() => gl.Events is not null && Dimmed());
+        await Eventually.Is(() => gl.Events is not null && Dimmed());
         await cut.InvokeAsync(() => { settings.NightMode = false; settings.InvokeOnSettingsChanged(); });
         await Assert.That(Dimmed()).IsFalse();
         await cut.InvokeAsync(() => { settings.NightMode = true; settings.InvokeOnSettingsChanged(); });
@@ -150,7 +150,7 @@ public class HistoryMapLifecycleTests
 
         var gl = new FakeGlBridge();
         load.SetResult(gl);
-        await WaitUntilAsync(() => gl.Log.Count > 0);
+        await Eventually.Is(() => gl.Log.Count > 0);
 
         // Let go only: the map was never created on the dead page.
         await Assert.That(gl.Log).IsEquivalentTo(["unmount"]);
@@ -171,19 +171,19 @@ public class HistoryMapLifecycleTests
         const string Notice = "[data-ona-chart-unavailable]";
         if (drewFirst)
         {
-            await WaitUntilAsync(() => gl.Events is not null);
+            await Eventually.Is(() => gl.Events is not null);
             gl.Frame();
             await Assert.That(cut.FindAll(Notice).Count).IsEqualTo(0);
             gl.Events!.OnRendererFailed(gl.Clock);
         }
 
-        await WaitUntilAsync(() => cut.FindAll(Notice).Count == 1);
+        await Eventually.Is(() => cut.FindAll(Notice).Count == 1);
         await Assert.That(cut.Find(Notice).TextContent).Contains(drewFirst ? "The chart stopped" : "could not be loaded");
         // Nothing useful is under it: the only button reloads.
         await Assert.That(cut.FindAll(Notice + " button").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Reload"]);
-        await WaitUntilAsync(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Table"));
+        await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Table"));
         await cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").ClickAsync(new());
-        await WaitUntilAsync(() => cut.FindAll(".history-trip-row").Count == 1);
+        await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
         await Assert.That(nav.History.Any(h => h.Options.ForceLoad)).IsFalse();
     }
 
@@ -194,16 +194,16 @@ public class HistoryMapLifecycleTests
         await using var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi());
         var cut = ctx.Render<History>();
         const string Notice = "[data-ona-chart-unavailable]";
-        await WaitUntilAsync(() => gl.Events is not null);
+        await Eventually.Is(() => gl.Events is not null);
         gl.Settle();
         gl.Events!.OnRendererFailed(gl.Clock);
-        await WaitUntilAsync(() => cut.FindAll(Notice).Count == 1);
+        await Eventually.Is(() => cut.FindAll(Notice).Count == 1);
 
         gl.LoseContext();
         gl.RestoreContext();
         gl.Settle();
 
-        await WaitUntilAsync(() => cut.FindAll(Notice).Count == 0);
+        await Eventually.Is(() => cut.FindAll(Notice).Count == 0);
     }
 
     [Test]
@@ -214,7 +214,7 @@ public class HistoryMapLifecycleTests
         await using var ctx = NewContext(Loaded(gl), api, new FakeChartApi());
         ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
         var cut = ctx.Render<History>();
-        await WaitUntilAsync(() => gl.Events is not null && cut.FindAll(".history-trip-row").Count == 1);
+        await Eventually.Is(() => gl.Events is not null && cut.FindAll(".history-trip-row").Count == 1);
         await cut.Find(".history-trip-row").ClickAsync(new());
         IReadOnlyList<TrackPoint> Shown() =>
             cut.FindComponent<Bunit.TestDoubles.Stub<TripDetailPanel>>().Instance.Parameters.Get(p => p.Points);
@@ -226,17 +226,7 @@ public class HistoryMapLifecycleTests
 
         api.StartLatitude = 50;
         await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new());
-        await WaitUntilAsync(() => Shown()[0].Latitude == 50);
+        await Eventually.Is(() => Shown()[0].Latitude == 50);
         await Assert.That(Shown().Count).IsEqualTo(60);
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not met within 10 s");
-            await Task.Delay(10);
-        }
     }
 }

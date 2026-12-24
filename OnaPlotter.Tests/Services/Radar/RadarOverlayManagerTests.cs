@@ -201,19 +201,6 @@ public class RadarOverlayManagerTests
         return (r.Mgr, r.Host, r.Api);
     }
 
-    /// <summary>Waits for fire-and-forget work (the store-change
-    /// handler) to reach a condition; throws after 10 s real time. The
-    /// 1 ms delay only yields between checks; nothing waits on it.</summary>
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not reached");
-            await Task.Delay(1);
-        }
-    }
-
     /// <summary>Runs the poll loop's next pass: waits for its timer (the
     /// <paramref name="timerNumber"/>-th created), advances one interval
     /// and waits until the pass armed the next one.</summary>
@@ -756,15 +743,15 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(page.Token);
 
         r.Store.ApplyPower("nav1", 2);
-        await WaitUntil(() => r.Mgr.EnabledRadarIds.Contains("nav1"));
+        await Eventually.Is(() => r.Mgr.EnabledRadarIds.Contains("nav1"));
         await Assert.That(r.Mgr.Radars[0].Status).IsEqualTo("transmit");
 
         r.Store.ApplyPower("nav1", 3);
-        await WaitUntil(() => r.Mgr.Radars[0].Status == "warming");
+        await Eventually.Is(() => r.Mgr.Radars[0].Status == "warming");
         await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
 
         r.Store.ApplyPower("nav1", 1);
-        await WaitUntil(() => !r.Mgr.EnabledRadarIds.Contains("nav1"));
+        await Eventually.Is(() => !r.Mgr.EnabledRadarIds.Contains("nav1"));
 
         await Assert.That(r.Host.Started.Count).IsEqualTo(1);
         await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
@@ -783,7 +770,7 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(page.Token);
 
         r.Store.ApplyRange("nav1", 3704);
-        await WaitUntil(() => changes > 0);
+        await Eventually.Is(() => changes > 0);
 
         await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(3704);
         page.Cancel();
@@ -799,7 +786,7 @@ public class RadarOverlayManagerTests
 
         r.Store.ApplyRange("nav1", 3704);
         r.Store.ApplyRange("nav1", 3704);   // repeat: no second push
-        await WaitUntil(() => r.Host.Ranges.Count == 1);
+        await Eventually.Is(() => r.Host.Ranges.Count == 1);
 
         // A list read that started before the helm stepped the range
         // again answers with the range it saw then.
@@ -808,7 +795,7 @@ public class RadarOverlayManagerTests
         var refresh = r.Mgr.RefreshAsync();
         r.Time.Advance(TimeSpan.FromSeconds(1));
         r.Store.ApplyRange("nav1", 5556);
-        await WaitUntil(() => r.Host.Ranges.Count == 2);
+        await Eventually.Is(() => r.Host.Ranges.Count == 2);
         restAnswer.SetResult(List(Radar("nav1", "transmit", range: 1852)));
         await refresh;
 
@@ -851,11 +838,11 @@ public class RadarOverlayManagerTests
         r.Store.ApplyPower("nav2", 2);
         r.Store.ApplyRange("nav2", 1852);
         await r.Time.AdvanceWhenArmedAsync(2, RadarOverlayManager.DiscoveryDelay);
-        await WaitUntil(() => r.Mgr.Radars.Count == 2);
+        await Eventually.Is(() => r.Mgr.Radars.Count == 2);
 
         await Assert.That(r.Api.GetAllCalls).IsEqualTo(1);
         await Assert.That(r.Mgr.Radars.Single(x => x.Id == "nav2").Status).IsEqualTo("transmit");
-        await WaitUntil(() => r.Mgr.EnabledRadarIds.Contains("nav2"));
+        await Eventually.Is(() => r.Mgr.EnabledRadarIds.Contains("nav2"));
         page.Cancel();
     }
 
@@ -893,7 +880,7 @@ public class RadarOverlayManagerTests
         // One subscription each, not two: the first run was replaced.
         await Assert.That(r.Store.ChangeSubscriberCount).IsEqualTo(1);
         r.Store.ApplyRange("nav1", 926);
-        await WaitUntil(() => changes > 0);
+        await Eventually.Is(() => changes > 0);
         await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(926);
 
         // The replaced run's cancellation leaves the current one alone.
@@ -1601,7 +1588,7 @@ public class RadarOverlayManagerTests
         var listPass = r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2")));
 
         r.Store.ApplyPower("nav1", 1);
-        await WaitUntil(() => !r.Mgr.EnabledRadarIds.Contains("nav1"));
+        await Eventually.Is(() => !r.Mgr.EnabledRadarIds.Contains("nav1"));
         await Assert.That(listPass.IsCompleted).IsFalse();
 
         capsAnswer.SetResult();
@@ -1628,7 +1615,7 @@ public class RadarOverlayManagerTests
         foreach (int metres in new[] { 926, 1852, 3704, 5556 }) r.Store.ApplyRange("nav1", metres);
         jsAnswer.SetResult();
         await tick;
-        await WaitUntil(() => changes >= 2);
+        await Eventually.Is(() => changes >= 2);
 
         await Assert.That(changes).IsEqualTo(2);   // the tick's and one stream pass
         await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(5556);
@@ -1674,7 +1661,7 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(page.Token);
 
         r.Store.ApplyRange("b", 3704);
-        await WaitUntil(() => r.Mgr.Radars.Single(x => x.Id == "b").Range == 3704);
+        await Eventually.Is(() => r.Mgr.Radars.Single(x => x.Id == "b").Range == 3704);
 
         await Assert.That(r.Mgr.Radars.Single(x => x.Id == "a").Status).IsEqualTo("standby");
         await Assert.That(r.Host.Started).IsEmpty();
@@ -1714,7 +1701,7 @@ public class RadarOverlayManagerTests
         r.Store.ApplyPower("nav1", 2, replayedAt);
         // A current value after it: once it shows, the replay was merged.
         r.Store.ApplyRange("nav1", 3704);
-        await WaitUntil(() => r.Mgr.Radars[0].Range == 3704);
+        await Eventually.Is(() => r.Mgr.Radars[0].Range == 3704);
 
         await Assert.That(r.Mgr.Radars[0].Status).IsEqualTo("standby");
         await Assert.That(r.Host.Started).IsEmpty();
@@ -1737,7 +1724,7 @@ public class RadarOverlayManagerTests
 
         await Assert.That(r.Store.ChangeSubscriberCount).IsEqualTo(1);
         r.Store.ApplyPower("nav1", 2);
-        await WaitUntil(() => r.Mgr.EnabledRadarIds.Contains("nav1"));
+        await Eventually.Is(() => r.Mgr.EnabledRadarIds.Contains("nav1"));
         page2.Cancel();
     }
 
@@ -1840,7 +1827,7 @@ public class RadarOverlayManagerTests
         r.Store.ApplyPower("ghost", 1);
         await r.Time.AdvanceWhenArmedAsync(4, RadarOverlayManager.PollInterval);
         await r.Time.WaitForTimersCreatedAsync(5);
-        await WaitUntil(() => r.Api.GetAllCalls == 1);
+        await Eventually.Is(() => r.Api.GetAllCalls == 1);
         await PollTick(r, 5);
         await PollTick(r, 6);
         await Assert.That(r.Api.GetAllCalls).IsEqualTo(1);
@@ -1939,7 +1926,7 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(page.Token);
         r.Store.ApplyPower("nav1", 2);
         r.Store.ApplyRange("nav1", 1852);
-        await WaitUntil(() => r.Mgr.Radars[0].Status == "transmit" && r.Mgr.Radars[0].Range == 1852);
+        await Eventually.Is(() => r.Mgr.Radars[0].Status == "transmit" && r.Mgr.Radars[0].Range == 1852);
 
         for (int timer = 1; timer <= 3; timer++) await PollTick(r, timer);
 
@@ -2037,7 +2024,7 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(page.Token);
         r.Host.RangeResult = false;
         r.Store.ApplyRange("nav1", 3704);
-        await WaitUntil(() => r.Host.Ranges.Count == 1);
+        await Eventually.Is(() => r.Host.Ranges.Count == 1);
         r.Host.RangeResult = true;
 
         await PollTick(r, 1);
@@ -2136,7 +2123,7 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(page.Token);
 
         tokens.Replace("new");
-        await WaitUntil(() => r.Host.Started.Count == 2);
+        await Eventually.Is(() => r.Host.Started.Count == 2);
 
         await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
         await Assert.That(r.Host.Started[1].SpokeDataUrl).EndsWith("?token=new");
@@ -2269,7 +2256,7 @@ public class RadarOverlayManagerTests
         r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1", status: "transmit")));
         await r.Time.AdvanceWhenArmedAsync(1, TimeSpan.FromMilliseconds(1500));
 
-        await WaitUntil(() => r.Mgr.Radars.Single().Status == "transmit");
+        await Eventually.Is(() => r.Mgr.Radars.Single().Status == "transmit");
     }
 
     [Test]
