@@ -141,13 +141,23 @@ public sealed class OpenFreeMapSource : IDisposable
         {
             for (int failures = 0; ;)
             {
-                failures = await FetchAsync(ct) ? 0 : failures + 1;
+                bool read = false;
+                try
+                {
+                    read = await FetchAsync(ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    // Nothing known to throw, but the refreshes must outlive it.
+                    _logger.LogError(ex, "The vector base map's TileJSON could not be fetched");
+                }
+                failures = read ? 0 : failures + 1;
                 firstAttempt.TrySetResult();
                 bool retriesSoon = failures > 0 && failures <= ChartCatalog.RetrySchedule.Count;
                 await Task.Delay(retriesSoon ? ChartCatalog.RetrySchedule[failures - 1] : RefreshInterval, _time, ct);
             }
         }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        catch (Exception) when (ct.IsCancellationRequested)
         {
             // A newer session, the caller or Dispose took over.
         }
