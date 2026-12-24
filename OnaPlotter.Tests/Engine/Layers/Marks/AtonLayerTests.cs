@@ -10,6 +10,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Engine.Layers.Marks;
@@ -28,12 +29,6 @@ public class AtonLayerTests
     {
         var (lat, lon) = rig.At(x, y);
         return new AtonPayload(context, lat, lon, symbol, side, isVirtual, name ?? context, null, null, name);
-    }
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 1e-3)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
     }
 
     // --- Symbols -------------------------------------------------------------------------------

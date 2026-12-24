@@ -6,6 +6,7 @@ using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.Marks;
 
@@ -25,12 +26,6 @@ public class MarinePoiLayerTests
     {
         var (lat, lon) = rig.At(x, y);
         return new MarinePoiPayload(id, category, lat, lon, name, NoTags);
-    }
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 1e-3)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
     }
 
     [Test]

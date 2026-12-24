@@ -12,6 +12,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -84,12 +85,6 @@ public class WaypointLayerTests
         public PlacedLabel[] Placed => Host.Labels!.Placed.ToArray().Where(p => ReferenceEquals(p.Source, Layer)).ToArray();
 
         public ILabelSource Source => Layer;
-    }
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 1e-3)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
     }
 
     // --- Waypoints -----------------------------------------------------------------------------

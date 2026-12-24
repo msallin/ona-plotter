@@ -16,6 +16,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.Routes;
 
@@ -157,12 +158,6 @@ public class RouteLayerTests
     }
 
     private static Rgba ColorOf(float[] record, int slot) => Rgba.FromPacked(MemoryMarshal.Cast<float, int>(record)[slot]);
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 0.05)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
-    }
 
     private static double[][] Three(Rig rig) => rig.Path((200, 400), (500, 400), (800, 400));
 

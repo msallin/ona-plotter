@@ -14,6 +14,7 @@ using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 
@@ -109,12 +110,6 @@ public class OwnShipLayerTests
         FrameLaylines? laylines = null, bool clearLaylines = false, double[]? track = null, bool fix = true) =>
         new(fix ? new FramePos(lat, lon, icon, cog, sog, icon, new FrameReadout("--°", "--°"), stale) : null, track, course,
             clearCourse, current, ClearCurrent: current is null, laylines, clearLaylines, default, new FrameRotation(icon, cog));
-
-    private static async Task IsAt(ScreenPoint p, ScreenPoint expected, double within = 0.01)
-    {
-        await Assert.That(p.X).IsEqualTo(expected.X).Within(within);
-        await Assert.That(p.Y).IsEqualTo(expected.Y).Within(within);
-    }
 
     // --- The boat ------------------------------------------------------------------------------
 

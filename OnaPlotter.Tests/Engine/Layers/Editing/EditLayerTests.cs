@@ -16,6 +16,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Editing;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.Editing;
 
@@ -149,12 +150,6 @@ public class EditLayerTests
         }
 
         public ScreenPoint End(BatchHandle batch, int i = 0) => Start(batch, i, x: LineRecord.X1);
-    }
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 0.05)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
     }
 
     private static ScreenPoint OnRoute(Rig rig, int i) => rig.On(rig.Route.Vertices[i].Lat, rig.Route.Vertices[i].Lon);

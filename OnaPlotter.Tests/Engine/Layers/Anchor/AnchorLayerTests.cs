@@ -16,6 +16,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Layers.OwnShip;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.Anchor;
 
@@ -173,12 +174,6 @@ public class AnchorLayerTests
                 Boat(x + s / 10 % 9, y + s / 10 % 5);
             }
         }
-    }
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 0.05)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
     }
 
     // --- The armed watch ------------------------------------------------------------------
