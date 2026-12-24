@@ -105,7 +105,7 @@ public class WeatherPollerTests
     {
         var rig = Create();
         rig.Api.Providers = () => OnaPlotter.Services.Api.ApiResult<IReadOnlyList<WeatherProvider>>.Ok(
-            [new WeatherProvider("a", "OpenWeather", false), new WeatherProvider("b", "OpenMeteo", true)]);
+            [new WeatherProvider("OpenWeather", false), new WeatherProvider("OpenMeteo", true)]);
 
         await rig.Tick();
 

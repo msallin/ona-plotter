@@ -21,7 +21,7 @@ public class VesselsSectionTests
         double? distNm = null, Cpa.Threat threat = Cpa.Threat.None) =>
         new(Context: ctx, DisplayName: name, Mmsi: mmsi,
             CpaNm: cpa, TcpaMin: tcpa, DistanceNm: distNm, Bearing: null,
-            SogKn: null, ShipType: null, IsBuddy: buddy,
+            SogKn: null, IsBuddy: buddy,
             ColregsLabel: colregsLabel, ColregsRole: colregsRole,
             LengthOverallMeters: loa, BeamMeters: beam, Threat: threat);
 

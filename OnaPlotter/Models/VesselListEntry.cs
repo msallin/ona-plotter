@@ -16,7 +16,6 @@ public sealed record VesselListEntry(
     /// (<see cref="NavigationData.ShowTrue"/>); null without an own fix.</summary>
     DirectionReading? Bearing,
     double? SogKn,
-    string? ShipType,
     bool IsBuddy,
     string? ColregsLabel,
     string? ColregsRole,

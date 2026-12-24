@@ -21,7 +21,7 @@ internal sealed class FakeWeatherApi : IWeatherApi
 
     public static ApiResult<IReadOnlyList<WeatherProvider>> OkProviders(params string[] names) =>
         ApiResult<IReadOnlyList<WeatherProvider>>.Ok(
-            names.Select((n, i) => new WeatherProvider("plugin-" + i, n, i == 0)).ToList());
+            names.Select((n, i) => new WeatherProvider(n, i == 0)).ToList());
 
     public static ApiResult<T> Fail<T>(int? status, string? error = null) => ApiResult<T>.Fail(error, status);
 

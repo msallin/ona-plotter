@@ -110,7 +110,6 @@ public sealed record ServerNotificationDto(
     string? Id,
     string? State,
     string? Message,
-    string[]? Method,
     NotificationStatusDto? Status,
     NotificationPositionDto? Position,
     // Lenient: a malformed createdAt reads as null instead of failing

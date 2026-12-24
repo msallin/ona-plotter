@@ -66,7 +66,7 @@ public sealed class WeatherApi : IWeatherApi
     /// skipped; a missing name falls back to the plugin id.
     /// <code>
     /// {"@signalk/open-meteo-provider": {"name": "OpenMeteo", "isDefault": true}}
-    /// -> [WeatherProvider("@signalk/open-meteo-provider", "OpenMeteo", true)]
+    /// -> [WeatherProvider("OpenMeteo", true)]
     /// {} -> []
     /// </code>
     /// </summary>
@@ -79,7 +79,7 @@ public sealed class WeatherApi : IWeatherApi
             if (prop.Value.ValueKind != JsonValueKind.Object) continue;
             string name = String(prop.Value, "name") is { Length: > 0 } n ? n : prop.Name;
             bool isDefault = prop.Value.TryGetProperty("isDefault", out var d) && d.ValueKind == JsonValueKind.True;
-            list.Add(new WeatherProvider(prop.Name, name, isDefault));
+            list.Add(new WeatherProvider(name, isDefault));
         }
         return list;
     }
