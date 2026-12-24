@@ -591,8 +591,8 @@ public class RelativePlotFallbackTests
         // ... and under everything the helm acts on.
         foreach (var tier in new[] { "--z-hud", "--z-quick-bar", "--z-controls", "--z-popup", "--z-topbar", "--z-alarm", "--z-toast", "--z-modal" })
             await Assert.That(zIndex).IsLessThan(Token(tier)).Because(tier);
-        // The hidden attribute really hides it.
-        await Assert.That(Regex.IsMatch(css, @"\.relative-plot-fallback\[hidden\]\s*\{\s*display:\s*none\s*;\s*\}")).IsTrue();
+        // A display of its own would beat the browser's rule for the hidden attribute.
+        await Assert.That(Regex.IsMatch(body, @"\bdisplay:")).IsFalse();
     }
 
     [Test]

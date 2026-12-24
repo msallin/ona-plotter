@@ -106,7 +106,6 @@
     --sk-accent-rgb:  96, 165, 250;
     --sev-danger-rgb: 239, 68, 68;
     --sev-warn-rgb:   245, 158, 11;
-    --sev-ok-rgb:     34, 197, 94;
 
     /* Alarm banner fills, derived from the severity triad. Theme and
        night blocks override only where the derived pair would fail
@@ -377,11 +376,8 @@
     --hud-btn-border:       rgba(255, 255, 255, 0.12);
     --hud-btn-border-hover: rgba(255, 255, 255, 0.25);
 
-    /* Touch & motion */
+    /* Touch */
     --hud-touch-min: 44px;
-    --hud-ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
-    --hud-dur-short: 180ms;
-    --hud-dur-med:   240ms;
 }
 
 /* === Night mode token overrides ===
@@ -459,7 +455,6 @@
     --sev-ok-bg:     rgba(21, 128, 61, 0.14);
     --sev-warn-bg:   rgba(180, 83, 9, 0.14);
     --sev-danger-bg: rgba(185, 28, 28, 0.14);
-    --sev-ok-rgb:     21, 128, 61;
     --sev-warn-rgb:   180, 83, 9;
     --sev-danger-rgb: 185, 28, 28;
     /* amber-700 needs light ink: #1a1a1a on it is ~3.4:1. */
@@ -474,7 +469,6 @@
     --sk-sidebar-bg: #1e293b;          /* slate-800 - solid, no banding */
     --sk-sidebar-border: #0f172a;      /* slate-900 - crisp right edge */
     --sk-sidebar-text: rgba(255, 255, 255, 0.78);
-    --sk-sidebar-text-active: #ffffff;
     --sk-sidebar-hover-bg: rgba(255, 255, 255, 0.10);
     --sk-sidebar-active-bg: rgba(255, 255, 255, 0.18);
     /* Top bar is one notch darker than the slate-50 page body so it
@@ -582,7 +576,6 @@
     --sev-ok:     #166534;                 /* green-800 */
     --sev-warn:   #b45309;                 /* amber-700 */
     --sev-danger: #b91c1c;                 /* red-700 */
-    --sev-ok-rgb:     22, 101, 52;
     --sev-warn-rgb:   180, 83, 9;
     --sev-danger-rgb: 185, 28, 28;
     --sev-ok-bg:      rgba(22, 101, 52, 0.14);
@@ -595,7 +588,6 @@
     --sk-sidebar-bg: linear-gradient(180deg, #1f2937 0%, #0b1120 100%);
     --sk-sidebar-border: #000000;
     --sk-sidebar-text: #f9fafb;
-    --sk-sidebar-text-active: #ffffff;
     --sk-sidebar-hover-bg: rgba(255, 255, 255, 0.14);
     --sk-sidebar-active-bg: rgba(255, 255, 255, 0.22);
     --sk-top-row-bg: #ffffff;
@@ -789,7 +781,7 @@ a, .btn-link {
    accent halo behind. Buttons use an outline rather than box-shadow
    so the ring survives an `overflow:hidden` parent (chart-panel,
    route-edit-bar). */
-.form-control:focus, .form-check-input:focus {
+.form-check-input:focus {
     box-shadow: 0 0 0 0.1rem var(--sk-bg), 0 0 0 0.25rem var(--sk-accent);
 }
 .btn:focus-visible, .map-btn:focus-visible, .ctrl-btn:focus-visible,
@@ -1134,16 +1126,6 @@ h2 {
     .connection-retry { min-height: 44px; padding: 10px 16px; font-size: 0.85rem; }
 }
 
-/* Form controls in dark theme */
-.form-check-input {
-    background-color: var(--sk-surface);
-    border-color: var(--sk-border);
-}
-.form-check-input:checked {
-    background-color: var(--sk-accent);
-    border-color: var(--sk-accent);
-}
-
 /* Resources page row-action cluster: View / Edit / Delete per row.
    Wrapped in an inline-flex so the cluster reads as one affordance
    per row (rather than three separate buttons floating in a cell)
@@ -1388,16 +1370,6 @@ h2 {
     background-color: var(--sk-red);
 }
 
-.blazor-error-boundary {
-    background: var(--sk-red);
-    padding: 1rem;
-    color: white;
-}
-
-.blazor-error-boundary::after {
-    content: "An unhandled error has occurred."
-}
-
 /* ===== Chartplotter HUD ===== */
 
 .map-container {
@@ -1455,9 +1427,6 @@ h2 {
     user-select: none;
     -webkit-user-select: none;
     background: var(--sk-bg);
-}
-.relative-plot-fallback[hidden] {
-    display: none;
 }
 .relative-plot-canvas {
     position: absolute;
@@ -2026,7 +1995,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    allows a line break BEFORE it, so a depth of "38.2" + "m" would
    wrap to two lines on a narrow BL card ("38.2" / "m"). Setting it
    on the base class covers every card (depth, wind, route DTW /
-   BRG, ...). */
+   BRG, ...) and lets the wind card grow past its 84px dial. */
 .hud-value {
     font-size: var(--hud-font-value);
     font-weight: 500; /* reads better in sunlight on the helm */
@@ -2191,14 +2160,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
        and a 300 ms tween per tick would keep the compositor animating
        continuously on anchored idle. Snap-to-angle reads fine on an
        instrument and lets the GPU sleep between ticks. */
-}
-/* Wind value lives on a single horizontal line.
-   Without nowrap the card's content width is set by the 84px dial
-   above and the bigger helm-console type wraps the value across
-   two lines ("17.5 /" / "14.6 kn"). nowrap lets the card grow
-   horizontally to fit the value cleanly. */
-.hud-stack-tr .hud-value {
-    white-space: nowrap;
 }
 
 /* === Right-side card alignment ===
@@ -2508,14 +2469,12 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    "Saving..." / "Starting..." state would read as clickable. Clear visual
    + cursor signal here so a helm under stress can tell the app is
    busy. */
-.map-btn:disabled,
-.map-btn[disabled] {
+.map-btn:disabled {
     opacity: 0.45;
     cursor: progress;
     filter: saturate(0.6);
 }
-.map-btn:disabled:hover,
-.map-btn[disabled]:hover {
+.map-btn:disabled:hover {
     background: rgba(30, 34, 44, 0.9);   /* no hover change while disabled */
     border-color: rgba(255,255,255,0.1);
 }
@@ -2559,8 +2518,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     border-color: var(--sk-accent);
     color: var(--sk-text);
 }
-.theme-effective-light .map-btn:disabled:hover,
-.theme-effective-light .map-btn[disabled]:hover {
+.theme-effective-light .map-btn:disabled:hover {
     background: var(--sk-surface);
     border-color: var(--sk-border);
 }
@@ -2683,7 +2641,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     min-width: 50px;
     width: max-content;
 }
-.ona-popup-content p { margin: 1.3em 0; }
 /* The tip hangs under the box (over it, flipped, when the popup opens
    below its anchor), at the x the engine sets; its point is 13 px off
    the box (PopupPlacement.TipPx): a turned 17 px square in a 20 px
@@ -2967,14 +2924,11 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    recognises "this is a chart-marker dialog" without re-learning. */
 .mob-popup .ona-popup-content-wrapper {
     background: var(--panel-bg-strong);
-    color: var(--panel-text);
     border: 1px solid var(--sev-danger);
     border-radius: 6px;
 }
-.mob-popup .ona-popup-tip { background: var(--panel-bg-strong); }
 .mob-popup .ona-popup-content {
     margin: 10px 14px;
-    font-size: 12px;
     line-height: 1.45;
 }
 .mob-popup-body { min-width: 200px; }
@@ -3018,7 +2972,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .mob-popup-share-btn {
     flex: 1;
     background: transparent;
-    color: var(--panel-text);
     border: 1px solid rgba(148, 163, 184, 0.4);
     border-radius: 4px;
     padding: 5px 10px;
@@ -3166,7 +3119,6 @@ html {
     html, body {
         height: 100%;
         overflow: hidden;
-        overscroll-behavior: none;
     }
 }
 
@@ -3751,7 +3703,6 @@ html, body {
 .map-container.editing #mapDiv {
     outline: 3px solid var(--sk-orange);
     outline-offset: -3px;
-    cursor: crosshair;
 }
 /* No "EDITING" chip above the map: the orange outline + crosshair
    cursor + edit-panel hint already communicate "editing" strongly
@@ -4217,8 +4168,6 @@ html, body {
 }
 .auth-warning-chip:hover {
     filter: brightness(1.1);
-    text-decoration: none;
-    color: var(--alarm-warn-fg);
 }
 @media (pointer: coarse) {
     .auth-warning-chip { min-height: 44px; padding: 10px 16px; font-size: 0.8rem; }
@@ -4514,7 +4463,6 @@ html, body {
    blinking alarm button to dismiss. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .alarm-log-panel {
-        top: var(--below-topbar);
         right: 0;
         left: 0;
         bottom: 0;
@@ -4769,7 +4717,6 @@ html, body {
     --sev-ok: #ff9a9a;
     --sev-warn: #ffa060;
     --sev-danger: #ff4a4a;
-    --sev-ok-rgb: 255, 154, 154;
     --sev-warn-rgb: 255, 160, 96;
     --sev-danger-rgb: 255, 74, 74;
     --sev-ok-bg: rgba(255, 154, 154, 0.12);
@@ -4859,12 +4806,6 @@ html, body {
     color: var(--sk-text);
 }
 
-.night-mode-global .card-subtitle,
-.night-mode-global .text-muted {
-    color: var(--sk-text-muted) !important;
-}
-
-
 .night-mode-global svg circle,
 .night-mode-global svg line {
     opacity: 0.8;
@@ -4878,26 +4819,6 @@ html, body {
    monotonic in lightness, so the red-mono result keeps the order. */
 .night-mode-global .wind-rose-speed {
     filter: grayscale(1) sepia(1) hue-rotate(-30deg) saturate(2.5) brightness(0.85);
-}
-
-.night-mode-global .top-row {
-    background: var(--sk-surface);
-    border-color: var(--sk-border);
-}
-
-.night-mode-global .sidebar {
-    background: var(--sk-bg);
-}
-
-/* Explicit body / html paint so the scoped MainLayout styles aren't
-   the only path to a night-shifted backdrop. Applied on <html>
-   because themeApply.js puts the class there (not just on .page)
-   so body's background picks up --sk-bg even though body sits
-   outside the .page wrapper. */
-html.night-mode-global,
-html.night-mode-global body {
-    background-color: var(--sk-bg);
-    color: var(--sk-text);
 }
 
 /* Bar-overflow More-menu items: hidden by default; the phone
@@ -5092,7 +5013,6 @@ html.night-mode-global body {
        narrow flex parent it can reflow to BEFORE the digit, which
        reads as "kn 6.4". Inline keeps the visual order stable. */
     .hud-unit {
-        font-size: 0.75rem;
         margin-left: 0.15em;
     }
     .map-container:not(.big-type) .hud-unit {
@@ -5283,7 +5203,6 @@ html.night-mode-global body {
     .connection-status-text { display: none !important; }
     .connection-status {
         display: inline-flex !important;
-        align-items: center;
         flex: 0 0 auto !important;
         padding: 0 4px !important;
         margin: 0 !important;
@@ -6779,10 +6698,6 @@ html:fullscreen .chart-panel {
     flex-shrink: 0;
     white-space: nowrap;
 }
-.route-info-item .hud-value,
-.route-info-item .hud-label {
-    white-space: nowrap;
-}
 
 /* Route-total row: single-line summary of distance + ETA for the
    whole route (vs per-WP numbers above). Small + dim so the
@@ -8233,7 +8148,6 @@ html:fullscreen .chart-panel {
     font: inherit;
     box-sizing: border-box;
     line-height: 1.2;
-    background-image: none;
     margin: 0;
     padding: 4px 12px;
     font-size: 0.72rem;
@@ -8560,7 +8474,6 @@ div.rotation-fallback-chip { cursor: default; }
 :root.theme-effective-light .route-edit-bar,
 :root.theme-effective-light .route-edit-list {
     background: var(--hud-card-bg);
-    color: var(--sk-text);
     /* Violet-700 instead of violet-400 alpha so the panel border
        reads at AA contrast on a near-white surface; the dark-theme
        value is too pale on white and the silhouette dissolves. */
@@ -8598,7 +8511,6 @@ div.rotation-fallback-chip { cursor: default; }
        affordance reads as "I can type here". */
     background: rgba(15, 23, 42, 0.04);
     border-color: rgba(15, 23, 42, 0.2);
-    color: var(--sk-text);
 }
 
 /* High-contrast theme: pure-white surfaces, jet-black text, solid-
@@ -8941,7 +8853,6 @@ div.rotation-fallback-chip { cursor: default; }
     /* The chevron + label + count need a left-aligned natural flow
        so the count chip lands at the right via margin-left:auto. */
     padding: 6px 10px;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     font-weight: 600;
     color: #c4b5fd;
     letter-spacing: 0.02em;
@@ -9072,7 +8983,7 @@ div.rotation-fallback-chip { cursor: default; }
 /* Touch - pinch the row tighter but keep the tap target on the × big
    enough to hit reliably (44x44 min per Apple HIG). */
 @media (pointer: coarse) {
-    .route-edit-list { width: fit-content; max-width: 250px; font-size: 0.8rem; }
+    .route-edit-list { font-size: 0.8rem; }
     .route-edit-wp-row { padding: 6px 10px; }
     /* The header toggles the list, so it is a touch target too. */
     .route-edit-list-header { min-height: 44px; }
@@ -10431,7 +10342,6 @@ div.rotation-fallback-chip { cursor: default; }
 .night-mode-global .radar-status-warming,
 .night-mode-global .radar-status-preparing {
     background: rgba(255, 160, 110, 0.18);
-    color: var(--sev-warn);
     border-color: rgba(255, 160, 110, 0.45);
 }
 .night-mode-global .radar-status-standby {
@@ -10467,10 +10377,6 @@ div.rotation-fallback-chip { cursor: default; }
     background: var(--sk-surface);
     border-color: var(--sk-border) var(--sk-border) var(--sk-surface);
 }
-.night-mode-global .resources-body,
-.night-mode-global .resources-filter {
-    color: var(--sk-text);
-}
 .night-mode-global .resources-filter {
     background: var(--sk-surface);
     border-color: var(--sk-border);
@@ -10496,7 +10402,6 @@ div.rotation-fallback-chip { cursor: default; }
 .night-mode-global .route-edit-bar,
 .night-mode-global .route-edit-list {
     background: var(--hud-card-bg);
-    color: var(--sk-text);
     border-color: rgba(255, 154, 107, 0.45);
 }
 .night-mode-global .route-edit-hint {
@@ -10522,7 +10427,6 @@ div.rotation-fallback-chip { cursor: default; }
 .night-mode-global .route-name-input {
     background: rgba(60, 15, 10, 0.6);
     border-color: var(--sk-border);
-    color: var(--sk-text);
 }
 
 /* ===== Global confirmation modal =====
