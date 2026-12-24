@@ -3918,10 +3918,10 @@ html, body {
     border: 1px solid var(--sk-border);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     cursor: pointer;
-    /* Slide-in once, then a gentle opacity breathe. No colour halo,
-       no pulsing box-shadow - the shape of the pill is enough to
-       say "this is a tip, tap to dismiss". */
-    animation: coachmark-pop 0.3s ease-out, coachmark-breathe 3s ease-in-out 0.3s infinite;
+    /* Slides in once and then rests: an endless animation would keep the
+       GPU awake, and the shape of the pill is enough to say "this is a
+       tip, tap to dismiss". */
+    animation: coachmark-pop 0.3s ease-out;
     pointer-events: auto;
     max-width: calc(100% - 2 * var(--hud-edge));
     text-align: center;
@@ -3932,10 +3932,6 @@ html, body {
 @keyframes coachmark-pop {
     from { transform: translate(-50%, 12px); opacity: 0; }
     to { transform: translate(-50%, 0); opacity: 1; }
-}
-@keyframes coachmark-breathe {
-    0%, 100% { opacity: 0.92; }
-    50%      { opacity: 1; }
 }
 
 /* ===== Snoozed-target chips ===== */
@@ -10275,10 +10271,7 @@ div.rotation-fallback-chip { cursor: default; }
        nauseating (CSS transitions on app panels; the chart's own
        motion is the engine's). */
     .chart-quick-chip,
-    .ctrl-btn,
-    .touch-coachmark,
-    .welcome-card,
-    .toast-item {
+    .ctrl-btn {
         transition: none !important;
     }
 }
