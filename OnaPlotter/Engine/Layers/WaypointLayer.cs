@@ -50,8 +50,8 @@ namespace OnaPlotter.Engine.Layers;
 /// near the camera, moved only when float offsets from it would err by a
 /// quarter pixel on screen; the batches are rewritten only when a copy or
 /// the origin moved, the sprite atlas was rebuilt or the pins changed. While
-/// an active MOB's ping reaches the screen it is rewritten and the next
-/// frame asked for; with every ping off screen (or the chart hidden) the
+/// an active MOB's ping reaches the screen it is rewritten and its
+/// next step asked for (<see cref="GlEngineHost.RequestPulseFrame"/>); with every ping off screen (or the chart hidden) the
 /// loop rests. The <see cref="FramePhase.Labels"/> stage draws what the
 /// placer placed (<see cref="PlacedLabelBatch"/>). A steady frame, the ping
 /// included, allocates nothing; a boat fix rewrites the boat lines only and
@@ -391,7 +391,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         // has no sprite, so none is drawn.
         var ping = _reducedMotion ? default : _pulseSprite.Rect;
         if (_overlay.WritePulses(ActiveMobs, ping, t, _cameraOrigin.Value, camera, MobDiameterPx))
-            _host.RequestFrame();
+            _host.RequestPulseFrame(t);
     }
 
     private void Changed()

@@ -281,17 +281,17 @@ public class NotesAndPinsTests
         await Assert.That(rig.Sprite(pin.Batch).Shape).IsEqualTo(SpriteShape.SearchPin);
         await Assert.That(rig.Bridge.Batches[pin.Batch.Value].Slot).IsEqualTo(SceneSlot.Icons);
 
-        rig.Bridge.Frame(SearchPinLayer.PulseMs / 2);
+        rig.Bridge.WakeFrame(SearchPinLayer.PulseMs / 2 - GlEngineHost.PulseIntervalMs);
         await Assert.That(Width(rig) / still).IsEqualTo(1.15).Within(1e-5);
         await Assert.That(rig.Color(pin.Batch, QuadRecord.Color)).IsEqualTo(Rgba.White.WithOpacity(0.8));
-        rig.Bridge.Frame(SearchPinLayer.PulseMs / 2);
+        rig.Bridge.WakeFrame(SearchPinLayer.PulseMs / 2 - GlEngineHost.PulseIntervalMs);
         await Assert.That(Width(rig)).IsEqualTo(still).Within(1e-5);
 
-        rig.Bridge.Frame(start + SearchPinLayer.Pulses * SearchPinLayer.PulseMs - 1 - rig.Bridge.Clock);
+        rig.Bridge.WakeFrame(start + SearchPinLayer.Pulses * SearchPinLayer.PulseMs - 1 - rig.Bridge.WakeDueAt!.Value);
         await Assert.That(pin.IsPulsing).IsTrue();
-        rig.Bridge.Frame(1);
+        rig.Bridge.WakeFrame();
         await Assert.That(pin.IsPulsing).IsFalse();
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Bridge.WakeDueAt).IsNull();
         await Assert.That(Width(rig)).IsEqualTo(still).Within(1e-6);
         await Assert.That(rig.Color(pin.Batch, QuadRecord.Color)).IsEqualTo(Rgba.White);
         // It takes no pointer.
@@ -307,13 +307,12 @@ public class NotesAndPinsTests
     {
         var rig = new AnnotationRig();
         await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
-        while (rig.Bridge.FrameRequested) rig.Bridge.Frame(200);
-        await Assert.That(rig.Layer.SearchPin.IsPulsing).IsFalse();
+        while (rig.Layer.SearchPin.IsPulsing) rig.Bridge.WakeFrame(200);
 
         await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat + 0.01, AnnotationRig.Lon, 14);
         rig.Bridge.Frame();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsTrue();
-        while (rig.Bridge.FrameRequested) rig.Bridge.Frame(200);
+        while (rig.Layer.SearchPin.IsPulsing) rig.Bridge.WakeFrame(200);
         var at = rig.Quads(rig.Layer.SearchPin.Batch).Single();
         await Assert.That(at.X).IsEqualTo(512).Within(0.5);
         await Assert.That(at.Y).IsEqualTo(384).Within(0.5);
@@ -335,7 +334,7 @@ public class NotesAndPinsTests
     {
         var rig = new AnnotationRig();
         await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
-        for (int i = 0; i < 20; i++) rig.Bridge.Frame();
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsTrue();
 
         rig.Pan(3000, 0);
@@ -343,7 +342,7 @@ public class NotesAndPinsTests
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         rig.Pan(-3000, 0);
         rig.Bridge.Frame();
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
     }
 
     [Test]

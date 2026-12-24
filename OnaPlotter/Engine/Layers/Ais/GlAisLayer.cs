@@ -334,7 +334,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
             _linesDirty = false;
         }
         double? pulse = _markers.WriteAnimated(t, Scene, camera);
-        if (pulse <= t) _host.RequestFrame();
+        if (pulse <= t) _host.RequestPulseFrame(t);
         _nextPulse = pulse > t ? pulse : null;
     }
 

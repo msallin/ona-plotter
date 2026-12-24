@@ -118,7 +118,7 @@ internal sealed class SearchPinLayer : IFrameStage, IDisposable
         _atlasVersion = atlas.Version;
         // Off screen it needs no frames of its own; a camera that brings it
         // back runs this again.
-        if (_pulsing && ViewBox.Shows(camera, at, SizePx)) _host.RequestFrame();
+        if (_pulsing && ViewBox.Shows(camera, at, SizePx)) _host.RequestPulseFrame(t);
     }
 
     /// <summary>Takes the pin off the engine. Idempotent.</summary>

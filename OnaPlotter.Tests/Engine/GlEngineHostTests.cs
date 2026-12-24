@@ -244,6 +244,44 @@ public class GlEngineHostTests
     // --- Waking --------------------------------------------------------------------------
 
     [Test]
+    public async Task A_Pulse_Steps_At_Its_Own_Pace_And_Holds_No_Other_Frame_Back()
+    {
+        var rig = new Rig(withLayer: false);
+        rig.Settle();
+        var steps = new List<double>();
+        bool shown = true;
+        rig.Host.AddStage(FramePhase.Layers, new ActionStage(t =>
+        {
+            steps.Add(t);
+            if (shown) rig.Host.RequestPulseFrame(t);
+        }));
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+
+        // Alone on the chart it runs by the timer, not at the screen's rate.
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
+        rig.Bridge.WakeFrame();
+        await Assert.That(steps[1] - steps[0]).IsEqualTo(GlEngineHost.PulseIntervalMs);
+
+        // A finger on the chart runs every frame, and the pulse steps with it.
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 100, 100);
+        for (int i = 1; i <= 5; i++)
+        {
+            rig.Bridge.Pointer(PointerEventType.Move, 1, 100 + i * 20, 100);
+            rig.Bridge.Frame();
+        }
+        await Assert.That(steps.Count).IsEqualTo(7);
+        await Assert.That(steps[^1] - steps[^2]).IsEqualTo(16);
+
+        // Gone, it leaves nothing that wakes the chart.
+        shown = false;
+        rig.Bridge.Pointer(PointerEventType.Cancel, 1, 200, 100);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.WakeDueAt).IsNull();
+    }
+
+    [Test]
     public async Task A_Retry_Arms_The_Wake_Timer_Once_And_Its_Wake_Retries()
     {
         var rig = new Rig();

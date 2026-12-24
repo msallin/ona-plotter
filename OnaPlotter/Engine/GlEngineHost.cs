@@ -43,8 +43,9 @@ namespace OnaPlotter.Engine;
 ///   <item>Upload: <see cref="SceneBuffers.TakeChanges"/> and the uploads;</item>
 ///   <item>Draw: <see cref="IGlBridge.Draw"/>, only when something changed;</item>
 ///   <item>the one wake timer, set from <see cref="MapFrame.NextWakeMs"/>
-///   (and the tile-stall deadline, and the label pass the placer's interval
-///   holds back, <see cref="LabelPlacer.NextWorkMs"/>).</item>
+///   (and the tile-stall deadline, the label pass the placer's interval
+///   holds back, <see cref="LabelPlacer.NextWorkMs"/>, and the next step of
+///   a pulse, <see cref="RequestPulseFrame"/>).</item>
 /// </list>
 /// A frame in which nothing changed crosses nothing to JS. Measured on the
 /// .NET heap in the host tests: an idle frame and steady pan, pinch, wheel
@@ -101,6 +102,12 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// <see cref="IMapEngineHealth.Failed"/> (the page falls back).</summary>
     public const double ContextRestoreTimeoutMs = 10_000;
 
+    /// <summary>The least time between two frames that only move a pulse
+    /// (<see cref="RequestPulseFrame"/>): each draws the whole chart, and a
+    /// slow pulse looks no better at the screen's full rate. The timer and
+    /// the wait for the next refresh make it 15 to 20 frames a second.</summary>
+    public const double PulseIntervalMs = 50;
+
     private readonly IGlBridge _bridge;
     private readonly MapEngineHealth _health;
     private readonly ILogger _logger;
@@ -121,6 +128,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     // since (the timer is then set again when it fires, without a frame).
     private double? _wakeDueMs;
     private double? _armedWakeMs;
+    // When a pulse on screen takes its next step: asked for anew in each frame.
+    private double? _pulseDueMs;
     private double _progressMs;
     private bool _stallReported;
     private ScreenPoint? _hover;
@@ -295,9 +304,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     /// <summary>
     /// The earliest frame time after <paramref name="t"/> the label placer
-    /// (a pass its interval holds back, <see cref="LabelPlacer.NextWorkMs"/>)
-    /// or a wake source has work due at; null with none. What the wake timer
-    /// is armed for besides the tile frame once no frame follows.
+    /// (a pass its interval holds back, <see cref="LabelPlacer.NextWorkMs"/>),
+    /// a pulse (<see cref="RequestPulseFrame"/>) or a wake source has work
+    /// due at; null with none. What the wake timer is armed for besides the
+    /// tile frame once no frame follows.
     /// </summary>
     internal double? NextStageWakeMs(double t) => StageWake(t, Labels?.NextWorkMs(t));
 
@@ -305,6 +315,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private double? StageWake(double t, double? labelsAt)
     {
         double? due = labelsAt > t ? labelsAt : null;
+        if (_pulseDueMs is { } p && p > t) due = due is { } l ? Math.Min(l, p) : p;
         for (int i = 0; i < _wakeSources.Count; i++)
         {
             if (_wakeSources[i].NextWakeMs is { } w && w > t) due = due is { } d ? Math.Min(d, w) : w;
@@ -396,6 +407,15 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     }
 
     /// <summary>
+    /// Asks, from a stage run at frame time <paramref name="t"/>, for the
+    /// frame of a pulse's next step: <see cref="PulseIntervalMs"/> later and
+    /// not at once. It holds for one frame: a stage asks again while its pulse
+    /// can be seen. A frame that runs earlier for another reason (a gesture,
+    /// new data) is not held back, and the pulse steps in it too.
+    /// </summary>
+    public void RequestPulseFrame(double t) => _pulseDueMs = t + PulseIntervalMs;
+
+    /// <summary>
     /// Has the picture drawn again though no batch, camera or slot chain
     /// changed: a texture a batch names has new content, the backing store
     /// is new. From a stage it is this frame's draw, else a frame is asked
@@ -456,6 +476,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         if (!_mounted || _lost || _disposed) return;
         if (double.IsFinite(nowMs) && nowMs > _clockMs) _clockMs = nowMs;
         double t = _clockMs;
+        _pulseDueMs = null;
         try
         {
             RunFrame(t);
@@ -472,7 +493,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             // busy, even after a frame that threw: a broken layer must not
             // also stop retries and inertia. Labels want the next frame, or,
             // once no frame follows, a wake for a pass the interval holds back
-            // (and for the wake sources' due work).
+            // (and for a pulse's next step and the wake sources' due work).
             // Not once the frames keep failing: an atlas that will not build
             // would otherwise spin at 60 fps. The next event, reply or wake
             // tries again. A handler that disposed the host (health, a
