@@ -7,6 +7,7 @@ using Microsoft.JSInterop;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -46,6 +47,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     private IRenderedComponent<MapPage>? _cut;
 
     public FakeGlBridge Bridge { get; } = new();
+    public FakePageVisibility Visibility { get; } = new() { Initially = false };
     public FakeSettings Settings { get; } = new() { ServerTrackVisible = false };
     public ToastService Toasts { get; }
     public FakeConfirmationService Confirmations { get; } = new();
@@ -81,6 +83,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     {
         s.AddLogging();
         s.AddSingleton<TimeProvider>(Time);
+        s.AddSingleton<IPageVisibility>(Visibility);
         s.AddSingleton(new HttpClient(new Server(this)));
         s.AddSingleton<ISignalKBaseUrl>(ApiTestHelpers.FixedBaseUrl());
         s.AddSingleton<IKeyValueStore>(new InMemoryKv

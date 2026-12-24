@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Services;
+using OnaPlotter.Tests.Engine;
 
 namespace OnaPlotter.Tests;
 
@@ -10,7 +11,12 @@ public class AisPushTimerTests
     private readonly FakeTimeProvider _clock = new();
     private int _pushes;
 
-    private AisPushTimer New(bool hidden = false) => new(_clock, hidden, () => _pushes++);
+    private FakePageVisibility _page = new();
+
+    /// <summary>A timer on a page that says it is hidden or not, or says
+    /// nothing yet (null).</summary>
+    private AisPushTimer New(bool? hidden = false)
+        => new(_clock, _page = new() { Initially = hidden }, () => _pushes++);
 
     private async Task NextPushAfter(TimeSpan wait)
     {
@@ -45,12 +51,12 @@ public class AisPushTimerTests
     public async Task A_Hidden_Page_Pushes_Nothing_Even_On_A_New_Link()
     {
         await using var timer = New();
-        timer.SetHidden(true);
+        _page.OnHidden!(true);
         timer.Restart();
         _clock.Advance(TimeSpan.FromMinutes(5));
         await Assert.That(_pushes).IsEqualTo(0);
 
-        timer.SetHidden(false);
+        _page.OnHidden!(false);
         await NextPushAfter(AisPushTimer.InitialDelay);
     }
 
@@ -61,7 +67,7 @@ public class AisPushTimerTests
         _clock.Advance(TimeSpan.FromMinutes(5));
         await Assert.That(_pushes).IsEqualTo(0);
 
-        timer.SetHidden(false);
+        _page.OnHidden!(false);
         await NextPushAfter(AisPushTimer.InitialDelay);
     }
 
@@ -71,7 +77,21 @@ public class AisPushTimerTests
         await using var timer = New();
         await NextPushAfter(AisPushTimer.InitialDelay);
         _clock.Advance(AisPushTimer.Interval / 2);
-        timer.SetHidden(false);
+        _page.OnHidden!(false);
         await NextPushAfter(AisPushTimer.Interval / 2);
+    }
+
+    [Test]
+    public async Task Before_The_Page_Tells_Its_State_It_Counts_As_Showing()
+    {
+        await using var timer = New(hidden: null);
+        await NextPushAfter(AisPushTimer.InitialDelay);
+    }
+
+    [Test]
+    public async Task Once_Disposed_It_Hears_The_Page_No_More()
+    {
+        await New().DisposeAsync();
+        await Assert.That(_page.Stopped).IsTrue();
     }
 }

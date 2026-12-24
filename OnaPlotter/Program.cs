@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
 using OnaPlotter.Components;
+using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -91,6 +93,9 @@ builder.Services.AddSingleton<IPolarService, PolarService>();
 builder.Services.AddSingleton<UpdateChecker>();
 builder.Services.AddSingleton<AppUpdateService>();
 // Page-state caches so History / Stats keep their range and data across navigation.
+// Whether the tab is hidden. The chart engine takes its own the same way.
+builder.Services.AddSingleton<IPageVisibility>(
+    sp => BrowserPage.Visibility(sp.GetRequiredService<ILogger<IPageVisibility>>())!);
 builder.Services.AddSingleton<StatsPageState>();
 builder.Services.AddSingleton<HistoryPageState>();
 builder.Services.AddSingleton<MapChromeState>();
