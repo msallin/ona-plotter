@@ -11,7 +11,7 @@ namespace OnaPlotter.Services;
 /// <c>console.error</c> directly: no error bar, and errorRelayBoot.js's
 /// <c>console.error</c> wrapper still forwards it to the SignalK server
 /// log. So a handled error is logged at Error, never Critical and never
-/// through <c>Console.Error</c> (a source test bans the latter).
+/// through <c>Console.Error</c> (a source test bans <c>Console</c>).
 /// </summary>
 public static class HandledErrorLogging
 {

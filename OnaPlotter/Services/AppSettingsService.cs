@@ -709,7 +709,13 @@ public sealed class AppSettingsService : IAppSettings
 
     public event Action? OnSettingsChanged;
 
-    public AppSettingsService(IKeyValueStore store) => _store = store;
+    public AppSettingsService(IKeyValueStore store, ILogger<AppSettingsService>? logger = null)
+    {
+        _store = store;
+        _logger = logger;
+    }
+
+    private readonly ILogger<AppSettingsService>? _logger;
 
     /// <summary>The keys <see cref="InitializeAsync"/> reads by hand,
     /// besides those of <see cref="Persisted"/>. One missing here is still
@@ -1434,14 +1440,14 @@ public sealed class AppSettingsService : IAppSettings
         var parts = raw.Split('|');
         if (parts.Length < 3)
         {
-            Console.WriteLine($"[Settings] mapView.v1 ignored: expected 'lat|lon|zoom', got '{raw}'. Starting fresh.");
+            _logger?.LogWarning("[settings] mapView.v1 ignored: expected 'lat|lon|zoom', got '{Raw}'", raw);
             return;
         }
         if (!double.TryParse(parts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var lat)
             || !double.TryParse(parts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var lon)
             || !int.TryParse(parts[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var zoom))
         {
-            Console.WriteLine($"[Settings] mapView.v1 parse failed ('{raw}'). Starting fresh.");
+            _logger?.LogWarning("[settings] mapView.v1 ignored: '{Raw}' is not three numbers", raw);
             return;
         }
         // Basic sanity bounds; out-of-range likely means a corrupt
@@ -1449,7 +1455,7 @@ public sealed class AppSettingsService : IAppSettings
         // is handled by the chart itself.
         if (lat < -90 || lat > 90 || lon < -540 || lon > 540 || zoom < 0 || zoom > 25)
         {
-            Console.WriteLine($"[Settings] mapView.v1 out of range ('{raw}'). Starting fresh.");
+            _logger?.LogWarning("[settings] mapView.v1 ignored: '{Raw}' is out of range", raw);
             return;
         }
         MapViewLat = lat;

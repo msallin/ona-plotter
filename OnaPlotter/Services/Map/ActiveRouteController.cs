@@ -41,6 +41,7 @@ public sealed class ActiveRouteController
     private readonly IRouteApi _routeApi;
     private readonly Func<bool> _isCourseStopping;
     private readonly TimeProvider _time;
+    private readonly ILogger<ActiveRouteController> _logger;
 
     // Diff state.
     private string? _lastActiveRouteHref;
@@ -222,13 +223,15 @@ public sealed class ActiveRouteController
         IMapControlsJs controlsJs,
         IRouteApi routeApi,
         Func<bool> isCourseStopping,
-        TimeProvider time)
+        TimeProvider time,
+        ILogger<ActiveRouteController> logger)
     {
         _routeJs = routeJs ?? throw new ArgumentNullException(nameof(routeJs));
         _controlsJs = controlsJs ?? throw new ArgumentNullException(nameof(controlsJs));
         _routeApi = routeApi ?? throw new ArgumentNullException(nameof(routeApi));
         _isCourseStopping = isCourseStopping ?? throw new ArgumentNullException(nameof(isCourseStopping));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     /// <summary>
@@ -352,7 +355,7 @@ public sealed class ActiveRouteController
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[active-route] saved route not redrawn: {ex.GetType().Name}: {ex.Message}");
+                _logger.LogWarning(ex, "[active-route] saved route {Id} not redrawn; it is tried again", id);
                 _restoreDue.Add(id);
                 _restoreAfterUtc = UtcNow() + RefetchRetryDelay;
             }
@@ -593,9 +596,8 @@ public sealed class ActiveRouteController
         {
             // Caught here, whatever it is, so it is retried after a delay
             // like any failed fetch and doesn't bubble up to the page.
-            // Console.WriteLine (not Console.Error) so a transient outage
-            // doesn't surface as an unhandled error via the relay.
-            Console.WriteLine($"[active-route] geometry fetch failed: {ex.GetType().Name}: {ex.Message}");
+            // A warning, not an error: the relay sends errors to the server.
+            _logger.LogWarning(ex, "[active-route] the route's points were not read; it is tried again");
         }
         if (change != _change) return false;
         _fromStore = null;

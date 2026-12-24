@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -711,7 +712,7 @@ public class RelativePlotModelTests
         var tracker = new MooredVesselTracker();
         return new AisLayerController(js.Surface<IMapAisJs>(), store, tracker,
             new CpaThreatEvaluator(tracker), new FakeSettings(), FakeCollisionAlertSource.None,
-            new ServerNotificationStore(), FakeSnoozeLedger.None, time);
+            new ServerNotificationStore(), FakeSnoozeLedger.None, time, NullLogger<AisLayerController>.Instance);
     }
 
     private static void SeedVessel(AisStore store, string context, double lat, double lon, string? mmsi = null)

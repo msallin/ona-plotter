@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
 using System.Net.Http;
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
@@ -193,7 +194,8 @@ public class ActiveRouteControllerTests
         var sync = new ActiveRouteController(
             js, controls, api,
             isCourseStopping: () => stopPending.Value,
-            time: time);
+            time: time,
+            logger: NullLogger<ActiveRouteController>.Instance);
         return (sync, js, api, controls, stopPending, time);
     }
 
@@ -1618,7 +1620,8 @@ public class ActiveRouteControllerTests
             js.Surface<IMapControlsJs>(),
             api,
             isCourseStopping: () => stopPending.Value,
-            time: new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)));
+            time: new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)),
+            logger: NullLogger<ActiveRouteController>.Instance);
         return (sync, js, api, stopPending);
     }
 

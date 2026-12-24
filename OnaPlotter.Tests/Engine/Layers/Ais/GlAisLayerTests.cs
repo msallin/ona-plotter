@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
@@ -758,7 +759,7 @@ public class GlAisLayerTests
         var js = new RecordingAis(rig.Session.Ais);
         var controller = new AisLayerController(js, store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
             FakeCollisionAlertSource.None, new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
-            FakeSnoozeLedger.None, time);
+            FakeSnoozeLedger.None, time, NullLogger<AisLayerController>.Instance);
         void Fix(string context, double lat, double lon, string? name = null)
         {
             store.Apply(context, "navigation.position", System.Text.Json.JsonSerializer.SerializeToElement(new { latitude = lat, longitude = lon }));

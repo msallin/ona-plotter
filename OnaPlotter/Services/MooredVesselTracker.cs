@@ -26,7 +26,7 @@ namespace OnaPlotter.Services;
 /// of AIS range would accumulate entries forever.
 /// </para>
 /// </summary>
-public sealed class MooredVesselTracker : IMooredVesselTracker
+public sealed class MooredVesselTracker(ILogger<MooredVesselTracker>? logger = null) : IMooredVesselTracker
 {
     /// <summary>Below this SOG (m/s, ~1 kn) a vessel is treated as
     /// stopped. The cutoff bands slow-drifting anchored boats,
@@ -173,7 +173,7 @@ public sealed class MooredVesselTracker : IMooredVesselTracker
             // genuinely is still moored. Abandon this tick's cleanup
             // and try again next tick; the tracker state is left
             // consistent.
-            Console.WriteLine($"[moored] Cleanup enumeration faulted, skipping tick: {ex.GetType().Name}: {ex.Message}");
+            logger?.LogWarning(ex, "[moored] the vessels changed while they were read; nothing is forgotten this tick");
             return;
         }
         _scratch.Clear();

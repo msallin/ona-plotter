@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -98,7 +99,7 @@ public class CpaScenarioTests
                 [TestCpaRule.Create(Source, tracker, evaluator)], Time, Settings, Kv);
             manager.OnAlarmChanged += a => { if (a is not null) Sounded.Add($"{a.Severity}:{a.TargetKey}"); };
             var chart = new AisLayerController(Js, Ais, tracker, evaluator, Settings, Source,
-                new ServerNotificationStore(Time), manager, Time);
+                new ServerNotificationStore(Time), manager, Time, NullLogger<AisLayerController>.Instance);
             return (manager, chart);
         }
 
