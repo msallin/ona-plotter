@@ -846,19 +846,6 @@ public class GestureRecognizerTests
     // --- Options ---------------------------------------------------------------
 
     [Test]
-    public async Task TouchPanSlop_IsConfigurableAndCancelsLongPressToo()
-    {
-        var r = new Rig();
-        r.G.TouchPanSlopPx = 3;
-        r.Down(1, 400, 300, 0);
-        r.Move(1, 404, 300, 100);
-        r.G.Tick(800);
-        await Assert.That(r.Kinds).IsEquivalentTo([GestureKind.InteractionStart], CollectionOrdering.Matching);
-        await Assert.That(() => r.G.TouchPanSlopPx = double.NaN).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => r.G.TouchPanSlopPx = -1).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
     public async Task DoubleTap_ZoomDisabled_StillReportsTheSequenceButKeepsTheZoom()
     {
         var r = new Rig();

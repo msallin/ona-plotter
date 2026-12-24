@@ -82,7 +82,7 @@ public class GestureFuzzTests
         public bool Captured { get; set; }
         public bool Dragging { get; set; }
         public bool LongPressed { get; set; }
-        public double Slop => Kind == PointerKind.Mouse ? GestureRecognizer.MouseDragThresholdPx : GestureRecognizer.DefaultTouchPanSlopPx;
+        public double Slop => Kind == PointerKind.Mouse ? GestureRecognizer.MouseDragThresholdPx : GestureRecognizer.TouchPanSlopPx;
     }
 
     private readonly record struct Record(PointerEventType Type, int Id, ScreenPoint At, double T, int Buttons, PointerKind Kind);
