@@ -598,7 +598,7 @@ public class RelativePlotFallbackTests
     [Test]
     public async Task The_Charts_Own_Chrome_Hides_While_The_Fallback_Stands_In()
     {
-        // The hook the Map page sets: the chart's own controls (z 1000) and
+        // The hook the Map page sets: the chart's own controls and
         // the range chip would float over the plot.
         string css = Css();
         var rule = Regex.Match(css,
