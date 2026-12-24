@@ -8,6 +8,7 @@ export function createSession() {
     let currentId = 0;
     let lastId = 0;
     return {
+        // For the tests: C# holds the handle create gave it.
         get current() { return current; },
         get id() { return currentId; },
 

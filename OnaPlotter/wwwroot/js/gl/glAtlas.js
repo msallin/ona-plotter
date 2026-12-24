@@ -36,18 +36,18 @@ export const PADDING = 1;
 
 // The look table (LabelLooks.WriteTable): LOOK_STRIDE doubles per look.
 export const LOOK_STRIDE = 12;
-export const LOOK_FONT_PX = 0;
-export const LOOK_FONT_WEIGHT = 1;
-export const LOOK_TITLE_PX = 2;
-export const LOOK_TITLE_WEIGHT = 3;
-export const LOOK_LINE_HEIGHT = 4;
-export const LOOK_PAD_X = 5;
-export const LOOK_PAD_Y = 6;
-export const LOOK_BORDER = 7;
-export const LOOK_RADIUS = 8;
-export const LOOK_FILL = 9;
-export const LOOK_TEXT = 10;
-export const LOOK_STROKE = 11;
+const LOOK_FONT_PX = 0;
+const LOOK_FONT_WEIGHT = 1;
+const LOOK_TITLE_PX = 2;
+const LOOK_TITLE_WEIGHT = 3;
+const LOOK_LINE_HEIGHT = 4;
+const LOOK_PAD_X = 5;
+const LOOK_PAD_Y = 6;
+const LOOK_BORDER = 7;
+const LOOK_RADIUS = 8;
+const LOOK_FILL = 9;
+const LOOK_TEXT = 10;
+const LOOK_STROKE = 11;
 
 // A label placement (GlyphAtlas.PlacementStride): look, x, y, w, h.
 export const PLACEMENT_STRIDE = 5;
@@ -63,7 +63,7 @@ export function cssRgba(packed) {
 
 /** Where packing starts in an empty sheet: { x, y, shelf } (the next free
  *  spot on the shelf at y, and that shelf's height). */
-export const SHEET_START = Object.freeze({ x: PADDING, y: PADDING, shelf: 0 });
+const SHEET_START = Object.freeze({ x: PADDING, y: PADDING, shelf: 0 });
 
 /**
  * Shelf packing of the sprites: entries (device px sizes, [w0, h0, w1, h1,

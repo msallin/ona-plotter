@@ -9,13 +9,13 @@
 // glCamera.test.mjs checks this formula against its values
 // (|js - cs| <= 1e-12 * max(1, |cs|), before narrowing).
 
-export const CAM_CENTER_X = 0;
-export const CAM_CENTER_Y = 1;
+const CAM_CENTER_X = 0;
+const CAM_CENTER_Y = 1;
 export const CAM_SCALE = 2;
 export const CAM_SIN = 3;
 export const CAM_COS = 4;
-export const CAM_WIDTH = 5;
-export const CAM_HEIGHT = 6;
+const CAM_WIDTH = 5;
+const CAM_HEIGHT = 6;
 export const CAM_LENGTH = 7;
 
 /**

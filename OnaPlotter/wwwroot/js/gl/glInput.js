@@ -69,13 +69,12 @@ const SLOTS = 8;
  * Attaches capture to `canvas`. `sink` is
  * { pointer(type, id, x, y, dx, dy, t, buttons, kind), leave(t), cancelAll(t), startFrame() }.
  * `env` gives { window, document, now(), userAgent, platform, devicePixelRatio() }.
- * Returns { detach(), updateRatio(), invalidateRect(), lastX, lastY }.
+ * Returns { detach(), updateRatio(), invalidateRect() }.
  */
 export function attachInput(canvas, sink, env) {
     const ids = new Float64Array(SLOTS).fill(NaN);
     const xs = new Float64Array(SLOTS);
     const ys = new Float64Array(SLOTS);
-    const state = { lastX: 0, lastY: 0 };
     let pxFactor = wheelPxFactor(env.platform, env.userAgent, env.devicePixelRatio());
     let left = 0;
     let top = 0;
@@ -110,8 +109,6 @@ export function attachInput(canvas, sink, env) {
         xs[i] = x;
         ys[i] = y;
         if (type === TYPE_UP || type === TYPE_CANCEL) ids[i] = NaN;
-        state.lastX = x;
-        state.lastY = y;
         sink.pointer(type, e.pointerId, x, y, dx, dy, e.timeStamp, buttons, pointerKind(e.pointerType));
     }
 
@@ -184,8 +181,6 @@ export function attachInput(canvas, sink, env) {
     env.document.addEventListener('pointerdown', onDocumentPointerDown, { capture: true, passive: true });
 
     return {
-        get lastX() { return state.lastX; },
-        get lastY() { return state.lastY; },
         /** The device ratio changed (the px factor follows it). */
         updateRatio() { pxFactor = wheelPxFactor(env.platform, env.userAgent, env.devicePixelRatio()); },
         /** The canvas may have moved on the page (a resize): re-read its

@@ -29,8 +29,8 @@
 // unavailable; the rest of the app goes on. A later restore that builds
 // draws the chart again.
 //
-// reinit() is a loss and a restore on purpose (the test API's
-// "reinit"): it loses the context through the extension and restores it
+// reinit() is a loss and a restore on purpose (C# starts the engine
+// afresh with it): it loses the context through the extension and restores it
 // from the lost handler, on a later task.
 //
 // DOM. The renderer mounts into an element of its own inside the page's
@@ -39,7 +39,7 @@
 // data-ona-* hooks (OnaPlotter.UiTests/README.md): data-ona-map once
 // the canvas, the input handlers and the chrome are attached.
 
-import { createPrograms } from './glPrograms.js';
+import { createPrograms, UNIT_ATLAS, UNIT_GLYPHS } from './glPrograms.js';
 import { createBatchStore } from './glBuffers.js';
 import { createDrawer, MIN_DEPTH_BITS } from './glDraw.js';
 import { createTilePool } from './glTilePool.js';
@@ -47,16 +47,12 @@ import { createTextureStore } from './glTextures.js';
 import { createSlotMatrices } from './glColorMatrix.js';
 import { createTileLoader } from './glTiles.js';
 import { rasterizeSprites, addSprites, measureLabels, rasterizeLabels, drawLabel, PADDING, PLACEMENT_STRIDE } from './glAtlas.js';
-import { UNIT_ATLAS, UNIT_GLYPHS } from './glPrograms.js';
 import { attachInput } from './glInput.js';
 import { createChrome } from './glChrome.js';
 import { cameraToHandle, cameraScreenPoint, CAM_LENGTH } from './glCamera.js';
 import { resolveColor as resolveCssVar } from '../cssColor.js';
 import { ATTR } from '../domHookKinds.js';
 import { installTestHandle, removeTestHandle } from '../mapTestHandle.js';
-
-/** The DOM hook on the map container (README "DOM hooks"). */
-export const MAP_ATTR = ATTR.map;
 
 export const CONTEXT_ATTRIBUTES = Object.freeze({
     // Opaque, so the compositor need not blend the whole chart over the
@@ -402,6 +398,7 @@ export function createGlRenderer(env, net) {
     }
 
     return {
+        // What the tests look at; C# reads none of it.
         canvas,
         gl,
         get isLost() { return lost; },
@@ -409,9 +406,7 @@ export function createGlRenderer(env, net) {
         get pool() { return pool; },
         get textures() { return textures; },
         get batches() { return store; },
-        get camera() { return camera; },
         get depthBits() { return depthBits; },
-        get atlasMaxSize() { return atlasMax; },
         get element() { return host; },
 
         mount(elementId) {
@@ -438,7 +433,7 @@ export function createGlRenderer(env, net) {
             env.window.addEventListener('online', onOnline);
             watchRatio();
             measure();
-            host.setAttribute(MAP_ATTR, '');
+            host.setAttribute(ATTR.map, '');
             installTestHandle(handle);
         },
 

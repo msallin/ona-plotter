@@ -16,8 +16,3 @@ export function setValue(el, value) {
     if (!el) return;
     el.value = value ?? '';
 }
-
-export function focus(el) {
-    if (!el) return;
-    try { el.focus(); } catch { /* element detached, ignore */ }
-}

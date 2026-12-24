@@ -9,8 +9,7 @@
 // resident (the engine never evicts a tile it draws). A new tile goes to
 // the fullest page with room, so the others can empty. The engine budgets
 // on whole pages (TileCache.cs): each reply names the tile's page and the
-// page's layers. `allocatedBytes` is what the pages hold on the GPU
-// (tests).
+// page's layers.
 //
 // A slot is one number: page id * 65536 + layer. Pages bind on their own
 // unit (UNIT_TILES), whatever unit an upload before left active.
@@ -25,7 +24,6 @@ export function createTilePool(gl, maxLayers) {
     const pages = new Map();
     const slots = new Map();
     let nextPage = 1;
-    let allocated = 0;
 
     function layersFor(w, h) {
         return Math.max(1, Math.min(maxLayers, Math.floor(PAGE_BYTES / (w * h * 4))));
@@ -45,7 +43,6 @@ export function createTilePool(gl, maxLayers) {
         const page = { id: nextPage++, layers: cls.layers, cls, texture, free, freeCount: cls.layers };
         pages.set(page.id, page);
         cls.pages.push(page);
-        allocated += cls.w * cls.h * 4 * cls.layers;
         return page;
     }
 
@@ -54,11 +51,13 @@ export function createTilePool(gl, maxLayers) {
         pages.delete(page.id);
         const list = page.cls.pages;
         list.splice(list.indexOf(page), 1);
-        allocated -= page.cls.w * page.cls.h * 4 * page.cls.layers;
     }
 
     return {
-        get allocatedBytes() { return allocated; },
+        /** What the pages hold on the GPU, and how many tiles are in them (tests). */
+        get allocatedBytes() {
+            return [...pages.values()].reduce((sum, { cls }) => sum + cls.w * cls.h * 4 * cls.layers, 0);
+        },
         get resident() { return slots.size; },
 
         /** Uploads a decoded tile as the layer of request `id`; its page
@@ -125,7 +124,6 @@ export function createTilePool(gl, maxLayers) {
             classes.clear();
             pages.clear();
             slots.clear();
-            allocated = 0;
         },
 
         destroy() {

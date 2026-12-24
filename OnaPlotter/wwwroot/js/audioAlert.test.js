@@ -13,6 +13,7 @@ class FakeAudioContext extends EventTarget {
         super();
         this.state = 'suspended';
         this.resumeCalls = 0;
+        this.beeps = 0;
         this.currentTime = 0;
         this.destination = {};
         FakeAudioContext.instances.push(this);
@@ -29,7 +30,10 @@ class FakeAudioContext extends EventTarget {
         this.state = state;
         this.dispatchEvent(new Event('statechange'));
     }
-    createOscillator() { return { connect() {}, start() {}, stop() {}, frequency: {} }; }
+    createOscillator() {
+        this.beeps++;
+        return { connect() {}, start() {}, stop() {}, frequency: {} };
+    }
     createGain() {
         return { connect() {}, gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} } };
     }
@@ -89,10 +93,24 @@ describe('audio alert unlock', () => {
         const ctx = FakeAudioContext.instances.at(-1);
         const before = ctx.resumeCalls;
         audio.startAlarm(60000);
-        assert.equal(audio.isAlarmActive(), true);
         audio.stopAlarm();
-        assert.equal(audio.isAlarmActive(), false);
         await settle();
         assert.equal(ctx.resumeCalls, before);
+    });
+
+    it('beeps every interval until it is stopped', (t) => {
+        t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+        const ctx = FakeAudioContext.instances.at(-1);
+        const before = ctx.beeps;
+        audio.startAlarm(3000);
+        assert.equal(ctx.beeps, before + 1);
+        t.mock.timers.tick(250);
+        assert.equal(ctx.beeps, before + 2, 'the lower second tone');
+        t.mock.timers.tick(2750);
+        t.mock.timers.tick(250);
+        assert.equal(ctx.beeps, before + 4, 'both tones again');
+        audio.stopAlarm();
+        t.mock.timers.tick(30000);
+        assert.equal(ctx.beeps, before + 4);
     });
 });

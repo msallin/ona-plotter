@@ -52,7 +52,7 @@ import {
 } from './glCamera.js';
 
 export const MIN_DEPTH_BITS = 16;
-export const MAX_GROUPS_PER_CLEAR = 1024;
+const MAX_GROUPS_PER_CLEAR = 1024;
 
 /** Groups per depth clear for a depth buffer of `bits`: 256 levels each. */
 export function groupsPerClear(bits) {
@@ -235,5 +235,5 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         return groups;
     }
 
-    return { draw, get groupsPerClear() { return perClear; } };
+    return { draw };
 }

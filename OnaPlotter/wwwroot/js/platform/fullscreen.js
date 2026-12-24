@@ -5,19 +5,16 @@
 // iPad Safari caveat: the Fullscreen API only works for <video> (and
 // sometimes <iframe>) elements on iOS. Calling requestFullscreen() on
 // document.documentElement silently fails / no-ops, and subsequent
-// fullscreenchange events never fire - so isFullscreen() stays false
+// fullscreenchange events never fire - so getState() stays false
 // and the topbar toggle is stuck "off" even though the user perceives
 // a fullscreen-ish state. We detect iOS and fall back to a CSS class
 // on <html> (.ios-fullbleed) that hides browser chrome-adjacent UI
 // via styling alone. A home-screen-installed PWA is the real
 // fullscreen path on iPad - see manifest.json display: fullscreen.
 
-// Module-level refs hoisted to the top so unsubscribe() reads them
-// without ESLint's no-use-before-define firing. _attachedBtn /
-// _nativeHandler hold the topbar button + its native click handler;
-// attachTrigger() populates them, unsubscribe() releases them on
-// page teardown.
 let dotnetRef = null;
+// The topbar button and its native click handler: set by
+// attachTrigger(), released by unsubscribe().
 let _attachedBtn = null;
 let _nativeHandler = null;
 
@@ -42,7 +39,8 @@ function apiFullscreen() {
     return document.fullscreenElement != null;
 }
 
-function isFullscreen() {
+/** Whether the app fills the screen, as far as the helm can tell. */
+export function getState() {
     if (isIos()) {
         return isStandalone() || document.documentElement.classList.contains('ios-fullbleed');
     }
@@ -51,7 +49,7 @@ function isFullscreen() {
 
 function notify() {
     if (dotnetRef) {
-        try { dotnetRef.invokeMethodAsync('OnFullscreenChanged', isFullscreen()); }
+        try { dotnetRef.invokeMethodAsync('OnFullscreenChanged', getState()); }
         catch { /* Blazor circuit gone; no-op. */ }
     }
 }
@@ -73,12 +71,7 @@ export function unsubscribe() {
     dotnetRef = null;
 }
 
-// Core toggle logic. Called either from the native click listener
-// installed by attachTrigger() (synchronous, preserves user gesture)
-// or from the C# ToggleFullscreen() for tests / non-button
-// invocations. The Safari-specific requirement is the gesture chain,
-// not the function itself.
-export function toggle() {
+function toggle() {
     if (isIos()) {
         // CSS full-bleed fallback. Toggle the class on <html> and
         // notify manually since no fullscreenchange event will fire.
@@ -100,8 +93,7 @@ export function toggle() {
 // Chrome: the call needs to be synchronous with the user gesture,
 // and Blazor's @onclick dispatcher crosses enough async boundaries
 // to lose that context. A vanilla addEventListener inside the button
-// keeps the gesture chain intact. _attachedBtn / _nativeHandler are
-// declared at the top of the file (see hoisting block above).
+// keeps the gesture chain intact.
 export function attachTrigger(btn) {
     if (!btn || btn === _attachedBtn) return;
     if (_attachedBtn && _nativeHandler) {
@@ -114,10 +106,6 @@ export function attachTrigger(btn) {
         toggle();
     };
     btn.addEventListener('click', _nativeHandler);
-}
-
-export function getState() {
-    return isFullscreen();
 }
 
 // True when tapping the button will produce a visible change.

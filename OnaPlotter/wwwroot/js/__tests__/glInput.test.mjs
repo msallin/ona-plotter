@@ -118,8 +118,7 @@ test('moves carry the delta since the pointer\'s previous event; up and cancel e
     assert.equal(r.sent[3][0], TYPE_UP);
     // A new press after the lift starts its deltas afresh.
     assert.deepEqual(r.sent[4].slice(4, 6), [0, 0]);
-    assert.equal(r.sent[6][0], TYPE_CANCEL);
-    assert.equal(r.input.lastX, 51);
+    assert.deepEqual(r.sent[6].slice(0, 4), [TYPE_CANCEL, 3, 51, 20]);
 });
 
 test('a lost capture sends Cancel for that pointer', () => {
