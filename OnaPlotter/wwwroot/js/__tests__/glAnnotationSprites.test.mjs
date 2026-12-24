@@ -80,7 +80,7 @@ test('a sprite has room for its shadow or glow on every side, at the device pixe
     }
 });
 
-test('the note pin is the card and tail of makeNoteIcon in its colours, its tip at the bottom of the box', () => {
+test('the note pin is a card with a tail in its colours, the tip at the bottom of the box', () => {
     const { ops } = draw(SHAPE_NOTE_PIN, 28);
     const scaled = ops.findIndex((o) => o[0] === 'scale');
     assert.deepEqual(ops.slice(scaled).find((o) => o[0] === 'translate'), ['translate', -11, -14]);
