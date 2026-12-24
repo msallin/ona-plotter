@@ -708,11 +708,6 @@ export function update(packed) {
     }
 }
 
-/** Re-reads the palette (night mode, theme) and redraws. */
-export function refreshPalette() {
-    onThemeOrBanner();
-}
-
 /** Releases `canvas`. A late release from a fallback instance that was
  * replaced leaves the new one attached. */
 export function detach(canvas) {

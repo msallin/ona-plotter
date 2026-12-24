@@ -14,7 +14,7 @@ import {
     LAYOUT, FLAG, CODE, FRAME, INSET, PALETTE_TOKENS, RIM_MARGIN_PX, GAP_PX, BANNER_RESERVE_PX, SIDE_LEGEND_FRACTION,
     SWALLOWED_EVENTS, MIN_USEFUL_RIM_PX,
     createPlotState, setPlotData, readPalette, drawPlot, plotFrame, layoutPlot, measureInsets,
-    attach, update, refreshPalette, detach,
+    attach, update, detach,
 } from './relativePlot.js';
 
 // --- helpers ------------------------------------------------------------
@@ -644,10 +644,6 @@ test('attach draws on the canvas, places the legend, update redraws, detach lets
         update(record({ mobs: [{ x: 10, y: 10 }] }));
         assert.notEqual(firstPaint(ctx.ops, PALETTE_TOKENS.mob[1]), -1);
 
-        ctx.ops.length = 0;
-        refreshPalette();
-        assert.ok(ctx.ops.length > 0);
-
         detach(canvas);
         assert.equal(b.resizeObservers[0].disconnected, true);
         assert.equal(b.mutationObservers[0].disconnected, true);
@@ -656,7 +652,7 @@ test('attach draws on the canvas, places the legend, update redraws, detach lets
         assert.equal(b.queries[0].removed, true);
         ctx.ops.length = 0;
         update(record());
-        refreshPalette();
+        b.mutationObservers[0].cb([]);
         assert.equal(ctx.ops.length, 0);
 
         assert.equal(attach(fakeCanvas(null), fakeElement(), fakeElement()), false);
