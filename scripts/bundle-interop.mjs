@@ -24,8 +24,8 @@
 // Release (the re-export), so both get one module instance.
 // The bundle is built from the SOURCE tree: a published copy may
 // already be a re-export from a previous publish into the same folder.
-// Modules C# imports on their own (platform/*, visibility.js, deadman.js,
-// searchBoxJs.js, alarmBannerLayout.js, hudLayout.js, keyValueStore.js,
+// Modules C# imports on their own (platform/*, deadman.js, searchBoxJs.js,
+// alarmBannerLayout.js, hudLayout.js, keyValueStore.js,
 // gl/glKeyboard.js, gl/glPageOverlay.js, gl/glPopup.js,
 // gl/glRangeScale.js, gl/glVisibility.js and gl/glEditCursor.js) stay
 // separate files, so a module both sides import runs as two copies: one

@@ -2,6 +2,7 @@
 @using OnaPlotter.Models
 @using OnaPlotter.Services
 @using Microsoft.JSInterop
+@using OnaPlotter.Engine.Layers
 @inject SignalkClient SignalkClient
 @inject IAppSettings Settings
 @inject IToastService Toasts
@@ -17,6 +18,7 @@
 @inject ILogger<MainLayout> Logger
 @inject DeadmanTracker Deadman
 @inject OnaPlotter.Services.State.MapChromeState MapChrome
+@inject IPageVisibility PageVisibility
 @inject OnaPlotter.Services.Js.IMapSurfacesHolder MapSurfaces
 @implements IAsyncDisposable
 
@@ -586,11 +588,8 @@
 @code {
     private IJSObjectReference? audioModule;
     private IJSObjectReference? fsModule;
-    // Tab-visibility hook for re-probing /skServer/loginStatus the
-    // moment the helm switches back from the SK admin tab. Without
-    // this the not-logged-in chip lingers up to 5 min after a fresh
-    // login. See wwwroot/js/visibility.js for the listener side.
-    private IJSObjectReference? visibilityModule;
+    // The tab coming back from the background (OnTabVisible).
+    private IDisposable? _tabReturn;
     // Document-level DEADMAN input listener (wwwroot/js/deadman.js).
     // Lives in the layout so working the Wind or Instruments page counts
     // as being at the helm, not only taps on the chart.
@@ -790,12 +789,6 @@
     // gesture, which Safari requires); routing it through Blazor
     // dispatch would break that gesture chain.
 
-    /// <summary>Fires every time the tab becomes visible, wired from
-    /// wwwroot/js/visibility.js. We use it to re-probe
-    /// /skServer/loginStatus immediately so the helm who fixed the
-    /// underlying auth problem in the SK admin tab sees the chip
-    /// clear on return - the 5-min poll alone makes the chip feel
-    /// stuck. Fire-and-forget: the probe handles its own errors.</summary>
     /// <summary>Upcall from deadman.js on any pointer or key input.</summary>
     [JSInvokable]
     public void OnDeadmanTouch() => Deadman.Touch();
@@ -813,12 +806,15 @@
         catch (ObjectDisposedException) { }
     }
 
-    [JSInvokable]
-    public void OnTabVisible()
+    /// <summary>The tab came back from the background (or an iOS sleep).</summary>
+    private void OnTabVisible()
     {
-        // Back from the background (or an iOS sleep): no instrument
-        // reading from before counts as live until fresh data arrives.
+        // No instrument reading from before counts as live until fresh
+        // data arrives.
         SignalkClient.OnResumed();
+        // Back from logging in on the server's admin tab, the helm sees the
+        // not-logged-in chip clear now, not at the 5-min poll. The probe
+        // handles its own errors.
         _ = LoginPoller.RefreshAsync();
     }
 
@@ -1153,7 +1149,7 @@
                 // palette. Both writes go through the helper's whitelist so
                 // a corrupt Settings store can't smuggle a class injection.
                 // One DotNetObjectReference serves the colour-scheme,
-                // fullscreen-state, tab-visible and deadman-touch callbacks.
+                // fullscreen-state and deadman-touch callbacks.
                 fsSelfRef = DotNetObjectReference.Create(this);
                 try
                 {
@@ -1180,24 +1176,7 @@
                     catch (JSException ex) { WarnWiringFailed("System colour scheme", ex); }
                 }
 
-                // Hook tab-visibilitychange so the not-logged-in chip
-                // re-probes the server the moment the helm returns from
-                // signing in via the SK admin tab.
-                // Best-effort: a missing module file or a JSDisconnected at
-                // boot leaves us on the 5-min poll fallback rather than
-                // failing the whole layout init.
-                try
-                {
-                    visibilityModule = await JS.ImportModuleAsync("./js/visibility.js");
-                    await visibilityModule.InvokeVoidAsync(
-                        "attachVisibilityListener", fsSelfRef, nameof(OnTabVisible));
-                }
-                catch (JSDisconnectedException) { }
-                catch (JSException ex) { WarnWiringFailed("Tab-visibility login re-probe", ex); }
-                catch (Exception ex)
-                {
-                    Logger.LogHandledError("[auth] visibility hook failed", ex);
-                }
+                _tabReturn = PageVisibility.WatchReturn(OnTabVisible);
 
                 // Pure-JS listener coalesced to one upcall per ~5 s rather
                 // than Razor @onpointerdown / @onkeydown handlers, which
@@ -1514,12 +1493,7 @@
         await audioModule.DisposeQuietlyAsync();
         await fsModule.InvokeVoidQuietAsync("unsubscribe");
         await fsModule.DisposeQuietlyAsync();
-        // The document listener inside visibilityModule survives module
-        // disposal (it is attached to `document`); disposing releases the
-        // .NET-side proxy so the GC can collect this layout. The _attached
-        // guard in visibility.js keeps a re-import from double-firing
-        // OnTabVisible.
-        await visibilityModule.DisposeQuietlyAsync();
+        _tabReturn?.Dispose();
         // Detach before fsSelfRef is disposed so a queued coalesced upcall
         // doesn't hit a released proxy.
         await deadmanModule.InvokeVoidQuietAsync("detachDeadman");

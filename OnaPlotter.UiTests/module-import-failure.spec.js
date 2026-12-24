@@ -2,11 +2,11 @@
 // worker never cached, a dropped request on flaky wifi).
 //
 // The C# side catches every such failure, by what the feature is worth:
-//  - optional wiring (alarmBannerLayout.js, the phone toast offset, and
-//    visibility.js, the login re-probe on tab return): a console warning,
-//    the feature stays off;
-//  - a module a page depends on (gl/glVisibility.js, which pauses chart
-//    work while hidden; the Map page's hudLayout.js, which measures the HUD;
+//  - optional wiring (alarmBannerLayout.js, the phone toast offset): a
+//    console warning, the feature stays off;
+//  - a module a page depends on (gl/glVisibility.js, which ages the
+//    instruments on a return and pauses chart work while hidden; the Map
+//    page's hudLayout.js, which measures the HUD;
 //    tabHolds.js, by which a tab learns what is open in another): an error,
 //    which errorRelayBoot.js sends to the SignalK server log;
 //  - the chart's own module (gl/glInterop.js): the same, and the map area
@@ -71,21 +71,18 @@ async function expectRelayed(page, relayed, message, open) {
 
 test('a handled module import failure leaves the error UI hidden', async ({ page }) => {
     await abortModule(page, 'gl/glVisibility.js');
-    await abortModule(page, 'visibility.js');
     await abortModule(page, 'alarmBannerLayout.js');
     const deadman = moduleLoaded(page, 'deadman.js');
     const wakeLock = moduleLoaded(page, 'platform/wakeLock.js');
     // The layout imports alarmBannerLayout.js last, after the deadman
     // and wake-lock wiring; its catch logging is the end of the chain.
     const bannerWiringFailed = logged(page, 'Alarm banner layout unavailable');
-    const loginProbeFailed = logged(page, 'Tab-visibility login re-probe unavailable');
     const visibilityFailed = logged(page, 'the page visibility listener failed to start');
 
     await page.goto('map');
     await Promise.all([deadman, wakeLock, visibilityFailed]);
     // Benign wiring stays out of the server log: a warning, not an error.
     expect((await bannerWiringFailed).type()).toBe('warning');
-    expect((await loginProbeFailed).type()).toBe('warning');
     await waitForMapReady(page);
 
     await expect(page.locator('#blazor-error-ui')).toBeHidden();

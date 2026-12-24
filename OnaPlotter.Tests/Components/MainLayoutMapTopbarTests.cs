@@ -9,6 +9,7 @@ using Microsoft.JSInterop;
 using OnaPlotter.Components.Layout;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine.Layers;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -21,6 +22,7 @@ using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Signalk;
 using OnaPlotter.Services.State;
 using OnaPlotter.Tests.Engine;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -31,13 +33,19 @@ namespace OnaPlotter.Tests.Components;
 /// pushes nothing, and the topbar zoom and search act on
 /// <see cref="IMapSurfacesHolder.Current"/> and send nothing to a map
 /// that is not published. Also that "Next WP" on a banner of the server
-/// comes and goes with the leg.
+/// comes and goes with the leg, and that a return from the background
+/// (never the state the page boots in) ages the instruments.
 /// </summary>
 public class MainLayoutMapTopbarTests
 {
     private sealed class NoAuthApi : IAuthApi
     {
-        public Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default) => Task.FromResult<LoginStatus?>(null);
+        public int StatusProbes { get; private set; }
+        public Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default)
+        {
+            StatusProbes++;
+            return Task.FromResult<LoginStatus?>(null);
+        }
         public Task<LoginResult?> LoginAsync(string username, string password, CancellationToken ct = default)
             => Task.FromResult<LoginResult?>(null);
         public Task LogoutAsync(CancellationToken ct = default) => Task.CompletedTask;
@@ -75,6 +83,9 @@ public class MainLayoutMapTopbarTests
         public required SignalkClient Signalk { get; init; }
         public required ServerNotificationStore Notifications { get; init; }
         public required FakeCourseApi Course { get; init; }
+        public required FakePageVisibility Page { get; init; }
+        /// <summary>How often the server was asked who is logged in.</summary>
+        public required NoAuthApi Auth { get; init; }
 
         public IEnumerable<string> MapCalls(string function)
             => Map.Calls.Where(c => c.Function == function).Select(c => c.Function);
@@ -85,7 +96,7 @@ public class MainLayoutMapTopbarTests
     }
 
     private static async Task<Rig> MakeAsync(bool withMap, string theme = "dark", bool osDark = false,
-        bool observeThrows = false)
+        bool observeThrows = false, bool hidden = false)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -113,6 +124,8 @@ public class MainLayoutMapTopbarTests
         // As in the app, where the alarms hear of a notification first.
         notifications.OnPathChanged += _ => alarms.Evaluate(signalk.Data, []);
         var holder = new MapSurfacesHolder();
+        var auth = new NoAuthApi();
+        var page = new FakePageVisibility { Initially = hidden };
         var map = new ChartCallRecorder();
 
         ctx.Services.AddSingleton(signalk);
@@ -123,12 +136,13 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton(new UpdateChecker(new HttpClient(), time));
         ctx.Services.AddSingleton(new AppUpdateService(ctx.JSInterop.JSRuntime, NullLogger<AppUpdateService>.Instance));
         ctx.Services.AddSingleton(new StaleDataMonitor(signalk, time));
-        ctx.Services.AddSingleton(new LoginStatusPoller(new NoAuthApi(), time, NullLogger<LoginStatusPoller>.Instance));
+        ctx.Services.AddSingleton(new LoginStatusPoller(auth, time, NullLogger<LoginStatusPoller>.Instance));
         ctx.Services.AddSingleton<ISignalKBaseUrl>(baseUrl);
         ctx.Services.AddSingleton<ILogger<MainLayout>>(NullLogger<MainLayout>.Instance);
         ctx.Services.AddSingleton(new DeadmanTracker(time));
         ctx.Services.AddSingleton(new MapChromeState());
         ctx.Services.AddSingleton<IMapSurfacesHolder>(holder);
+        ctx.Services.AddSingleton<IPageVisibility>(page);
 
         var nav = ctx.Services.GetRequiredService<NavigationManager>();
         nav.NavigateTo("map");
@@ -146,7 +160,7 @@ public class MainLayoutMapTopbarTests
         {
             Ctx = ctx, Settings = settings, Cut = cut,
             Map = map, Theme = themeModule,
-            Signalk = signalk, Notifications = notifications, Course = course,
+            Signalk = signalk, Notifications = notifications, Course = course, Page = page, Auth = auth,
         };
     }
 
@@ -219,6 +233,35 @@ public class MainLayoutMapTopbarTests
 
         await Assert.That(rig.Cut.FindAll(".alarm-body")).Count().IsEqualTo(1);
         await Assert.That(rig.Cut.FindAll("button.alarm-action").Select(b => b.TextContent.Trim())).DoesNotContain("Next WP");
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Only_A_Return_From_The_Background_Ages_The_Instruments_And_Asks_For_The_Login(bool bootsHidden)
+    {
+        await using var rig = await MakeAsync(withMap: false, hidden: bootsHidden);
+        var data = rig.Signalk.Data;
+        data.Apply(SkPaths.Environment.Wind.SpeedTrue, 4.2);
+        int probes = rig.Auth.StatusProbes;
+        await Assert.That(data.WindSpeedTrue).IsNotNull();
+
+        // Showing, or hidden, all along.
+        rig.Page.OnHidden!(bootsHidden);
+        await Assert.That(data.WindSpeedTrue).IsNotNull();
+        rig.Page.OnHidden(true);
+        await Assert.That(data.WindSpeedTrue).IsNotNull();
+        await Assert.That(rig.Auth.StatusProbes).IsEqualTo(probes);
+
+        rig.Page.OnHidden(false);
+        await Assert.That(data.WindSpeedTrue).IsNull();
+        await Assert.That(rig.Auth.StatusProbes).IsEqualTo(probes + 1);
+
+        // Told again that it shows: no second return.
+        data.Apply(SkPaths.Environment.Wind.SpeedTrue, 4.3);
+        rig.Page.OnHidden(false);
+        await Assert.That(data.WindSpeedTrue).IsNotNull();
+        await Assert.That(rig.Auth.StatusProbes).IsEqualTo(probes + 1);
     }
 
     [Test]
