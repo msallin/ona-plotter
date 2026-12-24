@@ -31,7 +31,7 @@ namespace OnaPlotter.Services.Alarms;
 public sealed class WindShiftAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.WindShift;
-    public string Title => "WIND SHIFT";
+    private const string Title = "WIND SHIFT";
     public int Priority => 300;    // below collision / grounding
     public bool AutoClear => false;
 

@@ -28,7 +28,7 @@ public sealed class DepthLostAlarmRule : IAlarmRule
     }
 
     public AlarmRuleId Id => AlarmRuleId.DepthLost;
-    public string Title => "DEPTH LOST";
+    private const string Title = "DEPTH LOST";
     public int Priority => 110;
     public bool AutoClear => true;
 

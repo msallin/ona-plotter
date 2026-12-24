@@ -38,7 +38,7 @@ public sealed class CollisionAlertsAlarmRule : IAlarmRule
 
     /// <summary>"CPA", like the local rule: to the helm it is the same
     /// alarm.</summary>
-    public string Title => "CPA";
+    private const string Title = "CPA";
 
     /// <summary>Collision band, like <see cref="CpaAlarmRule"/>.</summary>
     public int Priority => 200;

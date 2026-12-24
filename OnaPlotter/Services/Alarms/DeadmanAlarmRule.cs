@@ -26,7 +26,7 @@ public sealed class DeadmanAlarmRule : IAlarmRule
 
     public AlarmRuleId Id => AlarmRuleId.Deadman;
 
-    public string Title => "DEADMAN";
+    private const string Title = "DEADMAN";
     public int Priority => 150;
     public bool AutoClear => true;
 

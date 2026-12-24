@@ -27,7 +27,7 @@ namespace OnaPlotter.Services.Alarms;
 public sealed class AnchorDragAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.AnchorDrag;
-    public string Title => "ANCHOR DRAG";
+    private const string Title = "ANCHOR DRAG";
 
     /// <summary>Highest priority after grounding / shallow / tide - a
     /// dragging anchor at night is the same severity class as running

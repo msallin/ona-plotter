@@ -134,6 +134,7 @@ public class InstrumentLostAlarmsTests
         var alarm = rule.Check(Ctx(nav, clock));
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.RuleId).IsEqualTo(AlarmRuleId.DepthLost);
+        await Assert.That(alarm.Title).IsEqualTo("DEPTH LOST");
         await Assert.That(alarm.Severity).IsEqualTo(AlarmSeverity.Warn);
 
         // And clears on the next reading.

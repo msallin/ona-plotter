@@ -28,10 +28,7 @@ public class AlarmEvaluationDriverTests
         {
             _inner.Evaluate(data, () => { ProviderCalls++; return vessels(); });
         }
-        public void Evaluate(NavigationData data, IReadOnlyCollection<AisVessel> vessels)
-            => _inner.Evaluate(data, vessels);
 
-        public AlarmInfo? ActiveAlarm => _inner.ActiveAlarm;
         public IReadOnlyList<AlarmInfo> ActiveAlarms => _inner.ActiveAlarms;
         public IReadOnlyList<AlarmInfo> AllActiveAlarms => _inner.AllActiveAlarms;
         public IReadOnlyList<(AlarmInfo Info, IAlarmRule Rule)> AllActiveEntries => _inner.AllActiveEntries;
@@ -40,14 +37,12 @@ public class AlarmEvaluationDriverTests
         public int SnoozeVersion => _inner.SnoozeVersion;
         public DateTime? SnoozedUntil(string targetKey) => _inner.SnoozedUntil(targetKey);
         public bool IsSnoozed(string targetKey) => _inner.IsSnoozed(targetKey);
-        public IReadOnlyList<AlarmRearmInfo> RearmStatuses(DateTime now) => _inner.RearmStatuses(now);
+        public bool IsWaitingToRearm(AlarmRuleId id) => _inner.IsWaitingToRearm(id);
         public IReadOnlyList<DismissedAlarm> DismissedHistory => _inner.DismissedHistory;
         public event Action<AlarmInfo?>? OnAlarmChanged { add => _inner.OnAlarmChanged += value; remove => _inner.OnAlarmChanged -= value; }
         public event Action? OnAlarmsChanged { add => _inner.OnAlarmsChanged += value; remove => _inner.OnAlarmsChanged -= value; }
-        public Task DismissAsync() => _inner.DismissAsync();
         public Task DismissAsync(AlarmInfo alarm) => _inner.DismissAsync(alarm);
         public void Clear(AlarmInfo alarm) => _inner.Clear(alarm);
-        public Task SnoozeActiveAsync() => _inner.SnoozeActiveAsync();
         public Task SnoozeAsync(AlarmInfo alarm) => _inner.SnoozeAsync(alarm);
         public Task MuteAsync(AlarmInfo alarm) => _inner.MuteAsync(alarm);
         public Task UnsnoozeAsync(string targetKey) => _inner.UnsnoozeAsync(targetKey);

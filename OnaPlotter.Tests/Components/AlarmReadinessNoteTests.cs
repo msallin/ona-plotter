@@ -32,7 +32,7 @@ public class AlarmReadinessNoteTests
         using var ctx = new BunitContext();
         var (client, rule) = AddServices(ctx);
         client.Data.Apply("environment.depth.belowKeel", 1.2);
-        rule.OnDismissed(new AlarmInfo(rule.Id, rule.Title, "", AlarmSeverity.Danger), TestClock.FixedUtcNow);
+        rule.OnDismissed(new AlarmInfo(rule.Id, "SHALLOW", "", AlarmSeverity.Danger), TestClock.FixedUtcNow);
 
         var cut = ctx.Render<AlarmReadinessNote>(p => p.Add(n => n.Rule, AlarmRuleId.Shallow));
         await Assert.That(cut.Find(".alarm-readiness-blocked").TextContent).StartsWith("Dismissed:");

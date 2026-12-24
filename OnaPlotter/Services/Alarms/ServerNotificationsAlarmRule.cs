@@ -50,7 +50,6 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// a magic placeholder ("_SERVER_NOTIFICATIONS_") which a future
     /// debugger seeing it on the banner would chase across the codebase
     /// before noticing the doc.</summary>
-    public string Title => string.Empty;
 
     /// <summary>Rule-level id. Individual alarms carry the id of the
     /// local rule they correspond to (see <see cref="DeriveRuleId"/>), so
