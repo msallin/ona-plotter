@@ -9,7 +9,7 @@
 //       uint32 range = 3;            // metres to last pixel
 //       optional uint64 time = 4;    // millis since epoch
 //       bytes data = 5;              // one byte per pixel, legend-indexed
-//       optional double lat = 6;     // radar position at generation
+//       optional double lat = 6;     // the server's own fix, unused by the app
 //       optional double lon = 7;
 //     }
 //     repeated Spoke spokes = 2;

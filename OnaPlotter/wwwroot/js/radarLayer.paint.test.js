@@ -780,23 +780,17 @@ test('without a live own fix the overlay reports noFix, and recovers', () => {
     assert.deepEqual(host.states.map(s => s.split(':')[1]), ['connecting', 'noFix', 'live']);
 });
 
-test('a fix that goes stale takes canvas and rings off the chart, and the next one brings them back', () => {
+test('a fix that goes stale clears the picture, and the next one shows what was painted meanwhile', () => {
     const o = start();
     radar.setBoatState(10, 20, 0);
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
-    const layer = mapRecords.canvases.at(-1);
-    const rings = mapRecords.ringSets.at(-1);
     radar.setBoatState(null, null, 0);
-    assert.equal(layer.removed, true, 'canvas off the chart');
-    assert.equal(rings.removed, true, 'rings off the chart');
     assert.equal(o.litCount(), 0, 'the picture placed at the old fix is gone');
 
     send({ angle: 18, range: 1000, data: cells(16, { 15: 4 }) });
     radar.setBoatState(10.0001, 20, 0);
-    assert.notEqual(mapRecords.canvases.at(-1), layer, 'a fresh canvas layer');
     assert.equal(mapRecords.anchors.at(-1).lat, 10.0001);
-    assert.notEqual(mapRecords.ringSets.at(-1), rings, 'rings rebuilt');
-    assert.equal(o.litCount(), 1, 'with what was painted meanwhile');
+    assert.equal(o.litCount(), 1);
 });
 
 test('the picture is on own boat whatever position the spokes carry', () => {

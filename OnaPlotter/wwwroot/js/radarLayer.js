@@ -74,10 +74,11 @@ let boatState = { lat: null, lon: null, headingRad: null };
 
 // Range-ring overlay config. Helm-toggleable: when enabled, every
 // active radar overlay paints `count` concentric circles centred on
-// own boat at evenly-spaced fractions of the radar's current range (1/N, 2/N, ..., N/N). Default-on, default
-// 4 rings; the C# side pushes the helm-set values via
-// setRangeRingsConfig at init + on settings change. When disabled the
-// per-overlay rings are torn down on the next refresh.
+// own boat at evenly-spaced fractions of the radar's current range
+// (1/N, 2/N, ..., N/N). Default-on, default 4 rings; the C# side pushes
+// the helm-set values via setRangeRingsConfig at init + on settings
+// change. When disabled the per-overlay rings are torn down on the next
+// refresh.
 let ringsEnabled = true;
 let ringsCount = 4;
 
