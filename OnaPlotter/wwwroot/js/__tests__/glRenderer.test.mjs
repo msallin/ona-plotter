@@ -392,7 +392,7 @@ test('restore rebuilds the programs and tells C#, and the loop works again', () 
 test('a restore reads the limits again and builds on them', () => {
     const r = rig();
     r.renderer.mount('map');
-    assert.equal(r.renderer.createTexture(1, 8192, 1, R8, NEAREST), true);
+    assert.equal(r.renderer.createTexture(1, 8192, 1, R8), true);
     r.canvas.fire('webglcontextlost');
     const limits = new Map([[r.gl.DEPTH_BITS, 16], [r.gl.MAX_TEXTURE_SIZE, 2048], [r.gl.MAX_ARRAY_TEXTURE_LAYERS, 3]]);
     r.gl.getParameter = (p) => limits.get(p);
@@ -403,8 +403,8 @@ test('a restore reads the limits again and builds on them', () => {
     assert.equal(r.renderer.maxTextureSize(), 2048);
     assert.equal(r.renderer.maxAtlasSize(), 2048);
     assert.equal(r.renderer.depthBits, 16);
-    assert.equal(r.renderer.createTexture(1, 8192, 1, R8, NEAREST), false);
-    assert.equal(r.renderer.createTexture(1, 2048, 1, R8, NEAREST), true);
+    assert.equal(r.renderer.createTexture(1, 8192, 1, R8), false);
+    assert.equal(r.renderer.createTexture(1, 2048, 1, R8), true);
     r.renderer.pool.add(9, { width: 256, height: 256 });
     assert.equal(r.renderer.pool.allocatedBytes, 256 * 256 * 4 * 3);
 });
@@ -751,15 +751,14 @@ test('unmount takes everything down, leaves the page\'s element as it was and ha
 });
 
 const R8 = 1;
-const NEAREST = 0;
 
 test('created textures: the GPU\'s limit, not the atlas cap; made, filled and freed', () => {
     const r = rig({ gl: { maxTextureSize: 8192 } });
     r.renderer.mount('map');
 
     assert.equal(r.renderer.maxTextureSize(), 8192);
-    assert.equal(r.renderer.createTexture(5, 1024, 8192, R8, NEAREST), true);
-    assert.equal(r.renderer.createTexture(6, 8193, 4, R8, NEAREST), false);
+    assert.equal(r.renderer.createTexture(5, 1024, 8192, R8), true);
+    assert.equal(r.renderer.createTexture(6, 8193, 4, R8), false);
     r.renderer.updateTextureRows(5, 10, 2, memoryView(new Uint8Array(2048)));
     assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 1);
 
@@ -770,26 +769,26 @@ test('created textures: the GPU\'s limit, not the atlas cap; made, filled and fr
 test('a lost context forgets the created textures (their owners make them again) and makes none until restored', async () => {
     const r = rig();
     r.renderer.mount('map');
-    r.renderer.createTexture(5, 16, 16, R8, NEAREST);
+    r.renderer.createTexture(5, 16, 16, R8);
     const deletes = r.gl.calls.filter((c) => c[0] === 'deleteTexture').length;
 
     r.canvas.fire('webglcontextlost');
 
     assert.equal(r.renderer.textures.size, 0);
     assert.equal(r.gl.calls.filter((c) => c[0] === 'deleteTexture').length, deletes, 'not deleted: gone with the context');
-    assert.equal(r.renderer.createTexture(5, 16, 16, R8, NEAREST), false);
+    assert.equal(r.renderer.createTexture(5, 16, 16, R8), false);
     r.renderer.updateTextureRows(5, 0, 1, memoryView(new Uint8Array(16)));
     r.renderer.freeTexture(5);
     assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 0);
 
     r.canvas.fire('webglcontextrestored');
-    assert.equal(r.renderer.createTexture(5, 16, 16, R8, NEAREST), true);
+    assert.equal(r.renderer.createTexture(5, 16, 16, R8), true);
 });
 
 test('unmount deletes the created textures it holds', () => {
     const r = rig();
     r.renderer.mount('map');
-    r.renderer.createTexture(5, 16, 16, R8, NEAREST);
+    r.renderer.createTexture(5, 16, 16, R8);
     const texture = r.renderer.textures.get(5).texture;
 
     r.renderer.unmount();

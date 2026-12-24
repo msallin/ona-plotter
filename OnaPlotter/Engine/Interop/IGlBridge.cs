@@ -132,14 +132,14 @@ public interface IGlBridge
     /// Makes texture <paramref name="texture"/> (an id the engine chose,
     /// <see cref="Render.GpuTexture.Id"/>; one it holds already is replaced),
     /// <paramref name="width"/> x <paramref name="height"/> texels of
-    /// <paramref name="format"/>, every byte 0, sampled with
-    /// <paramref name="filter"/> and clamped at the edges. False, with
+    /// <paramref name="format"/>, every byte 0, sampled at
+    /// the nearest texel and clamped at the edges. False, with
     /// nothing made, while the context is lost or for a side outside 1 ..
     /// <see cref="MaxTextureSize"/>. A lost context takes every texture with
     /// it; its owner makes it again after the restore
     /// (<see cref="Render.GpuTexture"/>).
     /// </summary>
-    bool CreateTexture(int texture, int width, int height, Render.TextureFormat format, Render.TextureFilter filter);
+    bool CreateTexture(int texture, int width, int height, Render.TextureFormat format);
 
     /// <summary>Replaces rows <paramref name="firstRow"/> ..
     /// <paramref name="firstRow"/> + <paramref name="rowCount"/> - 1 of a

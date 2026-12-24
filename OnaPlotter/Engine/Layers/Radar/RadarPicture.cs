@@ -397,13 +397,12 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         for (int k = 0; k < _split.Parts; k++)
         {
             _parts[k] = new GpuTexture(_host.Bridge, _host.Health, Image.CellsPerSpoke, _split.RowsIn(k),
-                TextureFormat.R8, TextureFilter.Nearest);
+                TextureFormat.R8);
             _partIds[k] = _parts[k].Id;
         }
-        _lutTexture = new GpuTexture(_host.Bridge, _host.Health, RadarPalette.Size, 1, TextureFormat.Rgba8,
-            TextureFilter.Nearest);
+        _lutTexture = new GpuTexture(_host.Bridge, _host.Health, RadarPalette.Size, 1, TextureFormat.Rgba8);
         _originsTexture = new GpuTexture(_host.Bridge, _host.Health, RadarSpokeOrigins.TextureWidth,
-            Image.Origins.TextureHeight, TextureFormat.Rgba8, TextureFilter.Nearest);
+            Image.Origins.TextureHeight, TextureFormat.Rgba8);
         _uploadWhole = true;
         return true;
     }

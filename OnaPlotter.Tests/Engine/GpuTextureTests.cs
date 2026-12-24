@@ -23,25 +23,23 @@ public class GpuTextureTests
         var (bridge, health) = Make();
         bridge.MaxTextureSizePx = 4096;
 
-        await Assert.That(() => new GpuTexture(bridge, health, 4097, 16, TextureFormat.R8, TextureFilter.Nearest))
+        await Assert.That(() => new GpuTexture(bridge, health, 4097, 16, TextureFormat.R8))
             .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new GpuTexture(bridge, health, 16, 8192, TextureFormat.R8, TextureFilter.Nearest))
+        await Assert.That(() => new GpuTexture(bridge, health, 16, 8192, TextureFormat.R8))
             .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new GpuTexture(bridge, health, 0, 16, TextureFormat.R8, TextureFilter.Nearest))
+        await Assert.That(() => new GpuTexture(bridge, health, 0, 16, TextureFormat.R8))
             .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new GpuTexture(bridge, health, 16, 16, (TextureFormat)7, TextureFilter.Nearest))
+        await Assert.That(() => new GpuTexture(bridge, health, 16, 16, (TextureFormat)7))
             .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new GpuTexture(bridge, health, 16, 16, TextureFormat.R8, (TextureFilter)7))
-            .Throws<ArgumentOutOfRangeException>();
-        using var largest = new GpuTexture(bridge, health, 4096, 4096, TextureFormat.R8, TextureFilter.Nearest);
+        using var largest = new GpuTexture(bridge, health, 4096, 4096, TextureFormat.R8);
         await Assert.That(largest.EnsureCreated()).IsTrue();
     }
 
     [Test]
-    public async Task It_Is_Made_Once_Clear_With_Its_Format_And_Filter()
+    public async Task It_Is_Made_Once_Clear_With_Its_Format()
     {
         var (bridge, health) = Make();
-        using var texture = new GpuTexture(bridge, health, 8, 4, TextureFormat.Rgba8, TextureFilter.Linear);
+        using var texture = new GpuTexture(bridge, health, 8, 4, TextureFormat.Rgba8);
 
         await Assert.That(texture.IsResident).IsFalse();
         await Assert.That(bridge.CreatedTextures).IsEmpty();
@@ -49,8 +47,8 @@ public class GpuTextureTests
         await Assert.That(texture.EnsureCreated()).IsFalse();
 
         var made = bridge.CreatedTextures[texture.Id];
-        await Assert.That((made.Width, made.Height, made.Format, made.Filter))
-            .IsEqualTo((8, 4, TextureFormat.Rgba8, TextureFilter.Linear));
+        await Assert.That((made.Width, made.Height, made.Format))
+            .IsEqualTo((8, 4, TextureFormat.Rgba8));
         await Assert.That(made.Bytes.All(b => b == 0)).IsTrue();
         await Assert.That(bridge.TexturesMade).IsEqualTo(1);
         await Assert.That(texture.RowBytes).IsEqualTo(32);
@@ -61,8 +59,8 @@ public class GpuTextureTests
     public async Task Ids_Are_Never_Shared()
     {
         var (bridge, health) = Make();
-        using var a = new GpuTexture(bridge, health, 1, 1, TextureFormat.R8, TextureFilter.Nearest);
-        using var b = new GpuTexture(bridge, health, 1, 1, TextureFormat.R8, TextureFilter.Nearest);
+        using var a = new GpuTexture(bridge, health, 1, 1, TextureFormat.R8);
+        using var b = new GpuTexture(bridge, health, 1, 1, TextureFormat.R8);
         await Assert.That(a.Id).IsNotEqualTo(b.Id);
         await Assert.That(a.Id).IsGreaterThanOrEqualTo(1);
     }
@@ -73,7 +71,7 @@ public class GpuTextureTests
         var (bridge, health) = Make();
         // glInterop answers 0 for a renderer that is not live.
         bridge.MaxTextureSizePx = 0;
-        await Assert.That(() => new GpuTexture(bridge, health, 16, 16, TextureFormat.R8, TextureFilter.Nearest))
+        await Assert.That(() => new GpuTexture(bridge, health, 16, 16, TextureFormat.R8))
             .Throws<InvalidOperationException>();
     }
 
@@ -81,7 +79,7 @@ public class GpuTextureTests
     public async Task Rows_Cross_As_Given_Only_While_Resident()
     {
         var (bridge, health) = Make();
-        using var texture = new GpuTexture(bridge, health, 3, 4, TextureFormat.R8, TextureFilter.Nearest);
+        using var texture = new GpuTexture(bridge, health, 3, 4, TextureFormat.R8);
         // Not made yet: nothing crosses (the owner uploads everything once made).
         texture.UpdateRows(0, 1, [1, 2, 3]);
         await Assert.That(bridge.CreatedTextures).IsEmpty();
@@ -99,7 +97,7 @@ public class GpuTextureTests
     public async Task Rows_Outside_The_Texture_Or_Of_The_Wrong_Length_Throw()
     {
         var (bridge, health) = Make();
-        using var texture = new GpuTexture(bridge, health, 2, 4, TextureFormat.Rgba8, TextureFilter.Nearest);
+        using var texture = new GpuTexture(bridge, health, 2, 4, TextureFormat.Rgba8);
         texture.EnsureCreated();
 
         await Assert.That(() => texture.UpdateRows(3, 2, new byte[16])).Throws<ArgumentOutOfRangeException>();
@@ -119,7 +117,7 @@ public class GpuTextureTests
         var echo = new byte[32];
         Array.Fill(echo, (byte)200);
         await Assert.That(image.PaintSpoke(16, null, echo, 0, false, 0)).IsTrue();
-        using var texture = new GpuTexture(bridge, health, image.CellsPerSpoke, image.Spokes, TextureFormat.R8, TextureFilter.Nearest);
+        using var texture = new GpuTexture(bridge, health, image.CellsPerSpoke, image.Spokes, TextureFormat.R8);
         texture.EnsureCreated();
 
         while (image.TryTakeDirtyRun(out int first, out int count)) texture.UpdateRows(first, count, image.RowRun(first, count));
@@ -133,7 +131,7 @@ public class GpuTextureTests
     public async Task A_Lost_Context_Takes_It_And_The_Next_EnsureCreated_Makes_It_Again()
     {
         var (bridge, health) = Make();
-        using var texture = new GpuTexture(bridge, health, 2, 2, TextureFormat.R8, TextureFilter.Nearest);
+        using var texture = new GpuTexture(bridge, health, 2, 2, TextureFormat.R8);
         texture.EnsureCreated();
         int id = texture.Id;
 
@@ -155,7 +153,7 @@ public class GpuTextureTests
     public async Task Dispose_Frees_What_The_Gpu_Holds_Once_And_Stops_Following_The_Context()
     {
         var (bridge, health) = Make();
-        var texture = new GpuTexture(bridge, health, 2, 2, TextureFormat.R8, TextureFilter.Nearest);
+        var texture = new GpuTexture(bridge, health, 2, 2, TextureFormat.R8);
         texture.EnsureCreated();
 
         texture.Dispose();
@@ -167,7 +165,7 @@ public class GpuTextureTests
         await Assert.That(() => texture.EnsureCreated()).Throws<ObjectDisposedException>();
 
         // One gone with the context is not freed: the renderer holds none.
-        var lost = new GpuTexture(bridge, health, 2, 2, TextureFormat.R8, TextureFilter.Nearest);
+        var lost = new GpuTexture(bridge, health, 2, 2, TextureFormat.R8);
         lost.EnsureCreated();
         health.RaiseContextLost();
         lost.Dispose();
@@ -198,7 +196,7 @@ public class GpuTextureTests
             new RecordingLogger<GpuTextureTests>(), 0, 20, gridPhaseMs: 0);
         host.Mount("map");
         byte[] data = [1, 2, 3, 4, 5, 6];
-        using var texture = new GpuTexture(host.Bridge, host.Health, 3, 2, TextureFormat.R8, TextureFilter.Nearest);
+        using var texture = new GpuTexture(host.Bridge, host.Health, 3, 2, TextureFormat.R8);
         var owner = new Owner(texture, data);
         host.AddStage(FramePhase.Layers, owner);
         bridge.Frame();

@@ -159,7 +159,7 @@ test('glInterop: a call for a handle that is not live does nothing and answers i
     assert.equal(interop.resolveColor(99, '#fff'), 0);
     assert.equal(interop.maxAtlasSize(99), 0);
     assert.equal(interop.maxTextureSize(99), 0);
-    assert.equal(interop.createTexture(99, 1, 4, 4, 0, 0), false);
+    assert.equal(interop.createTexture(99, 1, 4, 4, 0), false);
     assert.equal(interop.isLightTheme(99), false);
     assert.equal(interop.loseContext(99), false);
     assert.equal(interop.restoreContext(99), false);

@@ -114,8 +114,8 @@ export function drawLabels(id, dpr, family, looks, texts, placements, count, wid
 }
 
 export function maxTextureSize(id) { return live(id)?.maxTextureSize() ?? 0; }
-export function createTexture(id, texture, width, height, format, filter) {
-    return live(id)?.createTexture(texture, width, height, format, filter) ?? false;
+export function createTexture(id, texture, width, height, format) {
+    return live(id)?.createTexture(texture, width, height, format) ?? false;
 }
 export function updateTextureRows(id, texture, firstRow, rowCount, view) {
     live(id)?.updateTextureRows(texture, firstRow, rowCount, view);
