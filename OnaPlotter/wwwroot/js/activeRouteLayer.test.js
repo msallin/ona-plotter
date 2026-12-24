@@ -15,7 +15,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 // Fresh Leaflet stub + module per test (module-scope state lives in the
-// layer). Markers (circle markers and the pulse marker) record their
+// layer). Markers (circle markers and the next-WP marker) record their
 // options, tooltip content, handlers and setStyle calls; polylines record
 // their options and setStyle calls. The layer group remembers what was
 // added to it so eachLayer walks the drawn route. deps overrides the
@@ -100,7 +100,7 @@ async function freshLayer(deps = {}) {
 
 const COORDS = [[54.0, 11.0], [54.1, 11.1], [54.2, 11.2]];
 
-// Tooltip owners (hit discs, then the pulse marker) in creation order:
+// Tooltip owners (hit discs, then the next-WP marker) in creation order:
 // waypoint order with the next waypoint last. The visible dots carry none.
 function withTooltip(markers) {
     return markers.filter(m => m.tooltip != null);
@@ -146,7 +146,7 @@ describe('setActiveRouteWaypointLabels', () => {
             '3<span class="route-wx-label"> · 15:40 · 18 kn g25</span>',
             'WP 2<span class="route-wx-label"> · 14 kn g20</span>',
         ]);
-        // The next waypoint's full forecast is its pulse marker's hover title.
+        // The next waypoint's full forecast is its marker's hover title.
         assert.equal(markers[markers.length - 1].attrs.title, '14:20 · 14 kn g20 · 1.2 m');
     });
 
@@ -156,7 +156,7 @@ describe('setActiveRouteWaypointLabels', () => {
         mod.setActiveRoute(COORDS, 1, '', '', 1.0);
         mod.setActiveRoute(COORDS, 2, '', '', 1.0);
 
-        // The redraw: dots for WP 1 and 2 (full), the pulse marker on WP 3 (short).
+        // The redraw: dots for WP 1 and 2 (full), the next-WP marker on WP 3 (short).
         assert.deepEqual(tooltips(markers).slice(-3), [
             '1', '2<span class="route-wx-label"> · f2</span>', 'WP 3<span class="route-wx-label"> · s3</span>',
         ]);
@@ -534,7 +534,7 @@ describe('spec hook kinds', () => {
             ['active-route-leg', 'active-route-leg', 'active-route-hit']);
         assert.deepEqual(hitDiscs(markers).map(d => d.options.onaFeature),
             ['active-route-wp-hit', 'active-route-wp-hit']);
-        // The visible dots and the pulse stay unnamed: no spec selects them.
+        // The visible dots and the next-WP marker stay unnamed: no spec selects them.
         const others = markers.filter(m => m.options.className !== 'route-wp-hit');
         assert.ok(others.length > 0);
         for (const m of others) assert.equal(m.options.onaFeature, undefined);

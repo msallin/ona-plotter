@@ -4989,11 +4989,9 @@ html, body {
        background rules, but the palette-derived colours still
        want red-shifting so a toolbar glance doesn't jar. */
     --map-bearing: #ff9a6b;
-    /* RGB twin of --map-bearing for rgba() consumers (active-WP
-       pulse glow + ring, route-wp tooltip background). Without this
-       override the rgba() calls below stay cyan-shifted while
-       --map-bearing itself flips red, so the pulse draws an orange
-       dot inside a cyan halo on a red-shifted chart. */
+    /* RGB twin of --map-bearing for rgba() consumers (the
+       route-wp tooltip background). Without this override they stay
+       cyan while --map-bearing itself flips red. */
     --map-bearing-rgb: 255, 154, 107;
     --map-current: #ffa07d;
     --map-buddy: #ffb06a;
@@ -7461,7 +7459,7 @@ html:fullscreen .chart-panel {
     align-self: center;
     border-radius: 2px;
 }
-/* Active WP: cyan filled circle matching .active-wp-pulse on the
+/* Active WP: cyan filled circle matching .active-wp-marker on the
    chart (the marker uses --map-bearing so it reads as the same
    "active navigation" family as the bearing line + numbered
    waypoint dots). */
@@ -7469,7 +7467,6 @@ html:fullscreen .chart-panel {
     background: var(--map-bearing);
     border: 2px solid #fff;
     border-radius: 50%;
-    box-shadow: 0 0 0 2px rgba(var(--map-bearing-rgb), 0.35);
 }
 /* Anchor: pinned marker + alarm-radius circle ghost. Reads --map-anchor-ok
    so the swatch tracks whatever colour the actual circle on the map is
@@ -10827,7 +10824,7 @@ div.rotation-fallback-chip { cursor: default; }
 /* ===== Active Route Navigation ===== */
 
 /* Next waypoint marker. The wrapper drops Leaflet's default
-   divIcon background and border; colour lives on .active-wp-pulse
+   divIcon background and border; colour lives on .active-wp-marker
    below. */
 .active-wp-icon { background: none !important; border: none !important; }
 
@@ -10835,7 +10832,7 @@ div.rotation-fallback-chip { cursor: default; }
    the active-route polyline (MapColors.bearing cyan) so the marker, the
    route line, the numbered dots, and the route-WP tooltip all read as
    the same "active navigation" family. */
-.active-wp-pulse {
+.active-wp-marker {
     width: 24px;
     height: 24px;
     border-radius: 50%;

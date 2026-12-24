@@ -1488,7 +1488,7 @@ public class ActiveRouteControllerTests
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp))
             .IsEqualTo(new PressedWaypoint(2, "r1", Reverse: false));
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)?.Index).IsEqualTo(0);
-        // The pulse (next WP) is never offered.
+        // The marked next WP is never offered.
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp)).IsNull();
     }
 
@@ -1531,7 +1531,7 @@ public class ActiveRouteControllerTests
     public async Task Pressed_Waypoint_Excludes_The_Clamped_Next_Waypoint()
     {
         // A server pointIndex past the end (geometry shortened) draws the
-        // pulse on the last WP; the menu must exclude that one too.
+        // marker on the last WP; the menu must exclude that one too.
         var (sync, _, api, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.02, 7.84, pointIndex: 5);
@@ -1577,7 +1577,7 @@ public class ActiveRouteControllerTests
     public async Task Pressed_Waypoint_Excludes_The_Drawn_Next_Waypoint_Even_If_The_Leg_Is_Unknown_Now()
     {
         // Drawn with WP 2 as next; a later state without pointIndex or next
-        // point (same href) must still not offer the drawn pulse.
+        // point (same href) must still not offer the marked waypoint.
         var (sync, _, api, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 48.01, 7.82, pointIndex: 1), new HashSet<string>(), []);

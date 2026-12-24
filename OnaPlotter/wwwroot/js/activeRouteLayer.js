@@ -18,7 +18,7 @@ import { FEATURE, POPUP } from './domHookKinds.js';
 
 const activeWpIcon = L.divIcon({
     className: 'active-wp-icon',
-    html: '<div class="active-wp-pulse"></div>',
+    html: '<div class="active-wp-marker"></div>',
     iconSize: [24, 24],
     iconAnchor: [12, 12]
 });
@@ -197,7 +197,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
     // for the duration of this route - our nextWpMarker (drawn
     // below) covers the same coord with a higher zIndex + a "WP N"
     // tooltip, so two markers would stack visibly.
-    courseLineLayerMod.setCoursePulseSuppressed(true);
+    courseLineLayerMod.setCourseMarkerSuppressed(true);
     const dotNetRef = getDotNetRef();
     const tappable = !!(routeId && dotNetRef);
 
@@ -434,7 +434,7 @@ function removeActiveRouteLayer() {
     // Hand the destination marker back to courseLineLayer so a
     // Navigate-Here destination (without an active route) still
     // gets a visible marker.
-    courseLineLayerMod.setCoursePulseSuppressed(false);
+    courseLineLayerMod.setCourseMarkerSuppressed(false);
 }
 
 // Re-issue the last setActiveRoute call so the freshly-updated
@@ -483,7 +483,7 @@ export function setActiveOverlayHidden(hidden) {
 // together, and the restore puts back each layer's own style (passed
 // legs and dots are drawn dim to begin with). The invisible tap targets
 // (hit line, waypoint discs) are skipped so neither the dim nor the
-// restore paints them in. The pulse marker has no setStyle and is left
+// restore paints them in. The next-WP marker has no setStyle and is left
 // alone. The course line's dim rides on the frame. C# decides the dim;
 // the last call's value is kept with the drawing's other arguments so a
 // redraw from the cache (palette change) comes up the same.

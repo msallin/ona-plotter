@@ -24,11 +24,11 @@ let courseLineBearing = null;
 // activeRouteLayer draws its OWN marker at the same coord with a
 // higher zIndex + the "WP N" tooltip; the two stack visibly (helm-
 // flagged: "one waypoint two symbols"). The active-route layer
-// flips coursePulseSuppressed via setCoursePulseSuppressed below
+// flips courseMarkerSuppressed via setCourseMarkerSuppressed below
 // while it owns a polyline so this layer keeps the marker hidden
 // for the route case and only renders for Navigate Here.
-let courseLinePulse = null;
-let coursePulseSuppressed = false;
+let courseLineMarker = null;
+let courseMarkerSuppressed = false;
 // Helm-configured arrival-radius circle around the destination WP.
 // Hidden when ArrivalRadiusMeters <= 0 (the helm explicitly
 // disables the APPROACH alarm by setting the radius to 0; the
@@ -46,13 +46,13 @@ let courseLineArrivalRing = null;
 // marker tracks the WP only, the arrival ring tracks WP + radius.
 let lastBearingSelfLat = null, lastBearingSelfLon = null;
 let lastBearingWpLat = null, lastBearingWpLon = null;
-let lastPulseWpLat = null, lastPulseWpLon = null;
+let lastMarkerWpLat = null, lastMarkerWpLon = null;
 let lastRingWpLat = null, lastRingWpLon = null, lastRingRadius = null;
 
 // Each part's own opacity, and every part's while a Stop Navigation
 // waits for the server to clear the course.
 const BEARING_OPACITY = 0.7;
-const PULSE_OPACITY = 1;
+const MARKER_OPACITY = 1;
 const RING_OPACITY = 0.55;
 const STOPPING_OPACITY = 0.3;
 // Whether the drawn parts show the stop dim. C# decides it per frame
@@ -61,9 +61,9 @@ const STOPPING_OPACITY = 0.3;
 let drawnStopping = false;
 const partOpacity = (own, stopping) => (stopping ? STOPPING_OPACITY : own);
 
-const courseLinePulseIcon = L.divIcon({
+const courseLineMarkerIcon = L.divIcon({
     className: 'active-wp-icon',
-    html: '<div class="active-wp-pulse"></div>',
+    html: '<div class="active-wp-marker"></div>',
     iconSize: [24, 24],
     iconAnchor: [12, 12],
 });
@@ -101,23 +101,23 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
     // Here case where there's a destination but no route. WP position
     // is stable until a leg advance, so the setLatLng only needs to
     // fire on actual change.
-    if (coursePulseSuppressed) {
-        if (courseLinePulse && mapRef) {
-            mapRef.removeLayer(courseLinePulse);
-            courseLinePulse = null;
-            lastPulseWpLat = null; lastPulseWpLon = null;
+    if (courseMarkerSuppressed) {
+        if (courseLineMarker && mapRef) {
+            mapRef.removeLayer(courseLineMarker);
+            courseLineMarker = null;
+            lastMarkerWpLat = null; lastMarkerWpLon = null;
         }
-    } else if (!courseLinePulse) {
-        courseLinePulse = L.marker([wpLat, wpLon], {
-            icon: courseLinePulseIcon,
+    } else if (!courseLineMarker) {
+        courseLineMarker = L.marker([wpLat, wpLon], {
+            icon: courseLineMarkerIcon,
             zIndexOffset: 800,
             interactive: false,
-            opacity: partOpacity(PULSE_OPACITY, dim),
+            opacity: partOpacity(MARKER_OPACITY, dim),
         }).addTo(mapRef);
-        lastPulseWpLat = wpLat; lastPulseWpLon = wpLon;
-    } else if (wpLat !== lastPulseWpLat || wpLon !== lastPulseWpLon) {
-        courseLinePulse.setLatLng([wpLat, wpLon]);
-        lastPulseWpLat = wpLat; lastPulseWpLon = wpLon;
+        lastMarkerWpLat = wpLat; lastMarkerWpLon = wpLon;
+    } else if (wpLat !== lastMarkerWpLat || wpLon !== lastMarkerWpLon) {
+        courseLineMarker.setLatLng([wpLat, wpLon]);
+        lastMarkerWpLat = wpLat; lastMarkerWpLon = wpLon;
     }
 
     // Arrival-radius ring at the destination. L.circle takes a radius
@@ -155,7 +155,7 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
     if (dim !== drawnStopping) {
         drawnStopping = dim;
         courseLineBearing.setStyle({ opacity: partOpacity(BEARING_OPACITY, dim) });
-        if (courseLinePulse) courseLinePulse.setOpacity(partOpacity(PULSE_OPACITY, dim));
+        if (courseLineMarker) courseLineMarker.setOpacity(partOpacity(MARKER_OPACITY, dim));
         if (courseLineArrivalRing) courseLineArrivalRing.setStyle({ opacity: partOpacity(RING_OPACITY, dim) });
     }
 }
@@ -167,23 +167,23 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
  * higher zIndex + a "WP N" tooltip). Cleared when the route ends
  * so Navigate Here continues to get its marker.
  */
-export function setCoursePulseSuppressed(suppress) {
-    coursePulseSuppressed = !!suppress;
-    if (coursePulseSuppressed && courseLinePulse && mapRef) {
-        mapRef.removeLayer(courseLinePulse);
-        courseLinePulse = null;
-        lastPulseWpLat = null; lastPulseWpLon = null;
+export function setCourseMarkerSuppressed(suppress) {
+    courseMarkerSuppressed = !!suppress;
+    if (courseMarkerSuppressed && courseLineMarker && mapRef) {
+        mapRef.removeLayer(courseLineMarker);
+        courseLineMarker = null;
+        lastMarkerWpLat = null; lastMarkerWpLon = null;
     }
 }
 
 export function clearCourseLine() {
     drawnStopping = false;
     if (courseLineBearing && mapRef) { mapRef.removeLayer(courseLineBearing); courseLineBearing = null; }
-    if (courseLinePulse && mapRef) { mapRef.removeLayer(courseLinePulse); courseLinePulse = null; }
+    if (courseLineMarker && mapRef) { mapRef.removeLayer(courseLineMarker); courseLineMarker = null; }
     if (courseLineArrivalRing && mapRef) { mapRef.removeLayer(courseLineArrivalRing); courseLineArrivalRing = null; }
     lastBearingSelfLat = null; lastBearingSelfLon = null;
     lastBearingWpLat = null; lastBearingWpLon = null;
-    lastPulseWpLat = null; lastPulseWpLon = null;
+    lastMarkerWpLat = null; lastMarkerWpLon = null;
     lastRingWpLat = null; lastRingWpLon = null; lastRingRadius = null;
 }
 
@@ -197,11 +197,11 @@ export function refreshColors() {
 export function dispose() {
     drawnStopping = false;
     courseLineBearing = null;
-    courseLinePulse = null;
+    courseLineMarker = null;
     courseLineArrivalRing = null;
     lastBearingSelfLat = null; lastBearingSelfLon = null;
     lastBearingWpLat = null; lastBearingWpLon = null;
-    lastPulseWpLat = null; lastPulseWpLon = null;
+    lastMarkerWpLat = null; lastMarkerWpLon = null;
     lastRingWpLat = null; lastRingWpLon = null; lastRingRadius = null;
     mapRef = null;
     colors = null;

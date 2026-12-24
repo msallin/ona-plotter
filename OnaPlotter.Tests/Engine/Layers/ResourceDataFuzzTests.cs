@@ -92,8 +92,6 @@ public class ResourceDataFuzzTests
         protected readonly RecordingLogger<ResourceDataFuzzTests> Log = new();
         protected GlMapEngineSession Session = null!;
         protected double BaseLat, BaseLon;
-        // An active MOB's ping never rests.
-        protected bool Pings;
         private readonly List<string> _bodies = [];
         private string? _failure;
 
@@ -142,8 +140,8 @@ public class ResourceDataFuzzTests
 
         protected void Settle()
         {
-            for (int i = 0; i < (Pings ? 5 : 200) && Bridge.FrameRequested; i++) Bridge.Frame();
-            if (Bridge.FrameRequested && !Pings) Fail("frames go on at rest");
+            for (int i = 0; i < 200 && Bridge.FrameRequested; i++) Bridge.Frame();
+            if (Bridge.FrameRequested) Fail("frames go on at rest");
             foreach (var (handle, batch) in Bridge.Batches)
             {
                 // A colour is an int in the float's place.
@@ -684,7 +682,6 @@ public class ResourceDataFuzzTests
             var controller = new MapResourceController(Session.Resources,
                 new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)));
             for (int i = 0; i < 5; i++) await controller.DropWaypointAsync("w" + i);
-            Pings = true;
             await controller.DrawAllAsync(waypoints, [], []);
             Settle();
             var layer = (WaypointLayer)Session.Layers.Waypoints;
@@ -699,7 +696,6 @@ public class ResourceDataFuzzTests
                 else Fail($"waypoint {id} is not where it was given");
             }
             for (int i = 0; i < 5; i++) await controller.DropWaypointAsync("w" + i);
-            Pings = false;
         }
 
         private async Task Notes()

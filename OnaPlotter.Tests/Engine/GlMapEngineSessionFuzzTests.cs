@@ -1023,7 +1023,7 @@ public class GlMapEngineSessionFuzzTests
                 _rig.Bridge.Events!.OnResize(800, 600, _rig.Bridge.Dpr);
             }
             // The page's next frame: a cleared active route leaves the
-            // destination's pulse to it.
+            // destination's marker to it.
             if (_world.Frame is { } frame) await Session.Controls.ApplyFrameAsync(frame);
             if (!Settle(_rig)) return;
             await Check();

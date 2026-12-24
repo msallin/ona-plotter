@@ -50,9 +50,9 @@ namespace OnaPlotter.Engine.Layers;
 /// near the camera, moved only when float offsets from it would err by a
 /// quarter pixel on screen; the batches are rewritten only when a copy or
 /// the origin moved, the sprite atlas was rebuilt or the pins changed. While
-/// an active MOB's ping reaches the screen it is rewritten and its
-/// next step asked for (<see cref="GlEngineHost.RequestPulseFrame"/>); with every ping off screen (or the chart hidden) the
-/// loop rests. The <see cref="FramePhase.Labels"/> stage draws what the
+/// an active MOB's ping reaches the screen it is rewritten and its next step
+/// asked for (<see cref="GlEngineHost.RequestPulseFrame"/>); with every ping
+/// off screen (or the chart hidden) the loop rests. The <see cref="FramePhase.Labels"/> stage draws what the
 /// placer placed (<see cref="PlacedLabelBatch"/>). A steady frame, the ping
 /// included, allocates nothing; a boat fix rewrites the boat lines only and
 /// allocates only a line label whose text changed.</para>
