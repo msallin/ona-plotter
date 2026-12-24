@@ -53,6 +53,8 @@ ones:
 - **hung-tiles.spec.js** (a server of its own): after a show and after a
   reload, tiles load past the service worker's requests that hang in a dead
   link. Chromium only, as it counts on that browser's connection limit.
+- **reload-probe.spec.js** (a server of its own): whether a reload of the page
+  would end on an error page, with and without a service worker.
 - **hazard-notice.spec.js**: a hazard area whose outline the server has wrong
   is not drawn and a notice names it; a valid one is drawn.
 - **charts-gl.spec.js**: chart tiles land on their exact pixels, and night
