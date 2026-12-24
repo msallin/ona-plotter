@@ -47,7 +47,7 @@
     <div class="card mb-3">
         <div class="card-body">
             <div class="d-flex align-items-center gap-2 flex-wrap">
-                <select class="form-select form-select-sm" style="width:auto;"
+                <select class="form-select form-select-sm w-auto"
                         title="Window mode"
                         @onchange="OnModeChanged">
                     <option value="preset" selected="@(rangeMode == "preset")">Preset</option>
@@ -62,7 +62,7 @@
                        beyond that the aggregator + History API
                        round-trip costs add up faster than the
                        data is interesting. *@
-                    <select class="form-select form-select-sm" style="width:auto;"
+                    <select class="form-select form-select-sm w-auto"
                             @onchange="OnTimespanChanged">
                         <option value="1h"   selected="@(selectedTimespan == "1h")">Last 1 hour</option>
                         <option value="6h"   selected="@(selectedTimespan == "6h")">Last 6 hours</option>
@@ -76,14 +76,12 @@
                 }
                 else
                 {
-                    <input type="datetime-local" class="form-control form-control-sm"
-                           style="width:auto;"
+                    <input type="datetime-local" class="form-control form-control-sm w-auto"
                            title="Start of window (local time)"
                            value="@Format.DateTimeLocalInput(customFromLocal)"
                            @onchange="OnCustomFromChanged" />
                     <span style="font-size:0.85rem; color:var(--sk-text-muted);">to</span>
-                    <input type="datetime-local" class="form-control form-control-sm"
-                           style="width:auto;"
+                    <input type="datetime-local" class="form-control form-control-sm w-auto"
                            title="End of window (local time)"
                            value="@Format.DateTimeLocalInput(customToLocal)"
                            @onchange="OnCustomToChanged" />
@@ -111,7 +109,7 @@
     <div class="card mb-3">
         <div class="card-body py-2">
             <label class="form-label mb-1" style="font-size:0.85rem;">Sampling resolution</label>
-            <select class="form-select form-select-sm" style="width:auto;"
+            <select class="form-select form-select-sm w-auto"
                     @onchange="OnResolutionChanged">
                 <option value="30s" selected="@(resolution == "30s")">30 s (high detail)</option>
                 <option value="1m"  selected="@(resolution == "1m")">1 minute</option>

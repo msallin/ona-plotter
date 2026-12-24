@@ -8904,6 +8904,13 @@ div.rotation-fallback-chip { cursor: default; }
     line-height: 1.4;
 }
 
+/* The Save and Cancel row of the note, waypoint and region dialogs. */
+.dialog-actions {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+}
+
 /* Note / region / waypoint dialogs: stack inputs vertically. The base
    .route-name-input is inline with a fixed 150 px width (so it fits
    beside other controls on the route-edit bar), which would otherwise
