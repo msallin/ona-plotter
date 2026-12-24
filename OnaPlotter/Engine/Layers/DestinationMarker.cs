@@ -11,10 +11,6 @@ namespace OnaPlotter.Engine.Layers;
 /// <c>--map-bearing</c> with a 2 px white edge, 24 px over all, in screen
 /// pixels. It is steady: it stays on the chart for a whole passage and asks
 /// for no frame of its own.
-/// <para><b>Deviation from Leaflet.</b> The course-line layer puts the
-/// 24 px marker in a 16 px divIcon box anchored at the box's centre, so
-/// Leaflet draws it 4 px right of and below the waypoint. Here it is
-/// centred.</para>
 /// </summary>
 internal sealed class DestinationMarker : IDisposable
 {

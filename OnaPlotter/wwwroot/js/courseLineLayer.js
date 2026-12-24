@@ -64,8 +64,8 @@ const partOpacity = (own, stopping) => (stopping ? STOPPING_OPACITY : own);
 const courseLinePulseIcon = L.divIcon({
     className: 'active-wp-icon',
     html: '<div class="active-wp-pulse"></div>',
-    iconSize: [16, 16],
-    iconAnchor: [8, 8],
+    iconSize: [24, 24],
+    iconAnchor: [12, 12],
 });
 
 export function init(map, deps) {
