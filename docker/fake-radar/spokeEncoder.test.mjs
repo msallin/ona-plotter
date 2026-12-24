@@ -1,6 +1,6 @@
 // Round-trip tests: spokeEncoder.mjs against spokeDecoder.mjs, in both
-// directions, and what the decoder does with fields it does not know and
-// with damaged frames.
+// directions, and what the decoder does with fields it does not know and with
+// damaged frames.
 //   node --test docker/fake-radar/spokeEncoder.test.mjs
 
 import { test } from 'node:test';
@@ -150,7 +150,8 @@ test('a realistic 32-spoke frame round-trips', () => {
 
 test('the decoder skips fields it does not know, at the top and in a spoke', () => {
     const spoke = encodeRadarMessage({ spokes: [{ angle: 1, range: 300, data: [7] }] }).subarray(2);
-    // A varint field (9), a 32-bit field (10), a bytes field (11) and a 64-bit field (12).
+    // A varint field (9), a 32-bit field (10), a bytes field (11) and a
+    // 64-bit field (12).
     const unknown = [9 << 3, 0x96, 0x01, (10 << 3) | 5, 1, 2, 3, 4, (11 << 3) | 2, 1, 9, (12 << 3) | 1, 1, 2, 3, 4, 5, 6, 7, 8];
     const frame = Uint8Array.from([...unknown, (2 << 3) | 2, unknown.length + spoke.length, ...unknown, ...spoke]);
     assert.deepEqual(decoded(frame), [expected({ angle: 1, range: 300, data: [7] })]);
