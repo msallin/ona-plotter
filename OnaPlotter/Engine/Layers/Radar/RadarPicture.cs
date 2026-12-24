@@ -81,8 +81,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private int _lutVersion = -1;
     private bool _uploadWhole;
     private bool _placed;
-    // The last fix the picture was placed at, and whether all of it was
-    // painted under a fix (it may stay there while the fix is away).
+    // Whether the picture holds echoes painted under a fix, and the last
+    // such fix: where it stays while the fix is away.
     private double _latitude;
     private double _longitude;
     private bool _holdsPlace;
@@ -204,8 +204,15 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         {
             // No fix first: an unplaced picture is not drawn whatever the
             // GPU, so NO FIX says what the helm can fix.
-            if (noFix) outcome = RadarFrameOutcome.Unanchored;
-            else if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
+            if (_layer.BoatLatitude is double lat && _layer.BoatLongitude is double lon)
+            {
+                (_latitude, _longitude, _holdsPlace) = (lat, lon, true);
+                if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
+            }
+            else
+            {
+                outcome = RadarFrameOutcome.Unanchored;
+            }
         }
         if (outcome is not (RadarFrameOutcome.BadFrame or RadarFrameOutcome.Refused))
             _host.RequestFrame();
@@ -255,20 +262,11 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     public void Draw(MapCamera camera)
     {
         if (_disposed) return;
+        double lat = _latitude, lon = _longitude;
+        bool placeable = _holdsPlace;
         if (_layer.BoatLatitude is double fixLat && _layer.BoatLongitude is double fixLon)
-        {
-            _latitude = fixLat;
-            _longitude = fixLon;
-            _holdsPlace = true;
-        }
-        else if (!_holdsPlace)
-        {
-            TakeOff();
-            return;
-        }
-        double lat = _latitude;
-        double lon = _longitude;
-        if (!EnsureTextures() || !Upload())
+            (lat, lon, placeable) = (fixLat, fixLon, true);
+        if (!placeable || !EnsureTextures() || !Upload())
         {
             TakeOff();
             return;

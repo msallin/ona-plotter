@@ -219,6 +219,38 @@ public class GlRadarLayerTests
     }
 
     [Test]
+    public async Task A_Radar_Gone_Silent_Leaves_No_Rings_Where_The_Boat_Was_When_The_Fix_Goes_Too()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Time.Advance(TimeSpan.FromSeconds(5));
+        rig.Bridge.Settle();
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
+        await Assert.That(rig.Has(p.Rings)).IsTrue();
+
+        rig.Layer.SetBoat(null, null, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Has(p.Rings)).IsFalse();
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+    }
+
+    [Test]
+    public async Task An_Echo_Painted_Under_A_Fix_That_Goes_Before_A_Frame_Drew_It_Is_Not_Placed_At_The_Next_One()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Layer.SetBoat(null, null, 0);
+        rig.Socket.Frame(Spoke(3));
+        rig.Layer.SetBoat(Lat + 0.01, Lon, 0);
+        rig.Bridge.Settle();
+
+        byte Echo(int row) => rig.Texture(p.Parts[0]).Bytes[row * Cells + 25];
+        await Assert.That((Echo(0), Echo(3))).IsEqualTo(((byte)0, (byte)10));
+    }
+
+    [Test]
     public async Task The_Picture_Is_On_The_Boat_Whatever_Position_The_Spokes_Carry()
     {
         // The server's copy of the position hangs some 40 m behind the fix.
@@ -709,7 +741,8 @@ public class GlRadarLayerTests
         // No spoke by its fifth second: blank.
         rig.Time.Advance(TimeSpan.FromSeconds(5));
         rig.Bridge.Settle();
-        await Assert.That(EchoesOnChart()).IsFalse();
+        await Assert.That(rig.Has(p.Picture)).IsFalse();
+        await Assert.That(rig.Has(p.Rings)).IsFalse();
         await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
 
         bool EchoesOnChart() => rig.Has(p.Picture)

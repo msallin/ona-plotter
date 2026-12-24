@@ -187,10 +187,10 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     // --- The own boat (RadarFrameTap) and the page ---------------------------------------------
 
     /// <summary>The own boat from the page's frame: the fix (null while it is
-    /// stale: NO FIX rather than a picture placed where the boat was) and the
-    /// true heading (null when unknown; never magnetic or COG). Only a
-    /// position change re-places the pictures; the heading is read per spoke
-    /// frame.</summary>
+    /// stale: from the next spoke frame on NO FIX rather than a picture placed
+    /// where the boat was) and the true heading (null when unknown; never
+    /// magnetic or COG). Only a position change re-places the pictures; the
+    /// heading is read per spoke frame.</summary>
     public void SetBoat(double? latitude, double? longitude, double? headingTrueRad)
     {
         double? heading = headingTrueRad is double h && double.IsFinite(h) ? h : null;
