@@ -532,7 +532,7 @@ public class MapHudTests
     [Test]
     public async Task StaleFix_RepaintsTheHud_ThoughNoValueChanged()
     {
-        // The last fix stays the same number; only the stale mask in the
+        // The last fix stays the same number; only the staleness in the
         // snapshot can tell the HUD to strike it through.
         var (data, time) = LiveBoat();
         var live = new HudLiveInputs(null, false, null, 0, false, null);
@@ -549,7 +549,31 @@ public class MapHudTests
         data.Apply("environment.wind.directionTrue", 1.6);
         var after = HudSnapshot.From(data, avg, live, TestClock.FixedUtcNow);
         await Assert.That(after).IsNotEqualTo(before);
-        await Assert.That(after with { StaleInstruments = before.StaleInstruments }).IsEqualTo(before);
+        await Assert.That(after with
+        {
+            StaleInstruments = before.StaleInstruments,
+            Motion = after.Motion with { PositionStale = false },
+        }).IsEqualTo(before);
+    }
+
+    [Test]
+    public async Task FirstLiveFix_ClearsTheStaleMark_ThoughTheBoatHasNotMoved()
+    {
+        // The server replays its cached fix after a subscribe; the first live
+        // one of a boat lying still has the same coordinates.
+        using var ctx = new Bunit.BunitContext();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.BeginSubscription();
+        data.ApplyPosition(54.0, 11.0, TestClock.FixedUtcNow.Ticks, "gps");
+        var cut = Render(ctx, data, time);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+        await Assert.That(cut.Find(".hud-position").ClassList).Contains("hud-value-dead");
+
+        data.ApplyPosition(54.0, 11.0, TestClock.FixedUtcNow.AddSeconds(1).Ticks, "gps");
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        await Assert.That(cut.Find(".hud-position").ClassList).DoesNotContain("hud-value-dead");
     }
 
     // --- Depth staleness ---

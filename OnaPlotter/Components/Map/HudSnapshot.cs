@@ -26,8 +26,9 @@ public sealed record HudLiveInputs(
 /// read belongs in here, including the time-derived ones (depth
 /// freshness badge, tide countdown, ETA); a missing field is a HUD that
 /// silently stops updating. <see cref="StaleInstruments"/> carries the
-/// stale badges: a stale fix keeps its (last) position, so only the mask
-/// tells the HUD to strike it through.
+/// stale badges. A fix that isn't live keeps its (last) position, so
+/// <see cref="MotionPart.PositionStale"/> alone tells the HUD to strike it
+/// through; the mask lacks a fix not confirmed yet.
 /// </summary>
 public readonly record struct HudSnapshot(
     HudSnapshot.MotionPart Motion,
@@ -48,7 +49,7 @@ public readonly record struct HudSnapshot(
         // (Directions), so each change repaints.
         long CogTrue, long CogMagnetic, bool PreferMagneticCourse, long Variation,
         long Hdg, long HdgTrue, long HdgMagnetic, bool PreferMagneticHeading,
-        long LatMinutes, long LonMinutes);
+        long LatMinutes, long LonMinutes, bool PositionStale);
 
     public readonly record struct WindPart(
         long Awa, long AwaMean, long Aws, long AwsMean,
@@ -110,7 +111,8 @@ public readonly record struct HudSnapshot(
                 data.PreferMagneticCourse, Q(data.MagneticVariation, 3),
                 Q(data.Heading, 2), Q(data.HeadingTrue, 2), Q(data.HeadingMagnetic, 2),
                 data.PreferMagneticHeading,
-                Q(data.Latitude * 60, 3), Q(data.Longitude * 60, 3)),
+                Q(data.Latitude * 60, 3), Q(data.Longitude * 60, 3),
+                data.IsPositionStale),
             new WindPart(
                 Q(data.WindAngleApparent, 2), Q(avg.AwaMean30Sec, 2),
                 Q(data.WindSpeedApparent, 1), Q(avg.AwsMean1Min, 1),
