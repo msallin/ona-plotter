@@ -51,6 +51,7 @@
 @inject ILogger<OnaPlotter.Services.Map.ChartCatalog> ChartCatalogLogger
 @inject ILogger<OnaPlotter.Services.Map.ChartLayerController> ChartLayerLogger
 @inject ILogger<Map> Logger
+@inject OnaPlotter.Engine.Layers.IPageVisibility PageVisibility
 @inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
 @inject OnaPlotter.Services.Weather.WeatherForecastStore WeatherStore
 
@@ -631,21 +632,10 @@
     // the engine module and its teardown; null until created.
     private OnaPlotter.Services.Js.MapSurfaces? _surfaces;
     private readonly OnaPlotter.Services.Js.MapReadyHook _mapReady = new();
-    // Module handle for the visibilitychange-edges listener (see
-    // wwwroot/js/visibility.js). Drives aisTimer pause/resume so a
-    // long-hidden tab doesn't queue a fire-storm of pushes that blocks
-    // the renderer past Chrome's 5 s "page unresponsive" threshold on
-    // wake.
-    private IJSObjectReference? visibilityEdgesModule;
     // The page's element the map engine draws in.
     private const string MapElementId = "mapDiv";
     // Measures the page's HUD for app.css (js/hudLayout.js).
     private OnaPlotter.Services.Js.HudLayout? _hudLayout;
-    // Tracks whether the tab is currently visible to the helm. Updated
-    // by OnPageHidden / OnPageVisible, which may come before
-    // aisTimer exists.
-    private bool _pageIsVisible = true;
-    private DotNetObjectReference<Map>? dotNetRef;
     private bool follow;
     private bool nightMode;
     /// <summary>True while at least one MOB notification is
@@ -791,30 +781,6 @@
         StateHasChanged();
     }
 
-    /// <summary>Fired from wwwroot/js/visibility.js when the tab goes
-    /// hidden. Pauses the AIS push timer so a long-hidden tab doesn't
-    /// queue backlogged ticks that drain back-to-back on resume and
-    /// trip Chrome's "page unresponsive" dialog. Idempotent: a no-op
-    /// when already hidden.</summary>
-    [JSInvokable]
-    public void OnPageHidden()
-    {
-        _pageIsVisible = false;
-        aisTimer?.SetHidden(true);
-    }
-
-    /// <summary>Fired from wwwroot/js/visibility.js when the tab
-    /// becomes visible. Re-arms the AIS push timer with the standard
-    /// initial-delay so the first push lands ~1 s after wake-up,
-    /// giving Blazor's render scheduler room to settle the layout pass
-    /// before the JSInterop payload hits the same frame. Idempotent.
-    /// </summary>
-    [JSInvokable]
-    public void OnPageVisible()
-    {
-        _pageIsVisible = true;
-        aisTimer?.SetHidden(false);
-    }
     // Per-tick frame-building state (previous position, laylines
     // throttle counter, course-line-drawn flag) lives in this builder
     // so the decision tree in HandleDataChanged stays small and the
@@ -1375,32 +1341,6 @@
         _surfaces = surfaces;
         _mapReady.Attach(surfaces.Health, () => _ = InvokeAsync(StateHasChanged));
         MapEngines.Publish(surfaces);
-        dotNetRef = DotNetObjectReference.Create(this);
-
-        // Pause the AIS push timer when the tab goes hidden. The
-        // WebSocket stays connected so anchor / CPA / MOB alarms keep
-        // evaluating from live SK data, but the 3 s push (200+ vessel
-        // CPA/COLREGS compute + JSInterop payload) is wasted work on
-        // an invisible chart. Without this, a long-hidden tab queues
-        // backlogged ticks under Chrome's background throttle and on
-        // resume drains them back-to-back on the single WASM thread,
-        // blocking the renderer past 5 s and tripping the "page
-        // unresponsive" dialog.
-        try
-        {
-            visibilityEdgesModule = await JS.ImportModuleAsync("./js/visibility.js");
-            await visibilityEdgesModule.InvokeVoidAsync(
-                "attachVisibilityEdges", dotNetRef,
-                nameof(OnPageVisible), nameof(OnPageHidden));
-        }
-        catch (JSDisconnectedException) { }
-        catch (Exception ex)
-        {
-            // Best-effort: a missing module file or a JSDisconnected at
-            // boot leaves the page running its previous wake-up shape
-            // rather than failing the whole Map mount.
-            Logger.LogHandledError("[map] visibility-edges hook failed", ex);
-        }
 
         // The manager and the host are singletons shared with the next
         // Map instance: a page disposed while the import was in flight
@@ -1714,7 +1654,7 @@
         // The timer and the subscription below outlive a page left
         // during the yield (DisposeAsync has already run).
         if (_disposing) return;
-        aisTimer = new AisPushTimer(Time, hidden: !_pageIsVisible, HandleAisTick);
+        aisTimer = new AisPushTimer(Time, PageVisibility, HandleAisTick);
         // AtoNs push once after init, then on the AIS tick whenever the
         // store changed. Their visibility went out with the display
         // settings above.
@@ -3550,16 +3490,9 @@
         if (routeStatsTimer is not null) await routeStatsTimer.DisposeAsync();
         if (polygonStatsTimer is not null) await polygonStatsTimer.DisposeAsync();
         if (touchCoachmarkTimer is not null) await touchCoachmarkTimer.DisposeAsync();
-        // Detach the JS-side visibility-edges listener BEFORE the
-        // dotNetRef is disposed so a visibilitychange firing mid-dispose
-        // doesn't try to invoke OnPageHidden/Visible on a torn-down proxy.
-        await visibilityEdgesModule.InvokeVoidQuietAsync("detachVisibilityEdges");
-        await visibilityEdgesModule.DisposeQuietlyAsync();
         // The engine clears the page's overlays (active route, course
         // line, laylines, current arrow, weather), unhooks the keyboard
-        // shortcuts and releases its map, before the dotNetRef it calls
-        // back into is disposed.
+        // shortcuts and releases its map.
         if (_surfaces is not null) await _surfaces.DisposeAsync();
-        dotNetRef?.Dispose();
     }
 }

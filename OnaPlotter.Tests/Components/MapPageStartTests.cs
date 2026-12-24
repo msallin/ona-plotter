@@ -467,4 +467,24 @@ public class MapPageStartTests
         await Assert.That(page.Address).EndsWith("/history");
         await Assert.That(page.Toasts.Active).IsEmpty();
     }
+
+    [Test]
+    public async Task While_Hidden_The_Page_Pushes_No_Targets_And_Leaving_It_Ends_The_Watch()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.Cut.InvokeAsync(() => page.Visibility.OnHidden!(true));
+        await page.ReceiveAsync("vessels.urn:mrn:imo:mmsi:123456789",
+            ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
+        int Pushes() => page.Calls.GetValueOrDefault("UpdateAisTargets");
+        int before = await page.Cut.InvokeAsync(Pushes);
+        page.Time.Advance(TimeSpan.FromMinutes(1));
+        await Assert.That(await page.Cut.InvokeAsync(Pushes)).IsEqualTo(before);
+
+        await page.Cut.InvokeAsync(() => page.Visibility.OnHidden!(false));
+        page.Time.Advance(TimeSpan.FromSeconds(1));
+        await page.Until(() => Pushes() > before);
+
+        await page.LeaveAsync();
+        await Assert.That(page.Visibility.Stopped).IsTrue();
+    }
 }

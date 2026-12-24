@@ -1694,8 +1694,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - The page hands itself in `MapInitRequest.Callbacks`, with the edits
     that own the presses in `MapInitRequest.Edits` (§3.3c). `GlMapLayerContext.Page` and `.Edits`
     carry them into the wiring.
-  - The page's own listener (`visibility.js`) tells it when the tab hides
-    and shows; the radar follows the tab through its own `IPageVisibility`.
+  - The page's AIS pushes, the radar and the engine's deadlines each follow
+    the tab through `IPageVisibility`.
 - **The view's wiring spans two lines.** The own-ship line is
   `new ViewFrameTap(view, ownShip)`: the view reads its part of each frame
   (follow, orientation), then the own-ship layer draws it. Without the tap,

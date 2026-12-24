@@ -5,8 +5,8 @@
 //  - optional wiring (alarmBannerLayout.js, the phone toast offset, and
 //    visibility.js, the login re-probe on tab return): a console warning,
 //    the feature stays off;
-//  - a module a page depends on (the Map page's visibility.js, which pauses
-//    chart work while hidden, and its hudLayout.js, which measures the HUD;
+//  - a module a page depends on (gl/glVisibility.js, which pauses chart
+//    work while hidden; the Map page's hudLayout.js, which measures the HUD;
 //    tabHolds.js, by which a tab learns what is open in another): an error,
 //    which errorRelayBoot.js sends to the SignalK server log;
 //  - the chart's own module (gl/glInterop.js): the same, and the map area
@@ -70,6 +70,7 @@ async function expectRelayed(page, relayed, message, open) {
 }
 
 test('a handled module import failure leaves the error UI hidden', async ({ page }) => {
+    await abortModule(page, 'gl/glVisibility.js');
     await abortModule(page, 'visibility.js');
     await abortModule(page, 'alarmBannerLayout.js');
     const deadman = moduleLoaded(page, 'deadman.js');
@@ -78,10 +79,10 @@ test('a handled module import failure leaves the error UI hidden', async ({ page
     // and wake-lock wiring; its catch logging is the end of the chain.
     const bannerWiringFailed = logged(page, 'Alarm banner layout unavailable');
     const loginProbeFailed = logged(page, 'Tab-visibility login re-probe unavailable');
-    const visibilityEdgesFailed = logged(page, 'visibility-edges hook failed');
+    const visibilityFailed = logged(page, 'the page visibility listener failed to start');
 
     await page.goto('map');
-    await Promise.all([deadman, wakeLock, visibilityEdgesFailed]);
+    await Promise.all([deadman, wakeLock, visibilityFailed]);
     // Benign wiring stays out of the server log: a warning, not an error.
     expect((await bannerWiringFailed).type()).toBe('warning');
     expect((await loginProbeFailed).type()).toBe('warning');
@@ -102,8 +103,8 @@ test('a handled module import failure leaves the error UI hidden', async ({ page
 // here on aborts a single module.
 test('a handled failure reaches the server log without the error UI', async ({ page }) => {
     const relayed = await acceptRelay(page);
-    await abortModule(page, 'visibility.js');
-    await expectRelayed(page, relayed, 'visibility-edges hook failed', () => page.goto('map'));
+    await abortModule(page, 'gl/glVisibility.js');
+    await expectRelayed(page, relayed, 'the page visibility listener failed to start', () => page.goto('map'));
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
