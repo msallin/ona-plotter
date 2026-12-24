@@ -75,7 +75,7 @@ test('a mark draws in its SVG viewBox, centred in its sprite at the ratio', () =
     assert.ok(mooring.some((o) => o[0] === 'translate' && o[1] === -11 && o[2] === -11));
 });
 
-test('the cardinals stack buildAtonSvg\'s two squares in black and yellow and read their quadrant', () => {
+test('the cardinals stack two squares in black and yellow and read their quadrant', () => {
     const K = '#1b1b1b';
     const Y = '#f4c430';
     const expected = [
@@ -90,7 +90,7 @@ test('the cardinals stack buildAtonSvg\'s two squares in black and yellow and re
     }
 });
 
-test('the other AtoNs are buildAtonSvg\'s can, cone, discs and diamond in their colours', () => {
+test('the other AtoNs are a can, cone, discs and diamond in their colours', () => {
     assert.deepEqual(fills(draw(SHAPE_ATON_PORT, 28).ops), [['#d62828', 'M6,6 H22 V22 H6 Z']]);
     assert.deepEqual(fills(draw(SHAPE_ATON_STARBOARD, 28).ops), [['#06a13a', 'M14,4 L22,22 L6,22 Z']]);
     const danger = draw(SHAPE_ATON_ISOLATED_DANGER, 28).ops;

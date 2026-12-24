@@ -101,9 +101,8 @@ function runStamp(swPath) {
 test('content-based stamp: same shell contents -> same CACHE_NAME', () => {
     // The whole point of the content-based stamp: a no-shell-change
     // deploy (a C#-only PR, a doc tweak) doesn't bump the cache, so
-    // the helm's app-shell cache survives across deploys and the
-    // network-first /js/* handler doesn't have to re-fetch the world
-    // on the next page load.
+    // the helm's app-shell cache survives across deploys and the next
+    // page load installs nothing.
     const dir = setupTempWwwroot();
     try {
         runStamp(join(dir, 'service-worker.js'));

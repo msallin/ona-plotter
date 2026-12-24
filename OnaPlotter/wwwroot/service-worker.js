@@ -544,7 +544,7 @@ self.addEventListener('fetch', (event) => {
     const url = new URL(request.url);
 
     // Only handle GET requests for same-origin resources.
-    // Cross-origin (OSM tiles, OpenSeaMap, unpkg.com, MarineTraffic links) must pass
+    // Cross-origin (OSM tiles, OpenSeaMap, MarineTraffic links) must pass
     // through untouched: the browser sends proper Referer headers that some servers
     // (like OSM) require per their usage policy. Intercepting them breaks those requests.
     if (request.method !== 'GET' || url.origin !== self.location.origin) {

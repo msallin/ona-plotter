@@ -4,7 +4,7 @@
 // into one minified, content-hashed ES module for the Release publish, and
 // replaces the published entry with a re-export of its bundle. A cold boot
 // then loads two scripts instead of dozens, each of which would otherwise
-// go through the service worker's network-first race.
+// be a fetch of its own through the service worker.
 //
 //   node bundle-interop.mjs <source-js-dir> <published-js-dir>
 //

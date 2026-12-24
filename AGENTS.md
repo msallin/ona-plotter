@@ -241,7 +241,7 @@ contract change changes that page in the same commit.
   chart (`Engine/Layers/Radar`, contract §10.5) behind `GlRadarHost`, which
   answers through `NoRadarHost` while no engine runs: starts report
   false and `RadarOverlayManager` retries quietly.
-- *DOM hooks.* `glRenderer.js` sets `data-ona-map="gl"` on the map once
+- *DOM hooks.* `glRenderer.js` sets `data-ona-map` on the map once
   canvas, input and chrome are attached; `glChrome.js` marks the
   attribution, and builds the zoom buttons (`data-ona-zoom-in/out`) only
   when C# first sets their state, which the History map does and the

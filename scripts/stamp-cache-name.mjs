@@ -20,8 +20,7 @@
 // the commit and build minute. That costs one install per deploy: it
 // copies the fingerprinted files the previous cache already holds,
 // fetches only the rest and fills the new cache before activate drops
-// the old one, so network-first requests never fall back to an
-// emptied cache.
+// the old one, so no request meets an emptied cache.
 //
 // Invoked from the StampPublishedServiceWorker target
 // (OnaPlotter/OnaPlotter.PublishAssets.targets) on Release publish,

@@ -184,7 +184,7 @@ const hud = { observer: null, mutations: null, frame: 0, generation: 0 };
 
 /**
  * Start publishing the HUD sizes for the map container that holds the
- * element `mapElementId`, whichever engine draws in it.
+ * element `mapElementId`.
  * Re-attaching (page navigated away and back) replaces the previous
  * observers. Returns the attachment's generation, for a
  * detachBottomStack that must not end a later one; 0 when nothing was
