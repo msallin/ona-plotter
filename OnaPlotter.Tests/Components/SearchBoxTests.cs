@@ -293,7 +293,7 @@ public class SearchBoxTests
     public async Task HandleClear_Fires_OnCleared_Callback()
     {
         // The clear button must invoke OnCleared so the parent can
-        // tear down the search-pin on the JS side. Without this the
+        // take the search pin off the chart. Without this the
         // pin lingers on the chart after the helm clears the input.
         using var ctx = new Bunit.BunitContext();
         var search = new StubSearch

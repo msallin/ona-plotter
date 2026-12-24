@@ -13,35 +13,32 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// (<see cref="SpeedBuckets"/>, <c>SpeedColor.PaletteFor</c>).</param>
 /// <param name="JoinsPrevious">This segment continues the one before it
 /// in the same stroke: same bucket, and it starts where that one ended.
-/// False where the Leaflet layer starts a new polyline: at a colour
+/// False where a new stroke starts: at a colour
 /// change, after a gap, and at each seeded run. It describes the segment
 /// as it was recorded, so the oldest live segment can carry true after
 /// the one it joined has been dropped.</param>
 public readonly record struct TrackSegment(WorldPoint Start, WorldPoint End, int Bucket, bool JoinsPrevious);
 
 /// <summary>
-/// The own-track trail of <c>trackRuns.js</c> (<c>TrackRuns</c>): the
-/// segments seeded from the C#-grouped runs
+/// The own-track trail: the segments seeded from the C#-grouped runs
 /// (<see cref="TrackPolylineGrouping"/>) and appended one per emitted
 /// <see cref="FramePayload.Track"/>, capped at <see cref="MaxSegments"/>
 /// by dropping the oldest.
 ///
-/// <para><b>Storage.</b> The Leaflet layer keeps one polyline per run so
-/// a day-sail is a handful of polylines; a GL line batch draws segments,
-/// so here the trail is a ring buffer of <see cref="TrackSegment"/> and
-/// the run boundaries are <see cref="TrackSegment.JoinsPrevious"/>.
-/// Segments are numbered from the first ever stored and the numbering
-/// never restarts, not even on a reseed, so a layer that remembers the
-/// <see cref="End"/> it last drew knows exactly what is new
-/// (<c>[its End, End)</c>, read by number through the indexer) and what
-/// is gone (below <see cref="First"/>). The layer encodes the new
+/// <para><b>Storage.</b> A line batch draws segments, so the trail is a ring
+/// buffer of <see cref="TrackSegment"/> and the run boundaries are
+/// <see cref="TrackSegment.JoinsPrevious"/>. Segments are numbered from the
+/// first ever stored and the numbering never restarts, not even on a reseed,
+/// so a layer that remembers the <see cref="End"/> it last drew knows exactly
+/// what is new (<c>[its End, End)</c>, read by number through the indexer)
+/// and what is gone (below <see cref="First"/>). The layer encodes the new
 /// segments into its own ring of line records, numbered the same way,
 /// and hands its ring's halves, <see cref="First"/> and its previous
 /// end (as <c>changedFrom</c>) to <see cref="ChunkedBatch"/>'s ring-buffer
 /// <c>Set</c>, so a fix re-encodes and re-uploads one segment. Nothing
 /// allocates after construction.</para>
 ///
-/// <para><b>Deviation from Leaflet.</b> Each fix is placed in the world
+/// <para><b>Placement.</b> Each fix is placed in the world
 /// copy nearest the previous one, so a passage across the antimeridian
 /// stays one continuous line instead of a segment the width of the world.</para>
 /// </summary>
@@ -211,8 +208,7 @@ public sealed class TrackRuns
 }
 
 /// <summary>
-/// The server track split into drawable segments, a port of
-/// <c>splitTrackRuns</c> in <c>trackRuns.js</c>: one stroke per run of
+/// The server track split into drawable segments: one stroke per run of
 /// consecutive same-bucket segments, broken wherever a point lies outside
 /// the clip, so no chord is drawn across the gap. A segment takes the
 /// bucket of its end point, and adjacent strokes share the bridge point,
@@ -223,12 +219,12 @@ public sealed class TrackRuns
 /// (1,1)-(2,2) bucket 2 starting a stroke, and (2,5)-(1,6) bucket 2
 /// starting a stroke after the gap.</para>
 ///
-/// <para><b>Clip.</b> The Leaflet layer clips to the view padded by half
-/// its size each way (<see cref="ClipFor"/>) and rebuilds only once the
-/// view leaves that box (<see cref="Covers"/>), so pans and zoom-ins
+/// <para><b>Clip.</b> The clip is the view padded by half
+/// its size each way (<see cref="ClipFor"/>), and the split is redone only
+/// once the view leaves that box (<see cref="Covers"/>), so pans and zoom-ins
 /// inside it, follow mode included, cost nothing.</para>
 ///
-/// <para><b>Deviations from Leaflet.</b> Each kept point is placed in the
+/// <para><b>Placement.</b> Each kept point is placed in the
 /// world copy nearest the previous one, and the clip compares longitudes
 /// the short way round, so a track or a view across the antimeridian is
 /// neither drawn across the world nor clipped away.</para>
@@ -258,7 +254,7 @@ public static class TrackSplit
         Split(coords, (GeoBounds?)clip, destination);
 
     /// <summary>The clip for a view: the view padded by half its height
-    /// and half its width each way (Leaflet's <c>getBounds().pad(0.5)</c>).</summary>
+    /// and half its width each way.</summary>
     public static GeoBounds ClipFor(GeoBounds view)
     {
         double padLat = Math.Abs(view.North - view.South) * 0.5;

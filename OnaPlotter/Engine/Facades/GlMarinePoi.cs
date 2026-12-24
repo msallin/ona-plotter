@@ -3,7 +3,7 @@ using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Engine.Facades;
 
-/// <summary><see cref="IMapMarinePoiJs"/> on Engine A, over the marine POI
+/// <summary><see cref="IMapMarinePoiJs"/> on the engine, over the marine POI
 /// layer (<see cref="GlMapLayers"/>).</summary>
 public sealed class GlMarinePoi(GlMapLayerRoute layers) : IMapMarinePoiJs
 {

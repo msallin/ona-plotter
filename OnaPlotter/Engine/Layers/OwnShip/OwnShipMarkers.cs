@@ -13,8 +13,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <see cref="StaleOpacity"/> (<c>markBoatStale</c>). A new colour's sprite
 /// not built yet draws the boat in the sprite it had. Above the AIS
 /// targets, the waypoints and the destination markers
-/// (<see cref="DestinationMarker"/>), under a MOB
-/// (Leaflet's <c>zIndexOffset</c> 1000 against the MOB's 2000).
+/// (<see cref="DestinationMarker"/>), under a MOB.
 /// Allocation free.
 /// </summary>
 internal sealed class OwnShipMarkers : IDisposable
@@ -31,8 +30,8 @@ internal sealed class OwnShipMarkers : IDisposable
     /// MOBs (<see cref="WaypointLayer.MobOrder"/>).</summary>
     public const int BoatOrder = 900;
 
-    /// <summary>Draw order of the course line's destination marker (Leaflet's
-    /// <c>zIndexOffset: 800</c>), under the boat.</summary>
+    /// <summary>Draw order of the course line's destination marker, under the
+    /// boat.</summary>
     public const int DestinationOrder = 800;
 
     private readonly SceneBuffers _scene;

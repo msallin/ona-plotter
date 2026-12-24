@@ -222,7 +222,7 @@ public class PopupPlacementTests
         var down = PopupPlacement.AutoPan(new ScreenPoint(500, 760), 1, 200, 100, W, H, Full(top: 0, bottom: 100));
         await Assert.That(down).IsEqualTo(new ScreenPoint(0, 760 - (H - Pad - 100)));
 
-        // Taller than the room: its top wins, as Leaflet's.
+        // Taller than the room: its top wins.
         var tall = PopupPlacement.AutoPan(new ScreenPoint(500, 400), 1, 200, 900, W, H, None);
         await Assert.That(tall.Y).IsEqualTo(400 - 1 - Tip - 900 - Pad);
     }

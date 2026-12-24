@@ -3,10 +3,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the C# port of the radar overlay's pure-decision helpers
-/// (<c>radarPaint.js</c> exports). The JS originals continue to
-/// run in the render loop; these tests catch a drift between the
-/// two implementations before it ships.
+/// Pins the radar overlay's pure-decision helpers.
 /// </summary>
 public class RadarSpokeMathTests
 {

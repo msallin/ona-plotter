@@ -5,10 +5,9 @@ namespace OnaPlotter.Engine.Layers.Regions;
 
 /// <summary>
 /// The dashed circle the region editor shows while its centre and radius are
-/// set (<c>regionLayer.js</c> <c>setCirclePreview</c>), over the saved
-/// regions in <see cref="SceneSlot.Regions"/>. It takes no pointer. A centre
-/// or radius that is not finite, or no radius, shows nothing: never the
-/// circle of the last good entry.
+/// set, over the saved regions in <see cref="SceneSlot.Regions"/>. It takes
+/// no pointer. A centre or radius that is not finite, or no radius, shows
+/// nothing: never the circle of the last good entry.
 /// </summary>
 internal sealed class CirclePreviewLayer : IFrameStage, IDisposable
 {

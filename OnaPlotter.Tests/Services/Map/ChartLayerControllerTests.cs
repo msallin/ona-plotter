@@ -452,7 +452,7 @@ public class ChartLayerControllerTests
     public async Task Toggle_On_UntrustedAttribution_HtmlEscaped()
     {
         // SK chart-server entries default IsTrustedAttribution = false
-        // because Leaflet's AttributionControl uses innerHTML; a
+        // because the credit line renders markup; a
         // hostile provider's "<img onerror=...>" would otherwise
         // execute in the WASM origin. Pin the escape so the tag
         // renders as visible text.
@@ -470,7 +470,7 @@ public class ChartLayerControllerTests
     [Test]
     [Arguments(null, null, 1, 18)]
     [Arguments(0, 0, 1, 18)]
-    [Arguments(-5, -1, 1, 18)] // the case that the `|| 1` of the JS side lets through
+    [Arguments(-5, -1, 1, 18)] // a negative minimum is no zoom
     [Arguments(2, 15, 2, 15)]
     [Arguments(2, 22, 2, 22)] // the map caps it anyway
     public async Task Toggle_On_ZoomsThatAreNone_GetTheDefaults(int? min, int? max, int expectedMin, int expectedMax)

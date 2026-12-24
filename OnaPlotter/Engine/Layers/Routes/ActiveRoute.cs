@@ -6,7 +6,7 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Layers.Routes;
 
 /// <summary>
-/// The active route as drawn (<c>activeRouteLayer.js</c>), in
+/// The active route as drawn, in
 /// <c>--map-bearing</c>: the legs already passed, 2 px at 0.5 dotted 2 6;
 /// the current leg and the ones after it, 3 px solid at 0.8; a dot per
 /// waypoint, radius 5, or 3 at 0.35 with a slate fill once passed; and at

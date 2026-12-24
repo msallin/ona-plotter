@@ -4,7 +4,7 @@ using OnaPlotter.Services.Js;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IMapTestApi"/> on Engine A: drops and restores the WebGL
+/// <see cref="IMapTestApi"/> on the engine: drops and restores the WebGL
 /// context through <c>WEBGL_lose_context</c>, so the restore path runs as
 /// it does when the browser takes the GPU away. Each call completes when
 /// the engine has reported the event (<see cref="IMapEngineHealth"/>), or at once when the browser

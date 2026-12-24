@@ -1,4 +1,4 @@
-// Engine A's page visibility (C# GlPageVisibility): one document
+// The page's visibility (C# GlPageVisibility): one document
 // visibilitychange listener for every C# watcher, each told the state at
 // once and on every change. Imported by C# on its own (not part of the
 // glInterop bundle).

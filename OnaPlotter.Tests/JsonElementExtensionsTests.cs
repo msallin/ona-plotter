@@ -63,7 +63,7 @@ public class JsonElementExtensionsTests
     [Test]
     public async Task ToLineString_ConvertsLonLatToLatLon()
     {
-        // GeoJSON [[lon, lat], ...] -> Leaflet [[lat, lon], ...]
+        // GeoJSON [[lon, lat], ...] -> [[lat, lon], ...]
         var json = "[[8.5,47.4],[9.0,48.0]]";
         using var doc = JsonDocument.Parse(json);
         var coords = doc.RootElement.ToLineString();

@@ -199,8 +199,8 @@ public class AisVesselTests
     public async Task Apply_DesignBeam_Scalar_SetsBeam()
     {
         // Beam is a bare scalar per SK schema (no sub-keys). The popup
-        // shows "LOA / Beam" only when both fields populate, so this
-        // pin is what unlocks the joint-render branch in aisLayer.js.
+        // shows "LOA / Beam" only when both fields populate, so a dropped
+        // beam loses the joint row.
         var vessel = new AisVessel("vessels.test");
         var je = JsonSerializer.SerializeToElement(6.2);
         await Assert.That(vessel.Apply("design.beam", je)).IsTrue();

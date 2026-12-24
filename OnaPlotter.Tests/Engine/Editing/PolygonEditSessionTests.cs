@@ -6,12 +6,10 @@ using static OnaPlotter.Tests.Engine.Editing.EditTestRoutes;
 namespace OnaPlotter.Tests.Engine.Editing;
 
 /// <summary>
-/// <see cref="PolygonEditSession"/>: the region-edit behaviours that
-/// <c>polygonEditLayer.js</c> and the <c>Map.PolygonEditing</c> partial
-/// implement, each with the tests that pin it on the model:
+/// <see cref="PolygonEditSession"/>: the region-edit behaviours, each with
+/// the tests that pin it on the model:
 /// <list type="number">
-/// <item>Start begins an empty, active edit and discards any previous one
-/// (<c>startPolygonEdit</c> calls <c>stopPolygonEdit</c>):
+/// <item>Start begins an empty, active edit and discards any previous one:
 /// <see cref="Lifecycle_InactiveUntilStartedAndAfterStop"/>,
 /// <see cref="Start_DiscardsTheRegionBeingEdited"/>.</item>
 /// <item>Load seeds a copy of the outer ring, open (the page drops the
@@ -29,15 +27,14 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// index out of range does nothing:
 /// <see cref="Remove_RenumbersTheVerticesAfterIt"/>, <see cref="Remove_OutOfRangeChangesNothing"/>.</item>
 /// <item>A drag moves only that vertex, with the ghost at its start and the
-/// delta from it (<c>attachDragGhost</c>):
+/// delta from it:
 /// <see cref="Drag_MovesOnlyTheDraggedVertexAndKeepsTheGhost"/>.</item>
 /// <item>Stop clears the ring: <see cref="Lifecycle_InactiveUntilStartedAndAfterStop"/>.</item>
-/// <item><c>getPolygonEditCoords</c> returns the open ring, which also
+/// <item><c>ToCoords</c> returns the open ring, which also
 /// restores the edit after a reset: <see cref="ToCoords_RoundTripsThroughLoad"/>.</item>
 /// </list>
 /// The vertex count and area text stay on the page (it derives them from
-/// the coordinates through <c>PolygonGeometry</c>); the rAF redraw
-/// coalescing belongs to the renderer. The model adds: edits ignored while
+/// the coordinates through <c>PolygonGeometry</c>). Also: edits ignored while
 /// inactive, non-finite input refused, drag cancel, and structural edits
 /// ending a drag.
 /// </summary>

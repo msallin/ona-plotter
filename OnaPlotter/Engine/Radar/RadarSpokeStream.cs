@@ -7,7 +7,7 @@ namespace OnaPlotter.Engine.Radar;
 /// <summary>
 /// The <see cref="IRadarSpokeTransport"/> over <see cref="ClientWebSocket"/>.
 /// In Blazor WebAssembly that is the browser's own WebSocket underneath,
-/// so it carries the same credentials the JS spoke socket does: the
+/// so it carries the browser's credentials: the
 /// <c>JAUTHENTICATION</c> cookie on a same-origin upgrade, or the
 /// <c>?token=</c> the URL holds (headers cannot be set, in either).
 /// <para>Close codes, as the browser runtime surfaces them: a 1000 or
@@ -66,7 +66,7 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
     }
 
     /// <summary>A transport logging to a logger of the caller's (the map
-    /// page's, for the GL chart's radar layer).</summary>
+    /// page's, for the chart's radar layer).</summary>
     internal RadarSpokeStream(ILogger logger, TimeProvider time)
         : this(logger, time, WebSocketCancellation.ConnectClientAsync)
     {
@@ -182,7 +182,7 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
             catch (WebSocketException)
             {
                 // Refused, a 401 on the upgrade, or a dead link: the browser
-                // tells no more than "connect failure", as it does JS.
+                // tells no more than "connect failure".
                 ReportCode(AbnormalClosure, null);
                 return null;
             }
@@ -250,9 +250,8 @@ public sealed class RadarSpokeStream : IRadarSpokeTransport
                 filled += result.Count;
                 if (result.EndOfMessage)
                 {
-                    // A text message is no spoke frame: the JS socket, which
-                    // takes binary as ArrayBuffer, decodes it to no spokes.
-                    // Delivered empty, it still counts as a frame.
+                    // A text message is no spoke frame. Delivered empty, it
+                    // still counts as a frame.
                     bool binary = result.MessageType == WebSocketMessageType.Binary;
                     if (!Deliver(ws, opened: false, binary ? buffer.AsSpan(0, filled) : default)) return;
                     filled = 0;

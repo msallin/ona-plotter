@@ -62,7 +62,7 @@ public class OwnPlacesSearchTests
     public async Task TryMapRegion_Centroids_The_First_Outer_Ring()
     {
         // Square from (0,0) to (10,10), expected centroid (5, 5).
-        // OuterRings stores [lat, lon] (Leaflet order).
+        // OuterRings stores [lat, lon].
         var r = new SignalkRegion
         {
             Id = "rg",

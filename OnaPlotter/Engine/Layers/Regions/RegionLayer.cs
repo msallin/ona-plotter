@@ -8,7 +8,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Regions;
 
 /// <summary>
-/// The saved regions on the GL chart, after <c>regionLayer.js</c>: every
+/// The saved regions on the chart: every
 /// ring a translucent fill and its edge in <see cref="SceneSlot.Regions"/>,
 /// under the tracks and every icon, a hazard in red with a warning glyph at
 /// its focus.
@@ -23,7 +23,7 @@ namespace OnaPlotter.Engine.Layers.Regions;
 /// frames.</para>
 ///
 /// <para><b>Re-pushes.</b> <see cref="Add"/> of a region that shows is a
-/// no-op, as on Leaflet. <see cref="Remove"/> and <see cref="Clear"/> only
+/// no-op. <see cref="Remove"/> and <see cref="Clear"/> only
 /// unlist: the batches go in the next frame, so the page's redraw (remove,
 /// then add) of an unchanged region changes nothing, uploads nothing and
 /// allocates nothing, and a popup open on it stays; new text or a new kind
@@ -47,9 +47,9 @@ namespace OnaPlotter.Engine.Layers.Regions;
 /// </summary>
 internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
 {
-    /// <summary>Draw order of the hazard glyphs in <see cref="SceneSlot.Icons"/>:
-    /// Leaflet's <c>zIndexOffset</c> 200, over the marks and the AIS
-    /// targets, under the own boat and an MOB.</summary>
+    /// <summary>Draw order of the hazard glyphs in
+    /// <see cref="SceneSlot.Icons"/>: over the marks and the AIS targets,
+    /// under the own boat and an MOB.</summary>
     public const int GlyphOrder = 200;
 
     public const string ColorToken = "var(--ann-region, #d4a850)";
@@ -58,7 +58,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     public const double EdgeOpacity = 0.92;
     public const double FillOpacity = 0.18;
 
-    // The hazard red is the same in every theme (regionLayer.js).
+    // The hazard red is the same in every theme.
     public static readonly Rgba HazardColor = new(0xdc, 0x26, 0x26, 255);
     public const double HazardFillOpacity = 0.20;
 
@@ -277,7 +277,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
             var points = _rings[i].ToArray();
             var (min, max) = Polylines.Bounds(points);
             // The fill first, so an edge is over its own fill and under the
-            // next ring's, as Leaflet's paths stack.
+            // next ring's.
             rings[i] = new Ring(points, min, max,
                 _host.Scene.Create(SceneSlot.Regions, BatchKind.Triangles),
                 _host.Scene.Create(SceneSlot.Regions, BatchKind.Lines));

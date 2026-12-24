@@ -8,17 +8,15 @@ using OnaPlotter.Services.Radar;
 namespace OnaPlotter.Engine.Layers.Radar;
 
 /// <summary>
-/// The radar on the GL chart: the chart's <see cref="IRadarLayer"/> (the
+/// The radar on the chart: the chart's <see cref="IRadarLayer"/> (the
 /// helm's radar display settings) and its <see cref="IRadarOverlayHost"/>
 /// (the overlays <see cref="RadarOverlayManager"/> opens, one
 /// <see cref="RadarPicture"/> per radar, so a dual-range radar's two ranges
-/// are two pictures). The port of <c>radarLayer.js</c>'s module state and
-/// interop surface:
+/// are two pictures):
 /// <list type="bullet">
 /// <item>The own boat (position, null while the fix is stale, and the true
 /// heading) comes from the page's frame through <see cref="RadarFrameTap"/>
-/// (<see cref="SetBoat"/>), as Leaflet's <c>updatePosition</c> calls
-/// <c>setBoatState</c>.</item>
+/// (<see cref="SetBoat"/>).</item>
 /// <item>An overlay starts with its config's wire bearing and clutter
 /// filter; the settings then apply to every picture at once: the range
 /// rings (on, 4 by default, 1..8), the wire bearing, the clutter filter
@@ -31,15 +29,15 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// otherwise.</item>
 /// <item>The rings' labels (<see cref="LabelLook.RadarRing"/>, the outer
 /// one <see cref="LabelLook.RadarRingActive"/>) sit on each ring's top, the
-/// box above it, as Leaflet's ring labels; offered again whenever a
-/// picture's rings or their place change (a new range included).</item>
+/// box above it; offered again whenever a picture's rings or their place
+/// change (a new range included).</item>
 /// </list>
 /// The pictures draw in a Layers stage, the labels in a Labels stage. A
 /// steady frame and a spoke frame allocate nothing.
 /// </summary>
 public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource, IFrameStage, IDisposable
 {
-    /// <summary>The rings' colour, as Leaflet reads it (<c>MapColors.radarRing</c>).</summary>
+    /// <summary>The rings' colour.</summary>
     public const string RingToken = "var(--map-radar-ring, #94a3b8)";
 
     /// <summary>Draw order of the ring labels in <see cref="SceneSlot.Labels"/>.</summary>
@@ -167,7 +165,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
 
     public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default)
     {
-        // Taken whether or not the overlay is open, as the JS layer does.
+        // Taken whether or not the overlay is open.
         Find(radarId)?.SetControlRange(range);
         return Started;
     }
@@ -207,9 +205,8 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
 
     /// <summary>The page went hidden (true) or visible again: every spoke
     /// socket closes, and reopens with its picture if that is still fresh
-    /// (<see cref="RadarStreamStateMachine.Resume"/>; Leaflet's
-    /// <c>setRadarPaused</c> clears it). A picture started while hidden
-    /// opens no socket until shown.</summary>
+    /// (<see cref="RadarStreamStateMachine.Resume"/>). A picture started
+    /// while hidden opens no socket until shown.</summary>
     public void SetPaused(bool paused)
     {
         if (_disposed || paused == _paused) return;

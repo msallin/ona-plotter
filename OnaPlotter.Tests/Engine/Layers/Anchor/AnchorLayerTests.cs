@@ -21,14 +21,14 @@ namespace OnaPlotter.Tests.Engine.Layers.Anchor;
 
 /// <summary>
 /// <see cref="AnchorLayer"/> through <see cref="FakeGlBridge"/>: the anchor
-/// watch as <c>anchorLayer.js</c> draws it (the pin, the circle green with
-/// the boat inside and red outside, the rode line from the boat, the swing
-/// trail), the incomplete look with its never-hidden "Radius not set" label
-/// and the amber preview circle, the raising dim, and the move handle's
-/// drag landing under the finger on a turned chart and across the
-/// antimeridian. The alarm look answers for the last fresh fix whatever
-/// changes while the fix is stale, the moved position a Set commits is
-/// always the anchor drawn, and a lost context brings everything back.
+/// watch (the pin, the circle green with the boat inside and red outside, the
+/// rode line from the boat, the swing trail), the incomplete look with its
+/// never-hidden "Radius not set" label and the amber preview circle, the
+/// raising dim, and the move handle's drag landing under the finger on a
+/// turned chart and across the antimeridian. The alarm look answers for the
+/// last fresh fix whatever changes while the fix is stale, the moved position
+/// a Set commits is always the anchor drawn, and a lost context brings
+/// everything back.
 /// </summary>
 public class AnchorLayerTests
 {
@@ -357,8 +357,7 @@ public class AnchorLayerTests
     [Test]
     public async Task Disarming_And_Arming_Again_With_No_Fresh_Fix_Keeps_The_Last_Answer()
     {
-        // Leaflet forgets its inside bucket on arming; here the last fresh fix
-        // still answers.
+        // Arming forgets nothing: the last fresh fix still answers.
         var rig = new Rig();
         await rig.Drop(500, 380, radius: 40);
         rig.Boat(500, 600);
@@ -808,8 +807,8 @@ public class AnchorLayerTests
     [Test]
     public async Task Arming_During_A_Raise_Keeps_The_Dim()
     {
-        // Leaflet's setAnchorIncomplete(false) restores the full circle; the
-        // state says the raise is still pending.
+        // Complete again would be the full circle, but the raise is still
+        // pending.
         var rig = new Rig();
         await rig.Drop(500, 380, incomplete: true);
         await rig.Layer.SetAnchorRaisingAsync(true);

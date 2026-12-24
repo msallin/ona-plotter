@@ -87,7 +87,7 @@ public interface IMapFrameSink
 }
 
 /// <summary>
-/// The per-frame tile work of Engine A, without the interop: tile
+/// The per-frame tile work, without the interop: tile
 /// selection, the texture cache, every tile request and its id, failures
 /// and retries, the link state per origin and source swaps. The host
 /// drives it with JS's replies and one <see cref="Tick"/> per animation
@@ -167,7 +167,7 @@ public interface IMapFrameSink
 /// <para><b>Cancelling.</b> A request whose tile leaves the retained set
 /// (Visible, Ring and Draw of every chart) before it loaded is
 /// cancelled in that frame's retain: panning on, or changing tile zoom,
-/// aborts what is no longer wanted, as Leaflet aborts a pruned tile.</para>
+/// aborts what is no longer wanted.</para>
 ///
 /// <para><b>Failures.</b> Only an HTTP 404 means "no such tile":
 /// <list type="bullet">

@@ -7,9 +7,7 @@ namespace OnaPlotter.Engine.Radar;
 /// One radar's spoke stream: opens sockets through an
 /// <see cref="IRadarSpokeTransport"/>, hands their frames to an
 /// <see cref="IRadarFrameHandler"/>, and owns the reconnect policy, the
-/// stale watchdog and the stream state. The port of
-/// <c>radarSpokeSocket.js</c>, with the same rules and constants (the
-/// pause differs, see below):
+/// stale watchdog and the stream state:
 /// <list type="bullet">
 /// <item>A picture never outlives its data: a socket close, or
 /// <see cref="StaleAfter"/> without a spoke (counted from the last spoke,
@@ -21,7 +19,7 @@ namespace OnaPlotter.Engine.Radar;
 /// it stays (<see cref="PictureKept"/>), connecting, never live before a
 /// spoke; older, it is lost before anything is drawn. At that age whatever
 /// of it no newer spoke painted over goes (<see cref="OldEchoesLost"/>),
-/// also under a stream live again. The JS clears at the pause.</item>
+/// also under a stream live again.</item>
 /// <item>The age of a spoke is what the monotonic clock says or the wall
 /// clock, whichever is more: the first may stand still while the device
 /// sleeps. A picture is not kept over a wall clock now before its last
@@ -32,9 +30,8 @@ namespace OnaPlotter.Engine.Radar;
 /// doubling to <see cref="MaxBackoff"/>; the first frame the handler
 /// takes resets the ladder, the open does not (a server that accepts the
 /// upgrade and then drops the socket must keep stretching the wait).</item>
-/// <item>A frame handler that throws costs its frame, not the socket, as
-/// in the JS; it is logged at most once per
-/// <see cref="HandlerFailureLogInterval"/>.</item>
+/// <item>A frame handler that throws costs its frame, not the socket; it is
+/// logged at most once per <see cref="HandlerFailureLogInterval"/>.</item>
 /// <item>A socket silent for <see cref="DeadSocketAfter"/> (accepted, or
 /// stuck in its handshake) is replaced at once, without a backoff gap:
 /// a half-open link never closes, and an attached socket is what keeps
@@ -56,12 +53,11 @@ namespace OnaPlotter.Engine.Radar;
 /// <item>States are reported on change only, as the
 /// <see cref="SpokeStreamState"/> strings.</item>
 /// </list>
-/// <para>Unlike the JS, which polls every second, the watchdog is one
+/// <para>The watchdog is one
 /// timer armed for the next deadline, so a stream goes stale exactly
-/// <see cref="StaleAfter"/> after its last spoke (JS: within a second
-/// after it) and an idle machine arms nothing. It also looks once a second
-/// (<see cref="SleepLook"/>), for a picture or a socket aged by a sleep; a
-/// frame arms nothing.</para>
+/// <see cref="StaleAfter"/> after its last spoke and an idle machine arms
+/// nothing. It also looks once a second (<see cref="SleepLook"/>), for a
+/// picture or a socket aged by a sleep; a frame arms nothing.</para>
 /// <para>Single-threaded: every call and callback comes on one thread
 /// (Blazor WebAssembly's), as the transport contract promises. An event
 /// handler may dispose, pause or resume the machine; the step that raised
@@ -314,9 +310,8 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
         }
         catch (Exception ex)
         {
-            // A bug in decode or paint costs this frame, never the socket:
-            // the JS socket's message listener throws past it and the
-            // stream goes on. The frame proves nothing about the stream.
+            // A bug in decode or paint costs this frame, never the socket.
+            // The frame proves nothing about the stream.
             NoteHandlerFailure(ex);
             return;
         }

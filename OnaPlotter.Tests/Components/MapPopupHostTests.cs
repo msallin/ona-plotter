@@ -14,16 +14,13 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// <see cref="MapPopupHost"/>, the GL chart's popups: each popup renders the
-/// Leaflet popup's content (<c>aisLayer.js</c>, <c>ownBoatPopup.js</c>,
-/// <c>waypointLayer.js</c>, <c>routeLayer.js</c> / <c>activeRouteLayer.js</c>,
-/// <c>noteLayer.js</c>, <c>regionLayer.js</c>, <c>atonLayer.js</c>,
-/// <c>marinePoiLayer.js</c>) in a box marked with its <c>data-ona-popup</c>
-/// kind and the id the engine places it by; its actions reach the page's
-/// callbacks, a destructive one after a confirming second tap; the close
-/// button, Escape and the actions that close it tell the engine; the
-/// waypoint tooltip; a box the engine hides goes, and nothing shows after
-/// the engine detached or the page left.
+/// <see cref="MapPopupHost"/>, the chart's popups: each popup kind renders
+/// its content in a box marked with its <c>data-ona-popup</c> kind and the id
+/// the engine places it by; its actions reach the page's callbacks, a
+/// destructive one after a confirming second tap; the close button, Escape
+/// and the actions that close it tell the engine; the waypoint tooltip; a box
+/// the engine hides goes, and nothing shows after the engine detached or the
+/// page left.
 /// </summary>
 public class MapPopupHostTests
 {
@@ -100,7 +97,7 @@ public class MapPopupHostTests
     // --- AIS ------------------------------------------------------------------------------------
 
     [Test]
-    public async Task The_Ais_Popup_Shows_The_Vessels_Numbers_As_Leaflet()
+    public async Task The_Ais_Popup_Shows_The_Vessels_Numbers()
     {
         using var rig = new Rig();
         var box = rig.Show(new AisPopup(Vessel(v => v with { CpaNm = 0.42, TcpaMin = 7.4, CpaThreat = "alarm" }),
@@ -593,10 +590,10 @@ public class MapPopupHostTests
     }
 
     [Test]
-    public async Task Each_Popup_Kind_Has_Its_Leaflet_Chrome()
+    public async Task Each_Popup_Kind_Has_Its_Chrome()
     {
-        // The data-ona-popup kinds (domHookKinds.js POPUP), and the class,
-        // maxWidth and close button each Leaflet layer binds its popup with.
+        // The data-ona-popup kinds (domHookKinds.js POPUP), and each kind's
+        // class, maxWidth and close button.
         (MapPopup Popup, MapPopupHost.Chrome Chrome)[] all =
         [
             (new OwnBoatPopup(default, null, null, null), new("own-boat", "ais-popup", 260, false, "Own boat")),
@@ -631,7 +628,7 @@ public class MapPopupHostTests
     }
 
     [Test]
-    public async Task The_Popup_Texts_Match_The_Leaflet_Formatters()
+    public async Task The_Popup_Texts_Are_Formatted()
     {
         var utc = TimeZoneInfo.Utc;
         await Assert.That(PopupText.Ago(59.6)).IsEqualTo("60 s ago");

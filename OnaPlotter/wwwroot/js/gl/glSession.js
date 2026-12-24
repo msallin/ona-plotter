@@ -1,5 +1,5 @@
-// The live GL renderer and its handle. Only one renderer is live at a time
-// (one map draws with Engine A); a map that starts while another's renderer
+// The live renderer and its handle. Only one renderer is live at a time
+// (one map draws at a time); a map that starts while another's renderer
 // is still up replaces it, and the old map's late unmount, carrying the old
 // handle, leaves the new renderer alone.
 

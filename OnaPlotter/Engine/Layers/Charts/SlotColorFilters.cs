@@ -4,8 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
-/// The chart filter and night mode of the GL chart as slot colour chains,
-/// set where the Leaflet chart sets its CSS filters:
+/// The chart filter and night mode of the chart as slot colour chains:
 /// <list type="bullet">
 /// <item><b>The chart filter</b> (<see cref="ChartFilter"/>'s contrast,
 /// saturation and brightness, <c>applyChartFilter</c> on every chart layer's
@@ -44,8 +43,8 @@ public sealed class SlotColorFilters
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="nightWash">Whether night mode also washes the base
-    /// charts: on the chart page. Leaflet's History page has the wash without
-    /// the night filter, which looks nearly the same as the filter without
+    /// charts: on the chart page. The History page takes
+    /// the night filter alone, which looks nearly the same as the filter without
     /// the wash.</param>
     public SlotColorFilters(GlEngineHost host, bool nightWash)
     {
@@ -95,7 +94,7 @@ public sealed class SlotColorFilters
     public static ColorChain AppendNightWash(ColorChain chain) =>
         chain.Multiply(0xb0 / 255.0, 0x5a / 255.0, 0x40 / 255.0);
 
-    /// <summary>Appends the Leaflet chart's night filter: <c>brightness(0.35)
+    /// <summary>Appends the night filter: <c>brightness(0.35)
     /// sepia(1) hue-rotate(-30deg) saturate(3)</c>.</summary>
     public static ColorChain AppendNight(ColorChain chain) =>
         chain.Brightness(0.35).Sepia(1).HueRotate(-30).Saturate(3);

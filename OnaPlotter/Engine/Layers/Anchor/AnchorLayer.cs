@@ -8,8 +8,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Anchor;
 
 /// <summary>
-/// The anchor watch on the GL chart (<see cref="IMapAnchorJs"/>), after the
-/// Leaflet chart's <c>anchorLayer.js</c>: the pin, the alarm circle, the
+/// The anchor watch on the chart (<see cref="IMapAnchorJs"/>): the pin, the alarm circle, the
 /// rode line from the boat, the swing trail, the "Radius not set" label and
 /// the move handle. How each looks in each state is <see cref="AnchorLook"/>;
 /// what draws them is <see cref="AnchorFigures"/> and <see cref="TrailLines"/>.
@@ -18,11 +17,9 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// state (the anchor, its radius, incomplete, previewing, raising, move
 /// mode, the boat's fix) and the look follows from the state, written in
 /// the next frame's <see cref="FramePhase.Layers"/> stage; each call marks
-/// only the figures it changes. Leaflet restyles in place, so a sequence
-/// can leave a look its state does not have (arming during a raise loses
-/// its dim there); here the look is always the state's. A
-/// <see cref="SetAnchorAsync"/> starts a new watch, as Leaflet's
-/// <c>clearAnchor</c> then draw does: not raising, no preview, no move
+/// only the figures it changes. The look is always the state's, whatever
+/// sequence led there. A
+/// <see cref="SetAnchorAsync"/> starts a new watch: not raising, no preview, no move
 /// mode, a new trail. An anchor without a usable radius (not finite, not
 /// above 0) is drawn unarmed: the incomplete look and label, never an
 /// armed pin without its circle.</para>
@@ -34,8 +31,8 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// anchor's placeholder radius is never measured against. A stale fix
 /// (the own-ship layer sends null) takes the rode line off, as nothing
 /// starts at a stale fix (contract §10.3), and the circle keeps its answer
-/// for the last fresh fix, as Leaflet's does for its last fix. Before any
-/// fresh fix the circle is drawn as inside, as Leaflet's is. The circle is
+/// for the last fresh fix. Before any
+/// fresh fix the circle is drawn as inside. The circle is
 /// only the chart's picture: the anchor alarm itself is the app's and the
 /// server's, whatever this layer draws.</para>
 ///
@@ -50,7 +47,7 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// reads (<see cref="GetAnchorMovedLatLngAsync"/>) is null until the helm
 /// drags, then the anchor as drawn; reading it ends a drag under way, so
 /// what the page commits is what stays drawn. A cancelled drag (blur, a lost context) keeps where it was
-/// dragged to, as Leaflet's marker does. Leaving move mode ends a drag; a
+/// dragged to. Leaving move mode ends a drag; a
 /// drag the page never read is not left on the chart: the anchor goes back
 /// where the page last placed it (<see cref="SetAnchorAsync"/>,
 /// <see cref="SetAnchorPositionAsync"/>), while one it read (and committed)
@@ -62,7 +59,7 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// restored context re-uploads the scene and the rebuilt atlas rewrites the
 /// pin and the handle, so the watch, a preview circle and a dragged anchor
 /// come back as they were, and a call while the context is lost is drawn in
-/// the first frame after it. The GL chart needs no re-push from the page
+/// the first frame after it. It needs no re-push from the page
 /// after a restore; one would start a new watch (a new trail, no move
 /// mode).</para>
 ///

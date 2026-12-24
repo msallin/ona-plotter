@@ -3,7 +3,7 @@ using OnaPlotter.Services.Radar;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// The GL chart's <see cref="IRadarOverlayHost"/>, the one
+/// The chart's <see cref="IRadarOverlayHost"/>, the one
 /// <see cref="SwitchableRadarOverlayHost"/> points at for this engine. The
 /// page attaches it before the engine starts, so it forwards to the host its
 /// session hands it: none before the start and after the page leaves

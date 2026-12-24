@@ -49,16 +49,16 @@ public class GeoJsonBuilderTests
     }
 
     [Test]
-    public async Task LineString_FlipsLeafletPairsToGeoJsonOrder()
+    public async Task LineString_FlipsLatLonPairsToGeoJsonOrder()
     {
-        // Leaflet hands us [[lat, lon], ...]; GeoJSON wants [[lon, lat], ...].
-        var leaflet = new[]
+        // The chart hands us [[lat, lon], ...]; GeoJSON wants [[lon, lat], ...].
+        var latLon = new[]
         {
             new[] { 47.4, 8.5 },
             new[] { 47.5, 8.6 },
             new[] { 47.6, 8.7 },
         };
-        var geom = GeoJsonBuilder.LineString(leaflet);
+        var geom = GeoJsonBuilder.LineString(latLon);
         var json = Serialize(geom);
 
         await Assert.That(json).Contains("\"type\":\"LineString\"");

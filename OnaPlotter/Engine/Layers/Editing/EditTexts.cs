@@ -4,9 +4,7 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Editing;
 
-/// <summary>What the edit tools' labels say, as the Leaflet chart's
-/// <c>routeEditLayer.js</c>, <c>dragGhost.js</c> and <c>format.js</c> write
-/// it.</summary>
+/// <summary>What the edit tools' labels say.</summary>
 internal static class EditTexts
 {
     /// <summary>A leg of a route: "850 m", "1.23 nm".</summary>

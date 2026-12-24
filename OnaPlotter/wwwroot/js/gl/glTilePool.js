@@ -1,4 +1,4 @@
-// Engine A's tile textures: pages of TEXTURE_2D_ARRAY, one size class per
+// The tile textures: pages of TEXTURE_2D_ARRAY, one size class per
 // tile size, each tile a layer named by its request id. A tile layer then
 // draws one instanced call per page its tiles sit on, with the layer index
 // in the record, instead of a texture bind and attribute re-point per tile.

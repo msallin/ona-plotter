@@ -9,7 +9,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Marks;
 
 /// <summary>
-/// The saved notes on the GL chart, after <c>noteLayer.js</c>: a pin per
+/// The saved notes on the chart: a pin per
 /// note standing on its position, in the theme's note colours, with no name
 /// on the chart (its title is the hover tooltip's and the popup's).
 ///
@@ -18,7 +18,7 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// next frame. So the page's redraw (remove, then add) of a note that did
 /// not change is no change at all: the pin, its key and a popup open on it
 /// stay, and nothing is allocated. <see cref="Add"/> of a note that shows is
-/// a no-op, as on Leaflet.</para>
+/// a no-op.</para>
 ///
 /// <para>Not thread safe: the frame loop and the page share the one WASM
 /// thread.</para>

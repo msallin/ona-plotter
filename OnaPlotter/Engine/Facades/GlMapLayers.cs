@@ -6,7 +6,7 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Facades;
 
-// The chart page's features on Engine A, one contract per feature. The
+// The chart page's features on the engine, one contract per feature. The
 // facades (GlControls, GlAis, ...) forward each IMap*Js call to the one
 // feature that owns it, with the surface's own signature and meaning (see
 // the IMap*Js documentation), so bringing a feature to the GL
@@ -191,7 +191,7 @@ public sealed record GlMapLayerContext(GlEngineHost Host, string ElementId, ILog
 }
 
 /// <summary>
-/// The feature layers of one GL chart, which the facades forward to. Built
+/// The feature layers of one chart, which the facades forward to. Built
 /// once per session (<see cref="GlMapEngineSession"/>'s wiring, one line
 /// per feature); <see cref="Silent"/> stands in before the engine starts
 /// and after the page leaves. <see cref="Disposables"/> are what the

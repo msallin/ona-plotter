@@ -58,7 +58,7 @@ public class TrackApiTests
 
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(2);
-        // [lat, lon] for Leaflet; swapped from the [lon, lat] source.
+        // [lat, lon] for the chart; swapped from the [lon, lat] source.
         await Assert.That(pts[0][0]).IsEqualTo(24.60);
         await Assert.That(pts[0][1]).IsEqualTo(-76.82);
     }

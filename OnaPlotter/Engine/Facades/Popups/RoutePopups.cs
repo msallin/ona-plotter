@@ -6,16 +6,15 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// The routes' popups and tooltips (<c>routeLayer.js</c>,
-/// <c>activeRouteLayer.js</c>). A popup opens where the line was tapped and
+/// The routes' popups and tooltips. A popup opens where the line was tapped and
 /// stays there while its route is drawn, showing it as it is now; a second
 /// tap on the line moves it. The tooltips name a saved route's vertices and
 /// the active route's waypoints, the next one by what its label leaves out.
 /// </summary>
 public sealed class RoutePopups(RouteLayer routes) : IPopupSource
 {
-    /// <summary>A waypoint's tooltip starts right of it by Leaflet's offset
-    /// and the 6 px of its tip.</summary>
+    /// <summary>A waypoint's tooltip starts right of it: 8 px and the 6 px
+    /// of its tip.</summary>
     public const double WaypointTooltipGapPx = 14;
 
     // The tooltips last asked for: the mouse moving over one asks for the
@@ -60,7 +59,7 @@ public sealed class RoutePopups(RouteLayer routes) : IPopupSource
         public bool AnchorIsPlaced => true;
         public double GapPx => PopupGaps.Marker;
         public bool AutoPan => true;
-        // Leaflet's handler opens the popup at the tap, it never toggles.
+        // A tap opens the popup where it landed, it never toggles.
         public bool TapCloses => false;
 
         public bool TryAnchor(out WorldPoint world, out bool changed)

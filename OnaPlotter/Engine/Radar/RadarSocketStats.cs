@@ -18,7 +18,7 @@ public enum RadarRejectReason
 /// One spoke socket's diagnostics, reset with every socket: frames,
 /// accepted and refused spokes and the last refusal. Plain counters, so
 /// noting a spoke costs the frame path nothing; text is built only for a
-/// log line. The port of the counters in <c>radarSpokeSocket.js</c>.
+/// log line.
 /// <c>default</c> is a fresh socket's stats: the angles are stored plus
 /// one, so a zeroed struct reads "none seen".
 /// </summary>

@@ -15,10 +15,10 @@ namespace OnaPlotter.Tests.Engine.Layers.Marks;
 
 /// <summary>
 /// <see cref="AtonLayer"/> through <see cref="FakeGlBridge"/>: the aids to
-/// navigation of <c>atonLayer.js</c> on the GL chart. Every catalog kind has
-/// its symbol, a snapshot is diffed by id (an equal one, a reset's re-push,
-/// costs nothing), hiding keeps the set, a danger mark's name ranks first
-/// but never pushes an alarm label aside, and a tap names the AtoN.
+/// navigation on the chart. Every catalog kind has its symbol, a snapshot is
+/// diffed by id (an equal one, a reset's re-push, costs nothing), hiding
+/// keeps the set, a danger mark's name ranks first but never pushes an alarm
+/// label aside, and a tap names the AtoN.
 /// </summary>
 public class AtonLayerTests
 {

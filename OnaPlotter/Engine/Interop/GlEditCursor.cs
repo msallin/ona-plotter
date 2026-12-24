@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace OnaPlotter.Engine.Interop;
 
 /// <summary>
-/// The crosshair over the GL chart while measuring
+/// The crosshair over the chart while measuring
 /// (<c>js/gl/glEditCursor.js</c>, <see cref="PageModules"/>). Asked for
 /// before the module is there it shows once it is; without the module the
 /// chart keeps its cursor and measuring works.

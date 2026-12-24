@@ -8,7 +8,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Editing;
 
 /// <summary>
-/// Route editing, polygon editing and measuring on the GL chart: the three
+/// Route editing, polygon editing and measuring on the chart: the three
 /// edit sessions, how they are drawn (<see cref="EditTool"/>) and the
 /// gestures that edit them.
 ///

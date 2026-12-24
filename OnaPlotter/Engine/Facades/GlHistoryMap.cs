@@ -13,7 +13,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IHistoryMapJs"/> on Engine A: the History page's map drawn by
+/// <see cref="IHistoryMapJs"/> on the engine: the History page's map drawn by
 /// <see cref="GlEngineHost"/>: base layers and chart layers (in paint order, each at its own
 /// opacity), the trip segments with hover tooltips (depth at the nearest
 /// fix) and click-to-open, the boat and playback markers, fit to all or

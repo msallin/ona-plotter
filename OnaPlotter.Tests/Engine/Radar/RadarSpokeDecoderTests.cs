@@ -20,7 +20,7 @@ public class RadarSpokeDecoderTests
         return d.Spokes[0];
     }
 
-    // --- The JS oracle ------------------------------------------------
+    // --- Decoding ----------------------------------------------------
 
     [Test]
     public async Task EmptyMessage_YieldsNoSpokes()

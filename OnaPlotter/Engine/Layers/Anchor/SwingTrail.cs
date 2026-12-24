@@ -4,7 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Anchor;
 
 /// <summary>
-/// The swing arc while anchored (<c>anchorLayer.js</c> <c>updateAnchorTrail</c>):
+/// The swing arc while anchored:
 /// own-boat fixes sampled every <see cref="SampleSeconds"/> and kept for
 /// <see cref="WindowMinutes"/>, so the helm sees how much water the boat
 /// has covered on this tide. Between samples the newest point follows the

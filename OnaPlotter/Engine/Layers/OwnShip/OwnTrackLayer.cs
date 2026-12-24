@@ -7,12 +7,12 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
-/// The own ship's tracks on the GL chart (<see cref="ITrackLayer"/>), in
-/// <see cref="SceneSlot.Tracks"/>, coloured by speed as the Leaflet chart
-/// colours them (2.5 px at 0.8, <see cref="SpeedColor.PaletteFor"/> indexed
-/// by the bucket every segment carries, the night palette in night mode):
+/// The own ship's tracks on the chart (<see cref="ITrackLayer"/>), in
+/// <see cref="SceneSlot.Tracks"/>, coloured by speed (2.5 px at 0.8,
+/// <see cref="SpeedColor.PaletteFor"/> indexed by the bucket every segment
+/// carries, the night palette in night mode):
 /// <list type="bullet">
-/// <item><b>The own trail</b> (<c>trackRuns.js</c>): seeded from the page's
+/// <item><b>The own trail</b>: seeded from the page's
 /// runs (<see cref="SetColoredTrackAsync"/>) and grown by one segment per
 /// emitted frame track (<see cref="AppendFix"/>, from the own-ship layer),
 /// capped at <see cref="TrackRuns.SegmentCap"/> by dropping the
@@ -24,8 +24,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// same-bucket strokes (<see cref="TrackSplit"/>), clipped to the view padded
 /// by half its size each way when the helm asks for it, and split again
 /// only once the view leaves that box (checked on a camera change while no
-/// gesture runs, so a follow pan counts and a drag does not until it rests:
-/// Leaflet's <c>moveend</c>). Drawn over the trail, as Leaflet adds it later.</item>
+/// gesture runs, so a follow pan counts and a drag does not until it rests).
+/// Drawn over the trail.</item>
 /// </list>
 /// Records are relative to an origin near the camera (<see cref="CameraOrigin"/>)
 /// with every segment placed next to it; a new origin or palette re-encodes
@@ -197,7 +197,7 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
             _trailReencode = _trailDirty = _serverEncodeDirty = true;
         var camera = _host.Camera;
         // A clipped track follows the view once it rests or a follow pan
-        // moves it (Leaflet's moveend): split again when it left the clip.
+        // moves it: split again when it left the clip.
         bool rested = _settled;
         _settled = false;
         if (camera.Version != _cameraVersion)

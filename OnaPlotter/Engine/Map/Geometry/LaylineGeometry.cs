@@ -15,7 +15,7 @@ public enum LaylineChanges
 }
 
 /// <summary>
-/// The tactical laylines of <c>laylineLayer.js</c>, built from the frame's
+/// The tactical laylines, built from the frame's
 /// <see cref="FrameLaylines"/>: a starboard and a port tack line from the
 /// boat, and, with an active waypoint, the same two tacks run back from
 /// the waypoint, so the helm sees where each tack would carry the boat
@@ -28,25 +28,22 @@ public enum LaylineChanges
 /// The waypoint's lines run the reciprocal bearings, from the waypoint
 /// downwind towards the boat's side. Every line is
 /// <see cref="LengthMeters"/> long, straight on the Mercator plane between
-/// the start and its great-circle destination, as the two-point Leaflet
-/// polylines are.</para>
+/// the start and its great-circle destination.</para>
 ///
 /// <para><b>Diffing.</b> The boat pair depends on the boat and the two
 /// bearings, the waypoint pair on the waypoint and the two bearings, so
 /// the waypoint pair mostly stays put while the boat pair follows every
-/// fix. Unchanged inputs skip the great-circle math and report no change,
-/// as the Leaflet layer's keys skip its <c>setLatLngs</c>.</para>
+/// fix. Unchanged inputs skip the great-circle math and report no change.</para>
 ///
-/// <para><b>Deviation from Leaflet.</b> The waypoint pair is placed in the
+/// <para><b>Placement.</b> The waypoint pair is placed in the
 /// world copy nearest the boat, so a waypoint across the antimeridian
 /// draws its laylines next to the boat's rather than a world away.</para>
 ///
 /// <para>Colours, weights and dashes are the layer's, and so is the
 /// toggle. <see cref="MapFrameBuilder"/> sends a layline record on every
 /// fifth fix only, and none while the helm hides them or without a true
-/// wind direction, so a frame without one leaves the laylines as drawn,
-/// as Leaflet's <c>applyFrame</c> does; the layer calls
-/// <see cref="Clear"/> when the helm turns them off (<c>clearLaylines</c>).</para>
+/// wind direction, so a frame without one leaves the laylines as drawn; the
+/// layer calls <see cref="Clear"/> when the helm turns them off.</para>
 /// </summary>
 public sealed class LaylineGeometry
 {

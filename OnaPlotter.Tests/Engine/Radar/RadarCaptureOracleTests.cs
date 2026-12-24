@@ -11,12 +11,11 @@ namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
 /// A recorded spoke stream replayed through <see cref="RadarFrameProcessor"/>
-/// and <see cref="RadarPolarImage"/> paints the same cells as Ona's JS
-/// radar (<c>radarLayer.js</c> composing <c>radarProtobuf.js</c> and
-/// <c>radarPaint.js</c>), spoke for spoke: every reset, and every wedge's
-/// rows, sequence number, cell colours and winning bytes.
-/// <para>Fixtures in <c>fixtures/radar</c>, all written by
-/// <c>docker/fake-radar/cellOracle.mjs</c> except the first:</para>
+/// and <see cref="RadarPolarImage"/> paints the same cells as an independent
+/// reference painter, spoke for spoke: every reset, and every wedge's rows,
+/// sequence number, cell colours and winning bytes.
+/// <para>Fixtures in <c>fixtures/radar</c>, recordings: the reference painter
+/// is not in the repository, so the picture's rules are what they pin:</para>
 /// <list type="bullet">
 /// <item><c>synthetic-sweep.spokes.gz</c>: 4 s of the Docker fake radar's
 /// synthetic scene (99 frames, 3266 spokes, 1.6 revolutions at 2048
@@ -24,7 +23,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <c>scripts/record-radar-spokes.mjs</c>. Its position is the fake-data
 /// scene centre, not a boat's.</item>
 /// <item><c>synthetic-sweep.{bearing,heading,wire}.oracle.gz</c>: what the
-/// JS painted from it under three heading and paint configs.</item>
+/// reference painted from it under three heading and paint configs.</item>
 /// <item><c>synthetic-sweep-edges.spokes.gz</c> and its
 /// <c>.edges.oracle.gz</c>: the capture as a sparse radar on a lossy link
 /// (every third spoke, five frames missing, the range doubled from frame
@@ -34,14 +33,12 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// sparse-fill wedges, the fill bound, ties, rows painted twice in a sweep
 /// (the stamp rule) and a mid-stream reset are covered.</item>
 /// </list>
-/// <para>The write rule's boundaries are also pinned by unit tests on both
-/// sides (<c>radarPaint.test.mjs</c> "write rule" and
-/// <see cref="RadarPolarImageTests"/>); the oracle shows they hold on stream
-/// data. The node test <c>cellOracle.test.mjs</c> fails when these differ
-/// from what the JS paints today. A clutter-filter change mid-stream is
-/// not in the oracle: there the C# picture deliberately differs (stored
-/// bytes take the new LUT at once, the JS canvas keeps its colours until
-/// repainted); <see cref="RadarPolarImageTests"/> pins that.</para>
+/// <para>The write rule's boundaries are also pinned by
+/// <see cref="RadarPolarImageTests"/>; the oracle shows they hold on stream
+/// data. A clutter-filter change mid-stream is not
+/// in the oracle: there the picture deliberately differs (stored bytes take
+/// the new LUT at once, the reference keeps its colours until repainted);
+/// <see cref="RadarPolarImageTests"/> pins that.</para>
 /// </summary>
 public class RadarCaptureOracleTests
 {
@@ -52,7 +49,7 @@ public class RadarCaptureOracleTests
     internal sealed record OracleConfig(string Name, double? HeadingRad, double HeadingJitterRad, bool UseWireBearing,
         bool ClutterFilter, bool HasSparseSpokes, double TrimDeg)
     {
-        // As cellOracle.mjs: odd frames add the jitter.
+        // As recorded: odd frames add the jitter.
         public double? HeadingAt(int frame) => HeadingRad is double h ? h + (frame % 2 == 1 ? HeadingJitterRad : 0) : null;
     }
 

@@ -12,9 +12,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// The GL chart page's charts end to end: <see cref="ChartLayerController"/>
-/// (unchanged, the app's reconciler) driving <see cref="GlMapEngineSession"/>'s
-/// overlays surface, which reaches <see cref="GlChartLayers"/> and
+/// The chart page's charts end to end: <see cref="ChartLayerController"/>
+/// (the app's reconciler) driving <see cref="GlMapEngineSession"/>'s overlays
+/// surface, which reaches <see cref="GlChartLayers"/> and
 /// <see cref="GlWeatherLayer"/> through the wiring. A lost and restored
 /// context followed by the reset protocol's <c>ResetAsync</c> draws every
 /// chart again, in the saved order, from fresh tile requests, without the
@@ -86,7 +86,7 @@ public class GlChartResetTests
     }
 
     [Test]
-    public async Task Charts_Toggled_Through_The_Controller_Stack_As_On_Leaflet()
+    public async Task Charts_Toggled_Through_The_Controller_Stack_In_Order()
     {
         var bridge = new FakeGlBridge();
         var session = new GlMapEngineSession(bridge, new RecordingLogger<GlChartResetTests>(), new SwitchableRadarOverlayHost(),

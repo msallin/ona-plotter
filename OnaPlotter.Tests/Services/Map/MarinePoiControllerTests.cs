@@ -79,7 +79,7 @@ public class MarinePoiControllerTests
     [Test]
     public async Task DegenerateBbox_ShortCircuits()
     {
-        // Pre-layout race: Leaflet hands C# a 0-area bbox during
+        // Pre-layout race: the chart gives a 0-area bbox during
         // page reload. The controller must not fire a useless fetch
         // or stamp its viewport state.
         var ctx = NewContext();

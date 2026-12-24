@@ -20,11 +20,10 @@ namespace OnaPlotter.Tests.Engine.Layers.Radar;
 /// spoke transport on fake time: a radar overlay opens its socket, its
 /// spokes reach the GPU as R8 rows (straight from the picture, each frame
 /// only the rows that changed) under a premultiplied colour table, the
-/// picture sits on Leaflet's square about the boat and turns with the
+/// picture sits on its square about the boat and turns with the
 /// chart, NO FIX takes it off the chart, the stream's closes keep or clear
-/// it as <c>radarSpokeSocket.js</c> does, a GPU under 8192 px splits an
-/// 8192-spoke picture, a context restore brings it back, and two radars
-/// draw side by side.
+/// it, a GPU under 8192 px splits an 8192-spoke picture, a context restore
+/// brings it back, and two radars draw side by side.
 /// </summary>
 public class GlRadarLayerTests
 {
@@ -143,14 +142,14 @@ public class GlRadarLayerTests
     }
 
     [Test]
-    public async Task The_Picture_Is_Leaflets_Square_About_The_Boat_And_Turns_With_The_Chart()
+    public async Task The_Picture_Is_A_Square_About_The_Boat_And_Turns_With_The_Chart()
     {
         var rig = new Rig();
         var p = await rig.Start();
         rig.Socket.Frame(Spoke(0));
         rig.Bridge.Settle();
 
-        // radarHost.leaflet.js _geoBounds: lat +- range / 111320, lon +- that
+        // The square: lat +- range / 111320, lon +- that
         // over cos(lat), projected.
         double dLat = Range / 111_320.0, dLon = Range / (111_320.0 * Math.Cos(Lat * Math.PI / 180));
         var nw = Projection.ToWorld(Lat + dLat, Lon - dLon);
@@ -689,7 +688,7 @@ public class GlRadarLayerTests
     }
 
     [Test]
-    public async Task The_Rings_Are_Leaflets_Their_Labels_On_Each_North_Edge_And_The_Settings_Redraw_Them()
+    public async Task The_Rings_Have_A_Label_On_Each_North_Edge_And_The_Settings_Redraw_Them()
     {
         var rig = new Rig();
         var p = await rig.Start();
@@ -704,8 +703,8 @@ public class GlRadarLayerTests
         var last = rings.Records.AsSpan(rings.Records.Length - LineRecord.Floats).ToArray();
         await Assert.That((first[LineRecord.Width], first[LineRecord.Dash], first[LineRecord.Gap])).IsEqualTo((1f, 4f, 5f));
         await Assert.That((last[LineRecord.Width], last[LineRecord.Dash])).IsEqualTo((2f, 0f));
-        // L.circle's shape: the outer ring's top is the projected point the
-        // range due north on Leaflet's sphere (R 6 371 km), its bottom due
+        // A ring's shape: the outer ring's top is the projected point the
+        // range due north on the sphere (R 6 371 km), its bottom due
         // south, its middle half way between.
         double latR = Range / 6_371_000.0 * 180 / Math.PI;
         var centre = Projection.ToWorld(Lat, Lon);

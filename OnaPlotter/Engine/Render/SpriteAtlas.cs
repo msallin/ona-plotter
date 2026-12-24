@@ -9,29 +9,26 @@ namespace OnaPlotter.Engine.Render;
 public enum SpriteShape
 {
     /// <summary>A disc of diameter <see cref="SpriteSpec.SizePx"/> with a
-    /// stroke centred on its edge: Leaflet's <c>circleMarker</c> with
-    /// <c>radius = SizePx / 2</c> and <c>weight = StrokePx</c>.</summary>
+    /// stroke centred on its edge (<see cref="SpriteSpec.StrokePx"/>).</summary>
     Circle = 0,
     /// <summary>A vessel outline pointing up, <see cref="SpriteSpec.SizePx"/> long.</summary>
     Vessel = 1,
-    /// <summary>The vessel chevron of <c>boatIcons.js</c> <c>makeBoatSvg</c>,
-    /// pointing up in a <see cref="SpriteSpec.SizePx"/> square: the polygon
-    /// <c>0,-(h-2) h-6,h-4 0,h-8 -(h-6),h-4</c> (h = size / 2) over a dark
-    /// halo, filled with <see cref="SpriteSpec.Fill"/>, outlined and faded by
+    /// <summary>The vessel chevron, pointing up in a
+    /// <see cref="SpriteSpec.SizePx"/> square: the polygon <c>0,-(h-2)
+    /// h-6,h-4 0,h-8 -(h-6),h-4</c> (h = size / 2) over a dark halo, filled
+    /// with <see cref="SpriteSpec.Fill"/>, outlined and faded by
     /// <see cref="SpriteSpec.Variant"/>, with the ship-type glyph of
     /// <see cref="SpriteSpec.Category"/>. <see cref="SpriteSpec.StrokePx"/>
     /// and <see cref="SpriteSpec.Stroke"/> are not used: the outline is the
     /// variant's.</summary>
     Chevron = 2,
-    /// <summary>The radar (ARPA) target of <c>boatIcons.js</c>
-    /// <c>makeRadarSvg</c> in a <see cref="SpriteSpec.SizePx"/> square: an
-    /// open triangle <c>0,-(h-3) h-4,h-5 -(h-4),h-5</c> stroked in
+    /// <summary>The radar (ARPA) target in a <see cref="SpriteSpec.SizePx"/>
+    /// square: an open triangle <c>0,-(h-3) h-4,h-5 -(h-4),h-5</c> stroked in
     /// <see cref="SpriteSpec.Fill"/> over a dark halo, with a centre dot.</summary>
     RadarTarget = 3,
-    /// <summary>The distress-beacon bullseye of <c>aisLayer.js</c>
-    /// <c>getSartIcon</c> (two red rings with a red glow), 44 px across and
-    /// fixed in colour; this one carries no category text. Its siblings
-    /// below add the category inside.</summary>
+    /// <summary>The distress-beacon bullseye (two red rings with a red glow),
+    /// 44 px across and fixed in colour; this one carries no category text.
+    /// Its siblings below add the category inside.</summary>
     Beacon = 4,
     /// <summary><see cref="Beacon"/> reading "SART".</summary>
     SartBeacon = 5,
@@ -39,13 +36,12 @@ public enum SpriteShape
     MobBeacon = 6,
     /// <summary><see cref="Beacon"/> reading "EPIRB".</summary>
     EpirbBeacon = 7,
-    /// <summary>The "×" of a closest-approach point (<c>aisLayer.js</c>
-    /// <c>setCpaX</c>, the bold 22 px glyph of <c>.cpa-x</c> with its dark
-    /// text shadow) in <see cref="SpriteSpec.Fill"/>, in a
+    /// <summary>The "×" of a closest-approach point (a bold 22 px glyph with
+    /// its dark text shadow) in <see cref="SpriteSpec.Fill"/>, in a
     /// <see cref="SpriteSpec.SizePx"/> square.</summary>
     Cross = 8,
 
-    // The aids to navigation of atonLayer.js buildAtonSvg, each its fixed
+    // The aids to navigation, each in its fixed
     // IALA Region A colours in its 28 px box (SpriteSpec.SizePx 28); Fill
     // and Stroke are not used. SpriteVariant.Virtual dashes the outline.
 
@@ -72,9 +68,9 @@ public enum SpriteShape
     /// <summary>An AtoN whose type is not known: a grey diamond.</summary>
     AtonUnknown = 19,
 
-    // The marine points of interest of marinePoiLayer.js buildMarinePoiSvg,
-    // in their category colours with a white edge; SpriteSpec.SizePx is the
-    // SVG's own box (28, 26 or 22 px). Fill and Stroke are not used.
+    // The marine points of interest, in their category colours with a white
+    // edge; SpriteSpec.SizePx is the symbol's own box (28, 26 or 22 px). Fill
+    // and Stroke are not used.
 
     /// <summary>Marine fuel: a blue disc reading "F" (28 px).</summary>
     PoiFuel = 20,
@@ -95,33 +91,31 @@ public enum SpriteShape
     /// <summary>Pump-out: a grey disc reading "PO" (22 px).</summary>
     PoiPumpOut = 28,
 
-    /// <summary>The own boat without a true direction (<c>boatIcons.js</c>
-    /// <c>makeOwnNoHeadingSvg</c>): a ring of radius <c>size / 2 - 6</c> over
-    /// a dark halo, stroked white then in <see cref="SpriteSpec.Fill"/>, with
-    /// a centre dot in the fill outlined white, in a
-    /// <see cref="SpriteSpec.SizePx"/> square. It has no bow, so it is never
-    /// turned. <see cref="SpriteSpec.StrokePx"/> and
+    /// <summary>The own boat without a true direction: a ring of radius
+    /// <c>size / 2 - 6</c> over a dark halo, stroked white then in
+    /// <see cref="SpriteSpec.Fill"/>, with a centre dot in the fill outlined
+    /// white, in a <see cref="SpriteSpec.SizePx"/> square. It has no bow, so
+    /// it is never turned. <see cref="SpriteSpec.StrokePx"/> and
     /// <see cref="SpriteSpec.Stroke"/> are not used.</summary>
     OwnRing = 29,
 
     // The annotations' symbols (glAnnotationSprites.js).
 
-    /// <summary>A note's pin (<c>noteLayer.js</c> <c>makeNoteIcon</c>): a
+    /// <summary>A note's pin: a
     /// 22 x 28 px card with a tail in <see cref="SpriteSpec.Fill"/>, edged
     /// in <see cref="SpriteSpec.Stroke"/>, centred in a 28 px box
     /// (<see cref="SpriteSpec.SizePx"/> 28) with its tip at the bottom.</summary>
     NotePin = 30,
-    /// <summary>A hazard region's warning glyph
-    /// (<c>.region-hazard-glyph</c>): a red disc with a triangle, 24 px, in
-    /// its own colours.</summary>
+    /// <summary>A hazard region's warning glyph: a red disc with a triangle,
+    /// 24 px, in its own colours.</summary>
     RegionHazard = 31,
-    /// <summary>The place-search pin (<c>.search-pin-dot</c>): a 14 px dot
+    /// <summary>The place-search pin: a 14 px dot
     /// edged in <see cref="SpriteSpec.Stroke"/> in a light blue halo.</summary>
     SearchPin = 32,
 }
 
 /// <summary>The looks a shape comes in: <see cref="SpriteShape.Chevron"/>'s
-/// two (<c>makeBoatSvg</c>'s <c>isOwn</c>), and an AtoN's real or virtual
+/// two (an AIS target's and the own boat's), and an AtoN's real or virtual
 /// outline.</summary>
 public enum SpriteVariant
 {
@@ -131,12 +125,12 @@ public enum SpriteVariant
     /// <summary>The own boat: white outline, wider halo, fill at 1.</summary>
     Own = 1,
     /// <summary>A virtual AtoN (no physical mark in the water): the outline
-    /// dashed 4 2, as <c>atonLayer.js</c> draws it.</summary>
+    /// dashed 4 2.</summary>
     Virtual = 2,
 }
 
-/// <summary>The ship-type glyph on a chevron (<c>boatIcons.js</c>
-/// <c>shipTypeGlyph</c>), from <see cref="Utilities.AisPalette.ShipTypeCategory"/>.</summary>
+/// <summary>The ship-type glyph on a chevron, from
+/// <see cref="Utilities.AisPalette.ShipTypeCategory"/>.</summary>
 public enum ShipCategory
 {
     None = 0,

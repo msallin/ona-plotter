@@ -6,12 +6,10 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// <summary>
 /// The anchor watch's batches, one per figure, for <see cref="AnchorLayer"/>.
 /// The pin and the vectors are in <see cref="SceneSlot.Routes"/> above the
-/// own ship's lines, under every marker, as Leaflet draws them as paths in
-/// its overlay pane, in Leaflet's order: the pin
+/// own ship's lines, under every marker, in this order: the pin
 /// (<see cref="PinOrder"/>), the circle's fill and edge, the rode line,
 /// then the swing trail (<see cref="TrailLines"/>). The move handle is in
-/// <see cref="SceneSlot.EditHandles"/>, over everything, as Leaflet's
-/// <c>zIndexOffset</c> 10000 keeps it over every marker.
+/// <see cref="SceneSlot.EditHandles"/>, over everything.
 ///
 /// <para>The pin, the circle, the line and the handle are written relative
 /// to the anchor as drawn (its world copy on screen), so a pan changes none
@@ -71,7 +69,7 @@ internal sealed class AnchorFigures : IDisposable
 
     /// <summary>The dashed rode line from <paramref name="boat"/> (any world
     /// copy) to the anchor (<paramref name="origin"/>), its dashes from the
-    /// boat as Leaflet draws it; nothing without a boat.</summary>
+    /// boat; nothing without a boat.</summary>
     public void WriteLine(WorldPoint? boat, WorldPoint origin, Rgba color)
     {
         if (boat is not { } b)

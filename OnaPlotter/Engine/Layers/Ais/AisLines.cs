@@ -8,7 +8,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>
 /// The AIS targets' lines in <see cref="SceneSlot.CpaOverlays"/>, under the
-/// markers, styled as <c>aisLayer.js</c> styles its polylines:
+/// markers:
 /// <list type="bullet">
 /// <item><see cref="Vectors"/>: each COG vector, 1.5 px dashed 6 4 in the
 /// vector tone's colour, with its tip as a 5 px dot (<c>renderVector</c>,

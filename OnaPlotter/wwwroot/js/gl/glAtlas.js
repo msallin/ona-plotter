@@ -1,4 +1,4 @@
-// Engine A's two atlases, drawn with Canvas 2D at the device pixel ratio.
+// The engine's two atlases, drawn with Canvas 2D at the device pixel ratio.
 //
 // Sprites (SpriteAtlas.cs): the markers and vessel chevrons C# asks for,
 // packed here into one texture. A new one goes into the free room after the
@@ -111,8 +111,7 @@ export function packShelves(sizes, maxWidth, maxHeight = maxWidth, start = SHEET
     return { width, height: y + shelf + PADDING, rects, dropped, end: { x, y, shelf } };
 }
 
-// What a beacon's category reads as inside its bullseye (aisLayer.js
-// getSartIcon writes the category), by shape.
+// What a beacon's category reads as inside its bullseye, by shape.
 const BEACON_TEXT = { [SHAPE_SART_BEACON]: 'SART', [SHAPE_MOB_BEACON]: 'MOB', [SHAPE_EPIRB_BEACON]: 'EPIRB' };
 
 function isBeacon(shape) {
@@ -135,7 +134,7 @@ function spriteSize(specs, i, dpr) {
     return Math.ceil((size + stroke + 2 + 2 * spriteMargin(specs[o])) * dpr);
 }
 
-// boatIcons.js makeRadarSvg in a size x size box: the dark halo, the open
+// A radar target in a size x size box: the dark halo, the open
 // triangle stroked in the tone, a dark dot with a tone dot on it.
 function drawRadarTarget(ctx, size, fill, dpr) {
     const h = size / 2;
@@ -160,10 +159,9 @@ function drawRadarTarget(ctx, size, fill, dpr) {
     ctx.fill();
 }
 
-// aisLayer.js getSartIcon's 44 px bullseye (viewBox -22..22) with the
-// .sart-icon glow (drop-shadow 0 0 6px, under every part of the icon),
-// then the category in bold 7 px white over a dark red stroke (paint-order
-// stroke), letter-spaced 0.05em.
+// A beacon's 44 px bullseye (-22..22) with its glow (drop-shadow 0 0 6px,
+// under every part of the icon), then the category in bold 7 px white over a
+// dark red stroke (paint-order stroke), letter-spaced 0.05em.
 function drawBeacon(ctx, shape, dpr) {
     ctx.scale(dpr, dpr);
     // shadowBlur is in device px: the transform does not scale it.
@@ -211,7 +209,7 @@ function drawCross(ctx, fill, dpr) {
     ctx.fillText('\u00d7', 0, 0);
 }
 
-// boatIcons.js makeOwnNoHeadingSvg in a size x size box scaled by dpr: the
+// The own boat's ring in a size x size box scaled by dpr: the
 // dark halo, a white ring, the ring in the fill, then the centre dot.
 function drawOwnRing(ctx, size, fill, dpr) {
     const r = size / 2 - 6;
@@ -235,7 +233,7 @@ function drawOwnRing(ctx, size, fill, dpr) {
     ctx.stroke();
 }
 
-// boatIcons.js makeBoatSvg in a size x size box scaled by dpr: the halo,
+// A vessel chevron in a size x size box scaled by dpr: the halo,
 // then the chevron (filled, outlined by variant), then the type glyph.
 function drawChevron(ctx, size, fill, own, category, dpr) {
     const h = size / 2;
@@ -255,7 +253,7 @@ function drawChevron(ctx, size, fill, own, category, dpr) {
     drawGlyph(ctx, category);
 }
 
-// boatIcons.js shipTypeGlyph: 3-4 px marks with a dark stroke.
+// The ship-type glyph: 3-4 px marks with a dark stroke.
 function drawGlyph(ctx, category) {
     ctx.strokeStyle = 'rgba(0,0,0,0.7)';
     ctx.lineWidth = 0.9;

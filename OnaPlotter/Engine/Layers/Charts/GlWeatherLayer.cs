@@ -7,8 +7,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
-/// The precipitation radar tiles of the GL chart (<see cref="IWeatherLayer"/>),
-/// as <c>weatherLayer.js</c> draws them: one <see cref="SceneSlot.WeatherTiles"/>
+/// The precipitation radar tiles of the chart (<see cref="IWeatherLayer"/>):
+/// one <see cref="SceneSlot.WeatherTiles"/>
 /// layer above the base charts and under the overlay charts, native to
 /// zoom <see cref="MaxNativeZoom"/> (RainViewer's) and stretched up to
 /// <see cref="MaxZoom"/>, at the helm's opacity clamped to
@@ -27,13 +27,12 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <see cref="Coverage"/> is the staged frame's progress. The same URL
 /// again changes nothing but the opacity.</para>
 /// <para><b>Age.</b> RainViewer's URL names no time ("nowcast"), and the
-/// engine keeps loaded tiles while its budget allows, where Leaflet drops
-/// a tile that leaves the view. So the drawn frame is fetched again every
+/// engine keeps loaded tiles while its budget allows. So the drawn frame is fetched again every
 /// <see cref="RefreshInterval"/>, RainViewer's update step, on the
 /// <see cref="TimeProvider"/> (the age of data, not frame time), staged
 /// as any new frame, so the picture never blanks.</para>
 /// <para>Night mode filters the slot (<see cref="SlotColorFilters"/>); the
-/// chart filter does not, as on Leaflet. The frame stage costs one check
+/// chart filter does not. The frame stage costs one check
 /// while no frame is staged and allocates nothing. Not thread safe; the
 /// page's calls, the timer and the frame share the one WASM thread.</para>
 /// </summary>
@@ -49,7 +48,7 @@ public sealed class GlWeatherLayer : IWeatherLayer, IFrameStage, IDisposable
     public const double MinOpacity = 0.05;
     public const double MaxOpacity = 0.95;
 
-    /// <summary>The credit, as Leaflet's layer gives it.</summary>
+    /// <summary>The credit.</summary>
     public const string Attribution = "&copy; RainViewer";
 
     /// <summary>How often the drawn frame is fetched again.</summary>

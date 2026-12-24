@@ -10,10 +10,10 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// The small render parts of Engine A: the record layouts (and that
+/// The small render parts: the record layouts (and that
 /// <c>glPrograms.js</c> reads the same offsets), colour packing, batch
-/// handles and coverage groups, the sprite atlas bookkeeping, Leaflet's
-/// fit, and polyline records and hit tests.
+/// handles and coverage groups, the sprite atlas bookkeeping, the camera fit,
+/// and polyline records and hit tests.
 /// </summary>
 public class RenderPartsTests
 {
@@ -397,7 +397,8 @@ public class RenderPartsTests
         await Assert.That(atlas.SpriteCount).IsEqualTo(0);
     }
 
-    // --- Camera fit (Leaflet fitBounds) -------------------------------------------------
+    // --- Camera fit
+    // ----------------------------------------------------------------------
 
     [Test]
     public async Task Fit_Snaps_Down_To_The_Step_And_Centres_The_Box()

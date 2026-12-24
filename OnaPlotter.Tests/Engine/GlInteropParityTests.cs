@@ -7,7 +7,7 @@ using OnaPlotter.Engine.Tiles;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// Cross-language contracts of Engine A, checked from the C# side:
+/// Cross-language contracts of the engine, checked from the C# side:
 /// <list type="bullet">
 ///   <item>every <c>[JSImport(name, "gl")]</c> in <c>GlBridge.cs</c> is an
 ///   <c>export function</c> of <c>js/gl/glInterop.js</c> and the other way

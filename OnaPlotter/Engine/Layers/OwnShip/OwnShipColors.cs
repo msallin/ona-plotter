@@ -3,10 +3,9 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
-/// The own ship's colours, resolved against the live theme from the same
-/// <c>--map-*</c> tokens the Leaflet chart reads (<c>readMapColors</c> in
-/// <c>leafletInterop.js</c>), so a theme or night-mode change recolours both
-/// engines alike (<see cref="ThemeColors"/>).
+/// The own ship's colours, resolved against the live theme from the
+/// <c>--map-*</c> tokens, so a theme or night-mode change recolours it
+/// (<see cref="ThemeColors"/>).
 /// </summary>
 internal sealed class OwnShipColors(GlEngineHost host, Action changed) : IDisposable
 {
@@ -27,7 +26,7 @@ internal sealed class OwnShipColors(GlEngineHost host, Action changed) : IDispos
     /// <summary>The port-tack laylines (<c>MapColors.mob</c>).</summary>
     public const string PortToken = "var(--map-mob, #ef4444)";
 
-    /// <summary>The distance rings, a fixed grey (<c>aisLayer.js</c>).</summary>
+    /// <summary>The distance rings, a fixed grey.</summary>
     public const string RingToken = "#888";
 
     private readonly ThemeColors _theme = new(host, changed, OwnToken, CurrentToken, BearingToken, StarboardToken,

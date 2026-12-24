@@ -1,21 +1,18 @@
 namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
-/// The active MOB's ping, as the Leaflet chart's CSS draws it
-/// (<c>app.css</c> <c>.mob-icon .mob-pulse</c>, <c>@keyframes mob-ping</c>):
-/// every <see cref="PeriodMs"/> a disc grows from the marker's size to
-/// <see cref="MaxScale"/> times it while it fades from opaque to clear, both
-/// eased out (CSS <c>ease-out</c>, <c>cubic-bezier(0, 0, 0.58, 1)</c>).
-/// A pure function of the frame time, so the layer rewrites one quad per
-/// frame and nothing on the GPU animates.
+/// The active MOB's ping: every <see cref="PeriodMs"/> a disc grows from the
+/// marker's size to <see cref="MaxScale"/> times it while it fades from
+/// opaque to clear, both eased out (<c>cubic-bezier(0, 0, 0.58, 1)</c>). A
+/// pure function of the frame time, so the layer rewrites one quad per frame
+/// and nothing on the GPU animates.
 /// </summary>
 public static class MobPulse
 {
-    /// <summary>One ping, ms (<c>mob-ping 1.2s</c>).</summary>
+    /// <summary>One ping, ms.</summary>
     public const double PeriodMs = 1200;
 
-    /// <summary>The disc's size at the end of a ping, in marker sizes
-    /// (<c>scale(2.5)</c>).</summary>
+    /// <summary>The disc's size at the end of a ping, in marker sizes.</summary>
     public const double MaxScale = 2.5;
 
     /// <summary>The disc's scale (1 to <see cref="MaxScale"/>) and opacity

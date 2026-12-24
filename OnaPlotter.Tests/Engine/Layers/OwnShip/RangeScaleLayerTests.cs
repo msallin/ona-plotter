@@ -145,8 +145,8 @@ public class RangeScaleLayerTests
         rig.Host.MoveCamera(static (cam, z) => cam.SetZoom(z), 13.0);
         rig.Bridge.Frame();
 
-        // 200 px of chart at the centre measured on the ground, as Leaflet's
-        // distanceTo does; the bar spans the ladder step below it.
+        // 200 px of chart at the centre measured on the ground; the bar spans
+        // the ladder step below it.
         var camera = rig.Host.Camera;
         var (cLat, cLon) = Projection.ToLatLon(camera.Center);
         double halfDeg = 100 / camera.Scale * 360;

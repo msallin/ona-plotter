@@ -17,7 +17,7 @@ using OnaPlotter.Services.Radar;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IMapEngineSession"/> on Engine A: the chart page's map drawn
+/// <see cref="IMapEngineSession"/> on the engine: the chart page's map drawn
 /// by <see cref="GlEngineHost"/>. <see cref="InitAsync"/> mounts the canvas
 /// at the page's view with the client's tile budget
 /// (<see cref="TileBudget.For"/>), and the host raises

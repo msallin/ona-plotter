@@ -305,9 +305,9 @@ public class GestureRecognizerTests
     }
 
     [Test]
-    public async Task Inertia_Fling_CoastsLeafletsDistanceThenSettles()
+    public async Task Inertia_Fling_CoastsThenSettles()
     {
-        // Leaflet: speed = 1000 * 0.2 = 200, duration = 200 / (3400 * 0.2)
+        // Speed = 1000 * 0.2 = 200, duration = 200 / (3400 * 0.2)
         // = 0.294 s, distance = 200 * 0.294 / 2 = 29.4 px.
         var (r, world) = Fling();
         await Assert.That(r.G.IsIdle).IsFalse();
@@ -526,7 +526,7 @@ public class GestureRecognizerTests
     [Arguments(-100.0, 11.0)]   // one notch in
     [Arguments(100.0, 9.0)]     // one notch out
     [Arguments(-5.0, 10.5)]     // trackpad nudge still moves one snap step
-    [Arguments(-1000.0, 14.0)]  // Leaflet's curve flattens big bursts
+    [Arguments(-1000.0, 14.0)]  // the curve flattens big bursts
     public async Task Wheel_ZoomsAboutTheCursorAfterTheDebounce(double deltaY, double expectedZoom)
     {
         var r = new Rig();
@@ -926,7 +926,7 @@ public class GestureRecognizerTests
     [Test]
     public async Task Inertia_SlowThenFastFlick_UsesOnlyTheLast50Ms()
     {
-        // Leaflet's _prunePositions keeps only the samples within 50 ms of
+        // The fling keeps only the samples within 50 ms of
         // the newest one: 210..240 ms, 60 px in 30 ms = 2000 px/s. Speed
         // 2000 * 0.2 = 400, duration 400 / 680 s, coast 400 * duration / 2.
         var r = new Rig();

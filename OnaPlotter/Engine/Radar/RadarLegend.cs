@@ -34,15 +34,14 @@ public sealed class RadarLegend
     // exist - a scalar (older SK spec docs, e.g. 18) and a 2-element
     // array (Mayara, e.g. [17, 1] = startByte + count) - and modelling
     // the field as int? made STJ throw on the array form, RadarApi's
-    // catch swallowed it, capabilities returned null, and the JS layer
-    // fell back to a default palette that paints sea-clutter bytes
-    // bright blue. The same semantic is already on LegendPixel.Type
-    // ("dopplerApproaching" / "dopplerReceding" / "history") which the
-    // renderer reads instead, so no C# code consumes the byte indices.
-    // Letting STJ skip these properties on deserialisation (default
-    // behaviour for properties absent from the type) is the simplest
-    // fix. If a future reader actually needs the byte indices, add a
-    // typed property and a tolerant converter then.
+    // catch swallowed it, capabilities returned null, and the picture fell
+    // back to a default palette that paints sea-clutter bytes bright blue.
+    // The same semantic is already on LegendPixel.Type ("dopplerApproaching"
+    // / "dopplerReceding" / "history") which the renderer reads instead, so
+    // no C# code consumes the byte indices. Letting STJ skip these properties
+    // on deserialisation (default behaviour for properties absent from the
+    // type) is the simplest fix. If a future reader actually needs the byte
+    // indices, add a typed property and a tolerant converter then.
 
     /// <summary>First byte value in the history-trail range. Null when
     /// the provider doesn't emit trails.</summary>
@@ -83,9 +82,9 @@ public sealed class LegendPixel
 }
 
 /// <summary>RGBA pixel, 0-255 per channel. A zero alpha means the
-/// byte should render as transparent (no echo, hidden). Wire-shape
-/// only; the JS renderer consumes legend bytes via its own LUT and
-/// no C# code path ever needs to format these as a CSS string.</summary>
+/// byte should render as transparent (no echo, hidden).
+/// <see cref="RadarPalette"/> turns the legend into the picture's colour
+/// table.</summary>
 public readonly record struct RadarColor(byte R, byte G, byte B, byte A);
 
 /// <summary>
@@ -147,8 +146,7 @@ internal sealed class LegendColorConverter : JsonConverter<RadarColor>
         return new RadarColor(r, g, b, a);
     }
 
-    // "#RRGGBBAA", the form radarPaint.js reads: the Leaflet radar host hands
-    // its script the legend.
+    // "#RRGGBBAA", the spec's form.
     public override void Write(Utf8JsonWriter writer, RadarColor value, JsonSerializerOptions options) =>
         writer.WriteStringValue($"#{value.R:X2}{value.G:X2}{value.B:X2}{value.A:X2}");
 

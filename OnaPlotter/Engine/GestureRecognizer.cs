@@ -59,9 +59,8 @@ public static class PointerBatch
     /// by the recognizer, kept for the display-prediction hedge).</summary>
     public const int Dx = 4;
     /// <summary>For <see cref="PointerEventType.Wheel"/>: the zoom delta in
-    /// CSS pixels with the DOM sign (positive zooms out), i.e.
-    /// <c>-L.DomEvent.getWheelDelta(e)</c>. JS applies Leaflet's device
-    /// scaling: pixel mode divided by <c>wheelPxFactor</c> (2 x DPR on
+    /// CSS pixels with the DOM sign (positive zooms out). JS applies the device
+    /// scaling: pixel mode divided by a factor (2 x DPR on
     /// Windows Chrome, DPR on Firefox, else 1), line mode x 20, page mode
     /// x 60, horizontal-only events 0. <see cref="GestureRecognizer.WheelPxPerZoomLevel"/>
     /// assumes those units.</summary>
@@ -166,12 +165,9 @@ public readonly record struct GestureEvent(GestureKind Kind, ScreenPoint Positio
 /// finished long-press, or when it has been silent for
 /// <see cref="StalePointerMs"/>.</para>
 ///
-/// <para><b>Constants.</b> Long-press, wheel and inertia values are the
-/// ones the Leaflet chart uses today (<c>leafletInterop.js</c>
-/// <c>LONG_PRESS_MS</c> / <c>LONG_PRESS_MAX_MOVE_PX</c>,
-/// <c>wheelPxPerZoomLevel</c>, and Leaflet's own drag inertia and wheel
-/// defaults) so the helm's hands do not have to relearn the chart. The
-/// touch pan slop (<see cref="TouchPanSlopPx"/>) deliberately differs.</para>
+/// <para><b>Constants.</b> The long-press, wheel and inertia values are the
+/// ones the helm's hands know: change none without a trial on the
+/// water.</para>
 ///
 /// <para>Per-event and per-tick paths allocate nothing: at most two
 /// pointers are tracked in a fixed array and pan samples live in a ring
@@ -182,16 +178,14 @@ public sealed class GestureRecognizer
     /// <summary>Stillness needed before a touch becomes a long-press.</summary>
     public const double LongPressMs = 700;
 
-    /// <summary>Movement budget of a long-press (<c>LONG_PRESS_MAX_MOVE_PX</c>
-    /// in <c>leafletInterop.js</c>), and the default
+    /// <summary>Movement budget of a long-press, and the default
     /// <see cref="TouchPanSlopPx"/>.</summary>
     public const double LongPressMaxMovePx = 8;
 
     /// <summary>Default <see cref="TouchPanSlopPx"/>.</summary>
     public const double DefaultTouchPanSlopPx = LongPressMaxMovePx;
 
-    /// <summary>Mouse movement before a press becomes a drag (Leaflet's
-    /// <c>clickTolerance</c>). Mice do not long-press; right-click opens the
+    /// <summary>Mouse movement before a press becomes a drag. Mice do not long-press; right-click opens the
     /// context menu.</summary>
     public const double MouseDragThresholdPx = 3;
 
@@ -208,21 +202,21 @@ public sealed class GestureRecognizer
     public const double WheelPxPerZoomLevel = 100;
 
     /// <summary>Wheel events within this window after the first one zoom as
-    /// one step (Leaflet <c>wheelDebounceTime</c>).</summary>
+    /// one step.</summary>
     public const double WheelDebounceMs = 40;
 
     /// <summary>Pan samples older than this before the newest event are
-    /// dropped (Leaflet's <c>_prunePositions</c>); at least one is kept.</summary>
+    /// dropped; at least one is kept.</summary>
     public const double InertiaWindowMs = 50;
 
-    /// <summary>Leaflet <c>inertiaDeceleration</c>, px/s^2.</summary>
+    /// <summary>How fast a coast slows, px/s^2.</summary>
     public const double InertiaDeceleration = 3400;
 
-    /// <summary>Leaflet <c>easeLinearity</c>; the coast follows
+    /// <summary>The coast's shape: it follows
     /// <c>1 - (1 - t)^(1 / easeLinearity)</c>.</summary>
     public const double EaseLinearity = 0.2;
 
-    /// <summary>Cap on the fling speed, px/s. Leaflet has none; the cap
+    /// <summary>Cap on the fling speed, px/s. It
     /// bounds a coast computed from two samples a fraction of a
     /// millisecond apart.</summary>
     public const double InertiaMaxSpeed = 8000;
@@ -326,9 +320,8 @@ public sealed class GestureRecognizer
     /// distance cancels the long-press. Decided product behaviour (user
     /// decision 2026-12-20): 8 px, the long-press envelope, so a cold or
     /// rocking finger that wobbles while holding still neither pans the
-    /// chart nor loses its long-press. Leaflet's drag starts after 3 px
-    /// (<c>clickTolerance</c>, still used for the mouse); this is a
-    /// deliberate difference.
+    /// chart nor loses its long-press. A mouse drags after
+    /// <see cref="MouseDragThresholdPx"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Negative or not finite.</exception>
     public double TouchPanSlopPx
@@ -696,7 +689,7 @@ public sealed class GestureRecognizer
                 return;
             case Phase.Pinching:
                 // The zoom is free while the fingers move and lands on the
-                // snap grid on release (Leaflet's touchZoom end).
+                // snap grid on release.
                 _camera.ZoomAround(_pinchCentroid, _camera.Snap(_camera.Zoom));
                 _phase = _pointerCount == 0 ? Phase.Idle : Phase.PinchEnded;
                 return;
@@ -757,7 +750,7 @@ public sealed class GestureRecognizer
         if (_phase == Phase.Inertia) StepInertia(t);
     }
 
-    // Leaflet's wheel curve: the accumulated pixels map to a zoom change
+    // The wheel curve: the accumulated pixels map to a zoom change
     // that grows sub-linearly, then rounds away from zero to the snap so
     // even a small trackpad nudge moves one step. One 100 px notch is one
     // level; 200 px in one debounce window is 1.5 levels.
@@ -797,7 +790,7 @@ public sealed class GestureRecognizer
         _sampleCount++;
     }
 
-    // Leaflet's Map.Drag _prunePositions: drop samples more than the
+    // Drops samples more than the
     // window older than `t`, keeping at least one.
     private void PruneSamples(double t)
     {
@@ -808,7 +801,7 @@ public sealed class GestureRecognizer
         }
     }
 
-    // Port of Leaflet's Map.Drag inertia: samples pruned at release, speed
+    // The coast after a drag: samples pruned at release, speed
     // from the first to the last remaining sample, scaled by
     // easeLinearity; the coast lasts speed / (deceleration * easeLinearity)
     // and travels half of speed * duration along an ease-out curve. A

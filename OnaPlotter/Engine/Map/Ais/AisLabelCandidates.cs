@@ -32,8 +32,7 @@ public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, 
 
 /// <summary>
 /// The AIS layer's labels for the placer (<see cref="ILabelSource"/>),
-/// built from an <see cref="AisScene"/> with the rules of
-/// <c>aisLayer.js</c> <c>renderLabel</c> and <c>renderCpaOverlay</c>:
+/// built from an <see cref="AisScene"/> by these rules:
 /// <list type="bullet">
 /// <item><b>Name</b>: needs the sender's label visibility and a display
 /// name, and passes the chart-wide gates (harbour mode off, the labels
@@ -58,10 +57,9 @@ public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, 
 /// An alarm overlay's chip is always a <see cref="LabelPriority.Danger"/>
 /// candidate (<see cref="LabelLook.CpaDanger"/>); a warning overlay's is a
 /// <see cref="LabelPriority.Warn"/> candidate (<see cref="LabelLook.CpaWarn"/>)
-/// only while the helm has it open. The text is the Leaflet chip's: the
-/// title on the first line, then <c>"0.12nm  T -9′"</c> (the title alone
-/// if the figures are missing). Its anchor is the segment, not the
-/// marker, so it carries no symbol.</item>
+/// only while the helm has it open. The text is the title on the first line,
+/// then <c>"0.12nm  T -9′"</c> (the title alone if the figures are missing).
+/// Its anchor is the segment, not the marker, so it carries no symbol.</item>
 /// <item><b>Symbol</b>: a beacon or alarm-band target whose name is not
 /// shown offers a text-less candidate on its marker (Distress for a
 /// beacon, Danger for an alarm), so the placer keeps every label off it.</item>
@@ -104,8 +102,7 @@ public sealed class AisLabelCandidates : ILabelSource
     public const double ChipCompactLeavePx = 90;
 
     /// <summary>How far above the segment a compact chip's bottom edge
-    /// sits: Leaflet's tooltip offset (6 px) plus the 6 px margin its
-    /// stylesheet gives a top tooltip.</summary>
+    /// sits.</summary>
     public const float ChipCompactLiftPx = 12;
 
     private const sbyte PlacementUnknown = -1;
@@ -334,10 +331,10 @@ public sealed class AisLabelCandidates : ILabelSource
     }
 
     /// <summary>
-    /// Chip placement with hysteresis, a port of <c>cpaChipCompact</c>:
-    /// above the segment (true) under <see cref="ChipCompactEnterPx"/>, on
-    /// it over <see cref="ChipCompactLeavePx"/>, the previous placement in
-    /// between, and the midpoint split when there is none yet.
+    /// Chip placement with hysteresis: above the segment (true) under
+    /// <see cref="ChipCompactEnterPx"/>, on it over
+    /// <see cref="ChipCompactLeavePx"/>, the previous placement in between,
+    /// and the midpoint split when there is none yet.
     /// Example: (80, true) -> true; (80, false) -> false; (79, null) -> true;
     /// (95, true) -> false.
     /// </summary>
@@ -375,7 +372,7 @@ public sealed class AisLabelCandidates : ILabelSource
         return beacon;
     }
 
-    /// <summary>The Leaflet chip's two lines, e.g. "Freya\n0.12nm  T -9′",
+    /// <summary>The chip's two lines, e.g. "Freya\n0.12nm  T -9′",
     /// or the title alone when a figure is missing or not finite;
     /// formatted again only when the title or a figure changes.</summary>
     private string ChipText(int slot, AisVesselStatic identity, AisVesselPayload payload)

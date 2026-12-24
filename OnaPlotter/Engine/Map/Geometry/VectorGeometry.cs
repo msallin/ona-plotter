@@ -38,8 +38,8 @@ public readonly struct GeoPosition : IEquatable<GeoPosition>
         ? _world
         : throw new InvalidOperationException("default(GeoPosition) is not a position; construct one from a latitude and longitude");
 
-    /// <summary>Same latitude and longitude, compared the way the Leaflet
-    /// layers' diff caches compare them (<c>0</c> equals <c>-0</c>).</summary>
+    /// <summary>Same latitude and longitude (<c>0</c> equals
+    /// <c>-0</c>).</summary>
     public bool Equals(GeoPosition other) => Lat.Equals(other.Lat) && Lon.Equals(other.Lon);
 
     public override bool Equals(object? obj) => obj is GeoPosition other && Equals(other);
@@ -52,13 +52,12 @@ public readonly struct GeoPosition : IEquatable<GeoPosition>
 }
 
 /// <summary>A straight line between two world points: straight on the
-/// Mercator plane, as a two-point Leaflet polyline is drawn.</summary>
+/// Mercator plane.</summary>
 public readonly record struct WorldSegment(WorldPoint Start, WorldPoint End);
 
 /// <summary>
-/// The great-circle constructions of <c>geoMath.js</c> (<c>destPoint</c>,
-/// <c>vectorEnd</c>) in world units: the shared core of the own-ship
-/// figures in this namespace.
+/// The great-circle constructions of <see cref="GeoMath"/> in world units:
+/// the shared core of the own-ship figures in this namespace.
 ///
 /// <para><b>World copies.</b> A destination comes out continuous with its
 /// start: <see cref="GeoMath.DestPoint"/> never wraps the longitude it
@@ -95,12 +94,7 @@ public static class VectorGeometry
     /// clockwise from due north, and the first vertex repeated at the end.
     ///
     /// <para>Every vertex lies exactly on the circle (a
-    /// <see cref="GeoMath.DestPoint"/> at the radius), on the same sphere
-    /// Leaflet's <c>L.circle</c> sizes its ring on. Leaflet instead draws
-    /// an ellipse in the projected plane through the circle's north and
-    /// south points (which coincide with this ring's) and with its east
-    /// extent taken at the ellipse centre's latitude; the two differ by a
-    /// part in 10^4 of the radius at a 1 km radius in mid latitudes.</para>
+    /// <see cref="GeoMath.DestPoint"/> at the radius).</para>
     /// </summary>
     /// <exception cref="ArgumentException"><paramref name="destination"/>
     /// holds fewer than 4 points (a ring needs 3 vertices).</exception>
@@ -160,14 +154,12 @@ public enum CogVectorChanges
 /// <summary>
 /// The own COG vector: the line from the boat to where it would be after
 /// the look-ahead at its course and speed over ground, its tip dot, and
-/// the tip label ("10min / 1.6nm"), as <c>updatePosition</c> in
-/// <c>leafletInterop.js</c> draws them.
+/// the tip label ("10min / 1.6nm").
 ///
 /// <para>The vector is shown only with both COG and SOG known and SOG at
-/// least 0.1 m/s (<see cref="GeoMath.VectorEnd"/>, the C# twin of
-/// <c>vectorEnd</c>). An update whose inputs equal the previous one's
-/// does no work, and one whose result is unchanged reports
-/// <see cref="CogVectorChanges.None"/>, so a boat at rest in harbour
+/// least 0.1 m/s (<see cref="GeoMath.VectorEnd"/>). An update whose inputs
+/// equal the previous one's does no work, and one whose result is unchanged
+/// reports <see cref="CogVectorChanges.None"/>, so a boat at rest in harbour
 /// costs nothing per fix. The ship-lines toggle is the layer's: it calls
 /// <see cref="Clear"/> and stops updating.</para>
 /// </summary>
@@ -209,10 +201,8 @@ public sealed class CogVector
     /// <param name="minutes">Look-ahead (the helm's
     /// <c>OwnCogVectorMinutes</c>). A value that is not positive and
     /// finite falls back to <see cref="GeoMath.DefaultVectorMinutes"/>
-    /// for both the vector and the label. Leaflet's
-    /// <c>setCogVectorMinutes</c> instead ignores such a value and keeps
-    /// the last valid one, so the layer holds the setting and passes the
-    /// last valid value.</param>
+    /// for both the vector and the label. The layer holds the setting and
+    /// passes the last valid value.</param>
     /// <exception cref="ArgumentException"><paramref name="pos"/> is not
     /// at <paramref name="boat"/>.</exception>
     /// <exception cref="ArgumentOutOfRangeException">COG or SOG is NaN or
@@ -270,8 +260,6 @@ public sealed class CogVector
     // text differs.
     private CogVectorChanges WriteLabel(double minutes, double sogMs)
     {
-        // Same operation order as the JS, (sog * min * 60) * NM_PER_METER,
-        // so a value on a rounding tie rounds the same way.
         double distNm = sogMs * minutes * 60.0 * (1.0 / Format.MetersPerNm);
         int written;
         while (!TryFormatLabel(_next, minutes, distNm, out written))
@@ -329,16 +317,14 @@ public sealed class CogVector
 }
 
 /// <summary>
-/// The tidal current arrow: a line from the boat in the direction the
-/// current sets, as <c>setCurrentArrow</c> in <c>leafletInterop.js</c>
-/// draws it. Only a directional cue (the HUD shows the drift), so its
-/// length grows with the drift but stays between
-/// <see cref="MinLengthMeters"/> and <see cref="MaxLengthMeters"/>.
-/// Whether there is a current to show (the drift cutoff) is decided
-/// upstream: <see cref="MapFrameBuilder"/> sends a current record only
-/// above it. A frame without one leaves the arrow as drawn, as Leaflet's
-/// <c>applyFrame</c> does; the layer calls <see cref="Clear"/> on the
-/// ship-lines toggle and on teardown.
+/// The tidal current arrow: a line from the boat in the direction the current
+/// sets. Only a directional cue (the HUD shows the drift), so its length
+/// grows with the drift but stays between <see cref="MinLengthMeters"/> and
+/// <see cref="MaxLengthMeters"/>. Whether there is a current to show (the
+/// drift cutoff) is decided upstream: <see cref="MapFrameBuilder"/> sends a
+/// current record only above it. A frame without one leaves the arrow as
+/// drawn; the layer calls <see cref="Clear"/> on the ship-lines toggle and on
+/// teardown.
 /// </summary>
 public sealed class CurrentArrow
 {

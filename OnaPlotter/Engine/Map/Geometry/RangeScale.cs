@@ -12,11 +12,9 @@ namespace OnaPlotter.Engine.Map.Geometry;
 public readonly record struct RangeScalePick(double NiceNm, string Label, double WidthPx);
 
 /// <summary>
-/// The range-scale chip's "nice round" nautical-mile picker, a port of
-/// <c>rangeScale.js</c> (<c>pickRangeScale</c>) plus the ground sample
-/// <c>computeNiceScale</c> in <c>leafletInterop.js</c> measures for it.
-/// It runs on every zoom animation frame, so a pick allocates nothing:
-/// the labels are built once, one per ladder step.
+/// The range-scale chip's "nice round" nautical-mile picker and the ground
+/// distance it picks for. It runs on every zoom animation frame, so a pick
+/// allocates nothing: the labels are built once, one per ladder step.
 /// </summary>
 public static class RangeScale
 {
@@ -76,11 +74,8 @@ public static class RangeScale
     /// Great-circle distance (nm) between the points
     /// <paramref name="halfWidthPx"/> west and east of
     /// <paramref name="center"/> along its parallel, at
-    /// <paramref name="scale"/> CSS pixels per world unit. This is the
-    /// Leaflet sample: the container's horizontal is the map's own east,
-    /// whatever the rotation, and Leaflet's <c>distanceTo</c> is the same
-    /// haversine as <see cref="GeoMath.HaversineMeters"/>. Leaflet rounds
-    /// the centre to a whole pixel first; this samples the exact centre.
+    /// <paramref name="scale"/> CSS pixels per world unit: east on the map,
+    /// whatever its rotation.
     /// </summary>
     public static double SampleNm(WorldPoint center, double scale, double halfWidthPx)
     {

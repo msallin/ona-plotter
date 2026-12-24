@@ -21,24 +21,23 @@ public readonly record struct RadarSpoke(
     public ReadOnlySpan<byte> Data(ReadOnlySpan<byte> frame) => frame.Slice(DataOffset, DataLength);
 }
 
-/// <summary>Why a frame did not decode. The JS decoder throws an Error
-/// with the matching message (in parentheses); here a frame's failure is
-/// a value, so a server sending bad frames at radar rate costs no
-/// exception per frame.</summary>
+/// <summary>Why a frame did not decode. A frame's failure is a value, so a
+/// server sending bad frames at radar rate costs no exception per
+/// frame.</summary>
 public enum RadarDecodeError
 {
     None,
-    /// <summary>A varint runs past its message ("varint ran off end").</summary>
+    /// <summary>A varint runs past its message.</summary>
     VarintRanOffEnd,
-    /// <summary>A varint longer than 10 bytes or past 64 bits ("varint > 10 bytes").</summary>
+    /// <summary>A varint longer than 10 bytes or past 64 bits.</summary>
     VarintTooLong,
-    /// <summary>A length-delimited field runs past its message ("bytes len ran off end").</summary>
+    /// <summary>A length-delimited field runs past its message.</summary>
     BytesRanOffEnd,
-    /// <summary>A skipped 64-bit field runs past its message ("64-fixed ran off end").</summary>
+    /// <summary>A skipped 64-bit field runs past its message.</summary>
     Fixed64RanOffEnd,
-    /// <summary>A skipped 32-bit field runs past its message ("32-fixed ran off end").</summary>
+    /// <summary>A skipped 32-bit field runs past its message.</summary>
     Fixed32RanOffEnd,
-    /// <summary>Wire type 3, 4, 6 or 7 ("unknown wire type").</summary>
+    /// <summary>Wire type 3, 4, 6 or 7.</summary>
     UnknownWireType,
 }
 
@@ -62,24 +61,20 @@ public enum RadarDecodeError
 /// Mayara fills lat / lon with a copy of the vessel's position, which can
 /// lag or come from another source than the chart's own boat, so the picture
 /// is centred on the boat and they are not read.
-/// A port of <c>radarProtobuf.js</c>: unknown fields are skipped
-/// (forward compatible), absent optional fields read as null, a frame
-/// decodes whole or not at all. One spoke, bytes as hex:
+/// Unknown fields are skipped (forward compatible), absent optional fields
+/// read as null, a frame decodes whole or not at all. One spoke, bytes as hex:
 /// <code>
 ///   12 0a                RadarMessage.spokes, 10 bytes
 ///      08 2a             angle 42
 ///      18 d0 0f          range 2000
 ///      2a 03 01 02 03    data [1, 2, 3]
 /// </code>
-/// <para>Where the JS is lenient this port is strict, so a malformed
-/// frame never paints a wrong picture: a field must end inside its
-/// spoke, a spoke inside its frame; a known field sent with a wire
-/// type it does not have is skipped as unknown; and an angle, bearing
-/// or range past 32 bits marks its spoke
+/// <para>The decoder is strict, so a malformed frame never paints a wrong
+/// picture: a field must end inside its spoke, a spoke inside its frame; a
+/// known field sent with a wire type it does not have is skipped as unknown;
+/// and an angle, bearing or range past 32 bits marks its spoke
 /// (<see cref="RadarSpoke.ValueOutOfRange"/>) for refusal rather than
-/// painting a truncated value. The JS keeps such a value as a Number: an
-/// angle or bearing is then refused as out of range, but a range would
-/// set an absurd wire range.</para>
+/// painting a truncated value.</para>
 /// <para>Allocation-free per frame once <see cref="Spokes"/> has grown
 /// to the largest frame seen (it doubles, so that happens a handful of
 /// times). Not thread-safe; one decoder per stream.</para>
@@ -148,7 +143,7 @@ public sealed class RadarSpokeDecoder
     }
 
     // One embedded Spoke in frame[start, end). Repeated scalar fields keep
-    // the last value, as protobuf and the JS do.
+    // the last value, as protobuf does.
     private static RadarDecodeError DecodeSpoke(ReadOnlySpan<byte> frame, int start, int end, out RadarSpoke spoke)
     {
         spoke = default;

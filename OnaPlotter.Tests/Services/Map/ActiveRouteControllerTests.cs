@@ -1462,7 +1462,7 @@ public class ActiveRouteControllerTests
         await sync.SetWaypointForecastAsync(null, false, []);
         await Assert.That(Fulls(js.Labels[^1])).IsEquivalentTo(new string?[] { null, null, null });
 
-        // r2 replaces r1: the JS layer dropped r1's labels with it, and the
+        // r2 replaces r1: the chart dropped r1's labels with it, and the
         // stale r1 forecast is not re-applied to r2.
         await sync.SetWaypointForecastAsync("/resources/routes/r1", false, [Leg(1, "14:20")]);
         int pushes = js.Labels.Count;

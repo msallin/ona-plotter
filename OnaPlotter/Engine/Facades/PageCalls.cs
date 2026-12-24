@@ -13,8 +13,7 @@ namespace OnaPlotter.Engine.Facades;
 /// key, never per frame.
 /// <para><b>Order.</b> Calls start in the order they were posted (a follow
 /// change before the key that caused it, a menu before the next), but none
-/// waits for an earlier one to finish, as the Leaflet chart's
-/// <c>invokeMethodAsync</c> calls do not: a page call that awaits the
+/// waits for an earlier one to finish: a page call that awaits the
 /// network (a MOB raise) holds back no bounds report, menu or key. One pump
 /// after the frame starts everything posted since.</para>
 /// </summary>
@@ -81,7 +80,7 @@ public sealed class PageCalls
     private async Task Guarded(Func<IMapPageCallbacks, Task> call, string what)
     {
         try { await call(_page); }
-        // The page going away (as the Leaflet chart's .catch(() => {})).
+        // The page going away.
         catch (ObjectDisposedException) { }
         catch (Microsoft.JSInterop.JSDisconnectedException) { }
         catch (OperationCanceledException) { }

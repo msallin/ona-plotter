@@ -3,10 +3,8 @@ using OnaPlotter.Engine.Interop;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
-/// The chart page's attribution line on Engine A, the map chrome's
-/// (<see cref="IGlBridge.SetAttribution"/>, <c>glChrome.js</c>), kept as
-/// Leaflet's attribution control keeps it on the Leaflet chart (prefix off,
-/// <c>leafletInterop.js</c>): each layer adds its credit when it goes on the
+/// The chart page's attribution line, the map chrome's
+/// (<see cref="IGlBridge.SetAttribution"/>, <c>glChrome.js</c>): each layer adds its credit when it goes on the
 /// map and takes it off when it leaves; a credit shows while any layer holds
 /// it; the credits are joined by <c>", "</c> in the order each was first
 /// added, and a credit added again after it went keeps its first place.
@@ -16,7 +14,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// </summary>
 public sealed class MapAttribution
 {
-    /// <summary>Between credits, as Leaflet's control joins them.</summary>
+    /// <summary>Between credits.</summary>
     public const string Separator = ", ";
 
     private readonly IGlBridge _bridge;

@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 namespace OnaPlotter.Engine.Interop;
 
 /// <summary>
-/// Imports the GL chart's small page modules, those that work on the page
+/// Imports the chart's small page modules, those that work on the page
 /// around the canvas and that C# loads on their own, outside the renderer's
 /// bundle: once per app each, at the page's base URL. One that failed is
 /// asked for again by the next caller, so by the next chart

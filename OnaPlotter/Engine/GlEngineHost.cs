@@ -10,7 +10,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine;
 
 /// <summary>
-/// The Engine A frame loop: owns the camera, the gesture recognizer, the
+/// The engine's frame loop: owns the camera, the gesture recognizer, the
 /// scene, the tile frame, the tile layers and the sprite atlas of one map,
 /// and drives them from the renderer's events over an
 /// <see cref="IGlBridge"/>. Facades build on it; they set batches, move the
@@ -382,8 +382,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     }
 
     /// <summary>Reads the canvas size now (after a layout change the
-    /// resize observer has not reported yet, as Leaflet's
-    /// <c>invalidateSize</c>).</summary>
+    /// resize observer has not reported yet).</summary>
     public void Measure()
     {
         if (!_mounted) return;
@@ -446,8 +445,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// Moves the camera for the page (a set view, a fit, a zoom button):
     /// stops a coast and an animated move (<see cref="CameraTaken"/>),
     /// applies <paramref name="move"/>, then settles, which reports the
-    /// bounds as Leaflet's <c>moveend</c> after a programmatic move, and
-    /// asks for a frame. A running turn goes on, so the move leaves the
+    /// bounds, and asks for a frame. A running turn goes on, so the move leaves the
     /// bearing alone.
     /// </summary>
     public void MoveCamera<TArg>(Action<MapCamera, TArg> move, TArg arg)
@@ -736,7 +734,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     }
 
     // Still lost at the deadline: ask the renderer to restore once, then,
-    // a deadline later, give up (the page falls back to Leaflet).
+    // a deadline later, give up (the page says so and keeps its instruments).
     private void OnRestoreDeadline(double t)
     {
         // Hidden, the browser may hold the restore back: SetPageHidden
@@ -816,7 +814,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         if (_disposed) return;
         Camera.SetViewport(width, height, devicePixelRatio);
         Tiles.MarkRingsStale();
-        // A resize moves the bounds (Leaflet's moveend after invalidateSize);
+        // A resize moves the bounds;
         // a gesture in progress settles when it ends.
         if (Gestures.IsIdle) Camera.Settle();
         // The backing store changed even when the CSS size did not.

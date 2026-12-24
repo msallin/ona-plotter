@@ -439,9 +439,8 @@ public class MapResourceControllerTests
 
     // --- MOB raise time --------------------------------------------
     //
-    // An active MOB pin's time is what waypointLayer.js's pin label and
-    // popup print as "MOB HH:MM:SS" and count T+ from (format.js
-    // mobElapsed over Date.now() minus this instant).
+    // An active MOB pin's time is what its pin label and popup print as "MOB
+    // HH:MM:SS" and count T+ from.
 
     private static readonly DateTime Now = TestClock.FixedUtcNow;
 

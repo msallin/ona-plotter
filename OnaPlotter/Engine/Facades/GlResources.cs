@@ -3,7 +3,7 @@ using OnaPlotter.Services.Js;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IMapResourceJs"/> on Engine A: waypoints go to the waypoint
+/// <see cref="IMapResourceJs"/> on the engine: waypoints go to the waypoint
 /// layer, notes, regions and the circle preview to the notes-and-regions
 /// layer (<see cref="GlMapLayers"/>).
 /// </summary>

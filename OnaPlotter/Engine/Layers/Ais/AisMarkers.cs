@@ -7,8 +7,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>
-/// The AIS targets' symbols in <see cref="SceneSlot.Icons"/>, drawn as
-/// <c>aisLayer.js</c> draws its markers: three quad batches, bottom to top,
+/// The AIS targets' symbols in <see cref="SceneSlot.Icons"/>: three quad batches, bottom to top,
 /// <list type="number">
 /// <item><see cref="Crosses"/>: the "×" at each closest-approach point, red
 /// for an alarm overlay, amber for a warning;</item>

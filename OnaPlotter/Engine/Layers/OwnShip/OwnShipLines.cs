@@ -4,26 +4,21 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
-/// The own ship's lines in <see cref="SceneSlot.Routes"/>, one batch per
-/// figure, styled as the Leaflet chart styles its polylines:
+/// The own ship's lines in <see cref="SceneSlot.Routes"/>, one batch per figure:
 /// <list type="bullet">
 /// <item><see cref="Rings"/>: the distance rings (<see cref="DistanceRings"/>);</item>
 /// <item><see cref="Laylines"/>: from the boat 2 px dashed 10 6 at 0.7, from
 /// the waypoint 1.5 px dashed 6 6 at 0.35, starboard tack in
-/// <c>--map-anchor-ok</c>, port tack in <c>--map-mob</c>
-/// (<c>laylineLayer.js</c>);</item>
+/// <c>--map-anchor-ok</c>, port tack in <c>--map-mob</c>;</item>
 /// <item><see cref="Current"/>: the current arrow, 1.5 px dashed 4 3 at 0.5
-/// in <c>--map-current</c> (<c>setCurrentArrow</c>);</item>
+/// in <c>--map-current</c>;</item>
 /// <item><see cref="Course"/>: the bearing line, 2 px dashed 6 4 at 0.7, and
 /// the arrival ring, 1 px dashed 4 4 at 0.55, in <c>--map-bearing</c>, both
-/// at <see cref="StoppingOpacity"/> while a Stop Navigation is pending
-/// (<c>courseLineLayer.js</c>);</item>
+/// at <see cref="StoppingOpacity"/> while a Stop Navigation is pending;</item>
 /// <item><see cref="Vector"/>: the COG vector, 1.5 px dashed 6 4 at 0.85 in
-/// <c>--map-own</c>, with its tip, a 6 px dot (<c>circleMarker</c> radius
-/// 2.5 with a 1 px edge) at full opacity (<c>updatePosition</c>).</item>
+/// <c>--map-own</c>, with its tip, a 6 px dot at full opacity.</item>
 /// </list>
-/// They draw in that order, under the AIS lines (Leaflet's own polylines
-/// are in the overlay pane, under the AIS vector pane) and over the routes.
+/// They draw in that order, under the AIS lines and over the routes.
 /// Every figure is anchored at the boat and continuous with it, so each is
 /// written in the boat's world copy: <c>shift</c> whole worlds added to its
 /// points, relative to the layer's origin near the camera; the rings,

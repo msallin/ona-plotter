@@ -6,11 +6,9 @@ namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
 /// <summary>
 /// <see cref="GeoPosition"/>, <see cref="VectorGeometry"/>,
-/// <see cref="CogVector"/> and <see cref="CurrentArrow"/>. The oracles are
-/// the <c>destPoint</c> / <c>vectorEnd</c> cases of <c>geoMath.test.js</c>,
-/// endpoints and labels computed by node from <c>geoMath.js</c> and
-/// <c>leafletInterop.js</c> (<c>updatePosition</c>, <c>setCurrentArrow</c>),
-/// and Leaflet's own <c>L.Circle._project</c> for the ring.
+/// <see cref="CogVector"/> and <see cref="CurrentArrow"/>. The expected
+/// endpoints and labels are computed outside them, the ring's as the ellipse
+/// a ground circle projects to.
 /// </summary>
 public class VectorGeometryTests
 {
@@ -31,7 +29,7 @@ public class VectorGeometryTests
     // --- GeoPosition ---
 
     [Test]
-    public async Task GeoPosition_ProjectsOnce_AndComparesLikeTheLeafletCaches()
+    public async Task GeoPosition_ProjectsOnce_AndComparesByCoordinates()
     {
         var p = new GeoPosition(54.3, 10.15);
         await Assert.That(p.World).IsEqualTo(Projection.ToWorld(54.3, 10.15));
@@ -73,7 +71,7 @@ public class VectorGeometryTests
     }
 
     [Test]
-    public async Task Destination_MatchesGeoMathJs()
+    public async Task Destination_IsTheGreatCirclePoint()
     {
         // node: destPoint(47, 8, 0, 5 * 10 * 60) = vectorEnd(47, 8, 0, 5)
         await AssertWorld(VectorGeometry.Destination(47, 8, 0, 3000), 47.02697964817756, 8);
@@ -131,10 +129,9 @@ public class VectorGeometryTests
     [Arguments(54.45, 1000.0)]
     [Arguments(-33.8, 500.0)]
     [Arguments(0.0, 100.0)]
-    public async Task Circle_AgreesWithLeafletsProjectedEllipse(double lat, double radius)
+    public async Task Circle_IsTheProjectedEllipse(double lat, double radius)
     {
-        // L.Circle._project in world units (its pixel maths divided by the
-        // world size): the ellipse through the circle's north and south
+        // In world units: the ellipse through the circle's north and south
         // points, centred between them on the projected plane, with the
         // east radius at that centre's latitude.
         const double lon = 10.3, d = Math.PI / 180;
@@ -169,7 +166,7 @@ public class VectorGeometryTests
             await Assert.That(() => VectorGeometry.Circle(54, 10, r, new WorldPoint[4])).Throws<ArgumentOutOfRangeException>();
     }
 
-    // --- CogVector (geoMath.test.js vectorEnd; leafletInterop.js updatePosition) ---
+    // --- CogVector ---
 
     [Test]
     public async Task CogVector_NullCog_NullSog_OrBelowTenthOfAMetrePerSecond_IsHidden()
@@ -199,7 +196,7 @@ public class VectorGeometryTests
     }
 
     [Test]
-    public async Task CogVector_ExplicitAndFallbackMinutes_MatchVectorEndJs()
+    public async Task CogVector_ExplicitAndFallbackMinutes_GiveTheEndpoint()
     {
         // node: vectorEnd(54.3, 10.15, 1.2, 3.4, 6) and (..., 0) (falls
         // back to 10 minutes).
@@ -221,10 +218,9 @@ public class VectorGeometryTests
     [Arguments(7.716, 15.0, "15min / 3.7nm")]
     [Arguments(0.1543, 1.0, "1min / 0.0nm")]
     [Arguments(4.63, 0.5, "1min / 0.1nm")]
-    public async Task CogVector_Label_MatchesToFixedRounding(double sogMs, double minutes, string expected)
+    public async Task CogVector_Label_RoundsHalfUp(double sogMs, double minutes, string expected)
     {
-        // Expected strings printed by node with the leafletInterop.js
-        // expression; 2.5 and 0.5 minutes are toFixed(0) ties, which go up.
+        // 2.5 and 0.5 minutes are ties, which go up.
         var v = new CogVector();
         v.Update(Kiel, Pos(Kiel, 0.3, sogMs), minutes);
         await Assert.That(v.Label.ToString()).IsEqualTo(expected);
@@ -336,7 +332,7 @@ public class VectorGeometryTests
         await Assert.That(() => v.Update(Kiel, Pos(Kiel, 1.2, double.PositiveInfinity), 10)).Throws<ArgumentOutOfRangeException>();
     }
 
-    // --- CurrentArrow (leafletInterop.js setCurrentArrow) ---
+    // --- CurrentArrow ---
 
     [Test]
     [Arguments(0.0, 200.0)]
@@ -353,7 +349,7 @@ public class VectorGeometryTests
     [Arguments(0.2, 50.8992514715948, -1.397406789139185)]
     [Arguments(1.0, 50.89850288574686, -1.394813661652841)]
     [Arguments(3.0, 50.89625678358024, -1.387034779455541)]
-    public async Task CurrentArrow_End_MatchesSetCurrentArrowJs(double drift, double endLat, double endLon)
+    public async Task CurrentArrow_End_ScalesWithTheDrift(double drift, double endLat, double endLon)
     {
         // node: destPoint(50.9, -1.4, 2.0, clamp(drift * 400, 200, 1000)).
         var boat = new GeoPosition(50.9, -1.4);

@@ -1,4 +1,4 @@
-// The GPU side of Engine A's scene: one vertex buffer and VAO per batch
+// The GPU side of the scene: one vertex buffer and VAO per batch
 // handle (C#'s BatchHandle, the same int on both sides), the draw order,
 // and for quad batches the runs of records that share a texture page (one
 // instanced draw per run).

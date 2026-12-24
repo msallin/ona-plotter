@@ -154,12 +154,12 @@ public class AppSettingsServiceTests
     }
 
     // === Weather overlay opacity ===
-    // Pinned because the JS-side leaflet layer + the C# slider both
-    // clamp to [0.05, 0.95]. If the C# floor/ceiling drifts here, the
-    // UI slider could allow a value the JS layer rejects. Ladder of
-    // boundary cases follows the same shape every other "double with
-    // clamp + invariant culture persistence" setting on this service
-    // covers (CpaAlarmNm, ManualAnchorRadiusMeters, etc).
+    // Pinned because the weather layer and the slider both clamp to [0.05,
+    // 0.95]. If the floor/ceiling drifts here, the slider could offer a value
+    // the layer does not draw. Ladder of boundary cases follows the same
+    // shape every other "double with clamp + invariant culture persistence"
+    // setting on this service covers (CpaAlarmNm, ManualAnchorRadiusMeters,
+    // etc).
 
     [Test]
     public async Task WeatherOverlayOpacity_DefaultsTo0_5()
@@ -1661,9 +1661,8 @@ public class AppSettingsServiceTests
         var svc = new AppSettingsService(new InMemoryKv());
         await svc.InitializeAsync();
         // Default master flag ON so a fresh helm gets readable tiles
-        // past a chart's native max out of the box (otherwise charts
-        // with maxzoom < 18 render as grey with no 404 because Leaflet
-        // doesn't fire requests above maxZoom).
+        // past a chart's native max out of the box (otherwise charts with
+        // maxzoom < 18 go blank past it: no tile is requested above a chart's native max).
         await Assert.That(svc.ChartUpscaleEnabled).IsTrue();
         // Default levels = ChartUpscale.DefaultLevels = 2.
         await Assert.That(svc.ChartUpscaleLevels)

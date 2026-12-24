@@ -11,10 +11,7 @@ namespace OnaPlotter.Engine.Radar;
 /// cell at the picture's rim. A renderer uploads the rows that changed
 /// (<see cref="TryTakeDirtyRun"/>) as a texture and colours it through
 /// <see cref="Palette"/>; this type never touches a GPU or a canvas.
-/// <para>It holds the paint rules of <c>radarPaint.js</c>, which paints
-/// the same spokes onto a square canvas of radius
-/// <see cref="CellsPerSpoke"/> pixels; the cells here are that canvas's
-/// radii, so both show the same echoes:</para>
+/// <para>The paint rules:</para>
 /// <list type="bullet">
 /// <item>Placement: <see cref="RadarSpokeMath.ComputeSpokeIndex"/> (wire
 /// bearing, own true heading, helm trim); a spoke with no north-up place
@@ -24,7 +21,7 @@ namespace OnaPlotter.Engine.Radar;
 /// cells)</c>, at least one; the byte with the highest
 /// <see cref="RadarPalette.Priority"/> wins (the first on a tie), so a
 /// one-cell target survives the reduction.</item>
-/// <item>Write rule (the JS spoke stamp): an echo (a byte the palette
+/// <item>Write rule: an echo (a byte the palette
 /// colours) writes its byte and the spoke's sequence number; a byte that
 /// paints nothing (transparent, or hidden by the clutter filter) clears a
 /// cell to 0 only when the cell's echo is more than half a revolution
@@ -48,8 +45,7 @@ namespace OnaPlotter.Engine.Radar;
 /// reappear old when the filter goes off. Storing bytes rather than
 /// colours lets a clutter-filter change apply to the whole picture as soon
 /// as the renderer takes the new LUT. Byte 0 is "no echo": a legend that
-/// colours byte 0 colours every cell never painted or cleared, where the
-/// JS canvas, which starts and clears transparent, shows nothing.</para>
+/// colours byte 0 colours every cell never painted or cleared.</para>
 /// <para>The checks on a spoke (angle and painted bearing inside the
 /// revolution, data present) belong to <see cref="RadarFrameProcessor"/>,
 /// the only caller; <see cref="PaintSpoke"/> assumes them. Memory: 5 bytes
@@ -139,10 +135,9 @@ public sealed class RadarPolarImage
     /// <summary>Rows: the radar's spokes per revolution.</summary>
     public int Spokes { get; }
 
-    /// <summary>Cells per row: a quarter of <c>maxSpokeLength</c>, the JS
-    /// canvas radius. The picture is shown at roughly screen size, so a
-    /// finer radial resolution is invisible while memory and uploads grow
-    /// with it.</summary>
+    /// <summary>Cells per row: a quarter of <c>maxSpokeLength</c>. The
+    /// picture is shown at roughly screen size, so a finer radial resolution
+    /// is invisible while memory and uploads grow with it.</summary>
     public int CellsPerSpoke { get; }
 
     /// <summary>Byte -> colour LUT and byte -> priority of this picture.</summary>
@@ -178,8 +173,7 @@ public sealed class RadarPolarImage
     }
 
     /// <summary>Cells per row for a radar's <c>maxSpokeLength</c>:
-    /// <c>max(1, maxSpokeLength / 4)</c>, as radarPaint.js sizes its
-    /// canvas (side <c>max(2, (len &gt;&gt; 2) &lt;&lt; 1)</c>, radius half of it).</summary>
+    /// <c>max(1, maxSpokeLength / 4)</c>.</summary>
     public static int CellsFor(int maxSpokeLength) => Math.Max(1, maxSpokeLength >> 2);
 
     /// <summary>One row of <see cref="Cells"/>.</summary>
@@ -208,8 +202,7 @@ public sealed class RadarPolarImage
     /// <summary>
     /// Paints one spoke: steps the revolution counter on an angle wrap,
     /// then paints the spoke's row, widened back to the previous spoke
-    /// when a sparse radar left a short gap. Port of
-    /// <c>RadarPainter.paintSpoke</c>.
+    /// when a sparse radar left a short gap.
     /// </summary>
     /// <param name="angle">Bow-relative wire angle, below <see cref="Spokes"/>.</param>
     /// <param name="bearing">The wire bearing; null when absent, below

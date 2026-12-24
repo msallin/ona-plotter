@@ -5,9 +5,8 @@
 // descending depth slices sized by the depth
 // buffer, the depth clear between slices honouring the depth mask, and
 // per-layer opacity: a one-pixel compositor replays the recorded draws
-// with the depth test and premultiplied blending, so the chartStack.js
-// ramp (1.0 -> 0.725 -> 0.45) comes out exact even where an ancestor tile
-// lies under its children.
+// with the depth test and premultiplied blending, so the chart stack's ramp
+// (1.0 -> 0.725 -> 0.45) comes out exact even where an ancestor tile lies under its children.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glDraw.test.mjs
 
 import { test } from 'node:test';

@@ -5,17 +5,16 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// The GL chart's view (<see cref="IViewLayer"/>): the camera commands,
+/// The chart's view (<see cref="IViewLayer"/>): the camera commands,
 /// follow, orientation, the bounds report, the keyboard
 /// (<see cref="KeyboardLayer"/>) and the context menu
-/// (<see cref="ContextMenuLayer"/>), with the semantics of the Leaflet
-/// chart's <c>leafletInterop.js</c> and <c>mapRotation.js</c>.
+/// (<see cref="ContextMenuLayer"/>).
 ///
 /// <para><b>Camera commands</b> animate through one
 /// <see cref="CameraAnimator"/> (an Input stage): <c>PanTo</c> and
-/// <c>FitBounds</c> as Leaflet's <c>setView</c>, the zoom steps about the
-/// viewport centre (the follow anchor while following), the place search as
-/// <c>flyTo</c> over <see cref="SearchFlyMs"/>. A fit keeps
+/// <c>FitBounds</c> show a view, the zoom steps go about the
+/// viewport centre (the follow anchor while following), the place search flies
+/// over <see cref="SearchFlyMs"/>. A fit keeps
 /// <see cref="FitPaddingPx"/> inside the part of the chart the page says is
 /// free of its HUD (<see cref="FitInsets"/>), fits the box as it lies on the
 /// turned chart and stops at <see cref="FitMaxZoom"/>.</para>
@@ -38,8 +37,8 @@ namespace OnaPlotter.Engine.Facades;
 ///
 /// <para><b>Bounds.</b> Each settle of the camera (an interaction, an
 /// animation or a resize came to rest) is
-/// reported to the page <see cref="BoundsDebounceMs"/> later, coalesced, as
-/// Leaflet's <c>moveend</c>: a timer on the injected <see cref="TimeProvider"/>,
+/// reported to the page <see cref="BoundsDebounceMs"/> later, coalesced:
+/// a timer on the injected <see cref="TimeProvider"/>,
 /// so the wait runs no frames. The first report goes when the view is made.
 /// Follow never rests: it reports at once when it has moved the chart
 /// <see cref="FollowReportFraction"/> of the view since the last report.
@@ -57,7 +56,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// <summary>A fit's padding on every side, CSS px.</summary>
     public const double FitPaddingPx = 40;
 
-    /// <summary>The highest zoom a fit goes to (Leaflet <c>maxZoom: 16</c>).</summary>
+    /// <summary>The highest zoom a fit goes to.</summary>
     public const double FitMaxZoom = 16;
 
     /// <summary>The least zoom a place search lands on when it names none.</summary>
@@ -80,8 +79,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// at every fix.</summary>
     public const double FollowReportFraction = 0.25;
 
-    /// <summary>The bounds report's debounce (Leaflet's <c>moveend</c>
-    /// timeout).</summary>
+    /// <summary>The bounds report's debounce.</summary>
     public static readonly TimeSpan BoundsDebounce = TimeSpan.FromMilliseconds(300);
 
     private readonly GlEngineHost _host;

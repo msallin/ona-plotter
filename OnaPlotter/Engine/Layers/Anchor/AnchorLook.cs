@@ -2,9 +2,9 @@ using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Engine.Layers.Anchor;
 
-/// <summary>The pin's looks: a fresh pin (Leaflet's default edge 3), one
+/// <summary>The pin's looks: a fresh pin (edge 3), one
 /// marked incomplete (amber, edge 2), one armed after being incomplete
-/// (edge 1), the weights <c>setAnchorIncomplete</c> leaves.</summary>
+/// (edge 1).</summary>
 internal enum PinLook
 {
     Fresh = 0,
@@ -13,8 +13,7 @@ internal enum PinLook
 }
 
 /// <summary>
-/// How the anchor watch looks in each of its states, the
-/// <c>anchorLayer.js</c> styles, as pure functions of the layer's state
+/// How the anchor watch looks in each of its states, as pure functions of the layer's state
 /// (<see cref="AnchorLayer"/>) rather than of the order the styles were
 /// set in:
 /// <list type="bullet">
@@ -43,9 +42,8 @@ internal static class AnchorLook
     /// <summary>The pin's diameter (<c>circleMarker</c> radius 5).</summary>
     public const float PinDiameterPx = 10;
 
-    /// <summary>The pin's edge: Leaflet's default 3 for a fresh pin, 2 once
-    /// marked incomplete, 1 once armed after that (the weights
-    /// <c>setAnchorIncomplete</c> sets).</summary>
+    /// <summary>The pin's edge: 3 for a fresh pin, 2 once
+    /// marked incomplete, 1 once armed after that.</summary>
     public const float FreshPinStrokePx = 3;
     public const float IncompletePinStrokePx = 2;
     public const float ArmedPinStrokePx = 1;
@@ -85,7 +83,7 @@ internal static class AnchorLook
     public const float HandleShadowPx = 2;
     public const float HandleDotPx = 8;
 
-    /// <summary>The "Radius not set" label's text (Leaflet's permanent tooltip).</summary>
+    /// <summary>The "Radius not set" label's text.</summary>
     public const string IncompleteText = "Radius not set";
 
     /// <summary>The label's bottom edge above the pin's centre, CSS px: the
@@ -96,8 +94,7 @@ internal static class AnchorLook
     public static Rgba OverlayColor(bool incomplete, Rgba ok) => incomplete ? Amber : ok;
 
     /// <summary>The circle for the state; <paramref name="inside"/> null
-    /// (no fix measured yet) draws it as inside, as Leaflet does until the
-    /// first fix.</summary>
+    /// (no fix measured yet) draws it as inside.</summary>
     public static RingStyle Ring(bool incomplete, bool previewing, bool raising, bool? inside, Rgba ok, Rgba drag)
     {
         if (incomplete)

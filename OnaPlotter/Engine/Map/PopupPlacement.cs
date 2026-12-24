@@ -88,30 +88,29 @@ public sealed class HudBands
 /// screen space, the chart's CSS px, upright whatever the bearing.
 /// <list type="bullet">
 /// <item><b>A popup</b> opens above its anchor, centred on it, the tip's point
-/// <see cref="TipPx"/> under the box and the given gap above the anchor, as
-/// Leaflet's popup does. Without room above (the HUD's top band, the
-/// viewport's edge) it opens below with the tip on top; with room on
-/// neither side, on the side with more. A box on its anchor keeps its side
-/// until it misses the room there, a HUD band beside it included, by more
-/// than <see cref="FlipPx"/>, and goes back above once it fits there, so a
-/// boat's roll or a gliding target does not flip it to and fro. It is kept
-/// <see cref="PadPx"/> inside the viewport and out of the HUD bands
-/// over its x range (<see cref="HudBands"/>); taller than the room between
-/// the bands, it gives them up and keeps to the viewport alone; the tip
-/// slides along the edge to stay on the anchor, and is hidden once the box
-/// had to leave the anchor.</item>
+/// <see cref="TipPx"/> under the box and the given gap above the anchor.
+/// Without room above (the HUD's top band, the viewport's edge) it opens
+/// below with the tip on top; with room on neither side, on the side with
+/// more. A box on its anchor keeps its side until it misses the room there, a
+/// HUD band beside it included, by more than <see cref="FlipPx"/>, and goes
+/// back above once it fits there, so a boat's roll or a gliding target does
+/// not flip it to and fro. It is kept <see cref="PadPx"/> inside the viewport
+/// and out of the HUD bands over its x range (<see cref="HudBands"/>); taller
+/// than the room between the bands, it gives them up and keeps to the
+/// viewport alone; the tip slides along the edge to stay on the anchor, and
+/// is hidden once the box had to leave the anchor.</item>
 /// <item><b>A tooltip</b> sits right of its anchor, centred on it, the given
-/// offset away (Leaflet's <c>direction: 'right'</c>), or left of it when it
+/// offset away, or left of it when it
 /// does not fit right; kept inside the same bounds.</item>
 /// <item><b>Auto-pan</b> (<see cref="AutoPan"/>) is the view's move that
-/// lets a popup sit above its anchor, for the popups Leaflet pans for.</item>
+/// lets a popup sit above its anchor, for the popups that ask for it.</item>
 /// </list>
 /// Pure and allocation free: the popup layer calls it on every frame the
 /// anchor or the box moved.
 /// </summary>
 public static class PopupPlacement
 {
-    /// <summary>From the box's edge to the tip's point: Leaflet's 17 px tip
+    /// <summary>From the box's edge to the tip's point: a 17 px tip
     /// square turned 45° in its 20 px clip, 1 px over the box.</summary>
     public const double TipPx = 13;
 
@@ -170,13 +169,12 @@ public static class PopupPlacement
     }
 
     /// <summary>
-    /// Leaflet's <c>autoPan</c> (<c>Popup._adjustPan</c>): how far to move the
+    /// How far to move the
     /// view (CSS px along the screen axes, the chart moving the other way,
     /// <see cref="CameraAnimator.PanBy"/>) for the popup to fit above its
     /// anchor, tip included, inside the same bounds <see cref="Popup"/> keeps
     /// it in; zero when it fits. Not rounded, so the popup is on its anchor
-    /// once the pan ends. Where it cannot fit, its top-left wins, as
-    /// Leaflet's.
+    /// once the pan ends. Where it cannot fit, its top-left wins.
     /// </summary>
     public static ScreenPoint AutoPan(ScreenPoint anchor, double gapPx, double width, double height,
         double viewWidth, double viewHeight, HudBands hud)

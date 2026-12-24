@@ -31,8 +31,7 @@ public enum RadarFrameOutcome
     Unplaced,
     /// <summary>Spokes painted, but the owner has nowhere to put the
     /// picture (no live own fix): noFix. The stream
-    /// is alive and the picture keeps painting off the chart, as
-    /// <c>radarLayer.js</c> does.</summary>
+    /// is alive and the picture keeps painting off the chart.</summary>
     Unanchored,
     /// <summary>Spokes painted, but the owner cannot draw the picture (the
     /// GPU made no room for its textures): noGpu. The picture keeps

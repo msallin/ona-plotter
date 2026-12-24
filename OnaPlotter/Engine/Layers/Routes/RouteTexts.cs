@@ -2,8 +2,7 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Routes;
 
-/// <summary>The words on a route's waypoints, as <c>routeLayer.js</c> and
-/// <c>activeRouteLayer.js</c> (<c>waypointTooltip</c>) put them together.</summary>
+/// <summary>The words on a route's waypoints.</summary>
 internal static class RouteTexts
 {
     private const string Dot = " · ";

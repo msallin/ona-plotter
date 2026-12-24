@@ -2,7 +2,7 @@ using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Engine.Facades;
 
-/// <summary><see cref="IMapAnchorJs"/> on Engine A, over the anchor layer
+/// <summary><see cref="IMapAnchorJs"/> on the engine, over the anchor layer
 /// (<see cref="GlMapLayers"/>).</summary>
 public sealed class GlAnchor(GlMapLayerRoute layers) : IMapAnchorJs
 {

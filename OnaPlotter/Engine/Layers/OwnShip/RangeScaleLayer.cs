@@ -5,8 +5,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
 /// The range-scale chip's page element (<c>js/gl/glRangeScale.js</c>): the
-/// Leaflet chart's <c>.ona-range-scale</c> DOM chip, laid out and faded by
-/// the same CSS. Each call writes only what differs from the last.
+/// <c>.ona-range-scale</c> DOM chip, laid out and faded by CSS. Each call
+/// writes only what differs from the last.
 /// </summary>
 public interface IRangeScaleChip : IDisposable
 {
@@ -56,12 +56,11 @@ public sealed class NoRangeScaleChip : IRangeScaleChip
 }
 
 /// <summary>
-/// The range scale on the GL chart, as <c>initRangeScale</c> runs it on
-/// Leaflet: the chip shows from a zoom's first frame, follows it with the
-/// nice-round reading for the camera (<see cref="RangeScale.ForCamera"/>,
-/// the ground distance at the centre's latitude), and fades
-/// <see cref="LingerMs"/> after the camera comes to rest
-/// (<see cref="MapCamera.BoundsChanged"/>, Leaflet's <c>zoomend</c>). The
+/// The range scale on the chart: the chip shows from a zoom's first frame,
+/// follows it with the nice-round reading for the camera
+/// (<see cref="RangeScale.ForCamera"/>, the ground distance at the centre's
+/// latitude), and fades <see cref="LingerMs"/> after the camera comes to rest
+/// (<see cref="MapCamera.BoundsChanged"/>). The
 /// page hides it while the active-route card holds its place
 /// (<see cref="ViewLayer.RangeScaleHidden"/>). The chip is DOM over the
 /// canvas, so it stays upright whatever the chart's bearing.

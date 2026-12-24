@@ -274,7 +274,7 @@ public class RadarApiParseTests
         // [startByte, count] arrays, NOT scalars. Earlier the DTO
         // typed them as int? - STJ threw JsonException on the array
         // token, RadarApi.GetCapabilitiesAsync's catch swallowed it
-        // and returned null, the JS layer fell back to its default
+        // and returned null, the radar layer fell back to its default
         // palette, and the operator saw bright blue spokes
         // everywhere (default fallback paints bytes 1-4 as #0000c8).
         // The doppler-band byte indices are intentionally not modelled
@@ -312,8 +312,7 @@ public class RadarApiParseTests
         // /capabilities response, whose doppler-array shape can make
         // GetCapabilitiesAsync return null. Verify the full document
         // round-trips and the legend lands non-null (a null legend
-        // shows up in the JS layer's _setLegend as bytes 1-4 falling
-        // back to default blue).
+        // shows up as bytes 1-4 falling back to default blue).
         const string json = """
             {
               "maxRange": 66672,

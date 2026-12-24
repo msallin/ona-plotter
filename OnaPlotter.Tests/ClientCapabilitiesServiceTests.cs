@@ -3,12 +3,11 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the slow-client heuristic that drives Leaflet's preferCanvas,
-/// detectRetina, AIS-during-drag gating. The pure rule moved out of
-/// <c>leafletInterop.js::initMap</c> into
-/// <see cref="ClientCapabilitiesService.ResolveIsSlowClient"/>; these
-/// tests guard against accidental regressions when the regex or core
-/// threshold gets tweaked.
+/// Pins the slow-client heuristic that drives the chart's tile budget and
+/// texture upload rate,
+/// <see cref="ClientCapabilitiesService.ResolveIsSlowClient"/>; these tests
+/// guard against accidental regressions when the regex or core threshold gets
+/// tweaked.
 /// </summary>
 public class ClientCapabilitiesServiceTests
 {

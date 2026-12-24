@@ -5,14 +5,12 @@ namespace OnaPlotter.Engine;
 public readonly record struct FitInsets(double Left, double Top, double Right, double Bottom);
 
 /// <summary>
-/// Port of Leaflet's <c>fitBounds</c> (<c>getBoundsZoom</c> and
-/// <c>_getBoundsCenterZoom</c>): the zoom at which a world box fits the
+/// The camera view of a box: the zoom at which a world box fits the
 /// viewport minus the insets and a padding on every side, snapped down to the
 /// map's zoom step, and the camera centre that puts the box in the middle of
 /// what is left. On a turned camera the box is fitted as it lies on screen:
 /// its extent along the screen axes at that bearing, so every corner of it
-/// stays inside the padding. <c>fitInView</c> in <c>mapRotation.js</c> is the
-/// Leaflet chart's.
+/// stays inside the padding.
 /// <para>Example: a box 0.001 world units wide and tall in a 1024 x 768
 /// viewport with 40 px padding: scale = min(944, 688) / 0.001 = 688 000 px
 /// per world unit, zoom = log2(688 000 / 256) = 11.39, snapped (step 1)
@@ -22,10 +20,8 @@ public static class CameraFit
 {
     /// <summary>The centre and zoom that fit <paramref name="min"/>..<paramref name="max"/>
     /// (world units, any order) into the camera's viewport.</summary>
-    /// <param name="paddingPx">Padding on each side, CSS px (Leaflet's
-    /// <c>padding: [p, p]</c>).</param>
-    /// <param name="snap">The zoom step the result lands on (Leaflet's
-    /// <c>zoomSnap</c>); 0 for none.</param>
+    /// <param name="paddingPx">Padding on each side, CSS px.</param>
+    /// <param name="snap">The zoom step the result lands on; 0 for none.</param>
     /// <param name="bearingDeg">The camera bearing the box is fitted at
     /// (<see cref="MapCamera.BearingDeg"/>); 0 is north up.</param>
     /// <param name="maxZoom">The highest zoom to go to, the camera's own
@@ -49,15 +45,15 @@ public static class CameraFit
         var (sin, cos) = bearingDeg == 0 ? (0.0, 1.0) : Math.SinCos(bearingDeg * Utilities.GeoMath.DegToRad);
         double extentX = w * Math.Abs(cos) + h * Math.Abs(sin);
         double extentY = w * Math.Abs(sin) + h * Math.Abs(cos);
-        // A point (or a line along one axis) fits at any zoom: Leaflet's
-        // scale is Infinity there and the zoom clamps to the maximum.
+        // A point (or a line along one axis) fits at any zoom: the
+        // scale is infinite there and the zoom clamps to the maximum.
         double scaleX = extentX > 0 ? width / extentX : double.PositiveInfinity;
         double scaleY = extentY > 0 ? height / extentY : double.PositiveInfinity;
         double scale = Math.Min(scaleX, scaleY);
         double zoom = double.IsPositiveInfinity(scale) ? camera.MaxZoom : Math.Log2(scale / MapCamera.TileSizePx);
         if (snap > 0 && double.IsFinite(zoom))
         {
-            // Leaflet rounds to a hundredth of the step first, so 10.9999
+            // Rounded to a hundredth of the step first, so 10.9999
             // from float noise lands on 11 rather than 10.
             double fine = snap / 100;
             // JS Math.round: halves round up.

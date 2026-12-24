@@ -6,7 +6,7 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pins how a route's per-point names / descriptions follow their
-/// points: through the edits routeEditLayer.js records as origin
+/// points: through the edits the route editor records as origin
 /// indices (<see cref="RoutePointMetaMerge.Apply"/>), and past
 /// unreadable positions the chart skips
 /// (<see cref="RoutePointMetaMerge.ForParsedRoute"/>).

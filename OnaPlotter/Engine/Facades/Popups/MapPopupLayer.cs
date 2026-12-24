@@ -8,20 +8,19 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// The GL chart's popups and tooltips: which feature's box shows, and where.
+/// The chart's popups and tooltips: which feature's box shows, and where.
 /// <list type="bullet">
 /// <item><b>Taps.</b> A tap on a feature with a popup (the first
 /// <see cref="IPopupSource"/> that answers the hit, §7) opens its popup, in
-/// place of the one shown; a tap on that feature again closes it, as
-/// Leaflet's marker does (<see cref="IPopupFeature.TapCloses"/>). A tap on
-/// open chart, or on a feature without one, closes it, as Leaflet's
-/// <c>closePopupOnClick</c>. While an edit owns the presses
+/// place of the one shown; a tap on that feature again closes it, where
+/// its source says so (<see cref="IPopupFeature.TapCloses"/>). A tap on
+/// open chart, or on a feature without one, closes it. While an edit owns the presses
 /// (<see cref="IEditSessionState"/>) a tap opens nothing and closes the
-/// popup, as Leaflet's layers swallow the click into the edit.</item>
+/// popup.</item>
 /// <item><b>Hover.</b> The mouse over a feature with a tooltip opens it; off
 /// it, it closes. Moving on over the same feature does nothing.</item>
 /// <item><b>A finger or pen</b> cannot hover: its tap opens the tooltip
-/// along with the popup, as Leaflet's does, and the next tap elsewhere, one
+/// along with the popup, and the next tap elsewhere, one
 /// that closes the feature's popup or one during an edit closes it.</item>
 /// <item><b>Content</b> goes to the page's host (<see cref="IMapPopupHost"/>)
 /// after the frame or event, never inside it: on open, and again whenever
@@ -40,10 +39,9 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="IPopupFrame.Place"/>, a CSS transform). Following a moving
 /// camera allocates nothing and re-renders nothing in Blazor.</item>
 /// <item><b>Auto-pan.</b> A popup whose feature asks for it
-/// (<see cref="IPopupFeature.AutoPan"/>, Leaflet's <c>autoPan</c>) that
+/// (<see cref="IPopupFeature.AutoPan"/>) that
 /// cannot sit on its anchor once first measured moves the chart so it fits
-/// above it (<see cref="PopupPlacement.AutoPan"/>), as Leaflet's
-/// <c>_adjustPan</c> on open. It waits for a camera move or turn under way
+/// above it (<see cref="PopupPlacement.AutoPan"/>). It waits for a camera move or turn under way
 /// (the focus that opened it) and gives way to the helm's hand on the chart
 /// and to following the boat, where the popup sits where it can. It comes
 /// again only when the box is opened again (a tap elsewhere on the same

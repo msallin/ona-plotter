@@ -20,7 +20,7 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine.Layers.Editing;
 
 /// <summary>
-/// <see cref="EditLayer"/> on the GL chart through <see cref="FakeGlBridge"/>:
+/// <see cref="EditLayer"/> on the chart through <see cref="FakeGlBridge"/>:
 /// what taps, drags, long presses and the page's calls do to the route, the
 /// polygon and the ruler, and what of them is drawn. The sessions' own rules
 /// are <c>Engine/Editing/*SessionTests</c>.

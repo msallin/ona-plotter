@@ -7,7 +7,7 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// The notes, the regions and the region editor's circle on the GL chart
+/// The notes, the regions and the region editor's circle on the chart
 /// (<see cref="INotesRegionsLayer"/>, behind <see cref="GlResources"/>), and
 /// the place-search pin the view sets: <see cref="NoteLayer"/>,
 /// <see cref="RegionLayer"/>, <see cref="CirclePreviewLayer"/> and

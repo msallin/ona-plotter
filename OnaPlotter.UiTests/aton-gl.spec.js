@@ -28,7 +28,7 @@ const BOX = 16;
 const WHOLE = 4096;
 
 // Places in the symbol (CSS px right and down of its centre) and the colour
-// there (atonLayer.js buildAtonSvg), by AIS AtoN type: enough to tell each
+// there (glMarkSprites.js), by AIS AtoN type: enough to tell each
 // type of the scene from the others. The cardinals' upper place is in the
 // corner of their box, outside the isolated danger's disc.
 const BLACK = '#1b1b1b', YELLOW = '#f4c430', RED = '#d62828', GREEN = '#06a13a', WHITE = '#ffffff';

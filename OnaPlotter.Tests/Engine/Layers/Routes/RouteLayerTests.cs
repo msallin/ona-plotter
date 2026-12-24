@@ -20,13 +20,12 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine.Layers.Routes;
 
 /// <summary>
-/// <see cref="RouteLayer"/> and <see cref="RoutePopups"/> on the GL chart
-/// (<see cref="GlMapEngineSession"/> through <see cref="FakeGlBridge"/>), as
-/// <c>routeLayer.js</c> and <c>activeRouteLayer.js</c> on Leaflet's: the saved
-/// routes' lines and vertices, the active route's passed, current and later
-/// legs, its dots, marker and next-waypoint label, the stop dim, the overlay an
-/// edit hides, taps that skip to a waypoint or open the route's popup, the
-/// mouse's tooltips, bad data, the date line and a context loss.
+/// <see cref="RouteLayer"/> and <see cref="RoutePopups"/> on the chart
+/// (<see cref="GlMapEngineSession"/> through <see cref="FakeGlBridge"/>): the
+/// saved routes' lines and vertices, the active route's passed, current and
+/// later legs, its dots, marker and next-waypoint label, the stop dim, the
+/// overlay an edit hides, taps that skip to a waypoint or open the route's
+/// popup, the mouse's tooltips, bad data, the date line and a context loss.
 /// </summary>
 public class RouteLayerTests
 {
@@ -572,7 +571,7 @@ public class RouteLayerTests
     }
 
     [Test]
-    public async Task The_Texts_Are_Leaflets()
+    public async Task The_Texts_Name_The_Route_And_Its_Points()
     {
         await Assert.That(RouteTexts.SavedVertex("Run", 2, "Buoy")).IsEqualTo("Run [3] · Buoy");
         await Assert.That(RouteTexts.SavedVertex("", 2, null)).IsEqualTo("WPT 3");

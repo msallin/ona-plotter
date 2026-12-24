@@ -6,11 +6,9 @@ namespace OnaPlotter.Engine.Radar;
 
 /// <summary>
 /// Turns one radar's spoke frames into its <see cref="RadarPolarImage"/>:
-/// decode, refuse what cannot be painted, follow the wire range, paint.
-/// The port of <c>RadarOverlay._onFrame</c> in <c>radarLayer.js</c>
-/// without the map placement (where the picture sits is the renderer's
-/// job; it reads <see cref="Range"/> and <see cref="GeometryVersion"/>
-/// here).
+/// decode, refuse what cannot be painted, follow the wire range, paint. The
+/// map placement is not here (where the picture sits is the renderer's job;
+/// it reads <see cref="Range"/> and <see cref="GeometryVersion"/> here).
 /// <list type="bullet">
 /// <item>A spoke without data is refused, and so is one with a field past
 /// 32 bits (<see cref="RadarSpoke.ValueOutOfRange"/>); the other spokes of
@@ -84,8 +82,7 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
     /// <summary>The control range C# knows (metres). It sizes the picture
     /// only until the first spoke reports a wire range; from then on the
     /// wire range is authoritative, so a control value that disagrees or
-    /// arrives late never rescales the picture. Port of
-    /// <c>RadarOverlay.setRange</c>.</summary>
+    /// arrives late never rescales the picture.</summary>
     public void SetControlRange(int range)
     {
         if (range <= 0 || WireRange > 0 || (uint)range == Range) return;

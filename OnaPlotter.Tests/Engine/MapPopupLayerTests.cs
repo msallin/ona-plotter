@@ -19,7 +19,7 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="MapPopupLayer"/> on the GL chart (<see cref="GlMapEngineSession"/>
+/// <see cref="MapPopupLayer"/> on the chart (<see cref="GlMapEngineSession"/>
 /// through <see cref="FakeGlBridge"/>, the page's host recorded by
 /// <see cref="FakePopupHost"/>): a tap on the own boat, an AIS target (its
 /// marker, crosses or segment), an AtoN, a POI or a waypoint opens that
@@ -553,7 +553,7 @@ public class MapPopupLayerTests
         await Assert.That(rig.Page.Last.Id).IsEqualTo(id);
         await Assert.That(((RegionPopup)rig.Page.Last.Content).Title).IsEqualTo("Pipes");
 
-        // Another tap in it moves the popup there, as a Leaflet path's does.
+        // Another tap in it moves the popup there.
         rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.006));
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).Contains(id);

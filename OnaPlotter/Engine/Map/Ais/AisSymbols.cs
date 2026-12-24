@@ -4,9 +4,8 @@ namespace OnaPlotter.Engine.Map.Ais;
 
 /// <summary>
 /// What an AIS marker looks like on screen, in one place for the label
-/// source and the sprites that draw the markers: the icon sizes of
-/// <c>aisLayer.js</c>, the CPA-alarm pulse ring, and which targets are
-/// distress beacons.
+/// source and the sprites that draw the markers: the icon sizes, the
+/// CPA-alarm pulse ring, and which targets are distress beacons.
 /// </summary>
 public static class AisSymbols
 {

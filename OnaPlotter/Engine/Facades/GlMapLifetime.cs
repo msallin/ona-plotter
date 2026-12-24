@@ -8,7 +8,7 @@ using OnaPlotter.Services.Js;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// What every Engine A map shares, whichever page it draws
+/// What every map of the engine shares, whichever page it draws
 /// (<see cref="GlHistoryMap"/>, <see cref="GlMapEngineSession"/>): its
 /// renderer, the health it publishes, the context-loss test hooks, the label
 /// atlas of a map that places labels (<see cref="Glyphs"/>), and the
@@ -108,7 +108,7 @@ public sealed class GlMapLifetime
         ArgumentNullException.ThrowIfNull(budget);
         ArgumentNullException.ThrowIfNull(attach);
         if (_gated) return null;
-        if (_startAttempted) throw new InvalidOperationException($"{_tag} the GL map is initialised already");
+        if (_startAttempted) throw new InvalidOperationException($"{_tag} the map is initialised already");
         _startAttempted = true;
         Budget = budget;
         if (_bridge is null)
@@ -134,7 +134,7 @@ public sealed class GlMapLifetime
         }
         catch (Exception ex)
         {
-            _logger.LogHandledError($"{_tag} the GL map failed to start", ex);
+            _logger.LogHandledError($"{_tag} the map failed to start", ex);
             _host = null;
             _released = true;
             // Off the health it listens to (which outlives the engine).
@@ -188,7 +188,7 @@ public sealed class GlMapLifetime
         }
     }
 
-    /// <summary>Logs a page call that failed on the GL map; the call
+    /// <summary>Logs a page call that failed on the map; the call
     /// returns, so nothing reaches Blazor's error UI.</summary>
-    public void Logged(string entry, Exception ex) => _logger.LogHandledError($"{_tag} {entry} failed on the GL map", ex);
+    public void Logged(string entry, Exception ex) => _logger.LogHandledError($"{_tag} {entry} failed on the map", ex);
 }

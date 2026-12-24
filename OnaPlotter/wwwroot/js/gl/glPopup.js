@@ -1,4 +1,4 @@
-// Engine A's popup frame (C# GlPopupFrame, MapPopupLayer): the popup and
+// The chart's popup frame (C# GlPopupFrame, MapPopupLayer): the popup and
 // tooltip boxes MapPopupHost.razor renders into the chart's upright viewport,
 // moved by C# on the frames their anchor moves. C# decides where a box goes
 // (PopupPlacement); this module only measures and writes:

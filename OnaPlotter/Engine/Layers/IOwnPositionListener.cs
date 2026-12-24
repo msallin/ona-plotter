@@ -7,8 +7,7 @@ namespace OnaPlotter.Engine.Layers;
 /// (<see cref="Anchor.AnchorLayer"/>) and the ruler's points on the boat
 /// (<see cref="Editing.EditLayer"/>). The own-ship layer (<see cref="OwnShip.OwnShipLayer"/>) feeds every listener
 /// the fix of each frame that carries a fresh one, and null for a stale one:
-/// nothing starts at a stale fix but the faded boat (stricter than the
-/// Leaflet chart's <c>updatePosition</c>).
+/// nothing starts at a stale fix but the faded boat.
 /// </summary>
 public interface IOwnPositionListener
 {

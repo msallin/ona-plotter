@@ -69,7 +69,7 @@ public sealed partial class GlPopupFrame : IPopupFrame
         int id = WatchJs(_elementId, _sink!.OnBoxSize, OnHudChanged);
         if (id == 0)
         {
-            _logger.LogWarning("[map] the popup frame found no popup host; the GL chart shows no popups");
+            _logger.LogWarning("[map] the popup frame found no popup host; the chart shows no popups");
             return;
         }
         _id = id;

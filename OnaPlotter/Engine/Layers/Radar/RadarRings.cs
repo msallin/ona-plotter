@@ -4,21 +4,19 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Radar;
 
 /// <summary>
-/// A radar picture's range rings, as <c>radarHost.leaflet.js</c> draws
-/// them: <see cref="RingCount"/> rings at even fractions of the picture's
-/// range (1/N .. N/N), the outer one (the picture's edge, the active ring)
-/// 2 px solid at 0.9, the inner ones 1 px dashed 4 5 at 0.4. Each ring is
-/// the shape Leaflet's <c>L.circle</c> projects (<c>_project</c> on the
-/// Earth CRS): an ellipse on the Mercator plane between the projected points
-/// the radius due north and due south of the centre, centred half way between
-/// them, its east-west radius from the longitude span at that middle
-/// latitude, <see cref="Segments"/> chords. Written relative to the
-/// picture's centre, so a moving anchor moves only the batch origin; the
-/// ring tops (where the labels sit) come with them.
+/// A radar picture's range rings: <see cref="RingCount"/> rings at even
+/// fractions of the picture's range (1/N .. N/N), the outer one (the
+/// picture's edge, the active ring) 2 px solid at 0.9, the inner ones 1 px
+/// dashed 4 5 at 0.4. Each ring is an ellipse on the Mercator
+/// plane between the projected points the radius due north and due south of
+/// the centre, centred half way between them, its east-west radius from the
+/// longitude span at that middle latitude, <see cref="Segments"/> chords.
+/// Written relative to the picture's centre, so a moving anchor moves only
+/// the batch origin; the ring tops (where the labels sit) come with them.
 /// </summary>
 internal sealed class RadarRings
 {
-    /// <summary>The most rings (radarLayer.js clamps to 1..8).</summary>
+    /// <summary>The most rings (the count is clamped to 1..8).</summary>
     public const int MaxCount = 8;
 
     /// <summary>Chords per ring: at a 1000 px radius a 128-gon strays 0.3 px.</summary>
@@ -119,7 +117,7 @@ internal sealed class RadarRings
         return true;
     }
 
-    // L.Circle._project on the Earth CRS, in world units: the top's Y, the
+    // The ring's ellipse in world units: the top's Y, the
     // east-west and north-south radii, and the centre's Y half way between
     // the projected north and south points.
     private static (double TopY, double RadiusX, double RadiusY, double MidY) Ellipse(double metres, double lat, double lon)

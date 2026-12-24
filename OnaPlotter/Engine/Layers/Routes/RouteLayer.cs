@@ -12,10 +12,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Routes;
 
 /// <summary>
-/// The routes on the GL chart (<see cref="IRouteLayer"/>), as
-/// <c>routeLayer.js</c> and <c>activeRouteLayer.js</c> draw them on
-/// Leaflet's: the saved routes (<see cref="SavedRoutes"/>), the active route
-/// (<see cref="ActiveRoute"/>) and the next waypoint's label.
+/// The routes on the chart (<see cref="IRouteLayer"/>): the saved routes
+/// (<see cref="SavedRoutes"/>), the active route (<see cref="ActiveRoute"/>)
+/// and the next waypoint's label.
 ///
 /// <para><b>State.</b> Everything drawn is the layer's own, so a context
 /// restore re-uploads it, and the page's re-push after a reset (the same
@@ -52,8 +51,8 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// <summary>Draw order of the label in <see cref="SceneSlot.Labels"/>.</summary>
     public const int LabelOrder = 60;
 
-    /// <summary>The label's left edge right of the next waypoint, CSS px
-    /// (Leaflet's tooltip offset and the 6 px of its tip).</summary>
+    /// <summary>The label's left edge right of the next waypoint, CSS
+    /// px.</summary>
     public const float LabelOffsetPx = 20;
 
     /// <summary>The saved routes' colour, the routes' amber.</summary>

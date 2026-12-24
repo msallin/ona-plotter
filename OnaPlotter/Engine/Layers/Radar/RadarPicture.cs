@@ -8,7 +8,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Radar;
 
 /// <summary>
-/// One radar's overlay on the GL chart: its spoke stream
+/// One radar's overlay on the chart: its spoke stream
 /// (<see cref="RadarStreamStateMachine"/> over the layer's transport), its
 /// picture (<see cref="RadarPolarImage"/>, painted by
 /// <see cref="RadarFrameProcessor"/>), centred on the own boat's fix, and
@@ -16,8 +16,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// (<see cref="RadarTextureSplit"/>), the colour table, the spokes' origins
 /// (<see cref="RadarSpokeOrigins"/>), the picture batch
 /// (<see cref="RadarRecord"/>) and the range rings
-/// (<see cref="RadarRings"/>). The port of <c>RadarOverlay</c> in
-/// <c>radarLayer.js</c>, with the Leaflet host's placement done in the frame.
+/// (<see cref="RadarRings"/>).
 /// <list type="bullet">
 /// <item><b>Frames</b> (<see cref="HandleFrame"/>, on the socket's
 /// callbacks) only paint the C# picture and ask for a frame; the GPU sees
@@ -26,8 +25,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// picture's memory.</item>
 /// <item><b>True motion.</b> A spoke is painted about the fix it came in
 /// at and stays there over the ground while the boat moves on
-/// (<see cref="RadarSpokeOrigins"/>); the rings go with the boat. Leaflet
-/// carried the whole picture along.</item>
+/// (<see cref="RadarSpokeOrigins"/>); the rings go with the boat.</item>
 /// <item><b>No fix.</b> A frame that painted while there is no live own fix
 /// answers <see cref="RadarFrameOutcome.Unanchored"/> (noFix): the picture keeps
 /// painting off the chart and comes back placed with the next fix. What was
@@ -62,7 +60,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// under the own ship's lines (100 and up).</summary>
     public const int RingsOrder = 50;
 
-    // Leaflet's flat-earth degree, for the picture's square.
+    // Metres in a flat-earth degree, for the picture's square.
     private const double MetresPerDegree = 111_320;
 
     private readonly GlRadarLayer _layer;
@@ -319,7 +317,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         return true;
     }
 
-    // radarHost.leaflet.js _geoBounds: a flat-earth square of side twice the
+    // A flat-earth square of side twice the
     // range, its longitude step taken at the latitude clamped to the
     // Mercator limit, projected.
     private static (WorldPoint NorthWest, WorldPoint SouthEast) SquareAbout(double lat, double lon, uint range)

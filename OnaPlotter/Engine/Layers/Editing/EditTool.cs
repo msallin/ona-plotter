@@ -38,7 +38,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
     /// <summary>Above every CPA overlay in their shared slot.</summary>
     public const int LineOrder = 100;
 
-    /// <summary>Leaflet's gap between a tooltip and what it points at.</summary>
+    /// <summary>The gap between a tooltip and what it points at.</summary>
     protected const float TipGapPx = 6;
 
     // Half the region's side, in view diagonals, and how much of the view's

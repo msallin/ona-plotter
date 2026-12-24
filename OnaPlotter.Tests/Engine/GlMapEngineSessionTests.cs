@@ -12,7 +12,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="GlMapEngineSession"/> through <see cref="FakeGlBridge"/>: the
-/// chart page's GL map mounts its canvas at the page's view with the
+/// chart page's map mounts its canvas at the page's view with the
 /// client's tile budget and draws a first frame; every surface reaches the
 /// feature layers;
 /// the radar host follows the engine; and teardown and a start that fails
@@ -644,7 +644,7 @@ public class GlMapEngineSessionTests
         await rig.Session.TeardownAsync();
 
         await Assert.That(rig.Session.Health.HasFailed).IsTrue();
-        await Assert.That(rig.Log.Entries.Single(e => e.Level == LogLevel.Error).Message).Contains("[map] the GL map failed to start");
+        await Assert.That(rig.Log.Entries.Single(e => e.Level == LogLevel.Error).Message).Contains("[map] the map failed to start");
         await Assert.That(rig.Bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
     }
 

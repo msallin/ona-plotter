@@ -3,7 +3,7 @@ using OnaPlotter.Engine.Map.Ais;
 namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>Which drawn part of a target a hit landed on. Every part opens
-/// the same target (<c>aisLayer.js</c>: a tap on either cross or on the
+/// the same target (a tap on either cross or on the
 /// closest-approach segment opens the target's popup).</summary>
 public enum AisHitPart : byte
 {

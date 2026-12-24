@@ -4,9 +4,7 @@ namespace OnaPlotter.Engine.Radar;
 
 /// <summary>
 /// The byte -> colour and byte -> priority tables of one radar picture,
-/// built from the radar's legend and the helm's clutter filter. A port
-/// of <c>RadarPainter.setLegend</c> and the fallback palette in
-/// <c>radarPaint.js</c>:
+/// built from the radar's legend and the helm's clutter filter:
 /// <list type="bullet">
 /// <item>Without a legend the fallback palette applies: 0 transparent,
 /// 1-4 blue (the weak band), 5-9 green, 10-15 red, 16 target border,
@@ -21,8 +19,7 @@ namespace OnaPlotter.Engine.Radar;
 /// below <c>mediumReturn</c>, becomes the all-zero colour and priority
 /// 0: it paints nothing and never wins a cell.</item>
 /// </list>
-/// Colours are little-endian RGBA words (R in the low byte), the layout
-/// of the JS painter's <c>Uint32Array</c> over its RGBA bytes and of an
+/// Colours are little-endian RGBA words (R in the low byte), the layout of an
 /// RGBA8 texture row, so <see cref="Rgba"/> is the legend LUT as is.
 /// </summary>
 public sealed class RadarPalette
@@ -110,7 +107,7 @@ public sealed class RadarPalette
         _ => "normal",
     };
 
-    // DEFAULT_LEGEND_PIXELS of radarPaint.js as words.
+    // The fallback palette as words.
     private static uint[] BuildDefaultColours()
     {
         var words = new uint[Size];

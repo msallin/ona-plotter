@@ -18,13 +18,12 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 
 /// <summary>
-/// <see cref="OwnShipLayer"/> on the GL chart session, through
+/// <see cref="OwnShipLayer"/> on the chart session, through
 /// <see cref="FakeGlBridge"/>: the boat (chevron or ring, faded on a stale
 /// fix), the COG vector with its tip and label, the current arrow, the course
 /// line with its arrival ring, stop dim and destination marker, the laylines
-/// and the distance rings, as the Leaflet chart draws them; the fix reaching
-/// the MOB line; correct while the chart is turned and across the
-/// antimeridian; and a context
+/// and the distance rings; the fix reaching the MOB line; correct while the
+/// chart is turned and across the antimeridian; and a context
 /// restore and the page's re-push landing on the same picture.
 /// </summary>
 public class OwnShipLayerTests
@@ -196,7 +195,7 @@ public class OwnShipLayerTests
     // --- COG vector and current ------------------------------------------------------------
 
     [Test]
-    public async Task The_Cog_Vector_Has_Its_Tip_And_Label_Where_Leaflet_Puts_Them()
+    public async Task The_Cog_Vector_Has_Its_Tip_And_Label_In_Place()
     {
         var rig = new Rig();
         rig.Apply(Frame(cog: Math.PI / 2, sog: 3));
@@ -334,8 +333,7 @@ public class OwnShipLayerTests
         rig.Apply(Frame(course: course));
         rig.Run();
 
-        // A course with no fix is not drawn from (Leaflet's applyFrame);
-        // the line stays as it was.
+        // A course with no fix is not drawn from; the line stays as it was.
         rig.Apply(Frame(fix: false, course: course with { WpLat = Lat + 0.02 }));
         rig.Run();
         await IsAt(rig.LineEnd(rig.Layer.Lines.Course, 0), rig.ScreenOf(Lat + 0.01, Lon));

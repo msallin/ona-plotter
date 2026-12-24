@@ -3,8 +3,8 @@ using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Engine.Layers.Editing;
 
-/// <summary>What the edit tools share of their look: the Leaflet chart's
-/// <c>.edit-wp-circle</c> handle and <c>dragGhost.js</c>.</summary>
+/// <summary>What the edit tools share of their look: the
+/// handle and the drag ghost.</summary>
 internal static class EditLook
 {
     public const string RouteToken = "var(--map-current, #a78bfa)";

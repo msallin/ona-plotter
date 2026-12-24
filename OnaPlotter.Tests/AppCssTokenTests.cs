@@ -25,9 +25,7 @@ public class AppCssTokenTests
 
     private static readonly string CssPath = Path.Combine(WebRoot, "wwwroot", "css", "app.css");
 
-    // Tokens defined outside app.css: Bootstrap's --bs-* palette, the
-    // course-up properties mapRotation.js writes inline on the map
-    // container (--map-rot, --map-overscan-x / -y), the bottom HUD
+    // Tokens defined outside app.css: Bootstrap's --bs-* palette, the bottom HUD
     // stack and route-edit bar sizes hudLayout.js publishes there
     // (--bc-stack-h, --br-stack-h, the corner widths --br-stack-w /
     // --bl-stack-w / --tl-stack-w, --edit-bar-h, --safety-strip-h) and the

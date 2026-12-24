@@ -9,7 +9,7 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Engine.Layers.Marks;
 
 /// <summary>
-/// The OSM marine points of interest on the GL chart
+/// The OSM marine points of interest on the chart
 /// (<see cref="IMapMarinePoiJs"/>, behind <see cref="GlMarinePoi"/>): every
 /// <see cref="MarinePoiPayload"/> of <see cref="MarinePoiController"/>'s
 /// snapshots is a mark (<see cref="MarkSet{T}"/>) drawn with its category's
