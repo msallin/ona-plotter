@@ -2219,10 +2219,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **One `RadarPicture` per radar** (a dual-range radar's two ranges are two
   pictures), each with its `RadarStreamStateMachine` over the layer's
   transport (`RadarSpokeStream`, `ClientWebSocket`; no JS socket) and its
-  `RadarFrameProcessor` into a `RadarPolarImage`. A start throws `RadarOverlayException` (the
-  manager's start failure, toasted once per episode) for a URL that is not
-  ws/wss, a geometry `RadarPolarImage` refuses, or a picture this GPU's
-  `MaxTextureSize()` cannot hold even split (below WebGL2's 2048); a
+  `RadarFrameProcessor` into a `RadarPolarImage`. A start throws
+  `RadarOverlayException` (the manager's start failure, toasted once per
+  episode) for a URL that is not ws/wss, a geometry `RadarPolarImage`
+  refuses, or a picture this GPU's `MaxTextureSize()` cannot hold even
+  split (below WebGL2's 2048); a
   second start of an open radar reports its state again and answers true.
   The picture starts with its config's wire bearing and clutter filter;
   the settings then reach every picture.
@@ -2235,10 +2236,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `RadarFrameOutcome.Unanchored`: the stream reports `noFix`
   (`RadarStreamState.NoFix`, the NO FIX chip, ahead of noGpu: an unplaced
   picture is not drawn whatever the GPU), the picture keeps painting off
-  the chart. A placed picture whose fix goes stale leaves the chart and
-  is cleared, as the Leaflet host's detach; it comes back with the next
-  fix. Unlike Leaflet, every move of the boat re-places it in the next
-  frame (one record), with no sub-pixel gate.
+  the chart and comes back with the next fix. A picture painted under a
+  fix that goes stale stays where it was put until the next frame comes
+  without one (cleared then, as the Leaflet host's detach) or the stream
+  loses it: on a page shown again every reading is stale until fresh data
+  arrives, and the kept picture belongs where the boat was. Unlike
+  Leaflet, every move of the boat re-places it in the next frame (one
+  record), with no sub-pixel gate.
 - **No GPU room.** While a texture of the picture is not held outside a
   context loss (the GPU made no room for it), nothing of the picture is on
   the chart (no picture, rings or labels) and its painted frames are

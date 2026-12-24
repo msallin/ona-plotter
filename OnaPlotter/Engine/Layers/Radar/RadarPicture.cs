@@ -25,9 +25,11 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// picture's memory.</item>
 /// <item><b>No fix.</b> A frame that painted while there is no live own fix
 /// answers <see cref="RadarFrameOutcome.Unanchored"/> (noFix): the picture keeps
-/// painting off the chart and comes back placed with the next fix. A placed
-/// picture whose fix goes away is cleared (it belonged where the boat
-/// was), as the JS host's detach.</item>
+/// painting off the chart and comes back placed with the next fix. What was
+/// painted under the fix stays where it was put until a frame comes without
+/// one, or the stream loses the picture: on a page shown again every reading
+/// is stale until fresh data arrives, and its kept picture still belongs
+/// where the boat was.</item>
 /// <item><b>No GPU room.</b> While a texture of the picture is not held
 /// outside a context loss (the GPU made no room for it, or its limit is
 /// below WebGL2's), nothing of the picture is on the chart (no picture, no
@@ -79,6 +81,11 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private int _lutVersion = -1;
     private bool _uploadWhole;
     private bool _placed;
+    // The last fix the picture was placed at, and whether all of it was
+    // painted under a fix (it may stay there while the fix is away).
+    private double _latitude;
+    private double _longitude;
+    private bool _holdsPlace;
     private bool _disposed;
     private LogGate _textureLog = LogGate.UntilRecovered();
     private LogGate _fitLog = LogGate.UntilRecovered();
@@ -111,7 +118,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         Rings = host.Scene.Create(SceneSlot.Routes, BatchKind.Lines);
         _stream = new RadarStreamStateMachine(radarId, url, image.Spokes, paused, transport, this, time, logger);
         _stream.StateChanged += layer.RaiseState;
-        _stream.PictureLost += OnPictureLost;
+        _stream.PictureLost += ClearPicture;
         _stream.PictureKept += OnPictureKept;
         _stream.OldEchoesLost += OnOldEchoesLost;
         host.Health.ContextRestored += OnContextRestored;
@@ -189,12 +196,15 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// (noGpu).</summary>
     public RadarFrameOutcome HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
     {
+        bool noFix = _layer.BoatLatitude is null || _layer.BoatLongitude is null;
+        // The echoes placed at the old fix do not mix with the ones to come.
+        if (noFix && _holdsPlace) ClearPicture();
         var outcome = _processor.HandleFrame(frame, ref stats);
         if (outcome == RadarFrameOutcome.Painted)
         {
             // No fix first: an unplaced picture is not drawn whatever the
             // GPU, so NO FIX says what the helm can fix.
-            if (_layer.BoatLatitude is null || _layer.BoatLongitude is null) outcome = RadarFrameOutcome.Unanchored;
+            if (noFix) outcome = RadarFrameOutcome.Unanchored;
             else if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
         }
         if (outcome is not (RadarFrameOutcome.BadFrame or RadarFrameOutcome.Refused))
@@ -215,9 +225,10 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         else _stream.Resume();
     }
 
-    private void OnPictureLost()
+    private void ClearPicture()
     {
         Image.Reset();
+        _holdsPlace = false;
         _host.RequestFrame();
     }
 
@@ -244,13 +255,19 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     public void Draw(MapCamera camera)
     {
         if (_disposed) return;
-        if (_layer.BoatLatitude is not double lat || _layer.BoatLongitude is not double lon)
+        if (_layer.BoatLatitude is double fixLat && _layer.BoatLongitude is double fixLon)
         {
-            // Placed where the boat was: the picture goes with the fix.
-            if (_placed) Image.Reset();
+            _latitude = fixLat;
+            _longitude = fixLon;
+            _holdsPlace = true;
+        }
+        else if (!_holdsPlace)
+        {
             TakeOff();
             return;
         }
+        double lat = _latitude;
+        double lon = _longitude;
         if (!EnsureTextures() || !Upload())
         {
             TakeOff();
@@ -508,7 +525,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         if (_disposed) return;
         _disposed = true;
         _stream.StateChanged -= _layer.RaiseState;
-        _stream.PictureLost -= OnPictureLost;
+        _stream.PictureLost -= ClearPicture;
         _stream.PictureKept -= OnPictureKept;
         _stream.OldEchoesLost -= OnOldEchoesLost;
         _host.Health.ContextRestored -= OnContextRestored;
