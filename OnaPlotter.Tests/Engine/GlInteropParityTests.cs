@@ -197,8 +197,6 @@ public class GlInteropParityTests
         // The quad texture values both sides read the same way.
         await Assert.That(JsConst(js, "ATLAS_TEXTURE")).IsEqualTo(QuadRecord.AtlasTexture);
         await Assert.That(JsConst(js, "GLYPH_TEXTURE")).IsEqualTo(QuadRecord.GlyphTexture);
-        await Assert.That(JsConst(js, "FIRST_CREATED_TEXTURE")).IsEqualTo(QuadRecord.FirstCreatedTexture);
-        await Assert.That(QuadRecord.CreatedTexture(1)).IsEqualTo(QuadRecord.FirstCreatedTexture);
     }
 
     [Test]

@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
 import {
     createPrograms, programFor, BATCH_QUADS, BATCH_LINES, BATCH_TRIANGLES, QUAD_FLOATS, LINE_FLOATS, TRI_FLOATS,
-    UNIT_ATLAS, UNIT_TILES, UNIT_GLYPHS, UNIT_TEXTURES, ATLAS_TEXTURE, GLYPH_TEXTURE, FIRST_CREATED_TEXTURE, createdTextureOf,
+    UNIT_ATLAS, UNIT_TILES, UNIT_GLYPHS, UNIT_TEXTURES, ATLAS_TEXTURE, GLYPH_TEXTURE,
     BATCH_RADAR, RADAR_FLOATS, RADAR_MAX_PARTS,
 } from '../gl/glPrograms.js';
 import { createBatchStore, splitRuns, readRadar, RUN_ATLAS, RUN_MISSING, STAGING_KEEP, STAGING_REVIEW } from '../gl/glBuffers.js';
@@ -54,7 +54,7 @@ test('four programs link, each with its instance attributes at the record offset
     assert.throws(() => programFor(programs, 7), /unknown batch kind/);
 });
 
-test('the quad program samples the sprite atlas on unit 0, the tile pages on 1, the label atlas on 2 and a created texture on 3', () => {
+test('the quad program samples the sprite atlas on unit 0, the tile pages on 1 and the label atlas on 2', () => {
     const gl = createFakeGl();
     const programs = createPrograms(gl);
     const quad = gl.state.programs.get(programs.quad.program.id);
@@ -62,7 +62,6 @@ test('the quad program samples the sprite atlas on unit 0, the tile pages on 1, 
     assert.equal(quad.uniforms.get('u_atlas'), UNIT_ATLAS);
     assert.equal(quad.uniforms.get('u_tiles'), UNIT_TILES);
     assert.equal(quad.uniforms.get('u_glyphs'), UNIT_GLYPHS);
-    assert.equal(quad.uniforms.get('u_texture'), UNIT_TEXTURES);
     // Uniforms a program does not declare have no location.
     assert.equal(programs.tri.uniforms.u_frame, null);
     assert.equal(programs.line.uniforms.u_atlas, null);
@@ -116,21 +115,6 @@ test('page runs: the layer replaces the tile id; runs split where the page chang
     assert.deepEqual(layers, [pool.slot(7) % SLOT_PAGE, pool.slot(7) % SLOT_PAGE, pool.slot(9) % SLOT_PAGE, pool.slot(8) % SLOT_PAGE, -1]);
     assert.equal(splitRuns(batch, new Int32Array(0), new Float32Array(0), 0, pool), undefined);
     assert.equal(batch.runCount, 0);
-});
-
-test('a created texture\'s value is kept and is its run\'s page; consecutive records of one share a run', () => {
-    const { pool } = store();
-    const f = quadFloats([-7, -7, -8, -1]);
-    const batch = { runs: new Int32Array(0), runCount: 0 };
-
-    splitRuns(batch, new Int32Array(f.buffer), f, 4, pool);
-
-    assert.deepEqual(Array.from(batch.runs.subarray(0, 9)), [0, 2, -7, 2, 1, -8, 3, 1, RUN_ATLAS]);
-    assert.deepEqual([0, 1, 2].map((k) => f[k * QUAD_FLOATS]), [-7, -7, -8]);
-    assert.equal(createdTextureOf(-7), 5);
-    assert.equal(createdTextureOf(FIRST_CREATED_TEXTURE), 1);
-    assert.equal(createdTextureOf(GLYPH_TEXTURE), 0);
-    assert.equal(createdTextureOf(12), 0);
 });
 
 test('sprites and labels share one atlas run and keep their texture ids for the shader', () => {

@@ -575,8 +575,7 @@ The vertex layout per `BatchKind` is in `Render/RecordLayouts.cs`
 `BATCH_*`). A `RadarPolar` batch holds exactly one `RadarRecord` (one radar
 picture; §10.5) and takes no coverage group. A tile quad names its texture by the
 tile's request id, a sprite by `QuadRecord.AtlasTexture` (-1) and a label by
-`QuadRecord.GlyphTexture` (-2), and a layer's own texture by
-`QuadRecord.CreatedTexture(id)` (-2 - id, so -3 and less; §5.4). Both
+`QuadRecord.GlyphTexture` (-2). Both
 atlases stay bound for the frame (units 0 and 2), so sprites and labels
 share one run.
 
@@ -588,14 +587,13 @@ share one run.
 | 0 | the sprite atlas (§5.2) | for the frame |
 | 1 | the tile page of a quad run | per run; the unit left active while batches draw |
 | 2 | the label atlas (§5.3) | for the frame |
-| 3 and up | created textures (§5.4) | 3 for their uploads and for a quad run of one; the radar program binds its colour table on 3, its spoke origins on 4 and its cell parts on 5 to 8 at draw time |
+| 3 and up | created textures (§5.4) | 3 for their uploads; the radar program binds its colour table on 3, its spoke origins on 4 and its cell parts on 5 to 8 at draw time |
 
 Every owner binds on its own unit, whatever unit an upload before left
 active (the tile pool sets unit 1 itself), and the drawer rebinds what it
 samples every frame, so an upload between frames disturbs no draw. Inside
-the draw loop unit 1 stays active: a run that binds a created texture on
-3 sets 1 active again, and a program that binds units 3 and up must do the
-same before the next batch.
+the draw loop unit 1 stays active: a program that binds units 3 and up must
+set 1 active again before the next batch.
 
 ## 5. Renderer bridge
 
@@ -893,17 +891,13 @@ same before the next batch.
   immutable (`texStorage2D`) and starts at 0.
 - **Ids.** `GpuTexture.Id`, from 1, chosen in C# and never reused in the
   app, so a stale id never names another owner's texture.
-- **Drawing.** A textured quad draws a created texture when its record's
-  texture is `GpuTexture.QuadTexture` (`QuadRecord.CreatedTexture(id)`,
-  -2 - id). The value is kept in the record and is its run's page: the
-  drawer looks the texture up when it draws, binds it on unit 3 (then
-  unit 1 active again, §4.5) and the quad shader samples it as RGBA
-  (`u_texture`). A run whose texture the renderer does not hold (not made
-  yet, or not again after a restore) is skipped, and draws once it is made,
-  with no re-upload of the batch. An R8 texture reads (r, 0, 0, 1) there:
-  a layer that looks its bytes up (the radar's palette) brings a program
-  of its own, which binds from unit 3 up and includes the slot colour
-  matrix (§5.5).
+- **Drawing.** A layer that draws a created texture brings a program of
+  its own (the radar's looks its bytes up in the palette), which binds from
+  unit 3 up (then unit 1 active again, §4.5) and includes the slot colour
+  matrix (§5.5). Its record names the texture by id and the drawer looks it
+  up when it draws: a batch whose textures the renderer does not hold (not
+  made yet, or not again after a restore) is skipped, and draws once they
+  are made, with no re-upload of the batch.
 - **Size.** A side is 1 .. `MaxTextureSize()`, the GPU's
   `MAX_TEXTURE_SIZE` itself (not the atlases' 4096 cap). `GpuTexture`
   refuses a larger one (`ArgumentOutOfRangeException`), and the renderer
