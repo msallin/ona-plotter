@@ -28,7 +28,7 @@ import {
     canvasShot, openChart, prepareChart, radarPixels, recordChip, relaySpokes, revolution,
 } from './radarScene.js';
 import { CIRCLE_PERIOD_SEC } from '../docker/fake-data/scene.js';
-import { TARGETS } from '../docker/fake-radar/syntheticScene.mjs';
+import { SPOKES_PER_REVOLUTION, TARGETS } from '../docker/fake-radar/syntheticScene.mjs';
 
 const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 // How far a vessel has to stay from a spot looked at (degrees of latitude):
@@ -118,6 +118,15 @@ async function clearTarget(page) {
     const [best] = pairs.map((p) => ({ ...p, clear: clear([p.target, p.mirror]) })).sort((a, b) => b.clear - a.clear);
     expect(best.clear, 'degrees from the clearer target to a vessel').toBeGreaterThan(CLEAR_DEG);
     return best;
+}
+
+/** The spoke angle off the bow, in spokes, that points away from `spot`. */
+async function angleAwayFrom(page, spot) {
+    const { self } = await serverVessels(page.request, SK_URL);
+    const north = spot.latitude - self.latitude;
+    const east = (spot.longitude - self.longitude) * Math.cos(spot.latitude * Math.PI / 180);
+    const turns = (Math.atan2(east, north) - self.cog) / (2 * Math.PI) + 0.5;
+    return Math.floor((turns - Math.floor(turns)) * SPOKES_PER_REVOLUTION);
 }
 
 test.describe('radar on the GL chart', () => {
@@ -235,6 +244,8 @@ test.describe('radar on the GL chart', () => {
                 (self.longitude - from.longitude) * Math.cos(from.latitude * Math.PI / 180)) * 111_320;
         };
         await revolution(relay);
+        // The blank spokes wipe or shift what they pass: away from the target.
+        relay.blankAngle = await angleAwayFrom(page, target);
         relay.feed = FEED.blank;
         const { self: start } = await serverVessels(page.request, SK_URL);
         test.skip(start.sog === 0, 'the fake boat is stopped (FAKE_TRACK_LOOPS)');
