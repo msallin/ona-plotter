@@ -31,9 +31,8 @@ public interface IRadarOverlayHost
     Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default);
 
     /// <summary>Raised when an overlay's spoke stream changes state:
-    /// (radarId, state) with state one of <see cref="SpokeStreamState"/>'s
-    /// values.</summary>
-    event Action<string, string>? SpokeStreamStateChanged;
+    /// (radarId, state).</summary>
+    event Action<string, RadarStreamState>? SpokeStreamStateChanged;
 }
 
 /// <summary>What the engine needs to start one radar's overlay.</summary>

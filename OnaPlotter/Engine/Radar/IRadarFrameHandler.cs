@@ -3,7 +3,7 @@ namespace OnaPlotter.Engine.Radar;
 /// <summary>
 /// Consumes the spoke frames of a <see cref="RadarStreamStateMachine"/>
 /// and tells it what each one did to the picture; the state machine
-/// turns that into stream states (live, noHeading) and the stale clock.
+/// turns that into stream states (Live, NoHeading) and the stale clock.
 /// <see cref="RadarFrameProcessor"/> is the implementation; the picture's
 /// owner wraps it to say when it cannot show what was painted.
 /// </summary>
@@ -27,14 +27,14 @@ public enum RadarFrameOutcome
     /// <summary>Spokes were accepted and at least one painted: live.</summary>
     Painted,
     /// <summary>Spokes were accepted but none could be placed north-up
-    /// (no true heading, no wire bearing): noHeading.</summary>
+    /// (no true heading, no wire bearing): NoHeading.</summary>
     Unplaced,
     /// <summary>Spokes painted, but the owner has nowhere to put the picture
-    /// (no live own fix): noFix. The stream is alive and the picture keeps
+    /// (no live own fix): NoFix. The stream is alive and the picture keeps
     /// painting off the chart.</summary>
     Unanchored,
     /// <summary>Spokes painted, but the owner cannot draw the picture (the
-    /// GPU made no room for its textures): noGpu. The picture keeps
+    /// GPU made no room for its textures): NoGpu. The picture keeps
     /// painting, so it is current once it can be drawn again.</summary>
     Undrawable,
 }

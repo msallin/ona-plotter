@@ -43,15 +43,14 @@ namespace OnaPlotter.Engine.Radar;
 /// the picture still blanks <see cref="StaleAfter"/> after the last spoke.
 /// A 1008 before any spoke backs off like any close.</item>
 /// <item>A frame the owner painted but could not place
-/// (<see cref="RadarFrameOutcome.Unanchored"/>) reports noFix and keeps the
+/// (<see cref="RadarFrameOutcome.Unanchored"/>) reports NoFix and keeps the
 /// picture; the next placed frame reports live. One it painted but cannot
-/// draw (<see cref="RadarFrameOutcome.Undrawable"/>) reports noGpu, the
+/// draw (<see cref="RadarFrameOutcome.Undrawable"/>) reports NoGpu, the
 /// same way.</item>
 /// <item>A subscriber that throws is logged and costs the stream nothing.
 /// Where it left old echoes in the picture, the whole picture goes; until
 /// that succeeded no frame is painted and none reports live.</item>
-/// <item>States are reported on change only, as the
-/// <see cref="SpokeStreamState"/> strings.</item>
+/// <item>States are reported on change only.</item>
 /// </list>
 /// <para>The watchdog is one timer armed for the next deadline, so a stream
 /// goes stale exactly <see cref="StaleAfter"/> after its last spoke and an
@@ -156,10 +155,9 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
-    /// <summary>(radarId, state) on every state change, state one of the
-    /// <see cref="SpokeStreamState"/> strings; the shape
-    /// of the overlay host's <c>SpokeStreamStateChanged</c>.</summary>
-    public event Action<string, string>? StateChanged;
+    /// <summary>(radarId, state) on every state change; the shape of the
+    /// overlay host's <c>SpokeStreamStateChanged</c>.</summary>
+    public event Action<string, RadarStreamState>? StateChanged;
 
     /// <summary>The picture no longer describes the stream: clear it.</summary>
     public event Action? PictureLost;
@@ -559,7 +557,7 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
     {
         try
         {
-            StateChanged?.Invoke(_radarId, state.ToWire());
+            StateChanged?.Invoke(_radarId, state);
         }
         catch (Exception ex)
         {

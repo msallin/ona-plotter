@@ -46,9 +46,9 @@ public class RadarOverlayManagerTests
         /// "connecting" while the overlay opens.</summary>
         public Action<string>? DuringStart { get; set; }
 
-        public event Action<string, string>? SpokeStreamStateChanged;
+        public event Action<string, RadarStreamState>? SpokeStreamStateChanged;
 
-        public void RaiseStreamState(string radarId, string state) =>
+        public void RaiseStreamState(string radarId, RadarStreamState state) =>
             SpokeStreamStateChanged?.Invoke(radarId, state);
 
         public bool HasStreamStateSubscribers => SpokeStreamStateChanged is not null;
@@ -915,23 +915,23 @@ public class RadarOverlayManagerTests
         r.Mgr.Start(page.Token);
         var before = r.Mgr.SpokeStreamStates;
 
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
         var live = r.Mgr.SpokeStreamStates;
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Stale);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Stale);
 
         await Assert.That(ReferenceEquals(before, live)).IsFalse();
-        await Assert.That(live["nav1"]).IsEqualTo("live");
-        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("stale");
+        await Assert.That(live["nav1"]).IsEqualTo(RadarStreamState.Live);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Stale);
 
         // Overlay closed: its stream state goes with it, and the "closed"
         // the host reports while tearing it down is not recorded.
         await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: false);
         await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav1")).IsFalse();
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Closed);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Closed);
         await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
 
         await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: true);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
         r.Mgr.OnHostModuleReplaced();
         await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
         page.Cancel();
@@ -2103,7 +2103,7 @@ public class RadarOverlayManagerTests
     public async Task Spoke_Stream_States_Only_For_Open_Or_Opening_Overlays()
     {
         var r = NewRig();
-        r.Host.DuringStart = id => r.Host.RaiseStreamState(id, SpokeStreamState.Connecting);
+        r.Host.DuringStart = id => r.Host.RaiseStreamState(id, RadarStreamState.Connecting);
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1"), Radar("nav2", "standby")));
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
@@ -2112,10 +2112,10 @@ public class RadarOverlayManagerTests
         await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: true);
 
         // Reported while opening: kept.
-        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("connecting");
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Connecting);
 
         // An overlay that is off: ignored.
-        r.Host.RaiseStreamState("nav2", SpokeStreamState.Closed);
+        r.Host.RaiseStreamState("nav2", RadarStreamState.Closed);
         await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
 
         // A start the host couldn't complete forgets what it reported.
@@ -2174,22 +2174,22 @@ public class RadarOverlayManagerTests
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
 
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
-        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("connecting");
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Stale);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
-        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("stale");
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Closed);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
-        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("closed");
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
-        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("live");
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Connecting);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Stale);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Stale);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Closed);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Closed);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Live);
 
         // A reconnect after a live stream (no stale in between) is just
         // opening: no chip.
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Connecting);
-        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("connecting");
+        r.Host.RaiseStreamState("nav1", RadarStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Connecting);
+        await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo(RadarStreamState.Connecting);
         page.Cancel();
     }
 
@@ -2206,25 +2206,25 @@ public class RadarOverlayManagerTests
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
 
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
         await Assert.That(warnings).IsEmpty();
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
-        r.Host.RaiseStreamState("nav2", SpokeStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav2", RadarStreamState.NoHeading);
 
         await Assert.That(warnings).IsEquivalentTo([RadarOverlayManager.NoHeadingMessage]);
         await Assert.That(r.Errors).IsEmpty();
 
         // The heading comes back, and is lost again hours into the
         // passage: announced again.
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
         r.Time.Advance(RadarOverlayManager.NoHeadingToastSpacing - TimeSpan.FromSeconds(1));
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.NoHeading);
         await Assert.That(warnings.Count).IsEqualTo(1);
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.Live);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.Live);
         r.Time.Advance(TimeSpan.FromSeconds(1));
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.NoHeading);
         await Assert.That(warnings.Count).IsEqualTo(2);
         page.Cancel();
     }
@@ -2239,7 +2239,7 @@ public class RadarOverlayManagerTests
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
 
-        r.Host.RaiseStreamState("nav1", SpokeStreamState.NoHeading);
+        r.Host.RaiseStreamState("nav1", RadarStreamState.NoHeading);
 
         await Assert.That(warnings).IsEmpty();
         page.Cancel();

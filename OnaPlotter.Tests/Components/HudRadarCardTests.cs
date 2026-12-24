@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using Bunit;
 using OnaPlotter.Components.Map.Hud;
 using OnaPlotter.Models;
@@ -30,11 +31,11 @@ public class HudRadarCardTests
         IReadOnlyDictionary<string, RadarCapabilities?>? caps = null,
         Action<(string, RadarPower)>? onPower = null,
         Action<(string, int)>? onRange = null,
-        IReadOnlyDictionary<string, string>? streamStates = null) =>
+        IReadOnlyDictionary<string, RadarStreamState>? streamStates = null) =>
         ctx.Render<HudRadarCard>(p => p
             .Add(x => x.Radars, radars)
             .Add(x => x.Capabilities, caps ?? new Dictionary<string, RadarCapabilities?>())
-            .Add(x => x.StreamStates, streamStates ?? new Dictionary<string, string>())
+            .Add(x => x.StreamStates, streamStates ?? new Dictionary<string, RadarStreamState>())
             .Add(x => x.OnSetPower, Microsoft.AspNetCore.Components.EventCallback.Factory
                 .Create<(string, RadarPower)>(p, t => onPower?.Invoke(t)))
             .Add(x => x.OnSetRange, Microsoft.AspNetCore.Components.EventCallback.Factory
@@ -280,17 +281,17 @@ public class HudRadarCardTests
     // --- spoke-stream chip ----------------------------------------------
 
     [Test]
-    [Arguments("stale", "radar-status-nodata", "NO DATA")]
-    [Arguments("closed", "radar-status-nodata", "NO DATA")]
-    [Arguments("noHeading", "radar-status-nohdg", "NO HDG")]
-    public async Task Open_Overlay_Without_A_Picture_Shows_Why(string state, string cssClass, string label)
+    [Arguments(RadarStreamState.Stale, "radar-status-nodata", "NO DATA")]
+    [Arguments(RadarStreamState.Closed, "radar-status-nodata", "NO DATA")]
+    [Arguments(RadarStreamState.NoHeading, "radar-status-nohdg", "NO HDG")]
+    public async Task Open_Overlay_Without_A_Picture_Shows_Why(RadarStreamState state, string cssClass, string label)
     {
         // Transmitting radar, overlay open, chart empty: the card says
         // why in place of the TRANSMIT chip, so the helm doesn't read an
         // empty sweep as "nothing out there" and the narrow card keeps
         // one pill beside its title. The tooltip still names the status.
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, string> { ["r1"] = state });
+        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
 
         var chips = cut.FindAll(".hud-card-title .radar-status-chip");
         await Assert.That(chips.Count).IsEqualTo(1);
@@ -301,12 +302,12 @@ public class HudRadarCardTests
     }
 
     [Test]
-    [Arguments("live")]
-    [Arguments("connecting")]
-    public async Task Painting_Overlay_Shows_Only_The_Status_Chip(string state)
+    [Arguments(RadarStreamState.Live)]
+    [Arguments(RadarStreamState.Connecting)]
+    public async Task Painting_Overlay_Shows_Only_The_Status_Chip(RadarStreamState state)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, string> { ["r1"] = state });
+        var cut = Render(ctx, [Radar("r1")], streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
 
         var chips = cut.FindAll(".hud-card-title .radar-status-chip");
         await Assert.That(chips.Count).IsEqualTo(1);
@@ -321,7 +322,7 @@ public class HudRadarCardTests
         // is fine; the other's NO HDG is not this card's business.
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, [Radar("r1", status: "standby"), Radar("r2")],
-            streamStates: new Dictionary<string, string> { ["r1"] = "noHeading", ["r2"] = "live" });
+            streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = RadarStreamState.NoHeading, ["r2"] = RadarStreamState.Live });
 
         await Assert.That(cut.FindAll(".radar-status-nohdg").Count).IsEqualTo(0);
         await Assert.That(cut.FindAll(".radar-status-transmit").Count).IsEqualTo(1);

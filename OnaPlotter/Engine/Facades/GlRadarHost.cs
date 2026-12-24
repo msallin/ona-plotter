@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Services.Radar;
 
 namespace OnaPlotter.Engine.Facades;
@@ -18,7 +19,7 @@ public sealed class GlRadarHost : IRadarOverlayHost
 {
     private IRadarOverlayHost _current = NoRadarHost.NotStarted;
 
-    public event Action<string, string>? SpokeStreamStateChanged;
+    public event Action<string, RadarStreamState>? SpokeStreamStateChanged;
 
     /// <summary>The host the calls go to now.</summary>
     public IRadarOverlayHost Current => _current;
@@ -46,5 +47,5 @@ public sealed class GlRadarHost : IRadarOverlayHost
     public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default) =>
         _current.UpdateRangeAsync(radarId, range, ct);
 
-    private void Forward(string radarId, string state) => SpokeStreamStateChanged?.Invoke(radarId, state);
+    private void Forward(string radarId, RadarStreamState state) => SpokeStreamStateChanged?.Invoke(radarId, state);
 }

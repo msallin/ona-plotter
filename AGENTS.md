@@ -877,8 +877,8 @@ spoke). Heading: north-up needs a true heading
 (`NavigationData.HeadingTrueResolved`: true, else magnetic + variation, never
 COG or 0); per spoke the opt-in wire bearing, else angle + heading, else the
 wire bearing, else the spoke is not painted. The stream reports its
-`SpokeStreamState` (`connecting`, `live`, `stale`, `closed`, `noHeading`,
-`noFix`, and `noGpu`, a picture the GPU made no room for, shown as
+`RadarStreamState` (`Connecting`, `Live`, `Stale`, `Closed`, `NoHeading`,
+`NoFix`, and `NoGpu`, a picture the GPU made no room for, shown as
 NO OVERLAY); 5 s without spokes or a socket close clears the picture. A socket
 that stays silent for 30 s (accepted, or stuck in its handshake) is replaced
 at once, never backed off; a socket the server closes backs off, except a 1008
@@ -985,7 +985,7 @@ fell silent too. State names go through `AutopilotStates`.
 
 **Radar pipeline (`Engine/Radar`).** `RadarSpokeStream` (`ClientWebSocket`,
 behind the one-socket `IRadarSpokeTransport`), `RadarStreamStateMachine` (the
-reconnect and stale policy, reporting the `SpokeStreamState` strings),
+reconnect and stale policy, reporting a `RadarStreamState`),
 `RadarFrameProcessor` (the one owner of the spoke checks), `RadarSpokeDecoder`
 and `RadarPolarImage` (spokes x cells, dirty rows and zero-copy `RowRun`s;
 `TryCreate` refuses an unsupported geometry). A hidden page keeps the picture:

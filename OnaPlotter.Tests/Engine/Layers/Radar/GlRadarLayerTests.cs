@@ -112,12 +112,12 @@ public class GlRadarLayerTests
         var rig = new Rig();
         var p = await rig.Start();
         await Assert.That(rig.Socket.Url.AbsoluteUri).IsEqualTo(Url);
-        await Assert.That(rig.States).Contains("r1 connecting");
+        await Assert.That(rig.States).Contains("r1 Connecting");
 
         rig.Socket.Frame(Spoke(0));
         rig.Bridge.Settle();
 
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
         // One R8 part (512 rows of 64 cells) and the 256 x 1 RGBA8 table.
         await Assert.That(p.Parts.Length).IsEqualTo(1);
         var cells = rig.Texture(p.Parts[0]);
@@ -219,7 +219,7 @@ public class GlRadarLayerTests
         rig.Layer.SetBoat(null, null, 0);
         rig.Socket.Frame(Spoke(3));
         rig.Bridge.Settle();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noFix");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoFix");
         await Assert.That(rig.Has(p.Picture)).IsFalse();
         await Assert.That(rig.Has(p.Rings)).IsFalse();
         await Assert.That(p.Image.Row(0).ContainsAnyExcept((byte)0)).IsFalse();
@@ -232,7 +232,7 @@ public class GlRadarLayerTests
         await Assert.That(rig.Has(p.Picture)).IsTrue();
         await Assert.That(rig.Texture(p.Parts[0]).Bytes[3 * Cells + 25]).IsEqualTo((byte)10);
         rig.Socket.Frame(Spoke(4));
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
     }
 
     [Test]
@@ -243,7 +243,7 @@ public class GlRadarLayerTests
         rig.Socket.Frame(Spoke(0));
         rig.Time.Advance(TimeSpan.FromSeconds(5));
         rig.Bridge.Settle();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Stale");
         await Assert.That(rig.Has(p.Rings)).IsTrue();
 
         rig.Layer.SetBoat(null, null, 0);
@@ -289,7 +289,7 @@ public class GlRadarLayerTests
         rig.Layer.SetBoat(null, null, 0);
         rig.Socket.Frame(behind);
         rig.Bridge.Settle();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noFix");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoFix");
         await Assert.That(rig.Has(p.Picture)).IsFalse();
     }
 
@@ -442,7 +442,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         await Assert.That(p.Image.Row(0)[25]).IsEqualTo((byte)10);
         await Assert.That(rig.Has(p.Picture)).IsTrue();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
         rig.Time.Advance(TimeSpan.FromMilliseconds(499));
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
         rig.Time.Advance(TimeSpan.FromMilliseconds(1));
@@ -452,7 +452,7 @@ public class GlRadarLayerTests
 
         rig.Socket.CloseFromServer(1011, "server error");
         rig.Bridge.Settle();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 closed");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Closed");
         await Assert.That(p.Image.Cells.ContainsAnyExcept((byte)0)).IsFalse();
         await Assert.That(rig.Texture(p.Parts[0]).Bytes.Any(x => x != 0)).IsFalse();
         rig.Time.Advance(TimeSpan.FromMilliseconds(2999));
@@ -461,7 +461,7 @@ public class GlRadarLayerTests
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(3);
         // The reconnect reports connecting (the manager keeps NO DATA up
         // until spokes flow again).
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 connecting");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Connecting");
     }
 
     [Test]
@@ -472,7 +472,7 @@ public class GlRadarLayerTests
         rig.Layer.SetBoat(Lat, Lon, 0);
         await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75));
         rig.Socket.CloseFromServer(1006);
-        await Assert.That(rig.States).IsEquivalentTo(new[] { "r1 connecting", "r1 closed" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rig.States).IsEquivalentTo(new[] { "r1 Connecting", "r1 Closed" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         rig.Time.Advance(TimeSpan.FromMilliseconds(3000));
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(2);
     }
@@ -488,7 +488,7 @@ public class GlRadarLayerTests
         rig.Time.Advance(TimeSpan.FromMilliseconds(5000));
         rig.Bridge.Settle();
 
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Stale");
         await Assert.That(rig.Texture(p.Parts[0]).Bytes.Any(x => x != 0)).IsFalse();
     }
 
@@ -557,7 +557,7 @@ public class GlRadarLayerTests
         await Assert.That(rig.Has(p.Rings)).IsFalse();
         await Assert.That(((ILabelSource)rig.Layer).LabelCandidates.Length).IsEqualTo(0);
         rig.Socket.Frame(Spoke(1));
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
 
         // Room again: the whole current picture, then live.
         rig.Bridge.RefuseR8Textures = false;
@@ -567,7 +567,7 @@ public class GlRadarLayerTests
         var cells = rig.Texture(p.Parts[0]);
         await Assert.That(cells.Bytes[1 * Cells + 25]).IsEqualTo((byte)10);
         rig.Socket.Frame(Spoke(3));
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
     }
 
     [Test]
@@ -630,8 +630,8 @@ public class GlRadarLayerTests
         }
 
         rig.Socket.Frame(Spoke(5001, cell: 20, length: 64));
-        await Assert.That(rig.States).DoesNotContain("r1 noGpu");
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States).DoesNotContain("r1 NoGpu");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
     }
 
     [Test]
@@ -650,7 +650,7 @@ public class GlRadarLayerTests
         await Assert.That(rig.Has(p.Rings)).IsFalse();
         rig.Socket.Frame(Spoke(11, cell: 20, length: 64));
         rig.Bridge.Settle();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
 
         rig.Bridge.LoseContext();
         rig.Bridge.MaxTextureSizePx = 4096;
@@ -658,7 +658,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.Has(p.Picture)).IsTrue();
         rig.Socket.Frame(Spoke(12, cell: 20, length: 64));
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
     }
 
     // --- Settings ----------------------------------------------------------------------------
@@ -857,7 +857,7 @@ public class GlRadarLayerTests
 
         visibility.OnHidden!(true);
         await Assert.That(first.Closed).IsTrue();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 closed");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Closed");
         // Started while hidden: no socket until shown.
         int opened = rig.Transport.Opened.Count;
         await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r2", Url, Spokes, SpokeLength, Range, null, 0.75));
@@ -889,14 +889,14 @@ public class GlRadarLayerTests
 
         // What the first frame after the show draws.
         await Assert.That(EchoesOnChart()).IsEqualTo(kept);
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 connecting");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Connecting");
 
         // No spoke by its fifth second: blank.
         rig.Time.Advance(TimeSpan.FromSeconds(5));
         rig.Bridge.Settle();
         await Assert.That(rig.Has(p.Picture)).IsFalse();
         await Assert.That(rig.Has(p.Rings)).IsFalse();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 stale");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Stale");
 
         bool EchoesOnChart() => rig.Has(p.Picture)
             && rig.Texture(p.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0);
@@ -924,7 +924,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
 
         await Assert.That((Echo(0), Echo(100))).IsEqualTo(((byte)0, (byte)10));
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
     }
 
     [Test]
@@ -944,7 +944,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
 
         await Assert.That(rig.Texture(second.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
-        await Assert.That(rig.States[^1]).IsEqualTo("r2 connecting");
+        await Assert.That(rig.States[^1]).IsEqualTo("r2 Connecting");
     }
 
     [Test]
@@ -1044,12 +1044,12 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         rig.Socket.Frame(Spoke(1));
         rig.Bridge.Settle();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
 
         rig.Layer.SetBoat(null, null, 0);
         rig.Bridge.Settle();
         rig.Socket.Frame(Spoke(2));
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noFix");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoFix");
     }
 
     [Test]
@@ -1066,7 +1066,7 @@ public class GlRadarLayerTests
         rig.Bridge.RefuseR8Textures = false;
         rig.Bridge.Settle();
         rig.Socket.Frame(Spoke(1));
-        await Assert.That(rig.States).DoesNotContain("r1 noGpu");
+        await Assert.That(rig.States).DoesNotContain("r1 NoGpu");
         await Assert.That(rig.Has(p.Picture)).IsTrue();
 
         // Refused for good: noGpu, and no frame loop of its own.
@@ -1077,7 +1077,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         rig.Socket.Frame(Spoke(2));
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
     }
 
     [Test]
@@ -1092,7 +1092,7 @@ public class GlRadarLayerTests
         rig.Socket.Frame(Spoke(11, cell: 20, length: 64));
         rig.Bridge.Settle();
 
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 noGpu");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 NoGpu");
         await Assert.That(rig.Has(p.Picture)).IsFalse();
         await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(0);
     }
@@ -1110,7 +1110,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
 
         await Assert.That(rig.Has(p.Picture)).IsTrue();
-        await Assert.That(rig.States[^1]).IsEqualTo("r1 live");
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
     }
 
     [Test]

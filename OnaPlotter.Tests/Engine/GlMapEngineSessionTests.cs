@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
@@ -564,29 +565,29 @@ public class GlMapEngineSessionTests
         var second = new FakeOverlays();
 
         host.Follow(first);
-        first.Raise("a", "live");
+        first.Raise("a", RadarStreamState.Live);
         host.Follow(second);
-        first.Raise("a", "stale");
-        second.Raise("b", "live");
+        first.Raise("a", RadarStreamState.Stale);
+        second.Raise("b", RadarStreamState.Live);
         host.Release();
-        second.Raise("b", "closed");
+        second.Raise("b", RadarStreamState.Closed);
 
-        await Assert.That(states).IsEquivalentTo(new[] { "a live", "b live" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(states).IsEquivalentTo(new[] { "a Live", "b Live" }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(first.Subscribers + second.Subscribers).IsEqualTo(0);
     }
 
     private sealed class FakeOverlays : IRadarOverlayHost
     {
-        private Action<string, string>? _changed;
+        private Action<string, RadarStreamState>? _changed;
         public int Subscribers => _changed?.GetInvocationList().Length ?? 0;
 
-        public event Action<string, string>? SpokeStreamStateChanged
+        public event Action<string, RadarStreamState>? SpokeStreamStateChanged
         {
             add => _changed += value;
             remove => _changed -= value;
         }
 
-        public void Raise(string id, string state) => _changed?.Invoke(id, state);
+        public void Raise(string id, RadarStreamState state) => _changed?.Invoke(id, state);
         public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default) => Task.FromResult(true);
         public Task StopOverlayAsync(string radarId, CancellationToken ct = default) => Task.CompletedTask;
         public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default) => Task.FromResult(true);
