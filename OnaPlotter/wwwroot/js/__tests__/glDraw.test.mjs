@@ -1,7 +1,7 @@
 // Tests for gl/glDraw.js with a fake WebGL2 context: batches drawn in C#'s
 // order with their own matrices, one instanced draw per tile-pool page run
 // (the layer in the record), per-frame uniforms on every program,
-// created-texture runs on their own unit, coverage groups placed in
+// coverage groups placed in
 // descending depth slices sized by the depth buffer, the depth clear between
 // slices honouring the depth mask, and per-layer opacity: a one-pixel
 // compositor replays the recorded draws with the depth test and premultiplied
@@ -20,7 +20,7 @@ import { createBatchStore } from '../gl/glBuffers.js';
 import { createTilePool } from '../gl/glTilePool.js';
 import { createDrawer, groupDepthHi, groupsPerClear, MIN_DEPTH_BITS } from '../gl/glDraw.js';
 import { createSlotMatrices } from '../gl/glColorMatrix.js';
-import { createTextureStore, FORMAT_RGBA8, FORMAT_R8, FILTER_LINEAR, FILTER_NEAREST } from '../gl/glTextures.js';
+import { createTextureStore, FORMAT_RGBA8, FORMAT_R8, FILTER_NEAREST } from '../gl/glTextures.js';
 
 const CAM = Float64Array.of(0.5, 0.5, 256 * 2 ** 10, 0, 1, 1024, 768);
 
@@ -131,31 +131,6 @@ test('tiles on two pages draw one call per page run; a tile the pool lacks is sk
     assert.deepEqual(r.gl.draws.map((x) => [x.page.id, x.instances]), [[r.pool.page(1).id, 2], [r.pool.page(2).id, 1]]);
     // Each run's attributes start at its first record.
     assert.deepEqual(r.gl.draws.map(runBase), [0, 3 * QUAD_FLOATS * 4]);
-});
-
-test('a created texture\'s run binds it on unit 3 and leaves unit 1 active for the tile runs after it', () => {
-    // Created texture 5 is quad value -7 (-2 - 5); 11 on page 1, 13 on page 2.
-    const r = rig({ maxLayers: 2 });
-    r.textures.create(5, 4, 4, FORMAT_RGBA8, FILTER_LINEAR);
-    r.store.upload(1, BATCH_QUADS, 0, 4, 0, 0, quads([[11, 1], [-7, 1], [-7, 1], [13, 1], [-9, 1]]));
-    r.store.setOrder(memoryView(Int32Array.of(1)));
-
-    r.draw();
-
-    // Texture 7 (-9) was never made: its run is skipped.
-    assert.deepEqual(r.gl.draws.map((d) => d.instances), [1, 2, 1]);
-    const [, created, tile] = r.gl.draws;
-    assert.equal(created.created, r.textures.get(5).texture);
-    assert.equal(tile.page, r.pool.page(2), 'the tile page bound on unit 1');
-    assert.equal(tile.activeUnit, 1);
-    // The shader picks the created texture by the value it keeps.
-    const bytes = r.gl.state.buffers.get(r.store.get(1).buffer.id);
-    assert.equal(new Float32Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 4)[QUAD_FLOATS], -7);
-    // Made after the upload (a restore): drawn without one.
-    r.textures.create(7, 4, 4, FORMAT_RGBA8, FILTER_LINEAR);
-    r.gl.draws.length = 0;
-    r.draw();
-    assert.deepEqual(r.gl.draws.map((d) => d.instances), [1, 2, 1, 1]);
 });
 
 test('coverage groups take descending depth slices; batches of one group share one', () => {

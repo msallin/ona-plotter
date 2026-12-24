@@ -15,7 +15,7 @@
 // construction rather than by measurement.
 
 import {
-    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE, GLYPH_TEXTURE, FIRST_CREATED_TEXTURE,
+    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE, GLYPH_TEXTURE,
     RADAR_LUT, RADAR_PART0, RADAR_SPOKES, RADAR_CELLS, RADAR_ROWS_PER_PART, RADAR_TRIM, RADAR_OPACITY, RADAR_ORIGINS,
     RADAR_EXTENT, RADAR_MAX_PARTS, programFor,
 } from './glPrograms.js';
@@ -45,10 +45,7 @@ function grow(array, length, Type) {
  * [start, count, page] triples into batch.runs (grown as needed) with
  * batch.runCount. A sprite keeps -1 and a label -2 (the shader picks the
  * atlas by it), both on RUN_ATLAS; a tile takes its layer and runs on its
- * page; a tile the pool lacks runs on RUN_MISSING. A created texture's
- * value (-3 and less) is kept and is the run's page itself: the drawer
- * looks the texture up when it draws, so one made after the upload (a
- * context restore) draws without a re-upload. Example: ids
+ * page; a tile the pool lacks runs on RUN_MISSING. Example: ids
  * [7, 7, 9, -1] with 7 and 9 on page 3 layers 0 and 4 -> layers
  * [0, 0, 4, -1], runs [0, 3, 3,  3, 1, -1].
  */
@@ -61,9 +58,7 @@ export function splitRuns(batch, ints, floats, records, pool) {
         const id = ints[at];
         let page = RUN_ATLAS;
         let layer = id;
-        if (id <= FIRST_CREATED_TEXTURE) {
-            page = id;
-        } else if (id !== ATLAS_TEXTURE && id !== GLYPH_TEXTURE) {
+        if (id !== ATLAS_TEXTURE && id !== GLYPH_TEXTURE) {
             const slot = pool.slot(id);
             page = slot < 0 ? RUN_MISSING : Math.floor(slot / SLOT_PAGE);
             layer = slot < 0 ? 0 : slot % SLOT_PAGE;

@@ -280,7 +280,6 @@ export function createFakeGl({
             program: state.program?.id,
             atlas: state.units[0].get(CONSTANTS.TEXTURE_2D) ?? null,
             page: state.units[1].get(CONSTANTS.TEXTURE_2D_ARRAY) ?? null,
-            created: state.units[3].get(CONSTANTS.TEXTURE_2D) ?? null,
             // The TEXTURE_2D bound on each unit (the radar program reads 3..7).
             textures2d: state.units.map((u) => u.get(CONSTANTS.TEXTURE_2D) ?? null),
             activeUnit: state.unit,

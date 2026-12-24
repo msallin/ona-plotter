@@ -21,11 +21,6 @@
 // uploads only when the program holds other values; with none it is 0 and
 // the shader skips it.
 //
-// Created textures. A quad run whose page is a created texture's value
-// (-3 and less) binds that texture on UNIT_TEXTURES and sets UNIT_TILES
-// active again, so the tile runs after it bind their pages on unit 1; a
-// texture the store does not hold is skipped.
-//
 // Radar pictures. A radar batch (one picture) binds its colour table on
 // UNIT_TEXTURES, its spoke origins and its cell parts on the units after it, then sets
 // UNIT_TILES active again; a picture any of whose textures the store does
@@ -43,8 +38,8 @@
 // V8 may still box a double).
 
 import {
-    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, UNIT_ATLAS, UNIT_GLYPHS, UNIT_TILES, UNIT_TEXTURES, FIRST_CREATED_TEXTURE,
-    RADAR_MAX_PARTS, createdTextureOf, programFor,
+    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, UNIT_ATLAS, UNIT_GLYPHS, UNIT_TILES, UNIT_TEXTURES,
+    RADAR_MAX_PARTS, programFor,
 } from './glPrograms.js';
 import { RUN_ATLAS, RUN_MISSING } from './glBuffers.js';
 import {
@@ -68,7 +63,7 @@ export function groupDepthHi(n, perClear) {
  * `depthBits` sizes the slices; `pool` holds the tile pages
  * (glTilePool.js); `matrices` are the slot colour chains
  * (glColorMatrix.js); `textures` the created textures (glTextures.js),
- * which a quad run names by a texture value of -3 or less;
+ * which a radar batch names by id;
  * `background` the clear colour (r, g, b in 0..1), read at every draw.
  */
 export function createDrawer(gl, depthBits, pool, matrices, textures, background) {
@@ -203,14 +198,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 for (let r = 0; r < batch.runCount; r++) {
                     const page = runs[r * 3 + 2];
                     if (page === RUN_MISSING) continue;
-                    if (page <= FIRST_CREATED_TEXTURE) {
-                        // Not made (yet, or again after a restore): skipped.
-                        const created = textures.get(createdTextureOf(page));
-                        if (created === undefined) continue;
-                        gl.activeTexture(gl.TEXTURE0 + UNIT_TEXTURES);
-                        gl.bindTexture(gl.TEXTURE_2D, created.texture);
-                        gl.activeTexture(gl.TEXTURE0 + UNIT_TILES);
-                    } else if (page !== RUN_ATLAS) {
+                    if (page !== RUN_ATLAS) {
                         const texture = pool.page(page);
                         if (texture === null) continue;
                         gl.bindTexture(gl.TEXTURE_2D_ARRAY, texture);

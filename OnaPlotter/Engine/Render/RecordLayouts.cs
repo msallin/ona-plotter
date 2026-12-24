@@ -53,9 +53,8 @@ public readonly record struct AtlasRect(float U0, float V0, float U1, float V1, 
 /// </code>
 /// <para><b>Texture.</b> Slot <see cref="Texture"/> holds an int's bits:
 /// a tile's request id (<see cref="MapFrame"/> names the texture by it),
-/// <see cref="AtlasTexture"/> (a sprite), <see cref="GlyphTexture"/>
-/// (a label) or <see cref="CreatedTexture"/> (a layer's own
-/// <see cref="GpuTexture"/>). Consecutive records with the same
+/// <see cref="AtlasTexture"/> (a sprite) or <see cref="GlyphTexture"/>
+/// (a label). Consecutive records with the same
 /// texture draw as one instanced call, so a sprite batch is one draw and
 /// a tile batch one draw per tile.</para>
 /// <para><b>Colour.</b> Slot <see cref="Color"/> holds a <see cref="Rgba"/>
@@ -100,21 +99,6 @@ public static class QuadRecord
     /// <summary><see cref="Texture"/> value naming the label atlas
     /// (<see cref="GlyphAtlas"/>).</summary>
     public const int GlyphTexture = -2;
-
-    /// <summary>The first <see cref="Texture"/> value naming a created
-    /// texture (<see cref="GpuTexture"/>): <see cref="CreatedTexture"/>
-    /// gives -2 - id, so id 1 is -3. The quad shader samples it as RGBA on
-    /// texture unit 3; an <see cref="TextureFormat.R8"/> texture needs a
-    /// program of its own.</summary>
-    public const int FirstCreatedTexture = -3;
-
-    /// <summary>The <see cref="Texture"/> value naming created texture
-    /// <paramref name="textureId"/> (1 or more).</summary>
-    public static int CreatedTexture(int textureId)
-    {
-        ArgumentOutOfRangeException.ThrowIfLessThan(textureId, 1);
-        return -2 - textureId;
-    }
 
     /// <summary>Writes a tile quad: world rect, whole texture, tint.</summary>
     public static void WriteTile(Span<float> record, int textureId, float x, float y, float size, Rgba tint)
