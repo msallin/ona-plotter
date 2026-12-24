@@ -530,6 +530,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     private Task? _receiveLoop;
     private readonly Func<Uri, CancellationToken, Task<WebSocket>> _connect;
     private WebSocket? _ws;
+    // The address the last connection was to.
+    private string? _server;
     private readonly SemaphoreSlim _sendLock = new(1, 1);
 
     // Fired when the user pokes "Reconnect now" via <see cref="ReconnectNow"/>.
@@ -747,6 +749,11 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 }
                 watchdog.Proved();
                 _ws = ws;
+                // Another server may be another vessel's. Until it says
+                // which, nothing is taken for foreign.
+                var server = wsUri.GetLeftPart(UriPartial.Path);
+                if (_server is not null && _server != server) _dispatcher.SetSelfContext(null);
+                _server = server;
                 _logger.LogInformation("Connected to SignalK");
                 MarkConnectionOpened();
                 OnConnectionChanged?.Invoke();
