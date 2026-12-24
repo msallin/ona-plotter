@@ -1,6 +1,7 @@
 // The boat reaches a waypoint of the active route: a banner with sound, by
 // default, and auto-advance moves the route on. The banner outlasts the
-// move, which is quicker than the helm can read it.
+// move, which is quicker than the helm can read it. The banner's "Next WP",
+// without auto-advance, is in MainLayoutMapTopbarTests.
 //
 // No SignalK server: the course, its flags and the pointIndex PUT are
 // mocked (routeScene.js).
@@ -27,29 +28,21 @@ const near = n => {
     ];
 };
 
-/** Counts the tones the page starts, and opens the chart on the way to
- *  waypoint `next`. */
-async function sailTo(page, next, { autoAdvance = true } = {}) {
-    await page.addInitScript(advance => {
-        if (!advance) localStorage.setItem('ona.autoAdvanceWaypoints.v1', 'false');
+const tones = page => page.evaluate(() => window.__tones);
+const banner = page => page.locator('.alarm-banner', { hasText: 'APPROACH' });
+
+test('a waypoint reached shows a banner with sound, and the route moves on', async ({ page }) => {
+    await page.addInitScript(() => {
         window.__tones = 0;
         const start = OscillatorNode.prototype.start;
         OscillatorNode.prototype.start = function (...args) {
             window.__tones++;
             return start.apply(this, args);
         };
-    }, autoAdvance);
-    const route = await mockRoute(page, { next, values: [left] });
+    });
+    await page.clock.install();
+    const { pointIndexPuts, send } = await mockRoute(page, { values: [left] });
     await openChart(page);
-    return route;
-}
-
-const tones = page => page.evaluate(() => window.__tones);
-const banner = page => page.locator('.alarm-banner', { hasText: 'APPROACH' });
-const nextButton = page => banner(page).locator('.alarm-action', { hasText: 'Next WP' });
-
-test('a waypoint reached shows a banner with sound, and the route moves on', async ({ page }) => {
-    const { pointIndexPuts, send } = await sailTo(page, 1);
     await expect(banner(page)).toHaveCount(0);
     expect(await tones(page)).toBe(0);
 
@@ -58,28 +51,14 @@ test('a waypoint reached shows a banner with sound, and the route moves on', asy
     await expect(banner(page)).toContainText(`Waypoint reached on ${ROUTE.name}`);
     await expect(banner(page)).toHaveClass(/alarm-banner-warn/);
     await expect.poll(() => tones(page)).toBeGreaterThan(0);
+    await page.clock.fastForward(3_000);
     await expect.poll(() => pointIndexPuts, { timeout: 15_000 }).toEqual([{ value: 1 }]);
     send([left, { path: 'navigation.course.calcValues.distance', value: 5_600 }]);
 
     // The helm still reads it on the next leg; then it goes by itself.
     await expect(page.locator('.toast-item', { hasText: 'Next waypoint' })).toBeVisible();
     await expect(banner(page)).toBeVisible();
+    await page.clock.fastForward(5_000);
     await expect(banner(page)).toHaveCount(0, { timeout: 15_000 });
     expect(pointIndexPuts).toEqual([{ value: 1 }]);
-});
-
-test('without auto-advance the route waits for the banner\'s "Next WP"', async ({ page }) => {
-    const { pointIndexPuts, send } = await sailTo(page, 1, { autoAdvance: false });
-
-    send([...near(1), entered]);
-
-    await expect(nextButton(page)).toBeVisible();
-    // Longer than auto-advance would take.
-    await page.waitForTimeout(5_000);
-    expect(pointIndexPuts).toEqual([]);
-
-    await nextButton(page).click();
-
-    await expect.poll(() => pointIndexPuts).toEqual([{ value: 1 }]);
-    await expect(banner(page)).toHaveCount(0);
 });
