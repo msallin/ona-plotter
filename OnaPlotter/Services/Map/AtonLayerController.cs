@@ -1,31 +1,30 @@
-using System.Text.Json.Serialization;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// One AtoN as <c>atonLayer.setAtons</c> renders it: symbol kind and
+/// One AtoN as the chart draws it: symbol kind and
 /// side resolved through <see cref="AtonTypeCatalog"/>, popup text
 /// pre-built. <see cref="Name"/> is the mark's own name, without the
-/// MMSI or "AtoN" a nameless title falls back to: what the GL chart
+/// MMSI or "AtoN" a nameless title falls back to: what the chart
 /// labels it with (none when null).
 /// </summary>
 public sealed record AtonPayload(
-    [property: JsonPropertyName("context")] string Context,
-    [property: JsonPropertyName("lat")] double Lat,
-    [property: JsonPropertyName("lon")] double Lon,
-    [property: JsonPropertyName("symbol")] string Symbol,
-    [property: JsonPropertyName("side")] string Side,
-    [property: JsonPropertyName("virtual")] bool Virtual,
-    [property: JsonPropertyName("title")] string Title,
-    [property: JsonPropertyName("subtitle"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Subtitle,
-    [property: JsonPropertyName("detail"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Detail,
-    [property: JsonPropertyName("name"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name = null);
+    string Context,
+    double Lat,
+    double Lon,
+    string Symbol,
+    string Side,
+    bool Virtual,
+    string Title,
+    string? Subtitle,
+    string? Detail,
+    string? Name = null);
 
 /// <summary>
 /// Builds the AtoN snapshot from <see cref="AtonStore"/> and pushes it
-/// through <see cref="IMapAisJs"/> (AtoNs share the AIS interop wrapper
+/// through <see cref="IMapAisJs"/> (AtoNs share the AIS surface
 /// because the same marker pipeline renders them).
 ///
 /// <para>Coalesced: <see cref="AtonStore.OnAtonsUpdated"/> fires per
@@ -34,8 +33,8 @@ public sealed record AtonPayload(
 /// <see cref="MarkDirty"/> from the event and <see cref="PushIfDirtyAsync"/>
 /// once per AIS tick, so a burst becomes one push.</para>
 ///
-/// Lifecycle: instantiated by Map.razor once the JS module reference is
-/// available; <see cref="PushAsync"/> once after init;
+/// Lifecycle: instantiated by Map.razor once the chart's surfaces
+/// exist; <see cref="PushAsync"/> once after init;
 /// <see cref="ResetAsync"/> when the chart engine lost its state.
 /// </summary>
 public sealed class AtonLayerController

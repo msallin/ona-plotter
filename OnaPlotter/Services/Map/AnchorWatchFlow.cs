@@ -101,7 +101,7 @@ public sealed class AnchorWatchFlow
     /// <summary>From the tap until the anchor is gone, the raise is refused, or
     /// the watchdog gives up on it. The anchor looks "active", but no write may
     /// follow the raise: it could bring the anchor or its radius back.</summary>
-    public bool IsRaiseUnsettled => IsRaising || _drawing is { RaisePending: true };
+    private bool IsRaiseUnsettled => IsRaising || _drawing is { RaisePending: true };
 
     private bool IsRadiusPanelOpen => Panel is { Step: not AnchorPanelStep.Drop };
 

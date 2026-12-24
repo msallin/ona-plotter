@@ -23,7 +23,6 @@ public partial class Map
 {
     // ---- Waypoint (delete, focus, go, edit, share) -------------------
     /// <summary>Invoked from the waypoint popup's Delete button.</summary>
-    [JSInvokable]
     public Task DeleteWaypoint(string id)
         => DeleteWaypointCore(id, _waypoints.Find(id));
 
@@ -40,7 +39,7 @@ public partial class Map
         // (cleared MOBs flip isActive=false but stay on the chart so
         // the helm can revisit "where the casualty was"). Delete is
         // refused with a helm-facing toast; the popup also hides the
-        // Delete button when isMob, but the JSInvokable is the trust
+        // Delete button when isMob, but this method is the trust
         // boundary - a stale UI shouldn't bypass the contract.
         // The store copy is checked too: a delta can turn the waypoint
         // into a MOB before this page's copy has been refreshed.
@@ -59,10 +58,7 @@ public partial class Map
 
     /// <summary>Popup-side Focus: pan the map to the waypoint and
     /// dismiss other panels. Mirror of <see cref="FocusWaypoint"/>
-    /// (the layers-panel button), exposed as a JSInvokable so the
-    /// popup-side action can call it directly without round-tripping
-    /// through the parent page's EventCallback chain.</summary>
-    [JSInvokable]
+    /// (the layers-panel button), called by the popup directly.</summary>
     public async Task WaypointFocus(string id)
     {
         var wp = _waypoints.Find(id);
@@ -74,7 +70,6 @@ public partial class Map
     /// course destination. Mirror of <see cref="NavigateToWaypoint"/>
     /// so the affordance is identical from the layers panel and the
     /// popup.</summary>
-    [JSInvokable]
     public async Task WaypointGoTo(string id)
     {
         var wp = _waypoints.Find(id);
@@ -87,7 +82,6 @@ public partial class Map
     /// description. A single-field prompt would hide the description
     /// and force two trips (one to rename, a separate flow to edit
     /// description); the reused dialog gives a single edit surface.</summary>
-    [JSInvokable]
     public Task WaypointEdit(string id)
     {
         var wp = _waypoints.Find(id);
@@ -101,7 +95,6 @@ public partial class Map
     /// waypoint (point + name / createdAt properties) and hand it to
     /// <see cref="ShareService"/> which owns the file-transfer +
     /// toast surface shared with the Note and MOB share paths.</summary>
-    [JSInvokable]
     public async Task WaypointShare(string id)
     {
         var wp = _waypoints.Find(id);
@@ -125,7 +118,6 @@ public partial class Map
     private bool notesVisible = true;
 
     /// <summary>Invoked from the note popup's Delete button.</summary>
-    [JSInvokable]
     public Task DeleteNote(string id)
     {
         string label = _notes.Find(id)?.Title ?? id;
@@ -134,11 +126,7 @@ public partial class Map
 
     /// <summary>Invoked from the JS popup's Go button: PUT the note's
     /// position as the SignalK course destination. Mirrors the
-    /// layers-panel NavigateToNote on Map.razor; lives here as a
-    /// JSInvokable so the popup-side action can call straight from
-    /// the marker without round-tripping through the parent page's
-    /// EventCallback chain.</summary>
-    [JSInvokable]
+    /// layers-panel NavigateToNote on Map.razor.</summary>
     public async Task NoteGoTo(string id)
     {
         var note = _notes.Find(id);
@@ -156,7 +144,6 @@ public partial class Map
     /// to edit description); the reused dialog gives a single edit
     /// surface.
     /// </summary>
-    [JSInvokable]
     public Task NoteEdit(string id)
     {
         var note = _notes.Find(id);
@@ -172,7 +159,6 @@ public partial class Map
     /// <see cref="ShareService"/>. The helm gets the system share
     /// sheet on iPad / Android Chrome; on the desktop the JSON
     /// copies to clipboard with a toast.</summary>
-    [JSInvokable]
     public async Task NoteShare(string id)
     {
         var note = _notes.Find(id);
@@ -353,7 +339,6 @@ public partial class Map
     /// hidden: it is not on the chart, its hazard alarm is on.</summary>
     private string RegionsHiddenNote => regionsVisible ? "" : "; regions are hidden on the chart";
 
-    [JSInvokable]
     public Task DeleteRegion(string id)
     {
         string label = _regions.Find(id)?.DisplayName ?? id;
@@ -367,7 +352,6 @@ public partial class Map
     /// Edit button. Same code, two entry points; the popup just
     /// short-circuits the "open Layers panel, find the row" flow for
     /// the helm who tapped the region directly on the chart.</summary>
-    [JSInvokable]
     public async Task EditRegion(string id)
     {
         var region = _regions.Find(id);
@@ -385,12 +369,7 @@ public partial class Map
     // popup surfaces Activate + Delete in a single tap on the line so
     // the helm doesn't have to open the Layers panel and walk through
     // half a dozen taps for the common "pick this route" flow.
-    //
-    // Matching JS calls:
-    //   dotNetRef.invokeMethodAsync('ActivateRouteById', id)
-    //   dotNetRef.invokeMethodAsync('DeleteRouteById', id)
 
-    [JSInvokable]
     public async Task ActivateRouteById(string id)
     {
         var route = _routes.Find(id);
@@ -426,7 +405,6 @@ public partial class Map
     /// "tap a WP to make it the next leg" gesture for re-routing on the
     /// fly without entering edit mode. Asks before re-routing.
     /// </summary>
-    [JSInvokable]
     public Task JumpToRouteWaypoint(string routeId, int pointIndex)
         => _activeRouteSync is { } sync && !string.IsNullOrEmpty(routeId) && pointIndex >= 0
             ? SetNextWaypointAsync(new(pointIndex, routeId, sync.DrawnReverse), confirm: true)
@@ -502,7 +480,6 @@ public partial class Map
         Toasts.CommandAsync("Undo", () => CourseApi.MoveLegAsync(madeNext, undoIndex),
             success: NextWaypointToast(madeNext.Index, undoIndex));
 
-    [JSInvokable]
     public async Task DeleteRouteById(string id)
     {
         string label = _routes.Find(id)?.Name ?? id;
@@ -523,10 +500,9 @@ public partial class Map
     /// for "fast access while overlooking the chart", the popup for
     /// "I'm already pointing at the route I want to dismiss".
     /// </summary>
-    [JSInvokable]
     public Task DeactivateActiveRoute() => StopNavigation();
 
-    // Thin wrapper around the private NavigateRoute logic so JSInvokable
+    // Thin wrapper around the private NavigateRoute logic so popup
     // activation can reuse it without duplicating the try/catch.
     //
     // Note on anchor / route relationship: route activation does NOT

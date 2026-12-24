@@ -17,7 +17,7 @@ public class MapPageLayersPanelTests
     // Flips every row, one after another.
     private static async Task FlipAsync(string section, params (string Row, string Setting)[] rows)
     {
-        await using var page = await new MapPageFixture(MapEngineKind.Leaflet).RenderAsync();
+        await using var page = await new MapPageFixture().RenderAsync();
         foreach (var (row, setting) in rows)
         {
             var expected = Read(page.Settings);
@@ -67,7 +67,7 @@ public class MapPageLayersPanelTests
     [Test]
     public async Task The_Choices_Of_The_Ship_Track()
     {
-        await using var page = await new MapPageFixture(MapEngineKind.Leaflet).RenderAsync();
+        await using var page = await new MapPageFixture().RenderAsync();
         await page.ToggleLayerAsync("Own ship", "Ship track", true);
 
         await page.Cut.Find("select[aria-label='Ship track duration']").ChangeAsync(new() { Value = "3d" });

@@ -822,7 +822,7 @@ public class ViewLayerTests
     {
         var r = new Rig();
         await r.View.SetFollowAsync(true);
-        await r.View.EnableKeyboardShortcutsAsync<object>(null!, []);
+        await r.View.EnableKeyboardShortcutsAsync([]);
 
         if (byArrow)
         {
@@ -1085,7 +1085,7 @@ public class ViewLayerTests
     public async Task The_Arrows_Pan_A_Fifth_Of_The_View_In_Screen_Directions_Shift_All_Of_It()
     {
         var r = new Rig(bearing: 90);
-        await r.View.EnableKeyboardShortcutsAsync<object>(null!, ["f", "+"]);
+        await r.View.EnableKeyboardShortcutsAsync(["f", "+"]);
         var keys = r.Keys!;
         await Assert.That(keys.Keys).IsEquivalentTo(["f", "+"]);
 
@@ -1106,7 +1106,7 @@ public class ViewLayerTests
         var r = new Rig();
         await r.View.SetFollowAsync(true);
         r.Fix();
-        await r.View.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
+        await r.View.EnableKeyboardShortcutsAsync(["f"]);
 
         r.Keys!.Press(KeyboardLayer.ArrowLeft);
         r.Bridge.Settle(200);
@@ -1125,7 +1125,7 @@ public class ViewLayerTests
         var log = new RecordingLogger<ViewLayerTests>();
         var view = new ViewLayer(r.Host, r.Page, log, r.Edits, input);
 
-        var enable = view.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
+        var enable = view.EnableKeyboardShortcutsAsync(["f"]);
         view.Dispose();
         input.Loaded.SetResult();
         await enable;
@@ -1156,13 +1156,13 @@ public class ViewLayerTests
     public async Task Teardown_Detaches_The_Keyboard()
     {
         var r = new Rig();
-        await r.View.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
+        await r.View.EnableKeyboardShortcutsAsync(["f"]);
         r.View.Dispose();
         await Assert.That(r.Keys!.IsAttached).IsFalse();
         await Assert.That(r.Keys.Detaches).IsEqualTo(1);
 
         var none = new Rig(keyboard: false);
-        await none.View.EnableKeyboardShortcutsAsync<object>(null!, ["f"]);
+        await none.View.EnableKeyboardShortcutsAsync(["f"]);
         none.View.Dispose();
     }
 
@@ -1244,7 +1244,6 @@ public class ViewLayerTests
         await r.View.SetFollowAsync(true);
 
         await tap.ApplyFrameAsync(new FramePayload(new FramePos(54.4, 10.2, null, null, null, null, default), null, null, false, null, false, null, false, default, default));
-        await tap.ApplyFrameAsync("not a frame");
         await tap.ClearLaylinesAsync();
         await tap.SetShipLinesVisibleAsync(true);
         await tap.SetDistanceRingsAsync(true, 0.5, 3);
@@ -1255,7 +1254,7 @@ public class ViewLayerTests
 
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.4, 10.2)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(inner.Calls).IsEquivalentTo([
-            "frame", "frame not a frame", "clear laylines", "lines True", "rings True 0.5 3", "cog 6 12",
+            "frame", "clear laylines", "lines True", "rings True 0.5 3", "cog 6 12",
             "clear course", "mmsi 230000000", "callsign OH1234",
         ], CollectionOrdering.Matching);
     }
@@ -1270,7 +1269,7 @@ public class ViewLayerTests
             return Task.CompletedTask;
         }
 
-        public Task ApplyFrameAsync(object frame) => frame is FramePayload ? Note($"frame") : Note($"frame {frame}");
+        public Task ApplyFrameAsync(FramePayload frame) => Note($"frame");
         public Task ClearLaylinesAsync() => Note($"clear laylines");
         public Task SetShipLinesVisibleAsync(bool enabled) => Note($"lines {enabled}");
         public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Note($"rings {enabled} {baseNm} {count}");

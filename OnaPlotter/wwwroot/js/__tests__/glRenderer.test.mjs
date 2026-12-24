@@ -1,6 +1,5 @@
 // Tests for gl/glRenderer.js with a fake browser and WebGL2 context: the
-// contexts it refuses (none, software without allowSoftware, too few depth
-// bits), mount into an element of its own (the page's element untouched),
+// contexts it refuses (none, too few depth bits), mount into an element of its own (the page's element untouched),
 // the test handle, the frame loop that runs only when asked, the one
 // wake timer (firing calls C#'s Wake), the online event, context loss and
 // restore driven by the extension's real events (a restore that fails is
@@ -15,7 +14,7 @@ import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
 import {
-    createGlRenderer, packCssColor, CONTEXT_ATTRIBUTES, contextAttributes, atlasMaxSize, ATLAS_MAX_SIZE,
+    createGlRenderer, packCssColor, CONTEXT_ATTRIBUTES, atlasMaxSize, ATLAS_MAX_SIZE,
 } from '../gl/glRenderer.js';
 import { BATCH_LINES, LINE_FLOATS, UNIT_GLYPHS } from '../gl/glPrograms.js';
 import { SHAPE_CIRCLE } from '../gl/glAtlas.js';
@@ -67,7 +66,7 @@ const NET_EXPORTS = [
     'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ZoomButton', 'TileLoaded', 'TileFailed', 'ContextLost', 'ContextRestored',
 ];
 
-function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExtension = true } = {}) {
+function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
     const gl = createFakeGl({ width: 1600, height: 1200, ...glOptions });
     if (!loseExtension) gl.getExtension = () => null;
     const page = new FakeElement('main');
@@ -138,7 +137,7 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
         userAgent: 'test',
         platform: 'Linux x86_64',
     };
-    const renderer = createGlRenderer(env, net, { allowSoftware });
+    const renderer = createGlRenderer(env, net);
     gl.dispatch = (type) => canvasEl.fire(type);
     return {
         gl, env, net, renderer, parent, rafs, timers, win, reducedMotion, atlasCanvases, created,
@@ -164,20 +163,19 @@ afterEach(() => {
     delete globalThis.__onaMap;
 });
 
-test('no WebGL2 context throws, so the factory falls back to Leaflet', () => {
+test('no WebGL2 context throws, so the page says the chart is unavailable', () => {
     assert.throws(() => rig({ webgl: false }), /WebGL2 is not available/);
 });
 
-test('the context asks for an opaque canvas, premultiplied alpha, a depth buffer, no antialias and no software rasteriser', () => {
+test('the context asks for an opaque canvas, premultiplied alpha, a depth buffer, no antialias, and takes a software rasteriser', () => {
     assert.equal(CONTEXT_ATTRIBUTES.alpha, false);
     assert.equal(CONTEXT_ATTRIBUTES.premultipliedAlpha, true);
     assert.equal(CONTEXT_ATTRIBUTES.depth, true);
     assert.equal(CONTEXT_ATTRIBUTES.antialias, false);
     assert.equal(CONTEXT_ATTRIBUTES.powerPreference, 'default');
-    assert.equal(rig().attributes.failIfMajorPerformanceCaveat, true);
-    // CI's SwiftShader (?glSoftware=1).
-    assert.equal(rig({ allowSoftware: true }).attributes.failIfMajorPerformanceCaveat, false);
-    assert.equal(contextAttributes(false), CONTEXT_ATTRIBUTES);
+    // A slow chart beats none.
+    assert.equal(CONTEXT_ATTRIBUTES.failIfMajorPerformanceCaveat, false);
+    assert.equal(rig().attributes, CONTEXT_ATTRIBUTES);
 });
 
 test('a depth buffer under 16 bits is refused (and its context let go)', () => {

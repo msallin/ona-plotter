@@ -382,7 +382,7 @@ public static class ResourceImporter
             case "LineString":
                 {
                     name ??= "Imported route";
-                    var line = coords.ToLeafletLineString();
+                    var line = coords.ToLineString();
                     if (coords.ValueKind != JsonValueKind.Array || line.Length < coords.GetArrayLength())
                         unusable.Add(new($"route '{name}'", PointOffChart));
                     else if (line.Length < 2)

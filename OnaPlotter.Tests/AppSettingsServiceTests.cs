@@ -829,78 +829,26 @@ public class AppSettingsServiceTests
         await Assert.That(svc2.KeepScreenAwake).IsFalse();
     }
 
-    // --- Map engine ----------------------------------------------------
+    // --- Keys of older versions ----------------------------------------
 
     [Test]
-    public async Task MapEngine_DefaultsToLeaflet_WithNoBootAttempts()
-    {
-        var svc = new AppSettingsService(new InMemoryKv());
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
-        await Assert.That(svc.MapEngineBootAttempts).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task MapEngine_And_BootAttempts_RoundTrip()
+    [Arguments("leaflet")]
+    [Arguments("gl")]
+    [Arguments("garbage")]
+    public async Task The_Chart_Engine_An_Older_Version_Stored_Is_Ignored_And_The_Rest_Loads(string engine)
     {
         var kv = new InMemoryKv();
+        await kv.SetAsync("mapEngine.v1", engine);
+        await kv.SetAsync("mapEngine.bootAttempts.v1", "garbage");
+        await kv.SetAsync(SettingKeys.KeepScreenAwake, "false");
+        await kv.SetAsync(SettingKeys.MapOrientation, "course");
         var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-        await svc.SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind.Gl);
-        await svc.SetMapEngineBootAttemptsAsync(2);
 
-        var svc2 = new AppSettingsService(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Gl);
-        await Assert.That(svc2.MapEngineBootAttempts).IsEqualTo(2);
-        await Assert.That(await kv.GetAsync(SettingKeys.MapEngine)).IsEqualTo("gl");
-    }
-
-    [Test]
-    [Arguments("vulkan")]
-    [Arguments("")]
-    [Arguments("LEAFLET")]
-    public async Task MapEngine_UnknownStoredValue_ReadsAsLeaflet(string stored)
-    {
-        // A value written by a newer build (or hand-edited) never
-        // strands the chart.
-        var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.MapEngine, stored);
-        var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        await Assert.That(svc.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
-    }
-
-    [Test]
-    public async Task A_Full_Storage_Still_Takes_The_Way_Back_To_Leaflet_And_Tells_That_A_Boot_Was_Not_Counted()
-    {
-        var kv = new FullKv { Values = { [SettingKeys.MapEngine] = "gl" } };
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(await svc.SetMapEngineBootAttemptsAsync(1)).IsFalse();
-        await Assert.That(svc.MapEngineBootAttempts).IsEqualTo(0);
-        await svc.SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
-
-        var next = new AppSettingsService(kv);
-        await next.InitializeAsync();
-        await Assert.That(next.MapEngine).IsEqualTo(OnaPlotter.Services.Js.MapEngineKind.Leaflet);
-    }
-
-    [Test]
-    [Arguments("-3", 0)]
-    [Arguments("garbage", 0)]
-    [Arguments("1", 1)]
-    public async Task MapEngineBootAttempts_IsNeverNegative(string stored, int expected)
-    {
-        var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.MapEngineBootAttempts, stored);
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.MapEngineBootAttempts).IsEqualTo(expected);
+        await Assert.That(svc.KeepScreenAwake).IsFalse();
+        await Assert.That(svc.MapOrientation).IsEqualTo("course");
+        await Assert.That(await kv.GetAsync("mapEngine.v1")).IsEqualTo(engine);
     }
 
     // --- MapView persistence ------------------------------------------

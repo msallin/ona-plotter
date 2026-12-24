@@ -15,8 +15,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="GlHistoryMap"/> through <see cref="FakeGlBridge"/>: every
-/// call <c>historyMapLayer.js</c> has, with Leaflet's styles and paint
-/// order, the hover tooltip with the depth at the nearest fix, the tap
+/// call the page makes: the segments with their styles and paint order, the hover tooltip with the depth at the nearest fix, the tap
 /// that opens a trip, fitting, the viewport callback after settled moves,
 /// markers, chart layers, re-basing and dispose.
 /// </summary>
@@ -57,7 +56,7 @@ public class GlHistoryMapTests
         {
             Map = new GlHistoryMap(Bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
                 Log);
-            Map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryMapJs.DefaultBaseLayers, Page).GetAwaiter().GetResult();
+            Map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, Page).GetAwaiter().GetResult();
             Bridge.Frame();
         }
 
@@ -97,8 +96,8 @@ public class GlHistoryMapTests
         var rig = new Rig();
 
         await Assert.That(rig.Bridge.MountedIn).IsEqualTo("historyMapDiv");
-        await Assert.That(rig.Bridge.Sources.Values).IsEquivalentTo(HistoryMapJs.DefaultBaseLayers.Select(b => b.Url), CollectionOrdering.Matching);
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo(string.Join(", ", HistoryMapJs.DefaultBaseLayers.Select(b => b.Attribution)));
+        await Assert.That(rig.Bridge.Sources.Values).IsEquivalentTo(HistoryBaseLayer.Defaults.Select(b => b.Url), CollectionOrdering.Matching);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(string.Join(", ", HistoryBaseLayer.Defaults.Select(b => b.Attribution)));
         await Assert.That(rig.Bridge.ZoomButtons).IsEqualTo((true, true));
         await Assert.That(rig.Host.Camera.MaxZoom).IsEqualTo(19.0);
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(13.0);
@@ -113,7 +112,7 @@ public class GlHistoryMapTests
         var bridge = new FakeGlBridge();
         var map = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>());
 
-        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryMapJs.DefaultBaseLayers, new Page());
+        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
 
         await Assert.That(bridge.Draws).IsEqualTo(0);
         await Assert.That(bridge.ZoomButtons).IsEqualTo((true, true));
@@ -145,7 +144,6 @@ public class GlHistoryMapTests
     [Test]
     public async Task Init_Reports_No_Viewport_Until_A_Move_Settles()
     {
-        // Leaflet registers its moveend after the initial view.
         var rig = new Rig();
         rig.Bridge.Settle();
         await rig.CallbacksRun();
@@ -158,6 +156,16 @@ public class GlHistoryMapTests
     }
 
     [Test]
+    public async Task The_Base_Layers_Are_The_Built_In_Charts()
+    {
+        var layers = HistoryBaseLayer.Defaults;
+
+        await Assert.That(layers.Select(l => l.Url)).IsEquivalentTo(BuiltInCharts.All.Select(c => c.Url!), CollectionOrdering.Matching);
+        await Assert.That(layers.All(l => l.Url.StartsWith("https://", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(layers.All(l => l.Opacity is > 0 and <= 1)).IsTrue();
+    }
+
+    [Test]
     public async Task Base_Layers_Draw_In_Order_With_Their_Opacity()
     {
         var rig = new Rig();
@@ -167,13 +175,13 @@ public class GlHistoryMapTests
         var tiles = rig.Bridge.DrawOrder.Select(h => rig.Bridge.Batches[h]).Where(b => b.Group != SceneBatch.NoCoverage).ToArray();
         await Assert.That(tiles.Length).IsEqualTo(2);
         var alphas = tiles.Select(b => (int)Rgba.FromPacked(MemoryMarshal.Cast<float, int>(b.Records)[QuadRecord.Color]).A).ToArray();
-        await Assert.That(alphas).IsEquivalentTo(HistoryMapJs.DefaultBaseLayers.Select(l => (int)Math.Round(255 * l.Opacity)), CollectionOrdering.Matching);
+        await Assert.That(alphas).IsEquivalentTo(HistoryBaseLayer.Defaults.Select(l => (int)Math.Round(255 * l.Opacity)), CollectionOrdering.Matching);
     }
 
     // --- Segments --------------------------------------------------------------------------
 
     [Test]
-    public async Task Segments_Take_Leaflets_Styles_And_Paint_In_Payload_Order()
+    public async Task Segments_Take_Their_Styles_And_Paint_In_Payload_Order()
     {
         var rig = new Rig();
         rig.Bridge.Colors[HistorySegmentRender.MovingBaseColor] = new Rgba(236, 72, 153, 255).Packed;
@@ -510,7 +518,7 @@ public class GlHistoryMapTests
     {
         var rig = new Rig();
 
-        await rig.Map.AddChartLayerAsync("nautical", "https://sk/charts/{z}/{x}/{y}", 3, 16, 0.85, [[54, 10], [55, 11]]);
+        await rig.Map.AddChartLayerAsync("nautical", "https://sk/charts/{z}/{x}/{y}", 3, 16, 0.85, [10, 54, 11, 55]);
         await rig.Map.AddChartLayerAsync("nautical", "https://other/{z}/{x}/{y}", 3, 16, 0.85, null);
         await Assert.That(rig.Bridge.Sources.Values.Count(v => v.StartsWith("https://sk/", StringComparison.Ordinal))).IsEqualTo(1);
         await Assert.That(rig.Bridge.Sources.Count).IsEqualTo(3);
@@ -595,28 +603,6 @@ public class GlHistoryMapTests
     }
 
     [Test]
-    public async Task Disposing_Before_The_First_Frame_Reports_It_Once()
-    {
-        int abandoned = 0;
-        var map = new GlHistoryMap(new FakeGlBridge(), TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>(), () => abandoned++);
-
-        await map.DisposeAsync();
-        await map.DisposeAsync();
-
-        await Assert.That(abandoned).IsEqualTo(1);
-
-        // One that drew is not taken back.
-        int drawnAbandoned = 0;
-        var bridge = new FakeGlBridge();
-        var drawn = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>(), () => drawnAbandoned++);
-        await drawn.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryMapJs.DefaultBaseLayers, new Page());
-        bridge.Settle();
-        await Assert.That(drawn.Health.HasDrawnFirstFrame).IsTrue();
-        await drawn.DisposeAsync();
-        await Assert.That(drawnAbandoned).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task Init_Twice_Throws()
     {
         var rig = new Rig();
@@ -645,8 +631,7 @@ public class GlHistoryMapTests
     {
         var rig = new Rig();
 
-        // Below z1 the base layer has no tiles (its minimum zoom): Leaflet's
-        // History map cannot go there either.
+        // Below z1 the base layer has no tiles (its minimum zoom).
         await Assert.That(rig.Host.Camera.MinZoom).IsEqualTo(1.0);
         await Assert.That(rig.Host.Camera.ZoomStep).IsEqualTo(1.0);
         await Assert.That(rig.Host.Camera.Snap(12.4)).IsEqualTo(12.0);
@@ -680,7 +665,7 @@ public class GlHistoryMapTests
         rig.Bridge.Settle();
 
         var charts = rig.Host.Frame.Charts;
-        var overlay = HistoryMapJs.DefaultBaseLayers.Single(b => b.Overlay);
+        var overlay = HistoryBaseLayer.Defaults.Single(b => b.Overlay);
         await Assert.That(charts.Single(c => c.Policy == SwapPolicy.Freshness).Chart.MaxZoom).IsEqualTo(overlay.MaxZoom);
         await Assert.That(charts.Count(c => c.Policy == SwapPolicy.Coverage)).IsEqualTo(1);
         var slots = rig.Host.Scene.InDrawOrder().ToArray().Where(b => b.Kind == BatchKind.TexturedQuads).Select(b => b.Slot).ToArray();
@@ -733,7 +718,7 @@ public class GlHistoryMapTests
         var logger = new RecordingLogger<GlHistoryMapTests>();
         var bridge = new FakeGlBridge();
         var map = new GlHistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), logger);
-        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryMapJs.DefaultBaseLayers, new Page());
+        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
         bridge.Settle();
         bridge.ThrowOnResolveColor = true;
         bridge.ThrowOnRequestFrame = true;
@@ -754,50 +739,17 @@ public class GlHistoryMapTests
     }
 
     [Test]
-    public async Task A_Map_Whose_Mount_Fails_Reports_Failed_And_Is_Not_Abandoned()
+    public async Task A_Map_Whose_Mount_Fails_Reports_Failed_And_Lets_The_Renderer_Go()
     {
-        int abandoned = 0;
         var bridge = new FakeGlBridge { ThrowOnMount = true };
-        var map = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>(), () => abandoned++);
+        var map = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>());
 
-        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryMapJs.DefaultBaseLayers, new Page());
+        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
         await map.DisposeAsync();
 
         await Assert.That(map.Health.HasFailed).IsTrue();
-        await Assert.That(abandoned).IsEqualTo(0);
         // The renderer was released once, with the engine.
         await Assert.That(bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task A_Map_That_Was_Never_Visible_Is_Abandoned_When_The_Page_Leaves()
-    {
-        // History opened on its table view: the map element has no size.
-        int abandoned = 0;
-        var bridge = new FakeGlBridge { Width = 0, Height = 0 };
-        var map = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>(), () => abandoned++);
-        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryMapJs.DefaultBaseLayers, new Page());
-        bridge.Settle();
-
-        await map.DisposeAsync();
-
-        await Assert.That(abandoned).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task A_Map_That_Was_Visible_But_Never_Drew_Is_Not_Abandoned()
-    {
-        // Mounted, sized, a frame ran, and the draw failed: a failed boot.
-        int abandoned = 0;
-        var bridge = new FakeGlBridge { ThrowOnDraw = true };
-        var map = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>(), () => abandoned++);
-        await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryMapJs.DefaultBaseLayers, new Page());
-        await Assert.That(() => bridge.Frame()).Throws<InvalidOperationException>();
-
-        await map.DisposeAsync();
-
-        await Assert.That(map.Health.HasDrawnFirstFrame).IsFalse();
-        await Assert.That(abandoned).IsEqualTo(0);
     }
 
     [Test]

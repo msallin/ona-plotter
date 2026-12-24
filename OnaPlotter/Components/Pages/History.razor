@@ -152,17 +152,20 @@
     </div>
 
     <div class="history-body">
-        @* Map div stays mounted regardless of viewMode so Leaflet's
-           internal state (tiles, layers, viewport) survives flips
+        @* Map div stays mounted regardless of viewMode so the
+           map's state (tiles, layers, viewport) survives flips
            between Map and Table views. We just hide it visually when
            the table is on top. *@
-        @* data-map-engine / data-map-ready: the readiness hooks the UI
-           tests wait on (MapReadyHook; UiTests README "DOM hooks"). A
+        @* data-map-ready: the readiness hook the UI tests wait on
+           (MapReadyHook; UiTests README "DOM hooks"). A
            hidden map draws no frame, so it carries no data-map-ready. *@
         <div id="historyMapDiv"
              class="@(viewMode == "table" ? "history-map-hidden" : "")"
-             data-map-engine="@_mapReady.Engine"
              data-map-ready="@(viewMode == "table" ? null : _mapReady.Ready)"></div>
+        @if (_mapReady.HasFailed && viewMode != "table")
+        {
+            <OnaPlotter.Components.Map.ChartUnavailable HasDrawn="_mapReady.HasDrawn" />
+        }
 
         @if (viewMode == "table" && segments is { Length: > 0 })
         {
@@ -477,7 +480,7 @@
     // hides the map behind a list of segments (filtered to moving by
     // default; toggle to include stationary). Click a row to flip
     // back to map and fly to that segment's bounds. Map stays mounted
-    // throughout so Leaflet's tile cache survives the swap - no
+    // throughout so the map's tile cache survives the swap - no
     // re-fetching basemap tiles on every flip.
     private string viewMode = "map";
     private bool tableShowStationary;
@@ -503,8 +506,8 @@
     /// Null when no detail panel is open.</summary>
     private int? tripDetailIdx;
     /// <summary>Last-seen viewport bounds (south, west, north, east),
-    /// updated on map moveend so the chart-picker can re-filter
-    /// without a fresh JS roundtrip every render.</summary>
+    /// updated when the map settles so the chart-picker can re-filter
+    /// without asking the map every render.</summary>
     private double[]? viewportBounds;
 
     /// <summary>Surface the current scrub timestamp rather than a
@@ -572,25 +575,12 @@
         State.ViewMode = viewMode;
     }
 
-    private EngineFallbackHold? _fallbackHold;
-
-    /// <summary>The map engine failed: <paramref name="reload"/> replaces it
-    /// by Leaflet, once no route is being named or saved (asked after every
-    /// render, and both end with one).</summary>
-    private void FallBackWhenNothingIsOpen(Action reload)
-    {
-        _fallbackHold ??= new EngineFallbackHold(() => _routeSaves.Count > 0 || Confirmations.IsPending, Toasts);
-        _fallbackHold.Set(reload);
-        _fallbackHold.Release()?.Invoke();
-    }
-
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        _fallbackHold?.Release()?.Invoke();
         if (!firstRender) return;
         try
         {
-            var map = await MapEngines.CreateHistoryMapAsync(Logger, FallBackWhenNothingIsOpen);
+            var map = await MapEngines.CreateHistoryMapAsync(Logger);
             // The helm left while the module imported: DisposeAsync found
             // no map to release, so release this one here and stop.
             if (_disposed)
@@ -599,7 +589,7 @@
                 return;
             }
             _map = map;
-            _mapReady.Attach(map.Kind, map.Health, () => _ = InvokeAsync(StateHasChanged));
+            _mapReady.Attach(map.Health, () => _ = InvokeAsync(StateHasChanged));
 
             // Initialize map. Default center on the boat's current position if available,
             // otherwise a generic fallback.
@@ -610,7 +600,7 @@
             // The page is the map's callback target: viewport changes refresh
             // the bbox-filtered chart picker, segment taps open the trip.
             await _map.InitAsync("historyMapDiv", lat, lon, zoom,
-                HistoryMapJs.DefaultBaseLayers, this);
+                HistoryBaseLayer.Defaults, this);
             await TellNightModeAsync(_map);
 
             // Draw boat position if available.
@@ -653,7 +643,7 @@
         catch (JSDisconnectedException) { /* page teardown race */ }
         catch (JSException ex)
         {
-            // Silent swallow would hide a Leaflet / CDN failure; log so
+            // Silent swallow would hide the failure; log so
             // the browser console and the SignalK server log tell a
             // developer what broke. The user sees an empty map rather
             // than the Blazor error UI.
@@ -766,15 +756,15 @@
             // Refresh the cached viewport bounds when the panel opens
             // so a freshly-rendered list reflects the current map
             // view - otherwise the helm sees stale entries from the
-            // last moveend until the next pan.
+            // last move until the next pan.
             await RefreshViewportBoundsAsync();
         }
     }
 
-    /// <summary>Pull the current Leaflet viewport bounds and stash on
+    /// <summary>Pull the current viewport bounds and stash on
     /// <see cref="viewportBounds"/>. Used by the chart picker's
-    /// bbox filter. Silently no-ops on JS interop failure (page
-    /// teardown, map not ready) so a load-time invocation can't
+    /// bbox filter. Silently no-ops while the page tears
+    /// down or the map is not ready, so a load-time invocation can't
     /// crash the page.</summary>
     private async Task RefreshViewportBoundsAsync()
     {
@@ -897,9 +887,9 @@
         Toasts.Success($"Saved as route '{name}'");
     }
 
-    /// <summary>Row "Open" button: switch to map view and ask Leaflet
+    /// <summary>Row "Open" button: switch to map view and ask the map
     /// to fit the segment's bounds. Index is into the full
-    /// <c>segments</c> array (NOT the filtered one) so the JS can
+    /// <c>segments</c> array (NOT the filtered one) so the map can
     /// look up the matching layer. Closes the trip-detail panel if it
     /// was open over the table.</summary>
     private async Task OpenSegmentOnMap(int segmentIndex)
@@ -907,9 +897,9 @@
         tripDetailIdx = null;
         viewMode = "map";
         // Let the page re-render with the map visible before we ask
-        // Leaflet to fit bounds. Without the StateHasChanged + small
+        // it to fit bounds. Without the StateHasChanged + small
         // yield, fitBounds runs while the map is still display:none
-        // and Leaflet records zero dimensions for the viewport (next
+        // and the map has zero dimensions for the viewport (next
         // tile fetch then misses the visible area entirely).
         StateHasChanged();
         await Task.Yield();
@@ -1102,7 +1092,7 @@
             : new Uri(new Uri(SkBaseUrl.BaseUrl + "/"), tileUrl.TrimStart('/')).ToString();
         await _map.AddChartLayerAsync(chart.Identifier, resolved,
             chart.MinZoom ?? 1, chart.MaxZoom ?? 18, 0.85,
-            HistoryMapJs.ToLeafletBounds(chart.Bounds));
+            chart.Bounds);
     }
 
     private async Task RemoveHistoryChartLayerAsync(string id)
@@ -1235,8 +1225,8 @@
             || segments is null || segments.Length == 0) return;
 
         if (_map is null) return;
-        // Style, colour and tooltip are all decided in C#; the JS layer
-        // only turns the payload into Leaflet layers.
+        // Style, colour and tooltip are all decided by HistorySegmentRender;
+        // the map only draws the payload.
         var segPayload = HistorySegmentRender.BuildSegmentPayload(
             points, segments, stationaryAsDot: mapStationaryAsDot);
         await _map.RenderSegmentsAsync(segPayload, fitBounds);
@@ -1348,8 +1338,7 @@
         catch (ObjectDisposedException) { }
     }
 
-    /// <summary>The map's viewport-settled callback (Leaflet's moveend,
-    /// which also follows every zoom), carrying the new viewport bounds.
+    /// <summary>The map's viewport-settled callback, after a move or a zoom, carrying the new viewport bounds.
     /// Re-renders so the chart-picker's bbox filter shows the charts
     /// that actually cover the map area in front of the helm. Cheap;
     /// doesn't refetch chart metadata.</summary>
@@ -1383,9 +1372,8 @@
         catch (ObjectDisposedException) { /* already disposed */ }
         if (playTimer is not null) await playTimer.DisposeAsync();
         // Removes the map (a teardown error is logged, never thrown),
-        // gates the wrapper and releases the module.
+        // and releases its renderer.
         _mapReady.Dispose();
-        _fallbackHold?.Dispose();
         if (_map is not null) await _map.DisposeAsync();
     }
 }

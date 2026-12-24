@@ -47,8 +47,6 @@ public class PageCallsTests
         public Task OnToggleBuddy(string context, string? mmsi, string? name, bool currentlyBuddy) => Task.CompletedTask;
         public Task OnSnoozeVessel(string context, string? name) => Task.CompletedTask;
         public Task OnUnsnoozeVessel(string context, string? name) => Task.CompletedTask;
-        public void OnPageHidden() { }
-        public void OnPageVisible() { }
         public Task DeleteWaypoint(string id) => Task.CompletedTask;
         public Task WaypointFocus(string id) => Task.CompletedTask;
         public Task WaypointGoTo(string id) => Task.CompletedTask;

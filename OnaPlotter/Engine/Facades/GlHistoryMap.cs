@@ -14,14 +14,13 @@ namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// <see cref="IHistoryMapJs"/> on Engine A: the History page's map drawn by
-/// <see cref="GlEngineHost"/>, matching <c>historyMapLayer.js</c> call for
-/// call: base layers and chart layers (in paint order, each at its own
+/// <see cref="GlEngineHost"/>: base layers and chart layers (in paint order, each at its own
 /// opacity), the trip segments with hover tooltips (depth at the nearest
 /// fix) and click-to-open, the boat and playback markers, fit to all or
 /// one segment, and the viewport callback after every settled move. Its
-/// camera steps in whole zoom levels (Leaflet's default <c>zoomSnap</c> on
-/// this map): the wheel, a pinch's end, a double-tap, the zoom buttons
-/// and fitting, so tiles are drawn 1:1 at rest.
+/// camera steps in whole zoom levels: the wheel, a pinch's end, a
+/// double-tap, the zoom buttons and fitting, so tiles are drawn 1:1 at
+/// rest.
 /// <para>Hits follow the engine's one rule (<see cref="HitResult.Beats"/>,
 /// <c>docs/engine/contract.md</c> section 7): among the features within
 /// reach the top slot wins, then the nearest, then the one painted on top.
@@ -35,14 +34,14 @@ namespace OnaPlotter.Engine.Facades;
 /// <para>Paint order: base layers in order, the seamark overlay above
 /// them (as on the chart page, where an overlay draws over every chart),
 /// charts above the base layers, then the segments in the order they were
-/// (re)added, as Leaflet's overlay pane stacks them, and the markers above
-/// every segment.</para>
+/// (re)added, and the markers above every segment.</para>
 /// <para>Every page-facing call is an entry point: a renderer failure is
 /// logged and the call returns, so nothing reaches Blazor's error UI.</para>
 /// </summary>
 public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
 {
-    /// <summary>Leaflet's <c>fitBounds(..., { padding: [40, 40] })</c>.</summary>
+    /// <summary>The margin a fitted trip or segment keeps on every
+    /// side.</summary>
     public const double FitPaddingPx = 40;
 
     /// <summary>The camera's zoom step (gestures, buttons, fitting).</summary>
@@ -75,7 +74,6 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     public bool IsDisposed => _life.IsDisposed;
 
     private readonly GlMapLifetime _life;
-    private readonly IGlBridge _bridge;
     private readonly TileBudget _budget;
     private readonly ILogger _logger;
     private readonly HistoryTrackLayer _track = new();
@@ -99,27 +97,18 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     private object? _tooltipItem;
     private int _tooltipPoint = -1;
 
-    /// <param name="bridge">This map's renderer, created with its context.</param>
-    /// <param name="onAbandoned">Called when the page leaves before the
-    /// engine had a chance to draw (never initialised, or never visible):
-    /// the factory takes the boot attempt back. A map that was mounted and
-    /// visible and still never drew did fail, and keeps its attempt.</param>
+    /// <param name="bridge">This map's renderer, created with its context;
+    /// null when the browser could not load or create one.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
-    /// <param name="time">The clock of <see cref="GlMapLifetime.SettleTime"/>;
-    /// the system's when null.</param>
-    public GlHistoryMap(IGlBridge bridge, TileBudget budget, ILogger logger, Action? onAbandoned = null,
-        double? gridPhaseMs = null, TimeProvider? time = null)
+    public GlHistoryMap(IGlBridge? bridge, TileBudget budget, ILogger logger, double? gridPhaseMs = null)
     {
-        _life = new GlMapLifetime(bridge, logger, "[history]", onAbandoned, gridPhaseMs, time: time);
-        _bridge = bridge;
+        _life = new GlMapLifetime(bridge, logger, "[history]", gridPhaseMs);
         _budget = budget ?? throw new ArgumentNullException(nameof(budget));
         _logger = logger;
         _markerHits = new MarkerHits(this);
     }
 
-    public MapEngineKind Kind => MapEngineKind.Gl;
-
-    /// <summary>Raised by the engine; the factory counts boots on it.</summary>
+    /// <summary>Raised by the engine.</summary>
     public IMapEngineHealth Health => _life.Health;
 
     /// <summary>The context-loss hooks for this map (tests); each
@@ -135,8 +124,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         ArgumentNullException.ThrowIfNull(baseLayers);
         ArgumentNullException.ThrowIfNull(callbacks);
         if (_life.IsDisposed) return Task.CompletedTask;
-        // Leaflet's map zoom range comes from its layers: up to the highest
-        // layer maxZoom.
+        // The map zooms in to the highest maxZoom of its base layers.
         double maxZoom = 0;
         foreach (var b in baseLayers) maxZoom = Math.Max(maxZoom, b.MaxZoom);
         _life.Start(elementId, _budget, MinZoom, maxZoom > MinZoom ? maxZoom : ChartUpscale.MapMaxZoom, host =>
@@ -147,9 +135,9 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
             _boat.Batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
             _playback.Batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
             host.Camera.JumpTo(Projection.ToWorld(lat, lon), zoom, 0);
-            // Leaflet's zoom control is there with the map; the frame stage
-            // only follows the limits from here.
-            UpdateZoomButtons(host.Camera);
+            // The zoom buttons are there with the map; the frame stage only
+            // follows the limits from here.
+            UpdateZoomButtons(host);
             var attributions = new List<string>(baseLayers.Count);
             for (int i = 0; i < baseLayers.Count; i++)
             {
@@ -158,9 +146,9 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
                 AddBaseLayer(host, b, i);
                 if (!string.IsNullOrEmpty(b.Attribution)) attributions.Add(b.Attribution);
             }
-            _bridge.SetAttribution(string.Join(", ", attributions));
-            // Leaflet registers its moveend handler after the initial view,
-            // so the first report is the first settled move.
+            host.Bridge.SetAttribution(string.Join(", ", attributions));
+            // The opening view is not a move: the first report is the first
+            // settled move after it.
             host.Camera.Settle();
             host.Camera.BoundsChanged += OnBoundsChanged;
             host.Camera.WorldRebased += OnWorldRebased;
@@ -174,7 +162,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         return Task.CompletedTask;
     }
 
-    // L.tileLayer(url, { maxZoom }): native up to maxZoom. The seamark
+    // Native tiles up to maxZoom. The seamark
     // overlay answers 404 for a tile with no seamark on it, so it must not
     // read 404s as a native-zoom cap (the downshift would ratchet it down
     // to its lowest zoom): it takes the Freshness policy, under which a
@@ -224,13 +212,13 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         return Task.CompletedTask;
     }
 
-    // Leaflet removes and re-adds the marker, so it lands on top.
+    // A marker set again lands on top.
     private Task SetMarker(Marker marker, double lat, double lon, string color)
     {
         if (Live() is not { } host) return Task.CompletedTask;
         try
         {
-            var c = Rgba.FromPacked(_bridge.ResolveColor(color));
+            var c = Rgba.FromPacked(host.Bridge.ResolveColor(color));
             marker.World = Near(host, lat, lon);
             marker.Sprite = host.Atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 2 * marker.RadiusPx, marker.StrokePx, c, c));
             marker.Order = _nextOrder++;
@@ -242,14 +230,12 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         return Task.CompletedTask;
     }
 
-    public Task AddChartLayerAsync(string id, string url, int minZoom, int maxZoom, double opacity, double[][]? leafletBounds)
+    public Task AddChartLayerAsync(string id, string url, int minZoom, int maxZoom, double opacity, double[]? bounds)
     {
         if (Live() is not { } host || _charts.ContainsKey(id)) return Task.CompletedTask;
         try
         {
-            GeoBounds? bounds = leafletBounds is [[var s, var w], [var n, var e]] ? new GeoBounds(s, w, n, e) : null;
-            // L.tileLayer(url, { minZoom, maxZoom }) at z-index 50: above the base layers.
-            _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, bounds, SceneSlot.BaseCharts,
+            _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, GlChartLayers.BoundsOf(bounds), SceneSlot.BaseCharts,
                 ChartOrderBase + _chartCount++, opacity);
         }
         catch (Exception ex) { Logged(nameof(AddChartLayerAsync), ex); }
@@ -273,7 +259,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
             Dictionary<string, Rgba> colors = [];
             _nextOrder = _track.Render(host.Scene, host.Atlas, segments, spec =>
             {
-                if (!colors.TryGetValue(spec, out var c)) colors[spec] = c = Rgba.FromPacked(_bridge.ResolveColor(spec));
+                if (!colors.TryGetValue(spec, out var c)) colors[spec] = c = Rgba.FromPacked(host.Bridge.ResolveColor(spec));
                 return c;
             }, host.Camera, _nextOrder);
             HideTooltip();
@@ -290,8 +276,8 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         if (Live() is not { } host || !_track.TryBoundsOf(segmentIndex, out var min, out var max)) return Task.CompletedTask;
         try
         {
-            // Leaflet's invalidateSize: the map may have been hidden behind
-            // the table and resized meanwhile.
+            // The map may have been hidden behind the table and resized
+            // meanwhile.
             host.Measure();
             Fit(host, min, max);
         }
@@ -344,16 +330,17 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
             WriteMarker(host, _boat);
             WriteMarker(host, _playback);
         }
-        UpdateZoomButtons(host.Camera);
+        UpdateZoomButtons(host);
     }
 
     // The zoom buttons, greyed at the camera's limits; crosses only on a change.
-    private void UpdateZoomButtons(MapCamera cam)
+    private void UpdateZoomButtons(GlEngineHost host)
     {
+        var cam = host.Camera;
         var buttons = (cam.Zoom < cam.MaxZoom, cam.Zoom > cam.MinZoom);
         if (_zoomButtons == buttons) return;
         _zoomButtons = buttons;
-        _bridge.SetZoomButtons(buttons.Item1, buttons.Item2);
+        host.Bridge.SetZoomButtons(buttons.Item1, buttons.Item2);
     }
 
     private void WriteMarker(GlEngineHost host, Marker m)
@@ -368,7 +355,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         host.Scene.Set(m.Batch, m.World, _markerRecord, m.Order);
     }
 
-    // Leaflet's zoomIn / zoomOut: one step, landing on the step grid.
+    // One step, landing on the step grid.
     private void OnZoomButton(double direction) =>
         _life.Host!.MoveCamera(static (cam, d) => cam.SetZoom(cam.Snap(cam.Zoom + d * cam.ZoomStep)), direction);
 
@@ -425,8 +412,8 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         var hit = HitTest(e.Position, e.Pointer);
         if (e.Pointer != PointerKind.Mouse)
         {
-            // Leaflet opens a tooltip on tap where there is no hover, at
-            // the finger that tapped.
+            // No hover on a touch screen: a tap opens the tooltip, at the
+            // finger.
             if (hit is { } h) ShowTooltip(h.Item, h.Point, e.Position);
             else HideTooltip();
         }
@@ -476,22 +463,23 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     }
 
     // Formats the tooltip only when the hover reaches another item or fix;
-    // places it at the pointer every time (Leaflet's sticky tooltip).
+    // places it at the pointer every time.
     private void ShowTooltip(object item, int point, ScreenPoint at)
     {
+        var bridge = _life.Host!.Bridge;
         if (!ReferenceEquals(item, _tooltipItem) || point != _tooltipPoint)
         {
-            if (_tooltipItem is null) _bridge.SetInteractive(true);
+            if (_tooltipItem is null) bridge.SetInteractive(true);
             _tooltipItem = item;
             _tooltipPoint = point;
-            _bridge.SetTooltip(item switch
+            bridge.SetTooltip(item switch
             {
                 HistoryTrackLayer.Segment s => HistoryTrackLayer.TooltipAt(s, point),
                 Marker m => m.Tooltip,
                 _ => null,
             });
         }
-        _bridge.PlaceTooltip(at.X, at.Y);
+        bridge.PlaceTooltip(at.X, at.Y);
     }
 
     private void HideTooltip()
@@ -499,15 +487,14 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         if (_tooltipItem is null) return;
         _tooltipItem = null;
         _tooltipPoint = -1;
-        _bridge.SetTooltip(null);
-        _bridge.SetInteractive(false);
+        var bridge = _life.Host!.Bridge;
+        bridge.SetTooltip(null);
+        bridge.SetInteractive(false);
     }
 
     /// <summary>Releases the engine and its renderer (also when it never
     /// initialised or its mount failed); every call after is a no-op.
-    /// Idempotent; never throws for a page that is going away. The boot
-    /// attempt is taken back only when the engine never had its chance
-    /// (<see cref="GlMapLifetime"/>).</summary>
+    /// Idempotent; never throws for a page that is going away.</summary>
     public ValueTask DisposeAsync()
     {
         _callbacks = null;

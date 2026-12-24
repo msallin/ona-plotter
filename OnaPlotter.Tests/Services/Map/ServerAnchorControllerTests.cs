@@ -375,14 +375,14 @@ public class ServerAnchorControllerTests
     [Test]
     public async Task RingFor_Shows_An_Anchor_The_Chart_Never_Took()
     {
-        // Anchor dropped while the chart's JS throws (its map is gone): the
+        // Anchor dropped while the chart's surface throws (its map is gone): the
         // chart draws nothing, the anchor watch must still reach the plot.
-        var js = new RecordingJsRef();
-        var sync = new ServerAnchorController(new MapAnchorJs(js), () => true, _ => { }, TimeProvider.System);
+        var js = new ChartCallRecorder();
+        var sync = new ServerAnchorController(js.Surface<IMapAnchorJs>(), () => true, _ => { }, TimeProvider.System);
         var data = WithAnchor(54.5, 11.2, 40);
-        js.ThrowJsExceptionNext = true;
+        js.Answers["SetAnchor"] = () => throw new InvalidOperationException("the chart is gone");
 
-        await Assert.That(() => sync.SyncAsync(data)).Throws<Microsoft.JSInterop.JSException>();
+        await Assert.That(() => sync.SyncAsync(data)).Throws<InvalidOperationException>();
 
         await Assert.That(sync.ServerAnchorDrawn).IsFalse();
         await Assert.That(sync.RingFor(data)).IsEqualTo(new AnchorRing(54.5, 11.2, 40, Incomplete: false, Raising: false));

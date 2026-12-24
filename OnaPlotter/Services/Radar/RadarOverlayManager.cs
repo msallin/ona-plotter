@@ -320,18 +320,17 @@ public sealed class RadarOverlayManager
     /// (tests).</summary>
     internal bool IsUserDisabled(string radarId) => _userDisabled.Contains(radarId);
 
-    /// <summary>Map.razor calls this after handing a freshly-loaded JS
-    /// module to the host (page remount on nav back). The page disposed
-    /// the old module, so any overlays the manager still believes are
-    /// running are actually gone from the browser. Forget the JS-side
-    /// memory (enabled set, range cache, stream states) so the next pass
-    /// re-issues <c>StartOverlayAsync</c> against the new module.
+    /// <summary>Map.razor calls this once a new engine host is attached
+    /// (page remount on nav back). The overlays the manager still believes
+    /// are running went with the old page's map. Forget what was sent
+    /// (enabled set, range cache, stream states) so the next pass
+    /// re-issues <c>StartOverlayAsync</c> against the new host.
     /// Sticky-off preferences and the capabilities cache survive: the
     /// first is a session-level UI choice; the second is spec-stable per
     /// radar.
-    /// <para>Does NOT call <c>StopOverlayAsync</c> on the forgotten ids -
-    /// the old module is already disposed, and calling stop on the new
-    /// module would target overlays that aren't open there.</para></summary>
+    /// <para>Does NOT call <c>StopOverlayAsync</c> on the forgotten ids:
+    /// the old host is gone, and calling stop on the new
+    /// one would target overlays that aren't open there.</para></summary>
     public void OnHostModuleReplaced()
     {
         _enabled = new HashSet<string>(StringComparer.Ordinal);

@@ -288,9 +288,10 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
         }
     }
 
-    // [west, south, east, north]; anything else is the whole world, as
-    // chartBoundsBoxes reads it (ChartTileSource refuses what is malformed).
-    private static GeoBounds? BoundsOf(double[]? b) => b is [var w, var s, var e, var n] ? new GeoBounds(s, w, n, e) : null;
+    /// <summary>A chart resource's <c>[west, south, east, north]</c>; null
+    /// (the whole world) for anything else. <see cref="ChartTileSource"/>
+    /// ignores bounds that are not on the globe.</summary>
+    internal static GeoBounds? BoundsOf(double[]? b) => b is [var w, var s, var e, var n] ? new GeoBounds(s, w, n, e) : null;
 
     public void Dispose()
     {

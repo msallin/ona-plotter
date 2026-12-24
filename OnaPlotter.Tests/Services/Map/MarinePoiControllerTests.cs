@@ -374,10 +374,10 @@ public class MarinePoiControllerTests
 
     private sealed class RecordingJs : IMapMarinePoiJs
     {
-        public List<object[]> PushedSets { get; } = [];
+        public List<MarinePoiPayload[]> PushedSets { get; } = [];
         public List<bool> VisibilityCalls { get; } = [];
 
-        public Task SetMarinePoisAsync(object[] pois)
+        public Task SetMarinePoisAsync(MarinePoiPayload[] pois)
         {
             PushedSets.Add(pois);
             return Task.CompletedTask;
@@ -440,25 +440,25 @@ public class MarinePoiControllerTests
         var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
         var service = new RecordingService();
         var settings = new MutableSettings { MarinePoiMarinaEnabled = true };
-        var js = new RecordingJsRef();
-        var controller = new MarinePoiController(service, cache, new MapMarinePoiJs(js), settings,
+        var js = new ChartCallRecorder();
+        var controller = new MarinePoiController(service, cache, js.Surface<IMapMarinePoiJs>(), settings,
             NullLogger<MarinePoiController>.Instance, new FakeTimeProvider());
         await cache.MergeAsync([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)]);
         await controller.InitAsync();
         await controller.OnBoundsChangedAsync(-75, 40, -74, 41, 8);
-        var drawnPois = js.Calls.Last(c => c.id == "setMarinePois").args[0];
+        var drawnPois = js.Calls.Last(c => c.Function == "SetMarinePois").Arguments[0];
         await cache.MergeAsync([Poi("n2", 40.6, -74.6, MarinePoiCategory.Marina)]);
 
         js.Calls.Clear();
         await controller.ResetAsync();
         var first = js.Calls.ToArray();
-        var second = await js.WireOf(controller.ResetAsync);
+        var second = await js.CallsOf(controller.ResetAsync);
 
-        await Assert.That(first.Select(c => c.id)).IsEquivalentTo(["setMarinePoisVisible", "setMarinePois"],
+        await Assert.That(first.Select(c => c.Function)).IsEquivalentTo(["SetMarinePoisVisible", "SetMarinePois"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That((bool)first[0].args[0]!).IsTrue();
-        await Assert.That(ReferenceEquals(first[1].args[0], drawnPois)).IsTrue();
-        await Assert.That(second).IsEquivalentTo(first.Select(c => c.id + System.Text.Json.JsonSerializer.Serialize(c.args)),
+        await Assert.That((bool)first[0].Arguments[0]!).IsTrue();
+        await Assert.That(ReferenceEquals(first[1].Arguments[0], drawnPois)).IsTrue();
+        await Assert.That(second).IsEquivalentTo(first.Select(c => c.ToString()),
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(service.FetchCallCount).IsEqualTo(0);
     }

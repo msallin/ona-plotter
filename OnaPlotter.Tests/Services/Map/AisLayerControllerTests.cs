@@ -1493,10 +1493,9 @@ public class AisLayerControllerTests
 
     // --- ResetAsync ------------------------------------------------------
 
-    /// <summary>The <c>updateAisTargets</c> payloads a recording module
-    /// received, in order.</summary>
-    private static AisUpdatePayload[] AisPushes(RecordingJsRef js) =>
-        js.Calls.Where(c => c.id == "updateAisTargets").Select(c => (AisUpdatePayload)c.args[0]!).ToArray();
+    /// <summary>The AIS updates the chart was sent, in order.</summary>
+    private static AisUpdatePayload[] AisPushes(ChartCallRecorder js) =>
+        js.Calls.Where(c => c.Function == "UpdateAisTargets").Select(c => (AisUpdatePayload)c.Arguments[0]!).ToArray();
 
     [Test]
     public async Task Reset_Sends_A_Full_Snapshot_Of_Every_Target_With_Its_Band_And_Trail()
@@ -1508,10 +1507,10 @@ public class AisLayerControllerTests
         double ownLat = 47.0, ownLon = 8.0;
         SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 50);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.2, 8.2, name: "Far");
-        var js = new RecordingJsRef();
-        js.Returns["updateAisTargets"] = true;
+        var js = new ChartCallRecorder();
+        js.Answers["UpdateAisTargets"] = () => Task.FromResult(true);
         var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var svc = NewService(store, new MapAisJs(js), time: time);
+        var svc = NewService(store, js.Surface<IMapAisJs>(), time: time);
         await svc.PushAsync(OwnAt(ownLat, ownLon));
         time.Advance(TimeSpan.FromSeconds(10));
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.21, 8.21, name: "Far");

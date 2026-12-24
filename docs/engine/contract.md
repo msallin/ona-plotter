@@ -1400,84 +1400,33 @@ Nothing allocates per call. Spans are valid only during the call.
   loss are stale.
 - **Health** (`IMapEngineHealth`):
   - `FirstFrame` on the first draw with a visible viewport;
-  - `Settled` once, `GlMapLifetime.SettleTime` (20 s) after `FirstFrame`,
-    or as soon as the page is hidden or left after it; never after
-    `Failed`. It clears the boot counter
-    (`MapEngineBootGuard.RecordSettledAsync`), so an engine that draws and
-    then takes the tab down (memory) still counts as a failed boot. The
-    chart and History share the one counter: a good boot of either clears
-    the other's failed ones. What counts as a failed boot is below;
   - `ContextLost`/`ContextRestored` once the engine has stopped or
     restored itself;
   - `TilesStalled` once, when requests are in flight and none completed
     for 20 s;
   - `Failed` once.
-- A GL engine creates its GPU context inside `MapEngineFactory.CreateAsync`
-  (and `CreateHistoryMapAsync`), within `MapEngineFactory.GlLoadTimeout`
-  (12 s), so a failure or a hang there falls back to Leaflet; a late load
-  is let go, and a module import that failed or timed out is retried by
-  the next map.
-- `Failed` after the session was created (a start that throws in
-  `GlMapLifetime.Start`, `MaxFailedFrames`, `OnRendererFailed`, the
-  restore deadline) is recorded by `MapEngineBootGuard.RecordFailureAsync`:
-  a persisted choice reverts to Leaflet for the next boot; an override
-  boot changes nothing. The page then reloads straight into Leaflet, the
-  chart and History alike:
-  - **When.** The page gets the reload (`MapSurfaces.OnFallback`; History
-    passes its handler to `CreateHistoryMapAsync`) and makes it at once,
-    unless it would lose something. Then a pinned toast says that the chart
-    has stopped, and the reload follows once that is finished or closed
-    (`EngineFallbackHold`). The Map page holds it (`HoldsReload`) for an
-    open route or region edit, waypoint, note, region or confirm dialog or
-    anchor panel; for a write under way (route, region, waypoint, note,
-    anchor, MOB); and, on a live link, for a drop or stop the stream has yet
-    to confirm. An open measurement doesn't hold it. History holds it while
-    a route is being named or saved.
-  - **Whether the page would load.** A page that no service worker holds
-    (plain http), or whose document the worker's cache has lost, comes from
-    the server alone: reloading while it is down ends on an error page for
-    good. `onaReloadWouldFail` (index.html) first asks for the page the way
-    a reload gets it; while the server is silent a pinned toast says
-    so, and it is asked again every `ServerRetryInterval` (5 s). Once it
-    answers the page decides anew as above, as the helm may have opened
-    something meanwhile; the reload is made if it comes within
-    `ServerAnswerHolds` (2 s) of the answer, else the server is asked again.
-  - **Where to** (`MapEngine.LeafletFallbackUri`): an override boot goes to
-    `?mapEngine=leaflet&engineFailed=1`, which changes no setting, a saved
-    choice to `?mapEngine=leaflet&rollback=1&engineFailed=1`. Both name
-    Leaflet, so a saved GL can't start again there. `engineFailed` has the
-    start after the reload show `MapEngineFactory.FellBackMessage`, pinned;
-    the error bar's link, the helm's own choice, doesn't carry it. That
-    start drops both flags from the address.
-  - A second failure in the same run reloads nothing, and neither does a
-    page that already left.
+- **Creating it.** `MapEngineFactory` (`CreateAsync` for the chart,
+  `CreateHistoryMapAsync` for History) imports the renderer and creates its
+  GPU context within `GlLoadTimeout` (12 s). It never throws for a browser
+  without WebGL2, an import that fails or a hang: the map is then created
+  without a renderer (`GlMapLifetime` with a null bridge), so its surfaces
+  take every call and draw nothing, and its start raises `Failed`. A late
+  load is let go, and an import that failed or timed out is tried again by
+  the next map. A context rendered in software is accepted: a slow chart
+  beats none.
+- **On `Failed`**, at the start (no renderer, a start that throws in
+  `GlMapLifetime.Start`) or later (`MaxFailedFrames`, `OnRendererFailed`,
+  the restore deadline), the page shows `ChartUnavailable` in the map's
+  area: that the chart could not start, or stopped and could not restart,
+  what to do (reload; else update the browser or turn on hardware
+  acceleration, as the chart needs WebGL2), and that everything else goes
+  on working. Nothing reloads by itself: a reload could lose what the helm
+  is editing, and ends on an error page while the server is down. On the
+  Map page the relative plot stands in beneath the message (§9.1), which
+  can be closed.
 
-  See `MapEngineFactoryTests` and `GlMapEngineSessionTests`.
-- What persists Leaflet: the helm's choice in Settings, the rollback
-  address (`?mapEngine=leaflet` with `rollback=1`: the error bar's link and the
-  reload above), `RecordFailureAsync`, and a start after `MaxFailedBoots`
-  (2) failed boots. A plain `?mapEngine=leaflet` doesn't. Leaflet is
-  stored by removing the key, which works on a full storage too.
-- **What counts as a failed boot** (`MapEngineBootAttempt`). A boot of the
-  saved choice counts from before the engine starts, so one that kills the
-  page is counted. Until it settles, fails or is left inside the app, the
-  page's visibility decides:
-  - a hidden page doesn't count: tabs opened in the background and never
-    looked at are no failed boots. Showing the page counts it;
-  - hidden, closed or reloaded within `ForgiveTime` (5 s) of being shown, it
-    is taken back: the helm didn't wait for the chart, as with quick
-    reloads during a slow load;
-  - shown for longer than that, it stays counted: the helm looked at a
-    blank chart and left it. That is what the guard is for.
-
-  A page left inside the app while its engine still loads is taken back,
-  at the latest when the next one begins. Left later, before the first
-  frame, it stays counted if the engine was ever visible.
-
-  The browser reports a reload as hiding the page, and a crash not at all.
-  A boot whose attempt can't be stored (a full storage) starts Leaflet
-  with a pinned toast and keeps the choice: uncounted, a boot that kills
-  the page would repeat for good.
+  See `MapEngineFactoryTests`, `GlMapLifetimeTests` and
+  `MapPageEngineResetTests`.
 
 ### 9.1 The Map page's reset (`MapEngineReset`, `Map.EngineReset.razor.cs`)
 
@@ -1487,8 +1436,7 @@ Nothing allocates per call. Spans are valid only during the call.
 - **While lost:**
   - `MapEngineReset.ContextLost` is true. The page shows
     `RelativePlotFallback`, a sibling of `#mapDiv` inside `.map-viewport`,
-    mounted only on an engine with a GPU context, and `.map-container`
-    carries `chart-engine-lost`.
+    and `.map-container` carries `chart-engine-lost`.
   - Each data tick, after the chart's own pushes and in its own
     try/catch, builds the page's one `RelativePlotModel` in this order:
     1. `Begin`, with the own ship from the frame's rotation and the
@@ -1569,8 +1517,8 @@ Nothing allocates per call. Spans are valid only during the call.
     sessions hold it (§10.9). A loss cancels a drag in progress, which puts
     its vertex back, and changes nothing else;
   - a dragged anchor position (`AnchorLayer`, §10.4).
-- **Reinit:** `IMapEngineSession.Reinit` (`MapSurfaces.Reinit`; `false`
-  on Leaflet; on GL, `GlEngineHost.Reinit` on the live engine) drops the
+- **Reinit:** `IMapEngineSession.Reinit` (`MapSurfaces.Reinit`;
+  `GlEngineHost.Reinit` on the live engine, `false` without one) drops the
   context and restores it, so the reset above runs on its restore.
   - On `TilesStalled` the page asks `MapEngineReset.RequestReinit`:
     - `Offline` (no reinit) while the Signal K link is down;
@@ -1586,42 +1534,22 @@ Nothing allocates per call. Spans are valid only during the call.
 
 ### 9.2 The Map page back from the background
 
-Within 5 s of a resume the data, the AIS targets and the chart are live again
-on both engines. `background-resume.spec.js` checks that they come back, the
+Within 5 s of a resume the data, the AIS targets and the chart are live
+again. `background-resume.spec.js` checks that they come back, the
 unit tests below each deadline on a fake clock. The 5 s assume a server that
 answers a handshake within about a second.
 
-Leaflet asks again for the tiles it holds that aren't loaded on the show, on
-`online` and after waits of 5, 10, 20, ... up to 240 s, each tile for itself
-(`tileRetry.js`). A request that hangs, the first one too, is dropped for a
-new one on the show, on `online` and at the end of a wait of 40 s or longer.
-The new one goes 100 ms after the drop: sooner, the browser lets it join the
-one that hangs. A request that is only slow can't be told from one that
-hangs and starts anew too.
-
-The boat server's own charts go through the service worker on both engines,
-and in Chromium its request outlives the one the page dropped: it would make
-the new one wait, and six take every connection to the server, a reload's too.
-The worker aborts them on the show, on `online` and when the page goes
-(`DROP_TILES` in `service-worker.js`), and after 90 s when no event told that
-the link is back.
-Until then they hold their connections. That is longer than GL's 15 s and
-Leaflet's first two waits for a hung tile (75 s and 80 s), so a tile that is
-only slow is in the cache when the page asks again. From the third wait on
-(160 s) the worker ends the request first: on Leaflet it counts as failed and
-can lower the zoom the chart is taken to have until a tile loads. A browser
-that tells the worker of the drop ends both requests at once: nothing is held,
-and a tile slower than GL's 15 s doesn't load there.
-`hung-tiles.spec.js` checks the show and a reload with a real worker.
-
-Differences of Leaflet from GL (§8.3), since its `<img>` doesn't tell why a
-tile failed:
-
-- It also asks again for a tile the server doesn't have.
-- An outage can lower a chart's native cap. The tiles that lowered it are
-  asked for in the same way, and the cap is back once one loads
-  (`chartNativeZoom.js`).
-- Two failed tiles at the cap lower it even if others load in between.
+The boat server's own charts go through the service worker, and in Chromium
+its request outlives the one the page dropped: it would make the new one
+wait, and six take every connection to the server, a reload's too. The worker
+aborts them on the show, on `online` and when the page goes (`DROP_TILES` in
+`service-worker.js`), and after 90 s when no event told that the link is
+back. Until then they hold their connections. That is longer than the 15 s
+after which the engine drops a hung tile (§8.3), so a tile that is only slow
+is in the cache when the page asks again. A browser that tells the worker of
+the drop ends both requests at once: nothing is held, and a tile slower than
+15 s doesn't load there. `hung-tiles.spec.js` checks the show and a reload
+with a real worker.
 
 A device can also sleep with the page showing, and no event tells. Every
 second, and before each message, `InstrumentFreshnessWatch` compares both
@@ -1740,9 +1668,6 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ## 10. The chart page (`GlMapEngineSession`)
 
-- **When it runs.** For a saved GL choice (the Settings picker) or a
-  `?mapEngine=gl` override, on `/map` as on `/history`; else Leaflet
-  (`MapEngineBootGuardTests`).
 - **Facades.** Each `IMap*Js` method forwards to the one feature contract
   that owns it (`GlMapLayers.cs`), with the surface's own signature (a call
   that several features take, as night mode the charts and the track
@@ -1758,22 +1683,16 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   centre or an edit state is not found).
 - **The view** is on the chart (`ViewLayer`, §3.3c).
 - **Page callbacks** (`IMapPageCallbacks`, `Map.EngineCallbacks.razor.cs`).
-  - They are the Map page's whole `[JSInvokable]` set: the view (bounds,
-    follow, the context menu and its dismiss, keys), the AIS popup
-    (COLREGS help, buddy, snooze, unsnooze), the tab's visibility, and the
-    waypoint, note, region and route actions. The GL view calls the
-    view's; the AIS popup and resource actions are for the GL popups.
-  - Each member is the page's `[JSInvokable]` of the same name and
-    signature (no custom identifier), and every `[JSInvokable]` of the
-    page is a member, so both engines reach one body
-    (`MapPageCallbacksTests`).
+  - They are what the chart reports to the Map page, which implements them
+    with its own methods: the view (bounds, follow, the context menu and
+    its dismiss, keys), called by the view; the AIS popup (COLREGS help,
+    buddy, snooze, unsnooze) and the waypoint, note, region and route
+    actions, called by the popups.
   - The page hands itself in `MapInitRequest.Callbacks`, with the edits
     that own the presses in `MapInitRequest.Edits` (§3.3c). `GlMapLayerContext.Page` and `.Edits`
     carry them into the wiring.
-  - Leaflet uses the page's `DotNetObjectReference` instead.
-  - The page's `visibility.js` raises the visibility callbacks on every
-    engine, and no GL layer calls them. The GL radar follows the tab
-    through its own `IPageVisibility`.
+  - The page's own listener (`visibility.js`) tells it when the tab hides
+    and shows; the radar follows the tab through its own `IPageVisibility`.
 - **The view's wiring spans two lines.** The own-ship line is
   `new ViewFrameTap(view, ownShip)`: the view reads its part of each frame
   (follow, orientation), then the own-ship layer draws it. Without the tap,

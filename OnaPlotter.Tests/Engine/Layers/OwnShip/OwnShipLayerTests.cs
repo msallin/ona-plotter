@@ -584,8 +584,8 @@ public class OwnShipLayerTests
         // 6.0 and 6.6 kn: ten minutes' run reads 1.0nm and 1.1nm.
         const double Knot = 1852.0 / 3600;
         var rig = new Rig();
-        object[] frames = [Frame(sog: 6.0 * Knot), Frame(sog: 6.6 * Knot)];
-        rig.Apply((FramePayload)frames[0]);
+        FramePayload[] frames = [Frame(sog: 6.0 * Knot), Frame(sog: 6.6 * Knot)];
+        rig.Apply(frames[0]);
         rig.Run(900, 16);
         await rig.Session.Controls.ApplyFrameAsync(frames[1]);
         rig.Run(4, 250);

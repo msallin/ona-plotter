@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using OnaPlotter.Engine;
 using TUnit.Assertions.Enums;
 
@@ -6,8 +5,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="GestureRecognizer"/>: tap, double-tap, long-press (700 ms /
-/// 8 px, pinned against <c>leafletInterop.js</c>), pan with Leaflet's
-/// inertia, pinch about the centroid (about the follow anchor while
+/// 8 px), pan with inertia, pinch about the centroid (about the follow anchor while
 /// following), no two-finger rotate, wheel zoom, and the batch contract.
 /// Time is the event clock: every event and tick carries its timestamp.
 /// </summary>
@@ -59,22 +57,6 @@ public class GestureRecognizerTests
     }
 
     private static double Px(ScreenPoint a, ScreenPoint b) => (a - b).Length;
-
-    // --- Constants ------------------------------------------------------------
-
-    [Test]
-    public async Task Constants_MatchLeafletInterop()
-    {
-        var js = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..",
-            "OnaPlotter", "wwwroot", "js", "leafletInterop.js"));
-        double JsConst(string pattern) => double.Parse(Regex.Match(js, pattern).Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
-        await Assert.That(JsConst(@"const LONG_PRESS_MS = (\d+);")).IsEqualTo(GestureRecognizer.LongPressMs);
-        await Assert.That(JsConst(@"const LONG_PRESS_MAX_MOVE_PX = (\d+);")).IsEqualTo(GestureRecognizer.LongPressMaxMovePx);
-        await Assert.That(new GestureRecognizer(new MapCamera(W, H)).TouchPanSlopPx).IsEqualTo(GestureRecognizer.LongPressMaxMovePx);
-        await Assert.That(JsConst(@"wheelPxPerZoomLevel: (\d+)")).IsEqualTo(GestureRecognizer.WheelPxPerZoomLevel);
-        await Assert.That(JsConst(@"zoomSnap: ([\d.]+)")).IsEqualTo(MapCamera.ZoomSnap);
-        await Assert.That(JsConst(@"zoomDelta: ([\d.]+)")).IsEqualTo(MapCamera.ZoomSnap);
-    }
 
     // --- Tap and double-tap ----------------------------------------------------
 

@@ -1,14 +1,13 @@
-using System.Text.Json.Serialization;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Builds the per-tick frame payload for the JS <c>applyFrame</c>
-/// interop call. Lives outside Map.razor's <c>HandleDataChanged</c>
-/// so the decision tree (position present, course cleared this tick,
-/// current-arrow cutoff, layline throttle) is unit-testable without
-/// a JS runtime.
+/// Builds the per-tick frame payload for
+/// <see cref="OnaPlotter.Services.Js.IMapControlsJs.ApplyFrameAsync"/>.
+/// Lives outside Map.razor's <c>HandleDataChanged</c> so the decision tree
+/// (position present, course cleared this tick, current-arrow cutoff,
+/// layline throttle) is unit-testable without the page.
 /// <para>
 /// State is encapsulated instead of passed around because several
 /// fields are inter-tick:
@@ -31,13 +30,11 @@ namespace OnaPlotter.Utilities;
 public sealed class MapFrameBuilder
 {
     // Below this drift (m/s) the tidal current arrow is suppressed
-    // (~0.1 kn). Matches the original Map.razor constant so extracting
-    // the logic doesn't silently re-tune the threshold.
+    // (~0.1 kn).
     public double MinCurrentDriftMs { get; init; } = 0.05;
 
-    // Throttle: only include laylines in every Nth frame. The JS
-    // draw involves vector math + SVG mutations that are measurable
-    // on weak clients, so every 5th fix is enough.
+    // Throttle: only include laylines in every Nth frame. They move
+    // slowly, so every 5th fix is enough on a weak client.
     public int LaylinePushEveryNFixes { get; init; } = 5;
 
     /// <summary>TWA the laylines assume on a boat that never publishes
@@ -45,13 +42,12 @@ public sealed class MapFrameBuilder
     public const double DefaultTwaRad = 45.0 * Math.PI / 180.0;
 
     // Track-segment emission cadence. Matches SignalkClient's 5 s
-    // TrackBuffer sample interval so the JS-side trackLayer (capped
-    // at 1000 polyline segments) gets the same ~83 min visible
-    // history as the persisted C# buffer. Without this gate the JS
-    // side would receive a segment per applyFrame tick (multi-Hz under
-    // bursty SignalK feeds), exhausting 1000 segments in 1-2 minutes
-    // so the helm sees only the last 10-20 s of trail; the cadences of
-    // the C# buffer and the JS frame emitter have to match.
+    // TrackBuffer sample interval so the drawn trail (capped at
+    // TrackRuns.SegmentCap, 1000 segments) shows the same ~83 min of
+    // history as the persisted buffer. Without this gate the chart
+    // would receive a segment per frame (multi-Hz under bursty SignalK
+    // feeds), exhausting 1000 segments in 1-2 minutes so the helm sees
+    // only the last 10-20 s of trail; the two cadences have to match.
     public int TrackEmitIntervalMs { get; init; } = 5_000;
 
     // User-toggle: laylines overlay visible on the map. When false
@@ -59,7 +55,7 @@ public sealed class MapFrameBuilder
     public bool LaylinesVisible { get; set; }
 
     // Helm-configured waypoint arrival radius in metres. Threaded
-    // into FrameCourseLine each tick so the JS course-line layer can
+    // into FrameCourseLine each tick so the course-line layer can
     // draw a circle of this radius at the active WP. Settings-sourced
     // value; the page sets this once per tick from
     // Settings.WaypointArrivalRadiusMeters.
@@ -191,12 +187,12 @@ public sealed class MapFrameBuilder
         bool fix = pos is not null && !positionStale;
 
         // Track segment: [lat, lon, speedBucket, prevLat, prevLon]. The
-        // bucket indexes SpeedColor.BucketPalette on the JS side. Emitted
+        // bucket indexes SpeedColor.PaletteFor. Emitted
         // only when BOTH endpoints are known AND the configured
         // cadence has elapsed since the last emit. Without the
-        // cadence gate the JS-side trackLayer (1000-segment cap)
-        // burned through its budget in 1-2 minutes on bursty feeds;
-        // helm saw only the last ~20 s of trail. PrevLat/PrevLon
+        // cadence gate the trail's segment cap is used up in 1-2
+        // minutes on bursty feeds and the helm sees only the last
+        // ~20 s of it (TrackEmitIntervalMs). PrevLat/PrevLon
         // advance on EMIT, not on every fix, so the next emitted
         // segment connects end-to-end with the previous one (no
         // gaps and no zigzag from intermediate skipped fixes).
@@ -324,16 +320,15 @@ public sealed class MapFrameBuilder
 }
 
 /// <summary>
-/// Top-level frame object shipped to <c>applyFrame</c>. Field names
-/// match the JS-side unpacking in leafletInterop.js. Record-struct so
-/// tests get structural equality for free.
+/// One frame of the own ship and what is drawn from it
+/// (<see cref="OnaPlotter.Services.Js.IMapControlsJs.ApplyFrameAsync"/>).
+/// Record-struct so tests get structural equality for free.
 /// </summary>
 /// <param name="Rotation">What course-up / head-up turn by, sent with
 /// or without a fix (<see cref="FrameRotation"/>).</param>
 /// <param name="BearingRef">The reference bearings measured on the chart
 /// (measure tool, MOB line) are labelled in
-/// (<see cref="NavigationData.ShownReference"/>); directionLabel.js only
-/// applies it.</param>
+/// (<see cref="NavigationData.ShownReference"/>).</param>
 public readonly record struct FramePayload(
     FramePos? Pos,
     double[]? Track,
@@ -342,17 +337,14 @@ public readonly record struct FramePayload(
     FrameCurrentArrow? Current,
     /// <summary>True when no current arrow belongs on the chart (no
     /// set / drift or a stale one, drift at or below the cutoff, no fresh
-    /// fix): JS removes the one drawn earlier. Omitted on the wire when
-    /// false.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    /// fix): the one drawn earlier goes.</summary>
     bool ClearCurrent,
     /// <summary>Null on a frame that draws none; between throttled
     /// pushes the drawn laylines stay.</summary>
     FrameLaylines? Laylines,
     /// <summary>True when no laylines belong on the chart (hidden, no
-    /// true wind direction or a stale one, no fresh fix): JS removes the
-    /// drawn ones. Omitted on the wire when false.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    /// true wind direction or a stale one, no fresh fix): the drawn ones
+    /// go.</summary>
     bool ClearLaylines,
     ShownReferenceWire BearingRef,
     FrameRotation Rotation);
@@ -360,8 +352,7 @@ public readonly record struct FramePayload(
 /// <summary>
 /// Own-boat part of the frame. The three angles are radians from TRUE
 /// north and drive geometry only; each is null when nothing resolves to
-/// true (a magnetic value without a published variation). Field names
-/// match <c>applyFrame</c> in leafletInterop.js.
+/// true (a magnetic value without a published variation).
 /// </summary>
 /// <param name="IconTrueRad">Own-boat icon, from the helm's
 /// <see cref="ShipOrientationSource"/> pick. Null: the own boat is drawn
@@ -383,10 +374,9 @@ public readonly record struct FramePos(
     double? HeadingTrueRad,
     FrameReadout Readout,
     /// <summary>The fix is stale (<see cref="NavigationData.IsPositionStale"/>):
-    /// JS dims the boat at its last position, gives the radar no position
-    /// (NO FIX) and marks the popup; COG / SOG are null so no vector is
-    /// drawn from it. Omitted on the wire when false.</summary>
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    /// the boat is dimmed at its last position, the radar gets no position
+    /// (NO FIX) and the popup is marked; COG / SOG are null so no vector is
+    /// drawn from it.</summary>
     bool PositionStale = false);
 
 /// <summary>

@@ -1,27 +1,21 @@
-using System.Text.Json.Serialization;
-
 namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// One contiguous run of own-track points that share the same speed
-/// bucket. The JS renderer emits a single Leaflet polyline per run
-/// coloured by <see cref="Bucket"/>; the grouping happens here so the
-/// per-point comparison + bridge-coord duplication runs once in WASM
-/// rather than every time the renderer is fed.
+/// bucket, drawn as one line coloured by <see cref="Bucket"/>.
 /// </summary>
 public sealed class TrackPolylineRun
 {
-    /// <summary>Speed-bucket index into <see cref="SpeedBuckets.Buckets"/>.
-    /// JS reads SPEED_BUCKETS[bucket] to look up the threshold metres-
-    /// per-second value, then passes that into <c>speedColor()</c>.</summary>
-    [JsonPropertyName("bucket")] public int Bucket { get; init; }
+    /// <summary>Speed-bucket index into <see cref="SpeedBuckets.Buckets"/>
+    /// and <see cref="SpeedColor.PaletteFor"/>.</summary>
+    public int Bucket { get; init; }
 
     /// <summary>Run coordinates as <c>[lat, lon]</c> pairs. Adjacent
     /// runs share a bridge coord (the first entry of a new run equals
     /// the last entry of the previous run) so the speed-bucket
     /// transition is visible as a continuous polyline transition
     /// rather than a gap.</summary>
-    [JsonPropertyName("coords")] public double[][] Coords { get; init; } = [];
+    public double[][] Coords { get; init; } = [];
 }
 
 /// <summary>
@@ -41,19 +35,16 @@ public sealed class TrackPolylineRun
 public static class TrackPolylineGrouping
 {
     /// <summary>
-    /// Group consecutive same-bucket points into runs. Input is the
-    /// raw wire format already in use elsewhere (<c>[lat, lon, sog]</c>
-    /// triples). Empty / single-point input yields an empty array -
-    /// the JS renderer no-ops a polyline with fewer than two points
-    /// anyway.
+    /// Group consecutive same-bucket points into runs. Input is
+    /// <c>[lat, lon, sog]</c> triples. Empty / single-point input yields
+    /// an empty array: one point is no line.
     /// </summary>
     public static TrackPolylineRun[] BucketRuns(IReadOnlyList<double[]> points)
     {
         if (points is null || points.Count < 2) return [];
 
         var runs = new List<TrackPolylineRun>();
-        // Match the JS algorithm: bucket of the FIRST transition (i=1)
-        // seeds the run, and points[0] is the run's initial coord. A
+        // The bucket of the FIRST transition (i=1) seeds the run, and points[0] is the run's initial coord. A
         // single uniform-speed track therefore produces exactly one
         // run with N coords.
         int runBucket = SpeedBuckets.Bucket(points[1][2]);
@@ -69,8 +60,7 @@ public static class TrackPolylineGrouping
                 // Bridge: the new coord closes the previous run AND
                 // opens the next so the polyline transition is
                 // visually continuous (no chart gap at the bucket
-                // boundary). Matches the JS-side runCoords.push(coord)
-                // before flush + runCoords = [coord] after.
+                // boundary).
                 runCoords.Add(coord);
                 runs.Add(new TrackPolylineRun
                 {
@@ -87,8 +77,7 @@ public static class TrackPolylineGrouping
         }
         // Final run flushes only if it has at least two coords. A
         // single coord (the bridge point of a bucket change at the
-        // last index) doesn't form a drawable polyline; mirrors the
-        // JS guard `if (runCoords.length >= 2)`.
+        // last index) doesn't form a drawable polyline.
         if (runCoords.Count >= 2)
         {
             runs.Add(new TrackPolylineRun

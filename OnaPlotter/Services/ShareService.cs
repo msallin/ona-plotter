@@ -13,7 +13,7 @@ namespace OnaPlotter.Services;
 /// text recap). Each one builds a slightly different string but the
 /// post-build flow is identical: import <c>fileTransfer.js</c>,
 /// call <c>shareOrCopy</c>, branch on the four outcome strings, log
-/// on failure. Centralising it here keeps the popup-side JSInvokables
+/// on failure. Centralising it here keeps the popup actions
 /// thin and lets a follow-on (e.g. anchor-position share, route-
 /// point share) drop in without copying the same try/catch + toast
 /// switch a fifth time.</para>

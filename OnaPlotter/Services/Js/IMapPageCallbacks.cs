@@ -1,17 +1,9 @@
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// The chart page's callbacks for an engine that runs in .NET (the GL
-/// chart): the Map page's <c>[JSInvokable]</c> methods, which the Leaflet
-/// chart calls through its <c>DotNetObjectReference</c>, with the same
-/// names, signatures and meaning. The page implements each with that
-/// method itself (<c>Map.EngineCallbacks.razor.cs</c>), so both engines
-/// reach one body. The engine calls them after the frame or event that
-/// raised them, never inside it.
-/// <para>It is the page's whole <c>[JSInvokable]</c> set
-/// (<c>MapPageCallbacksTests</c> pins both directions). The GL view calls
-/// the view's; the AIS popup and resource actions are the GL popups'; the
-/// visibility pair is the page's own listener's.</para>
+/// What the chart reports to the Map page, which implements it with its
+/// own methods. The engine calls them after the frame or event that raised
+/// them, never inside it.
 /// </summary>
 public interface IMapPageCallbacks
 {
@@ -57,17 +49,6 @@ public interface IMapPageCallbacks
     /// <summary>The popup's Unsnooze link: the vessel's alarms may sound
     /// again.</summary>
     Task OnUnsnoozeVessel(string context, string? name);
-
-    // --- The tab's visibility ---
-    // The page's own listener (visibility.js) raises these on every
-    // engine, and no GL layer calls them: the GL radar follows the tab
-    // through its own IPageVisibility.
-
-    /// <summary>The tab went hidden.</summary>
-    void OnPageHidden();
-
-    /// <summary>The tab became visible.</summary>
-    void OnPageVisible();
 
     // --- Resource popups: waypoints (the page refuses a MOB's delete and edit) ---
 

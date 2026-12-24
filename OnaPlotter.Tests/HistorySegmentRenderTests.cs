@@ -233,35 +233,6 @@ public class HistorySegmentRenderTests
     }
 
     [Test]
-    public async Task BuildSegmentPayload_JsonKeys_MatchHistoryMapLayerContract()
-    {
-        // historyMapLayer.js::renderSegments reads s.index / s.coords /
-        // s.style / s.color / s.tooltip / s.depths. The explicit
-        // [JsonPropertyName] attributes keep those names stable whatever
-        // naming policy the serialiser runs with.
-        var pts = new[]
-        {
-            Pt(TimeSpan.FromMinutes(0), 47.4, 8.5),
-            Pt(TimeSpan.FromMinutes(1), 47.5, 8.6),
-        };
-        var segs = new[] {
-            Seg(pts[0].Timestamp, pts[1].Timestamp, stationary: false, pts: 2)
-        };
-
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs);
-        var json = System.Text.Json.JsonSerializer.Serialize(payloads);
-        var web = System.Text.Json.JsonSerializer.Serialize(payloads,
-            new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
-
-        foreach (var key in new[] { "index", "coords", "style", "color", "tooltip", "depths" })
-        {
-            await Assert.That(json).Contains($"\"{key}\"");
-            await Assert.That(web).Contains($"\"{key}\"");
-        }
-        await Assert.That(json.Contains("\"IsStationary\"")).IsFalse();
-    }
-
-    [Test]
     public async Task BuildSegmentPayload_IndexPointsIntoFullSegmentsArray()
     {
         // A dropped one-point segment must not shift the index the map

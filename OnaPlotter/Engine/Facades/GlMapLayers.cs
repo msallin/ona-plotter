@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Logging;
-using Microsoft.JSInterop;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -29,9 +28,7 @@ public interface IViewLayer
     Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets);
     Task FlyToSearchResultAsync(double lat, double lon, double? zoom);
     Task ClearSearchPinAsync();
-    // The GL chart's keys reach the page through IMapPageCallbacks
-    // (GlMapLayerContext.Page); the reference is Leaflet's, unused here.
-    Task EnableKeyboardShortcutsAsync<T>(DotNetObjectReference<T> dotNetRef, string[] keys) where T : class;
+    Task EnableKeyboardShortcutsAsync(string[] keys);
     Task<double[]?> GetMapCenterAsync();
     Task SetRangeScaleHiddenAsync(bool hidden);
 }
@@ -41,7 +38,7 @@ public interface IViewLayer
 /// rings and the own-boat popup's identity.</summary>
 public interface IOwnShipLayer
 {
-    Task ApplyFrameAsync(object frame);
+    Task ApplyFrameAsync(FramePayload frame);
     Task ClearLaylinesAsync();
     Task SetShipLinesVisibleAsync(bool enabled);
     Task SetDistanceRingsAsync(bool enabled, double baseNm, int count);

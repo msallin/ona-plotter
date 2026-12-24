@@ -3,11 +3,10 @@ namespace OnaPlotter.Services.Radar;
 /// <summary>
 /// The app-wide <see cref="IRadarOverlayHost"/> that
 /// <see cref="RadarOverlayManager"/> talks to. It forwards every call to
-/// the host of the running chart engine (<see cref="JsRadarOverlayHost"/>
-/// for Leaflet), which the engine factory hands over through
-/// <see cref="Attach"/> once the engine's module exists. The manager is a
-/// singleton that outlives Map page mounts and engine switches, so it
-/// keeps one host and one event subscription for its whole life.
+/// the host of the running chart engine, which each Map page's engine hands
+/// over through <see cref="Attach"/> once it is up. The manager is a
+/// singleton that outlives Map page mounts, so it keeps one host and one
+/// event subscription for its whole life.
 /// <para>Before the first <see cref="Attach"/> a start or range push
 /// reports false (nothing delivered) so the manager retries on its next
 /// pass, the contract of <see cref="IRadarOverlayHost"/>; a stop is a

@@ -14,13 +14,13 @@ public class MapPageHarborModeTests
 {
     private const string Self = "vessels.self";
 
-    /// <summary>A Leaflet page with a moored boat on the chart and the
+    /// <summary>A page with a moored boat on the chart and the
     /// Collision Alerts plugin at work; its
     /// pause writes land in <paramref name="paused"/> and are answered by
     /// <paramref name="answer"/>.</summary>
     private static async Task<MapPageFixture> PageAsync(List<string> paused, Task<HttpStatusCode> answer)
     {
-        var page = new MapPageFixture(MapEngineKind.Leaflet)
+        var page = new MapPageFixture()
         {
             Answer = async r =>
             {
@@ -36,7 +36,7 @@ public class MapPageHarborModeTests
         await page.Until(() =>
         {
             page.Time.Advance(TimeSpan.FromSeconds(1));
-            return page.LeafletCalls.ContainsKey("updateAisTargets");
+            return page.Calls.ContainsKey("UpdateAisTargets");
         });
         await PluginReportsAsync(page);
         return page;
@@ -48,7 +48,7 @@ public class MapPageHarborModeTests
     private static Task ToggleAsync(MapPageFixture page) =>
         page.Cut.InvokeAsync(() => page.Cut.FindComponent<MapControls>().Instance.OnToggleHarborMode.InvokeAsync());
 
-    private static int Count(MapPageFixture page, string call) => page.LeafletCalls.GetValueOrDefault(call);
+    private static int Count(MapPageFixture page, string call) => page.Calls.GetValueOrDefault(call);
 
     [Test]
     public async Task The_Chart_Follows_Harbor_Mode_Without_Waiting_For_The_Server()
@@ -56,15 +56,15 @@ public class MapPageHarborModeTests
         List<string> paused = [];
         var server = new TaskCompletionSource<HttpStatusCode>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var page = await PageAsync(paused, server.Task);
-        int pushes = await page.Cut.InvokeAsync(() => Count(page, "updateAisTargets"));
+        int pushes = await page.Cut.InvokeAsync(() => Count(page, "UpdateAisTargets"));
 
         var toggle = ToggleAsync(page);
         await page.Until(() => paused.Count == 1);
 
         await Assert.That(page.Settings.HarborMode).IsTrue();
-        await Assert.That(await page.Cut.InvokeAsync(() => Count(page, "updateAisTargets"))).IsEqualTo(pushes + 1);
+        await Assert.That(await page.Cut.InvokeAsync(() => Count(page, "UpdateAisTargets"))).IsEqualTo(pushes + 1);
         await Assert.That(await page.Cut.InvokeAsync(() =>
-            page.LeafletLog.Last(c => c.Identifier == "setHarborMode").Arguments[0] is true)).IsTrue();
+            page.Log.Last(c => c.Function == "SetHarborMode").Arguments[0] is true)).IsTrue();
 
         server.SetResult(HttpStatusCode.OK);
         await toggle;
@@ -77,7 +77,7 @@ public class MapPageHarborModeTests
     {
         List<string> paused = [];
         await using var page = await PageAsync(paused, Task.FromResult(HttpStatusCode.OK));
-        var chart = page.HoldLeaflet("setHarborMode");
+        var chart = page.Hold("SetHarborMode");
 
         var toggle = ToggleAsync(page);
         // The plugin's next report finds Harbor mode on: it is paused.

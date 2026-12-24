@@ -1,12 +1,8 @@
 namespace OnaPlotter.Engine;
 
 /// <summary>
-/// Lifecycle signals of the running chart engine. The Map page and the
-/// engine factory (<c>Services/Js/MapEngineFactory</c>) observe them; the
-/// engine raises them.
-/// <para>Leaflet has no GPU context and no tile-stall watchdog, so it
-/// raises only <see cref="FirstFrame"/> (once its map is initialised).
-/// The GL engine raises all of them.</para>
+/// Lifecycle signals of the running chart engine: the engine raises them,
+/// the page that owns the map observes them.
 /// </summary>
 public interface IMapEngineHealth
 {
@@ -24,18 +20,9 @@ public interface IMapEngineHealth
     /// <summary>The engine drew its first complete frame.</summary>
     event Action? FirstFrame;
 
-    /// <summary>The engine draws and goes on drawing: a while has passed
-    /// since <see cref="FirstFrame"/> without <see cref="Failed"/>, or its
-    /// page was hidden or left before that. Raised at most once, and never
-    /// after <see cref="Failed"/>. The boot no longer counts as an attempt
-    /// (<c>MapEngineBootGuard</c>); one that takes the page down soon after
-    /// it drew never gets here and stays counted.</summary>
-    event Action? Settled;
-
-    /// <summary>The engine stopped drawing for good: its frames keep
-    /// failing, or a restored context could not be rebuilt. Raised once.
-    /// The factory counts the boot as failed, so the next start falls
-    /// back to Leaflet if it happens again.</summary>
+    /// <summary>The engine draws nothing, for good: it could not start, its
+    /// frames keep failing, or a lost context did not come back or could
+    /// not be rebuilt. Raised once.</summary>
     event Action? Failed;
 
     /// <summary>True once <see cref="FirstFrame"/> has fired.</summary>
@@ -55,10 +42,7 @@ public sealed class MapEngineHealth : IMapEngineHealth
     public event Action? ContextRestored;
     public event Action? TilesStalled;
     public event Action? FirstFrame;
-    public event Action? Settled;
     public event Action? Failed;
-
-    private bool _settled;
 
     public bool HasDrawnFirstFrame { get; private set; }
 
@@ -74,16 +58,6 @@ public sealed class MapEngineHealth : IMapEngineHealth
         if (HasFailed) return;
         HasFailed = true;
         Failed?.Invoke();
-    }
-
-    /// <summary>Raises <see cref="Settled"/> the first time only, once the
-    /// first frame was drawn and as long as the engine has not
-    /// failed.</summary>
-    public void RaiseSettled()
-    {
-        if (_settled || HasFailed || !HasDrawnFirstFrame) return;
-        _settled = true;
-        Settled?.Invoke();
     }
 
     /// <summary>Raises <see cref="FirstFrame"/> the first time only.</summary>

@@ -42,16 +42,12 @@ internal sealed partial class GlBridge : IGlBridge
     /// <summary>Imports the renderer module once per app (handing it the
     /// <c>[JSExport]</c>s), then creates a renderer with its own WebGL2
     /// context for one map. Throws (a <c>JSException</c>) when the module
-    /// does not load or the browser gives no fitting context: the caller
-    /// falls back to Leaflet. The next map waits again for an import that took
+    /// does not load or the browser gives no fitting context. The next map waits again for an import that took
     /// longer than <paramref name="importTimeout"/>, and asks again for one
     /// that failed (<see cref="ModuleImport"/>).</summary>
     /// <param name="moduleUrl">Absolute URL of <see cref="ModulePath"/>.</param>
-    /// <param name="allowSoftware">Accept a software (major performance
-    /// caveat) context: CI's SwiftShader.</param>
     /// <param name="importTimeout">Longest wait for the module.</param>
-    public static async Task<GlBridge> LoadAsync(string moduleUrl, ILogger logger, bool allowSoftware,
-        TimeSpan importTimeout)
+    public static async Task<GlBridge> LoadAsync(string moduleUrl, ILogger logger, TimeSpan importTimeout)
     {
         var module = s_module ??= ImportAsync(moduleUrl);
         try
@@ -63,7 +59,7 @@ internal sealed partial class GlBridge : IGlBridge
             if (ReferenceEquals(s_module, module)) s_module = null;
             throw;
         }
-        return new GlBridge(CreateRendererJs(allowSoftware), logger);
+        return new GlBridge(CreateRendererJs(), logger);
     }
 
     private static async Task ImportAsync(string moduleUrl)
@@ -188,7 +184,7 @@ internal sealed partial class GlBridge : IGlBridge
     private static partial Task ConnectJs(string assemblyName);
 
     [JSImport("createRenderer", ModuleName)]
-    private static partial int CreateRendererJs(bool allowSoftware);
+    private static partial int CreateRendererJs();
 
     [JSImport("mount", ModuleName)]
     private static partial void MountJs(int renderer, string elementId);

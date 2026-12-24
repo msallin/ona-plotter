@@ -39,7 +39,7 @@ public class MarinePoiLayerTests
         var rig = new MarkRig();
         var categories = Enum.GetValues<MarinePoiCategory>();
         await rig.Pois.SetMarinePoisVisibleAsync(true);
-        await rig.Pois.SetMarinePoisAsync(categories.Select((c, i) => (object)Poi(rig, "n" + i, 60 + i * 100, 300, c)).ToArray());
+        await rig.Pois.SetMarinePoisAsync(categories.Select((c, i) => Poi(rig, "n" + i, 60 + i * 100, 300, c)).ToArray());
         rig.Bridge.Frame();
 
         var sprites = rig.Sprites(rig.Pois.Set.Batch);
@@ -86,7 +86,7 @@ public class MarinePoiLayerTests
         // MarinePoiController.ResetAsync re-pushes the visibility flag and
         // the array it last handed over.
         var rig = new MarkRig();
-        var pois = new object[300];
+        var pois = new MarinePoiPayload[300];
         for (int i = 0; i < pois.Length; i++)
             pois[i] = Poi(rig, "n" + i, 10 + i * 3, 50 + i % 11 * 60, (MarinePoiCategory)(i % 9), "POI " + i);
         await rig.Pois.SetMarinePoisVisibleAsync(true);
@@ -99,17 +99,15 @@ public class MarinePoiLayerTests
     }
 
     [Test]
-    public async Task Entries_That_Are_Not_Pois_Or_Have_No_Id_Or_Position_Are_Skipped()
+    public async Task Pois_Without_An_Id_A_Position_Or_A_Known_Category_Are_Skipped()
     {
         var rig = new MarkRig();
         var (lat, lon) = rig.At(300, 300);
 
         await rig.Pois.SetMarinePoisAsync([
-            new { id = "n1", category = "Fuel", lat, lon },
             new MarinePoiPayload("", MarinePoiCategory.Fuel, lat, lon, null, NoTags),
             new MarinePoiPayload("n2", MarinePoiCategory.Fuel, double.NaN, lon, null, NoTags),
             new MarinePoiPayload("n3", (MarinePoiCategory)42, lat, lon, null, NoTags),
-            null!,
             new MarinePoiPayload("n4", MarinePoiCategory.Fuel, lat, lon, null, NoTags),
         ]);
 
@@ -157,27 +155,6 @@ public class MarinePoiLayerTests
         hit = rig.Host.HitTest(new ScreenPoint(405, 300), PointerKind.Touch);
         await Assert.That(rig.Atons.TryResolveHit(hit, out _)).IsTrue();
         await Assert.That(rig.Pois.TryResolveHit(hit, out _)).IsFalse();
-    }
-
-    [Test]
-    public async Task The_Payload_Reaches_Leaflet_In_The_Shape_The_Anonymous_Projection_Had()
-    {
-        // The projection the controller made before the typed payload, under
-        // the default and the interop (web, camelCase) options alike.
-        var tags = new Dictionary<string, string> { ["contact:phone"] = "+49", ["Fee"] = "yes", ["opening_hours"] = "24/7" };
-        foreach (var category in Enum.GetValues<MarinePoiCategory>())
-        {
-            foreach (string? name in new[] { null, "Marina \"Ona\"" })
-            {
-                var typed = new MarinePoiPayload("w12", category, 54.5, -10.25, name, tags);
-                var anonymous = new { id = "w12", category = category.ToString(), lat = 54.5, lon = -10.25, name, tags };
-                foreach (var options in new[] { JsonSerializerOptions.Default, new JsonSerializerOptions(JsonSerializerDefaults.Web) })
-                {
-                    await Assert.That(JsonSerializer.Serialize<object>(typed, options))
-                        .IsEqualTo(JsonSerializer.Serialize<object>(anonymous, options));
-                }
-            }
-        }
     }
 
     [Test]

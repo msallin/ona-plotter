@@ -11,7 +11,7 @@
 @inject ILogger<RelativePlotFallback> Logger
 
 @*
-    Stands in for the chart while its engine has no GPU context: a plain
+    Stands in for the chart while its engine cannot draw: a plain
     2D canvas (relativePlot.js) draws the RelativePlotModel the page builds
     each tick, and a text legend names the scale, the fix and AIS state,
     every distress beacon and every active MOB.
@@ -28,7 +28,7 @@
     nothing is pushed.
 *@
 <div @ref="_root" class="relative-plot-fallback" hidden="@(!Visible)" data-ona-relative-plot="@(Visible ? "shown" : "hidden")"
-     role="region" aria-label="Relative plot while the chart restarts">
+     role="region" aria-label="Relative plot in place of the chart">
     <canvas @ref="_canvas" class="relative-plot-canvas" aria-hidden="true"></canvas>
     @{
         var secondary = SecondaryLines();
@@ -37,7 +37,7 @@
     <div @ref="_legend" class="relative-plot-legend@(DensityClass(plan.Density))">
         @* Announced once when the fallback shows; the lines below change
            every tick and stay silent (the alarm banner speaks for MOBs). *@
-        <div class="relative-plot-title" role="status" aria-live="polite">Chart restarting: relative plot</div>
+        <div class="relative-plot-title" role="status" aria-live="polite">@(ChartFailed ? "Chart unavailable" : "Chart restarting"): relative plot</div>
         @* Every MOB and beacon first, never folded away; the rest of the
            lines only as far as the budget allows. *@
         @foreach (var mob in Model.Mobs)
@@ -72,8 +72,11 @@
     /// is pushed to the canvas after the next render.</summary>
     [Parameter, EditorRequired] public RelativePlotModel Model { get; set; } = null!;
 
-    /// <summary>Shown while the chart engine has no GPU context.</summary>
+    /// <summary>Shown while the chart engine cannot draw.</summary>
     [Parameter] public bool Visible { get; set; }
+
+    /// <summary>The chart does not come back by itself.</summary>
+    [Parameter] public bool ChartFailed { get; set; }
 
     private enum AttachOutcome { Attached, Retry, Stop }
 

@@ -148,7 +148,7 @@ public static class ResourceExporter
     /// nobody planned.</summary>
     private static double[][]? WholeLine(SignalkRoute route) =>
         route.Feature?.Geometry is { Type: "LineString" } geometry
-        && geometry.Coordinates.ToLeafletLineString() is var line && RouteGeometry.IsWhole(route, line)
+        && geometry.Coordinates.ToLineString() is var line && RouteGeometry.IsWhole(route, line)
             ? line
             : null;
 

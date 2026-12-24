@@ -66,7 +66,7 @@ public sealed class RouteApi : IRouteApi
         if (changes.Coords is { } coords)
         {
             if (FlawOf(coords) is { } flaw) return Refused(flaw);
-            var storedPoints = (stored.Feature?.Geometry?.Coordinates ?? default).ToLeafletLineString();
+            var storedPoints = (stored.Feature?.Geometry?.Coordinates ?? default).ToLineString();
             if (!StoredPoints.Same(storedPoints, coords)
                 && !changes.KnownCoords.Any(known => StoredPoints.Same(storedPoints, known)))
                 return Changed("another client changed its waypoints");
@@ -117,7 +117,7 @@ public sealed class RouteApi : IRouteApi
             // Points and point entries of the same stored version the edit
             // goes over, so the envelope and the points never disagree.
             var storedCoords = stored.Feature?.Geometry?.Coordinates ?? default;
-            var storedPoints = storedCoords.ToLeafletLineString();
+            var storedPoints = storedCoords.ToLineString();
             // The stored points are the readable ones of the coordinates.
             var readable = storedCoords.ReadableLineStringIndices();
             var storedAt = StoredIndices(readable, storedPoints, coords);

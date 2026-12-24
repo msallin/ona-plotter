@@ -61,22 +61,24 @@
    it; UI tests wait on it to know the page has taken in a delta. *@
 <div class="map-container @(Settings.BigType ? "big-type" : "") @(ShapeEditing ? "editing" : "") @(ChartEngineLost ? "chart-engine-lost" : "") mode-@Settings.SailingMode"
      data-anchor-state="@PageAnchorState">
-    @* The viewport clips the map container, which is oversized and
-       rotated in course-up / head-up (mapRotation.js); Leaflet's
-       control corners live here so they stay upright. *@
+    @* The chart's viewport; what stands in for a chart that cannot draw
+       sits here too, over the map element and never inside it. *@
     <div class="map-viewport">
-        @* data-map-engine / data-map-ready: the readiness hooks the UI
-           tests wait on (MapReadyHook; UiTests README "DOM hooks"). *@
-        <div id="@MapElementId" data-map-engine="@_mapReady.Engine" data-map-ready="@_mapReady.Ready"></div>
-        @* Stands in for the chart while its GPU context is lost (engines
-           with one only); a sibling of #mapDiv, never inside it
-           (Map.EngineReset.razor.cs). *@
-        @if (_surfaces is { Kind: OnaPlotter.Services.Js.MapEngineKind.Gl })
+        @* data-map-ready: the readiness hook the UI tests wait on
+           (MapReadyHook; UiTests README "DOM hooks"). *@
+        <div id="@MapElementId" data-map-ready="@_mapReady.Ready"></div>
+        @* Stands in for the chart while it has no GPU context, or never
+           gets one (Map.EngineReset.razor.cs). *@
+        @if (_surfaces is not null)
         {
-            <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost" />
+            <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"
+                                                            ChartFailed="_mapReady.HasFailed" />
         }
-        @* The GL chart's popups and tooltips (MapPopupHost, contract §10.6);
-           Leaflet draws its own and never calls it. *@
+        @if (_mapReady.HasFailed)
+        {
+            <OnaPlotter.Components.Map.ChartUnavailable HasDrawn="_mapReady.HasDrawn" Closable="true" />
+        }
+        @* The chart's popups and tooltips (MapPopupHost, contract §10.6). *@
         <OnaPlotter.Components.Map.MapPopupHost @ref="_popups" Callbacks="this" />
     </div>
 
@@ -170,9 +172,8 @@
     }
 
     @* COLREGS quick-reference modal. Opened from the AIS popup's
-       "?" link via OnShowColregsHelp (delegated handler in
-       leafletInterop.js routes data-ona-colregs clicks to the
-       JSInvokable). Same dismissal contract as LegendOverlay. *@
+       "?" link via OnShowColregsHelp. Same dismissal contract as
+       LegendOverlay. *@
     @if (colregsHelpOpen)
     {
         <OnaPlotter.Components.Map.ColregsHelpOverlay OnDismiss="() => colregsHelpOpen = false" />
@@ -641,7 +642,7 @@
     // Measures the page's HUD for app.css (js/hudLayout.js).
     private OnaPlotter.Services.Js.HudLayout? _hudLayout;
     // Tracks whether the tab is currently visible to the helm. Updated
-    // by OnPageHidden / OnPageVisible JSInvokables, which may come before
+    // by OnPageHidden / OnPageVisible, which may come before
     // aisTimer exists.
     private bool _pageIsVisible = true;
     private DotNetObjectReference<Map>? dotNetRef;
@@ -756,7 +757,7 @@
     private OnaPlotter.Services.Map.MapResourceController? _resources;
 
     // Imperative-map-state + edit-mode wrappers. The page-lifecycle
-    // / UI-handler / [JSInvokable] callbacks on Map.razor consume
+    // / UI-handler / engine callbacks on Map.razor consume
     // them directly; no controller in between.
     private OnaPlotter.Services.Js.IMapControlsJs? _controlsJs;
     private OnaPlotter.Services.Js.IMapEditJs? _editJs;
@@ -775,8 +776,7 @@
 
     /// <summary>Whether the COLREGS quick-reference modal is open.
     /// Toggled from the AIS popup's "?" link via the
-    /// <see cref="OnShowColregsHelp"/> JSInvokable (delegated handler
-    /// in leafletInterop.js routes the data-ona-colregs click).
+    /// <see cref="OnShowColregsHelp"/>.
     /// Backdrop click + Close button both flip this back to false.</summary>
     private bool colregsHelpOpen;
 
@@ -786,7 +786,6 @@
     /// (which broke under the SK plugin mount + would have lost the
     /// helm's map context). Sync method; the modal flag is read on
     /// the next render.</summary>
-    [JSInvokable]
     public void OnShowColregsHelp()
     {
         colregsHelpOpen = true;
@@ -909,7 +908,7 @@
 
     private SignalkChart[] FilteredCharts => cachedFilteredCharts;
     private SignalkRoute[] FilteredRoutes => cachedFilteredRoutes;
-    /// <summary>Waypoints inside the current Leaflet viewport, narrowed
+    /// <summary>Waypoints inside the current viewport, narrowed
     /// further by the panel's text filter. The Layers-panel waypoints
     /// list reads this (not every waypoint) so the
     /// helm only sees waypoints they could currently navigate to,
@@ -1009,8 +1008,8 @@
     /// <summary>Center the map on a waypoint and dismiss the layers
     /// panel so the helm can see what they just picked. Mirrors
     /// <see cref="FocusNote"/>; no popup-open call because waypoint
-    /// markers don't carry a leafletInterop "openPopup" entry point
-    /// today and the centred view is the field-tested win on its
+    /// markers don't have an "open popup" call
+    /// and the centred view is the field-tested win on its
     /// own (helm can tap the marker if they want the popup).</summary>
     private async Task FocusWaypoint(SignalkWaypoint wp)
     {
@@ -1038,14 +1037,13 @@
     /// <summary>Layers-panel "Delete" button for notes. The
     /// confirmation prompt lives in <see cref="NotesSection"/>; this
     /// is the wrapper that re-uses the existing
-    /// <see cref="DeleteNote"/> JSInvokable's body so the delete +
+    /// <see cref="DeleteNote"/> body so the delete +
     /// toast flow stays in one place.</summary>
     private Task DeleteNoteFromLayers(SignalkNote n) => DeleteNote(n.Id);
 
     // The radar overlay's session state, the auto-toggle policy, and
-    // the JS interop all live in RadarOverlayManager. The page just
-    // forwards UI callbacks into it. The host's JS module reference
-    // is wired in OnAfterRenderAsync once leafletInterop.js loads.
+    // the calls on the chart's radar host all live in
+    // RadarOverlayManager. The page just forwards UI callbacks into it.
     private Task OnToggleRadarCallback((RadarInfo radar, bool enabled) t) =>
         RadarOverlay.OnUserToggleAsync(t.radar, t.enabled);
 
@@ -1348,13 +1346,12 @@
         // MainLayout chrome (the alarm banner) makes room for the bottom
         // edit panels (route, region, anchor) and the anchor alarm card.
         MapChrome.Set(ShapeEditing || AnchorPanelOpen, AnchorDragging);
-        // An edit ends with a render: a reinit or a reload it held runs now.
+        // An edit ends with a render: a reinit it held runs now.
         PollDeferredReinit();
-        PollHeldFallback();
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of JS interop calls
-        // (initMap, REST seeds, marker pushes, settings restores). If the
+        // (the chart, REST seeds, marker pushes, settings restores). If the
         // helm navigates AWAY mid-load, DisposeAsync runs concurrently
         // and disposes the map surfaces; any in-flight interop call that
         // resumes after that throws ObjectDisposedException, which
@@ -1371,17 +1368,14 @@
         var surfaces = await MapEngines.CreateAsync(Logger);
         // Navigated away while the engine was loading: DisposeAsync has
         // already run, so these surfaces must not reach the topbar, the
-        // radar host or the controllers. No teardown calls either (the
-        // engine module's map state is shared with the next Map page);
-        // only this page's handle is released.
+        // radar host or the controllers; what loaded is released.
         if (_disposing)
         {
-            await MapEngines.AbandonAsync(surfaces);
+            await surfaces.DisposeAsync();
             return;
         }
         _surfaces = surfaces;
-        surfaces.OnFallback = FallBackWhenPageAllows;
-        _mapReady.Attach(surfaces.Kind, surfaces.Health, () => _ = InvokeAsync(StateHasChanged));
+        _mapReady.Attach(surfaces.Health, () => _ = InvokeAsync(StateHasChanged));
         MapEngines.Publish(surfaces);
         dotNetRef = DotNetObjectReference.Create(this);
 
@@ -1518,23 +1512,16 @@
         var opening = OnaPlotter.Services.Map.OpeningView.For(Settings, Data.Latitude, Data.Longitude);
         _awaitsFirstFix = opening == OnaPlotter.Services.Map.OpeningView.World;
 
-        // Page-load bootstrap that mounts the map and hooks the JS side
-        // into the .NET dotNetRef; it's the call that makes every
-        // surface subsequently work.
-        // Resolve the slow-client flag in C# first so the JS side
-        // doesn't have to detect it: pass the boolean into the init so
-        // tile/renderer choices flow from the same source the rest of
-        // the C# perf gates use.
+        // InitAsync mounts the map: the call that makes every surface work.
+        // The slow-client flag first, so the engine's tile and frame
+        // choices come from the source the page's own perf gates use.
         await ClientCaps.InitializeAsync();
         // A quick tap to another page during the awaits above removes
-        // #mapDiv; the init would then throw "Map container not found".
+        // #mapDiv, which the init mounts into.
         if (_disposing) return;
         await surfaces.InitAsync(new OnaPlotter.Services.Js.MapInitRequest(
-            MapElementId, opening.Lat, opening.Lon, opening.Zoom, dotNetRef,
-            ClientCaps.IsSlowClient,
-            new OnaPlotter.Services.Js.MapInitOptions(
-                MaxZoom: ChartUpscale.MapMaxZoom,
-                SpeedPalette: SpeedColor.PaletteFor(Settings.NightMode)),
+            MapElementId, opening.Lat, opening.Lon, opening.Zoom,
+            ClientCaps.IsSlowClient, ChartUpscale.MapMaxZoom,
             Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
         // Left during the init: DisposeAsync ran and must not find the
         // engine's health handlers attached after it.
@@ -1756,7 +1743,7 @@
         // RTT (or one reconnect cycle for offline-edits), so a REST
         // poll would be redundant.
 
-        await _controlsJs.EnableKeyboardShortcutsAsync(dotNetRef, MapKeyboardShortcuts.Keys);
+        await _controlsJs.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys);
 
         // Welcome card takes precedence over the touch coachmark on
         // first-ever visit since it covers long-press explicitly.
@@ -1895,7 +1882,7 @@
 
         // Night-mode: if the user toggled it from Settings (not from
         // the Map page's own button) we hold a stale local `nightMode`
-        // field and, crucially, the Leaflet tile filter never gets
+        // field and, crucially, the chart's night tint never gets
         // applied. Resync both when Settings differs from our copy.
         if (Settings.NightMode != nightMode)
         {
@@ -1936,7 +1923,6 @@
             OnaPlotter.Utilities.ChartFilter.DefaultPercent);
     }
 
-    [JSInvokable]
     public async Task OnKeyShortcut(string key)
     {
         if (!MapKeyboardShortcuts.TryParse(key, out var action)) return;
@@ -2014,7 +2000,6 @@
     Task IMapShortcutHandler.ZoomInAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: true) ?? Task.CompletedTask;
     Task IMapShortcutHandler.ZoomOutAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: false) ?? Task.CompletedTask;
 
-    [JSInvokable]
     public void OnMapBoundsChanged(double west, double south, double east, double north,
         double centerLat, double centerLon, double zoom)
     {
@@ -2033,8 +2018,8 @@
         {
             // Fire-and-forget: a failed localStorage write is the same as
             // "storage disabled", which the settings layer already
-            // tolerates silently. Rounded, as Leaflet's zoom is fractional
-            // while pinching and only the settled one matters.
+            // tolerates silently. Rounded: the view reopens on a
+            // whole zoom.
             int zoomInt = (int)Math.Round(zoom);
             _ = Settings.SetMapViewAsync(centerLat, centerLon, zoomInt);
         }
@@ -2098,8 +2083,8 @@
         return drawn;
     }
 
-    /// <summary>Parse a route's GeoJSON Coordinates into Leaflet-ordered
-    /// [lat, lon] pairs. Used by CacheRoutePoints and EditRoute. A
+    /// <summary>Parse a route's GeoJSON Coordinates into [lat, lon]
+    /// pairs. Used by CacheRoutePoints and EditRoute. A
     /// position the helm can't use (null or string member, fewer than
     /// two numbers, past a pole) is skipped rather than
     /// thrown on: the server's schema rejects those on write, but
@@ -2111,7 +2096,7 @@
     ///   -> [[60.15, 24.95], [60.16, 24.97]]
     /// </code></summary>
     internal static double[][] ParseRouteCoords(SignalkRoute route) =>
-        route.Feature?.Geometry?.Coordinates.ToLeafletLineString() ?? [];
+        route.Feature?.Geometry?.Coordinates.ToLineString() ?? [];
 
     /// <summary>MapHud repaints itself from <see cref="HandleDataChanged"/>
     /// (see <see cref="OnaPlotter.Components.Map.MapHud.RefreshAsync"/>);
@@ -2522,7 +2507,6 @@
     /// future mouse-drag) breaks follow-mode. Syncs the Blazor state +
     /// persists the new value; no round-trip back to JS because JS is
     /// already the authoritative side of this flip.</summary>
-    [JSInvokable]
     public async Task SetFollowFromJs(bool value)
     {
         if (follow == value) return;
@@ -2633,12 +2617,10 @@
         if (_serverTrack is not null) await _serverTrack.SetWithinBoundsAsync(enabled);
     }
 
-    // Also ends the wait for a raise, and the reload it holds, when no message
-    // comes.
+    // Also ends the wait for a raise when no message comes.
     private void HandleAisTick()
     {
         _ = _anchor.FollowMessageAsync();
-        PollHeldFallback();
         _ = PushAisTargets();
     }
 
@@ -2728,7 +2710,6 @@
 
     // --- Context Menu & Waypoints ---
 
-    [JSInvokable]
     public async Task OnMapContextMenu(double lat, double lon, double px, double py, double mapHeight,
         double metersPerPixel)
     {
@@ -2753,7 +2734,6 @@
     /// <summary>Called from the AIS popup's Buddy link. Adds or removes the
     /// target via the plugin's REST API, then refreshes the buddy list and
     /// retags the tracked AIS vessels.</summary>
-    [JSInvokable]
     public async Task OnToggleBuddy(string context, string? mmsi, string? name, bool currentlyBuddy)
     {
         // Plugin's API takes URNs like "urn:mrn:imo:mmsi:NNN", not the
@@ -2802,7 +2782,6 @@
     /// which already covers the common "this boat is a false positive,
     /// mute it for 10 min" workflow once the first alarm fires.
     /// </summary>
-    [JSInvokable]
     public async Task OnSnoozeVessel(string context, string? name)
     {
         // AlarmManager snooze is per-target-key; AIS contexts are the
@@ -2825,7 +2804,6 @@
 
     /// <summary>Called from the AIS popup's "Unsnooze" link on a snoozed
     /// boat: its alarms may sound again from the next evaluation.</summary>
-    [JSInvokable]
     public async Task OnUnsnoozeVessel(string context, string? name)
     {
         if (!Alarms.IsSnoozed(context)) return;
@@ -2857,7 +2835,6 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    [JSInvokable]
     public void OnDismissContextMenu()
     {
         if (contextMenuVisible)
@@ -3539,7 +3516,6 @@
         _routeEdit = null;
         _routeEditHold?.Dispose();
         DetachEngineReset();
-        _fallbackHold?.Dispose();
         MapChrome.Set(false, false);
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();

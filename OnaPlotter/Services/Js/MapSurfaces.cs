@@ -4,39 +4,35 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// What <c>initMap</c> needs: the container, the starting view, the
-/// page's callback reference and the C#-owned constants.
+/// What the chart engine needs to start: the container, the starting view,
+/// how far it zooms in and what it calls on the page.
 /// </summary>
-/// <param name="DotNetRef">The page's <c>DotNetObjectReference</c>; typed
-/// <c>object</c> so this namespace does not depend on the page type.</param>
-/// <param name="Callbacks">The page's callbacks for an engine that runs in
-/// .NET (the GL chart's view, popups and resource actions). Leaflet calls
-/// <paramref name="DotNetRef"/> instead.</param>
+/// <param name="MaxZoom">Viewport cap (<c>ChartUpscale.MapMaxZoom</c>).</param>
+/// <param name="Callbacks">What the chart reports to the page: its view,
+/// popups and resource actions.</param>
 /// <param name="Edits">The edit the helm has in progress, which owns the
-/// presses: the GL context menu stays shut while it is active.</param>
-/// <param name="Popups">The page's popup host for an engine that draws its
-/// features itself (the GL chart's popups and tooltips). Leaflet draws its
-/// own.</param>
+/// presses: the chart's context menu stays shut while it is active.</param>
+/// <param name="Popups">The page's host for the chart's popups and
+/// tooltips.</param>
 public sealed record MapInitRequest(
     string ElementId,
     double Lat,
     double Lon,
     int Zoom,
-    object DotNetRef,
     bool IsSlowClient,
-    MapInitOptions Options,
+    int MaxZoom,
     IMapPageCallbacks Callbacks,
     IEditSessionState Edits,
     IMapPopupHost Popups);
 
 /// <summary>
-/// One chart engine's implementation of the map surfaces, as
-/// <see cref="MapSurfaces"/> exposes them, plus its lifecycle. Created by
+/// The chart engine's implementation of the map surfaces, as
+/// <see cref="MapSurfaces"/> exposes them, plus its lifecycle: the seam
+/// between the page and the engine. Created by
 /// <see cref="MapEngineFactory"/>; one per Map page mount.
 /// </summary>
 public interface IMapEngineSession
 {
-    MapEngineKind Kind { get; }
     IMapControlsJs Controls { get; }
     IMapAisJs Ais { get; }
     IMapOverlaysJs Overlays { get; }
@@ -49,7 +45,8 @@ public interface IMapEngineSession
     IMapTestApi TestApi { get; }
 
     /// <summary>Mount the map. Raises <see cref="IMapEngineHealth.FirstFrame"/>
-    /// once the engine has drawn.</summary>
+    /// once the engine has drawn, <see cref="IMapEngineHealth.Failed"/> when
+    /// it cannot start; it does not throw for that.</summary>
     Task InitAsync(MapInitRequest request);
 
     /// <summary>Make this engine's radar host the one
@@ -60,8 +57,7 @@ public interface IMapEngineSession
     /// (the reset for a tile stall): the engine drops its context and
     /// restores it, raising <see cref="IMapEngineHealth.ContextLost"/> and
     /// <see cref="IMapEngineHealth.ContextRestored"/> as for a real loss.
-    /// False, with nothing done, for an engine that cannot (Leaflet) or
-    /// isn't running.</summary>
+    /// False, with nothing done, for an engine that isn't running.</summary>
     bool Reinit();
 
     /// <summary>Turn every surface into a silent no-op.</summary>
@@ -72,17 +68,12 @@ public interface IMapEngineSession
     /// <see cref="MarkDisposed"/>, so it does not go through the
     /// surfaces. Never throws for a page that is going away.</summary>
     ValueTask TeardownAsync();
-
-    /// <summary>Release this session's handle on the engine without
-    /// touching the engine's state: for a session that never initialised
-    /// while another page may already own the engine.</summary>
-    ValueTask ReleaseAsync();
 }
 
 /// <summary>
 /// The live map of one Map page mount: one implementation of every
-/// <c>IMap*Js</c> surface for the chosen engine, its health signals and
-/// test hooks, the control-state record, and the teardown.
+/// <c>IMap*Js</c> surface, the engine's health signals and test hooks, the control-state
+/// record, and the teardown.
 /// <para>Teardown runs in two steps, matching the page's dispose order:
 /// <see cref="MarkDisposed"/> first (in-flight calls parked between
 /// awaits become no-ops while the page stops its timers), then
@@ -104,14 +95,11 @@ public sealed class MapSurfaces : IAsyncDisposable
         _session = session ?? throw new ArgumentNullException(nameof(session));
         ArgumentNullException.ThrowIfNull(controlState);
         ControlState = controlState;
-        // One state recorder for every engine: the replay after a reset
-        // reads the same record whichever engine drew.
         _controls = new StateRecordingControls(session.Controls, controlState);
         _ais = new StateRecordingAis(session.Ais, controlState);
         _onRetired = onRetired;
     }
 
-    public MapEngineKind Kind => _session.Kind;
     public IMapControlsJs Controls => _controls;
     public IMapAisJs Ais => _ais;
     public IMapOverlaysJs Overlays => _session.Overlays;
@@ -125,23 +113,9 @@ public sealed class MapSurfaces : IAsyncDisposable
 
     /// <summary>The state recorded by <see cref="Controls"/> and
     /// <see cref="Ais"/> (<see cref="StateRecordingControls"/>,
-    /// <see cref="StateRecordingAis"/>, around every engine); replayed
+    /// <see cref="StateRecordingAis"/>, around the engine's own); replayed
     /// after an engine reset.</summary>
     public MapControlState ControlState { get; }
-
-    /// <summary>The boot-guard bookkeeping started by
-    /// <see cref="IMapEngineHealth.Settled"/>; completed before
-    /// it.</summary>
-    public Task BootRecorded { get; internal set; } = Task.CompletedTask;
-
-    /// <summary>How the boot that created these surfaces was counted;
-    /// null for surfaces not built by <see cref="MapEngineFactory"/>.</summary>
-    internal MapEngineBootDecision? BootDecision { get; set; }
-
-    /// <summary>Takes the reload into Leaflet after the engine failed, to
-    /// call when nothing of the page's is lost by it; null has it reload at
-    /// once.</summary>
-    public Action<Action>? OnFallback { get; set; }
 
     public bool IsDisposed => _markedDisposed;
 
@@ -170,16 +144,6 @@ public sealed class MapSurfaces : IAsyncDisposable
         if (_tornDown) return;
         _tornDown = true;
         await _session.TeardownAsync();
-    }
-
-    /// <summary>Gate the surfaces and release the engine handle without
-    /// the teardown calls; see <see cref="IMapEngineSession.ReleaseAsync"/>.</summary>
-    internal async ValueTask ReleaseAsync()
-    {
-        MarkDisposed();
-        if (_tornDown) return;
-        _tornDown = true;
-        await _session.ReleaseAsync();
     }
 }
 

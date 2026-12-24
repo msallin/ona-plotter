@@ -5,23 +5,16 @@ namespace OnaPlotter.Services.Js;
 /// <summary>
 /// The page half of the Playwright readiness hooks
 /// (<c>OnaPlotter.UiTests/README.md</c>, "DOM hooks"): what the Map and
-/// History pages render on their map element, the same on every engine.
-/// <list type="bullet">
-///   <item><description><c>data-map-engine</c> (<see cref="Engine"/>): the
-///     engine that booted, spelt as <c>?mapEngine=</c> spells it; absent
-///     until the page has its map (<see cref="Attach"/>).</description></item>
-///   <item><description><c>data-map-ready</c> (<see cref="Ready"/>):
-///     <c>"0"</c> from the page's first render, <c>"1"</c> once both the
-///     engine drew its first frame (<see cref="IMapEngineHealth.FirstFrame"/>)
-///     and the page finished its bootstrap (<see cref="MarkPageReady"/>:
-///     the state it restores is on the map and its first-run overlays are
-///     decided), in either order. The page renders it from its first
-///     render on, so a test can tell a page with a map from one
-///     without.</description></item>
-/// </list>
-/// The values are constants, so a page re-render that keeps them costs
-/// Blazor's attribute diff and nothing else; the one event subscription is
-/// the hook's whole run-time cost.
+/// History pages render as <c>data-map-ready</c> on their map element
+/// (<see cref="Ready"/>): <c>"0"</c> from the page's first render,
+/// <c>"1"</c> once both the engine drew its first frame
+/// (<see cref="IMapEngineHealth.FirstFrame"/>) and the page finished its
+/// bootstrap (<see cref="MarkPageReady"/>: the state it restores is on the
+/// map and its first-run overlays are decided), in either order. The page
+/// renders it from its first render on, so a test can tell a page with a map
+/// from one without.
+/// <para>The page also learns here that the engine failed
+/// (<see cref="HasFailed"/>), and re-renders to say so.</para>
 /// </summary>
 public sealed class MapReadyHook : IDisposable
 {
@@ -35,26 +28,29 @@ public sealed class MapReadyHook : IDisposable
     private Action? _changed;
     private bool _pageReady;
 
-    /// <summary><c>data-map-engine</c>; null (no attribute) until
-    /// <see cref="Attach"/>.</summary>
-    public string? Engine { get; private set; }
-
     /// <summary><c>data-map-ready</c>.</summary>
-    public string Ready => _pageReady && _health?.HasDrawnFirstFrame == true ? ReadyValue : NotReadyValue;
+    public string Ready => _pageReady && HasDrawn ? ReadyValue : NotReadyValue;
+
+    /// <summary>The page's map draws nothing, for good
+    /// (<see cref="IMapEngineHealth.Failed"/>).</summary>
+    public bool HasFailed => _health?.HasFailed == true;
+
+    /// <summary>The page's map drew before (<see cref="IMapEngineHealth.FirstFrame"/>).</summary>
+    public bool HasDrawn => _health?.HasDrawnFirstFrame == true;
 
     /// <summary>Follow the page's map: <paramref name="changed"/> runs now,
-    /// for the page to render the engine, and again on the map's first
-    /// frame. A map that already drew counts as drawn at once. Attaching
-    /// again drops the previous map (the page's bootstrap mark stays).</summary>
-    public void Attach(MapEngineKind kind, IMapEngineHealth health, Action changed)
+    /// on the map's first frame and when it fails. A map that already drew
+    /// counts as drawn at once. Attaching again drops the previous map (the
+    /// page's bootstrap mark stays).</summary>
+    public void Attach(IMapEngineHealth health, Action changed)
     {
         ArgumentNullException.ThrowIfNull(health);
         ArgumentNullException.ThrowIfNull(changed);
         Detach();
-        Engine = MapEngine.ToStored(kind);
         _health = health;
         _changed = changed;
-        health.FirstFrame += OnFirstFrame;
+        health.FirstFrame += OnChanged;
+        health.Failed += OnChanged;
         changed();
     }
 
@@ -76,11 +72,14 @@ public sealed class MapReadyHook : IDisposable
 
     private void Detach()
     {
-        if (_health is not null) _health.FirstFrame -= OnFirstFrame;
+        if (_health is not null)
+        {
+            _health.FirstFrame -= OnChanged;
+            _health.Failed -= OnChanged;
+        }
         _health = null;
         _changed = null;
-        Engine = null;
     }
 
-    private void OnFirstFrame() => _changed?.Invoke();
+    private void OnChanged() => _changed?.Invoke();
 }

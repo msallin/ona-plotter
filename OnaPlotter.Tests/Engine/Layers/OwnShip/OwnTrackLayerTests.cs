@@ -80,12 +80,12 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        var coords = Enumerable.Range(0, TrackRuns.LeafletMaxSegments + 1).Select(i => new[] { Lat + i * 1e-5, Lon }).ToArray();
+        var coords = Enumerable.Range(0, TrackRuns.SegmentCap + 1).Select(i => new[] { Lat + i * 1e-5, Lon }).ToArray();
         await rig.Session.Overlays.SetColoredTrackAsync([Run(2, coords)]);
         rig.Run();
-        await Assert.That(Segments(rig, track.TrailBatch)).IsEqualTo(TrackRuns.LeafletMaxSegments);
+        await Assert.That(Segments(rig, track.TrailBatch)).IsEqualTo(TrackRuns.SegmentCap);
 
-        double lat = Lat + TrackRuns.LeafletMaxSegments * 1e-5;
+        double lat = Lat + TrackRuns.SegmentCap * 1e-5;
         for (int i = 1; i <= 3; i++)
         {
             rig.Bridge.ClearLog();
@@ -93,7 +93,7 @@ public class OwnTrackLayerTests
             rig.Run();
             var chunks = rig.Bridge.Batches.Where(b => b.Value.Group == track.TrailBatch.Handle.Value).Select(b => "upload " + b.Key).ToHashSet();
             await Assert.That(rig.Bridge.Log.Count(chunks.Contains)).IsGreaterThan(0).And.IsLessThanOrEqualTo(2);
-            await Assert.That(Segments(rig, track.TrailBatch)).IsEqualTo(TrackRuns.LeafletMaxSegments);
+            await Assert.That(Segments(rig, track.TrailBatch)).IsEqualTo(TrackRuns.SegmentCap);
         }
     }
 

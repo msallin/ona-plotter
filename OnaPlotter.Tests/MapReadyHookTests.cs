@@ -5,35 +5,33 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pins <see cref="MapReadyHook"/>, the values the Map and History pages
-/// render as <c>data-map-engine</c> / <c>data-map-ready</c> for the UI
-/// tests: "0" until both the engine's first frame and the page's
-/// bootstrap, "1" after, and the engine spelt as <c>?mapEngine=</c>
-/// spells it.
+/// render as <c>data-map-ready</c> for the UI tests ("0" until both the
+/// engine's first frame and the page's bootstrap, "1" after), and the
+/// failure they tell the helm about.
 /// </summary>
 public class MapReadyHookTests
 {
     [Test]
-    public async Task Before_The_Map_Exists_It_Reads_Not_Ready_With_No_Engine()
+    public async Task Before_The_Map_Exists_It_Reads_Not_Ready()
     {
         using var hook = new MapReadyHook();
 
         await Assert.That(hook.Ready).IsEqualTo("0");
-        await Assert.That(hook.Engine).IsNull();
     }
 
     [Test]
-    [Arguments(MapEngineKind.Leaflet, "leaflet")]
-    [Arguments(MapEngineKind.Gl, "gl")]
-    public async Task Attach_Names_The_Engine_And_Asks_For_A_Render(MapEngineKind kind, string engine)
+    public async Task A_Failure_Asks_For_A_Render_And_Says_Whether_The_Map_Drew_Before()
     {
         using var hook = new MapReadyHook();
-        int renders = 0;
+        var health = new MapEngineHealth();
+        var seen = new List<(bool Failed, bool Drawn)>();
+        hook.Attach(health, () => seen.Add((hook.HasFailed, hook.HasDrawn)));
 
-        hook.Attach(kind, new MapEngineHealth(), () => renders++);
+        health.RaiseFirstFrame();
+        health.RaiseFailed();
 
-        await Assert.That(hook.Engine).IsEqualTo(engine);
-        await Assert.That(hook.Ready).IsEqualTo(MapReadyHook.NotReadyValue);
-        await Assert.That(renders).IsEqualTo(1);
+        await Assert.That(seen).IsEquivalentTo([(false, false), (false, true), (true, true)],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -44,7 +42,7 @@ public class MapReadyHookTests
         using var hook = new MapReadyHook();
         var health = new MapEngineHealth();
         int renders = 0;
-        hook.Attach(MapEngineKind.Gl, health, () => renders++);
+        hook.Attach(health, () => renders++);
 
         if (frameFirst) health.RaiseFirstFrame(); else hook.MarkPageReady();
         await Assert.That(hook.Ready).IsEqualTo("0");
@@ -64,7 +62,7 @@ public class MapReadyHookTests
         var health = new MapEngineHealth();
         health.RaiseFirstFrame();
 
-        hook.Attach(MapEngineKind.Leaflet, health, () => { });
+        hook.Attach(health, () => { });
         hook.MarkPageReady();
 
         await Assert.That(hook.Ready).IsEqualTo("1");
@@ -76,7 +74,7 @@ public class MapReadyHookTests
         var hook = new MapReadyHook();
         var health = new MapEngineHealth();
         int renders = 0;
-        hook.Attach(MapEngineKind.Gl, health, () => renders++);
+        hook.Attach(health, () => renders++);
         hook.MarkPageReady();
 
         hook.Dispose();
@@ -86,7 +84,6 @@ public class MapReadyHookTests
 
         await Assert.That(renders).IsEqualTo(2);
         await Assert.That(hook.Ready).IsEqualTo("0");
-        await Assert.That(hook.Engine).IsNull();
     }
 
     [Test]
@@ -97,15 +94,14 @@ public class MapReadyHookTests
         var second = new MapEngineHealth();
         int firstRenders = 0;
         int secondRenders = 0;
-        hook.Attach(MapEngineKind.Gl, first, () => firstRenders++);
+        hook.Attach(first, () => firstRenders++);
         hook.MarkPageReady();
 
-        hook.Attach(MapEngineKind.Leaflet, second, () => secondRenders++);
+        hook.Attach(second, () => secondRenders++);
         first.RaiseFirstFrame();
 
         await Assert.That(firstRenders).IsEqualTo(2);
         await Assert.That(hook.Ready).IsEqualTo("0");
-        await Assert.That(hook.Engine).IsEqualTo("leaflet");
         second.RaiseFirstFrame();
         await Assert.That(secondRenders).IsEqualTo(2);
         await Assert.That(hook.Ready).IsEqualTo("1");

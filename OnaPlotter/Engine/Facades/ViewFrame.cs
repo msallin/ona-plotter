@@ -13,8 +13,8 @@ public readonly record struct ViewFrame(bool HasFix, double Lat, double Lon, UpA
 {
     /// <summary>
     /// The view's part of <paramref name="frame"/>. The up-angles are the
-    /// frame's <see cref="FramePayload.Rotation"/>, the ones the Leaflet
-    /// chart turns by (<see cref="ChartRotation"/>): head-up the true
+    /// frame's <see cref="FramePayload.Rotation"/>, what the chart
+    /// turns by (<see cref="ChartRotation"/>): head-up the true
     /// heading, course-up the own COG vector's true angle (null while the
     /// fix is stale), each null when it does not resolve to true, and the
     /// chart then shows north up. They come with or without a fix: head-up
@@ -43,9 +43,9 @@ public sealed class ViewFrameTap(ViewLayer view, IOwnShipLayer inner, Func<Frame
     /// <summary>The own-ship layer behind the tap.</summary>
     public IOwnShipLayer Inner => inner;
 
-    public Task ApplyFrameAsync(object frame)
+    public Task ApplyFrameAsync(FramePayload frame)
     {
-        if (frame is FramePayload payload) view.ApplyFrame(_read(payload));
+        view.ApplyFrame(_read(frame));
         return inner.ApplyFrameAsync(frame);
     }
 

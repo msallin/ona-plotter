@@ -290,26 +290,4 @@ internal sealed class FakeSettings : IAppSettings
     }
     public Task SetStoredUsernameAsync(string v) { StoredUsername = v ?? ""; return Task.CompletedTask; }
     public Task SetStoredPasswordAsync(string v) { StoredPassword = v ?? ""; return Task.CompletedTask; }
-
-    // The map-engine pair stores what it is given (the boot guard reads
-    // its own writes back) and counts the writes, so a test can pin
-    // that a plain Leaflet boot writes nothing.
-    public OnaPlotter.Services.Js.MapEngineKind MapEngine { get; set; }
-    public int MapEngineBootAttempts { get; set; }
-    public int MapEngineWrites { get; private set; }
-    public Task SetMapEngineAsync(OnaPlotter.Services.Js.MapEngineKind v)
-    { MapEngine = v; MapEngineWrites++; return Task.CompletedTask; }
-    public Task SetMapEngineQuietAsync(OnaPlotter.Services.Js.MapEngineKind v) => SetMapEngineAsync(v);
-    /// <summary>The storage is full: the boot counter is not stored.</summary>
-    public bool StorageFull { get; set; }
-    public Task<bool> SetMapEngineBootAttemptsAsync(int v)
-    {
-        if (StorageFull) return Task.FromResult(false);
-        MapEngineBootAttempts = Math.Max(0, v);
-        MapEngineWrites++;
-        return BootAttemptsAnswer;
-    }
-    /// <summary>What a write of the boot counter resolves to; one that is
-    /// pending keeps the writer waiting.</summary>
-    public Task<bool> BootAttemptsAnswer { get; set; } = Task.FromResult(true);
 }

@@ -69,8 +69,6 @@ builder.Services.AddSingleton<IMarinePoiSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
 builder.Services.AddSingleton<IServerSettings>(
     sp => sp.GetRequiredService<IAppSettings>());
-builder.Services.AddSingleton<IMapEngineSettings>(
-    sp => sp.GetRequiredService<IAppSettings>());
 // In-progress route-edit snapshots survive a page reload via
 // localStorage. The store is consulted on app start so a save that
 // failed mid-edit (no network, not logged in, accidental refresh)
@@ -198,10 +196,8 @@ builder.Services.AddSingleton<IRadarApi, RadarApi>();
 // Radar status / range from the stream (radars.*.controls.*), written by
 // SignalkClient's dispatcher and read by RadarOverlayManager.
 builder.Services.AddSingleton<RadarStateStore>();
-// The manager drives one switchable host for the app's life; the map
-// engine factory attaches the running engine's host to it (Leaflet: the
-// JS host, given its module once the page has imported it).
-builder.Services.AddSingleton<JsRadarOverlayHost>();
+// The manager drives one switchable host for the app's life; each Map
+// page's engine attaches its own host to it.
 builder.Services.AddSingleton<SwitchableRadarOverlayHost>();
 builder.Services.AddSingleton<IRadarOverlayHost>(
     sp => sp.GetRequiredService<SwitchableRadarOverlayHost>());

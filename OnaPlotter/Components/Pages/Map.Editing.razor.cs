@@ -19,8 +19,6 @@ namespace OnaPlotter.Components.Pages;
 ///   <item><see cref="ConfirmLeavingEditAsync"/>: neither by leaving the page
 ///     (the <c>NavigationLock</c> in the page's markup, which has the browser
 ///     ask before it closes or reloads the tab).</item>
-///   <item>Nor by the reload that replaces a failed chart engine: it waits
-///     (<c>HasInputOpen</c>, <c>Map.EngineReset.razor.cs</c>).</item>
 ///   <item><see cref="RouteSaves"/> / <see cref="RegionSaves"/>: the
 ///     guards on the Save buttons. Without them a double-tap posts two
 ///     identical routes and activates both.</item>
