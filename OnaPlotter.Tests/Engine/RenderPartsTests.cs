@@ -18,14 +18,7 @@ namespace OnaPlotter.Tests.Engine;
 public class RenderPartsTests
 {
     private static string ReadJs(string name) =>
-        File.ReadAllText(Path.Combine(RepoRoot(), "OnaPlotter", "wwwroot", "js", "gl", name));
-
-    internal static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "OnaPlotter.slnx"))) dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("repo root not found");
-    }
+        RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", name);
 
     // --- Colour --------------------------------------------------------------------------
 

@@ -24,15 +24,11 @@ namespace OnaPlotter.Tests.Engine;
 /// </summary>
 public class GlInteropParityTests
 {
-    private static string Root => RenderPartsTests.RepoRoot();
-
-    private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([Root, .. parts]));
-
     [Test]
     public async Task Every_JSImport_Is_A_Renderer_Export_And_Back()
     {
-        var bridge = Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
-        var interop = Read("OnaPlotter", "wwwroot", "js", "gl", "glInterop.js");
+        var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var interop = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glInterop.js");
 
         var imports = Regex.Matches(bridge, @"\[JSImport\(""(\w+)"", ModuleName\)\]").Select(m => m.Groups[1].Value).ToHashSet();
         var exports = Regex.Matches(interop, @"export (?:async )?function (\w+)").Select(m => m.Groups[1].Value).ToHashSet();
@@ -45,8 +41,8 @@ public class GlInteropParityTests
     [Test]
     public async Task Every_JSExport_Is_Called_By_The_Renderer_And_Back()
     {
-        var bridge = Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
-        var js = string.Join("\n", Directory.GetFiles(Path.Combine(Root, "OnaPlotter", "wwwroot", "js", "gl"), "*.js").Select(File.ReadAllText));
+        var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var js = string.Join("\n", Directory.GetFiles(RepoFiles.PathOf("OnaPlotter", "wwwroot", "js", "gl"), "*.js").Select(File.ReadAllText));
 
         var exported = Regex.Matches(bridge, @"\[JSExport\]\s+public static \w+ (\w+)\(").Select(m => m.Groups[1].Value).ToHashSet();
         var called = Regex.Matches(js, @"\bnet\.(\w+)\(").Select(m => m.Groups[1].Value).ToHashSet();
@@ -85,8 +81,8 @@ public class GlInteropParityTests
     [Test]
     public async Task Every_JSImport_Takes_As_Many_Arguments_As_Its_Export()
     {
-        var bridge = Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
-        var interop = Read("OnaPlotter", "wwwroot", "js", "gl", "glInterop.js");
+        var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var interop = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glInterop.js");
 
         var imports = Regex.Matches(bridge, @"\[JSImport\(""(\w+)"", ModuleName\)\]\s+private static partial [\w<>?]+ \w+\((.*?)\);", RegexOptions.Singleline)
             .ToDictionary(m => m.Groups[1].Value, m => Arity(m.Groups[2].Value));
@@ -101,8 +97,8 @@ public class GlInteropParityTests
     [Test]
     public async Task Every_Renderer_Call_Of_A_JSExport_Passes_Its_Arguments()
     {
-        var bridge = Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
-        var dir = Path.Combine(Root, "OnaPlotter", "wwwroot", "js", "gl");
+        var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var dir = RepoFiles.PathOf("OnaPlotter", "wwwroot", "js", "gl");
 
         var exported = Regex.Matches(bridge, @"\[JSExport\]\s+public static \w+ (\w+)\(([^)]*)\)")
             .ToDictionary(m => m.Groups[1].Value, m => Arity(m.Groups[2].Value));
@@ -123,8 +119,8 @@ public class GlInteropParityTests
     [Test]
     public async Task The_Renderer_Finds_GlExports_Where_The_Assembly_Puts_It()
     {
-        var bridge = Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
-        var interop = Read("OnaPlotter", "wwwroot", "js", "gl", "glInterop.js");
+        var bridge = RepoFiles.Read("OnaPlotter", "Engine", "Interop", "GlBridge.cs");
+        var interop = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glInterop.js");
 
         string ns = Regex.Match(bridge, @"^namespace ([\w.]+);", RegexOptions.Multiline).Groups[1].Value;
         string cls = Regex.Match(bridge, @"public static partial class (\w+)\s*\{\s*internal static IGlRendererEvents").Groups[1].Value;
@@ -143,7 +139,7 @@ public class GlInteropParityTests
     [Test]
     public async Task The_Texture_Formats_Are_The_Same_Numbers_In_Both()
     {
-        var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glTextures.js");
+        var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glTextures.js");
 
         await Assert.That(JsConst(js, "FORMAT_RGBA8")).IsEqualTo((int)TextureFormat.Rgba8);
         await Assert.That(JsConst(js, "FORMAT_R8")).IsEqualTo((int)TextureFormat.R8);
@@ -154,7 +150,7 @@ public class GlInteropParityTests
     [Test]
     public async Task The_Fetch_Timeout_Is_The_Same_In_Both()
     {
-        var ms = Regex.Match(Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js"), @"export const FETCH_TIMEOUT_MS = ([\d_]+);").Groups[1].Value;
+        var ms = Regex.Match(RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js"), @"export const FETCH_TIMEOUT_MS = ([\d_]+);").Groups[1].Value;
 
         await Assert.That(ms.Replace("_", "")).IsEqualTo(MapFrame.FetchTimeoutMs.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
@@ -162,7 +158,7 @@ public class GlInteropParityTests
     [Test]
     public async Task The_Fetches_Per_Origin_Are_The_Same_In_Both()
     {
-        var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js");
+        var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js");
 
         await Assert.That(JsConst(js, "MAX_FETCHES")).IsEqualTo(MapFrame.FetchesPerOrigin);
     }
@@ -170,7 +166,7 @@ public class GlInteropParityTests
     [Test]
     public async Task The_Slots_And_The_Colour_Matrix_Layout_Are_The_Same_In_Both()
     {
-        var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glColorMatrix.js");
+        var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glColorMatrix.js");
         var slots = Enum.GetValues<SceneSlot>();
 
         await Assert.That(JsConst(js, "SLOT_COUNT")).IsEqualTo(slots.Length);
@@ -187,7 +183,7 @@ public class GlInteropParityTests
     {
         // Contract §4.5: 0 sprite atlas, 1 tile pages, 2 label atlas, 3 up
         // created textures.
-        var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glPrograms.js");
+        var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glPrograms.js");
         int[] units = [JsConst(js, "UNIT_ATLAS"), JsConst(js, "UNIT_TILES"), JsConst(js, "UNIT_GLYPHS"), JsConst(js, "UNIT_TEXTURES")];
 
         await Assert.That(units).IsEquivalentTo([0, 1, 2, 3], TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -228,7 +224,7 @@ public class GlInteropParityTests
         yield return (0.123456789012, 0.87654321, 22, 359.99, 800, 600, 0.12345678, 0.8765432);
     }
 
-    private static string FixturePath => Path.Combine(Root, "OnaPlotter", "wwwroot", "js", "__tests__", "fixtures", "cameraParity.json");
+    private static string FixturePath => RepoFiles.PathOf("OnaPlotter", "wwwroot", "js", "__tests__", "fixtures", "cameraParity.json");
 
     private static string BuildFixture()
     {
