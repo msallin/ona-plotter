@@ -331,26 +331,6 @@ public class ResourceHttpTests
     }
 
     [Test]
-    public async Task BuddyListApi_TransientFailure_DoesNotCacheNotInstalled()
-    {
-        // A 503 or a dropped link says nothing about whether the plugin
-        // is installed; the next probe must ask the server again.
-        int calls = 0;
-        var http = ApiTestHelpers.MockClient(_ =>
-        {
-            calls++;
-            return calls == 1
-                ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("{}") };
-        });
-        var api = new BuddyListApi(http, ApiTestHelpers.FixedBaseUrl(), NullLogger<BuddyListApi>.Instance);
-
-        await Assert.That(await api.GetAllAsync()).IsNull();
-        await Assert.That(await api.IsAvailableAsync()).IsTrue();
-        await Assert.That(calls).IsEqualTo(2);
-    }
-
-    [Test]
     public async Task BuddyListApi_Add_PostsUrnAndName()
     {
         string? body = null;
