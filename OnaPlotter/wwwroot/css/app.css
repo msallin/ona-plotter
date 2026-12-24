@@ -116,6 +116,9 @@
     --alarm-danger-fg: #ffffff;
     --alarm-warn-bg:   var(--sev-warn);
     --alarm-warn-fg:   #1a1a1a;
+    /* The blink's second shade: black under light ink, white under dark. */
+    --alarm-danger-wash: rgba(0, 0, 0, 0.35);
+    --alarm-warn-wash:   rgba(255, 255, 255, 0.45);
 
     /* ----- User-annotation hue family -----
        Notes and regions are USER-placed, same family as routes. Amber
@@ -464,6 +467,7 @@
     --sev-danger-rgb: 185, 28, 28;
     /* amber-700 needs light ink: #1a1a1a on it is ~3.4:1. */
     --alarm-warn-fg:  #ffffff;
+    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
 
     /* Chrome palette for light mode. Solid dark slate sidebar (was a
        slate-300 -> slate-400 gradient, which banded on iPad LCDs in
@@ -588,6 +592,7 @@
     --sev-warn-bg:    rgba(180, 83, 9, 0.14);
     --sev-danger-bg:  rgba(185, 28, 28, 0.14);
     --alarm-warn-fg:  #ffffff;
+    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
     --map-stationary: #1e293b;
 
     --sk-sidebar-bg: linear-gradient(180deg, #1f2937 0%, #0b1120 100%);
@@ -3736,7 +3741,8 @@ html, body {
     padding: 10px 16px;
     font-size: 0.9rem;
     text-align: center;
-    position: relative;      /* the ring below */
+    position: relative;      /* the wash below */
+    isolation: isolate;      /* and its z-index */
     /* No backdrop-filter: it would be re-rasterised with the chart for
        as long as the alarm lasts. The severity backgrounds below are
        opaque instead, and the banner itself never fades, so no chart
@@ -3747,13 +3753,17 @@ html, body {
     gap: 12px;
     flex-wrap: wrap;         /* narrow viewport: buttons drop below text */
 }
-/* The alarm's blink: a ring in the text ink. */
+/* The alarm's blink: the fill steps to a second shade and back, behind
+   the text. The wash is away from the ink, so the text only gains
+   contrast. */
 .alarm-banner::after {
     content: "";
     position: absolute;
     inset: 0;
+    z-index: -1;
     border-radius: inherit;
-    box-shadow: inset 0 0 0 4px currentColor;
+    background: var(--alarm-wash);
+    opacity: 0;
     pointer-events: none;
     animation: cue-blink 2.5s steps(1, end) infinite;
 }
@@ -3827,7 +3837,7 @@ html, body {
     .alarm-banner .alarm-snooze,
     .alarm-banner .alarm-action { flex: 1 1 auto; min-width: 120px; min-height: 44px; }
 }
-/* Within the stack, only the top alarm has the blinking ring. Lower
+/* Within the stack, only the top alarm blinks. Lower
    entries stay steady so the viewport isn't a disco. */
 .alarm-banner-stack > .alarm-banner:not(:first-child)::after {
     content: none;
@@ -4113,10 +4123,12 @@ html, body {
        tokens so night mode swaps in a dim red-shifted pair. */
     background: var(--alarm-danger-bg);
     color: var(--alarm-danger-fg);
+    --alarm-wash: var(--alarm-danger-wash);
 }
 
 .alarm-banner-warn {
     background: var(--alarm-warn-bg);
+    --alarm-wash: var(--alarm-warn-wash);
     color: var(--alarm-warn-fg);
 }
 
@@ -4987,6 +4999,7 @@ html, body {
     --alarm-danger-fg: #ffe0e0;
     --alarm-warn-bg: #5a2a08;
     --alarm-warn-fg: #ffcfa8;
+    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
 
     /* HUD cards + chrome panels. Same surfaces as the page tokens
        above so the HUD, Layers panel, dialogs and alarm log read as
@@ -8102,9 +8115,6 @@ html:fullscreen .chart-panel {
     font-size: 1.1rem;
     padding: 14px 18px;
     min-height: 52px;
-}
-.page.page-big-type .alarm-banner::after {
-    box-shadow: inset 0 0 0 6px currentColor;
 }
 .page.page-big-type .alarm-banner strong {
     font-size: 1.2rem;
@@ -11477,7 +11487,7 @@ div.rotation-fallback-chip { cursor: default; }
     }
     /* Static stand-ins for alarm cues: a solid outline in the
        severity ink keeps "this is firing" legible without motion. The
-       banner's ring needs none: without its blink it stays on. */
+       banner needs none: its fill is the cue. */
     .hud-threshold.threshold-active {
         outline: 2px solid var(--sev-danger);
         outline-offset: 1px;
