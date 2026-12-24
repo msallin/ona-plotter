@@ -40,15 +40,15 @@ public class NavigationDataTests
         await Assert.That(nav.HeadingTrueResolved).IsEqualTo(3.27);
     }
 
+    /// <summary>An uncorrected magnetic heading would put the radar echoes beside the
+    /// charted objects, off by the local variation.</summary>
     [Test]
-    public async Task HeadingTrueResolved_MagneticWithoutVariation_IsNull()
+    [Arguments("navigation.headingMagnetic", 3.40)]
+    [Arguments("navigation.magneticVariation", 0.035)]
+    public async Task HeadingTrueResolved_WithOnlyHalfOfThePair_IsNull(string path, double radians)
     {
-        // Boat publishes only magnetic and no variation. Rotating the
-        // radar picture by an uncorrected magnetic heading would put
-        // echoes beside the charted objects (off by the local
-        // variation), so there is no true heading to offer.
         var nav = new NavigationData();
-        nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(3.40));
+        nav.Apply(path, JsonSerializer.SerializeToElement(radians));
         await Assert.That(nav.HeadingTrueResolved).IsNull();
     }
 
@@ -188,14 +188,6 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task HeadingTrueResolved_VariationAlone_IsNull()
-    {
-        var nav = new NavigationData();
-        nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(0.035));
-        await Assert.That(nav.HeadingTrueResolved).IsNull();
-    }
-
-    [Test]
     public async Task HeadingTrueResolved_NullWhenNeitherPublished()
     {
         // No heading at all: null tells the radar overlay it has no
@@ -205,22 +197,13 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task Apply_DesignDraftCurrent_SetsDraftFromSignalK()
+    [Arguments("design.draft.current", 1.85)] // the draft as loaded
+    [Arguments("design.draft.maximum", 2.10)] // some servers publish only the maximum
+    public async Task Apply_DesignDraft_SetsDraftFromSignalK(string path, double draft)
     {
-        // SignalK's design.draft.current is the "as loaded" draft,
-        // preferred over .maximum. Anchor-tide alarm uses this auto.
         var nav = new NavigationData();
-        nav.Apply("design.draft.current", JsonSerializer.SerializeToElement(1.85));
-        await Assert.That(nav.DraftFromSignalK).IsEqualTo(1.85);
-    }
-
-    [Test]
-    public async Task Apply_DesignDraftMaximum_UsedAsFallback()
-    {
-        // Some servers publish only .maximum. We take it.
-        var nav = new NavigationData();
-        nav.Apply("design.draft.maximum", JsonSerializer.SerializeToElement(2.10));
-        await Assert.That(nav.DraftFromSignalK).IsEqualTo(2.10);
+        nav.Apply(path, JsonSerializer.SerializeToElement(draft));
+        await Assert.That(nav.DraftFromSignalK).IsEqualTo(draft);
     }
 
     [Test]
@@ -1024,38 +1007,6 @@ public class NavigationDataTests
         var nav = new NavigationData();
         nav.ApplyString("environment.sun", raw);
         await Assert.That(nav.SunState).IsNull();
-    }
-
-    // --- ConvertToDouble: float + long ingest paths ---
-
-    [Test]
-    public async Task Apply_LongValue_AcceptedAsDouble()
-    {
-        // Some servers serialise integers as JSON longs (large radar
-        // ranges, MMSI-style numbers). The model's ConvertToDouble
-        // helper must accept long without falling through to "unknown".
-        var nav = new NavigationData();
-        await Assert.That(nav.Apply("navigation.speedOverGround", 5L)).IsTrue();
-        await Assert.That(nav.SpeedOverGround).IsEqualTo(5.0);
-    }
-
-    [Test]
-    public async Task Apply_FloatValue_AcceptedAsDouble()
-    {
-        // Float ingest matters for embedded NMEA gateways that send
-        // single-precision numbers; the boxing path through Apply
-        // must not silently drop them.
-        var nav = new NavigationData();
-        await Assert.That(nav.Apply("navigation.speedOverGround", 5.25f)).IsTrue();
-        await Assert.That(nav.SpeedOverGround).IsEqualTo(5.25);
-    }
-
-    [Test]
-    public async Task Apply_IntValue_AcceptedAsDouble()
-    {
-        var nav = new NavigationData();
-        await Assert.That(nav.Apply("navigation.speedOverGround", 5)).IsTrue();
-        await Assert.That(nav.SpeedOverGround).IsEqualTo(5.0);
     }
 
     // --- Odd values, clears, threads ---

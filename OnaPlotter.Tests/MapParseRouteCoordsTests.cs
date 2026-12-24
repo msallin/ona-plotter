@@ -27,45 +27,30 @@ public class MapParseRouteCoordsTests
             """)!;
 
     [Test]
-    public async Task ConvertsLonLatToLatLon()
+    [Arguments("[[24.95, 60.15], [24.96, 60.16]]", 60.15, 60.16, 24.96)]
+    // a file written straight into resources-provider's directory is served
+    // unchecked
+    [Arguments("[[24.95, 60.19], [24.96, null], [24.97, 60.19]]", 60.19, 60.19, 24.97)]
+    public async Task ParseRouteCoords_LonLatBecomesLatLon_UnreadableSkipped(
+        string coordinates, double lat1, double lat2, double lon2)
     {
-        var coords = Map.ParseRouteCoords(RouteWithCoordinates("[[24.95, 60.15], [24.96, 60.16]]"));
+        var coords = Map.ParseRouteCoords(RouteWithCoordinates(coordinates));
 
         await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.15, 24.95 }, CollectionOrdering.Matching);
-        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.16, 24.96 }, CollectionOrdering.Matching);
+        await Assert.That(coords[0]).IsEquivalentTo(new[] { lat1, 24.95 }, CollectionOrdering.Matching);
+        await Assert.That(coords[1]).IsEquivalentTo(new[] { lat2, lon2 }, CollectionOrdering.Matching);
     }
 
     [Test]
-    public async Task SkipsNullCoordinateInsteadOfThrowing()
+    // strings, short and empty positions are skipped
+    [Arguments("""[[24.95, 60.15], ["24.96", "60.16"], [24.97], [], 5, [24.98, 60.18]]""", 1, 24.98)]
+    [Arguments("[[24.95, 60.18, 1.5], [24.96, 60.18, 0]]", 0, 24.95)] // a third value (altitude) is dropped
+    public async Task ParseRouteCoords_MalformedOrLongerPositions(string coordinates, int index, double lon)
     {
-        // Route file written straight into resources-provider's
-        // directory; the server serves it without schema validation.
-        var coords = Map.ParseRouteCoords(RouteWithCoordinates(
-            "[[24.95, 60.19], [24.96, null], [24.97, 60.19]]"));
+        var coords = Map.ParseRouteCoords(RouteWithCoordinates(coordinates));
 
         await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.19, 24.95 }, CollectionOrdering.Matching);
-        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.19, 24.97 }, CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task SkipsStringAndShortPositions()
-    {
-        var coords = Map.ParseRouteCoords(RouteWithCoordinates(
-            """[[24.95, 60.15], ["24.96", "60.16"], [24.97], [], 5, [24.98, 60.18]]"""));
-
-        await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[1]).IsEquivalentTo(new[] { 60.18, 24.98 }, CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task DropsAltitude()
-    {
-        var coords = Map.ParseRouteCoords(RouteWithCoordinates("[[24.95, 60.18, 1.5], [24.96, 60.18, 0]]"));
-
-        await Assert.That(coords.Length).IsEqualTo(2);
-        await Assert.That(coords[0]).IsEquivalentTo(new[] { 60.18, 24.95 }, CollectionOrdering.Matching);
+        await Assert.That(coords[index]).IsEquivalentTo(new[] { 60.18, lon }, CollectionOrdering.Matching);
     }
 
     [Test]

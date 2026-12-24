@@ -130,22 +130,15 @@ public class RoutePointMetaMergeTests
     }
 
     [Test]
-    public async Task ForParsedRoute_UnreadablePositionSkipped_MetaStaysAligned()
+    // the middle position is unreadable: the third text stays on the third
+    // point
+    [Arguments("[[1,2],[null,4],[5,6]]", """[{"description":"a"},{"description":"b"},{"description":"c"}]""", "/a|/c")]
+    [Arguments("[[1,2],[3,4],[5,6]]", """[{"description":"a"}]""", "/a|-|-")]
+    public async Task ForParsedRoute_KeepsTheMetaOnItsPoint(string coordinates, string meta, string expected)
     {
-        // The middle position is unreadable; the chart shows two points,
-        // and the third point's description must stay on the third.
-        var route = Route("[[1,2],[null,4],[5,6]]",
-            """[{"description":"a"},{"description":"b"},{"description":"c"}]""");
+        var route = Route(coordinates, meta);
         var result = RoutePointMetaMerge.ForParsedRoute(route);
-        await Assert.That(Show(result)).IsEqualTo("/a|/c");
-    }
-
-    [Test]
-    public async Task ForParsedRoute_MetaShorterThanGeometry_PadsWithNull()
-    {
-        var route = Route("[[1,2],[3,4],[5,6]]", """[{"description":"a"}]""");
-        var result = RoutePointMetaMerge.ForParsedRoute(route);
-        await Assert.That(Show(result)).IsEqualTo("/a|-|-");
+        await Assert.That(Show(result)).IsEqualTo(expected);
     }
 
     [Test]

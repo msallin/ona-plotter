@@ -15,10 +15,12 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task MovingVessel_NotMoored_NoStateTracked()
+    [Arguments(3.0)] // under way
+    [Arguments(null)] // speed unknown
+    public async Task WithoutALowSpeed_NotMoored_NoStateTracked(double? sogMs)
     {
         var t = new MooredVesselTracker();
-        var v = Vessel("ctx1", sogMs: 3.0);
+        var v = Vessel("ctx1", sogMs: sogMs);
 
         await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsFalse();
         await Assert.That(t.TrackedCount).IsEqualTo(0);
@@ -182,26 +184,14 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task NullSog_NotMoored()
+    [Arguments("ctx1", 0.3, "anchored")] // about 0.6 kn, swinging at anchor
+    [Arguments("ctx", null, "moored")] // no speed yet: nothing speaks against the state (static data only)
+    [Arguments("ctx1", 0.1, "moored")] // no dwell needed
+    public async Task NavState_AtRest_IsTrustedAtOnce(string context, double? sogMs, string state)
     {
         var t = new MooredVesselTracker();
-        var v = Vessel("ctx1", sogMs: null);
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsFalse();
-        await Assert.That(t.TrackedCount).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task NavState_Anchored_MooredAtPlausiblyStationarySpeed()
-    {
-        // SK navigation.state = "anchored" is authoritative when the
-        // reported SOG is plausibly stationary - covers a swinging-at-
-        // anchor scenario where SOG is non-zero but well under
-        // MooredNavStateMaxSogMs (~2 kn). High-SOG anchor-drag is
-        // handled by the spoof gate below; this test pins the normal-
-        // anchorage path where the AIS broadcast IS the ground truth.
-        var t = new MooredVesselTracker();
-        var v = Vessel("ctx1", sogMs: 0.3);          // ~0.6 kn swing
-        v.NavigationState = "anchored";
+        var v = Vessel(context, sogMs: sogMs);
+        v.NavigationState = state;
 
         await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsTrue();
     }
@@ -239,23 +229,6 @@ public class MooredVesselTrackerTests
     }
 
     [Test]
-    public async Task NavState_Moored_NullSog_TrustsTheSignal()
-    {
-        // SOG missing entirely (rare but possible on a freshly-joined
-        // AIS context that's only published static data). The spoof
-        // gate doesn't have evidence to reject the signal, so it
-        // trusts the explicit navState. Pinned because the inverse -
-        // returning false on null SOG - would silently un-trust every
-        // moored AIS contact during the static-only seconds after
-        // they first appear.
-        var t = new MooredVesselTracker();
-        var v = Vessel("ctx", sogMs: null);
-        v.NavigationState = "moored";
-
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsTrue();
-    }
-
-    [Test]
     public async Task NavState_Moored_BoundaryAtSpoofGate()
     {
         // Right at the cap (MooredNavStateMaxSogMs ~ 2*MooredSpeedThresholdMs)
@@ -269,17 +242,6 @@ public class MooredVesselTrackerTests
         var aboveCap = Vessel("above", sogMs: MooredVesselTracker.MooredNavStateMaxSogMs + 0.001);
         aboveCap.NavigationState = "moored";
         await Assert.That(t.IsMoored(aboveCap, DateTime.UtcNow)).IsFalse();
-    }
-
-    [Test]
-    public async Task NavState_Moored_MooredImmediately()
-    {
-        var t = new MooredVesselTracker();
-        var v = Vessel("ctx1", sogMs: 0.1);
-        v.NavigationState = "moored";
-
-        // No dwell required when nav-state says so.
-        await Assert.That(t.IsMoored(v, DateTime.UtcNow)).IsTrue();
     }
 
     [Test]

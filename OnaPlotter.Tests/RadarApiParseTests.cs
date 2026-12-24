@@ -253,27 +253,14 @@ public class RadarApiParseTests
         await Assert.That(p!.Color).IsEqualTo(new RadarColor((byte)r, (byte)g, (byte)b, (byte)a));
     }
 
+    /// <summary>None of these is in the spec; one bad pixel must not stop the rest of
+    /// the legend.</summary>
     [Test]
-    public async Task LegendPixel_Color_NullDegradesToTransparent()
+    [Arguments("""{ "type": "normal", "color": null }""")]
+    [Arguments("""{ "type": "normal", "color": [255, 0, 0] }""")]
+    [Arguments("""{ "type": "normal", "color": 16711680 }""")]
+    public async Task LegendPixel_Color_OfAnotherShape_IsTransparent(string json)
     {
-        // A non-conforming server could ship `"color": null`. The
-        // converter must degrade to transparent black (default RadarColor)
-        // rather than throw, otherwise one bad pixel bricks legend setup.
-        const string json = """{ "type": "normal", "color": null }""";
-        var p = JsonSerializer.Deserialize<LegendPixel>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        await Assert.That(p).IsNotNull();
-        await Assert.That(p!.Color).IsEqualTo(default(RadarColor));
-    }
-
-    [Test]
-    public async Task LegendPixel_Color_ArrayFormDegradesToTransparent()
-    {
-        // RGB-tuple form (`[r, g, b]`) is not in the spec but plausible
-        // from a misconfigured provider. The converter must NOT throw
-        // on token-kind mismatch - treat as transparent and keep
-        // parsing the rest of the legend.
-        const string json = """{ "type": "normal", "color": [255, 0, 0] }""";
         var p = JsonSerializer.Deserialize<LegendPixel>(json,
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         await Assert.That(p).IsNotNull();
@@ -364,17 +351,6 @@ public class RadarApiParseTests
         await Assert.That(caps!.Legend).IsNotNull();
         await Assert.That(caps.Legend!.MediumReturn).IsEqualTo(5);
         await Assert.That(caps.Legend.Pixels.Length).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task LegendPixel_Color_NumberFormDegradesToTransparent()
-    {
-        // Likewise for a packed integer; not in spec, must not throw.
-        const string json = """{ "type": "normal", "color": 16711680 }""";
-        var p = JsonSerializer.Deserialize<LegendPixel>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        await Assert.That(p).IsNotNull();
-        await Assert.That(p!.Color).IsEqualTo(default(RadarColor));
     }
 
     [Test]

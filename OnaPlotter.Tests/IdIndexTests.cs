@@ -20,19 +20,12 @@ public class IdIndexTests
     }
 
     [Test]
-    public async Task IndexOf_UsesAValidHint()
+    [Arguments(1)]
+    [Arguments(0)] // stale: the item is found by the scan
+    public async Task IndexOf_FindsTheItem_WithAGoodOrAStaleHint(int hinted)
     {
         var list = new List<Item> { new("a"), new("b") };
-        var hint = new Dictionary<string, int> { ["b"] = 1 };
-
-        await Assert.That(IdIndex.IndexOf(list, "b", IdOf, hint)).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task IndexOf_StaleHint_FallsBackToScan()
-    {
-        var list = new List<Item> { new("a"), new("b") };
-        var hint = new Dictionary<string, int> { ["b"] = 0 };
+        var hint = new Dictionary<string, int> { ["b"] = hinted };
 
         await Assert.That(IdIndex.IndexOf(list, "b", IdOf, hint)).IsEqualTo(1);
     }

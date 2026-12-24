@@ -73,11 +73,14 @@ public class RoutePointNamesTests
     }
 
     [Test]
-    public async Task Resolve_NameOfExactlyMaxLength_Kept()
+    // 16 characters are allowed
+    [Arguments("ABCDEFGHIJKLMNOP", "ABCDEFGHIJKLMNO", "ABCDEFGHIJKLMNOP|ABCDEFGHIJKLMNO")]
+    [Arguments("Ø", "北", "WP1|WP2")] // nothing is left of the names
+    public async Task Resolve_NamesByLengthAndCharacters(string first, string second, string expected)
     {
-        RoutePointMeta?[] meta = [new("ABCDEFGHIJKLMNOP", null), new("ABCDEFGHIJKLMNO", null)];
+        RoutePointMeta?[] meta = [new(first, null), new(second, null)];
         await Assert.That(string.Join("|", RoutePointNames.Resolve(meta, 2)))
-            .IsEqualTo("ABCDEFGHIJKLMNOP|ABCDEFGHIJKLMNO");
+            .IsEqualTo(expected);
     }
 
     [Test]
@@ -97,13 +100,6 @@ public class RoutePointNamesTests
         // "Ærø" keeps only "r"; DEL (0x7F) is dropped too.
         await Assert.That(string.Join("|", RoutePointNames.Resolve(meta, 3)))
             .IsEqualTo("BjeNord|r|Caf");
-    }
-
-    [Test]
-    public async Task Resolve_OnlyNonAscii_FallsBackToGeneric()
-    {
-        RoutePointMeta?[] meta = [new("Ø", null), new("北", null)];
-        await Assert.That(string.Join("|", RoutePointNames.Resolve(meta, 2))).IsEqualTo("WP1|WP2");
     }
 
     [Test]

@@ -133,33 +133,18 @@ public class JsonElementExtensionsTests
     }
 
     [Test]
-    public async Task TryGetLatLon_BareForm()
+    // navigation.position as signalk-server publishes it
+    [Arguments("""{"latitude": 59.91, "longitude": 10.75, "altitude": 2.1}""", 59.91, 10.75)]
+    // the parent object of navigation.course.nextPoint (v2 course API)
+    [Arguments("""{"type": "RoutePoint", "href": null, "position": {"latitude": -33.86, "longitude": 151.21}}""", -33.86, 151.21)]
+    // the bare form wins
+    [Arguments("""{"latitude": 1, "longitude": 2, "position": {"latitude": 3, "longitude": 4}}""", 1.0, 2.0)]
+    // an incomplete bare form does not
+    [Arguments("""{"latitude": 1, "position": {"latitude": 3, "longitude": 4}}""", 3.0, 4.0)]
+    public async Task TryGetLatLon_AcceptedForms(string json, double lat, double lon)
     {
-        // navigation.position as signalk-server publishes it.
-        var r = LatLon("""{"latitude": 59.91, "longitude": 10.75, "altitude": 2.1}""");
-        await Assert.That(r).IsEqualTo((true, 59.91, 10.75));
-    }
-
-    [Test]
-    public async Task TryGetLatLon_NestedPositionForm()
-    {
-        // navigation.course.nextPoint parent object (v2 course API).
-        var r = LatLon("""{"type": "RoutePoint", "href": null, "position": {"latitude": -33.86, "longitude": 151.21}}""");
-        await Assert.That(r).IsEqualTo((true, -33.86, 151.21));
-    }
-
-    [Test]
-    public async Task TryGetLatLon_BareWinsOverNested()
-    {
-        var r = LatLon("""{"latitude": 1, "longitude": 2, "position": {"latitude": 3, "longitude": 4}}""");
-        await Assert.That(r).IsEqualTo((true, 1.0, 2.0));
-    }
-
-    [Test]
-    public async Task TryGetLatLon_FallsBackToNested_WhenBareIncomplete()
-    {
-        var r = LatLon("""{"latitude": 1, "position": {"latitude": 3, "longitude": 4}}""");
-        await Assert.That(r).IsEqualTo((true, 3.0, 4.0));
+        var r = LatLon(json);
+        await Assert.That(r).IsEqualTo((true, lat, lon));
     }
 
     [Test]

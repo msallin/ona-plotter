@@ -334,34 +334,14 @@ public class RouteDraftStoreTests
     }
 
     [Test]
-    public async Task ADraftWithAnInfinitePoint_IsDropped()
+    // 1e400 reads as infinity: the line would vanish or lose its shape
+    [Arguments("""{"routeId":"r","name":"n","coords":[[1e400,8.5],[47.4,8.5]],"savedAt":"2026-04-25T12:00:00Z"}""")]
+    // one value instead of two
+    [Arguments("""{"routeId":"r","name":"n","coords":[[47.4],[47.5,8.6]],"savedAt":"2026-04-25T12:00:00Z"}""")]
+    public async Task ADraftWithAnUnusablePoint_IsDropped(string stored)
     {
-        // A JSON number literal large enough to overflow double
-        // (1e400) deserialises to PositiveInfinity in
-        // System.Text.Json - IsFinite catches it and we drop the
-        // draft. Pinned because the alternative would be a polyline
-        // anchored at (Inf, 8.5), which the renderer either NaN-
-        // arithmetics into invisibility or, worse, draws a degenerate
-        // line that loses the rest of the draft visually.
         var kv = new TabStorage();
-        await kv.SetAsync(RouteDraftStore.SingleDraftKey,
-            """{"routeId":"r","name":"n","coords":[[1e400,8.5],[47.4,8.5]],"savedAt":"2026-04-25T12:00:00Z"}""");
-        var store = new RouteDraftStore(kv, new Tabs());
-        await Assert.That(await LoadOneAsync(store)).IsNull();
-    }
-
-    [Test]
-    public async Task ADraftWithAPointOfAnotherShape_IsDropped()
-    {
-        // A coord row with only one value (or three) is malformed.
-        // Treat as no draft.
-        var kv = new TabStorage();
-        // Hand-craft json so we can put a length-1 row in (the C#
-        // type would reject this at the model level if double[][]
-        // were length-checked, but it isn't - the validation
-        // belongs in LoadAsync).
-        await kv.SetAsync(RouteDraftStore.SingleDraftKey,
-            """{"routeId":"r","name":"n","coords":[[47.4],[47.5,8.6]],"savedAt":"2026-04-25T12:00:00Z"}""");
+        await kv.SetAsync(RouteDraftStore.SingleDraftKey, stored);
         var store = new RouteDraftStore(kv, new Tabs());
         await Assert.That(await LoadOneAsync(store)).IsNull();
     }
