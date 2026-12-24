@@ -1423,7 +1423,9 @@ Nothing allocates per call. Spans are valid only during the call.
   area: what is wrong and what to do, by `Failure` (check the connection;
   update the browser or turn on hardware acceleration; wait, reload or
   restart the browser), and that everything else goes on working. Nothing reloads by itself: a reload could lose what the helm
-  is editing, and ends on an error page while the server is down. On the
+  is editing, and ends on an error page while the server is down. The
+  notice's Reload therefore asks first (`onaReloadWouldFail`, index.html)
+  and stays, saying so, when the server does not answer. On the
   Map page the relative plot stands in beneath the message (§9.1), which
   can be closed. On `Recovered` both go and the chart shows again.
 

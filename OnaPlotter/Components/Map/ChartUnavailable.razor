@@ -1,5 +1,8 @@
 @using OnaPlotter.Engine
 @inject NavigationManager Nav
+@inject IJSRuntime Js
+@inject ILogger<ChartUnavailable> Logger
+@implements IDisposable
 
 @*
     The notice in the map area of the Map and History pages when the chart
@@ -13,8 +16,12 @@
         <h2 class="chart-unavailable-title">Chart unavailable</h2>
         <p>@Advice</p>
         <p>Everything else, alarms included, keeps working.</p>
+        @if (_serverSilent)
+        {
+            <p>The server does not answer, so the page was not reloaded. Try again once it does.</p>
+        }
         <div class="chart-unavailable-actions">
-            <button type="button" class="btn btn-primary" @onclick="Reload">Reload</button>
+            <button type="button" class="btn btn-primary" disabled="@_checking" @onclick="ReloadAsync">Reload</button>
             @if (Closable)
             {
                 <button type="button" class="btn btn-secondary" @onclick="() => _closed = true">Close</button>
@@ -32,6 +39,11 @@
     [Parameter] public bool Closable { get; set; }
 
     private bool _closed;
+    // The probe of a tapped Reload runs.
+    private bool _checking;
+    // The last probe found no server.
+    private bool _serverSilent;
+    private bool _disposed;
 
     private string Advice => Failure switch
     {
@@ -44,5 +56,29 @@
             + "restart the browser.",
     };
 
-    private void Reload() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    /// <summary>Reloads, unless that would end on the browser's error page
+    /// and take the running app with it. Nor when the notice went during the
+    /// check: closed, or the chart draws again.</summary>
+    private async Task ReloadAsync()
+    {
+        if (_checking) return;
+        _checking = true;
+        _serverSilent = false;
+        bool silent = false;
+        try
+        {
+            silent = await Js.InvokeAsync<bool>("onaReloadWouldFail");
+        }
+        catch (JSDisconnectedException) { return; }
+        catch (JSException ex)
+        {
+            Logger.LogWarning(ex, "[chart] could not check the server before the reload");
+        }
+        finally { _checking = false; }
+        if (_disposed || _closed) return;
+        _serverSilent = silent;
+        if (!silent) Nav.NavigateTo(Nav.Uri, forceLoad: true);
+    }
+
+    public void Dispose() => _disposed = true;
 }

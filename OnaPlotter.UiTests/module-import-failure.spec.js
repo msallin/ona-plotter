@@ -121,6 +121,30 @@ for (const path of ['map', 'history']) {
     });
 }
 
+test("the notice's Reload stays while the server is down, and reloads once it answers", async ({ page }) => {
+    await abortModule(page, 'gl/glInterop.js');
+    await page.goto('map');
+    const notice = page.locator('[data-ona-chart-unavailable]');
+    const reload = notice.getByRole('button', { name: 'Reload' });
+    await expect(reload).toBeVisible();
+    await page.evaluate(() => { window.__samePage = true; });
+
+    const base = await page.evaluate(() => document.baseURI);
+    const isProbe = (url) => url.href === base;
+    await page.route(isProbe, route => route.abort());
+    await reload.click();
+    await expect(notice).toContainText('The server does not answer, so the page was not reloaded.');
+    expect(await page.evaluate(() => window.__samePage), 'the app goes on').toBe(true);
+    await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
+
+    await page.unroute(isProbe);
+    await reload.click();
+    await expect.poll(() => page.evaluate(() => window.__samePage).catch(() => true), { message: 'a new page' })
+        .toBeUndefined();
+    await expect(notice).toBeVisible();
+    await expect(page).toHaveURL(/\/map$/);
+});
+
 test('a browser without WebGL2 is told apart from a chart that did not load', async ({ page }) => {
     await page.addInitScript(() => {
         const getContext = HTMLCanvasElement.prototype.getContext;
