@@ -69,11 +69,12 @@ public class CogSourceResolverTests
     }
 
     [Test]
-    public async Task Resolve_IsTheReadingsValue_NeverCorrected()
+    public async Task ResolveReading_IsNeverCorrected()
     {
         // The readout stays in the helm's reference: no variation applied.
         var d = NewNav(cogMag: 1.2, variation: 0.2);
-        await Assert.That(CogSourceResolver.Resolve(CogSource.MagneticRealtime, d, null, null)).IsEqualTo(1.2);
+        await Assert.That(CogSourceResolver.ResolveReading(CogSource.MagneticRealtime, d, null, null))
+            .IsEqualTo(new DirectionReading(1.2, NorthReference.Magnetic));
     }
 
     [Test]
@@ -82,7 +83,6 @@ public class CogSourceResolverTests
         var d = NewNav(variation: 0.2);
         foreach (var s in Enum.GetValues<CogSource>())
         {
-            await Assert.That(CogSourceResolver.Resolve(s, d, null, null)).IsNull();
             await Assert.That(CogSourceResolver.ResolveReading(s, d, null, null)).IsNull();
             await Assert.That(CogSourceResolver.ResolveTrue(s, d, null, null)).IsNull();
         }

@@ -198,13 +198,14 @@ public sealed class AisTrailBufferTests
     }
 
     [Test]
-    public async Task Forget_DropsTrailAndDeltaState()
+    public async Task A_Swept_Trail_Is_Gone_With_Its_Delta()
     {
         var buf = new AisTrailBuffer();
         buf.Push("v.A", 54.0, 11.0, T0);
         buf.Push("v.A", 54.1, 11.1, T0.AddSeconds(10));
 
-        buf.Forget("v.A");
+        buf.EndSweep();
+        buf.EndSweep();
 
         await Assert.That(buf.CountFor("v.A")).IsEqualTo(0);
         await Assert.That(buf.GetCoords("v.A")).IsNull();
@@ -260,26 +261,13 @@ public sealed class AisTrailBufferTests
     }
 
     [Test]
-    public async Task Clear_ResetsEverything()
-    {
-        var buf = new AisTrailBuffer();
-        buf.Push("v.A", 54.0, 11.0, T0);
-        buf.Push("v.B", 55.0, 12.0, T0);
-
-        buf.Clear();
-
-        await Assert.That(buf.CountFor("v.A")).IsEqualTo(0);
-        await Assert.That(buf.CountFor("v.B")).IsEqualTo(0);
-        await Assert.That(buf.ConsumeDelta("v.A").IsEmpty).IsTrue();
-    }
-
-    [Test]
-    public async Task Push_ReacquiredContextAfterForget_StartsFreshTrail()
+    public async Task Push_ReacquiredContextAfterASweep_StartsFreshTrail()
     {
         var buf = new AisTrailBuffer();
         buf.Push("v.A", 54.0, 11.0, T0);
         buf.Push("v.A", 54.1, 11.1, T0.AddSeconds(10));
-        buf.Forget("v.A");
+        buf.EndSweep();
+        buf.EndSweep();
 
         bool changed = buf.Push("v.A", 60.0, 20.0, T0.AddMinutes(10));
 
