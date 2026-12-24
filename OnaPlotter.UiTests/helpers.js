@@ -21,9 +21,8 @@ export function collectErrors(page) {
     // exception text + stack in its message. Without this, every CI
     // failure surfaces as a generic "Blazor error UI is visible: An
     // unhandled error has occurred" with no path back to the C#
-    // file:line that threw - the trace.zip artifact has it but
-    // CI's --reporter=list output drops the trace path. critErrors
-    // is the fallback that puts the stack inline in the test log.
+    // file:line that threw: CI records no trace. critErrors puts the
+    // stack inline in the test log.
     const critErrors = [];
     page.on('pageerror', (e) => {
         // WebKit's wording of a CORS failure; the dev host serves the app
@@ -114,13 +113,10 @@ export function collectErrors(page) {
                 const text = (await banner.textContent()) ?? '(empty)';
                 // Include captured Blazor crit logs so the test failure
                 // points at the actual C# exception + stack, not just
-                // the generic banner text. Without this the only place
-                // to find the exception is the trace.zip artifact,
-                // which the --reporter=list output doesn't surface
-                // and which isn't always uploaded by CI.
+                // the generic banner text.
                 const critTail = critErrors.length
                     ? '\n--- Blazor crit logs ---\n' + critErrors.join('\n---\n')
-                    : '\n(no crit: console output captured - check trace.zip)';
+                    : '\n(no crit: console output captured - run it locally for a trace)';
                 throw new Error(`Blazor error UI is visible: ${text.trim()}${critTail}`);
             }
         }

@@ -19,6 +19,9 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 // Trailing slash matters: relative paths in tests resolve against this.
 const BASE_URL = process.env.BASE_URL ?? 'https://openplotter.local/signalk-onaplotter/';
 
+// Recording costs a test half of its CPU time, which CI's WebGL needs.
+const RECORD = process.env.CI ? 'off' : 'retain-on-failure';
+
 export default defineConfig({
     testDir: __dirname,
     testMatch: '**/*.spec.js',
@@ -37,9 +40,9 @@ export default defineConfig({
     use: {
         baseURL: BASE_URL,
         storageState: STORAGE_STATE_PATH,
-        trace: 'retain-on-failure',
+        trace: RECORD,
         screenshot: 'only-on-failure',
-        video: 'retain-on-failure',
+        video: RECORD,
         ignoreHTTPSErrors: true,
     },
     projects: [
