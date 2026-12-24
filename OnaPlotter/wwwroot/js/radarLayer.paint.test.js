@@ -784,8 +784,11 @@ test('a fix that goes stale clears the picture, and the next one shows what was 
     const o = start();
     radar.setBoatState(10, 20, 0);
     send({ angle: 16, range: 1000, data: cells(16, { 15: 4 }) });
+    const rings = mapRecords.ringSets.at(-1);
     radar.setBoatState(null, null, 0);
     assert.equal(o.litCount(), 0, 'the picture placed at the old fix is gone');
+    assert.equal(o.rec.canvasAttached, false);
+    assert.equal(rings.removed, true, 'the rings too');
 
     send({ angle: 18, range: 1000, data: cells(16, { 15: 4 }) });
     radar.setBoatState(10.0001, 20, 0);

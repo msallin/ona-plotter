@@ -2223,8 +2223,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `RadarOverlayException` (the manager's start failure, toasted once per
   episode) for a URL that is not ws/wss, a geometry `RadarPolarImage`
   refuses, or a picture this GPU's `MaxTextureSize()` cannot hold even
-  split (below WebGL2's 2048); a
-  second start of an open radar reports its state again and answers true.
+  split (below WebGL2's 2048); a second start of an open radar reports its
+  state again and answers true.
   The picture starts with its config's wire bearing and clutter filter;
   the settings then reach every picture.
 - **Spoke frames** paint the C# picture on the socket's callbacks and ask
