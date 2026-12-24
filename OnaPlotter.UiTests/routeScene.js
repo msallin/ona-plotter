@@ -42,33 +42,30 @@ const RESOURCE = {
 };
 
 /**
- * Serves the route, active and heading for waypoint `next` as the helm
- * counts them (its first by default), or only saved and enabled on the
- * chart (`active: false`). `reverse` follows it from its end: the server
- * then counts the waypoints from there. The own boat has no fix, so nothing
+ * Serves the route, active and heading for waypoint `next`, counted from 1
+ * (its first by default), or only saved and enabled on the chart
+ * (`active: false`). The own boat has no fix, so nothing
  * pulls the view; `values` (path/value pairs) are the first delta the stream
  * sends. A pointIndex PUT ("Make WP N next") moves the course as on a
  * server, which tells of it over the stream. The rest of the server is empty
  * (`stubEmptyServer`), and chart tiles are refused. A more specific
  * `page.route` registered after this wins.
- * Returns the bodies of the pointIndex PUTs, in order; `follow`, by which
- * another plotter changes the course: `next` as above, `reverse` as given;
- * and `send`, a further delta (path/value pairs) of the stream.
+ * Returns the bodies of the pointIndex PUTs, in order, and `send`, a further
+ * delta (path/value pairs) of the stream.
  */
-export async function mockRoute(page, { active = true, next = 1, reverse = false, values = [] } = {}) {
+export async function mockRoute(page, { active = true, next = 1, values = [] } = {}) {
     const pointIndexPuts = [];
-    const travelled = () => reverse ? ROUTE.points.toReversed() : ROUTE.points;
     let pointIndex = next - 1;
     let stream = null;
     const course = () => ({
         activeRoute: {
             href: `/resources/routes/${ROUTE.id}`,
             name: ROUTE.name,
-            reverse,
+            reverse: false,
             pointIndex,
             pointTotal: ROUTE.points.length,
         },
-        nextPoint: { type: 'RoutePoint', position: travelled()[pointIndex] },
+        nextPoint: { type: 'RoutePoint', position: ROUTE.points[pointIndex] },
     });
     const send = pairs => {
         try {
@@ -105,12 +102,7 @@ export async function mockRoute(page, { active = true, next = 1, reverse = false
         // After the client's subscribe, as a server answers it.
         if (values.length > 0) setTimeout(() => send(values), 200);
     });
-    const follow = change => {
-        reverse = change.reverse ?? reverse;
-        pointIndex = change.next - 1;
-        sendCourse();
-    };
-    return { pointIndexPuts, follow, send };
+    return { pointIndexPuts, send };
 }
 
 /** Opens the chart on the route, north up. */
