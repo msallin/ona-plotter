@@ -407,7 +407,7 @@ public class GlChartLayersTests
     }
 
     [Test]
-    public async Task The_Chart_Filter_Is_On_The_Chart_Slots_And_Night_On_All_Four_As_Leaflets_Css()
+    public async Task The_Chart_Filter_Is_On_The_Chart_Slots_Night_On_All_Four_And_The_Wash_On_The_Base_As_Leaflets_Css()
     {
         var rig = new Rig();
         await rig.Add("a");
@@ -431,7 +431,8 @@ public class GlChartLayersTests
 
         var night = Chain(c => SlotColorFilters.AppendNight(c));
         var both = Chain(c => SlotColorFilters.AppendNight(c.Contrast(1.3).Saturate(1.1).Brightness(0.95)));
-        await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.BaseCharts]).IsEquivalentTo(both, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        var washed = Chain(c => SlotColorFilters.AppendNight(SlotColorFilters.AppendNightWash(c.Contrast(1.3).Saturate(1.1).Brightness(0.95))));
+        await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.BaseCharts]).IsEquivalentTo(washed, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.ChartOverlays]).IsEquivalentTo(both, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.WeatherTiles]).IsEquivalentTo(night, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.RadarSweep]).IsEquivalentTo(night, TUnit.Assertions.Enums.CollectionOrdering.Matching);

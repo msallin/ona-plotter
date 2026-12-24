@@ -149,7 +149,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
             _nextOrder++;
             _callbacks = callbacks;
             host.Camera.ZoomStep = ZoomStep;
-            _filters = new SlotColorFilters(host);
+            _filters = new SlotColorFilters(host, nightWash: false);
             _boat.Batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
             _playback.Batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
             host.Camera.JumpTo(Projection.ToWorld(lat, lon), zoom, 0);

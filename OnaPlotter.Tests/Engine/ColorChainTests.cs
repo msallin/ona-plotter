@@ -8,7 +8,8 @@ namespace OnaPlotter.Tests.Engine;
 /// a reference pixel set (an 18-step cube and chart colours) the stages as
 /// the renderer runs them (float32, each clamped) match a CSS evaluator
 /// that clamps after every function, as Filter Effects 1 does, for the
-/// chart filter over its slider range, with and without the night chain;
+/// chart filter over its slider range, by day, at night and with the night
+/// wash;
 /// they match what Chromium's filter functions did to a 16-step cube
 /// (<c>fixtures/css-filter</c>, <c>OnaPlotter.UiTests/css-filter-oracle.mjs</c>)
 /// within its 8-bit rounding, where one folded matrix misses by far; and
@@ -19,10 +20,13 @@ public class ColorChainTests
     // Within 0.05 of one 8-bit step: float32 narrowing, nothing more.
     private const double Tolerance = 0.05 / 255;
 
-    private enum Fn { Contrast, Saturate, Brightness, Sepia, HueRotate }
+    private enum Fn { Contrast, Saturate, Brightness, Sepia, HueRotate, Wash }
 
     private static readonly (Fn Fn, double Amount)[] Night =
         [(Fn.Brightness, 0.35), (Fn.Sepia, 1), (Fn.HueRotate, -30), (Fn.Saturate, 3)];
+
+    // app.css's #b05a40 multiplied in (it takes no amount), then the night.
+    private static readonly (Fn Fn, double Amount)[] WashedNight = [(Fn.Wash, 0), .. Night];
 
     // Paper, land, shallow and deep water, ink, a red light, a green buoy,
     // a magenta caution line, as raster charts print them; and the cube.
@@ -51,6 +55,7 @@ public class ColorChainTests
             c = fn switch
             {
                 Fn.Brightness => [c[0] * a, c[1] * a, c[2] * a],
+                Fn.Wash => [c[0] * 176 / 255, c[1] * 90 / 255, c[2] * 64 / 255],
                 Fn.Contrast => [(c[0] - 0.5) * a + 0.5, (c[1] - 0.5) * a + 0.5, (c[2] - 0.5) * a + 0.5],
                 Fn.Saturate => Mul([
                     0.213 + 0.787 * a, 0.715 - 0.715 * a, 0.072 - 0.072 * a,
@@ -106,6 +111,7 @@ public class ColorChainTests
                 Fn.Contrast => c.Contrast(a),
                 Fn.Saturate => c.Saturate(a),
                 Fn.Sepia => c.Sepia(a),
+                Fn.Wash => SlotColorFilters.AppendNightWash(c),
                 _ => c.HueRotate(a),
             };
         }
@@ -153,7 +159,7 @@ public class ColorChainTests
     }
 
     [Test]
-    public async Task The_Chart_Filter_Matches_The_Css_Chain_Over_The_Slider_Range_With_And_Without_Night()
+    public async Task The_Chart_Filter_Matches_The_Css_Chain_Over_The_Slider_Range_By_Day_And_Night()
     {
         int[] cs = [50, 100, 130, 200];
         int[] ss = [50, 100, 200];
@@ -164,7 +170,7 @@ public class ColorChainTests
             foreach (int s in ss)
                 foreach (int b in bs)
                 {
-                    foreach (var chain in new[] { Filter(c, s, b), [.. Filter(c, s, b), .. Night] })
+                    foreach (var chain in new[] { Filter(c, s, b), [.. Filter(c, s, b), .. Night], [.. Filter(c, s, b), .. WashedNight] })
                     {
                         double e = WorstError(chain);
                         if (e > worst)
@@ -200,6 +206,7 @@ public class ColorChainTests
     {
         await Assert.That(Compose(Filter(100, 100, 100)).Stages).IsEqualTo(0);
         await Assert.That(Compose([.. Filter(100, 100, 100), .. Night]).Stages).IsEqualTo(1);
+        await Assert.That(Compose(WashedNight).Stages).IsEqualTo(1);
         // Within the cube (a cut, a desaturation, a dimming) all fold.
         await Assert.That(Compose(Filter(50, 50, 50)).Stages).IsEqualTo(1);
         await Assert.That(Compose([.. Filter(75, 90, 80), .. Night]).Stages).IsEqualTo(1);
@@ -209,8 +216,8 @@ public class ColorChainTests
         await Assert.That(Compose(Filter(130, 110, 95)).Stages).IsEqualTo(3);
         // A dimming after the last boost takes the night into its stage.
         await Assert.That(Compose([.. Filter(130, 110, 95), .. Night]).Stages).IsEqualTo(3);
-        // The longest the chart makes: three boosts, then the night.
-        await Assert.That(Compose([.. Filter(200, 200, 150), .. Night]).Stages).IsEqualTo(ColorMatrixLayout.MaxStages);
+        // The longest the chart makes: three boosts, then the washed night.
+        await Assert.That(Compose([.. Filter(200, 200, 150), .. WashedNight]).Stages).IsEqualTo(ColorMatrixLayout.MaxStages);
     }
 
     [Test]

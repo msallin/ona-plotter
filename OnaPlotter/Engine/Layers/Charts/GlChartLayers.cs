@@ -94,7 +94,7 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _filters = new SlotColorFilters(host);
+        _filters = new SlotColorFilters(host, nightWash: true);
         host.AddStage(FramePhase.Layers, this);
     }
 
