@@ -308,7 +308,7 @@ test('lists every published _framework file and js module, sorted', () => {
     // hashed bundles included, and nothing it never asks for
     // (precompressed siblings are negotiated under the original URL,
     // source maps load only in devtools, APP_SHELL lists what is
-    // used of lib/).
+    // used of css/ and fonts/).
     const dir = setupTempWwwroot();
     try {
         for (const rel of [
@@ -324,7 +324,7 @@ test('lists every published _framework file and js module, sorted', () => {
             'js/platform/viewport.js',
             'js/version.g.js',
             'css/bootstrap/bootstrap.min.css',
-            'lib/vendor/vendor.js',
+            'fonts/InterVariable.woff2',
         ]) put(dir, rel, `/* ${rel} */`);
         const swPath = join(dir, 'service-worker.js');
         runStamp(swPath);

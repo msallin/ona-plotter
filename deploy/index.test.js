@@ -250,7 +250,7 @@ describe('plugin lifecycle', () => {
         plugin.start();
         assert.equal(app.routes.post.length, 1);
         assert.equal(app.routes.get.length, 1);
-        assert.equal(app.routes.use.length, 4, '_framework, js, css, lib');
+        assert.equal(app.routes.use.length, 3, '_framework, js, css');
     });
 
     it('serves the SPA fallback while running', () => {
@@ -298,7 +298,7 @@ describe('plugin lifecycle', () => {
         createPlugin(app, deployDir()).start();
         assert.deepEqual(app.routes.use.map((r) => r.p), [
             '/signalk-onaplotter/_framework', '/signalk-onaplotter/js',
-            '/signalk-onaplotter/css', '/signalk-onaplotter/lib',
+            '/signalk-onaplotter/css',
         ]);
     });
 });
