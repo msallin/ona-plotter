@@ -44,29 +44,16 @@ export function setTheme(theme) {
     // two palettes; our high-contrast is a light variant with thicker
     // chrome, not a third Bootstrap palette. System resolves through
     // prefers-color-scheme so iOS dark-at-night flows match.
-    const systemDark = safe === 'system' && osIsDark();
-    let bs;
-    if (safe === 'dark') bs = 'dark';
-    else if (safe === 'system') bs = systemDark ? 'dark' : 'light';
-    else bs = 'light';   // light + high-contrast
+    const bs = safe === 'dark' || (safe === 'system' && osIsDark()) ? 'dark' : 'light';
     html.setAttribute('data-bs-theme', bs);
-    applyEffectiveLight(safe, systemDark);
-}
-
-// Synthetic class that's true when the page should render in a light
-// palette: explicit theme-light, theme-high-contrast, OR theme-system
-// resolved against a light OS via prefers-color-scheme. CSS rules use
-// a single `:where(.theme-effective-light) X` selector instead of three
-// hand-rolled ones (one per theme name + a media-query-wrapped system
-// mirror), which keeps app.css overrides single-source and the cascade
-// and specificity calm.
-//
-// An OS flip is not handled here: MainLayout hears it through
-// observeSystemScheme and calls setTheme again.
-function applyEffectiveLight(safeTheme, systemDark) {
-    const isLightExplicit = safeTheme === 'light' || safeTheme === 'high-contrast';
-    document.documentElement.classList.toggle('theme-effective-light',
-        isLightExplicit || (safeTheme === 'system' && !systemDark));
+    // True for every light palette, whichever theme name led to it: CSS
+    // rules use one `:where(.theme-effective-light) X` selector instead of
+    // one per theme name plus a media query for the system theme, which
+    // keeps app.css overrides single-source and their specificity calm.
+    //
+    // An OS flip is not handled here: MainLayout hears it through
+    // observeSystemScheme and calls setTheme again.
+    html.classList.toggle('theme-effective-light', bs === 'light');
 }
 
 // The one OS colour-scheme listener: reports every prefers-color-scheme
