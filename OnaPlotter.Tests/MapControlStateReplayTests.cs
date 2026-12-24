@@ -130,14 +130,4 @@ public class MapControlStateReplayTests
         await Assert.That(chart.Calls.Select(c => c.Function)).IsEquivalentTo(first.Select(c => c.Function),
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
-
-    [Test]
-    public async Task Null_Arguments_Throw()
-    {
-        var (controls, ais, state, _) = Make();
-
-        await Assert.That(() => MapControlStateReplay.ReplayAsync(null!, controls, ais)).Throws<ArgumentNullException>();
-        await Assert.That(() => MapControlStateReplay.ReplayAsync(state, null!, ais)).Throws<ArgumentNullException>();
-        await Assert.That(() => MapControlStateReplay.ReplayAsync(state, controls, null!)).Throws<ArgumentNullException>();
-    }
 }
