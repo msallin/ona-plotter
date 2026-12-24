@@ -2773,22 +2773,23 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     object-fit: cover;
 }
 
-.ais-popup-table {
+/* A popup's rows of label and value: vessel, own boat and MOB. */
+.popup-table {
     width: 100%;
     border-collapse: collapse;
 }
-.ais-popup-table td {
+.popup-table td {
     padding: 1px 0;
     /* Aligns multi-line cells (COLREGS) at the top so the role +
        classification stack reads correctly next to the label. */
     vertical-align: top;
 }
-.ais-popup-table td:first-child {
+.popup-table td:first-child {
     color: var(--panel-text-muted);
     width: 56px;
     /* Same 12px font as the rest - no special label sizing. */
 }
-.ais-popup-table td:last-child {
+.popup-table td:last-child {
     text-align: right;
     font-variant-numeric: tabular-nums;
 }
@@ -2808,7 +2809,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    the table auto-layout broke "COLREGS" / "?" onto two lines and
    the "?" rendered as an orphaned glyph below the row label.
    Whitespace nowrap forces the auto-layout to expand the cell. */
-.ais-popup-table td.ais-popup-colregs-label-cell {
+.popup-table td.ais-popup-colregs-label-cell {
     white-space: nowrap;
     width: auto;
 }
@@ -2924,27 +2925,10 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     font-size: 11px;
     font-weight: 600;
 }
-.mob-popup-table {
-    width: 100%;
-    border-collapse: collapse;
-    margin-bottom: 8px;
-}
-.mob-popup-table td {
-    padding: 1px 0;
-    vertical-align: top;
-}
-.mob-popup-table td:first-child {
-    color: var(--panel-text-muted);
-    width: 56px;
-}
-.mob-popup-table td:last-child {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-}
 .mob-popup-actions {
     display: flex;
     gap: 8px;
-    margin-top: 4px;
+    margin-top: 8px;
 }
 .mob-popup-go-btn,
 .mob-popup-share-btn {
