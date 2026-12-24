@@ -212,6 +212,20 @@ test('FAKE_AIS_RATE_HZ: position is a function of elapsed time, not of cadence',
     assert.deepEqual(aisDeltas(cfg, targets, 4 / 2, TS, 3), aisDeltas(cfg, targets, 2 / 1, TS, 3));
 });
 
+test('ownVesselDelta: the course is the direction of travel, on every lap', () => {
+    const cfg = parseConfig({});
+    const cosLat = Math.cos(cfg.centreLat * Math.PI / 180);
+    const at = tick => ownVesselDelta(cfg, tick, mulberry32(1), TS);
+    for (let tick = 1; tick <= 1300; tick += 37) {
+        const cog = at(tick).updates[0].values.find(v => v.path === 'navigation.courseOverGroundTrue').value;
+        const [from, to] = [position(at(tick - 0.5)), position(at(tick + 0.5))];
+        const travel = Math.atan2((to.longitude - from.longitude) * cosLat, to.latitude - from.latitude);
+        const off = Math.abs(((travel - cog + 5 * Math.PI) % (2 * Math.PI)) - Math.PI);
+        assert.ok(cog >= 0 && cog < 2 * Math.PI);
+        assert.ok(off < 0.2, `tick=${tick} travel=${travel} cog=${cog}`);
+    }
+});
+
 test('FAKE_TRACK_LOOPS: the boat stops at the lap start after N laps', () => {
     const cfg = parseConfig({ FAKE_TRACK_LOOPS: '1' });
     const rng = mulberry32(cfg.seed);
