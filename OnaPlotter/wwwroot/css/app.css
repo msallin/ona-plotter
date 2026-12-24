@@ -5934,8 +5934,8 @@ html:fullscreen .chart-panel {
 .notes-visible-toggle:hover { opacity: 1; color: var(--sk-text); }
 .notes-visible-toggle input[type="checkbox"] { margin: 0; cursor: pointer; }
 @media (pointer: coarse) {
-    .notes-visible-toggle { font-size: 0.75rem; padding: 4px 0; }
-    .notes-visible-toggle input[type="checkbox"] { width: 18px; height: 18px; }
+    .notes-visible-toggle { font-size: 0.75rem; gap: 14px; min-height: 44px; }
+    .notes-visible-toggle input[type="checkbox"] { width: 28px; height: 28px; }
 }
 
 .chart-item-body {
