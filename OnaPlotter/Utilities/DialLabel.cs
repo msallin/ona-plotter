@@ -112,16 +112,11 @@ public static class DialLabel
         return new Box(x - halfWidth, baselineY - 2 * HalfCapHeightEm * fontSize, x + halfWidth, baselineY);
     }
 
-    /// <summary>Moves a label centred on <paramref name="at"/> sideways,
-    /// keeping its height: for each box in <paramref name="obstacles"/>, in
-    /// order, that the label comes within <see cref="ClearanceGap"/> of, it
-    /// goes to that box's nearer side. For fixed chrome a label would
-    /// otherwise print over; the caller keeps the obstacles far enough
-    /// apart that clearing one never lands the label on another.</summary>
-    public static (double X, double Y) ShiftClearSideways((double X, double Y) at,
-        string text, double fontSize, bool bold, ReadOnlySpan<Box> obstacles) =>
-        (ShiftSideways(at.X, at.Y, WidthEm(text, bold) * fontSize / 2, fontSize * HalfCapHeightEm, obstacles), at.Y);
-
+    /// <summary>The x of a label centred on (<paramref name="x"/>,
+    /// <paramref name="y"/>) moved sideways: for each box in
+    /// <paramref name="obstacles"/>, in order, that the label comes within
+    /// <see cref="ClearanceGap"/> of, it goes to that box's nearer side. The
+    /// caller checks that clearing one did not land it on another.</summary>
     private static double ShiftSideways(double x, double y, double halfWidth, double halfHeight,
         ReadOnlySpan<Box> obstacles)
     {

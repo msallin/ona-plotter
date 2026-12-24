@@ -193,32 +193,6 @@ public class DialLabelTests
     }
 
     [Test]
-    public async Task ShiftClearSideways_LeavesAClearLabelAlone()
-    {
-        var pill = new DialLabel.Box(207, 2, 293, 44);
-
-        await Assert.That(DialLabel.ShiftClearSideways((250, 60), "S", 11, bold: true, [pill])).IsEqualTo((250.0, 60.0));
-    }
-
-    [Test]
-    [Arguments(240.0, true)]
-    [Arguments(262.0, false)]
-    public async Task ShiftClearSideways_MovesToTheNearerSide(double x, bool expectLeft)
-    {
-        var pill = new DialLabel.Box(207, 2, 293, 44);
-
-        var (nx, ny) = DialLabel.ShiftClearSideways((x, 40), "TWD", 10, bold: true, [pill]);
-        var box = DialLabel.BoxAt(nx, ny, "TWD", 10, bold: true);
-
-        await Assert.That(ny).IsEqualTo(40);
-        await Assert.That(box.Intersects(pill, DialLabel.ClearanceGap)).IsFalse();
-        if (expectLeft)
-            await Assert.That(box.Right).IsEqualTo(pill.Left - DialLabel.ClearanceGap - DialLabel.ShiftMargin).Within(1e-9);
-        else
-            await Assert.That(box.Left).IsEqualTo(pill.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
-    }
-
-    [Test]
     public async Task BoxOnBaseline_StandsOnTheBaseline_WithLetterSpacing()
     {
         var box = DialLabel.BoxOnBaseline(70, 84, "TWS knots", 10, bold: false, letterSpacingEm: 0.05);
@@ -239,47 +213,6 @@ public class DialLabelTests
     {
         await Assert.That(DialLabel.WidthEm(glyph, bold: false)).IsEqualTo(book).Within(1e-9);
         await Assert.That(DialLabel.WidthEm(glyph, bold: true)).IsEqualTo(bold).Within(1e-9);
-    }
-
-    [Test]
-    public async Task ShiftClearSideways_ClearsEachObstacleInTurn()
-    {
-        // A readout row left of the label, the pill far away: only the row moves it.
-        var row = new DialLabel.Box(40, 76, 99, 84);
-        var pill = new DialLabel.Box(207, 2, 293, 44);
-
-        var (x, y) = DialLabel.ShiftClearSideways((101, 85), "TWD", 10, bold: true, [pill, row]);
-        var box = DialLabel.BoxAt(x, y, "TWD", 10, bold: true);
-
-        await Assert.That(y).IsEqualTo(85);
-        await Assert.That(box.Left).IsEqualTo(row.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
-        await Assert.That(box.Intersects(pill, DialLabel.ClearanceGap)).IsFalse();
-    }
-
-    [Test]
-    public async Task ShiftClearSideways_ClearsASecondObstacle_MetOnlyAfterTheFirstShift()
-    {
-        // Two rows centred on one x, as in a corner readout: clearing the
-        // narrow row lands the label on the wide one, which moves it again.
-        var narrow = new DialLabel.Box(60, 76, 80, 84);
-        var wide = new DialLabel.Box(40, 86, 100, 94);
-
-        var (x, y) = DialLabel.ShiftClearSideways((82, 85), "TWD", 10, bold: true, [narrow, wide]);
-        var box = DialLabel.BoxAt(x, y, "TWD", 10, bold: true);
-
-        // Just past the narrow row, the label would still meet the wide one.
-        double halfWidth = HalfWidth("TWD", 10, bold: true);
-        var pastNarrow = DialLabel.BoxAt(narrow.Right + DialLabel.ClearanceGap + halfWidth, 85, "TWD", 10, bold: true);
-        await Assert.That(pastNarrow.Intersects(wide, DialLabel.ClearanceGap)).IsTrue();
-        await Assert.That(box.Left).IsEqualTo(wide.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
-        await Assert.That(box.Intersects(narrow, DialLabel.ClearanceGap)).IsFalse();
-        await Assert.That(box.Intersects(wide, DialLabel.ClearanceGap)).IsFalse();
-    }
-
-    [Test]
-    public async Task ShiftClearSideways_NoObstacles_ReturnsTheAnchor()
-    {
-        await Assert.That(DialLabel.ShiftClearSideways((12.5, 40), "P", 11, bold: true, [])).IsEqualTo((12.5, 40.0));
     }
 
     private static readonly DialLabel.Box View = new(0, 0, 500, 500);
@@ -342,9 +275,8 @@ public class DialLabelTests
         await Assert.That(NearestRadius(box)).IsGreaterThanOrEqualTo(197);
         await Assert.That(Inside(box, View)).IsTrue();
         // Sideways off the chrome alone would have crossed the ring.
-        var (sx, sy) = DialLabel.ShiftClearSideways(
-            DialLabel.Place(Cx, Cy, 90, 203, "S", 11, bold: true, inside: false), "S", 11, bold: true, [chrome]);
-        await Assert.That(NearestRadius(DialLabel.BoxAt(sx, sy, "S", 11, bold: true))).IsLessThan(197);
+        double besideX = chrome.Left - DialLabel.ClearanceGap - DialLabel.ShiftMargin - HalfWidth("S", 11, bold: true);
+        await Assert.That(NearestRadius(DialLabel.BoxAt(besideX, Cy, "S", 11, bold: true))).IsLessThan(197);
     }
 
     [Test]
@@ -392,6 +324,45 @@ public class DialLabelTests
         await Assert.That(p.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
         await Assert.That(t.Intersects(s, DialLabel.ClearanceGap)).IsFalse();
         await Assert.That(t.Intersects(p, DialLabel.ClearanceGap)).IsFalse();
+    }
+
+    /// <summary>A label just left or right of the pill's middle goes to the
+    /// side it is nearer to, at its height.</summary>
+    [Test]
+    [Arguments(-2.0)]
+    [Arguments(2.0)]
+    public async Task PlaceOutside_UnderThePill_GoesToTheNearerSide(double deg)
+    {
+        var pill = new DialLabel.Box(207, 2, 293, 44);
+        var touching = DialLabel.Place(Cx, Cy, deg, 210, "TWD", 10, bold: true, inside: false);
+
+        var box = Placed(deg, 210, "TWD", 10, [], pill);
+
+        await Assert.That((box.Top + box.Bottom) / 2).IsEqualTo(touching.Y).Within(1e-9);
+        if (deg < 0)
+            await Assert.That(box.Right).IsEqualTo(pill.Left - DialLabel.ClearanceGap - DialLabel.ShiftMargin).Within(1e-9);
+        else
+            await Assert.That(box.Left).IsEqualTo(pill.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
+    }
+
+    /// <summary>Two rows centred on one x, as in a corner readout: beside
+    /// the narrow row the label would still meet the wide one, which moves it
+    /// again.</summary>
+    [Test]
+    public async Task PlaceOutside_ClearsASecondObstacle_StillMetAfterTheFirstShift()
+    {
+        var narrow = new DialLabel.Box(240, 28, 260, 36);
+        var wide = new DialLabel.Box(220, 38, 280, 46);
+        var touching = DialLabel.Place(Cx, Cy, 2, 210, "TWD", 10, bold: true, inside: false);
+        double pastNarrow = narrow.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin + HalfWidth("TWD", 10, bold: true);
+        await Assert.That(DialLabel.BoxAt(pastNarrow, touching.Y, "TWD", 10, bold: true).Intersects(wide, DialLabel.ClearanceGap)).IsTrue();
+
+        var (x, y) = DialLabel.PlaceOutside(Cx, Cy, 2, 210, "TWD", 10, bold: true, [narrow, wide], [], View, 197);
+        var box = DialLabel.BoxAt(x, y, "TWD", 10, bold: true);
+
+        await Assert.That(y).IsEqualTo(touching.Y).Within(1e-9);
+        await Assert.That(box.Left).IsEqualTo(wide.Right + DialLabel.ClearanceGap + DialLabel.ShiftMargin).Within(1e-9);
+        await Assert.That(box.Intersects(narrow, DialLabel.ClearanceGap)).IsFalse();
     }
 
     [Test]
