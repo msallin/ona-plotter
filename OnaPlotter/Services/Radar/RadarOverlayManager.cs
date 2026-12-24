@@ -10,8 +10,8 @@ namespace OnaPlotter.Services.Radar;
 /// Owns the radar overlay's session state (the device list with live
 /// status and range, the per-radar capabilities cache, which overlays
 /// are currently being painted, the user's sticky-off preferences, the
-/// last range pushed to the JS layer, the spoke-stream state the JS
-/// layer reports) and the orchestration that ties them together. The
+/// last range pushed to the chart, the spoke-stream state the
+/// chart reports) and the orchestration that ties them together. The
 /// page is a thin wiring layer that injects this manager, starts it and
 /// forwards UI callbacks into it.
 /// <para><b>Where live state comes from.</b> The Signal K stream
@@ -43,7 +43,7 @@ namespace OnaPlotter.Services.Radar;
 /// <para><b>Ordering.</b> Every pass that changes overlays or the list
 /// (list applied, stream change, poll result, user toggle, token change)
 /// runs under one gate, so an untick can't interleave with an enable
-/// that is awaiting the JS layer. HTTP never runs under the gate: list,
+/// that is awaiting the chart. HTTP never runs under the gate: list,
 /// <c>/state</c> and capability reads happen before a pass takes it.
 /// List reads carry a sequence number; an older list never replaces a
 /// newer one.</para>
@@ -145,7 +145,7 @@ public sealed class RadarOverlayManager
     public IReadOnlyDictionary<string, RadarCapabilities?> Capabilities => _capabilities;
     public IReadOnlySet<string> EnabledRadarIds => _enabled;
 
-    /// <summary>Last spoke-stream state the JS layer reported per radar
+    /// <summary>Last spoke-stream state the chart reported per radar
     /// (<see cref="SpokeStreamState"/>), only for overlays that are open
     /// or opening. Empty for overlays that haven't reported; cleared when
     /// an overlay stops. A reconnect that follows a stale or closed
@@ -302,7 +302,7 @@ public sealed class RadarOverlayManager
     {
         if (string.IsNullOrEmpty(radar.Id)) return;
         // The preference changes before waiting for the gate so an
-        // enable that is awaiting the JS layer sees the untick as soon
+        // enable that is awaiting the chart sees the untick as soon
         // as it resumes.
         SetUserDisabled(radar.Id, !enabled);
         if (enabled) await PrefetchCapabilitiesAsync([radar.Id], joinRunning: true, ct);
@@ -638,7 +638,7 @@ public sealed class RadarOverlayManager
         RaiseChanged();
     }
 
-    // The JS layer dropped an overlay on its own (its map failed under a
+    // The chart dropped an overlay on its own (its map failed under a
     // range-ring refresh). Forget it as if stopped and run the auto pass
     // at once: a transmitting radar's overlay reopens, and one the helm
     // ticked on a radar that isn't transmitting shows unticked instead
@@ -661,7 +661,7 @@ public sealed class RadarOverlayManager
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
         catch (Exception ex)
         {
-            _logger.LogWarning("Radar {RadarId} overlay reopen after the JS layer dropped it failed: {Message}",
+            _logger.LogWarning("Radar {RadarId} overlay reopen after the chart dropped it failed: {Message}",
                 radarId, ex.Message);
             return;
         }
@@ -764,8 +764,8 @@ public sealed class RadarOverlayManager
     }
 
     // An overlay the auto-toggle wants open that isn't (its capability
-    // fetch failed, or the JS layer wasn't ready), or a range the JS
-    // layer didn't take. The second range of a dual-range radar also
+    // fetch failed, or the chart wasn't ready), or a range the
+    // chart didn't take. The second range of a dual-range radar also
     // counts while the first shows; retrying it costs no I/O.
     private bool HasPendingOverlayWork() =>
         _radars.Any(r =>
@@ -859,7 +859,7 @@ public sealed class RadarOverlayManager
             return false;
         }
 
-        // Clamp server-supplied geometry: the JS layer allocates canvas
+        // Clamp server-supplied geometry: the chart allocates canvas
         // memory from it, so an absurd value from a buggy plugin would
         // crash the tab.
         int spokes = RadarOverlayLimits.ClampSpokesPerRevolution(caps.SpokesPerRevolution);
@@ -911,7 +911,7 @@ public sealed class RadarOverlayManager
             return false;
         }
         _enabled = new HashSet<string>(_enabled, StringComparer.Ordinal) { id };
-        // The JS layer already has this range from the start config.
+        // The chart already has this range from the start config.
         _lastRange[id] = range;
         _failureToasted.Remove(id);
         return true;

@@ -124,7 +124,7 @@ public partial class Map
         return Toasts.DeleteAsync("note", label, () => ResourceStore.DeleteNoteAsync(id));
     }
 
-    /// <summary>Invoked from the JS popup's Go button: PUT the note's
+    /// <summary>Run by the popup's Go button: PUT the note's
     /// position as the SignalK course destination. Mirrors the
     /// layers-panel NavigateToNote on Map.razor.</summary>
     public async Task NoteGoTo(string id)
@@ -137,7 +137,7 @@ public partial class Map
         await NavigateToNote(note);
     }
 
-    /// <summary>Invoked from the JS popup's Edit button: open the
+    /// <summary>Run by the popup's Edit button: open the
     /// same dialog used for Add Note, pre-filled with the current
     /// title + description. A single-field prompt would hide the
     /// description and force two trips (one to rename, a separate flow
@@ -153,7 +153,7 @@ public partial class Map
         return Task.CompletedTask;
     }
 
-    /// <summary>Invoked from the JS popup's Share button: build a
+    /// <summary>Run by the popup's Share button: build a
     /// GeoJSON Feature for the note (point geometry + title /
     /// description / createdAt properties) and hand it to
     /// <see cref="ShareService"/>. The helm gets the system share
@@ -185,7 +185,7 @@ public partial class Map
         if (_controlsJs is null || _resourceJs is null || note.Position is null) return;
         chartPanelOpen = false;
         // Un-hide first so the pin's popup actually has something to
-        // open - hidden notes have no marker instance in the JS side
+        // open - hidden notes have no marker on the chart
         // and openNotePopup would silently no-op.
         if (!notesVisible)
         {

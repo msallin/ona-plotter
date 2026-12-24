@@ -4,8 +4,9 @@ A touch-first chartplotter for sailors on a [SignalK](https://signalk.org/)
 boat. One app for a 21" helm touchscreen with keyboard and mouse, an iPad in the cockpit, or a phone
 in a jacket pocket - same data, responsive layout, WCAG-sized tap targets.
 
-Built on Blazor WebAssembly + Leaflet + the SignalK stream. Deploys as a
-SignalK webapp on a Pi, or runs standalone from any browser.
+Built on Blazor WebAssembly, a WebGL2 chart engine of its own and the
+SignalK stream. Deploys as a SignalK webapp on a Pi, or runs standalone from
+any browser.
 
 ## Highlights
 

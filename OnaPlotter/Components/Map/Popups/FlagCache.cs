@@ -2,8 +2,7 @@ namespace OnaPlotter.Components.Map.Popups;
 
 /// <summary>
 /// Which flag images loaded and which the server does not have, by URL, for
-/// the <see cref="Capacity"/> last used (<c>aisLayer.js</c>
-/// <c>flagSettledCache</c>): a popup opened again shows its flag at once, and
+/// the <see cref="Capacity"/> last used: a popup opened again shows its flag at once, and
 /// a missing one is not asked for again. The images are the browser's cache's.
 /// </summary>
 public sealed class FlagCache

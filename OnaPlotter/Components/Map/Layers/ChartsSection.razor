@@ -231,7 +231,7 @@
 
     // ---- CSS-filter sliders (contrast / saturation / brightness) ----
     // Same preview/commit split as the weather-opacity row in MiscSection:
-    // @oninput pushes the new value to the JS layer immediately so the
+    // @oninput pushes the new value to the chart immediately so the
     // helm sees the chart change as they drag, @onchange fires once on
     // slider release to persist + broadcast OnSettingsChanged. Without
     // the split a 1-second drag would pile up ~10 localStorage writes

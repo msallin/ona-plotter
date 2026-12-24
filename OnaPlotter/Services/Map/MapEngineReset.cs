@@ -64,7 +64,7 @@ public enum MapEngineReinitOutcome
     /// everything), or the reset was disposed.</summary>
     Ignored,
     /// <summary>The engine cannot rebuild itself (no
-    /// <c>WEBGL_lose_context</c>, Leaflet).</summary>
+    /// <c>WEBGL_lose_context</c>).</summary>
     Unavailable,
     /// <summary>The link is down: the tiles stalled for want of a network,
     /// which a rebuild cannot bring back.</summary>

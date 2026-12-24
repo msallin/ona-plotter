@@ -113,7 +113,7 @@ public sealed class ActiveRouteController
     private string? _forecastHref;
     private bool _forecastReverse;
     private IReadOnlyList<RouteLegForecast> _forecastLegs = [];
-    // What the JS layer holds; null after the route was cleared there.
+    // What the chart holds; null after the route was cleared there.
     private RouteWaypointLabel?[]? _pushedLabels;
     // A label push or a reset failed: the layer may hold other labels than
     // _pushedLabels.
@@ -650,7 +650,7 @@ public sealed class ActiveRouteController
     /// Draws the geometry held on the leg <paramref name="data"/> has now,
     /// once there is geometry and a signal that tells the leg. The leg index
     /// is resolved here (<see cref="RouteProgress.ResolveLegIndex"/>) so
-    /// the JS side stays a thin renderer; precedence is unit-tested in
+    /// the chart only draws it; precedence is unit-tested in
     /// RouteProgressTests.
     /// </summary>
     private async Task DrawAsync(NavigationData data, IReadOnlyList<SignalkRoute> availableRoutes)

@@ -3,8 +3,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// Typed C# wrapper over the leafletInterop.js "additional render
-/// layers" surface: chart tile overlays, weather radar, the
+/// The chart's "additional render layers" surface: chart tile overlays, weather radar, the
 /// speed-coloured own-track polyline, and the server-side track
 /// history. These are the layers that ride on top of the base map but
 /// are NOT user-placed objects (those live on
@@ -19,11 +18,11 @@ public interface IMapOverlaysJs
     /// <c>[west, south, east, north]</c> or null when the chart spans
     /// the whole world. <paramref name="upscaleLevels"/> drives the
     /// chart-upscale decorator: <c>0</c> = no upscale (bare layer),
-    /// <c>1..3</c> = let Leaflet GPU-upscale tiles fetched at
+    /// <c>1..3</c> = GPU-upscale tiles fetched at
     /// <c>maxNativeZoom</c> up to <c>maxNativeZoom + upscaleLevels</c>.
     /// Limits + clamping live on
     /// <see cref="OnaPlotter.Utilities.ChartUpscale"/>.
-    /// <para><paramref name="attribution"/> is the HTML credit Leaflet
+    /// <para><paramref name="attribution"/> is the HTML credit the chart
     /// shows in its bottom-right corner while the layer is on the map.
     /// SK chart-server tiles ship empty ("" - the SK server doesn't
     /// preach about the chart's source); the built-in OSM / OpenSeaMap
@@ -67,10 +66,10 @@ public interface IMapOverlaysJs
     // ---- Own-track speed-coloured polyline ---------------------------
 
     /// <summary>Seed the speed-coloured own-track polyline from
-    /// pre-bucketed runs. Each run is one Leaflet polyline with a
+    /// pre-bucketed runs. Each run is one polyline with a
     /// single speed-bucket colour; adjacent runs share a bridge coord
     /// so the boundary is continuous. C# (TrackPolylineGrouping) owns
-    /// the bucketing - JS just creates one polyline per run.
+    /// the bucketing.
     /// Pass an empty array to clear the layer.</summary>
     Task SetColoredTrackAsync(TrackPolylineRun[] runs);
 
@@ -81,7 +80,7 @@ public interface IMapOverlaysJs
     /// own-track layer above). Each entry is <c>[lat, lon, sogMs]</c>
     /// where <c>sogMs</c> is <c>0</c> when the rich-fetch did not
     /// have a SOG value for that sample.
-    /// <paramref name="clipToBounds"/> tells the JS side to re-clip
+    /// <paramref name="clipToBounds"/> tells the chart to re-clip
     /// to the map viewport on pan / zoom without a re-fetch.</summary>
     Task SetServerTrackAsync(double[][] coords, bool clipToBounds);
 

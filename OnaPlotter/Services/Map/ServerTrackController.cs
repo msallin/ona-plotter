@@ -105,7 +105,7 @@ public sealed class ServerTrackController
     /// (e.g. 7d / all) when the SK history endpoint times out.</summary>
     public string Resolution => _resolution;
 
-    /// <summary>Whether the helm asked the JS layer to re-clip the
+    /// <summary>Whether the helm asked the chart to re-clip the
     /// cached coords to the current viewport (re-clips on pan/zoom
     /// without a re-fetch).</summary>
     public bool WithinBounds => _withinBounds;
@@ -219,7 +219,7 @@ public sealed class ServerTrackController
 
     /// <summary>
     /// Fetches the server track for the current duration and pushes
-    /// it to the JS layer as <c>[lat, lon, speedBucket]</c> triples so
+    /// it to the chart as <c>[lat, lon, speedBucket]</c> triples so
     /// the renderer can colour runs from SpeedColor.BucketPalette (same
     /// scheme as the local own-track polyline). Null SOG (e.g.
     /// early-cruise samples before SK derived SOG from the position

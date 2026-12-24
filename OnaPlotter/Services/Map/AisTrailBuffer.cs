@@ -2,15 +2,15 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Per-vessel sliding window of recent AIS positions. Owns trail growth,
-/// age-based trim, and the bookkeeping for what the JS renderer already
+/// age-based trim, and the bookkeeping for what the renderer already
 /// holds, so <see cref="AisLayerController"/> can send only the points
 /// appended and the number trimmed since the last emission instead of
 /// the whole five-minute history on every change.
 ///
-/// <para>Wire contract with <c>aisLayer.js</c>: a full sync sends every
+/// <para>Contract with <c>AisScene</c>: a full sync sends every
 /// point (<see cref="GetCoords"/>, then <see cref="MarkSynced"/>); after
 /// that each <see cref="ConsumeDelta"/> says "drop <c>Trim</c> points
-/// from the head, then append <c>Append</c>". JS draws the polyline once
+/// from the head, then append <c>Append</c>". It is drawn once
 /// it holds at least two points.</para>
 ///
 /// <para>Concurrency: single-threaded by Blazor WASM contract. Every

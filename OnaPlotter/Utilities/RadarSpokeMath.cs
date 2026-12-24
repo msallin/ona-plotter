@@ -1,21 +1,12 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Pure decision logic for the radar overlay. Mirrors the helpers
-/// in <c>OnaPlotter/wwwroot/js/radarPaint.js</c> (and the bearing trim
-/// of <c>radarLayer.js</c>) so the same rules can be exercised from C#
-/// tests without standing up a canvas / Leaflet stub. The Leaflet path
-/// runs the JS originals per spoke; the C# radar pipeline
-/// (<c>OnaPlotter.Engine.Radar</c>) runs these.
+/// Pure decision logic for the radar overlay, run per
+/// spoke by the radar pipeline (<c>OnaPlotter.Engine.Radar</c>).
 ///
-/// <para>Per the project rule (decisions in C#, JS as a thin
-/// renderer), the C# functions here are the canonical reference for
-/// the behaviour. A regression in either side that drifts the result
-/// is one parameterised test away from going red.</para>
-///
-/// <para>Rounding follows JS <c>Math.round</c> (halves toward +∞), not
-/// .NET's default banker's rounding, so a heading or trim that lands
-/// on an exact half spoke picks the same spoke on both sides.</para>
+/// <para>Rounding takes halves toward +∞, not .NET's default banker's
+/// rounding, so every heading or trim on an exact half spoke picks the
+/// spoke on the same side.</para>
 /// </summary>
 public static class RadarSpokeMath
 {
@@ -59,8 +50,7 @@ public static class RadarSpokeMath
     /// <summary>
     /// The helm's bearing trim (Settings, degrees) in spoke units: clamped
     /// to ±<see cref="MaxBearingTrimDegrees"/>, a non-finite value reads
-    /// as 0. Mirrors <c>setRadarBearingCorrection</c> plus
-    /// <c>_updateTotalAlignment</c> in radarLayer.js.
+    /// as 0.
     /// <para>Example: (-1.3°, 2048 spokes) -> round(-7.396) = -7.</para>
     /// </summary>
     public static int BearingTrimSpokes(double degrees, int spokesPerRevolution)
@@ -73,8 +63,7 @@ public static class RadarSpokeMath
     /// <summary>
     /// Whether <see cref="ComputeSpokeIndex"/> places this spoke by its
     /// wire bearing rather than its angle: the bearing is painted when the
-    /// helm trusts it, or when there is no own true heading. Mirrors
-    /// <c>paintsWireBearing</c> in radarPaint.js.
+    /// helm trusts it, or when there is no own true heading.
     /// </summary>
     /// <param name="bearing">The spoke's wire bearing; null when absent.</param>
     /// <param name="useWireBearing">The helm trusts the wire bearing.</param>
@@ -86,8 +75,7 @@ public static class RadarSpokeMath
     /// Whether a spoke's angle (and, when it is the one painted, its
     /// bearing) lies inside <c>0..spokesPerRevolution-1</c>. Wrapping an
     /// outside value would paint at a wrong bearing, e.g. a radar whose
-    /// real spoke count differs from its capabilities. Mirrors
-    /// <c>spokeInRange</c> in radarPaint.js.
+    /// real spoke count differs from its capabilities.
     /// </summary>
     public static bool SpokeInRange(uint angle, uint? bearing, int spokesPerRevolution, bool usesBearing)
     {
@@ -107,11 +95,10 @@ public static class RadarSpokeMath
     /// heading we lack);</item>
     /// <item>otherwise -1: the spoke cannot be placed north-up.</item>
     /// </list>
-    /// Mirrors <c>computeSpokeIndex</c> in radarPaint.js, whose comment
-    /// gives the reasons (mayara's bearing may be magnetic; never fall
-    /// back to a magnetic heading, COG or 0; the radar's own bearing
-    /// alignment is already in the wire fields, so only the helm trim
-    /// <paramref name="alignmentSpokes"/> is added here). Every path wraps
+    /// Mayara's bearing may be magnetic. Never fall back to a magnetic
+    /// heading, COG or 0. The radar's own bearing alignment is already in
+    /// the wire fields, so only the helm trim
+    /// <paramref name="alignmentSpokes"/> is added here. Every path wraps
     /// into <c>0..spokesPerRevolution-1</c>.
     /// <para>Example: angle 100, heading π/2 at 2048 spokes (offset 512),
     /// trim -7 -> 605.</para>
@@ -140,7 +127,7 @@ public static class RadarSpokeMath
 
     /// <summary>Positive modulo into <c>[0, n)</c>: C#'s <c>%</c> keeps the
     /// dividend's sign, and a negative trim can make the sum negative.
-    /// Mirrors <c>wrapSpoke</c> in radarPaint.js. 64-bit: a wire angle is a
+    /// 64-bit: a wire angle is a
     /// uint32, so angle + trim + offset can pass <c>int.MaxValue</c>.</summary>
     private static int Wrap(long i, int n)
     {
@@ -149,8 +136,7 @@ public static class RadarSpokeMath
     }
 
     /// <summary>
-    /// Decide whether the helm's clutter filter hides a legend entry.
-    /// Mirrors <c>shouldSuppressLowReturn</c> in radarPaint.js. With the
+    /// Decide whether the helm's clutter filter hides a legend entry. With the
     /// filter on, normal returns <c>1..mediumReturn-1</c> (the legend's
     /// own weak band, mostly sea clutter) paint transparent; with it off
     /// every return shows, because weak returns are often exactly the
@@ -174,8 +160,7 @@ public static class RadarSpokeMath
 
     /// <summary>
     /// Rank of a legend entry when several range cells share one canvas
-    /// pixel along a spoke; the highest wins. Mirrors
-    /// <c>pixelPriority</c> in radarPaint.js. Target borders and doppler
+    /// pixel along a spoke; the highest wins. Target borders and doppler
     /// always beat plain returns, a stronger normal return beats a
     /// weaker one, and history trails and doppler rain lose to any live
     /// return. Byte 0 ("no echo") ranks 0; unknown types rank as normal

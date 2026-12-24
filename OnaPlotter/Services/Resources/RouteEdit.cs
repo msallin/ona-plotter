@@ -36,7 +36,7 @@ public sealed class RouteEdit
 
     /// <summary>An edit of <paramref name="route"/>.</summary>
     /// <param name="route">The route.</param>
-    /// <param name="coords">Its readable points in Leaflet order.</param>
+    /// <param name="coords">Its readable points, <c>[lat, lon]</c> each.</param>
     /// <param name="leavesOut">Whether it has points that cannot be read,
     /// which a save drops.</param>
     public RouteEdit(SignalkRoute route, double[][] coords, bool leavesOut = false)

@@ -62,7 +62,7 @@ public static class CircleGeometry
             // within ~radiusMeters of the antimeridian (Pacific
             // anchorages, dateline crossings) would otherwise emit
             // vertices at lon=180.04 / lon=-179.96 next to each other,
-            // and Leaflet renders that as a giant globe-girdling shape
+            // and a renderer draws that as a giant globe-girdling shape
             // smearing across the whole map width.
             double newLon = GeoMath.LongitudeDelta(0, lon + dLon);
             ring[i] = [newLon, lat + dLat];

@@ -13,8 +13,8 @@ public interface ITrackApi
 {
     /// <summary>
     /// Position-only fetch, light-weight, used by the Map page's
-    /// own-vessel track overlay. Returns coordinates as Leaflet-
-    /// ordered <c>[lat, lon]</c> pairs.
+    /// own-vessel track overlay. Returns coordinates as
+    /// <c>[lat, lon]</c> pairs.
     /// </summary>
     Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default);
 

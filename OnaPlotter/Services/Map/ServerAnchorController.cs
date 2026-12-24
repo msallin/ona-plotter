@@ -46,7 +46,7 @@ public sealed class ServerAnchorController
     private const int RaiseTimeoutSec = 5;
 
     /// <summary>Circle geometry for an anchor dropped without a radius.
-    /// Never shown as a watch ring (the JS layer hides it while
+    /// Never shown as a watch ring (the chart hides it while
     /// incomplete); it exists so chip previews have a circle to
     /// resize.</summary>
     public const double PlaceholderRadiusMeters = 30;
@@ -214,7 +214,7 @@ public sealed class ServerAnchorController
         if (data.AnchorActive)
         {
             // v2.0.0+ two-step intermediate state: position is pinned
-            // but the helm hasn't set MaxRadius yet. The JS layer hides
+            // but the helm hasn't set MaxRadius yet. The chart hides
             // the circle and labels the pin "Radius not set"
             // (setAnchorIncomplete); the placeholder only gives the
             // Set-radius panel's chip previews a circle to resize.

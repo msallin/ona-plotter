@@ -180,7 +180,7 @@
                the search input grows into the gap between the
                status chips on the left and the icon buttons on
                the right. Pick handler flies the map + drops the
-               search-pin via the leaflet JS module. *@
+               search pin on the chart. *@
             @if (IsMapRoute)
             {
                 <SearchBox OnPicked="HandlePlacePicked" OnCleared="HandlePlaceCleared"
@@ -968,8 +968,7 @@
 
     /// <summary>
     /// Topbar SearchBox -> picked PlaceResult. Flies the map and
-    /// drops the search-pin. The pin replaces any previous one (the
-    /// JS side handles the swap). A null zoom keeps the current zoom
+    /// drops the search-pin. The pin replaces any previous one. A null zoom keeps the current zoom
     /// but lifts it to a sensible minimum (12) so a world-zoom helm
     /// searching a city doesn't end up looking at a continent.
     /// </summary>
@@ -1002,27 +1001,6 @@
         (SignalkClient.IsConnected ? 0 : 1)
         + (UpdateChip.IsVisible(AppUpdates.UpdateReady, Updates.IsUpdateAvailable, AppUpdates.HasServiceWorker) ? 1 : 0)
         + (_loginStatus is { ShouldShowLoginWarning: true } ? 1 : 0);
-
-    /// <summary>Sidebar state the DOM last rendered with; null until the
-    /// first render. A change means the content column changed width.</summary>
-    private bool? _renderedSidebarCollapsed;
-
-    /// <summary>Leaflet 1.9 re-measures its container only on a window
-    /// <c>resize</c> event. A sidebar toggle changes the content width
-    /// without resizing the window, so the chart would keep its stale
-    /// size (blank strip or clipped tiles) until the next real resize.
-    /// A synthetic window resize lets every mounted map (Map, History)
-    /// re-measure once; Leaflet coalesces it into one invalidateSize on
-    /// the next animation frame, after the single layout change.</summary>
-    private async Task DispatchWindowResizeAsync()
-    {
-        try
-        {
-            await using var resizeEvent = await JS.InvokeConstructorAsync("Event", "resize");
-            await JS.InvokeVoidAsync("dispatchEvent", resizeEvent);
-        }
-        catch (JSDisconnectedException) { }
-    }
 
     /// <summary>Navigation drawer state on compact devices, where the
     /// sidebar rail is replaced by a drawer opened from the topbar.
@@ -1106,15 +1084,6 @@
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        // Latch before awaiting so a render that lands mid-dispatch
-        // doesn't fire a second resize for the same toggle.
-        var previousSidebar = _renderedSidebarCollapsed;
-        _renderedSidebarCollapsed = Settings.SidebarCollapsed;
-        if (previousSidebar is { } previous && previous != Settings.SidebarCollapsed)
-        {
-            await DispatchWindowResizeAsync();
-        }
-
         // Push initial focus into the alarm-log panel when it opens so
         // an external keyboard's first Tab cycles within the dialog,
         // not into the chart underneath. The latch resets on close so
@@ -1262,8 +1231,7 @@
                 // Wake lock is now managed from here rather than from the
                 // Map page, so switching Chart -> Wind / History / Settings
                 // mid-watch doesn't drop the screen lock. Lives in its own
-                // tiny module (wakeLock.js) so importing doesn't drag the
-                // whole Leaflet bundle in.
+                // tiny module (wakeLock.js).
                 try
                 {
                     wakeLockModule = await JS.ImportModuleAsync("./js/platform/wakeLock.js");

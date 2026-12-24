@@ -3,8 +3,7 @@ using Microsoft.AspNetCore.Components.Rendering;
 
 namespace OnaPlotter.Components.Map.Popups;
 
-/// <summary>A free-text description with its line breaks kept, as the Leaflet
-/// popups' <c>esc(description).replace(/\n/g, '&lt;br/&gt;')</c>: each line as
+/// <summary>A free-text description with its line breaks kept: each line as
 /// text (never markup), a <c>&lt;br&gt;</c> between lines.</summary>
 public static class PopupLines
 {

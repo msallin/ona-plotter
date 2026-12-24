@@ -85,7 +85,7 @@ public sealed class RouteApi : IRouteApi
     private static Task<ResourceWriteResult<SignalkRoute>> Changed(string error) =>
         Task.FromResult(ResourceWriteResult<SignalkRoute>.Changed(error));
 
-    /// <summary>Why these points (Leaflet order) cannot be a route, for the
+    /// <summary>Why these points ([lat, lon] pairs) cannot be a route, for the
     /// helm; null when they can.</summary>
     private static string? FlawOf(double[][] coords)
     {
@@ -170,7 +170,7 @@ public sealed class RouteApi : IRouteApi
     private static int[] StoredIndices(int[] readable, double[][] storedPoints, double[][] edited) =>
         Array.ConvertAll(StoredPoints.Match(storedPoints, edited), i => i < 0 ? -1 : readable[i]);
 
-    // Leaflet [lat, lon] pairs; exact, since an unmoved point comes back
+    // [lat, lon] pairs; exact, since an unmoved point comes back
     // from the editor as the same doubles it was loaded with.
     private static bool SamePoint(double[] a, double[] b) =>
         a.Length >= 2 && b.Length >= 2 && a[0] == b[0] && a[1] == b[1];

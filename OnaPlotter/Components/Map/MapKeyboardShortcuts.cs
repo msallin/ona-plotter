@@ -44,7 +44,7 @@ public interface IMapShortcutHandler
 }
 
 /// <summary>
-/// The shortcut table. One source for the keys <c>leafletInterop.js</c>
+/// The shortcut table. One source for the keys <c>keyboardShortcuts.js</c>
 /// forwards to .NET (everything else stays with the browser), the help
 /// card, and the dispatch.
 /// </summary>

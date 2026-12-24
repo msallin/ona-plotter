@@ -63,7 +63,7 @@ internal static class ResourceNormalizer
     }
 
     /// <summary>Stamps the id and fills <c>OuterRings</c> with
-    /// Leaflet-ordered <c>[lat, lon]</c> rings (the wire carries GeoJSON
+    /// <c>[lat, lon]</c> rings (the wire carries GeoJSON
     /// <c>[lon, lat]</c>) that are valid outlines. A region with none, or
     /// only some (<see cref="SignalkRegion.IsPartial"/>), takes the place of
     /// its earlier version all the same: the hazard alarm must not go on by

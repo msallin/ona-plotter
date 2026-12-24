@@ -16,7 +16,7 @@ public static class HarborAisFilter
 {
     /// <summary>
     /// Returns the subset of vessels that should be rendered on the
-    /// chart and pushed to the JS layer.
+    /// chart and pushed to the chart.
     /// <para>
     /// When <paramref name="harbor"/> is false, every vessel with a
     /// known position passes through.

@@ -1,12 +1,10 @@
-@* The GL chart's popups and tooltips (IMapPopupHost, contract §10.6): the
-   boxes the engine opened (MapPopupLayer), rendered as Leaflet renders its
-   popups (the same content classes, so app.css styles both) and placed by
+@* The chart's popups and tooltips (IMapPopupHost, contract §10.6): the
+   boxes the engine opened (MapPopupLayer), rendered here and placed by
    the engine on every frame their anchor moves, with a CSS transform
    (js/gl/glPopup.js), so following the camera re-renders nothing here.
    A box shows from its first place on (hidden while unmeasured).
    Rendered by the Map page in the chart's upright viewport, over the
-   canvas and under the HUD, the controls and the alarm banners. Leaflet
-   never calls it. *@
+   canvas and under the HUD, the controls and the alarm banners. *@
 @using OnaPlotter.Components.Map.Popups
 @implements IMapPopupHost
 @implements IDisposable

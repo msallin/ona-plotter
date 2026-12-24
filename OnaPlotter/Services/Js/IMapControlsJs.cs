@@ -4,8 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// Typed C# wrapper over the leafletInterop.js "imperative map state"
-/// surface. Covers the global map flags (follow / orientation / night
+/// The chart's "imperative map state" surface. Covers the global map flags (follow / orientation / night
 /// mode / SK base URL), the camera moves (panTo / fitBounds /
 /// zoomToBoat), the keyboard-shortcut bridge, the laylines + guard
 /// zone push, the per-tick frame channel, and the MOB pin. These are
@@ -16,8 +15,8 @@ namespace OnaPlotter.Services.Js;
 /// </summary>
 public interface IMapControlsJs
 {
-    /// <summary>Tell the JS side where the SignalK server lives so its
-    /// origin-bound URLs (flag images, future direct hits) target the
+    /// <summary>Tell the chart where the SignalK server lives so its
+    /// origin-bound URLs (flag images) target the
     /// configured server rather than the page origin.</summary>
     Task SetSignalKBaseUrlAsync(string url);
 
@@ -38,7 +37,7 @@ public interface IMapControlsJs
 
     /// <summary>Master gate for own-ship informational lines (COG
     /// vector + tip + label, tidal current arrow, laylines). Set
-    /// false to declutter the chart; the JS side tears the existing
+    /// false to declutter the chart; the chart tears the existing
     /// lines down immediately so the helm sees the change without
     /// waiting for the next frame.</summary>
     Task SetShipLinesVisibleAsync(bool enabled);
@@ -47,8 +46,8 @@ public interface IMapControlsJs
     /// to every active radar overlay. Rings are concentric circles
     /// on own boat at evenly-spaced fractions of the radar's current
     /// range, helping the helm read "how far is the sweep showing
-    /// me" at a glance. The JS side refreshes each overlay
-    /// internally so the rings appear / disappear / re-count on the
+    /// me" at a glance. The chart refreshes each overlay
+    /// so the rings appear / disappear / re-count on the
     /// next render tick.</summary>
     Task SetRadarRangeRingsAsync(bool enabled, int count);
 
@@ -58,7 +57,7 @@ public interface IMapControlsJs
     /// alarm semantics. Separate from the radar range rings (which
     /// live on the radar overlay and scale with the radar's current
     /// range) - distance rings stay fixed at the helm's chosen radii
-    /// and render even without a radar source. The JS side redraws
+    /// and render even without a radar source. The chart redraws
     /// on the next tick.</summary>
     Task SetDistanceRingsAsync(bool enabled, double baseNm, int count);
 
@@ -86,10 +85,8 @@ public interface IMapControlsJs
     /// <summary>Apply night-mode CSS filter to map tiles + UI chrome.</summary>
     Task SetNightModeAsync(bool enabled);
 
-    /// <summary>The helm's big-type setting for the chart's labels. The
-    /// Leaflet chart takes it from the <c>.map-container.big-type</c> CSS
-    /// class and needs no call; a map that draws its own labels (the GL
-    /// chart) redraws them at the big-type size.</summary>
+    /// <summary>The helm's big-type setting for the chart's labels: the
+    /// chart redraws them at the big-type size.</summary>
     Task SetBigTypeAsync(bool enabled);
 
     /// <summary>Configure how far ahead the COG vectors project, in
@@ -151,7 +148,7 @@ public interface IMapControlsJs
     Task ApplyFrameAsync(FramePayload frame);
 
     /// <summary>Returns the current map centre as <c>[lat, lon]</c>.
-    /// Null when the JS side has torn down or when the JS map ref
+    /// Null when the chart has torn down or
     /// hasn't initialised yet; callers fall back to the previous
     /// target. Used by the FAB menu's "Create at map centre" actions
     /// to seed the same target fields the long-press context-menu

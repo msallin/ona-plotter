@@ -132,7 +132,7 @@ public sealed class PlaceSearchCache
     }
 
     /// <summary>Re-validate one cached entry on hydrate so a tampered
-    /// localStorage cannot feed the SearchBox / leaflet flyTo NaN /
+    /// localStorage cannot feed the SearchBox / the chart NaN /
     /// out-of-range coordinates that the live geocoder would itself
     /// reject. Threat model is local (browser extension, shared
     /// device, dev-tools paste) - defense-in-depth, not remote.</summary>

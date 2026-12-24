@@ -177,13 +177,12 @@ public readonly record struct ShownReference(NorthReference Reference, double Of
     /// <summary><see cref="Show"/> as label text (<see cref="Directions.Text"/>).</summary>
     public string Text(double? trueRad) => Directions.Text(Show(trueRad));
 
-    /// <summary>The wire form for the JS label helper (format.js
-    /// <c>directionText</c>): the suffix and the offset in degrees.</summary>
+    /// <summary>The form a frame carries: the suffix and the offset in degrees.</summary>
     public ShownReferenceWire ToWire() =>
         new(new DirectionReading(0, Reference).Suffix, OffsetRad * 180.0 / Math.PI);
 }
 
-/// <summary>JS form of <see cref="ShownReference"/>.</summary>
+/// <summary>Frame form of <see cref="ShownReference"/>.</summary>
 /// <param name="Suffix"><c>"T"</c> or <c>"M"</c>.</param>
 /// <param name="OffsetDeg">Degrees to add to a true bearing.</param>
 public readonly record struct ShownReferenceWire(string Suffix, double OffsetDeg);

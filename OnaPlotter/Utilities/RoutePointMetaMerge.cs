@@ -38,7 +38,7 @@ internal static class RoutePointMetaMerge
     /// Maps the meta of the route as loaded into the editor onto the
     /// edited geometry. <paramref name="origins"/> holds, per edited
     /// point, its index in the loaded route or -1 for a point added
-    /// during the edit (routeEditLayer.js keeps it). A moved point keeps
+    /// during the edit (<c>RouteEditSession</c> keeps it). A moved point keeps
     /// its meta, an added one gets none (and so a generic WPn name), a
     /// deleted one drops its entry, a reversed route takes its meta
     /// along. Generic names are renumbered on write by

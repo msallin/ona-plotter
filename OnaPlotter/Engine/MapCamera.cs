@@ -287,8 +287,8 @@ public sealed class MapCamera
     /// <summary>
     /// The zoom step this camera's gestures land on: the wheel, the end of
     /// a pinch and a double-tap (which also zooms by one step). Defaults to
-    /// <see cref="ZoomSnap"/>; a map whose Leaflet counterpart uses whole
-    /// levels (the History map) sets 1 so its tiles are never resampled.
+    /// <see cref="ZoomSnap"/>; the History map sets 1 so its tiles are
+    /// never resampled.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">Not positive or not finite.</exception>
     public double ZoomStep

@@ -7,7 +7,7 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Owns the chart-tile-layer lifecycle: the helm's chart choices, the
-/// quick bar, the draw order, and the JS layers that show them.
+/// quick bar, the draw order, and the layers that show them.
 /// Decouples the helm-driven decisions (which charts are on, in what
 /// order, in the quick bar) from the page's view-model concerns
 /// (caching the filtered list, paging re-renders).
@@ -854,10 +854,9 @@ public sealed class ChartLayerController
     private async Task AddLayerAsync(SignalkChart chart)
     {
         var tileUrl = chart.GetTileUrl()!;
-        // Upscale levels resolved here (master flag * configured
-        // levels * the chart's own AllowUpscale opt-out) so
-        // the JS side stays a thin renderer; the decorator
-        // no-ops on 0. The built-in OSM + OpenSeaMap charts
+        // The upscale levels (master flag * configured
+        // levels * the chart's own AllowUpscale opt-out),
+        // 0 for none. The built-in OSM + OpenSeaMap charts
         // disable AllowUpscale because their upscaled tiles
         // arriving a frame after a SK chart's GPU upscale
         // looked like the basemap was loading on top of the
@@ -868,15 +867,11 @@ public sealed class ChartLayerController
             : 0;
         // Sanity-clamp MinZoom / MaxZoom: a hostile or buggy SK
         // chart provider sending negative or zero values would
-        // pass the null-coalescing fallback (which only catches
-        // null) and reach the JS layer where the `|| 18` falsy
-        // idiom doesn't catch negatives either; the layer would
-        // render nothing and the calibrator's floor would
-        // misfire. Force a positive int with a sane default
-        // before crossing the JS boundary.
+        // render nothing and make the calibrator's floor misfire.
+        // Force a positive int with a sane default.
         int safeMin = chart.MinZoom is int mn and > 0 ? mn : 1;
         int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
-        // Attribution lands in Leaflet's AttributionControl
+        // Attribution lands in the chart's credit line
         // which uses innerHTML - a SK chart provider is an
         // in-scope trust boundary, so untrusted values are
         // HTML-escaped here. Only the built-in OSM + OpenSeaMap
@@ -884,8 +879,8 @@ public sealed class ChartLayerController
         // IsTrustedAttribution=true and pass through with
         // their clickable ODbL / CC-BY-SA links intact.
         string safeAttribution = AttributionSanitizer.Sanitize(chart.Attribution, chart.IsTrustedAttribution);
-        // chart.Opacity is only the initial value: chartStack.js
-        // sets the final opacity in the same JS call (base-chart
+        // chart.Opacity is only the initial value: ChartStack
+        // sets the final opacity in the same call (base-chart
         // ramp, overlays always 1.0).
         await _overlaysJs.AddChartLayerAsync(
             chart.Identifier, tileUrl, safeMin, safeMax,

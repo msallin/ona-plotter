@@ -18,8 +18,8 @@ namespace OnaPlotter.Services;
 public static class AtonTypeCatalog
 {
     /// <summary>Coarse symbol category used by the map renderer to pick
-    /// an icon. Stays small so the JS side can fan out to a tight set
-    /// of pre-baked SVGs.</summary>
+    /// an icon. Stays small so the chart needs only a tight set
+    /// of sprites.</summary>
     public enum AtonSymbol
     {
         /// <summary>Unknown / not yet received / no mapping. Falls back

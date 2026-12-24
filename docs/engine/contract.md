@@ -1,15 +1,15 @@
 ---
-title: Engine A contract
+title: Chart engine contract
 ---
 
-# Engine A contract
+# Chart engine contract
 
-The current contract of Engine A, the C# map engine (`OnaPlotter/Engine/`)
-over its thin WebGL2 renderer (`OnaPlotter/wwwroot/js/gl/`). Reviews check
-code against this page, and a change to the contract changes this page in
-the same commit. The map-engine plan keeps the history, the sequencing and
-the reasons for decisions; where the two differ, this page and the code
-win.
+The current contract of the chart engine, the C# map engine
+(`OnaPlotter/Engine/`) over its thin WebGL2 renderer
+(`OnaPlotter/wwwroot/js/gl/`). Reviews check code against this page, and a
+change to the contract changes this page in the same commit. The map-engine
+plan keeps the history, the sequencing and the reasons for decisions; where
+the two differ, this page and the code win.
 
 Every rule here is pinned by a test named next to it. "Frame time" is
 always the `t` from JS `performance.now()`, in milliseconds.
@@ -36,7 +36,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
 - Data both sides share lives below both, in `OnaPlotter.Utilities`: the
   AIS payload DTOs (`AisUpdatePayload`, `AisVesselPayload`,
   `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`), the one wire
-  shape the `AisLayerController` pushes and both engines draw.
+  shape the `AisLayerController` pushes and the engine draws.
 - The engine's own types that the app uses live in the engine:
   `IMapEngineHealth`/`MapEngineHealth`, `SpokeStreamState`,
   `RouteEditState`, the radar legend (`RadarLegend`, `LegendPixel`,
@@ -196,8 +196,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   pointer gone) on window `blur`, on `visibilitychange` to hidden, and on a
   press on an alarm banner (`.alarm-banner-stack`), so a long-press armed
   under a banner that just appeared does not open the menu.
-- A wheel's dy is `-getWheelDelta(e)` with Leaflet 1.9.4's scaling (CSS px,
-  pixel mode divided by `wheelPxFactor`, lines ×20, pages ×60).
+- A wheel's dy is `-getWheelDelta(e)` in CSS px (pixel mode divided by
+  `wheelPxFactor`, lines ×20, pages ×60).
 - The gesture recognizer reads no clock: every record carries its
   timestamp.
 
@@ -259,13 +259,13 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 - An animation from rest starts its clock at the first frame after the
   call. A move that replaces a running one starts at the last frame, so a
   held arrow key moves on every frame.
-- Pan 250 ms (Leaflet's ease-out power 2), zoom 250 ms
+- Pan 250 ms (ease-out of power 2), zoom 250 ms
   (`cubic-bezier(0, 0, 0.25, 1)`), `flyTo` with van Wijk and Nuij's path
   (rho 1.42, power 1.5), turn 500 ms (CSS `ease-out`).
-- `SetView` follows Leaflet. It jumps when the change of zoom is beyond 4,
+- `SetView` jumps when the change of zoom is beyond 4,
   or when the target lies more than a viewport away. At the same zoom
   that distance is the centre's offset; with a new zoom it is the point
-  the zoom keeps in place (`_tryAnimatedZoom`: the offset over
+  the zoom keeps in place (the offset over
   `1 - 2^(zoom - target)`). The zoom a running move lands on counts as the
   same zoom here.
 - A change of zoom under 1e-6 is a pan that lands on the new zoom, so a
@@ -294,7 +294,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 - **Orientation** (`ChartOrientation`). North is bearing 0. Course-up and
   head-up put their true angle up, and north up when it is missing. A
   frame's angle turns the chart from 1°. A mode switch lands at once.
-  Turns go the short way (`mapRotation.js` `unwrapRotation`).
+  Turns go the short way.
 - **Follow.**
   - A fix puts the boat on the follow anchor, unless it is within 1.5 px
     already.
@@ -312,13 +312,13 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     and jumps there when it is beyond the animation threshold. A `Go` on a
     popup, zoom-to-boat and the place search count from that zoom too.
   - A fit (a route, a region, the own track) goes into the part of the
-    chart the HUD leaves free, on both engines alike. The page measures the
+    chart the HUD leaves free. The page measures the
     HUD when it asks for the fit (`HudLayout.FreeAreaAsync`: the largest
     rectangle no card, bar, edit panel or alarm banner reaches into,
     `FreeArea`; the touch hint, which goes by itself, does not count) and
     passes the rest as `FitInsets`; the fit keeps 40 px inside it, takes the
-    box as it lies on the turned chart (`CameraFit` with the bearing,
-    Leaflet's `fitInView`), and stops at zoom 16, a region's at 14. Where no
+    box as it lies on the turned chart (`CameraFit` with the bearing),
+    and stops at zoom 16, a region's at 14. Where no
     free rectangle has 200 px on both sides, the fit takes the whole chart,
     with 40 px on all sides, and the HUD may cover part of it. A card that
     comes later moves nothing.
@@ -327,7 +327,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     on the centre, or the anchor while following. A press during a zoom
     steps on from its target.
   - The place search flies 600 ms to at least zoom 12.
-- **Opening view** (`OpeningView`, both engines).
+- **Opening view** (`OpeningView`).
   - The chart opens on the saved view, else at the boat at zoom 14, else on
     the world (0, 0 at zoom 3).
   - From the world it goes to the boat at the first fix
@@ -336,9 +336,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - A view moved before that fix stays, whether the helm moved it or a link
     did, and also when the move has only been asked for. Follow and a resize
     don't count as moves. A drag before the first fix also ends a waiting
-    follow, on both engines; Leaflet keeps follow through a later drag.
-  - Zooming in and back out before that fix counts as untouched on GL and as
-    moved on Leaflet.
+    follow.
+  - Zooming in and back out before that fix counts as untouched.
   - The world view is never saved, and one saved by an earlier version
     counts as none.
 - **Bounds.**
@@ -346,7 +345,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - A settle is reported 300 ms later, coalesced. The wait is a
     `TimeProvider` timer, so it runs no frames.
   - Follow reports at once when it has moved the chart a quarter of the
-    view's shorter side since the last report, on both engines: the lists
+    view's shorter side since the last report: the lists
     and the marine POIs keep up with the boat, and the next start opens
     where it was.
   - In course-up and head-up the report is
@@ -357,17 +356,16 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - `BoundsChanged` stays a gesture-end event.
 - **Context menu** (`ContextMenuLayer`).
   - A long-press or `ContextClick` opens the menu wherever it lands, over
-    route lines and AIS targets too, as on the Leaflet chart (a
-    long-press beside a route puts a waypoint there).
+    route lines and AIS targets too (a long-press beside a route puts a
+    waypoint there).
   - Only a press that something claimed opens nothing: a pointer a layer
     captured (`TryCapture`, which never long-presses), and any press while
     an edit owns the presses (`IEditSessionState`, the page's
     `MapInitRequest.Edits`: a route or polygon edit, or a measurement,
     whose layer answers its own long-press). An anchor move does not: its
-    handle captures its own drag, and the menu opens beside it as on the
-    Leaflet chart.
+    handle captures its own drag, and the menu opens beside it.
   - While the ruler is on, a long-press or a right-click clears it instead
-    (`EditLayer`, §10.9), as on the Leaflet chart.
+    (`EditLayer`, §10.9).
   - A long-press whose point an alarm banner or the auth chip covers when
     it fires opens nothing (`IPageOverlay`, `js/gl/glPageOverlay.js`). One
     that opens the menu buzzes for 30 ms.
@@ -397,7 +395,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     (`MarinePoiController.OnBoundsChangedAsync`); a follow break, the
     menu and its dismiss, and keys reach their `[JSInvokable]`s.
 - **Range scale** (`RangeScaleLayer`, `js/gl/glRangeScale.js`). The
-  Leaflet chip (`.ona-range-scale`, the same three spans and CSS) in the
+  chip (`.ona-range-scale`) in the
   chart's upright `.map-viewport`: shown from a zoom's first frame, it
   follows the zoom with `RangeScale.ForCamera` (the ground distance across
   200 px at the centre's latitude) and fades 700 ms after the camera rests
@@ -411,13 +409,13 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   `NoRangeScaleChip`, so the layer is wired alike in tests.
 - **HUD layout** is the page's, not the engine's: the chart page starts
   `hudLayout.js`'s `observeBottomStack` on its map element (C#
-  `Services/Js/HudLayout`) over either engine, so app.css gets the HUD
+  `Services/Js/HudLayout`), so app.css gets the HUD
   stack sizes it lays the overlays out by (`--bc-stack-h`: the bottom
   corner cards above the route card on a map under 1280 px; the Layers
-  panel's anchor; the cards above the edit bar), also while an engine is
+  panel's anchor; the cards above the edit bar), also while the engine is
   loading or has failed. The page ends only its own attachment (the
-  generation `observeBottomStack` answers). An engine publishes no HUD
-  sizes, and is told what a fit has to leave free; the GL popups read the
+  generation `observeBottomStack` answers). The engine publishes no HUD
+  sizes, and is told what a fit has to leave free; the popups read the
   stacks themselves (`HudBands`), to stay clear of them.
 - The range-scale chip, the overlay probe and the measuring cursor find the
   map by the element id the page gave (`MapInitRequest.ElementId`,
@@ -472,8 +470,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 - The Map and History pages mark their map element `data-map-ready`
   (`"0"`, then `"1"` once both `IMapEngineHealth.FirstFrame` fired and the
   page restored its state; none on a hidden History map, which draws no
-  frame) and `data-map-engine` (`MapReadyHook`), the same on every
-  engine.
+  frame) (`MapReadyHook`).
 
 ## 4. Scene and batches
 
@@ -516,7 +513,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   made after another batch of the same slot and order. Otherwise ties go
   to the order the batches were made in. The slots, bottom to top: BaseCharts, WeatherTiles,
   ChartOverlays, RadarSweep, Regions, Tracks, Routes, CpaOverlays, Icons,
-  Labels, EditHandles, Measure. This mirrors Leaflet's panes.
+  Labels, EditHandles, Measure.
 - **Coverage groups** (`SceneBatch.CoverageGroup`): a group's pixels are
   painted once however its geometry overlaps (`glDraw.js`).
   - Lines and fills are one group per path.
@@ -635,7 +632,7 @@ same before the next batch.
   distress-beacon bullseyes (with their category text, "SART", "MOB",
   "EPIRB", or none), the CPA "×", the own boat's ring without a bow
   (`OwnRing`), and the AtoN and marine POI marks
-  (`glMarkSprites.js`, the SVGs of `atonLayer.js` and `marinePoiLayer.js`
+  (`glMarkSprites.js`, the AtoN and POI SVGs
   in their fixed colours, a virtual AtoN dashed: `SpriteVariant.Virtual`),
   and the annotation symbols (`glAnnotationSprites.js`: the note pin in the
   theme's colours, the hazard region's glyph, the search pin).
@@ -739,8 +736,8 @@ same before the next batch.
 - **Pending labels.** A pending label draws the texture its (source, key)
   last drew while that entry is still resident (`TryGetRect`), else
   `EmptyPill(look)`: an entry per look kept while any label is offered.
-- **Looks** (`LabelLooks`) mirror `app.css`: the Name pill is
-  `.ais-label` (11 px at Leaflet's line height 1.5, padding 2 x 6, radius
+- **Looks** (`LabelLooks`): the Name pill is
+  (11 px at line height 1.5, padding 2 x 6, radius
   4), the chips are `.cpa-label` (a bold 11.5 px title on line 1, the 11 px
   figures on line 2, line height 1.25, padding 3 x 8, a 1 px
   `--sev-danger` or `--sev-warn` border), `Vector` is `.vector-label` (the
@@ -757,11 +754,11 @@ same before the next batch.
   session's `LabelStyle` layer) keeps them in step with the page:
   `IMapControlsJs.SetBigTypeAsync`
   (the page pushes `Settings.BigType`; it is recorded and replayed with the
-  control state, and Leaflet, whose labels follow the CSS class, sends
-  nothing) picks the big-type looks, and a theme change picks the light or
-  dark ones (`IGlBridge.IsLightTheme`, the `theme-effective-light` class)
-  and redraws them in the new colours (`SetLooks`, `ThemeChanged`). Text sits on the alphabetic baseline CSS gives it, and runs of
-  spaces collapse as in HTML. The tooltip's drop shadow is left out.
+  control state) picks the big-type looks, and a theme change picks the light
+  or dark ones (`IGlBridge.IsLightTheme`, the `theme-effective-light` class)
+  and redraws them in the new colours (`SetLooks`, `ThemeChanged`). Text sits
+  on the alphabetic baseline CSS gives it, and runs of spaces collapse as in
+  HTML. The tooltip's drop shadow is left out.
 - **Texts cross** in a small array for a frame's new labels and a large
   one for rebuilds, so an incremental call does not marshal thousands of
   empty slots.
@@ -989,15 +986,12 @@ same before the next batch.
   the pane's transparent pixels; the chain only touches drawn fragments,
   so a non-zero alpha offset (`m[19]`) does not fill the gaps, which show
   the background colour (§9).
-- **Who sets it.** `Layers/Charts/SlotColorFilters`, where the
-  Leaflet chart sets its CSS filters: the chart filter, then the night
-  chain, on `BaseCharts` and `ChartOverlays` (`applyChartFilter` on every
-  chart layer, then the pane's night filter); the night chain alone on
-  `WeatherTiles` and `RadarSweep`. On the chart page `BaseCharts` also has
-  the night wash between the two (`#b05a40` multiplied in, app.css's
-  `.leaflet-tile-pane::after`, which lies inside the filtered pane).
-  Icons, labels and tracks keep their C# night palettes, so the alarm
-  colours are never filtered. Each slot is sent only when its floats change.
+- **Who sets it.** `Layers/Charts/SlotColorFilters`: the chart filter, then
+  the night chain, on `BaseCharts` and `ChartOverlays`; the night chain alone
+  on `WeatherTiles` and `RadarSweep`. On the chart page `BaseCharts` also has
+  the night wash between the two (`#b05a40` multiplied in). Icons, labels and
+  tracks keep their C# night palettes, so the alarm colours are never
+  filtered. Each slot is sent only when its floats change.
 - It is the renderer's state, not the GPU's: it survives a context loss,
   and the restored programs take it at their first batch of the slot. C#
   sends it once per change. A slot out of range, or a length that is not
@@ -1077,8 +1071,7 @@ same before the next batch.
 - The AIS layer's source is `AisLabelCandidates`, rebuilt in its Layers
   stage (so the atlas measures new texts in the same frame): for the
   harbour mode, the labels toggle, the open warning chip and the camera
-  zoom, the zoom read only while no gesture runs (Leaflet re-labels on
-  `zoomend`).
+  zoom, the zoom read only while no gesture runs.
 - Distress (SART, AIS-MOB, EPIRB) and Danger (the CPA alarm band) are its
   Danger prefix and pass every chart-wide gate, so they are never hidden.
   `AisSymbols.IsBeacon` is the one beacon test; the marker keys its
@@ -1489,7 +1482,7 @@ Nothing allocates per call. Spans are valid only during the call.
     step, and the pass starts again from `Distress` at its next step
     boundary. A loss during a reset stops the pass at the next boundary;
     its restore runs a new one.
-- **What a reset must not start over.** Engine A's layers keep their own
+- **What a reset must not start over.** The engine's layers keep their own
   state through a context loss (§9, §10.0 to §10.5), a reinit included, so
   every step lands on the records the layers hold and changes nothing,
   except the MOB pin, which is removed and added again (its raise time
@@ -1703,8 +1696,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Gating.** Before the start, after a start that failed and after
   `MarkDisposed` the facades reach `GlMapLayers.Silent`.
 - **Control state.** The facades are pure forwarders: `MapSurfaces` wraps
-  every engine's controls and AIS surface in `StateRecordingControls` and
-  `StateRecordingAis`, so both engines record the same state.
+  the engine's controls and AIS surface in `StateRecordingControls` and
+  `StateRecordingAis`, which record what a reset re-pushes.
 - **Radar** is on the chart (§10.5). The app's radar host is the
   session's `GlRadarHost`.
 - **Chrome.** The chart page sets no zoom-button state, so `glChrome.js`
@@ -1745,12 +1738,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `Weather`, two lines in `Wire` over one `MapAttribution`. They drive
   `TileLayers`; `ChartLayerController` is unchanged and calls only the
   chart methods.
-- **Charts** (`addChartLayer` and its family). A base chart is a
+- **Charts.** A base chart is a
   `BaseCharts` layer, an overlay chart (`SignalkChart.IsOverlay`) a
-  `ChartOverlays` layer; both under `SwapPolicy.Coverage`, as every
-  Leaflet chart layer takes the downshift calibrator (a visible 404 is a
-  hole not asked again while in view; two at the native cap downshift
-  the chart, `ChartNativeZoomCalibrator`, the `chartDownshift.js` rule).
+  `ChartOverlays` layer; both under `SwapPolicy.Coverage` with the
+  downshift calibrator (a visible 404 is a hole not asked again while in
+  view; two at the native cap downshift the chart,
+  `ChartNativeZoomCalibrator`).
   Zoom coercion, bounds (`[west, south, east,
   north]`) and the antimeridian are `ChartTileSource`'s. A new chart is at
   z 50; `SetChartLayerOrderAsync` sets 50 + its rank (unknown ids skipped), ties
@@ -1771,28 +1764,27 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   (`addChartLayer` refuses it). A staged edition that stalls is cancelled
   with a warning in the frame the host runs for it (§2.1), and the drawn
   edition and its credit stay; asking for it again stages it again.
-- **Weather** (`weatherLayer.js`). One `WeatherTiles` layer, native to 12,
+- **Weather.** One `WeatherTiles` layer, native to 12,
   drawn to 22, opacity clamped to 0.05..0.95 as a tint, under
   `SwapPolicy.Freshness`. One frame is staged at a time (§8.4): a URL
   that comes meanwhile is held, the newest held one staged once the
   staged frame took over or was dropped. A frame with holes never takes
   over and, once stalled, is cancelled with one log line until a frame
   takes over again. The same URL again changes only the opacity; an
-  empty one clears (the opacity unread, as `setWeatherOverlay`). The
+  empty one clears (the opacity unread). The
   drawn frame is fetched again every `RefreshInterval` (10 min) on the
   `TimeProvider` and staged like any frame, since RainViewer's URL names
-  no time and the engine keeps tiles Leaflet would drop. `Coverage` is
+  no time and the engine keeps its tiles. `Coverage` is
   the staged frame's progress.
 - **Filter and night.** `SetChartFilterAsync` takes `ChartFilter.Format`'s
   string, read back by `ChartFilter.TryParse` (`TryParse(Format(x))` is
   `x` clamped); a string that does not parse is no filter, with one
   warning until a good one. Both are slot chains (§5.5).
-  The GL History map has the night chain too, on its base layers and
+  The History map has the night chain too, on its base layers and
   charts (`SetNightModeAsync`), and no chart filter; its track and markers
-  keep their colours. It has no wash: Leaflet's History has the wash alone,
-  which looks nearly the same as the night chain alone, and both would be
+  keep their colours. It has no wash, which on top of the night chain would be
   twice as dark.
-- **Attribution** (`MapAttribution`), Leaflet's control: a credit shows
+- **Attribution** (`MapAttribution`): a credit shows
   while a layer holds it, the credits joined by ", " in first-added order
   (a credit back on keeps its place), sent only when the line changes
   (`Replace` swaps a layer's credit with one send).
@@ -1807,7 +1799,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 ### 10.1 AIS (`Engine/Layers/Ais`)
 
 - `GlAisLayer` is the chart's `IAisLayer` (one line in `Wire`). A push
-  goes to an `AisScene` (the `aisLayer.js` seq/baseSeq acceptance: a full
+  goes to an `AisScene` (seq/baseSeq acceptance: a full
   snapshot always applies, a delta only on the sequence held) and answers
   whether it was taken; a refusal (a stale base, an unknown vessel, a
   push without its arrays, a null push) answers false and the controller
@@ -1820,7 +1812,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   half a world from it (a jump over the antimeridian), and then markers, lines
   and every trail are written again. A camera change that shows a target
   in another world copy rewrites the markers and lines too.
-- **Drawing**, as `aisLayer.js` draws it:
+- **Drawing**:
   - `Tracks`: per target a `ChunkedBatch` trail (1.2 px, dashed 2 4,
     `#94a3b8` at 0.5; 256 records per chunk, so a trail is one draw, or
     two while it slides over a chunk boundary), in segment numbering, so a
@@ -1849,9 +1841,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     (`IWakeSource`). With none in view it asks for nothing; the camera move
     that brings one into view starts it. Under the
     system's reduced motion (`IGlBridge.PrefersReducedMotion`, read at
-    start and with every push taken) they hold still, as app.css's
-    reduced-motion rules hold Leaflet's (the ring at 1.8x, opaque), and
-    ask for no frame.
+    start and with every push taken) they hold still (the ring at 1.8x,
+    opaque) and ask for no frame.
   - Every target is a feature of its own: its marker in the copy the
     camera shows (`WorldWrap.NearView`), its lines and crosses continuing
     from it; a trail's points sit next to the origin.
@@ -1885,11 +1876,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   world copy the camera shows and upright on screen. In `Wire` the AIS line
   is `ChartNamesTap` over the AIS layer (it passes every call on), and the
   two layers are their own lines.
-- **Payloads.** The controllers push as before. `AtonPayload` also carries
-  `Name`, the mark's own name (sent to Leaflet as `name` too, unused
-  there); `MarinePoiController` hands typed `MarinePoiPayload`s that
-  serialise exactly as its anonymous projection did (`MarinePoiLayerTests`).
-- **Snapshots** are diffed by id, as the Leaflet layers do: added, updated
+- **Payloads.** `AtonLayerController` hands `AtonPayload`s, which carry the
+  mark's own name (`Name`) beside the popup's texts, `MarinePoiController`
+  hands `MarinePoiPayload`s.
+- **Snapshots** are diffed by id: added, updated
   (position, sprite and name each only when they differ), removed when
   missing. An entry without an id or a finite position (or, for POIs, of
   another type) is skipped; of a duplicate id the later entry wins. A
@@ -1904,12 +1894,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   Every `AtonTypeCatalog` kind and side has its own sprite
   (`AtonLayer.ShapeOf`), real and virtual (dashed 4 2; never the base
   station), 28 px; every `MarinePoiCategory` its own, in its SVG's box
-  (`MarinePoiLayer.SizeOf`: 28, 26 or 22 px), centred on the POI (Leaflet
-  pins the smaller ones a few px up and left). All are in the atlas up
-  front. Colours are the Leaflet SVGs' fixed ones.
+  (`MarinePoiLayer.SizeOf`: 28, 26 or 22 px), centred on the POI. All are in
+  the atlas up front. Their colours are fixed, the same in every theme.
 - **Visibility** hides the marks, their names and their hits and keeps
   the set: showing them again needs no snapshot. AtoNs start shown, POIs
-  hidden, as on Leaflet.
+  hidden.
 - **Names.** From `AisLabelCandidates.MinLabelZoom` (read while no gesture
   runs), while the AIS labels toggle is on and harbour mode off
   (`ChartNamesTap`), a named mark offers its name `NameGapPx` (the AIS
@@ -1920,17 +1909,16 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   AtoN's symbol, named or not, is kept clear of the AtoN, vessel and POI
   names while names are shown (`KeepsSymbolFromLower`). An
   AtoN's name is `AtonPayload.Name`, never the popup title's MMSI
-  fallback. Leaflet labels neither layer. No leader batch is made
+  fallback. No leader batch is made
   (`PlacedLabelBatch` with a 0 leader width).
 - **Order.** POIs (-20) under AtoNs (-10) under the AIS layer (0 and up),
   in `Icons` and in `Labels` alike.
 - **Hits**: a mark is its sprite box (the mouse takes that box plus its
-  edge, smaller than Leaflet's 28 px div for a small POI; a finger the
-  44 px floor), where and once it was drawn, and nothing while hidden;
-  `TryResolveHit` gives the payload (title, subtitle and detail of an
-  AtoN, id and tags of a POI) for the popup host (§10.6), never one that
-  left, and `TryGetShown` the mark under a hit's key now (none once it
-  left or while the layer is hidden).
+  edge, a finger the 44 px floor), where and once it was drawn, and nothing
+  while hidden; `TryResolveHit` gives the payload (title, subtitle and detail
+  of an AtoN, id and tags of a POI) for the popup host (§10.6), never one that
+  left, and `TryGetShown` the mark under a hit's key now (none once it left or
+  while the layer is hidden).
 - Per frame (pans, origin moves, world copies), per hit test and per
   re-push of known marks nothing is allocated. See `AtonLayerTests` and
   `MarinePoiLayerTests`; `aton-gl.spec.js` checks the marks at the
@@ -1963,7 +1951,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     route's marker suppresses it (`SetCourseMarkerSuppressed`), and editing
     the route hides the course line (`SetCourseOverlayHidden`); the route
     layer (§10.7) calls both.
-  - **Clears**, as Leaflet: the course on `ClearCourse` (a course frame
+  - **Clears**: the course on `ClearCourse` (a course frame
     without a fix draws nothing and keeps the line), the current arrow on
     `ClearCurrent`, the laylines on `ClearLaylines` or `ClearLaylinesAsync`;
     a frame without a layline record keeps them (the builder throttles
@@ -1976,8 +1964,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - **Stale fix**: nothing starts at it but the faded boat. The listeners
     get no position (`SetBoatPosition(null, null)`: the MOB line and its
     bearing label, the AIS own CPA projection go) and the distance rings and
-    their labels go, until a fresh fix. This is stricter than Leaflet's
-    `updatePosition`, which draws them from the last fix.
+    their labels go, until a fresh fix.
   - **Listeners**: each fresh fix goes to every `IOwnPositionListener`
     (`WaypointLayer`, `GlAisLayer`, `AnchorLayer`) and the frame's track
     segment to the trail.
@@ -1991,16 +1978,14 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     fix moves them by their origin; their chords are written again only
     when the settings or colour change or the latitude moves the largest
     ring by more than 0.25 px.
-  - The stop dim multiplies the disc and the ring each by 0.3, where
-    Leaflet fades the marker as one group; where the ring crosses the disc
-    the blend differs slightly.
+  - The stop dim multiplies the disc and the ring each by 0.3.
   - A hit on the boat is `IsOwnBoat` (`Icons`, 900); the popup host
     (§10.6) reads `LastFix`, `OwnMmsi` and `OwnCallsign`.
 - **`OwnTrackLayer`** is the chart's `ITrackLayer`, in
   `Tracks`, 2.5 px at 0.8 in `SpeedColor.PaletteFor` (night mode from the
   chart's theme, §10.8):
-  - the trail (order 0): `TrackRuns` (seed, append, Leaflet's 1000-segment
-    cap) as a ring of line records numbered like its segments, handed to a
+  - the trail (order 0): `TrackRuns` (seed, append, a cap of 1000
+    segments) as a ring of line records numbered like its segments, handed to a
     `ChunkedBatch` (128 per chunk) as the ring's halves, so a fix encodes
     one record and uploads at most two chunks;
   - the server track (order 1, over the trail): `TrackSplit`, clipped to
@@ -2025,22 +2010,20 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   incomplete, previewing, raising, move mode, the fixes); the look is a
   pure function of it (`AnchorLook`), written in the next Layers stage, and
   each call marks only the figures it changes. `SetAnchorAsync` starts a
-  new watch, as Leaflet's clear-then-draw: not raising, no preview, no move
+  new watch: not raising, no preview, no move
   mode, a new trail. A non-finite position clears the watch and draws
   none. An anchor without a usable radius (not finite, not above 0) is
   drawn unarmed (the incomplete look and label), and
-  `UpdateAnchorRadiusAsync` ignores such a radius. Where Leaflet's in-place
-  restyles leave a look its state lacks (arming during a raise un-dims its
-  circle there), GL draws the state.
-- **Drawing**, as `anchorLayer.js` draws it, in `Routes` at 110..114 (above
-  the own ship's lines, under every marker, as Leaflet's overlay-pane
-  paths): the pin (`circleMarker` radius 5, edge 3 when fresh, 2 once
+  `UpdateAnchorRadiusAsync` ignores such a radius. Arming during a raise
+  leaves the circle dimmed: the look follows the state.
+- **Drawing**, in `Routes` at 110..114 (above the own ship's lines, under
+  every marker): the pin (radius 5, edge 3 when fresh, 2 once
   incomplete, 1 once armed after that), the circle's fill and its edge,
   the rode line (boat to anchor, 1.5 px dashed 4 3 at 0.7), the swing trail
   (2 px dashed 2 4 at 0.55).
   - **The circle** is the Mercator circle at the anchor's latitude on the
-    mean earth radius (`AnchorLook.RadiusWorld`, the radius Leaflet's
-    `L.circle` and the haversine distance use), in the fewest chords (a
+    mean earth radius (`AnchorLook.RadiusWorld`, the radius the
+    haversine distance uses), in the fewest chords (a
     power of two, 64 to 1024) that stay within 0.25 px of it at the zoom.
     The chords are picked again on a zoom and on a change of radius or
     latitude. Its records are written again only when the chords or the look
@@ -2057,11 +2040,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     placeholder radius is never measured. `SetAnchorIncompleteAsync` ends a
     preview either way. "Radius not set" is a `Danger` label (the Danger
     prefix, the pin its protected symbol), 6 px above the pin (`Above`),
-    drawn by a `PlacedLabelBatch` at 150: never hidden, as Leaflet's
-    permanent tooltip. It takes the `CpaWarn` chip look (amber border and
-    ink, bold); Leaflet's `.anchor-incomplete-tip` is the plain tooltip box
-    with `--sev-warn` ink. Its label version changes only when the label
-    does (a drag of an incomplete pin), never on an armed anchor.
+    drawn by a `PlacedLabelBatch` at 150: never hidden. It takes the
+    `CpaWarn` chip look (amber border and ink, bold). Its label version
+    changes only when the label does (a drag of an incomplete pin), never on
+    an armed anchor.
   - **Raising**: the pin's edge 0.35 and fill 0.4, the armed circle 0.35
     dashed 4 6 fill 0.02, the line 0.3; the incomplete circle and the trail
     are not dimmed.
@@ -2069,8 +2051,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Fixes.** The rode line takes fresh fixes only: null (none, stale,
   non-finite) takes it off. The circle measures the last fresh fix, so a
   radius, a move or arming while the fix is stale is answered for where
-  the boat was last seen; before any fresh fix it draws as inside, as
-  Leaflet before its first fix. The trail samples fresh fixes on the
+  the boat was last seen; before any fresh fix it draws as inside.
+  The trail samples fresh fixes on the
   monotonic `TimeProvider` timestamp (`SwingTrail`: a point per 10 s, the
   newest following the boat from 0.5 m, 60 min kept, a fixed ring of 361),
   seeded by the drop, so a wall-clock step changes nothing. It is a
@@ -2097,7 +2079,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   chart; one it read (the commit) stays until the page next places the
   anchor.
   `SetAnchorPositionAsync` moves the watch, keeps the trail, and in move
-  mode takes the handle along and drops the drag, as Leaflet does: the
+  mode takes the handle along and drops the drag: the
   moved position reads null until the helm drags again, so a Set never
   undoes a server move. Outside move mode nothing of the anchor is hit.
 - **World copies**: the anchor takes `WorldWrap.NearView`; the pin, circle,
@@ -2106,7 +2088,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Resets**: all of it is the layer's state, so a context restore
   re-uploads the watch, a preview circle and a dragged anchor as they were
   (the rebuilt atlas rewrites the pin and the handle), and a call while
-  lost is drawn after the restore. The GL chart needs no re-push from the
+  lost is drawn after the restore. The chart needs no re-push from the
   page; one would start a new watch (a new trail, no move mode).
 - **Costs**: idle, panning and copy-change frames, 1 Hz fixes (with a
   trail at its cap sampling and trimming), raise toggles and drag moves
@@ -2127,10 +2109,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   layers open, `Release` in `MarkDisposed` and after a start that failed,
   so the app's singleton host holds nothing of a gone engine). The radar reads the
   page's frame through `RadarFrameTap` inside the view's tap: the fix (none
-  while it is stale) and `FramePos.HeadingTrueRad`, as Leaflet's
-  `updatePosition` feeds `setBoatState`. So the radar spans three lines of
-  `Wire`: its layer, its tap and its `Radar` entry. `RadarOverlayManager`
-  is unchanged.
+  while it is stale) and `FramePos.HeadingTrueRad`. So the radar spans three
+  lines of `Wire`: its layer, its tap and its `Radar` entry.
+  `RadarOverlayManager` is unchanged.
 - **One `RadarPicture` per radar** (a dual-range radar's two ranges are two
   pictures), each with its `RadarStreamStateMachine` over the layer's
   transport (`RadarSpokeStream`, `ClientWebSocket`; no JS socket) and its
@@ -2153,14 +2134,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   picture is not drawn whatever the GPU), the picture keeps painting off
   the chart and comes back with the next fix. A picture painted under a
   fix that goes stale stays where it was put until the next frame comes
-  without one (cleared then, as the Leaflet host's detach) or the stream
+  without one (cleared then) or the stream
   loses it: on a page shown again every reading is stale until fresh data
-  arrives, and the kept picture belongs where the boat was. Unlike
-  Leaflet, every move of the boat re-places it in the next frame (one
-  record), with no sub-pixel gate.
+  arrives, and the kept picture belongs where the boat was. Every
+  move of the boat re-places it in the next frame (one record).
 - **True motion.** An echo stays over the ground where its spoke found it;
-  only the rings and the spokes to come go with the boat. Leaflet carried
-  the whole picture along until each spoke was painted anew.
+  only the rings and the spokes to come go with the boat.
   `RadarSpokeOrigins` keeps, for each row, where the boat was when it was
   painted, in 1/16 cells from where it is now; a move of the boat shifts
   them all the other way (`RadarPolarImage.MoveAntenna`). A row the
@@ -2199,8 +2178,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     dirty run (`TryTakeDirtyRun`) to its part or parts as `RowRun` views,
     no copy. A stage that uploaded anything calls `GlEngineHost.Redraw()`
     (§2.1): the texture changed, the record did not.
-  - **The record** (`RadarRecord`, slot `RadarSweep`): Leaflet's square
-    (`radarHost.leaflet.js` `_geoBounds`: the range over 111 320 m a degree,
+  - **The record** (`RadarRecord`, slot `RadarSweep`): a square
+    (the range over 111 320 m a degree,
     the longitude step at the latitude clamped to the Mercator limit,
     projected; widened by the furthest painted origin, `Extent`, so spokes
     sent from behind fit), the boat the batch origin in the world copy the camera
@@ -2210,9 +2189,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     and head-up turn it with the chart.
   - **The rings** (`RadarRings`, `Routes` at 50): `RingsCount` (1..8, 4 by
     default, on by default) rings at even fractions of the picture's range,
-    each the shape Leaflet's `L.circle` projects (an ellipse on the
-    Mercator plane between the points the radius due north and south on
-    Leaflet's 6 371 km sphere, centred half way, its east-west radius from
+    each an ellipse on the
+    Mercator plane (between the points the radius due north and south on
+    the 6 371 km sphere, centred half way, its east-west radius from
     the longitude span there), inner 1 px dashed 4 5 at 0.4, the outer 2 px
     solid at 0.9, in `--map-radar-ring` (it follows the theme, §10.8);
     rewritten when the count, range or
@@ -2252,12 +2231,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   the NO DATA chip stands meanwhile, in the Layers panel and on the HUD's
   radar card where the helm shows it. A device that sleeps with the page
   showing drops its old picture at the first frame after waking, or when
-  the watchdog looks, within 1 s of waking; so does Leaflet's
-  (`radarSpokeSocket.js`, `clock`). That look also replaces the socket of a
-  stream already stale for longer than 30 s, sleep included. A difference from Leaflet's
-  `setRadarPaused`, which clears at the hide. The canvas draws nothing
-  while hidden: kept or cleared is decided at the show, before its first
-  frame.
+  the watchdog looks, within 1 s of waking. That look also replaces the socket
+  of a stream already stale for longer than 30 s, sleep included. The canvas
+  draws nothing while hidden: kept or cleared is decided at the show, before
+  its first frame.
 - **Context loss** takes the textures; the picture stays in C# and the
   restore's first frame makes them under the same ids and uploads every
   row and the table. A restored GPU with another `MaxTextureSize()` that
@@ -2266,8 +2243,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   restore on one it fits.
 - **Accuracy.** `RadarCanvasOracleTests` replays the F5c capture frame by
   frame through the picture and `RadarPolarSampler` (the shader's sampling
-  on the CPU) against what `radarPaint.js`'s canvas shows after the same
-  frame (`fixtures/radar/*.canvas.gz`, `cellOracle.mjs`): every GL pixel's
+  on the CPU) against what the reference canvas painter showed after the same
+  frame (`fixtures/radar/*.canvas.gz`, a frozen recording): every GL pixel's
   colour is on the canvas within 1 px, every canvas pixel's colour is a
   cell under that pixel, and 80 % of the lit pixels over the replay (65 %
   in every frame lighting 200 or more) are the very same colour.
@@ -2298,27 +2275,25 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `MarkPopups.MarinePois`, `NotePopups`, `RegionPopups` (§10.8) and
   `RoutePopups` (§10.7). A layer with popups adds its source to
   that list; a source that opens popups by itself is an `IPopupOpener`:
-  `AisPopups` on `FocusVesselAsync` (Leaflet's `focusVessel`), `NotePopups`
+  `AisPopups` on `FocusVesselAsync`, `NotePopups`
   on `OpenNotePopupAsync`, `RegionPopups` on `FocusRegionAsync`.
 - **Taps.** A `Tap` hit-tests (§7) and asks the sources in order; the first
   `IPopupFeature` opens its popup in place of the one shown. A tap on the
-  shown feature closes it (`TapCloses`, Leaflet's `bindPopup` toggle); on
-  the shown target's CPA cross or segment, which Leaflet answers with
-  `openPopup`, it stays. A tap on open chart or on a feature without a
-  popup closes it (Leaflet's `closePopupOnClick`). While an edit owns the
-  presses (`IEditSessionState`) a tap opens nothing and closes the popup.
-  Taps on the popup itself never reach the canvas.
+  shown feature closes it (`TapCloses`); on
+  the shown target's CPA cross or segment it stays. A tap on open chart or on
+  a feature without a popup closes it. While an edit owns the presses
+  (`IEditSessionState`) a tap opens nothing and closes the popup. Taps on the
+  popup itself never reach the canvas.
 - **Hover.** `HoverChanged` (mouse only) asks the sources for a tooltip:
-  a waypoint's (not an active MOB's), `formatWaypointTooltip`'s name and
-  position, `bearing-tooltip`, right of the pin; a note's, its title or
-  "(untitled)" (`NoteTooltip`), also right of its pin, where Leaflet puts
-  it above: the one place both tooltips have (`PopupPlacement.Tooltip`)
-  stays clear of the popup above the pin; and a route's vertex or
-  waypoint (§10.7). Moving on over the same feature does nothing; a lost
-  context closes it. A finger or pen cannot hover: its tap opens the same
-  tooltip along with the popup, as Leaflet's does; the next tap elsewhere, a
-  second one on the feature (which closes its popup) and one during an edit
-  close it.
+  a waypoint's (not an active MOB's), its name and
+  position (`bearing-tooltip`), right of the pin; a note's, its title or
+  "(untitled)" (`NoteTooltip`), also right of its pin: the one place both
+  tooltips have (`PopupPlacement.Tooltip`) stays clear of the popup above the
+  pin; and a route's vertex or waypoint (§10.7). Moving on over the same
+  feature does nothing; a lost context closes it. A finger or pen cannot
+  hover: its tap opens the same tooltip along with the popup; the next tap
+  elsewhere, a second one on the feature (which closes its popup) and one
+  during an edit close it.
 - **Features.** Each open box holds its feature, made on open:
   `TryAnchor` (its world point now, and whether its content changed since
   it was last asked for; false once it left, which closes the box; asked
@@ -2336,10 +2311,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   a note's follows its pin, and a region's stands where the region was
   tapped (at its focus from the panel): each stays open over the page's
   redraw, takes new content, and closes when its feature leaves. Another
-  tap in an open region moves its popup there, as a Leaflet path's does;
+  tap in an open region moves its popup there;
   the own boat's is the last fix when it opened (`OwnShipLayer.LastFix`,
   `OwnMmsi`, `OwnCallsign`, the AIS layer's `SignalKBaseUrl` for the
-  flag), following the boat, as Leaflet builds it on open.
+  flag), following the boat.
 - **Failures.** A source, a feature or the page's frame that throws closes
   the one box it was for, logged once until a box shows again; the frame,
   the chart and the event's other handlers go on.
@@ -2348,22 +2323,21 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   before its turn is never shown, a replaced one is hidden by its own id.
   The host renders one popup and one
   tooltip, each `data-ona-anchor="<id>"`, the popup
-  `data-ona-popup="<kind>"` (`domHookKinds.js` `POPUP`) with its Leaflet
-  options: class, `maxWidth`, close button (`MapPopupHost.ChromeOf`). The
-  content is the Leaflet builders' markup and classes (`AisPopupView`,
+  `data-ona-popup="<kind>"` (`domHookKinds.js` `POPUP`) with its
+  class, `maxWidth`, close button (`MapPopupHost.ChromeOf`). The
+  content is one view per kind (`AisPopupView`,
   `OwnBoatPopupView`, `WaypointPopupView`, `MobPopupView`,
   `RoutePopupView`, `NotePopupView`, `RegionPopupView`, `MarkPopupView`),
   its texts from `PopupText` and `Format` (`LatLonDms`, `LatDms`,
-  `LonDms`). Actions are the page's `IMapPageCallbacks` (the Leaflet
-  popups' `[JSInvokable]`s); a destructive one asks twice within 3 s
-  (`PopupConfirmButton`, `wireDeleteConfirm`); Activate closes after the
+  `LonDms`). Actions are the page's `IMapPageCallbacks`; a destructive one
+  asks twice within 3 s (`PopupConfirmButton`); Activate closes after the
   call, Deactivate and Edit before it; a failing action is logged, never
-  thrown. A MOB's GO is `IMapPopupControl.ShowPosition` (centre at zoom 15
-  or closer). The close button, bare Escape inside the popup and the page's Esc
-  (`DismissAsync`) close it and tell the engine (`Closed`). Focus stays
-  where it is on open and close, as on Leaflet. The host renders only on
-  its own changes, never on the page's data ticks; after the engine's
-  `Detach` or the page's dispose it shows nothing.
+  thrown. A MOB's GO is `IMapPopupControl.ShowPosition` (centre at zoom 15 or
+  closer). The close button, bare Escape inside the popup and the page's Esc
+  (`DismissAsync`) close it and tell the engine (`Closed`). Focus stays where
+  it is on open and close. The host renders only on its own changes, never on
+  the page's data ticks; after the engine's `Detach` or the page's dispose it
+  shows nothing.
 - **Place.** `glPopup.js` reports each box's border-box size when it
   appears and when it resizes, and one band per HUD element at the top
   and bottom of the map's viewport, not of the host, which has no box while
@@ -2387,14 +2361,14 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `data-ona-side`, each written only when it changed; a box is hidden until
   its first place). Following a moving camera allocates nothing and re-renders
   nothing in Blazor. See `MapPopupLayerTests`.
-- **Auto-pan.** A popup whose feature asks for it (Leaflet's `autoPan`:
+- **Auto-pan.** A popup whose feature asks for it (`IPopupFeature.AutoPan`:
   every popup but the AtoN's and the POI's) that cannot sit on its anchor
   once first measured pans the chart so it fits above it
-  (`PopupPlacement.AutoPan`, Leaflet's `_adjustPan`), once a camera move
+  (`PopupPlacement.AutoPan`), once a camera move
   or turn under way has ended. Never while the view follows the boat or the helm
   holds the chart: the popup then sits where it can. A pan of the helm's
-  own is never undone: where Leaflet's `keepInView` pans back,
-  the GL popup stays clamped in the viewport; nor does a live popup's
+  own is never undone:
+  the popup stays clamped in the viewport; nor does a live popup's
   growing content pan again. Opening it again (a tap elsewhere on the same
   route) does.
 - **Layering.** The host sits in the chart's upright `.map-viewport` over
@@ -2404,24 +2378,23 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `glPopup.test.mjs`, `popups-gl.spec.js` (a tap on an AIS target and on an
   AtoN opens their popups over them, the popup follows a pan, a tap on open
   chart, a second tap on the mark and Escape close it) and
-  `dom-hooks.spec.js` (the own boat and an AIS target on a canvas engine).
+  `dom-hooks.spec.js` (the own boat and an AIS target).
 
 ### 10.7 Routes (`Engine/Layers/Routes`)
 
-- **`RouteLayer`** is the chart's `IRouteLayer` (`routeLayer.js` and
-  `activeRouteLayer.js` on Leaflet): the saved routes (`SavedRoutes`), the
-  active route (`ActiveRoute`), the next waypoint's label, and the page's
-  "Make WP N next" by a tap. `ActiveRouteController` drives both engines
-  unchanged, and hands the active route over in the direction of travel:
-  the server counts `pointIndex` that way, from the last stored point when
-  the route is followed in reverse, and so does every waypoint number the
-  helm sees of it. A route the server no longer has, or one with a point
-  that cannot be read, is taken off, the helm is told once, and it is asked
-  for again every 30 s. That the store dropped it is word enough, whether or
-  not the server answers just then; a server that only fails to answer leaves
-  the route drawn, and is asked again every 5 s. A route's points are
-  held once, projected into one continuous world line (`RouteShape`), and
-  drawn in the world copy on screen (§3.4).
+- **`RouteLayer`** is the chart's `IRouteLayer`: the saved routes
+  (`SavedRoutes`), the active route (`ActiveRoute`), the next waypoint's
+  label, and the page's "Make WP N next" by a tap. `ActiveRouteController`
+  drives it, and hands the active route over in the direction of travel: the
+  server counts `pointIndex` that way, from the last stored point when the
+  route is followed in reverse, and so does every waypoint number the helm
+  sees of it. A route the server no longer has, or one with a point that
+  cannot be read, is taken off, the helm is told once, and it is asked for
+  again every 30 s. That the store dropped it is word enough, whether or not
+  the server answers just then; a server that only fails to answer leaves the
+  route drawn, and is asked again every 5 s. A route's points are held once,
+  projected into one continuous world line (`RouteShape`), and drawn in the
+  world copy on screen (§3.4).
 - **Saved routes** (`Routes`): the line 2.5 px at 0.8 and a dot per vertex,
   in `--ann-route`. `UpdateRouteAsync` draws a route, or replaces
   the one held under its id. They are drawn in the order added.
@@ -2435,9 +2408,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   marker is off. `SetActiveOverlayHiddenAsync(true)` (an edit of the active
   route) takes the route and the course line off, and a push meanwhile is
   dropped and logged; lifting it draws nothing until the page's next push.
-- **Label.** `LabelLook.RouteWaypoint` (`.route-wp-tooltip`), an `OwnShip`
-  candidate 20 px right of the next waypoint (Leaflet's offset and its
-  tip), drawn at 60: `WP 2 · <point> · <short forecast>`. The point is cut
+- **Label.** `LabelLook.RouteWaypoint`, an `OwnShip`
+  candidate 20 px right of the next waypoint with a
+  tip, drawn at 60: `WP 2 · <point> · <short forecast>`. The point is cut
   to min(160 px, 30 % of the chart's width) at 6 px a character; a compact
   chart (719 px wide or less, or 440 px high or less) leaves the forecast
   out. The labels stay across redraws and go with `ClearActiveRouteAsync`.
@@ -2467,7 +2440,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   goes, and a toast (`GlMapLayerContext.Notify`) and the log say so, once
   until it is drawn or taken off: without the point it would show a leg
   nobody planned.
-  The page asks for no line of such a route on either engine: it takes the
+  The page asks for no line of such a route: it takes the
   one there is off and tells the helm (`RouteGeometry.IsWhole`).
   An active route of fewer than two points has no leg to miss: it is logged,
   not told. A length that is not finite reads 0.
@@ -2481,24 +2454,22 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Costs.** An idle, panning or hovering frame and a re-push of the same
   routes allocate nothing, by design. A change of one saved route rewrites
   the saved routes' two batches.
-- **Differences from Leaflet.**
+- **Taps, the date line and the label.**
   - Slots decide a tap (§7), so an AIS target, the own boat, a waypoint
-    pin or a note's pin over a route's waypoint wins it, where Leaflet's
-    disc is on top;
+    pin or a note's pin over a route's waypoint wins it;
     the context menu's "Make WP N next" still reaches the waypoint.
   - A tap on a saved vertex opens the route's popup, with a finger along
     with the vertex's tooltip.
   - A tap on the next waypoint's marker closes an open popup.
   - Of two lines within reach of a tap the nearer opens its popup, not the
     one drawn later.
-  - A route over the date line is one line drawn the short way, where
-    Leaflet draws a leg back round the world.
+  - A route over the date line is one line drawn the short way.
   - A route with a bad point is not drawn at all (see above).
   - The label may be left out where it would cover a Distress or Danger
-    label; its point is cut by characters, not by measured width; its fill
-    has the CSS's 0.92 without Leaflet's 0.9 over the whole tooltip.
+    label; its point is cut by characters, not by measured width.
+    Its fill has 0.92.
 - See `RouteLayerTests`, `active-route-nav.spec.js`, `route-popup.spec.js`
-  and `route-wp-next.spec.js` (both engines, through `routeScene.js`).
+  and `route-wp-next.spec.js` (through `routeScene.js`).
 
 ### 10.8 Notes, regions, circle preview, search pin
 
@@ -2506,7 +2477,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `Wire`, after the view, which its focus moves and which holds the search
   pin. It makes `RegionLayer`, `CirclePreviewLayer`, `NoteLayer` and
   `SearchPinLayer`. Editing a region's outline is §10.9.
-- **Regions** (`regionLayer.js`), in `SceneSlot.Regions`: under the tracks
+- **Regions**, in `SceneSlot.Regions`: under the tracks
   and everything above them. Each ring is one `Triangles` batch and, over
   it, one `Lines` batch: `--ann-region` at 18 % with a 1.8 px edge, a
   hazard `#dc2626` at 20 % with 2.4 px, edges at 92 %. A hazard has its
@@ -2570,7 +2541,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   added before then takes everything back: no fill, no upload, its popup
   stays open, and it keeps its place in the stack. New text or a hazard
   change is taken in place. An `Add` of an id that shows is a no-op.
-- **Notes** (`noteLayer.js`): a `MarkSet` of pins (§10.2) without names,
+- **Notes**: a `MarkSet` of pins (§10.2) without names,
   in `Icons` at order -5, over the AtoNs and the POIs and under the AIS
   targets, the pin's tip on its position. Same re-push rules.
 - **Circle preview** (`setCirclePreview`): `--map-current`, dashed 4,4,
@@ -2597,12 +2568,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   red and the glyph are the same in every theme.
 - **Costs.** Steady frames, a pan and an unchanged redraw are written to
   allocate nothing.
-- **Other than on Leaflet.** An edge over 180 degrees goes the short way,
-  where Leaflet draws it across the world. A second search pick pulses
-  the pin anew; Leaflet's keeps still. A focus on a region of several rings
-  opens its popup at the first one drawn, Leaflet's at the last. A ring too
+- **Edge cases.** An edge over 180 degrees goes the short way. A second
+  search pick pulses the pin anew. A focus on a region of several rings
+  opens its popup at the first one drawn. A ring too
   tangled to fill takes a tap on its edge only. A note's mouse target is its
-  28 px pin and the usual slack, not Leaflet's 46 x 52 px box. The half of a
+  28 px pin and the usual slack. The half of a
   region's stroke outside its ring takes no tap.
 - See also `MapPopupLayerTests`, `glAnnotationSprites.test.mjs` and
   `notes-regions-gl.spec.js` (fills seen through the real shader, a
@@ -2611,13 +2581,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ### 10.9 Editing and measuring (`Engine/Layers/Editing`)
 
-- **`EditLayer`** is the chart's `IMapEditJs` (`MapEditJs` on Leaflet, with
-  `routeEditLayer.js`, `polygonEditLayer.js` and the ruler in
-  `leafletInterop.js`): route editing, polygon editing and the ruler. The
-  geometry is in three sessions without drawing (`RouteEditSession`,
-  `PolygonEditSession`, `MeasureSession`, `Engine/Map/Editing`); an
-  `EditTool` each draws one and tests its hits. The page reads a session
-  back as it did from Leaflet: the same coordinates and origins, and null
+- **`EditLayer`** is the chart's `IMapEditJs`: route editing, polygon editing
+  and the ruler. The geometry is in three sessions without drawing
+  (`RouteEditSession`, `PolygonEditSession`, `MeasureSession`,
+  `Engine/Map/Editing`); an `EditTool` each draws one and tests its hits. The
+  page reads a session back as coordinates with their origins, and as null
   when the tool is off.
 - **What moves the geometry:** the helm's gestures and the page's edit
   calls. No server update reaches a session, and a lost context only
@@ -2648,7 +2616,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   to the description, stands. An edit that changed nothing writes nothing,
   says so and closes.
 - **Editing a region** (`RegionEditSession`, `RegionEditTests`,
-  `region-edit.spec.js`; on both engines). A region opens for editing only
+  `region-edit.spec.js`). A region opens for editing only
   when all of it could be read (`SignalkRegion.IsEditable`), which the save
   asks for again: the helm is told before drawing, not after. The editor
   takes its first outline. A save replaces that outline where it is by
@@ -2658,8 +2626,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   the reason. A region stored anew because it was gone is without the holes
   and other polygons of the old one. Vertices that would not be read back as
   an outline (`RegionRing.IsOutline`) are not saved.
-- **Editing a route** (`RouteEdit`, `RouteEditTests`, `route-save.spec.js`; on
-  both engines). A route opens with two readable points or more; points that
+- **Editing a route** (`RouteEdit`, `RouteEditTests`, `route-save.spec.js`).
+  A route opens with two readable points or more; points that
   cannot be read, one past a pole among them, are left out, and the helm is
   told that a save removes them. A save writes the points only over those that
   were opened, or that an earlier save of this edit sent: when another client
@@ -2792,17 +2760,16 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **The date line and the poles.** A route and the ruler run the short way.
   The polygon is read by `RegionRing` and filled by `PolygonFill` (§10.8),
   so it looks as the region saved from it will. `PolygonGeometry`, which
-  the panel's area comes from, runs the short way on both engines.
+  the panel's area comes from, runs the short way.
 - **Costs.** What did not change is not built again: a label's text while it
   reads the same, the polygon's triangles while no vertex moved, the lines
   when only a label or a sprite came into its atlas. A drag frame writes the
   whole tool anew, as does a fix while the ruler has a point on the boat. A
   pan or a steady frame is written to allocate nothing.
-- **Other than on Leaflet.**
+- **Edge cases.**
   - A cancelled drag puts the vertex back.
   - The second tap of a double tap adds no second point.
-  - A leg's middle and the leg nearest a tap are right over the date line,
-    where Leaflet takes them round the world.
+  - A leg's middle and the leg nearest a tap are right over the date line.
   - Repeated taps on the boat add it once.
   - With two tools on, a tap on a handle of the one that does not get the
     taps counts for the one that does.
@@ -2810,27 +2777,25 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - Geometry that cannot be read opens no edit, which `EditLayer` throws and
     the page tells the helm, so that a save cannot replace the resource with
     nothing.
-  - Leaflet keeps a leg to a stale boat as it was last measured, and
-    measures from 0°, 0° before the first fix.
 - See `EditLayerTests`, `EditTextsTests`, the session tests in
   `OnaPlotter.Tests/Engine/Editing`, `RouteEditTests`, `SaveGuardTests`, and
-  `measure-tool.spec.js`, `route-edit.spec.js` and `route-save.spec.js` (both
-  engines, through `editScene.js`).
+  `measure-tool.spec.js`, `route-edit.spec.js` and `route-save.spec.js`
+  (through `editScene.js`).
 
 ## 11. Radar (`Engine/Radar`)
 
 - `RadarSpokeStream` (`ClientWebSocket`, behind the one-socket
   `IRadarSpokeTransport`) feeds `RadarStreamStateMachine`, the
-  `radarSpokeSocket.js` policy. The machine reports
+  reconnect and stale policy. The machine reports
   `RadarStreamState` → the `SpokeStreamState` wire strings; a frame its
   owner painted but could not place (`RadarFrameOutcome.Unanchored`)
-  reports `noFix` and keeps the picture, as `radarLayer.js`; one it painted
-  but cannot draw (`Undrawable`, the GL chart only) reports `noGpu` the
+  reports `noFix` and keeps the picture; one it painted
+  but cannot draw (`Undrawable`) reports `noGpu` the
   same way.
 - `RadarFrameProcessor` is the one owner of the spoke checks. It decodes
   (`RadarSpokeDecoder`) into `RadarPolarImage`: spokes × cells, dirty rows,
   zero-copy `RowRun`s.
-- The picture is centred on own boat, in both engines. The decoder skips
+- The picture is centred on own boat. The decoder skips
   the `lat` / `lon` on the spokes: mayara fills them with a copy of the
   vessel's position, not the antenna's, and it can lag or come from another
   source than the boat on the chart.

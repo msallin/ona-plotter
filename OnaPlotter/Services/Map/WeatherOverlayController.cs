@@ -62,7 +62,7 @@ public sealed class WeatherOverlayController
     }
 
     /// <summary>
-    /// Slider drag tick: push the new opacity to the live Leaflet
+    /// Slider drag tick: push the new opacity to the live
     /// layer so the helm sees the chart respond, but DON'T persist -
     /// writing localStorage on every drag tick fires ~20 disk writes
     /// plus as many StateHasChanged cascades for a one-second drag.

@@ -21,10 +21,11 @@ SignalK server  --WS deltas-->  SignalkClient
                     +----------------+-------------+--------------+
                     v
             Pages + Components observe these stores; Services/Map/* are
-            controllers that diff store state and push to JS interop.
+            controllers that diff store state and push to the map engine
+            (Engine/*, C#), which draws through JS interop.
 
-JS (leafletInterop.js + layer modules): renderer ONLY. C# resolves
-classification, colour, CPA, ETA, etc. and pushes shaped payloads.
+JS (js/gl/*): renderer ONLY. C# resolves classification, colour, CPA,
+ETA, geometry, etc. and hands JS buffers to draw.
 JS-side decisions (e.g. "is this ship a SART?") are a code smell.
 ```
 
@@ -122,8 +123,8 @@ built-ins alone over the server's charts).
 (`seq`, `baseSeq`, `vessels`, `removed`). The first push, and any push
 after a failure, is a full snapshot (`baseSeq = -1`); later pushes carry
 only changed vessels, changed identity fields, trail points appended /
-trimmed and removed contexts. `aisLayer.js` refuses a delta whose
-`baseSeq` isn't the `seq` it holds (`acceptsUpdate`), and C# answers
+trimmed and removed contexts. `AisScene` refuses a delta whose
+`baseSeq` isn't the `seq` it holds, and the controller answers
 with a full snapshot on the next tick.
 
 **AIS and radar targets take values in the order they were observed.**
@@ -166,7 +167,7 @@ Dependencies are required, not optional; tests pass fakes
 the instant as a parameter (`Format.Eta`); tests use
 `FakeTimeProvider`. No `DateTime.UtcNow` / `DateTime.Now` in services.
 Three clocks, one per kind of work, never mixed:
-1. **Frame time** for everything the GL engine's frame drives (gestures,
+1. **Frame time** for everything the map engine's frame drives (gestures,
    the tile frame, the label placer's pass interval, frame stages): the
    `t` from JS `performance.now()` that `GlEngineHost` hands every phase,
    and the `nowMs` every JS reply carries. Taken as a parameter, never
@@ -185,20 +186,14 @@ reads as missing. A renamed key keeps its old spelling as a `Legacy*`
 constant plus a `Renamed` row; `KeyValueStoreMigration` moves values on
 boot (the new key wins; a storage failure retries next boot).
 
-**JS modules.** `leafletInterop.js` is the chart page's mux; layer
-modules (`aisLayer.js`, `anchorLayer.js`, ...) own their state.
-`mapRotation.js` does course-up / head-up: `#mapDiv` sits in an
-unrotated, clipping `.map-viewport`; while rotation is on it grows past
-the viewport to the half-diagonal (`overscanFor`) so the corners stay
-covered, and Leaflet's control corners and the range-scale chip live in
-the viewport so they stay upright. One transitioned `@property
---map-rot` drives the container rotation and every counter-rotation
-(labels, tooltips, popups), so they turn together. Pointer input is
-un-rotated in `mouseEventToContainerPoint` / `L.Draggable`. For
-anything on screen use `viewportSize()`, `toLayoutPoint()` and
-`fitInView()`, not `map.getSize()` or raw container points.
-`historyMapLayer.js` renders the History page's separate map, unless
-Engine A draws it (below).
+**JS modules.** `js/gl/glInterop.js` is the engine's one interop entry;
+its siblings each do one job (drawing, textures, tiles, input, chrome).
+The few modules beside them serve the page: the HUD's measured sizes
+(`hudLayout.js`), the relative plot (`relativePlot.js`), keyboard shortcuts,
+storage, focus. The canvas fills `#mapDiv` inside the clipping
+`.map-viewport` and never turns: course-up and head-up turn the camera
+(`MapCamera`), and labels, popups and chrome stay upright. What reads a
+place on the chart asks the camera, never the element.
 
 **The map engine.** C# (`OnaPlotter/Engine/`) over a thin WebGL2 renderer
 (`wwwroot/js/gl/`). It draws the chart (`/map`) and History. Its current
@@ -259,8 +254,7 @@ contract change changes that page in the same commit.
   page restored its state) through `MapReadyHook`.
 - *Tests.* Allocating nothing per steady frame is a design goal, kept
   in the code and in review; tests are functional and don't assert it
-  (contract §12). The Playwright GL legs run with
-  `MAP_ENGINE=gl` (adds `?mapEngine=gl&glSoftware=1`).
+  (contract §12).
 
 **The chart is true north.** So is AIS. `MapFrameBuilder` resolves every
 own-boat angle that draws or turns something to true
@@ -270,7 +264,7 @@ and skipped without one, never drawn uncorrected. Head-up turns by the
 true heading, course-up by the own COG vector's true angle; a mode
 without its angle shows north up with `RotationFallbackChip`, never the
 last angle, and an own boat without one is a ring, not an arrow
-(`OWN_ICON_RING` in `buildOwnIcons`, never rotated).
+(`SpriteShape.OwnRing`, never rotated).
 `PreferMagnetic*` and the COG readout source change readouts
 only (`FramePos.Readout`, labelled with the T / M of the value shown).
 `Utilities/Directions` is the one place that converts, compares and
@@ -284,9 +278,9 @@ and courses the app knows in true (BRG, AIS COG / HDG / BRG, vessel
 list, anchor bearing, measure tool, MOB line) are printed in the
 helm's course reference by `NavigationData.ShownReference`: magnetic
 (true minus variation) only when the helm prefers magnetic and a
-variation is known, else true, always with T / M. JS labels drawn
-from chart geometry take that reference from the frame
-(`bearingRef`) through `directionLabel.js`; never pick one in JS.
+variation is known, else true, always with T / M. Labels the
+engine draws from chart geometry take that reference from the frame
+(`BearingRef`); no layer picks one.
 Wind direction and current set stay true (`Directions.AsTrue`, T),
 forecasts included. `Directions.Text` is table-driven and
 allocation-free (`"0°T".."359°M"`); `ShownReference` quantises the
@@ -304,8 +298,8 @@ alarm band may use the uncorrected magnetic COG
 track records true (`OwnTrackRecorder`), so GPX `<course>` is true.
 
 **Release bundle.** `dotnet publish -c Release` (needs `npm ci` for
-esbuild) minifies JS / CSS, bundles each interop entry (`leafletInterop.js`,
-`gl/glInterop.js`) and its imports into one flat hashed module
+esbuild) minifies JS / CSS, bundles the interop entry (`gl/glInterop.js`)
+and its imports into one flat hashed module
 (`scripts/bundle-interop.mjs`), writes every
 published `_framework/` file and `js/` module into the service worker's
 `PUBLISHED_ASSETS` precache list and stamps `CACHE_NAME` from those
@@ -364,14 +358,11 @@ token (`compact` or empty, published on the map's children;
 - **Persistence through `IKeyValueStore`.** No raw `localStorage.*` in JS
   outside `keyValueStore.js`, which is that store's own implementation.
   Keys end in `.v1` so schemas can migrate.
-- **`MarkerLayer` JS class for any new resource type.** No hand-rolled
-  `{}` + `delete` dicts.
 - **`async void` only on Blazor event handlers**, body wrapped in
   `try/catch (ObjectDisposedException)`. Page switches tear down the
   SynchronizationContext mid-render.
 - **Calls and dispose on an existing module reference go through the
-  quiet helpers.** `SafeJsModule` (composed by every `Services/Js`
-  wrapper) and the `InvokeVoidQuietAsync` / `DisposeQuietlyAsync`
+  quiet helpers.** The `InvokeVoidQuietAsync` / `DisposeQuietlyAsync`
   extensions swallow `JSDisconnectedException` /
   `ObjectDisposedException`, so no hand-written catch for those. A site
   that imports the module and then calls it keeps its own
@@ -517,12 +508,10 @@ drop anchor at sundown.
 ### 5. JS unit tests
 
 `OnaPlotter/wwwroot/js/*.test.js` (plus `js/__tests__/*.test.mjs`,
-`deploy/*.test.js`, `scripts/__tests__/`). Pure-JS modules (geoMath,
-geomPixels, markerLayer, popupHelpers, overzoomLayer, chartDownshift,
-chartNativeZoom, tileRetry, chartStack, aisLayer, mapRotation, ...).
-node:test runner. `npm run lint` covers `OnaPlotter/wwwroot/js`, `deploy`,
-`scripts`, `docker/fake-radar`, `docker/fake-data` and the Playwright specs
-in `OnaPlotter.UiTests`.
+`deploy/*.test.js`, `scripts/__tests__/`). The renderer's modules (`js/gl`),
+the page helpers and the service worker. node:test runner. `npm run lint`
+covers `OnaPlotter/wwwroot/js`, `deploy`, `scripts`, `docker/fake-radar`,
+`docker/fake-data` and the Playwright specs in `OnaPlotter.UiTests`.
 
 ```bash
 node --test OnaPlotter/wwwroot/js/*.test.js OnaPlotter/wwwroot/js/__tests__/*.test.mjs \
@@ -554,11 +543,11 @@ FUZZ_SEED=12345 npm run test:fuzz                   # 40 random clicks
 - Feature specs cover the rest; CI's list is in the `e2e` job of
   `.github/workflows/ci.yml`.
 - Specs select the chart through the `data-ona-*` DOM hooks
-  (`OnaPlotter.UiTests/README.md`, "DOM hooks"), never `leaflet-*`
-  classes, and import `test` from `./fixtures.js`: `MAP_ENGINE=gl`
-  runs them on another engine through `?mapEngine=`. A spec that
-  drives `leafletInterop.js` or finds a feature by its own element
-  calls `leafletOnly(why)`.
+  (`OnaPlotter.UiTests/README.md`, "DOM hooks"), never CSS
+  classes, and import `test` from `./fixtures.js`: the map's
+  features are pixels, not elements, so a spec reads where one is from
+  the test handle (`mapTestHandle.js`) and what it looks like from the
+  canvas.
 - When fuzz finds a crash, reproduce with the logged `FUZZ_SEED`, fix
   the C#/JS root cause, then add the specific sequence as a named
   smoke test (so it becomes a regression case rather than a
@@ -608,8 +597,8 @@ scripts/record-radar-spokes.mjs --server http://openplotter.local:3000
 unless `--out` says otherwise, through a `.partial` file renamed only
 when the recording succeeds. `*.spokes` is git-ignored repo-wide: a
 capture holds the boat's position. `node docker/fake-radar/smoke.mjs
---server http://localhost:3000` decodes and paints the live feed with
-Ona's `radarProtobuf.js` / `radarPaint.js`.
+--server http://localhost:3000` decodes the live feed with the
+plugin's `spokeDecoder.mjs` and reports its echoes.
 
 ### Plugins (anchor, tides, collision alerts, weather)
 
@@ -673,8 +662,6 @@ yesterday's WASM with today's HTML.
   Format, AisPalette, GeoMath, RouteProgress).
 - `Models/*.cs` - value records (TrackPoint, TrackBbox, ...).
 - `wwwroot/js/gl/*` - the C# engine's WebGL2 renderer, input and chrome.
-- `wwwroot/js/leafletInterop.js` + sibling modules - the Leaflet renderer;
-  `mapRotation.js` course-up; `historyMapLayer.js` History map.
 - `scripts/` - Release build helpers (bundle, CACHE_NAME stamp, precompress).
 
 ## Branching + commits
@@ -810,7 +797,8 @@ mute per boat for the whole CPA family (`MuteKey`; never on an emergency,
 released once no CPA source shows on the boat). Never key coverage on the path alone.
 
 **Long-press gesture.** Fires after 700 ms of stillness within an 8 px
-envelope, cancelled by Leaflet's `movestart`/`dragstart`/`zoomstart`.
+envelope (`GestureRecognizer`), cancelled by a second finger or a camera
+gesture.
 Don't retune without testing on a rocking boat with cold fingers.
 
 **Three independent first-run signals** (welcome card, touch coachmark,
@@ -864,58 +852,52 @@ id. Convention: name an overlay MBTiles file with an `-overlay` token
 (`usace-surveys-overlay.mbtiles`). Only the exact word counts
 (`overlays`, `overlayer` stay base charts). Anything else: extend
 `IsOverlay` (and `SignalkChartOverlayTests`). Stack opacity
-(`chartStack.js`): base charts ramp 1.0 (bottom) to 0.45 (top), a lone
+(`ChartStack`): base charts ramp 1.0 (bottom) to 0.45 (top), a lone
 base chart stays 1.0, overlays always render at 1.0 because they carry
 their own alpha; the descriptor's `Opacity` is only the initial value.
 Overzoom is per chart:
 `ChartLayerController` resolves the upscale levels (helm setting x the
-chart's `AllowUpscale`) and `overzoomLayer.js` (`withOverzoom`) applies
+chart's `AllowUpscale`) and `ChartTileSource` applies
 them; the built-in OSM / OpenSeaMap opt out.
 
-**Radar overlay needs Radar API 3.4.0+.** `RadarOverlayManager` decides;
-in JS `radarLayer.js` composes the overlay, `radarPaint.js` paints,
-`radarSpokeSocket.js` owns the spoke socket (state policy and
-`OnSpokeStreamState`) and `radarHost.leaflet.js` puts canvas and rings
-on the Leaflet map. Status and range come from the v1 stream
-(`radars.*.controls.power|range` -> `RadarControlDeltaHandler` ->
+**Radar overlay needs Radar API 3.4.0+.** `RadarOverlayManager` decides; the
+engine draws (the radar pipeline below). Status and range come from the v1
+stream (`radars.*.controls.power|range` -> `RadarControlDeltaHandler` ->
 `RadarStateStore`); mayara publishes a control only on change, so a radar
-counts as followed once any value for it arrived on the current
-connection, and `/state` is polled (every 10 s) only for radars the
-stream doesn't follow or whose status or range is still unknown; the
-same tick retries a failed overlay start. Each field carries the instant
-it was known; the newest wins. No overlay without a list `version` >= 3.4.0 (toast plus the
-Paths page title) or real capabilities. It opens by itself on transmit,
-stays up through warming, and opens one overlay per physical radar
-(`RadarGroup.KeyOf`: the lowest id of a dual-range pair; the helm can tick
-the other). Geometry: the `range` each spoke carries is authoritative for
-the canvas and the rings; the control range is HUD / Layers text (and the
-canvas size before the first spoke). Heading: north-up needs a true
-heading (`NavigationData.HeadingTrueResolved`: true, else magnetic +
-variation, never COG or 0); per spoke the opt-in wire bearing, else angle
-+ heading, else the wire bearing, else the spoke is not painted. JS
-reports `OnSpokeStreamState` (`connecting`, `live`, `stale`, `closed`,
-`noHeading`, `noFix`, `dropped`; the GL chart adds `noGpu`, a picture its
-GPU made no room for, shown as NO OVERLAY); 5 s without spokes, a socket close or a page
-pause clears the canvas. A socket that stays silent for 30 s (accepted,
-or stuck in its handshake) is replaced at once, never backed off; a
-socket the server closes backs off, except a 1008 after spokes arrived
-(signalk-server's binary stream manager: "Client cannot keep up with
-data rate", a link too slow for the radar's data rate), which keeps the
-picture and state and reopens after 500 ms; the 5 s rule still blanks
-it. An attached spoke socket
-is what keeps mayara's AutoStandby from standing a warming radar down.
-The NO DATA / NO HDG chips come from
-`RadarStreamChip` only, so the HUD card and Layers agree; one
-replaces the status chip (one pill per radar). Weak returns
-show unless the helm sets "Hide weak radar returns"
-(`radarClutterFilter.v1`). A heading silent for 10 s reads null
-(instrument freshness below), so a dead compass shows NO HDG; a stale
-own fix sends the radar no position, so it shows NO FIX. The picture is
-centred on own boat only: the `lat` / `lon` on the spokes is not used,
-since mayara fills it with a copy of the vessel's position that can lag
-or come from another source than the boat on the chart. On the GL engine
-an echo stays over the ground where its spoke found it while the boat
-moves on (`RadarSpokeOrigins`, true motion); the rings go with the boat.
+counts as followed once any value for it arrived on the current connection,
+and `/state` is polled (every 10 s) only for radars the stream doesn't follow
+or whose status or range is still unknown; the same tick retries a failed
+overlay start. Each field carries the instant it was known; the newest wins.
+No overlay without a list `version` >= 3.4.0 (toast plus the Paths page title)
+or real capabilities. It opens by itself on transmit, stays up through
+warming, and opens one overlay per physical radar (`RadarGroup.KeyOf`: the
+lowest id of a dual-range pair; the helm can tick the other). Geometry: the
+`range` each spoke carries is authoritative for the picture and the rings; the
+control range is HUD / Layers text (and the picture's size before the first
+spoke). Heading: north-up needs a true heading
+(`NavigationData.HeadingTrueResolved`: true, else magnetic + variation, never
+COG or 0); per spoke the opt-in wire bearing, else angle + heading, else the
+wire bearing, else the spoke is not painted. The stream reports its
+`SpokeStreamState` (`connecting`, `live`, `stale`, `closed`, `noHeading`,
+`noFix`, `dropped`, and `noGpu`, a picture the GPU made no room for, shown as
+NO OVERLAY); 5 s without spokes or a socket close clears the picture. A socket
+that stays silent for 30 s (accepted, or stuck in its handshake) is replaced
+at once, never backed off; a socket the server closes backs off, except a 1008
+after spokes arrived (signalk-server's binary stream manager: "Client cannot
+keep up with data rate", a link too slow for the radar's data rate), which
+keeps the picture and state and reopens after 500 ms; the 5 s rule still
+blanks it. An attached spoke socket is what keeps mayara's AutoStandby from
+standing a warming radar down. The NO DATA / NO HDG chips come from
+`RadarStreamChip` only, so the HUD card and Layers agree; one replaces the
+status chip (one pill per radar). Weak returns show unless the helm sets "Hide
+weak radar returns" (`radarClutterFilter.v1`). A heading silent for 10 s reads
+null (instrument freshness below), so a dead compass shows NO HDG; a stale own
+fix sends the radar no position, so it shows NO FIX. The picture is centred on
+own boat only: the `lat` / `lon` on the spokes is not used, since mayara fills
+it with a copy of the vessel's position that can lag or come from another
+source than the boat on the chart. An echo stays over the ground where its
+spoke found it while the boat moves on (`RadarSpokeOrigins`, true motion); the
+rings go with the boat.
 
 **Instrument readings go stale per path.** Position, SOG, COG (true /
 magnetic), heading (true / magnetic), the five wind paths, current set /
@@ -1002,29 +984,25 @@ while editing (`ap-unconfirmed`) unless its last word is standby or
 disabled: a silent pilot may still steer, one that repeated its standby and
 fell silent too. State names go through `AutopilotStates`.
 
-**C# radar pipeline (`Engine/Radar`, for the GL engine).** The same rules
-in C#: `RadarSpokeStream` (`ClientWebSocket`, behind the one-socket
-`IRadarSpokeTransport`), `RadarStreamStateMachine` (the
-`radarSpokeSocket.js` policy, reporting the `SpokeStreamState` strings),
-`RadarFrameProcessor` (`_onFrame`; the one owner of the spoke checks),
-`RadarSpokeDecoder` and `RadarPolarImage` (spokes x cells, dirty rows and
-zero-copy `RowRun`s, the `radarPaint.js` reduction and stamp rule;
-`TryCreate` refuses an unsupported geometry). Unlike the JS, a hidden page
-keeps the picture: shown again it stays until its last spoke is 5 s old,
-never reported live before a new one. In the browser `ClientWebSocket` returns a
-1000 / 1005 close as a Close message but throws `WebSocketException`
-for any other code (1008 included) with `CloseStatus` still set;
-`RadarSpokeStream` reports both (pinned by `RadarSpokeStreamTests.Closes`
-over a scripted `WebSocket`), then answers a server's close with a close
-frame, bounded to 1 s. It carries the same cookie or
-`?token=` auth as the JS socket. `RadarCaptureOracleTests` replays
-`OnaPlotter.Tests/fixtures/radar/synthetic-sweep*.spokes.gz` against what
-the JS painted from them, cell by cell, and `RadarCanvasOracleTests`
-samples the result as the GL shader does against the JS canvas, frame by
-frame; `docker/fake-radar/cellOracle.test.mjs` fails
-once a JS paint change makes those fixtures stale. Regenerate them with
-`node docker/fake-radar/cellOracle.mjs` (command in that test), then make
-the C# follow.
+**Radar pipeline (`Engine/Radar`).** `RadarSpokeStream` (`ClientWebSocket`,
+behind the one-socket `IRadarSpokeTransport`), `RadarStreamStateMachine` (the
+reconnect and stale policy, reporting the `SpokeStreamState` strings),
+`RadarFrameProcessor` (the one owner of the spoke checks), `RadarSpokeDecoder`
+and `RadarPolarImage` (spokes x cells, dirty rows and zero-copy `RowRun`s;
+`TryCreate` refuses an unsupported geometry). A hidden page keeps the picture:
+shown again it stays until its last spoke is 5 s old, never reported live
+before a new one. In the browser `ClientWebSocket` returns a 1000 / 1005 close
+as a Close message but throws `WebSocketException` for any other code (1008
+included) with `CloseStatus` still set; `RadarSpokeStream` reports both
+(pinned by `RadarSpokeStreamTests.Closes` over a scripted `WebSocket`), then
+answers a server's close with a close frame, bounded to 1 s. It carries the
+same cookie or `?token=` auth as every other request.
+`RadarCaptureOracleTests` replays
+`OnaPlotter.Tests/fixtures/radar/synthetic-sweep*.spokes.gz` against the
+recorded cells, cell by cell, and `RadarCanvasOracleTests` samples the result
+as the shader does against the recorded canvas, frame by frame. The recordings
+are of an independent painter and frozen: nothing in the repo makes them
+again.
 
 **Anchor flow is plugin-driven (v2.0.0+).** Drop = `POST
 /plugins/anchoralarm/dropAnchor` (empty body, plugin reads GPS).

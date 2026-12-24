@@ -4,17 +4,7 @@ namespace OnaPlotter.Utilities;
 /// Pure spherical-geometry helpers used across the plotter: great-
 /// circle distance, initial bearing, destination-point projection,
 /// and the speed-vs-time look-ahead that produces COG vector
-/// endpoints. Mirrors the JS surface in
-/// <c>OnaPlotter/wwwroot/js/geoMath.js</c> so the same maths is
-/// available to C# decision code (alarm rules, segmenter, polar
-/// projection) without a JS round-trip.
-///
-/// <para>
-/// Per the project rule (decisions in C#, JS as a thin renderer),
-/// new callers should use these helpers; the JS copies stay because
-/// some renderers (Leaflet tile-layer math, route-edit polyline
-/// updates) need them locally to keep render paths fast.
-/// </para>
+/// endpoints.
 ///
 /// <para>
 /// Mean Earth radius 6,371,000 m is the WGS-84 mean-radius value;
@@ -38,8 +28,7 @@ public static class GeoMath
     public const double RadToDeg = 180.0 / Math.PI;
 
     /// <summary>Default look-ahead window for COG vectors when the
-    /// caller doesn't pass an explicit minutes value. Mirrors
-    /// <c>VECTOR_MINUTES</c> in geoMath.js. The user-tunable
+    /// caller doesn't pass an explicit minutes value. The user-tunable
     /// per-vessel-class settings (OwnCogVectorMinutes /
     /// AisCogVectorMinutes) flow through the call site rather
     /// than being read from settings here.</summary>
@@ -124,11 +113,9 @@ public static class GeoMath
     /// it held its current SOG + COG for <paramref name="minutes"/>.
     /// Returns null when COG or SOG is missing (a vessel without a
     /// reported heading or speed produces no meaningful vector) OR
-    /// when the speed is below the minimum the JS layer uses
+    /// when the speed is below the minimum drawn
     /// (0.1 m/s) - a stationary boat would otherwise render a stub
-    /// pointing some arbitrary way. Mirrors the JS contract in
-    /// <c>geoMath.js</c>: <c>cogRad == null || sogMs == null</c>
-    /// returns null on both sides. The inputs are nullable so a caller
+    /// pointing some arbitrary way. The inputs are nullable so a caller
     /// can't pass default(0,0) and silently render a due-north vector.
     /// <para>Pass <c>null</c> for <paramref name="minutes"/> to use
     /// <see cref="DefaultVectorMinutes"/>; pass an explicit value
@@ -140,7 +127,7 @@ public static class GeoMath
     {
         if (cogRad is not double cog) return null;
         if (sogMs is not double sog) return null;
-        // 0.1 m/s threshold mirrors geoMath.js - below this the
+        // Below 0.1 m/s the
         // vector renders as a hairline that doesn't communicate
         // direction to the helm. Anchored / drifting boats fall here.
         if (sog < 0.1) return null;
@@ -155,15 +142,8 @@ public static class GeoMath
 /// Speed-vs-bucket lookup for track-segment grouping. The thresholds
 /// drive trip-segmenter colouring (anchored / under-sail / over-7kn)
 /// and the History playback's segment-class CSS variable, so a
-/// helm-facing label always maps to the same numeric range whether
-/// the renderer lives in C# (Stats / TrackSegmenter) or JS
-/// (track polyline shading).
-///
-/// <para>
-/// Mirrors <c>SPEED_BUCKETS</c> in <c>geoMath.js</c>. New callers in
-/// C# should consume <see cref="Buckets"/> + <see cref="Bucket"/>
-/// here; the JS copy stays so the existing render paths keep working.
-/// </para>
+/// helm-facing label always maps to the same numeric range (Stats,
+/// TrackSegmenter and the track's shading).
 /// </summary>
 public static class SpeedBuckets
 {

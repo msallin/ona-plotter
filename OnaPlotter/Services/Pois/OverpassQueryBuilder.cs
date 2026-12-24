@@ -18,9 +18,7 @@ namespace OnaPlotter.Services.Pois;
 ///
 /// <para>Bbox parameter order in Overpass QL is
 /// <c>(south, west, north, east)</c>, NOT <c>(west, south, east, north)</c>
-/// like Leaflet. The builder takes Leaflet-style on the way in and
-/// re-orders inside; callers therefore pass bounds in the same shape
-/// the JS side speaks.</para>
+/// like GeoJSON.</para>
 /// </summary>
 public static class OverpassQueryBuilder
 {
@@ -44,10 +42,10 @@ public static class OverpassQueryBuilder
     /// endpoint - it'd return everything that happens to match
     /// no filter, which is "nothing", but it still costs a round
     /// trip).</summary>
-    /// <param name="south">Leaflet south bound.</param>
-    /// <param name="west">Leaflet west bound.</param>
-    /// <param name="north">Leaflet north bound.</param>
-    /// <param name="east">Leaflet east bound.</param>
+    /// <param name="south">South bound.</param>
+    /// <param name="west">West bound.</param>
+    /// <param name="north">North bound.</param>
+    /// <param name="east">East bound.</param>
     /// <param name="categories">Enabled categories. Empty -> null
     /// return. Order doesn't affect the result; the builder uses a
     /// stable enum-order traversal so the same input always produces
@@ -84,7 +82,7 @@ public static class OverpassQueryBuilder
             AppendCategoryFilters(sb, cat, bbox);
         }
         // out center: ways/relations get a synthetic center point so the
-        // marker code can render every match as a single L.marker.
+        // chart can draw every match as a single marker.
         // tags: include the OSM tag dict on every element so the popup
         // can show name / opening_hours / etc.
         sb.Append(");out center tags;");

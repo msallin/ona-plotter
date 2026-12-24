@@ -4,11 +4,8 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Components.Map.Popups;
 
 /// <summary>
-/// The texts the chart popups print, as the Leaflet popup builders print
-/// them (<c>aisLayer.js</c>, <c>ownBoatPopup.js</c>, <c>waypointLayer.js</c>,
-/// <c>noteLayer.js</c>, <c>regionLayer.js</c>, <c>marinePoiLayer.js</c>), so
-/// both engines' popups read alike. Positions come from
-/// <see cref="Utilities.Format.LatLonDms"/>, the one formatter both share.
+/// The texts the chart popups print. Positions come from
+/// <see cref="Utilities.Format.LatLonDms"/>.
 /// Invariant culture throughout; local times in the given zone.
 /// </summary>
 public static class PopupText
@@ -40,9 +37,8 @@ public static class PopupText
     public static string VesselFinderUrl(string mmsi) => $"https://www.vesselfinder.com/vessels?name={mmsi}";
 
     /// <summary>An ISO 8601 instant, or null when missing or unreadable.
-    /// Signal K's timestamps are UTC, so one without an offset is read as UTC;
-    /// the Leaflet popups' <c>new Date()</c> reads it as local time, hours
-    /// off.</summary>
+    /// Signal K's timestamps are UTC, so one without an offset is read as
+    /// UTC, not as local time.</summary>
     public static DateTimeOffset? ParseInstant(string? iso) =>
         !string.IsNullOrEmpty(iso)
         && DateTimeOffset.TryParse(iso, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
@@ -86,8 +82,7 @@ public static class PopupText
         return Days[(int)local.DayOfWeek] + " " + local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>A region's creation (<c>regionLayer.js</c>
-    /// <c>formatCreatedAt</c>), in UTC: "2026-04-01 14:32 UTC", or null.</summary>
+    /// <summary>A region's creation, in UTC: "2026-04-01 14:32 UTC", or null.</summary>
     public static string? CreatedUtc(string? iso) =>
         ParseInstant(iso) is { } at ? at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC" : null;
 
@@ -144,7 +139,7 @@ public static class PopupText
     }
 
     /// <summary>A POI's website (<c>website</c>, else <c>contact:website</c>)
-    /// when it is an http(s) URL (<c>safeWebsiteUrl</c>), trimmed; else
+    /// when it is an http(s) URL, trimmed; else
     /// null, so a "javascript:" value never becomes a link.</summary>
     public static string? PoiWebsite(IReadOnlyDictionary<string, string>? tags)
     {

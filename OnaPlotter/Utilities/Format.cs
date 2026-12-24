@@ -106,20 +106,18 @@ public static class Format
 
     /// <summary>Formats a lat/lon pair as DMS with hemisphere
     /// indicators: "47.50000&deg;N 8.50000&deg;W". Five decimals on
-    /// the degrees ~= 1m precision. The JS popups render the same
-    /// string with <c>format.js latLonDms</c>; both are pinned by the
-    /// same vectors (FormatTests / format.test.js). <paramref name="separator"/>
-    /// is <c>latLonDms</c>'s third argument (the popups' <c>", "</c>).</summary>
+    /// the degrees ~= 1m precision. <paramref name="separator"/>
+    /// goes between the two (the popups' <c>", "</c>).</summary>
     public static string LatLonDms(double lat, double lon, string separator = " ") =>
         LatDms(lat) + separator + LonDms(lon);
 
     /// <summary>The latitude half of <see cref="LatLonDms"/>:
-    /// "47.50000°N" (<c>format.js</c> <c>latDms</c>).</summary>
+    /// "47.50000°N".</summary>
     public static string LatDms(double lat) =>
         $"{Math.Abs(lat).ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}°{(lat >= 0 ? 'N' : 'S')}";
 
     /// <summary>The longitude half of <see cref="LatLonDms"/>:
-    /// "8.50000°W" (<c>format.js</c> <c>lonDms</c>).</summary>
+    /// "8.50000°W".</summary>
     public static string LonDms(double lon) =>
         $"{Math.Abs(lon).ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}°{(lon >= 0 ? 'E' : 'W')}";
 

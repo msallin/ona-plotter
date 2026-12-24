@@ -13,7 +13,7 @@ namespace OnaPlotter.Utilities;
 /// <para>The anonymous objects returned here are serialised by
 /// System.Text.Json's default camelCase-from-PascalCase mapping -
 /// property names are fine as-is. Callers pass coordinates in
-/// Leaflet order (<c>[lat, lon]</c>); the builder flips to GeoJSON
+/// <c>[lat, lon]</c> order; the builder flips to GeoJSON
 /// order (<c>[lon, lat]</c>) internally so no caller has to remember
 /// the inversion.</para>
 /// </summary>
@@ -240,27 +240,27 @@ internal static class GeoJsonBuilder
 
     // --- geometry builders ----------------------------------------
 
-    /// <summary>Point geometry. Caller passes Leaflet-order
+    /// <summary>Point geometry. Caller passes
     /// (lat, lon); we flip to GeoJSON's (lon, lat).</summary>
     public static object Point(double lat, double lon) =>
         new { type = "Point", coordinates = new[] { lon, lat } };
 
-    /// <summary>LineString (route polyline). Takes a Leaflet-order
+    /// <summary>LineString (route polyline). Takes an
     /// array of [lat, lon] pairs, returns GeoJSON-order wrapped in
     /// a type envelope. Caller is responsible for &gt;= 2
     /// vertices.</summary>
-    public static object LineString(double[][] leafletLatLon, IReadOnlyList<System.Text.Json.JsonElement?>? stored = null) =>
-        new { type = "LineString", coordinates = Coordinates(leafletLatLon, stored) };
+    public static object LineString(double[][] latLon, IReadOnlyList<System.Text.Json.JsonElement?>? stored = null) =>
+        new { type = "LineString", coordinates = Coordinates(latLon, stored) };
 
-    /// <summary>Leaflet-order [lat, lon] pairs as GeoJSON positions. A point
+    /// <summary>[lat, lon] pairs as GeoJSON positions. A point
     /// with a coordinate in <paramref name="stored"/> is written as that: it
     /// is at the same position and may hold an altitude.</summary>
-    public static object[] Coordinates(double[][] leafletLatLon, IReadOnlyList<System.Text.Json.JsonElement?>? stored)
+    public static object[] Coordinates(double[][] latLon, IReadOnlyList<System.Text.Json.JsonElement?>? stored)
     {
-        var geo = new object[leafletLatLon.Length];
-        for (int i = 0; i < leafletLatLon.Length; i++)
+        var geo = new object[latLon.Length];
+        for (int i = 0; i < latLon.Length; i++)
         {
-            var v = leafletLatLon[i];
+            var v = latLon[i];
             geo[i] = stored?[i] is { } kept ? kept : new[] { v[1], v[0] };     // swap to [lon, lat]
         }
         return geo;
