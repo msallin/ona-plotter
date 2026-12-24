@@ -295,29 +295,18 @@ public class MapHudTests
     // --- Heading T / M suffix ---
 
     [Test]
-    public async Task Heading_ShowsT_WhenTrueHeadingPreferred()
+    [Arguments("navigation.headingTrue", false, "T")]
+    [Arguments("navigation.headingMagnetic", true, "M")]
+    public async Task Heading_ShowsItsReference(string path, bool magnetic, string reference)
     {
         using var ctx = new Bunit.BunitContext();
         var data = new NavigationData();
-        data.Apply("navigation.headingTrue", 45.0 * System.Math.PI / 180);
-        data.PreferMagneticHeading = false;
+        data.Apply(path, 45.0 * System.Math.PI / 180);
+        data.PreferMagneticHeading = magnetic;
         var cut = Render(ctx, data);
 
         var heading = cut.Find(".hud-stack-br .hud-value").TextContent;
-        await Assert.That(heading).Contains("T");
-    }
-
-    [Test]
-    public async Task Heading_ShowsM_WhenMagneticPreferred()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
-        data.Apply("navigation.headingMagnetic", 45.0 * System.Math.PI / 180);
-        data.PreferMagneticHeading = true;
-        var cut = Render(ctx, data);
-
-        var heading = cut.Find(".hud-stack-br .hud-value").TextContent;
-        await Assert.That(heading).Contains("M");
+        await Assert.That(heading).Contains(reference);
     }
 
     // --- Depth shape cue (colour-blind affordance) ---
@@ -610,39 +599,21 @@ public class MapHudTests
     // --- Depth staleness ---
 
     [Test]
-    public async Task Depth_Stale_Badge_AppearsWhenNoRecentUpdate()
-    {
-        // Apply a depth reading with an old timestamp by constructing a
-        // NavigationData with a fake clock that advances between apply
-        // and render. Depth aged ~20 s -> Stale tier -> badge text
-        // "stale" visible in the depth hud label.
-        using var ctx = new Bunit.BunitContext();
-        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-        var clock = new ClockHolder(now);
-        var data = new NavigationData(new DelegateTimeProvider(clock.Get));
-        data.Apply("environment.depth.belowTransducer", 3.2);
-        clock.Now = now.AddSeconds(20);
-        data.RefreshFreshness();
-        var cut = Render(ctx, data);
-
-        var depthLabel = cut.Find(".hud-stack-bl .hud-label").TextContent;
-        await Assert.That(depthLabel).Contains("No live depth");
-    }
-
-    [Test]
-    public async Task Depth_Dead_Badge_AppearsWhenSensorSilent()
+    [Arguments(20, "No live depth")]
+    [Arguments(60, "Depth lost")]
+    public async Task Depth_WithoutRecentUpdates_SaysSo(int ageSeconds, string badge)
     {
         using var ctx = new Bunit.BunitContext();
         var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         var clock = new ClockHolder(now);
         var data = new NavigationData(new DelegateTimeProvider(clock.Get));
         data.Apply("environment.depth.belowTransducer", 3.2);
-        clock.Now = now.AddSeconds(60);
+        clock.Now = now.AddSeconds(ageSeconds);
         data.RefreshFreshness();
         var cut = Render(ctx, data);
 
         var depthLabel = cut.Find(".hud-stack-bl .hud-label").TextContent;
-        await Assert.That(depthLabel).Contains("Depth lost");
+        await Assert.That(depthLabel).Contains(badge);
     }
 
     private sealed class ClockHolder
@@ -712,35 +683,16 @@ public class MapHudTests
     // ---- HDG card: alternate heading reference, AP target ----
 
     [Test]
-    public async Task Expanded_BottomRight_Shows_Alternate_Heading_True_When_Primary_Magnetic()
+    [Arguments("navigation.headingMagnetic", 80.0, "navigation.headingTrue", 88.0, true, "88", "T")]
+    [Arguments("navigation.headingTrue", 100.0, "navigation.headingMagnetic", 108.0, false, "108", "M")]
+    public async Task Expanded_BottomRight_Shows_The_Other_Heading(
+        string primaryPath, double primaryDeg, string otherPath, double otherDeg, bool magnetic, string value, string reference)
     {
         using var ctx = new Bunit.BunitContext();
         var data = new NavigationData();
-        data.Apply("navigation.headingMagnetic", 80.0 * System.Math.PI / 180);
-        data.Apply("navigation.headingTrue", 88.0 * System.Math.PI / 180);
-        data.PreferMagneticHeading = true;
-        var cut = Render(ctx, data);
-
-        cut.Find(".hud-stack-br .hud-panel").Click();
-
-        // Primary HDG (mag, 080) lives on the .hud-value above the
-        // extras block; the alternate (true, 088°) carries the T
-        // reference in the dim .hud-unit chip beside the value.
-        var altRow = cut.FindAll(".hud-stack-br .hud-extra .hud-extra-row")[0];
-        await Assert.That(altRow.QuerySelector(".hud-extra-k")!.TextContent.Trim()).IsEqualTo("HDG");
-        var altValue = altRow.QuerySelector(".hud-extra-v")!;
-        await Assert.That(altValue.TextContent).Contains("88");
-        await Assert.That(altValue.QuerySelector(".hud-unit")!.TextContent.Trim()).IsEqualTo("T");
-    }
-
-    [Test]
-    public async Task Expanded_BottomRight_Shows_Alternate_Heading_Magnetic_When_Primary_True()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
-        data.Apply("navigation.headingTrue", 100.0 * System.Math.PI / 180);
-        data.Apply("navigation.headingMagnetic", 108.0 * System.Math.PI / 180);
-        data.PreferMagneticHeading = false;
+        data.Apply(primaryPath, primaryDeg * System.Math.PI / 180);
+        data.Apply(otherPath, otherDeg * System.Math.PI / 180);
+        data.PreferMagneticHeading = magnetic;
         var cut = Render(ctx, data);
 
         cut.Find(".hud-stack-br .hud-panel").Click();
@@ -748,8 +700,8 @@ public class MapHudTests
         var altRow = cut.FindAll(".hud-stack-br .hud-extra .hud-extra-row")[0];
         await Assert.That(altRow.QuerySelector(".hud-extra-k")!.TextContent.Trim()).IsEqualTo("HDG");
         var altValue = altRow.QuerySelector(".hud-extra-v")!;
-        await Assert.That(altValue.TextContent).Contains("108");
-        await Assert.That(altValue.QuerySelector(".hud-unit")!.TextContent.Trim()).IsEqualTo("M");
+        await Assert.That(altValue.TextContent).Contains(value);
+        await Assert.That(altValue.QuerySelector(".hud-unit")!.TextContent.Trim()).IsEqualTo(reference);
     }
 
     [Test]

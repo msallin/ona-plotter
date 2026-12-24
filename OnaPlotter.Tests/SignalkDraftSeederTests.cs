@@ -29,40 +29,18 @@ public class SignalkDraftSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_CanonicalShape_PopulatesDraftCurrent()
+    // signalk-server's shape
+    [Arguments("""{"meta":{},"value":{"current":1.5,"maximum":2.0},"timestamp":"..."}""", 1.5)]
+    [Arguments("""{"value":{"maximum":2.0}}""", 2.0)] // some servers send only the maximum
+    // the leaves at the root, without the value envelope
+    [Arguments("""{"current":{"value":1.2,"timestamp":"..."},"maximum":{"value":1.8,"timestamp":"..."}}""", 1.2)]
+    public async Task SeedAsync_ReadsTheDraft(string body, double draft)
     {
-        // signalk-server canonical shape: { value: { current, maximum } }
-        var body = """{"meta":{},"value":{"current":1.5,"maximum":2.0},"timestamp":"..."}""";
         var (seeder, data, _) = Build(HttpStatusCode.OK, body);
 
         await seeder.SeedAsync(CancellationToken.None);
 
-        await Assert.That(data.DraftFromSignalK).IsEqualTo(1.5);
-    }
-
-    [Test]
-    public async Task SeedAsync_FallsBackToMaximum_WhenCurrentMissing()
-    {
-        // Older / alternate servers emit only maximum.
-        var body = """{"value":{"maximum":2.0}}""";
-        var (seeder, data, _) = Build(HttpStatusCode.OK, body);
-
-        await seeder.SeedAsync(CancellationToken.None);
-
-        await Assert.That(data.DraftFromSignalK).IsEqualTo(2.0);
-    }
-
-    [Test]
-    public async Task SeedAsync_RootLevelLeaves_AlsoSupported()
-    {
-        // Some installs emit current+maximum as root-level siblings
-        // (no value envelope).
-        var body = """{"current":{"value":1.2,"timestamp":"..."},"maximum":{"value":1.8,"timestamp":"..."}}""";
-        var (seeder, data, _) = Build(HttpStatusCode.OK, body);
-
-        await seeder.SeedAsync(CancellationToken.None);
-
-        await Assert.That(data.DraftFromSignalK).IsEqualTo(1.2);
+        await Assert.That(data.DraftFromSignalK).IsEqualTo(draft);
     }
 
     [Test]
@@ -85,19 +63,13 @@ public class SignalkDraftSeederTests
     }
 
     [Test]
-    public async Task UnwrapValue_HandlesValueEnvelope()
+    [Arguments("""{"value":1.5,"timestamp":"x"}""", 1.5)]
+    [Arguments("3.14", 3.14)]
+    public async Task UnwrapValue_ReadsAnEnvelopeOrABareScalar(string json, double expected)
     {
-        var doc = System.Text.Json.JsonDocument.Parse("""{"value":1.5,"timestamp":"x"}""");
+        var doc = System.Text.Json.JsonDocument.Parse(json);
         var unwrapped = SignalkDraftSeeder.UnwrapValue(doc.RootElement);
-        await Assert.That(unwrapped.GetDouble()).IsEqualTo(1.5);
-    }
-
-    [Test]
-    public async Task UnwrapValue_PassesThroughBareScalar()
-    {
-        var doc = System.Text.Json.JsonDocument.Parse("3.14");
-        var unwrapped = SignalkDraftSeeder.UnwrapValue(doc.RootElement);
-        await Assert.That(unwrapped.GetDouble()).IsEqualTo(3.14);
+        await Assert.That(unwrapped.GetDouble()).IsEqualTo(expected);
     }
 
     [Test]

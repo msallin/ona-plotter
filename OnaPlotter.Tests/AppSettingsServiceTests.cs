@@ -196,27 +196,17 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task SetWeatherOverlayOpacity_BelowFloor_ClampsTo0_05()
+    [Arguments(0.0, 0.05, "0.05")]
+    [Arguments(1.5, 0.95, "0.95")]
+    public async Task SetWeatherOverlayOpacity_ClampsAndStores(double set, double clamped, string stored)
     {
         var kv = new InMemoryKv();
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        await svc.SetWeatherOverlayOpacityAsync(0.0);
-        await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(0.05);
-        await Assert.That(await kv.GetAsync("weatherOverlayOpacity.v1")).IsEqualTo("0.05");
-    }
-
-    [Test]
-    public async Task SetWeatherOverlayOpacity_AboveCeiling_ClampsTo0_95()
-    {
-        var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetWeatherOverlayOpacityAsync(1.5);
-        await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(0.95);
-        await Assert.That(await kv.GetAsync("weatherOverlayOpacity.v1")).IsEqualTo("0.95");
+        await svc.SetWeatherOverlayOpacityAsync(set);
+        await Assert.That(svc.WeatherOverlayOpacity).IsEqualTo(clamped);
+        await Assert.That(await kv.GetAsync("weatherOverlayOpacity.v1")).IsEqualTo(stored);
     }
 
     [Test]
@@ -323,35 +313,17 @@ public class AppSettingsServiceTests
         await Assert.That(svc.LastManualNightToggleUtc).IsEqualTo(stamp);
     }
 
+    /// <summary>A date far off parses, but would put the 12-hour manual override
+    /// outside its window, or inside it for ever. Missing lets the automatic
+    /// night mode go on.</summary>
     [Test]
-    public async Task LastManualNightToggleUtc_DegenerateYearTreatedAsMissing()
+    [Arguments("0001-01-01T00:00:00Z")] // before 2020
+    [Arguments("9999-12-31T23:59:00Z")] // after 2100
+    [Arguments("not-a-date")]
+    public async Task LastManualNightToggleUtc_UnusableStoredValue_TreatedAsMissing(string stored)
     {
-        // Degenerate values (DateTime.MinValue, year 0001, etc.) can
-        // round-trip through TryParse as legitimate dates but blow up
-        // downstream arithmetic - e.g. the night-mode 12-hour manual-
-        // override window does (now - lastToggle).TotalHours and a
-        // year-0001 stamp produces a 17 million hour interval that
-        // NEVER falls inside the override window. The loader should
-        // treat anything pre-2020 as missing so the auto-night flow
-        // resumes normal operation rather than locking itself out.
         var kv = new InMemoryKv();
-        await kv.SetAsync("lastManualNightToggle.v1", "0001-01-01T00:00:00Z");
-
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.LastManualNightToggleUtc).IsNull();
-    }
-
-    [Test]
-    public async Task LastManualNightToggleUtc_FarFutureYearTreatedAsMissing()
-    {
-        // Symmetric guard for the upper end - a malformed payload
-        // with year 9999 would also break "is it recent" checks. The
-        // device clock is the bound: anything beyond 2100 is almost
-        // certainly storage corruption.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("lastManualNightToggle.v1", "9999-12-31T23:59:00Z");
+        await kv.SetAsync("lastManualNightToggle.v1", stored);
 
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
@@ -1708,20 +1680,6 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task LoadDateTimeUtc_GarbageString_FallsBackToNull()
-    {
-        // Hand-edited / corrupted localStorage values shouldn't crash
-        // boot. Pin the parse-failure path explicitly (the existing
-        // tests cover happy + degenerate-year + far-future; this
-        // covers "not a date at all").
-        var kv = new InMemoryKv();
-        await kv.SetAsync("lastManualNightToggle.v1", "not-a-date");
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-        await Assert.That(svc.LastManualNightToggleUtc).IsNull();
-    }
-
-    [Test]
     public async Task MarkManualNightToggleAsync_PersistsRoundTrippableTimestamp()
     {
         // The mark method writes the timestamp via "o" round-trip
@@ -1850,29 +1808,18 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task SetChartUpscaleLevels_BelowFloor_ClampsToZero()
+    [Arguments(-5, 0, "0")]
+    [Arguments(99, 5, "5")]
+    public async Task SetChartUpscaleLevels_ClampsAndStores(int set, int clamped, string stored)
     {
         var kv = new InMemoryKv();
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        await svc.SetChartUpscaleLevelsAsync(-5);
+        await svc.SetChartUpscaleLevelsAsync(set);
 
-        await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(0);
-        await Assert.That(await kv.GetAsync("chartUpscaleLevels.v1")).IsEqualTo("0");
-    }
-
-    [Test]
-    public async Task SetChartUpscaleLevels_AboveCeiling_ClampsToMax()
-    {
-        var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await svc.SetChartUpscaleLevelsAsync(99);
-
-        await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(5);
-        await Assert.That(await kv.GetAsync("chartUpscaleLevels.v1")).IsEqualTo("5");
+        await Assert.That(svc.ChartUpscaleLevels).IsEqualTo(clamped);
+        await Assert.That(await kv.GetAsync("chartUpscaleLevels.v1")).IsEqualTo(stored);
     }
 
     [Test]

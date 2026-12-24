@@ -21,60 +21,35 @@ public class WeatherOpacityTests
     }
 
     [Test]
-    public async Task ClampFraction_BelowFloor_ClampsUp()
-    {
-        await Assert.That(WeatherOpacity.ClampFraction(0)).IsEqualTo(0.05);
-        await Assert.That(WeatherOpacity.ClampFraction(-0.5)).IsEqualTo(0.05);
-        await Assert.That(WeatherOpacity.ClampFraction(0.04)).IsEqualTo(0.05);
-    }
+    [Arguments(0.0, 0.05)]
+    [Arguments(-0.5, 0.05)]
+    [Arguments(0.04, 0.05)]
+    [Arguments(0.05, 0.05)]
+    [Arguments(0.5, 0.5)]
+    [Arguments(0.95, 0.95)]
+    [Arguments(0.96, 0.95)]
+    [Arguments(1.0, 0.95)]
+    [Arguments(2.5, 0.95)]
+    public async Task ClampFraction(double fraction, double expected) =>
+        await Assert.That(WeatherOpacity.ClampFraction(fraction)).IsEqualTo(expected);
 
     [Test]
-    public async Task ClampFraction_AboveCeiling_ClampsDown()
-    {
-        await Assert.That(WeatherOpacity.ClampFraction(1.0)).IsEqualTo(0.95);
-        await Assert.That(WeatherOpacity.ClampFraction(2.5)).IsEqualTo(0.95);
-        await Assert.That(WeatherOpacity.ClampFraction(0.96)).IsEqualTo(0.95);
-    }
+    [Arguments(-50, 5)]
+    [Arguments(0, 5)]
+    [Arguments(4, 5)]
+    [Arguments(96, 95)]
+    [Arguments(100, 95)]
+    [Arguments(200, 95)]
+    public async Task ClampPercent_OutOfRange(int percent, int expected) =>
+        await Assert.That(WeatherOpacity.ClampPercent(percent)).IsEqualTo(expected);
 
     [Test]
-    public async Task ClampFraction_InRange_KeepsValue()
-    {
-        await Assert.That(WeatherOpacity.ClampFraction(0.5)).IsEqualTo(0.5);
-        await Assert.That(WeatherOpacity.ClampFraction(0.05)).IsEqualTo(0.05);
-        await Assert.That(WeatherOpacity.ClampFraction(0.95)).IsEqualTo(0.95);
-    }
-
-    [Test]
-    public async Task ClampPercent_BelowFloor_ClampsUp()
-    {
-        await Assert.That(WeatherOpacity.ClampPercent(0)).IsEqualTo(5);
-        await Assert.That(WeatherOpacity.ClampPercent(-50)).IsEqualTo(5);
-        await Assert.That(WeatherOpacity.ClampPercent(4)).IsEqualTo(5);
-    }
-
-    [Test]
-    public async Task ClampPercent_AboveCeiling_ClampsDown()
-    {
-        await Assert.That(WeatherOpacity.ClampPercent(100)).IsEqualTo(95);
-        await Assert.That(WeatherOpacity.ClampPercent(200)).IsEqualTo(95);
-        await Assert.That(WeatherOpacity.ClampPercent(96)).IsEqualTo(95);
-    }
-
-    [Test]
-    public async Task PercentToFraction_RoundTrips()
-    {
-        await Assert.That(WeatherOpacity.PercentToFraction(50)).IsEqualTo(0.5);
-        await Assert.That(WeatherOpacity.PercentToFraction(5)).IsEqualTo(0.05);
-        await Assert.That(WeatherOpacity.PercentToFraction(95)).IsEqualTo(0.95);
-    }
-
-    [Test]
-    public async Task PercentToFraction_ClampsBeforeDividing()
-    {
-        // A caller that passes 0 must NOT produce 0.0; the percent
-        // gets clamped to 5 first and divides to 0.05.
-        await Assert.That(WeatherOpacity.PercentToFraction(0)).IsEqualTo(0.05);
-        await Assert.That(WeatherOpacity.PercentToFraction(-100)).IsEqualTo(0.05);
-        await Assert.That(WeatherOpacity.PercentToFraction(150)).IsEqualTo(0.95);
-    }
+    [Arguments(-100, 0.05)]
+    [Arguments(0, 0.05)] // not 0.0
+    [Arguments(5, 0.05)]
+    [Arguments(50, 0.5)]
+    [Arguments(95, 0.95)]
+    [Arguments(150, 0.95)]
+    public async Task PercentToFraction_ClampsFirst(int percent, double expected) =>
+        await Assert.That(WeatherOpacity.PercentToFraction(percent)).IsEqualTo(expected);
 }

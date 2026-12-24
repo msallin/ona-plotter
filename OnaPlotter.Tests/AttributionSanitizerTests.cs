@@ -76,14 +76,16 @@ public class AttributionSanitizerTests
     }
 
     [Test]
-    public async Task Sanitize_UntrustedScriptTag_StrippedOfExecution()
+    [Arguments("<script>alert(1)</script>", "<script", "&lt;script")]
+    // no link forms, so no javascript: URL to follow
+    [Arguments("<a href=\"javascript:alert(1)\">click</a>", "<a ", "&lt;a")]
+    public async Task Sanitize_UntrustedTag_IsEncoded(string hostile, string tag, string encoded)
     {
-        const string hostile = "<script>alert(1)</script>";
 
         var result = AttributionSanitizer.Sanitize(hostile, trusted: false);
 
-        await Assert.That(result).DoesNotContain("<script");
-        await Assert.That(result).Contains("&lt;script");
+        await Assert.That(result).DoesNotContain(tag);
+        await Assert.That(result).Contains(encoded);
     }
 
     [Test]
@@ -98,20 +100,5 @@ public class AttributionSanitizerTests
             .IsEqualTo("");
         await Assert.That(AttributionSanitizer.Sanitize(input, trusted: true))
             .IsEqualTo("");
-    }
-
-    [Test]
-    public async Task Sanitize_UntrustedJavascriptUrl_EncodedSoLeafletWontFollow()
-    {
-        // A href with javascript: would execute on click even inside
-        // an HTML-escaped context if a future Leaflet version chose
-        // to unescape attribution before rendering. Encoding the
-        // angle brackets stops the <a> tag from forming at all.
-        const string hostile = "<a href=\"javascript:alert(1)\">click</a>";
-
-        var result = AttributionSanitizer.Sanitize(hostile, trusted: false);
-
-        await Assert.That(result).DoesNotContain("<a ");
-        await Assert.That(result).Contains("&lt;a");
     }
 }

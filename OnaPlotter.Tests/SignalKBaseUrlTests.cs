@@ -28,23 +28,16 @@ public class SignalKBaseUrlTests
     }
 
     [Test]
-    public async Task Configured_Url_Is_Used_When_Present()
+    [Arguments("https://boat.local:3000/anything", "http://ignored.local/", "http://ignored.local/page", "https://boat.local:3000")]
+    // "auto": installed as a Signal K webapp
+    [Arguments("auto", "https://openplotter.local/signalk-onaplotter/", "https://openplotter.local/signalk-onaplotter/map", "https://openplotter.local:443")]
+    public async Task The_Configured_Url_Or_The_Page_Origin(
+        string configured, string baseUri, string pageUri, string expected)
     {
-        var bu = new SignalKBaseUrl(Config("https://boat.local:3000/anything"),
-            new FakeNav("http://ignored.local/", "http://ignored.local/page"));
+        var bu = new SignalKBaseUrl(Config(configured),
+            new FakeNav(baseUri, pageUri));
 
-        await Assert.That(bu.BaseUrl).IsEqualTo("https://boat.local:3000");
-    }
-
-    [Test]
-    public async Task Auto_Sentinel_Uses_Page_Origin()
-    {
-        // ServerUrl="auto" tells the webapp to serve off the page origin.
-        // Common when OnaPlotter is installed as a SignalK webapp.
-        var bu = new SignalKBaseUrl(Config("auto"),
-            new FakeNav("https://openplotter.local/signalk-onaplotter/",
-                        "https://openplotter.local/signalk-onaplotter/map"));
-        await Assert.That(bu.BaseUrl).IsEqualTo("https://openplotter.local:443");
+        await Assert.That(bu.BaseUrl).IsEqualTo(expected);
     }
 
     [Test]
@@ -105,30 +98,14 @@ public class SignalKBaseUrlTests
     }
 
     [Test]
-    public async Task Standalone_Mode_Off_Uses_Fallback_Origin()
+    [Arguments(false, "http://other.local:8080")] // the flag decides, not the URL
+    [Arguments(true, "")] // must not brick the app
+    public async Task Standalone_Off_Or_Without_A_Url_Uses_The_Fallback_Origin(bool standalone, string standaloneUrl)
     {
-        // StandaloneMode=false, even with a non-empty URL, leaves the
-        // bundled-webapp behaviour alone. The flag is the explicit gate.
         var settings = new FakeSettings
         {
-            StandaloneMode = false,
-            StandaloneServerUrl = "http://other.local:8080",
-        };
-        var bu = new SignalKBaseUrl(Config("http://boat.local:3000"),
-            new FakeNav("http://x/", "http://x/"), settings);
-        await Assert.That(bu.BaseUrl).IsEqualTo("http://boat.local:3000");
-    }
-
-    [Test]
-    public async Task Standalone_Mode_On_With_Empty_Url_Falls_Back_To_Origin()
-    {
-        // Empty URL while the flag is on must NOT brick the app. We
-        // fall through to the auto-detected origin (matches the
-        // SignalKBaseUrl resolver's documented contract).
-        var settings = new FakeSettings
-        {
-            StandaloneMode = true,
-            StandaloneServerUrl = "",
+            StandaloneMode = standalone,
+            StandaloneServerUrl = standaloneUrl,
         };
         var bu = new SignalKBaseUrl(Config("http://boat.local:3000"),
             new FakeNav("http://x/", "http://x/"), settings);

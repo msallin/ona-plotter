@@ -17,27 +17,14 @@ public class RangeScaleTests
     // --- rangeScale.test.js: ladder pick ---
 
     [Test]
-    public async Task Pick_OnALadderEntry_PicksIt()
+    [Arguments(1.0, 1.0, "1 nm")] // on an entry
+    [Arguments(0.7, 0.5, "0.5 nm")] // between two: the lower one
+    [Arguments(750d, 500.0, "500 nm")] // over the top entry
+    public async Task Pick_TakesTheLadderEntryAtOrBelowTheSample(double sampleNm, double niceNm, string label)
     {
-        var p = RangeScale.Pick(1.0, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(1.0);
-        await Assert.That(p.Label).IsEqualTo("1 nm");
-    }
-
-    [Test]
-    public async Task Pick_BetweenEntries_PicksTheLowerNeighbour()
-    {
-        var p = RangeScale.Pick(0.7, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(0.5);
-        await Assert.That(p.Label).IsEqualTo("0.5 nm");
-    }
-
-    [Test]
-    public async Task Pick_VeryLargeSample_SticksAtTheTopEntry()
-    {
-        var p = RangeScale.Pick(750, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(500.0);
-        await Assert.That(p.Label).IsEqualTo("500 nm");
+        var p = RangeScale.Pick(sampleNm, 200, 8);
+        await Assert.That(p.NiceNm).IsEqualTo(niceNm);
+        await Assert.That(p.Label).IsEqualTo(label);
     }
 
     [Test]
@@ -52,30 +39,14 @@ public class RangeScaleTests
     // --- rangeScale.test.js: width ---
 
     [Test]
-    public async Task Pick_BelowTheFloor_PicksTheFloor_ButCapsTheWidthAtTheSample()
+    [Arguments(0.0027, 0.02, 200.0)] // harbour zoom: 0.02 nm would be wider than the 200 px
+    [Arguments(0.02, 0.02, 200.0)] // exactly the floor
+    [Arguments(1.7, 1.0, 118.0)] // 1 nm of a 1.7 nm sample: round(200 / 1.7)
+    public async Task Pick_ScalesTheBar_ButNeverPastTheSample(double sampleNm, double niceNm, double widthPx)
     {
-        // Harbour zoom: 200 px cover 0.0027 nm (5 m); 0.02 nm would be
-        // wider than the sample, so the bar stops at 200 px.
-        var p = RangeScale.Pick(0.0027, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(0.02);
-        await Assert.That(p.WidthPx).IsEqualTo(200.0);
-    }
-
-    [Test]
-    public async Task Pick_AtTheFloorExactly_RendersFullWidth()
-    {
-        var p = RangeScale.Pick(0.02, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(0.02);
-        await Assert.That(p.WidthPx).IsEqualTo(200.0);
-    }
-
-    [Test]
-    public async Task Pick_ScalesTheBarByNiceOverSample()
-    {
-        // 1 nm of a 1.7 nm sample: round(200 / 1.7) = 118 px.
-        var p = RangeScale.Pick(1.7, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(1.0);
-        await Assert.That(p.WidthPx).IsEqualTo(118.0);
+        var p = RangeScale.Pick(sampleNm, 200, 8);
+        await Assert.That(p.NiceNm).IsEqualTo(niceNm);
+        await Assert.That(p.WidthPx).IsEqualTo(widthPx);
     }
 
     [Test]

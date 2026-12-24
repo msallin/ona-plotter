@@ -53,14 +53,14 @@ public class OverpassResponseParserTests
     }
 
     [Test]
-    public async Task FuelTaggedWithoutBoatYes_DropsToUnclassified()
+    // a road petrol station, should the query ever let one through
+    [Arguments(1, 40d, -74d, "amenity", "fuel")]
+    [Arguments(30, double.NaN, 5.0, "leisure", "marina")]
+    [Arguments(31, 200.0, 5.0, "leisure", "marina")]
+    public async Task AnElementThatIsNoMarinePoi_IsDropped(int id, double lat, double lon, string key, string value)
     {
-        // A road petrol station should never make it through. The
-        // query already filters but the parser's own re-check is
-        // defence-in-depth - a future tag-mapping change must not
-        // accidentally surface road fuel.
         var poi = OverpassResponseParser.TryMapElement(
-            Node(1, 40, -74, ("amenity", "fuel")), Now);
+            Node(id, lat, lon, (key, value)), Now);
         await Assert.That(poi).IsNull();
     }
 
@@ -84,26 +84,14 @@ public class OverpassResponseParserTests
     }
 
     [Test]
-    public async Task MarinaWithHarbourTag_PrefersMarina()
+    [Arguments(9, "harbour", "yes")]
+    [Arguments(10, "man_made", "pier")]
+    public async Task AMarinaThatIsMore_ReadsAsAMarina(int id, string key, string value)
     {
-        // Priority: a marina that is also a harbour reads as the
-        // more informative Marina.
         var poi = OverpassResponseParser.TryMapElement(
-            Node(9, 43.0, 5.0,
+            Node(id, 43.0, 5.0,
                 ("leisure", "marina"),
-                ("harbour", "yes")), Now);
-        await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Marina);
-    }
-
-    [Test]
-    public async Task MarinaOnPier_PrefersMarina()
-    {
-        // A marina built on a pier - man_made=pier + leisure=marina.
-        // Parser priority order pins Marina ahead of Pier.
-        var poi = OverpassResponseParser.TryMapElement(
-            Node(10, 43.0, 5.0,
-                ("leisure", "marina"),
-                ("man_made", "pier")), Now);
+                (key, value)), Now);
         await Assert.That(poi!.Category).IsEqualTo(MarinePoiCategory.Marina);
     }
 
@@ -148,22 +136,6 @@ public class OverpassResponseParserTests
         await Assert.That(poi!.Lat).IsEqualTo(36.5);
         await Assert.That(poi.Lon).IsEqualTo(14.3);
         await Assert.That(poi.Id).IsEqualTo("w20");
-    }
-
-    [Test]
-    public async Task Element_NaNCoord_Rejected()
-    {
-        var poi = OverpassResponseParser.TryMapElement(
-            Node(30, double.NaN, 5.0, ("leisure", "marina")), Now);
-        await Assert.That(poi).IsNull();
-    }
-
-    [Test]
-    public async Task Element_OutOfRangeLat_Rejected()
-    {
-        var poi = OverpassResponseParser.TryMapElement(
-            Node(31, 200.0, 5.0, ("leisure", "marina")), Now);
-        await Assert.That(poi).IsNull();
     }
 
     [Test]

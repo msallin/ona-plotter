@@ -24,40 +24,24 @@ public class UniqueRouteNameTests
     }
 
     [Test]
-    public async Task Suggest_FirstCollision_AppendsTwo()
+    [Arguments("Route 20260427", "Route 20260427", "Route 20260427 (2)")]
+    [Arguments("crossing", "Crossing", "crossing")] // another casing is another route
+    [Arguments("Crossing (2)", "Crossing (2)", "Crossing (2) (2)")] // odd, but unique
+    public async Task Suggest_AgainstOneExistingName(string name, string existing, string expected)
     {
-        var result = UniqueRouteName.Suggest(
-            "Route 20260427", ["Route 20260427"]);
-        await Assert.That(result).IsEqualTo("Route 20260427 (2)");
+        var result = UniqueRouteName.Suggest(name, [existing]);
+        await Assert.That(result).IsEqualTo(expected);
     }
 
     [Test]
-    public async Task Suggest_MultipleCollisions_AppendsNextFreeNumber()
+    [Arguments("Route 20260427 (3)", "Route 20260427 (4)")]
+    [Arguments("Route 20260427 (5)", "Route 20260427 (3)")] // fills a gap
+    public async Task Suggest_TakesTheFirstFreeNumber(string third, string expected)
     {
         var result = UniqueRouteName.Suggest(
             "Route 20260427",
-            ["Route 20260427", "Route 20260427 (2)", "Route 20260427 (3)"]);
-        await Assert.That(result).IsEqualTo("Route 20260427 (4)");
-    }
-
-    [Test]
-    public async Task Suggest_GappyCollisions_FillsTheGap()
-    {
-        // (2) is taken but (3) isn't - we don't need to walk past
-        // existing higher numbers; the first free slot wins.
-        var result = UniqueRouteName.Suggest(
-            "Route 20260427",
-            ["Route 20260427", "Route 20260427 (2)", "Route 20260427 (5)"]);
-        await Assert.That(result).IsEqualTo("Route 20260427 (3)");
-    }
-
-    [Test]
-    public async Task Suggest_CaseSensitive_TreatsDifferentCasingsAsDifferent()
-    {
-        // "Crossing" and "crossing" are legitimately different routes.
-        var result = UniqueRouteName.Suggest(
-            "crossing", ["Crossing"]);
-        await Assert.That(result).IsEqualTo("crossing");
+            ["Route 20260427", "Route 20260427 (2)", third]);
+        await Assert.That(result).IsEqualTo(expected);
     }
 
     [Test]
@@ -70,20 +54,6 @@ public class UniqueRouteNameTests
             "Route 20260427",
             ["", null!, "Route 20260427"]);
         await Assert.That(result).IsEqualTo("Route 20260427 (2)");
-    }
-
-    [Test]
-    public async Task Suggest_UserSuppliedSuffixedBaseName_StillDisambiguates()
-    {
-        // The helm renames a route to "Crossing (2)" by hand. If
-        // another route with that exact name already exists, we still
-        // produce a unique candidate. Reads odd ("Crossing (2) (2)")
-        // but the user-typed-name path doesn't go through Suggest in
-        // production - this case only matters if someone wires the
-        // helper into the manual path later.
-        var result = UniqueRouteName.Suggest(
-            "Crossing (2)", ["Crossing (2)"]);
-        await Assert.That(result).IsEqualTo("Crossing (2) (2)");
     }
 
     [Test]

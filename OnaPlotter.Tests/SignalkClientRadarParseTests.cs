@@ -10,12 +10,14 @@ namespace OnaPlotter.Tests;
 public class SignalkClientRadarParseTests
 {
     [Test]
-    public async Task Parse_HappyPath()
+    [Arguments("radars.r1.targets.t1.position", "r1", "t1")]
+    [Arguments("radars.192.168.1.42.targets.T001.position", "192.168.1.42", "T001")] // an IPv4 hardware id
+    public async Task Parse_AFieldOfATarget(string path, string radarId, string targetId)
     {
-        var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.targets.t1.position");
+        var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath(path);
         await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("r1");
-        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("t1");
+        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo(radarId);
+        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo(targetId);
         await Assert.That(r.Value.Field.ToString()).IsEqualTo("position");
     }
 
@@ -29,17 +31,6 @@ public class SignalkClientRadarParseTests
     }
 
     [Test]
-    public async Task Parse_DottedRadarId()
-    {
-        // Radar ID with dots, e.g. an IPv4 hardware identifier.
-        var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.192.168.1.42.targets.T001.position");
-        await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("192.168.1.42");
-        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("T001");
-        await Assert.That(r.Value.Field.ToString()).IsEqualTo("position");
-    }
-
-    [Test]
     public async Task Parse_RejectsWrongPrefix()
     {
         await Assert.That(OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("navigation.position").HasValue).IsFalse();
@@ -47,38 +38,26 @@ public class SignalkClientRadarParseTests
     }
 
     [Test]
-    public async Task Parse_RejectsMissingTargets()
+    [Arguments("radars.r1.status")]
+    [Arguments("radars..targets.t1.position")]
+    [Arguments("radars.r1.targets.t1.")] // an empty field
+    [Arguments("radars.r1.targets.")]
+    public async Task Parse_RejectsMalformedPaths(string path)
     {
-        await Assert.That(OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.status").HasValue).IsFalse();
+        await Assert.That(OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath(path).HasValue).IsFalse();
     }
 
+    /// <summary>Radar API v3.1: the path stops at the target id and the value carries
+    /// the whole target; no field says so.</summary>
     [Test]
-    public async Task Parse_RejectsEmptyRadarId()
+    [Arguments("radars.r1.targets.t1", "r1", "t1")]
+    [Arguments("radars.192.168.1.42.targets.T001", "192.168.1.42", "T001")]
+    public async Task Parse_SpecShape_TheWholeTarget(string path, string radarId, string targetId)
     {
-        await Assert.That(OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars..targets.t1.position").HasValue).IsFalse();
-    }
-
-    [Test]
-    public async Task Parse_SpecShape_BareTargetId()
-    {
-        // Radar API v3.1 delta path stops at the target id; the value
-        // carries the whole target object. Must now parse (with a
-        // null field to signal "whole-object shape") instead of
-        // being rejected as before.
-        var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.targets.t1");
+        var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath(path);
         await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("r1");
-        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("t1");
-        await Assert.That(r.Value.HasField).IsFalse();
-    }
-
-    [Test]
-    public async Task Parse_SpecShape_DottedRadarId()
-    {
-        var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.192.168.1.42.targets.T001");
-        await Assert.That(r.HasValue).IsTrue();
-        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo("192.168.1.42");
-        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo("T001");
+        await Assert.That(r!.Value.RadarId.ToString()).IsEqualTo(radarId);
+        await Assert.That(r.Value.TargetId.ToString()).IsEqualTo(targetId);
         await Assert.That(r.Value.HasField).IsFalse();
     }
 
@@ -87,19 +66,5 @@ public class SignalkClientRadarParseTests
     {
         var r = OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.192.168.1.42.targets.T001.position");
         await Assert.That(r!.Value.BuildContext()).IsEqualTo($"{AisStore.RadarContextPrefix}192.168.1.42.T001");
-    }
-
-    [Test]
-    public async Task Parse_RejectsTrailingDot()
-    {
-        // "radars.r1.targets.t1." was a spec-shape candidate with an
-        // empty field, which is nonsense. Rejected outright.
-        await Assert.That(OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.targets.t1.").HasValue).IsFalse();
-    }
-
-    [Test]
-    public async Task Parse_RejectsEmptyTargetId()
-    {
-        await Assert.That(OnaPlotter.Services.Signalk.AisDeltaHandler.TryParseRadarTargetPath("radars.r1.targets.").HasValue).IsFalse();
     }
 }

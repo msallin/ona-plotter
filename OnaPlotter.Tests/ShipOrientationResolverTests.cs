@@ -89,25 +89,29 @@ public class ShipOrientationResolverTests
         await Assert.That(Deg(r)).IsEqualTo(355).Within(1e-9);
     }
 
+    /// <summary>A fluxgate compass with a GPS that sends the variation, on the default
+    /// Heading (True): the icon must not be drawn at the magnetic heading.</summary>
     [Test]
-    public async Task ResolveTrue_FluxgateHeadingWithVariation_DefaultPickDrawsTrue()
+    [Arguments(100, 95, 10, 110)]
+    [Arguments(150, 10, 3, 153)]
+    public async Task ResolveTrue_CorrectsTheMagneticHeadingByTheVariation(
+        int magneticDeg, int cogDeg, int variationDeg, int expectedDeg)
     {
-        // Real-world: fluxgate compass (headingMagnetic only) plus a GPS
-        // publishing variation, helm on the default Heading (True). The
-        // icon was drawn at the magnetic heading, 10° off the true bow.
-        var d = NewNav(hdgMag: Rad(100), cogTrue: Rad(95), variation: Rad(10));
+        var d = NewNav(hdgMag: Rad(magneticDeg), cogTrue: Rad(cogDeg), variation: Rad(variationDeg));
         await Assert.That(Deg(ShipOrientationResolver.ResolveTrue(ShipOrientationSource.HeadingTrue, d)!.Value))
-            .IsEqualTo(110).Within(1e-9);
+            .IsEqualTo(expectedDeg).Within(1e-9);
     }
 
     // - Smoothed COG means ---------------------------------------
 
     [Test]
-    public async Task ResolveTrue_CogTruePick_UsesTheTrueMean()
+    [Arguments(1.95, 1.95)]
+    [Arguments(null, 2.0)] // the mean ages out while the boat lies still
+    public async Task ResolveTrue_CogTruePick_UsesTheMean_ElseTheRawField(double? mean, double expected)
     {
         var d = NewNav(cogTrue: 2.0);
         await Assert.That(ShipOrientationResolver.ResolveTrue(
-            ShipOrientationSource.CogTrue, d, smoothedCogTrue: 1.95)).IsEqualTo(1.95);
+            ShipOrientationSource.CogTrue, d, smoothedCogTrue: mean)).IsEqualTo(expected);
     }
 
     [Test]
@@ -129,16 +133,6 @@ public class ShipOrientationResolverTests
             ShipOrientationSource.CogMagnetic, d,
             smoothedCogTrue: null, smoothedCogMagnetic: Rad(90));
         await Assert.That(Deg(r!.Value)).IsEqualTo(95).Within(1e-9);
-    }
-
-    [Test]
-    public async Task ResolveTrue_StaleMean_FallsBackToTheRawField()
-    {
-        // A mean ages out while the boat lies still (null); the raw
-        // value the server last published stands in.
-        var d = NewNav(cogTrue: 2.0);
-        await Assert.That(ShipOrientationResolver.ResolveTrue(
-            ShipOrientationSource.CogTrue, d, smoothedCogTrue: null)).IsEqualTo(2.0);
     }
 
     [Test]
@@ -167,14 +161,6 @@ public class ShipOrientationResolverTests
     }
 
     // - Fallback chains ------------------------------------------
-
-    [Test]
-    public async Task ResolveTrue_HeadingTrueMissing_FallsBackToCorrectedHeadingMagnetic()
-    {
-        var d = NewNav(hdgMag: Rad(150), cogTrue: Rad(10), variation: Rad(3));
-        await Assert.That(Deg(ShipOrientationResolver.ResolveTrue(ShipOrientationSource.HeadingTrue, d)!.Value))
-            .IsEqualTo(153).Within(1e-9);
-    }
 
     [Test]
     public async Task ResolveTrue_MagneticWithoutVariation_IsSkipped()
