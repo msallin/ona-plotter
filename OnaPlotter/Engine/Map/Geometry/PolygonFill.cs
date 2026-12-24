@@ -111,7 +111,9 @@ public sealed class PolygonFill
     /// Goes on with the polygon started until it is filled or given up on
     /// (true), or about <paramref name="maxWork"/> edges were looked at
     /// (false). Ears are cut in one go, the ear work given to the constructor
-    /// at most on top. The triangles are the same however the work is divided.
+    /// at most on top. The first call may take longer than its work says: it
+    /// also sorts the edges, in one go. The triangles are the same however the
+    /// work is divided.
     /// </summary>
     /// <param name="points">The points given to <see cref="Start"/>.</param>
     /// <param name="ringStarts">The ring starts given to it.</param>

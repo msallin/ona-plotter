@@ -46,13 +46,15 @@ internal sealed class RingContacts
     private int[] _open = [];
     private int _openCount;
     private int _next;
+    private bool _sorted;
     private double[] _crossingYs = [];
     private int _crossingCount;
 
     /// <summary>Whether two edges that are not neighbours in a ring meet.</summary>
     public bool Any { get; private set; }
 
-    /// <summary>Every edge of some length, by upper end.</summary>
+    /// <summary>Every edge of some length, by upper end once
+    /// <see cref="Find"/> began.</summary>
     public ReadOnlySpan<RingEdge> Edges => _edges.AsSpan(0, _edgeCount);
 
     /// <summary>The Y of every point where two edges cross inside both.</summary>
@@ -65,18 +67,23 @@ internal sealed class RingContacts
     /// <summary>Reads the polygon's edges, for <see cref="Find"/>.</summary>
     public void Start(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
     {
-        Any = TooMany = false;
+        Any = TooMany = _sorted = false;
         _crossingCount = _openCount = _next = 0;
         ReadEdges(points, ringStarts);
-        _edges.AsSpan(0, _edgeCount).Sort(ByTop);
         if (_open.Length < _edgeCount) _open = new int[_edges.Length];
     }
 
     /// <summary>Finds where the edges meet; false when
     /// <paramref name="work"/>, the edges it may look at, is used up first:
-    /// call again to go on.</summary>
+    /// call again to go on. The first call sorts the edges, which is not
+    /// counted.</summary>
     public bool Find(ref int work)
     {
+        if (!_sorted)
+        {
+            _edges.AsSpan(0, _edgeCount).Sort(ByTop);
+            _sorted = true;
+        }
         var edges = Edges;
         int open = _openCount;
         for (; _next < edges.Length; _next++)
