@@ -1,10 +1,9 @@
-// Drawing and editing hazard regions when something goes
-// wrong: a save the server refuses, another client changing the region
-// meanwhile, a lost answer, a region that could not be read. The own boat is
-// in the area, so what the helm must get from a stored region is there to see:
-// the region on the chart, and its alarm. The server is stubbed. It never
-// sends the delta of a write and lists no regions after the first time, so
-// what the page shows of a saved region it has from the save alone.
+// Drawing a hazard region and dragging one, up to what the helm must get from
+// it: the region on the chart, and its alarm, with the own boat in the area.
+// What else can go wrong with a save is tested on the page in C#
+// (MapPageEditTests). The server is stubbed. It never sends the delta of a
+// write and lists no regions after the first time, so what the page shows of a
+// saved region it has from the save alone.
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \
@@ -14,7 +13,7 @@ import { test, expect, popup, POPUP } from './fixtures.js';
 import { centreOn, controllableStream, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import {
-    answerDialog, clickAt, darkChart, dialog, editBar, editPoints, mouseDrag, openLayersAt, toast, toggleLayers,
+    answerDialog, clickAt, darkChart, dialog, editBar, editPoints, mouseDrag, openLayersAt, toast,
 } from './editScene.js';
 
 const ZOOM = 14;
@@ -45,27 +44,20 @@ const region = (name, ...rings) => ({
             : { type: 'MultiPolygon', coordinates: rings.map(r => [r]) },
     },
 });
-const NOT_WHOLE = region('Half read', REEF, [[7.95, null], [7.96, 48.0], [7.96, 48.01], [7.95, 48.0]]);
-const NO_OUTLINE = region('Unreadable', [[7.95, null], [7.96, 48.0], [7.96, 48.01], [7.95, 48.0]]);
 
 test.describe('Region editing', () => {
     /** Every write as { method, id, body }, in order. */
     let writes;
     /** Whether the server refuses writes. */
     let refuse;
-    /** Awaited once a write is stored, before its answer; no answer if false. */
-    let answering;
     /** The regions on the server, by id. */
     let stored;
-    /** Sends values of the stream (helpers.js, controllableStream). */
-    let send;
 
     test.beforeEach(async ({ page, pageErrors }) => {
         pageErrors.allow(/status of 50[03] .*\/resources\/regions/);
         writes = [];
         refuse = false;
-        answering = async () => true;
-        stored = { g1: region('Reef', REEF, FAR), g2: NOT_WHOLE, g3: NO_OUTLINE };
+        stored = { g1: region('Reef', REEF, FAR) };
         let listed = false;
         await darkChart(page);
         await stubEmptyServer(page);
@@ -83,9 +75,9 @@ test.describe('Region editing', () => {
             writes.push({ method, id, body });
             if (refuse) return fulfillJson(route, 500, { message: 'disk full' });
             stored[id] = body;
-            return await answering() ? fulfillJson(route, 200, id) : route.abort();
+            return fulfillJson(route, 200, id);
         });
-        send = await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
+        await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
         await startAt(page, BOAT, ZOOM);
         await page.goto('map');
         await waitForMapReady(page);
@@ -93,39 +85,18 @@ test.describe('Region editing', () => {
     });
 
     const saveButton = page => editBar(page).locator('button.active');
-    const cancel = page => editBar(page).locator('button', { hasText: 'Cancel' }).click();
     const alarm = (page, name) => page.locator('.alarm-banner', { hasText: name });
-
-    /** Presses `action` of the region `name` in the Layers panel. */
-    async function inLayers(page, name, action) {
-        const row = await openLayersAt(page, 'Regions', name);
-        await row.locator('button', { hasText: action }).click();
-    }
-
-    /** Has another client store `value` as the reef, and waits until the page has it. */
-    async function storedElsewhere(page, value) {
-        stored.g1 = value;
-        send([{ path: 'resources.regions.g1', value }]);
-        await openLayersAt(page, 'Regions', value.name);
-        await toggleLayers(page);
-    }
 
     /** Opens the reef and drags a corner of it over the boat. */
     async function dragReefOverBoat(page) {
-        await inLayers(page, 'Reef', 'Edit');
+        const row = await openLayersAt(page, 'Regions', 'Reef');
+        await row.locator('button', { hasText: 'Edit' }).click();
         await expect(editBar(page)).toBeVisible();
         await centreOn(page, BOAT, ZOOM);
         await expect(editPoints(page)).toHaveCount(4);
         const before = await editPoints(page).nth(2).textContent();
         await mouseDrag(page, REEF_CORNER, EAST_CORNER);
         await expect(editPoints(page).nth(2)).not.toHaveText(before);
-    }
-
-    /** Opens the Add Region dialog at the boat, in `mode`. */
-    async function addRegion(page, mode) {
-        await clickAt(page, IN_DRAWN, { button: 'right' });
-        await page.locator('.ctx-menu-item', { hasText: 'Add Region' }).click();
-        await page.locator('.region-mode-toggle button', { hasText: mode }).click();
     }
 
     /** Waits until a tap at `position` opens the region `name`. */
@@ -136,6 +107,9 @@ test.describe('Region editing', () => {
 
     test('a refused save keeps the drawing, and the next one puts it on the chart and into the alarm', async ({ page }) => {
         await dragReefOverBoat(page);
+        await page.keyboard.press('Escape');
+        await expect(dialog(page)).toContainText('Discard region in progress');
+        await answerDialog(page, 'Keep editing');
         refuse = true;
         await saveButton(page).click();
         await expect(toast(page, 'failed')).toBeVisible();
@@ -154,19 +128,10 @@ test.describe('Region editing', () => {
         await expectOnChart(page, 'Reef', IN_REEF);
     });
 
-    test('a save of a polygon another client removed is refused, and a new region then is a new one', async ({ page }) => {
-        await dragReefOverBoat(page);
-        await storedElsewhere(page, region('Reef, gone', FAR));
-
-        await saveButton(page).click();
-        await expect(toast(page, 'changed or removed on another plotter')).toBeVisible();
-        await expect(editBar(page)).toBeVisible();
-        expect(writes).toEqual([]);
-
-        await cancel(page);
-        await answerDialog(page, 'Discard');
-        await expect(editBar(page)).toHaveCount(0);
-        await addRegion(page, 'Polygon');
+    test('a polygon drawn on the chart is a new region, on the chart and in the alarm', async ({ page }) => {
+        await clickAt(page, IN_DRAWN, { button: 'right' });
+        await page.locator('.ctx-menu-item', { hasText: 'Add Region' }).click();
+        await page.locator('.region-mode-toggle button', { hasText: 'Polygon' }).click();
         await page.locator('.note-dialog button', { hasText: 'Start drawing' }).click();
         await expect(editBar(page)).toBeVisible();
         for (const [i, corner] of DRAWN.entries()) {
@@ -181,139 +146,5 @@ test.describe('Region editing', () => {
         expect(writes.map(w => w.method)).toEqual(['PUT']);
         expect(writes[0].id).toMatch(UUID_V4);
         await expectOnChart(page, 'Wreck', IN_DRAWN);
-    });
-
-    test('a new circle whose answer is lost keeps the dialog, and the next save writes over it', async ({ page }) => {
-        await addRegion(page, 'Circle');
-        const noteDialog = page.locator('.note-dialog');
-        await noteDialog.locator('input[type="text"]').fill('Rock');
-        await noteDialog.locator('input[type="checkbox"]').check();
-        await noteDialog.locator('button', { hasText: '500 m' }).click();
-        answering = async () => false;
-        await noteDialog.locator('button', { hasText: 'Save' }).click();
-        await expect(toast(page, 'may have been saved')).toBeVisible();
-        await expect(noteDialog.locator('input[type="text"]')).toHaveValue('Rock');
-
-        answering = async () => true;
-        await noteDialog.locator('button', { hasText: 'Save' }).click();
-
-        await expect(noteDialog).toHaveCount(0);
-        await expect(alarm(page, 'Rock')).toBeVisible();
-        await expectOnChart(page, 'Rock', IN_DRAWN);
-        const [first, second] = writes.map(w => [w.id, w.body.centerLat, w.body.centerLon]);
-        expect(second).toEqual(first);
-        expect(first[0]).toMatch(UUID_V4);
-        expect(Math.abs(first[1] - IN_DRAWN.latitude)).toBeLessThan(1.5e-4);
-    });
-
-    test('an edit whose answer is lost stays open, and the next save finds what that one stored', async ({ page }) => {
-        await dragReefOverBoat(page);
-        answering = async () => false;
-        await saveButton(page).click();
-        await expect(toast(page, 'may have been saved')).toBeVisible();
-        await expect(editBar(page)).toBeVisible();
-
-        answering = async () => true;
-        await saveButton(page).click();
-
-        await expect(editBar(page)).toHaveCount(0);
-        await expect(alarm(page, 'Reef')).toBeVisible();
-        const [first, second] = writes.map(w => w.body);
-        expect(writes).toHaveLength(2);
-        expect(second).toEqual(first);
-    });
-
-    test('the answer to the save of a circle does not close the dialog of the next one', async ({ page }) => {
-        const answer = Promise.withResolvers();
-        answering = () => answer.promise;
-        const noteDialog = page.locator('.note-dialog');
-        await addRegion(page, 'Circle');
-        await noteDialog.locator('input[type="text"]').fill('Rock');
-        await noteDialog.locator('input[type="checkbox"]').check();
-        await noteDialog.locator('button', { hasText: '500 m' }).click();
-        await noteDialog.locator('button', { hasText: 'Save' }).click();
-        await expect.poll(() => writes.length).toBe(1);
-        await noteDialog.locator('button', { hasText: 'Cancel' }).click();
-        await expect(noteDialog).toHaveCount(0);
-        await addRegion(page, 'Circle');
-        await noteDialog.locator('input[type="text"]').fill('Wreck');
-        answer.resolve(true);
-
-        await expect(alarm(page, 'Rock')).toBeVisible();
-        await expect(noteDialog.locator('input[type="text"]')).toHaveValue('Wreck');
-        await noteDialog.locator('button', { hasText: 'Save' }).click();
-        await expect(noteDialog).toHaveCount(0);
-        expect(writes.map(w => w.body.name)).toEqual(['Rock', 'Wreck']);
-        expect(writes[1].id).not.toBe(writes[0].id);
-    });
-
-    test('what the helm changes while a save is under way is kept for the next one', async ({ page }) => {
-        const answer = Promise.withResolvers();
-        answering = () => answer.promise;
-        await dragReefOverBoat(page);
-        await saveButton(page).click();
-        await expect.poll(() => writes.length).toBe(1);
-        await editBar(page).locator('input[type="text"]').fill('Reef, big');
-        answer.resolve(true);
-
-        await expect(toast(page, 'is not saved yet')).toBeVisible();
-        await expect(alarm(page, 'Reef')).toBeVisible();
-        await saveButton(page).click();
-
-        await expect(editBar(page)).toHaveCount(0);
-        expect(writes.map(w => w.body.name)).toEqual(['Reef', 'Reef, big']);
-        expect(writes[1].body.feature.geometry).toEqual(writes[0].body.feature.geometry);
-    });
-
-    test('Cancel and Esc ask before a changed region is lost, and not while it is being saved', async ({ page }) => {
-        await dragReefOverBoat(page);
-        await page.keyboard.press('Escape');
-        await expect(dialog(page)).toContainText('Discard region in progress');
-        await answerDialog(page, 'Keep editing');
-        const answer = Promise.withResolvers();
-        answering = () => answer.promise;
-        await saveButton(page).click();
-        await expect.poll(() => writes.length).toBe(1);
-
-        await cancel(page);
-        await expect(toast(page, 'still being saved')).toBeVisible();
-        await expect(editBar(page)).toBeVisible();
-        answer.resolve(true);
-        await expect(editBar(page)).toHaveCount(0);
-        await expect(alarm(page, 'Reef')).toBeVisible();
-
-        await inLayers(page, 'Reef', 'Edit');
-        await editBar(page).locator('input[type="text"]').fill('Other');
-        await cancel(page);
-        await answerDialog(page, 'Discard');
-        await expect(editBar(page)).toHaveCount(0);
-        expect(writes).toHaveLength(1);
-    });
-
-    test('a save that ends after the helm left the chart is on it when the helm is back', async ({ page }) => {
-        const answer = Promise.withResolvers();
-        answering = () => answer.promise;
-        await dragReefOverBoat(page);
-        await saveButton(page).click();
-        await expect.poll(() => writes.length).toBe(1);
-        await page.locator('a[href="resources"]').first().click();
-        await expect(dialog(page)).toContainText('still being saved');
-        await answerDialog(page, 'Confirm');
-        await expect(page).toHaveURL(/resources$/);
-        answer.resolve(true);
-        await expect(toast(page, 'Updated region')).toBeVisible();
-
-        await page.locator('a[href="map"]').first().click();
-        await waitForMapReady(page);
-        await expect(alarm(page, 'Reef')).toBeVisible();
-    });
-
-    test('a region that was not read whole is refused before the drawing', async ({ page }) => {
-        await inLayers(page, 'Half read', 'Edit');
-        await expect(toast(page, 'cannot be edited here')).toBeVisible();
-        await expect(editBar(page)).toHaveCount(0);
-
-        await inLayers(page, 'Unreadable', 'Focus');
-        await expect(toast(page, 'has no outline')).toBeVisible();
     });
 });
