@@ -101,10 +101,6 @@ public interface IAlarmThresholds
     /// "swing N + tide drop M + X m margin" with this value as X.</summary>
     double AnchorAutoRadiusSafetyMargin { get; }
 
-    /// <summary>Radius (metres) used when the user drops a manual
-    /// anchor from the Map page.</summary>
-    double ManualAnchorRadiusMeters { get; }
-
     /// <summary>Helm-entered deployed anchor rode / chain length
     /// (metres). Feeds the Auto radius: the chain's horizontal
     /// projection at the current depth floors the swing component, so
@@ -172,7 +168,6 @@ public interface IAlarmThresholds
     Task SetAnchorTideHorizonHoursAsync(double value);
     Task SetAnchorIncompleteAlarmMinutesAsync(double value);
     Task SetAnchorAutoRadiusSafetyMarginAsync(double value);
-    Task SetManualAnchorRadiusMetersAsync(double value);
     Task SetAnchorChainLengthMetersAsync(double value);
     Task SetServerSideApproachAlarmsAsync(bool value);
     Task SetUseServerCollisionAlertsAsync(bool value);

@@ -8,9 +8,9 @@ internal static class AppSettingsGolden
     public const string Text = """
 ClearManualNightOverrideAsync() =>
 MarkChartsSeededAsync() => chartsSeeded.v1=true;
-MarkManualNightToggleAsync(x) => lastManualNightOverrideSunCluster.v1=; lastManualNightToggle.v1=2025-01-01T12:00:00.0000000Z;
-MarkManualNightToggleAsync(headingMagnetic) => lastManualNightOverrideSunCluster.v1=; lastManualNightToggle.v1=2025-01-01T12:00:00.0000000Z;
-MarkManualNightToggleAsync() => lastManualNightOverrideSunCluster.v1=; lastManualNightToggle.v1=2025-01-01T12:00:00.0000000Z;
+MarkManualNightToggleAsync(x) => lastManualNightOverrideSunCluster.v1=;
+MarkManualNightToggleAsync(headingMagnetic) => lastManualNightOverrideSunCluster.v1=;
+MarkManualNightToggleAsync() => lastManualNightOverrideSunCluster.v1=;
 SetAisCogVectorMinutesAsync(12.5) => aisCogVectorMinutes.v1=12.5;
 SetAisCogVectorMinutesAsync(-7.3) => aisCogVectorMinutes.v1=1;
 SetAisCogVectorMinutesAsync(99999.9) => aisCogVectorMinutes.v1=60;
@@ -124,10 +124,6 @@ SetKeepScreenAwakeAsync(True) => keepScreenAwake.v1=true;
 SetKeepScreenAwakeAsync(False) => keepScreenAwake.v1=false;
 SetLaylinesVisibleAsync(True) => laylinesVisible.v1=true;
 SetLaylinesVisibleAsync(False) => laylinesVisible.v1=false;
-SetManualAnchorRadiusMetersAsync(12.5) => manualAnchorRadiusMeters.v1=12.5;
-SetManualAnchorRadiusMetersAsync(-7.3) => manualAnchorRadiusMeters.v1=-7.3;
-SetManualAnchorRadiusMetersAsync(99999.9) => manualAnchorRadiusMeters.v1=99999.9;
-SetManualAnchorRadiusMetersAsync(NaN) => manualAnchorRadiusMeters.v1=NaN;
 SetMapOrientationAsync(x) => mapOrientation.v1=x;
 SetMapOrientationAsync(headingMagnetic) => mapOrientation.v1=headingMagnetic;
 SetMapOrientationAsync() => mapOrientation.v1=;

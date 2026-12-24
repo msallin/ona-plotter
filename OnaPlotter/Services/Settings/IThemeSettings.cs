@@ -20,14 +20,8 @@ public interface IThemeSettings
     /// <summary>When true, Night mode auto-engages based on
     /// SignalK's <c>environment.sun</c> string path. A manual
     /// toggle suppresses the auto-flip until the next day/night
-    /// transition via <see cref="LastManualNightOverrideSunCluster"/>;
-    /// <see cref="LastManualNightToggleUtc"/> is kept as a redundancy
-    /// timestamp.</summary>
+    /// transition via <see cref="LastManualNightOverrideSunCluster"/>.</summary>
     bool NightModeAuto { get; }
-
-    /// <summary>UTC timestamp of the most recent manual Night toggle.
-    /// Persisted so the auto-suppress window survives reload.</summary>
-    DateTime? LastManualNightToggleUtc { get; }
 
     /// <summary>The <c>environment.sun</c> cluster ("day" / "night")
     /// at the moment of the last manual Night toggle. Auto-night

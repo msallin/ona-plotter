@@ -15,7 +15,6 @@ internal sealed class FakeSettings : IAppSettings
 {
     public bool NightMode { get; set; }
     public bool NightModeAuto { get; set; }
-    public DateTime? LastManualNightToggleUtc { get; set; }
     public string? LastManualNightOverrideSunCluster { get; set; }
     public bool ChartsSeeded { get; set; }
     public string Theme { get; set; } = "dark";
@@ -67,7 +66,6 @@ internal sealed class FakeSettings : IAppSettings
     public double AnchorTideHorizonHours { get; set; } = 24.0;
     public double AnchorIncompleteAlarmMinutes { get; set; } = 5.0;
     public double AnchorAutoRadiusSafetyMargin { get; set; } = 5.0;
-    public double ManualAnchorRadiusMeters { get; set; } = 30.0;
     public double AnchorChainLengthMeters { get; set; } = 0.0;
     public double DeadmanTimeoutMinutes { get; set; } = 0.0;
     public double DeadmanNightMinutes { get; set; } = 15.0;
@@ -134,7 +132,6 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetNightModeAsync(bool v) => Task.CompletedTask;
     public Task MarkManualNightToggleAsync(string? sunCluster)
     {
-        LastManualNightToggleUtc = DateTime.UtcNow;
         LastManualNightOverrideSunCluster = sunCluster switch
         {
             "day" or "night" => sunCluster,
@@ -212,7 +209,6 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetAnchorTideHorizonHoursAsync(double v) { AnchorTideHorizonHours = v; return Task.CompletedTask; }
     public Task SetAnchorIncompleteAlarmMinutesAsync(double v) { AnchorIncompleteAlarmMinutes = v; return Task.CompletedTask; }
     public Task SetAnchorAutoRadiusSafetyMarginAsync(double v) { AnchorAutoRadiusSafetyMargin = v; return Task.CompletedTask; }
-    public Task SetManualAnchorRadiusMetersAsync(double v) { ManualAnchorRadiusMeters = v; return Task.CompletedTask; }
     public Task SetAnchorChainLengthMetersAsync(double v) { AnchorChainLengthMeters = Math.Max(0, v); return Task.CompletedTask; }
     public Task SetDeadmanTimeoutMinutesAsync(double v) { DeadmanTimeoutMinutes = v; return Task.CompletedTask; }
     public Task SetDeadmanNightMinutesAsync(double v) { DeadmanNightMinutes = v; return Task.CompletedTask; }

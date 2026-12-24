@@ -131,7 +131,6 @@ public sealed class AppSettingsService : IAppSettings
         _anchorTideSafetyMargin,
         _anchorTideHorizonHours,
         _anchorAutoRadiusSafetyMargin,
-        _manualAnchorRadiusMeters,
         _anchorChainLengthMeters,
         _anchorIncompleteAlarmMinutes,
         _deadmanTimeoutMinutes,
@@ -204,7 +203,6 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<bool> _nightMode = Setting.Bool(SettingKeys.NightMode, false);
     public bool NightModeAuto => _nightModeAuto.Value;
     private readonly Setting<bool> _nightModeAuto = Setting.Bool(SettingKeys.NightModeAuto, false);
-    public DateTime? LastManualNightToggleUtc { get; private set; }
     public string? LastManualNightOverrideSunCluster { get; private set; }
     public bool ChartsSeeded => _chartsSeeded.Value;
     private readonly Setting<bool> _chartsSeeded = Setting.Bool(SettingKeys.ChartsSeeded, false);
@@ -402,9 +400,6 @@ public sealed class AppSettingsService : IAppSettings
     // at sensible ranges; this is the model-level guard.
     private readonly Setting<double> _anchorAutoRadiusSafetyMargin = Setting.Number(
         SettingKeys.AnchorAutoRadiusSafetyMargin, 5.0, normalize: v => Math.Max(0, v), format: "F1");
-    public double ManualAnchorRadiusMeters => _manualAnchorRadiusMeters.Value;
-    private readonly Setting<double> _manualAnchorRadiusMeters = Setting.Number(
-        SettingKeys.ManualAnchorRadiusMeters, 30.0, format: "F1");
     /// <summary>Helm-entered deployed rode length (metres). 0 = not
     /// entered; the Auto radius then ignores the chain term.</summary>
     public double AnchorChainLengthMeters => _anchorChainLengthMeters.Value;
@@ -714,23 +709,13 @@ public sealed class AppSettingsService : IAppSettings
 
     public event Action? OnSettingsChanged;
 
-    private readonly TimeProvider _time;
-
-    public AppSettingsService(IKeyValueStore store, TimeProvider time)
-    {
-        _store = store;
-        _time = time;
-    }
-
-    /// <summary>System clock; DI resolves the <see cref="TimeProvider"/> overload.</summary>
-    public AppSettingsService(IKeyValueStore store) : this(store, TimeProvider.System) { }
+    public AppSettingsService(IKeyValueStore store) => _store = store;
 
     /// <summary>The keys <see cref="InitializeAsync"/> reads by hand,
     /// besides those of <see cref="Persisted"/>. One missing here is still
     /// read, with a JS call of its own.</summary>
     private static readonly string[] s_keysReadByHand =
     [
-        SettingKeys.LastManualNightToggle,
         SettingKeys.LastManualNightOverrideSunCluster,
         SettingKeys.BigType,
         SettingKeys.SidebarCollapsed,
@@ -788,7 +773,6 @@ public sealed class AppSettingsService : IAppSettings
             // The nightModePreset key is intentionally not read: night
             // mode is a single soft red-shift on/off; helms wanting a
             // non-red dark intermediate use Theme = "dark" instead.
-            LastManualNightToggleUtc = await LoadDateTimeUtc(SettingKeys.LastManualNightToggle);
             LastManualNightOverrideSunCluster = NormalizeSunCluster(
                 await LoadString(SettingKeys.LastManualNightOverrideSunCluster));
             // The unified ship-track toggle (serverTrackVisible.v1)
@@ -872,10 +856,6 @@ public sealed class AppSettingsService : IAppSettings
 
     public async Task MarkManualNightToggleAsync(string? sunCluster)
     {
-        var now = _time.GetUtcNow().UtcDateTime;
-        LastManualNightToggleUtc = now;
-        await Save(SettingKeys.LastManualNightToggle, now.ToString("o", CultureInfo.InvariantCulture));
-
         // Cluster suppression: store the env.sun cluster (day / night)
         // at toggle time so CheckAutoNightAsync can suppress until
         // the next sun-state transition. null when env.sun is unknown
@@ -1302,8 +1282,6 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetMarinePoiDrinkingWaterEnabledAsync(bool value) => SetAsync(_marinePoiDrinkingWaterEnabled, value);
     public Task SetMarinePoiPumpOutEnabledAsync(bool value) => SetAsync(_marinePoiPumpOutEnabled, value);
 
-    public Task SetManualAnchorRadiusMetersAsync(double value) => SetAsync(_manualAnchorRadiusMeters, value);
-
     public Task SetAnchorChainLengthMetersAsync(double value) => SetAsync(_anchorChainLengthMeters, value);
 
     public Task SetDeadmanTimeoutMinutesAsync(double value) => SetAsync(_deadmanTimeoutMinutes, value);
@@ -1420,46 +1398,6 @@ public sealed class AppSettingsService : IAppSettings
         var v = await LoadString(key);
         return v is not null && double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out double d)
             ? d : fallback;
-    }
-
-    /// <summary>Load a persisted UTC timestamp. Stored as an ISO-8601
-    /// string with kind=UTC; parse failure yields null so a corrupt
-    /// entry falls back to "never toggled" rather than throwing.</summary>
-    private async Task<DateTime?> LoadDateTimeUtc(string key)
-    {
-        var v = await LoadString(key);
-        if (string.IsNullOrWhiteSpace(v)) return null;
-        // RoundtripKind cannot be combined with AssumeUniversal /
-        // AssumeLocal / AdjustToUniversal - the runtime throws
-        // ArgumentException("ConflictingDateTimeRoundtripStyles").
-        // Parse with RoundtripKind alone to preserve whatever kind
-        // the stored string declares (the "o" format we write always
-        // carries Z, so this is normally Utc); if the stored value
-        // happens to have no kind information (legacy / hand-edited
-        // localStorage), force Utc explicitly before normalising so
-        // ToUniversalTime() doesn't misinterpret it as Local and
-        // shift it by the browser's TZ offset.
-        if (DateTime.TryParse(v, CultureInfo.InvariantCulture,
-                DateTimeStyles.RoundtripKind, out var dt))
-        {
-            if (dt.Kind == DateTimeKind.Unspecified)
-                dt = DateTime.SpecifyKind(dt, DateTimeKind.Utc);
-            var utc = dt.ToUniversalTime();
-            // Reject degenerate values (year 0001, MaxValue, or
-            // anything pre-2020) so callers doing TimeSpan arithmetic
-            // - e.g. the night-mode 12-hour manual-override window -
-            // don't see a 700,000-hour interval and silently treat it
-            // as "recent enough". Settings are device-local and we
-            // know we never wrote a timestamp outside this range.
-            if (utc.Year < 2020 || utc.Year > 2100)
-            {
-                Console.WriteLine($"[Settings] {key} out of range ('{v}'). Starting fresh.");
-                return null;
-            }
-            return utc;
-        }
-        Console.WriteLine($"[Settings] {key} parse failed ('{v}'). Starting fresh.");
-        return null;
     }
 
     private static void LoadIdsInto(string? raw, HashSet<string> target)

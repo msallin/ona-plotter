@@ -17,7 +17,7 @@ public partial class Map
     private AnchorWatchFlow _anchor = null!;
 
     private void CreateAnchorFlow() => _anchor = new AnchorWatchFlow(
-        AnchorAlarmApi, SignalkClient, AnchorDrop, StopFlow, Settings, Toasts,
+        AnchorAlarmApi, SignalkClient, AnchorDrop, StopFlow, Toasts,
         notify: ShowAnchorNotice, render: () => InvokeAsync(StateHasChanged),
         isOtherEditOpen: () => ShapeEditing);
 
