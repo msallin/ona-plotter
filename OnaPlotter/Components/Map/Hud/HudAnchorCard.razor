@@ -16,7 +16,7 @@
        Set-radius panel: the step-2 entry point whenever the panel
        isn't on screen (page reload, closed, another plotter dropped). *@
     var canSet = OnAdjust.HasDelegate;
-    <div class="hud-panel hud-card anchor-panel anchor-incomplete @(canSet ? "anchor-panel-tappable" : "")"
+    <div class="hud-card anchor-panel anchor-incomplete @(canSet ? "anchor-panel-tappable" : "")"
          @onclick="@(canSet ? OnAdjust : default)"
          @onkeydown="OnKeyDown"
          role="@(canSet ? "button" : null)"
@@ -35,7 +35,7 @@ else if (Snapshot.Visible)
     @* Tap-to-adjust: when the parent has wired OnAdjust, the whole
        card becomes a click target that re-opens the SetRadius panel. *@
     var canAdjust = OnAdjust.HasDelegate;
-    <div class="hud-panel hud-card anchor-panel @(Snapshot.Dragging ? "anchor-alarm" : "") @(canAdjust ? "anchor-panel-tappable" : "")"
+    <div class="hud-card anchor-panel @(Snapshot.Dragging ? "anchor-alarm" : "") @(canAdjust ? "anchor-panel-tappable" : "")"
          @onclick="@(canAdjust ? OnAdjust : default)"
          @onkeydown="OnKeyDown"
          role="@(canAdjust ? "button" : null)"

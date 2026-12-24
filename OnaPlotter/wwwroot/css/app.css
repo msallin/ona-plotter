@@ -1531,14 +1531,11 @@ h2 {
     font-family: var(--hud-font);
 }
 
-/* Unified card shell. .hud-panel is the class used inside the corner
-   razor markup; .hud-card is the alias for other code paths and
-   child components. Both render the same instrument shell - no blur
+/* Unified card shell, the same for every HUD card: no blur
    (GPU + sun-glare cost isn't worth it), two-stroke edge, no
    feathered halo (it would be clipped by contain:paint below; the
    topbar dropdown and range-scale chip use the halo token).
    All other surface bits stay driven by tokens. */
-.hud-panel,
 .hud-card {
     background: var(--hud-card-bg);
     border: 1px solid var(--hud-card-stroke-in);
@@ -1552,6 +1549,7 @@ h2 {
     font-family: var(--hud-font);
     font-variant-numeric: var(--hud-tnum);
     pointer-events: none;
+    -webkit-user-select: none;
     user-select: none;
     /* Full containment: layout + style + paint.
        The HUD numbers tick on every SignalK frame (SOG, COG, wind,
@@ -1924,7 +1922,7 @@ html:fullscreen .hud-stack-bl { left: max(24px, var(--safe-left)); }
 html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 /* HUD card - direct children of .hud-stack. Inherits the unified shell
-   from .hud-panel,.hud-card above; this rule just locks pointer-events
+   from .hud-card above; this rule just locks pointer-events
    on (the stack is none, the card opts in) and the click-to-expand
    affordances. Cards inside corner stacks (TL/TR/BL/BR) are clickable;
    cards inside top-center / bottom-center / Race / autopilot manage
@@ -3018,7 +3016,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
        value and the route card sits 6px too low, overlapping the
        bar's top stroke. */
     :root { --ctrl-bar-height: 70px; }
-    .hud-panel { padding: 10px 16px; }
+    .hud-card { padding: 10px 16px; }
     .hud-value { font-size: 1.8rem; }
     /* Nav links */
     .nav-item .nav-link {
@@ -3092,11 +3090,6 @@ html {
 @keyframes route-stopping-pulse {
     0%, 100% { opacity: 0.45; }
     50%      { opacity: 0.65; }
-}
-
-.hud-panel, .route-panel, .anchor-panel, .autopilot-panel {
-    -webkit-user-select: none;
-    user-select: none;
 }
 
 /* Overscroll / rubber-band containment. Scoping this to html + body
@@ -4775,7 +4768,7 @@ html, body {
 
 /* Mobile responsive: control-bar tweaks. HUD card density is handled
    by container queries on the stacks -
-   no per-breakpoint padding/font overrides on .hud-panel.
+   no per-breakpoint padding/font overrides on .hud-card.
 
    Bar overflow strategy: secondary buttons (Centre / Orient / Add /
    Fit / Anchor / MOB) marked with .ctrl-btn-overflow disappear from
@@ -4910,7 +4903,7 @@ html, body {
     .map-container .hud-card .hud-label {
         font-size: var(--hud-font-label);
     }
-    .map-container:not(.big-type) .hud-panel {
+    .map-container:not(.big-type) .hud-card {
         padding: var(--hud-card-pad-y) var(--hud-card-pad-x);
     }
     .map-container:not(.big-type) .hud-wx-summary {

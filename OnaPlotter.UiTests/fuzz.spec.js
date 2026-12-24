@@ -57,10 +57,10 @@ const BUTTONS = [
     '.vessel-row',
     '.section-toggle',
     '.notes-visible-toggle',
-    '.hud-top-left .hud-panel',
-    '.hud-top-right .hud-panel',
-    '.hud-bottom-left .hud-panel',
-    '.hud-bottom-right .hud-panel',
+    '.hud-top-left .hud-card',
+    '.hud-top-right .hud-card',
+    '.hud-bottom-left .hud-card',
+    '.hud-bottom-right .hud-card',
     '.route-edit-bar .map-btn',
 ];
 const DIALOG_BUTTONS = '.confirm-dialog button';

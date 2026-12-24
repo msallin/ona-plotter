@@ -83,7 +83,7 @@ public class MapHudTests
         var data = new NavigationData();
         var cut = Render(ctx, data);
 
-        var panel = cut.Find(".hud-stack-tl .hud-panel");
+        var panel = cut.Find(".hud-stack-tl .hud-card");
         panel.Click();
 
         await Assert.That(panel.ClassList).Contains("hud-panel-expanded");
@@ -102,11 +102,11 @@ public class MapHudTests
         var data = new NavigationData();
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-tl .hud-panel").Click();
-        cut.Find(".hud-stack-tr .hud-panel").Click();
+        cut.Find(".hud-stack-tl .hud-card").Click();
+        cut.Find(".hud-stack-tr .hud-card").Click();
 
-        await Assert.That(cut.Find(".hud-stack-tl .hud-panel").ClassList.Contains("hud-panel-expanded")).IsFalse();
-        await Assert.That(cut.Find(".hud-stack-tr .hud-panel").ClassList).Contains("hud-panel-expanded");
+        await Assert.That(cut.Find(".hud-stack-tl .hud-card").ClassList.Contains("hud-panel-expanded")).IsFalse();
+        await Assert.That(cut.Find(".hud-stack-tr .hud-card").ClassList).Contains("hud-panel-expanded");
     }
 
     private static AngleSharp.Dom.IElement HdgExtraValue(IRenderedComponent<MapHud> cut, string key) =>
@@ -125,7 +125,7 @@ public class MapHudTests
         data.Apply("steering.autopilot.target.headingTrue", 110.0 * System.Math.PI / 180);
         data.Apply("navigation.headingTrue", 100.0 * System.Math.PI / 180);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         var err = HdgExtraValue(cut, "HDG err");
         await Assert.That(err.TextContent.Trim()).IsEqualTo("+10°");
@@ -140,7 +140,7 @@ public class MapHudTests
         data.ApplyString("steering.autopilot.state", "wind");
         data.Apply("steering.autopilot.target.windAngleApparent", 40.0 * System.Math.PI / 180);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         var twa = HdgExtraValue(cut, "AP TWA");
         await Assert.That(twa.TextContent.Trim()).EndsWith("°");
@@ -169,7 +169,7 @@ public class MapHudTests
         data.ApplyPosition(47.3769, 8.5417); // Zurich-ish
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-tl .hud-panel").Click();
+        cut.Find(".hud-stack-tl .hud-card").Click();
 
         // DMS should show degree, minute, second glyphs and N/E hemisphere.
         var extras = cut.Find(".hud-stack-tl .hud-extra").TextContent;
@@ -192,7 +192,7 @@ public class MapHudTests
         data.Apply("environment.wind.speedTrue", 9.0);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-tr .hud-panel").Click();
+        cut.Find(".hud-stack-tr .hud-card").Click();
 
         var extras = cut.Find(".hud-stack-tr .hud-extra").TextContent;
         await Assert.That(extras).Contains("35\u00B0 STBD");   // AWA
@@ -209,7 +209,7 @@ public class MapHudTests
         data.Apply("environment.wind.speedApparent", 5.0);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-tr .hud-panel").Click();
+        cut.Find(".hud-stack-tr .hud-card").Click();
 
         var extras = cut.Find(".hud-stack-tr .hud-extra").TextContent;
         await Assert.That(extras).Contains("45\u00B0 PORT");
@@ -226,7 +226,7 @@ public class MapHudTests
         data.Apply("environment.depth.belowTransducer", 8.5);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-bl .hud-panel").Click();
+        cut.Find(".hud-stack-bl .hud-card").Click();
 
         // Expanded block renders, but should have no rows inside.
         var extras = cut.FindAll(".hud-stack-bl .hud-extra-row");
@@ -241,7 +241,7 @@ public class MapHudTests
         // readers and Tab navigation this is an actionable element.
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, new NavigationData());
-        var panel = cut.Find(".hud-stack-tl .hud-panel");
+        var panel = cut.Find(".hud-stack-tl .hud-card");
 
         await Assert.That(panel.GetAttribute("role")).IsEqualTo("button");
         await Assert.That(panel.GetAttribute("tabindex")).IsEqualTo("0");
@@ -258,7 +258,7 @@ public class MapHudTests
         // button behaviour.
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, new NavigationData());
-        var panel = cut.Find(".hud-stack-tl .hud-panel");
+        var panel = cut.Find(".hud-stack-tl .hud-card");
 
         panel.KeyDown("Enter");
         await Assert.That(panel.ClassList).Contains("hud-panel-expanded");
@@ -277,7 +277,7 @@ public class MapHudTests
         data.Apply("navigation.courseOverGroundTrue", 100.0 * System.Math.PI / 180);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         var extras = cut.Find(".hud-stack-br .hud-extra").TextContent;
         // Drift of +10° should be visible. COG itself is intentionally
@@ -402,9 +402,9 @@ public class MapHudTests
         data.Apply("navigation.speedOverGround", 3.0);
         data.Apply("navigation.headingTrue", 0.7);
         var cut = Render(ctx, data, time);
-        cut.Find(".hud-stack-tr .hud-panel").Click();
+        cut.Find(".hud-stack-tr .hud-card").Click();
 
-        var wind = cut.Find(".hud-stack-tr .hud-panel");
+        var wind = cut.Find(".hud-stack-tr .hud-card");
         await Assert.That(wind.QuerySelector(".hud-label")!.TextContent).Contains("No live");
         await Assert.That(wind.TextContent).DoesNotContain("13.6");   // 7 m/s AWS in kn
         foreach (var row in wind.QuerySelectorAll(".hud-extra-row").Where(r => !r.TextContent.Contains("Bft")))
@@ -420,7 +420,7 @@ public class MapHudTests
         data.Apply("environment.wind.directionTrue", 1.6);
         cut.Render();
         await Assert.That(cut.Find(".hud-stack-tr .hud-label").TextContent).DoesNotContain("No live");
-        await Assert.That(cut.Find(".hud-stack-tr .hud-panel").TextContent).Contains("13.6");
+        await Assert.That(cut.Find(".hud-stack-tr .hud-card").TextContent).Contains("13.6");
     }
 
     [Test]
@@ -431,7 +431,7 @@ public class MapHudTests
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
         var cut = Render(ctx, data, time);
 
-        var tl = cut.Find(".hud-stack-tl .hud-panel");
+        var tl = cut.Find(".hud-stack-tl .hud-card");
         await Assert.That(tl.QuerySelectorAll(".hud-stale-badge").Length).IsEqualTo(3);   // SOG, COG, position
         await Assert.That(cut.Find(".hud-position").ClassList).Contains("hud-value-dead");
         await Assert.That(cut.Find(".hud-position").TextContent).Contains("54");
@@ -441,7 +441,7 @@ public class MapHudTests
         data.Apply("navigation.speedOverGround", 3.0);
         data.Apply("navigation.courseOverGroundTrue", 0.8);
         cut.Render();
-        await Assert.That(cut.Find(".hud-stack-tl .hud-panel").QuerySelectorAll(".hud-stale-badge").Length).IsEqualTo(0);
+        await Assert.That(cut.Find(".hud-stack-tl .hud-card").QuerySelectorAll(".hud-stale-badge").Length).IsEqualTo(0);
         await Assert.That(cut.Find(".hud-position").ClassList.Contains("hud-value-dead")).IsFalse();
     }
 
@@ -469,7 +469,7 @@ public class MapHudTests
         var (data, time) = LiveBoat();
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.CurrentStaleAfter);
         var cut = Render(ctx, data, time);
-        cut.Find(".hud-stack-bl .hud-panel").Click();
+        cut.Find(".hud-stack-bl .hud-card").Click();
 
         var row = cut.FindAll(".hud-stack-bl .hud-extra-row").First(r => r.TextContent.Contains("Current"));
         await Assert.That(row.TextContent).Contains("--");
@@ -493,7 +493,7 @@ public class MapHudTests
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
         data.Apply("navigation.anchor.currentRadius", 20.0);
         cut.Render();
-        cut.Find(".hud-stack-tl .hud-panel").Click();
+        cut.Find(".hud-stack-tl .hud-card").Click();
         var dms = cut.FindAll(".hud-stack-tl .hud-extra-row").First(r => r.TextContent.Contains("DMS"));
         await Assert.That(dms.QuerySelector(".hud-extra-v")!.ClassList).Contains("hud-value-dead");
         await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
@@ -628,7 +628,7 @@ public class MapHudTests
         data.Apply("navigation.speedThroughWater", 2.78);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-tl .hud-panel").Click();
+        cut.Find(".hud-stack-tl .hud-card").Click();
 
         var extras = cut.Find(".hud-stack-tl .hud-extra").TextContent;
         await Assert.That(extras).Contains("STW");
@@ -644,7 +644,7 @@ public class MapHudTests
         var data = new NavigationData();
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-tl .hud-panel").Click();
+        cut.Find(".hud-stack-tl .hud-card").Click();
 
         var extras = cut.Find(".hud-stack-tl .hud-extra").TextContent;
         await Assert.That(extras.Contains("STW")).IsFalse();
@@ -665,7 +665,7 @@ public class MapHudTests
         data.Apply("navigation.course.calcValues.crossTrackError", 35.0);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-tl .hud-panel").Click();
+        cut.Find(".hud-stack-tl .hud-card").Click();
 
         var extras = cut.Find(".hud-stack-tl .hud-extra").TextContent;
         await Assert.That(extras.Contains("VMG")).IsFalse();
@@ -688,7 +688,7 @@ public class MapHudTests
         data.PreferMagneticHeading = magnetic;
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         var altRow = cut.FindAll(".hud-stack-br .hud-extra .hud-extra-row")[0];
         await Assert.That(altRow.QuerySelector(".hud-extra-k")!.TextContent.Trim()).IsEqualTo("HDG");
@@ -709,7 +709,7 @@ public class MapHudTests
         data.Apply("navigation.course.calcValues.crossTrackError", 42.0);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         var extras = cut.Find(".hud-stack-br .hud-extra").TextContent;
         await Assert.That(extras.Contains("XTE")).IsFalse();
@@ -725,7 +725,7 @@ public class MapHudTests
         data.Apply("steering.autopilot.target.headingMagnetic", 90.0 * System.Math.PI / 180);
         var cut = Render(ctx, data);
 
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         // Label drops the T/M suffix; the .hud-unit chip after the
         // value carries the reference (so the degree sign stays white
@@ -984,7 +984,7 @@ public class MapHudTests
         await Assert.That(row.GetAttribute("title"))
             .IsEqualTo("Tide - Eleuthera Island, east coast \u00B7 42 km (far station, less reliable)");
 
-        cut.Find(".hud-stack-bl .hud-panel").Click();
+        cut.Find(".hud-stack-bl .hud-card").Click();
         var extras = cut.Find(".hud-stack-bl .hud-extra").TextContent;
         await Assert.That(extras).Contains("Station dist");
         await Assert.That(extras).Contains("42 km");
@@ -999,7 +999,7 @@ public class MapHudTests
 
         await Assert.That(cut.Find(".depth-tide-row").ClassList.Contains("tide-far")).IsFalse();
         await Assert.That(cut.FindAll(".depth-tide-far").Count).IsEqualTo(0);
-        cut.Find(".hud-stack-bl .hud-panel").Click();
+        cut.Find(".hud-stack-bl .hud-card").Click();
         await Assert.That(cut.Find(".hud-stack-bl .hud-extra").TextContent).Contains("4.2 km");
     }
 
@@ -1014,7 +1014,7 @@ public class MapHudTests
         var row = cut.Find(".depth-tide-row");
         await Assert.That(row.ClassList.Contains("tide-far")).IsFalse();
         await Assert.That(row.GetAttribute("title")).IsEqualTo("Tide - Eleuthera Island, east coast");
-        cut.Find(".hud-stack-bl .hud-panel").Click();
+        cut.Find(".hud-stack-bl .hud-card").Click();
         await Assert.That(cut.Find(".hud-stack-bl .hud-extra").TextContent).DoesNotContain("Station dist");
     }
 
@@ -1122,14 +1122,14 @@ public class MapHudTests
         // the card the helm had expanded before editing.
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, DataAtSog(2.5));
-        cut.Find(".hud-stack-bl .hud-panel").Click();
+        cut.Find(".hud-stack-bl .hud-card").Click();
 
         cut.Render(p => p.Add(x => x.Editing, true));
         await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(1);
 
         cut.Render(p => p.Add(x => x.Editing, false));
         await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(0);
-        await Assert.That(cut.Find(".hud-stack-bl .hud-panel").ClassList).Contains("hud-panel-expanded");
+        await Assert.That(cut.Find(".hud-stack-bl .hud-card").ClassList).Contains("hud-panel-expanded");
     }
 
     [Test]
@@ -1265,7 +1265,7 @@ public class MapHudTests
         await Assert.That(panel.QuerySelectorAll(".ap-mode-btn").Select(b => b.TextContent.Trim()))
             .IsEquivalentTo(new[] { "Stby" });
 
-        cut.Find(".hud-stack-br > .hud-panel:not(.autopilot-panel)").Click();
+        cut.Find(".hud-stack-br > .hud-card:not(.autopilot-panel)").Click();
         await Assert.That(HdgExtraValue(cut, "AP").TextContent).IsEqualTo("--");
         await Assert.That(HdgExtraValue(cut, "Rudder").TextContent).IsEqualTo("--");
     }
@@ -1309,7 +1309,7 @@ public class MapHudTests
         });
         await Assert.That(cut.Find(".autopilot-panel .ap-state").TextContent).IsEqualTo(mode.ToUpperInvariant());
         await Assert.That(cut.FindAll(".autopilot-panel .route-value").Count).IsEqualTo(0);
-        cut.Find(".hud-stack-br > .hud-panel:not(.autopilot-panel)").Click();
+        cut.Find(".hud-stack-br > .hud-card:not(.autopilot-panel)").Click();
         await Assert.That(cut.FindAll(".hud-extra-k").Any(k => k.TextContent.Trim() is "AP tgt" or "HDG err")).IsFalse();
     }
 
