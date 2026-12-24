@@ -270,6 +270,51 @@ public class RadarPolarImageTests
     }
 
     [Test]
+    [Arguments(60, 1)]    // fast: the search needs its rounds
+    [Arguments(10, 2)]    // every second spoke sent
+    public async Task UnderWay_WhatASpokeSawIsShown_WithoutHoles(double cellsPerSweep, int step)
+    {
+        // Echoes everywhere: a place away from the sweep line, and from the
+        // boat, where a spoke is thinner than the origins' steps, has a hole
+        // only where the search went astray (at 60 cells a sweep one in 70).
+        const int spokes = 512, cells = 64;
+        var image = Image(spokes: spokes, maxSpokeLength: cells * 4, sparse: false);
+        for (int s = 0; s < 4 * spokes; s++)
+        {
+            if (s % step == 0) Paint(image, (uint)(s % spokes), Full(cells * 4, 4));
+            image.MoveAntenna(cellsPerSweep / spokes, 0);
+        }
+        int seen = 0, shown = 0;
+        for (int row = spokes / 8; row < spokes * 7 / 8; row += step)
+        {
+            var (ox, oy) = image.Origins.Of(row);
+            double turn = 2 * Math.PI * row / spokes;
+            for (int c = 16; c < cells; c++)
+            {
+                double x = ox + (c + 0.5) * Math.Sin(turn), y = oy - (c + 0.5) * Math.Cos(turn);
+                if (Math.Abs(Math.Atan2(x, -y)) < Math.PI / 4) continue;
+                seen++;
+                int cell = RadarPolarSampler.CellAt(image.Origins.Texels, spokes, cells, 0, x, y);
+                if (cell >= 0 && image.Cells[cell] != 0) shown++;
+            }
+        }
+        await Assert.That((double)shown / seen).IsGreaterThan(0.98);
+    }
+
+    [Test]
+    public async Task OldEchoesCleared_NoLongerWidenThePicture()
+    {
+        var image = Image(spokes: 64, maxSpokeLength: 256, sparse: false);
+        Paint(image, 0, Full(256, 4));
+        image.MoveAntenna(5, 0);
+        await Assert.That(image.Origins.MaxOffsetCells).IsEqualTo(5);
+        image.KeepAsOld();
+        image.ClearOld();
+        image.MoveAntenna(5, 0);
+        await Assert.That(image.Origins.MaxOffsetCells).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task AnUnsupportedGeometry_IsATypedRefusal()
     {
         // The spoke checks are the frame processor's (RadarFrameProcessorTests);

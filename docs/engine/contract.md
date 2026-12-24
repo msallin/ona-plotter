@@ -2252,10 +2252,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   picture's radius or more behind is cleared. At the seam between the
   newest spoke and the oldest the two were sent from different places, so
   a thin wedge there was seen by both, and shows one of them, or by
-  neither, and stays empty until the sweep has passed. Rows no spoke ever
-  comes for (a radar that sends every second one, without
-  `hasSparseSpokes`) fall ever further behind, so an echo in the rows
-  between them can show gaps while the boat moves.
+  neither, and stays empty until the sweep has passed. An empty row
+  skipped in a short gap between two spokes is placed with them, so a radar
+  that sends only every second one keeps its echoes under way.
 - **No GPU room.** While a texture of the picture is not held outside a
   context loss (the GPU made no room for it), nothing of the picture is on
   the chart (no picture, rings or labels) and its painted frames are
@@ -2306,7 +2305,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   operands only; the exact centre reads spoke 0), found from the spoke's own
   origin in up to six rounds (the first looks from the boat, each next from
   the origin of the row the last one found; origins still more than a cell
-  apart after them: no spoke saw the place, discarded), `texelFetch` only (no
+  apart after them: hardly ever a place a spoke saw, discarded), `texelFetch` only (no
   filtering), the table on unit 3, the origins on 4 and the parts on 5 to 8,
   then the slot
   chain (`RadarSweep`: the night chain alone). A picture any of whose
