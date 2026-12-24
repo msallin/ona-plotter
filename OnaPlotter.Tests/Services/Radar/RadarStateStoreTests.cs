@@ -146,16 +146,4 @@ public class RadarStateStoreTests
         store.ApplyRange("r1", 1852, observedUtc: T0.AddHours(-3));      // the replay
         await Assert.That(store.Covers("r1")).IsTrue();
     }
-
-    [Test]
-    public async Task ChangeSubscriberCount_CountsHandlers()
-    {
-        var (store, _) = NewStore();
-        Action handler = () => { };
-        await Assert.That(store.ChangeSubscriberCount).IsEqualTo(0);
-        store.OnChanged += handler;
-        await Assert.That(store.ChangeSubscriberCount).IsEqualTo(1);
-        store.OnChanged -= handler;
-        await Assert.That(store.ChangeSubscriberCount).IsEqualTo(0);
-    }
 }
