@@ -38,8 +38,8 @@ public partial class Map : IMapResetPage
     /// the fallback shows.</summary>
     private RelativePlotModel RelativePlot => _relativePlot ??= new RelativePlotModel(RelativePlotLogger);
 
-    /// <summary>True while the chart engine has no GPU context, and for good
-    /// once it failed: the fallback shows and <c>.map-container</c> carries
+    /// <summary>True while the chart engine has no GPU context, or failed and
+    /// has not recovered: the fallback shows and <c>.map-container</c> carries
     /// <c>chart-engine-lost</c>.</summary>
     private bool ChartEngineLost => _engineReset is { ContextLost: true } || _mapReady.HasFailed;
 
@@ -93,8 +93,9 @@ public partial class Map : IMapResetPage
         return Task.CompletedTask;
     });
 
-    /// <summary>The engine draws nothing any more: the fallback stays, with
-    /// the notice over it (<c>ChartUnavailable</c>).</summary>
+    /// <summary>The engine draws nothing: the fallback shows, with the
+    /// notice over it (<c>ChartUnavailable</c>), until the engine recovers
+    /// (<see cref="MapReadyHook"/> renders both).</summary>
     private void HandleEngineFailed() => _ = RunOnPageAsync(() =>
     {
         if (_disposing) return Task.CompletedTask;

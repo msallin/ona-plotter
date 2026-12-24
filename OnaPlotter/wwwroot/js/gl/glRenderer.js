@@ -26,7 +26,8 @@
 // restore deadline: a context that does not come back is asked to restore
 // once, then C# reports the engine failed. A restore whose rebuild throws
 // reports RendererFailed. Either way the page says that the chart is
-// unavailable; the rest of the app goes on.
+// unavailable; the rest of the app goes on. A later restore that builds
+// draws the chart again.
 //
 // reinit() is a loss and a restore on purpose (the test API's
 // "reinit"): it loses the context through the extension and restores it
@@ -279,8 +280,8 @@ export function createGlRenderer(env, net) {
             // restore deadline runs out.
             if (gl.isContextLost()) return;
             // The context came back but cannot draw the chart (its programs
-            // do not build, a shallow depth buffer): C# reports the renderer
-            // failed (health) and the map falls back.
+            // do not build, a shallow depth buffer): C# reports the engine
+            // failed, and the page says that the chart is unavailable.
             net.RendererFailed(env.now());
             return;
         }

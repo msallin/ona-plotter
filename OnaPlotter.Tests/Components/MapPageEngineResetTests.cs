@@ -257,6 +257,34 @@ public class MapPageEngineResetTests
         await Assert.That(page.Reloads).IsEmpty();
     }
 
+    // The context goes and comes back, and the chart draws its frames.
+    private static async Task RecoverEngineAsync(MapPageFixture page)
+    {
+        page.Bridge.LoseContext();
+        page.Bridge.RestoreContext();
+        page.Bridge.Settle();
+        await page.Cut.InvokeAsync(() => { });
+    }
+
+    [Test]
+    public async Task A_Chart_That_Draws_Again_Takes_The_Place_Of_The_Notice_And_The_Relative_Plot()
+    {
+        await using var page = await GlPageAsync();
+        string? Plot() => page.Cut.Find("[data-ona-relative-plot]").GetAttribute("data-ona-relative-plot");
+        await FailEngineAsync(page);
+        await page.Until(() => Notice(page) is not null && Plot() == "shown");
+        await page.ClickAsync("Close", ".chart-unavailable");
+
+        await RecoverEngineAsync(page);
+        await page.Until(() => Notice(page) is null && Plot() == "hidden"
+            && page.Cut.FindAll(".map-container.chart-engine-lost").Count == 0);
+
+        // A notice closed before does not keep the next failure quiet.
+        await FailEngineAsync(page);
+        await page.Until(() => Notice(page) is not null && Plot() == "shown");
+        await Assert.That(page.Reloads).IsEmpty();
+    }
+
     [Test]
     public async Task An_Engine_That_Does_Not_Start_Says_So_On_The_Map_And_The_Page_Goes_On()
     {

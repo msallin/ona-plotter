@@ -755,10 +755,83 @@ public class GlEngineHostTests
         rig.Bridge.FireWake();
         await Assert.That(rig.Health.HasFailed).IsTrue();
 
-        // A failed engine stays failed.
+        // Each show is a new try, also for an engine that failed.
         rig.Host.SetPageHidden(true);
         rig.Host.SetPageHidden(false);
-        await Assert.That(rig.Bridge.WakeDelayMs).IsNull();
+        rig.Bridge.RaisesContextEvents = true;
+        rig.Bridge.FireWake();
+        rig.Bridge.Settle();
+        await Assert.That(rig.Health.HasFailed).IsFalse();
+    }
+
+    // Lost, and not back at either deadline: failed.
+    private static void FailByLostContext(Rig rig)
+    {
+        rig.Bridge.RaisesContextEvents = false;
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+        rig.Bridge.FireWake();
+        rig.Bridge.FireWake();
+        rig.Bridge.RaisesContextEvents = true;
+    }
+
+    [Test]
+    public async Task A_Context_Back_After_The_Engine_Failed_Recovers_It_Once_The_Chart_Is_Drawn()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        FailByLostContext(rig);
+        await Assert.That(rig.Health.HasFailed).IsTrue();
+        int recovered = 0;
+        rig.Health.Recovered += () => recovered++;
+        int draws = rig.Bridge.Draws;
+
+        rig.Host.OnContextRestored(rig.Bridge.Clock);
+        await Assert.That(recovered).IsEqualTo(0);
+        rig.Bridge.Settle();
+
+        await Assert.That(recovered).IsEqualTo(1);
+        await Assert.That(rig.Health.HasFailed).IsFalse();
+        await Assert.That(rig.Bridge.Draws - draws).IsGreaterThanOrEqualTo(GlEngineHost.RecoveryDraws);
+        // A later failure is told again.
+        int failed = 0;
+        rig.Health.Failed += () => failed++;
+        FailByLostContext(rig);
+        await Assert.That(failed).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Failed_Engine_Without_A_Viewport_Neither_Recovers_Nor_Asks_For_Frames()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        FailByLostContext(rig);
+        rig.Host.OnResize(0, 0, 1);
+
+        rig.Host.OnContextRestored(rig.Bridge.Clock);
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Health.HasFailed).IsTrue();
+        rig.Host.OnResize(800, 600, 1);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Health.HasFailed).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Context_Lost_Again_Starts_The_Recovery_Count_Again()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        FailByLostContext(rig);
+
+        for (int i = 0; i < 3; i++)
+        {
+            rig.Host.OnContextRestored(rig.Bridge.Clock);
+            for (int f = 0; f < GlEngineHost.RecoveryDraws - 1; f++) rig.Bridge.Frame();
+            rig.Host.OnContextLost(rig.Bridge.Clock);
+        }
+
+        await Assert.That(rig.Health.HasFailed).IsTrue();
     }
 
     [Test]
@@ -1185,6 +1258,54 @@ public class GlEngineHostTests
         await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
 
         await Assert.That(failed).IsEqualTo(1);
+        await Assert.That(rig.Health.HasFailed).IsTrue();
+    }
+
+    [Test]
+    public async Task An_Engine_Whose_Frames_Draw_Again_Recovers_By_Itself_After_One_Event()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        int recovered = 0;
+        rig.Health.Recovered += () => recovered++;
+        bool broken = true;
+        rig.Host.AddStage(FramePhase.Layers, new ActionStage(_ => { if (broken) throw new InvalidOperationException("layer"); }));
+        for (int i = 0; i < GlEngineHost.MaxFailedFrames; i++)
+        {
+            rig.Host.RequestFrame();
+            await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
+        }
+        broken = false;
+
+        // Nothing changed: the engine draws all the same, to prove itself.
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+
+        await Assert.That(recovered).IsEqualTo(1);
+        await Assert.That(rig.Health.HasFailed).IsFalse();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+    }
+
+    [Test]
+    public async Task An_Engine_That_Draws_Only_Now_And_Then_Stays_Failed()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        int changes = 0;
+        rig.Health.Failed += () => changes++;
+        rig.Health.Recovered += () => changes++;
+        int frame = 0;
+        // Three frames throw, then two draw.
+        rig.Host.AddStage(FramePhase.Layers, new ActionStage(_ => { if (frame++ % 5 < 3) throw new InvalidOperationException("layer"); }));
+
+        for (int i = 0; i < 20; i++)
+        {
+            rig.Host.RequestFrame();
+            try { rig.Bridge.Frame(); }
+            catch (InvalidOperationException) { }
+        }
+
+        await Assert.That(changes).IsEqualTo(1);
         await Assert.That(rig.Health.HasFailed).IsTrue();
     }
 

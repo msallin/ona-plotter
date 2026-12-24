@@ -222,7 +222,7 @@ contract change changes that page in the same commit.
   does not come back within `ContextRestoreTimeoutMs` and one restore
   request. On `Failed` the page says so in the map's area
   (`ChartUnavailable`) and goes on without a chart; nothing reloads by
-  itself.
+  itself. `Recovered`, after frames really drawn, takes the notice away.
 - *Chart features.* Each `IMap*Js` surface is a facade
   (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
   that forwards every call to the one feature contract owning it
