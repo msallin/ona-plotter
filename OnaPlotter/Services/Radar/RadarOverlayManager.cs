@@ -126,7 +126,7 @@ public sealed class RadarOverlayManager
     private HashSet<string> _enabled = new(StringComparer.Ordinal);
     private HashSet<string> _userDisabled = new(StringComparer.Ordinal);
     private readonly Dictionary<string, int> _lastRange = new(StringComparer.Ordinal);
-    private Dictionary<string, string> _streamStates = new(StringComparer.Ordinal);
+    private Dictionary<string, RadarStreamState> _streamStates = new(StringComparer.Ordinal);
     // Radars whose failed overlay start already toasted in the current
     // failure episode.
     private readonly HashSet<string> _failureToasted = new(StringComparer.Ordinal);
@@ -146,12 +146,12 @@ public sealed class RadarOverlayManager
     public IReadOnlySet<string> EnabledRadarIds => _enabled;
 
     /// <summary>Last spoke-stream state the chart reported per radar
-    /// (<see cref="SpokeStreamState"/>), only for overlays that are open
+    /// (<see cref="RadarStreamState"/>), only for overlays that are open
     /// or opening. Empty for overlays that haven't reported; cleared when
     /// an overlay stops. A reconnect that follows a stale or closed
     /// stream keeps that state until spokes flow again: the attempt has
     /// brought no data yet.</summary>
-    public IReadOnlyDictionary<string, string> SpokeStreamStates => _streamStates;
+    public IReadOnlyDictionary<string, RadarStreamState> SpokeStreamStates => _streamStates;
 
     /// <summary>Radar API version from the last radar list; null when
     /// the server reported none.</summary>
@@ -184,7 +184,7 @@ public sealed class RadarOverlayManager
     public static readonly TimeSpan NoHeadingToastSpacing = TimeSpan.FromMinutes(10);
 
     /// <summary>Toast text when an overlay enters
-    /// <see cref="SpokeStreamState.NoHeading"/>, at most every
+    /// <see cref="RadarStreamState.NoHeading"/>, at most every
     /// <see cref="NoHeadingToastSpacing"/>.</summary>
     public const string NoHeadingMessage =
         "Radar overlay needs a true heading (navigation.headingTrue, or headingMagnetic + magneticVariation)";
@@ -335,7 +335,7 @@ public sealed class RadarOverlayManager
     {
         _enabled = new HashSet<string>(StringComparer.Ordinal);
         _lastRange.Clear();
-        _streamStates = new Dictionary<string, string>(StringComparer.Ordinal);
+        _streamStates = new Dictionary<string, RadarStreamState>(StringComparer.Ordinal);
     }
 
     // --- list / live-state application (gate held inside) --------------
@@ -604,27 +604,27 @@ public sealed class RadarOverlayManager
         finally { _discoveryPending = false; }
     }
 
-    private void HandleSpokeStreamState(string radarId, string state)
+    private void HandleSpokeStreamState(string radarId, RadarStreamState state)
     {
-        if (string.IsNullOrEmpty(radarId) || string.IsNullOrEmpty(state)) return;
+        if (string.IsNullOrEmpty(radarId)) return;
         // Only an overlay that is open or opening reports: a "closed" from
         // an overlay torn down after DisableAsync forgot it must not
         // linger as a state of an overlay that is off.
         if (!_enabled.Contains(radarId) && radarId != _startingId) return;
-        _streamStates.TryGetValue(radarId, out var prev);
+        RadarStreamState? prev = _streamStates.TryGetValue(radarId, out var known) ? known : null;
         // A dead stream reports stale or closed, then connecting for the
         // replacement socket: a silent socket the server accepted is
         // replaced at once, one the server closed after a growing backoff.
         // The reconnect alone brings no picture, so the helm's NO DATA
         // chip stays up until spokes flow.
-        if (state == SpokeStreamState.Connecting
-            && prev is SpokeStreamState.Stale or SpokeStreamState.Closed) return;
+        if (state == RadarStreamState.Connecting
+            && prev is RadarStreamState.Stale or RadarStreamState.Closed) return;
         if (prev == state) return;
-        _streamStates = new Dictionary<string, string>(_streamStates, StringComparer.Ordinal)
+        _streamStates = new Dictionary<string, RadarStreamState>(_streamStates, StringComparer.Ordinal)
         {
             [radarId] = state,
         };
-        if (state == SpokeStreamState.NoHeading
+        if (state == RadarStreamState.NoHeading
             && (_noHeadingToastAt is not DateTime last || UtcNow() - last >= NoHeadingToastSpacing))
         {
             _noHeadingToastAt = UtcNow();
@@ -926,7 +926,7 @@ public sealed class RadarOverlayManager
     private void ForgetStreamState(string radarId)
     {
         if (!_streamStates.ContainsKey(radarId)) return;
-        var states = new Dictionary<string, string>(_streamStates, StringComparer.Ordinal);
+        var states = new Dictionary<string, RadarStreamState>(_streamStates, StringComparer.Ordinal);
         states.Remove(radarId);
         _streamStates = states;
     }
@@ -1164,7 +1164,7 @@ public sealed class RadarOverlayManager
         List<RadarInfo> Radars,
         HashSet<string> Enabled,
         Dictionary<string, RadarCapabilities?> Capabilities,
-        Dictionary<string, string> StreamStates,
+        Dictionary<string, RadarStreamState> StreamStates,
         string? ServerVersion,
         bool Unsupported);
 

@@ -201,7 +201,7 @@ public class InstrumentLostAlarmsTests
     [Test]
     public async Task Radar_NoFix_ShowsTheNoFixChip()
     {
-        var chip = RadarStreamChip.For(SpokeStreamState.NoFix);
+        var chip = RadarStreamChip.For(RadarStreamState.NoFix);
         await Assert.That(chip).IsNotNull();
         await Assert.That(chip!.Label).IsEqualTo("NO FIX");
     }

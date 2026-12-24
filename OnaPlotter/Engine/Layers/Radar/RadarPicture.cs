@@ -27,7 +27,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// at and stays there over the ground while the boat moves on
 /// (<see cref="RadarSpokeOrigins"/>); the rings go with the boat.</item>
 /// <item><b>No fix.</b> A frame that painted while there is no live own fix
-/// answers <see cref="RadarFrameOutcome.Unanchored"/> (noFix): the picture keeps
+/// answers <see cref="RadarFrameOutcome.Unanchored"/> (NoFix): the picture keeps
 /// painting off the chart and comes back placed with the next fix. What was
 /// painted under the fix stays where it was put until a frame comes without
 /// one, or the stream loses the picture: on a page shown again every reading
@@ -37,7 +37,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// outside a context loss (the GPU made no room for it, or its limit is
 /// below WebGL2's), nothing of the picture is on the chart (no picture, no
 /// rings, no labels) and its frames answer
-/// <see cref="RadarFrameOutcome.Undrawable"/> (noGpu, the NO OVERLAY chip),
+/// <see cref="RadarFrameOutcome.Undrawable"/> (NoGpu, the NO OVERLAY chip),
 /// never live over an empty chart. A refusal counts from the second frame
 /// in a row, so the frame between a context going and its loss reaching C#
 /// does not read as no room.</item>
@@ -49,7 +49,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// <item><b>Context loss</b> takes the textures; the picture stays in C#
 /// and is uploaded whole when the restore's first frame makes them again,
 /// split anew when the restored GPU's texture limit asks for another split,
-/// and off the chart (noGpu) while it does not fit that limit.</item>
+/// and off the chart (NoGpu) while it does not fit that limit.</item>
 /// </list>
 /// A frame in which nothing it draws changed writes nothing. Nothing here
 /// allocates per spoke frame or per drawn frame.
@@ -199,9 +199,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     /// <summary>One spoke frame: painted into the picture, a frame asked
     /// for. Painted with no live own fix is
-    /// <see cref="RadarFrameOutcome.Unanchored"/> (noFix), painted while the
+    /// <see cref="RadarFrameOutcome.Unanchored"/> (NoFix), painted while the
     /// picture cannot be drawn <see cref="RadarFrameOutcome.Undrawable"/>
-    /// (noGpu).</summary>
+    /// (NoGpu).</summary>
     public RadarFrameOutcome HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
     {
         bool noFix = !FollowFix();
@@ -373,7 +373,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     // The cell textures and the colour table for this GPU's limit, made on
     // first use (after the mount, so the limit is known); false while the
-    // picture does not fit it (noGpu). While the GPU holds them all the
+    // picture does not fit it (NoGpu). While the GPU holds them all the
     // limit stands: only a context loss changes it, and that takes them.
     private bool EnsureTextures()
     {
@@ -419,7 +419,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         => RadarTextureSplit.TryFor(image.Spokes, maxTextureSize, out split) && image.CellsPerSpoke <= maxTextureSize;
 
     // Makes what the GPU lost and uploads what changed; false while a texture
-    // is not held (the picture is not drawn, and its frames say noGpu outside
+    // is not held (the picture is not drawn, and its frames say NoGpu outside
     // a context loss).
     private bool Upload()
     {
@@ -528,7 +528,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     // A texture the GPU did not make outside a context loss, in two frames in
     // a row (the renderer refuses textures as soon as its context goes, a
-    // moment before the loss reaches C#): the picture is not drawable (noGpu)
+    // moment before the loss reaches C#): the picture is not drawable (NoGpu)
     // until it is made. Each frame tries again (the spoke frames ask for
     // them), so it never spins the frame loop by itself.
     private void NotMade()

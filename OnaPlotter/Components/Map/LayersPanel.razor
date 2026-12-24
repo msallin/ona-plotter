@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
 @using OnaPlotter.Components.Map.Layers
 @using Microsoft.AspNetCore.Components.Forms
@@ -216,8 +217,8 @@
         new Dictionary<string, RadarCapabilities?>();
     /// <summary>Spoke-stream state per open radar overlay; the radar rows'
     /// NO DATA / NO HDG chip.</summary>
-    [Parameter] public IReadOnlyDictionary<string, string> RadarStreamStates { get; set; } =
-        new Dictionary<string, string>();
+    [Parameter] public IReadOnlyDictionary<string, RadarStreamState> RadarStreamStates { get; set; } =
+        new Dictionary<string, RadarStreamState>();
     [Parameter] public bool ShipLinesVisible { get; set; } = true;
     [Parameter] public EventCallback<bool> OnToggleShipLines { get; set; }
     [Parameter] public bool LaylinesVisible { get; set; }

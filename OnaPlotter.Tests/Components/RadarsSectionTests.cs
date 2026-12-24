@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using Bunit;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
@@ -30,13 +31,13 @@ public class RadarsSectionTests
         RadarInfo[] radars,
         IReadOnlyDictionary<string, RadarCapabilities?>? caps = null,
         IReadOnlySet<string>? enabled = null,
-        IReadOnlyDictionary<string, string>? streamStates = null)
+        IReadOnlyDictionary<string, RadarStreamState>? streamStates = null)
     {
         var cut = ctx.Render<RadarsSection>(p => p
             .Add(x => x.Radars, radars)
             .Add(x => x.Enabled, enabled ?? new HashSet<string>())
             .Add(x => x.Capabilities, caps ?? new Dictionary<string, RadarCapabilities?>())
-            .Add(x => x.StreamStates, streamStates ?? new Dictionary<string, string>()));
+            .Add(x => x.StreamStates, streamStates ?? new Dictionary<string, RadarStreamState>()));
         cut.Find(".section-toggle").Click();
         return cut;
     }
@@ -246,10 +247,10 @@ public class RadarsSectionTests
     // --- spoke-stream chip ----------------------------------------------
 
     [Test]
-    [Arguments("stale", "radar-status-nodata", "NO DATA")]
-    [Arguments("closed", "radar-status-nodata", "NO DATA")]
-    [Arguments("noHeading", "radar-status-nohdg", "NO HDG")]
-    public async Task Ticked_Overlay_Without_A_Picture_Shows_Why(string state, string cssClass, string label)
+    [Arguments(RadarStreamState.Stale, "radar-status-nodata", "NO DATA")]
+    [Arguments(RadarStreamState.Closed, "radar-status-nodata", "NO DATA")]
+    [Arguments(RadarStreamState.NoHeading, "radar-status-nohdg", "NO HDG")]
+    public async Task Ticked_Overlay_Without_A_Picture_Shows_Why(RadarStreamState state, string cssClass, string label)
     {
         // Ticked radar transmitting, overlay open, but nothing painted:
         // the row says why in place of the TRANSMIT chip, same rule as
@@ -257,7 +258,7 @@ public class RadarsSectionTests
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, [Radar("r1")],
             enabled: new HashSet<string> { "r1" },
-            streamStates: new Dictionary<string, string> { ["r1"] = state });
+            streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
 
         var chips = cut.FindAll(".radar-status-chip");
         await Assert.That(chips.Count).IsEqualTo(1);
@@ -268,15 +269,14 @@ public class RadarsSectionTests
     }
 
     [Test]
-    [Arguments("live")]
-    [Arguments("connecting")]
-    [Arguments("something-new")]
-    public async Task Painting_Or_Opening_Overlay_Shows_No_Stream_Chip(string state)
+    [Arguments(RadarStreamState.Live)]
+    [Arguments(RadarStreamState.Connecting)]
+    public async Task Painting_Or_Opening_Overlay_Shows_No_Stream_Chip(RadarStreamState state)
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, [Radar("r1")],
             enabled: new HashSet<string> { "r1" },
-            streamStates: new Dictionary<string, string> { ["r1"] = state });
+            streamStates: new Dictionary<string, RadarStreamState> { ["r1"] = state });
 
         await Assert.That(cut.FindAll(".radar-status-nodata, .radar-status-nohdg").Count).IsEqualTo(0);
         await Assert.That(cut.FindAll(".radar-status-chip").Count).IsEqualTo(1);
@@ -290,7 +290,7 @@ public class RadarsSectionTests
         // radar without one (overlay off) gets no chip.
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, [Radar("r1"), Radar("r2")],
-            streamStates: new Dictionary<string, string> { ["r2"] = "stale" });
+            streamStates: new Dictionary<string, RadarStreamState> { ["r2"] = RadarStreamState.Stale });
 
         var chips = cut.FindAll(".radar-status-chip");
         await Assert.That(chips.Count).IsEqualTo(2);

@@ -20,7 +20,7 @@ public class SwitchableRadarOverlayHostTests
         public List<string> Calls { get; } = [];
         public bool StartResult { get; init; } = true;
         public bool RangeResult { get; init; } = true;
-        public event Action<string, string>? SpokeStreamStateChanged;
+        public event Action<string, RadarStreamState>? SpokeStreamStateChanged;
         public int SubscriberCount => SpokeStreamStateChanged?.GetInvocationList().Length ?? 0;
 
         public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default)
@@ -32,7 +32,7 @@ public class SwitchableRadarOverlayHostTests
         public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default)
         { Calls.Add($"range:{radarId}:{range}"); return Task.FromResult(RangeResult); }
 
-        public void Raise(string radarId, string state) => SpokeStreamStateChanged?.Invoke(radarId, state);
+        public void Raise(string radarId, RadarStreamState state) => SpokeStreamStateChanged?.Invoke(radarId, state);
     }
 
     [Test]
@@ -74,13 +74,13 @@ public class SwitchableRadarOverlayHostTests
     {
         var inner = new FakeHost();
         var sut = new SwitchableRadarOverlayHost();
-        var seen = new List<(string, string)>();
+        var seen = new List<(string, RadarStreamState)>();
         sut.SpokeStreamStateChanged += (id, state) => seen.Add((id, state));
         sut.Attach(inner);
 
-        inner.Raise("nav1", SpokeStreamState.Live);
+        inner.Raise("nav1", RadarStreamState.Live);
 
-        await Assert.That(seen).IsEquivalentTo(new[] { ("nav1", SpokeStreamState.Live) });
+        await Assert.That(seen).IsEquivalentTo(new[] { ("nav1", RadarStreamState.Live) });
     }
 
     [Test]
@@ -96,12 +96,12 @@ public class SwitchableRadarOverlayHostTests
 
         sut.Attach(second);
         await sut.StartOverlayAsync(Cfg);
-        first.Raise("nav1", SpokeStreamState.Stale);
-        second.Raise("nav1", SpokeStreamState.Live);
+        first.Raise("nav1", RadarStreamState.Stale);
+        second.Raise("nav1", RadarStreamState.Live);
 
         await Assert.That(first.Calls).IsEmpty();
         await Assert.That(second.Calls).IsEquivalentTo(new[] { "start:nav1" });
-        await Assert.That(seen).IsEquivalentTo(new[] { "nav1:live" });
+        await Assert.That(seen).IsEquivalentTo(new[] { "nav1:Live" });
         await Assert.That(first.SubscriberCount).IsEqualTo(0);
         await Assert.That(sut.Inner).IsSameReferenceAs(second);
     }
@@ -117,7 +117,7 @@ public class SwitchableRadarOverlayHostTests
 
         sut.Attach(inner);
         sut.Attach(inner);
-        inner.Raise("nav1", SpokeStreamState.Closed);
+        inner.Raise("nav1", RadarStreamState.Closed);
 
         await Assert.That(events).IsEqualTo(1);
         await Assert.That(inner.SubscriberCount).IsEqualTo(1);
@@ -150,7 +150,7 @@ public class SwitchableRadarOverlayHostTests
 
     private sealed class ThrowingHost : IRadarOverlayHost
     {
-        public event Action<string, string>? SpokeStreamStateChanged { add { } remove { } }
+        public event Action<string, RadarStreamState>? SpokeStreamStateChanged { add { } remove { } }
         public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default)
             => throw new RadarOverlayException("boom");
         public Task StopOverlayAsync(string radarId, CancellationToken ct = default) => Task.CompletedTask;
