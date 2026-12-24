@@ -402,8 +402,7 @@ public class SignalkClientNotificationTests
 
     // --- v2 id + status parsing ----------------------------------------
     //
-    // The wire shape on signalk-server >= 2.21 (verified against the
-    // openplotter-2min.jsonl fixture from openplotter.local 2.26.0) is:
+    // The wire shape on signalk-server >= 2.21 (as 2.26.0 sends it) is:
     //   { state, method, message, id: "<uuid>",
     //     status: { silenced, acknowledged, canSilence, canAcknowledge, canClear } }
     // ParseNotificationStatus reads each flag with a fail-safe default

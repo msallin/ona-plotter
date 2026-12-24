@@ -10,7 +10,7 @@
 // Run with:
 //   node OnaPlotter.Tests/fixtures/capture-sk.mjs \
 //        wss://openplotter.local/signalk/v1/stream \
-//        ./openplotter-2min.jsonl 120
+//        ./capture-2min.jsonl 120
 //
 // Args (positional):
 //   1. WebSocket URL (default wss://openplotter.local/signalk/v1/stream)

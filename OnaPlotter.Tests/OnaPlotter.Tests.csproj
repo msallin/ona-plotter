@@ -53,8 +53,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Small live captures replayed by tests (the large openplotter
-         corpus stays out of the output). -->
+    <!-- Small live captures replayed by tests. -->
     <None Include="fixtures/sk*.jsonl" CopyToOutputDirectory="PreserveNewest" />
     <!-- A synthetic radar capture and the JS cell oracle recorded from it
          (RadarCaptureOracleTests). -->
