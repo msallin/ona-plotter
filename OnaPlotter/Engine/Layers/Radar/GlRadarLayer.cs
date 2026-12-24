@@ -89,7 +89,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     }
 
     /// <summary>Raised on every stream state change: (radarId, state).</summary>
-    public event Action<string, string>? SpokeStreamStateChanged;
+    public event Action<string, RadarStreamState>? SpokeStreamStateChanged;
 
     public IRadarOverlayHost Overlays => this;
 
@@ -137,7 +137,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
             throw new RadarOverlayException($"{cfg.SpokesPerRevolution} spokes of {cfg.MaxSpokeLength} cells is no picture the chart can hold");
         // Known once mounted (0 before), and a lost context's limit is not
         // the restored one's: the picture then finds out when it makes its
-        // textures and reports noGpu.
+        // textures and reports NoGpu.
         int max = _host.IsContextLost ? 0 : _host.Bridge.MaxTextureSize();
         if (max >= 1 && !RadarPicture.Fits(image, max, out _))
             throw new RadarOverlayException($"{cfg.SpokesPerRevolution} spokes of {image.CellsPerSpoke} cells do not fit this device's {max} px GPU textures");
@@ -180,7 +180,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
         return null;
     }
 
-    internal void RaiseState(string radarId, string state) => SpokeStreamStateChanged?.Invoke(radarId, state);
+    internal void RaiseState(string radarId, RadarStreamState state) => SpokeStreamStateChanged?.Invoke(radarId, state);
 
     // --- The own boat (RadarFrameTap) and the page ---------------------------------------------
 

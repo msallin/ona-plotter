@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Radar
 
@@ -93,8 +94,8 @@
     /// overlay (<see cref="RadarOverlayManager.SpokeStreamStates"/>, which
     /// holds nothing for an overlay that is off); drives the NO DATA / NO HDG /
     /// NO OVERLAY chip.</summary>
-    [Parameter] public IReadOnlyDictionary<string, string> StreamStates { get; set; } =
-        new Dictionary<string, string>();
+    [Parameter] public IReadOnlyDictionary<string, RadarStreamState> StreamStates { get; set; } =
+        new Dictionary<string, RadarStreamState>();
     [Parameter] public EventCallback<(RadarInfo radar, bool enabled)> OnToggle { get; set; }
     [Parameter] public EventCallback<(RadarInfo radar, RadarPower power)> OnSetPower { get; set; }
     [Parameter] public EventCallback<(RadarInfo radar, int rangeMeters)> OnSetRange { get; set; }

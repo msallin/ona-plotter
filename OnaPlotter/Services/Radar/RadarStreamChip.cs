@@ -10,22 +10,22 @@ public sealed record RadarChipInfo(string Label, string CssSuffix, string Title)
 /// The one chip the radar HUD card and the Layers panel show beside a
 /// radar's name. One rule for both surfaces, so they never disagree, and
 /// one chip, so the narrow HUD card keeps its title readable.
-/// <para>When the overlay's spoke stream (<see cref="SpokeStreamState"/>)
+/// <para>When the overlay's spoke stream (<see cref="RadarStreamState"/>)
 /// says why the chart shows no picture, that chip replaces the power
 /// status chip; its tooltip still names the status:</para>
 /// <list type="bullet">
-///   <item><c>stale</c> / <c>closed</c>: NO DATA (warning ink). No usable
+///   <item><c>Stale</c> / <c>Closed</c>: NO DATA (warning ink). No usable
 ///   spokes reach the plotter: radar warming or in standby, the stream
 ///   dropped, or every spoke refused (e.g. a spoke count that doesn't
 ///   match the capabilities). The canvas is cleared.</item>
-///   <item><c>noHeading</c>: NO HDG (danger ink). Spokes arrive but can't
+///   <item><c>NoHeading</c>: NO HDG (danger ink). Spokes arrive but can't
 ///   be placed north-up. The canvas is cleared.</item>
-///   <item><c>noFix</c>: NO FIX (danger ink, the NO HDG style). Spokes
+///   <item><c>NoFix</c>: NO FIX (danger ink, the NO HDG style). Spokes
 ///   arrive but nothing says where the boat is. The canvas is cleared.</item>
-///   <item><c>noGpu</c>: NO OVERLAY (warning ink). Spokes arrive but the
+///   <item><c>NoGpu</c>: NO OVERLAY (warning ink). Spokes arrive but the
 ///   chart's engine cannot draw the picture on this device's GPU; the
 ///   tooltip says so.</item>
-///   <item><c>connecting</c>, <c>live</c>, unknown or none: the status
+///   <item><c>Connecting</c>, <c>Live</c>, unknown or none: the status
 ///   chip (TRANSMIT, STANDBY, ...). A first connect is brief; the manager
 ///   keeps a reconnect after a dead stream as stale / closed.</item>
 /// </list>
@@ -54,12 +54,12 @@ public static class RadarStreamChip
     /// when its overlay paints nothing, else its status chip; null when
     /// there is neither.</summary>
     /// <example>
-    /// status "transmit", stream "stale" -> NO DATA, nodata,
+    /// status "transmit", stream Stale -> NO DATA, nodata,
     /// "Status: transmit. No radar picture: no usable spokes ...".
-    /// status "transmit", stream "live"  -> TRANSMIT, transmit, "transmit".
+    /// status "transmit", stream Live  -> TRANSMIT, transmit, "transmit".
     /// </example>
     public static RadarChipInfo? ForRadar(
-        string radarId, string? status, IReadOnlyDictionary<string, string> states)
+        string radarId, string? status, IReadOnlyDictionary<string, RadarStreamState> states)
     {
         var stream = For(radarId, states);
         if (status is null) return stream;
@@ -70,17 +70,17 @@ public static class RadarStreamChip
     /// <summary>The stream chip for the overlay of
     /// <paramref name="radarId"/>, or null when it needs none (no overlay
     /// open, or it paints).</summary>
-    public static RadarChipInfo? For(string radarId, IReadOnlyDictionary<string, string> states) =>
+    public static RadarChipInfo? For(string radarId, IReadOnlyDictionary<string, RadarStreamState> states) =>
         states.TryGetValue(radarId, out var state) ? For(state) : null;
 
     /// <summary>The stream chip for one spoke-stream state; null when it
     /// needs none.</summary>
-    public static RadarChipInfo? For(string? state) => state switch
+    public static RadarChipInfo? For(RadarStreamState state) => state switch
     {
-        SpokeStreamState.Stale or SpokeStreamState.Closed => NoData,
-        SpokeStreamState.NoHeading => NoHeading,
-        SpokeStreamState.NoFix => NoFix,
-        SpokeStreamState.NoGpu => NoGpu,
+        RadarStreamState.Stale or RadarStreamState.Closed => NoData,
+        RadarStreamState.NoHeading => NoHeading,
+        RadarStreamState.NoFix => NoFix,
+        RadarStreamState.NoGpu => NoGpu,
         _ => null,
     };
 

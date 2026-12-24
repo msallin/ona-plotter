@@ -38,7 +38,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
   `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`), the one wire
   shape the `AisLayerController` pushes and the engine draws.
 - The engine's own types that the app uses live in the engine:
-  `IMapEngineHealth`/`MapEngineHealth`, `SpokeStreamState`,
+  `IMapEngineHealth`/`MapEngineHealth`, `RadarStreamState`,
   `RouteEditState`, the radar legend (`RadarLegend`, `LegendPixel`,
   `RadarColor`) and `RadarOverlayLimits`. The engine logs handled errors through
   `EngineLogging.LogHandledError` (Error level, never Critical), and the
@@ -2139,8 +2139,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   frame's changes.
 - **Placement.** The picture is centred on the own boat's fix; the position
   the spokes carry is not used (§11). A painted frame with no live fix is
-  `RadarFrameOutcome.Unanchored`: the stream reports `noFix`
-  (`RadarStreamState.NoFix`, the NO FIX chip, ahead of noGpu: an unplaced
+  `RadarFrameOutcome.Unanchored`: the stream reports `NoFix`
+  (`RadarStreamState.NoFix`, the NO FIX chip, ahead of NoGpu: an unplaced
   picture is not drawn whatever the GPU), the picture keeps painting off
   the chart and comes back with the next fix. A picture painted under a
   fix that goes stale stays where it was put until the next frame comes
@@ -2165,7 +2165,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **No GPU room.** While a texture of the picture is not held outside a
   context loss (the GPU made no room for it), nothing of the picture is on
   the chart (no picture, rings or labels) and its painted frames are
-  `RadarFrameOutcome.Undrawable`: the stream reports `noGpu`
+  `RadarFrameOutcome.Undrawable`: the stream reports `NoGpu`
   (`RadarStreamState.NoGpu`, the NO OVERLAY chip with a GPU tooltip),
   never live over an empty chart. The picture keeps painting, so it is
   current, uploaded whole, once the textures are made. A refusal counts
@@ -2248,7 +2248,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   restore's first frame makes them under the same ids and uploads every
   row and the table. A restored GPU with another `MaxTextureSize()` that
   asks for another split gets new parts and a new record in that frame;
-  one the picture does not fit takes it off the chart as noGpu, until a
+  one the picture does not fit takes it off the chart as NoGpu, until a
   restore on one it fits.
 - **Accuracy.** `RadarCanvasOracleTests` replays the F5c capture frame by
   frame through the picture and `RadarPolarSampler` (the shader's sampling
@@ -2797,11 +2797,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 - `RadarSpokeStream` (`ClientWebSocket`, behind the one-socket
   `IRadarSpokeTransport`) feeds `RadarStreamStateMachine`, the
-  reconnect and stale policy. The machine reports
-  `RadarStreamState` → the `SpokeStreamState` wire strings; a frame its
-  owner painted but could not place (`RadarFrameOutcome.Unanchored`)
-  reports `noFix` and keeps the picture; one it painted
-  but cannot draw (`Undrawable`) reports `noGpu` the
+  reconnect and stale policy. The machine reports a
+  `RadarStreamState`; a frame its owner painted but could not place (`RadarFrameOutcome.Unanchored`)
+  reports `NoFix` and keeps the picture; one it painted
+  but cannot draw (`Undrawable`) reports `NoGpu` the
   same way.
 - `RadarFrameProcessor` is the one owner of the spoke checks. It decodes
   (`RadarSpokeDecoder`) into `RadarPolarImage`: spokes × cells, dirty rows,

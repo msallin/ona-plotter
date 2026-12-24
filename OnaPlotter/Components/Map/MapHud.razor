@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
 @using OnaPlotter.Utilities
 @using OnaPlotter.Services
@@ -987,8 +988,8 @@
 
     /// <summary>Spoke-stream state per open radar overlay; the radar
     /// card's NO DATA / NO HDG chip.</summary>
-    [Parameter] public IReadOnlyDictionary<string, string> RadarStreamStates { get; set; } =
-        new Dictionary<string, string>();
+    [Parameter] public IReadOnlyDictionary<string, RadarStreamState> RadarStreamStates { get; set; } =
+        new Dictionary<string, RadarStreamState>();
 
     /// <summary>Forwarded from the radar HUD's Stby / Transmit buttons
     /// up to Map.razor

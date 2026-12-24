@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Radar;
 using OnaPlotter.Services.Radar;
 
 namespace OnaPlotter.Engine.Facades;
@@ -16,7 +17,7 @@ public sealed class NoRadarHost : IRadarOverlayHost
     }
 
     /// <summary>Never raised: no overlay, no stream.</summary>
-    public event Action<string, string>? SpokeStreamStateChanged { add { } remove { } }
+    public event Action<string, RadarStreamState>? SpokeStreamStateChanged { add { } remove { } }
 
     public Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default) => NotOpened;
 

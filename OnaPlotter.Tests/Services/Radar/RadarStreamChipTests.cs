@@ -11,12 +11,12 @@ namespace OnaPlotter.Tests.Services.Radar;
 public class RadarStreamChipTests
 {
     [Test]
-    [Arguments(SpokeStreamState.Stale, "NO DATA", "nodata")]
-    [Arguments(SpokeStreamState.Closed, "NO DATA", "nodata")]
-    [Arguments(SpokeStreamState.NoHeading, "NO HDG", "nohdg")]
-    [Arguments(SpokeStreamState.NoFix, "NO FIX", "nohdg")]
-    [Arguments(SpokeStreamState.NoGpu, "NO OVERLAY", "nodata")]
-    public async Task No_Picture_States_Map_To_A_Chip(string state, string label, string css)
+    [Arguments(RadarStreamState.Stale, "NO DATA", "nodata")]
+    [Arguments(RadarStreamState.Closed, "NO DATA", "nodata")]
+    [Arguments(RadarStreamState.NoHeading, "NO HDG", "nohdg")]
+    [Arguments(RadarStreamState.NoFix, "NO FIX", "nohdg")]
+    [Arguments(RadarStreamState.NoGpu, "NO OVERLAY", "nodata")]
+    public async Task No_Picture_States_Map_To_A_Chip(RadarStreamState state, string label, string css)
     {
         var chip = RadarStreamChip.For(state);
         await Assert.That(chip).IsNotNull();
@@ -26,13 +26,9 @@ public class RadarStreamChipTests
     }
 
     [Test]
-    [Arguments(SpokeStreamState.Live)]
-    [Arguments(SpokeStreamState.Connecting)]
-    [Arguments("")]
-    [Arguments(null)]
-    [Arguments("STALE")]
-    [Arguments("transmit hidden")]
-    public async Task Other_States_Show_No_Chip(string? state)
+    [Arguments(RadarStreamState.Live)]
+    [Arguments(RadarStreamState.Connecting)]
+    public async Task Other_States_Show_No_Chip(RadarStreamState state)
     {
         await Assert.That(RadarStreamChip.For(state)).IsNull();
     }
@@ -40,7 +36,7 @@ public class RadarStreamChipTests
     [Test]
     public async Task Lookup_By_Radar_Id()
     {
-        var states = new Dictionary<string, string> { ["nav1"] = SpokeStreamState.NoHeading };
+        var states = new Dictionary<string, RadarStreamState> { ["nav1"] = RadarStreamState.NoHeading };
         await Assert.That(RadarStreamChip.For("nav1", states)!.Label).IsEqualTo("NO HDG");
         await Assert.That(RadarStreamChip.For("nav2", states)).IsNull();
     }
@@ -50,7 +46,7 @@ public class RadarStreamChipTests
     [Test]
     public async Task Live_Stream_Shows_The_Status_Chip()
     {
-        var states = new Dictionary<string, string> { ["nav1"] = SpokeStreamState.Live };
+        var states = new Dictionary<string, RadarStreamState> { ["nav1"] = RadarStreamState.Live };
         var chip = RadarStreamChip.ForRadar("nav1", "transmit", states);
         await Assert.That(chip).IsEqualTo(new RadarChipInfo("TRANSMIT", "transmit", "transmit"));
     }
@@ -58,20 +54,20 @@ public class RadarStreamChipTests
     [Test]
     public async Task No_Overlay_Shows_The_Status_Chip()
     {
-        var chip = RadarStreamChip.ForRadar("nav1", "standby", new Dictionary<string, string>());
+        var chip = RadarStreamChip.ForRadar("nav1", "standby", new Dictionary<string, RadarStreamState>());
         await Assert.That(chip).IsEqualTo(new RadarChipInfo("STANDBY", "standby", "standby"));
     }
 
     [Test]
-    [Arguments(SpokeStreamState.Stale, "NO DATA", "nodata")]
-    [Arguments(SpokeStreamState.Closed, "NO DATA", "nodata")]
-    [Arguments(SpokeStreamState.NoHeading, "NO HDG", "nohdg")]
+    [Arguments(RadarStreamState.Stale, "NO DATA", "nodata")]
+    [Arguments(RadarStreamState.Closed, "NO DATA", "nodata")]
+    [Arguments(RadarStreamState.NoHeading, "NO HDG", "nohdg")]
     public async Task No_Picture_Replaces_The_Status_Chip_And_Keeps_The_Status_In_The_Title(
-        string state, string label, string css)
+        RadarStreamState state, string label, string css)
     {
         // Transmitting, overlay open, nothing painted: the HUD card's one
         // pill says why; hovering it still tells the helm the radar is on.
-        var states = new Dictionary<string, string> { ["nav1"] = state };
+        var states = new Dictionary<string, RadarStreamState> { ["nav1"] = state };
         var chip = RadarStreamChip.ForRadar("nav1", "transmit", states)!;
         await Assert.That(chip.Label).IsEqualTo(label);
         await Assert.That(chip.CssSuffix).IsEqualTo(css);
@@ -81,8 +77,8 @@ public class RadarStreamChipTests
     [Test]
     public async Task Unknown_Status_Shows_Only_A_Stream_Chip()
     {
-        var states = new Dictionary<string, string> { ["nav1"] = SpokeStreamState.Stale };
-        await Assert.That(RadarStreamChip.ForRadar("nav1", null, states)).IsEqualTo(RadarStreamChip.For(SpokeStreamState.Stale));
+        var states = new Dictionary<string, RadarStreamState> { ["nav1"] = RadarStreamState.Stale };
+        await Assert.That(RadarStreamChip.ForRadar("nav1", null, states)).IsEqualTo(RadarStreamChip.For(RadarStreamState.Stale));
         await Assert.That(RadarStreamChip.ForRadar("nav2", null, states)).IsNull();
     }
 
@@ -91,7 +87,7 @@ public class RadarStreamChipTests
     {
         // The free-form server string shows as text and tooltip even when
         // its class falls back to "unknown".
-        var chip = RadarStreamChip.ForRadar("nav1", "weatherMode", new Dictionary<string, string>())!;
+        var chip = RadarStreamChip.ForRadar("nav1", "weatherMode", new Dictionary<string, RadarStreamState>())!;
         await Assert.That(chip).IsEqualTo(new RadarChipInfo("WEATHERMODE", "unknown", "weatherMode"));
     }
 

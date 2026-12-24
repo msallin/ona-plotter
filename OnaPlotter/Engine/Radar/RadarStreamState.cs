@@ -2,14 +2,9 @@ namespace OnaPlotter.Engine.Radar;
 
 /// <summary>
 /// A spoke stream's state, as <see cref="RadarStreamStateMachine"/> tracks
-/// it. Reported to C# consumers as the <see cref="SpokeStreamState"/>
-/// strings (<see cref="RadarStreamStates.ToWire"/>), so the overlay host's
-/// <c>SpokeStreamStateChanged</c> and the radar overlay manager see one
-/// vocabulary.
-/// <para>When adding a state: add it here, map it in
-/// <see cref="RadarStreamStates.ToWire"/>, add the string to
-/// <see cref="SpokeStreamState"/> and teach <c>RadarStreamChip</c> and
-/// the manager what it means.</para>
+/// it and the overlay host reports it to the radar overlay manager.
+/// <para>When adding a state: teach <c>RadarStreamChip</c> and the manager
+/// what it means.</para>
 /// </summary>
 public enum RadarStreamState
 {
@@ -32,49 +27,4 @@ public enum RadarStreamState
     /// draw the picture (the GPU made no room for its textures); nothing of
     /// it is on the chart.</summary>
     NoGpu,
-}
-
-/// <summary>Wire strings of <see cref="RadarStreamState"/>.</summary>
-public static class RadarStreamStates
-{
-    public static string ToWire(this RadarStreamState state) => state switch
-    {
-        RadarStreamState.Connecting => SpokeStreamState.Connecting,
-        RadarStreamState.Live => SpokeStreamState.Live,
-        RadarStreamState.Stale => SpokeStreamState.Stale,
-        RadarStreamState.Closed => SpokeStreamState.Closed,
-        RadarStreamState.NoHeading => SpokeStreamState.NoHeading,
-        RadarStreamState.NoFix => SpokeStreamState.NoFix,
-        RadarStreamState.NoGpu => SpokeStreamState.NoGpu,
-        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
-    };
-}
-
-/// <summary>
-/// The spoke-stream states an overlay reports through the overlay host's
-/// <c>SpokeStreamStateChanged</c>. Constants, so readers never spell the
-/// strings by hand.
-/// </summary>
-public static class SpokeStreamState
-{
-    /// <summary>Socket opening, no spoke yet.</summary>
-    public const string Connecting = "connecting";
-    /// <summary>Spokes arriving and painted.</summary>
-    public const string Live = "live";
-    /// <summary>Socket open but no spoke for the staleness window; the
-    /// canvas is cleared.</summary>
-    public const string Stale = "stale";
-    /// <summary>Socket closed (reconnecting) or the page paused; the picture
-    /// is cleared, but a paused page keeps it (see
-    /// <see cref="RadarStreamState.Closed"/>).</summary>
-    public const string Closed = "closed";
-    /// <summary>Spokes arriving but none can be placed north-up: no
-    /// true heading and no wire bearing.</summary>
-    public const string NoHeading = "noHeading";
-    /// <summary>Spokes arriving but no live own fix to centre the picture
-    /// on.</summary>
-    public const string NoFix = "noFix";
-    /// <summary>Spokes arriving but the chart's engine cannot draw the
-    /// picture (no GPU room for it).</summary>
-    public const string NoGpu = "noGpu";
 }

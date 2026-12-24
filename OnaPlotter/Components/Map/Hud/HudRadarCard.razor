@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
 @using OnaPlotter.Services.Radar
 
@@ -118,8 +119,8 @@
     /// <summary>Spoke-stream state per radar with an open overlay
     /// (<see cref="RadarOverlayManager.SpokeStreamStates"/>); drives the
     /// NO DATA / NO HDG chip.</summary>
-    [Parameter] public IReadOnlyDictionary<string, string> StreamStates { get; set; } =
-        new Dictionary<string, string>();
+    [Parameter] public IReadOnlyDictionary<string, RadarStreamState> StreamStates { get; set; } =
+        new Dictionary<string, RadarStreamState>();
 
     /// <summary>Fires when the helm taps Standby or Transmit.
     /// Both buttons are plain clicks - the SK radar plugin owns the

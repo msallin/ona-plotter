@@ -117,7 +117,7 @@ public class RadarStreamStateMachineTests
         rig.Machine.Connect();
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
         await Assert.That(rig.Socket.Url).IsEqualTo(SpokeUrl);
-        await Assert.That(rig.States).IsEquivalentTo(new[] { "r1:connecting" }, CollectionOrdering.Matching);
+        await Assert.That(rig.States).IsEquivalentTo(new[] { "r1:Connecting" }, CollectionOrdering.Matching);
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.Connecting);
     }
 
@@ -127,10 +127,10 @@ public class RadarStreamStateMachineTests
         var rig = new Rig(paused: true);
         rig.Machine.Connect();
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(0);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Closed" }, CollectionOrdering.Matching);
         rig.Machine.Resume();
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "closed", "connecting" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Closed", "Connecting" }, CollectionOrdering.Matching);
         rig.Machine.Resume();
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
     }
@@ -178,7 +178,7 @@ public class RadarStreamStateMachineTests
         await Assert.That(rig.Log.Entries.Count).IsEqualTo(logs);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(2);
         // Paused, the watchdog arms nothing either.
-        await Assert.That(rig.StateNames[^1]).IsEqualTo("closed");
+        await Assert.That(rig.StateNames[^1]).IsEqualTo("Closed");
     }
 
     [Test]
@@ -256,7 +256,7 @@ public class RadarStreamStateMachineTests
         rig.Machine.Connect();
         rig.Machine.Pause();
         rig.Machine.Pause();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Closed" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -276,7 +276,7 @@ public class RadarStreamStateMachineTests
         await Assert.That(rig.PictureLost).IsEqualTo(0);
         await Assert.That(rig.PictureKept).IsEqualTo(1);
         await Assert.That(rig.StateNames).IsEquivalentTo(
-            new[] { "connecting", "live", "closed", "connecting", "closed", "connecting" }, CollectionOrdering.Matching);
+            new[] { "Connecting", "Live", "Closed", "Connecting", "Closed", "Connecting" }, CollectionOrdering.Matching);
 
         rig.Ms(1999);
         await Assert.That(rig.PictureLost).IsEqualTo(0);
@@ -342,7 +342,7 @@ public class RadarStreamStateMachineTests
         rig.Painted();
         await Assert.That(rig.PictureLost).IsEqualTo(1);
         await Assert.That(rig.StateNames).IsEquivalentTo(
-            new[] { "connecting", "live", "stale", "live" }, CollectionOrdering.Matching);
+            new[] { "Connecting", "Live", "Stale", "Live" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -523,7 +523,7 @@ public class RadarStreamStateMachineTests
             rig.Socket.CloseFromServer(1006);
         }
         await Assert.That(delays).IsEquivalentTo(new[] { 3000, 6000, 12000, 24000, 48000, 60000, 60000 }, CollectionOrdering.Matching);
-        await Assert.That(rig.StateNames.Take(4)).IsEquivalentTo(new[] { "connecting", "closed", "connecting", "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames.Take(4)).IsEquivalentTo(new[] { "Connecting", "Closed", "Connecting", "Closed" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -549,9 +549,9 @@ public class RadarStreamStateMachineTests
         var rig = new Rig();
         rig.Machine.Connect();
         rig.Socket.CloseFromServer(1006);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Closed" }, CollectionOrdering.Matching);
         await Assert.That(rig.MsUntilNextOpen()).IsEqualTo(3000);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "closed", "connecting" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Closed", "Connecting" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -596,7 +596,7 @@ public class RadarStreamStateMachineTests
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
         rig.Ms(1);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(2);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "live" }, CollectionOrdering.Matching);   // no connecting for the reopen
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Live" }, CollectionOrdering.Matching);   // no connecting for the reopen
         await Assert.That(rig.Machine.Stats.SpokesAccepted).IsEqualTo(0);                   // the new socket counts afresh
 
         // A second slow drop warns no more and still reopens without backoff.
@@ -813,7 +813,7 @@ public class RadarStreamStateMachineTests
         rig.Ms(1);
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.Stale);
         rig.Painted();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "live", "stale", "live" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Live", "Stale", "Live" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -853,7 +853,7 @@ public class RadarStreamStateMachineTests
         await Assert.That(silent.Closed).IsTrue();
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(4);        // in the same step, no gap
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.Connecting);
-        await Assert.That(rig.StateNames[^3..]).IsEquivalentTo(new[] { "connecting", "stale", "connecting" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames[^3..]).IsEquivalentTo(new[] { "Connecting", "Stale", "Connecting" }, CollectionOrdering.Matching);
 
         // The abandoned socket's late events change nothing.
         silent.Frame();
@@ -952,7 +952,7 @@ public class RadarStreamStateMachineTests
         rig.Ms(4000);
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.NoGpu);
         rig.Painted();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "live", "noGpu", "live" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Live", "NoGpu", "Live" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -975,7 +975,7 @@ public class RadarStreamStateMachineTests
         rig.Ms(4000);
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.NoFix);
         rig.Painted();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "live", "noFix", "live" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Live", "NoFix", "Live" }, CollectionOrdering.Matching);
         // Without frames it goes stale like any stream.
         rig.Frames.Next = RadarFrameOutcome.Unanchored;
         rig.Socket.Frame();
@@ -996,7 +996,7 @@ public class RadarStreamStateMachineTests
         await Assert.That(rig.PictureLost).IsEqualTo(1);
         await Assert.That(rig.Machine.State).IsEqualTo(RadarStreamState.NoHeading);
         rig.Painted();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "live", "noHeading", "live" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Live", "NoHeading", "Live" }, CollectionOrdering.Matching);
         await Assert.That(rig.PictureLost).IsEqualTo(1);
     }
 
@@ -1026,9 +1026,9 @@ public class RadarStreamStateMachineTests
         rig.Machine.Connect();
         rig.Painted();
         rig.Painted();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "live" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Live" }, CollectionOrdering.Matching);
         rig.Machine.ReportState();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "live", "live" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Live", "Live" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -1053,7 +1053,7 @@ public class RadarStreamStateMachineTests
         rig.Machine.Resume();
         rig.Machine.Pause();
         rig.Machine.Connect();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Closed" }, CollectionOrdering.Matching);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
 
         var other = new Rig();
@@ -1072,13 +1072,13 @@ public class RadarStreamStateMachineTests
         var rig = new Rig();
         rig.Machine.StateChanged += (_, state) =>
         {
-            if (state == SpokeStreamState.Closed) rig.Machine.Dispose();
+            if (state == RadarStreamState.Closed) rig.Machine.Dispose();
         };
         rig.Machine.Connect();
         rig.Socket.CloseFromServer(1006);
         rig.Ms(120_000);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Closed" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -1088,7 +1088,7 @@ public class RadarStreamStateMachineTests
         rig.Machine.PictureLost += () => rig.Machine.Dispose();
         rig.Machine.Connect();
         rig.Ms(5000);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting" }, CollectionOrdering.Matching);
         rig.Ms(120_000);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
     }
@@ -1109,7 +1109,7 @@ public class RadarStreamStateMachineTests
         };
         rig.Machine.Connect();
         rig.Ms(5000);
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Closed" }, CollectionOrdering.Matching);
         await Assert.That(rig.Socket.Closed).IsTrue();
         rig.Ms(120_000);
         await Assert.That(rig.Transport.Opened.Count).IsEqualTo(1);
@@ -1124,7 +1124,7 @@ public class RadarStreamStateMachineTests
         rig.Machine.PictureLost += () => rig.Machine.Pause();
         rig.Frames.Next = RadarFrameOutcome.Unplaced;
         rig.Socket.Frame();
-        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "connecting", "closed" }, CollectionOrdering.Matching);
+        await Assert.That(rig.StateNames).IsEquivalentTo(new[] { "Connecting", "Closed" }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -1136,7 +1136,7 @@ public class RadarStreamStateMachineTests
         bool once = false;
         rig.Machine.StateChanged += (_, state) =>
         {
-            if (state != SpokeStreamState.Closed || once) return;
+            if (state != RadarStreamState.Closed || once) return;
             once = true;
             rig.Machine.Pause();
             rig.Machine.Resume();
@@ -1199,23 +1199,9 @@ public class RadarStreamStateMachineTests
         rig.Machine.Resume();                                              // 41000 connecting
         await Assert.That(timeline).IsEquivalentTo(new[]
         {
-            "0:connecting", "1000:live", "6000:stale", "7000:live", "7000:noHeading", "12000:stale",
-            "37000:connecting", "37000:closed", "40000:connecting", "40000:live", "40500:closed",
-            "41000:connecting",
+            "0:Connecting", "1000:Live", "6000:Stale", "7000:Live", "7000:NoHeading", "12000:Stale",
+            "37000:Connecting", "37000:Closed", "40000:Connecting", "40000:Live", "40500:Closed",
+            "41000:Connecting",
         }, CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task WireStrings_AreTheSpokeStreamStateConstants()
-    {
-        await Assert.That(RadarStreamState.Connecting.ToWire()).IsEqualTo(SpokeStreamState.Connecting);
-        await Assert.That(RadarStreamState.Live.ToWire()).IsEqualTo(SpokeStreamState.Live);
-        await Assert.That(RadarStreamState.Stale.ToWire()).IsEqualTo(SpokeStreamState.Stale);
-        await Assert.That(RadarStreamState.Closed.ToWire()).IsEqualTo(SpokeStreamState.Closed);
-        await Assert.That(RadarStreamState.NoHeading.ToWire()).IsEqualTo(SpokeStreamState.NoHeading);
-        await Assert.That(RadarStreamState.NoFix.ToWire()).IsEqualTo(SpokeStreamState.NoFix);
-        await Assert.That(RadarStreamState.NoGpu.ToWire()).IsEqualTo(SpokeStreamState.NoGpu);
-        await Assert.That(Enum.GetValues<RadarStreamState>().Length).IsEqualTo(7);
-        await Assert.That(() => ((RadarStreamState)99).ToWire()).Throws<ArgumentOutOfRangeException>();
     }
 }
