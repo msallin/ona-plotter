@@ -118,7 +118,7 @@
     --alarm-warn-fg:   #1a1a1a;
     /* The blink's second shade: black under light ink, white under dark. */
     --alarm-danger-wash: rgba(0, 0, 0, 0.35);
-    --alarm-warn-wash:   rgba(255, 255, 255, 0.45);
+    --alarm-warn-wash:   rgba(255, 255, 255, 0.75);
 
     /* ----- User-annotation hue family -----
        Notes and regions are USER-placed, same family as routes. Amber
@@ -3837,8 +3837,8 @@ html, body {
     .alarm-banner .alarm-snooze,
     .alarm-banner .alarm-action { flex: 1 1 auto; min-width: 120px; min-height: 44px; }
 }
-/* Within the stack, only the top alarm blinks. Lower
-   entries stay steady so the viewport isn't a disco. */
+/* Within the stack, only the top alarm blinks. Lower entries stay
+   steady so the viewport isn't a disco. */
 .alarm-banner-stack > .alarm-banner:not(:first-child)::after {
     content: none;
 }
@@ -4096,8 +4096,8 @@ html, body {
 
 .alarm-banner-warn {
     background: var(--alarm-warn-bg);
-    --alarm-wash: var(--alarm-warn-wash);
     color: var(--alarm-warn-fg);
+    --alarm-wash: var(--alarm-warn-wash);
 }
 
 /* ===== First-run welcome card =====
@@ -4967,7 +4967,9 @@ html, body {
     --alarm-danger-fg: #ffe0e0;
     --alarm-warn-bg: #5a2a08;
     --alarm-warn-fg: #ffcfa8;
-    --alarm-warn-wash: rgba(0, 0, 0, 0.35);
+    /* Fills this dim need a near-black wash for the blink to show. */
+    --alarm-danger-wash: rgba(0, 0, 0, 0.75);
+    --alarm-warn-wash: rgba(0, 0, 0, 0.75);
 
     /* HUD cards + chrome panels. Same surfaces as the page tokens
        above so the HUD, Layers panel, dialogs and alarm log read as
