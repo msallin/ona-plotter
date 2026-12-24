@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Bunit;
+using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
@@ -216,6 +217,49 @@ public class MapPageStartTests
         await removing;
 
         await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
+    }
+
+    [Test]
+    public async Task A_Removed_Buddy_Is_None_Any_More_When_The_List_Cannot_Be_Read_Again()
+    {
+        const string friend = "urn:mrn:imo:mmsi:123456789";
+        await using var page = Page(MapEngineKind.Leaflet);
+        int reads = 0;
+        page.Answer = request =>
+            request.RequestUri!.AbsolutePath == SignalKUrls.BuddiesPath && ++reads > 1 ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadGateway))
+            : request.RequestUri.AbsolutePath.StartsWith(SignalKUrls.BuddiesPath) ? Task.FromResult(Json("{\"" + friend + "\":{}}"))
+            : null;
+        await page.RenderAsync();
+        await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
+        await page.Until(() => page.Ais.GetVessels().Single().IsBuddy);
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnToggleBuddy("vessels." + friend, "123456789", "Friend", currentlyBuddy: true));
+
+        await Assert.That(reads).IsGreaterThan(1);
+        await page.ClickAsync("Layers panel");
+        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
+        await Assert.That(page.Cut.FindComponent<LayersPanel>().Instance.Buddies).IsEmpty();
+    }
+
+    // The page before this one sent a later read, and it answers first.
+    [Test]
+    public async Task A_Page_Whose_First_Buddy_List_Is_Outdated_Reads_It_Again()
+    {
+        const string friend = "urn:mrn:imo:mmsi:123456789";
+        await using var page = Page(MapEngineKind.Leaflet);
+        var first = new TaskCompletionSource<HttpResponseMessage>();
+        int reads = 0;
+        page.Answer = request =>
+            request.RequestUri!.AbsolutePath != SignalKUrls.BuddiesPath ? null
+            : ++reads == 1 ? first.Task
+            : Task.FromResult(Json("{\"" + friend + "\":{}}"));
+        await page.RenderAsync();
+        page.Ais.UpdateBuddies(["vessels." + friend]);
+
+        first.SetResult(Json("{}"));
+
+        await page.ClickAsync("Layers panel");
+        await page.Until(() => page.Cut.FindComponent<LayersPanel>().Instance.Buddies.Count == 1);
     }
 
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
