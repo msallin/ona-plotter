@@ -88,7 +88,7 @@ public class HistoryMapLifecycleTests
             string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
             => Task.FromResult<TrackPoint[]?>([.. Enumerable.Range(0, 60).Select(i =>
-                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), StartLatitude + i * 0.002, 8, 4, null, null, null, null, null, null))]);
+                new TrackPoint(TestClock.FixedUtcNow.AddMinutes(i - 60), StartLatitude + i * 0.002, 8, 4, null, null, null, null, null))]);
     }
 
     /// <summary>A server without track history.</summary>

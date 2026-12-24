@@ -512,12 +512,4 @@ public sealed record GpxTrackPointOptions(
     /// <summary>Sentinel for "bare export, no extensions". Same shape
     /// as the default ctor; named so the call site reads clearly.</summary>
     public static GpxTrackPointOptions None { get; } = new();
-
-    /// <summary>Sentinel for "everything we can". Used as the default
-    /// pre-checked state on the export prompt so the helm opts OUT of
-    /// fields they don't want rather than into ones they do (richer
-    /// export by default; the file is just as round-trip-readable
-    /// even if the consumer ignores extensions).</summary>
-    public static GpxTrackPointOptions All { get; } =
-        new(Speed: true, Course: true, Depth: true);
 }

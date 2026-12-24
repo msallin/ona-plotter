@@ -27,7 +27,6 @@ public class TrackSegmenterTests
             Heading: null,
             WindAngleApparent: null,
             WindSpeedApparent: aws,
-            WindAngleTrue: null,
             WindSpeedTrue: tws,
             Depth: null,
             WindDirectionTrue: twdRad);

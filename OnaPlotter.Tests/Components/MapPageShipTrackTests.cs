@@ -46,7 +46,7 @@ public class MapPageShipTrackTests
             var points = new List<TrackPoint>();
             var from = ServerNow - Span(timespan!);
             for (var at = new DateTime(from.Ticks / every.Ticks * every.Ticks, DateTimeKind.Utc); at <= ServerNow; at += every)
-                if (at >= from) points.Add(new(at, LatitudeAt(at), 8, 1, null, null, null, null, null, null));
+                if (at >= from) points.Add(new(at, LatitudeAt(at), 8, 1, null, null, null, null, null));
             return [.. points];
         }
 

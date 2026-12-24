@@ -26,7 +26,7 @@ public class RouteForecastTableTests
         using var ctx = new BunitContext();
         var point = new WeatherPoint(Now.AddHours(2), WindSpeedMs: 7.2, WindDirectionRad: Math.PI, GustMs: 18.0, WaveHeightM: 1.2, WavePeriodS: 7);
 
-        var cut = Render(ctx, new RouteLegForecast(2, 54, 11, Now.AddMinutes(138), point, false, false, ""));
+        var cut = Render(ctx, new RouteLegForecast(2, 54, 11, Now.AddMinutes(138), point, false, ""));
 
         var cells = cut.FindAll(".wx-row [role=cell]").Select(c => c.TextContent.Trim()).ToList();
         await Assert.That(cells[0]).IsEqualTo("WP 3");
@@ -47,7 +47,7 @@ public class RouteForecastTableTests
         using var ctx = new BunitContext();
         var point = new WeatherPoint(Now.AddHours(2), WindSpeedMs: 18.0, WindDirectionRad: Math.PI, GustMs: 18.0);
 
-        var cut = Render(ctx, new RouteLegForecast(2, 54, 11, Now.AddMinutes(138), point, false, false, ""));
+        var cut = Render(ctx, new RouteLegForecast(2, 54, 11, Now.AddMinutes(138), point, false, ""));
 
         var cell = cut.Find(".wx-gust");
         await Assert.That(cell.TextContent.Trim()).IsEqualTo("");
@@ -60,8 +60,8 @@ public class RouteForecastTableTests
     {
         using var ctx = new BunitContext();
         var cut = Render(ctx,
-            new RouteLegForecast(1, 54, 11, null, new WeatherPoint(Now, WindSpeedMs: 5), true, false, ""),
-            new RouteLegForecast(5, 55, 11, Now.AddHours(80), null, false, true, ""));
+            new RouteLegForecast(1, 54, 11, null, new WeatherPoint(Now, WindSpeedMs: 5), false, ""),
+            new RouteLegForecast(5, 55, 11, Now.AddHours(80), null, true, ""));
 
         var rows = cut.FindAll(".wx-row");
         await Assert.That(rows[0].QuerySelector(".route-wx-eta")!.TextContent).IsEqualTo("ETA --");

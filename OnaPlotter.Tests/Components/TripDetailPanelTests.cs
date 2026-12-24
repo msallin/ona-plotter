@@ -14,7 +14,7 @@ public sealed class TripDetailPanelTests
 
     private static TrackPoint[] Points(double latitude, double courseDegrees) =>
         [.. Enumerable.Range(0, 4).Select(i => new TrackPoint(Start.AddMinutes(i), latitude + i * 0.02, 8, 0,
-            courseDegrees * Math.PI / 180, null, null, null, null, null))];
+            courseDegrees * Math.PI / 180, null, null, null, null))];
 
     private static TrackSegment Stay(TrackPoint[] points) =>
         new(points[0].Timestamp, points[^1].Timestamp, points[0].Latitude, points[0].Longitude,

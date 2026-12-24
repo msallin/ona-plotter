@@ -6,7 +6,7 @@ namespace OnaPlotter.Tests;
 public class TrackBufferTests
 {
     private static TrackPoint MakePoint(double lat, double lon, double? sog = null) =>
-        new(DateTime.UtcNow, lat, lon, sog, null, null, null, null, null, null);
+        new(DateTime.UtcNow, lat, lon, sog, null, null, null, null, null);
 
     [Test]
     public async Task Empty_CountIsZero()
@@ -102,7 +102,7 @@ public class TrackBufferTests
     // --- Depth trend ----------------------------------------------------
 
     private static TrackPoint DepthSample(DateTime t, double depth) =>
-        new(t, 0, 0, null, null, null, null, null, null, null, depth);
+        new(t, 0, 0, null, null, null, null, null, null, depth);
 
     [Test]
     public async Task DepthTrend_NullWithoutEnoughSamples()
@@ -126,7 +126,7 @@ public class TrackBufferTests
         var now = DateTime.UtcNow;
         var buf = new TrackBuffer(10);
         buf.Add(DepthSample(now.AddMinutes(-1), 5.0));
-        buf.Add(new TrackPoint(now.AddSeconds(-30), 0, 0, null, null, null, null, null, null, null)); // no depth
+        buf.Add(new TrackPoint(now.AddSeconds(-30), 0, 0, null, null, null, null, null, null)); // no depth
         buf.Add(DepthSample(now, 4.0));
 
         var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(5));

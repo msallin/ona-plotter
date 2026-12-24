@@ -104,7 +104,6 @@ public class TrackApiTests
         await Assert.That(decoded).Contains("navigation.courseOverGroundTrue");
         await Assert.That(decoded).Contains("navigation.headingTrue");
         await Assert.That(decoded).Contains("environment.wind.speedTrue");
-        await Assert.That(decoded).Contains("environment.wind.angleTrueWater");
         await Assert.That(decoded).Contains("environment.depth.belowTransducer");
     }
 
@@ -133,7 +132,6 @@ public class TrackApiTests
         await Assert.That(decoded).DoesNotContain("courseOverGroundTrue");
         await Assert.That(decoded).DoesNotContain("headingTrue");
         await Assert.That(decoded).DoesNotContain("wind.speedTrue");
-        await Assert.That(decoded).DoesNotContain("wind.angleTrueWater");
         await Assert.That(decoded).DoesNotContain("depth.belowTransducer");
     }
 
@@ -170,7 +168,6 @@ public class TrackApiTests
         await Assert.That(p.CourseOverGround).IsNull();
         await Assert.That(p.Heading).IsNull();
         await Assert.That(p.WindSpeedTrue).IsNull();
-        await Assert.That(p.WindAngleTrue).IsNull();
         await Assert.That(p.Depth).IsNull();
     }
 
@@ -179,7 +176,7 @@ public class TrackApiTests
     {
         // Every path the rich query asks for present in `values`,
         // every cell populated. The TrackPoint should carry SOG, COG,
-        // heading, TWS, TWA, depth - all from the per-row column
+        // heading, TWS, depth - all from the per-row column
         // indices the server reported via the `values` array.
         string body = """
         {
@@ -190,12 +187,11 @@ public class TrackApiTests
                 {"path":"navigation.courseOverGroundTrue","method":"average"},
                 {"path":"navigation.headingTrue","method":"average"},
                 {"path":"environment.wind.speedTrue","method":"average"},
-                {"path":"environment.wind.angleTrueWater","method":"average"},
                 {"path":"environment.depth.belowTransducer","method":"average"}
             ],
             "data": [
-                ["2026-04-23T14:00:00Z", [-76.82, 24.60], 2.5, 1.5708, 1.5707, 5.0, 0.7, 12.4],
-                ["2026-04-23T14:00:30Z", [-76.83, 24.61], 3.1, 1.5710, 1.5709, 6.0, 0.8, 11.9]
+                ["2026-04-23T14:00:00Z", [-76.82, 24.60], 2.5, 1.5708, 1.5707, 5.0, 12.4],
+                ["2026-04-23T14:00:30Z", [-76.83, 24.61], 3.1, 1.5710, 1.5709, 6.0, 11.9]
             ]
         }
         """;
@@ -211,7 +207,6 @@ public class TrackApiTests
         await Assert.That(p.CourseOverGround).IsEqualTo(1.5708);
         await Assert.That(p.Heading).IsEqualTo(1.5707);
         await Assert.That(p.WindSpeedTrue).IsEqualTo(5.0);
-        await Assert.That(p.WindAngleTrue).IsEqualTo(0.7);
         await Assert.That(p.Depth).IsEqualTo(12.4);
         await Assert.That(p.Timestamp.ToString("o")).Contains("2026-04-23T14:00:00");
     }
@@ -527,9 +522,7 @@ public class TrackApiTests
     public async Task RichFetch_ParsesWindDirectionTrue_WhenColumnPresent()
     {
         // Compass-from TWD seeds the wind-page's shift-rate detector.
-        // The path is environment.wind.directionTrue, distinct from
-        // angleTrueWater (bow-relative) which already maps to
-        // WindAngleTrue.
+        // The path is environment.wind.directionTrue.
         string body = """
         {
             "values": [
@@ -545,8 +538,6 @@ public class TrackApiTests
         await Assert.That(pts).IsNotNull();
         await Assert.That(pts!.Length).IsEqualTo(1);
         await Assert.That(pts[0].WindDirectionTrue).IsEqualTo(4.71);
-        // angleTrue (bow-relative) is a separate column; absent here.
-        await Assert.That(pts[0].WindAngleTrue).IsNull();
     }
 
     [Test]

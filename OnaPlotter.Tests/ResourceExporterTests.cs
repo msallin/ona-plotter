@@ -432,8 +432,8 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5,  null, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6,  null, null, null, null, null, null, null),
+            new TrackPoint(t0,                47.4, 8.5,  null, null, null, null, null, null),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6,  null, null, null, null, null, null),
         };
 
         var gpx = ResourceExporter.TripGpx("Test trip", pts);
@@ -459,8 +459,8 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5, 5.0, 1.5708, null, null, null, null, null, 12.4),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 5.1, 1.5710, null, null, null, null, null, 12.0),
+            new TrackPoint(t0,                47.4, 8.5, 5.0, 1.5708, null, null, null, null, 12.4),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 5.1, 1.5710, null, null, null, null, 12.0),
         };
 
         var gpx = ResourceExporter.TripGpx("T", pts);
@@ -477,8 +477,8 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5, 5.0, null, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 7.25, null, null, null, null, null, null, null),
+            new TrackPoint(t0,                47.4, 8.5, 5.0, null, null, null, null, null, null),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 7.25, null, null, null, null, null, null),
         };
 
         var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Speed: true));
@@ -503,9 +503,9 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5, null, 0.0, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, Math.PI, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(2),  47.6, 8.7, null, -Math.PI / 2, null, null, null, null, null, null),
+            new TrackPoint(t0,                47.4, 8.5, null, 0.0, null, null, null, null, null),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, Math.PI, null, null, null, null, null),
+            new TrackPoint(t0.AddMinutes(2),  47.6, 8.7, null, -Math.PI / 2, null, null, null, null, null),
         };
 
         var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Course: true));
@@ -525,8 +525,8 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5, null, null, null, null, null, null, null, 12.4),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, null, null, null, null, null, null, 11.95),
+            new TrackPoint(t0,                47.4, 8.5, null, null, null, null, null, null, 12.4),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, null, null, null, null, null, 11.95),
         };
 
         var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Depth: true));
@@ -544,11 +544,11 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5, 5.0, 0.0,     null, null, null, null, null, 12.0),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 7.0, Math.PI, null, null, null, null, null, 8.0),
+            new TrackPoint(t0,                47.4, 8.5, 5.0, 0.0,     null, null, null, null, 12.0),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, 7.0, Math.PI, null, null, null, null, 8.0),
         };
 
-        var gpx = ResourceExporter.TripGpx("T", pts, GpxTrackPointOptions.All);
+        var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Speed: true, Course: true, Depth: true));
 
         await Assert.That(gpx).IsNotNull();
         // Per the gpxtpx convention all three fields nest inside a
@@ -570,11 +570,11 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5, 5.0,  null, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, null, null, null, null, null, null, 8.0),
+            new TrackPoint(t0,                47.4, 8.5, 5.0,  null, null, null, null, null, null),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, null, null, null, null, null, 8.0),
         };
 
-        var gpx = ResourceExporter.TripGpx("T", pts, GpxTrackPointOptions.All);
+        var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Speed: true, Course: true, Depth: true));
 
         await Assert.That(gpx).IsNotNull();
         await Assert.That(gpx).Contains(":speed>5.00</");
@@ -593,11 +593,11 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5, null, null, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, null, null, null, null, null, null, null),
+            new TrackPoint(t0,                47.4, 8.5, null, null, null, null, null, null, null),
+            new TrackPoint(t0.AddMinutes(1),  47.5, 8.6, null, null, null, null, null, null, null),
         };
 
-        var gpx = ResourceExporter.TripGpx("T", pts, GpxTrackPointOptions.All);
+        var gpx = ResourceExporter.TripGpx("T", pts, new GpxTrackPointOptions(Speed: true, Course: true, Depth: true));
 
         await Assert.That(gpx).IsNotNull();
         // The gpxtpx namespace IS declared (caller asked for it) but
@@ -608,20 +608,6 @@ public class ResourceExporterTests
     }
 
     [Test]
-    public async Task GpxTrackPointOptions_None_AndAll_HaveExpectedFlags()
-    {
-        await Assert.That(GpxTrackPointOptions.None.Any).IsFalse();
-        await Assert.That(GpxTrackPointOptions.None.Speed).IsFalse();
-        await Assert.That(GpxTrackPointOptions.None.Course).IsFalse();
-        await Assert.That(GpxTrackPointOptions.None.Depth).IsFalse();
-
-        await Assert.That(GpxTrackPointOptions.All.Any).IsTrue();
-        await Assert.That(GpxTrackPointOptions.All.Speed).IsTrue();
-        await Assert.That(GpxTrackPointOptions.All.Course).IsTrue();
-        await Assert.That(GpxTrackPointOptions.All.Depth).IsTrue();
-    }
-
-    [Test]
     public async Task TripGpx_NullWhenFewerThanTwoPoints()
     {
         // Single fix isn't a track. Pin: caller-side UI shouldn't
@@ -629,7 +615,7 @@ public class ResourceExporterTests
         // so a stale list-cache state can't ship a one-point GPX.
         var t0 = DateTime.UtcNow;
         var single = new[] {
-            new TrackPoint(t0, 47.0, 8.0, null, null, null, null, null, null, null)
+            new TrackPoint(t0, 47.0, 8.0, null, null, null, null, null, null)
         };
         await Assert.That(ResourceExporter.TripGpx("Solo", single)).IsNull();
         await Assert.That(ResourceExporter.TripGpx("Solo", [])).IsNull();
@@ -641,8 +627,8 @@ public class ResourceExporterTests
         var t0 = new DateTime(2026, 4, 30, 12, 0, 0, DateTimeKind.Utc);
         var pts = new[]
         {
-            new TrackPoint(t0,                47.4, 8.5,  3.0, null, null, null, null, null, null),
-            new TrackPoint(t0.AddMinutes(10), 47.5, 8.6,  3.5, null, null, null, null, null, null),
+            new TrackPoint(t0,                47.4, 8.5,  3.0, null, null, null, null, null),
+            new TrackPoint(t0.AddMinutes(10), 47.5, 8.6,  3.5, null, null, null, null, null),
         };
         var seg = new TrackSegment(
             StartUtc: t0,
@@ -684,7 +670,7 @@ public class ResourceExporterTests
             WindSpeedAvgMs: null, PointCount: 1, IsStationary: true);
         await Assert.That(ResourceExporter.TripGeoJson("X", seg, [])).IsNull();
         await Assert.That(ResourceExporter.TripGeoJson("X", seg, [
-            new TrackPoint(t0, 0, 0, null, null, null, null, null, null, null)
+            new TrackPoint(t0, 0, 0, null, null, null, null, null, null)
         ])).IsNull();
     }
 

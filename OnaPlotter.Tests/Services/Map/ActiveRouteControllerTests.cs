@@ -1329,7 +1329,7 @@ public class ActiveRouteControllerTests
     private static readonly double[][] R1 = [[54.5, 11.2], [54.6, 11.3], [54.7, 11.4]];
 
     private static RouteLegForecast Leg(int index, string label, double[][]? coords = null) =>
-        new(index, (coords ?? R1)[index][0], (coords ?? R1)[index][1], null, null, false, false, label, "short " + label);
+        new(index, (coords ?? R1)[index][0], (coords ?? R1)[index][1], null, null, false, label, "short " + label);
 
     private static string?[] Fulls(RouteWaypointLabel?[] labels) => labels.Select(l => l?.Full).ToArray();
 

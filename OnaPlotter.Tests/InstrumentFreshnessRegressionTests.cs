@@ -368,7 +368,7 @@ public class InstrumentFreshnessRegressionTests
     public async Task Trail_BreaksAtAnOutage_InTheReseed()
     {
         var t0 = TestClock.FixedUtcNow;
-        TrackPoint P(int s, double lat) => new(t0.AddSeconds(s), lat, 11.0, 3.0, null, null, null, null, null, null, null, null);
+        TrackPoint P(int s, double lat) => new(t0.AddSeconds(s), lat, 11.0, 3.0, null, null, null, null, null, null, null);
         var points = new[] { P(0, 54.0), P(5, 54.001), P(300, 54.05), P(305, 54.051) };
         var runs = TrackPolylineGrouping.BucketRunsSplitAtGaps(points, TimeSpan.FromSeconds(15));
         await Assert.That(runs.Length).IsEqualTo(2);
@@ -656,7 +656,7 @@ public class InstrumentFreshnessRegressionTests
     public async Task TrailSeed_OnlyFromATailYoungerThanTheStaleThreshold()
     {
         var now = TestClock.FixedUtcNow;
-        TrackPoint P(TimeSpan age) => new(now - age, 54.0, 11.0, 3.0, null, null, null, null, null, null, null, null);
+        TrackPoint P(TimeSpan age) => new(now - age, 54.0, 11.0, 3.0, null, null, null, null, null, null, null);
 
         var builder = new MapFrameBuilder();
         await Assert.That(builder.SeedPrevFromTrackTail(P(TimeSpan.FromSeconds(3)), now)).IsTrue();
