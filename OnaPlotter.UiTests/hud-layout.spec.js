@@ -115,19 +115,13 @@ function selfDelta(values) {
 // stale after 10 s or more of silence. Returns `send(delta)`, which pushes a
 // further delta down the same socket; its values are streamed from then on.
 async function stubSignalk(page, delta) {
-    // Pre-set the first-run dismissal flags so the Welcome card +
-    // touch coachmark don't show up in any screenshot. Keys match
-    // OnaPlotter.Services.LocalStorageKeyValueStore prefix
-    // ("ona.") + the keys defined in Map.FirstRun.razor.cs.
-    // Also set the depth alarm threshold to 3.0 m so the mocked
-    // 2.0 m depth crosses below it and the depth card renders its
-    // alarm variant. Sidebar collapsed by default so the map
+    // The depth alarm threshold is 3.0 m so the mocked 2.0 m depth
+    // crosses below it and the depth card renders its alarm
+    // variant. Sidebar collapsed by default so the map
     // gets the full viewport width. The server track overlay stays off:
     // without a history provider it toasts "No history points", and on
     // a phone that toast lands on the chart the tests tap.
     await page.addInitScript(() => {
-        localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
-        localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
         localStorage.setItem('ona.depthAlarmThreshold.v1', '3.0');
         localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
         localStorage.setItem('ona.serverTrackVisible.v1', 'false');

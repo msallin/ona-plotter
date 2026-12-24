@@ -83,9 +83,6 @@ const themeOf = c => c.theme ?? 'dark';
  * rules) and opens the map with the mocked route, weather and chart. */
 async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlarmRules = null, orientation = null } = {}) {
     await page.addInitScript(({ theme, big, disabled, orientation }) => {
-        localStorage.setItem('ona.hints.welcome.v1.dismissed', '1');
-        localStorage.setItem('ona.hints.mapLongPress.v1.dismissed', '1');
-        localStorage.setItem('ona.hints.mapLongPress.dismissed', '1');
         localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
         localStorage.setItem('ona.serverTrackVisible.v1', 'false');
         // Charts already seeded: first-run seeding would rewrite the
