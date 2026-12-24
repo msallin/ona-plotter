@@ -225,7 +225,6 @@ public class EditLayerTests
         rig.Tap(503, 302, PointerKind.Touch);
 
         await Assert.That(EditTestRoutes.Flat(rig.Route.ToEditState().Coords)).IsEquivalentTo(EditTestRoutes.Flat(before.Coords), CollectionOrdering.Matching);
-        await Assert.That(rig.Route.CanUndo).IsFalse();
     }
 
     [Test]
@@ -281,7 +280,6 @@ public class EditLayerTests
         async Task IsUntouched()
         {
             await Assert.That(rig.Route.IsDragging).IsFalse();
-            await Assert.That(rig.Route.CanUndo).IsFalse();
             await Assert.That(EditTestRoutes.Flat(rig.Route.ToEditState().Coords)).IsEquivalentTo(EditTestRoutes.Flat(path), CollectionOrdering.Matching);
         }
     }
@@ -670,6 +668,7 @@ public class EditLayerTests
         var rig = new Rig();
         rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300))));
         rig.Do(e => e.SetMeasureModeAsync(true));
+        var route = rig.Route.ToEditState();
 
         rig.Tap(200, 300);     // on the route's handle
         rig.Tap(200, 500);
@@ -677,8 +676,7 @@ public class EditLayerTests
         rig.Drag((500, 300), (600, 400));
 
         await Assert.That(rig.Measure.Count).IsEqualTo(3);
-        await Assert.That(rig.Route.Count).IsEqualTo(2);
-        await Assert.That(rig.Route.CanUndo).IsFalse();
+        await Assert.That(EditTestRoutes.Flat(rig.Route.ToEditState().Coords)).IsEquivalentTo(EditTestRoutes.Flat(route.Coords), CollectionOrdering.Matching);
         var p = rig.Measure.Points[1];
         rig.Drag((rig.On(p.Lat, p.Lon).X, rig.On(p.Lat, p.Lon).Y), (300, 450));
         p = rig.Measure.Points[1];

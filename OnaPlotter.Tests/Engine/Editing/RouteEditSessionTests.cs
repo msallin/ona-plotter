@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Engine.Editing;
 
 /// <summary>
 /// <see cref="RouteEditSession"/>: loading, adding, inserting and removing
-/// points, their origins, the drag, undo and leg-cache rules, and
+/// points, their origins, the drag and leg-cache rules, and
 /// the leg labels (<c>LegMeters</c> and <c>ShowsLegLabels</c>).
 /// </summary>
 public class RouteEditSessionTests
@@ -121,7 +121,6 @@ public class RouteEditSessionTests
         s.Load(Along(2));
         await Assert.That(Origins(s)).IsEquivalentTo([0, 1], CollectionOrdering.Matching);
         await Assert.That(s.IsDragging).IsFalse();
-        await Assert.That(s.CanUndo).IsFalse();
     }
 
     // ---- Leg distances on edits ("leg labels on edits") ----------------
@@ -306,7 +305,6 @@ public class RouteEditSessionTests
         var s = Loaded(3);
         s.Start();
         await Assert.That(s.Count).IsEqualTo(0);
-        await Assert.That(s.CanUndo).IsFalse();
     }
 
     [Test]
@@ -319,8 +317,6 @@ public class RouteEditSessionTests
         await Assert.That(s.Remove(0)).IsFalse();
         await Assert.That(s.Reverse()).IsFalse();
         await Assert.That(s.BeginDrag(0)).IsFalse();
-        await Assert.That(s.Undo()).IsFalse();
-        await Assert.That(s.CanUndo).IsFalse();
         await Assert.That(s.Count).IsEqualTo(0);
         await Assert.That(s.Version).IsEqualTo(version);
     }
@@ -330,7 +326,6 @@ public class RouteEditSessionTests
     {
         var s = Loaded(1);
         await Assert.That(s.Reverse()).IsFalse();
-        await Assert.That(s.CanUndo).IsFalse();
     }
 
     [Test]
@@ -475,18 +470,6 @@ public class RouteEditSessionTests
     }
 
     [Test]
-    public async Task Drag_EndedWhereItStartedIsNoUndoStep()
-    {
-        var s = Loaded(3);
-        RouteVertex start = s.Vertices[1];
-        s.BeginDrag(1);
-        s.DragTo(60.1, 23.5);
-        s.DragTo(start.Lat, start.Lon);
-        s.EndDrag();
-        await Assert.That(s.CanUndo).IsFalse();
-    }
-
-    [Test]
     public async Task CancelDrag_PutsTheVertexBack()
     {
         var s = Loaded(3);
@@ -496,7 +479,6 @@ public class RouteEditSessionTests
         await Assert.That(s.CancelDrag()).IsTrue();
         await Assert.That(Coords(s)).IsEquivalentTo(Flat(Along(3)), CollectionOrdering.Matching);
         await Assert.That(s.LegMeters.ToArray()).IsEquivalentTo(legs, CollectionOrdering.Matching);
-        await Assert.That(s.CanUndo).IsFalse();
     }
 
     [Test]
@@ -508,9 +490,6 @@ public class RouteEditSessionTests
         s.BeginDrag(2);
         await Assert.That(s.DragIndex).IsEqualTo(2);
         await Assert.That(s.Vertices[0].Lat).IsEqualTo(60.1);
-        s.EndDrag();
-        await Assert.That(s.Undo()).IsTrue();
-        await Assert.That(Coords(s)).IsEquivalentTo(Flat(Along(3)), CollectionOrdering.Matching);
     }
 
     [Test]
@@ -526,131 +505,6 @@ public class RouteEditSessionTests
         await Assert.That(s.IsDragging).IsFalse();
         await Assert.That(s.Vertices[1]).IsEqualTo(new RouteVertex(60.1, 23.4025, 2));
         await Assert.That(s.DragTo(60.2, 23.5)).IsFalse();
-
-        s.Undo();
-        await Assert.That(Origins(s)).IsEquivalentTo([0, 1, 2, 3], CollectionOrdering.Matching);
-        await Assert.That(s.Vertices[2].Lat).IsEqualTo(60.1);
-        s.Undo();
-        await Assert.That(Coords(s)).IsEquivalentTo(Flat(Along(4)), CollectionOrdering.Matching);
-    }
-
-    // ---- Undo ------------------------------------------------------------
-
-    [Test]
-    public async Task Undo_TakesBackEachKindOfStepInReverseOrder()
-    {
-        var s = Loaded(4);
-        RouteEditState loaded = s.ToEditState();
-        s.Add(60.1, 23.5);
-        RouteEditState added = s.ToEditState();
-        s.InsertOnSegment(60.0001, 23.401);
-        RouteEditState inserted = s.ToEditState();
-        s.Remove(2);
-        RouteEditState removed = s.ToEditState();
-        s.BeginDrag(0);
-        s.DragTo(59.99, 23.39);
-        s.EndDrag();
-        RouteEditState moved = s.ToEditState();
-        s.Reverse();
-
-        await Assert.That(s.Undo()).IsTrue();
-        await AssertState(s, moved);
-        await Assert.That(s.Undo()).IsTrue();
-        await AssertState(s, removed);
-        await Assert.That(s.Undo()).IsTrue();
-        await AssertState(s, inserted);
-        await Assert.That(s.Undo()).IsTrue();
-        await AssertState(s, added);
-        await Assert.That(s.Undo()).IsTrue();
-        await AssertState(s, loaded);
-        await Assert.That(s.CanUndo).IsFalse();
-        await Assert.That(s.Undo()).IsFalse();
-        await AssertState(s, loaded);
-    }
-
-    [Test]
-    public async Task Undo_DuringADragCancelsIt()
-    {
-        var s = Loaded(3);
-        s.Add(60.1, 23.5);
-        s.BeginDrag(3);
-        s.DragTo(60.2, 23.6);
-        await Assert.That(s.CanUndo).IsTrue();
-        await Assert.That(s.Undo()).IsTrue();
-        await Assert.That(s.IsDragging).IsFalse();
-        await Assert.That(s.Vertices[3]).IsEqualTo(new RouteVertex(60.1, 23.5, RouteVertex.Added));
-        // The add is still there to take back.
-        await Assert.That(s.Undo()).IsTrue();
-        await Assert.That(s.Count).IsEqualTo(3);
-    }
-
-    [Test]
-    public async Task Undo_RestoresTheLegsExactly()
-    {
-        var s = Loaded(6);
-        double[] legs = s.LegMeters.ToArray();
-        s.Remove(3);
-        s.InsertOnSegment(60.0002, 23.4033);
-        s.Reverse();
-        s.Undo();
-        s.Undo();
-        s.Undo();
-        await Assert.That(s.LegMeters.ToArray()).IsEquivalentTo(legs, CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Undo_KeepsTheLatestStepsUpToTheDepth()
-    {
-        var s = new RouteEditSession();
-        s.Start();
-        for (int i = 0; i < RouteEditSession.UndoDepth + 10; i++) s.Add(60.0, 23.4 + i * 0.001);
-        int undone = 0;
-        while (s.Undo()) undone++;
-        await Assert.That(undone).IsEqualTo(RouteEditSession.UndoDepth);
-        await Assert.That(s.Count).IsEqualTo(10);
-    }
-
-    [Test]
-    public async Task Undo_PastTheDepthTakesBackTheLatestMixedStepsExactly()
-    {
-        // More steps of every kind than the history holds: each undo must
-        // land on exactly the state before its step, the ring's oldest
-        // entries are gone, and nothing reads a wrong slot.
-        var s = Loaded(6);
-        var before = new List<RouteEditState>();
-        int steps = RouteEditSession.UndoDepth + 37;
-        for (int i = 0; i < steps; i++)
-        {
-            before.Add(s.ToEditState());
-            double lat = 60.0 + (i % 7) * 1e-4, lon = 23.4 + (i % 11) * 3e-4;
-            bool done = (i % 5) switch
-            {
-                0 => s.Add(lat, lon),
-                1 => s.InsertOnSegment(lat, lon),
-                2 => s.Count > 4 ? s.Remove(i % s.Count) : s.Add(lat, lon),
-                3 => s.Reverse(),
-                _ => s.BeginDrag(i % s.Count) && s.DragTo(lat + 1e-3, lon) && s.EndDrag(),
-            };
-            await Assert.That(done).IsTrue().Because($"step {i}");
-        }
-        for (int i = steps - 1; i >= steps - RouteEditSession.UndoDepth; i--)
-        {
-            await Assert.That(s.Undo()).IsTrue();
-            await AssertState(s, before[i]);
-        }
-        await Assert.That(s.Undo()).IsFalse();
-        await AssertState(s, before[steps - RouteEditSession.UndoDepth]);
-    }
-
-    [Test]
-    public async Task Undo_HistoryEndsWithTheEdit()
-    {
-        var s = Loaded(3);
-        s.Add(60.1, 23.5);
-        s.Stop();
-        s.Start();
-        await Assert.That(s.CanUndo).IsFalse();
-        await Assert.That(s.Undo()).IsFalse();
     }
 
     // ---- Snapshot -------------------------------------------
@@ -681,7 +535,6 @@ public class RouteEditSessionTests
         Step("Stop while inactive", () => { s.Stop(); return false; });
         Step("Start", () => { s.Start(); return true; });
         Step("Add to an empty route", () => s.Add(60.0, 23.4));
-        Step("Undo of the first vertex", () => s.Undo());
         Step("Load", () => { s.Load(Along(3)); return true; });
         Step("Add", () => s.Add(60.1, 23.5));
         Step("InsertOnSegment", () => s.InsertOnSegment(60.0001, 23.401));
@@ -693,17 +546,8 @@ public class RouteEditSessionTests
         Step("BeginDrag", () => s.BeginDrag(0));
         Step("DragTo", () => s.DragTo(60.3, 23.3));
         Step("CancelDrag", () => s.CancelDrag());
-        Step("Undo", () => s.Undo());
         Step("Stop", () => { s.Stop(); return true; });
-        Step("Undo while inactive", () => s.Undo());
         foreach (var (step, changed, bumped) in changes)
             await Assert.That(bumped).IsEqualTo(changed).Because(step);
-    }
-
-    private static async Task AssertState(RouteEditSession s, RouteEditState expected)
-    {
-        RouteEditState actual = s.ToEditState();
-        await Assert.That(Flat(actual.Coords)).IsEquivalentTo(Flat(expected.Coords), CollectionOrdering.Matching);
-        await Assert.That(actual.Origins).IsEquivalentTo(expected.Origins, CollectionOrdering.Matching);
     }
 }

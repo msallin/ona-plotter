@@ -54,7 +54,7 @@ any browser.
 - **MOB** - one-tap drop with a pulsing red bullseye; non-snoozeable.
   Same treatment for SART / EPIRB.
 - **Route + waypoint editing.** Tap-to-add, drag-to-move with dashed
-  ghost + live Δ-distance, numbered waypoint list, undo. Reverse,
+  ghost + live Δ-distance, numbered waypoint list. Reverse,
   save-as-copy, GPX import/export (decimal-comma coordinates accepted;
   route point names, e.g. PredictWind forecasts, kept as waypoint
   descriptions shown in the waypoint tooltips and the edit list; GPX and
