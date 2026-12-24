@@ -82,7 +82,7 @@ public class AlarmPublisherTests
         public IReadOnlyList<DismissedAlarm> DismissedHistory => [];
         public int SnoozeDurationMinutes => 10;
         public IReadOnlyList<AlarmRuleId> RegisteredRuleIds => [];
-        public IReadOnlyList<AlarmRearmInfo> RearmStatuses(DateTime now) => [];
+        public bool IsWaitingToRearm(AlarmRuleId id) => false;
         public event Action<AlarmInfo?>? OnAlarmChanged;
         public event Action? OnAlarmsChanged;
 
@@ -100,9 +100,7 @@ public class AlarmPublisherTests
             OnAlarmChanged?.Invoke(ActiveAlarm);
         }
 
-        public void Evaluate(NavigationData data, IReadOnlyCollection<AisVessel> vessels) { }
         public void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels) { }
-        public Task DismissAsync() { Set([]); return Task.CompletedTask; }
         public Task DismissAsync(AlarmInfo a)
         {
             Clear(a);
@@ -113,7 +111,6 @@ public class AlarmPublisherTests
             _active.RemoveAll(x => x.Title == a.Title && x.TargetKey == a.TargetKey);
             OnAlarmsChanged?.Invoke();
         }
-        public Task SnoozeActiveAsync() => Task.CompletedTask;
         public Task SnoozeAsync(AlarmInfo a) => Task.CompletedTask;
         public List<AlarmInfo> Muted { get; } = [];
         public Task MuteAsync(AlarmInfo a)
@@ -133,7 +130,6 @@ public class AlarmPublisherTests
         private readonly string? _publishPath;
         public PassThroughRule(string? publishPath = null) { _publishPath = publishPath; }
         public AlarmRuleId Id => AlarmRuleId.ServerNotification;
-        public string Title => "_STUB_";
         public int Priority => 999;
         public bool AutoClear => true;
         public AlarmInfo? Check(AlarmEvaluationContext ctx) => null;

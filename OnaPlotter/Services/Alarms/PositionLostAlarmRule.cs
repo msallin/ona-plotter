@@ -26,7 +26,7 @@ public sealed class PositionLostAlarmRule : IAlarmRule
     }
 
     public AlarmRuleId Id => AlarmRuleId.PositionLost;
-    public string Title => "POSITION LOST";
+    private const string Title = "POSITION LOST";
     public int Priority => 120;
     public bool AutoClear => true;
 

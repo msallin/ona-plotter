@@ -51,7 +51,6 @@ public class CollisionAlertsAlarmRuleTests
     {
         var rule = new Rig().Rule;
         await Assert.That(rule.Id).IsEqualTo(AlarmRuleId.CollisionAlerts);
-        await Assert.That(rule.Title).IsEqualTo("CPA");
         await Assert.That(rule.Priority).IsEqualTo(200);
         await Assert.That(rule.AutoClear).IsTrue();
         await Assert.That(((IAlarmRule)rule).GetPublishPath(new AlarmInfo(AlarmRuleId.CollisionAlerts, "CPA", "m",

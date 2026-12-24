@@ -14,7 +14,7 @@ namespace OnaPlotter.Services.Alarms;
 public sealed class CpaAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.Cpa;
-    public string Title => "CPA";
+    private const string Title = "CPA";
 
     public int Priority => 200;    // between grounding and wind shift
     public bool AutoClear => true;

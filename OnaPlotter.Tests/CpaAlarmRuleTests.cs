@@ -425,7 +425,7 @@ public class CpaAlarmRuleTests
         await Assert.That(mgr.ActiveAlarm!.TargetKey).IsEqualTo(near.Context);
         await Assert.That(mgr.AllActiveAlarms.Count).IsEqualTo(2);
 
-        await mgr.DismissAsync(mgr.ActiveAlarm);
+        await mgr.DismissAsync(mgr.ActiveAlarm!);
         clock = clock.AddSeconds(2);
         mgr.Evaluate(OwnShipUnderway(), [far, near]);
 
@@ -488,12 +488,11 @@ public class CpaAlarmRuleTests
     [Test]
     public async Task RuleMetadata_IsStable()
     {
-        // Title + Priority + AutoClear are read by AlarmManager for
+        // Priority + AutoClear are read by AlarmManager for
         // ordering and stack semantics. If any of these change
         // accidentally, rules above/below this priority level re-
         // order, which is a subtle visual regression.
         var rule = TestCpaRule.Create();
-        await Assert.That(rule.Title).IsEqualTo("CPA");
         await Assert.That(rule.Priority).IsEqualTo(200);
         await Assert.That(rule.AutoClear).IsTrue();
     }

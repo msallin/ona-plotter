@@ -51,7 +51,6 @@ public class WeatherWarningAlarmRuleTests
     {
         var rule = Create().Rule;
         await Assert.That(rule.Id).IsEqualTo(AlarmRuleId.Weather);
-        await Assert.That(rule.Title).IsEqualTo("WEATHER");
         await Assert.That(rule.Priority).IsEqualTo(400);
         await Assert.That(rule.AutoClear).IsTrue();
         await Assert.That(((IAlarmRule)rule).GetPublishPath(new AlarmInfo(AlarmRuleId.Weather, "WEATHER", "m", AlarmSeverity.Warn))).IsNull();

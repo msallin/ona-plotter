@@ -224,7 +224,6 @@ public class HazardousRegionAlarmRuleTests
         // Pinning the priority + autoclear so a refactor that flips
         // them is intentional, not silent.
         var rule = new HazardousRegionAlarmRule(new StubRegionStore());
-        await Assert.That(rule.Title).IsEqualTo("HAZARD");
         await Assert.That(rule.Priority).IsEqualTo(150);
         await Assert.That(rule.AutoClear).IsTrue();
     }

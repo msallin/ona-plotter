@@ -39,7 +39,7 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
         nowUtc >= arrival.AtUtc && nowUtc - arrival.AtUtc < PassedHold;
 
     public AlarmRuleId Id => AlarmRuleId.Approach;
-    public string Title => "APPROACH";
+    private const string Title = "APPROACH";
     public int Priority => 250;  // below SHALLOW (100) and CPA (200)
     public bool AutoClear => false;
 

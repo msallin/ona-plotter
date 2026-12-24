@@ -21,7 +21,6 @@ namespace OnaPlotter.Services.Alarms;
 public sealed class AisSartAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.Sart;
-    public string Title => "SART";
     public int Priority => 50;
     public bool AutoClear => true;
 

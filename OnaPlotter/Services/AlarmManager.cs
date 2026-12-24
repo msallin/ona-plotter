@@ -8,7 +8,7 @@ namespace OnaPlotter.Services;
 /// against the live <see cref="NavigationData"/> + AIS vessel set on a
 /// throttled cadence, ranks the resulting <see cref="AlarmInfo"/> set by
 /// severity / time-to-event / rule priority, and surfaces the top entry as
-/// <see cref="ActiveAlarm"/>. Owns the persistent snooze + dismiss-cooldown
+/// the first of <see cref="ActiveAlarms"/>. Owns the persistent snooze + dismiss-cooldown
 /// state so a quick re-trigger after a helm dismiss doesn't immediately
 /// re-fire and a re-mounted page picks up the snooze ledger unchanged.
 /// <para>
@@ -137,7 +137,6 @@ public sealed class AlarmManager : IAlarmManager
     // active; an escalation drops it so the worse condition sounds again.
     private readonly Dictionary<AlarmKey, AlarmSeverity> _muted = [];
 
-    public AlarmInfo? ActiveAlarm => ActiveAlarms.Count > 0 ? ActiveAlarms[0] : null;
 
     // Ordering:
     //   1. Severity descending (Danger before Warn)
@@ -264,32 +263,14 @@ public sealed class AlarmManager : IAlarmManager
         }
     }
 
-    /// <summary>
-    /// Rules that are currently in a post-dismiss rearm window.
-    /// Surfaces as small chips in the UI so the helm can see why a
-    /// just-dismissed alarm isn't firing again right now. Currently
-    /// only SHALLOW reports here; extensibility via IAlarmRule.
-    /// GetRearmStatus so future rules (e.g. wind-shift cooldown) can
-    /// contribute without changing this signature.
-    /// </summary>
-    public IReadOnlyList<AlarmRearmInfo> RearmStatuses(DateTime now)
+    /// <inheritdoc/>
+    public bool IsWaitingToRearm(AlarmRuleId id)
     {
-        // HUD reads this every render. Today only SHALLOW returns
-        // a non-null status, so the typical result is 0 entries -
-        // the LINQ chain would still allocate two enumerators + a
-        // List for the empty case. Lazy-allocate the result list
-        // on the first hit; null + a small List<>(2) is much
-        // cheaper than three enumerators per render.
-        List<AlarmRearmInfo>? results = null;
-        foreach (var r in _rules)
+        foreach (var rule in _rules)
         {
-            var status = r.GetRearmStatus(now);
-            if (status is { } s)
-            {
-                (results ??= new List<AlarmRearmInfo>(2)).Add(s);
-            }
+            if (rule.Id == id && rule.IsWaitingToRearm) return true;
         }
-        return results ?? (IReadOnlyList<AlarmRearmInfo>)[];
+        return false;
     }
 
     public IReadOnlyList<DismissedAlarm> DismissedHistory => _history.AsReadOnly();
@@ -383,9 +364,6 @@ public sealed class AlarmManager : IAlarmManager
         }
         catch (Microsoft.JSInterop.JSDisconnectedException) { /* page tear-down */ }
     }
-
-    public void Evaluate(NavigationData data, IReadOnlyCollection<AisVessel> vessels)
-        => Evaluate(data, () => vessels);
 
     public void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vesselsProvider)
     {
@@ -512,34 +490,6 @@ public sealed class AlarmManager : IAlarmManager
         if (changed) FireAlarmsChanged();
     }
 
-    public Task DismissAsync()
-    {
-        if (_active.Count == 0) return Task.CompletedTask;
-        var now = UtcNow();
-        var pendingAcks = new List<IAlarmAcknowledger>();
-        foreach (var (key, e) in _active)
-        {
-            LogHistory(e.Info, now, DismissReason.UserDismissed);
-            RecordDismissCooldown(key, e.Info.Severity, now);
-            // Notify the owning rule so rule-specific rearm policies (e.g.
-            // SHALLOW's 5 min non-shallow gate) can capture the dismissal.
-            e.Rule.OnDismissed(e.Info, now);
-            // Cross-plotter ack: the source-specific Acknowledger handle
-            // owns the dispatch (SignalK v2 -> POST /notifications/{id}/
-            // acknowledge today; future transports add their own impl).
-            // Collected here, fired below once local state is clear so
-            // the server's delta echo can't race re-rendering.
-            if (e.Info.Acknowledger is { CanAcknowledge: true } ack)
-                pendingAcks.Add(ack);
-        }
-        _active.Clear();
-        _muted.Clear();
-        InvalidateActiveCache();
-        FireAlarmsChanged();
-        FireAcknowledge(pendingAcks);
-        return Task.CompletedTask;
-    }
-
     /// <inheritdoc/>
     public void Clear(AlarmInfo alarm)
     {
@@ -563,28 +513,13 @@ public sealed class AlarmManager : IAlarmManager
         removed.Rule.OnDismissed(removed.Info, now);
         FireAlarmsChanged();
         // Cross-plotter ack via the per-alarm acknowledger handle, which
-        // keeps the manager transport-neutral.
+        // keeps the manager transport-neutral. Not awaited: the local
+        // dismiss already happened, and a network blip must not roll the UI
+        // back. The acknowledger owns its own logging and retries, and the
+        // next delta tick reconciles the state if the ack did not arrive.
         if (removed.Info.Acknowledger is { CanAcknowledge: true } ack)
-            FireAcknowledge(new[] { ack });
-        return Task.CompletedTask;
-    }
-
-    /// <summary>Fire-and-forget invoke of each acknowledger handle.
-    /// Failures are silent at this layer: the local dismiss already
-    /// happened, and a network blip on the ack shouldn't roll the UI
-    /// back. The acknowledger implementation owns its own logging /
-    /// retry policy (e.g. SignalKNotificationAcknowledger forwards to
-    /// the per-call-timeout NotificationsApi). The next delta tick
-    /// reconciles state if the ack didn't propagate.</summary>
-    private static void FireAcknowledge(IReadOnlyList<IAlarmAcknowledger> acks)
-    {
-        if (acks.Count == 0) return;
-        foreach (var ack in acks)
-        {
-            // Discard the task; transport-specific failure handling
-            // belongs to the acknowledger.
             _ = ack.AcknowledgeAsync();
-        }
+        return Task.CompletedTask;
     }
 
     public Task MuteAsync(AlarmInfo alarm)
@@ -628,13 +563,6 @@ public sealed class AlarmManager : IAlarmManager
             return info;
         }
         return info.Audible ? info with { Audible = false } : info;
-    }
-
-    public Task SnoozeActiveAsync()
-    {
-        var top = ActiveAlarm;
-        if (top is null) return Task.CompletedTask;
-        return SnoozeAsync(top);
     }
 
     public Task SnoozeAsync(AlarmInfo alarm)

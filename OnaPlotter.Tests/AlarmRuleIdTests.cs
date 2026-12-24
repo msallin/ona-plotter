@@ -110,11 +110,10 @@ public class AlarmRuleIdTests
     }
 
     [Test]
-    public async Task EveryProductionRule_TitleEqualsPersistedKey()
+    public async Task EveryProductionRule_HasItsOwnId()
     {
-        // Banner title and persisted key coincide today; a rename of
-        // the display title must not silently change identity, and a
-        // rule must not ship with an id belonging to another rule.
+        // A rule with another rule's id would share its switch in the
+        // settings and its dismiss cooldown.
         IAlarmRule[] rules =
         [
             new ShallowAlarmRule(),
@@ -131,10 +130,6 @@ public class AlarmRuleIdTests
             new CollisionAlertsAlarmRule(new ServerNotificationStore(), NoopNotificationsApi.Instance,
                 TestNotificationMonitor.Create()),
         ];
-        // The server plugin's CPA alarms read "CPA" like the local rule but
-        // keep their own key, so the master switch can leave them alone.
-        foreach (var r in rules.Where(r => !r.Id.IsServerSourced()))
-            await Assert.That(r.Id.PersistedKey()).IsEqualTo(r.Title).Because(r.GetType().Name);
         await Assert.That(rules.Select(r => r.Id).Distinct().Count()).IsEqualTo(rules.Length);
     }
 
