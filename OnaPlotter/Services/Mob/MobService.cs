@@ -267,8 +267,7 @@ public sealed class MobService : IMobService, IDisposable
             Silenced: false,
             Acknowledged: false,
             CanSilence: false,    // emergency state -> server pins this false
-            CanAcknowledge: true,
-            CanClear: true);
+            CanAcknowledge: true);
 
         // The synthetic goes in before any request, so the alarm and the
         // marker are up without a network. The pending raise is in place
@@ -995,7 +994,7 @@ public sealed class MobService : IMobService, IDisposable
             {
                 _store.Apply(MobPath.Of(p.LocalId), "emergency", p.Message,
                     p.LocalId,
-                    new NotificationStatus(false, false, false, true, true),
+                    new NotificationStatus(false, false, false, true),
                     p.Latitude, p.Longitude);
             }
 
@@ -1039,7 +1038,7 @@ public sealed class MobService : IMobService, IDisposable
             // The stream was faster.
             if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) continue;
             _store.Apply(path, mob.State ?? "emergency", mob.Message, raiser.Id,
-                new NotificationStatus(false, false, false, true, true),
+                new NotificationStatus(false, false, false, true),
                 mob.Latitude, mob.Longitude, mob.CreatedAt, source: raiser.Source);
         }
 
@@ -1099,8 +1098,8 @@ public sealed class MobService : IMobService, IDisposable
             (armed ??= new(StringComparer.Ordinal)).Add(key);
             var status = dto.Status is { } s
                 ? new NotificationStatus(s.Silenced, s.Acknowledged,
-                    s.CanSilence, s.CanAcknowledge, s.CanClear)
-                : new NotificationStatus(false, false, false, true, true);
+                    s.CanSilence, s.CanAcknowledge)
+                : new NotificationStatus(false, false, false, true);
             // The plotter that raised it says in `data` where the person
             // is; `position` is where the boat was.
             double? lat = dto.Position?.Latitude;
@@ -1350,7 +1349,7 @@ public sealed class MobService : IMobService, IDisposable
         if (serverId == raise.LocalId)
         {
             _store.Apply(MobPath.Of(serverId), "emergency", raise.Message, result.Value,
-                new NotificationStatus(false, false, false, true, true), raise.Latitude, raise.Longitude);
+                new NotificationStatus(false, false, false, true), raise.Latitude, raise.Longitude);
             return null;
         }
 

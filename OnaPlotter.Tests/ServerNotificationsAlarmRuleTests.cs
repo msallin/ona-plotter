@@ -346,7 +346,7 @@ public class ServerNotificationsAlarmRuleTests
         // it (and the banner can display the Acknowledge button).
         var status = new NotificationStatus(
             Silenced: false, Acknowledged: false,
-            CanSilence: true, CanAcknowledge: true, CanClear: true);
+            CanSilence: true, CanAcknowledge: true);
         var n = new ServerNotification(
             "notifications.navigation.anchor.position",
             "alarm", "Dragging anchor", AlarmSeverity.Danger,
@@ -387,7 +387,7 @@ public class ServerNotificationsAlarmRuleTests
         // when CanAcknowledge=false).
         var status = new NotificationStatus(
             Silenced: false, Acknowledged: false,
-            CanSilence: false, CanAcknowledge: false, CanClear: false);
+            CanSilence: false, CanAcknowledge: false);
         var n = new ServerNotification(
             "notifications.mob", "emergency", "Man overboard",
             AlarmSeverity.Danger,
@@ -490,7 +490,7 @@ public class ServerNotificationsAlarmRuleTests
 
     private static NotificationStatus Status(bool silenced = false, bool canSilence = true) =>
         new(Silenced: silenced, Acknowledged: false,
-            CanSilence: canSilence, CanAcknowledge: true, CanClear: false);
+            CanSilence: canSilence, CanAcknowledge: true);
 
     private static ServerNotification Depth(string state = "alarm", NotificationStatus? status = null,
         bool? sound = true, string? id = "depth-1") =>
@@ -608,7 +608,7 @@ public class ServerNotificationsAlarmRuleTests
     public async Task AcknowledgedNotification_HiddenUntilItGetsWorse()
     {
         var store = new ServerNotificationStore();
-        var acked = new NotificationStatus(false, true, true, true, true);
+        var acked = new NotificationStatus(false, true, true, true);
         store.Apply("notifications.environment.depth.belowKeel", "warn", "shallow", status: acked);
         var rule = NewRule(store);
         var ctx = new AlarmEvaluationContext(new NavigationData(), [], new FakeSettings(),
@@ -681,7 +681,7 @@ public class ServerNotificationsAlarmRuleTests
     public async Task BridgedCollision_PluginAlarmAcknowledged_StillShows()
     {
         var store = new ServerNotificationStore();
-        store.Apply(PluginMmsiPath, "alarm", "m", status: new NotificationStatus(false, true, true, true, true));
+        store.Apply(PluginMmsiPath, "alarm", "m", status: new NotificationStatus(false, true, true, true));
         store.Apply(BridgedMmsiPath, "alarm", "CPA");
         await Assert.That(BridgedKeys(store, CtxWith())).IsEquivalentTo(new[] { BridgedMmsiPath });
     }
@@ -738,7 +738,7 @@ public class ServerNotificationsAlarmRuleTests
     {
         var store = new ServerNotificationStore();
         store.Apply(DerivedDataKey, "alarm", "Crossing vessel ALPHA 2.51 m away in 1.56  minutes",
-            id: "dd-1", status: new NotificationStatus(false, false, true, true, false),
+            id: "dd-1", status: new NotificationStatus(false, false, true, true),
             targetRef: "vessels.urn:mrn:imo:mmsi:211234567", source: "derived-data");
 
         var a = NewRule(store).CheckMany(CtxWithAlpha()).Single();
@@ -789,7 +789,7 @@ public class ServerNotificationsAlarmRuleTests
     public async Task DerivedDataAlarm_AcknowledgedHiddenUntilWorse()
     {
         var store = new ServerNotificationStore();
-        var acked = new NotificationStatus(false, true, true, true, false);
+        var acked = new NotificationStatus(false, true, true, true);
         store.Apply(DerivedDataKey, "warn", "m", status: acked);
         await Assert.That(NewRule(store).CheckMany(CtxWith())).IsEmpty();
         store.Apply(DerivedDataKey, "alarm", "m", status: acked);

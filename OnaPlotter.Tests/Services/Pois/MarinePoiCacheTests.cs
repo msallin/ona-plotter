@@ -170,21 +170,6 @@ public class MarinePoiCacheTests
     }
 
     [Test]
-    public async Task Clear_RemovesEverything_AndStorageKey()
-    {
-        var (cache, kv) = NewCache();
-        await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
-        await cache.FlushAsync();  // debounce-bypass for the test
-        await Assert.That(kv.Values.ContainsKey(MarinePoiCache.StorageKey)).IsTrue();
-
-        await cache.ClearAsync();
-        await Assert.That(kv.Values.ContainsKey(MarinePoiCache.StorageKey)).IsFalse();
-
-        var hits = await cache.QueryAsync(0, 0, 90, 90, Cat(MarinePoiCategory.Marina));
-        await Assert.That(hits.Count).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task MergeAsync_Debounces_LocalStorageWrite()
     {
         // Persist is debounced - merging shouldn't punch through to
@@ -234,23 +219,6 @@ public class MarinePoiCacheTests
 
         await cache.DisposeAsync();
         await Assert.That(kv.Writes.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ClearAsync_CancelsPendingDebouncedWrite()
-    {
-        // Dirty state + Clear -> the cancelled debounce mustn't
-        // resurrect the pre-clear data on disk afterwards.
-        var kv = new RecordingKv();
-        var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
-        await cache.MergeAsync(new[] { P("n1", 40.5, -73.5) });
-        await cache.ClearAsync();
-        // ClearAsync removes the key, it doesn't write.
-        await Assert.That(kv.Writes.Count).IsEqualTo(0);
-
-        // A subsequent Flush is a no-op (clear cleaned up dirty flag).
-        await cache.FlushAsync();
-        await Assert.That(kv.Writes.Count).IsEqualTo(0);
     }
 
     [Test]

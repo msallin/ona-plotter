@@ -56,16 +56,6 @@ public partial class Map
         await Toasts.DeleteAsync("waypoint", label, () => ResourceStore.DeleteWaypointAsync(id));
     }
 
-    /// <summary>Popup-side Focus: pan the map to the waypoint and
-    /// dismiss other panels. Mirror of <see cref="FocusWaypoint"/>
-    /// (the layers-panel button), called by the popup directly.</summary>
-    public async Task WaypointFocus(string id)
-    {
-        var wp = _waypoints.Find(id);
-        if (wp is null) { Toasts.Warning("Waypoint not found"); return; }
-        await FocusWaypoint(wp);
-    }
-
     /// <summary>Popup-side Go: PUT the waypoint as the SignalK
     /// course destination. Mirror of <see cref="NavigateToWaypoint"/>
     /// so the affordance is identical from the layers panel and the

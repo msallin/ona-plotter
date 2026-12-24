@@ -63,12 +63,10 @@ public sealed class MarinePoiCache : IAsyncDisposable
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     // Debounce state. _persistCts cancels a pending flush when a new
-    // merge lands; _pendingPersist tracks the in-flight delay task so
-    // DisposeAsync can await the final flush. _dirty signals "memory
+    // merge lands. _dirty signals "memory
     // is ahead of disk" - consulted on dispose to decide whether a
     // forced flush is needed even when no debounce is pending.
     private CancellationTokenSource? _persistCts;
-    private Task? _pendingPersist;
     private bool _dirty;
     private bool _disposed;
 
@@ -139,25 +137,6 @@ public sealed class MarinePoiCache : IAsyncDisposable
                 hits.Add(poi);
             }
             return hits;
-        }
-        finally
-        {
-            _gate.Release();
-        }
-    }
-
-    /// <summary>Wipe the cache. Future Settings affordance and tests.</summary>
-    public async Task ClearAsync(CancellationToken ct = default)
-    {
-        await _gate.WaitAsync(ct);
-        try
-        {
-            _entries = [];
-            // Cancel any pending debounced write so it doesn't replay
-            // the just-cleared in-memory snapshot back onto disk.
-            _persistCts?.Cancel();
-            _dirty = false;
-            await _kv.RemoveAsync(StorageKey, ct);
         }
         finally
         {
@@ -264,7 +243,7 @@ public sealed class MarinePoiCache : IAsyncDisposable
         _persistCts?.Dispose();
         _persistCts = new CancellationTokenSource();
         var ct = _persistCts.Token;
-        _pendingPersist = Task.Run(async () =>
+        _ = Task.Run(async () =>
         {
             try
             {

@@ -153,7 +153,7 @@ public class CollisionAlertSourceTests
         r.Store.Apply(PluginPath, "warn", "m");
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
 
-        r.Store.Apply(PluginPath, "warn", "m", status: new NotificationStatus(false, true, true, true, true));
+        r.Store.Apply(PluginPath, "warn", "m", status: new NotificationStatus(false, true, true, true));
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsTrue();
 
         r.Store.Clear(PluginPath);
@@ -169,7 +169,7 @@ public class CollisionAlertSourceTests
         // unwatched until the plugin clears the alarm.
         var r = new Rig();
         var v = r.Target();
-        r.Store.Apply(PluginPath, "warn", "m", status: new NotificationStatus(false, true, true, true, true));
+        r.Store.Apply(PluginPath, "warn", "m", status: new NotificationStatus(false, true, true, true));
 
         await Assert.That(r.Source.CoversTarget(v, r.Now.AddMinutes(15))).IsTrue();
         await Assert.That(r.Source.CoversTarget(v, r.Now.AddMinutes(15).AddSeconds(1))).IsFalse();
@@ -235,7 +235,7 @@ public class CollisionAlertSourceTests
         var r = new Rig();
         var v = r.Target(reportedAt: r.Now);
         r.Store.Apply(CollisionAlertData.NotificationPathPrefix + "urn:mrn:imo:mmsi:999999999", "warn", "m",
-            status: new NotificationStatus(false, true, true, true, true));
+            status: new NotificationStatus(false, true, true, true));
         await Assert.That(r.Source.CoversTarget(v, r.Now)).IsFalse();
     }
 

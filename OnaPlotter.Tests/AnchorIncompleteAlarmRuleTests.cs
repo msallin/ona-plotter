@@ -167,7 +167,7 @@ public class AnchorIncompleteAlarmRuleTests
         var r = new Rig();
         r.Drop();
         r.PluginAlarm("warn", status: new NotificationStatus(Silenced: silenced, Acknowledged: acknowledged,
-            CanSilence: true, CanAcknowledge: true, CanClear: false));
+            CanSilence: true, CanAcknowledge: true));
         await Assert.That(r.Rule.Check(r.CtxAfter(20))).IsNull();
     }
 

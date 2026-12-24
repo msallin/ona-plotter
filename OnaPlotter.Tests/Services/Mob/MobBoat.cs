@@ -264,7 +264,7 @@ internal sealed class MobBoat : IDisposable
         if (!LinkUp) return;
         var store = Store;
         _stream.Enqueue(() => store.Apply(MobPath.Of(alarm.Tail), alarm.State, alarm.Message, alarm.Id,
-            new NotificationStatus(false, false, false, true, !alarm.IsPlugins),
+            new NotificationStatus(false, false, false, true),
             (alarm.Data ?? alarm.Position)?.Latitude, (alarm.Data ?? alarm.Position)?.Longitude,
             alarm.RaisedAt?.UtcDateTime, methodIncludesSound: true, source: alarm.Source));
     }
@@ -479,7 +479,7 @@ internal sealed class MobBoat : IDisposable
         return _alarms.ToDictionary(a => a.Key, a => new ServerNotificationEnvelope(
             a.Value.Context, MobPath.Of(a.Value.Tail),
             new ServerNotificationDto(a.Key, a.Value.State, a.Value.Message, ["visual", "sound"],
-                new NotificationStatusDto(false, false, false, true, !a.Value.IsPlugins),
+                new NotificationStatusDto(false, false, false, true),
                 a.Value.Position, a.Value.RaisedAt?.UtcDateTime,
                 a.Value.Data is { } at ? JsonSerializer.SerializeToElement(
                     new { position = new { latitude = at.Latitude, longitude = at.Longitude } }) : null)));

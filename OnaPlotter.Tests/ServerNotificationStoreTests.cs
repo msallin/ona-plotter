@@ -193,7 +193,7 @@ public class ServerNotificationStoreTests
         var s = new ServerNotificationStore();
         var status = new NotificationStatus(
             Silenced: false, Acknowledged: false,
-            CanSilence: true, CanAcknowledge: true, CanClear: true);
+            CanSilence: true, CanAcknowledge: true);
 
         s.Apply("notifications.navigation.anchor.position", "alarm",
             "dragging", id: "anchor-uuid-1", status: status);
@@ -227,14 +227,14 @@ public class ServerNotificationStoreTests
         // plotter (including A) hides the banner. The entry stays, with
         // the severity it was handled at.
         var s = new ServerNotificationStore();
-        var armed = new NotificationStatus(false, false, true, true, true);
+        var armed = new NotificationStatus(false, false, true, true);
         s.Apply("notifications.navigation.anchor.position", "alarm",
             "dragging", id: "anchor-uuid-1", status: armed);
         await Assert.That(s.Count).IsEqualTo(1);
 
         var acked = new NotificationStatus(
             Silenced: false, Acknowledged: true,
-            CanSilence: true, CanAcknowledge: true, CanClear: true);
+            CanSilence: true, CanAcknowledge: true);
         bool changed = s.Apply("notifications.navigation.anchor.position",
             "alarm", "dragging", id: "anchor-uuid-1", status: acked);
 
@@ -249,7 +249,7 @@ public class ServerNotificationStoreTests
     {
         var s = new ServerNotificationStore();
         s.Apply("notifications.mob.x", "emergency", "MOB",
-            status: new NotificationStatus(false, true, false, true, true));
+            status: new NotificationStatus(false, true, false, true));
         var n = s.Active.Single();
         await Assert.That(n.AcknowledgedAtSeverity).IsNull();
         await Assert.That(n.HiddenByAcknowledge).IsFalse();
@@ -259,8 +259,8 @@ public class ServerNotificationStoreTests
     // signalk-server resets status.acknowledged on any state change;
     // 2.31-2.37 re-raise an escalation with method [] (silent).
 
-    private static NotificationStatus Acked => new(false, true, true, true, true);
-    private static NotificationStatus Unacked => new(false, false, true, true, true);
+    private static NotificationStatus Acked => new(false, true, true, true);
+    private static NotificationStatus Unacked => new(false, false, true, true);
     private const string CaPath = "notifications.navigation.closestApproach.urn:mrn:imo:mmsi:1";
 
     [Test]
@@ -329,7 +329,7 @@ public class ServerNotificationStoreTests
         // would fire a "changed" event on every wire echo of the same
         // notification, which would re-render the banner needlessly.
         var s = new ServerNotificationStore();
-        var status = new NotificationStatus(false, false, true, true, true);
+        var status = new NotificationStatus(false, false, true, true);
         s.Apply("notifications.foo", "alarm", "msg", "id-1", status);
 
         bool secondChanged = s.Apply("notifications.foo", "alarm", "msg", "id-1", status);
@@ -343,10 +343,10 @@ public class ServerNotificationStoreTests
         // status.silenced flips on a server-side silence call; the store
         // should pick that up so a re-render reflects the new state.
         var s = new ServerNotificationStore();
-        var unsilenced = new NotificationStatus(false, false, true, true, true);
+        var unsilenced = new NotificationStatus(false, false, true, true);
         s.Apply("notifications.foo", "alarm", "msg", "id-1", unsilenced);
 
-        var silenced = new NotificationStatus(true, false, true, true, true);
+        var silenced = new NotificationStatus(true, false, true, true);
         bool changed = s.Apply("notifications.foo", "alarm", "msg", "id-1", silenced);
 
         await Assert.That(changed).IsTrue();
@@ -361,7 +361,17 @@ public class ServerNotificationStoreTests
         return (new ServerNotificationStore(time), time);
     }
 
-    private static CollisionAlertData Data(double tcpa) => new("vessels.x", "ais", 800, tcpa, 4000, 1, 5);
+    private static CollisionAlertData Data(double tcpa, double range = 4000) => new("vessels.x", "ais", 800, tcpa, range, 1, 5);
+
+    [Test]
+    public async Task DataChangedAtUtc_MovesWhenARefreshRepeatsTheTcpaAtAnotherRange()
+    {
+        var (s, time) = ClockedStore();
+        s.Apply(CaPath, "warn", "one", status: Unacked, collision: Data(360));
+        time.Advance(TimeSpan.FromSeconds(10));
+        s.Apply(CaPath, "warn", "one", status: Unacked, collision: Data(360, range: 3900));
+        await Assert.That(s.DataChangedAtUtc(CaPath)).IsEqualTo(time.GetUtcNow().UtcDateTime);
+    }
 
     [Test]
     public async Task DataChangedAtUtc_MovesOnlyWithTheDataBlock()

@@ -53,7 +53,6 @@ public interface IMapPageCallbacks
     // --- Resource popups: waypoints (the page refuses a MOB's delete and edit) ---
 
     Task DeleteWaypoint(string id);
-    Task WaypointFocus(string id);
     Task WaypointGoTo(string id);
     Task WaypointEdit(string id);
     Task WaypointShare(string id);

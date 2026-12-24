@@ -55,7 +55,6 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     public Task OnUnsnoozeVessel(string context, string? name) => Record($"unsnooze {context} {name}");
 
     public Task DeleteWaypoint(string id) => Record($"DeleteWaypoint {id}");
-    public Task WaypointFocus(string id) => Record($"WaypointFocus {id}");
     public Task WaypointGoTo(string id) => Record($"WaypointGoTo {id}");
     public Task WaypointEdit(string id) => Record($"WaypointEdit {id}");
     public Task WaypointShare(string id) => Record($"WaypointShare {id}");
