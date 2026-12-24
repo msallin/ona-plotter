@@ -3033,61 +3033,11 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     :root { --ctrl-bar-height: 70px; }
     .hud-panel { padding: 10px 16px; }
     .hud-value { font-size: 1.8rem; }
-    .chart-item {
-        padding: 10px 0;
-        font-size: 0.9rem;
-    }
-    .chart-item input[type="checkbox"] {
-        width: 20px;
-        height: 20px;
-    }
-    .layer-search {
-        min-height: 44px;
-        padding: 10px 12px;
-        font-size: 0.9rem;
-    }
-    .section-toggle {
-        min-height: 44px;
-        padding: 12px 0;
-        font-size: 0.85rem;
-        align-items: center;
-    }
-    /* Autopilot buttons - 44px to hit WCAG 2.5.5 AAA. Engage / mode
-       select are safety-critical on a boat; missing the tap is worse
-       than a slightly larger panel. */
-    .ap-btn {
-        min-height: 44px;
-        padding: 8px 14px;
-        font-size: 0.8rem;
-    }
-    .ap-mode-btn {
-        min-height: 44px;
-        padding: 8px 12px;
-        font-size: 0.75rem;
-    }
-    /* Path filter chips. Chips sit in a scrollable row so width is
-       free; the 44px height keeps them tappable without fuss. */
-    .path-chip {
-        min-height: 44px;
-        padding: 8px 14px;
-        font-size: 0.8rem;
-    }
-    /* Context menu items */
-    .ctx-menu-item {
-        min-height: 44px;
-        padding: 12px 16px;
-        font-size: 0.9rem;
-    }
     /* Nav links */
     .nav-item .nav-link {
         min-height: 48px;
         display: flex;
         align-items: center;
-    }
-    /* Chart panel checkboxes */
-    .chart-item input[type="checkbox"] {
-        width: 24px;
-        height: 24px;
     }
     /* HUD labels slightly larger */
     .hud-label { font-size: 0.7rem; }
@@ -5754,19 +5704,9 @@ html:fullscreen .chart-panel {
        panel so every interactive element is reachable with a
        regular-size finger, not a stylus. */
     .chart-reorder-btn { width: 44px; height: 44px; font-size: 1rem; }
-    .chart-item { padding: 12px 4px; gap: 14px; min-height: 56px; }
-    .chart-item input[type="checkbox"] { width: 28px; height: 28px; flex-shrink: 0; }
-    /* Section headers (Charts / Routes / Waypoints / Notes / Regions)
-       need a fat tap target or the expand/collapse chevron feels
-       unreliable. */
-    .section-toggle { min-height: 48px; padding: 12px 4px !important; }
     /* Wider panel on touch so the descriptions don't push the reorder
        controls off-screen on portrait-phone widths. */
     .chart-panel { --layers-min-w: min(300px, calc(100cqi - 2 * var(--hud-edge))); padding: 14px 16px; }
-    /* Destructive-action buttons in Layers rows: keep them tappable
-       without growing the row height. 40 px is the commercial-chart-
-       plotter standard. */
-    .route-action-btn { min-height: 40px; padding: 8px 14px; font-size: 0.85rem; }
 }
 
 .chart-item {
@@ -5821,6 +5761,10 @@ html:fullscreen .chart-panel {
     width: 14px;
     height: 14px;
     flex-shrink: 0;
+}
+@media (pointer: coarse) {
+    .chart-item { padding: 12px 4px; gap: 14px; min-height: 56px; font-size: 0.9rem; }
+    .chart-item input[type="checkbox"] { width: 28px; height: 28px; }
 }
 
 .chart-name {
@@ -5978,6 +5922,9 @@ html:fullscreen .chart-panel {
 }
 .layer-search::placeholder { color: var(--sk-text-muted); }
 .layer-search:focus { border-color: var(--sk-accent); }
+@media (pointer: coarse) {
+    .layer-search { min-height: 44px; padding: 10px 12px; font-size: 0.9rem; }
+}
 
 /* Section toggle headers */
 .section-toggle {
@@ -5988,6 +5935,11 @@ html:fullscreen .chart-panel {
     user-select: none;
 }
 .section-toggle:hover { color: var(--sk-text); }
+/* Section headers (Charts / Routes / Waypoints / Notes / Regions) need a
+   fat tap target or the expand/collapse chevron feels unreliable. */
+@media (pointer: coarse) {
+    .section-toggle { min-height: 48px; padding: 12px 4px; font-size: 0.85rem; }
+}
 
 .toggle-arrow {
     font-size: 0.6rem;
@@ -6166,6 +6118,9 @@ html:fullscreen .chart-panel {
 }
 .path-chip:hover {
     border-color: var(--sk-text-muted);
+}
+@media (pointer: coarse) {
+    .path-chip { min-height: 44px; padding: 8px 14px; font-size: 0.8rem; }
 }
 .path-chip.active {
     background: rgba(59, 130, 246, 0.2);
@@ -7264,10 +7219,6 @@ html:fullscreen .chart-panel {
 .ap-controls-gap { flex: 0 0 16px; }
 .ap-btn.ap-btn-port { box-shadow: inset 3px 0 0 var(--nav-port); }
 .ap-btn.ap-btn-stbd { box-shadow: inset -3px 0 0 var(--nav-stbd); }
-@media (any-pointer: coarse) {
-    .ap-controls .ap-btn { min-width: 48px; min-height: 48px; }
-    .ap-modes { gap: 8px; }
-}
 
 /* Autopilot + radar HUD buttons (range stepper, Transmit, mode pills).
    --hud-btn-* tokens flip with the HUD card so the buttons stay
@@ -7320,6 +7271,14 @@ html:fullscreen .chart-panel {
     -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) { .ap-mode-btn:hover { border-color: var(--sk-accent); color: var(--sk-text); } }
+/* 44 px to hit WCAG 2.5.5 AAA. Engage / mode select are safety-critical
+   on a boat; missing the tap is worse than a slightly larger panel. */
+@media (any-pointer: coarse) {
+    .ap-btn { min-height: 44px; padding: 8px 14px; font-size: 0.8rem; }
+    .ap-controls .ap-btn { min-width: 48px; min-height: 48px; }
+    .ap-modes { gap: 8px; }
+    .ap-mode-btn { min-height: 44px; padding: 8px 12px; font-size: 0.75rem; }
+}
 .ap-mode-btn.active {
     /* Active fill + inset border drive off --sk-accent-rgb so the
        autopilot mode pill matches the theme accent on light / high-
@@ -9041,6 +9000,9 @@ div.rotation-fallback-chip { cursor: default; }
     -webkit-touch-callout: none;
 }
 .ctx-menu-item:hover { background: var(--sk-surface-hover); }
+@media (pointer: coarse) {
+    .ctx-menu-item { min-height: 44px; padding: 12px 16px; font-size: 0.9rem; }
+}
 .ctx-menu-danger { color: var(--sk-red); }
 .ctx-menu-primary { font-weight: 600; }
 

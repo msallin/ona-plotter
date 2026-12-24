@@ -1,10 +1,11 @@
 // Finds size-tier overrides in a stylesheet that a later rule silently
 // beats. A rule inside `@container map (max-width: 719px)` (or any other
-// max-width / max-height query) adds no specificity, so a base rule that
-// comes later in the file and sets the same property at the same or a
-// higher specificity, or with !important, wins on the very screens the
-// override is for. app.css's convention is to prefix such overrides with
-// .map-container (or let the base rule read a token the tier redefines);
+// max-width / max-height or coarse-pointer query) adds no specificity,
+// so a base rule that comes later in the file and sets the same property
+// at the same or a higher specificity, or with !important, wins on the
+// very screens the override is for. app.css's convention is to put such
+// overrides behind the base rule, to prefix them with .map-container, or
+// to let the base rule read a token the tier redefines;
 // scripts/__tests__/app-css-cascade.test.mjs runs this over app.css.
 //
 // A heuristic, not a cascade engine: two selectors "plausibly match the
@@ -13,9 +14,9 @@
 // different classes on one element (`.route-info-item .hud-value` vs
 // `.route-value` on the same div); the Playwright computed-style checks
 // in OnaPlotter.UiTests/phone-hud.spec.js cover those. Later rules inside
-// another max-width / max-height tier are not candidates either: a
-// tablet `@media (max-width: 1023px)` rule that also matches a phone and
-// beats a compact override goes unreported (none exists today). A
+// another size tier are not candidates either: a tablet
+// `@media (max-width: 1023px)` rule that also matches a phone and beats a
+// compact override goes unreported (none exists today). A
 // rescuing rule's ancestor coverage is compared as a set of classes, so
 // a rescuer with the override's ancestors in another order (`.q .p .x`
 // for `.p .q .x`) is accepted although it matches other elements (none
@@ -242,8 +243,8 @@ export function propertiesOverlap(p, q) {
     return p === q || (SHORTHANDS[p]?.includes(q) ?? false) || (SHORTHANDS[q]?.includes(p) ?? false);
 }
 
-/** A size tier: a max-width / max-height media or container query. */
-const isSizeOverrideContext = ctx => /^@(media|container)\b/.test(ctx) && /max-(width|height)/.test(ctx);
+/** A size tier: a max-width / max-height query, or one for touch screens. */
+const isSizeOverrideContext = ctx => /^@(media|container)\b/.test(ctx) && /max-(width|height)|pointer:\s*coarse/.test(ctx);
 /** A tier that never applies together with a max-* one in practice. */
 const isMinSizeContext = ctx => /^@(media|container)\b/.test(ctx) && /min-(width|height)/.test(ctx);
 
