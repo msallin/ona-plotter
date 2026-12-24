@@ -7,7 +7,7 @@
 // which takes the same <filter-function> list and filter pipeline as an
 // element's `filter`; a canvas reads back exactly what was filtered, where
 // a screenshot of an element would add the compositor's own rounding. The
-// chains are the GL chart's: the night chain, the chart filter's example
+// chains are the chart's: the night chain, the chart filter's example
 // and its largest boosts, and both together.
 //
 //   cd OnaPlotter.UiTests && npm install && npm run install:deps   # once

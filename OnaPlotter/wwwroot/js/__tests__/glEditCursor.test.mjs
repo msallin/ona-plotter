@@ -1,5 +1,5 @@
 // Tests for gl/glEditCursor.js: the class app.css draws the crosshair by
-// goes on and off the GL map's element.
+// goes on and off the map's element.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glEditCursor.test.mjs
 
 import { test } from 'node:test';
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { setCrosshair } from '../gl/glEditCursor.js';
 
-test('the measuring class goes on and off the GL map', () => {
+test('the measuring class goes on and off the map', () => {
     const classes = new Set();
     const map = { classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } };
     const page = { querySelector: (sel) => (sel === '[data-ona-map]' ? map : null) };
@@ -20,7 +20,7 @@ test('the measuring class goes on and off the GL map', () => {
     assert.equal(classes.size, 0);
 });
 
-test('without a GL map it does nothing', () => {
+test('without a map it does nothing', () => {
     setCrosshair('chart', true, { getElementById: () => null });
     setCrosshair('chart', true, { getElementById: () => ({ querySelector: () => null }) });
 });

@@ -1,7 +1,7 @@
 namespace OnaPlotter.Engine;
 
 /// <summary>
-/// The fixed phases of an Engine A frame, in the order they run
+/// The fixed phases of an engine frame, in the order they run
 /// (<c>docs/engine/contract.md</c> §2.1). The host does
 /// its own work at the start of a phase, then runs the stages registered for
 /// it, in the order they were added.

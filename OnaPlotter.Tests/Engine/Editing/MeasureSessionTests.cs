@@ -5,30 +5,27 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine.Editing;
 
 /// <summary>
-/// <see cref="MeasureSession"/>: the measure-tool behaviours that
-/// <c>measureLayer.js</c> and the Map page's measure handlers implement,
-/// each with the tests that pin it on the model:
+/// <see cref="MeasureSession"/>: the measure tool's behaviours, each with the
+/// tests that pin it on the model:
 /// <list type="number">
-/// <item><c>setMeasureMode</c>: on activates, off clears the ruler:
+/// <item>On activates, off clears the ruler:
 /// <see cref="SetActive_OnAndOff"/>.</item>
 /// <item>A tap appends a fixed point; each leg carries its initial bearing,
 /// its distance and the running total, labelled at its end point:
 /// <see cref="Legs_CarryBearingDistanceAndRunningTotal"/>, <see cref="Legs_NoneBelowTwoPoints"/>.</item>
-/// <item>A tap on the boat appends a vessel point at the boat's position
-/// (<c>addVesselMeasurePoint</c>), which follows every position fix, and
-/// only a ruler with a vessel point redraws on a fix:
-/// <see cref="VesselPoint_FollowsTheBoat"/>, <see cref="VesselPoints_AnywhereInTheChainAllFollow"/>,
+/// <item>A tap on the boat appends a vessel point at the boat's position,
+/// which follows every position fix, and only a ruler with a vessel point
+/// redraws on a fix: <see cref="VesselPoint_FollowsTheBoat"/>,
+/// <see cref="VesselPoints_AnywhereInTheChainAllFollow"/>,
 /// <see cref="SetBoatPosition_WithoutAVesselPointOrMovementChangesNothing"/>.</item>
 /// <item>The boat position is kept while the tool is off:
 /// <see cref="SetBoatPosition_WhileOffIsKeptForTheNextVesselPoint"/>.
 /// Without any fix there is no vessel point to add, and a non-finite fix
 /// is ignored: <see cref="VesselPoint_NeedsABoatPosition"/>,
 /// <see cref="SetBoatPosition_IgnoresANonFiniteFix"/>.</item>
-/// <item>"Measure to here" (<c>measureFromVesselTo</c>, page
-/// <c>MeasureToHere</c>): a fresh ruler from the boat to the point, tool on:
+/// <item>"Measure to here": a fresh ruler from the boat to the point, tool on:
 /// <see cref="FromVesselTo_IsATwoPointRulerFromTheBoat"/>, <see cref="FromVesselTo_ReplacesTheRuler"/>.</item>
-/// <item>"Measure from here" (<c>measureFromPoint</c>, page
-/// <c>MeasureFromHere</c>): a fresh one-point ruler, tool on, the next tap
+/// <item>"Measure from here": a fresh one-point ruler, tool on, the next tap
 /// extends it: <see cref="FromPoint_SeedsOneFixedPointAndTheNextTapExtendsIt"/>.</item>
 /// <item>A tap on a leg inserts a fixed point into the nearest leg, judged
 /// at the vessel points' live positions, and suppresses the same tap's map
@@ -38,14 +35,14 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// <see cref="ConsumeSuppressNextMapClick_DisarmedByAnyOtherEditCall"/>.</item>
 /// <item>Only fixed points drag, with the ghost at the start and the delta
 /// from it; the legs follow the drag: <see cref="Drag_OnlyFixedPoints"/>.</item>
-/// <item>A long-press clears the ruler and keeps the tool on
-/// (<c>clearMeasure</c>): <see cref="Clear_EmptiesTheRulerAndKeepsTheToolOn"/>.</item>
+/// <item>A long-press clears the ruler and keeps the tool on:
+/// <see cref="Clear_EmptiesTheRulerAndKeepsTheToolOn"/>.</item>
 /// </list>
 /// The click priority (measure before route edit before polygon edit) and
-/// long-press-clears-instead-of-menu stay in the renderer's dispatcher. The
-/// model adds: edits ignored while off, non-finite input refused, drag
-/// cancel, structural edits ending a drag, snapshot and restore, and a lost
-/// boat position (<see cref="LoseBoatPosition_LeavesTheLegsAtTheBoatUnmeasuredUntilTheNextFix"/>).
+/// long-press-clears-instead-of-menu belong to <c>EditLayerTests</c>.
+/// Also: edits ignored while off, non-finite input refused, drag cancel,
+/// structural edits ending a drag, snapshot and restore, and a lost boat
+/// position (<see cref="LoseBoatPosition_LeavesTheLegsAtTheBoatUnmeasuredUntilTheNextFix"/>).
 /// </summary>
 public class MeasureSessionTests
 {

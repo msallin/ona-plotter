@@ -51,10 +51,9 @@ public enum TileState : byte
     Pending,
     /// <summary>The texture is resident.</summary>
     Loaded,
-    /// <summary>The request failed. Treated as done, as Leaflet treats an
-    /// errored tile as loaded: the tile draws nothing and nothing stands in
-    /// for it, so a blank stays blank rather than showing a stretched
-    /// ancestor forever.</summary>
+    /// <summary>The request failed. Treated as done: the tile draws nothing
+    /// and nothing stands in for it, so a blank stays blank rather than
+    /// showing a stretched ancestor forever.</summary>
     Failed,
 }
 

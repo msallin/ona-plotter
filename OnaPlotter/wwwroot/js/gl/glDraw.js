@@ -1,4 +1,4 @@
-// Draws Engine A's scene: every batch in C#'s draw order with its own
+// Draws the scene: every batch in C#'s draw order with its own
 // float64-built matrix, premultiplied blending, and single coverage.
 //
 // Single coverage. A batch's coverage group (C#'s SceneBatch.CoverageGroup:

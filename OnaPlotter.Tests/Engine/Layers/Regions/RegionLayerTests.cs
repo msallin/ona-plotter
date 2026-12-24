@@ -268,7 +268,7 @@ public class RegionLayerTests
         await Assert.That(rig.RegionAt(450, 250)).IsEqualTo("l");
         await Assert.That(rig.RegionAt(400, 400)).IsNull();
         await Assert.That(rig.RegionAt(250, 250)).IsEqualTo("over");
-        // As Leaflet's, a region has no slack: a finger beside it misses.
+        // A region has no slack: a finger beside it misses.
         await Assert.That(rig.Hit(195, 250, PointerKind.Touch).IsHit).IsFalse();
     }
 

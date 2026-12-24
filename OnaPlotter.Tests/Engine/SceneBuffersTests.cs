@@ -7,7 +7,7 @@ namespace OnaPlotter.Tests.Engine;
 /// <see cref="SceneBuffers"/>: a batch crosses to the GPU only when its
 /// data changed, the scene owns and reuses the vertex storage, removals
 /// are reported only for batches the GPU has, handles are ints that are
-/// never reused, and slots keep the Leaflet pane order.
+/// never reused, and slots keep the paint order.
 /// </summary>
 public class SceneBuffersTests
 {
@@ -20,7 +20,7 @@ public class SceneBuffersTests
     private static bool Set(SceneBuffers s, BatchHandle h, params float[] v) => s.Set(h, O, v);
 
     [Test]
-    public async Task SlotOrder_MirrorsLeafletPanes()
+    public async Task SlotOrder_IsThePaintOrder()
     {
         var order = Enum.GetValues<SceneSlot>().OrderBy(s => (int)s).ToList();
         await Assert.That(order).IsEquivalentTo(

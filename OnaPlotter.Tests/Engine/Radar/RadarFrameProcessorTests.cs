@@ -6,8 +6,7 @@ using static OnaPlotter.Tests.Engine.Radar.RadarPaletteTests;
 namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
-/// <see cref="RadarFrameProcessor"/>: the frame rules of
-/// <c>radarLayer.js</c> <c>_onFrame</c> as the paint tests pin them (wire
+/// <see cref="RadarFrameProcessor"/>: the frame rules (wire
 /// range, control range, refusals, heading policy, outcomes).
 /// 64 spokes, maxSpokeLength 16: 4 cells, row 16 east.
 /// </summary>

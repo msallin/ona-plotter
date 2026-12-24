@@ -6,20 +6,18 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
-/// The helm's distance rings round the own boat (<c>aisLayer.js</c>
-/// <c>setDistanceRings</c> / <c>drawDistanceRings</c>): rings at
+/// The helm's distance rings round the own boat: rings at
 /// <c>baseNm * 1 .. count</c>, thin grey dashes (1 px, dashed 2 4, at 0.5)
 /// that read as measuring scaffolding, each labelled at its north edge
 /// (<see cref="LabelAnchor"/>). Off by default; independent of harbour mode.
 ///
-/// <para><b>Settings</b> are coerced as the JS coerces them: a base that is
+/// <para><b>Settings</b> are coerced: a base that is
 /// not positive and finite and a count below 1 keep the value held, and the
 /// count stops at <see cref="MaxCount"/>. Labels are built once per change
 /// of the settings, never per fix.</para>
 ///
 /// <para><b>Geometry.</b> A ring is the circle on the Mercator plane at the
-/// boat's latitude (Leaflet's <c>L.circle</c> draws its projected circle
-/// the same way), <see cref="Segments"/> chords, so a fix moves the rings
+/// boat's latitude, <see cref="Segments"/> chords, so a fix moves the rings
 /// with no great-circle work. Allocation free per fix.</para>
 /// </summary>
 internal sealed class DistanceRings
@@ -36,7 +34,7 @@ internal sealed class DistanceRings
     public const float GapPx = 4;
     public const double Opacity = 0.5;
 
-    // Leaflet's metres per degree of latitude for the label's north offset.
+    // Metres per degree of latitude, for the label's north offset.
     private const double MetersPerLatDegree = 111320;
 
     private static readonly double[] UnitCos = Unit(Math.Cos);
@@ -122,10 +120,9 @@ internal sealed class DistanceRings
     }
 
     /// <summary>
-    /// <c>rangeRingLabel</c> in <c>format.js</c>: below 1 nm two decimals
+    /// The ring's reading: below 1 nm two decimals
     /// without trailing zeros, below 10 nm one decimal without a trailing
-    /// ".0", else whole miles; rounded as <c>toFixed</c> and
-    /// <c>Math.round</c> round.
+    /// ".0", else whole miles.
     /// Example: 0.5 -> "0.5 nm"; 0.25 -> "0.25 nm"; 1.5 -> "1.5 nm"; 2 -> "2 nm"; 12.4 -> "12 nm".
     /// </summary>
     internal static string LabelText(double nm)

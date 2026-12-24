@@ -1,4 +1,4 @@
-// A recording stand-in for a WebGL2RenderingContext, enough for Engine A's
+// A recording stand-in for a WebGL2RenderingContext, enough for the chart's
 // renderer (js/gl/) under node:test. Every call that matters is logged as
 // [name, ...args] in `calls`; objects it creates are plain tagged objects.
 //

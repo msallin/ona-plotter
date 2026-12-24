@@ -1,4 +1,4 @@
-// Engine A camera math on the renderer side: the per-batch world-to-clip
+// The camera math on the renderer side: the per-batch world-to-clip
 // matrix from the 7-double camera export C# sends (MapCamera.WriteExport,
 // layout CameraExport), and the test handle's camera read.
 //

@@ -42,8 +42,8 @@ public class RadarOverlayManagerTests
         /// the call - holds an enable "in flight".</summary>
         public Task? StartGate { get; set; }
 
-        /// <summary>Runs inside StartOverlayAsync, as the JS layer
-        /// reporting "connecting" while the overlay opens.</summary>
+        /// <summary>Runs inside StartOverlayAsync, as the overlay reporting
+        /// "connecting" while the overlay opens.</summary>
         public Action<string>? DuringStart { get; set; }
 
         public event Action<string, string>? SpokeStreamStateChanged;
@@ -73,8 +73,8 @@ public class RadarOverlayManagerTests
             return Task.CompletedTask;
         }
 
-        /// <summary>What UpdateRangeAsync reports: false = the JS layer
-        /// didn't take the range.</summary>
+        /// <summary>What UpdateRangeAsync reports: false = the overlay didn't
+        /// take the range.</summary>
         public bool RangeResult { get; set; } = true;
 
         public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default)
@@ -340,7 +340,7 @@ public class RadarOverlayManagerTests
     [Test]
     public async Task Range_Update_Pushed_Only_When_Changed()
     {
-        // The JS layer recomputes bounds + reposition on every range
+        // The layer recomputes its square on every range
         // update; pushing on every poll would thrash. PushRange must
         // diff per radar against the last-known value.
         var (mgr, host, _) = NewManager();
@@ -356,7 +356,7 @@ public class RadarOverlayManagerTests
     public async Task Range_Update_Skipped_When_Overlay_Off()
     {
         // No reason to push range updates to an overlay that isn't
-        // open; the JS layer wouldn't know what to do with them.
+        // open; the layer wouldn't know what to do with them.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "standby", range: 1852)));
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "standby", range: 3704)));
@@ -371,7 +371,7 @@ public class RadarOverlayManagerTests
     {
         // The auto-toggle pass runs every poll; if Enable wasn't
         // idempotent we'd open a new WebSocket every cycle, leaking
-        // resources and confusing the JS layer's per-radar registry.
+        // resources and confusing the host's per-radar registry.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
@@ -904,7 +904,7 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Store.ChangeSubscriberCount).IsEqualTo(0);
     }
 
-    // --- spoke-stream state from the JS layer ---------------------------
+    // --- spoke-stream state from the host ---------------------------
 
     [Test]
     public async Task Spoke_Stream_State_Recorded_Replaced_And_Cleared()
@@ -924,7 +924,7 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Mgr.SpokeStreamStates["nav1"]).IsEqualTo("stale");
 
         // Overlay closed: its stream state goes with it, and the "closed"
-        // the JS layer reports while tearing it down is not recorded.
+        // the host reports while tearing it down is not recorded.
         await r.Mgr.OnUserToggleAsync(Radar("nav1"), enabled: false);
         await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav1")).IsFalse();
         r.Host.RaiseStreamState("nav1", SpokeStreamState.Closed);
@@ -1173,7 +1173,7 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Host.Started[0].Range).IsEqualTo(RadarOverlayLimits.DefaultRangeMetres);
     }
 
-    // --- ordering with the JS layer ---------------------------------------
+    // --- ordering with the host ---------------------------------------
 
     [Test]
     public async Task Untick_During_In_Flight_Enable_Ends_Stopped()
@@ -2097,7 +2097,7 @@ public class RadarOverlayManagerTests
         page.Cancel();
     }
 
-    // --- JS layer, token, range ----------------------------------------
+    // --- host, token, range ----------------------------------------
 
     [Test]
     public async Task Spoke_Stream_States_Only_For_Open_Or_Opening_Overlays()
@@ -2118,7 +2118,7 @@ public class RadarOverlayManagerTests
         r.Host.RaiseStreamState("nav2", SpokeStreamState.Closed);
         await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
 
-        // A start the JS layer couldn't complete forgets what it reported.
+        // A start the host couldn't complete forgets what it reported.
         r.Host.StartResult = false;
         await r.Mgr.OnUserToggleAsync(Radar("nav2"), enabled: true);
         await Assert.That(r.Mgr.SpokeStreamStates.ContainsKey("nav2")).IsFalse();
@@ -2260,9 +2260,8 @@ public class RadarOverlayManagerTests
     [Test]
     public async Task Dropped_Overlay_Of_A_Transmitting_Radar_Reopens()
     {
-        // The JS layer dropped the overlay when a range-ring refresh
-        // failed. The radar still transmits: the picture comes back
-        // without the helm re-ticking.
+        // The host dropped the overlay. The radar still transmits: the
+        // picture comes back without the helm re-ticking.
         var r = NewRig();
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
         using var page = new CancellationTokenSource();

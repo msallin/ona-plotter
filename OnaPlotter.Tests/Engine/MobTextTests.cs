@@ -4,9 +4,8 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="MobText"/>: the active MOB's pin label (raised, elapsed,
-/// position) and line label (bearing and distance), as
-/// <c>waypointLayer.js</c> writes them, with the elapsed time stepping at
-/// most every 10 s.
+/// position) and line label (bearing and distance), with the elapsed time
+/// stepping at most every 10 s.
 /// </summary>
 public class MobTextTests
 {

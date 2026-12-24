@@ -9,12 +9,12 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>
-/// The AIS targets on the GL chart (<see cref="IAisLayer"/>, behind
+/// The AIS targets on the chart (<see cref="IAisLayer"/>, behind
 /// <see cref="GlAis"/>): <see cref="AisLayerController"/>'s pushes go to an
-/// <see cref="AisScene"/>, which keeps <c>aisLayer.js</c>'s protocol (a full
+/// <see cref="AisScene"/>, which keeps the protocol (a full
 /// snapshot always applies, a delta only on the sequence held, and a refusal
 /// answers false so the controller resends a snapshot), and the scene is
-/// drawn as the Leaflet layer draws it:
+/// drawn:
 /// <list type="bullet">
 /// <item>trails (<see cref="AisTrails"/>), then COG vectors and CPA overlays
 /// (<see cref="AisLines"/>), then crosses, markers and the animated beacons
@@ -36,8 +36,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// The Layers stage takes the scene's changes, brings the trails of the
 /// vessels whose trail changed up to date, rebuilds the label candidates
 /// (for the harbour mode, the labels toggle, the open warning chip and the
-/// zoom, read while no gesture runs, as Leaflet re-labels on
-/// <c>zoomend</c>) and rewrites the markers and lines when a target moved or
+/// zoom, read while no gesture runs) and rewrites the markers and lines when a target moved or
 /// changed, the sprites were rebuilt, the camera shows a target in another
 /// world copy or the origin moved; the animated targets are rewritten every
 /// frame while one is in view, unless the system asks for less motion, and
@@ -54,7 +53,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// within a push.</para>
 /// <para><b>Warning chips.</b> A CPA-warning chip shows while the mouse
 /// hovers the warning's segment or crosses, and from a tap on them until a
-/// tap lands elsewhere (<c>aisLayer.js</c>'s tooltip on the segment); a
+/// tap lands elsewhere; a
 /// hover never shuts a chip a tap opened, and a target that leaves the
 /// warning band takes its chip with it. An alarm's chip always shows.</para>
 /// <para>Popups are the popup host's: a hit names its vessel
@@ -209,8 +208,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
     }
 
     /// <summary>Centres the camera on the vessel and raises
-    /// <see cref="VesselFocused"/> (its popup opens, as Leaflet's
-    /// <c>focusVessel</c>); false when the chart does not hold it.</summary>
+    /// <see cref="VesselFocused"/> (its popup opens); false when the chart does not hold it.</summary>
     public Task<bool> FocusVesselAsync(string context)
     {
         if (_disposed || context is null || !Scene.TryGetSlot(context, out int slot)) return Refused;
@@ -314,7 +312,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
         }
         ApplyChanges();
         _trails.Cull(camera);
-        // Names follow the zoom once it rests, as Leaflet's zoomend: no finger
+        // Names follow the zoom once it rests: no finger
         // is on it and no animated zoom is under way.
         if (_host.Gestures.IsIdle && _animator.TargetZoom == camera.Zoom) _labelZoom = camera.Zoom;
         Candidates.Rebuild(new AisLabelView(_harborMode, _labelsVisible, _labelZoom, _hoveredChip ?? _pinnedChip));

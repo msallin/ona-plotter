@@ -4,11 +4,9 @@ using System.Runtime.InteropServices;
 namespace OnaPlotter.Engine;
 
 /// <summary>
-/// Z-order slots of the Engine A scene, bottom to top. The order mirrors
-/// the Leaflet panes (tilePane 200 &lt; weatherPane 250 &lt;
-/// chartOverlayPane 260 &lt; radar) and continues with the overlays.
-/// When adding a slot: insert it at its draw position here; the renderer
-/// draws slots in numeric order and needs no other change.
+/// Z-order slots of the scene, bottom to top: the chart tiles, the radar,
+/// then the overlays. When adding a slot: insert it at its draw position
+/// here; the renderer draws slots in numeric order and needs no other change.
 /// </summary>
 public enum SceneSlot
 {

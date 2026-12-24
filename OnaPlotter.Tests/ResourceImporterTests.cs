@@ -727,7 +727,7 @@ public class ResourceImporterTests
         await Assert.That(r.Routes.Count).IsEqualTo(1);
         await Assert.That(r.Routes[0].Name).IsEqualTo("Passage");
         await Assert.That(r.Routes[0].Description).IsEqualTo("two legs");
-        // GeoJSON [lon, lat] -> Leaflet [lat, lon].
+        // GeoJSON [lon, lat] -> [lat, lon].
         await Assert.That(r.Routes[0].CoordsLatLon[0][0]).IsEqualTo(47.4);
         await Assert.That(r.Routes[0].CoordsLatLon[0][1]).IsEqualTo(8.5);
     }

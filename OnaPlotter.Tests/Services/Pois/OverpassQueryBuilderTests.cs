@@ -38,10 +38,9 @@ public class OverpassQueryBuilderTests
     [Test]
     public async Task Build_BboxOrder_IsSouthWestNorthEast()
     {
-        // Overpass takes (S,W,N,E) which is the OPPOSITE of Leaflet's
-        // (W,S,E,N). The builder accepts Leaflet-style and re-orders;
-        // a regression here would make every query miss the helm's
-        // viewport and silently return nothing.
+        // Overpass takes (S,W,N,E) which is not the app's order (W,S,E,N).
+        // The builder takes the app's and re-orders; a regression here would
+        // make every query miss the helm's viewport and silently return nothing.
         var q = OverpassQueryBuilder.Build(
             south: 40.10, west: -74.20, north: 41.30, east: -73.40,
             Cat(MarinePoiCategory.Marina));
@@ -121,10 +120,7 @@ public class OverpassQueryBuilderTests
     public async Task Build_BboxAtAntimeridian_KeepsLongitudeOrder()
     {
         // Overpass accepts longitudes outside ±180 in the QL bbox
-        // form, but the helm-facing input is always Leaflet bounds
-        // (which clamp to ±180). A bbox sitting on the antimeridian
-        // (180°E -> -179°W) is still ordered W < E in Leaflet only
-        // when the map crosses zero. We don't unwrap; we just
+        // form, but the input is clamped to ±180. We don't unwrap; we just
         // serialise what we got. This test pins the negative case so
         // a future "helpful" wrap doesn't regress.
         var q = OverpassQueryBuilder.Build(-1, 179, 1, -179, Cat(MarinePoiCategory.Marina))!;

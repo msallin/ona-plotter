@@ -10,9 +10,9 @@ using static OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests;
 namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 
 /// <summary>
-/// <see cref="OwnTrackLayer"/> on the GL chart session: the own trail seeded
+/// <see cref="OwnTrackLayer"/> on the chart session: the own trail seeded
 /// from the page's runs and grown by each frame's segment in the speed
-/// palette, capped at Leaflet's 1000 segments with a fix re-uploading at most
+/// palette, capped at 1000 segments with a fix re-uploading at most
 /// two chunks; night mode's palette; the server track over it, clipped to the
 /// padded view and split again only once the view leaves the clip; "zoom to
 /// track" over the trail; and a restore drawing it all again.

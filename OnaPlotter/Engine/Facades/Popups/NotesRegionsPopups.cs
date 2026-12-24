@@ -74,7 +74,7 @@ public sealed class NotePopups : IPopupSource, IPopupOpener, IDisposable
 
 /// <summary>A region's popup: where it was tapped, or at its focus from
 /// <see cref="NotesRegionsLayer.FocusRegionAsync"/>; live while it shows,
-/// closed when the region leaves. As on Leaflet (a path's popup), another
+/// closed when the region leaves. Another
 /// tap in the region moves it there instead of closing it.</summary>
 public sealed class RegionPopups : IPopupSource, IPopupOpener, IDisposable
 {

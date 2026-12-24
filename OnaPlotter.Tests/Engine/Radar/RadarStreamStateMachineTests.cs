@@ -8,8 +8,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
 /// <see cref="RadarStreamStateMachine"/>: every stream-state transition
-/// and timing rule of <c>radarSpokeSocket.js</c> (its tests and the stream
-/// cases of <c>radarLayer.paint.test.js</c>), at exact times on a
+/// and timing rule, at exact times on a
 /// <see cref="FakeTimeProvider"/>: the 3 s to 60 s backoff, 5 s stale,
 /// 30 s silent replacement, the 1008 reopen after 500 ms that keeps the
 /// picture, pause and resume, and the reports.
@@ -959,7 +958,7 @@ public class RadarStreamStateMachineTests
     [Test]
     public async Task UnanchoredSpokes_ReportNoFix_KeepThePicture_AndLiveReturnsWithAFix()
     {
-        // radarLayer.js: painted with no anchor reports noFix and keeps
+        // Painted with no anchor it reports noFix and keeps
         // painting (the picture is relative to the antenna); the stream is
         // alive, so it does not go stale.
         var rig = new Rig();

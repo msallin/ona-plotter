@@ -9,16 +9,14 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
-/// The own ship on the GL chart (<see cref="IOwnShipLayer"/>, behind the
+/// The own ship on the chart (<see cref="IOwnShipLayer"/>, behind the
 /// view's <see cref="ViewFrameTap"/>), drawn from the page's per-tick
-/// <see cref="FramePayload"/> as the Leaflet chart's <c>applyFrame</c> draws
-/// it:
+/// <see cref="FramePayload"/>:
 /// <list type="bullet">
 /// <item><b>The boat</b> (<see cref="OwnShipMarkers"/>): the own chevron
 /// turned by the frame's true icon angle, or the ring when it has none; a
 /// stale fix keeps it at its last position, faded. No boat is drawn before
-/// the first fix (Leaflet puts its ring at the map's start centre, which is
-/// not a position).</item>
+/// the first fix: the map's start centre is not a position.</item>
 /// <item><b>Its lines</b> (<see cref="OwnShipLines"/>): the COG vector with
 /// its tip and its "10min / 1.6nm" label, and the current arrow, both behind
 /// the ship-lines toggle; the course line to the next waypoint with its
@@ -36,12 +34,13 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// draws exactly that: it never reads an angle the frame did not resolve.
 /// A stale fix keeps the faded boat and draws nothing else from it: no
 /// distance rings, no MOB line, no own CPA projection.
-/// Each figure follows Leaflet's rule for a frame without it: the course line
-/// clears on <see cref="FramePayload.ClearCourse"/>, the current arrow on
+/// A frame without a figure leaves it as drawn, or clears it, by the figure's
+/// own rule: the course line clears on
+/// <see cref="FramePayload.ClearCourse"/>, the current arrow on
 /// <see cref="FramePayload.ClearCurrent"/>, the laylines on
-/// <see cref="FramePayload.ClearLaylines"/>; otherwise they stay as
-/// drawn. A step of the frame that throws (a non-finite value) is logged once
-/// until it succeeds again and does not stop the others.</para>
+/// <see cref="FramePayload.ClearLaylines"/>; otherwise they stay as drawn. A
+/// step of the frame that throws (a non-finite value) is logged once until it
+/// succeeds again and does not stop the others.</para>
 ///
 /// <para><b>Frame.</b> A page frame computes the figures (<see cref="CogVector"/>,
 /// <see cref="CurrentArrow"/>, <see cref="CourseLineGeometry"/>,
@@ -290,8 +289,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     }
 
     /// <summary>
-    /// Hides the course line while the active route is being edited
-    /// (<c>activeRouteLayer.js</c> <c>setActiveOverlayHidden</c>, through
+    /// Hides the course line while the active route is being edited (through
     /// <see cref="Routes.RouteLayer"/>): hiding takes it off and frames draw
     /// none; lifting it draws it again from the next frame.
     /// </summary>

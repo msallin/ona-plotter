@@ -1,4 +1,4 @@
-// Engine A's range-scale chip (C# GlRangeScale, RangeScaleLayer): the
+// The range-scale chip (C# GlRangeScale, RangeScaleLayer): the
 // .ona-range-scale chip in the bottom-centre column above the card stack,
 // three spans (range label, bar, zoom) that app.css fades in and out. C# picks
 // the reading and decides when it shows and fades; this module only writes

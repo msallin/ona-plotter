@@ -8,8 +8,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
-/// The chart tile layers of the GL chart (<see cref="IChartLayers"/>), as
-/// <c>leafletInterop.js</c>'s <c>addChartLayer</c> family draws them, over
+/// The chart tile layers of the chart (<see cref="IChartLayers"/>), over
 /// the engine's <see cref="TileLayers"/>; <c>ChartLayerController</c> decides
 /// what is drawn and calls only these methods.
 /// <list type="bullet">
@@ -17,15 +16,15 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <see cref="SceneSlot.BaseCharts"/> layer, an overlay chart
 /// (<c>SignalkChart.IsOverlay</c>) a <see cref="SceneSlot.ChartOverlays"/>
 /// layer above the weather. Both take the <see cref="SwapPolicy.Coverage"/>
-/// policy, as every Leaflet chart layer takes the downshift calibrator: a
+/// policy: a
 /// 404 on a visible tile is a hole, not asked again while it is in view,
-/// and two at the native cap downshift the chart (<c>chartDownshift.js</c>'s
-/// rule in <c>ChartNativeZoomCalibrator</c>). The tile pyramid, its zoom
+/// and two at the native cap downshift the chart
+/// (<c>ChartNativeZoomCalibrator</c>). The tile pyramid, its zoom
 /// coercion, bounds and antimeridian are <see cref="ChartTileSource"/>'s,
 /// which takes <c>addChartLayer</c>'s rules.</item>
 /// <item><b>Order and opacity.</b> A new chart is at z 50; the draw order
 /// sets 50 + its rank (ids not drawn are skipped), the paint order within
-/// the slot, ties in add order, as Leaflet's z-index and DOM order. The
+/// the slot, ties in add order. The
 /// opacities are <see cref="ChartStack"/>'s (base charts ramp from 1.0 to
 /// 0.45, overlays stay 1.0), redone on every add, removal and reorder, as
 /// a whole-layer tint: an ancestor under its children never doubles up.
@@ -41,16 +40,14 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// (<see cref="TileLayers.ReplaceUrl"/>), which keeps drawing until the
 /// new one covers it. At most one edition is staged: a newer one replaces
 /// it, and asking for the drawn one again drops it, so what is drawn is
-/// always known. The layer keeps its place and z: Leaflet's re-added
-/// layer starts on top at z 50, but the engine paints ties in batch order,
+/// always known. The layer keeps its place and z: the engine paints ties in batch order,
 /// so moving it in the ramp alone would ramp it as the top chart while it
 /// paints below; the controller pushes the order after every rebuild,
 /// which settles both. A rebuild into the other slot (base to overlay) is
 /// a removal and an add. A staged edition that stalls (past its deadline, nothing left
 /// to load; the host runs a frame for it) is cancelled with a warning and
 /// the drawn edition, and its credit, stay. An add of an id that is drawn,
-/// with no removal before it, is ignored, as Leaflet's
-/// <c>addChartLayer</c> refuses it.</item>
+/// with no removal before it, is ignored.</item>
 /// <item><b>Filter and night.</b> The chart filter (the CSS string
 /// <see cref="ChartFilter.Format"/> builds, read back with
 /// <see cref="ChartFilter.TryParse"/>) and night mode are slot colour
@@ -111,7 +108,7 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     /// an add after a removal of the same id in the same run keeps the
     /// layer). <paramref name="bounds"/> is <c>[west, south, east, north]</c>
     /// or null; <paramref name="opacity"/> is only the descriptor's start,
-    /// which the stack ramp replaces at once, as on Leaflet.</summary>
+    /// which the stack ramp replaces at once.</summary>
     public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
         int upscaleLevels, string attribution, bool overlay)
     {
@@ -266,7 +263,7 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
         _attribution.Remove(chart.Descriptor.Attribution);
     }
 
-    // chartStack.js over the held charts, in add order; only an opacity that
+    // ChartStack over the held charts, in add order; only an opacity that
     // changed rewrites its layer.
     private void Restack()
     {

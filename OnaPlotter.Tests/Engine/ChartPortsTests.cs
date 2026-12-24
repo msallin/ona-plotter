@@ -3,10 +3,9 @@ using OnaPlotter.Engine.Charts;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// The C# ports of <c>chartDownshift.js</c> (<see cref="ChartNativeZoomCalibrator"/>)
-/// and <c>chartStack.js</c> (<see cref="ChartStack"/>), pinned against the
-/// cases of their JS oracles (<c>chartDownshift.test.js</c>,
-/// <c>chartStack.test.js</c>).
+/// <see cref="ChartNativeZoomCalibrator"/>, which lowers a chart's native
+/// zoom when its deepest tiles are missing, and <see cref="ChartStack"/>, the
+/// charts' order and opacities.
 /// </summary>
 public class ChartPortsTests
 {

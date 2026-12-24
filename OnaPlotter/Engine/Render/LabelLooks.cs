@@ -14,7 +14,7 @@ namespace OnaPlotter.Engine.Render;
 /// <para>Colours are CSS strings, resolved against the live theme when the
 /// atlas builds (<see cref="IGlBridge.ResolveColor"/>), so a
 /// severity border names its token (<c>var(--sev-danger, ...)</c>) and
-/// follows the theme as the Leaflet chip does.</para>
+/// follows the theme.</para>
 /// </summary>
 public sealed record LabelLookStyle(
     double FontPx,
@@ -40,11 +40,9 @@ public sealed record LabelLookStyle(
 }
 
 /// <summary>
-/// The label looks of one theme, mirroring the Leaflet chart's CSS
-/// (<c>app.css</c>) so a label reads the same on either engine:
+/// The label looks of one theme:
 /// <list type="bullet">
-/// <item><see cref="LabelLook.Name"/>: <c>.ais-label</c> over Leaflet's
-/// <c>.leaflet-tooltip</c>: 11 px in the map font at Leaflet's line height
+/// <item><see cref="LabelLook.Name"/>: 11 px in the map font at a line height
 /// of 1.5, padding 2 x 6 px, no border, radius 4 px.</item>
 /// <item><see cref="LabelLook.CpaDanger"/> and <see cref="LabelLook.CpaWarn"/>:
 /// <c>.cpa-label</c>: the title in bold 11.5 px on line 1, the figures at
@@ -99,10 +97,10 @@ public sealed class LabelLooks
     /// <summary>Looks in the table, one per <see cref="LabelLook"/> value.</summary>
     public const int Count = LabelLookSet.Count;
 
-    /// <summary>The map font of Leaflet's <c>.leaflet-container</c>.</summary>
+    /// <summary>The map font.</summary>
     public const string MapFontFamily = "\"Helvetica Neue\", Arial, Helvetica, sans-serif";
 
-    // Leaflet's tooltip line height (.leaflet-container) and the chip's.
+    // The name's line height and the chip's.
     private const double NameLineHeight = 1.5;
     private const double ChipLineHeight = 1.25;
 
@@ -189,8 +187,7 @@ public sealed class LabelLooks
     /// <summary><see cref="Light"/> under <c>.map-container.big-type</c>.</summary>
     public static LabelLooks LightBigType { get; } = LightOf(big: true);
 
-    /// <summary>The looks for a theme and type size, the ones the Leaflet
-    /// chart's CSS gives its labels in that state.</summary>
+    /// <summary>The looks for a theme and type size.</summary>
     public static LabelLooks For(bool light, bool bigType) =>
         light ? (bigType ? LightBigType : Light) : (bigType ? DarkBigType : Dark);
 

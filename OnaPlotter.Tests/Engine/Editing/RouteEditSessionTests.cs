@@ -7,11 +7,9 @@ using static OnaPlotter.Tests.Engine.Editing.EditTestRoutes;
 namespace OnaPlotter.Tests.Engine.Editing;
 
 /// <summary>
-/// <see cref="RouteEditSession"/>: the behaviours <c>routeEditLayer.js</c>
-/// implements (and <c>routeEditLayer.test.js</c> pins) on the C# model,
-/// plus the drag, undo, leg-cache and restore rules the model adds. The
-/// leg labels the JS test counts are the model's <c>LegMeters</c> and
-/// <c>ShowsLegLabels</c> here.
+/// <see cref="RouteEditSession"/>: loading, adding, inserting and removing
+/// points, their origins, the drag, undo, leg-cache and restore rules, and
+/// the leg labels (<c>LegMeters</c> and <c>ShowsLegLabels</c>).
 /// </summary>
 public class RouteEditSessionTests
 {
@@ -29,7 +27,7 @@ public class RouteEditSessionTests
     private static double Haversine(RouteVertex a, RouteVertex b) =>
         GeoMath.HaversineMeters(a.Lat, a.Lon, b.Lat, b.Lon);
 
-    // ---- Load (routeEditLayer.test.js "loadRouteForEdit") -------------
+    // ---- Load ----------------------------------------------------------
 
     [Test]
     public async Task Load_OneVertexPerWaypointAndOneLegPerPair()
@@ -225,7 +223,7 @@ public class RouteEditSessionTests
         await Assert.That(s.TotalMeters).IsEqualTo(RouteProgress.TotalDistanceMeters(coords));
     }
 
-    // ---- Origins (routeEditLayer.test.js "origins") ---------------------
+    // ---- Origins -------------------------------------------------------
 
     [Test]
     public async Task Origins_LoadedRouteMapsEveryVertexToItself()
@@ -246,7 +244,7 @@ public class RouteEditSessionTests
     [Test]
     public async Task Origins_VertexInsertedOnALegHasNoneAndShiftsTheRest()
     {
-        // The JS oracle's tap: north of leg 0, between its two ends.
+        // A tap north of leg 0, between its two ends.
         var s = Loaded(3);
         await Assert.That(s.InsertOnSegment(60.05, 23.401)).IsTrue();
         await Assert.That(Origins(s)).IsEquivalentTo([0, -1, 1, 2], CollectionOrdering.Matching);

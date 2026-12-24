@@ -448,7 +448,7 @@ public class ResourceStoreTests
     }
 
     [Test]
-    public async Task Delta_Apply_Region_Fills_LeafletOrdered_OuterRings()
+    public async Task Delta_Apply_Region_Fills_LatLon_OuterRings()
     {
         var store = NewStore();
         var doc = """{"name":"Kelp","feature":{"type":"Feature","geometry":{"type":"Polygon","coordinates":[[[8.5,47.4],[8.6,47.4],[8.6,47.5],[8.5,47.4]]]}}}""";

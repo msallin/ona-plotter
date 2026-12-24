@@ -57,10 +57,10 @@ public class TrackBboxTests
     {
         // A small box near the equator: padding produces a still-
         // sensible non-clamped result. We DON'T clamp to ±90 / ±180
-        // because the History page's own bounds come from Leaflet
-        // which never crosses the poles, and clamping would silently
-        // break the helper for any future caller that does want a
-        // raw value. This test pins the no-clamp choice.
+        // because the History page's own bounds come from the map, which
+        // never crosses the poles, and clamping would silently break the
+        // helper for any future caller that does want a raw value. This test
+        // pins the no-clamp choice.
         var box = new TrackBbox(South: -1.0, West: -1.0, North: 1.0, East: 1.0);
         var padded = box.Pad(0.20);
 

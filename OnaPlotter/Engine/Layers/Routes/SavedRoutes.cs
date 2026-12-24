@@ -5,12 +5,11 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Layers.Routes;
 
 /// <summary>
-/// The saved routes on the chart (<c>routeLayer.js</c>), all in two batches
+/// The saved routes on the chart, all in two batches
 /// of <see cref="SceneSlot.Routes"/>: the lines, 2.5 px at 0.8, and the
-/// vertices, 9 px dots (Leaflet's radius 4 with a 1 px edge in the same
-/// colour), both in <c>--ann-route</c>. A change rewrites both; a frame
-/// writes nothing. A tap within 18 px of a line, or the touch floor, is on the
-/// route whose line or vertex is nearest; the vertex has the tooltip.
+/// vertices, 9 px dots, both in <c>--ann-route</c>. A change rewrites both; a
+/// frame writes nothing. A tap within 18 px of a line, or the touch floor, is
+/// on the route whose line or vertex is nearest; the vertex has the tooltip.
 /// </summary>
 internal sealed class SavedRoutes : IDisposable
 {
@@ -20,8 +19,8 @@ internal sealed class SavedRoutes : IDisposable
     public const double LineOpacity = 0.8;
     public const float DotWidthPx = 9;
 
-    /// <summary>A route line's target across (<c>routeLayer.js</c>'s
-    /// invisible hit line), shared with the active route.</summary>
+    /// <summary>A route line's target across, shared with the active
+    /// route.</summary>
     public const float HitWidthPx = 36;
 
     private readonly SceneBuffers _scene;

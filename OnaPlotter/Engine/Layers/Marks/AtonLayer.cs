@@ -9,8 +9,8 @@ using static OnaPlotter.Services.AtonTypeCatalog;
 namespace OnaPlotter.Engine.Layers.Marks;
 
 /// <summary>
-/// The aids to navigation on the GL chart (<see cref="IAtonLayer"/>, behind
-/// <see cref="GlAis"/>), after <c>atonLayer.js</c>: every
+/// The aids to navigation on the chart (<see cref="IAtonLayer"/>, behind
+/// <see cref="GlAis"/>): every
 /// <see cref="AtonPayload"/> of <see cref="AtonLayerController"/>'s
 /// snapshots is a mark (<see cref="MarkSet{T}"/>) drawn with the symbol of
 /// its <see cref="AtonTypeCatalog"/> kind and side in the IALA Region A
@@ -21,11 +21,11 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// vessel names and the POIs, under the own boat, a warning and every
 /// alarm. The danger marks' names (an isolated danger, the four
 /// cardinals: the marks that say where the danger is) come first among the
-/// AtoNs'. Leaflet shows them only in the popup.</item>
+/// AtoNs'.</item>
 /// <item><b>Order</b>: under the AIS targets (<see cref="Order"/>) and over
 /// the marine POIs, in the icons and the labels alike.</item>
 /// </list>
-/// Shown from the start, as on Leaflet; the page pushes the setting.
+/// Shown from the start; the page pushes the setting.
 /// Popups are the popup host's: <see cref="TryResolveHit"/> gives the
 /// payload a hit landed on, with its title, subtitle and detail.
 /// </summary>

@@ -14,12 +14,12 @@ namespace OnaPlotter.Tests.Engine;
 /// <see cref="SlotColorFilters"/> through the engine host and
 /// <see cref="FakeGlBridge"/>: grid tiles land exactly on the Web Mercator
 /// grid, antimeridian charts fetch both sides, the downshift triggers, base
-/// charts, weather and overlays stack in Leaflet's pane order with
-/// <c>chartStack.js</c>'s opacities as whole-layer tints, a rebuild never
+/// charts, weather and overlays stack in slot order with
+/// <see cref="ChartStack"/>'s opacities as whole-layer tints, a rebuild never
 /// blanks the chart (the same descriptor keeps it, a new edition is staged
-/// behind it, a stalled one is cancelled), the filter and night mode are
-/// the slot chains Leaflet's CSS filters are, the credits follow the
-/// layers, and a context loss keeps every layer.
+/// behind it, a stalled one is cancelled), the filter and night mode are the
+/// slots' colour filters, the credits follow the layers, and a context loss
+/// keeps every layer.
 /// </summary>
 public class GlChartLayersTests
 {
@@ -159,7 +159,7 @@ public class GlChartLayersTests
     [Test]
     public async Task Two_404s_At_The_Declared_Cap_Downshift_The_Chart()
     {
-        // The metadata says 16, the pyramid stops at 15 (chartDownshift.js).
+        // The metadata says 16, the pyramid stops at 15.
         var rig = new Rig(16);
         await rig.Add("short", min: 12, max: 16);
         rig.Bridge.Frame();
@@ -193,7 +193,7 @@ public class GlChartLayersTests
     // --- Stacking ------------------------------------------------------------------------------
 
     [Test]
-    public async Task Base_Charts_Weather_And_Overlays_Stack_In_Leaflets_Pane_Order()
+    public async Task Base_Charts_Weather_And_Overlays_Stack_In_Slot_Order()
     {
         var rig = new Rig();
         await rig.Add("overlay", Overlay, overlay: true);
@@ -209,7 +209,7 @@ public class GlChartLayersTests
         // Base under the rain, the rain under the seamarks.
         await Assert.That(rig.PositionInDrawOrder(b)).IsLessThan(rig.PositionInDrawOrder(w));
         await Assert.That(rig.PositionInDrawOrder(w)).IsLessThan(rig.PositionInDrawOrder(o));
-        // Every chart layer takes the downshift, overlays too, as on Leaflet.
+        // Every chart layer takes the downshift, overlays too.
         await Assert.That(rig.Host.Tiles.Find(o)!.Policy).IsEqualTo(SwapPolicy.Coverage);
         await Assert.That(rig.Host.Tiles.Find(b)!.Policy).IsEqualTo(SwapPolicy.Coverage);
     }
@@ -291,7 +291,7 @@ public class GlChartLayersTests
     public async Task A_Remove_And_Add_Of_The_Same_Chart_Keeps_The_Layer_As_It_Is()
     {
         // The controller's reset re-push, or a rebuild that changed nothing
-        // the GL chart draws: no blank, no fetch.
+        // the chart draws: no blank, no fetch.
         var rig = new Rig();
         await rig.Add("a", attribution: "© A");
         rig.Settle();
@@ -381,7 +381,7 @@ public class GlChartLayersTests
         rig.Settle();
         var first = rig.Chart("a");
 
-        // Leaflet's addChartLayer refuses an id it holds.
+        // An id it holds is refused.
         await rig.Add("a", "other/{z}/{x}/{y}", overlay: true);
         await Assert.That(rig.Chart("a")).IsEqualTo(first);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -407,7 +407,7 @@ public class GlChartLayersTests
     }
 
     [Test]
-    public async Task The_Chart_Filter_Is_On_The_Chart_Slots_Night_On_All_Four_And_The_Wash_On_The_Base_As_Leaflets_Css()
+    public async Task The_Chart_Filter_Is_On_The_Chart_Slots_Night_On_All_Four_And_The_Wash_On_The_Base()
     {
         var rig = new Rig();
         await rig.Add("a");
@@ -484,7 +484,7 @@ public class GlChartLayersTests
     // --- Attribution ---------------------------------------------------------------------------
 
     [Test]
-    public async Task The_Credits_Follow_The_Layers_In_Leaflets_Order()
+    public async Task The_Credits_Follow_The_Layers_In_Order()
     {
         var rig = new Rig();
         await rig.Add("osm", attribution: "© OpenStreetMap");
@@ -501,7 +501,7 @@ public class GlChartLayersTests
         rig.Settle();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenSeaMap, " + GlWeatherLayer.Attribution);
 
-        // Back on: its first place, as Leaflet's control keeps it.
+        // Back on: its first place.
         await rig.Add("osm", attribution: "© OpenStreetMap");
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + GlWeatherLayer.Attribution);
         await rig.Weather.ClearWeatherOverlayAsync();

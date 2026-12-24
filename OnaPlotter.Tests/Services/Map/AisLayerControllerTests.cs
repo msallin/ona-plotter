@@ -11,8 +11,7 @@ namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
 /// Pins the contract of <see cref="AisLayerController"/>:
-/// payload-shape (the JS layer expects
-/// specific field names), harbor-mode filter pass-through, and the
+/// the payload the chart gets, harbor-mode filter pass-through, and the
 /// "no map yet" guard. The detailed CPA / COLREGS / palette /
 /// harbour math has its own dedicated test suites.
 /// </summary>
@@ -223,12 +222,9 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    public async Task Payload_Has_The_Expected_Shape_For_JS_Renderer()
+    public async Task Payload_Has_The_Expected_Shape()
     {
-        // The JS side reads specific property names off each entry; if
-        // the contract drifts, markers vanish silently. Walk one entry
-        // via reflection so a renamed field shouts at compile time when
-        // someone adds an enum entry.
+        // One vessel with the fields the chart draws from.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Test Boat");
         var js = new FakeAisJs();
@@ -236,12 +232,7 @@ public class AisLayerControllerTests
 
         await svc.PushAsync(new NavigationData());
 
-        // Spot-check a representative subset of the fields the JS side
-        // expects. With the typed AisVesselPayload these become direct
-        // property reads instead of reflection probes; the property
-        // existence is enforced at compile time. The wire-key contract
-        // (camelCase) is enforced separately by the [JsonPropertyName]
-        // annotations on the type itself.
+        // A representative subset of the fields.
         var entry = js.V(0)[0];
         await Assert.That(entry.Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
         await Assert.That(entry.Lat).IsEqualTo(47.0);
@@ -397,9 +388,8 @@ public class AisLayerControllerTests
     public async Task PushAsync_NonJsException_IsCaught_DoesNotPropagate()
     {
         // An outer catch narrowed to JSException lets an
-        // InvalidOperationException from a stale Leaflet handle (e.g.
-        // a leaked radar overlay) propagate, trip Blazor's renderer
-        // error UI, and empty the chart. Pin that the catch is broad
+        // InvalidOperationException from the chart propagate, trip Blazor's
+        // renderer error UI, and empty the chart. Pin that the catch is broad
         // enough to keep the page functional.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
@@ -570,7 +560,7 @@ public class AisLayerControllerTests
     {
         // COLREGS is lazy: only computed when threat is
         // Awareness or Alarm. Pin that the lazy path means popups
-        // for non-threats see null labels (the JS popup then
+        // for non-threats see null labels (the popup then
         // suppresses the COLREGS row entirely - correct, since the
         // rules apply to closing encounters). Use a parallel-course
         // vessel so the threat is provably None.
@@ -985,13 +975,9 @@ public class AisLayerControllerTests
     [Test]
     public async Task ThreatToWireString_ContractIsStable()
     {
-        // Pin the C#/JS contract: aisLayer.js reads
-        //   case 'alarm': ... case 'awareness': ... default: none
-        // so any rename here silently breaks the chart-overlay
-        // classifier on the JS side. Test reads the static helper
-        // (internal-visible to tests via InternalsVisibleTo) so a
-        // rename of the underlying enum case still surfaces here at
-        // compile time.
+        // The chart classifies its CPA overlay by these strings and draws
+        // none for one it does not know, so a rename loses the overlay
+        // without an error.
         await Assert.That(AisLayerController.ThreatToWireString(
             OnaPlotter.Utilities.Cpa.Threat.Alarm)).IsEqualTo("alarm");
         await Assert.That(AisLayerController.ThreatToWireString(
@@ -1033,11 +1019,9 @@ public class AisLayerControllerTests
         public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
         {
             AttemptedPushes++;
-            // InvalidOperationException is the canonical "Leaflet
-            // handle stale" shape on the radar-HUD path the helm
-            // hit. Throwing it through here pins that the outer
-            // catch is broad enough to not let it escape.
-            throw new InvalidOperationException("simulated stale Leaflet handle");
+            // Not a JSException: the outer catch must be broad enough to not
+            // let it escape.
+            throw new InvalidOperationException("simulated");
         }
 
         public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;

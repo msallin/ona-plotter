@@ -9,17 +9,15 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
-/// Waypoint pins on the GL chart, MOB pins included (<see cref="IWaypointLayer"/>),
-/// after the Leaflet chart's <c>waypointLayer.js</c>:
+/// Waypoint pins on the chart, MOB pins included (<see cref="IWaypointLayer"/>):
 /// <list type="bullet">
 /// <item><b>A waypoint</b> is a 12 px disc with a 2 px edge in
 /// <c>--ann-waypoint</c>. Its name is a <see cref="LabelPriority.Poi"/> pill
-/// to its right: Leaflet shows the name in a hover tooltip alone, which a
-/// touch screen never shows, and a tap target the helm cannot name is no use
-/// at the helm.</item>
+/// to its right: a touch screen has no hover to show it on, and a tap target
+/// the helm cannot name is no use at the helm.</item>
 /// <item><b>A cleared MOB</b> (the alarm is over, the pin stays as history)
 /// is a solid 20 px disc in <c>--map-mob</c> above the waypoints and the
-/// other icons (Leaflet's <c>zIndexOffset: 2000</c>), with its name.</item>
+/// other icons, with its name.</item>
 /// <item><b>An active MOB</b> is the same disc with its ping, the alarm
 /// circle and the dashed line from the boat (<see cref="MobOverlay"/>), and
 /// two labels (<see cref="MobText"/>): when it was raised, how long ago and
@@ -30,9 +28,8 @@ namespace OnaPlotter.Engine.Layers;
 /// never hidden, and with the disc a hard obstacle for the other labels.
 /// Both are the alarm chip (<see cref="LabelLook.CpaDanger"/>, a red
 /// border, the first line bold), the look of a label the helm must read.
-/// The disc stays drawn under the ping, where Leaflet's own dot fades with
-/// it, so the casualty never blinks out. A device set to reduced motion
-/// (read when a MOB is added) shows no ping, as on Leaflet.</item>
+/// The disc stays drawn under the ping, so the casualty never blinks out. A
+/// device set to reduced motion (read when a MOB is added) shows no ping.</item>
 /// </list>
 ///
 /// <para><b>Slots.</b> An active MOB's disc is drawn, and hit, in
@@ -40,9 +37,8 @@ namespace OnaPlotter.Engine.Layers;
 /// a higher slot than any icon, so a tap within reach of a MOB and of a
 /// waypoint, an AIS target or a marker picks the MOB (contract §7: the top
 /// slot wins first). Its ping and the cleared MOBs are on top of
-/// <see cref="SceneSlot.Icons"/>, under the labels, as Leaflet's tooltips lie
-/// over its markers; the waypoints are in <see cref="SceneSlot.Icons"/> at
-/// <see cref="WaypointOrder"/>.</para>
+/// <see cref="SceneSlot.Icons"/>, under the labels; the waypoints are in
+/// <see cref="SceneSlot.Icons"/> at <see cref="WaypointOrder"/>.</para>
 ///
 /// <para><b>Per frame</b> (the <see cref="FramePhase.Layers"/> stage): a
 /// camera change re-resolves each pin's world copy
@@ -80,8 +76,7 @@ namespace OnaPlotter.Engine.Layers;
 /// </summary>
 public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, IOwnPositionListener, IDisposable
 {
-    /// <summary>A waypoint's disc, CSS px: Leaflet's <c>circleMarker</c>
-    /// radius 6.</summary>
+    /// <summary>A waypoint's disc, CSS px.</summary>
     public const float WaypointDiameterPx = 12;
 
     /// <summary>The waypoint disc's edge, CSS px (<c>weight: 2</c>).</summary>
@@ -93,8 +88,8 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// <summary>A moved MOB label's leader, CSS px.</summary>
     public const float LeaderWidthPx = 1.5f;
 
-    /// <summary>The pin label's left edge right of the MOB's centre, CSS px
-    /// (the Leaflet tooltip's <c>offset: [12, 0]</c>).</summary>
+    /// <summary>The pin label's left edge right of the MOB's centre, CSS
+    /// px.</summary>
     public const float PinOffsetPx = 12;
 
     /// <summary>Clear CSS px between a pin's edge and its name.</summary>

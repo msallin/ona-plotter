@@ -19,7 +19,7 @@ public class BuiltInChartsTests
         await Assert.That(osm.GetTileUrl())
             .IsEqualTo("https://tile.openstreetmap.org/{z}/{x}/{y}.png")
             .Because("OSM tiles fetch directly from openstreetmap.org, NOT from the SK server");
-        // Native tile cap. The map's L.map maxZoom is 19 + ChartUpscale.MaxLevels;
+        // Native tile cap. The map zooms to 19 + ChartUpscale.MaxLevels;
         // OSM stays at 19 so it goes blank past native (helm-tested
         // preference: no blurry basemap competing with the chart).
         await Assert.That(osm.MaxZoom).IsEqualTo(19);
@@ -49,8 +49,7 @@ public class BuiltInChartsTests
     public async Task BothCarryAttributionLinks()
     {
         // ODbL (OSM) and CC-BY-SA (OpenSeaMap) both require visible
-        // credit. The strings here flow through addChartLayer's
-        // attribution arg into Leaflet's bottom-right control.
+        // credit. The strings here are the chart's credit line, bottom right.
         var osm = BuiltInCharts.All.First(c => c.Identifier == BuiltInCharts.OsmIdentifier);
         var sea = BuiltInCharts.All.First(c => c.Identifier == BuiltInCharts.OpenSeaMapIdentifier);
 

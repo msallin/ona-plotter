@@ -22,7 +22,7 @@ namespace OnaPlotter.Tests.Engine.Layers;
 
 /// <summary>
 /// Damaged resources, from the server's JSON through the real API classes and
-/// the page's controllers onto the GL chart: missing, mistyped, infinite and
+/// the page's controllers onto the chart: missing, mistyped, infinite and
 /// out-of-range coordinates, outlines of too few corners or on one line, empty
 /// and broken rings, holes, the date line, the poles, shapes round the world.
 /// The generator writes the JSON and, beside it, what a reader must make of

@@ -1,10 +1,9 @@
 namespace OnaPlotter.Engine.Map.Geometry;
 
 /// <summary>
-/// The triangles that fill a polygon by the even-odd rule, whatever its
-/// rings do: what Leaflet fills (<c>fillRule: evenodd</c>) and what
-/// <see cref="HitTester.TestPolygon"/> hits, so a region is filled exactly
-/// where a tap on it lands.
+/// The triangles that fill a polygon by the even-odd rule, whatever its rings
+/// do: what <see cref="HitTester.TestPolygon"/> hits, so a region is filled
+/// exactly where a tap on it lands.
 ///
 /// <para>A polygon whose rings never meet, with every hole inside the first
 /// ring, goes to <see cref="Earcut"/>, which makes the fewest triangles. One

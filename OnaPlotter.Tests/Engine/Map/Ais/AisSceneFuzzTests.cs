@@ -18,12 +18,11 @@ namespace OnaPlotter.Tests.Engine.Map.Ais;
 /// deltas accepted since (all of which it must accept again): its state
 /// depends on the protocol, not on its history of slots, ring wraps or
 /// refusals;</item>
-/// <item>it equals an independent reference, a direct port of
-/// <c>aisLayer.js</c> <c>updateAisTargets</c> and <c>applyTrailUpdate</c>
-/// over a dictionary (applied to a copy so a refusal changes nothing)
-/// that skips a malformed entry and keeps the vessel's last good state,
-/// and refuses exactly what the reference refuses: malformed entries never
-/// block the good ones;</item>
+/// <item>it equals an independent reference, the push and trail rules over a
+/// dictionary (applied to a copy so a refusal changes nothing) that skips a
+/// malformed entry and keeps the vessel's last good state, and refuses
+/// exactly what the reference refuses: malformed entries never block the good
+/// ones;</item>
 /// <item>a layer that mirrors the scene only through
 /// <see cref="AisScene.TakeChanges"/> holds what the scene holds: every
 /// difference was reported under the right flag, and a slot that was not

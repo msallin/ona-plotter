@@ -1,4 +1,4 @@
-// Engine A's created textures (IGlBridge.CreateTexture): plain 2D textures
+// Created textures (IGlBridge.CreateTexture): plain 2D textures
 // an engine layer owns and fills row by row from C# memory, keyed by an id
 // C# chose (GpuTexture.Id, never reused). The generic primitive under the
 // radar picture (R8 cells, a colour table) and any later data or external

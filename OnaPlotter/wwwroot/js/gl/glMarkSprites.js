@@ -1,8 +1,7 @@
-// Engine A's chart marks in the sprite atlas (glAtlas.js rasterizeSprites):
-// the aids to navigation of atonLayer.js buildAtonSvg and the marine points
-// of interest of marinePoiLayer.js buildMarinePoiSvg, drawn with Canvas 2D
-// from the same SVG geometry, in the same fixed colours. The shape numbers
-// are SpriteShape's (SpriteAtlas.cs), pinned by RenderPartsTests.
+// The chart marks in the sprite atlas (glAtlas.js rasterizeSprites):
+// the aids to navigation and the marine points of interest, drawn with Canvas
+// 2D in fixed colours. The shape numbers are SpriteShape's (SpriteAtlas.cs),
+// pinned by RenderPartsTests.
 //
 // Each mark is drawn in its SVG's own user space: the caller has moved the
 // origin to the centre of the sprite's box; drawMarkSprite scales by the
@@ -31,7 +30,7 @@ export const SHAPE_POI_DRINKING_WATER = 27;
 export const SHAPE_POI_PUMP_OUT = 28;
 export const VARIANT_VIRTUAL = 2;
 
-// atonLayer.js's IALA Region A palette.
+// The IALA Region A palette.
 const ATON_PORT = '#d62828';
 const ATON_STBD = '#06a13a';
 const ATON_CARDINAL_Y = '#f4c430';
@@ -47,7 +46,7 @@ const ATON_OUTLINE = 1.5;
 const VIRTUAL_DASH = [4, 2];
 const SOLID = [];
 
-// marinePoiLayer.js's category palette, each with a white 1.5 px edge.
+// The POI category palette, each with a white 1.5 px edge.
 const POI_STROKE = '#fff';
 const POI_OUTLINE = 1.5;
 

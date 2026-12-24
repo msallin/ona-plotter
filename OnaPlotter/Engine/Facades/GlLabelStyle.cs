@@ -3,8 +3,7 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// The GL chart's label looks, kept in step with the page as the Leaflet
-/// chart's CSS is: the light or dark theme (<see cref="ChartTheme.IsLight"/>)
+/// The chart's label looks, kept in step with the page: the light or dark theme (<see cref="ChartTheme.IsLight"/>)
 /// and big type (<c>.map-container.big-type</c>) pick the
 /// <see cref="LabelLooks.For">looks</see>, and a theme or night-mode change
 /// draws them again in their colour tokens (<c>--sev-danger</c>,

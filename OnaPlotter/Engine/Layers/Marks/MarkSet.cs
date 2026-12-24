@@ -9,38 +9,36 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// <summary>
 /// A set of fixed chart marks, each a sprite at a position with an optional
 /// name, kept in step with the full snapshots a page pushes (the AtoNs, the
-/// marine POIs, the notes): the GL side of <c>atonLayer.js</c> and
-/// <c>marinePoiLayer.js</c>, which <see cref="AtonLayer"/> and
-/// <see cref="MarinePoiLayer"/> read their payloads into.
+/// marine POIs, the notes). <see cref="AtonLayer"/> and
+/// <see cref="MarinePoiLayer"/> read their payloads into one.
 ///
-/// <para><b>Snapshots.</b> <see cref="Replace"/> diffs by id, as the Leaflet
-/// layers do: a new id is added, a known one takes the entry (its position,
-/// sprite and name each change only when they differ), and an id missing
-/// from the snapshot leaves. A snapshot equal to what is drawn, the same
-/// array again or a new one (a reset's re-push), changes nothing and
-/// allocates nothing, duplicate ids included. Entries the reader refuses
-/// (no id, no finite position) are skipped. A later entry with an id
-/// already in the snapshot wins, as on Leaflet, and takes the mark's place
-/// in the order of a new snapshot's marks. The marks keep the order
-/// they arrived in (a removal closes the gap in place), newer ones drawn
-/// over older ones, which is also the order a tie between two hits is
+/// <para><b>Snapshots.</b> <see cref="Replace"/> diffs by id: a new id is
+/// added, a known one takes the entry (its position, sprite and name each
+/// change only when they differ), and an id missing from the snapshot leaves.
+/// A snapshot equal to what is drawn, the same array again or a new one (a
+/// reset's re-push), changes nothing and allocates nothing, duplicate ids
+/// included. Entries the reader refuses (no id, no finite position) are
+/// skipped. A later entry with an id already in the snapshot wins and takes
+/// the mark's place in the order of a new snapshot's marks. The marks keep
+/// the order they arrived in (a removal closes the gap in place), newer ones
+/// drawn over older ones, which is also the order a tie between two hits is
 /// broken in (the later key).</para>
 ///
 /// <para><b>Drawing.</b> One quad batch in <see cref="SceneSlot.Icons"/> at
 /// the set's order, written relative to an origin near the camera
 /// (<see cref="CameraOrigin"/>), each mark in the world copy the camera
-/// shows (<see cref="WorldWrap.NearView"/>), upright on screen (the Leaflet
-/// marks turn with the chart; their letters are meant to be read). It is
-/// rewritten when the marks, the origin, a mark's world copy or the sprite
-/// atlas changed. The sprites the layer names are added up front, so the
-/// first snapshot is drawn in the frame it arrives.</para>
+/// shows (<see cref="WorldWrap.NearView"/>), upright on screen, so a mark's
+/// letters read on a turned chart. It is rewritten when the marks, the
+/// origin, a mark's world copy or the sprite atlas changed. The sprites the
+/// layer names are added up front, so the first snapshot is drawn in the
+/// frame it arrives.</para>
 ///
 /// <para><b>Visibility</b> hides the marks, their labels and their hits and
 /// keeps the set, so showing it again needs no new snapshot.</para>
 ///
 /// <para><b>Labels</b> (an <see cref="ILabelSource"/> with no Danger
 /// prefix). From <see cref="MinLabelZoom"/> (where vessel names start, read
-/// while no gesture runs, as Leaflet re-labels on <c>zoomend</c>) and while
+/// while no gesture runs) and while
 /// <see cref="SetNamesShown"/> allows (the chart's name switch: the AIS
 /// labels toggle and harbour mode), each named mark offers its name right
 /// of its symbol at the set's name priority, the marks that warn of a
@@ -49,8 +47,7 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// reserving its symbol in the Danger stage would push the CPA and MOB
 /// labels aside. Marks whose symbol is kept from the lower labels
 /// (<see cref="LabelPriorities.KeepsSymbolFromLower"/>) are offered without a
-/// name too, symbol only. The Leaflet chart labels neither layer: its names are in
-/// the popups. A set made without a name priority has no names at
+/// name too, symbol only. A set made without a name priority has no names at
 /// all.</para>
 ///
 /// <para><b>Hits</b>: a mark is its sprite box (<see cref="MarkLook.SizePx"/>,

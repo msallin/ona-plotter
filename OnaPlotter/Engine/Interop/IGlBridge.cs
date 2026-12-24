@@ -1,7 +1,7 @@
 namespace OnaPlotter.Engine.Interop;
 
 /// <summary>
-/// The calls Engine A makes on its WebGL2 renderer (<c>wwwroot/js/gl/</c>).
+/// The calls the engine makes on its WebGL2 renderer (<c>wwwroot/js/gl/</c>).
 /// <c>GlBridge</c> implements it with <c>[JSImport]</c> in the browser;
 /// tests use a recording fake. Every call is synchronous and every span is
 /// read during the call only (it crosses as a <c>MemoryView</c> over WASM
@@ -164,12 +164,12 @@ public interface IGlBridge
 
     /// <summary>Whether the page renders its light palette (the
     /// <c>theme-effective-light</c> class themeApply.js sets): the label
-    /// looks follow it, as the Leaflet chart's CSS does.</summary>
+    /// looks follow it.</summary>
     bool IsLightTheme();
 
     /// <summary>Whether the helm asked the system for less motion
     /// (<c>prefers-reduced-motion: reduce</c>): the chart's pulses then hold
-    /// still, as app.css's reduced-motion rules hold the Leaflet ones.</summary>
+    /// still.</summary>
     bool PrefersReducedMotion();
 
     /// <summary>A CSS colour (plain, or <c>var(--token, fallback)</c>
@@ -180,8 +180,7 @@ public interface IGlBridge
     /// it (null).</summary>
     void SetTooltip(string? html);
 
-    /// <summary>Places the tooltip above a point (CSS px in the map), as
-    /// Leaflet's <c>direction: 'top'</c>.</summary>
+    /// <summary>Places the tooltip above a point (CSS px in the map).</summary>
     void PlaceTooltip(double x, double y);
 
     /// <summary>Whether the pointer is over something clickable (cursor).</summary>

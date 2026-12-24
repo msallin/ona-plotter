@@ -329,7 +329,7 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task A_Long_Press_On_Open_Chart_Opens_The_Menu_With_Leaflets_Arguments()
+    public async Task A_Long_Press_On_Open_Chart_Opens_The_Menu_With_Its_Arguments()
     {
         var r = new Rig(bearing: 30);
         var at = new ScreenPoint(300, 200);
@@ -363,7 +363,7 @@ public class ViewLayerTests
     }
 
     [Test]
-    public async Task A_Long_Press_Or_Right_Click_On_A_Drawn_Feature_Opens_The_Menu_As_On_Leaflet()
+    public async Task A_Long_Press_Or_Right_Click_On_A_Drawn_Feature_Opens_The_Menu()
     {
         // The helm long-presses beside a route to put a waypoint there.
         var r = new Rig();
@@ -946,7 +946,7 @@ public class ViewLayerTests
     [Test]
     public async Task The_Page_Frame_Gives_The_View_The_Charts_Rotation()
     {
-        // The angles the Leaflet chart turns by, not the frame's icon or
+        // The angles the chart turns by, not the frame's icon or
         // radar heading: course-up gets the own COG vector's true angle.
         var frame = new FramePayload(new FramePos(54.3, 10.1, 0.1, 0.2, 3, 0.3, default), null, null, false, null, false, null, false,
             default, new FrameRotation(0.25, 0.2));

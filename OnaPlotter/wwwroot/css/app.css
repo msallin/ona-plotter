@@ -2642,7 +2642,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     color: var(--sk-text);
 }
 
-/* The GL chart's popups and tooltips (MapPopupHost.razor, contract
+/* The chart's popups and tooltips (MapPopupHost.razor, contract
    §10.6). The host covers the
    chart's upright viewport over the canvas and under the HUD tier; it
    takes no input itself, its boxes do. The engine moves each box with a

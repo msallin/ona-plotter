@@ -131,7 +131,7 @@ test('sprites that do not all fit the sheet are not drawn, and its free room sta
     assert.ok(addSprites(sheet, f.create(1, 1), 1, circles(1, 28), () => {}));
 });
 
-test('a chevron is boatIcons.js\'s polygon, outlined by variant, with its ship glyph', () => {
+test('a chevron is the vessel polygon, outlined by variant, with its ship glyph', () => {
     const f = fakeCanvasFactory();
     const specs = Float64Array.of(
         SHAPE_CHEVRON, 28, 0, -1, -1, VARIANT_OWN, CATEGORY_SAIL,

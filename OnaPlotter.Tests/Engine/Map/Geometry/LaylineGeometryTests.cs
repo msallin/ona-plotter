@@ -5,9 +5,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
 /// <summary>
-/// <see cref="LaylineGeometry"/>. <c>laylineLayer.js</c> has no JS test,
-/// so its behaviours are listed and pinned here, with endpoints computed
-/// by node from its <c>setLaylines</c> maths:
+/// <see cref="LaylineGeometry"/>'s behaviours, with endpoints computed
+/// outside it:
 /// <list type="number">
 /// <item>starboard tack bears TWD - |TWA|, port tack TWD + |TWA|;</item>
 /// <item>every line is 5 nm, straight between its start and the
@@ -19,8 +18,8 @@ namespace OnaPlotter.Tests.Engine.Map.Geometry;
 /// <item>the boat pair is redrawn only when the boat or the bearings
 /// change, the waypoint pair only when the waypoint or the bearings
 /// change;</item>
-/// <item><c>clearLaylines</c> (and <c>dispose</c>, here a new instance)
-/// removes everything and forgets the inputs, so the next call draws all.</item>
+/// <item><c>Clear</c> removes everything and forgets the inputs, so the next
+/// call draws all.</item>
 /// </list>
 /// The |TWA| is taken upstream (<see cref="MapFrameBuilder"/>), so a
 /// negative TWA is rejected rather than folded.
@@ -48,7 +47,7 @@ public class LaylineGeometryTests
     }
 
     [Test]
-    public async Task Endpoints_MatchSetLaylinesJs()
+    public async Task Endpoints_LieFiveMilesOut()
     {
         // node: destPoint from the boat on 0.3 -/+ 0.75 rad and from the
         // waypoint on those + pi, all 5 nm.
@@ -69,7 +68,7 @@ public class LaylineGeometryTests
     [Test]
     public async Task WindFromNorth_Twa45_StarboardHeads315_PortHeads045_Waypoint135And225()
     {
-        // The worked example in laylineLayer.js.
+        // A worked example.
         var l = new LaylineGeometry();
         l.Update(Boat, new FrameLaylines(Boat.Lat, Boat.Lon, 0, Math.PI / 4, 54.45, 10.30));
         await AssertBearingAndLength(l.BoatStarboard, 315);
@@ -155,13 +154,13 @@ public class LaylineGeometryTests
     public async Task Property_MatchesTheJsSetLaylines()
     {
         // Random sailing, wind shifts, waypoints coming and going and the
-        // odd clear, against a transcription of laylineLayer.js. Away from
+        // odd clear, against an independent reference. Away from
         // the antimeridian, which has its own test above.
         var rng = new Random(0x1A71);
         for (int round = 0; round < 50; round++)
         {
             var l = new LaylineGeometry();
-            var js = new JsLaylines();
+            var js = new ReferenceLaylines();
             double lat = rng.NextDouble() * 120 - 60, lon = rng.NextDouble() * 300 - 150;
             double twd = rng.NextDouble() * 2 * Math.PI, twa = rng.NextDouble() * 1.2;
             double? wpLat = null, wpLon = null;
@@ -201,11 +200,10 @@ public class LaylineGeometryTests
         }
     }
 
-    // laylineLayer.js setLaylines / clearLaylines, transcribed: the string
-    // keys become tuples (equal for the same finite numbers), and each
+    // The reference: the inputs last drawn are kept as tuples, and each
     // call reports whether it drew the boat pair and whether it drew or
     // removed the waypoint pair.
-    private sealed class JsLaylines
+    private sealed class ReferenceLaylines
     {
         private (double, double, double, double)? _boatKey;
         private (double, double, double, double)? _wpKey;

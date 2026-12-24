@@ -56,7 +56,7 @@ public class GlMapLifetimeTests
         await Assert.That(bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
         await Assert.That(log.Entries.Select(e => e.Message)).IsEquivalentTo(
         [
-            "[test] the page visibility watch failed on the GL map", "[test] detaching failed on the GL map", "[test] dispose failed on the GL map",
+            "[test] the page visibility watch failed on the map", "[test] detaching failed on the map", "[test] dispose failed on the map",
         ], CollectionOrdering.Matching);
     }
 
@@ -69,7 +69,7 @@ public class GlMapLifetimeTests
 
         life.Dispose();
 
-        await Assert.That(log.Entries.Single().Message).IsEqualTo("[test] dispose failed on the GL map");
+        await Assert.That(log.Entries.Single().Message).IsEqualTo("[test] dispose failed on the map");
     }
 
     [Test]
@@ -84,7 +84,7 @@ public class GlMapLifetimeTests
         await Assert.That(host).IsNull();
         await Assert.That(life.Health.HasFailed).IsTrue();
         await Assert.That(log.Entries.Select(e => e.Message)).IsEquivalentTo(
-            ["[test] the GL map failed to start", "[test] releasing the renderer failed on the GL map"], CollectionOrdering.Matching);
+            ["[test] the map failed to start", "[test] releasing the renderer failed on the map"], CollectionOrdering.Matching);
         // The renderer was let go once: leaving does not try again.
         life.Dispose();
         await Assert.That(bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);

@@ -4,10 +4,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IMapControlsJs"/> on Engine A: each call goes to the feature
-/// layer that owns it (<see cref="GlMapLayers"/>), so a change bringing a
-/// feature to the GL chart changes its wiring line, not this class. A pure
-/// forwarder: the control state is recorded around every engine
+/// <see cref="IMapControlsJs"/> on the engine: each call goes to the feature
+/// layer that owns it (<see cref="GlMapLayers"/>). A pure
+/// forwarder: the control state is recorded around it
 /// (<see cref="StateRecordingControls"/>). Once the session is marked
 /// disposed every call is a silent no-op.
 /// </summary>

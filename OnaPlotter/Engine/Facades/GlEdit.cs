@@ -3,7 +3,7 @@ using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Engine.Facades;
 
-/// <summary><see cref="IMapEditJs"/> on Engine A, over the edit layer
+/// <summary><see cref="IMapEditJs"/> on the engine, over the edit layer
 /// (<see cref="GlMapLayers"/>).</summary>
 public sealed class GlEdit(GlMapLayerRoute layers) : IMapEditJs
 {

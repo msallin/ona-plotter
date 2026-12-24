@@ -55,7 +55,7 @@ public static class CameraExport
 }
 
 /// <summary>
-/// The Engine A camera: centre, fractional zoom, native rotation and
+/// The chart camera: centre, fractional zoom, native rotation and
 /// follow mode, plus the world-to-screen and world-to-clip transforms
 /// every other engine part reads. It is the single source of truth for
 /// "what is on screen"; gestures, follow updates and orientation changes
@@ -125,9 +125,8 @@ public sealed class MapCamera
     /// release.</summary>
     public const double ZoomSnap = 0.5;
 
-    /// <summary>Follow offset the Leaflet chart uses (<c>followPan</c>): the
-    /// boat 10 % of the viewport height above centre, so more chart lies
-    /// ahead than astern.</summary>
+    /// <summary>The default follow offset: the boat 10 % of the viewport
+    /// height above centre, so more chart lies ahead than astern.</summary>
     public const double DefaultFollowOffsetFraction = -0.1;
 
     /// <summary>Largest follow offset either way, as a fraction of the
@@ -157,8 +156,8 @@ public sealed class MapCamera
     /// <param name="devicePixelRatio">Device pixels per CSS pixel; zero or
     /// negative falls back to 1.</param>
     /// <param name="minZoom">Lowest zoom the camera allows.</param>
-    /// <param name="maxZoom">Highest zoom; defaults to the Leaflet viewport
-    /// cap so the overzoom band stays reachable.</param>
+    /// <param name="maxZoom">Highest zoom; defaults to the cap that keeps the
+    /// overzoom band reachable.</param>
     /// <exception cref="ArgumentOutOfRangeException">A size or ratio is
     /// NaN or infinite, or <paramref name="minZoom"/> exceeds
     /// <paramref name="maxZoom"/>.</exception>
@@ -184,8 +183,8 @@ public sealed class MapCamera
     }
 
     /// <summary>Raised by <see cref="Settle"/> when the camera moved since
-    /// the last settle: the debounced viewport report that replaces
-    /// Leaflet's <c>moveend</c> (bounds-filtered layers, label placement).</summary>
+    /// the last settle: the debounced viewport report (bounds-filtered
+    /// layers, label placement).</summary>
     public event Action<GeoBounds>? BoundsChanged;
 
     /// <summary>Raised when a pan breaks follow mode, so the page can turn
@@ -457,7 +456,7 @@ public sealed class MapCamera
     /// <paramref name="offsetFraction"/> of the viewport height down the
     /// screen (clamped to ±<see cref="MaxFollowOffsetFraction"/>).
     /// Example: <see cref="DefaultFollowOffsetFraction"/> puts the boat
-    /// 10 % of the height above centre, as the Leaflet chart does.
+    /// 10 % of the height above centre.
     /// </summary>
     public void Follow(WorldPoint target, double offsetFraction = DefaultFollowOffsetFraction)
     {
@@ -564,8 +563,7 @@ public sealed class MapCamera
     /// <summary>
     /// The lat/lon box around the circle that holds the viewport at every
     /// bearing (its half-diagonal about the centre): what a turning chart
-    /// may show, so it stays valid while course-up or head-up turns. It is
-    /// the area the Leaflet chart's oversized, rotated container covers.
+    /// may show, so it stays valid while course-up or head-up turns.
     /// Longitudes as <see cref="VisibleBounds"/>.
     /// </summary>
     public GeoBounds CircumscribedBounds()

@@ -32,8 +32,7 @@ public interface IPopupFeature
     /// tooltip: from the anchor to the box's side.</summary>
     double GapPx { get; }
 
-    /// <summary>Whether the chart pans to show the whole popup (Leaflet's
-    /// <c>autoPan</c>, on by default; the AtoN and POI layers turn it off).
+    /// <summary>Whether the chart pans to show the whole popup (not for an AtoN or a POI).
     /// A tooltip never pans.</summary>
     bool AutoPan { get; }
 
@@ -42,9 +41,8 @@ public interface IPopupFeature
     MapAnchored Content();
 
     /// <summary>Whether the tap this feature was made by closes its popup
-    /// when it shows already: Leaflet's bound popups toggle
-    /// (<c>_openPopup</c>), but a tap that calls <c>openPopup</c> (an AIS
-    /// target's crosses and segment) keeps it. A tooltip never reads it.</summary>
+    /// when it shows already: a marker's popup toggles, but a tap on an AIS
+    /// target's crosses or segment keeps it. A tooltip never reads it.</summary>
     bool TapCloses { get; }
 
     /// <summary>Whether <paramref name="other"/> is this box's feature: its
@@ -77,20 +75,18 @@ public interface IPopupOpener
     event Action<IPopupFeature>? Opened;
 }
 
-/// <summary>The gaps between a marker's centre and its popup's tip: Leaflet's
-/// popup offset (0, 7) puts the tip's point a pixel above the marker's
-/// anchor, as its popup anchor (0, 0) is the marker's centre.</summary>
+/// <summary>The gaps between a marker's centre and its popup's tip.</summary>
 internal static class PopupGaps
 {
     public const double Marker = 1;
 
-    /// <summary>A tooltip right of its marker: Leaflet's offset 10 and the
-    /// <c>.leaflet-tooltip-right</c> 6 px margin.</summary>
+    /// <summary>A tooltip right of its marker: 10 px and the 6 px of its
+    /// tip.</summary>
     public const double TooltipRight = 16;
 }
 
-/// <summary>The own boat's popup (<c>ownBoatPopup.js</c>): the last frame's
-/// fix when it opened (Leaflet builds it on open), following the boat.</summary>
+/// <summary>The own boat's popup: the last frame's
+/// fix when it opened, following the boat.</summary>
 public sealed class OwnBoatPopups(OwnShipLayer ownShip, GlAisLayer ais) : IPopupSource
 {
     public IPopupFeature? Popup(in HitResult hit, WorldPoint at) =>
@@ -131,7 +127,7 @@ public sealed class OwnBoatPopups(OwnShipLayer ownShip, GlAisLayer ais) : IPopup
 }
 
 /// <summary>An AIS target's popup, from a tap on its marker, its crosses or
-/// its closest-approach segment (<c>aisLayer.js</c> opens it from each), and
+/// its closest-approach segment, and
 /// from <see cref="GlAisLayer.FocusVesselAsync"/>; live while it shows
 /// (the vessel's every push), closed when the vessel leaves.</summary>
 public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
@@ -237,7 +233,6 @@ public static class MarkPopups
 
             public double GapPx => PopupGaps.Marker;
 
-            // atonLayer.js and marinePoiLayer.js bind theirs with autoPan: false.
             public bool AutoPan => false;
 
             public bool TapCloses => true;
@@ -273,7 +268,7 @@ public static class MarkPopups
 }
 
 /// <summary>A waypoint's popup (a saved waypoint, a cleared MOB, an active
-/// MOB) and its tooltip (not an active MOB's, as on Leaflet); live while
+/// MOB) and its tooltip (not an active MOB's); live while
 /// they show, closed when the pin leaves.</summary>
 public sealed class WaypointPopups(WaypointLayer waypoints, OwnShipLayer ownShip) : IPopupSource
 {

@@ -1,4 +1,4 @@
-// Engine A's tile loader: fetches the tiles C# requests (MapFrame),
+// The tile loader: fetches the tiles C# requests (MapFrame),
 // decodes them off the main thread with createImageBitmap, uploads each
 // into the tile pool (glTilePool.js) as the layer of its request id, and
 // replies. JS decides nothing about which tiles: it builds the URL from

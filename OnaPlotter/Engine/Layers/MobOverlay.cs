@@ -4,8 +4,7 @@ using OnaPlotter.Engine.Render;
 namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
-/// What surrounds an active MOB on the chart (<c>waypointLayer.js</c>
-/// <c>buildActiveMobOverlays</c>), for <see cref="WaypointLayer"/>:
+/// What surrounds an active MOB on the chart, for <see cref="WaypointLayer"/>:
 /// <list type="bullet">
 /// <item>the alarm circle, <see cref="AlarmRadiusMeters"/> around the
 /// casualty, filled at <see cref="FillOpacity"/> and edged at
@@ -102,8 +101,8 @@ internal sealed class MobOverlay : IDisposable
     }
 
     /// <summary>The dashed line from <paramref name="boat"/> (a world point,
-    /// any copy) to each MOB, starting at the boat as Leaflet draws it, so
-    /// the dashes start there; none without a boat.</summary>
+    /// any copy) to each MOB, starting at the boat, so the dashes start
+    /// there; none without a boat.</summary>
     public void WriteLines(List<WaypointPin> mobs, WorldPoint? boat, WorldPoint origin)
     {
         int n = boat is null ? 0 : mobs.Count;

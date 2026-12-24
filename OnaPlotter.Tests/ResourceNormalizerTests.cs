@@ -81,7 +81,7 @@ public class ResourceNormalizerTests
     }
 
     [Test]
-    public async Task Region_Polygon_FillsOuterRingsInLeafletOrder()
+    public async Task Region_Polygon_FillsOuterRingsInLatLonOrder()
     {
         var region = new SignalkRegion
         {

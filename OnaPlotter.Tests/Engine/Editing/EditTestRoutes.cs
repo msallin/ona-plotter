@@ -5,8 +5,8 @@ internal static class EditTestRoutes
 {
     /// <summary>
     /// <paramref name="n"/> <c>[lat, lon]</c> rows along the 60th parallel,
-    /// about 70 m apart, eastward from 23.4 E: the route the
-    /// <c>routeEditLayer.test.js</c> oracle uses.
+    /// about 70 m apart, eastward from 23.4 E: the route the route-edit tests
+    /// use.
     /// </summary>
     public static double[][] Along(int n)
     {

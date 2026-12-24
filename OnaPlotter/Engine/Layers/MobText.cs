@@ -4,21 +4,19 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
-/// The texts of an active MOB's chart labels, after the Leaflet chart's
-/// (<c>waypointLayer.js</c>):
+/// The texts of an active MOB's chart labels:
 /// <list type="bullet">
 /// <item>the pin label beside the marker, the time it was raised (the helm's
 /// local clock), how long ago and where: <c>"MOB 14:32:07 T+3m\n47.50000°N
 /// 8.50000°E"</c>;</item>
 /// <item>the label halfway along the line from the boat, the bearing to the
 /// casualty and its distance: <c>"123°T / 0.45 nm"</c>. The bearing carries
-/// its reference, as every direction the app shows does (Leaflet writes a
-/// bare <c>°</c>), and it is true: the engine has no variation to give a
-/// magnetic one.</item>
+/// its reference, as every direction the app shows does, and it is true: the
+/// engine has no variation to give a magnetic one.</item>
 /// </list>
-/// The elapsed time steps every <see cref="SecondsStep"/> under a minute
-/// (the Leaflet label refreshes every 10 s), then by the minute, so a label
-/// changes, and allocates its new text, a few times a minute at most.
+/// The elapsed time steps every <see cref="SecondsStep"/> under a minute,
+/// then by the minute, so a label changes, and allocates its new text, a few
+/// times a minute at most.
 /// </summary>
 public static class MobText
 {
@@ -50,7 +48,7 @@ public static class MobText
         return s < 60 ? s + SecondsStep : s + 60;
     }
 
-    /// <summary><c>format.js</c> <c>mobElapsed</c> for a
+    /// <summary>The elapsed time for a
     /// <see cref="ShownSeconds"/> value: <c>T+10s</c>, <c>T+3m</c>,
     /// <c>T+1h5m</c>.</summary>
     public static string Elapsed(long shownSeconds)

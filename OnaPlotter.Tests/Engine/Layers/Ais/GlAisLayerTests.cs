@@ -18,13 +18,12 @@ using static OnaPlotter.Tests.Engine.Map.Ais.AisPayloads;
 namespace OnaPlotter.Tests.Engine.Layers.Ais;
 
 /// <summary>
-/// <see cref="GlAisLayer"/> on the GL chart session, through
+/// <see cref="GlAisLayer"/> on the chart session, through
 /// <see cref="FakeGlBridge"/>: the AIS pushes draw markers in their tone,
 /// trails, COG vectors, CPA overlays and the animated alarm ring and
 /// beacons; labels go through the placer, Distress and Danger ones through
 /// every gate; a stale target fades with its name; hits name the vessel; and
-/// the protocol keeps <c>aisLayer.js</c>'s seq/baseSeq acceptance across a
-/// reset.
+/// the seq/baseSeq acceptance holds across a reset.
 /// </summary>
 public class GlAisLayerTests
 {

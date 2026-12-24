@@ -4,7 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IMapRouteJs"/> on Engine A: the routes go to the route layer,
+/// <see cref="IMapRouteJs"/> on the engine: the routes go to the route layer,
 /// and the next-leg course line, which the per-tick frame draws, to the
 /// own-ship layer (<see cref="GlMapLayers"/>).
 /// </summary>

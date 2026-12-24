@@ -185,7 +185,7 @@ public class DirectionsTests
 
     [Test]
     [Arguments(-0.4, "0°T")]
-    [Arguments(-0.5, "0°T")]      // wrapped to 359.5 first, then rounded half up: 0 (directionLabel.js agrees)
+    [Arguments(-0.5, "0°T")]      // wrapped to 359.5 first, then rounded half up: 0
     [Arguments(-0.6, "359°T")]
     [Arguments(359.5, "0°T")]
     [Arguments(359.4, "359°T")]

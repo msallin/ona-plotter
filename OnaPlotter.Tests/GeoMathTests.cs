@@ -3,10 +3,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the C# port of <c>OnaPlotter/wwwroot/js/geoMath.js</c>. Cases
-/// mirror the JS test file (geoMath.test.js) where it has equivalent
-/// assertions, plus C#-specific edge cases for the nullable SOG path
-/// in <see cref="GeoMath.VectorEnd"/>.
+/// Pins <see cref="GeoMath"/>, with the nullable COG and SOG paths of
+/// <see cref="GeoMath.VectorEnd"/>.
 /// </summary>
 public class GeoMathTests
 {
@@ -220,9 +218,8 @@ public class GeoMathTests
     [Test]
     public async Task VectorEnd_NullCog_ReturnsNull()
     {
-        // Mirrors geoMath.js: a vessel without a reported COG produces
-        // no vector. Earlier C# port silently treated default(double)
-        // as cogRad=0 and rendered a misleading due-north stub.
+        // A vessel without a reported COG has no vector: taking it as 0 would
+        // draw a misleading due-north stub.
         await Assert.That(GeoMath.VectorEnd(48.0, -123.0, cogRad: null, sogMs: 5.0)).IsNull();
     }
 

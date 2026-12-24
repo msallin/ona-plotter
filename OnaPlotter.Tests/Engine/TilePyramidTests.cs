@@ -73,9 +73,9 @@ public class TilePyramidTests
     [Test]
     public async Task TileZoomFor_DownshiftedCap_SelectsLowerTilesAndKeepsTheBand()
     {
-        // Leaflet fixes maxZoom (native + upscale) when the layer is built
-        // and the 404 handler lowers only maxNativeZoom: after a downshift
-        // the chart still draws up to rounded zoom 20, from z17 tiles.
+        // The top zoom (native + upscale) is fixed when the layer is built
+        // and missing tiles lower only the native zoom: after a downshift the
+        // chart still draws up to rounded zoom 20, from z17 tiles.
         var chart = new ChartTileSource("c", 3, 18, 2);
         var cal = new ChartNativeZoomCalibrator(chart.MinZoom, chart.MaxNativeZoom);
         cal.OnTileFailed(18, 404, wasVisible: true);
@@ -462,8 +462,8 @@ public class TilePyramidTests
     [Test]
     public async Task Select_FailedTile_DrawsNothingAndBorrowsNothing()
     {
-        // Every z10 tile failed while their z9 parents are loaded: Leaflet
-        // treats the errored tiles as done, so no stretched parent stays.
+        // Every z10 tile failed while their z9 parents are loaded: a failed
+        // tile counts as done, so no stretched parent stays.
         var cam = Camera(1024, 768, new WorldPoint(0.5, 0.5), 10, 0);
         var sel = TilePyramid.Select(cam, World, 0,
             id => id.Z == 10 ? TileState.Failed : id.Z == 9 ? TileState.Loaded : TileState.Pending, new TileSelection());

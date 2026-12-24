@@ -5,10 +5,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
 /// <summary>
-/// <see cref="CourseLineGeometry"/>. The diff cases port
-/// <c>courseLineLayer.test.js</c> one for one: a Leaflet create or setter
-/// call there is a change flag here. Its "dispose then init" case is a new
-/// instance, which is the first case.
+/// <see cref="CourseLineGeometry"/>: the points it gives, and which change
+/// flags an update raises.
 /// </summary>
 public class CourseLineGeometryTests
 {
@@ -18,7 +16,7 @@ public class CourseLineGeometryTests
     private static readonly GeoPosition Boat = new(54.0, 11.0);
     private static readonly FrameCourseLine Course = new(54.5, 11.5, 100, false);
 
-    // --- courseLineLayer.test.js ---
+    // --- change flags ---
 
     [Test]
     public async Task FirstCall_CreatesAllThreeLayers()

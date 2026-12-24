@@ -85,10 +85,10 @@ public class ChartLayerControllerFuzzTests
         }
     }
 
-    /// <summary>JS as the controller sees it: a layer per id, added or
-    /// removed when called (as Leaflet does), its answer immediate or held,
-    /// or refused before any effect. Records the order of adds and order
-    /// pushes so the test can check the stack ends in the saved order.</summary>
+    /// <summary>The chart as the controller sees it: a layer per id, added or
+    /// removed when called, its answer immediate or held, or refused before
+    /// any effect. Records the order of adds and order pushes so the test can
+    /// check the stack ends in the saved order.</summary>
     private sealed class ModelJs(Random rng, Latency latency) : IMapOverlaysJs
     {
         public readonly Dictionary<string, string> Layers = new(StringComparer.Ordinal);

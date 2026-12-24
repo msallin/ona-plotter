@@ -4,10 +4,9 @@ using OnaPlotter.Engine.Layers.Anchor;
 namespace OnaPlotter.Tests.Engine.Layers.Anchor;
 
 /// <summary>
-/// <see cref="SwingTrail"/>: <c>anchorLayer.js</c> <c>updateAnchorTrail</c>'s
-/// sampling (a point every 10 s, the newest following the boat past
-/// 0.5 m, a 60 min window) on monotonic timestamps, in a fixed ring that a
-/// day of fixes never overfills.
+/// <see cref="SwingTrail"/>: the sampling (a point every 10 s, the newest
+/// following the boat past 0.5 m, a 60 min window) on monotonic timestamps,
+/// in a fixed ring that a day of fixes never overfills.
 /// </summary>
 public class SwingTrailTests
 {

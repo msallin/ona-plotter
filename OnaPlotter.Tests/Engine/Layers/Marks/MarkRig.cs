@@ -10,7 +10,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Layers.Marks;
 
 /// <summary>
-/// A labelling GL chart with the AtoN and marine POI layers on it, through
+/// A labelling chart with the AtoN and marine POI layers on it, through
 /// <see cref="FakeGlBridge"/>: what <see cref="AtonLayerTests"/> and
 /// <see cref="MarinePoiLayerTests"/> drive.
 /// </summary>

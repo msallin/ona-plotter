@@ -7,9 +7,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
-/// The History page's trip segments on Engine A: one batch per segment in
-/// the <see cref="SceneSlot.Tracks"/> slot, styled exactly as
-/// <c>historyMapLayer.js</c> styles its Leaflet layers (moving: 3.5 px at
+/// The History page's trip segments: one batch per segment in
+/// the <see cref="SceneSlot.Tracks"/> slot (moving: 3.5 px at
 /// 0.9; stationary line: 2.5 px at 0.55 dashed 4 4; stationary dot: a
 /// 5 px circle marker, stroke 1, fill at 0.6), and their hit test behind
 /// hover tooltips and segment taps (<see cref="IHitSource"/>: a segment is a
@@ -59,8 +58,7 @@ internal sealed class HistoryTrackLayer : IHitSource
 
     /// <summary>Replaces every segment. Colours come resolved
     /// (<paramref name="resolveColor"/>, the live theme); orders start at
-    /// <paramref name="firstOrder"/> in payload order, which is the order
-    /// Leaflet adds the layers in, so later segments paint on top.
+    /// <paramref name="firstOrder"/> in payload order, so later segments paint on top.
     /// Returns the next free order.</summary>
     public int Render(SceneBuffers scene, SpriteAtlas atlas, IReadOnlyList<HistorySegmentRender.SegmentPayload> payload,
         Func<string, Rgba> resolveColor, MapCamera camera, int firstOrder)
@@ -86,7 +84,7 @@ internal sealed class HistoryTrackLayer : IHitSource
             int sprite = -1;
             if (dot)
             {
-                // Leaflet marks the dwell at its middle fix.
+                // The dwell is marked at its middle fix.
                 int mid = s.Coords.Length / 2;
                 world = [world[mid]];
                 min = max = world[0];
@@ -249,8 +247,7 @@ internal sealed class HistoryTrackLayer : IHitSource
     }
 
     /// <summary>The tooltip of a hit: the segment's own, plus a "Depth
-    /// here" line when it carries a depth at that point
-    /// (<c>historyMapLayer.js</c> <c>depthTooltip</c>).
+    /// here" line when it carries a depth at that point.
     /// Example: "&lt;b&gt;Trip&lt;/b&gt;" with 3.14 m at the point gives
     /// "&lt;b&gt;Trip&lt;/b&gt;&lt;br&gt;Depth here: 3.1 m".</summary>
     public static string TooltipAt(Segment s, int point)

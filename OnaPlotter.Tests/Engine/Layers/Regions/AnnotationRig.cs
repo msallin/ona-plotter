@@ -14,7 +14,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Layers.Regions;
 
 /// <summary>
-/// A GL chart with the notes, regions, circle preview and search pin on it
+/// A chart with the notes, regions, circle preview and search pin on it
 /// (<see cref="NotesRegionsLayer"/>), through <see cref="FakeGlBridge"/>.
 /// </summary>
 internal sealed class AnnotationRig

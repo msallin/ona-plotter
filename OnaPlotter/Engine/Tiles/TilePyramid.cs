@@ -13,10 +13,10 @@ namespace OnaPlotter.Engine.Tiles;
 /// rim, not the doubled bounding box. One pass over the ring-grown
 /// rectangle tags each tile visible or ring.</para>
 ///
-/// <para><b>Tile zoom.</b> <c>round(zoom)</c> with halves rounding up
-/// (Leaflet's rule, so zoom 17.5 draws z18 tiles at 0.71x), clamped to the
-/// chart's native maximum. Between native and <see cref="ChartTileSource.MaxZoom"/>
-/// the native tiles are stretched (overzoom); a rounded zoom outside
+/// <para><b>Tile zoom.</b> <c>round(zoom)</c> with halves rounding up (so
+/// zoom 17.5 draws z18 tiles at 0.71x), clamped to the chart's native
+/// maximum. Between native and <see cref="ChartTileSource.MaxZoom"/> the
+/// native tiles are stretched (overzoom); a rounded zoom outside
 /// <c>MinZoom..MaxZoom</c> hides the chart.</para>
 ///
 /// <para><b>Opacity.</b> The draw list mixes zooms and overlaps (an
@@ -51,7 +51,7 @@ public static class TilePyramid
 
     /// <summary>
     /// Tile zoom for a camera zoom, or null when the chart is hidden there.
-    /// Leaflet's rule: the rounded zoom must lie in
+    /// The rounded zoom must lie in
     /// <c>MinZoom..MaxZoom</c>, and is then clamped to the native maximum.
     /// Example (native 18, upscale 2): zoom 19.7 rounds to 20 and draws z18
     /// tiles at 3.2x; zoom 20.5 rounds to 21 and hides.

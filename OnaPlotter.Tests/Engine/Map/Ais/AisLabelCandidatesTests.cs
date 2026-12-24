@@ -8,12 +8,9 @@ using static OnaPlotter.Tests.Engine.Map.Ais.AisPayloads;
 namespace OnaPlotter.Tests.Engine.Map.Ais;
 
 /// <summary>
-/// <see cref="AisLabelCandidates"/>: the name-label gates of
-/// <c>aisLayer.js</c> <c>renderLabel</c>, the CPA chip of
-/// <c>renderCpaOverlay</c> (its placement hysteresis ports the
-/// <c>cpaChipCompact</c> cases of <c>aisLayer.test.js</c>), the
-/// priorities the placer ranks by, and the keys and versions it relies
-/// on.
+/// <see cref="AisLabelCandidates"/>: the name-label gates, the CPA chip and
+/// the hysteresis of its placement, the priorities the placer ranks by, and
+/// the keys and versions it relies on.
 /// </summary>
 public class AisLabelCandidatesTests
 {
@@ -343,7 +340,7 @@ public class AisLabelCandidatesTests
     // --- CPA chips ---------------------------------------------------------
 
     [Test]
-    public async Task AlarmChip_IsDanger_OnTheSegmentMiddle_WithTheLeafletText()
+    public async Task AlarmChip_IsDanger_OnTheSegmentMiddle_WithTheFullText()
     {
         // Own CPA point 54.02 N 11.00 E, target CPA point 54.01 N 11.01 E:
         // over 200 px apart at zoom 14, so the chip sits on the line.
@@ -366,8 +363,8 @@ public class AisLabelCandidatesTests
     [Test]
     public async Task AlarmChip_IgnoresTheNameGates()
     {
-        // The Leaflet chip is a pinned tooltip, never hidden by harbour
-        // mode, the labels setting or zoom.
+        // The chip is pinned: never hidden by harbour mode, the labels
+        // setting or zoom.
         var (_, labels) = Build(Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm));
         var view = new AisLabelView(HarborMode: true, LabelsVisible: false, Zoom: 5);
         var all = Candidates(labels, view);
@@ -472,8 +469,7 @@ public class AisLabelCandidatesTests
 
         var shortChip = ChipAt(60);
         await Assert.That(shortChip.Align).IsEqualTo(LabelAlign.Above);
-        // Leaflet lifts a "top" tooltip by its offset (-6) plus the -6 px
-        // margin-top leaflet.css gives .leaflet-tooltip-top (line 612): 12 px.
+        // The chip sits 12 px above the segment's middle.
         await Assert.That(shortChip.OffsetYPx).IsEqualTo(-12f);
         await Assert.That(ChipAt(85).Align).IsEqualTo(LabelAlign.Above);
         await Assert.That(ChipAt(95).Align).IsEqualTo(LabelAlign.Center);

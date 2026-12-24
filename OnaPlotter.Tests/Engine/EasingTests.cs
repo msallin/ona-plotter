@@ -3,9 +3,9 @@ using OnaPlotter.Engine;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="Easing"/>: exact end points, monotonic curves, Leaflet's
-/// ease-out powers, and the CSS cubic-bezier curves against values the
-/// browser's own solver gives.
+/// <see cref="Easing"/>: exact end points, monotonic curves, the ease-out
+/// powers, and the CSS cubic-bezier curves against values the browser's own
+/// solver gives.
 /// </summary>
 public class EasingTests
 {
@@ -39,7 +39,7 @@ public class EasingTests
     }
 
     [Test]
-    public async Task OutPower_Is_Leaflets_Ease_Out()
+    public async Task OutPower_Is_The_Ease_Out()
     {
         await Assert.That(Easing.OutPower(0.5, 2)).IsEqualTo(0.75);
         await Assert.That(Easing.OutPower(0.25, 1.5)).IsEqualTo(1 - Math.Pow(0.75, 1.5)).Within(1e-15);

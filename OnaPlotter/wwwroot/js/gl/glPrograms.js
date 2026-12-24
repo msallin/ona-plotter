@@ -1,4 +1,4 @@
-// Engine A's four WebGL2 programs and their record layouts. The layouts
+// The engine's four WebGL2 programs and their record layouts. The layouts
 // are C#'s (Engine/Render/RecordLayouts.cs: QuadRecord, LineRecord,
 // TriangleVertex, RadarRecord); the offsets here must match them.
 //
@@ -273,7 +273,7 @@ void main() {
 }`;
 
 // v_uv is (0, 0) at the north-west corner, (1, 1) at the south-east; p is
-// the position from the boat in cells (y down, as radarPaint.js's canvas).
+// the position from the boat in cells (y down).
 // Spoke i covers i - 0.5 .. i + 0.5 spokes clockwise from north;
 // cell c covers distances c .. c + 1. RadarRecord's remarks are the
 // reference for this sampling, and RadarPolarSampler (tests) its CPU twin.

@@ -1,4 +1,4 @@
-// Engine A's renderer surface for C#: exactly the functions
+// The renderer's surface for C#: exactly the functions
 // Engine/Interop/GlBridge.cs imports with [JSImport(name, "gl")]
 // (GlInteropParityTests pins both directions, names and arity), over the
 // one live renderer (glRenderer.js, held by glSession.js). C# imports the

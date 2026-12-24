@@ -57,8 +57,8 @@ public enum LabelAlign : byte
 /// </summary>
 public enum LabelLook : byte
 {
-    /// <summary>The chart-label pill: one line, the 11 px label font of
-    /// the Leaflet <c>.ais-label</c>. Vessel, AtoN and POI names.</summary>
+    /// <summary>The chart-label pill: one line, the 11 px label font. Vessel,
+    /// AtoN and POI names.</summary>
     Name = 0,
     /// <summary>A CPA chip with the alarm border: the title in bold on
     /// the first line, the figures on the second (the 11 px chip

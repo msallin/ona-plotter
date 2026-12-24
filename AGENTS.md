@@ -63,7 +63,7 @@ disk, a provider that says nothing), which shows at the next read.
 **Chart restore.** `ChartLayerController` is a declarative
 reconciler. Desired state is the helm's choice (the wanted set, saved
 as `EnabledChartIds`, and the quick bar) plus the latest chart list;
-applied state is the descriptor of each JS layer (`EnabledCharts` means
+applied state is the descriptor of each drawn layer (`EnabledCharts` means
 "drawn now"). Taps, restores, seeding and list changes only change
 desired state, persist it and kick one loop per touched id, which
 re-reads desired state after every JS answer and adds, removes or

@@ -3,8 +3,7 @@ namespace OnaPlotter.Engine.Layers;
 /// <summary>
 /// Whether the page is hidden (a background tab, a locked tablet). The
 /// engine's deadlines follow it (<c>GlEngineHost.SetPageHidden</c>), and so
-/// does a layer that streams for the chart (the radar's spoke sockets), as
-/// the Leaflet chart's <c>visibilitychange</c> listener does.
+/// does a layer that streams for the chart (the radar's spoke sockets).
 /// </summary>
 public interface IPageVisibility
 {

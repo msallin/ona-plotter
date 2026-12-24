@@ -12,11 +12,8 @@ namespace OnaPlotter.Tests.Engine.Map.Ais;
 /// <summary>
 /// <see cref="AisScene"/> replaying recorded update sequences: snapshot,
 /// delta, trail append and trim, removal, refusal, and the full snapshot
-/// that follows a renderer reset. The acceptance and trail cases port
-/// <c>aisLayer.test.js</c> (<c>acceptsUpdate</c>, <c>applyTrailUpdate</c>)
-/// one to one, so the GL scene and the Leaflet renderer agree on every
-/// push; the rest pins <c>updateAisTargets</c>, the field mapping and
-/// the change log a layer consumes.
+/// that follows a renderer reset; which pushes and trail updates are
+/// accepted, the field mapping and the change log a layer consumes.
 /// </summary>
 public class AisSceneTests
 {

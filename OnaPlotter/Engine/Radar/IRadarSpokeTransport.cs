@@ -7,10 +7,10 @@ namespace OnaPlotter.Engine.Radar;
 /// the state machine, so a transport only moves bytes and reports how a
 /// socket ended.
 /// <para><see cref="RadarSpokeStream"/> is the <c>ClientWebSocket</c>
-/// transport. A browser-socket transport fits the same shape: a small JS
-/// module opens <c>new WebSocket(url)</c> and forwards <c>open</c>,
-/// <c>message</c> (the ArrayBuffer as a memory view, copied into WASM
-/// memory for the call) and <c>close</c> (code and reason) to three
+/// transport. A transport on the browser's own socket would fit the same
+/// shape: a small JS module opens <c>new WebSocket(url)</c> and forwards
+/// <c>open</c>, <c>message</c> (the ArrayBuffer as a memory view, copied into
+/// WASM memory for the call) and <c>close</c> (code and reason) to three
 /// exported methods that raise the matching
 /// <see cref="IRadarSpokeConnectionEvents"/> callbacks.</para>
 /// <para>Contract for every implementation:</para>

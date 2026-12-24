@@ -824,7 +824,7 @@ public class GlHistoryMapTests
 
         await rig.Map.AddChartLayerAsync("c", url, 1, 14, 1, null);
 
-        await Assert.That(Errors(rig.Log)).IsEquivalentTo(["[history] AddChartLayerAsync failed on the GL map"]);
+        await Assert.That(Errors(rig.Log)).IsEquivalentTo(["[history] AddChartLayerAsync failed on the map"]);
         await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(url);
 
         rig.Bridge.ThrowOnRequestFrame = false;
@@ -849,7 +849,7 @@ public class GlHistoryMapTests
         await rig.Map.FitSegmentAsync(3);
 
         await Assert.That(Errors(rig.Log)).IsEquivalentTo(
-            ["[history] MovePlaybackMarkerAsync failed on the GL map", "[history] FitSegmentAsync failed on the GL map"], CollectionOrdering.Matching);
+            ["[history] MovePlaybackMarkerAsync failed on the map", "[history] FitSegmentAsync failed on the map"], CollectionOrdering.Matching);
 
         rig.Bridge.ThrowOnRequestFrame = false;
         await rig.Map.FitSegmentAsync(0);

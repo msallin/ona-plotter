@@ -1,7 +1,7 @@
 namespace OnaPlotter.Engine;
 
 /// <summary>
-/// The per-frame camera export of Engine A: the
+/// The per-frame camera export: the
 /// <see cref="CameraExport.Length"/> doubles the renderer builds its matrix
 /// from, sent only when <see cref="MapCamera.Version"/> changed since the
 /// last one sent. The host asks once per frame, after

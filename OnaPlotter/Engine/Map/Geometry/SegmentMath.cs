@@ -1,9 +1,7 @@
 namespace OnaPlotter.Engine.Map.Geometry;
 
 /// <summary>
-/// Point-to-segment distance in a plane, the C# port of
-/// <c>wwwroot/js/geomPixels.js</c> <c>pointToSegmentPixels</c> (its tests
-/// are the oracle in <c>SegmentMathTests</c>). Shared by the edit sessions
+/// Point-to-segment distance in a plane. Shared by the edit sessions
 /// (which leg a tap inserts into) and the hit tester (which line a tap
 /// lands on). Callers pass Web Mercator world units: the screen is that
 /// plane rotated, scaled uniformly and shifted, so distances scale to CSS

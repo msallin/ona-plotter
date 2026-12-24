@@ -214,9 +214,9 @@ public class HistorySegmentRenderTests
     [Test]
     public async Task BuildSegmentPayload_CoordsAreLatLonOrder()
     {
-        // Pin the [lat, lon] order: Leaflet expects [lat, lon],
-        // GeoJSON (which the SignalK API uses) is [lon, lat]. The
-        // payload builder must hand Leaflet what Leaflet wants.
+        // Pin the [lat, lon] order: the chart takes [lat, lon], GeoJSON
+        // (which the SignalK API uses) is [lon, lat]. The payload builder
+        // must swap them.
         var pts = new[]
         {
             Pt(TimeSpan.FromMinutes(0), 47.4, 8.5),

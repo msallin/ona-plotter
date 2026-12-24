@@ -1,16 +1,16 @@
 namespace OnaPlotter.Engine;
 
 /// <summary>
-/// The easing curves of the Leaflet chart's camera animations and its CSS
-/// pulses, so a GL chart moves as the helm's hands know it. Each maps progress
+/// The easing curves of the camera's animations and the chart's
+/// pulses. Each maps progress
 /// <c>p</c> in [0, 1] to eased progress, with 0 at 0 and 1 at 1 exactly.
 /// Allocation free.
 /// </summary>
 public static class Easing
 {
-    /// <summary>Leaflet's <c>PosAnimation</c> ease-out,
-    /// <c>1 - (1 - p)^power</c>: power 2 for <c>panTo</c> and <c>panBy</c>
-    /// (their default <c>easeLinearity</c> 0.5), 1.5 for <c>flyTo</c>.</summary>
+    /// <summary>Ease-out, <c>1 - (1 - p)^power</c>: power
+    /// <see cref="CameraAnimator.PanEasePower"/> for a pan,
+    /// <see cref="CameraAnimator.FlyEasePower"/> for a fly.</summary>
     public static double OutPower(double p, double power)
     {
         p = Math.Clamp(p, 0, 1);
@@ -19,9 +19,9 @@ public static class Easing
 
     /// <summary>
     /// CSS <c>cubic-bezier(x1, y1, x2, y2)</c> at progress <paramref name="p"/>
-    /// (the curve from (0, 0) to (1, 1)): Leaflet's zoom animation is
-    /// <c>cubic-bezier(0, 0, 0.25, 1)</c>, the chart's <c>--map-rot</c>
-    /// transition CSS <c>ease-out</c>, <c>cubic-bezier(0, 0, 0.58, 1)</c>.
+    /// (the curve from (0, 0) to (1, 1)): a zoom is
+    /// <c>cubic-bezier(0, 0, 0.25, 1)</c>, a turn
+    /// CSS <c>ease-out</c>, <c>cubic-bezier(0, 0, 0.58, 1)</c>.
     /// Solves x(s) = p by Newton's method, bisecting where the slope is
     /// flat, then returns y(s).
     /// </summary>
@@ -52,7 +52,7 @@ public static class Easing
         return Bezier(s, y1, y2);
     }
 
-    /// <summary>Leaflet's zoom animation curve, <c>cubic-bezier(0, 0, 0.25, 1)</c>.</summary>
+    /// <summary>The curve of an animated zoom, <c>cubic-bezier(0, 0, 0.25, 1)</c>.</summary>
     public static double Zoom(double p) => CubicBezier(p, 0, 0, 0.25, 1);
 
     /// <summary>CSS <c>ease-out</c>, the chart's turn.</summary>

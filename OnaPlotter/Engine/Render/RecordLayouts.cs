@@ -164,7 +164,7 @@ public static class QuadRecord
 /// Record layout of a <see cref="BatchKind.Lines"/> batch: one segment per
 /// record, self-contained as <see cref="ChunkedBatch"/> requires, drawn
 /// instanced as a capsule (round caps, so consecutive segments make round
-/// joins, Leaflet's <c>lineJoin</c> / <c>lineCap: 'round'</c>).
+/// joins).
 /// <para>A line batch draws with single coverage (overlapping caps and a
 /// path crossing itself blend once, as an SVG stroke with
 /// <c>stroke-opacity</c>); the chunks of one <see cref="ChunkedBatch"/>
@@ -233,9 +233,8 @@ public static class TriangleVertex
 /// record, one radar picture (<c>glPrograms.js</c> mirrors the offsets). The
 /// picture is the square from (<see cref="X0"/>, <see cref="Y0"/>), its
 /// north-west corner, to (<see cref="X1"/>, <see cref="Y1"/>), its
-/// south-east corner, in world units relative to the batch origin, drawn as
-/// Leaflet stretches the radar canvas over the same rectangle. Each fragment
-/// is sampled in polar form, with canvas coordinates <c>p</c> from the
+/// south-east corner, in world units relative to the batch origin. Each fragment
+/// is sampled in polar form, with coordinates <c>p</c> from the
 /// centre in cells (the square is <see cref="Extent"/> x 2 cells a side):
 /// <code>
 /// origin = Origins texel of row                 where the row's spoke was sent from
@@ -255,13 +254,12 @@ public static class TriangleVertex
 /// seen by a spoke, and an echo there could be a false one: discarded.
 /// <see cref="Engine.Radar.RadarSpokeOrigins"/> has the texels. The square reaches as far
 /// past <see cref="Cells"/> as the furthest origin lies from the antenna.
-/// Spoke <c>i</c> covers <c>i - 0.5 .. i + 0.5</c> spokes from north, as the
-/// JS painter's wedges; the helm's bearing trim turns the whole picture by
-/// whole spokes at once (the JS painter applies the same whole spokes to
-/// each spoke as it paints). The textures are the layer's own
-/// (<see cref="GpuTexture"/>, R8 cells, the RGBA8 origins and colour table), named by
-/// id; a picture whose textures the renderer does not hold (not made yet,
-/// or not again after a context restore) is not drawn.
+/// Spoke <c>i</c> covers <c>i - 0.5 .. i + 0.5</c> spokes from north; the
+/// helm's bearing trim turns the whole picture by whole spokes at once. The
+/// textures are the layer's own (<see cref="GpuTexture"/>, R8 cells, the
+/// RGBA8 origins and colour table), named by id; a picture whose textures the
+/// renderer does not hold (not made yet, or not again after a context
+/// restore) is not drawn.
 /// <para>Texture ids are written through an int view, as
 /// <see cref="QuadRecord.Texture"/>. New cells or a new table change no
 /// record: the layer has them drawn with <see cref="GlEngineHost.Redraw"/>.</para>

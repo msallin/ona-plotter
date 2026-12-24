@@ -86,7 +86,7 @@ public class SwitchableRadarOverlayHostTests
     [Test]
     public async Task Swapping_The_Inner_Host_Moves_Calls_And_Events()
     {
-        // Engine switch: the GL engine's host replaces the JS host.
+        // A map that starts brings its own host.
         var first = new FakeHost();
         var second = new FakeHost();
         var sut = new SwitchableRadarOverlayHost();

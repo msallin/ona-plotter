@@ -168,7 +168,7 @@ public class ChartApiTests
     public async Task GetAllAsync_Resolves_Relative_Tile_Url_Against_BaseUrl()
     {
         // A relative tilemapUrl like "/signalk/chart-tiles/noaa/{z}/{x}/{y}"
-        // must be absolutised or Leaflet can't fetch. The absolute form
+        // must be absolutised or the chart can't fetch. The absolute form
         // uses the SignalK server's origin, not the webapp's mount path.
         var body = """
         { "noaa": { "name":"NOAA","tilemapUrl":"/signalk/chart-tiles/noaa/{z}/{x}/{y}" } }

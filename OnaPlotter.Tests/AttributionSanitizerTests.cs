@@ -3,10 +3,10 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the attribution-trust boundary that protects Leaflet's
-/// AttributionControl (innerHTML sink) from a hostile or buggy SK
-/// chart provider. A regression in <see cref="AttributionSanitizer"/>
-/// would re-open an XSS surface in the WASM origin.
+/// Pins the attribution-trust boundary that protects the chart's credit line
+/// (it renders markup) from a hostile or buggy SK chart provider. A
+/// regression in <see cref="AttributionSanitizer"/> would re-open an XSS
+/// surface in the WASM origin.
 /// </summary>
 public class AttributionSanitizerTests
 {
@@ -40,7 +40,7 @@ public class AttributionSanitizerTests
         await Assert.That(result).DoesNotContain("</img");
         await Assert.That(result).Contains("&lt;img");
         // Quotes also encoded so an attribute couldn't smuggle a value
-        // through if a future Leaflet variant un-escaped before render.
+        // through if a renderer un-escaped it first.
         await Assert.That(result).DoesNotContain("'");
     }
 
@@ -93,8 +93,7 @@ public class AttributionSanitizerTests
     public async Task Sanitize_NullOrEmpty_ReturnsEmptyString(string? input)
     {
         // Null-safe so callers don't have to pre-guard. Empty string
-        // out so the JS layer's `attribution || ''` idiom sees a
-        // non-null value at the boundary.
+        // out so a chart without a credit adds none.
         await Assert.That(AttributionSanitizer.Sanitize(input, trusted: false))
             .IsEqualTo("");
         await Assert.That(AttributionSanitizer.Sanitize(input, trusted: true))

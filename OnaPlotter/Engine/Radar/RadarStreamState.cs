@@ -3,10 +3,9 @@ namespace OnaPlotter.Engine.Radar;
 /// <summary>
 /// A spoke stream's state, as <see cref="RadarStreamStateMachine"/> tracks
 /// it. Reported to C# consumers as the <see cref="SpokeStreamState"/>
-/// strings (<see cref="RadarStreamStates.ToWire"/>), the ones the JS
-/// socket reports, so the overlay host's <c>SpokeStreamStateChanged</c> and the
-/// radar overlay manager see one vocabulary whichever engine runs the
-/// stream.
+/// strings (<see cref="RadarStreamStates.ToWire"/>), so the overlay host's
+/// <c>SpokeStreamStateChanged</c> and the radar overlay manager see one
+/// vocabulary.
 /// <para>When adding a state: add it here, map it in
 /// <see cref="RadarStreamStates.ToWire"/>, add the string to
 /// <see cref="SpokeStreamState"/> and teach <c>RadarStreamChip</c> and
@@ -56,10 +55,9 @@ public static class RadarStreamStates
 }
 
 /// <summary>
-/// The spoke-stream states the JS overlay reports through
-/// the overlay host's <c>SpokeStreamStateChanged</c>. Strings on
-/// the wire (JS emits them); constants here so C# readers never spell
-/// them by hand.
+/// The spoke-stream states an overlay reports through the overlay host's
+/// <c>SpokeStreamStateChanged</c>. Constants, so readers never spell the
+/// strings by hand.
 /// </summary>
 public static class SpokeStreamState
 {
@@ -70,9 +68,9 @@ public static class SpokeStreamState
     /// <summary>Socket open but no spoke for the staleness window; the
     /// canvas is cleared.</summary>
     public const string Stale = "stale";
-    /// <summary>Socket closed (reconnecting) or the page paused; the
-    /// canvas is cleared, but on the GL chart a paused page keeps its
-    /// picture (see <see cref="RadarStreamState.Closed"/>).</summary>
+    /// <summary>Socket closed (reconnecting) or the page paused; the picture
+    /// is cleared, but a paused page keeps it (see
+    /// <see cref="RadarStreamState.Closed"/>).</summary>
     public const string Closed = "closed";
     /// <summary>Spokes arriving but none can be placed north-up: no
     /// true heading and no wire bearing.</summary>
@@ -81,10 +79,10 @@ public static class SpokeStreamState
     /// on.</summary>
     public const string NoFix = "noFix";
     /// <summary>Spokes arriving but the chart's engine cannot draw the
-    /// picture (no GPU room for it). Reported by the GL chart only.</summary>
+    /// picture (no GPU room for it).</summary>
     public const string NoGpu = "noGpu";
-    /// <summary>The JS layer dropped the overlay on its own (its map
-    /// failed). Never recorded as a state: the manager forgets the
-    /// overlay and reopens it on an immediate auto pass.</summary>
+    /// <summary>The layer dropped the overlay on its own (its map failed).
+    /// Never recorded as a state: the manager forgets the overlay and reopens
+    /// it on an immediate auto pass.</summary>
     public const string Dropped = "dropped";
 }

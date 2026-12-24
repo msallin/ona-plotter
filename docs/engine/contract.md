@@ -2094,7 +2094,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   trail at its cap sampling and trimming), raise toggles and drag moves
   (armed and incomplete) allocate nothing. See `AnchorLayerTests` and
   `SwingTrailTests`; `anchor-gl.spec.js` drops, previews, drags and sets
-  on the GL chart, and checks the alarm look both ways.
+  on the chart, and checks the alarm look both ways.
 
 ### 10.5 Radar (`Engine/Layers/Radar`)
 
@@ -2254,7 +2254,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   underway with a spoke frame each frame allocate nothing.
 - See `GlRadarLayerTests`, `RadarCanvasOracleTests`, `glDraw.test.mjs`,
   `glPrograms.test.mjs`, `glVisibility.test.mjs` and `radar-gl.spec.js`
-  (the fake radar on the GL chart, through the real shader: a 1008 close
+  (the fake radar on the chart, through the real shader: a 1008 close
   keeps the picture and reopens after 500 ms, a 1011 and a lost link clear
   it and reopen 3 s later, a 401 on the upgrade shows NO DATA and retries
   3 s later with no error toast, the target is red on its charted spot

@@ -2,9 +2,8 @@ namespace OnaPlotter.Engine;
 
 /// <summary>
 /// Eased camera animations for the page's camera calls: a pan, a zoom about
-/// a point, a fit (zoom and pan as one), a fly and a turn. They follow the
-/// Leaflet chart's animations (curves in <see cref="Easing"/>), so a GL
-/// chart moves as the helm knows it.
+/// a point, a fit (zoom and pan as one), a fly and a turn (curves in
+/// <see cref="Easing"/>).
 ///
 /// <para><b>Frames.</b> A frame stage (<see cref="FramePhase.Input"/>, after
 /// the gestures): each <see cref="Run"/> steps the running animations to
@@ -17,7 +16,7 @@ namespace OnaPlotter.Engine;
 /// (orientation) run side by side: a turn does not stop a pan, and a new
 /// move replaces the move only. A press or any camera gesture
 /// (<see cref="GestureKind.Press"/>, <see cref="GestureKind.InteractionStart"/>)
-/// stops the move where it is, as a finger stops a Leaflet animation, and so
+/// stops the move where it is, and so
 /// does follow engaging (<see cref="MapCamera.FollowEngaged"/>); the turn
 /// goes on. When a move ends or stops, the camera settles
 /// (<see cref="MapCamera.Settle"/>, the bounds report) once the gestures
@@ -33,33 +32,32 @@ namespace OnaPlotter.Engine;
 /// </summary>
 public sealed class CameraAnimator : IFrameStage, IDisposable
 {
-    /// <summary>Leaflet's <c>panTo</c> and <c>setView</c> pan.</summary>
+    /// <summary>A pan's duration.</summary>
     public const double PanDurationMs = 250;
 
-    /// <summary>Leaflet's zoom animation (<c>.leaflet-zoom-anim</c>, 0.25 s).</summary>
+    /// <summary>An animated zoom's duration.</summary>
     public const double ZoomDurationMs = 250;
 
     /// <summary>The chart's turn (<c>app.css</c> <c>--map-rot</c>, 0.5 s).</summary>
     public const double TurnDurationMs = 500;
 
     /// <summary>A turn of less than this from the last target snaps rather
-    /// than eases (<c>mapRotation.js</c> <c>SMOOTH_ROTATION_MIN_DEG</c>):
+    /// than eases:
     /// course-up and head-up follow the heading in small steps; mode
     /// switches and tacks still ease.</summary>
     public const double SmoothTurnMinDeg = 10;
 
-    /// <summary>Leaflet's <c>zoomAnimationThreshold</c>: a change of zoom
-    /// larger than this jumps instead of animating.</summary>
+    /// <summary>A change of zoom larger than this jumps instead of
+    /// animating.</summary>
     public const double ZoomAnimationThreshold = 4;
 
-    /// <summary>Leaflet's pan ease-out power (<c>PosAnimation</c> with its
-    /// default <c>easeLinearity</c> 0.5).</summary>
+    /// <summary>A pan's ease-out power.</summary>
     public const double PanEasePower = 2;
 
-    /// <summary>Leaflet's <c>flyTo</c> ease-out power.</summary>
+    /// <summary>A fly's ease-out power.</summary>
     public const double FlyEasePower = 1.5;
 
-    /// <summary>Leaflet's <c>flyTo</c> curvature (van Wijk and Nuij's rho).</summary>
+    /// <summary>A fly's curvature (van Wijk and Nuij's rho).</summary>
     public const double FlyRho = 1.42;
 
     /// <summary>A zoom change too small to see: a pan, which lands on the new
@@ -79,7 +77,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         /// <summary>Centre and zoom as one similarity, about the world point
         /// that stays put on screen (a fit, a set view).</summary>
         ZoomPan,
-        /// <summary>Leaflet's <c>flyTo</c>: out, across and in.</summary>
+        /// <summary>A fly: out, across and in.</summary>
         Fly,
     }
 
@@ -143,12 +141,12 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     // A pan that started at its zoom leaves the zoom to a pinch under it.
     private double LandingZoom => _move == Move.Pan && _toZoom == _fromZoom ? _camera.Zoom : _toZoom;
 
-    /// <summary>Leaflet's <c>panTo</c>: <see cref="SetView"/> at the current
+    /// <summary><see cref="SetView"/> at the current
     /// zoom, or the one a running move lands on, so a pan during a zoom does
     /// not leave the chart between two zoom steps.</summary>
     public void PanTo(WorldPoint center) => SetView(center, TargetZoom);
 
-    /// <summary>Leaflet's <c>panBy</c>: moves the view by
+    /// <summary>Moves the view by
     /// <paramref name="offset"/> CSS px along the screen axes (the content
     /// moves the other way), over <paramref name="durationMs"/>; during a
     /// zoom, a fit or a fly it goes on to the zoom that move lands on, and jumps
@@ -161,7 +159,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     }
 
     /// <summary>
-    /// Leaflet's <c>setView</c> with its animation rules: at the same zoom a
+    /// Shows a centre at a zoom, animated: at the same zoom a
     /// pan (<see cref="PanDurationMs"/>), otherwise a zoom and pan as one
     /// (<see cref="ZoomDurationMs"/>); a target whose centre lies more than a
     /// viewport away, or a zoom change beyond
@@ -176,7 +174,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         var target = new WorldPoint(center.X, Math.Clamp(center.Y, 0.0, 1.0));
         var offset = _camera.WorldToScreen(target) - _camera.ViewportCenter;
         // A zoom change is judged by the point the similarity keeps in
-        // place (Leaflet _tryAnimatedZoom: the offset over 1 - 1 / scale).
+        // place: the offset over 1 - 1 / scale.
         // Not one under way: what is left of it goes to nothing, which would
         // put every centre out of reach.
         if (!IsCameraZoom(z) && z != TargetZoom)
@@ -190,8 +188,8 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
 
     /// <summary>
     /// Zooms to <paramref name="zoom"/> keeping the world point under
-    /// <paramref name="pivot"/> in place (the follow anchor while following),
-    /// as Leaflet's <c>setZoomAround</c>; a change beyond
+    /// <paramref name="pivot"/> in place (the follow anchor while following);
+    /// a change beyond
     /// <see cref="ZoomAnimationThreshold"/> jumps.
     /// </summary>
     public void ZoomAbout(double zoom, ScreenPoint pivot)
@@ -217,7 +215,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     }
 
     /// <summary>
-    /// Leaflet's <c>flyTo</c> over <paramref name="durationMs"/>: zooms out,
+    /// Flies over <paramref name="durationMs"/>: zooms out,
     /// moves and zooms in along van Wijk and Nuij's optimal path, so a far
     /// target is reached without a blur of tiles.
     /// </summary>
@@ -226,7 +224,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         if (!double.IsFinite(center.X) || !double.IsFinite(center.Y) || !double.IsFinite(zoom)) return;
         double z = Math.Clamp(zoom, _camera.MinZoom, _camera.MaxZoom);
         var target = new WorldPoint(center.X, Math.Clamp(center.Y, 0.0, 1.0));
-        // In start-zoom pixels, as Leaflet measures it.
+        // In start-zoom pixels.
         double scale0 = _camera.Scale;
         double w0 = Math.Max(_camera.ViewportWidth, _camera.ViewportHeight);
         double w1 = w0 * Math.Pow(2, _camera.Zoom - z);
@@ -432,7 +430,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         return Lerp(_fromCenter, _toCenter, k);
     }
 
-    // Leaflet's flyTo at path position s: the visible width w(s) gives the
+    // The fly at path position s: the visible width w(s) gives the
     // zoom, the travelled distance u(s) the centre.
     private void StepFly(double s)
     {
@@ -444,7 +442,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _camera.MoveTo(Lerp(_fromCenter, _toCenter, u / _flyU1), z);
     }
 
-    // Leaflet flyTo's r(i).
+    // Van Wijk and Nuij's r(i).
     private static double FlyR(double w0, double w1, double u1, bool end)
     {
         double rho2 = FlyRho * FlyRho;

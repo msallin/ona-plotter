@@ -14,7 +14,7 @@ public class RangeScaleTests
 {
     private const int Seed = 0x5CA1E;
 
-    // --- rangeScale.test.js: ladder pick ---
+    // --- ladder pick ---
 
     [Test]
     [Arguments(1.0, 1.0, "1 nm")] // on an entry
@@ -36,7 +36,7 @@ public class RangeScaleTests
             await Assert.That(RangeScale.LadderNm[i]).IsGreaterThan(RangeScale.LadderNm[i - 1]);
     }
 
-    // --- rangeScale.test.js: width ---
+    // --- width ---
 
     [Test]
     [Arguments(0.0027, 0.02, 200.0)] // harbour zoom: 0.02 nm would be wider than the 200 px
@@ -68,9 +68,9 @@ public class RangeScaleTests
     [Arguments(0.3, 0.2, "0.2 nm", 133.0)]
     [Arguments(12.5, 10.0, "10 nm", 160.0)]
     [Arguments(0.5000001, 0.5, "0.5 nm", 200.0)]
-    public async Task Pick_MatchesPickRangeScaleJs(double sample, double nice, string label, double width)
+    public async Task Pick_GivesTheStepLabelAndWidth(double sample, double nice, string label, double width)
     {
-        // Printed by node from rangeScale.js.
+        // Computed outside the class.
         await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick(nice, label, width));
     }
 
@@ -83,7 +83,7 @@ public class RangeScaleTests
         await Assert.That(RangeScale.Pick(4, 203, 8).WidthPx).IsEqualTo(102.0);
     }
 
-    // --- rangeScale.test.js: degenerate samples ---
+    // --- degenerate samples ---
 
     [Test]
     [Arguments(0.0)]
@@ -95,7 +95,7 @@ public class RangeScaleTests
         await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick(0.02, "0.02 nm", 8));
     }
 
-    // --- rangeScale.test.js: labels ---
+    // --- labels ---
 
     [Test]
     public async Task Labels_Below1_TrimTrailingZerosAndTheOrphanDot_From1Up_AreIntegers()
@@ -109,7 +109,7 @@ public class RangeScaleTests
         await Assert.That(RangeScale.Label(0.25)).IsEqualTo("0.25 nm");
     }
 
-    // --- camera sample (leafletInterop.js computeNiceScale) ---
+    // --- camera sample ---
 
     [Test]
     public async Task SampleNm_IsTheGreatCircleDistanceBetweenTheSampleEnds()

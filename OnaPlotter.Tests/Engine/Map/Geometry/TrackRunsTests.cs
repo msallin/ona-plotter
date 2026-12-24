@@ -5,11 +5,10 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
 /// <summary>
-/// <see cref="TrackRuns"/> and <see cref="TrackSplit"/>. The cases port
-/// <c>trackRuns.test.js</c> one for one: a Leaflet polyline there is a
-/// stroke here, a run of segments whose first does not join the one before
+/// <see cref="TrackRuns"/> and <see cref="TrackSplit"/>. A stroke is a run of
+/// segments whose first does not join the one before
 /// (<see cref="TrackSegment.JoinsPrevious"/>). Seeded property tests drive
-/// both against direct transcriptions of the JS algorithms.
+/// both against independent references.
 /// </summary>
 public class TrackRunsTests
 {
@@ -42,7 +41,7 @@ public class TrackRunsTests
             await Assert.That(stroke.Points[i]).IsEqualTo(W(points[i].Lat, points[i].Lon));
     }
 
-    // --- trackRuns.test.js: TrackRuns.append ---
+    // --- append ---
 
     [Test]
     public async Task Append_SameBucketContiguousSegments_ExtendOneStroke()
@@ -80,7 +79,7 @@ public class TrackRunsTests
         await AssertStroke(strokes[1], 2, (5, 5), (6, 6));
     }
 
-    // --- trackRuns.test.js: TrackRuns cap ---
+    // --- cap ---
 
     [Test]
     public async Task Cap_TrimsTheHeadOfTheOldestStroke()
@@ -110,7 +109,7 @@ public class TrackRunsTests
         await Assert.That(t.Count).IsEqualTo(2);
     }
 
-    // --- trackRuns.test.js: TrackRuns.seed ---
+    // --- seed ---
 
     [Test]
     public async Task Seed_CreatesOneStrokePerDrawableRun_AndCountsItsSegments()
@@ -300,7 +299,7 @@ public class TrackRunsTests
         return runs;
     }
 
-    // trackRuns.js TrackRuns, transcribed on lists of [lat, lon]; a run
+    // The reference for TrackRuns, on lists of [lat, lon]; a run
     // trimmed at its head keeps a joining first segment, as the C# ring
     // records it.
     private sealed class JsTrackRuns(int max)
@@ -385,7 +384,7 @@ public class TrackRunsTests
         }
     }
 
-    // --- trackRuns.test.js: splitTrackRuns ---
+    // --- split ---
 
     private static readonly GeoBounds LatBelow3 = new(-90, -180, 2.5, 180);
 
@@ -504,7 +503,7 @@ public class TrackRunsTests
     }
 
     [Test]
-    public async Task Property_SplitMatchesTheJsSplitTrackRuns()
+    public async Task Property_SplitMatchesTheReference()
     {
         var rng = new Random(Seed);
         for (int round = 0; round < 300; round++)
@@ -518,16 +517,16 @@ public class TrackRunsTests
                 coords[i] = [lat, lon, rng.Next(5) == 0 ? rng.Next(3) : (i == 0 ? 0 : coords[i - 1][2])];
             }
             GeoBounds? clip = rng.Next(3) == 0 ? null : new GeoBounds(53.97, 9.97, 54.03, 10.03);
-            var expected = JsSplit(coords, clip);
+            var expected = ReferenceSplit(coords, clip);
             var actual = Split(coords, clip);
             await Assert.That(actual.Length).IsEqualTo(expected.Count);
             for (int i = 0; i < expected.Count; i++) await Assert.That(actual[i]).IsEqualTo(expected[i]);
         }
     }
 
-    // trackRuns.js splitTrackRuns, transcribed, with LatLngBounds.contains
-    // as the include filter, then each run's consecutive pairs as segments.
-    private static List<TrackSegment> JsSplit(double[][] coords, GeoBounds? clip)
+    // The reference for TrackSplit, with a plain bounds test as the include
+    // filter, then each run's consecutive pairs as segments.
+    private static List<TrackSegment> ReferenceSplit(double[][] coords, GeoBounds? clip)
     {
         var runs = new List<(int Bucket, List<double[]> LatLngs)>();
         (int Bucket, List<double[]> LatLngs)? run = null;

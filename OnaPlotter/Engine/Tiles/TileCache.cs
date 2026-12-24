@@ -17,9 +17,8 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
     /// <summary>
     /// The budget for a client class. 96 MB normally, 48 MB on a slow
     /// client; 70 % for the active chart; at most 3 rings (2 slow).
-    /// Leaflet's 4 rings x 3 charts + weather is ~200 MB of decoded
-    /// bitmaps on a 2732 x 2048 iPad, which is the memory iOS kills the
-    /// page for.
+    /// For scale: 4 rings of 3 charts and weather are ~200 MB of decoded
+    /// bitmaps on a 2732 x 2048 iPad, and iOS kills a page for that.
     /// </summary>
     public static TileBudget For(bool isSlowClient) => isSlowClient
         ? new TileBudget(48L * 1024 * 1024, 0.7, 2)

@@ -157,7 +157,7 @@ public class ResourceLifecycleTests
         // the CACHE half of the contract - the route catalog reflects
         // the new geometry while the active-route href stays the same.
         // The active-route OVERLAY redraw is in Map.razor and is not
-        // exercised here (would require bUnit + Leaflet stubs); this
+        // exercised here (it needs the map's own tests); this
         // test is the cache-side guarantee that overlay redraws have
         // accurate data to pull from.
         var (client, store, routes, _, _, _) = BuildHarness();
@@ -403,7 +403,7 @@ public class ResourceLifecycleTests
         // Delete r2 - assert BOTH the cache mutation AND the
         // OnRouteRemoved event fire. A regression where the cache
         // drops the entry but the event doesn't fire would leave
-        // consumer overlays (Map.razor's leaflet route layer) with
+        // consumer overlays (Map.razor's route layer) with
         // a stale polyline; the event is the load-bearing signal.
         var removed = new List<string>();
         store.OnRouteRemoved += removed.Add;
@@ -584,8 +584,7 @@ public class ResourceLifecycleTests
         // ResourceStore parses the GeoJSON Feature shape and hoists the
         // top-level Latitude / Longitude on the DTO, mirroring
         // WaypointApi.GetAllAsync. Map.razor's HandleWaypointChangedFromStore
-        // then redraws the marker (not exercised here - requires the
-        // leaflet JS module).
+        // then redraws the marker (not exercised here).
         var (client, store, _, waypoints, _, _) = BuildHarness();
         waypoints.Waypoints.Add(new SignalkWaypoint
         {
@@ -646,14 +645,13 @@ public class ResourceLifecycleTests
     }
 
     [Test]
-    public async Task RemoteRegionEdit_DeltaPopulatesOuterRingsForLeafletRender()
+    public async Task RemoteRegionEdit_DeltaPopulatesOuterRingsForTheChart()
     {
-        // The Map.razor region layer renders OuterRings (Leaflet-ordered
-        // [lat, lon]) - not the wire-shape feature.geometry.coordinates
-        // ([lon, lat]). RegionApi.GetAllAsync hoists the rings on REST
-        // results; ResourceStore's HandleRegionDelta must do the same on
-        // delta-fed entries so a remote-edit lands a region the chart
-        // can actually draw.
+        // The Map.razor region layer renders OuterRings ([lat, lon]) - not
+        // the wire-shape feature.geometry.coordinates ([lon, lat]).
+        // RegionApi.GetAllAsync hoists the rings on REST results;
+        // ResourceStore's HandleRegionDelta must do the same on delta-fed
+        // entries so a remote-edit lands a region the chart can actually draw.
         var (client, store, _, _, _, _) = BuildHarness();
 
         // Polygon delta (4 vertices + closing). Wire format is GeoJSON
@@ -685,7 +683,7 @@ public class ResourceLifecycleTests
         await Assert.That(region).IsNotNull();
         await Assert.That(region!.Name).IsEqualTo("TestArea");
         // OuterRings populated from the wire coords. First vertex of
-        // first ring should be in Leaflet [lat, lon] order.
+        // first ring should be in [lat, lon] order.
         await Assert.That(region.OuterRings.Count).IsEqualTo(1);
         var firstVertex = region.OuterRings[0][0];
         await Assert.That(firstVertex[0]).IsEqualTo(50.0);  // lat

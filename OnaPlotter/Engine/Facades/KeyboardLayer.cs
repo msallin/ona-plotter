@@ -21,7 +21,7 @@ public interface IKeyboardInput
 }
 
 /// <summary>
-/// The chart's keyboard on Engine A, as on the Leaflet chart: the arrow
+/// The chart's keyboard: the arrow
 /// keys pan a fifth of the viewport (Shift: all of it) in screen directions,
 /// also when the chart is turned, animated over <see cref="ArrowPanMs"/>,
 /// and the pan breaks follow by the camera's rule; every other bound key
@@ -38,7 +38,7 @@ public sealed class KeyboardLayer : IDisposable
     /// <summary>The share of the viewport one arrow press pans.</summary>
     public const double ArrowStepFraction = 1.0 / 5;
 
-    /// <summary>The arrow pan's duration (Leaflet <c>panBy</c>, 0.3 s).</summary>
+    /// <summary>The arrow pan's duration.</summary>
     public const double ArrowPanMs = 300;
 
     private readonly IKeyboardInput? _input;

@@ -4,7 +4,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IMapOverlaysJs"/> on Engine A: chart calls go to the chart
+/// <see cref="IMapOverlaysJs"/> on the engine: chart calls go to the chart
 /// layers, weather calls to the weather layer and the tracks to the track
 /// layer (<see cref="GlMapLayers"/>).
 /// </summary>

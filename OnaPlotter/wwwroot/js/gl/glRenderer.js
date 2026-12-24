@@ -1,4 +1,4 @@
-// One Engine A renderer: the canvas and its WebGL2 context, the batch
+// One chart renderer: the canvas and its WebGL2 context, the batch
 // store, the tile pool and loader, the sprite and label atlases, the
 // created textures (glTextures.js) and slot colour chains
 // (glColorMatrix.js), input and page chrome, the frame loop and the

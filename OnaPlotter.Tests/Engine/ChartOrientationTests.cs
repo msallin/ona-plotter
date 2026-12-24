@@ -5,8 +5,7 @@ namespace OnaPlotter.Tests.Engine;
 /// <summary>
 /// <see cref="ChartOrientation"/>: the persisted modes, the true up-angle
 /// with north up when it is missing, the 1° gate on frame angles, a mode
-/// switch that lands at once, and <c>mapRotation.js</c>'s short-way
-/// helpers (its test cases, ported).
+/// switch that lands at once, and the short-way helpers.
 /// </summary>
 public class ChartOrientationTests
 {

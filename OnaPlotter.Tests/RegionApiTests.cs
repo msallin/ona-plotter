@@ -100,7 +100,7 @@ public class RegionApiTests
         // Coordinates should have been swapped from [lon, lat] to [lat, lon].
         var ring = r.OuterRings[0];
         await Assert.That(ring.Length).IsEqualTo(5);
-        await Assert.That(ring[0][0]).IsEqualTo(47.4); // lat first in Leaflet order
+        await Assert.That(ring[0][0]).IsEqualTo(47.4); // lat first
         await Assert.That(ring[0][1]).IsEqualTo(8.5);
     }
 
@@ -250,7 +250,7 @@ public class RegionApiTests
     [Test]
     public async Task CreatePolygon_Closes_Ring_And_Swaps_To_GeoJson_Order()
     {
-        // Freeform polygon: C# side sends [lat, lon] Leaflet order, API
+        // Freeform polygon: the page sends [lat, lon] order, API
         // has to emit GeoJSON [lon, lat] order and auto-close by repeating
         // the first vertex. Peer SignalK clients assume a closed ring.
         string? capturedBody = null;

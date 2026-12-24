@@ -1,4 +1,4 @@
-// Engine A's keyboard listener (C# GlKeyboard, KeyboardLayer): one
+// The chart's keyboard listener (C# GlKeyboard, KeyboardLayer): one
 // document keydown listener per chart that hands C# the arrow keys and the
 // bound shortcut keys. JS decides nothing about what a key does: C# pans the camera for an arrow
 // and forwards a shortcut to the page.

@@ -4,7 +4,7 @@ namespace OnaPlotter.Engine.Layers.Regions;
 
 /// <summary>
 /// Where a region without a centre of its own is marked, focused and located
-/// in its popup: <c>regionLayer.js</c> <c>ringCentroid</c>, the area
+/// in its popup: the area
 /// centroid of the first ring in degrees.
 /// </summary>
 internal static class RegionCentroid

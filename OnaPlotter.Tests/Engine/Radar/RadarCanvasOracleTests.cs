@@ -12,19 +12,19 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// into <see cref="RadarPolarImage"/>, painted untrimmed as the GL layer
 /// paints it) and sampled as the GL radar shader samples it
 /// (<see cref="RadarPolarSampler"/>, the CPU twin of <c>glPrograms.js</c>'s
-/// <c>RADAR_FS</c>, trim applied there), against what <c>radarPaint.js</c>'s
-/// canvas shows on Leaflet after the same frame
-/// (<c>fixtures/radar/*.canvas.gz</c>, written by
-/// <c>docker/fake-radar/cellOracle.mjs</c>).
+/// <c>RADAR_FS</c>, trim applied there), against the canvas an independent
+/// reference painter shows after the same frame
+/// (<c>fixtures/radar/*.canvas.gz</c>, a recording; the painter is not in the
+/// repository).
 /// <para><b>The tolerance.</b> The two draw the same cells by different
-/// rasters: the JS paints rays half a pixel apart into canvas pixels (the
+/// rasters: the reference paints rays half a pixel apart into canvas pixels (the
 /// last spoke over a pixel wins, and a pixel clears on its own stamp), the
 /// shader looks up the one (spoke, cell) under each pixel's centre. So per
 /// frame, over the pixels either one lights:</para>
 /// <list type="bullet">
-/// <item>every pixel the GL radar lights shows a colour the JS canvas has
+/// <item>every pixel the GL radar lights shows a colour the reference canvas has
 /// within <see cref="Reach"/> pixel of it;</item>
-/// <item>every pixel the JS canvas lights shows the colour of a (spoke,
+/// <item>every pixel the reference canvas lights shows the colour of a (spoke,
 /// cell) of the GL picture that lies under that pixel (the GL radar draws it
 /// inside that pixel's square on screen, where it resolves far finer than
 /// the canvas): no echo is moved, invented or lost;</item>
@@ -33,7 +33,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// lights <see cref="MinLitForShare"/> or more, are the very same colour
 /// (measured: 0.83 to 0.89 over the replay, 0.69 to 0.85 in the worst frame;
 /// the rest are echo edges and the centre, where one canvas pixel spans many
-/// spokes and the JS keeps the last painted).</item>
+/// spokes and the reference keeps the last painted).</item>
 /// </list>
 /// </summary>
 public class RadarCanvasOracleTests
@@ -50,7 +50,8 @@ public class RadarCanvasOracleTests
     /// spokes light a handful near the centre).</summary>
     public const int MinLitForShare = 200;
 
-    /// <summary>Pixels a colour may sit from its place on the JS canvas.</summary>
+    /// <summary>Pixels a colour may sit from its place on the reference
+    /// canvas.</summary>
     public const int Reach = 1;
 
     private static (int Side, uint[][] Frames) LoadCanvas(string config)
@@ -79,7 +80,7 @@ public class RadarCanvasOracleTests
     [Arguments("heading")]   // own heading, clutter filter, sparse fill, -1.3 deg trim
     [Arguments("wire")]      // the helm trusts the wire bearing, +2 deg trim
     [Arguments("edges")]     // sparse fill over gaps, a jumping heading, a range change
-    public async Task The_Gl_Radar_Shows_What_The_Leaflet_Canvas_Shows_Frame_By_Frame(string config)
+    public async Task The_Radar_Shows_What_The_Reference_Canvas_Shows_Frame_By_Frame(string config)
     {
         var capture = CaptureFor(config);
         var (cfg, _) = LoadOracle(config);
@@ -192,7 +193,7 @@ public class RadarCanvasOracleTests
 /// <summary>
 /// The GL radar shader's sampling (<c>RADAR_FS</c> in <c>glPrograms.js</c>,
 /// <c>RadarRecord</c>'s remarks) on the CPU, at each pixel centre of the
-/// Leaflet canvas (side twice the cells): line for line the shader's steps,
+/// reference canvas (side twice the cells): line for line the shader's steps,
 /// in double rather than float (<c>glPrograms.test.mjs</c> pins the shader's
 /// lines these mirror).
 /// </summary>

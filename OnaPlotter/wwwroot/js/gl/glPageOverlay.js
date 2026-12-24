@@ -1,4 +1,4 @@
-// What the page puts over Engine A's chart (C# GlPageOverlay,
+// What the page puts over the chart (C# GlPageOverlay,
 // ContextMenuLayer): whether an alarm banner or the auth warning chip
 // covers a chart point now, and the long-press buzz. A long-press asks when
 // it fires: a banner that popped in under a held finger

@@ -17,7 +17,7 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="WaypointLayer"/> through <see cref="FakeGlBridge"/>: waypoints
-/// and MOB pins on the GL chart. A MOB raised mid-pan is drawn in the next
+/// and MOB pins on the chart. A MOB raised mid-pan is drawn in the next
 /// frame with its Distress labels, its ping is one quad rewritten per frame
 /// that rests off screen, a tap within reach of a MOB
 /// and a waypoint picks the MOB, and a context loss or the page's re-push

@@ -20,16 +20,16 @@ public enum AisUpdateResult
 }
 
 /// <summary>
-/// The AIS picture of Engine A as plain data: every vessel the chart
+/// The AIS picture as plain data: every vessel the chart
 /// draws, as <see cref="AisLayerController"/> shaped it, in world units
 /// and laid out struct-of-arrays so a layer packs sprites, lines and
 /// labels straight from spans. It renders nothing and decides nothing:
 /// classification, colour roles, opacity, label visibility and the CPA
 /// band all arrive on the payload; the scene only applies them.
 ///
-/// <para><b>Protocol.</b> <see cref="Apply"/> takes the same
-/// <see cref="AisUpdatePayload"/> stream as <c>aisLayer.js</c>
-/// <c>updateAisTargets</c>, with the same acceptance:
+/// <para><b>Protocol.</b> <see cref="Apply"/> takes the
+/// <see cref="AisUpdatePayload"/> stream of <see cref="AisLayerController"/>
+/// and accepts:
 /// <list type="bullet">
 /// <item>a full snapshot (<c>baseSeq = -1</c>) is always accepted, and
 /// drops every vessel it does not list;</item>
@@ -43,17 +43,17 @@ public enum AisUpdateResult
 /// <item>removals apply before the vessels; an entry replaces the
 /// vessel's whole dynamic state (a null field means absent, not
 /// unchanged), and a missing <c>Static</c> keeps the identity held;</item>
-/// <item>trails follow <c>applyTrailUpdate</c>: a whole <c>Trail</c>
+/// <item>trails: a whole <c>Trail</c>
 /// replaces the held one, otherwise <c>TrailTrim</c> points (clamped to
 /// what is held) drop from the head and <c>TrailAppend</c> is appended;
 /// a trailing odd wire element is ignored.</item>
 /// </list>
-/// One thing is stricter than the Leaflet renderer: an update is checked
+/// An update is checked
 /// whole before anything is written, so a refused or malformed update
 /// leaves the picture exactly as it was rather than half applied.
-/// Either way the next accepted update is a full snapshot. Refusing an
-/// update the renderer could apply (Leaflet's mid-drag deferral on a slow
-/// client) is the layer's call: it answers false without applying.</para>
+/// Either way the next accepted update is a full snapshot. Refusing an update
+/// the scene could apply is the layer's call: it answers false without
+/// applying.</para>
 ///
 /// <para><b>Malformed entries.</b> One bad vessel never freezes the
 /// picture. An entry that cannot be applied (a null entry or context, an

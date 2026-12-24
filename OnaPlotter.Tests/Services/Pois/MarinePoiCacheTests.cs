@@ -257,8 +257,7 @@ public class MarinePoiCacheTests
     public async Task Hydrate_DropsCorruptCoords()
     {
         // Defence-in-depth: a hand-tampered localStorage must not feed
-        // NaN coordinates into the JS layer (where they become
-        // L.marker(NaN, NaN) and break Leaflet rendering).
+        // NaN coordinates to the chart.
         var kv = new InMemoryKv();
         // Inject a doctored payload directly: one good, one with NaN
         // lat (which JSON serialises as the literal "NaN" - which

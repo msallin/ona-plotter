@@ -1,7 +1,7 @@
 namespace OnaPlotter.Engine.Charts;
 
 /// <summary>
-/// Port of <c>chartDownshift.js</c>: when a chart's metadata claims a
+/// When a chart's metadata claims a
 /// higher native zoom than its tiles reach, repeated 404s at the current
 /// cap lower the cap by one, never below <c>minZoom + 1</c>. Internal to
 /// <see cref="Tiles.ChartTiles"/>, which feeds it every failure and load

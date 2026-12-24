@@ -786,13 +786,13 @@ public class GlyphAtlasTests
     // --- Metrics -------------------------------------------------------------------
 
     [Test]
-    public async Task Look_Metrics_Follow_The_Leaflet_Css_And_Never_Underestimate()
+    public async Task Look_Metrics_Follow_The_Css_And_Never_Underestimate()
     {
         var rig = new Rig(dpr: 1);
         var name = rig.Glyphs.LookMetrics(LabelLook.Name);
         var chip = rig.Glyphs.LookMetrics(LabelLook.CpaDanger);
 
-        // .ais-label: 11 px at Leaflet's 1.5; padding 2 x 6 (+1 px of rounding).
+        // .ais-label: 11 px at 1.5; padding 2 x 6 (+1 px of rounding).
         await Assert.That(name).IsEqualTo(new LabelLookMetrics(16.5f, 13.75f, 7, 3));
         // .cpa-label: the 11.5 px bold title line at 1.25; padding 3 x 8, border 1.
         await Assert.That(chip).IsEqualTo(new LabelLookMetrics(14.375f, 14.375f, 10, 5));
@@ -883,7 +883,7 @@ public class GlyphAtlasTests
     [Arguments(true, false)]
     [Arguments(false, true)]
     [Arguments(true, true)]
-    public async Task Each_Theme_And_Type_Size_Has_The_Leaflet_Looks(bool light, bool bigType)
+    public async Task Each_Theme_And_Type_Size_Has_Its_Looks(bool light, bool bigType)
     {
         var looks = LabelLooks.For(light, bigType);
         var name = looks.NameStyle;

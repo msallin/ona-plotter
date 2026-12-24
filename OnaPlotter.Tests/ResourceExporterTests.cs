@@ -341,7 +341,7 @@ public class ResourceExporterTests
     [Test]
     public async Task RegionGeoJson_SinglePolygon_ClosesRing()
     {
-        // OuterRings are stored Leaflet-order [lat, lon]. The export
+        // OuterRings are stored as [lat, lon]. The export
         // must swap to [lon, lat] AND close the ring (first = last)
         // per RFC 7946 - some downstream tools (mapbox-gl, QGIS)
         // refuse the polygon if the ring isn't closed.

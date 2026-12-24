@@ -1,7 +1,7 @@
 namespace OnaPlotter.Engine.Charts;
 
 /// <summary>
-/// Port of <c>chartStack.js</c>: stacked base charts ramp from opacity
+/// Stacked base charts ramp from opacity
 /// 1.0 at the bottom to <see cref="TopOpacity"/> at the top so the helm
 /// reads them as layers; overlay charts (seamarks, surveys) carry their
 /// own alpha and stay at 1.0, because dimming them would wash out safety

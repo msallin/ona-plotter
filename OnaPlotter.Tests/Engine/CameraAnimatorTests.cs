@@ -4,8 +4,8 @@ namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
 /// <see cref="CameraAnimator"/>: each animation lands exactly on its target
-/// over its Leaflet duration, asks for frames while it runs and none once
-/// it ended, settles once; Leaflet's setView jump rules; zooms pivot on the
+/// over its duration, asks for frames while it runs and none once
+/// it ended, settles once; setView's jump rules; zooms pivot on the
 /// follow anchor and keep follow while a moved centre breaks it; the turn
 /// takes the short way, eases from 10° and snaps below; and a press stops a
 /// move but not a turn.
@@ -133,7 +133,7 @@ public class CameraAnimatorTests
     }
 
     [Test]
-    public async Task PanTo_Eases_To_The_Target_In_Leaflets_Time_Then_Stops_Asking_For_Frames()
+    public async Task PanTo_Eases_To_The_Target_In_Time_Then_Stops_Asking_For_Frames()
     {
         var r = new Rig();
         var target = r.Cam.ScreenToWorld(new ScreenPoint(800, 200));
@@ -160,7 +160,7 @@ public class CameraAnimatorTests
     }
 
     [Test]
-    public async Task SetView_Far_Away_Or_Far_In_Zoom_Jumps_As_Leaflet_Does()
+    public async Task SetView_Far_Away_Or_Far_In_Zoom_Jumps()
     {
         var r = new Rig();
         var far = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + W + 10, H / 2));
@@ -182,8 +182,8 @@ public class CameraAnimatorTests
     {
         // A centre 310 px away zooming in by 0.5: the point that stays put
         // lies 310 / (1 - 2^-0.5), about 1058 px out, past the 1024 px
-        // viewport: Leaflet jumps. 250 px away zooming in by 1 keeps a point
-        // 500 px out: it animates.
+        // viewport: it jumps. 250 px away zooming in by 1 keeps a point 500
+        // px out: it animates.
         var r = new Rig();
         var target = r.Cam.ScreenToWorld(new ScreenPoint(W / 2 + 310, H / 2));
         r.A.SetView(target, 12.5);
