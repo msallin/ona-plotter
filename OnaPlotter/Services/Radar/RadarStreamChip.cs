@@ -47,8 +47,7 @@ public static class RadarStreamChip
 
     private static readonly RadarChipInfo NoFix = new(
         "NO FIX", "nohdg",
-        "No radar picture: the overlay needs a live own position (the GPS fix is stale) "
-        + "or an antenna position on the spokes");
+        "No radar picture: the overlay needs a live own position (the GPS fix is stale)");
 
     /// <summary>The chip to show for a radar with power
     /// <paramref name="status"/> (null while unknown): its stream chip

@@ -9,8 +9,8 @@ namespace OnaPlotter.Engine.Radar;
 /// decode, refuse what cannot be painted, follow the wire range, paint.
 /// The port of <c>RadarOverlay._onFrame</c> in <c>radarLayer.js</c>
 /// without the map placement (where the picture sits is the renderer's
-/// job; it reads <see cref="Range"/>, <see cref="GeometryVersion"/> and
-/// the antenna position here).
+/// job; it reads <see cref="Range"/> and <see cref="GeometryVersion"/>
+/// here).
 /// <list type="bullet">
 /// <item>A spoke without data is refused, and so is one with a field past
 /// 32 bits (<see cref="RadarSpoke.ValueOutOfRange"/>); the other spokes of
@@ -23,7 +23,7 @@ namespace OnaPlotter.Engine.Radar;
 /// <see cref="Range"/> metres, the wire range once a spoke carried one,
 /// else the control range. A new wire range clears the picture (it was
 /// drawn at the old scale), and only spokes at the new range count for
-/// the frame's outcome and antenna. A change of spoke length alone keeps
+/// the frame's outcome. A change of spoke length alone keeps
 /// the picture: the reduction is per spoke.</item>
 /// <item>Heading is read once per frame (<see cref="HeadingRad"/>).</item>
 /// </list>
@@ -81,15 +81,6 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
     /// renderer re-places the picture and its rings.</summary>
     public int GeometryVersion { get; private set; }
 
-    /// <summary>Antenna position the last painting frame's spokes carried
-    /// (from its last painted spoke with one); NaN when it carried none.
-    /// Whether to believe it is the renderer's call (radarLayer.js
-    /// <c>_updateAntenna</c>).</summary>
-    public double AntennaLatitude { get; private set; } = double.NaN;
-
-    /// <inheritdoc cref="AntennaLatitude"/>
-    public double AntennaLongitude { get; private set; } = double.NaN;
-
     /// <summary>The control range C# knows (metres). It sizes the picture
     /// only until the first spoke reports a wire range; from then on the
     /// wire range is authoritative, so a control value that disagrees or
@@ -122,8 +113,6 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
         int? headingOffset = RadarSpokeMath.HeadingOffset(HeadingRad, Image.Spokes);
         bool accepted = false;
         bool painted = false;
-        double antennaLat = double.NaN;
-        double antennaLon = double.NaN;
         foreach (ref readonly RadarSpoke spoke in spokes)
         {
             if (spoke.ValueOutOfRange)
@@ -143,10 +132,8 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
             {
                 ApplyWireRange(spoke.Range);
                 // What this frame painted so far is gone; only spokes at
-                // the new range count for its outcome and antenna.
+                // the new range count for its outcome.
                 painted = false;
-                antennaLat = double.NaN;
-                antennaLon = double.NaN;
             }
             if (!Image.PaintSpoke(spoke.Angle, spoke.Bearing, spoke.Data(frame), headingOffset, UseWireBearing, AlignmentSpokes))
             {
@@ -154,17 +141,9 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
                 continue;
             }
             painted = true;
-            if (spoke.Latitude is double lat && spoke.Longitude is double lon)
-            {
-                antennaLat = lat;
-                antennaLon = lon;
-            }
         }
         if (!accepted) return RadarFrameOutcome.Refused;
-        if (!painted) return RadarFrameOutcome.Unplaced;
-        AntennaLatitude = antennaLat;
-        AntennaLongitude = antennaLon;
-        return RadarFrameOutcome.Painted;
+        return painted ? RadarFrameOutcome.Painted : RadarFrameOutcome.Unplaced;
     }
 
     // Refuses a spoke whose angle, or painted bearing, is outside the

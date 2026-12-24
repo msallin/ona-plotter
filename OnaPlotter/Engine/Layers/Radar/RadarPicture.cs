@@ -11,10 +11,10 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// One radar's overlay on the GL chart: its spoke stream
 /// (<see cref="RadarStreamStateMachine"/> over the layer's transport), its
 /// picture (<see cref="RadarPolarImage"/>, painted by
-/// <see cref="RadarFrameProcessor"/>), where the picture sits
-/// (<see cref="RadarAntennaAnchor"/>), and what it puts on the GPU: the cell
-/// textures (<see cref="RadarTextureSplit"/>), the colour table, the picture
-/// batch (<see cref="RadarRecord"/>) and the range rings
+/// <see cref="RadarFrameProcessor"/>), centred on the own boat's fix, and
+/// what it puts on the GPU: the cell textures
+/// (<see cref="RadarTextureSplit"/>), the colour table, the picture batch
+/// (<see cref="RadarRecord"/>) and the range rings
 /// (<see cref="RadarRings"/>). The port of <c>RadarOverlay</c> in
 /// <c>radarLayer.js</c>, with the Leaflet host's placement done in the frame.
 /// <list type="bullet">
@@ -23,11 +23,10 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// the rows they changed in the next frame's Layers stage
 /// (<see cref="Draw"/>), each run of dirty rows one upload straight from the
 /// picture's memory.</item>
-/// <item><b>No fix.</b> A frame that painted while neither the spokes nor a
-/// live own fix say where the boat is answers
-/// <see cref="RadarFrameOutcome.Unanchored"/> (noFix): the picture keeps
+/// <item><b>No fix.</b> A frame that painted while there is no live own fix
+/// answers <see cref="RadarFrameOutcome.Unanchored"/> (noFix): the picture keeps
 /// painting off the chart and comes back placed with the next fix. A placed
-/// picture whose anchor goes away is cleared (it belonged where the boat
+/// picture whose fix goes away is cleared (it belonged where the boat
 /// was), as the JS host's detach.</item>
 /// <item><b>No GPU room.</b> While a texture of the picture is not held
 /// outside a context loss (the GPU made no room for it, or its limit is
@@ -56,11 +55,13 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// under the own ship's lines (100 and up).</summary>
     public const int RingsOrder = 50;
 
+    // Leaflet's flat-earth degree, for the picture's square.
+    private const double MetresPerDegree = 111_320;
+
     private readonly GlRadarLayer _layer;
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
     private readonly RadarFrameProcessor _processor;
-    private readonly RadarAntennaAnchor _antenna = new();
     private readonly RadarStreamStateMachine _stream;
     private readonly RadarRings _rings = new();
     private readonly float[] _record = new float[RadarRecord.Floats];
@@ -181,8 +182,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     RadarFrameOutcome IRadarFrameHandler.HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
         => HandleFrame(frame, ref stats);
 
-    /// <summary>One spoke frame: painted into the picture, the antenna taken
-    /// from it, a frame asked for. Painted with no anchor is
+    /// <summary>One spoke frame: painted into the picture, a frame asked
+    /// for. Painted with no live own fix is
     /// <see cref="RadarFrameOutcome.Unanchored"/> (noFix), painted while the
     /// picture cannot be drawn <see cref="RadarFrameOutcome.Undrawable"/>
     /// (noGpu).</summary>
@@ -191,11 +192,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         var outcome = _processor.HandleFrame(frame, ref stats);
         if (outcome == RadarFrameOutcome.Painted)
         {
-            _antenna.Update(_processor.AntennaLatitude, _processor.AntennaLongitude);
-            // No fix first: an unanchored picture is not drawn whatever the
+            // No fix first: an unplaced picture is not drawn whatever the
             // GPU, so NO FIX says what the helm can fix.
-            if (!_antenna.TryGetAnchor(_layer.BoatLatitude, _layer.BoatLongitude, out _, out _))
-                outcome = RadarFrameOutcome.Unanchored;
+            if (_layer.BoatLatitude is null || _layer.BoatLongitude is null) outcome = RadarFrameOutcome.Unanchored;
             else if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
         }
         if (outcome is not (RadarFrameOutcome.BadFrame or RadarFrameOutcome.Refused))
@@ -238,16 +237,16 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private void OnContextRestored() => _doesNotFit = false;
 
     /// <summary>
-    /// The Layers stage: places the picture at its anchor (or takes it off
+    /// The Layers stage: places the picture on the boat (or takes it off
     /// the chart), uploads what changed since the last frame and writes the
     /// picture's record and its rings when what they show changed.
     /// </summary>
     public void Draw(MapCamera camera)
     {
         if (_disposed) return;
-        if (!_antenna.TryGetAnchor(_layer.BoatLatitude, _layer.BoatLongitude, out double lat, out double lon))
+        if (_layer.BoatLatitude is not double lat || _layer.BoatLongitude is not double lon)
         {
-            // Placed where the boat was: the picture goes with the anchor.
+            // Placed where the boat was: the picture goes with the fix.
             if (_placed) Image.Reset();
             TakeOff();
             return;
@@ -286,8 +285,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     // the camera shows.
     private void WriteRecord(double lat, double lon, WorldPoint at, uint range, int trim)
     {
-        double dLat = range / RadarAntennaAnchor.MetresPerDegree;
-        double dLon = range / (RadarAntennaAnchor.MetresPerDegree
+        double dLat = range / MetresPerDegree;
+        double dLon = range / (MetresPerDegree
             * Math.Cos(Math.Clamp(lat, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180));
         var nw = Projection.ToWorld(lat + dLat, lon - dLon);
         var se = Projection.ToWorld(lat - dLat, lon + dLon);

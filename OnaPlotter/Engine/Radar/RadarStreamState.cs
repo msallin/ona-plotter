@@ -26,9 +26,8 @@ public enum RadarStreamState
     Closed,
     /// <summary>Spokes arriving but none can be placed north-up.</summary>
     NoHeading,
-    /// <summary>Spokes arriving and painted, but nothing says where the
-    /// picture belongs (no antenna position, no live own fix); the picture
-    /// is off the chart.</summary>
+    /// <summary>Spokes arriving and painted, but there is no live own fix
+    /// to centre the picture on; it is off the chart.</summary>
     NoFix,
     /// <summary>Spokes arriving and painted, but the chart's engine cannot
     /// draw the picture (the GPU made no room for its textures); nothing of
@@ -78,8 +77,8 @@ public static class SpokeStreamState
     /// <summary>Spokes arriving but none can be placed north-up: no
     /// true heading and no wire bearing.</summary>
     public const string NoHeading = "noHeading";
-    /// <summary>Spokes arriving but nothing says where to place them: no
-    /// antenna position on the spokes and no live own fix.</summary>
+    /// <summary>Spokes arriving but no live own fix to centre the picture
+    /// on.</summary>
     public const string NoFix = "noFix";
     /// <summary>Spokes arriving but the chart's engine cannot draw the
     /// picture (no GPU room for it). Reported by the GL chart only.</summary>

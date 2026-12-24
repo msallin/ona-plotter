@@ -1,5 +1,3 @@
-using System.Buffers.Binary;
-
 namespace OnaPlotter.Engine.Radar;
 
 /// <summary>
@@ -16,8 +14,6 @@ public readonly record struct RadarSpoke(
     uint Range,
     int DataOffset,
     int DataLength,
-    double? Latitude,
-    double? Longitude,
     bool ValueOutOfRange = false)
 {
     /// <summary>The spoke's pixel bytes, one legend index per range cell,
@@ -38,8 +34,6 @@ public enum RadarDecodeError
     VarintTooLong,
     /// <summary>A length-delimited field runs past its message ("bytes len ran off end").</summary>
     BytesRanOffEnd,
-    /// <summary>A double runs past its message ("double ran off end").</summary>
-    DoubleRanOffEnd,
     /// <summary>A skipped 64-bit field runs past its message ("64-fixed ran off end").</summary>
     Fixed64RanOffEnd,
     /// <summary>A skipped 32-bit field runs past its message ("32-fixed ran off end").</summary>
@@ -59,12 +53,15 @@ public enum RadarDecodeError
 ///       uint32 range = 3;            // metres to the last cell
 ///       optional uint64 time = 4;    // ms since epoch (skipped)
 ///       bytes data = 5;              // one legend index per cell
-///       optional double lat = 6;     // antenna position
-///       optional double lon = 7;
+///       optional double lat = 6;     // the server's own fix (skipped)
+///       optional double lon = 7;     // (skipped)
 ///     }
 ///     repeated Spoke spokes = 2;
 ///   }
 /// </code>
+/// Mayara fills lat / lon with a copy of the vessel's position, which can
+/// lag or come from another source than the chart's own boat, so the picture
+/// is centred on the boat and they are not read.
 /// A port of <c>radarProtobuf.js</c>: unknown fields are skipped
 /// (forward compatible), absent optional fields read as null, a frame
 /// decodes whole or not at all. One spoke, bytes as hex:
@@ -96,8 +93,6 @@ public sealed class RadarSpokeDecoder
     private const int RangeField = 3;
     private const int TimeField = 4;
     private const int DataField = 5;
-    private const int LatitudeField = 6;
-    private const int LongitudeField = 7;
     private const int WireVarint = 0;
     private const int WireFixed64 = 1;
     private const int WireLengthDelimited = 2;
@@ -162,8 +157,6 @@ public sealed class RadarSpokeDecoder
         uint range = 0;
         int dataOffset = start;
         int dataLength = 0;
-        double? latitude = null;
-        double? longitude = null;
         bool outOfRange = false;
         int offset = start;
         while (offset < end)
@@ -192,21 +185,13 @@ public sealed class RadarSpokeDecoder
                     dataOffset = offset;
                     offset += dataLength;
                     break;
-                case LatitudeField when wire == WireFixed64:
-                    error = ReadDouble(frame, ref offset, end, out double lat);
-                    latitude = lat;
-                    break;
-                case LongitudeField when wire == WireFixed64:
-                    error = ReadDouble(frame, ref offset, end, out double lon);
-                    longitude = lon;
-                    break;
                 default:
                     error = Skip(frame, ref offset, end, wire);
                     break;
             }
             if (error != RadarDecodeError.None) return error;
         }
-        spoke = new RadarSpoke(angle, bearing, range, dataOffset, dataLength, latitude, longitude, outOfRange);
+        spoke = new RadarSpoke(angle, bearing, range, dataOffset, dataLength, outOfRange);
         return RadarDecodeError.None;
     }
 
@@ -252,15 +237,6 @@ public sealed class RadarSpokeDecoder
         if (error != RadarDecodeError.None) return error;
         if (v > (ulong)(end - offset)) return RadarDecodeError.BytesRanOffEnd;
         length = (int)v;
-        return RadarDecodeError.None;
-    }
-
-    private static RadarDecodeError ReadDouble(ReadOnlySpan<byte> frame, ref int offset, int end, out double value)
-    {
-        value = 0;
-        if (end - offset < 8) return RadarDecodeError.DoubleRanOffEnd;
-        value = BinaryPrimitives.ReadDoubleLittleEndian(frame.Slice(offset, 8));
-        offset += 8;
         return RadarDecodeError.None;
     }
 

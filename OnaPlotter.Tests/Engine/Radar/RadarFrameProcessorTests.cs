@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <summary>
 /// <see cref="RadarFrameProcessor"/>: the frame rules of
 /// <c>radarLayer.js</c> <c>_onFrame</c> as the paint tests pin them (wire
-/// range, control range, refusals, heading policy, outcomes, antenna).
+/// range, control range, refusals, heading policy, outcomes).
 /// 64 spokes, maxSpokeLength 16: 4 cells, row 16 east.
 /// </summary>
 public class RadarFrameProcessorTests
@@ -47,8 +47,8 @@ public class RadarFrameProcessorTests
         }
     }
 
-    private static TestSpoke Echo(uint angle, uint range = 1000, uint? bearing = null, double? lat = null, double? lon = null)
-        => new(angle, range, Cells(16, (15, 4)), bearing, lat, lon);
+    private static TestSpoke Echo(uint angle, uint range = 1000, uint? bearing = null)
+        => new(angle, range, Cells(16, (15, 4)), bearing);
 
     [Test]
     public async Task AWireRangeChangeMidBatch_ClearsAndRescales()
@@ -259,35 +259,8 @@ public class RadarFrameProcessorTests
         await Assert.That(rig.SendBytes(frame)).IsEqualTo(RadarFrameOutcome.BadFrame);
         await Assert.That(rig.LitRows()).IsEqualTo(0);
         await Assert.That(rig.Stats.LastReject).IsEqualTo(RadarRejectReason.Decode);
-        await Assert.That(rig.Stats.LastDecodeError).IsEqualTo(RadarDecodeError.DoubleRanOffEnd);
-        await Assert.That(rig.Stats.DescribeLastReject(64)).IsEqualTo("decode error (DoubleRanOffEnd)");
-    }
-
-    [Test]
-    public async Task TheAntenna_IsTheLastPaintedSpokesPosition()
-    {
-        var rig = new Rig();
-        rig.Send(Echo(16, lat: 43.2, lon: -7.6), Echo(17, lat: 43.3, lon: -7.5), Echo(18));
-        await Assert.That(rig.Processor.AntennaLatitude).IsEqualTo(43.3);
-        await Assert.That(rig.Processor.AntennaLongitude).IsEqualTo(-7.5);
-        // A painting frame without a position drops it.
-        rig.Send(Echo(19));
-        await Assert.That(double.IsNaN(rig.Processor.AntennaLatitude)).IsTrue();
-    }
-
-    [Test]
-    public async Task TheAntenna_IgnoresUnplacedAndPreRangeChangeSpokes()
-    {
-        var rig = new Rig();
-        rig.Send(Echo(16, lat: 1, lon: 2));
-        // An unplaced frame leaves the antenna as it was.
-        rig.Processor.HeadingRad = null;
-        rig.Send(Echo(17, lat: 5, lon: 6));
-        await Assert.That(rig.Processor.AntennaLatitude).IsEqualTo(1.0);
-        // A range change drops the earlier spoke's position.
-        rig.Processor.HeadingRad = 0;
-        rig.Send(Echo(18, 1000, lat: 7, lon: 8), Echo(19, 2000));
-        await Assert.That(double.IsNaN(rig.Processor.AntennaLatitude)).IsTrue();
+        await Assert.That(rig.Stats.LastDecodeError).IsEqualTo(RadarDecodeError.Fixed64RanOffEnd);
+        await Assert.That(rig.Stats.DescribeLastReject(64)).IsEqualTo("decode error (Fixed64RanOffEnd)");
     }
 
     [Test]

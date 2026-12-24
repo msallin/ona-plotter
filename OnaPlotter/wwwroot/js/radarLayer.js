@@ -1,5 +1,5 @@
 // Radar overlay: paints Signal K Radar v3.1 spoke data onto a canvas
-// anchored at the antenna (else own boat), scaled to the radar's range.
+// centred on own boat, scaled to the radar's range.
 //
 // This module is the composition and the interop surface C#
 // (JsRadarOverlayHost via leafletInterop.js) calls. It uses a map
@@ -25,10 +25,12 @@
 //   * North-up needs a true heading (see radarPaint.js). Spokes that
 //     arrive but cannot be placed clear the picture and report
 //     `noHeading`.
-//   * Placing it needs a position: the spokes' antenna fix, else own
-//     boat (none while C# reports the fix stale). Without either the
-//     canvas leaves the chart and the overlay reports `noFix`.
-//   * Canvas and rings move only when the anchor moved by a screen
+//   * Placing it needs own boat's position (none while C# reports the
+//     fix stale). Without it the canvas leaves the chart and the
+//     overlay reports `noFix`. The lat/lon on the spokes is not used:
+//     Mayara fills it with a copy of the vessel's position, which can
+//     lag or come from another source than the boat on the chart.
+//   * Canvas and rings move only when the boat moved by a screen
 //     pixel or more, or the range changed, coalesced into one animation
 //     frame; a sub-pixel fix touches no DOM. Heading is read at paint
 //     time, so a heading-only change touches none either.
@@ -38,9 +40,6 @@
 //     overlay, and the animation-frame callbacks are bound once.
 //   * A zoom re-checks the placement (the host's onZoomEnd): an offset
 //     the sub-pixel gate let stand at one zoom can be pixels at the next.
-//   * The canvas and rings centre on the antenna position the spokes
-//     carry (lat/lon) while they carry a plausible one, else on
-//     own-boat position.
 //   * Frames arriving mid-zoom are dropped unread (see _onFrame).
 //
 // Scope for MVP:
@@ -57,19 +56,6 @@ import { RadarSpokeSocket, REJECT } from './radarSpokeSocket.js';
 import { createLeafletRadarHost } from './radarHost.leaflet.js';
 
 export { RADAR_PANE, ensureRadarPane } from './radarHost.leaflet.js';
-
-// Spokes carry the antenna position at radar rate (up to ~50 frames a
-// second). Moving the canvas and the rings for each would redraw the
-// vector renderer at that rate under way, so an antenna move alone
-// repositions only once it amounts to a screen pixel at the current
-// zoom, and at most every ANTENNA_REPOSITION_MIN_MS. A boat fix
-// repositions at once and picks up the latest antenna position.
-const ANTENNA_REPOSITION_MIN_MS = 250;
-
-// Largest distance (metres) between the spokes' antenna position and
-// own boat that is believed. Both come from the same navigation feed,
-// so a larger gap means a stale or simulated radar position.
-const ANTENNA_MAX_OFFSET_METRES = 100;
 
 // Per-radar runtime state. Keyed by radar id.
 const activeRadars = new Map();
@@ -88,8 +74,7 @@ let boatState = { lat: null, lon: null, headingRad: null };
 
 // Range-ring overlay config. Helm-toggleable: when enabled, every
 // active radar overlay paints `count` concentric circles centred on
-// the anchor (antenna, else own boat) at evenly-spaced fractions of
-// the radar's current range (1/N, 2/N, ..., N/N). Default-on, default
+// own boat at evenly-spaced fractions of the radar's current range (1/N, 2/N, ..., N/N). Default-on, default
 // 4 rings; the C# side pushes the helm-set values via
 // setRangeRingsConfig at init + on settings change. When disabled the
 // per-overlay rings are torn down on the next refresh.
@@ -356,14 +341,6 @@ export function setRadarPaused(paused) {
 
 // ---------------------------------------------------------------------
 
-/** A spoke position worth anchoring on: finite, on the globe, and not
- *  the (0, 0) a provider without a fix fills in. */
-function plausibleAntenna(lat, lon) {
-    return Number.isFinite(lat) && Number.isFinite(lon)
-        && Math.abs(lat) <= 90 && Math.abs(lon) <= 180
-        && !(lat === 0 && lon === 0);
-}
-
 /** Flat-earth distance in metres between two nearby lat/lon points;
  *  exact enough below a few kilometres. Takes numbers so callers can
  *  compare fields without building point objects. */
@@ -411,16 +388,11 @@ class RadarOverlay {
         // Spokes refused for an angle outside 0..spokes-1.
         this.droppedSpokes = 0;
         this._warnedBadAngle = false;
-        // Antenna position from the spokes' lat/lon, rewritten in place
-        // (one object for the overlay's life); NaN = none, use own boat.
-        this.antenna = { lat: NaN, lon: NaN };
-        // Anchor and range the last reposition placed canvas and rings
-        // at (NaN = not placed), and performance.now() of the last
-        // antenna-driven reposition; see ANTENNA_REPOSITION_MIN_MS.
+        // Position and range the last reposition placed canvas and rings
+        // at (NaN = not placed).
         this._placedLat = NaN;
         this._placedLon = NaN;
         this._placedRange = NaN;
-        this._antennaMovedAt = -Infinity;
 
         this.painter = new RadarPainter({
             spokesPerRevolution: cfg.spokesPerRevolution,
@@ -522,8 +494,6 @@ class RadarOverlay {
         const headingRad = boatState.headingRad;
         let accepted = false;
         let painted = false;
-        let antennaLat = NaN;
-        let antennaLon = NaN;
         for (const spoke of spokes) {
             if (spoke.data.length === 0) {
                 socket.noteRefused(REJECT.emptyData);
@@ -535,10 +505,8 @@ class RadarOverlay {
             if (spoke.range > 0 && spoke.range !== this.wireRange) {
                 this._applyWireGeometry(spoke.range);
                 // What this frame painted so far is gone; only spokes
-                // at the new range count for its state and antenna.
+                // at the new range count for its state.
                 painted = false;
-                antennaLat = NaN;
-                antennaLon = NaN;
             }
             // Every spoke whose range differs from `this.range` has
             // already moved the geometry to it (or carries no range),
@@ -548,21 +516,15 @@ class RadarOverlay {
                 continue;
             }
             painted = true;
-            if (spoke.lat !== undefined && spoke.lon !== undefined) {
-                antennaLat = spoke.lat;
-                antennaLon = spoke.lon;
-            }
         }
         if (!accepted) return;
         socket.noteSpoke();
-        if (painted) this._updateAntenna(antennaLat, antennaLon);
         if (painted && !this._anchor()) {
-            // Spokes paint, but neither the spokes nor a live own fix say
-            // where the boat is (C# sends no position while the fix is
-            // stale): the canvas stays off the chart and the overlay
-            // reports noFix, as it reports noHeading. The picture is
-            // relative to the antenna, so it keeps painting and comes
-            // back placed on the next fix.
+            // Spokes paint, but there is no live own fix to centre them on
+            // (C# sends no position while the fix is stale): the canvas
+            // stays off the chart and the overlay reports noFix, as it
+            // reports noHeading. The picture is relative to the boat, so
+            // it keeps painting and comes back placed on the next fix.
             socket.setState('noFix');
         } else if (painted) {
             socket.setState('live');
@@ -628,42 +590,11 @@ class RadarOverlay {
         }
     }
 
-    /**
-     * Antenna position from a frame's last painted spoke (NaN = it
-     * carried none). A frame without a plausible position drops the
-     * antenna anchor, so the picture falls back to own boat rather
-     * than staying pinned where the radar's navigation feed last was.
-     * The position is always recorded; a move alone repositions only
-     * as ANTENNA_REPOSITION_MIN_MS describes.
-     */
-    _updateAntenna(lat, lon) {
-        const antenna = this.antenna;
-        const plausible = plausibleAntenna(lat, lon);
-        const had = !Number.isNaN(antenna.lat);
-        if (!plausible && !had) return;
-        antenna.lat = plausible ? lat : NaN;
-        antenna.lon = plausible ? lon : NaN;
-        if (plausible && had && this._isPlaced()) {
-            const now = performance.now();
-            if (now - this._antennaMovedAt < ANTENNA_REPOSITION_MIN_MS) return;
-            if (this._withinPixelOfPlaced(this._anchor())) return;
-            this._antennaMovedAt = now;
-        }
-        this._scheduleReposition();
-    }
-
-    /** Where the canvas and rings centre: the antenna position from the
-     *  spokes when known (this.antenna), else own boat (the shared
-     *  boatState); null without either. The object returned is live
+    /** Where the canvas and rings centre: own boat (the shared
+     *  boatState), null without a position. The object returned is live
      *  state, not a copy: read it at once. */
     _anchor() {
-        const boatKnown = boatState.lat != null && boatState.lon != null;
-        const a = this.antenna;
-        if (!Number.isNaN(a.lat)
-            && (!boatKnown || metresBetween(a.lat, a.lon, boatState.lat, boatState.lon) <= ANTENNA_MAX_OFFSET_METRES)) {
-            return a;
-        }
-        return boatKnown ? boatState : null;
+        return boatState.lat != null && boatState.lon != null ? boatState : null;
     }
 
     _isPlaced() { return !Number.isNaN(this._placedLat); }
@@ -768,7 +699,7 @@ class RadarOverlay {
 
     /** Places canvas and rings at the current anchor and range. Runs
      *  in an animation frame (see _scheduleReposition), so a burst of
-     *  fixes and antenna updates costs one map pass, and none at all
+     *  fixes and range changes costs one map pass, and none at all
      *  when the anchor moved by less than a screen pixel at an
      *  unchanged range: the canvas and the rings' layers stay put until
      *  a move adds up to a pixel, or a zoom ends (the host's onZoomEnd)
@@ -793,11 +724,10 @@ class RadarOverlay {
     }
 
     /**
-     * The last position source went away (the antenna position dropped
-     * out of the spokes with no own-boat fix): nothing says where the
-     * picture belongs any more, so canvas and rings leave the chart, and
-     * the picture placed at the old position goes with them. The next
-     * anchor brings both back.
+     * Own boat's fix went away: nothing says where the picture belongs
+     * any more, so canvas and rings leave the chart, and the picture
+     * placed at the old position goes with them. The next fix brings
+     * both back.
      */
     _detach() {
         this.mapHost.detach();
@@ -845,7 +775,6 @@ class RadarOverlay {
 
 // Exposed for tests; not part of the public interop API.
 export const _internal = {
-    ANTENNA_REPOSITION_MIN_MS,
     /** How many overlays are live. */
     activeRadarCount: () => activeRadars.size,
     /** The live overlay record for a radar id (paint-state assertions). */
