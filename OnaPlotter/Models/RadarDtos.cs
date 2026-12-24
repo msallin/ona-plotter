@@ -10,9 +10,8 @@ namespace OnaPlotter.Models;
 //
 // Split across one file because they form a tightly-coupled graph:
 // a Radar has Capabilities which has a Legend and a Controls map of
-// ControlDefinitions; each Control has a matching ControlValue; and
-// there is one Target shape. Keeping them together saves a dozen
-// one-record files + imports.
+// ControlDefinitions; a ControlValue sets one of them. Only the fields
+// somebody reads are here; the API sends more.
 //
 // Wire units follow the spec: distances in metres, angles in radians
 // (0..2pi for bearings, -pi..+pi for sectors/zones), speed in m/s,
@@ -91,12 +90,6 @@ public sealed class RadarInfo
     [JsonPropertyName("range")]
     public int? Range { get; set; }
 
-    /// <summary>Optional embedded snapshot of the control values, keyed
-    /// by control id. Present on some servers in the list response so
-    /// the client doesn't need a second round-trip.</summary>
-    [JsonPropertyName("controls")]
-    public Dictionary<string, ControlValue>? Controls { get; set; }
-
     /// <summary>A copy with the live fields replaced. The manager
     /// publishes a fresh entry instead of mutating one a component may
     /// still be rendering.</summary>
@@ -119,9 +112,6 @@ public sealed class RadarCapabilities
     [JsonPropertyName("maxRange")]
     public int MaxRange { get; set; }
 
-    [JsonPropertyName("minRange")]
-    public int MinRange { get; set; }
-
     /// <summary>Every discrete range value the radar supports, in
     /// metres. Chartplotters should drive a stepper / dropdown off
     /// this list rather than assume evenly-spaced values.</summary>
@@ -134,29 +124,12 @@ public sealed class RadarCapabilities
     [JsonPropertyName("maxSpokeLength")]
     public int MaxSpokeLength { get; set; }
 
-    /// <summary>Number of distinct pixel intensity values in spoke
-    /// data. The legend's <c>pixels</c> array length matches this.</summary>
-    [JsonPropertyName("pixelValues")]
-    public int PixelValues { get; set; }
-
-    [JsonPropertyName("hasDoppler")]
-    public bool HasDoppler { get; set; }
-
-    [JsonPropertyName("hasDualRadar")]
-    public bool HasDualRadar { get; set; }
-
-    [JsonPropertyName("hasDualRange")]
-    public bool HasDualRange { get; set; }
-
     /// <summary>True for radars that emit fewer spokes per revolution
     /// than <see cref="SpokesPerRevolution"/> implies. Clients should
     /// wedge-paint from the received angle to the previously-received
     /// angle rather than assume adjacency.</summary>
     [JsonPropertyName("hasSparseSpokes")]
     public bool HasSparseSpokes { get; set; }
-
-    [JsonPropertyName("noTransmitSectors")]
-    public int NoTransmitSectors { get; set; }
 
     [JsonPropertyName("controls")]
     public Dictionary<string, ControlDefinition> Controls { get; set; } = new();
@@ -166,63 +139,10 @@ public sealed class RadarCapabilities
 }
 
 /// <summary>
-/// Schema for a single radar control. Clients render UI widgets off
-/// <see cref="DataType"/> + the min/max/step/descriptions fields -
-/// no brand-specific rendering code required.
+/// What a radar lets the client set one of its controls to.
 /// </summary>
 public sealed class ControlDefinition
 {
-    [JsonPropertyName("id")]
-    public int Id { get; set; }
-
-    [JsonPropertyName("name")]
-    public string Name { get; set; } = "";
-
-    [JsonPropertyName("description")]
-    public string? Description { get; set; }
-
-    /// <summary>One of <c>"base"</c>, <c>"targets"</c>, <c>"guardZones"</c>,
-    /// <c>"trails"</c>, <c>"advanced"</c>, <c>"installation"</c>,
-    /// <c>"info"</c>. Controls the section / tab the UI renders in.</summary>
-    [JsonPropertyName("category")]
-    public string Category { get; set; } = "base";
-
-    /// <summary>One of <c>"number"</c>, <c>"enum"</c>, <c>"string"</c>,
-    /// <c>"button"</c>, <c>"sector"</c>, <c>"zone"</c>, <c>"rect"</c>.
-    /// Drives the widget choice on the client.</summary>
-    [JsonPropertyName("dataType")]
-    public string DataType { get; set; } = "number";
-
-    [JsonPropertyName("isReadOnly")]
-    public bool IsReadOnly { get; set; }
-
-    [JsonPropertyName("hasEnabled")]
-    public bool HasEnabled { get; set; }
-
-    [JsonPropertyName("hasAuto")]
-    public bool HasAuto { get; set; }
-
-    [JsonPropertyName("hasAutoAdjustable")]
-    public bool HasAutoAdjustable { get; set; }
-
-    [JsonPropertyName("minValue")]
-    public double? MinValue { get; set; }
-
-    [JsonPropertyName("maxValue")]
-    public double? MaxValue { get; set; }
-
-    [JsonPropertyName("stepValue")]
-    public double? StepValue { get; set; }
-
-    [JsonPropertyName("maxDistance")]
-    public double? MaxDistance { get; set; }
-
-    /// <summary>SI unit suffix: <c>"m"</c> / <c>"m/s"</c> /
-    /// <c>"rad"</c> / <c>"rad/s"</c> / <c>"s"</c>. UI can display-
-    /// convert to nm / kn / deg / min / h.</summary>
-    [JsonPropertyName("units")]
-    public string? Units { get; set; }
-
     /// <summary>Enum-only: integer-keyed value -> human label map
     /// for rendering a dropdown / button group.</summary>
     [JsonPropertyName("descriptions")]
@@ -236,104 +156,12 @@ public sealed class ControlDefinition
     public int[]? ValidValues { get; set; }
 }
 
-/// <summary>
-/// Live control value. Field set depends on the control's DataType;
-/// anything irrelevant is left null. <c>value</c> is the numeric (or
-/// string) primary value for everything except <c>rect</c>, which
-/// uses the x1/y1/x2/y2/width tuple instead.
-/// </summary>
+/// <summary>The PUT body that sets a radar control.</summary>
 public sealed class ControlValue
 {
-    /// <summary>Primary value. Numeric for most controls, string for
-    /// text controls. Left as <see cref="JsonElement"/> so we don't
-    /// pick a C# primitive before the caller knows the DataType.
-    /// <para>Consumers: <b>do not</b> bind <c>@Value</c> directly from
-    /// a Razor component; read through the typed helpers
-    /// <see cref="NumericValue"/> / <see cref="StringValue"/> instead.
-    /// A JsonElement bound via <c>@bind</c> will stringify the entire
-    /// node (e.g. <c>{"value":42}</c>) into the input.</para></summary>
+    /// <summary>The value to set: a number for the controls set here.</summary>
     [JsonPropertyName("value")]
     public JsonElement? Value { get; set; }
-
-    [JsonPropertyName("auto")]
-    public bool? Auto { get; set; }
-
-    [JsonPropertyName("autoValue")]
-    public double? AutoValue { get; set; }
-
-    [JsonPropertyName("enabled")]
-    public bool? Enabled { get; set; }
-
-    /// <summary>End of a sector / zone, radians. Start is in
-    /// <see cref="Value"/>.</summary>
-    [JsonPropertyName("endValue")]
-    public double? EndValue { get; set; }
-
-    [JsonPropertyName("startDistance")]
-    public double? StartDistance { get; set; }
-
-    [JsonPropertyName("endDistance")]
-    public double? EndDistance { get; set; }
-
-    [JsonPropertyName("x1")]
-    public double? X1 { get; set; }
-
-    [JsonPropertyName("y1")]
-    public double? Y1 { get; set; }
-
-    [JsonPropertyName("x2")]
-    public double? X2 { get; set; }
-
-    [JsonPropertyName("y2")]
-    public double? Y2 { get; set; }
-
-    [JsonPropertyName("width")]
-    public double? Width { get; set; }
-
-    /// <summary>Server hint: when present and false, the control is
-    /// currently read-only because of mode (e.g. a gain slider while
-    /// in auto mode). UI should disable.</summary>
-    [JsonPropertyName("allowed")]
-    public bool? Allowed { get; set; }
-
-    /// <summary>Echoed from the server after a failed PUT; renders
-    /// as a toast / inline warning.</summary>
-    [JsonPropertyName("error")]
-    public string? Error { get; set; }
-
-    [JsonPropertyName("timestamp")]
-    public string? Timestamp { get; set; }
-
-    /// <summary>Numeric-valued controls: the primary value as a
-    /// double, or null when the control is a string / button / the
-    /// value is missing. <see cref="JsonIgnoreAttribute"/> because
-    /// this is a typed accessor over <see cref="Value"/>, not a wire
-    /// field - without the attribute STJ would serialise it on
-    /// every PUT and the radar provider would reject the unknown
-    /// "NumericValue" property.</summary>
-    [JsonIgnore]
-    public double? NumericValue
-    {
-        get
-        {
-            if (Value is not JsonElement el) return null;
-            if (el.ValueKind == JsonValueKind.Number) return el.GetDouble();
-            return null;
-        }
-    }
-
-    /// <summary>String-valued controls (custom name, model name).
-    /// See <see cref="NumericValue"/> for why this is <see cref="JsonIgnoreAttribute"/>.</summary>
-    [JsonIgnore]
-    public string? StringValue
-    {
-        get
-        {
-            if (Value is not JsonElement el) return null;
-            if (el.ValueKind == JsonValueKind.String) return el.GetString();
-            return null;
-        }
-    }
 
     /// <summary>
     /// Builds the PUT body for the <c>range</c> control:

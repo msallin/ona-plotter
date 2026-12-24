@@ -35,10 +35,7 @@ public interface IRadarApi
     /// failed.</summary>
     Task<RadarCapabilities?> GetCapabilitiesAsync(string radarId, CancellationToken ct = default);
 
-    /// <summary>Writes a single control. Body shape varies by
-    /// <c>dataType</c>; callers construct the right <see cref="ControlValue"/>
-    /// fields (value only for numbers, value+endValue for sectors, etc.).
-    /// Returns an <see cref="ApiResult"/> whose <c>Error</c> carries the
+    /// <summary>Writes a single control. Returns an <see cref="ApiResult"/> whose <c>Error</c> carries the
     /// server's error text so the helm knows which value the server
     /// rejected.</summary>
     Task<ApiResult> SetControlAsync(string radarId, string controlId, ControlValue value, CancellationToken ct = default);

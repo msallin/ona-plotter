@@ -1146,15 +1146,12 @@ public sealed class RadarOverlayManager
         if (changed) RaiseChanged();
     }
 
-    // Every field a component renders from an entry. Controls is a
-    // fresh dictionary on every read, so an entry carrying one counts
-    // as changed.
+    // Every field a component renders from an entry.
     private static bool SameEntry(RadarInfo a, RadarInfo b) =>
         a.Id == b.Id && a.Name == b.Name && a.Brand == b.Brand && a.Model == b.Model
         && a.RadarIpAddress == b.RadarIpAddress && a.SpokeDataUrl == b.SpokeDataUrl
         && a.Status == b.Status && a.Range == b.Range
-        && a.SpokesPerRevolution == b.SpokesPerRevolution && a.MaxSpokeLength == b.MaxSpokeLength
-        && a.Controls is null && b.Controls is null;
+        && a.SpokesPerRevolution == b.SpokesPerRevolution && a.MaxSpokeLength == b.MaxSpokeLength;
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 
