@@ -17,8 +17,6 @@
 #
 # Run after editing favicon.svg:
 #   ./scripts/generate-pwa-icons.sh
-# Then bump service-worker.js CACHE_NAME so existing PWA installs
-# refresh the cached PNGs.
 
 set -euo pipefail
 

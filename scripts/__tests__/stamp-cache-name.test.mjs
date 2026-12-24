@@ -57,7 +57,7 @@ function setupTempWwwroot(shellFiles = {
  *  irrelevant to the stamp. */
 function buildSwSource() {
     return [
-        `const CACHE_NAME = 'ona-plotter-vSEED';`,
+        `const CACHE_NAME = 'ona-plotter-dev';`,
         `const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';`,
         `const SCOPE = self.registration ? self.registration.scope : self.location.href;`,
         `const PUBLISHED_ASSETS = [];`,
@@ -181,9 +181,9 @@ test('no APP_SHELL entries -> non-zero exit, nothing written', () => {
         const swPath = join(dir, 'service-worker.js');
         put(dir, '_framework/dotnet.js', '/* runtime */');
         put(dir, 'js/deadman.js', 'export {};');
-        writeFileSync(swPath, `const CACHE_NAME = 'ona-plotter-vSEED';\nconst PUBLISHED_ASSETS = [];\n`);
+        writeFileSync(swPath, `const CACHE_NAME = 'ona-plotter-dev';\nconst PUBLISHED_ASSETS = [];\n`);
         assert.throws(() => runStamp(swPath), /no APP_SHELL/);
-        assert.equal(readCacheName(swPath), 'ona-plotter-vSEED');
+        assert.equal(readCacheName(swPath), 'ona-plotter-dev');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
@@ -194,7 +194,7 @@ test('an extra argument -> usage error, nothing written', () => {
     try {
         const swPath = join(dir, 'service-worker.js');
         assert.throws(() => execFileSync('node', [SCRIPT, swPath, 'unknown'], { stdio: 'pipe' }), /usage/);
-        assert.equal(readCacheName(swPath), 'ona-plotter-vSEED');
+        assert.equal(readCacheName(swPath), 'ona-plotter-dev');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
@@ -224,7 +224,7 @@ test('missing shell file -> non-zero exit, nothing written', () => {
         const swPath = join(dir, 'service-worker.js');
         rmSync(join(dir, 'css/app.css'));
         assert.throws(() => runStamp(swPath), /APP_SHELL names files the publish lacks \(css\/app\.css\)/);
-        assert.equal(readCacheName(swPath), 'ona-plotter-vSEED');
+        assert.equal(readCacheName(swPath), 'ona-plotter-dev');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
@@ -394,7 +394,7 @@ test('PUBLISHED_ASSETS declaration missing -> non-zero exit, nothing written', (
         const swPath = join(dir, 'service-worker.js');
         writeFileSync(swPath, buildSwSource().replace('const PUBLISHED_ASSETS = [];\n', ''));
         assert.throws(() => runStamp(swPath), /PUBLISHED_ASSETS/);
-        assert.equal(readCacheName(swPath), 'ona-plotter-vSEED');
+        assert.equal(readCacheName(swPath), 'ona-plotter-dev');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
@@ -408,7 +408,7 @@ test('a published wwwroot without _framework/ -> non-zero exit, nothing written'
         const swPath = join(dir, 'service-worker.js');
         rmSync(join(dir, '_framework'), { recursive: true });
         assert.throws(() => runStamp(swPath), /no _framework\/ directory/);
-        assert.equal(readCacheName(swPath), 'ona-plotter-vSEED');
+        assert.equal(readCacheName(swPath), 'ona-plotter-dev');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
@@ -427,7 +427,7 @@ test('an earlier publish\'s fingerprinted files -> non-zero exit, nothing writte
         put(dir, '_framework/OnaPlotter.bgvtsuu5x2.wasm', 'new build');
         assert.throws(() => runStamp(swPath),
             /holds files of more than one publish \(_framework\/OnaPlotter\.8oe7srq7c0\.wasm \+ _framework\/OnaPlotter\.bgvtsuu5x2\.wasm\); publish into an empty folder/);
-        assert.equal(readCacheName(swPath), 'ona-plotter-vSEED');
+        assert.equal(readCacheName(swPath), 'ona-plotter-dev');
     } finally {
         rmSync(dir, { recursive: true, force: true });
     }
@@ -489,14 +489,13 @@ test('--verify accepts a stamped worker whose listed files are published', () =>
 
 test('--verify rejects the unstamped source worker', () => {
     // What a publish that skips the client's pipeline ships: the
-    // hand-bumped CACHE_NAME and an empty list.
+    // placeholder CACHE_NAME and an empty list.
     const dir = setupTempWwwroot();
     try {
         const swPath = join(dir, 'service-worker.js');
-        writeFileSync(swPath, buildSwSource().replace('ona-plotter-vSEED', 'ona-plotter-v153'));
         const { code, out } = runVerify(swPath);
         assert.equal(code, 1);
-        assert.match(out, /unstamped source placeholder ona-plotter-v153/);
+        assert.match(out, /unstamped source placeholder ona-plotter-dev/);
         assert.match(out, /lists nothing under _framework\//);
         assert.match(out, /lists nothing under js\//);
     } finally {

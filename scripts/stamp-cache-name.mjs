@@ -239,8 +239,8 @@ function extractAppShellPaths(swSource) {
 
 /**
  * Why the worker at swPath is not a stamped Release worker, or an empty
- * list when it is: a CACHE_NAME other than the source's hand-bumped
- * 'ona-plotter-vNNN', and a precache list naming the runtime and the
+ * list when it is: a CACHE_NAME other than the source's placeholder
+ * 'ona-plotter-dev', and a precache list naming the runtime and the
  * js/ modules, every one present next to the worker.
  */
 export function verifyServiceWorker(swPath) {
@@ -248,7 +248,7 @@ export function verifyServiceWorker(swPath) {
     const problems = [];
     const cacheName = src.match(/const CACHE_NAME = '(ona-plotter-[\w-]+)'/)?.[1];
     if (!cacheName) problems.push('no CACHE_NAME assignment');
-    else if (/^ona-plotter-v\d+$/.test(cacheName)) problems.push(`CACHE_NAME is the unstamped source placeholder ${cacheName}`);
+    else if (cacheName === 'ona-plotter-dev') problems.push(`CACHE_NAME is the unstamped source placeholder ${cacheName}`);
     else if (!/^ona-plotter-[0-9a-f]{12}$/.test(cacheName)) problems.push(`CACHE_NAME ${cacheName} is not a content stamp`);
     const listed = src.match(assetsPattern)?.[0];
     if (!listed) {
