@@ -298,17 +298,6 @@ public class RelativePlotFallbackTests
         await Assert.That(rig.Script.DisposeCount).IsEqualTo(1);
     }
 
-    [Test]
-    public async Task RefreshPalette_Reaches_The_Renderer()
-    {
-        using var rig = MakeRig();
-        var cut = rig.Render(Plot(), visible: true);
-
-        await cut.InvokeAsync(cut.Instance.RefreshPaletteAsync);
-
-        await Assert.That(rig.Script.Count("refreshPalette")).IsEqualTo(1);
-    }
-
     // --- JS errors never reach the page --------------------------------------------------
 
     private static Func<string, object?[], Task<object?>> Failing(string failingId) => (id, _) =>
@@ -335,18 +324,6 @@ public class RelativePlotFallbackTests
         Fill(model);
         cut.Render(p => p.Add(c => c.Model, model));
         await Assert.That(Warnings(rig, "update failed")).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task A_Failing_Palette_Refresh_Is_Logged_And_Never_Thrown()
-    {
-        using var rig = MakeRig(Failing("refreshPalette"));
-        var cut = rig.Render(Plot(), visible: true);
-
-        await cut.InvokeAsync(cut.Instance.RefreshPaletteAsync);
-        await cut.InvokeAsync(cut.Instance.RefreshPaletteAsync);
-
-        await Assert.That(Warnings(rig, "refreshPalette failed")).IsEqualTo(1);
     }
 
     [Test]

@@ -120,13 +120,6 @@
     /// re-render the whole page.</summary>
     public Task RefreshAsync() => InvokeAsync(StateHasChanged);
 
-    /// <summary>Re-reads the palette after a night-mode or theme flip. The
-    /// renderer also follows the theme classes on its own.</summary>
-    public async Task RefreshPaletteAsync()
-    {
-        if (_attached) await InvokeLoggedAsync("refreshPalette");
-    }
-
     private async Task AttachLoopAsync(CancellationToken ct)
     {
         var wait = FirstAttachRetry;
