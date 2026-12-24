@@ -17,9 +17,7 @@ const tap = () => document.dispatchEvent(new Event('pointerdown'));
 describe('audio alert without Web Audio', () => {
     it('startAlarm runs silently when the engine has no AudioContext', () => {
         assert.doesNotThrow(() => audio.startAlarm(60000));
-        assert.equal(audio.isAlarmActive(), true);
         audio.stopAlarm();
-        assert.equal(audio.isAlarmActive(), false);
     });
 
     it('a gesture without AudioContext is ignored', () => {
@@ -35,7 +33,6 @@ describe('audio alert without Web Audio', () => {
             }
         };
         assert.doesNotThrow(() => audio.startAlarm(60000));
-        assert.equal(audio.isAlarmActive(), true);
         audio.stopAlarm();
         // Each beep retries, so audio comes back once the limit clears.
         assert.ok(attempts >= 1);

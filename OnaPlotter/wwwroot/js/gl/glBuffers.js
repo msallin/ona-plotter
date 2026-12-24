@@ -102,7 +102,7 @@ export function readRadar(batch, ints, floats, records) {
 }
 
 /** Records (instances, or vertices for triangles) in `bytes` of a kind. */
-export function recordCount(kind, bytes, programs) {
+function recordCount(kind, bytes, programs) {
     return Math.floor(bytes / programFor(programs, kind).stride);
 }
 
@@ -166,6 +166,7 @@ export function createBatchStore(gl, programs, pool) {
     }
 
     return {
+        /** How many batches are held (tests). */
         get size() { return batches.size; },
         get(handle) { return batches.get(handle); },
 

@@ -118,8 +118,3 @@ export function stopAlarm() {
         alarmInterval = null;
     }
 }
-
-// Returns true if the alarm is currently active.
-export function isAlarmActive() {
-    return alarmInterval !== null;
-}

@@ -265,6 +265,7 @@ export function createTileLoader(deps) {
     }
 
     return {
+        // How many tiles are asked for and held (tests).
         get inflight() { return inflight.size; },
         get resident() { return resident.size; },
         holds(id) { return resident.has(id); },

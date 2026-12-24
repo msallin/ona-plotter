@@ -63,8 +63,8 @@ export function createTextureStore(gl, maxSize) {
     }
 
     return {
+        /** How many textures are held (tests). */
         get size() { return textures.size; },
-        get maxSize() { return maxSize; },
 
         /** The texture of `id` ({ texture, width, height, format }) or undefined. */
         get(id) { return textures.get(id); },

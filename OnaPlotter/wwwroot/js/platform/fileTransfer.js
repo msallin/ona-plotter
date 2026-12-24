@@ -2,7 +2,7 @@
 // export).
 
 /**
- * Triggers a browser download of `content` (string or Blob) under the
+ * Triggers a browser download of the text `content` under the
  * given filename. Uses a Blob + temporary anchor + click pattern that
  * works in every modern browser without prompting for permission and
  * without leaving the URL alive longer than the click handler. The
@@ -10,9 +10,7 @@
  * Firefox - shorter values race the click event on slow tablets.
  */
 export function triggerFileDownload(filename, content) {
-    const blob = (content instanceof Blob)
-        ? content
-        : new Blob([content], { type: 'application/octet-stream' });
+    const blob = new Blob([content], { type: 'application/octet-stream' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -29,7 +27,7 @@ export function triggerFileDownload(filename, content) {
  * can render the right toast: "Shared" vs "Copied to clipboard"
  * vs "Couldn't share".
  *
- * Web Share API support, as of 2026-04: iOS Safari 12.2+, Android
+ * Web Share API support: iOS Safari 12.2+, Android
  * Chrome 89+, Edge / Chrome on Win10+. Firefox + desktop Safari
  * lack it -> the helm gets the clipboard fallback. Native share
  * sheet on iPad / Android lists WhatsApp / iMessage / Mail / etc;

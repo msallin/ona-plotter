@@ -25,15 +25,7 @@ function osIsDark() {
 }
 
 export function setNightMode(enabled) {
-    const html = document.documentElement;
-    // Single binary class: one red-shift on/off matches the helm's
-    // binary mental model better than a multi-preset cycle. Defensive
-    // teardown of the per-preset night-mode-* classes so a stale one
-    // left on <html> by an older build can't linger.
-    for (const p of ['soft', 'amber', 'red', 'dusk']) {
-        html.classList.remove('night-mode-' + p);
-    }
-    html.classList.toggle('night-mode-global', !!enabled);
+    document.documentElement.classList.toggle('night-mode-global', !!enabled);
 }
 
 export function setTheme(theme) {

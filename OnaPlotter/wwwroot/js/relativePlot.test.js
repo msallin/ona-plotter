@@ -753,10 +753,11 @@ test('a resize relays out in the next animation frame, once, never inside the ob
     }
 });
 
-test('a tap on the plot resets the deadman timer', async () => {
+test('a tap on the plot resets the deadman timer', (t) => {
     // The helm is at the plot, tapping it: that is presence, and the
     // DEADMAN alarm must not fire because the fallback ate the tap.
     const b = fakeBrowser();
+    t.mock.timers.enable({ apis: ['setTimeout'] });
     const docListeners = new Map();
     document.addEventListener = (type, fn) => docListeners.set(type, fn);
     document.removeEventListener = (type) => docListeners.delete(type);
@@ -766,17 +767,13 @@ test('a tap on the plot resets the deadman timer', async () => {
         const canvas = fakeCanvas(recordingContext());
         const root = fakeElement();
         attach(canvas, root, fakeElement());
-        attachDeadman(dotNet, 'OnDeadmanTouch', 1);
+        attachDeadman(dotNet, 'OnDeadmanTouch');
         const upfront = touches;
 
         // The tap bubbles from the plot to the document, unless stopped.
         const e = root.dispatch('pointerdown');
         if (!e.stopped) docListeners.get('pointerdown')?.(e);
-        const deadline = Date.now() + 10_000;
-        while (touches === upfront) {
-            if (Date.now() > deadline) throw new Error('the deadman never heard the tap');
-            await new Promise((r) => setTimeout(r, 2));
-        }
+        t.mock.timers.tick(5000);
 
         assert.equal(e.stopped, false);
         assert.equal(touches, upfront + 1);

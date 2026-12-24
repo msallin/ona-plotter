@@ -188,7 +188,7 @@ test('the atlas is at most 4096 px, less where the GPU\'s textures are smaller',
     assert.equal(atlasMaxSize(16384), ATLAS_MAX_SIZE);
     assert.equal(atlasMaxSize(2048), 2048);
     assert.equal(atlasMaxSize(0), ATLAS_MAX_SIZE);
-    assert.equal(rig({ gl: { maxTextureSize: 2048 } }).renderer.atlasMaxSize, 2048);
+    assert.equal(rig({ gl: { maxTextureSize: 2048 } }).renderer.maxAtlasSize(), 2048);
 });
 
 test('mount builds its own element in the page\'s, and installs the test handle', () => {

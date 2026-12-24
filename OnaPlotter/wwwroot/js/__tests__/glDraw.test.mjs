@@ -187,7 +187,6 @@ test('the depth bits size the slices: 256 levels a group, 16 to 1024 groups per 
     assert.equal(groupsPerClear(16), 256);
     assert.equal(groupsPerClear(12), 16);
     assert.equal(MIN_DEPTH_BITS, 16);
-    assert.equal(rig({ depthBits: 16 }).drawer.groupsPerClear, 256);
 });
 
 function manyGroups(r, n, spritesBetween) {

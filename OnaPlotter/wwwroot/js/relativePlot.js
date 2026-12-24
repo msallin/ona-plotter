@@ -181,7 +181,7 @@ export function plotFrame(w, h, legendW, legendH, insets, out) {
 }
 
 /** The chart chrome the plot keeps clear of besides the alarm banner. */
-export const HUD_OBSTACLES = '.hud-stack, .chart-quick-bar';
+const HUD_OBSTACLES = '.hud-stack, .chart-quick-bar';
 
 /**
  * Measures what the plot must keep clear of, relative to `root` (the

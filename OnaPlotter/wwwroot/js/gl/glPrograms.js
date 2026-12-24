@@ -346,7 +346,7 @@ void main() {
 // Instance attributes per program: [name, components, type, normalized, byteOffset].
 const FLOAT = 0x1406;
 const UNSIGNED_BYTE = 0x1401;
-export const QUAD_ATTRIBS = [
+const QUAD_ATTRIBS = [
     ['a_layer', 1, FLOAT, false, 0],
     ['a_geo', 4, FLOAT, false, 4],
     ['a_px', 4, FLOAT, false, 20],
@@ -354,16 +354,16 @@ export const QUAD_ATTRIBS = [
     ['a_uv', 4, FLOAT, false, 44],
     ['a_color', 4, UNSIGNED_BYTE, true, 60],
 ];
-export const LINE_ATTRIBS = [
+const LINE_ATTRIBS = [
     ['a_seg', 4, FLOAT, false, 0],
     ['a_len', 1, FLOAT, false, 16],
     ['a_style', 3, FLOAT, false, 20],
     ['a_color', 4, UNSIGNED_BYTE, true, 32],
 ];
-export const RADAR_ATTRIBS = [
+const RADAR_ATTRIBS = [
     ['a_rect', 4, FLOAT, false, 0],
 ];
-export const TRI_ATTRIBS = [
+const TRI_ATTRIBS = [
     ['a_pos', 2, FLOAT, false, 0],
     ['a_color', 4, UNSIGNED_BYTE, true, 8],
 ];

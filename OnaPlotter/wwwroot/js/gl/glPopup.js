@@ -33,7 +33,7 @@ export const PLACED = 'data-ona-placed';
 export const SIDE = 'data-ona-side';
 
 /** The popup host MapPopupHost renders, in the map's upright viewport. */
-export const HOST = '[data-ona-popup-host]';
+const HOST = '[data-ona-popup-host]';
 
 /** The HUD over the chart's top edge: a popup keeps below it. The order here
  *  and in BOTTOM_HUD is C#'s (HudBands). */
