@@ -31,7 +31,7 @@
 // separate files, so a module both sides import runs as two copies: one
 // inlined here, one at its js/ URL. Such a module must keep no state of
 // its own, and a module with state stays on one side.
-// scripts/__tests__/bundleInterop.test.mjs fails when a shared module
+// scripts/__tests__/bundle-interop.test.mjs fails when a shared module
 // holds state.
 
 import { build } from 'esbuild';
