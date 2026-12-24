@@ -153,7 +153,7 @@ test('a chevron is the vessel polygon, outlined by variant, with its ship glyph'
     assert.ok(ops.some((o) => o[0] === 'arc' && o[3] === 1.8));
 });
 
-test('a radar target is makeRadarSvg\'s open triangle over a halo, with a centre dot, in the tone', () => {
+test('a radar target is an open triangle over a halo, with a centre dot, in the tone', () => {
     const f = fakeCanvasFactory();
     const tone = (0xb0 | (0x8d << 8) | (0x5a << 16) | (255 << 24)) | 0;
     const specs = Float64Array.of(SHAPE_RADAR_TARGET, 26, 0, tone, 0, 0, 0);
@@ -211,7 +211,7 @@ test('a cross is the bold severity "×" under its two dark shadows', () => {
     assert.deepEqual(blurs, [4, 2]);
 });
 
-test('the own ring is makeOwnNoHeadingSvg: halo, white, the fill, then the outlined dot', () => {
+test('the own boat without a heading is a ring: halo, white, the fill, then the outlined dot', () => {
     const f = fakeCanvasFactory();
     const pink = (0xec | (0x48 << 8) | (0x99 << 16) | (255 << 24)) | 0;
     const r = rasterizeSprites(f.create, 4096, 2, Float64Array.of(SHAPE_OWN_RING, 30, 0, pink, -1, 0, 0));

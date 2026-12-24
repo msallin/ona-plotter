@@ -151,7 +151,7 @@ public class LaylineGeometryTests
     }
 
     [Test]
-    public async Task Property_MatchesTheJsSetLaylines()
+    public async Task Property_MatchesTheReferenceLaylines()
     {
         // Random sailing, wind shifts, waypoints coming and going and the
         // odd clear, against an independent reference. Away from
@@ -160,7 +160,7 @@ public class LaylineGeometryTests
         for (int round = 0; round < 50; round++)
         {
             var l = new LaylineGeometry();
-            var js = new ReferenceLaylines();
+            var reference = new ReferenceLaylines();
             double lat = rng.NextDouble() * 120 - 60, lon = rng.NextDouble() * 300 - 150;
             double twd = rng.NextDouble() * 2 * Math.PI, twa = rng.NextDouble() * 1.2;
             double? wpLat = null, wpLon = null;
@@ -179,23 +179,23 @@ public class LaylineGeometryTests
                         wpLat = wpLon = null;
                         break;
                     case 6:
-                        if (rng.Next(4) == 0) { l.Clear(); js.Clear(); }
+                        if (rng.Next(4) == 0) { l.Clear(); reference.Clear(); }
                         break;
                     default: break; // the same frame again
                 }
                 var boat = new GeoPosition(lat, lon);
                 var changes = l.Update(boat, new FrameLaylines(lat, lon, twd, twa, wpLat, wpLon));
-                var (boatDrawn, wpChanged) = js.SetLaylines(lat, lon, twd, twa, wpLat, wpLon);
+                var (boatDrawn, wpChanged) = reference.SetLaylines(lat, lon, twd, twa, wpLat, wpLon);
                 var expected = (boatDrawn ? LaylineChanges.Boat : LaylineChanges.None)
                     | (wpChanged ? LaylineChanges.Waypoint : LaylineChanges.None);
                 await Assert.That(changes).IsEqualTo(expected);
-                await AssertWorld(l.BoatStarboard.End, js.Starboard.Lat, js.Starboard.Lon);
-                await AssertWorld(l.BoatPort.End, js.Port.Lat, js.Port.Lon);
-                await Assert.That(l.HasWaypointLines).IsEqualTo(js.HasWaypointLines);
-                if (!js.HasWaypointLines) continue;
+                await AssertWorld(l.BoatStarboard.End, reference.Starboard.Lat, reference.Starboard.Lon);
+                await AssertWorld(l.BoatPort.End, reference.Port.Lat, reference.Port.Lon);
+                await Assert.That(l.HasWaypointLines).IsEqualTo(reference.HasWaypointLines);
+                if (!reference.HasWaypointLines) continue;
                 await AssertWorld(l.WaypointStarboard.Start, wpLat!.Value, wpLon!.Value);
-                await AssertWorld(l.WaypointStarboard.End, js.WpStarboard.Lat, js.WpStarboard.Lon);
-                await AssertWorld(l.WaypointPort.End, js.WpPort.Lat, js.WpPort.Lon);
+                await AssertWorld(l.WaypointStarboard.End, reference.WpStarboard.Lat, reference.WpStarboard.Lon);
+                await AssertWorld(l.WaypointPort.End, reference.WpPort.Lat, reference.WpPort.Lon);
             }
         }
     }

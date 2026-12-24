@@ -157,15 +157,14 @@ public class RadarSpokeDecoderTests
     [Test]
     public async Task ALowerCountFrame_ShowsOnlyItsOwnSpokes()
     {
-        // The JS pool must release slots above the count; here the span
-        // simply ends at the count.
+        // The spokes of the frame before must not show above the count.
         var d = new RadarSpokeDecoder();
         d.Decode(Encode(new TestSpoke(0, 100, [10]), new TestSpoke(1, 100, [20]), new TestSpoke(2, 100, [30])));
         d.Decode(Encode(new TestSpoke(99, 100, [99])));
         await Assert.That(d.Spokes.Length).IsEqualTo(1);
     }
 
-    // --- Stricter than the JS -----------------------------------------
+    // --- Malformed frames ---------------------------------------------
 
     [Test]
     public async Task AFailedFrame_LeavesNoSpokes()
@@ -190,7 +189,7 @@ public class RadarSpokeDecoderTests
     public async Task AFieldRunningPastItsSpoke_Fails()
     {
         // The spoke claims 3 bytes, but its data field runs into the bytes
-        // after it; the JS would read them as this spoke's data.
+        // after it, which are not this spoke's data.
         byte[] frame = [(2 << 3) | 2, 3, (5 << 3) | 2, 4, 1, 2, 3, 4];
         await Assert.That(new RadarSpokeDecoder().Decode(frame)).IsEqualTo(RadarDecodeError.BytesRanOffEnd);
     }
@@ -225,9 +224,8 @@ public class RadarSpokeDecoderTests
     [Arguments(RangeTag)]
     public async Task AUint32FieldPast32Bits_MarksOnlyItsSpoke(byte tag)
     {
-        // The JS keeps 2^32 + 5 as a Number (an out-of-range angle); a
-        // protobuf truncation would make it 5. Here the spoke is marked for
-        // refusal, its field reads 0, and the spoke after it is untouched.
+        // Truncated to 32 bits, 2^32 + 5 would pass as 5. The spoke is
+        // marked for refusal, its field reads 0, and the spoke after it is untouched.
         byte[] frame = [.. WrapSpokeBody([tag, .. VarintBytes((1UL << 32) + 5), (5 << 3) | 2, 1, 9]),
             .. Encode(new TestSpoke(7, 100, [3]))];
         var d = new RadarSpokeDecoder();

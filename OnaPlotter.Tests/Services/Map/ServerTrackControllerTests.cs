@@ -10,7 +10,7 @@ namespace OnaPlotter.Tests.Services.Map;
 /// Pins the server-track interop contract: fetch + push on enable
 /// or duration change, no re-fetch on within-bounds toggle, "all"
 /// maps to a 100-year ISO duration, empty / null result clears the
-/// JS polyline + surfaces the "no history" hint but keeps the
+/// drawn track + surfaces the "no history" hint but keeps the
 /// helm's toggle ON.
 /// </summary>
 public class ServerTrackControllerTests
@@ -209,7 +209,7 @@ public class ServerTrackControllerTests
     public async Task Empty_Result_Surfaces_Info_And_Keeps_Toggle_On()
     {
         // Helm enabled the layer for a span with no history. The
-        // controller clears the JS polyline (no points to draw) and
+        // controller clears the drawn track (no points to draw) and
         // surfaces the "no history" hint, but Visible STAYS TRUE so
         // the Layers-panel checkbox doesn't flip back off behind the
         // helm's back. Auto-disabling reads as "the app decided I

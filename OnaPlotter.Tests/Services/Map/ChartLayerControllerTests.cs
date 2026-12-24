@@ -499,7 +499,7 @@ public class ChartLayerControllerTests
         bool masterEnabled, int configuredLevels, bool chartAllowUpscale, int expectedJsValue)
     {
         // The 6-cell truth table: (master flag, levels, chart opt-out)
-        // -> what lands in the JS upscaleLevels arg. Two cells were
+        // -> what lands in the upscaleLevels argument. Two cells were
         // pinned by previous tests; this matrix locks down all six
         // plus the out-of-range edges so a regression in either
         // ChartUpscale.Effective or the controller's AllowUpscale
@@ -2276,7 +2276,7 @@ public class ChartLayerControllerTests
     [Arguments("https://t.example/{z}/{x}/{y}.gif", null, null)]
     [Arguments("/signalk/chart-tiles/c/{z}/{x}/{y}", "tilelayer", "image/jpg")]
     [Arguments("/signalk/chart-tiles/c/{z}/{x}/{y}", "xyz", "gif")]
-    public async Task Toggle_On_Raster_Variants_Reaches_Js(string url, string? type, string? format)
+    public async Task Toggle_On_Raster_Variants_Reaches_The_Chart(string url, string? type, string? format)
     {
         // Tile servers name raster tiles freely; none of these may be refused.
         var (ctrl, js, settings, _, errors) = New();

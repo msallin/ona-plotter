@@ -62,7 +62,7 @@ public class MarinePoiControllerTests
     {
         // Cache pre-populated with one marina inside the test bbox.
         // Toggling Marina on + reporting bounds must push the marina
-        // to JS without waiting for the Overpass debounce - the
+        // to the chart without waiting for the Overpass debounce - the
         // cache is the source of truth for instant paint.
         var ctx = NewContext();
         ctx.Settings.MarinePoiMarinaEnabled = true;
@@ -108,7 +108,7 @@ public class MarinePoiControllerTests
     public async Task SettingsChange_AfterViewport_PushesVisibilityFlag()
     {
         // Toggle a category after the viewport is known: the
-        // controller flips the JS master gate (so the LAYER becomes
+        // controller flips the master gate (so the LAYER becomes
         // visible) and re-renders the cache through the new mask.
         var ctx = NewContext();
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);

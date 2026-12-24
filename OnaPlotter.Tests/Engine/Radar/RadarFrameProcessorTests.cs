@@ -66,8 +66,8 @@ public class RadarFrameProcessorTests
     [Test]
     public async Task TheFirstWireRange_ClearsEvenWhenItEqualsTheControlRange()
     {
-        // The JS resets on the first wire range; it only re-places when
-        // the range differs.
+        // The first wire range always resets; the picture is only
+        // re-placed when the range differs.
         var rig = new Rig(controlRange: 1000);
         rig.Send(Echo(16, 1000));
         await Assert.That(rig.Resets).IsEqualTo(1);

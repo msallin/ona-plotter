@@ -710,7 +710,7 @@ public class GestureRecognizerTests
     public async Task ProcessBeforeTick_LiftJustBeforeTheDeadline_IsATap()
     {
         // The lift happened at 695 ms but reaches C# in the frame at 705 ms.
-        // Process first (the JS contract): a tap. Tick first: the 700 ms
+        // Process first, as each frame does: a tap. Tick first: the 700 ms
         // deadline fires and the helm's tap opens the context menu.
         var right = new Rig();
         right.Down(1, 400, 300, 0);

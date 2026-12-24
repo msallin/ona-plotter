@@ -59,7 +59,7 @@ public class AtonLayerTests
         await Assert.That(shapes[(AtonSymbol.Special, AtonSide.None)]).IsEqualTo(SpriteShape.AtonSpecial);
         await Assert.That(shapes[(AtonSymbol.BaseStation, AtonSide.None)]).IsEqualTo(SpriteShape.AtonBaseStation);
         await Assert.That(shapes[(AtonSymbol.Unknown, AtonSide.None)]).IsEqualTo(SpriteShape.AtonUnknown);
-        // Odd payloads fall back as buildAtonSvg does.
+        // Odd payloads fall back.
         await Assert.That(AtonLayer.ShapeOf("Cardinal", "None")).IsEqualTo(SpriteShape.AtonUnknown);
         await Assert.That(AtonLayer.ShapeOf("Lateral", "None")).IsEqualTo(SpriteShape.AtonStarboard);
         await Assert.That(AtonLayer.ShapeOf(null, null)).IsEqualTo(SpriteShape.AtonUnknown);

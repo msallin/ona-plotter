@@ -504,7 +504,7 @@ public class MobServiceTests
             // a waypoint carrying the MOB metadata + the position the
             // helm passed. The waypoint id is the client-generated
             // resource id (NOT the notification localId) - that's what
-            // the JS chart layer keys on.
+            // the chart layer keys on.
             await Assert.That(reader.AppliedLocal.Count).IsEqualTo(1);
             var seeded = reader.AppliedLocal[0];
             await Assert.That(seeded.Latitude).IsEqualTo(47.5);

@@ -184,7 +184,7 @@ public class RadarStreamStateMachineTests
     [Test]
     public async Task AThrowingFrameHandler_CostsTheFrame_NotTheSocket()
     {
-        // As in the JS: the socket stays, nothing about the stream changes,
+        // The socket stays, nothing about the stream changes,
         // and a failing frame does not reset the reconnect ladder.
         var rig = new Rig();
         rig.Machine.Connect();
