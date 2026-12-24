@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Engine.Render;
@@ -36,7 +35,6 @@ public sealed class TileLayers
     private readonly List<TileLayer> _layers = [];
     private float[] _records = NewRecords();
     private int _lastSource;
-    private int _lastLayer;
     private bool _ringsStale;
     private bool _activeStale;
 
@@ -72,8 +70,7 @@ public sealed class TileLayers
         // First, as it may throw: a caller without the batch could never
         // remove the layer.
         _requestFrame();
-        string id = string.Create(CultureInfo.InvariantCulture, $"tiles-{++_lastLayer}");
-        var source = new ChartTileSource(id, minZoom, maxNativeZoom, upscaleLevels, bounds, tileSizePx);
+        var source = new ChartTileSource(minZoom, maxNativeZoom, upscaleLevels, bounds, tileSizePx);
         int handle = ++_lastSource;
         var tiles = _frame.AddChart(handle, source, rings: 0, urlTemplate, policy);
         var batch = _scene.Create(slot, BatchKind.TexturedQuads);
@@ -317,7 +314,4 @@ public sealed class TileLayer
 
     /// <summary>The drawn chart's tiles (replaced on a swap).</summary>
     public ChartTiles Tiles { get; internal set; } = null!;
-
-    /// <summary>When its replacements may take over.</summary>
-    public SwapPolicy Policy => Tiles.Policy;
 }

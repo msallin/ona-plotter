@@ -233,7 +233,7 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
             chart.Staged = false;
         }
         if (chart.Drawn.TilesEqual(want)) return;
-        var source = new ChartTileSource(chart.Id, want.MinZoom, want.MaxZoom, want.Upscale, want.Bounds);
+        var source = new ChartTileSource(want.MinZoom, want.MaxZoom, want.Upscale, want.Bounds);
         _host.Tiles.ReplaceUrl(chart.Batch, want.Url, _host.Bridge.Now(), source);
         chart.Staged = true;
         _swapsPending = true;

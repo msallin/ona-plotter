@@ -24,7 +24,7 @@ public class TileCacheTests
     private static TileCache Cache(int tiles, double activeShare = 0.7) =>
         new(new TileBudget(tiles * Tile, activeShare, 3));
 
-    private static readonly ChartTileSource WholeWorld = new("c", 1, 18, 0);
+    private static readonly ChartTileSource WholeWorld = new(1, 18, 0);
 
     // A north-up camera at zoom 10 whose viewport is exactly 6 x 5 tiles
     // on the grid, so r rings cover (6 + 2r) x (5 + 2r) tiles.
@@ -85,7 +85,7 @@ public class TileCacheTests
     {
         var b = TileBudget.For(false);
         var cam = SixByFive();
-        await Assert.That(b.RingsFor(1, cam, new ChartTileSource("deep", 12, 18, 0))).IsEqualTo(0);
+        await Assert.That(b.RingsFor(1, cam, new ChartTileSource(12, 18, 0))).IsEqualTo(0);
         cam.SetViewport(0, 0, 1);
         await Assert.That(b.RingsFor(1, cam, WholeWorld)).IsEqualTo(0);
     }
@@ -99,7 +99,7 @@ public class TileCacheTests
         var b = new TileBudget(43 * Tile, 0.7, 3);
         var nw = Projection.ToLatLon(new WorldPoint(500 / 1024.0 + 1e-9, 400 / 1024.0 + 1e-9));
         var se = Projection.ToLatLon(new WorldPoint(506 / 1024.0 - 1e-9, 405 / 1024.0 - 1e-9));
-        var bounded = new ChartTileSource("harbour", 1, 18, 0, new GeoBounds(se.Lat, nw.Lon, nw.Lat, se.Lon));
+        var bounded = new ChartTileSource(1, 18, 0, new GeoBounds(se.Lat, nw.Lon, nw.Lat, se.Lon));
         await Assert.That(b.RingsFor(1, cam, WholeWorld)).IsEqualTo(0);
         await Assert.That(b.RingsFor(1, cam, bounded)).IsEqualTo(3);
     }
@@ -339,7 +339,7 @@ public class TileCacheTests
         var b = TileBudget.For(false);
         var cam = SixByFive();
         await Assert.That(b.RingsFor(1, cam, WholeWorld)).IsEqualTo(3);
-        await Assert.That(b.RingsFor(1, cam, new ChartTileSource("c", 1, 18, 0, tileSizePx: 512))).IsEqualTo(1);
+        await Assert.That(b.RingsFor(1, cam, new ChartTileSource(1, 18, 0, tileSizePx: 512))).IsEqualTo(1);
     }
 
     [Test]
@@ -352,7 +352,7 @@ public class TileCacheTests
         // still on screen and leave a hole.
         var cam = new MapCamera(1024, 768);
         cam.JumpTo(new WorldPoint(0.5 + 0.3 / 1024, 0.5 + 0.2 / 1024), 10, 0);
-        var src = new ChartTileSource("osm", 1, 18, 0);
+        var src = new ChartTileSource(1, 18, 0);
         var into = new TileSelection();
         var z10 = TilePyramid.Select(cam, src, 0, _ => TileState.Loaded, into).Visible.ToArray().Select(t => new TileKey(Osm, t.Id)).ToList();
         var c = new TileCache(new TileBudget(z10.Count * Tile, 1.0, 0));

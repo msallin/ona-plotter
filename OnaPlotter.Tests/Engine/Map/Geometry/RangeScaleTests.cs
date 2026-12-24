@@ -1,6 +1,5 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Map.Geometry;
-using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
@@ -16,35 +15,24 @@ public class RangeScaleTests
     // --- ladder pick ---
 
     [Test]
-    [Arguments(1.0, 1.0, "1 nm")] // on an entry
-    [Arguments(0.7, 0.5, "0.5 nm")] // between two: the lower one
-    [Arguments(750d, 500.0, "500 nm")] // over the top entry
-    public async Task Pick_TakesTheLadderEntryAtOrBelowTheSample(double sampleNm, double niceNm, string label)
+    [Arguments(1.0, "1 nm")] // on an entry
+    [Arguments(0.7, "0.5 nm")] // between two: the lower one
+    [Arguments(750d, "500 nm")] // over the top entry
+    public async Task Pick_TakesTheLadderEntryAtOrBelowTheSample(double sampleNm, string label)
     {
-        var p = RangeScale.Pick(sampleNm, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(niceNm);
-        await Assert.That(p.Label).IsEqualTo(label);
-    }
-
-    [Test]
-    public async Task Ladder_IsStrictlyAscending_AndTheChartplotterSteps()
-    {
-        double[] expected = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
-        await Assert.That(RangeScale.LadderNm.ToArray()).IsEquivalentTo(expected, CollectionOrdering.Matching);
-        for (int i = 1; i < RangeScale.LadderNm.Length; i++)
-            await Assert.That(RangeScale.LadderNm[i]).IsGreaterThan(RangeScale.LadderNm[i - 1]);
+        await Assert.That(RangeScale.Pick(sampleNm, 200, 8).Label).IsEqualTo(label);
     }
 
     // --- width ---
 
     [Test]
-    [Arguments(0.0027, 0.02, 200.0)] // harbour zoom: 0.02 nm would be wider than the 200 px
-    [Arguments(0.02, 0.02, 200.0)] // exactly the floor
-    [Arguments(1.7, 1.0, 118.0)] // 1 nm of a 1.7 nm sample: round(200 / 1.7)
-    public async Task Pick_ScalesTheBar_ButNeverPastTheSample(double sampleNm, double niceNm, double widthPx)
+    [Arguments(0.0027, "0.02 nm", 200.0)] // harbour zoom: 0.02 nm would be wider than the 200 px
+    [Arguments(0.02, "0.02 nm", 200.0)] // exactly the floor
+    [Arguments(1.7, "1 nm", 118.0)] // 1 nm of a 1.7 nm sample: round(200 / 1.7)
+    public async Task Pick_ScalesTheBar_ButNeverPastTheSample(double sampleNm, string label, double widthPx)
     {
         var p = RangeScale.Pick(sampleNm, 200, 8);
-        await Assert.That(p.NiceNm).IsEqualTo(niceNm);
+        await Assert.That(p.Label).IsEqualTo(label);
         await Assert.That(p.WidthPx).IsEqualTo(widthPx);
     }
 
@@ -64,13 +52,13 @@ public class RangeScaleTests
     }
 
     [Test]
-    [Arguments(0.3, 0.2, "0.2 nm", 133.0)]
-    [Arguments(12.5, 10.0, "10 nm", 160.0)]
-    [Arguments(0.5000001, 0.5, "0.5 nm", 200.0)]
-    public async Task Pick_GivesTheStepLabelAndWidth(double sample, double nice, string label, double width)
+    [Arguments(0.3, "0.2 nm", 133.0)]
+    [Arguments(12.5, "10 nm", 160.0)]
+    [Arguments(0.5000001, "0.5 nm", 200.0)]
+    public async Task Pick_GivesTheStepLabelAndWidth(double sample, string label, double width)
     {
         // Computed outside the class.
-        await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick(nice, label, width));
+        await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick(label, width));
     }
 
     [Test]
@@ -91,7 +79,7 @@ public class RangeScaleTests
     [Arguments(double.PositiveInfinity)]
     public async Task Pick_DegenerateSample_ReturnsTheFloorAtMinPx(double sample)
     {
-        await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick(0.02, "0.02 nm", 8));
+        await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick("0.02 nm", 8));
     }
 
     // --- labels ---
@@ -145,7 +133,7 @@ public class RangeScaleTests
         double sample = RangeScale.SampleNm(camera.Center, camera.Scale, RangeScale.SampleHalfPx);
         var pick = RangeScale.ForCamera(camera);
         await Assert.That(pick).IsEqualTo(RangeScale.Pick(sample, 200, 8));
-        await Assert.That(pick.NiceNm).IsEqualTo(0.5);
+        await Assert.That(pick.Label).IsEqualTo("0.5 nm");
         camera.SetBearing(135);
         await Assert.That(RangeScale.ForCamera(camera)).IsEqualTo(pick);
     }

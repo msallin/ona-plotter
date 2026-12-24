@@ -109,8 +109,11 @@ public class MapPageShipTrackTests
             {
                 var track = (OwnTrackLayer)((GlOverlays)Page.Engine.Overlays).L.Track;
                 server = track.ServerCoords ?? [];
-                foreach (var s in track.Trail.Head.ToArray().Concat(track.Trail.Tail.ToArray()))
+                for (long i = track.Trail.First; i < track.Trail.End; i++)
+                {
+                    var s = track.Trail[i];
                     trail.Add([Projection.ToLatLon(s.Start).Lat, Projection.ToLatLon(s.End).Lat]);
+                }
             });
             double boat = LatitudeAt(ServerNow);
             return [.. Lines([.. server.Select(c => c[0])]).Concat(trail)

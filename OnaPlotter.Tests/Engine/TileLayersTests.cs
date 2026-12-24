@@ -187,8 +187,8 @@ public class TileLayersTests
         bridge.Frame();
         bridge.LoadAll();
         bridge.Frame();
-        await Assert.That(host.Tiles.Find(chart)!.Policy).IsEqualTo(SwapPolicy.Coverage);
-        await Assert.That(host.Tiles.Find(rain)!.Policy).IsEqualTo(SwapPolicy.Freshness);
+        await Assert.That(host.Tiles.Find(chart)!.Tiles.Policy).IsEqualTo(SwapPolicy.Coverage);
+        await Assert.That(host.Tiles.Find(rain)!.Tiles.Policy).IsEqualTo(SwapPolicy.Freshness);
         await Assert.That(host.Tiles.IsSwapPending(rain)).IsFalse();
         await Assert.That(host.Tiles.CoverageOf(rain)).IsEqualTo(1.0);
 

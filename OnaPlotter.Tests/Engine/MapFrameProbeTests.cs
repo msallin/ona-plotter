@@ -22,8 +22,8 @@ public class MapFrameProbeTests
         {
             Cam.JumpTo(Projection.ToWorld(54.3233, 10.1394), zoom, 0);
             Frame = new MapFrame(Cam, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3), Sink, gridPhaseMs: 0);
-            Frame.AddChart(Osm, new ChartTileSource("osm", 1, 18, 0), 1, osm);
-            Frame.AddChart(Seamark, new ChartTileSource("seamark", 1, 18, 0), 1, seamark);
+            Frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, osm);
+            Frame.AddChart(Seamark, new ChartTileSource(1, 18, 0), 1, seamark);
         }
 
         public ChartTiles Chart(int source) => Frame.Charts.Single(c => c.Source == source);
@@ -212,7 +212,7 @@ public class MapFrameProbeTests
         var r = Offline();
         FailProbe(r, 30_000, 30_100);
         FailProbe(r, 60_000, 60_100);
-        r.Frame.AddChart(Extra, new ChartTileSource("extra", 1, 18, 0), 1, "extra/{z}/{x}/{y}.png");
+        r.Frame.AddChart(Extra, new ChartTileSource(1, 18, 0), 1, "extra/{z}/{x}/{y}.png");
         r.Frame.Tick(61_000);
         await Assert.That(r.Sink.Requests.Count).IsEqualTo(0);
         await Assert.That(r.Frame.NextWakeMs).IsEqualTo(90_000.0);

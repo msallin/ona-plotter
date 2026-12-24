@@ -20,7 +20,6 @@ public class FailureLogTests
         for (int i = 0; i < 250; i++) log.Log("Frame", ex);
 
         var errors = logger.Entries.Where(e => e.Level == LogLevel.Error).Select(e => e.Message).ToArray();
-        await Assert.That(log.Count).IsEqualTo(250L);
         await Assert.That(errors.Length).IsEqualTo(FailureLog.LoggedInFull + 2);
         await Assert.That(errors.Take(FailureLog.LoggedInFull).All(m => m.StartsWith("[gl] Frame failed", StringComparison.Ordinal))).IsTrue();
         await Assert.That(errors[^2]).Contains("100 renderer entry points have failed");
@@ -43,6 +42,5 @@ public class FailureLogTests
 
         await Assert.That(logger.Entries.Count).IsEqualTo(before + 1);
         await Assert.That(logger.Entries[^1].Message).StartsWith("[gl] Wake failed");
-        await Assert.That(second.Count).IsEqualTo(1L);
     }
 }

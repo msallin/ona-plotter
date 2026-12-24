@@ -5,11 +5,10 @@ namespace OnaPlotter.Engine.Map.Geometry;
 
 /// <summary>A range-scale reading: the ladder step shown, its label and
 /// the bar width that step spans on screen.</summary>
-/// <param name="NiceNm">The ladder value, in nautical miles.</param>
 /// <param name="Label">Its chip text, e.g. "0.5 nm"; one shared string
 /// per ladder step.</param>
 /// <param name="WidthPx">Bar width in CSS pixels.</param>
-public readonly record struct RangeScalePick(double NiceNm, string Label, double WidthPx);
+public readonly record struct RangeScalePick(string Label, double WidthPx);
 
 /// <summary>
 /// The range-scale chip's "nice round" nautical-mile picker and the ground
@@ -24,15 +23,12 @@ public static class RangeScale
     /// <summary>Narrowest bar, so it stays visible at very wide zooms.</summary>
     public const double MinPx = 8.0;
 
-    // A static array: a span property over a collection expression of
-    // doubles builds a new array on every read.
+    // The "nice round" values (nm) a dedicated chartplotter's range scale
+    // uses, ascending. A static array: a span property over a collection
+    // expression of doubles builds a new array on every read.
     private static readonly double[] Ladder = [0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 50, 100, 200, 500];
 
     private static readonly string[] Labels = BuildLabels();
-
-    /// <summary>The steps, ascending: the "nice round" values (nm) a
-    /// dedicated chartplotter's range scale uses.</summary>
-    public static ReadOnlySpan<double> LadderNm => Ladder;
 
     /// <summary>
     /// Picks the largest ladder value at or below the sampled ground
@@ -49,12 +45,12 @@ public static class RangeScale
     public static RangeScalePick Pick(double sampleNm, double sampleWidthPx, double minPx)
     {
         var ladder = Ladder;
-        if (!(sampleNm > 0) || !double.IsFinite(sampleNm)) return new RangeScalePick(ladder[0], Labels[0], minPx);
+        if (!(sampleNm > 0) || !double.IsFinite(sampleNm)) return new RangeScalePick(Labels[0], minPx);
         int step = 0;
         for (int i = 1; i < ladder.Length && ladder[i] <= sampleNm; i++) step = i;
         double nice = ladder[step];
         double rawWidth = JsRound(sampleWidthPx * (nice / sampleNm));
-        return new RangeScalePick(nice, Labels[step], Math.Min(sampleWidthPx, Math.Max(minPx, rawWidth)));
+        return new RangeScalePick(Labels[step], Math.Min(sampleWidthPx, Math.Max(minPx, rawWidth)));
     }
 
     /// <summary>

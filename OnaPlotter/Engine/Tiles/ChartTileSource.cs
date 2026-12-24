@@ -20,9 +20,6 @@ public sealed record ChartTileSource
     /// <summary>Tile image edge of high-DPI (<c>@2x</c>) tile servers.</summary>
     public const int RetinaTileSizePx = 512;
 
-    /// <param name="id">Stable chart id, for logs and the tests. The tile
-    /// cache keys by the host's int source handle instead
-    /// (<see cref="TileKey.Source"/>).</param>
     /// <param name="minZoom">Lowest zoom the chart draws at; below it the
     /// chart is hidden. Non-positive or NaN becomes <see cref="FallbackMinZoom"/>; clamped to at most the
     /// native maximum.</param>
@@ -39,11 +36,9 @@ public sealed record ChartTileSource
     /// <see cref="RetinaTileSizePx"/> or, for anything else,
     /// <see cref="StandardTileSizePx"/>. The tile grid is the same either
     /// way; the size only drives texture bytes (budget and rings).</param>
-    public ChartTileSource(string id, double minZoom, double maxNativeZoom, int upscaleLevels,
+    public ChartTileSource(double minZoom, double maxNativeZoom, int upscaleLevels,
         GeoBounds? bounds = null, int tileSizePx = StandardTileSizePx)
     {
-        ArgumentNullException.ThrowIfNull(id);
-        Id = id;
         MaxNativeZoom = double.IsFinite(maxNativeZoom) && maxNativeZoom > 0
             ? (int)Math.Min(maxNativeZoom, TilePyramid.MaxTileZoom)
             : FallbackMaxNativeZoom;
@@ -51,12 +46,9 @@ public sealed record ChartTileSource
         MinZoom = Math.Min(min, MaxNativeZoom);
         UpscaleLevels = Math.Max(0, upscaleLevels);
         MaxZoom = MaxNativeZoom + UpscaleLevels;
-        Bounds = bounds;
         WorldBounds = bounds is { } b && IsValid(b) ? Project(b) : null;
         TileSizePx = tileSizePx == RetinaTileSizePx ? RetinaTileSizePx : StandardTileSizePx;
     }
-
-    public string Id { get; }
 
     /// <summary>Lowest zoom the chart draws at.</summary>
     public int MinZoom { get; }
@@ -74,9 +66,7 @@ public sealed record ChartTileSource
     /// tiles stretch further.</summary>
     public int MaxZoom { get; }
 
-    public GeoBounds? Bounds { get; }
-
-    /// <summary><see cref="Bounds"/> in world units, the north west and the
+    /// <summary>The chart's coverage in world units, the north west and the
     /// south east corner; null for none or malformed ones. X is unwrapped,
     /// so an antimeridian chart is one box: West 170, East -170 goes from
     /// lon 170 to lon 190.</summary>

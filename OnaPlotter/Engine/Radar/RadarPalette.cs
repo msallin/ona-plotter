@@ -49,8 +49,6 @@ public sealed class RadarPalette
 
     public RadarLegend? Legend { get; private set; }
 
-    public bool ClutterFilter { get; private set; }
-
     /// <summary>Bumped by every <see cref="Set"/>, so a renderer knows
     /// to upload the LUT again.</summary>
     public int Version { get; private set; }
@@ -64,7 +62,6 @@ public sealed class RadarPalette
     public void Set(RadarLegend? legend, bool clutterFilter)
     {
         Legend = legend;
-        ClutterFilter = clutterFilter;
         LegendEntriesIgnored = Math.Max(0, (legend?.Pixels?.Length ?? 0) - Size);
         // A legend without a pixels array is no legend: fallback palette
         // and its weak band.
