@@ -7467,13 +7467,6 @@ html:fullscreen .chart-panel {
 .legend-note       { background: var(--ann-note); }
 .legend-region     { background: var(--ann-region-fill);
                      border: 1px solid var(--ann-region); }
-/* Guard-zone swatch mirrors the actual ring drawn on the map:
-   amber (--sev-warn / #f59e0b), solid 1px stroke, faint amber fill.
-   Not red: red signals "danger", but the map ring is advisory
-   (alarm trigger radius), not an alarm state. */
-.legend-guard      { background: rgba(var(--sev-warn-rgb), 0.04);
-                     border: 1.5px solid rgba(var(--sev-warn-rgb), 0.5);
-                     border-radius: 50%; }
 
 /* Violet tidal-current arrow drawn on the map from own-boat along the
    current set direction. Solid line + arrow shape; swatch is a

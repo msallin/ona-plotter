@@ -163,15 +163,15 @@
                 </button>
                 @* Harbor mode: a single switch that bundles AIS / collision
                    suppressions for entering a busy port - moored vessels
-                   hidden, name labels off, COG vectors off, CPA arcs off,
-                   CPA audio alarm muted, guard ring hidden. Resets to OFF
+                   hidden, name labels off, this plotter's CPA alarm and its
+                   colours on the chart off. Resets to OFF
                    on every page reload (in-memory only) so a forgotten
                    Harbor mode never silently rides into open water. It also
                    pauses the server's Collision Alerts plugin; the label
                    says when the plugin is paused, whoever paused it. *@
                 <button class="ctrl-more-item @(HarborMode ? "ctrl-more-active" : "")"
                         @onclick="() => Select(OnToggleHarborMode)"
-                        title="Harbor mode - hide moored vessels, names, COG, CPA, guard ring (resets on reload)">
+                        title="Harbor mode - hide moored vessels and names, mute the CPA alarm (resets on reload)">
                     <span class="ctrl-more-ico">@((MarkupString)Icons.Harbor)</span>
                     <span class="ctrl-harbor-label">@HarborLabel(HarborMode, ServerAlarmsPaused)</span>
                 </button>
