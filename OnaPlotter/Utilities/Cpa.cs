@@ -70,9 +70,6 @@ public static class Cpa
     /// projection, nautical miles.</param>
     /// <param name="TcpaMin">Minutes to the closest approach; negative once
     /// it has passed.</param>
-    /// <param name="CurrentDistanceNm">Separation now, nautical miles: a free
-    /// byproduct of the projection, so no caller runs a haversine of its
-    /// own per target.</param>
     /// <param name="Bow">Where the target crosses own course line; null
     /// while own ship is stationary (it has no course line) or the target
     /// moves parallel to it (head-on, overtaking, abreast).</param>
@@ -81,7 +78,7 @@ public static class Cpa
     /// <param name="TargetEastM">Target position east of own ship now, m.</param>
     /// <param name="TargetNorthM">Target position north of own ship now, m.</param>
     public readonly record struct Passage(
-        double CpaNm, double TcpaMin, double CurrentDistanceNm,
+        double CpaNm, double TcpaMin,
         BowCrossing? Bow, bool OwnStationary,
         double TargetEastM, double TargetNorthM);
 
@@ -124,7 +121,8 @@ public static class Cpa
         double ownVx = ownStationary ? 0 : own.Vx, ownVy = ownStationary ? 0 : own.Vy;
         double s2 = sog2Ms.Value < StationaryMs ? 0 : sog2Ms.Value;
 
-        // Project to metres using an equirectangular patch at the midpoint.
+        // Project to metres using an equirectangular patch at the midpoint:
+        // within 1 % of a haversine at the ranges a CPA matters at.
         const double MetresPerDegLat = 111_320.0;
         double midLatRad = (own.Lat + lat2) * 0.5 * Math.PI / 180.0;
         double metresPerDegLon = MetresPerDegLat * Math.Cos(midLatRad);
@@ -139,13 +137,6 @@ public static class Cpa
         // Target position relative to own ship.
         double rx = dLonDeg * metresPerDegLon;
         double ry = (lat2 - own.Lat) * MetresPerDegLat;
-
-        // Current separation falls out of the same projection - no need
-        // for a second haversine call at the call site. Equirectangular
-        // accuracy is good to a few percent at sub-100-nm separations,
-        // which is exactly the regime collision-avoidance cares about.
-        // Pinned in CpaTests against a haversine reference within 1%.
-        double currentSepM = Math.Sqrt(rx * rx + ry * ry);
 
         // Target velocity relative to own ship: COG is bearing from
         // north, so Vx = sin(COG)*SOG.
@@ -181,7 +172,7 @@ public static class Cpa
             }
         }
 
-        return new Passage(cpa / Format.MetersPerNm, t / 60.0, currentSepM / Format.MetersPerNm,
+        return new Passage(cpa / Format.MetersPerNm, t / 60.0,
             bow, ownStationary, rx, ry);
     }
 

@@ -173,12 +173,8 @@ public class CpaTests
         await Assert.That(Math.Abs(east.Value.Vy)).IsLessThan(1e-9);
     }
 
-    // CurrentDistanceNm pin:
-    // the field is consumed by both CpaAlarmRule and AisLayerController
-    // as the threat-band gate input, so the value must agree with a
-    // haversine reference within projection tolerance (a few percent
-    // at sub-100 nm separations - the regime collision-avoidance
-    // cares about).
+    // The projected target position is what the zones judge, so its
+    // distance must agree with a haversine reference.
 
     [Test]
     public async Task Compute_CurrentDistanceNm_MatchesHaversineWithin1Percent()
