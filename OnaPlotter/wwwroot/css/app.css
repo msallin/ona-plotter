@@ -2820,7 +2820,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    font size as every other row; bolding alone is enough to make the
    number stand out. */
 .ais-popup-cpa { font-weight: 600; }
-.ais-popup-cpa-danger { font-weight: 600; color: var(--sev-danger, #f87171); }
+.ais-popup-cpa-danger { font-weight: 600; color: var(--sev-danger); }
 
 /* COLREGS row: role + classification stacked in the value cell.
    Role is bold + colour-coded ("Give way" red, "Stand on" green);
@@ -2846,8 +2846,8 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .ais-popup-colregs-role {
     font-weight: 700;
 }
-.ais-popup-colregs-give-way { color: var(--sev-danger, #fca5a5); }
-.ais-popup-colregs-stand-on { color: var(--sev-ok, #86efac); }
+.ais-popup-colregs-give-way { color: var(--sev-danger); }
+.ais-popup-colregs-stand-on { color: var(--sev-ok); }
 .ais-popup-colregs-label {
     font-weight: 400;
     color: var(--panel-text);
@@ -2859,7 +2859,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .ais-popup-footer {
     margin-top: 6px;
     padding-top: 6px;
-    border-top: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
+    border-top: 1px solid var(--panel-border);
     display: flex;
     flex-direction: column;
     gap: 6px;
@@ -2870,7 +2870,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     align-items: center;
 }
 .ais-popup-content .ais-popup-extern {
-    color: var(--sk-cyan, #7dd3fc);
+    color: var(--sk-cyan);
     font-size: 11px;
     text-decoration: none;
     flex: 1;
@@ -2879,7 +2879,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     white-space: nowrap;
 }
 .ais-popup-content .ais-popup-snooze {
-    color: var(--sev-warn, #fbbf24);
+    color: var(--sev-warn);
     font-size: 11px;
     text-decoration: none;
 }
@@ -2972,12 +2972,12 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     border-color: var(--sev-danger);
 }
 .mob-popup-share-btn {
-    color: var(--sk-cyan, #7dd3fc);
+    color: var(--sk-cyan);
     border-color: rgba(34, 211, 238, 0.45);
 }
 .mob-popup-share-btn:hover {
     background: rgba(34, 211, 238, 0.15);
-    border-color: var(--sk-cyan, #7dd3fc);
+    border-color: var(--sk-cyan);
 }
 
 /* Compass rose (tiny heading indicator). transform-box:view-box pins the
@@ -4131,9 +4131,9 @@ html, body {
        with the buttons next to it. Coarse-pointer override below. */
     height: 31px;
     padding: 4px 28px 4px 10px;  /* right padding leaves room for spinner / clear */
-    background: var(--panel-bg, rgba(15, 23, 42, 0.9));
-    color: var(--panel-text, #e2e8f0);
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.15));
+    background: var(--panel-bg);
+    color: var(--panel-text);
+    border: 1px solid var(--panel-border);
     border-radius: 4px;
     font-size: 0.85rem;
     /* Native search-input styling (the `x` clear button) is
@@ -4149,11 +4149,11 @@ html, body {
 }
 .topbar-search-input:focus {
     outline: none;
-    border-color: var(--sk-accent, #38bdf8);
+    border-color: var(--sk-accent);
     box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.2);
 }
 .topbar-search-input::placeholder {
-    color: var(--sk-text-muted, #64748b);
+    color: var(--sk-text-muted);
 }
 
 /* Spinner / clear button slot, absolutely positioned at the right
@@ -4172,22 +4172,22 @@ html, body {
     justify-content: center;
 }
 .topbar-search-spinner {
-    border: 2px solid var(--sk-text-muted, #64748b);
-    border-top-color: var(--sk-accent, #38bdf8);
+    border: 2px solid var(--sk-text-muted);
+    border-top-color: var(--sk-accent);
     border-radius: 50%;
     animation: topbar-search-spin 0.7s linear infinite;
 }
 .topbar-search-clear {
     background: transparent;
     border: none;
-    color: var(--sk-text-muted, #64748b);
+    color: var(--sk-text-muted);
     font-size: 1.1rem;
     line-height: 1;
     cursor: pointer;
     padding: 0;
 }
 .topbar-search-clear:hover {
-    color: var(--sk-text, #e2e8f0);
+    color: var(--sk-text);
 }
 @keyframes topbar-search-spin {
     to { transform: translateY(-50%) rotate(360deg); }
@@ -4214,16 +4214,16 @@ html, body {
     margin: 0;
     padding: 4px 0;
     list-style: none;
-    background: var(--hud-card-bg, #0E1117);
-    border: 1px solid var(--hud-card-stroke-in, rgba(255, 255, 255, 0.06));
-    border-radius: var(--hud-card-radius, 8px);
+    background: var(--hud-card-bg);
+    border: 1px solid var(--hud-card-stroke-in);
+    border-radius: var(--hud-card-radius);
     /* Two-stroke instrument edge + feathered halo, mirroring .hud-card
        at line 1336. The outer stroke keeps the silhouette readable
        against varied chart underneath, the halo lifts it off the
        topbar. */
     box-shadow:
-        0 0 0 1px var(--hud-card-stroke-out, rgba(0, 0, 0, 0.5)),
-        var(--hud-card-halo, 0 0 16px rgba(0, 0, 0, 0.4));
+        0 0 0 1px var(--hud-card-stroke-out),
+        var(--hud-card-halo);
     max-height: 280px;
     overflow-y: auto;
     z-index: var(--z-topbar);
@@ -4244,17 +4244,17 @@ html, body {
        back to --sk-text if the HUD palette is unset (off-map
        pages don't render the dropdown today, but the fallback
        keeps the chain intact). */
-    color: var(--hud-ink, var(--sk-text, #e2e8f0));
+    color: var(--hud-ink);
     font-size: 0.85rem;
 }
 .topbar-search-meta {
-    color: var(--hud-ink-dim, var(--sk-text-muted, #64748b));
+    color: var(--hud-ink-dim);
     font-size: 0.72rem;
     margin-top: 2px;
 }
 .topbar-search-empty {
     padding: 8px 10px;
-    color: var(--hud-ink-dim, var(--sk-text-muted, #64748b));
+    color: var(--hud-ink-dim);
     font-size: 0.8rem;
 }
 /* Two-line empty state: a "No results" title + a softer
@@ -4276,11 +4276,11 @@ html, body {
    "your places" + "online matches" without label clutter. */
 .topbar-search-separator {
     padding: 6px 10px 4px;
-    color: var(--sk-text-muted, #64748b);
+    color: var(--sk-text-muted);
     font-size: 0.65rem;
     text-transform: uppercase;
     letter-spacing: 0.08em;
-    border-top: 1px solid var(--panel-border, rgba(255, 255, 255, 0.1));
+    border-top: 1px solid var(--panel-border);
     margin-top: 4px;
     pointer-events: none;
     user-select: none;
@@ -4297,7 +4297,7 @@ html, body {
     font-size: 0.6rem;
     font-weight: 600;
     letter-spacing: 0.04em;
-    color: var(--sk-text-muted, #64748b);
+    color: var(--sk-text-muted);
     background: rgba(56, 189, 248, 0.12);
     border: 1px solid rgba(56, 189, 248, 0.25);
     border-radius: 2px;
@@ -5447,7 +5447,7 @@ html, body {
    nautical-mile value first and picks up "z14" as supporting
    context. */
 .ona-range-scale-zoom {
-    color: var(--hud-ink-dim, var(--hud-ink));
+    color: var(--hud-ink-dim);
     opacity: 0.75;
     font-weight: 500;
     letter-spacing: 0.02em;
@@ -6013,8 +6013,8 @@ html:fullscreen .chart-panel {
        opening rule above the title so the Display block reads as a
        contained section rather than bleeding into whatever follows
        (Radars / Routes / etc.). Same colour + weight as the top. */
-    border-top: 1px solid var(--sk-border, rgba(255, 255, 255, 0.08));
-    border-bottom: 1px solid var(--sk-border, rgba(255, 255, 255, 0.08));
+    border-top: 1px solid var(--sk-border);
+    border-bottom: 1px solid var(--sk-border);
 }
 .chart-filter-header {
     display: flex;
@@ -6030,7 +6030,7 @@ html:fullscreen .chart-panel {
 }
 .chart-filter-reset {
     background: transparent;
-    border: 1px solid var(--sk-border, rgba(255, 255, 255, 0.15));
+    border: 1px solid var(--sk-border);
     color: var(--sk-text-muted);
     border-radius: 3px;
     padding: 1px 8px;
@@ -7172,8 +7172,8 @@ html:fullscreen .chart-panel {
     font-weight: 600;
     min-width: 36px;
     border-radius: 6px;
-    border: 1px solid var(--hud-btn-border, rgba(255,255,255,0.12));
-    background: var(--hud-btn-bg, rgba(255,255,255,0.05));
+    border: 1px solid var(--hud-btn-border);
+    background: var(--hud-btn-bg);
     color: var(--hud-ink);
     cursor: pointer;
     /* Explicit list, not `all`. The autopilot card re-renders per
@@ -7184,8 +7184,8 @@ html:fullscreen .chart-panel {
     font-variant-numeric: tabular-nums;
 }
 @media (hover: hover) { .ap-btn:hover {
-    background: var(--hud-btn-bg-hover, rgba(255,255,255,0.12));
-    border-color: var(--hud-btn-border-hover, rgba(255,255,255,0.25));
+    background: var(--hud-btn-bg-hover);
+    border-color: var(--hud-btn-border-hover);
 } }
 .ap-btn:active { transform: scale(0.94); }
 
@@ -7201,7 +7201,7 @@ html:fullscreen .chart-panel {
     font-weight: 500;
     min-width: 44px;
     border-radius: 6px;
-    border: 1px solid var(--hud-btn-border, rgba(255,255,255,0.08));
+    border: 1px solid var(--hud-btn-border);
     background: transparent;
     color: var(--hud-ink-dim);
     cursor: pointer;
@@ -9734,8 +9734,8 @@ div.rotation-fallback-chip { cursor: default; }
    heading 32). Fill uses a flat, fully opaque token so the pill
    masks anything underneath. */
 .sailsteer-hdg-pill {
-    fill: var(--sk-bg, #14181f);
-    stroke: var(--sk-border, rgba(255, 255, 255, 0.22));
+    fill: var(--sk-bg);
+    stroke: var(--sk-border);
     stroke-width: 1.5;
 }
 .theme-effective-light .sailsteer-hdg-pill {
@@ -9782,7 +9782,7 @@ div.rotation-fallback-chip { cursor: default; }
     stroke-width: 1;
 }
 .sailsteer-help-btn-text { fill: var(--sk-text); }
-.sailsteer-help-btn-text-active { fill: var(--sk-bg, #fff); }
+.sailsteer-help-btn-text-active { fill: var(--sk-bg); }
 
 /* Help-mode legend panel docked OUTSIDE the SVG, below the dial.
    Floating in-SVG text overlays are hard-positioned and end up
