@@ -16,9 +16,9 @@ public readonly record struct RouteVertex(double Lat, double Lon, int Origin) : 
 
 /// <summary>
 /// The model behind the route editor: the vertices with their origins,
-/// the leg distances, the drag of one vertex and an undo history. The
-/// renderer draws from it and feeds the helm's taps and drags back in;
-/// nothing here knows about a map or a screen.
+/// the leg distances and the drag of one vertex. The renderer draws from
+/// it and feeds the helm's taps and drags back in; nothing here knows
+/// about a map or a screen.
 ///
 /// <para>Origins let the page map the source route's point names and
 /// descriptions onto the saved geometry (<c>RoutePointMetaMerge</c>), so
@@ -30,9 +30,7 @@ public readonly record struct RouteVertex(double Lat, double Lon, int Origin) : 
 ///
 /// <para>Leg <c>k</c> runs from vertex <c>k</c> to <c>k + 1</c>. Its
 /// distance is computed once per change of its two ends, so a drag move
-/// costs two haversines. Every leg is a pure function of its two vertices,
-/// which is what lets <see cref="Undo"/> restore the previous state bit for
-/// bit.</para>
+/// costs two haversines.</para>
 ///
 /// <para>Every mutation returns whether it changed anything and bumps
 /// <see cref="Version"/> when it did, so a renderer redraws only on a new
@@ -51,15 +49,8 @@ public sealed class RouteEditSession : IEditSession
     /// Hand-planned routes stay far below it.</summary>
     public const int MaxLegLabels = 200;
 
-    /// <summary>Edit steps <see cref="Undo"/> can take back. Older steps
-    /// are dropped first.</summary>
-    public const int UndoDepth = 256;
-
     private readonly List<RouteVertex> _vertices = [];
     private readonly List<double> _legMeters = [];
-    private readonly UndoStep[] _undo = new UndoStep[UndoDepth];
-    private int _undoStart;
-    private int _undoCount;
     private VertexDrag _drag;
 
     /// <summary>True from the start of the edit until it is stopped. The
@@ -84,8 +75,6 @@ public sealed class RouteEditSession : IEditSession
     /// <summary>True when the route has legs and no more than
     /// <see cref="MaxLegLabels"/> of them.</summary>
     public bool ShowsLegLabels => _legMeters.Count is > 0 and <= MaxLegLabels;
-
-    public bool CanUndo => IsActive && (_drag.IsActive || _undoCount > 0);
 
     public bool IsDragging => _drag.IsActive;
 
@@ -170,9 +159,26 @@ public sealed class RouteEditSession : IEditSession
     {
         if (!IsActive || (uint)index >= (uint)_vertices.Count) return false;
         BeginEdit();
-        RouteVertex removed = _vertices[index];
-        RemoveVertex(index);
-        Push(new UndoStep(UndoKind.Removed, index, removed));
+        _vertices.RemoveAt(index);
+        // The two legs meeting at the vertex become one joining its neighbours.
+        int n = _vertices.Count;
+        if (n > 0)
+        {
+            if (index == 0)
+            {
+                _legMeters.RemoveAt(0);
+            }
+            else if (index == n)
+            {
+                _legMeters.RemoveAt(n - 1);
+            }
+            else
+            {
+                _legMeters.RemoveAt(index);
+                _legMeters[index - 1] = Leg(index - 1);
+            }
+        }
+        Version++;
         return true;
     }
 
@@ -182,8 +188,11 @@ public sealed class RouteEditSession : IEditSession
     {
         if (!IsActive || _vertices.Count < 2) return false;
         BeginEdit();
-        ReverseVertices();
-        Push(new UndoStep(UndoKind.Reversed, 0, default));
+        // Rebuilt, not reversed: a leg is always measured from its lower
+        // vertex, so the values stay a pure function of the vertices.
+        CollectionsMarshal.AsSpan(_vertices).Reverse();
+        RebuildLegs();
+        Version++;
         return true;
     }
 
@@ -214,12 +223,12 @@ public sealed class RouteEditSession : IEditSession
         return true;
     }
 
-    /// <summary>Ends the drag where the vertex is; it becomes one undo
-    /// step when the vertex moved.</summary>
+    /// <summary>Ends the drag where the vertex is.</summary>
     public bool EndDrag()
     {
         if (!_drag.IsActive) return false;
-        CommitDrag();
+        _drag.End();
+        Version++;
         return true;
     }
 
@@ -232,42 +241,6 @@ public sealed class RouteEditSession : IEditSession
         v = v with { Lat = _drag.OriginLat, Lon = _drag.OriginLon };
         UpdateLegsAround(index);
         _drag.End();
-        Version++;
-        return true;
-    }
-
-    /// <summary>
-    /// Takes back the latest edit step: an add or insert, a removal, a
-    /// finished drag or a reverse. During a drag it cancels the drag.
-    /// False when there is nothing to take back.
-    /// </summary>
-    public bool Undo()
-    {
-        if (!IsActive) return false;
-        if (_drag.IsActive) return CancelDrag();
-        if (_undoCount == 0) return false;
-        _undoCount--;
-        UndoStep step = _undo[(_undoStart + _undoCount) % UndoDepth];
-        // When adding an UndoKind: record it where the edit happens (Push)
-        // and invert it here.
-        switch (step.Kind)
-        {
-            case UndoKind.Inserted:
-                RemoveVertex(step.Index);
-                break;
-            case UndoKind.Removed:
-                InsertVertexCore(step.Index, step.Vertex);
-                break;
-            case UndoKind.Moved:
-                CollectionsMarshal.AsSpan(_vertices)[step.Index] = step.Vertex;
-                UpdateLegsAround(step.Index);
-                break;
-            case UndoKind.Reversed:
-                ReverseVertices();
-                break;
-            default:
-                throw new InvalidOperationException($"unknown undo step {step.Kind}");
-        }
         Version++;
         return true;
     }
@@ -298,38 +271,16 @@ public sealed class RouteEditSession : IEditSession
         IsActive = false;
         _vertices.Clear();
         _legMeters.Clear();
-        _undoStart = 0;
-        _undoCount = 0;
         _drag.End();
         if (drawn) Version++;
     }
 
-    // A structural edit or a new drag starts by committing a drag in
-    // progress.
-    private void BeginEdit() => CommitDrag();
-
-    // Records the drag in progress as one undo step (when the vertex moved)
-    // and ends it.
-    private void CommitDrag()
-    {
-        if (!_drag.IsActive) return;
-        int index = _drag.Index;
-        RouteVertex v = _vertices[index];
-        if (v.Lat != _drag.OriginLat || v.Lon != _drag.OriginLon)
-            Push(new UndoStep(UndoKind.Moved, index, v with { Lat = _drag.OriginLat, Lon = _drag.OriginLon }));
-        _drag.End();
-        Version++;
-    }
-
-    private void InsertVertex(int index, RouteVertex vertex)
-    {
-        InsertVertexCore(index, vertex);
-        Push(new UndoStep(UndoKind.Inserted, index, default));
-    }
+    // A structural edit or a new drag starts by ending a drag in progress.
+    private void BeginEdit() => EndDrag();
 
     // Leg k joins vertex k and k + 1, so an insert at index replaces the leg
     // that spanned the gap with the two legs on either side of the new vertex.
-    private void InsertVertexCore(int index, RouteVertex vertex)
+    private void InsertVertex(int index, RouteVertex vertex)
     {
         _vertices.Insert(index, vertex);
         Version++;
@@ -350,40 +301,6 @@ public sealed class RouteEditSession : IEditSession
         }
     }
 
-    // The inverse of InsertVertexCore: the two legs meeting at the removed
-    // vertex become one leg joining its neighbours.
-    private void RemoveVertex(int index)
-    {
-        _vertices.RemoveAt(index);
-        int n = _vertices.Count;
-        if (n > 0)
-        {
-            if (index == 0)
-            {
-                _legMeters.RemoveAt(0);
-            }
-            else if (index == n)
-            {
-                _legMeters.RemoveAt(n - 1);
-            }
-            else
-            {
-                _legMeters.RemoveAt(index);
-                _legMeters[index - 1] = Leg(index - 1);
-            }
-        }
-        Version++;
-    }
-
-    // Recomputed, not reversed: a leg is always measured from its lower
-    // vertex, so the values stay a pure function of the vertices.
-    private void ReverseVertices()
-    {
-        CollectionsMarshal.AsSpan(_vertices).Reverse();
-        RebuildLegs();
-        Version++;
-    }
-
     private void UpdateLegsAround(int index)
     {
         Span<double> legs = CollectionsMarshal.AsSpan(_legMeters);
@@ -402,28 +319,4 @@ public sealed class RouteEditSession : IEditSession
         ReadOnlySpan<RouteVertex> v = Vertices;
         return GeoMath.HaversineMeters(v[k].Lat, v[k].Lon, v[k + 1].Lat, v[k + 1].Lon);
     }
-
-    // A full history drops its oldest step.
-    private void Push(UndoStep step)
-    {
-        if (_undoCount == UndoDepth)
-        {
-            _undoStart = (_undoStart + 1) % UndoDepth;
-            _undoCount--;
-        }
-        _undo[(_undoStart + _undoCount) % UndoDepth] = step;
-        _undoCount++;
-    }
-
-    private enum UndoKind : byte
-    {
-        Inserted,
-        Removed,
-        Moved,
-        Reversed,
-    }
-
-    // Inserted: the vertex added at Index. Removed: Vertex, taken from
-    // Index. Moved: Vertex as it was before the drag. Reversed: no operands.
-    private readonly record struct UndoStep(UndoKind Kind, int Index, RouteVertex Vertex);
 }
