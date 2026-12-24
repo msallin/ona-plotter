@@ -782,7 +782,7 @@ so consumers must skip them. Harbor mode is switched only through
 `HarborModeFlow` (a switch the chart refuses never leaves the alarms
 muted; at page start a refusal is only logged and Harbor mode stays on); it
 pauses the plugin through `CollisionAlertsPauseService` and undoes only a
-pause it set (never one found on startup); `CollisionAlertsAlarmRule` is
+pause it set, or may have set when no answer came (never one found on startup); `CollisionAlertsAlarmRule` is
 never filtered by Harbor
 mode. The chart chip follows the same split
 (`AisLayerController.CombineWithPlugin`): change one side, change both. An older OnaPlotter's

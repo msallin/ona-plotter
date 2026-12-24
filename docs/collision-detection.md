@@ -196,9 +196,10 @@ started), it is paused then, once. **The pause is the server's: Harbor
 mode on one plotter silences the plugin on every display aboard (other
 OnaPlotters, KIP, Freeboard, phones) until it is turned off or the
 pause runs out.** This needs a login with write access; if the server
-refuses or doesn't answer, a toast says so and the server's alarms stay
-on. OnaPlotter only
-resumes a pause it set itself: a pause found after a reload (Harbor mode
+refuses, a toast says so and the server's alarms stay on. If it doesn't
+answer they may be paused: a toast says so, and turning Harbor mode off
+resumes them. OnaPlotter only
+resumes a pause it set, or may have set, itself: a pause found after a reload (Harbor mode
 always starts off) or set from another app stays, and the More menu's
 Harbor row reads *Harbor (server alarms paused)* while it lasts. While
 the plugin is paused every boat is OnaPlotter's again, which Harbor mode

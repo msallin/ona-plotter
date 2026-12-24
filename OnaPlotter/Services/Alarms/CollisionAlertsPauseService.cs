@@ -14,9 +14,10 @@ namespace OnaPlotter.Services.Alarms;
 /// <c>paused = 1</c>, once per Harbor mode session, so the plugin stops
 /// alarming on every moored hull as the local CPA rule does. The pause
 /// is the server's, so it silences the plugin on every display aboard.
-/// A failed PUT leaves the plugin's alarms on and says so.</item>
+/// A refused PUT leaves the plugin's alarms on and says so; one without
+/// an answer may have paused them, so it counts as a pause to undo.</item>
 /// <item>Harbor mode off: resume the plugin, but only a pause this
-/// plotter set in this session. A pause found on startup (someone paused
+/// plotter set, or may have set, in this session. A pause found on startup (someone paused
 /// it from another app, or Harbor mode was reset by a reload) is left
 /// alone and stays visible through <see cref="Paused"/>.</item>
 /// <item>The plugin resumes by itself when its pause runs out; while
@@ -35,12 +36,15 @@ public sealed class CollisionAlertsPauseService
     internal const string PauseDeniedMessage =
         "Couldn't pause the server's collision alarms (login with write permission). They stay on.";
     internal const string PauseFailedMessage =
-        "Couldn't pause the server's collision alarms (no answer from the server). They stay on.";
+        "Couldn't pause the server's collision alarms (server error). They stay on.";
+    internal const string PauseUnansweredMessage =
+        "No answer to pausing the server's collision alarms. "
+        + "They may be paused until Harbor mode is switched off.";
     internal const string ResumeDeniedMessage =
         "Couldn't resume the server's collision alarms (login with write permission). "
         + "They resume by themselves when the plugin's pause runs out.";
     internal const string ResumeFailedMessage =
-        "Couldn't resume the server's collision alarms (no answer from the server). "
+        "Couldn't resume the server's collision alarms. "
         + "They resume by themselves when the plugin's pause runs out.";
 
     /// <summary>How a pause / resume PUT ended.</summary>
@@ -49,8 +53,10 @@ public sealed class CollisionAlertsPauseService
         Ok,
         /// <summary>401 / 403: the login may not write.</summary>
         Denied,
-        /// <summary>Anything else: no connection, timeout, server error.</summary>
+        /// <summary>The server answered with any other error.</summary>
         Failed,
+        /// <summary>No answer: the server may have done it.</summary>
+        Unanswered,
     }
     internal const string ResumedWhileHarborMessage =
         "Server collision alarms resumed; Harbor mode still hides moored targets.";
@@ -62,8 +68,9 @@ public sealed class CollisionAlertsPauseService
     private readonly IToastService _toasts;
     private readonly ILogger<CollisionAlertsPauseService> _log;
 
-    /// <summary>This plotter paused the plugin for Harbor mode and has not
-    /// seen it resume since.</summary>
+    /// <summary>This plotter paused the plugin for Harbor mode, or may have
+    /// (<see cref="PutOutcome.Unanswered"/>), and has not seen it resume
+    /// since.</summary>
     private bool _pausedByHarbor;
 
     /// <summary>A pause was already tried in this Harbor mode session
@@ -193,10 +200,10 @@ public sealed class CollisionAlertsPauseService
         if (!_source.Enabled || _source.Presence != CollisionAlertsPresence.Active) return;
         _harborPauseTried = true;
         var outcome = await PutAsync(paused: true);
-        if (outcome == PutOutcome.Ok)
-            _pausedByHarbor = true;
-        else
-            _toasts.Warning(outcome == PutOutcome.Denied ? PauseDeniedMessage : PauseFailedMessage);
+        _pausedByHarbor = outcome is PutOutcome.Ok or PutOutcome.Unanswered;
+        // With Harbor mode off again the resume follows, and reports itself.
+        bool isUndoneNext = outcome == PutOutcome.Unanswered && !_settings.HarborMode;
+        if (outcome != PutOutcome.Ok && !isUndoneNext) _toasts.Warning(PauseMessage(outcome));
     }
 
     /// <summary>The plugin turned active while Harbor mode was already on
@@ -231,6 +238,13 @@ public sealed class CollisionAlertsPauseService
         }
     }
 
+    private static string PauseMessage(PutOutcome outcome) => outcome switch
+    {
+        PutOutcome.Denied => PauseDeniedMessage,
+        PutOutcome.Unanswered => PauseUnansweredMessage,
+        _ => PauseFailedMessage,
+    };
+
     private static string ResumeMessage(PutOutcome outcome)
         => outcome == PutOutcome.Denied ? ResumeDeniedMessage : ResumeFailedMessage;
 
@@ -240,16 +254,17 @@ public sealed class CollisionAlertsPauseService
         {
             var result = await _api.SetPausedAsync(paused);
             if (result.Success) return PutOutcome.Ok;
-            _log.LogWarning("Collision Alerts pause={Paused} refused: {Status} {Error}",
+            _log.LogWarning("Collision Alerts pause={Paused} not confirmed: {Status} {Error}",
                 paused, result.StatusCode, result.Error);
+            if (result.IsOutcomeUnknown) return PutOutcome.Unanswered;
             return result.StatusCode is 401 or 403 ? PutOutcome.Denied : PutOutcome.Failed;
         }
         catch (Exception ex)
         {
-            // A UI action: whatever went wrong, the alarms stay as they
-            // were and the helm is told, never Blazor's error UI.
+            // A UI action: whatever went wrong, the helm is told, never
+            // Blazor's error UI. The request may have gone out.
             _log.LogWarning(ex, "Collision Alerts pause={Paused} failed", paused);
-            return PutOutcome.Failed;
+            return PutOutcome.Unanswered;
         }
     }
 
