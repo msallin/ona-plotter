@@ -107,7 +107,7 @@ bigger stack. The main ones:
   images into `deploy/screenshots/` at 1280x800. Runs only through
   `npm run screenshots`; the header comment has the dev-stack setup.
 
-Traces, screenshots, and video are kept for failed runs under
+Traces, screenshots, and video (in CI only screenshots) are kept for failed runs under
 `test-results/`.
 
 ## Chart engine

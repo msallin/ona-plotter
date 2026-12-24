@@ -9,6 +9,11 @@ on:
     branches: [master]
   workflow_dispatch:
 
+# A new push to a pull request ends the run of the one before.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -97,14 +102,19 @@ jobs:
   # One leg per chart engine and browser. The Leaflet legs boot without an
   # override, as every helm does by default; the GL ones pass MAP_ENGINE,
   # which the specs turn into ?mapEngine= (OnaPlotter.UiTests/mapEngine.js).
+  #
+  # Each leg is split over three runners, and each runs one test at a time:
+  # Chromium draws WebGL on the CPU here and takes every core for it, so two
+  # tests side by side run into the time limits of the app and the specs.
   e2e:
-    name: e2e (${{ matrix.engine }}, ${{ matrix.browser }})
+    name: e2e (${{ matrix.engine }}, ${{ matrix.browser }}, ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
         engine: [leaflet, gl]
         browser: [chromium, webkit]
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v6
 
@@ -228,11 +238,15 @@ jobs:
           LEAFLET: active-route-nav course-arrival osm-attribution reload-probe
           LEAFLET_CHROMIUM: hud-layout layout-matrix weather hung-tiles
           BROWSER: ${{ matrix.browser }}
+          SHARD: ${{ matrix.shard }}/3
         run: |
           if [ -z "$MAP_ENGINE" ]; then
             SPECS="$SPECS $LEAFLET"
             if [ "$BROWSER" = chromium ]; then SPECS="$SPECS $LEAFLET_CHROMIUM"; fi
           fi
+          FILES=$(printf '%s.spec.js ' $SPECS)
+          # Playwright passes over a name without a file.
+          ls $FILES > /dev/null
           version=$(node -p "require('@playwright/test/package.json').version")
           docker run --rm --init --network host --ipc host \
             -v "$GITHUB_WORKSPACE:/repo" -w /repo/OnaPlotter.UiTests \
@@ -240,15 +254,16 @@ jobs:
             -e FUZZ_CLICKS -e FUZZ_SEED -e MAP_ENGINE -e RADAR \
             "mcr.microsoft.com/playwright:v$version-noble" \
             npx playwright test --project="$BROWSER" --reporter=list \
-            $(printf '%s.spec.js ' $SPECS)
+            --workers=1 --shard="$SHARD" \
+            $FILES
 
-      # The list reporter writes no HTML report; the per-test trace,
-      # screenshot, video and error-context.md land in test-results/.
+      # The list reporter writes no HTML report; the per-test screenshot
+      # and error-context.md land in test-results/.
       - name: Upload Playwright results on failure
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results-${{ matrix.engine }}-${{ matrix.browser }}
+          name: playwright-results-${{ matrix.engine }}-${{ matrix.browser }}-${{ matrix.shard }}
           path: OnaPlotter.UiTests/test-results/
           retention-days: 7
 
