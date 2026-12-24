@@ -32,9 +32,12 @@ export default {
         standard: [
             'html', 'body', ':root',
             // Focus / validation / toggle states set at runtime.
-            'was-validated', 'is-invalid', 'is-valid', 'show', 'active', 'disabled',
+            'is-invalid', 'show', 'active', 'disabled',
         ],
         // Theme attribute set by index.html / themeApply.js.
         greedy: [/data-bs-theme/],
     },
+    // Component names that are also ordinary words in the C# and the
+    // comments the extractor reads; the app has its own components.
+    blocklist: [/^\.?(accordion|carousel|modal|navbar|popover|toast)/],
 };
