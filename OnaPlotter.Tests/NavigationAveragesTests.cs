@@ -211,7 +211,6 @@ public class NavigationAveragesTests
         public Task<OnaPlotter.Models.TrackPoint[]?> GetServerTrackPointsAsync(
             DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s",
-            OnaPlotter.Models.TrackBbox? bbox = null,
             OnaPlotter.Services.Api.TrackFetchPathSet pathSet = OnaPlotter.Services.Api.TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {

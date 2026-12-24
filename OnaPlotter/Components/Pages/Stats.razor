@@ -642,14 +642,11 @@
                 windowFrom = ResolveSpanStart(windowTo, selectedTimespan);
             }
 
-            // Stats page does NOT pass a bbox: we want every fix in the
-            // window, not just the ones inside the current viewport.
-            // The map page's bbox optimisation is about polyline density;
-            // here a missed segment outside the box would silently
-            // under-count the helm's nautical miles.
+            // Every fix in the window, wherever it was sailed: a segment
+            // left out would silently under-count the nautical miles.
             var points = await TrackApi.GetServerTrackPointsAsync(
                 from: fromUtc, to: toUtc, timespan: span,
-                resolution: resolution, bbox: null, ct: cts.Token);
+                resolution: resolution, ct: cts.Token);
 
             if (points is null || points.Length < 2)
             {

@@ -1196,7 +1196,7 @@
         // Loading…/Cancel button.
         points = await TrackApi.GetServerTrackPointsAsync(
             from: fromUtc, to: toUtc, timespan: span,
-            resolution: resolution, bbox: null, ct: ct);
+            resolution: resolution, ct: ct);
         segments = points is { Length: > 0 } ? TrackSegmenter.Segment(points) : null;
         playbackIndex = 0;
         playing = false;

@@ -70,7 +70,7 @@ public class ServerTrackControllerTests
 
         public Task<TrackPoint[]?> GetServerTrackPointsAsync(
             DateTimeOffset? from, DateTimeOffset? to, string? timespan,
-            string resolution = "30s", OnaPlotter.Models.TrackBbox? bbox = null,
+            string resolution = "30s",
             TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
         {
