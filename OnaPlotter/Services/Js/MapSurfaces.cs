@@ -49,10 +49,6 @@ public interface IMapEngineSession
     /// it cannot start; it does not throw for that.</summary>
     Task InitAsync(MapInitRequest request);
 
-    /// <summary>Make this engine's radar host the one
-    /// <see cref="Radar.SwitchableRadarOverlayHost"/> forwards to.</summary>
-    void AttachRadarHost();
-
     /// <summary>Rebuild every GPU resource from the engine's own state
     /// (the reset for a tile stall): the engine drops its context and
     /// restores it, raising <see cref="IMapEngineHealth.ContextLost"/> and
@@ -120,8 +116,6 @@ public sealed class MapSurfaces : IAsyncDisposable
     public bool IsDisposed => _markedDisposed;
 
     public Task InitAsync(MapInitRequest request) => _session.InitAsync(request);
-
-    public void AttachRadarHost() => _session.AttachRadarHost();
 
     /// <summary><see cref="IMapEngineSession.Reinit"/>; false once
     /// <see cref="MarkDisposed"/> ran.</summary>

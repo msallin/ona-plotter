@@ -33,13 +33,13 @@ public class MapEngineFactoryTests
     }
 
     private sealed record Rig(MapEngineFactory Factory, FakeToastService Toasts, RecordingLogger<MapEngineFactory> Log,
-        SwitchableRadarOverlayHost Radar, MapSurfacesHolder Holder);
+        RadarOverlayHost Radar, MapSurfacesHolder Holder);
 
     private static Rig Make(Func<ILogger, Task<IGlBridge>>? loadGl = null, TimeProvider? time = null)
     {
         var toasts = new FakeToastService();
         var log = new RecordingLogger<MapEngineFactory>();
-        var radar = new SwitchableRadarOverlayHost();
+        var radar = new RadarOverlayHost();
         var holder = new MapSurfacesHolder();
         return new(new(toasts, log, new FakeNav(), radar, holder, loadGl: loadGl, time: time), toasts, log, radar, holder);
     }
@@ -91,7 +91,6 @@ public class MapEngineFactoryTests
     {
         var rig = Make(_ => throw new InvalidOperationException("no WebGL2"));
         await using var surfaces = await rig.Factory.CreateAsync(MapLog);
-        surfaces.AttachRadarHost();
         await surfaces.InitAsync(Init());
 
         await surfaces.Controls.PanToAsync(1, 2);
@@ -230,20 +229,6 @@ public class MapEngineFactoryTests
 
         await Assert.That(rig.Toasts.Shown.Single().Message)
             .IsEqualTo("The saved route Harbour run is not shown: a waypoint is missing or has no valid position");
-    }
-
-    [Test]
-    public async Task The_Chart_Attaches_Its_Radar_Host()
-    {
-        var rig = Make(Gl(new FakeGlBridge()));
-        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
-
-        surfaces.AttachRadarHost();
-
-        // Before the engine starts: nothing opens and no reason is shown.
-        await Assert.That(rig.Radar.Inner).IsTypeOf<GlRadarHost>();
-        await Assert.That(await rig.Radar.StartOverlayAsync(new RadarOverlayStartConfig(
-            "nav1", "wss://boat.local/spokes", 2048, 1024, 1852, null, 0.5))).IsFalse();
     }
 
     [Test]

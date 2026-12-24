@@ -238,8 +238,9 @@ contract change changes that page in the same commit.
   whose `Own` hands the layer's teardown to the session); it never edits
   the facades, except to add its contract to a call several features take
   (night mode: the charts and the track palette). Radar is on the
-  chart (`Engine/Layers/Radar`, contract §10.5) behind `GlRadarHost`, which
-  answers through `NoRadarHost` while no engine runs: starts report
+  chart (`Engine/Layers/Radar`, contract §10.5) behind the app's one
+  `RadarOverlayHost`: the session attaches its radar layer once wired and
+  detaches it when the page leaves; while none is attached starts report
   false and `RadarOverlayManager` retries quietly.
 - *DOM hooks.* `glRenderer.js` sets `data-ona-map` on the map once
   canvas, input and chrome are attached; `glChrome.js` marks the

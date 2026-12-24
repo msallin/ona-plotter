@@ -30,7 +30,7 @@ public sealed class MapEngineFactory
     private readonly IToastService _toasts;
     private readonly ILogger<MapEngineFactory> _logger;
     private readonly NavigationManager _nav;
-    private readonly SwitchableRadarOverlayHost _radarHost;
+    private readonly RadarOverlayHost _radarHost;
     private readonly MapSurfacesHolder _holder;
     private readonly IClientCapabilities? _clientCaps;
     private readonly Func<ILogger, Task<IGlBridge>> _loadGl;
@@ -43,7 +43,7 @@ public sealed class MapEngineFactory
     /// <param name="time">The clock of <see cref="GlLoadTimeout"/>; the
     /// system's when null.</param>
     public MapEngineFactory(IToastService toasts, ILogger<MapEngineFactory> logger, NavigationManager nav,
-        SwitchableRadarOverlayHost radarHost, MapSurfacesHolder holder,
+        RadarOverlayHost radarHost, MapSurfacesHolder holder,
         IClientCapabilities? clientCaps = null, Func<ILogger, Task<IGlBridge>>? loadGl = null,
         TimeProvider? time = null)
     {

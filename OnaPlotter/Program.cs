@@ -201,11 +201,11 @@ builder.Services.AddSingleton<IRadarApi, RadarApi>();
 // Radar status / range from the stream (radars.*.controls.*), written by
 // SignalkClient's dispatcher and read by RadarOverlayManager.
 builder.Services.AddSingleton<RadarStateStore>();
-// The manager drives one switchable host for the app's life; each Map
-// page's engine attaches its own host to it.
-builder.Services.AddSingleton<SwitchableRadarOverlayHost>();
+// The manager drives one host for the app's life; each Map page's engine
+// attaches its radar layer to it.
+builder.Services.AddSingleton<RadarOverlayHost>();
 builder.Services.AddSingleton<IRadarOverlayHost>(
-    sp => sp.GetRequiredService<SwitchableRadarOverlayHost>());
+    sp => sp.GetRequiredService<RadarOverlayHost>());
 // Chart engine seam: the factory builds the Map page's surfaces, the
 // holder publishes them to the topbar.
 builder.Services.AddScoped<OnaPlotter.Services.Js.MapSurfacesHolder>();

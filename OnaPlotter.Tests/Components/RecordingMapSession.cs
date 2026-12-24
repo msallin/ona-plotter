@@ -22,7 +22,6 @@ internal sealed class RecordingMapSession(IMapEngineSession engine, ChartCallRec
     public IMapTestApi TestApi => Engine.TestApi;
 
     public Task InitAsync(MapInitRequest request) => Engine.InitAsync(request);
-    public void AttachRadarHost() => Engine.AttachRadarHost();
     public bool Reinit() => Engine.Reinit();
     public void MarkDisposed() => Engine.MarkDisposed();
     public ValueTask TeardownAsync() => Engine.TeardownAsync();

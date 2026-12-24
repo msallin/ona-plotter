@@ -26,7 +26,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
   - `.Layers`: layers that draw app data;
   - `.Facades`: the engine behind the app's interfaces (`GlHistoryMap`,
     `GlMapEngineSession` and its `IMap*Js` facades, `GlMapLifetime`,
-    `NoOpLayers`, `NoRadarHost`, `GlRadarHost`, `GlTestApi`);
+    `NoOpLayers`, `GlTestApi`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
 - `EngineLayeringTests` enforces this by reflection over every signature,
   generic constraint, attribute (with its `typeof` arguments), local and
@@ -1708,8 +1708,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Control state.** The facades are pure forwarders: `MapSurfaces` wraps
   the engine's controls and AIS surface in `StateRecordingControls` and
   `StateRecordingAis`, which record what a reset re-pushes.
-- **Radar** is on the chart (§10.5). The app's radar host is the
-  session's `GlRadarHost`.
+- **Radar** is on the chart (§10.5). The session attaches its radar
+  layer to the app's `RadarOverlayHost` while the engine runs.
 - **Chrome.** The chart page sets no zoom-button state, so `glChrome.js`
   builds no zoom buttons there (the topbar has them, `data-ona-zoom-in` /
   `data-ona-zoom-out`); it marks the
@@ -2110,17 +2110,16 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 - **Wiring.** `GlRadarLayer` is the chart's `IRadarLayer` (the helm's
   radar settings through `GlControls`) and its `IRadarOverlayHost`
-  (`IRadarLayer.Overlays`). The page attaches the app's radar host before
-  the engine starts, so the session's host is a `GlRadarHost` that forwards
-  to the host the session hands it: `NoRadarHost.NotStarted` before the
-  start and after the page leaves (a start reports false, so
-  the manager retries quietly, with no chip or toast), the
-  wired layer's `Overlays` while the engine runs (`Follow` after the
-  layers open, `Release` in `MarkDisposed` and after a start that failed,
-  so the app's singleton host holds nothing of a gone engine). The radar reads the
-  page's frame through `RadarFrameTap` inside the view's tap: the fix (none
-  while it is stale) and `FramePos.HeadingTrueRad`. So the radar spans three
-  lines of `Wire`: its layer, its tap and its `Radar` entry.
+  (`IRadarLayer.Overlays`). The app's one `RadarOverlayHost`, which
+  `RadarOverlayManager` drives for the app's life, forwards to it: the
+  session attaches the wired layer's `Overlays` after the layers open and
+  detaches it in `MarkDisposed` and after a start that failed, so the
+  singleton holds nothing of a gone engine. While none is attached a start
+  reports false: the manager retries quietly, with no chip or toast. The
+  radar reads the page's frame through `RadarFrameTap` inside the view's
+  tap: the fix (none while it is stale) and `FramePos.HeadingTrueRad`. So
+  the radar spans three lines of `Wire`: its layer, its tap and its `Radar`
+  entry.
   `RadarOverlayManager` is unchanged.
 - **One `RadarPicture` per radar** (a dual-range radar's two ranges are two
   pictures), each with its `RadarStreamStateMachine` over the layer's

@@ -25,8 +25,8 @@ namespace OnaPlotter.Engine.Facades;
 /// surface is a facade (<see cref="GlControls"/>, <see cref="GlAis"/>, ...)
 /// over the feature layers wired in <see cref="Wire"/>, one line per
 /// feature, and over <see cref="GlMapLayers.Silent"/> before the start and
-/// after the page left; the radar host is a <see cref="GlRadarHost"/> over
-/// the radar layer.
+/// after the page left. The app's radar host draws on the radar layer while
+/// the engine runs.
 /// <para>The chart places labels: the engine's label atlas
 /// (<see cref="GlMapLifetime.Glyphs"/>) is its label metrics, so a layer
 /// that labels only adds its source. <see cref="GlLabelStyle"/> keeps every
@@ -47,32 +47,30 @@ public sealed class GlMapEngineSession : IMapEngineSession
 
     private readonly GlMapLifetime _life;
     private readonly ILogger _logger;
-    private readonly SwitchableRadarOverlayHost _radarHost;
+    private readonly RadarOverlayHost _radarHost;
     private readonly Action<string> _notify;
     private readonly GlMapLayerRoute _layers = new();
-    // The app's radar host for this engine: the wired radar layer's.
-    private readonly GlRadarHost _radar;
     private readonly Func<GlMapLayerContext, GlMapLayers> _wire;
     private GlMapLayers? _wired;
 
     /// <param name="bridge">This map's renderer, created with its context;
     /// null when the browser could not load or create one.</param>
     /// <param name="logger">The Map page's logger.</param>
-    /// <param name="radarHost">The app's radar host, pointed at this
-    /// engine's by <see cref="AttachRadarHost"/>.</param>
+    /// <param name="radarHost">The app's radar host, attached to this
+    /// engine's radar layer while the engine runs.</param>
     /// <param name="notify">Tells the helm of something the chart cannot
     /// show.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
     /// unused with one.</param>
-    public GlMapEngineSession(IGlBridge? bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
+    public GlMapEngineSession(IGlBridge? bridge, ILogger logger, RadarOverlayHost radarHost,
         Action<string> notify, double? gridPhaseMs = null, MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
         : this(bridge, logger, radarHost, Wire, notify, gridPhaseMs, loadFailure)
     {
     }
 
     /// <param name="wire">Builds the layers (tests stand in their own).</param>
-    internal GlMapEngineSession(IGlBridge? bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
+    internal GlMapEngineSession(IGlBridge? bridge, ILogger logger, RadarOverlayHost radarHost,
         Func<GlMapLayerContext, GlMapLayers> wire, Action<string> notify, double? gridPhaseMs = null,
         MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
     {
@@ -81,7 +79,6 @@ public sealed class GlMapEngineSession : IMapEngineSession
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
         _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
-        _radar = new GlRadarHost();
         Controls = new GlControls(_layers);
         Ais = new GlAis(_layers);
         Overlays = new GlOverlays(_layers);
@@ -144,14 +141,13 @@ public sealed class GlMapEngineSession : IMapEngineSession
                 }
                 _layers.Open(_wired);
                 // Not for a page that already left (the route stays silent).
-                if (ReferenceEquals(_layers.Current, _wired)) _radar.Follow(_wired.Radar.Overlays);
+                if (ReferenceEquals(_layers.Current, _wired)) _radarHost.Attach(_wired.Radar.Overlays);
             }, placesLabels: true);
         // A start that failed leaves nothing to draw on: the facades go
         // silent for good, as after a dispose.
         if (host is null)
         {
-            _layers.Close();
-            _radar.Release();
+            CloseLayers();
         }
         return Task.CompletedTask;
     }
@@ -218,8 +214,6 @@ public sealed class GlMapEngineSession : IMapEngineSession
         };
     }
 
-    public void AttachRadarHost() => _radarHost.Attach(_radar);
-
     /// <summary><see cref="GlEngineHost.Reinit"/> on the live engine: the
     /// context is dropped and restored, so the restore path (and the page's
     /// reset on <see cref="IMapEngineHealth.ContextRestored"/>) runs. False
@@ -232,9 +226,15 @@ public sealed class GlMapEngineSession : IMapEngineSession
         // The page is going: no bounds report, key or menu reaches it
         // between now and the teardown.
         if (_wired?.View is ViewLayer view) view.ClosePage();
-        _layers.Close();
-        _radar.Release();
+        CloseLayers();
         _life.MarkDisposed();
+    }
+
+    // The facades and the app's radar host let go of the engine's layers.
+    private void CloseLayers()
+    {
+        _layers.Close();
+        if (_wired is not null) _radarHost.Detach(_wired.Radar.Overlays);
     }
 
     /// <summary>Releases the engine and its renderer. Never throws.</summary>

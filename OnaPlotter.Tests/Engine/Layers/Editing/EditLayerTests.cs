@@ -776,7 +776,7 @@ public class EditLayerTests
         public PageRig()
         {
             Bridge.ReducedMotion = true;
-            Session = new GlMapEngineSession(Bridge, new RecordingLogger<EditLayerTests>(), new SwitchableRadarOverlayHost(),
+            Session = new GlMapEngineSession(Bridge, new RecordingLogger<EditLayerTests>(), new RadarOverlayHost(),
                 Notices.Add, gridPhaseMs: 0);
             Session.InitAsync(TestMapInit.At(Lat, Lon, 14, callbacks: Calls, edits: Edits)).GetAwaiter().GetResult();
             Run();

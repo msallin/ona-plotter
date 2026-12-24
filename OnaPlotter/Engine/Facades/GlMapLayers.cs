@@ -131,8 +131,8 @@ public interface IRouteLayer
 }
 
 /// <summary>The radar overlay's display settings, and the overlays
-/// themselves (<see cref="Overlays"/>), which the app's radar host reaches
-/// through <see cref="GlRadarHost"/>.</summary>
+/// themselves (<see cref="Overlays"/>), which the app's
+/// <see cref="Services.Radar.RadarOverlayHost"/> forwards to.</summary>
 public interface IRadarLayer
 {
     /// <summary>Opens and stops each radar's overlay

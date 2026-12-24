@@ -139,8 +139,8 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task MeasureFromVesselToAsync(double lat, double lon) => Task.CompletedTask;
     public Task MeasureFromPointAsync(double lat, double lon) => Task.CompletedTask;
 
-    // Radar: no overlay.
-    public Services.Radar.IRadarOverlayHost Overlays => NoRadarHost.NotStarted;
+    // Radar: a host with no engine attached opens nothing.
+    public Services.Radar.IRadarOverlayHost Overlays { get; } = new Services.Radar.RadarOverlayHost();
 
     public Task SetRadarRangeRingsAsync(bool enabled, int count) => Task.CompletedTask;
     public Task SetRadarUseWireBearingAsync(bool value) => Task.CompletedTask;

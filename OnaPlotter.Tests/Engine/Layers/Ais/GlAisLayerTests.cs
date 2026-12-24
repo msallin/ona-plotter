@@ -48,7 +48,7 @@ public class GlAisLayerTests
             Bridge.Colors[AisColors.AlarmLineToken] = AlarmLine.Packed;
             Bridge.Colors[AisColors.WarnLineToken] = WarnLine.Packed;
             Bridge.Colors[AisColors.AlarmCrossToken] = AlarmCross.Packed;
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
             Session.InitAsync(TestMapInit.At(Lat, Lon, zoom))
                 .GetAwaiter().GetResult();
             Bridge.Frame();
