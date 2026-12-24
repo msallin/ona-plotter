@@ -440,6 +440,18 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
     public Task RefreshAllAnewAsync(string cause) =>
         _inFlightRefresh = RefreshAllCoreAsync(cause, ListAge.Anew);
 
+    /// <summary>Completes once the list of <paramref name="type"/>, as the
+    /// server names it ("routes"), was read or is in <see cref="FailedLoads"/>.
+    /// The other lists may still be out.</summary>
+    public Task ReadOnceAsync(string type) => type switch
+    {
+        "routes" => _routeLists.ReadOnceAsync(),
+        "waypoints" => _waypointLists.ReadOnceAsync(),
+        "notes" => _noteLists.ReadOnceAsync(),
+        "regions" => _regionLists.ReadOnceAsync(),
+        _ => throw new ArgumentOutOfRangeException(nameof(type), type, "no such list"),
+    };
+
     private int LinkAttempt() => _signalk.LinkAttempt;
 
     private async Task RefreshAllCoreAsync(string cause, ListAge age)

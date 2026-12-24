@@ -213,6 +213,11 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// returned handler's result.</summary>
     public JSRuntimeInvocationHandler HoldLeaflet(string function) => _leaflet.SetupVoid(function, _ => true);
 
+    /// <summary>The address the app is at.</summary>
+    public string Address => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
+
+    public void GoTo(string address) => _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo(address);
+
     /// <summary>Where the page reloaded the app to, oldest first.</summary>
     public IReadOnlyList<string> Reloads =>
         [.. _ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>().History
@@ -229,13 +234,18 @@ internal sealed class MapPageFixture : IAsyncDisposable
 
     /// <summary>Opens the page with the link to the server up and the
     /// server's resources read, without waiting for its start.</summary>
-    public async Task OpenAsync()
+    /// <param name="link">What the address asks for, e.g. "focus=route:r1".</param>
+    /// <param name="beforeResources">Opens it while the resources are still
+    /// being read.</param>
+    public async Task OpenAsync(string? link = null, bool beforeResources = false)
     {
         if (!EngineGate.IsCompleted) _ = HoldLeafletAsync(_leaflet.SetupVoid("initMap", _ => true));
         Signalk.MarkConnectionOpened();
-        await Resources.RefreshAllAsync(cause: "startup");
+        // On the page's dispatcher, as in the app: the page reads what this writes.
+        var resources = _ctx.Renderer.Dispatcher.InvokeAsync(() => Resources.RefreshAllAsync(cause: "startup"));
+        if (!beforeResources) await resources;
         _ctx.Services.GetRequiredService<NavigationManager>()
-            .NavigateTo(_engine == MapEngineKind.Gl ? "map?mapEngine=gl" : "map?mapEngine=leaflet");
+            .NavigateTo($"map?mapEngine={(_engine == MapEngineKind.Gl ? "gl" : "leaflet")}{(link is null ? "" : "&" + link)}");
         _cut = _ctx.Render<MapPage>();
     }
 

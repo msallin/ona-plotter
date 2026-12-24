@@ -101,8 +101,12 @@ internal sealed class FakeWaypointApi : IWaypointApi
 internal sealed class FakeNoteApi : INoteApi
 {
     public List<SignalkNote> Notes { get; } = [];
-    public Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default)
-        => Task.FromResult(Notes.ToList());
+    public Func<Task>? LoadHook { get; set; }
+    public async Task<List<SignalkNote>> GetAllAsync(CancellationToken ct = default)
+    {
+        if (LoadHook is { } hook) await hook();
+        return Notes.ToList();
+    }
     public Task<ApiResult<SignalkNote>> GetAsync(string id, CancellationToken ct = default)
         => Task.FromResult(Notes.Find(n => n.Id == id) is { } note
             ? ApiResult<SignalkNote>.Ok(note)
@@ -123,10 +127,10 @@ internal sealed class FakeNoteApi : INoteApi
 internal sealed class FakeRegionApi : IRegionApi
 {
     public List<SignalkRegion> Regions { get; } = [];
-    public Action? LoadHook { get; set; }
+    public Func<Task>? LoadHook { get; set; }
     public async Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default)
     {
-        LoadHook?.Invoke();
+        if (LoadHook is { } hook) await hook();
         return Regions.ToList();
     }
     public Task<ApiResult<SignalkRegion>> GetAsync(string id, CancellationToken ct = default)

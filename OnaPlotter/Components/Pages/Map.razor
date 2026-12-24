@@ -1619,6 +1619,13 @@
             // the mirrors a moment later
             // (idempotent JS-side: AddWaypointMarker returns early when
             // the id is already on the map).
+
+            // The saved choice of routes first: one that comes later is
+            // drawn as it comes, and a save meanwhile keeps the rest.
+            // Settings init is idempotent (SettingsBootstrap runs it at the
+            // app's start), so this call is essentially free.
+            await Settings.InitializeAsync();
+            enabledRoutes.UnionWith(Settings.EnabledRouteIds);
             _routes.Load(ResourceStore.Routes);
             _waypoints.Load(ResourceStore.Waypoints);
             _notes.Load(ResourceStore.Notes);
@@ -1652,13 +1659,6 @@
 
         await Task.Yield();
 
-        // Restore persisted settings (including enabled charts/routes) before
-        // applying defaults so user choices survive a reload; the chart
-        // restore below reads them. Settings init is idempotent
-        // (SafetyBootstrap runs it once at startup) so this call is
-        // essentially free after the first paint.
-        await Settings.InitializeAsync();
-
         // Charts and buddies are not in ResourceStore: each has its own
         // endpoint. Neither holds up the rest of the start.
         var firstCharts = DrawFirstChartsAsync();
@@ -1683,17 +1683,13 @@
 
         await Task.Yield();
 
-        // Snapshot the persisted set first: ToggleRoute writes
-        // SetEnabledRoutesAsync(enabledRoutes) on every iteration,
-        // which would mid-loop wipe the persisted set.
-        var routesToRestore = Settings.EnabledRouteIds.ToList();
         // Looked up per id instead of walking the list: the route
         // queue drains between these awaits and upserts into that list,
         // which would fault an enumerator; the lookup also takes the
         // latest geometry and skips a route deleted meanwhile.
-        foreach (var routeId in routesToRestore)
-            if (_routes.Find(routeId) is { } route)
-                await ToggleRoute(route, true);
+        foreach (var routeId in enabledRoutes.ToArray())
+            if (enabledRoutes.Contains(routeId) && _routes.Find(routeId) is { } route)
+                await DrawEnabledRouteAsync(route);
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
@@ -1790,8 +1786,7 @@
 
         // Resolve any deep-link from /map?focus=<type>:<id> or
         // ?edit=<type>:<id> - set by the Resources page's View / Edit
-        // buttons. Runs after the REST seed + map module are ready so
-        // the target layers are already on the map.
+        // buttons. Waits for the target when its list is still out.
         await ApplyMapDeepLinkAsync();
 
         // If a route-edit draft survived the last session (save
@@ -1848,14 +1843,12 @@
         switch (kind)
         {
             case "route":
-                var route = _routes.Find(id);
-                if (route is null) { Toasts.Warning("Route not found"); break; }
+                if (await DrawnAsync(kind, _routes, _routeChanges, id) is not { } route) { NotThere(kind); break; }
                 if (editFlow) await EditRoute(route);
                 else await FocusRoute(route);
                 break;
             case "waypoint":
-                var wp = _waypoints.Find(id);
-                if (wp is null) { Toasts.Warning("Waypoint not found"); break; }
+                if (await DrawnAsync(kind, _waypoints, _waypointChanges, id) is not { } wp) { NotThere(kind); break; }
                 if (wp.Latitude is double lat && wp.Longitude is double lon
                     && _controlsJs is not null)
                 {
@@ -1864,24 +1857,44 @@
                 }
                 break;
             case "note":
-                var n = _notes.Find(id);
-                if (n is null) { Toasts.Warning("Note not found"); break; }
+                if (await DrawnAsync(kind, _notes, _noteChanges, id) is not { } n) { NotThere(kind); break; }
                 await FocusNote(n);
                 break;
             case "region":
-                var reg = _regions.Find(id);
-                if (reg is null) { Toasts.Warning("Region not found"); break; }
+                if (await DrawnAsync(kind, _regions, _regionChanges, id) is not { } reg) { NotThere(kind); break; }
                 if (editFlow) await EditRegion(reg);
                 else await FocusRegion(reg);
                 break;
         }
 
+        // The helm can have gone to another page meanwhile.
+        if (_disposing) return;
         // Drop the query string once consumed so a page reload doesn't
         // re-apply the deep-link every time, and the URL shows /map
         // cleanly from the user's perspective. Use a relative path so
         // the SignalK-webapp mount point (e.g. /signalk-onaplotter/)
         // is preserved - an absolute "/map" jumps off-mount.
         Nav.NavigateTo("map", forceLoad: false, replace: true);
+    }
+
+    /// <summary>The resource with this id, once it is on the chart. Right after
+    /// the app's start the store may still be reading that list: waits for
+    /// it. Null without such a resource, or once the page is left.</summary>
+    private async Task<T?> DrawnAsync<T>(string kind, ResourceMirror<T> mirror, CoalescingIdQueue changes, string id) where T : class
+    {
+        if (mirror.Find(id) is null) await ResourceStore.ReadOnceAsync(kind + "s");
+        // A batch that failed keeps nobody from what is drawn.
+        await changes.WhenIdleAsync().ConfigureAwait(
+            ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
+        return _disposing ? null : mirror.Find(id);
+    }
+
+    private void NotThere(string kind)
+    {
+        if (_disposing) return;
+        Toasts.Warning(ResourceStore.FailedLoads.Contains(kind + "s")
+            ? $"The {kind}s could not be read from the server"
+            : $"{char.ToUpperInvariant(kind[0])}{kind[1..]} not found");
     }
 
     // MaybeShowWelcomeAsync / DismissWelcome /
@@ -3229,16 +3242,12 @@
         bool switched = enabled ? enabledRoutes.Add(route.Id) : enabledRoutes.Remove(route.Id);
         try
         {
-            // Suppress the regular polyline if this route is the active
-            // course - the active overlay handles the visual and a
-            // duplicate polyline underneath reads as a stuck progress
-            // bar. Same logic as ActiveRouteController.
             if (!enabled)
             {
                 _undrawnRoutes.Remove(route.Id);
                 await _routeJs.RemoveRouteAsync(route.Id);
             }
-            else if (_activeRouteSync?.SuppressesSavedRoute(route.Id) != true) await AddRouteToMap(route);
+            else await DrawEnabledRouteAsync(route);
         }
         catch when (switched)
         {
@@ -3249,6 +3258,12 @@
         }
         await Settings.SetEnabledRoutesAsync(enabledRoutes);
     }
+
+    /// <summary>Draws the line of a route that is switched on, unless the
+    /// active route's overlay draws that route: a second line underneath reads
+    /// as a stuck progress bar.</summary>
+    private Task DrawEnabledRouteAsync(SignalkRoute route) =>
+        _activeRouteSync?.SuppressesSavedRoute(route.Id) == true ? Task.CompletedTask : AddRouteToMap(route);
 
     /// <summary>Draws a saved route on the chart as it is now: its line is
     /// added, replaced in place (an open popup stays), or taken off, and the
@@ -3374,8 +3389,7 @@
         // The saved line, when it is switched on and the active overlay does
         // not draw the route instead. After the overlay: a push that fails
         // must not keep the change from the line the helm steers by.
-        if (enabledRoutes.Contains(route.Id) && _activeRouteSync?.SuppressesSavedRoute(route.Id) != true)
-            await AddRouteToMap(route);
+        if (enabledRoutes.Contains(route.Id)) await DrawEnabledRouteAsync(route);
     }
 
     private async Task DropRouteAsync(string id)

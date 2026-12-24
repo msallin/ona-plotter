@@ -266,7 +266,7 @@ internal sealed class FakeSettings : IAppSettings
         return Task.CompletedTask;
     }
     public Task SetEnabledChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
-    public Task SetEnabledRoutesAsync(IEnumerable<string> ids) => Task.CompletedTask;
+    public Task SetEnabledRoutesAsync(IEnumerable<string> ids) { EnabledRouteIds = ids.ToHashSet(); return Task.CompletedTask; }
     public Task SetQuickBarChartsAsync(IEnumerable<string> ids) => Task.CompletedTask;
     public Task SetChartOrderAsync(IEnumerable<string> ids) { ChartOrder = [.. ids]; return Task.CompletedTask; }
     public bool StandaloneMode { get; set; }
