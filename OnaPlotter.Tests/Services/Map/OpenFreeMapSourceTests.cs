@@ -64,11 +64,27 @@ public class OpenFreeMapSourceTests
             return _answers.TryDequeue(out var answer) ? answer() : throw new HttpRequestException("no internet");
         }
 
-        public async Task RunOutOfRetriesAsync(int timersBefore = 0)
+        private int _waits;
+
+        /// <summary>Lets the wait the source is in now pass; done when the
+        /// fetch after it is, and the next wait has begun.</summary>
+        public async Task PassWaitAsync(TimeSpan wait)
         {
-            for (int i = 0; i < ChartCatalog.RetrySchedule.Count; i++)
-                await Time.AdvanceWhenArmedAsync(timersBefore + i + 1, ChartCatalog.RetrySchedule[i]);
-            await Source.Session;
+            await Time.WaitForTimersCreatedAsync(++_waits);
+            int asked = Requests.Count;
+            Time.Advance(wait - TimeSpan.FromMilliseconds(1));
+            if (Requests.Count != asked) throw new InvalidOperationException($"asked before {wait}");
+            Time.Advance(TimeSpan.FromMilliseconds(1));
+            await Time.WaitForTimersCreatedAsync(_waits + 1);
+        }
+
+        /// <summary>A new run of fetches replaces the wait the source is in:
+        /// done when its first fetch is.</summary>
+        public async Task RestartAsync(Action restart)
+        {
+            await Time.WaitForTimersCreatedAsync(++_waits);
+            restart();
+            await Time.WaitForTimersCreatedAsync(_waits + 1);
         }
     }
 
@@ -140,31 +156,62 @@ public class OpenFreeMapSourceTests
         await Assert.That(rig.Source.Template).IsEqualTo(Build1).Because(what);
         await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(1).Because(what);
 
-        await rig.Time.AdvanceWhenArmedAsync(1, ChartCatalog.RetrySchedule[0]);
-        await rig.Source.Session;
+        await rig.PassWaitAsync(ChartCatalog.RetrySchedule[0]);
         await Assert.That(rig.Source.Template).IsEqualTo(Build2).Because(what);
+        rig.Source.Dispose();
     }
 
     [Test]
-    public async Task Retries_End_And_Start_Again_On_A_Connect_Edge()
+    public async Task Without_Internet_It_Asks_Soon_Then_Hourly_And_On_A_Connect_Edge()
     {
         var rig = new Rig();
         await rig.Source.StartAsync(CancellationToken.None);
-        await rig.RunOutOfRetriesAsync();
-        int perSession = 1 + ChartCatalog.RetrySchedule.Count;
-        await Assert.That(rig.Requests.Count).IsEqualTo(perSession);
+        foreach (var wait in ChartCatalog.RetrySchedule) await rig.PassWaitAsync(wait);
+        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
+        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
+        int asked = 1 + ChartCatalog.RetrySchedule.Count + 2;
+        await Assert.That(rig.Requests.Count).IsEqualTo(asked);
 
         rig.Answer(TileJson(Build1));
-        rig.Link.Connect();
-        await rig.Source.Session;
+        await rig.RestartAsync(rig.Link.Connect);
         await Assert.That(rig.Source.Template).IsEqualTo(Build1);
-        await Assert.That(rig.Requests.Count).IsEqualTo(perSession + 1);
 
         // Known now: edges ask no more.
         rig.Link.Disconnect();
         rig.Link.Connect();
-        await rig.Source.Session;
-        await Assert.That(rig.Requests.Count).IsEqualTo(perSession + 1);
+        await Assert.That(rig.Requests.Count).IsEqualTo(asked + 1);
+        rig.Source.Dispose();
+    }
+
+    [Test]
+    public async Task While_The_App_Runs_The_Address_Is_Refreshed_And_Kept_On_A_Failure()
+    {
+        var rig = new Rig().Answer(TileJson(Build1));
+        await rig.Source.StartAsync(CancellationToken.None);
+
+        rig.Answer("busy", HttpStatusCode.ServiceUnavailable).Answer(TileJson(Build2));
+        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
+        await Assert.That(rig.Source.Template).IsEqualTo(Build1);
+        await rig.PassWaitAsync(ChartCatalog.RetrySchedule[0]);
+        await Assert.That(rig.Source.Template).IsEqualTo(Build2);
+        await Assert.That(rig.Store.SavedTemplate).IsEqualTo(Build2);
+        await Assert.That(rig.Changes).IsEqualTo(2);
+        rig.Source.Dispose();
+    }
+
+    [Test]
+    public async Task Asked_To_Refresh_It_Does_So_At_Once_And_Waits_From_There()
+    {
+        var rig = new Rig().Answer(TileJson(Build1)).Answer(TileJson(Build2)).Answer(TileJson(Build2));
+        rig.Source.Refresh();
+        await Assert.That(rig.Requests).IsEmpty();
+        await rig.Source.StartAsync(CancellationToken.None);
+
+        await rig.RestartAsync(rig.Source.Refresh);
+        await Assert.That(rig.Source.Template).IsEqualTo(Build2);
+        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
+        await Assert.That(rig.Requests.Count).IsEqualTo(3);
+        rig.Source.Dispose();
     }
 
     [Test]
@@ -191,9 +238,12 @@ public class OpenFreeMapSourceTests
     {
         var rig = new Rig(saveFails: new InvalidOperationException("storage full")).Answer(TileJson(Build1));
         await rig.Source.StartAsync(CancellationToken.None);
-        await rig.Source.Session;
         await Assert.That(rig.Source.Template).IsEqualTo(Build1);
         await Assert.That(rig.Log.Entries.Select(e => e.Level)).IsEquivalentTo([LogLevel.Error]);
+        // And refreshed.
+        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
+        await Assert.That(rig.Requests.Count).IsEqualTo(2);
+        rig.Source.Dispose();
     }
 
     [Test]
@@ -210,6 +260,7 @@ public class OpenFreeMapSourceTests
         else stop.Cancel();
         await rig.Source.Session;
         rig.Link.Connect();
+        rig.Source.Refresh();
         await rig.Source.StartAsync(CancellationToken.None);
 
         await Assert.That(rig.Requests.Count).IsEqualTo(1);
