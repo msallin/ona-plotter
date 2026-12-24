@@ -13,8 +13,8 @@ namespace OnaPlotter.Services.Js;
 /// map and its first-run overlays are decided), in either order. The page
 /// renders it from its first render on, so a test can tell a page with a map
 /// from one without.
-/// <para>The page also learns here that the engine failed
-/// (<see cref="HasFailed"/>), and re-renders to say so.</para>
+/// <para>The page also learns here that the engine failed, and that it
+/// recovered (<see cref="HasFailed"/>), and re-renders to say so.</para>
 /// </summary>
 public sealed class MapReadyHook : IDisposable
 {
@@ -31,17 +31,17 @@ public sealed class MapReadyHook : IDisposable
     /// <summary><c>data-map-ready</c>.</summary>
     public string Ready => _pageReady && HasDrawn ? ReadyValue : NotReadyValue;
 
-    /// <summary>The page's map draws nothing, for good
-    /// (<see cref="IMapEngineHealth.Failed"/>).</summary>
+    /// <summary>The page's map draws nothing
+    /// (<see cref="IMapEngineHealth.HasFailed"/>).</summary>
     public bool HasFailed => _health?.HasFailed == true;
 
     /// <summary>The page's map drew before (<see cref="IMapEngineHealth.FirstFrame"/>).</summary>
     public bool HasDrawn => _health?.HasDrawnFirstFrame == true;
 
     /// <summary>Follow the page's map: <paramref name="changed"/> runs now,
-    /// on the map's first frame and when it fails. A map that already drew
-    /// counts as drawn at once. Attaching again drops the previous map (the
-    /// page's bootstrap mark stays).</summary>
+    /// on the map's first frame, when it fails and when it recovers. A map
+    /// that already drew counts as drawn at once. Attaching again drops the
+    /// previous map (the page's bootstrap mark stays).</summary>
     public void Attach(IMapEngineHealth health, Action changed)
     {
         ArgumentNullException.ThrowIfNull(health);
@@ -51,6 +51,7 @@ public sealed class MapReadyHook : IDisposable
         _changed = changed;
         health.FirstFrame += OnChanged;
         health.Failed += OnChanged;
+        health.Recovered += OnChanged;
         changed();
     }
 
@@ -76,6 +77,7 @@ public sealed class MapReadyHook : IDisposable
         {
             _health.FirstFrame -= OnChanged;
             _health.Failed -= OnChanged;
+            _health.Recovered -= OnChanged;
         }
         _health = null;
         _changed = null;

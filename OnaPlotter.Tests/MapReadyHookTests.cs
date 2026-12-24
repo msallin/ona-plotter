@@ -20,17 +20,19 @@ public class MapReadyHookTests
     }
 
     [Test]
-    public async Task A_Failure_Asks_For_A_Render_And_Says_Whether_The_Map_Drew_Before()
+    public async Task A_Failure_And_A_Recovery_Each_Ask_For_A_Render()
     {
         using var hook = new MapReadyHook();
         var health = new MapEngineHealth();
-        var seen = new List<(bool Failed, bool Drawn)>();
-        hook.Attach(health, () => seen.Add((hook.HasFailed, hook.HasDrawn)));
+        var seen = new List<bool>();
+        hook.Attach(health, () => seen.Add(hook.HasFailed));
 
         health.RaiseFirstFrame();
         health.RaiseFailed();
+        health.RaiseFailed();
+        health.RaiseRecovered();
 
-        await Assert.That(seen).IsEquivalentTo([(false, false), (false, true), (true, true)],
+        await Assert.That(seen).IsEquivalentTo([false, false, true, false],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 

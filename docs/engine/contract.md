@@ -132,6 +132,12 @@ coast frames (`GlEngineHostTests`), also with stages and a placer at rest
   redraw a stage asked for in it.
 - `MaxFailedFrames` (3) failures in a row raise `IMapEngineHealth.Failed`,
   and the loop stops asking for frames until the next event.
+- A failed engine counts the frames it really draws: after `RecoveryDraws`
+  (3) in a row, which it asks for itself, it raises
+  `IMapEngineHealth.Recovered`. A frame that throws and a lost context
+  start the count again, and a frame that draws nothing (no viewport) does
+  not count, so an engine that draws only now and then does not make the
+  chart blink.
 - An upload that throws re-queues what did not reach the renderer:
   `MarkAllDirty` and the removals not yet made.
 
@@ -1366,8 +1372,7 @@ Nothing allocates per call. Spans are valid only during the call.
   - nothing is reported while hidden: no restore request, no `Failed`, no
     `TilesStalled`;
   - shown again, a context still lost gets the whole restore deadline and
-    its one restore request again; an engine that failed before stays
-    failed. Browsers give contexts back at the show, so each show is a new
+    its one restore request again, also after `Failed`. Browsers give contexts back at the show, so each show is a new
     try: `Failed` needs both deadlines to pass in one visible stretch, and
     a page switched away from more often keeps asking, its chart blank;
   - otherwise the tiles get a whole stall window, origins offline and
@@ -1397,7 +1402,9 @@ Nothing allocates per call. Spans are valid only during the call.
     restored itself;
   - `TilesStalled` once, when requests are in flight and none completed
     for 20 s;
-  - `Failed` once.
+  - `Failed` once per failure, `HasFailed` standing until `Recovered`;
+  - `Recovered` once a failed engine draws again (§2.2), after a restore
+    as after frames that threw. A map that never started does not recover.
 - **Creating it.** `MapEngineFactory` (`CreateAsync` for the chart,
   `CreateHistoryMapAsync` for History) imports the renderer and creates its
   GPU context within `GlLoadTimeout` (12 s). It never throws for a browser
@@ -1416,7 +1423,7 @@ Nothing allocates per call. Spans are valid only during the call.
   on working. Nothing reloads by itself: a reload could lose what the helm
   is editing, and ends on an error page while the server is down. On the
   Map page the relative plot stands in beneath the message (§9.1), which
-  can be closed.
+  can be closed. On `Recovered` both go and the chart shows again.
 
   See `MapEngineFactoryTests`, `GlMapLifetimeTests` and
   `MapPageEngineResetTests`.

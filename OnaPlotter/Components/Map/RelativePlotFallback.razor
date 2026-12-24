@@ -75,7 +75,8 @@
     /// <summary>Shown while the chart engine cannot draw.</summary>
     [Parameter] public bool Visible { get; set; }
 
-    /// <summary>The chart does not come back by itself.</summary>
+    /// <summary>The chart engine failed, rather than waiting for a lost
+    /// context.</summary>
     [Parameter] public bool ChartFailed { get; set; }
 
     private enum AttachOutcome { Attached, Retry, Stop }

@@ -20,15 +20,21 @@ public interface IMapEngineHealth
     /// <summary>The engine drew its first complete frame.</summary>
     event Action? FirstFrame;
 
-    /// <summary>The engine draws nothing, for good: it could not start, its
-    /// frames keep failing, or a lost context did not come back or could
-    /// not be rebuilt. Raised once.</summary>
+    /// <summary>The engine draws nothing: it could not start, its frames
+    /// keep failing, or a lost context did not come back or could not be
+    /// rebuilt. Raised once per failure: not again before
+    /// <see cref="Recovered"/>.</summary>
     event Action? Failed;
+
+    /// <summary>A failed engine draws again, proven by frames it really
+    /// drew. An engine that never started does not recover.</summary>
+    event Action? Recovered;
 
     /// <summary>True once <see cref="FirstFrame"/> has fired.</summary>
     bool HasDrawnFirstFrame { get; }
 
-    /// <summary>True once <see cref="Failed"/> has fired.</summary>
+    /// <summary>True from <see cref="Failed"/> to
+    /// <see cref="Recovered"/>.</summary>
     bool HasFailed { get; }
 }
 
@@ -43,6 +49,7 @@ public sealed class MapEngineHealth : IMapEngineHealth
     public event Action? TilesStalled;
     public event Action? FirstFrame;
     public event Action? Failed;
+    public event Action? Recovered;
 
     public bool HasDrawnFirstFrame { get; private set; }
 
@@ -52,12 +59,22 @@ public sealed class MapEngineHealth : IMapEngineHealth
     public void RaiseContextRestored() => ContextRestored?.Invoke();
     public void RaiseTilesStalled() => TilesStalled?.Invoke();
 
-    /// <summary>Raises <see cref="Failed"/> the first time only.</summary>
+    /// <summary>Raises <see cref="Failed"/>, unless it stands
+    /// already.</summary>
     public void RaiseFailed()
     {
         if (HasFailed) return;
         HasFailed = true;
         Failed?.Invoke();
+    }
+
+    /// <summary>Ends a failure and raises <see cref="Recovered"/>; nothing
+    /// without one.</summary>
+    public void RaiseRecovered()
+    {
+        if (!HasFailed) return;
+        HasFailed = false;
+        Recovered?.Invoke();
     }
 
     /// <summary>Raises <see cref="FirstFrame"/> the first time only.</summary>

@@ -194,6 +194,25 @@ public class HistoryMapLifecycleTests
     }
 
     [Test]
+    public async Task A_Map_That_Draws_Again_Takes_The_Notice_Away()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi());
+        var cut = ctx.Render<History>();
+        const string Notice = "[data-ona-chart-unavailable]";
+        await WaitUntilAsync(() => gl.Events is not null);
+        gl.Settle();
+        gl.Events!.OnRendererFailed(gl.Clock);
+        await WaitUntilAsync(() => cut.FindAll(Notice).Count == 1);
+
+        gl.LoseContext();
+        gl.RestoreContext();
+        gl.Settle();
+
+        await WaitUntilAsync(() => cut.FindAll(Notice).Count == 0);
+    }
+
+    [Test]
     public async Task The_Open_Trip_Keeps_Its_Points_Through_A_Render_And_Follows_A_New_Load()
     {
         var gl = new FakeGlBridge();

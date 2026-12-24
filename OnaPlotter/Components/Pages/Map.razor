@@ -67,8 +67,8 @@
         @* data-map-ready: the readiness hook the UI tests wait on
            (MapReadyHook; UiTests README "DOM hooks"). *@
         <div id="@MapElementId" data-map-ready="@_mapReady.Ready"></div>
-        @* Stands in for the chart while it has no GPU context, or never
-           gets one (Map.EngineReset.razor.cs). *@
+        @* Stands in for the chart while it has no GPU context or the
+           engine failed (Map.EngineReset.razor.cs). *@
         @if (_surfaces is not null)
         {
             <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"

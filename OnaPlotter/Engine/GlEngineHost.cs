@@ -77,7 +77,7 @@ namespace OnaPlotter.Engine;
 /// (<see cref="ContextRestoreTimeoutMs"/>), pointer records and tile replies
 /// are dropped. A context still lost at the deadline gets one restore
 /// request, and one still lost a deadline later is
-/// <see cref="IMapEngineHealth.Failed"/>. On restore the scene is marked
+/// <see cref="IMapEngineHealth.Failed"/>; it can still come back. On restore the scene is marked
 /// dirty, the frame invalidated, the bounds reported at once and a frame
 /// requested; the timer is re-armed after it.</para>
 /// </summary>
@@ -93,13 +93,19 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     /// <summary>Frames in a row that throw before the engine reports
     /// <see cref="IMapEngineHealth.Failed"/>: one is a glitch, three is an
-    /// engine that will not draw again.</summary>
+    /// engine that does not draw.</summary>
     public const int MaxFailedFrames = 3;
+
+    /// <summary>Frames in a row a failed engine must draw before it reports
+    /// <see cref="IMapEngineHealth.Recovered"/>. The host asks for them
+    /// itself, and one that throws starts the count again, so an engine that
+    /// only draws now and then does not make the chart blink.</summary>
+    public const int RecoveryDraws = 3;
 
     /// <summary>How long a lost context may stay lost, in frame time: at
     /// this deadline the host asks the renderer to restore it once, and
     /// when it is still lost one deadline later the engine reports
-    /// <see cref="IMapEngineHealth.Failed"/> (the page falls back).</summary>
+    /// <see cref="IMapEngineHealth.Failed"/>.</summary>
     public const double ContextRestoreTimeoutMs = 10_000;
 
     /// <summary>The least time between two frames that only move a pulse
@@ -148,6 +154,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     // A frame is running and its draw is still to come (Redraw).
     private bool _drawAhead;
     private int _failedFrames;
+    // Drawn in a row by an engine that failed (RecoveryDraws).
+    private int _recoveryDraws;
     // The lost context's restore deadline (frame time), and whether the
     // one restore attempt was made.
     private double? _restoreDueMs;
@@ -475,9 +483,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             RunFrame(t);
             _failedFrames = 0;
         }
-        catch (Exception) when (++_failedFrames == MaxFailedFrames)
+        catch
         {
-            _health.RaiseFailed();
+            _recoveryDraws = 0;
+            if (++_failedFrames == MaxFailedFrames) _health.RaiseFailed();
             throw;
         }
         finally
@@ -565,11 +574,26 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         // Draw.
         _drawAhead = false;
         if (!Camera.IsVisible) return;
-        if (!_dirty) return;
+        // A failed engine draws also what has not changed: only a frame
+        // really drawn proves that it draws again.
+        bool failed = _health.HasFailed;
+        if (!_dirty && !failed) return;
         _dirty = false;
         _bridge.Draw();
         DrawCount++;
         _health.RaiseFirstFrame();
+        if (failed) CountRecoveryDraw();
+    }
+
+    private void CountRecoveryDraw()
+    {
+        if (++_recoveryDraws < RecoveryDraws)
+        {
+            RequestFrame();
+            return;
+        }
+        _recoveryDraws = 0;
+        _health.RaiseRecovered();
     }
 
     /// <summary>Takes the pointer records gathered since the last frame now
@@ -870,8 +894,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _clockMs = Math.Max(_clockMs, _bridge.Now());
         if (_lost)
         {
-            // No deadline: the engine failed already, and that stands.
-            if (_restoreDueMs is null) return;
             _restoreAttempted = false;
             ArmRestoreDeadline(_clockMs);
             return;
@@ -899,6 +921,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         if (_lost || _disposed) return;
         _lost = true;
+        _recoveryDraws = 0;
         // The renderer drops a pending animation frame with the context.
         _frameRequested = false;
         _logger.LogWarning("[gl] WebGL context lost at {NowMs} ms; the chart is blank until it is restored", nowMs);
@@ -999,7 +1022,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     }
 
     /// <summary>The renderer could not rebuild itself (a restore whose
-    /// programs did not compile): the engine will not draw again.</summary>
+    /// programs did not compile): the engine draws nothing until a later
+    /// restore can.</summary>
     public void OnRendererFailed(double nowMs)
     {
         if (_disposed) return;
