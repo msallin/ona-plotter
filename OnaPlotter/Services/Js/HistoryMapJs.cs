@@ -108,6 +108,10 @@ public sealed class HistoryMapJs : IHistoryMapJs
         if (!_disposed) _health.RaiseFirstFrame();
     }
 
+    /// <summary>Nothing to do: the page's night class already dims Leaflet's
+    /// tiles (<c>.leaflet-tile-pane::after</c> in app.css).</summary>
+    public Task SetNightModeAsync(bool enabled) => Task.CompletedTask;
+
     public Task SetViewAsync(double lat, double lon, int zoom)
         => _js.InvokeVoidAsync("setView", lat, lon, zoom);
 

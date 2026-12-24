@@ -5,6 +5,7 @@
 // never shows #blazor-error-ui. Headless Chromium gives WebGL2 through
 // SwiftShader; the page says ?glSoftware=1 (the CI flag) so a browser that
 // flags its rasteriser as a major performance caveat still gives one.
+// Night mode on History is checked on the engine of the leg, Leaflet too.
 //
 //   BASE_URL=http://localhost:5282 npx playwright test history-gl.spec.js --project chromium
 
@@ -14,6 +15,9 @@ import { STREAM, installPixelReader, solidPng } from './glPixels.js';
 
 const GL = 'history?mapEngine=gl&glSoftware=1';
 const TILE_RGB = [200, 204, 208];
+// The tile in night mode: the GL engine's night chain, and within the
+// tolerance also Leaflet's night layer (138, 72, 52).
+const NIGHT_RGB = [141, 74, 50];
 
 // A 3-hour passage with a dwell off Kiel, as signalk-parquet returns it.
 function history() {
@@ -45,10 +49,10 @@ async function readCamera(page) {
     });
 }
 
-// Counts the canvas's pixels (inside a margin that keeps the zoom buttons
-// and attribution out) that show the fixture tile and those that show
+// Counts the map's pixels (inside a margin that keeps the zoom buttons
+// and attribution out) that show `tile` and those that show
 // something drawn over it (the track, the markers).
-async function census(page, canvas) {
+async function census(page, canvas, tile = TILE_RGB) {
     const png = (await canvas.screenshot()).toString('base64');
     await installPixelReader(page);
     return page.evaluate(async ([b64, tile]) => {
@@ -64,21 +68,24 @@ async function census(page, canvas) {
             }
         }
         return { tiles, drawn, total: (width - 2 * m) * (height - 2 * m) };
-    }, [png, TILE_RGB]);
+    }, [png, tile]);
+}
+
+/** The trip, the tiles and a silent stream, from no server. */
+async function stubTrip(page) {
+    const tile = solidPng(TILE_RGB);
+    const seamark = solidPng([0, 0, 0, 0]);
+    await page.routeWebSocket(STREAM, (ws) => { ws.onMessage(() => {}); });
+    await page.route(/\/signalk\/v2\/api\/history\/values.*/, (route) =>
+        route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(history()) }));
+    await page.route(/tile\.openstreetmap\.org\//, (route) =>
+        route.fulfill({ status: 200, contentType: 'image/png', body: tile, headers: CORS_HEADERS }));
+    await page.route(/tiles\.openseamap\.org\//, (route) =>
+        route.fulfill({ status: 200, contentType: 'image/png', body: seamark, headers: CORS_HEADERS }));
 }
 
 test.describe('History on Engine A', () => {
-    test.beforeEach(async ({ page }) => {
-        const tile = solidPng(TILE_RGB);
-        const seamark = solidPng([0, 0, 0, 0]);
-        await page.routeWebSocket(STREAM, (ws) => { ws.onMessage(() => {}); });
-        await page.route(/\/signalk\/v2\/api\/history\/values.*/, (route) =>
-            route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(history()) }));
-        await page.route(/tile\.openstreetmap\.org\//, (route) =>
-            route.fulfill({ status: 200, contentType: 'image/png', body: tile, headers: CORS_HEADERS }));
-        await page.route(/tiles\.openseamap\.org\//, (route) =>
-            route.fulfill({ status: 200, contentType: 'image/png', body: seamark, headers: CORS_HEADERS }));
-    });
+    test.beforeEach(({ page }) => stubTrip(page));
 
     test('draws the trip on WebGL, answers the test handle and recovers a lost context', async ({ page, browserName }) => {
         chromiumOnly(browserName, 'a lost canvas goes blank only without the preserved buffer of fixtures.js');
@@ -147,4 +154,25 @@ test.describe('History on Engine A', () => {
         await expect(page.locator('#historyMapDiv[data-ona-map="leaflet"]')).toBeVisible({ timeout: 30_000 });
         await expect(page.locator('#historyMapDiv canvas.ona-gl-canvas')).toHaveCount(0);
     });
+});
+
+test('night mode dims the History tiles, from the start and when toggled', async ({ page }) => {
+    await stubTrip(page);
+    const errors = collectErrors(page);
+    await page.addInitScript(() => localStorage.setItem('ona.nightMode.v1', 'true'));
+    await page.goto('history');
+    const map = page.locator('#historyMapDiv');
+    const share = async (rgb) => {
+        const seen = await census(page, map, rgb);
+        return seen.tiles / seen.total;
+    };
+
+    await expect.poll(() => share(NIGHT_RGB), { timeout: 30_000 }).toBeGreaterThan(0.5);
+    await page.locator('.topbar-night-btn').click();
+    await expect.poll(() => share(TILE_RGB), { timeout: 10_000 }).toBeGreaterThan(0.5);
+    await page.locator('.topbar-night-btn').click();
+    await expect.poll(() => share(NIGHT_RGB), { timeout: 10_000 }).toBeGreaterThan(0.5);
+
+    await errors.assertBlazorErrorNotVisible();
+    expect(errors.errors).toEqual([]);
 });

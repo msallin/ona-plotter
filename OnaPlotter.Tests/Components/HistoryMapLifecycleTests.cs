@@ -9,6 +9,8 @@ using Microsoft.JSInterop;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
@@ -86,7 +88,8 @@ public class HistoryMapLifecycleTests
     /// <summary>A History page rig whose map module comes from
     /// <paramref name="gate"/>, or that draws on <paramref name="gl"/> when
     /// the address asks for it.</summary>
-    private static BunitContext NewContext(ImportGate gate, ITrackApi trackApi, IChartApi chartApi, FakeGlBridge? gl = null)
+    private static BunitContext NewContext(ImportGate gate, ITrackApi trackApi, IChartApi chartApi, FakeGlBridge? gl = null,
+        FakeSettings? settings = null)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -94,7 +97,7 @@ public class HistoryMapLifecycleTests
         ctx.ComponentFactories.AddStub<TripDetailPanel>();
 
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var settings = new FakeSettings();
+        settings ??= new FakeSettings();
         var toasts = new FakeToastService();
         var baseUrl = new FakeBaseUrl();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
@@ -102,6 +105,7 @@ public class HistoryMapLifecycleTests
             new RadarStateStore(time), time);
         var mapJs = new PendingImportRuntime(gate);
 
+        ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton(trackApi);
         ctx.Services.AddSingleton(chartApi);
         ctx.Services.AddSingleton(new ResourceStore(new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
@@ -166,6 +170,28 @@ public class HistoryMapLifecycleTests
             if (mapDiv.GetAttribute("data-map-engine") != "leaflet") throw new InvalidOperationException("no engine");
         }, TimeSpan.FromSeconds(10));
         await Assert.That(module.Calls).Contains("initHistoryMap");
+    }
+
+    [Test]
+    public async Task The_Map_Takes_Night_Mode_At_The_Start_And_On_Each_Change()
+    {
+        var settings = new FakeSettings { NightMode = true };
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(new ImportGate(), new NoTrackApi(), new OnaPlotter.Tests.Bench.FakeChartApi(), gl, settings);
+        ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?mapEngine=gl");
+        var cut = ctx.Render<History>();
+        bool Dimmed()
+        {
+            gl.Frame();
+            return gl.SlotMatrices.TryGetValue(SceneSlot.BaseCharts, out var m)
+                && !m.AsSpan().SequenceEqual(ColorMatrixLayout.Identity);
+        }
+
+        await WaitUntilAsync(() => gl.Events is not null && Dimmed());
+        await cut.InvokeAsync(() => { settings.NightMode = false; settings.InvokeOnSettingsChanged(); });
+        await Assert.That(Dimmed()).IsFalse();
+        await cut.InvokeAsync(() => { settings.NightMode = true; settings.InvokeOnSettingsChanged(); });
+        await Assert.That(Dimmed()).IsTrue();
     }
 
     [Test]

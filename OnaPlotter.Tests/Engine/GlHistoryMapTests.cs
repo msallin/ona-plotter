@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Services.Js;
@@ -118,6 +119,28 @@ public class GlHistoryMapTests
         await Assert.That(bridge.Draws).IsEqualTo(0);
         await Assert.That(bridge.ZoomButtons).IsEqualTo((true, true));
         await map.DisposeAsync();
+    }
+
+    [Test]
+    public async Task Night_Mode_Filters_The_Tiles_And_Leaves_The_Track_And_Markers()
+    {
+        var rig = new Rig();
+        var chain = new ColorChain();
+        SlotColorFilters.AppendNight(chain);
+        var night = new float[chain.Length];
+        chain.CopyTo(night);
+
+        await rig.Map.SetNightModeAsync(true);
+        rig.Bridge.Frame();
+        foreach (var slot in new[] { SceneSlot.BaseCharts, SceneSlot.ChartOverlays })
+            await Assert.That(rig.Bridge.SlotMatrices[slot]).IsEquivalentTo(night, CollectionOrdering.Matching);
+        foreach (var slot in new[] { SceneSlot.Tracks, SceneSlot.Icons })
+            await Assert.That(rig.Bridge.SlotMatrices.ContainsKey(slot)).IsFalse();
+
+        await rig.Map.SetNightModeAsync(false);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.BaseCharts])
+            .IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), CollectionOrdering.Matching);
     }
 
     [Test]

@@ -1863,6 +1863,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   string, read back by `ChartFilter.TryParse` (`TryParse(Format(x))` is
   `x` clamped); a string that does not parse is no filter, with one
   warning until a good one. Both are slot chains (§5.5).
+  The GL History map has the night chain too, on its base layers and
+  charts (`SetNightModeAsync`), and no chart filter; its track and markers
+  keep their colours.
 - **Attribution** (`MapAttribution`), Leaflet's control: a credit shows
   while a layer holds it, the credits joined by ", " in first-added order
   (a credit back on keeps its place), sent only when the line changes
@@ -2632,7 +2635,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   motion), asking for frames only while it pulses on screen, then rests.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
   page's colours and of night mode on a chart: `RefreshPaletteAsync` (after
-  a theme flip) and `SetNightModeAsync` of `GlControls` tell it, and it
+  a theme flip) and `SetNightModeAsync` of `GlControls`, and
+  `SetNightModeAsync` of `GlHistoryMap`, tell it, and it
   tells nobody but the host and the label looks. It counts its changes
   (`Version`) and reads each CSS colour from the page once per version,
   whoever asks (`Color`). `ThemeColors`, which most layers use, compares

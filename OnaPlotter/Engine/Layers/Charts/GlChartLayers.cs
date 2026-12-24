@@ -183,7 +183,7 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     /// removals that no add took back, and the stalled replacements.</summary>
     public void Run(double t)
     {
-        if (_filters.Night != _host.Theme.IsNight) _filters.SetNight(_host.Theme.IsNight);
+        _filters.FollowTheme();
         if (_removals > 0)
         {
             for (int i = _charts.Count - 1; i >= 0; i--)
