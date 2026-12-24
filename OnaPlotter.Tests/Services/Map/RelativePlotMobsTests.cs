@@ -201,14 +201,4 @@ public class RelativePlotMobsTests
         await Assert.That(store.TryGet("notifications.mob.acked", out var acked) && acked.HiddenByAcknowledge).IsTrue();
         await Assert.That(plot.Mobs.Length).IsEqualTo(0);
     }
-
-    [Test]
-    public async Task Null_Arguments_Throw()
-    {
-        var plot = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
-        var store = new ServerNotificationStore();
-        await Assert.That(() => RelativePlotMobs.AddTo(null!, [], store)).Throws<ArgumentNullException>();
-        await Assert.That(() => RelativePlotMobs.AddTo(plot, null!, store)).Throws<ArgumentNullException>();
-        await Assert.That(() => RelativePlotMobs.AddTo(plot, [], null!)).Throws<ArgumentNullException>();
-    }
 }

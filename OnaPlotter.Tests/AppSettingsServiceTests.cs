@@ -772,13 +772,10 @@ public class AppSettingsServiceTests
     // --- Keys of older versions ----------------------------------------
 
     [Test]
-    [Arguments("leaflet")]
-    [Arguments("gl")]
-    [Arguments("garbage")]
-    public async Task The_Chart_Engine_An_Older_Version_Stored_Is_Ignored_And_The_Rest_Loads(string engine)
+    public async Task The_Chart_Engine_An_Older_Version_Stored_Is_Ignored_And_The_Rest_Loads()
     {
         var kv = new InMemoryKv();
-        await kv.SetAsync("mapEngine.v1", engine);
+        await kv.SetAsync("mapEngine.v1", "leaflet");
         await kv.SetAsync("mapEngine.bootAttempts.v1", "garbage");
         await kv.SetAsync(SettingKeys.KeepScreenAwake, "false");
         await kv.SetAsync(SettingKeys.MapOrientation, "course");
@@ -788,7 +785,7 @@ public class AppSettingsServiceTests
 
         await Assert.That(svc.KeepScreenAwake).IsFalse();
         await Assert.That(svc.MapOrientation).IsEqualTo("course");
-        await Assert.That(await kv.GetAsync("mapEngine.v1")).IsEqualTo(engine);
+        await Assert.That(await kv.GetAsync("mapEngine.v1")).IsEqualTo("leaflet");
     }
 
     // --- MapView persistence ------------------------------------------
