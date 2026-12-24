@@ -134,7 +134,7 @@ public partial class Map
     /// radius, one from the depth.</summary>
     private string AnchorEyebrow(AnchorPanelStep step) => step == AnchorPanelStep.Drop
         ? "Drop Anchor, let out chain, then set radius."
-        : AutoRadiusBreakdown() ?? AnchorRadiusHeuristic.DescribeSuggestion(Data.Depth);
+        : AutoRadiusBreakdown() ?? AnchorRadiusHeuristic.DescribeDepth(Data.Depth);
 
     /// <summary>Auto chip preview: the radius the next tap on Auto will
     /// commit; null (chip renders as plain "Auto") when no signal is
