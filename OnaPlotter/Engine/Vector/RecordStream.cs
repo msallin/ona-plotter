@@ -1,33 +1,40 @@
+using System.Runtime.CompilerServices;
+
 namespace OnaPlotter.Engine.Vector;
 
 /// <summary>Records written one after another into an array that grows and is
 /// reused.</summary>
-internal sealed class RecordStream
+internal sealed class RecordStream<T> where T : unmanaged
 {
-    private float[] _floats = [];
-    private int _count;
+    private T[] _items = [];
 
-    public ReadOnlySpan<float> Floats => _floats.AsSpan(0, _count);
+    public int Count { get; private set; }
 
-    /// <summary>The floats there is room for without growing.</summary>
-    public int Capacity => _floats.Length;
+    public ReadOnlySpan<T> Items => _items.AsSpan(0, Count);
 
-    /// <summary>Room for <paramref name="floats"/> more, to be written
+    /// <summary>The bytes there is room for without growing.</summary>
+    public long Capacity => (long)_items.Length * Unsafe.SizeOf<T>();
+
+    /// <summary>Room for <paramref name="count"/> more, to be written
     /// whole.</summary>
-    public Span<float> Append(int floats)
+    public Span<T> Append(int count)
     {
-        Buffers.EnsureCapacityKeeping(ref _floats, _count + floats);
-        var room = _floats.AsSpan(_count, floats);
-        _count += floats;
+        Buffers.EnsureCapacityKeeping(ref _items, Count + count);
+        var room = _items.AsSpan(Count, count);
+        Count += count;
         return room;
     }
 
-    public void Clear() => _count = 0;
+    /// <summary>What was written from <paramref name="start"/> on, to be
+    /// changed.</summary>
+    public Span<T> Written(int start) => _items.AsSpan(start, Count - start);
+
+    public void Clear() => Count = 0;
 
     /// <summary>Clears it and gives its room up.</summary>
     public void Release()
     {
-        _count = 0;
-        _floats = [];
+        Count = 0;
+        _items = [];
     }
 }

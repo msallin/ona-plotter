@@ -23,7 +23,8 @@ internal readonly record struct Segment(double X0, double Y0, double X1, double 
 /// and in shares of the tile's side.</summary>
 internal sealed class BuiltTile
 {
-    public required float[] Fills { get; init; }
+    /// <summary>The batches the fills are, as blocks of <see cref="IndexedTriangles"/>.</summary>
+    public required float[][] Fills { get; init; }
     public required float[] Casings { get; init; }
     public required float[] Lines { get; init; }
     public required DecodeFailure Failure { get; init; }
@@ -49,7 +50,7 @@ internal sealed class BuiltTile
 
     public static BuiltTile Copy(TileGeometryBuilder builder, int zoom, int calls = 0) => new()
     {
-        Fills = builder.Fills.ToArray(),
+        Fills = [.. Enumerable.Range(0, builder.FillBatches).Select(i => builder.Fill(i).ToArray())],
         Casings = builder.Casings.ToArray(),
         Lines = builder.Lines.ToArray(),
         Failure = builder.Failure,
@@ -59,8 +60,13 @@ internal sealed class BuiltTile
         Side = 1.0 / (1 << zoom),
     };
 
-    public List<Triangle> Triangles => [.. Fills.Chunk(3 * TriangleVertex.Floats).Select(t => new Triangle(
-        t[0] / Side, t[1] / Side, t[3] / Side, t[4] / Side, t[6] / Side, t[7] / Side, Color(t[TriangleVertex.Color])))];
+    public List<Triangle> Triangles => [.. Fills.SelectMany(batch =>
+    {
+        double At(int vertex, int slot) => batch[IndexedTriangles.HeaderFloats + vertex * TriangleVertex.Floats + slot] / Side;
+        return IndexedTriangles.Indices(batch).ToArray().Chunk(3).Select(t => new Triangle(
+            At(t[0], 0), At(t[0], 1), At(t[1], 0), At(t[1], 1), At(t[2], 0), At(t[2], 1),
+            Color(batch[IndexedTriangles.HeaderFloats + t[0] * TriangleVertex.Floats + TriangleVertex.Color])));
+    })];
 
     public List<Segment> LineSegments => Segments(Lines);
 
@@ -69,7 +75,7 @@ internal sealed class BuiltTile
     /// <summary>The area filled in a colour, 1 the tile's.</summary>
     public double Area(Rgba color) => Triangles.Where(t => t.Color == color).Sum(t => t.Area);
 
-    public bool SameRecordsAs(BuiltTile other) => Same(Fills, other.Fills) && Same(Casings, other.Casings) && Same(Lines, other.Lines);
+    public bool SameRecordsAs(BuiltTile other) => Fills.Length == other.Fills.Length && Fills.Zip(other.Fills).All(f => Same(f.First, f.Second)) && Same(Casings, other.Casings) && Same(Lines, other.Lines);
 
     // By their bits: a packed colour may be a NaN.
     private static bool Same(float[] a, float[] b) => MemoryMarshal.AsBytes<float>(a).SequenceEqual(MemoryMarshal.AsBytes<float>(b));

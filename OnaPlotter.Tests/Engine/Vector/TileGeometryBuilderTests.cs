@@ -13,6 +13,9 @@ public class TileGeometryBuilderTests
 {
     private static readonly StylePalette Palette = OsmBaseStyle.LightPalette;
 
+    // Of the quad under everything: the counts, four corners, two triangles.
+    private const int LandBytes = 8 + 4 * 12 + 6 * 2;
+
     private static byte[] Tile(string layer, Action<MvtLayerWriter> write, uint version = 2, uint extent = 4096) =>
         new MvtWriter().Layer(layer, write, version, extent).ToArray();
 
@@ -27,7 +30,7 @@ public class TileGeometryBuilderTests
         await Assert.That(built.Triangles.Count).IsEqualTo(2);
         await Assert.That(built.Area(Palette.Land)).IsEqualTo(1);
         await Assert.That(built.Lines.Length + built.Casings.Length).IsEqualTo(0);
-        await Assert.That(built.RecordBytes).IsEqualTo(6 * 3 * 4);
+        await Assert.That(built.RecordBytes).IsEqualTo(LandBytes);
     }
 
     [Test]
@@ -258,7 +261,7 @@ public class TileGeometryBuilderTests
     public async Task At_Most_16_MB_Of_Records_A_Tile(bool roads)
     {
         // One feature again and again. Lines: 5000 segments of 72 bytes with
-        // their casing. Polygons: 1000 triangles of 144 bytes with their shore.
+        // their casing. Polygons: 1000 triangles of 150 bytes with their shore.
         byte[] feature = roads
             ? new ProtoWriter().Packed(2, [0, 0]).Varint(3, 2).Packed(4, MvtLayerWriter.Commands(
                 [[.. Enumerable.Range(0, 5001).SelectMany(i => new[] { i % 2 * 100, i % 4000 })]], close: false)).ToArray()
@@ -267,7 +270,7 @@ public class TileGeometryBuilderTests
                 int x = 10 + 10 * (i % 100), y = 10 + 10 * (i / 100);
                 return new[] { x, y, x + 8, y, x, y + 8 };
             })], close: true)).ToArray();
-        int perFeature = roads ? 5000 * 72 : 1000 * 144;
+        int perFeature = roads ? 5000 * 72 : 1000 * 150;
         BuiltTile Of(int features) => BuiltTile.Of(Tile(roads ? "transportation" : "water", l =>
         {
             l.Tag("class", "primary");
@@ -275,7 +278,7 @@ public class TileGeometryBuilderTests
         }), 8);
 
         // The size is what the limit counts.
-        await Assert.That(Of(1).RecordBytes).IsEqualTo(perFeature + 6 * 3 * 4);
+        await Assert.That(Of(1).RecordBytes).IsEqualTo(perFeature + LandBytes);
         var over = Of(DecodeLimits.MaxRecordBytes / perFeature + 1);
         await Assert.That(over.Failure).IsEqualTo(DecodeFailure.TooManyRecords);
         await Assert.That(over.RecordBytes).IsEqualTo(0);
@@ -296,7 +299,47 @@ public class TileGeometryBuilderTests
         var built = Of(legal, version: 1);
         await Assert.That(built.DroppedPolygons).IsEqualTo(0);
         await Assert.That(built.Area(Palette.Water)).IsEqualTo(Of(legal, version: 2).Area(Palette.Water)).Within(1e-6);
+        // One polygon of more vertices than an index can name.
+        await Assert.That(built.Fills.Length).IsGreaterThan(1);
         await Assert.That(Of(Lakes(170), version: 1).DroppedPolygons).IsEqualTo(1);
+    }
+
+    private static int VerticesOf(float[] batch) => BitConverter.SingleToInt32Bits(batch[IndexedTriangles.VertexCount]);
+
+    [Test]
+    public async Task Each_Point_Is_Written_Once_And_A_Trapezoid_As_Four()
+    {
+        // By ears; and two squares filled as one polygon, by trapezoids.
+        var lake = BuiltTile.Of(Water(Star(new Random(1), 2048, 2048, 1000, 1500, 60)), 8);
+        await Assert.That(VerticesOf(lake.Fills.Single())).IsEqualTo(60 + 4);
+        var squares = BuiltTile.Of(Tile("water", l => l.Polygon([Rect(0, 0, 900, 900), Rect(1000, 1000, 1900, 1900)]), version: 1), 8);
+        await Assert.That(VerticesOf(squares.Fills.Single())).IsEqualTo(2 * 4 + 4);
+    }
+
+    [Test]
+    public async Task A_Tile_Of_More_Vertices_Than_Indices_Reach_Is_Several_Batches_In_The_Order_Of_One()
+    {
+        // 900 fields of 80 points, and a lake over some of them.
+        var rng = new Random(4);
+        byte[] tile = new MvtWriter()
+            .Layer("landcover", l =>
+            {
+                for (int i = 0; i < 900; i++)
+                    l.Polygon([Star(rng, 1000 + 2100 * (i % 30), 1000 + 2100 * (i / 30), 900, 1000, 80)], ("class", "grass"));
+            }, extent: 65536)
+            .Layer("water", l => l.Polygon([Rect(0, 0, 20000, 20000)]), extent: 65536)
+            .ToArray();
+        var built = BuiltTile.Of(tile, 10, options: new BuilderOptions(ThinPx: 0));
+
+        await Assert.That(built.Fills.Select(VerticesOf).Sum()).IsEqualTo(4 + 900 * 80 + 4);
+        await Assert.That(built.Fills.Length).IsEqualTo(2);
+        // As many whole fields in the first as it takes.
+        await Assert.That(VerticesOf(built.Fills[0])).IsBetween(IndexedTriangles.MaxVertices - 80, IndexedTriangles.MaxVertices);
+        await Assert.That(built.Area(Palette.Grass)).IsBetween(0.55, 0.65);
+        var order = built.Triangles.Select(t => t.Color).ToList();
+        await Assert.That(order.Take(2).All(c => c == Palette.Water)).IsTrue();
+        await Assert.That(order.TakeLast(2).All(c => c == Palette.Land)).IsTrue();
+        await Assert.That(order.Skip(2).SkipLast(2).All(c => c == Palette.Grass)).IsTrue();
     }
 
     [Test]
