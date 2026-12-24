@@ -611,11 +611,6 @@ public sealed class RadarOverlayManager
         // an overlay torn down after DisableAsync forgot it must not
         // linger as a state of an overlay that is off.
         if (!_enabled.Contains(radarId) && radarId != _startingId) return;
-        if (state == SpokeStreamState.Dropped)
-        {
-            _ = OnOverlayDroppedAsync(radarId);
-            return;
-        }
         _streamStates.TryGetValue(radarId, out var prev);
         // A dead stream reports stale or closed, then connecting for the
         // replacement socket: a silent socket the server accepted is
@@ -634,36 +629,6 @@ public sealed class RadarOverlayManager
         {
             _noHeadingToastAt = UtcNow();
             OnWarning?.Invoke(NoHeadingMessage);
-        }
-        RaiseChanged();
-    }
-
-    // The chart dropped an overlay on its own (its map failed under a
-    // range-ring refresh). Forget it as if stopped and run the auto pass
-    // at once: a transmitting radar's overlay reopens, and one the helm
-    // ticked on a radar that isn't transmitting shows unticked instead
-    // of claiming a picture nothing paints.
-    private async Task OnOverlayDroppedAsync(string radarId)
-    {
-        var ct = _loopCts?.Token ?? CancellationToken.None;
-        try
-        {
-            await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
-            await _gate.WaitAsync(ct);
-            try
-            {
-                if (!_enabled.Contains(radarId)) return;
-                await DisableAsync(radarId, ct);
-                await ApplyAutoToggleAsync(ct);
-            }
-            finally { _gate.Release(); }
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Radar {RadarId} overlay reopen after the chart dropped it failed: {Message}",
-                radarId, ex.Message);
-            return;
         }
         RaiseChanged();
     }

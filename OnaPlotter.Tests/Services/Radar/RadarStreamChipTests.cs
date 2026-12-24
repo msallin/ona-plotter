@@ -28,7 +28,6 @@ public class RadarStreamChipTests
     [Test]
     [Arguments(SpokeStreamState.Live)]
     [Arguments(SpokeStreamState.Connecting)]
-    [Arguments(SpokeStreamState.Dropped)]
     [Arguments("")]
     [Arguments(null)]
     [Arguments("STALE")]
