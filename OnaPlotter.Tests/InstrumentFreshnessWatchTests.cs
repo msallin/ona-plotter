@@ -14,12 +14,10 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class InstrumentFreshnessWatchTests
 {
-    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
-
     [Test]
     public async Task ReportsAChannelTurningStale_OncePerChange()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         int changes = 0;
         using var watch = new InstrumentFreshnessWatch(nav, clock, () => { }, () => changes++);
@@ -92,7 +90,7 @@ public class InstrumentFreshnessWatchTests
     [Test]
     public async Task StopsChecking_OnceDisposed()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         int changes = 0;
         var watch = new InstrumentFreshnessWatch(nav, clock, () => { }, () => changes++);
@@ -107,7 +105,7 @@ public class InstrumentFreshnessWatchTests
     {
         // The wind sensor dies on an otherwise silent bus: the chart and
         // the HUD still hear of it, from the client's own event.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         await using var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
@@ -137,7 +135,7 @@ public class InstrumentFreshnessWatchTests
     [Test]
     public async Task SignalkClient_LogsAThrowingSubscriber_AndKeepsWatching()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         await using var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
@@ -165,7 +163,7 @@ public class InstrumentFreshnessWatchTests
     [Test]
     public async Task SignalkClient_OnResumed_MarksEverythingStale_AndTellsTheViews()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         await using var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),

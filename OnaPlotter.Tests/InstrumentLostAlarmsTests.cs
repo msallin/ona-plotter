@@ -22,8 +22,6 @@ public class InstrumentLostAlarmsTests
 {
     private const double OwnLat = 47.0, OwnLon = 8.0;
 
-    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
-
     private static AlarmEvaluationContext Ctx(NavigationData data, TimeProvider clock, FakeSettings? settings = null) =>
         new(data, [], settings ?? new FakeSettings(), clock.GetUtcNow().UtcDateTime, _ => false);
 
@@ -51,13 +49,13 @@ public class InstrumentLostAlarmsTests
     {
         // SOG / COG went silent (a GPS sending only position, a dead
         // RMC path): CPA can't project own motion, so the helm is told.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var client = new FakeSignalkClient();
         client.Connect();
         var rule = new PositionLostAlarmRule(client);
 
         await Assert.That(rule.Check(Ctx(MotionSilentFor(clock, 29), clock))).IsNull();
-        var alarm = rule.Check(Ctx(MotionSilentFor(NewClock(), 30), clock));
+        var alarm = rule.Check(Ctx(MotionSilentFor(TestClock.New(), 30), clock));
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.Message).Contains("SOG / COG");
     }
@@ -67,11 +65,11 @@ public class InstrumentLostAlarmsTests
     [Test]
     public async Task CpaOwnState_UsesLastKnownMotion_UntilItIsLost()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var zones = CpaZones.Coastal;
         await Assert.That(CpaOwnState.From(MotionSilentFor(clock, 29), zones)).IsNotNull();
 
-        var lost = MotionSilentFor(NewClock(), 30);
+        var lost = MotionSilentFor(TestClock.New(), 30);
         await Assert.That(lost.IsMotionLost).IsTrue();
         await Assert.That(CpaOwnState.From(lost, zones)).IsNull();
     }
@@ -81,8 +79,8 @@ public class InstrumentLostAlarmsTests
     {
         // The chart chip shows no local band while the rule raises nothing.
         var settings = new FakeSettings();
-        await Assert.That(AisLayerController.LocalCpaOff(MotionSilentFor(NewClock(), 29), settings)).IsFalse();
-        await Assert.That(AisLayerController.LocalCpaOff(MotionSilentFor(NewClock(), 30), settings)).IsTrue();
+        await Assert.That(AisLayerController.LocalCpaOff(MotionSilentFor(TestClock.New(), 29), settings)).IsFalse();
+        await Assert.That(AisLayerController.LocalCpaOff(MotionSilentFor(TestClock.New(), 30), settings)).IsTrue();
     }
 
     [Test]
@@ -101,12 +99,12 @@ public class InstrumentLostAlarmsTests
         var vessels = store.GetVessels();
         foreach (var v in vessels) v.PositionUpdatedUtc = TestClock.FixedUtcNow.AddSeconds(30);
 
-        var known = builder.Build(vessels, MotionSilentFor(NewClock(), 29), new FakeSettings(), TestClock.FixedUtcNow.AddSeconds(30));
+        var known = builder.Build(vessels, MotionSilentFor(TestClock.New(), 29), new FakeSettings(), TestClock.FixedUtcNow.AddSeconds(30));
         await Assert.That(known[0].Threat).IsNotEqualTo(Cpa.Threat.None);
 
         var fresh = new VesselListBuilder(new CpaThreatEvaluator(new MooredVesselTracker()),
             FakeSnoozeLedger.None, FakeCollisionAlertSource.None);
-        var lost = fresh.Build(vessels, MotionSilentFor(NewClock(), 30), new FakeSettings(), TestClock.FixedUtcNow.AddSeconds(30));
+        var lost = fresh.Build(vessels, MotionSilentFor(TestClock.New(), 30), new FakeSettings(), TestClock.FixedUtcNow.AddSeconds(30));
         await Assert.That(lost[0].Threat).IsEqualTo(Cpa.Threat.None);
     }
 
@@ -125,7 +123,7 @@ public class InstrumentLostAlarmsTests
         // The sounder dies over a shoaling bank: SHALLOW goes quiet at
         // 30 s, so DEPTH LOST says it can't warn any more.
         var (rule, _) = DepthRule();
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply("environment.depth.belowKeel", 4.0);
         clock.Advance(InstrumentFreshness.LostAfter - TimeSpan.FromTicks(1));
@@ -146,7 +144,7 @@ public class InstrumentLostAlarmsTests
     public async Task DepthLost_SilentWithoutShallow_OrWithoutASounder_OrDisconnected()
     {
         var (rule, client) = DepthRule();
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         clock.Advance(TimeSpan.FromMinutes(5));
         await Assert.That(rule.Check(Ctx(nav, clock))).IsNull();          // never had depth
@@ -165,7 +163,7 @@ public class InstrumentLostAlarmsTests
     [Test]
     public async Task Shallow_RidesAShortGap_OnTheLastDepth_ThenStops()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         var rule = new ShallowAlarmRule();
         nav.Apply("environment.depth.belowKeel", 1.0);
@@ -181,7 +179,7 @@ public class InstrumentLostAlarmsTests
     [Test]
     public async Task AnchorDrag_JudgesTheLastDistance_UntilItIsLost()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         var rule = new AnchorDragAlarmRule();
         nav.ApplyAnchorPosition(54.0, 11.0);
@@ -211,7 +209,7 @@ public class InstrumentLostAlarmsTests
     [Test]
     public async Task MobOnAStaleFix_SaysHowOldTheFixIs()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         await Assert.That(MobFixWarning.For(nav, clock.GetUtcNow().UtcDateTime)).Contains("without a GPS fix");
 

@@ -14,8 +14,6 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class InstrumentFreshnessRegressionTests
 {
-    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
-
     private static long At(TimeSpan offset) => (TestClock.FixedUtcNow + offset).Ticks;
 
     private static AlarmEvaluationContext Ctx(NavigationData data, TimeProvider clock) =>
@@ -30,7 +28,7 @@ public class InstrumentFreshnessRegressionTests
         // Wi-Fi was down. After the reconnect every update carries a stamp
         // an hour older than the last one Ona saw: the instruments must
         // come back live, not stay dead as replays.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0, At(TimeSpan.Zero), "compass");
         clock.Advance(TimeSpan.FromSeconds(20));
@@ -45,7 +43,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task ServerClockSteppedBack_WithoutAReconnect_ReadingsGoLive()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.Zero), "wind");
         clock.Advance(TimeSpan.FromSeconds(1));
@@ -62,7 +60,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // A reading a few seconds older than the last is a late update,
         // not a clock step: it doesn't overwrite the newer one.
-        var nav = new NavigationData(NewClock());
+        var nav = new NavigationData(TestClock.New());
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.Zero), "wind");
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 9.0, At(TimeSpan.FromSeconds(-5)), "wind");
         await Assert.That(nav.WindSpeedTrue).IsEqualTo(6.0);
@@ -75,7 +73,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // Fresh load: the server replays the sounder's cached depth first,
         // its live successor comes a second later. No DEPTH LOST meanwhile.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         var client = new FakeSignalkClient();
         client.Connect();
@@ -93,7 +91,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task DepthLost_NeedsEveryHeldDepthLost()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Depth.BelowKeel, 4.0);
         clock.Advance(TimeSpan.FromSeconds(25));
@@ -111,7 +109,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // The keel feed went quiet at 6 m 15 s ago; the transducer reads
         // 1.5 m now. SHALLOW must see 1.5 m.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Depth.BelowKeel, 6.0);
         clock.Advance(TimeSpan.FromSeconds(15));
@@ -236,7 +234,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // After a subscribe every source's first reading may come from the
         // server's cache; each one's second is live, however many take turns.
-        var nav = new NavigationData(NewClock());
+        var nav = new NavigationData(TestClock.New());
         nav.BeginSubscription();
         for (int s = 0; s < sources; s++)
             nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0 + s, At(TimeSpan.FromSeconds(s)), $"wind {s}");
@@ -251,7 +249,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task ASourceSilentForLong_IsForgotten_OnlyWhenItsPlaceIsNeeded()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.BeginSubscription();
         void Wind(double value, int second, string source) =>
@@ -279,7 +277,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // derived-data loses an input and publishes TWS null; the wind
         // instrument's own TWS keeps coming.
-        var nav = new NavigationData(NewClock());
+        var nav = new NavigationData(TestClock.New());
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.Zero), "n2k.wind");
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, DeltaValue.Null, At(TimeSpan.Zero), "derived-data");
         await Assert.That(nav.WindSpeedTrue).IsEqualTo(6.0);
@@ -296,7 +294,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // Lying to the hook (armed), the GPS sends position but no SOG:
         // CPA treats own ship as anchored, so nothing is lost.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.ApplyAnchorPosition(54.0, 11.0);
         nav.Apply(SkPaths.Navigation.Anchor.MaxRadius, 40.0);
@@ -317,7 +315,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // A publisher that stamps every update with the same time: the
         // values move, so they are readings, not replays.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         long frozen = At(TimeSpan.Zero);
         for (int i = 0; i < 20; i++)
@@ -334,7 +332,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task UnconfirmedFix_SaysAgeUnknown_InTheMobToastAndPositionLost()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.BeginSubscription();
         nav.ApplyPosition(54.0, 11.0, At(TimeSpan.FromHours(-2)), "gps");
@@ -353,7 +351,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task Stw_GoesStale_Like_Sog()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Navigation.SpeedThroughWater, 2.4);
         clock.Advance(InstrumentFreshness.SpeedThroughWaterStaleAfter);
@@ -475,7 +473,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // The GPS died; POSITION LOST is up. Ten quick reconnects each
         // replay its cached fix: the alarm must neither clear nor re-fire.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         var client = new FakeSignalkClient();
         client.Connect();
@@ -536,7 +534,7 @@ public class InstrumentFreshnessRegressionTests
         // The anchor alarm was left armed after weighing; the boat motors
         // off at 6 kn and the SOG feed goes silent: CPA has no own motion,
         // so motion is lost like on any boat under way.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.ApplyAnchorPosition(54.0, 11.0);
         nav.Apply(SkPaths.Navigation.Anchor.MaxRadius, 40.0);
@@ -558,7 +556,7 @@ public class InstrumentFreshnessRegressionTests
     public async Task AnchorArmed_PluginSaysOutsideTheRadius_IsNotLyingToAnchor()
     {
         // The plugin's live distance wins over the fix.
-        var nav = new NavigationData(NewClock());
+        var nav = new NavigationData(TestClock.New());
         nav.ApplyAnchorPosition(54.0, 11.0);
         nav.Apply(SkPaths.Navigation.Anchor.MaxRadius, 40.0);
         nav.ApplyPosition(54.0, 11.0);
@@ -571,7 +569,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task AnchorArmed_FixNotLive_IsNotLyingToAnchor()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.ApplyAnchorPosition(54.0, 11.0);
         nav.Apply(SkPaths.Navigation.Anchor.MaxRadius, 40.0);
@@ -587,7 +585,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task ClockStep_25sBack_DoesNotFreezeAWindInstrument()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.Zero), "wind");
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0, At(TimeSpan.FromSeconds(1)), "wind");
@@ -606,7 +604,7 @@ public class InstrumentFreshnessRegressionTests
     {
         // Heading goes stale after 10 s: a stamp 11 s older is a clock step,
         // a stamp 9 s older a delayed update.
-        var nav = new NavigationData(NewClock());
+        var nav = new NavigationData(TestClock.New());
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0, At(TimeSpan.Zero), "compass");
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.5, At(TimeSpan.FromSeconds(-9)), "compass");
         await Assert.That(nav.HeadingTrue).IsEqualTo(1.0);
@@ -623,7 +621,7 @@ public class InstrumentFreshnessRegressionTests
         // The keel reading is 17 s old (stale, not lost); the surface
         // depth is live and reads deeper by the draft. SHALLOW judges the
         // keel one until it is lost.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Depth.BelowKeel, 2.0);
         clock.Advance(TimeSpan.FromSeconds(17));
@@ -641,7 +639,7 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task GroundingDepth_LiveTransducer_BeatsARecentKeel()
     {
-        var clock = NewClock();
+        var clock = TestClock.New();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Depth.BelowKeel, 6.0);
         clock.Advance(TimeSpan.FromSeconds(17));
