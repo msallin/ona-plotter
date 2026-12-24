@@ -22,7 +22,7 @@ public readonly record struct TrackSegment(WorldPoint Start, WorldPoint End, int
 /// <summary>
 /// The own-track trail: the segments seeded from the C#-grouped runs
 /// (<see cref="TrackPolylineGrouping"/>) and appended one per emitted
-/// <see cref="FramePayload.Track"/>, capped at <see cref="MaxSegments"/>
+/// <see cref="FramePayload.Track"/>, capped at the size it is made with
 /// by dropping the oldest.
 ///
 /// <para><b>Storage.</b> A line batch draws segments, so the trail is a ring
@@ -88,7 +88,7 @@ public sealed class TrackRuns
 
     /// <summary>
     /// Replaces the trail with seeded runs, oldest first, keeping the
-    /// newest <see cref="MaxSegments"/>. Each run of two or more coords
+    /// newest up to the cap. Each run of two or more coords
     /// starts its own stroke, even where it continues the previous run;
     /// shorter runs draw nothing. A live <see cref="Append"/> continues the
     /// last run. Seeding nothing clears the trail. Segments past the cap

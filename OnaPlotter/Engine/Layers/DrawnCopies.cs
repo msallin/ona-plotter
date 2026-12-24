@@ -1,5 +1,3 @@
-using OnaPlotter.Engine.Map;
-
 namespace OnaPlotter.Engine.Layers;
 
 /// <summary>

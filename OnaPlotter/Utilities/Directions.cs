@@ -14,7 +14,7 @@ namespace OnaPlotter.Utilities;
 ///         for, because the preferred path may be missing.</item>
 ///   <item>A direction the app derives in true north (a bearing, an AIS
 ///         course, the wind direction, the current's set) is shown in the
-///         helm's course reference by <see cref="Show"/>: magnetic when the
+///         helm's course reference by <see cref="ShownReference"/>: magnetic when the
 ///         helm prefers magnetic and a variation is known, true otherwise,
 ///         always with its T / M.</item>
 ///   <item>Two directions are compared (leeway, autopilot error) only in
@@ -90,9 +90,8 @@ public static class Directions
     /// 95° true, prefer magnetic, variation +10°  -> 85°M
     /// 95° true, prefer magnetic, no variation    -> 95°T
     /// </code>
-    /// JS
-    /// labels drawn from geometry (measure tool, MOB line, AIS popup) get
-    /// this from C# and only apply it.
+    /// JS labels drawn from geometry (measure tool, MOB line, AIS popup)
+    /// get this from C# and only apply it.
     /// </summary>
     public static ShownReference ShownReference(bool preferMagnetic, double? variationRad) =>
         preferMagnetic && variationRad is double v && double.IsFinite(v)
@@ -169,7 +168,7 @@ public readonly record struct ShownReference(NorthReference Reference, double Of
             ? new DirectionReading(Directions.Normalize(t + OffsetRad), Reference)
             : null;
 
-    /// <summary><see cref="Show"/> as label text (<see cref="Directions.Text"/>).</summary>
+    /// <summary><see cref="ShownReference"/> as label text (<see cref="Directions.Text"/>).</summary>
     public string Text(double? trueRad) => Directions.Text(Show(trueRad));
 
     /// <summary>The form a frame carries: the suffix and the offset in

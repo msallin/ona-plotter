@@ -1,5 +1,4 @@
 using OnaPlotter.Engine.Radar;
-using OnaPlotter.Models;
 
 namespace OnaPlotter.Services.Radar;
 

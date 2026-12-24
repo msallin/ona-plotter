@@ -25,7 +25,7 @@ public enum ShipOrientationSource
 }
 
 /// <summary>
-/// Stringly-typed setting <-> enum + a resolver that picks the
+/// Stringly-typed setting to enum + a resolver that picks the
 /// orientation angle from <see cref="NavigationData"/> with a
 /// deterministic fallback chain.
 ///

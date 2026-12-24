@@ -939,7 +939,7 @@ public sealed class ChartLayerController
 
     /// <summary>
     /// Sorts the supplied chart list by
-    /// <see cref="IAppSettings.ChartOrder"/>. Charts listed in the
+    /// <see cref="Settings.IChartSettings.ChartOrder"/>. Charts listed in the
     /// order come first (by index); unseen charts append in the
     /// supplied order. Pure - the page assigns the result back to
     /// its own field. Called from <see cref="OnChartOrderChanged"/>

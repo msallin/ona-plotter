@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Ais;
@@ -10,7 +9,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>
 /// The AIS targets on the chart (<see cref="IAisLayer"/>, behind
-/// <see cref="GlAis"/>): <see cref="AisLayerController"/>'s pushes go to an
+/// <see cref="GlAis"/>): <see cref="OnaPlotter.Services.Map.AisLayerController"/>'s pushes go to an
 /// <see cref="AisScene"/>, which keeps the protocol (a full
 /// snapshot always applies, a delta only on the sequence held, and a refusal
 /// answers false so the controller resends a snapshot), and the scene is
@@ -20,7 +19,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// (<see cref="AisLines"/>), then crosses, markers and the animated beacons
 /// and pulse rings (<see cref="AisMarkers"/>);</item>
 /// <item>labels through the placer (<see cref="AisLabelCandidates"/>, an
-/// <see cref="ILabelSource"/> whose Danger prefix holds every distress
+/// <see cref="OnaPlotter.Engine.Map.Labels.ILabelSource"/> whose Danger prefix holds every distress
 /// beacon and CPA alarm, so those are never hidden), drawn from the label
 /// atlas with their leaders (<see cref="PlacedLabelBatch"/>): a name rides
 /// on its marker as drawn this frame and fades with it

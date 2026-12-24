@@ -1,7 +1,5 @@
 using System.Runtime.InteropServices;
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Map;
-using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;

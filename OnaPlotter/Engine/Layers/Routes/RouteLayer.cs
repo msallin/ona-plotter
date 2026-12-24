@@ -1,8 +1,6 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Map;
-using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services.Js;

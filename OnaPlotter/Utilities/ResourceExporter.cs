@@ -21,7 +21,7 @@ namespace OnaPlotter.Utilities;
 ///     routes (each <c>rtept</c> with its point name and description),
 ///     <c>wpt</c> for points. Notes degrade to <c>wpt</c>
 ///     with the description in <c>desc</c>. Regions have no native
-///     shape in GPX 1.1, so <see cref="RegionGpx"/> is intentionally
+///     shape in GPX 1.1, so a GPX export of regions is intentionally
 ///     absent - the UI hides the GPX option on the regions tab.</description></item>
 ///   <item><description>GeoJSON - browsers + QGIS-style tools + peer
 ///     SignalK clients. Lossless for everything we store: routes are

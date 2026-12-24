@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Radar;

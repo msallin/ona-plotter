@@ -11,7 +11,7 @@ namespace OnaPlotter.Utilities;
 /// <remarks>
 /// Pure function (no dependencies on the C# UI / SignalK client) so it
 /// drops into the unit-test harness without bUnit. The disambiguation
-/// strategy: if <paramref name="baseName"/> is already taken, append
+/// strategy: if the wanted name is already taken, append
 /// " (2)", " (3)", etc. until a free slot is found. Mirrors the macOS
 /// Finder / Windows Explorer convention helms recognise from desktop
 /// file managers.

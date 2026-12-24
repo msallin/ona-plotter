@@ -1,5 +1,4 @@
 using System.Text.Json;
-using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 

@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Radar;

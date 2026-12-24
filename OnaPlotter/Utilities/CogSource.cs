@@ -18,9 +18,9 @@ namespace OnaPlotter.Utilities;
 ///   </list>
 ///
 /// <para>Used by two distinct settings on <see cref="IAppSettings"/>:
-/// <see cref="IAppSettings.CogReadoutSource"/> drives the HUD's
+/// <see cref="OnaPlotter.Services.Settings.INavPreferences.CogReadoutSource"/> drives the HUD's
 /// numerical COG readout (helm wants stability for a number they're
-/// reading); <see cref="IAppSettings.OwnCogVectorSource"/> drives
+/// reading); <see cref="OnaPlotter.Services.Settings.INavPreferences.OwnCogVectorSource"/> drives
 /// the on-map COG vector line (helm may want realtime here for
 /// immediate steering feedback).</para>
 /// </summary>

@@ -1,6 +1,5 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Layers.OwnShip;
 
 namespace OnaPlotter.Engine.Interop;

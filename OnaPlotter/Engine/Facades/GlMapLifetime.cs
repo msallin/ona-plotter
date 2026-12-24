@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Render;

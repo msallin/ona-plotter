@@ -16,7 +16,7 @@ public static class Cpa
 
     /// <summary>
     /// Pre-computed own-vessel state for the per-target loop in
-    /// <see cref="CpaAlarmRule"/> / <see cref="OnaPlotter.Services.Map.AisLayerController"/>
+    /// <see cref="OnaPlotter.Services.Alarms.CpaAlarmRule"/> / <see cref="OnaPlotter.Services.Map.AisLayerController"/>
     /// / Map.razor's CPA chip pass. The own-ship sin/cos of COG don't
     /// vary across the loop, so hoisting the trig out of the inner
     /// call avoids ~2 trig ops per AIS target per tick (200 vessels
