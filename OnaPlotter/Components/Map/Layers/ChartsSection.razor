@@ -166,35 +166,35 @@
                     title="@(atDefaults ? "All channels at default" : "Reset to defaults")"
                     @onclick="HandleResetClicked">Reset</button>
         </div>
-        <div class="chart-filter-row">
-            <span class="chart-filter-label">Contrast</span>
-            <input type="range" class="chart-filter-slider"
+        <div class="slider-row chart-filter-row">
+            <span class="slider-row-label">Contrast</span>
+            <input type="range" class="slider-row-input"
                    min="50" max="150" step="5"
                    value="@_displayContrast"
                    @oninput="HandleContrastInput"
                    @onchange="HandleContrastCommit"
                    aria-label="Chart contrast" />
-            <span class="chart-filter-value">@_displayContrast%</span>
+            <span class="slider-row-value">@_displayContrast%</span>
         </div>
-        <div class="chart-filter-row">
-            <span class="chart-filter-label">Saturation</span>
-            <input type="range" class="chart-filter-slider"
+        <div class="slider-row chart-filter-row">
+            <span class="slider-row-label">Saturation</span>
+            <input type="range" class="slider-row-input"
                    min="50" max="150" step="5"
                    value="@_displaySaturation"
                    @oninput="HandleSaturationInput"
                    @onchange="HandleSaturationCommit"
                    aria-label="Chart saturation" />
-            <span class="chart-filter-value">@_displaySaturation%</span>
+            <span class="slider-row-value">@_displaySaturation%</span>
         </div>
-        <div class="chart-filter-row">
-            <span class="chart-filter-label">Brightness</span>
-            <input type="range" class="chart-filter-slider"
+        <div class="slider-row chart-filter-row">
+            <span class="slider-row-label">Brightness</span>
+            <input type="range" class="slider-row-input"
                    min="50" max="150" step="5"
                    value="@_displayBrightness"
                    @oninput="HandleBrightnessInput"
                    @onchange="HandleBrightnessCommit"
                    aria-label="Chart brightness" />
-            <span class="chart-filter-value">@_displayBrightness%</span>
+            <span class="slider-row-value">@_displayBrightness%</span>
         </div>
     </div>
 }
