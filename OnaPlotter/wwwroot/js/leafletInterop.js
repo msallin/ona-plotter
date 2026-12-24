@@ -1058,7 +1058,7 @@ export function applyFrame(frame) {
             const selfLat = frame.pos ? frame.pos.lat : null;
             const selfLon = frame.pos ? frame.pos.lon : null;
             // While editing the active route, suppress the course-line
-            // overlay (bearing + arrival ring + destination pulse). The
+            // overlay (bearing + arrival ring + destination marker). The
             // user is actively moving waypoints so the course-line would
             // point at stale geometry; we already cleared the active
             // polyline + next-waypoint marker via

@@ -4,7 +4,7 @@
 //   * leg line (last reached WP -> next WP, kept null: a "where I
 //     started" stroke is visual noise for the helm, so it's torn down
 //     on every redraw rather than populated)
-//   * pulse marker + helm-configured arrival-radius ring at the
+//   * destination marker + helm-configured arrival-radius ring at the
 //     destination
 //
 // No XTE perpendicular tick on the chart: a bar painted from the boat
@@ -17,11 +17,11 @@ let mapRef = null;
 let colors = null;
 
 let courseLineBearing = null;
-// Pulsing marker at the destination waypoint. Drawn here (not just
+// Steady marker at the destination waypoint. Drawn here (not just
 // in activeRouteLayer.js) so the "Navigate Here" flow - which
 // drops a course destination but never creates a route - still
 // gets the active-WP visual cue. When a route IS active the
-// activeRouteLayer pulses its OWN marker at the same coord with a
+// activeRouteLayer draws its OWN marker at the same coord with a
 // higher zIndex + the "WP N" tooltip; the two stack visibly (helm-
 // flagged: "one waypoint two symbols"). The active-route layer
 // flips coursePulseSuppressed via setCoursePulseSuppressed below
@@ -43,7 +43,7 @@ let courseLineArrivalRing = null;
 // radius on every call - measurable CPU on a Pi kiosk when the helm
 // is idle in port. Each Leaflet primitive gets the value(s) it
 // actually depends on; the bearing line tracks both endpoints, the
-// pulse tracks the WP only, the arrival ring tracks WP + radius.
+// marker tracks the WP only, the arrival ring tracks WP + radius.
 let lastBearingSelfLat = null, lastBearingSelfLon = null;
 let lastBearingWpLat = null, lastBearingWpLon = null;
 let lastPulseWpLat = null, lastPulseWpLon = null;
@@ -74,7 +74,7 @@ export function init(map, deps) {
 }
 
 // Draw/update course line: bearing line + arrival-radius ring around
-// the destination + destination pulse. `stopping` draws every part
+// the destination + destination marker. `stopping` draws every part
 // dimmed while a Stop Navigation is pending.
 export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeters, stopping) {
     if (!mapRef) return;
@@ -95,8 +95,8 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
         lastBearingWpLat = wpLat; lastBearingWpLon = wpLon;
     }
 
-    // Pulse marker at the destination. Skipped when the active-
-    // route layer is rendering its own pulsing nextWpMarker at the
+    // Marker at the destination. Skipped when the active-
+    // route layer is rendering its own nextWpMarker at the
     // same coord (route case); otherwise rendered for the Navigate
     // Here case where there's a destination but no route. WP position
     // is stable until a leg advance, so the setLatLng only needs to
@@ -161,11 +161,11 @@ export function setCourseLine(selfLat, selfLon, wpLat, wpLon, arrivalRadiusMeter
 }
 
 /**
- * Tell the course-line layer to stop drawing its own pulsing
+ * Tell the course-line layer to stop drawing its own
  * destination marker. Called by activeRouteLayer when it owns a
  * route polyline (its nextWpMarker covers the same coord with a
  * higher zIndex + a "WP N" tooltip). Cleared when the route ends
- * so Navigate Here continues to get its pulse.
+ * so Navigate Here continues to get its marker.
  */
 export function setCoursePulseSuppressed(suppress) {
     coursePulseSuppressed = !!suppress;

@@ -20,8 +20,8 @@ namespace OnaPlotter.Engine.Layers.Routes;
 /// <para><b>State.</b> Everything drawn is the layer's own, so a context
 /// restore re-uploads it, and the page's re-push after a reset (the same
 /// routes, the same active route and labels) finds it as it is. While the
-/// active route is drawn the course line's own destination pulse is off
-/// (<see cref="OwnShipLayer.SetCoursePulseSuppressed"/>); while it is being
+/// active route is drawn the course line's own destination marker is off
+/// (<see cref="OwnShipLayer.SetCourseMarkerSuppressed"/>); while it is being
 /// edited (<see cref="SetActiveOverlayHiddenAsync"/>) neither it nor the
 /// course line shows, and a push meanwhile is dropped: the page draws it
 /// again after lifting that.</para>
@@ -114,7 +114,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
-    /// <param name="ownShip">The course line, which gives its pulse up to the
+    /// <param name="ownShip">The course line, which gives its marker up to the
     /// active route and hides with it.</param>
     /// <param name="page">Who is asked to skip to a waypoint.</param>
     /// <param name="edits">The edit in progress, which owns the presses.</param>
@@ -249,7 +249,7 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     private void ActiveChanged()
     {
-        _ownShip.SetCoursePulseSuppressed(_active.IsDrawn);
+        _ownShip.SetCourseMarkerSuppressed(_active.IsDrawn);
         _activeDirty = _labelDirty = true;
         _host.RequestFrame();
     }
@@ -400,10 +400,8 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
         if (_activeDirty)
         {
             _active.Write(origin, Bearing);
-            _active.InvalidatePulse();
             _activeDirty = false;
         }
-        _active.WritePulse(t, origin);
         if (!_labelDirty) return;
         OfferLabel();
         _labelDirty = false;

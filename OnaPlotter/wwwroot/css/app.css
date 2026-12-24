@@ -7461,8 +7461,8 @@ html:fullscreen .chart-panel {
     align-self: center;
     border-radius: 2px;
 }
-/* Active-WP pulse: cyan filled circle matching .active-wp-pulse on the
-   chart (the pulse uses --map-bearing so it reads as the same
+/* Active WP: cyan filled circle matching .active-wp-pulse on the
+   chart (the marker uses --map-bearing so it reads as the same
    "active navigation" family as the bearing line + numbered
    waypoint dots). */
 .legend-active-wp {
@@ -10820,54 +10820,25 @@ div.rotation-fallback-chip { cursor: default; }
 
 /* ===== Active Route Navigation ===== */
 
-/* Next waypoint pulsing marker. The wrapper drops Leaflet's default
+/* Next waypoint marker. The wrapper drops Leaflet's default
    divIcon background and border; colour lives on .active-wp-pulse
    below. */
 .active-wp-icon { background: none !important; border: none !important; }
 
-/* Next-waypoint pulse. The inner dot stays static and a single
-   expanding ring is painted via ::before, using only transform +
-   opacity (both GPU-composited). Animating box-shadow instead is
-   not GPU-compositable and triggers a full paint pass every frame
-   on a Raspi Chrome kiosk. will-change hints to the compositor so
-   a texture layer is set up once, not per-frame. */
-/* Pulse colour tracks the active-route polyline (MapColors.bearing
-   cyan) so the pulse, the route line, the numbered dots, and the
-   route-WP tooltip all read as the same "active navigation"
-   family. */
+/* Steady: it stays on the chart for a whole passage. The colour tracks
+   the active-route polyline (MapColors.bearing cyan) so the marker, the
+   route line, the numbered dots, and the route-WP tooltip all read as
+   the same "active navigation" family. */
 .active-wp-pulse {
-    position: relative;
     width: 24px;
     height: 24px;
     border-radius: 50%;
     background: var(--map-bearing);
     border: 2px solid #fff;
 }
-/* Bounded: eight pings (12 s) draw the eye when the marker is placed,
-   then the ring rests as a static outline so an hours-long passage
-   doesn't keep a compositor animation running. The marker is moved
-   with setLatLng on a leg advance (not recreated), so the pings do
-   not replay per waypoint. No will-change: a permanently promoted
-   layer for a marker that is static most of the time costs more
-   than it saves. */
-.active-wp-pulse::before {
-    content: "";
-    position: absolute;
-    inset: -2px;
-    border-radius: 50%;
-    border: 2px solid rgba(var(--map-bearing-rgb), 0.9);
-    animation: wp-ping 1.5s ease-out 8;
-    pointer-events: none;
-}
-
-@keyframes wp-ping {
-    0%   { transform: scale(1);   opacity: 0.85; }
-    80%  { transform: scale(2);   opacity: 0;    }
-    100% { transform: scale(2);   opacity: 0;    }
-}
 
 /* Numbered waypoint tooltips on the active route. Uses the same
-   cyan palette as the route polyline and the next-WP pulse so
+   cyan palette as the route polyline and the next-WP marker so
    every active-navigation mark on the chart reads as one family.
    Not the --ann-route amber: that matches the route RESOURCE colour
    (routes in the Layers panel) but fights with the cyan route LINE
@@ -11452,7 +11423,6 @@ div.rotation-fallback-chip { cursor: default; }
     .mob-icon .mob-pulse,
     .sart-icon,
     .boat-icon.cpa-pulse::after,
-    .active-wp-pulse::before,
     .anchor-alarm::after,
     .alarm-log-btn-active::after,
     .search-pin-dot,

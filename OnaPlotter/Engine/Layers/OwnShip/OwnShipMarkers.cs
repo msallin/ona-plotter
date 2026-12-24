@@ -12,8 +12,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <see cref="SpriteShape.OwnRing"/>), never turned. A stale fix draws it at
 /// <see cref="StaleOpacity"/> (<c>markBoatStale</c>). A new colour's sprite
 /// not built yet draws the boat in the sprite it had. Above the AIS
-/// targets, the waypoints and the destination pulses
-/// (<see cref="DestinationPulseMarker"/>), under a MOB
+/// targets, the waypoints and the destination markers
+/// (<see cref="DestinationMarker"/>), under a MOB
 /// (Leaflet's <c>zIndexOffset</c> 1000 against the MOB's 2000).
 /// Allocation free.
 /// </summary>
@@ -31,9 +31,9 @@ internal sealed class OwnShipMarkers : IDisposable
     /// MOBs (<see cref="WaypointLayer.MobOrder"/>).</summary>
     public const int BoatOrder = 900;
 
-    /// <summary>Draw order of the destination pulse (Leaflet's
+    /// <summary>Draw order of the course line's destination marker (Leaflet's
     /// <c>zIndexOffset: 800</c>), under the boat.</summary>
-    public const int PulseOrder = 800;
+    public const int DestinationOrder = 800;
 
     private readonly SceneBuffers _scene;
     private readonly float[] _boatRecord = new float[QuadRecord.Floats];

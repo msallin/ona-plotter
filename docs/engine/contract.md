@@ -2035,15 +2035,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     1 px dashed 4 4 at 0.55, none at radius 0); the COG vector (`--map-own`
     1.5 px dashed 6 4 at 0.85, a 6 px tip dot).
   - **Stop dim**: while `FrameCourseLine.Stopping`, every course part,
-    the destination pulse included, is drawn at 0.3.
-  - **Destination pulse** (`Icons` at 800): the 24 px disc and its ping
-    ring (`DestinationPulseMarker`, frame time), rewritten each frame while the
-    pings run and the waypoint is on screen, the next frame asked for;
-    then, off screen, or under reduced motion (`PrefersReducedMotion`,
-    read when a pulse starts), at rest, asking for none. A leg advance
-    moves it without a replay. The active route's marker suppresses it
-    (`SetCoursePulseSuppressed`), and editing the route hides the course
-    line (`SetCourseOverlayHidden`); the route layer (§10.7) calls both.
+    the destination marker included, is drawn at 0.3.
+  - **Destination marker** (`Icons` at 800, `DestinationMarker`): the
+    24 px disc in `--map-bearing` with a 2 px white edge, steady. The active
+    route's marker suppresses it (`SetCourseMarkerSuppressed`), and editing
+    the route hides the course line (`SetCourseOverlayHidden`); the route
+    layer (§10.7) calls both.
   - **Clears**, as Leaflet: the course on `ClearCourse` (a course frame
     without a fix draws nothing and keeps the line), the current arrow on
     `ClearCurrent`, the laylines on `ClearLaylines` or `ClearLaylinesAsync`;
@@ -2486,12 +2483,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   ship's lines), in `--map-bearing`: the legs passed 2 px dotted 2 6 at
   0.5; the current and later legs 3 px at 0.8; a dot per waypoint, radius
   5, or 3 with a slate fill at 0.35 once passed; at the next waypoint the
-  `DestinationPulseMarker` (`Icons` at 850) instead of a dot. It pings
-  when the next waypoint is another one, not on a redraw, nor when the route
-  is taken off and drawn again to the same one. A pending Stop
-  Navigation puts lines and dots at 0.3 and leaves the pulse.
+  `DestinationMarker` (`Icons` at 850) instead of a dot. A pending Stop
+  Navigation puts lines and dots at 0.3 and leaves the marker.
 - **The course line.** While an active route is drawn the course line's own
-  pulse is off. `SetActiveOverlayHiddenAsync(true)` (an edit of the active
+  marker is off. `SetActiveOverlayHiddenAsync(true)` (an edit of the active
   route) takes the route and the course line off, and a push meanwhile is
   dropped and logged; lifting it draws nothing until the page's next push.
 - **Label.** `LabelLook.RouteWaypoint` (`.route-wp-tooltip`), an `OwnShip`
@@ -2530,13 +2525,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   one there is off and tells the helm (`RouteGeometry.IsWhole`).
   An active route of fewer than two points has no leg to miss: it is logged,
   not told. A length that is not finite reads 0.
-- **A new palette.** Dots, pulse and own boat keep their old sprites until
+- **A new palette.** Dots, marker and own boat keep their old sprites until
   the atlas has the new ones, or while it has no room for them
   but still for the old (`AtlasSprite`, which the anchor, the waypoints, the
   MOBs, the marks of §10.2 and the search pin use too).
 - **Resets.** Everything drawn is the layer's state: a context restore
   uploads it again, and the page's re-push of the same routes writes
-  nothing, asks for no frame and does not ping.
+  nothing and asks for no frame.
 - **Costs.** An idle, panning or hovering frame and a re-push of the same
   routes allocate nothing, by design. A change of one saved route rewrites
   the saved routes' two batches.
