@@ -410,7 +410,10 @@ public sealed class AisLayerController
                 // Trail bookkeeping runs every tick so expiry is tracked
                 // even for vessels with nothing else to send.
                 _trailBuffer.Push(v.Context, vLat, vLon, nowUtc);
-                next[v.Context] = new SentVessel(payload, stat, key);
+                bool payloadChanged = payload != prev?.Payload;
+                next[v.Context] = prev is not null && !payloadChanged && ReferenceEquals(stat, prev.Static)
+                    ? prev
+                    : new SentVessel(payload, stat, key);
 
                 if (full || prev is null)
                 {
@@ -421,7 +424,7 @@ public sealed class AisLayerController
                 }
                 var delta = _trailBuffer.ConsumeDelta(v.Context);
                 bool staticChanged = !ReferenceEquals(stat, prev.Static) && stat != prev.Static;
-                if (staticChanged || payload != prev.Payload || !delta.IsEmpty)
+                if (staticChanged || payloadChanged || !delta.IsEmpty)
                 {
                     changed.Add(payload with
                     {
