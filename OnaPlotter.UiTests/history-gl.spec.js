@@ -9,7 +9,7 @@
 //
 //   BASE_URL=http://localhost:5282 npx playwright test history-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, MAP_ENGINE } from './fixtures.js';
+import { test, expect, chromiumOnly, EXPECTED_ENGINE, MAP_ENGINE } from './fixtures.js';
 import { CORS_HEADERS, collectErrors } from './helpers.js';
 import { STREAM, installPixelReader, solidPng } from './glPixels.js';
 
@@ -161,7 +161,7 @@ test('night mode dims the History tiles, from the start and when toggled', async
     const errors = collectErrors(page);
     await page.addInitScript(() => localStorage.setItem('ona.nightMode.v1', 'true'));
     await page.goto('history');
-    const map = page.locator('#historyMapDiv');
+    const map = page.locator(`[data-ona-map="${EXPECTED_ENGINE}"]`);
     const share = async (rgb) => {
         const seen = await census(page, map, rgb);
         return seen.tiles / seen.total;
