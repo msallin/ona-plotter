@@ -293,7 +293,7 @@ public class WaypointLayerTests
         long version = rig.Source.LabelVersion;
 
         rig.Clock.Advance(TimeSpan.FromSeconds(9));
-        rig.Bridge.Frame();
+        rig.Bridge.WakeFrame();
         await Assert.That(rig.Source.LabelVersion).IsEqualTo(version);
 
         rig.Clock.Advance(TimeSpan.FromSeconds(1));
@@ -432,10 +432,11 @@ public class WaypointLayerTests
     {
         var rig = new Rig();
         await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Bridge.Frame(stepMs: 100);
 
         for (int i = 0; i < 5; i++)
         {
-            rig.Bridge.Frame(stepMs: 100);
+            if (i > 0) rig.Bridge.WakeFrame(50);
             var r = rig.Records(rig.Layer.Overlay.Pulses);
             var (scale, opacity) = MobPulse.At(rig.Bridge.Clock);
             await Assert.That(r.Length).IsEqualTo(QuadRecord.Floats);
@@ -444,7 +445,6 @@ public class WaypointLayerTests
             await Assert.That((double)r[QuadRecord.OffsetW]).IsEqualTo(width).Within(1e-4);
             int alpha = BitConverter.SingleToInt32Bits(r[QuadRecord.Color]) >>> 24;
             await Assert.That(alpha).IsEqualTo((int)Math.Round(255 * opacity));
-            await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         }
 
         // Panned away, the ping goes and the loop rests; panned back, it runs.
@@ -454,7 +454,7 @@ public class WaypointLayerTests
         rig.Pan(-3000, 0);
         rig.Bridge.Frame();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
 
         // The MOB cleared: the ping goes and the loop comes to rest.
         await rig.Add("mob", 400, 300, mob: true, active: false);
@@ -508,7 +508,7 @@ public class WaypointLayerTests
         await rig.Add("mob", 400, 300, mob: true, active: true);
 
         rig.Bridge.Frame();
-        for (int i = 0; i < 30; i++) rig.Bridge.Frame(stepMs: 50);
+        for (int i = 0; i < 30; i++) rig.Bridge.WakeFrame();
 
         var placed = rig.Placed;
         var pin = placed.Single(p => p.Priority == LabelPriority.Distress);
@@ -569,7 +569,6 @@ public class WaypointLayerTests
     {
         var rig = new Rig();
         await rig.Add("mob", 400, 300, mob: true, active: true);
-        rig.Bridge.Frame();
         rig.Bridge.Frame();
         var disc = rig.Records(rig.Layer.Batches.Mobs).ToArray();
 

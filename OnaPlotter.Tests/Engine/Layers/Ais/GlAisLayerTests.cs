@@ -334,7 +334,7 @@ public class GlAisLayerTests
     }
 
     [Test]
-    public async Task The_Alarm_Ring_Pulses_Every_Frame_And_Stops_With_The_Alarm()
+    public async Task The_Alarm_Ring_Pulses_And_Stops_With_The_Alarm()
     {
         var rig = new Rig();
         rig.Push(Full(1, Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger }));
@@ -345,8 +345,7 @@ public class GlAisLayerTests
         var animated = rig.Layer.Markers.Animated;
         float first = Rig.Quad(rig.Records(animated), 0)[QuadRecord.OffsetW];
         await Assert.That(rig.SpriteOf(Rig.Quad(rig.Records(animated), 0)).Shape).IsEqualTo(SpriteShape.Circle);
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
-        rig.Bridge.Frame(100);
+        rig.Bridge.WakeFrame(50);
         float later = Rig.Quad(rig.Records(animated), 0)[QuadRecord.OffsetW];
         await Assert.That(later).IsNotEqualTo(first);
         // The ring is over the marker: the animated batch draws after it.
@@ -356,7 +355,7 @@ public class GlAisLayerTests
         rig.Push(Delta(2, 1, [Moved(A, Lat, Lon)]));
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Batches.ContainsKey(animated.Value)).IsFalse();
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
+        await Assert.That(rig.Bridge.WakeDueAt).IsNull();
     }
 
     [Test]
@@ -378,9 +377,9 @@ public class GlAisLayerTests
         rig.Bridge.Frame();
         await Assert.That(rig.Quads(animated)).IsEqualTo(1);
         float first = Rig.Quad(rig.Records(animated), 0)[QuadRecord.OffsetW];
-        rig.Bridge.Frame(100);
+        rig.Bridge.WakeFrame(50);
         await Assert.That(Rig.Quad(rig.Records(animated), 0)[QuadRecord.OffsetW]).IsNotEqualTo(first);
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
     }
 
     [Test]
@@ -394,13 +393,12 @@ public class GlAisLayerTests
         rig.Bridge.StrayFrame(next - 200 - rig.Bridge.Clock);
         for (int i = 0; rig.Bridge.FrameRequested && i < 5; i++) rig.Bridge.Frame();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        await Assert.That(rig.Bridge.WakeDueAt).IsEqualTo(next);
+        await Assert.That(rig.Host.WakeDueMs).IsEqualTo(next);
 
-        rig.Bridge.FireWake();
-        rig.Bridge.Frame(0);
+        rig.Bridge.WakeFrame();
         var ring = Rig.Quad(rig.Records(rig.Layer.Markers.Animated), 0);
         await Assert.That(Alpha(ring)).IsEqualTo(255);
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
     }
 
     [Test]

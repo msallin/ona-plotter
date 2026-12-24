@@ -99,16 +99,21 @@ The order is fixed (`FramePhase`); `GlEngineHost.OnFrame(t)` runs it:
 7. **Draw.** One `IGlBridge.Draw()`, only when anything changed and the
    viewport is visible.
 
-A layer asks for its next turn in one of two ways. `RequestFrame()`: its
+A layer asks for its next turn in one of three ways. `RequestFrame()`: its
 data changed, so run a frame; its stage rewrites its batches and the host
 draws if one changed. `Redraw()`: the picture changed though no batch,
 camera or slot chain did (new content in a texture a batch names), so draw;
 called from a stage it is that same frame's draw, with no second frame.
+`RequestPulseFrame(t)`, from a stage: a pulse on screen takes its next step
+`PulseIntervalMs` (50) later, by the wake timer. Each frame draws the whole
+chart, so a pulse alone runs it 15 to 20 times a second, not at the
+screen's rate. The request holds for one frame; a frame that comes earlier
+for another reason runs as usual, and the pulse steps in it too.
 
 After the frame, even after one that threw, the host sets the one wake
 timer from `MapFrame.NextWakeMs`, the tile-stall deadline and, when no
 frame follows, the label pass the placer's interval holds back
-(`LabelPlacer.NextWorkMs`, §6.2). It asks for the next frame while the
+(`LabelPlacer.NextWorkMs`, §6.2) and a pulse's next step. It asks for the next frame while the
 gestures are busy, the sprite atlas needs a build, or the placer has work
 for the next frame (`NextWorkMs(t)` is `t`),
 and once after a tick in which a staged source took over or stalled
@@ -138,7 +143,8 @@ coast frames (`GlEngineHostTests`), also with stages and a placer at rest
 - It keeps one timer for the earliest of `NextWakeMs`, the tile-stall
   deadline and, only when no frame follows, the stages' due work
   (`GlEngineHost.NextStageWakeMs`: the label pass the placer's interval
-  holds back, `LabelPlacer.NextWorkMs`, §6.2, and every `IWakeSource`
+  holds back, `LabelPlacer.NextWorkMs`, §6.2, a pulse's next step, §2.1,
+  and every `IWakeSource`
   registered with `AddWakeSource`, such as the label atlas's due
   compaction or the end of its trial hold, §5.3), checked after every
   frame. The timer is set only for an earlier deadline than the one it
@@ -1795,8 +1801,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   offset from it would err by more than `CameraOrigin.MaxOffsetErrorPx`
   on screen, or the camera centre is over half a world away),
   and rewrites only what changed. An active MOB's ping
-  (`MobPulse`, frame time) is one quad rewritten per frame, with the
-  next frame requested, only while it reaches the viewport; otherwise,
+  (`MobPulse`, frame time) is one quad rewritten per frame, with its
+  next step asked for (`RequestPulseFrame`, §2.1), only while it reaches the viewport; otherwise,
   and on a device set to reduced motion (read when a MOB is added), the
   loop rests. The elapsed time on its label is the age of data: a
   `TimeProvider` timer due at the next shown step updates it and asks
@@ -1921,7 +1927,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     their course and faded by staleness, at order 1; the animated targets
     at order 2 (the beacons' `sart-pulse`, then the CPA-alarm
     `cpa-danger-pulse` rings over their markers, `AisPulse`): those in view
-    are rewritten every frame, the layer asking for the next one, and while
+    are rewritten every frame, the layer asking for their next step
+    (`RequestPulseFrame`, §2.1), and while
     every ring in view is in the invisible fifth of its period, and no
     beacon is, the layer names the next ring's start as its wake
     (`IWakeSource`). With none in view it asks for nothing; the camera move
@@ -2633,7 +2640,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   pointer. A place or radius that is not usable shows no circle.
 - **Search pin** (`.search-pin-dot`), in `Icons` at order 700: pulses six
   times when set (`search-pin-pulse`; still under the system's reduced
-  motion), asking for frames only while it pulses on screen, then rests.
+  motion), asking for its next step (`RequestPulseFrame`, §2.1) only while it
+  pulses on screen, then rests.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
   page's colours and of night mode on a chart: `RefreshPaletteAsync` (after
   a theme flip) and `SetNightModeAsync` of `GlControls`, and

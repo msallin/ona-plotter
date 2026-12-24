@@ -643,6 +643,17 @@ internal sealed class FakeGlBridge : IGlBridge
         Events!.OnWake(Clock);
     }
 
+    /// <summary>Fires the armed wake timer until it asks for a frame (one
+    /// set for a deadline that has moved away is only set again), as for a
+    /// pulse on screen (<see cref="GlEngineHost.RequestPulseFrame"/>), and
+    /// runs that frame <paramref name="lateMs"/> later.</summary>
+    public void WakeFrame(double lateMs = 0)
+    {
+        do FireWake();
+        while (!FrameRequested);
+        Frame(lateMs);
+    }
+
     /// <summary>One pointer record at the current time plus <paramref name="atMs"/>.</summary>
     public void Pointer(PointerEventType type, int id, double x, double y, PointerKind kind = PointerKind.Touch,
         int buttons = 1, double atMs = 0) =>

@@ -15,7 +15,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <item><see cref="Markers"/>: the vessel chevrons (in the tone's colour,
 /// with the ship-type glyph) and radar triangles, turned by their course
 /// with the map, faded by staleness;</item>
-/// <item><see cref="Animated"/>: what moves every frame, the distress
+/// <item><see cref="Animated"/>: what moves by itself, the distress
 /// beacons' pulsing bullseyes and the CPA-alarm pulse rings
 /// (<see cref="AisPulse"/>), the rings over their markers as the CSS
 /// <c>::after</c> ring is; only those in view are written. Under <see cref="ReducedMotion"/> they hold
@@ -239,8 +239,8 @@ internal sealed class AisMarkers
 
     /// <summary>Rewrites the animated targets <paramref name="camera"/>
     /// shows for frame time <paramref name="t"/>. Returns the frame time the
-    /// next frame is wanted at: <paramref name="t"/> or earlier for the next
-    /// one, a later time while only faded-out rings are in view, null when
+    /// next frame is wanted at: <paramref name="t"/> or earlier while a pulse
+    /// runs, a later time while only faded-out rings are in view, null when
     /// nothing moves (<see cref="ReducedMotion"/>, or no animated target in
     /// view; a camera that brings one into view runs this again).</summary>
     public double? WriteAnimated(double t, AisScene scene, MapCamera camera)
