@@ -80,9 +80,7 @@ public class NavigationAveragesFreshnessTests
         avg.Tws.Seed(samples);
         avg.Aws.Seed(samples);
         await Assert.That(avg.TwsMean1Min).IsNull();
-        await Assert.That(avg.TwsMean10Min).IsNull();
         await Assert.That(avg.AwsMean1Min).IsNull();
-        await Assert.That(avg.AwsMean10Min).IsNull();
         await Assert.That(avg.SogMean30Sec).IsNull();
         await Assert.That(avg.CogTrueMean30Sec).IsNull();
         await Assert.That(avg.CogMagneticMean30Sec).IsNull();

@@ -33,25 +33,14 @@ public interface INavigationAverages
     /// Drives the smoothed AW arrow on the chart-HUD wind dial and
     /// the Wind page history chart in apparent-direction mode.</summary>
     RollingDirectionSeries Awa { get; }
-    /// <summary>True wind angle (radians, bow-relative ±π) - 5 min retention.
-    /// Drives the smoothed TW arrow on the chart-HUD wind dial.</summary>
-    RollingDirectionSeries Twa { get; }
-    /// <summary>Speed over ground (m/s) - 5 min retention.</summary>
-    RollingScalarSeries Sog { get; }
-    /// <summary>VMG to next waypoint (m/s) - 5 min retention.</summary>
-    RollingScalarSeries Vmg { get; }
 
     // ---- Convenience properties (canonical HUD windows) --------
 
     /// <summary>1-minute mean true wind speed (m/s); null until 50%
     /// of the window is covered.</summary>
     double? TwsMean1Min { get; }
-    /// <summary>10-minute mean true wind speed (m/s).</summary>
-    double? TwsMean10Min { get; }
     /// <summary>1-minute mean apparent wind speed (m/s).</summary>
     double? AwsMean1Min { get; }
-    /// <summary>10-minute mean apparent wind speed (m/s).</summary>
-    double? AwsMean10Min { get; }
     /// <summary>30-second mean SOG (m/s) - wave-noise smoothing.</summary>
     double? SogMean30Sec { get; }
     /// <summary>30-second circular mean of <c>navigation.courseOverGroundTrue</c>

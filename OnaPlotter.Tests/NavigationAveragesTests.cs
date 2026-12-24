@@ -117,19 +117,6 @@ public class NavigationAveragesTests
     }
 
     [Test]
-    public async Task Vmg_Sampled_From_CourseNextPointVmg()
-    {
-        var h = new SampleHarness();
-        h.Nav.Apply("navigation.course.calcValues.velocityMadeGood", 3.0);
-        h.Sample();
-        h.Clock.Advance(TimeSpan.FromSeconds(31));
-        h.Nav.Apply("navigation.course.calcValues.velocityMadeGood", 5.0);
-        h.Sample();
-
-        await Assert.That(h.Avg.Vmg.Mean(TimeSpan.FromMinutes(1))).IsEqualTo(4.0);
-    }
-
-    [Test]
     public async Task Tws_LiveAdds_GatedToFiveSeconds()
     {
         // Pins the 5 s per-channel gate that bounds the Wind page's
@@ -202,7 +189,7 @@ public class NavigationAveragesTests
         h.Sample();
 
         // 10-min mean = (5 + 9) / 2 = 7
-        await Assert.That(h.Avg.TwsMean10Min).IsEqualTo(7.0);
+        await Assert.That(h.Avg.Tws.Mean(TimeSpan.FromMinutes(10))).IsEqualTo(7.0);
         // 1-min mean = only the 9 sample (t=8min, the 5 sample is past the window)
         await Assert.That(h.Avg.TwsMean1Min).IsEqualTo(9.0);
     }
@@ -391,9 +378,7 @@ public class NavigationAveragesTests
     {
         // Seed lays down past samples; live ingest then keeps adding
         // forward. The combined buffer's mean must include all samples.
-        // Query via the raw buffer with warmupRatio: 0 because the
-        // convenience AwsMean10Min would gate on 50% window coverage
-        // here (only ~2 min of data vs a 10-min window).
+        // warmupRatio: 0, for ~2 min of data in a 10-min window.
         var h = new SampleHarness();
         var now = h.Clock.GetUtcNow().UtcDateTime;
         var points = new[]
@@ -421,14 +406,13 @@ public class NavigationAveragesTests
     public async Task MotionChannels_DeltaBurst_KeepsOneSamplePerSecond()
     {
         // 30 self deltas inside one second (a typical burst): SOG, the
-        // three COG buffers, TWA and VMG each keep only the first.
+        // three COG buffers and TWA each keep only the first.
         var h = new SampleHarness();
         for (int i = 0; i < 30; i++)
         {
             h.Nav.Apply("navigation.speedOverGround", 3.0 + i * 0.01);
             h.Nav.Apply("navigation.courseOverGroundTrue", 1.0);
             h.Nav.Apply("environment.wind.angleTrueWater", 0.5);
-            h.Nav.Apply("navigation.course.calcValues.velocityMadeGood", 2.0);
             h.Sample();
             h.Clock.Advance(TimeSpan.FromMilliseconds(33));
         }
@@ -436,7 +420,6 @@ public class NavigationAveragesTests
         await Assert.That(h.Avg.Sog.Count).IsEqualTo(1);
         await Assert.That(h.Avg.CogTrue.Count).IsEqualTo(1);
         await Assert.That(h.Avg.Twa.Count).IsEqualTo(1);
-        await Assert.That(h.Avg.Vmg.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -480,15 +463,15 @@ public class NavigationAveragesTests
     [Test]
     public async Task MotionGates_ArePerChannel()
     {
-        // A VMG-only delta must not close the SOG gate.
+        // A TWA-only delta must not close the SOG gate.
         var h = new SampleHarness();
-        h.Nav.Apply("navigation.course.calcValues.velocityMadeGood", 2.0);
+        h.Nav.Apply("environment.wind.angleTrueWater", 0.5);
         h.Sample();
         h.Clock.Advance(TimeSpan.FromMilliseconds(200));
         h.Nav.Apply("navigation.speedOverGround", 3.0);
         h.Sample();
 
-        await Assert.That(h.Avg.Vmg.Count).IsEqualTo(1);
+        await Assert.That(h.Avg.Twa.Count).IsEqualTo(1);
         await Assert.That(h.Avg.Sog.Count).IsEqualTo(1);
     }
 }
