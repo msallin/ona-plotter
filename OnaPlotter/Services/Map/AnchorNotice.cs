@@ -13,12 +13,30 @@ public abstract record AnchorNotice
 
     public sealed record Raised : AnchorNotice;
 
-    /// <summary>The server did not do it, or did not answer.</summary>
+    /// <summary>No answer to the raise: the anchor may be gone. Followed by
+    /// <see cref="Raised"/> when it is, or by the watchdog's warning.</summary>
+    /// <param name="IsSetStopped">The raise stopped a move or radius that was
+    /// out.</param>
+    public sealed record RaiseUnanswered(bool IsSetStopped) : AnchorNotice;
+
+    /// <summary>The server did not do it, or, for a move or a radius, did not
+    /// answer.</summary>
     /// <param name="Command">What was asked.</param>
     /// <param name="Result">The answer.</param>
     /// <param name="IsAnchorMoved">The move sent with a radius went through
     /// before the radius failed.</param>
-    public sealed record Failed(AnchorCommand Command, ApiResult Result, bool IsAnchorMoved = false) : AnchorNotice;
+    /// <param name="IsSetStopped">The raise stopped a move or radius that was
+    /// out.</param>
+    /// <param name="IsAnchorGone">There is no anchor any more, though the raise
+    /// was refused.</param>
+    /// <param name="IsAnchorReplaced">The anchor that was to be raised is gone,
+    /// and another one is down.</param>
+    public sealed record Failed(AnchorCommand Command, ApiResult Result, bool IsAnchorMoved = false,
+        bool IsSetStopped = false, bool IsAnchorGone = false, bool IsAnchorReplaced = false) : AnchorNotice;
+
+    /// <summary>No move or radius was sent: a raise is, and the anchor is still
+    /// to go.</summary>
+    public sealed record RaiseInProgress : AnchorNotice;
 
     /// <summary>The server has the drop; its position is on its way.</summary>
     public sealed record DropPending : AnchorNotice;
@@ -54,11 +72,9 @@ public abstract record AnchorNotice
     /// <param name="IsAnchorMoved">Our own move had gone through.</param>
     public sealed record Superseded(AnchorSuperseded Why, bool IsAnchorMoved = false) : AnchorNotice;
 
-    /// <summary>The panel closed: there is no anchor any more.</summary>
+    /// <summary>There is no anchor any more: the radius panel closed, and a move
+    /// or radius that was out is stopped.</summary>
     public sealed record AnchorGone : AnchorNotice;
-
-    /// <summary>The panel closed: the armed anchor lost its radius.</summary>
-    public sealed record RadiusCleared : AnchorNotice;
 
     /// <summary>Another plotter changed the radius; the panel stays.</summary>
     public sealed record RadiusChanged(double Meters) : AnchorNotice;

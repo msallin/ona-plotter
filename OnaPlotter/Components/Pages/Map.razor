@@ -1248,6 +1248,7 @@
         // A new link replays every vessel at once: they are pushed after
         // the initial delay, not up to a whole interval later.
         if (SignalkClient.IsConnected) aisTimer?.Restart();
+        _anchorSync?.RestartRaiseWait();
         try { await InvokeAsync(StateHasChanged); }
         catch (ObjectDisposedException) { }
     }
@@ -2239,7 +2240,12 @@
             () => (long)Time.GetElapsedTime(0).TotalMilliseconds,
             ms => Task.Delay(TimeSpan.FromMilliseconds(ms), Time));
 
-    private void HandleDataChangedThrottled() => _dataThrottle.Request();
+    private void HandleDataChangedThrottled()
+    {
+        // Not throttled: a raise and a new drop can both come between two ticks.
+        _ = _anchor.FollowMessageAsync();
+        _dataThrottle.Request();
+    }
 
     // Data-tick failures: logged and toasted once per streak.
     private OnaPlotter.Services.Map.TickFailureReporter? _dataTickFailuresInstance;
@@ -2252,8 +2258,6 @@
 
         try
         {
-            await _anchor.CloseIfRaisedElsewhereAsync();
-
             // Keep the sticky last-heading field current for the HUD compass needle.
             if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
 

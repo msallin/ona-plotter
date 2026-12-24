@@ -3,9 +3,9 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
-/// <summary>What happened elsewhere to an anchor that a first-arm panel was
-/// about to arm.</summary>
-public enum AnchorSuperseded { SetElsewhere, RaisedElsewhere, MovedElsewhere }
+/// <summary>What happened elsewhere to an anchor whose radius was about to be
+/// set.</summary>
+public enum AnchorSuperseded { SetElsewhere, RaisedElsewhere, MovedElsewhere, ClearedElsewhere }
 
 /// <summary>
 /// Decides whether a first-arm Set-radius panel (opened for an anchor
@@ -21,18 +21,17 @@ public static class AnchorFirstArmGuard
 
     /// <summary>Why the panel no longer arms the anchor it opened for, or
     /// null when it still does. <paramref name="pin"/> is the pin at open
-    /// (null skips the pin check); <paramref name="checkPin"/> is off
-    /// after our own move, whose new position may not have echoed back;
-    /// <paramref name="unansweredMove"/> is where a move of ours without an
-    /// answer was sent, a second pin that is ours.</summary>
-    public static AnchorSuperseded? Superseded(NavigationData data, (double Lat, double Lon)? pin, bool checkPin,
-        (double Lat, double Lon)? unansweredMove = null)
+    /// (null skips the pin check); <paramref name="ownMoves"/> is where
+    /// moves of ours were sent, which are ours too, whether or not they have
+    /// arrived.</summary>
+    public static AnchorSuperseded? Superseded(NavigationData data, (double Lat, double Lon)? pin,
+        IReadOnlyList<(double Lat, double Lon)> ownMoves)
     {
         if (!data.AnchorActive) return AnchorSuperseded.RaisedElsewhere;
         if (data.AnchorMaxRadius is not null) return AnchorSuperseded.SetElsewhere;
-        if (checkPin && pin is { } p
+        if (pin is { } p
             && data.AnchorLatitude is double lat && data.AnchorLongitude is double lon
-            && !IsAt(p) && !(unansweredMove is { } sent && IsAt(sent)))
+            && !IsAt(p) && !ownMoves.Any(IsAt))
             return AnchorSuperseded.MovedElsewhere;
         return null;
 
