@@ -32,26 +32,17 @@ public class PolarServiceTests
     }
 
     [Test]
-    public async Task GetTargetSpeed_ExactMatch()
+    [Arguments(60d, 10, 6.0)] // a table entry
+    [Arguments(52.5, 10, 5.75)] // halfway between 5.5 at 45 and 6.0 at 60
+    [Arguments(45d, 8, 5.0)] // first angle and wind speed
+    [Arguments(135d, 8, 5.8)] // last angle
+    public async Task GetTargetSpeed_InsideTheTable(double twa, int tws, double expected)
     {
         var svc = NewService();
         await svc.ImportAsync(SampleCsv);
 
-        // TWA=60, TWS=10 -> row 2 col 3 = 6.0
-        var v = svc.GetTargetSpeed(60, 10);
-        await Assert.That(v).IsEqualTo(6.0);
-    }
-
-    [Test]
-    public async Task GetTargetSpeed_Interpolates()
-    {
-        var svc = NewService();
-        await svc.ImportAsync(SampleCsv);
-
-        // TWA=52.5 (halfway 45-60), TWS=10 (exact)
-        // 45,10 = 5.5; 60,10 = 6.0; midpoint = 5.75
-        var v = svc.GetTargetSpeed(52.5, 10);
-        await Assert.That(v).IsEqualTo(5.75);
+        var v = svc.GetTargetSpeed(twa, tws);
+        await Assert.That(v).IsEqualTo(expected);
     }
 
     [Test]
@@ -122,17 +113,12 @@ public class PolarServiceTests
     }
 
     [Test]
-    public async Task Parse_ThrowsOnEmptyCsv()
+    [Arguments("")]
+    [Arguments("TWA,oops\n45,4.0")]
+    public async Task Parse_ThrowsOnAnUnreadableCsv(string csv)
     {
         var svc = NewService();
-        await Assert.That(() => svc.ImportAsync("")).ThrowsExactly<FormatException>();
-    }
-
-    [Test]
-    public async Task Parse_ThrowsOnMalformedHeader()
-    {
-        var svc = NewService();
-        await Assert.That(() => svc.ImportAsync("TWA,oops\n45,4.0")).ThrowsExactly<FormatException>();
+        await Assert.That(() => svc.ImportAsync(csv)).ThrowsExactly<FormatException>();
     }
 
     [Test]
@@ -266,26 +252,5 @@ public class PolarServiceTests
 
         var atHighest = svc.GetTargetSpeed(45, 12); // axis[^1]
         await Assert.That(atHighest).IsEqualTo(5.8); // header column 12 row 45
-    }
-
-    [Test]
-    public async Task GetTargetSpeed_ExactlyOnLowestTwaAxis_NoInterpolationDrift()
-    {
-        // Same boundary check on the TWA axis.
-        var svc = NewService();
-        await svc.ImportAsync(SampleCsv);
-
-        var v = svc.GetTargetSpeed(45, 8); // TWA axis[0], TWS 8
-        await Assert.That(v).IsEqualTo(5.0);
-    }
-
-    [Test]
-    public async Task GetTargetSpeed_ExactlyOnHighestTwaAxis_NoInterpolationDrift()
-    {
-        var svc = NewService();
-        await svc.ImportAsync(SampleCsv);
-
-        var v = svc.GetTargetSpeed(135, 8); // TWA axis[^1], TWS 8
-        await Assert.That(v).IsEqualTo(5.8);
     }
 }

@@ -11,25 +11,14 @@ namespace OnaPlotter.Tests;
 public class RoutePointLabelsTests
 {
     [Test]
-    public async Task GenericNameWithDescription_ShowsTheDescription()
+    // an imported PredictWind point: "WP3" says nothing
+    [Arguments("WP3", "2026-12-15 16:00 · TWS 13.9 kn", "2026-12-15 16:00 · TWS 13.9 kn")]
+    [Arguments("Buoy A", null, "Buoy A")]
+    [Arguments(" Buoy A ", " Leave to port ", "Buoy A · Leave to port")]
+    public async Task TheLabel_JoinsWhatSaysSomething(string name, string? description, string expected)
     {
-        // Imported PredictWind point read back from the server.
-        var labels = RoutePointLabels.Build([new RoutePointMeta("WP3", "2026-12-15 16:00 · TWS 13.9 kn")], 1);
-        await Assert.That(labels[0]).IsEqualTo("2026-12-15 16:00 · TWS 13.9 kn");
-    }
-
-    [Test]
-    public async Task CustomNameOnly_ShowsTheName()
-    {
-        var labels = RoutePointLabels.Build([new RoutePointMeta("Buoy A", null)], 1);
-        await Assert.That(labels[0]).IsEqualTo("Buoy A");
-    }
-
-    [Test]
-    public async Task CustomNameAndDescription_Joined()
-    {
-        var labels = RoutePointLabels.Build([new RoutePointMeta(" Buoy A ", " Leave to port ")], 1);
-        await Assert.That(labels[0]).IsEqualTo("Buoy A · Leave to port");
+        var labels = RoutePointLabels.Build([new RoutePointMeta(name, description)], 1);
+        await Assert.That(labels[0]).IsEqualTo(expected);
     }
 
     [Test]

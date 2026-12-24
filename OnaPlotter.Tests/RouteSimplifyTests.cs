@@ -98,18 +98,15 @@ public class RouteSimplifyTests
     }
 
     [Test]
-    public async Task Rdp_ZeroTolerance_KeepsNonCollinearPoints()
+    [Arguments(47.4, 8.5, 47.5, 8.7, 47.6, 8.5, 0.0)] // 22 km off the chord, zero tolerance
+    [Arguments(-17.00, 179.99, -17.00, -179.99, -17.02, -179.99, 10.0)] // a corner across the antimeridian
+    // Out ~760 m east and back to ~76 m on one parallel: the turnaround lies on
+    // the line through the chord, but far from the chord itself.
+    [Arguments(47.0, 8.000, 47.0, 8.010, 47.0, 8.001, 10.0)]
+    public async Task Rdp_APointOffTheChord_IsKept(
+        double lat1, double lon1, double lat2, double lon2, double lat3, double lon3, double toleranceM)
     {
-        // A point 22 km off the start-end line: any non-collinear
-        // sample must survive at zero tolerance.
-        List<double[]> input =
-        [
-            [47.4, 8.5],
-            [47.5, 8.7],
-            [47.6, 8.5],
-        ];
-
-        var result = RouteSimplify.Rdp(input, 0);
+        var result = RouteSimplify.Rdp([[lat1, lon1], [lat2, lon2], [lat3, lon3]], toleranceM);
 
         await Assert.That(result.Count).IsEqualTo(3);
     }
@@ -146,16 +143,11 @@ public class RouteSimplifyTests
     }
 
     [Test]
-    public async Task Rdp_NegativeTolerance_Throws()
+    [Arguments(-1d)]
+    [Arguments(double.NaN)]
+    public async Task Rdp_UnusableTolerance_Throws(double tolerance)
     {
-        await Assert.That(() => RouteSimplify.Rdp([[0, 0], [1, 1]], -1))
-            .Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    public async Task Rdp_NaNTolerance_Throws()
-    {
-        await Assert.That(() => RouteSimplify.Rdp([[0, 0], [1, 1]], double.NaN))
+        await Assert.That(() => RouteSimplify.Rdp([[0, 0], [1, 1]], tolerance))
             .Throws<ArgumentOutOfRangeException>();
     }
 
@@ -197,21 +189,6 @@ public class RouteSimplifyTests
     }
 
     [Test]
-    public async Task Rdp_CornerAcrossAntimeridian_IsKept()
-    {
-        List<double[]> input =
-        [
-            [-17.00, 179.99],
-            [-17.00, -179.99],
-            [-17.02, -179.99],
-        ];
-
-        var result = RouteSimplify.Rdp(input, 10);
-
-        await Assert.That(result.Count).IsEqualTo(3);
-    }
-
-    [Test]
     public async Task Rdp_LargeTrack_CompletesWithoutRecursionLimits()
     {
         // A zigzag with a 1 km tooth tip every 10 points: every split is at
@@ -230,25 +207,6 @@ public class RouteSimplifyTests
 
         // Endpoints plus one tip per 10-point half-tooth.
         await Assert.That(result.Count).IsEqualTo(n / 10 + 1);
-    }
-
-    [Test]
-    public async Task Rdp_TurnaroundBeyondChordEnd_IsKept()
-    {
-        // Out-and-back along one parallel: out ~760 m east, back to
-        // ~76 m. The turnaround lies on the infinite line through the
-        // start-end chord, so a line (not segment) distance would read
-        // 0 and drop it.
-        List<double[]> input =
-        [
-            [47.0, 8.000],
-            [47.0, 8.010],
-            [47.0, 8.001],
-        ];
-
-        var result = RouteSimplify.Rdp(input, 10);
-
-        await Assert.That(result.Count).IsEqualTo(3);
     }
 
     [Test]

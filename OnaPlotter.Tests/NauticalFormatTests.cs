@@ -32,17 +32,12 @@ public class NauticalFormatTests
     }
 
     [Test]
-    public async Task FormatLon_Positive_HasEastHemisphere()
+    [Arguments(8.54, "E")]
+    [Arguments(-122.4194, "W")]
+    public async Task FormatLon_HasItsHemisphere(double lon, string hemisphere)
     {
-        string result = NauticalFormat.FormatLon(8.54);
-        await Assert.That(result).EndsWith("E");
-    }
-
-    [Test]
-    public async Task FormatLon_Negative_HasWestHemisphere()
-    {
-        string result = NauticalFormat.FormatLon(-122.4194);
-        await Assert.That(result).EndsWith("W");
+        string result = NauticalFormat.FormatLon(lon);
+        await Assert.That(result).EndsWith(hemisphere);
     }
 
     [Test]

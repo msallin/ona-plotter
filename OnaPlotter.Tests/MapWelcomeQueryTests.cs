@@ -29,23 +29,14 @@ public class MapWelcomeQueryTests
     [Arguments("https://boat.local/map?welcome=true")]
     [Arguments("https://boat.local/map?welcome=yes")]
     [Arguments("https://boat.local/map?welcome=")]
-    public async Task ShouldForceShow_OtherWelcomeValues_ReturnFalse(string uri)
-    {
-        // Only "1" triggers; the contract is strict so a future
-        // "welcome=v2" or "welcome=true" doesn't surprise the helm.
-        await Assert.That(Map.ShouldForceShowFromUri(uri)).IsFalse();
-    }
-
-    [Test]
+    // A Contains("welcome=1") would match all of these and open the card on a
+    // URL the helm never asked for.
     [Arguments("https://boat.local/map?other=welcome=1")]
     [Arguments("https://boat.local/map?id=welcome=1abc")]
     [Arguments("https://boat.local/map?notwelcome=1")]
     [Arguments("https://boat.local/map?welcomes=1")]
-    public async Task ShouldForceShow_SubstringCollisions_DoNotTrigger(string uri)
+    public async Task ShouldForceShow_OnlyForWelcomeEqualsOne(string uri)
     {
-        // A Contains("welcome=1") check would match all of these,
-        // surfacing the welcome card on a URL the helm never asked
-        // for. Strict parsed-key match.
         await Assert.That(Map.ShouldForceShowFromUri(uri)).IsFalse();
     }
 

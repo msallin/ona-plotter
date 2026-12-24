@@ -28,47 +28,24 @@ public class RadarOverlayAutoToggleTests
     }
 
     [Test]
-    public async Task Transmit_With_User_Disabled_Stays_Off()
+    [Arguments("transmit", false, true)] // a deliberate untick sticks while the radar transmits
+    [Arguments("transmit", true, false)] // already on
+    [Arguments("standby", false, false)] // already off
+    public async Task NothingToDo(string status, bool on, bool disabled)
     {
-        // The sticky off is the whole point of the override. After
-        // a deliberate untick we don't re-enable on the next poll
-        // even though the radar is still transmitting.
-        var action = RadarOverlayAutoToggle.Decide("transmit", overlayOn: false, userDisabled: true);
+        var action = RadarOverlayAutoToggle.Decide(status, overlayOn: on, userDisabled: disabled);
         await Assert.That(action).IsEqualTo(RadarOverlayAction.NoOp);
     }
 
+    /// <summary>The overlay comes back on the next transmit without a new tick, and no
+    /// reconnect loop runs on a stream without data.</summary>
     [Test]
-    public async Task Transmit_With_Overlay_Already_On_Is_NoOp()
+    [Arguments(false)]
+    [Arguments(true)] // the sticky off only blocks the automatic on
+    public async Task Standby_With_Overlay_On_Disables(bool userDisabled)
     {
-        var action = RadarOverlayAutoToggle.Decide("transmit", overlayOn: true, userDisabled: false);
-        await Assert.That(action).IsEqualTo(RadarOverlayAction.NoOp);
-    }
-
-    [Test]
-    public async Task Standby_With_Overlay_On_Disables()
-    {
-        // Tearing down on standby means the user gets the overlay back
-        // on the next transmit cycle without re-ticking, and we don't
-        // burn a WebSocket reconnect loop on a no-data stream.
-        var action = RadarOverlayAutoToggle.Decide("standby", overlayOn: true, userDisabled: false);
+        var action = RadarOverlayAutoToggle.Decide("standby", overlayOn: true, userDisabled: userDisabled);
         await Assert.That(action).IsEqualTo(RadarOverlayAction.Disable);
-    }
-
-    [Test]
-    public async Task Standby_With_Overlay_On_Disables_Even_When_User_Disabled_Is_Set()
-    {
-        // Defensive: the sticky-off bit only blocks AUTO-ENABLE; if
-        // an overlay somehow ended up on while the radar isn't
-        // transmitting (race, manual JS call), tear it down anyway.
-        var action = RadarOverlayAutoToggle.Decide("standby", overlayOn: true, userDisabled: true);
-        await Assert.That(action).IsEqualTo(RadarOverlayAction.Disable);
-    }
-
-    [Test]
-    public async Task Standby_With_Overlay_Off_Is_NoOp()
-    {
-        var action = RadarOverlayAutoToggle.Decide("standby", overlayOn: false, userDisabled: false);
-        await Assert.That(action).IsEqualTo(RadarOverlayAction.NoOp);
     }
 
     [Test]
