@@ -43,6 +43,7 @@ async function freshLayer() {
     };
     const fakeMarker = (options) => {
         const marker = {
+            icon: options.icon,
             opacity: options.opacity ?? 1,
             setLatLng: () => { calls.markerSetLatLng++; },
             setOpacity: (value) => { marker.opacity = value; },
@@ -68,7 +69,7 @@ async function freshLayer() {
         polyline: (ll, o) => { calls.polyline++; return fakePolyline(o); },
         marker:   (ll, o) => { calls.marker++;   return fakeMarker(o);   },
         circle:   (ll, o) => { calls.circle++;   return fakeCircle(o);   },
-        divIcon:  () => ({}),
+        divIcon:  (o) => o,
     };
 
     // Cache-bust so each test gets a module instance with fresh
@@ -79,6 +80,15 @@ async function freshLayer() {
     const drawn = (part) => created[part].at(-1);
     return { mod, calls, drawn, fakeMap };
 }
+
+describe('destination marker', () => {
+    it('is centred on the waypoint', async () => {
+        const { mod, drawn } = await freshLayer();
+        mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
+        const { iconSize, iconAnchor } = drawn('marker').icon;
+        assert.deepEqual(iconAnchor, iconSize.map((side) => side / 2));
+    });
+});
 
 describe('setCourseLine diff guards', () => {
     it('first call creates all three layers', async () => {
