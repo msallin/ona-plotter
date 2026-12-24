@@ -22,7 +22,7 @@ namespace OnaPlotter.Engine.Radar;
 public sealed class RadarSpokeOrigins
 {
     /// <summary>Steps an offset is kept in, per range cell: an echo lands
-    /// within a 32nd of a cell of its place.</summary>
+    /// within a 16th of a cell of its place.</summary>
     public const int StepsPerCell = 16;
 
     /// <summary>The stored value of offset 0. The largest picture's radius,
@@ -34,9 +34,9 @@ public sealed class RadarSpokeOrigins
 
     // x and y of row r at 2r and 2r + 1, biased; whole texture rows.
     private readonly ushort[] _offsets;
-    // Rows that hold a spoke: only those widen the picture and are cleared
+    // Rows that hold an echo: only those widen the picture and are cleared
     // when out of reach.
-    private readonly bool[] _painted;
+    private readonly bool[] _hasEchoes;
     private readonly long _radiusSteps;
     // What rounding to steps left over, so small moves add up.
     private double _restX;
@@ -44,7 +44,7 @@ public sealed class RadarSpokeOrigins
 
     public RadarSpokeOrigins(int spokes, int cellsPerSpoke)
     {
-        _painted = new bool[spokes];
+        _hasEchoes = new bool[spokes];
         _radiusSteps = (long)cellsPerSpoke * StepsPerCell;
         TextureHeight = (spokes + TextureWidth - 1) / TextureWidth;
         _offsets = new ushort[TextureWidth * TextureHeight * 2];
@@ -56,7 +56,7 @@ public sealed class RadarSpokeOrigins
     /// <summary>Moves whenever <see cref="Texels"/> changed.</summary>
     public int Version { get; private set; }
 
-    /// <summary>No painted row's origin lies further from the antenna than
+    /// <summary>No origin of a row with echoes lies further from the antenna than
     /// this many cells: how far the picture reaches past its radius.</summary>
     public int MaxOffsetCells { get; private set; }
 
@@ -65,22 +65,24 @@ public sealed class RadarSpokeOrigins
     public ReadOnlySpan<byte> Texels => MemoryMarshal.AsBytes<ushort>(_offsets);
 
     /// <summary>Row <paramref name="row"/>'s origin from the antenna, in cells.</summary>
-    public (double X, double Y) Of(int row) =>
+    internal (double X, double Y) Of(int row) =>
         ((_offsets[2 * row] - Bias) / (double)StepsPerCell, (_offsets[2 * row + 1] - Bias) / (double)StepsPerCell);
 
     /// <summary>Row <paramref name="row"/> was painted with the antenna where it is.</summary>
-    public void Place(int row)
+    public void Place(int row, bool hasEchoes)
     {
-        _painted[row] = true;
+        _hasEchoes[row] = hasEchoes;
         Set(row, 0, 0);
     }
+
+    /// <summary>Row <paramref name="row"/> lost its last echo; its origin stays.</summary>
+    public void Emptied(int row) => _hasEchoes[row] = false;
 
     /// <summary>
     /// The antenna moved by so many cells east and south: the rows stay
     /// where they were. One whose origin comes to lie the picture's radius
-    /// or more behind starts on the antenna again; if it was painted it no
-    /// longer is, and <paramref name="outOfReach"/> is told, to clear its
-    /// echoes.
+    /// or more behind starts on the antenna again; if it held echoes,
+    /// <paramref name="outOfReach"/> is told, to clear them.
     /// </summary>
     public void Move(double cellsX, double cellsY, Action<int> outOfReach)
     {
@@ -91,30 +93,30 @@ public sealed class RadarSpokeOrigins
         _restX -= stepsX;
         _restY -= stepsY;
         double furthest = 0;
-        for (int row = 0; row < _painted.Length; row++)
+        for (int row = 0; row < _hasEchoes.Length; row++)
         {
             double x = _offsets[2 * row] - Bias - stepsX, y = _offsets[2 * row + 1] - Bias - stepsY;
             double squared = x * x + y * y;
             if (squared < (double)_radiusSteps * _radiusSteps)
             {
-                if (_painted[row]) furthest = Math.Max(furthest, squared);
+                if (_hasEchoes[row]) furthest = Math.Max(furthest, squared);
                 Set(row, (int)x, (int)y);
             }
             else
             {
                 Set(row, 0, 0);
-                if (_painted[row]) outOfReach(row);
-                _painted[row] = false;
+                if (_hasEchoes[row]) outOfReach(row);
+                _hasEchoes[row] = false;
             }
         }
         MaxOffsetCells = (int)Math.Ceiling(Math.Sqrt(furthest) / StepsPerCell);
     }
 
-    /// <summary>Every origin on the antenna, no row painted.</summary>
+    /// <summary>Every origin on the antenna, no row with echoes.</summary>
     public void Reset()
     {
-        for (int row = 0; row < _painted.Length; row++) Set(row, 0, 0);
-        Array.Clear(_painted);
+        for (int row = 0; row < _hasEchoes.Length; row++) Set(row, 0, 0);
+        Array.Clear(_hasEchoes);
         _restX = _restY = 0;
         MaxOffsetCells = 0;
     }

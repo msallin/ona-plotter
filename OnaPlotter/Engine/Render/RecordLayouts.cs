@@ -249,8 +249,10 @@ public static class TriangleVertex
 /// </code>
 /// The row and its origin name each other, so the shader finds them by
 /// repeating: it starts at the antenna, takes the row there, that row's
-/// origin, the row from that one, and so on until the origin stays (four
-/// rounds at most; a boat at rest, or a spoke just painted, takes one).
+/// origin, the row from that one, and so on until the origin stays (six
+/// rounds at most; a boat at rest, or a spoke just painted, takes one). A
+/// place whose origin still jumps by more than a cell then was seen by no
+/// spoke: discarded.
 /// <see cref="Engine.Radar.RadarSpokeOrigins"/> has the texels. The square reaches as far
 /// past <see cref="Cells"/> as the furthest origin lies from the antenna.
 /// Spoke <c>i</c> covers <c>i - 0.5 .. i + 0.5</c> spokes from north, as the

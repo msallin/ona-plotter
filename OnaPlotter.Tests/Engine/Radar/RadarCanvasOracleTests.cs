@@ -222,15 +222,16 @@ internal sealed class RadarPolarSampler
     {
         int row = 0;
         (double X, double Y) origin = (0, 0);
-        for (int i = 0; i < 4; i++)
+        double moved = 0;
+        for (int i = 0; i < 6; i++)
         {
-            int next = RowAt(px - origin.X, py - origin.Y);
-            var from = OriginOf(origins, next);
-            bool stays = from == origin;
-            if (stays || i < 3) row = next;
-            if (stays) break;
-            if (i < 3) origin = from;
+            row = RowAt(px - origin.X, py - origin.Y);
+            var from = OriginOf(origins, row);
+            moved = Math.Sqrt(Math.Pow(from.X - origin.X, 2) + Math.Pow(from.Y - origin.Y, 2));
+            origin = from;
+            if (moved == 0) break;
         }
+        if (moved > 1) return -1;
         double qx = px - origin.X, qy = py - origin.Y, dist = Math.Sqrt(qx * qx + qy * qy);
         return dist >= cells ? -1 : row * cells + Math.Min((int)dist, cells - 1);
 
@@ -241,7 +242,7 @@ internal sealed class RadarPolarSampler
             return (spoke - trimSpokes + 2 * spokes) % spokes;
         }
 
-        static (double, double) OriginOf(ReadOnlySpan<byte> texels, int row)
+        static (double X, double Y) OriginOf(ReadOnlySpan<byte> texels, int row)
         {
             var t = texels.Slice(4 * ((row >> 6) * 64 + (row & 63)), 4);
             return ((t[0] + t[1] * 256 - 32768) / 16.0, (t[2] + t[3] * 256 - 32768) / 16.0);

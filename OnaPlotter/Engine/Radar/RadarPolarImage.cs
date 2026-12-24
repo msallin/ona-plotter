@@ -57,14 +57,6 @@ namespace OnaPlotter.Engine.Radar;
 /// </summary>
 public sealed class RadarPolarImage
 {
-    /// <summary>Largest picture accepted, in cells: the overlay limits'
-    /// largest radar (8192 spokes, 4096-cell spokes, so 1024 cells), 42 MB
-    /// with the stamps. A larger request is a bug or a lying server; it is
-    /// refused (<see cref="TryCreate"/> answers false, the constructor
-    /// throws <see cref="ArgumentOutOfRangeException"/>) instead of
-    /// overflowing an int or the tab's heap.</summary>
-    public const long MaxCells = (long)RadarOverlayLimits.MaxSpokesPerRevolution * (RadarOverlayLimits.MaxSpokeLength >> 2);
-
     // Largest gap between two received spokes, as a fraction of a
     // revolution, that the sparse fill bridges.
     private const double MaxSparseFillFraction = 1.0 / 32;
@@ -104,7 +96,7 @@ public sealed class RadarPolarImage
         {
             throw new ArgumentOutOfRangeException(nameof(spokesPerRevolution),
                 $"{spokesPerRevolution} spokes of {maxSpokeLength} cells is no picture this image holds "
-                + $"(at least 1 spoke, a length of 0 or more, at most {MaxCells} cells).");
+                + $"(1 to {RadarOverlayLimits.MaxSpokesPerRevolution} spokes, a length of 0 to {RadarOverlayLimits.MaxSpokeLength}).");
         }
         Spokes = spokesPerRevolution;
         CellsPerSpoke = CellsFor(maxSpokeLength);
@@ -120,13 +112,15 @@ public sealed class RadarPolarImage
     }
 
     /// <summary>Whether a radar of this geometry fits a picture: at least
-    /// one spoke, a non-negative spoke length, at most <see cref="MaxCells"/>
-    /// cells. Capabilities come from the server; a renderer asks this (or
+    /// one spoke, a non-negative spoke length, neither past
+    /// <see cref="RadarOverlayLimits"/> (8192 spokes of 1024 cells, 42 MB
+    /// with the stamps; <see cref="RadarSpokeOrigins"/> holds no longer
+    /// offsets). Capabilities come from the server; a renderer asks this (or
     /// <see cref="TryCreate"/>) and shows "radar not supported" for a
     /// false instead of catching.</summary>
     public static bool IsSupported(int spokesPerRevolution, int maxSpokeLength)
-        => spokesPerRevolution >= 1 && maxSpokeLength >= 0
-           && (long)spokesPerRevolution * CellsFor(maxSpokeLength) <= MaxCells;
+        => spokesPerRevolution is >= 1 and <= RadarOverlayLimits.MaxSpokesPerRevolution
+           && maxSpokeLength is >= 0 and <= RadarOverlayLimits.MaxSpokeLength;
 
     /// <summary>The picture for a radar, or false when
     /// <see cref="IsSupported"/> refuses its geometry.</summary>
@@ -267,7 +261,7 @@ public sealed class RadarPolarImage
         {
             int row = (first + k) % n;
             WriteRow(row, seq);
-            Origins.Place(row);
+            Origins.Place(row, HasEchoes(row));
         }
         return true;
     }
@@ -330,7 +324,9 @@ public sealed class RadarPolarImage
                 rowCells[p] = 0;
                 changed = true;
             }
-            if (changed) MarkDirty(row);
+            if (!changed) continue;
+            MarkDirty(row);
+            if (!HasEchoes(row)) Origins.Emptied(row);
         }
         _oldBelow = 0;
     }
@@ -451,11 +447,13 @@ public sealed class RadarPolarImage
 
     private void ClearRow(int row)
     {
-        var cells = _cells.AsSpan(row * CellsPerSpoke, CellsPerSpoke);
-        if (!cells.ContainsAnyExcept((byte)0)) return;
-        cells.Clear();
+        if (!HasEchoes(row)) return;
+        _cells.AsSpan(row * CellsPerSpoke, CellsPerSpoke).Clear();
         MarkDirty(row);
     }
+
+    private bool HasEchoes(int row) =>
+        _cells.AsSpan(row * CellsPerSpoke, CellsPerSpoke).ContainsAnyExcept((byte)0);
 
     private void MarkDirty(int row) => _dirty[row >> 6] |= 1UL << (row & 63);
 

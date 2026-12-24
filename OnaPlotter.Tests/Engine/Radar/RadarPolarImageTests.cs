@@ -228,6 +228,48 @@ public class RadarPolarImageTests
     }
 
     [Test]
+    [Arguments(10)]
+    [Arguments(-10)]
+    [Arguments(30)]
+    [Arguments(-30)]
+    public async Task UnderWay_ATargetIsShownOnce_WhereverTheSweepIs(double cellsPerSweep)
+    {
+        // A target over the ground 40 cells north, the boat passing it east- or westward:
+        // for a while the new spokes and the old ones reach round the same place.
+        const int spokes = 512, cells = 64, radius = 2;
+        var image = Image(spokes: spokes, maxSpokeLength: cells * 4, sparse: false);
+        double boatX = -cellsPerSweep;
+        int shown = 0;
+        for (int s = 0; s < 3 * spokes; s++)
+        {
+            double turn = 2 * Math.PI * (s % spokes) / spokes;
+            var data = new byte[cells * 4];
+            for (int c = 0; c < data.Length; c++)
+            {
+                double r = (c + 0.5) / 4, x = boatX + r * Math.Sin(turn), y = -r * Math.Cos(turn);
+                if (Math.Sqrt(x * x + (y + 40) * (y + 40)) <= radius) data[c] = 4;
+            }
+            Paint(image, (uint)(s % spokes), data);
+            image.MoveAntenna(cellsPerSweep / spokes, 0);
+            boatX += cellsPerSweep / spokes;
+            if (s < spokes || s % 4 != 0) continue;
+            for (int py = -cells; py < cells; py++)
+            {
+                for (int px = -cells; px < cells; px++)
+                {
+                    double x = px + 0.5, y = py + 0.5;
+                    int cell = RadarPolarSampler.CellAt(image.Origins.Texels, spokes, cells, 0, x, y);
+                    if (cell < 0 || image.Cells[cell] == 0) continue;
+                    double off = Math.Sqrt((x + boatX) * (x + boatX) + (y + 40) * (y + 40));
+                    if (off > radius + 2) throw new InvalidOperationException($"spoke {s}: an echo {off:0.0} cells from the target");
+                    shown++;
+                }
+            }
+        }
+        await Assert.That(shown).IsGreaterThan(1000);
+    }
+
+    [Test]
     public async Task AnUnsupportedGeometry_IsATypedRefusal()
     {
         // The spoke checks are the frame processor's (RadarFrameProcessorTests);
@@ -250,6 +292,7 @@ public class RadarPolarImageTests
         await Assert.That(RadarPolarImage.IsSupported(tooMany, RadarOverlayLimits.MaxSpokeLength)).IsFalse();
         await Assert.That(RadarPolarImage.TryCreate(tooMany, RadarOverlayLimits.MaxSpokeLength, false, null, false, out var none)).IsFalse();
         await Assert.That(none).IsNull();
+        await Assert.That(RadarPolarImage.IsSupported(1, RadarOverlayLimits.MaxSpokeLength + 1)).IsFalse();
         await Assert.That(RadarPolarImage.IsSupported(RadarOverlayLimits.MaxSpokesPerRevolution, RadarOverlayLimits.MaxSpokeLength)).IsTrue();
     }
 
@@ -304,7 +347,6 @@ public class RadarPolarImageTests
         // The overlay limits' largest radar is accepted: 8192 x 1024 cells.
         var atLimit = new RadarPolarImage(RadarOverlayLimits.MaxSpokesPerRevolution, RadarOverlayLimits.MaxSpokeLength, false, null, false);
         await Assert.That(atLimit.Cells.Length).IsEqualTo(8192 * 1024);
-        await Assert.That((long)atLimit.Cells.Length).IsEqualTo(RadarPolarImage.MaxCells);
         // Real radars: Furuno 8192 sparse spokes, Navico 2048 x 1024.
         await Assert.That(new RadarPolarImage(8192, 883, true, null, false).CellsPerSpoke).IsEqualTo(220);
         await Assert.That(new RadarPolarImage(2048, 1024, false, null, false).Cells.Length).IsEqualTo(2048 * 256);
