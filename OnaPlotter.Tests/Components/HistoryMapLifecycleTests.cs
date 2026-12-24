@@ -84,9 +84,6 @@ public class HistoryMapLifecycleTests
     {
         public double StartLatitude { get; set; } = 47;
 
-        public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
-            => Task.FromResult<double[][]?>(null);
-
         public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)
@@ -97,9 +94,6 @@ public class HistoryMapLifecycleTests
     /// <summary>A server without track history.</summary>
     private sealed class NoTrackApi : ITrackApi
     {
-        public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
-            => Task.FromResult<double[][]?>(null);
-
         public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)

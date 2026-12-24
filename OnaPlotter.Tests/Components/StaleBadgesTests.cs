@@ -157,9 +157,6 @@ public class StaleBadgesTests
 
     private sealed class NullTrackApi : ITrackApi
     {
-        public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
-            => Task.FromResult<double[][]?>(null);
-
         public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s", TrackBbox? bbox = null, TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
             CancellationToken ct = default)

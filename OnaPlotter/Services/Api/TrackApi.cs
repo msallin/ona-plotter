@@ -8,11 +8,9 @@ namespace OnaPlotter.Services.Api;
 /// <summary>HTTP client for the SignalK v2 History API
 /// (<c>/signalk/v2/api/history/values</c>). Implemented by
 /// signalk-parquet / signalk-to-influxdb2 (either is required for
-/// the History + Stats pages to show anything). Two fetch shapes:
-/// position-only (Map's server-track overlay) and rich multi-path
-/// with timestamps (History page segmenter + trip detail). The
-/// <see cref="TrackFetchPathSet"/> enum picks between the two so
-/// the Map's reload doesn't pull columns it discards.</summary>
+/// the History + Stats pages to show anything). The
+/// <see cref="TrackFetchPathSet"/> says which columns come, so that
+/// the Map's reload doesn't pull ones it discards.</summary>
 public sealed class TrackApi : ITrackApi
 {
     private readonly HttpClient _http;
@@ -77,63 +75,6 @@ public sealed class TrackApi : ITrackApi
         _baseUrl = baseUrl;
         _time = time;
         _logger = logger;
-    }
-
-    /// <summary>
-    /// Fetches recorded position history from the SignalK History API v2
-    /// (<c>/signalk/v2/api/history/values</c>). The
-    /// resolution-tunable surface is implemented by signalk-parquet and
-    /// signalk-to-influxdb2; OnaPlotter requires one of these to be
-    /// installed because the resolution the History page asks for cannot
-    /// be honoured by the fixed-cadence track resource APIs.
-    ///
-    /// Returns null when the history surface returns no data (empty
-    /// window, provider missing, plugin not installed) so the History
-    /// page can show its "No track data for this timespan" hint.
-    /// </summary>
-    public async Task<double[][]?> GetServerTrackAsync(
-        string timespan = "1d", string resolution = "1m",
-        CancellationToken ct = default)
-    {
-        // The History API wants ISO 8601 durations (PT1H, P1D) and a
-        // resolution expression that accepts the shorthand we already
-        // use elsewhere (30s, 1m). Translate the History-page dropdown
-        // shorthand before building the query.
-        string isoDuration = ToIsoDuration(timespan);
-        string resExpr = string.IsNullOrWhiteSpace(resolution) ? "30s" : resolution;
-
-        var url = _baseUrl.Combine(SignalKUrls.HistoryValuesPath)
-            + $"?paths={Uri.EscapeDataString(OnaPlotter.Utilities.SkPaths.Navigation.Position)}"
-            + $"&duration={Uri.EscapeDataString(isoDuration)}"
-            + $"&resolution={Uri.EscapeDataString(resExpr)}";
-
-        var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, ParsePositionResponse, ct);
-        return result.Success ? result.Value : null;
-    }
-
-    /// <summary>Parses the position-only response. Each <c>data</c> entry is
-    /// <c>[timestamp, value]</c>; the value shape differs by provider (see
-    /// <see cref="TryParsePosition"/>). Returns <c>[lat, lon]</c> pairs, null
-    /// when nothing usable came back.</summary>
-    internal static double[][]? ParsePositionResponse(JsonElement root)
-    {
-        if (root.ValueKind != JsonValueKind.Object) return null;
-        if (!root.TryGetProperty("data", out var data)
-            || data.ValueKind != JsonValueKind.Array
-            || data.GetArrayLength() == 0) return null;
-
-        var points = new List<double[]>(data.GetArrayLength());
-        foreach (var entry in data.EnumerateArray())
-        {
-            if (entry.ValueKind != JsonValueKind.Array
-                || entry.GetArrayLength() < 2) continue;
-            var value = entry[1];
-            if (value.ValueKind == JsonValueKind.Null) continue;
-
-            if (TryParsePosition(value, out double lat, out double lon))
-                points.Add([lat, lon]);
-        }
-        return points.Count == 0 ? null : [.. points];
     }
 
     /// <inheritdoc/>

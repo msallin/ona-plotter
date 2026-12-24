@@ -68,13 +68,6 @@ public class ServerTrackControllerTests
                 WindAngleTrue: null, WindSpeedTrue: null),
         ];
 
-        // The light position-only fetch isn't exercised by
-        // ServerTrackController (it uses the multi-path fetch so the
-        // map polyline can be SOG-coloured like the local trail).
-        // Unused but required by the interface.
-        public Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default)
-            => Task.FromResult<double[][]?>(null);
-
         public Task<TrackPoint[]?> GetServerTrackPointsAsync(
             DateTimeOffset? from, DateTimeOffset? to, string? timespan,
             string resolution = "30s", OnaPlotter.Models.TrackBbox? bbox = null,
