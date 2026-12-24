@@ -17,7 +17,8 @@ namespace OnaPlotter.Engine.Tiles;
 /// zoom 17.5 draws z18 tiles at 0.71x), clamped to the chart's native
 /// maximum. Between native and <see cref="ChartTileSource.MaxZoom"/> the
 /// native tiles are stretched (overzoom); a rounded zoom outside
-/// <c>MinZoom..MaxZoom</c> hides the chart.</para>
+/// <c>MinZoom..MaxZoom</c> hides the chart. A source of tiles made for
+/// 512 CSS px takes the zoom below (<see cref="ChartTileSource.ZoomOffset"/>).</para>
 ///
 /// <para><b>Opacity.</b> The draw list mixes zooms and overlaps (an
 /// ancestor under its loaded children), so a stacked chart's opacity
@@ -51,16 +52,17 @@ public static class TilePyramid
 
     /// <summary>
     /// Tile zoom for a camera zoom, or null when the chart is hidden there.
-    /// The rounded zoom must lie in
+    /// The rounded zoom, with the source's offset, must lie in
     /// <c>MinZoom..MaxZoom</c>, and is then clamped to the native maximum.
     /// Example (native 18, upscale 2): zoom 19.7 rounds to 20 and draws z18
-    /// tiles at 3.2x; zoom 20.5 rounds to 21 and hides.
+    /// tiles at 3.2x; zoom 20.5 rounds to 21 and hides. With offset -1, zoom 9.4
+    /// draws z8 tiles.
     /// </summary>
     public static int? TileZoomFor(double cameraZoom, ChartTileSource source)
     {
         ArgumentNullException.ThrowIfNull(source);
         if (!double.IsFinite(cameraZoom)) return null;
-        double rounded = Math.Floor(cameraZoom + 0.5);
+        double rounded = Math.Floor(cameraZoom + 0.5) + source.ZoomOffset;
         if (rounded < source.MinZoom || rounded > source.MaxZoom) return null;
         int z = (int)Math.Min(rounded, source.MaxNativeZoom);
         return Math.Clamp(z, 0, MaxTileZoom);
