@@ -304,7 +304,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     }
 
     /// <summary>Hides the destination marker while the active route draws its
-    /// own at the waypoint (<c>setCoursePulseSuppressed</c>); after lifting
+    /// own at the waypoint (<c>setCourseMarkerSuppressed</c>); after lifting
     /// it the next page frame with a course draws it.</summary>
     public void SetCourseMarkerSuppressed(bool suppressed)
     {

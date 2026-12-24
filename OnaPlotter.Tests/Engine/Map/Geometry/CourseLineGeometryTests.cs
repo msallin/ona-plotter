@@ -5,9 +5,10 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
 /// <summary>
-/// <see cref="CourseLineGeometry"/>. The diff cases port <c>courseLineLayer.test.js</c> one for one: a Leaflet
-/// create or setter call there is a change flag here. Its "dispose then
-/// init" case is a new instance, which is the first case.
+/// <see cref="CourseLineGeometry"/>. The diff cases port
+/// <c>courseLineLayer.test.js</c> one for one: a Leaflet create or setter
+/// call there is a change flag here. Its "dispose then init" case is a new
+/// instance, which is the first case.
 /// </summary>
 public class CourseLineGeometryTests
 {

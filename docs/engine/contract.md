@@ -113,10 +113,10 @@ for another reason runs as usual, and the pulse steps in it too.
 After the frame, even after one that threw, the host sets the one wake
 timer from `MapFrame.NextWakeMs`, the tile-stall deadline and, when no
 frame follows, the label pass the placer's interval holds back
-(`LabelPlacer.NextWorkMs`, §6.2) and a pulse's next step. It asks for the next frame while the
-gestures are busy, the sprite atlas needs a build, or the placer has work
-for the next frame (`NextWorkMs(t)` is `t`),
-and once after a tick in which a staged source took over or stalled
+(`LabelPlacer.NextWorkMs`, §6.2) and a pulse's next step. It asks for the
+next frame while the gestures are busy, the sprite atlas needs a build, or
+the placer has work for the next frame (`NextWorkMs(t)` is `t`), and once
+after a tick in which a staged source took over or stalled
 (`MapFrame.SwapOutcomes` changed), so the layer that staged it sees the
 outcome in its next `Layers` stage.
 
@@ -1802,9 +1802,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   on screen, or the camera centre is over half a world away),
   and rewrites only what changed. An active MOB's ping
   (`MobPulse`, frame time) is one quad rewritten per frame, with its
-  next step asked for (`RequestPulseFrame`, §2.1), only while it reaches the viewport; otherwise,
-  and on a device set to reduced motion (read when a MOB is added), the
-  loop rests. The elapsed time on its label is the age of data: a
+  next step asked for (`RequestPulseFrame`, §2.1), only while it reaches
+  the viewport; otherwise, and on a device set to reduced motion (read when
+  a MOB is added), the loop rests. The elapsed time on its label is the age of data: a
   `TimeProvider` timer due at the next shown step updates it and asks
   for a frame, so no frame stage reads a clock. Pins are the layer's
   state: a context restore, and a pin added while the context is lost,

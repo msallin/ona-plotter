@@ -36,7 +36,7 @@ public enum CourseLineChanges
 /// are built only when the destination or the radius changes.</para>
 ///
 /// <para><b>Marker suppression.</b> While the active-route layer draws its
-/// own marker at the same waypoint (<c>setCoursePulseSuppressed</c>) the
+/// own marker at the same waypoint (<c>setCourseMarkerSuppressed</c>) the
 /// course's is not drawn; it comes back on the first update after the
 /// suppression is lifted.</para>
 ///

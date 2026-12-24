@@ -274,11 +274,42 @@ public class GlEngineHostTests
         await Assert.That(steps.Count).IsEqualTo(7);
         await Assert.That(steps[^1] - steps[^2]).IsEqualTo(16);
 
+        // The finger off, it is back at its own pace.
+        rig.Bridge.Pointer(PointerEventType.Cancel, 1, 200, 100);
+        RunRequestedFrames(rig);
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
+
         // Gone, it leaves nothing that wakes the chart.
         shown = false;
-        rig.Bridge.Pointer(PointerEventType.Cancel, 1, 200, 100);
-        rig.Bridge.Settle();
+        rig.Bridge.WakeFrame();
+        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         await Assert.That(rig.Bridge.WakeDueAt).IsNull();
+    }
+
+    [Test]
+    public async Task A_Pulse_Goes_On_After_The_Page_Was_Hidden_Or_The_Context_Lost()
+    {
+        var rig = new Rig(withLayer: false);
+        rig.Host.AddStage(FramePhase.Layers, new ActionStage(rig.Host.RequestPulseFrame));
+        RunRequestedFrames(rig);
+
+        rig.Host.SetPageHidden(true);
+        rig.Bridge.Clock += 60_000;
+        rig.Host.SetPageHidden(false);
+        RunRequestedFrames(rig);
+        rig.Bridge.WakeFrame();
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
+
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+        rig.Host.OnContextRestored(rig.Bridge.Clock);
+        RunRequestedFrames(rig);
+        await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
+    }
+
+    // Settle runs a pulse's wakes too, so a pulse that goes on never lets it end.
+    private static void RunRequestedFrames(Rig rig)
+    {
+        for (int i = 0; i < 50 && rig.Bridge.FrameRequested; i++) rig.Bridge.Frame();
     }
 
     [Test]

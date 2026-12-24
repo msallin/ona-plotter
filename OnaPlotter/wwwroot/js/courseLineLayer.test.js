@@ -4,7 +4,7 @@
 // Pins the contract that setCourseLine only calls the underlying
 // Leaflet primitives when the inputs they depend on actually change:
 //   * bearing line tracks both endpoints (boat + WP)
-//   * pulse marker tracks the WP only
+//   * marker tracks the WP only
 //   * arrival ring tracks WP + radius
 // Without these guards, every SK self-delta (~1-10 Hz on a busy
 // feed) repaints Leaflet's marker + circle even when the helm is
@@ -15,21 +15,21 @@ import assert from 'node:assert/strict';
 
 // Build a fresh Leaflet stub + module instance per test. Importing
 // courseLineLayer.js requires globalThis.L to be defined because the
-// module evaluates `L.divIcon(...)` at top level for the pulse icon;
+// module evaluates `L.divIcon(...)` at top level for the marker icon;
 // each test sets up its own stub via a cache-busted dynamic import
 // so the per-test instance starts clean.
 async function freshLayer() {
     const calls = {
         polyline: 0, marker: 0, circle: 0,
         bearingSetLatLngs: 0,
-        pulseSetLatLng: 0,
+        markerSetLatLng: 0,
         ringSetLatLng: 0, ringSetRadius: 0,
         removeLayer: 0,
     };
 
     // Each created layer records its opacity (from its options, then
     // from setStyle / setOpacity) so a test reads what the helm sees.
-    const created = { bearing: [], pulse: [], ring: [] };
+    const created = { bearing: [], marker: [], ring: [] };
     const fakePolyline = (options) => {
         const line = {
             opacity: options.opacity,
@@ -44,11 +44,11 @@ async function freshLayer() {
     const fakeMarker = (options) => {
         const marker = {
             opacity: options.opacity ?? 1,
-            setLatLng: () => { calls.pulseSetLatLng++; },
+            setLatLng: () => { calls.markerSetLatLng++; },
             setOpacity: (value) => { marker.opacity = value; },
             addTo: () => marker,
         };
-        created.pulse.push(marker);
+        created.marker.push(marker);
         return marker;
     };
     const fakeCircle = (options) => {
@@ -86,11 +86,11 @@ describe('setCourseLine diff guards', () => {
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
 
         assert.equal(calls.polyline, 1, 'bearing polyline created');
-        assert.equal(calls.marker,   1, 'pulse marker created');
+        assert.equal(calls.marker,   1, 'marker created');
         assert.equal(calls.circle,   1, 'arrival ring created');
         // create-path doesn't go through setters; those caches seeded only.
         assert.equal(calls.bearingSetLatLngs, 0);
-        assert.equal(calls.pulseSetLatLng,   0);
+        assert.equal(calls.markerSetLatLng,   0);
         assert.equal(calls.ringSetLatLng,    0);
         assert.equal(calls.ringSetRadius,    0);
     });
@@ -103,14 +103,14 @@ describe('setCourseLine diff guards', () => {
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
 
         assert.equal(calls.bearingSetLatLngs, 0, 'bearing skipped');
-        assert.equal(calls.pulseSetLatLng,   0, 'pulse skipped');
+        assert.equal(calls.markerSetLatLng,   0, 'marker skipped');
         assert.equal(calls.ringSetLatLng,    0, 'ring position skipped');
         assert.equal(calls.ringSetRadius,    0, 'ring radius skipped');
     });
 
     it('boat-only movement repaints the bearing line, leaves WP markers alone', async () => {
         // Boat is moving, WP stationary - bearing endpoint changes
-        // but the pulse + arrival ring should stay put. This is the
+        // but the marker + arrival ring should stay put. This is the
         // common underway case; without the guard the ring's
         // metres->pixels reprojection runs per delta for no visible
         // change.
@@ -119,32 +119,32 @@ describe('setCourseLine diff guards', () => {
         mod.setCourseLine(54.01, 11.01, 54.5, 11.5, 100);
 
         assert.equal(calls.bearingSetLatLngs, 1, 'bearing repainted');
-        assert.equal(calls.pulseSetLatLng,   0, 'pulse skipped');
+        assert.equal(calls.markerSetLatLng,   0, 'marker skipped');
         assert.equal(calls.ringSetLatLng,    0, 'ring position skipped');
         assert.equal(calls.ringSetRadius,    0, 'ring radius skipped');
     });
 
-    it('leg advance (new WP) repaints bearing + pulse + ring', async () => {
+    it('leg advance (new WP) repaints bearing + marker + ring', async () => {
         const { mod, calls } = await freshLayer();
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
         mod.setCourseLine(54.0, 11.0, 55.0, 12.0, 100);
 
         assert.equal(calls.bearingSetLatLngs, 1, 'bearing repainted (wp changed)');
-        assert.equal(calls.pulseSetLatLng,   1, 'pulse repainted');
+        assert.equal(calls.markerSetLatLng,   1, 'marker repainted');
         assert.equal(calls.ringSetLatLng,    1, 'ring repositioned');
         assert.equal(calls.ringSetRadius,    1, 'ring radius re-applied (setLatLng + setRadius are paired)');
     });
 
     it('arrival-radius change repaints only the ring', async () => {
         // Helm tweaks the arrival radius from the Settings page - the
-        // ring needs to redraw but the bearing line + pulse are anchored
+        // ring needs to redraw but the bearing line + marker are anchored
         // at unchanged coords.
         const { mod, calls } = await freshLayer();
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 200);
 
         assert.equal(calls.bearingSetLatLngs, 0, 'bearing skipped');
-        assert.equal(calls.pulseSetLatLng,   0, 'pulse skipped');
+        assert.equal(calls.markerSetLatLng,   0, 'marker skipped');
         assert.equal(calls.ringSetLatLng,    1, 'ring repositioned');
         assert.equal(calls.ringSetRadius,    1, 'ring radius re-applied');
     });
@@ -159,7 +159,7 @@ describe('setCourseLine diff guards', () => {
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
 
         assert.equal(calls.polyline, 2, 'bearing polyline created twice');
-        assert.equal(calls.marker,   2, 'pulse marker created twice');
+        assert.equal(calls.marker,   2, 'marker created twice');
         assert.equal(calls.circle,   2, 'arrival ring created twice');
         assert.equal(calls.removeLayer, 3, 'all three layers removed on clear');
     });
@@ -182,25 +182,25 @@ describe('setCourseLine diff guards', () => {
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
 
         assert.equal(calls.polyline, 2, 'bearing polyline created twice');
-        assert.equal(calls.marker,   2, 'pulse marker created twice');
+        assert.equal(calls.marker,   2, 'marker created twice');
         assert.equal(calls.circle,   2, 'arrival ring created twice');
     });
 
-    it('setCoursePulseSuppressed(false) after suppress + setCourseLine re-creates the pulse', async () => {
+    it('setCourseMarkerSuppressed(false) after suppress + setCourseLine re-creates the marker', async () => {
         // When the active-route layer takes over the WP marker
-        // (setCoursePulseSuppressed(true)), this layer tears down its
-        // own pulse + nulls the pulse cache. A subsequent unsuppress
+        // (setCourseMarkerSuppressed(true)), this layer tears down its
+        // own marker + nulls the marker cache. A subsequent unsuppress
         // followed by setCourseLine with identical coords MUST create
-        // a fresh pulse marker rather than skip on a now-stale
+        // a fresh marker rather than skip on a now-stale
         // identical-coord cache.
         const { mod, calls } = await freshLayer();
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
-        mod.setCoursePulseSuppressed(true);
-        mod.setCoursePulseSuppressed(false);
+        mod.setCourseMarkerSuppressed(true);
+        mod.setCourseMarkerSuppressed(false);
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100);
 
-        assert.equal(calls.marker, 2, 'pulse marker created twice');
-        assert.equal(calls.pulseSetLatLng, 0, 'no setLatLng on re-create');
+        assert.equal(calls.marker, 2, 'marker created twice');
+        assert.equal(calls.markerSetLatLng, 0, 'no setLatLng on re-create');
     });
 
     it('arrival ring radius=0 teardown then radius>0 re-creates the ring', async () => {
@@ -222,11 +222,11 @@ describe('setCourseLine diff guards', () => {
 describe('stopping dim', () => {
     // C# sets FrameCourseLine.stopping every frame while a Stop
     // Navigation is pending; the layer draws what it says.
-    const own = { bearing: 0.7, pulse: 1, ring: 0.55 };
-    const dimmed = { bearing: 0.3, pulse: 0.3, ring: 0.3 };
+    const own = { bearing: 0.7, marker: 1, ring: 0.55 };
+    const dimmed = { bearing: 0.3, marker: 0.3, ring: 0.3 };
     const opacities = (drawn) => ({
         bearing: drawn('bearing').opacity,
-        pulse: drawn('pulse').opacity,
+        marker: drawn('marker').opacity,
         ring: drawn('ring').opacity,
     });
 
@@ -253,12 +253,12 @@ describe('stopping dim', () => {
 
     it('dims a part created while stopping', async () => {
         // The arrival radius arrives and the active route hands the
-        // pulse back while the stop is pending.
+        // marker back while the stop is pending.
         const { mod, drawn } = await freshLayer();
-        mod.setCoursePulseSuppressed(true);
+        mod.setCourseMarkerSuppressed(true);
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 0, true);
 
-        mod.setCoursePulseSuppressed(false);
+        mod.setCourseMarkerSuppressed(false);
         mod.setCourseLine(54.0, 11.0, 54.5, 11.5, 100, true);
         assert.deepEqual(opacities(drawn), dimmed);
     });

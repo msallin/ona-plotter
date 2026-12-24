@@ -360,7 +360,7 @@ public sealed class ActiveRouteController
     }
 
     /// <summary>Removes the drawn active route (polyline, next-waypoint
-    /// pulse, course line and its labels) from the chart.</summary>
+    /// marker, course line and its labels) from the chart.</summary>
     private async Task ClearActiveOverlayAsync()
     {
         _clearDue = false;

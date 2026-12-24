@@ -5,7 +5,7 @@ namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
 /// The destination marker in <see cref="SceneSlot.Icons"/>
-/// (<c>.active-wp-pulse</c> in <c>app.css</c>), the one drawing of it for the
+/// (<c>.active-wp-marker</c> in <c>app.css</c>), the one drawing of it for the
 /// course line (<see cref="OwnShip.OwnShipLayer"/>) and the active route's
 /// next waypoint (<see cref="Routes.RouteLayer"/>): a disc in
 /// <c>--map-bearing</c> with a 2 px white edge, 24 px over all, in screen
