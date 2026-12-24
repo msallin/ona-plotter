@@ -11,13 +11,13 @@ public class AnchorRadiusHeuristicTests
     [Arguments(6.0, "5x 6.0 m depth")]
     [Arguments(13.5, "5x 13.5 m depth")]
     [Arguments(999.9, "5x 999.9 m depth")]
-    [Arguments(null, "from last drop")]
-    [Arguments(double.NaN, "from last drop")] // transducer on, not locked in yet
-    [Arguments(double.PositiveInfinity, "from last drop")]
-    [Arguments(0.0, "from last drop")] // calibration error or aground
-    [Arguments(-3.0, "from last drop")] // sign flipped by a plugin config
-    [Arguments(1000.0, "from last drop")] // the transducer has lost the bottom
-    public async Task DescribeDepth_OnlyWithAUsableDepth(double? depth, string expected) =>
+    [Arguments(null, null)]
+    [Arguments(double.NaN, null)] // transducer on, not locked in yet
+    [Arguments(double.PositiveInfinity, null)]
+    [Arguments(0.0, null)] // calibration error or aground
+    [Arguments(-3.0, null)] // sign flipped by a plugin config
+    [Arguments(1000.0, null)] // the transducer has lost the bottom
+    public async Task DescribeDepth_OnlyWithAUsableDepth(double? depth, string? expected) =>
         await Assert.That(AnchorRadiusHeuristic.DescribeDepth(depth)).IsEqualTo(expected);
 
     // --- ChainHorizontalProjection -----------------------------------

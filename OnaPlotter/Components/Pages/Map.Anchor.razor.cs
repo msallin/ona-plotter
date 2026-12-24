@@ -131,8 +131,8 @@ public partial class Map
 
     /// <summary>The line above the panel's title. For the radius what Auto adds
     /// up right now, so that it agrees with the chip; until there is an Auto
-    /// radius, one from the depth.</summary>
-    private string AnchorEyebrow(AnchorPanelStep step) => step == AnchorPanelStep.Drop
+    /// radius, the rule of thumb for the depth, if there is one.</summary>
+    private string? AnchorEyebrow(AnchorPanelStep step) => step == AnchorPanelStep.Drop
         ? "Drop Anchor, let out chain, then set radius."
         : AutoRadiusBreakdown() ?? AnchorRadiusHeuristic.DescribeDepth(Data.Depth);
 

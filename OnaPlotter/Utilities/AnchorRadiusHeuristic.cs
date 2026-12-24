@@ -10,9 +10,9 @@ public static class AnchorRadiusHeuristic
     private const int ScopeMultiplier = 5;
 
     /// <summary>The rule of thumb for the depth ("5x 6.0 m depth"), for the
-    /// panel's eyebrow; "from last drop" without a usable depth.</summary>
-    public static string DescribeDepth(double? depthMeters) =>
-        depthMeters is double d && IsUsableDepth(d) ? $"{ScopeMultiplier}x {d:F1} m depth" : "from last drop";
+    /// panel's eyebrow; null without a usable depth.</summary>
+    public static string? DescribeDepth(double? depthMeters) =>
+        depthMeters is double d && IsUsableDepth(d) ? $"{ScopeMultiplier}x {d:F1} m depth" : null;
 
     /// <summary>Positive, finite and below 1000 m: over that the transducer has
     /// lost the bottom.</summary>
