@@ -10,15 +10,10 @@
 
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
-import { STORAGE_STATE_PATH } from './storage-state.js';
+import { DISMISSED_HINTS, STORAGE_STATE_PATH } from './storage-state.js';
 
 /** SignalK tokens in the dev stack live 1 d; stay well inside that. */
 const TOKEN_LIFETIME_MS = 12 * 60 * 60 * 1000;
-
-const DISMISSED_HINTS = [
-    { name: 'ona.hints.welcome.v1.dismissed', value: '1' },
-    { name: 'ona.hints.mapLongPress.v1.dismissed', value: '1' },
-];
 
 async function loginEntries() {
     const user = process.env.SK_USER;

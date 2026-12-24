@@ -28,6 +28,7 @@ import {
 } from './radarScene.js';
 import { CIRCLE_PERIOD_SEC } from '../docker/fake-data/scene.js';
 import { SPOKES_PER_REVOLUTION, TARGETS } from '../docker/fake-radar/syntheticScene.mjs';
+import { DISMISSED_HINTS } from './storage-state.js';
 
 const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 // How far a vessel has to stay from a spot looked at (degrees of latitude):
@@ -262,10 +263,7 @@ test.describe('radar on the chart', () => {
                 cookies: [],
                 origins: [{
                     origin: new URL(process.env.BASE_URL ?? 'http://localhost:5282/').origin,
-                    localStorage: [
-                        { name: 'ona.hints.welcome.v1.dismissed', value: '1' },
-                        { name: 'ona.hints.mapLongPress.v1.dismissed', value: '1' },
-                    ],
+                    localStorage: DISMISSED_HINTS,
                 }],
             },
         });
