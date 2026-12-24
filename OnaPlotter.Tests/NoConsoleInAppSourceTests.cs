@@ -13,8 +13,7 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class NoConsoleInAppSourceTests
 {
-    private static readonly string AppRoot = Path.GetFullPath(Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..", "OnaPlotter"));
+    private static readonly string AppRoot = RepoFiles.PathOf("OnaPlotter");
 
     // Comments in C# and Razor: "// ..." to the end of the line (also
     // "///" docs), "/* ... */" and "@* ... *@", multi-line included.
@@ -61,6 +60,9 @@ public class NoConsoleInAppSourceTests
     [Arguments("var u = \"http://sk.local\"; System.Console.Error.WriteLine(u);", 1)]
     [Arguments("@code { void F() => Console . WriteLine(); } @* Console.Error in markup *@", 1)]
     [Arguments("/* Console.Error\n   spans lines */ // Console.WriteLine is banned", 0)]
+    [Arguments("var u = \"http://a\"; // Console.Error in a comment", 0)]
+    [Arguments("var p = @\"C:\\x\\\"; Console.WriteLine(p); // \"", 1)]
+    [Arguments("var c = '\"'; Console.WriteLine(c); // \"", 1)]
     public async Task Scanner_SeesCodeAndSkipsComments(string source, int uses)
     {
         await Assert.That(ConsoleUses(source).Count()).IsEqualTo(uses);
