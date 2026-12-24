@@ -157,7 +157,6 @@ public class RadarOverlayManagerTests
         SpokesPerRevolution = 2048,
         MaxSpokeLength = 1024,
         MaxRange = 24000,
-        MinRange = 50,
         SupportedRanges = [500, 1000, 1852, 3704],
     };
 

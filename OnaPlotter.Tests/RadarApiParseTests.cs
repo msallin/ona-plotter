@@ -300,8 +300,6 @@ public class RadarApiParseTests
             new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
         await Assert.That(leg).IsNotNull();
         await Assert.That(leg!.MediumReturn).IsEqualTo(5);
-        await Assert.That(leg.HistoryStart).IsEqualTo(19);
-        await Assert.That(leg.PixelColors).IsEqualTo(16);
         await Assert.That(leg.Pixels.Length).IsEqualTo(1);
     }
 
@@ -394,25 +392,9 @@ public class RadarApiParseTests
         await Assert.That(cap).IsNotNull();
         await Assert.That(cap!.SpokesPerRevolution).IsEqualTo(2048);
         await Assert.That(cap.MaxSpokeLength).IsEqualTo(1024);
-        await Assert.That(cap.HasDoppler).IsTrue();
         await Assert.That(cap.Controls).ContainsKey("gain");
-        await Assert.That(cap.Controls["gain"].DataType).IsEqualTo("number");
-        await Assert.That(cap.Controls["gain"].HasAuto).IsTrue();
         await Assert.That(cap.Legend).IsNotNull();
-        await Assert.That(cap.Legend!.PixelColors).IsEqualTo(16);
-        await Assert.That(cap.Legend.TargetBorder).IsEqualTo(17);
-        await Assert.That(cap.Legend.Pixels.Length).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task ControlValue_NumericAccessor_Works()
-    {
-        const string json = """{"auto":false,"value":58}""";
-        var cv = JsonSerializer.Deserialize<ControlValue>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        await Assert.That(cv).IsNotNull();
-        await Assert.That(cv!.NumericValue).IsEqualTo(58.0);
-        await Assert.That(cv.Auto).IsFalse();
+        await Assert.That(cap.Legend!.Pixels.Length).IsEqualTo(2);
     }
 
     // Mirror the options bag used by RadarApi.SetControlAsync (see
@@ -428,12 +410,8 @@ public class RadarApiParseTests
     public async Task ControlValue_PutBody_IsMinimalSpecShape()
     {
         // Pin the over-the-wire shape for control writes: only the
-        // primary value field, no nulls, no typed-accessor leakage.
-        // Mayara/SK rejects the bloated body (HTTP 400) when the typed
-        // accessors NumericValue / StringValue leak into the JSON, or
-        // when ControlValue's optional sector / zone / rect fields
-        // serialise as nulls. Both are fixed via [JsonIgnore] on the
-        // accessors and WhenWritingNull on the serializer options.
+        // value field. Mayara/SK rejects a body with fields it does not
+        // know (HTTP 400).
         //
         // Driven through ControlValue.ForRange so the test exercises
         // the actual production factory, not a stand-in. The range is
@@ -466,50 +444,5 @@ public class RadarApiParseTests
         {
             System.Globalization.CultureInfo.CurrentCulture = prev;
         }
-    }
-
-    [Test]
-    public async Task ControlValue_PutBody_OmitsTypedAccessors()
-    {
-        // Belt-and-braces against the [JsonIgnore] being removed:
-        // even WITHOUT WhenWritingNull, the typed accessors must
-        // never serialise - they're not wire fields and would
-        // confuse spec-conformant servers.
-        // Assert on parsed property names rather than substring so a
-        // future field whose name contains "NumericValue" / "StringValue"
-        // (e.g. "NumericValueAuto") doesn't false-flag.
-        var body = new ControlValue { Value = JsonSerializer.SerializeToElement("R200") };
-        var defaults = new JsonSerializerOptions { PropertyNameCaseInsensitive = true };
-        var wire = JsonSerializer.Serialize(body, defaults);
-        using var doc = JsonDocument.Parse(wire);
-        var names = doc.RootElement.EnumerateObject().Select(p => p.Name).ToHashSet();
-        await Assert.That(names).DoesNotContain("NumericValue");
-        await Assert.That(names).DoesNotContain("StringValue");
-    }
-
-    [Test]
-    public async Task ControlValue_SectorShape_RoundTrips()
-    {
-        // value = start angle, endValue = end angle, enabled toggle.
-        const string json = """{"enabled":true,"value":-1.5533,"endValue":-1.2217}""";
-        var cv = JsonSerializer.Deserialize<ControlValue>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        await Assert.That(cv).IsNotNull();
-        await Assert.That(cv!.Enabled).IsTrue();
-        await Assert.That(cv.NumericValue).IsEqualTo(-1.5533);
-        await Assert.That(cv.EndValue).IsEqualTo(-1.2217);
-    }
-
-    [Test]
-    public async Task ControlValue_ZoneShape_CapturesDistances()
-    {
-        const string json = """
-            {"enabled":true,"value":-0.5585,"endValue":1.7104,"startDistance":100,"endDistance":232}
-            """;
-        var cv = JsonSerializer.Deserialize<ControlValue>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-        await Assert.That(cv).IsNotNull();
-        await Assert.That(cv!.StartDistance).IsEqualTo(100.0);
-        await Assert.That(cv.EndDistance).IsEqualTo(232.0);
     }
 }
