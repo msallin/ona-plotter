@@ -2,12 +2,13 @@
 //   node --test scripts/__tests__/app-css-cascade.test.mjs
 //
 // A rule inside a size tier (`@container map (max-width: 719px)`, the
-// compact-device @media, ...) adds no specificity, so a base rule later
-// in the file that sets the same property at the same or higher
-// specificity silently wins on the very screens the override is for.
-// That is how the phone route card kept its desktop layout. The fix
-// convention: prefix the override with .map-container, or let the base
-// rule read a token the tier redefines. scripts/css-cascade.mjs finds
+// compact-device @media, `(pointer: coarse)`, ...) adds no specificity,
+// so a base rule later in the file that sets the same property at the
+// same or higher specificity silently wins on the very screens the
+// override is for. That is how the phone route card kept its desktop
+// layout. The fix convention: put the override behind its base rule,
+// prefix it with .map-container, or let the base rule read a token the
+// tier redefines. scripts/css-cascade.mjs finds
 // violations; this test runs it over app.css with a short allowlist of
 // later rules that are meant to win.
 //
@@ -55,22 +56,33 @@ function hasAncestorState(selector) {
 const ALLOWED_PAIRS = new Map([
     // A collapsed waypoint list drops the open sheet's height cap.
     ['.map-container .route-edit-list => .route-edit-list.collapsed', { props: ['max-height'], reason: 'collapsed chip has no height cap' }],
-    // Different components that both use Bootstrap's .btn.
-    ['.active-route-pin-actions .btn => .history-controls .btn-group-sm > .btn', 'History page buttons, not the route pin'],
-    // Different svgs.
-    ['.alarm-log-icon svg => .polar-plot svg', 'polar plot, not the alarm-log icon'],
-    ['.alarm-log-icon svg => .sailsteer-container svg', 'SailSteer, not the alarm-log icon'],
     // The same @container hud block sizes primary values with its own
     // `.hud-card .hud-value.hud-primary` rule, which outranks this pair.
     ['.hud-card .hud-value => .hud-value.hud-primary', 'primary values sized by the tier\'s own .hud-primary rule'],
     // The menu button is hidden on wide screens; the compact-device block
     // shows it again with its own !important rule.
+    ['.topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'menu button re-shown by the compact !important rule'],
     ['.top-row .topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'menu button re-shown by the compact !important rule'],
     ['.topbar-search .topbar-icon-btn => .page .top-row .topbar-menu-btn.topbar-icon-btn', 'different button (search, not menu)'],
 ]);
 
+// Later rules for one component that keep their own size on purpose, or
+// share only a common class with the override's element. An override that
+// names the component itself must still win.
+const COMPONENT_RULES = new Map([
+    ['.history-controls .btn-group-sm > .btn', 'History page buttons'],
+    ['.history-trip-detail-header .map-btn', 'the one-glyph close button'],
+    ['.anchor-edit-chips > .map-btn', 'a chip row that must fit its panel; the 44 px height stays'],
+    ['.region-mode-toggle .map-btn', 'two halves of one toggle; the 44 px height stays'],
+    ['.note-popup-actions .map-btn', 'the popup\'s buttons share one row and may shrink'],
+    ['.confirm-multichoice-item input[type="checkbox"]', 'the whole row is the touch target'],
+    ['.polar-plot svg', 'a drawing, not an icon'],
+    ['.sailsteer-container svg', 'a drawing, not an icon'],
+]);
+
 function allow(later, override, property) {
     if (hasAncestorState(later.selector)) return true;
+    if (COMPONENT_RULES.has(later.selector) && !override.selector.includes(later.selector.match(/^\.[-\w]+/)[0])) return true;
     if (later.context.some(c => c.includes('prefers-reduced-motion'))) return true;
     const entry = ALLOWED_PAIRS.get(`${override.selector} => ${later.selector}`);
     if (entry === undefined) return false;
@@ -85,7 +97,7 @@ test('app.css: no size-tier override loses to a later base rule', () => {
     assert.ok(rules.length > 1000, `parsed ${rules.length} rules; the parser lost track of the file`);
     const findings = findCascadeLosses(rules, { allow });
     assert.deepEqual(findings.map(describe), [],
-        'Prefix the override with .map-container (or use a token the tier redefines), '
+        'Move the override behind its base rule, prefix it with .map-container (or use a token the tier redefines), '
         + 'or add the pair to ALLOWED_PAIRS with its reason.');
 });
 
@@ -97,6 +109,7 @@ test('app.css: every allowlisted pair still exists', () => {
         const [override, later] = pair.split(' => ');
         assert.ok(selectors.has(override) && selectors.has(later), `stale allowlist entry: ${pair}`);
     }
+    for (const later of COMPONENT_RULES.keys()) assert.ok(selectors.has(later), `stale allowlist entry: ${later}`);
 });
 
 // --- the detector itself ----------------------------------------------
@@ -154,6 +167,23 @@ test('detector: same value, other class, other tier, min-width tier and custom p
 @container map (min-width: 720px) { .b { color: green; } }
 `;
     assert.deepEqual(findCascadeLosses(parseRules(css)), []);
+});
+
+test('detector: a touch override beaten by a later base rule is one finding', () => {
+    for (const query of ['(pointer: coarse)', '(any-pointer: coarse)']) {
+        const css = `@media ${query} { .a { padding: 12px; } }\n.a { padding: 5px; }`;
+        assert.deepEqual(findCascadeLosses(parseRules(css)).map(f => f.property), ['padding'], query);
+    }
+});
+
+test('allow: a component rule beats a generic override, not one for the component itself', () => {
+    const css = `
+@media (pointer: coarse) {
+    .map-btn { padding: 10px; }
+    .region-mode-toggle .map-btn { padding: 12px; }
+}
+.region-mode-toggle .map-btn { padding: 6px; }`;
+    assert.deepEqual(findCascadeLosses(parseRules(css), { allow }).map(f => f.override.value), ['12px']);
 });
 
 test('detector: allow() exempts a later rule', () => {
