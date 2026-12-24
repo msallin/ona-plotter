@@ -375,6 +375,20 @@
     --hud-btn-border:       rgba(255, 255, 255, 0.12);
     --hud-btn-border-hover: rgba(255, 255, 255, 0.25);
 
+    /* Route and region edit bar, hint and waypoint list. Violet means
+       route in the day themes; the anchor bar on the same shell stays
+       neutral. The hint's tint lies over an opaque surface: legible over
+       any chart tile without a per-frame backdrop blur. */
+    --route-edit-accent:      #c4b5fd;
+    --route-edit-ink:         #e0e7ff;
+    --route-edit-border:      rgba(167, 139, 250, 0.3);
+    --route-edit-hint-bg:     linear-gradient(rgba(var(--map-current-rgb), 0.2), rgba(var(--map-current-rgb), 0.2)), var(--panel-bg-strong);
+    --route-edit-hint-border: rgba(167, 139, 250, 0.4);
+    --route-edit-count-bg:    rgba(167, 139, 250, 0.2);
+    --route-edit-divider:     rgba(255, 255, 255, 0.08);
+    --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
+    --anchor-edit-border:     rgba(148, 163, 184, 0.35);
+
     /* Touch */
     --hud-touch-min: 44px;
 }
@@ -540,6 +554,18 @@
     --hud-btn-bg-hover:     rgba(15, 23, 42, 0.10);
     --hud-btn-border:       rgba(15, 23, 42, 0.20);
     --hud-btn-border-hover: rgba(15, 23, 42, 0.40);
+
+    /* The dark theme's violet dissolves on white: violet-700 and -800
+       clear AA contrast there. */
+    --route-edit-accent:      #6d28d9;                 /* violet-700 ~6.7:1 on white */
+    --route-edit-ink:         #5b21b6;                 /* violet-800 ~7:1 on near-white */
+    --route-edit-border:      rgba(109, 40, 217, 0.55);
+    --route-edit-hint-bg:     rgba(237, 233, 254, 0.92);
+    --route-edit-hint-border: rgba(109, 40, 217, 0.45);
+    --route-edit-count-bg:    rgba(109, 40, 217, 0.14);
+    --route-edit-divider:     rgba(15, 23, 42, 0.12);
+    --route-edit-row-hover:   rgba(15, 23, 42, 0.05);
+    --anchor-edit-border:     rgba(15, 23, 42, 0.25);
     /* Slightly darker green for sun: green-500 (#22c55e) washes into
        the pastel water on the light basemap; green-600 holds. */
     --map-anchor-ok:       #16a34a;
@@ -607,6 +633,17 @@
     --hud-btn-bg-hover:     rgba(0, 0, 0, 0.12);
     --hud-btn-border:       rgba(0, 0, 0, 0.45);
     --hud-btn-border-hover: rgba(0, 0, 0, 0.75);
+
+    /* Violet-900 keeps the route identity next to the black borders. */
+    --route-edit-accent:      #4c1d95;                 /* ~12:1 on white */
+    --route-edit-ink:         #4c1d95;
+    --route-edit-border:      #000000;
+    --route-edit-hint-bg:     #ffffff;
+    --route-edit-hint-border: #000000;
+    --route-edit-count-bg:    rgba(76, 29, 149, 0.16);
+    --route-edit-divider:     #000000;
+    --route-edit-row-hover:   rgba(0, 0, 0, 0.06);
+    --anchor-edit-border:     #000000;
     --map-anchor-ok:       #15803d;
     /* High-contrast: deeper shadow for sun-glare visibility. */
     --sidebar-shadow:      4px 0 18px rgba(0, 0, 0, 0.18);
@@ -4625,6 +4662,16 @@ html, body {
     --hud-btn-bg-hover:     rgba(255, 100, 100, 0.14);
     --hud-btn-border:       rgba(255, 100, 100, 0.25);
     --hud-btn-border-hover: rgba(255, 100, 100, 0.5);
+    /* No violet on a red-shifted chart: shape and place say "route edit". */
+    --route-edit-accent:      var(--sk-text);
+    --route-edit-ink:         var(--sk-text);
+    --route-edit-border:      rgba(255, 154, 107, 0.45);
+    --route-edit-hint-bg:     rgba(60, 15, 10, 0.85);
+    --route-edit-hint-border: rgba(255, 154, 107, 0.45);
+    --route-edit-count-bg:    rgba(255, 154, 107, 0.18);
+    --route-edit-divider:     var(--sk-border);
+    --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
+    --anchor-edit-border:     rgba(255, 154, 107, 0.45);
     --panel-bg:             rgba(30, 5, 5, 0.95);
     --panel-bg-strong:      #1e0505;
     --panel-text:           #ffcccc;
@@ -8145,7 +8192,7 @@ div.rotation-fallback-chip { cursor: default; }
     background: var(--hud-card-bg);
     border-radius: 8px;
     padding: 8px 12px;
-    border: 1px solid rgba(167, 139, 250, 0.3);
+    border: 1px solid var(--route-edit-border);
     /* No wrap. With wrap the Cancel button drops to a second row
        on narrow viewports and the bar doubles in height, covering
        the chart. Instead let the name input shrink (flex:1 min-w below)
@@ -8306,95 +8353,15 @@ div.rotation-fallback-chip { cursor: default; }
     cursor: pointer;
 }
 
-/* ===== Route + Polygon edit panels: theme-aware overrides =====
-   The bar and list take the theme's opaque --hud-card-bg; the hint
-   and the violet accents are tuned for the dark theme, so the light
-   and high-contrast themes re-tint the borders, hint and text here
-   (the slate-900 name input and violet-400 stats would read as
-   low-contrast on white). Mirrors the anchor-panel theme overrides.
-   Both light branches keep the violet identity for stats / list
-   header / count - "violet means route" stays consistent with the
-   dark theme - but use violet-700 so it clears AA contrast
-   on white. */
-:root.theme-effective-light .route-edit-bar,
-:root.theme-effective-light .route-edit-list {
-    background: var(--hud-card-bg);
-    /* Violet-700 instead of violet-400 alpha so the panel border
-       reads at AA contrast on a near-white surface; the dark-theme
-       value is too pale on white and the silhouette dissolves. */
-    border-color: rgba(109, 40, 217, 0.55);
-}
-:root.theme-effective-light .route-edit-hint {
-    /* Light tint of the violet identity rather than pure white so
-       the hint still reads as a contextual instruction band, not a
-       generic toast. */
-    background: rgba(237, 233, 254, 0.92);
-    color: #5b21b6;                        /* violet-800 ~7:1 on near-white */
-    border-color: rgba(109, 40, 217, 0.45);
-}
-:root.theme-effective-light .route-edit-stats,
-:root.theme-effective-light .route-edit-list-header {
-    /* violet-700 ~6.7:1 on white - AA-clear, keeps the route accent. */
-    color: #6d28d9;
-}
-:root.theme-effective-light .route-edit-list-count {
-    background: rgba(109, 40, 217, 0.14);
-    color: #5b21b6;
-}
-:root.theme-effective-light .route-edit-list-header {
-    border-bottom-color: rgba(15, 23, 42, 0.12);
-}
-:root.theme-effective-light .route-edit-wp-row:hover {
-    background: rgba(15, 23, 42, 0.05);
-}
-:root.theme-effective-light .route-edit-wp-coord {
-    color: var(--sk-text);
-}
+/* The name input's fill and border on the light themes: it needs a
+   visible border and a darker tint than the panel to read as a field. */
 :root.theme-effective-light .route-name-input {
-    /* Near-white input on a near-white panel needs a visible border
-       AND a darker background tint than the panel so the field
-       affordance reads as "I can type here". */
     background: rgba(15, 23, 42, 0.04);
     border-color: rgba(15, 23, 42, 0.2);
-}
-
-/* High-contrast theme: pure-white surfaces, jet-black text, solid-
-   black borders - matches the chrome strategy used by the rest of
-   the high-contrast theme (sunlit-readable, no alpha). The violet
-   accent dims to violet-900 here so it stays as the route identity
-   without competing with the black borders for visual weight. */
-:root.theme-high-contrast .route-edit-bar,
-:root.theme-high-contrast .route-edit-list {
-    background: #ffffff;
-    color: #000000;
-    border-color: #000000;
-}
-:root.theme-high-contrast .route-edit-hint {
-    background: #ffffff;
-    color: #4c1d95;                        /* violet-900 - ~12:1 on white */
-    border-color: #000000;
-}
-:root.theme-high-contrast .route-edit-stats,
-:root.theme-high-contrast .route-edit-list-header,
-:root.theme-high-contrast .route-edit-list-count {
-    color: #4c1d95;
-}
-:root.theme-high-contrast .route-edit-list-count {
-    background: rgba(76, 29, 149, 0.16);
-}
-:root.theme-high-contrast .route-edit-list-header {
-    border-bottom-color: #000000;
-}
-:root.theme-high-contrast .route-edit-wp-row:hover {
-    background: rgba(0, 0, 0, 0.06);
-}
-:root.theme-high-contrast .route-edit-wp-coord {
-    color: #000000;
 }
 :root.theme-high-contrast .route-name-input {
     background: #ffffff;
     border-color: #000000;
-    color: #000000;
 }
 
 /* ===== Anchor Drop Panel =====
@@ -8412,7 +8379,7 @@ div.rotation-fallback-chip { cursor: default; }
        armed pulse on the chart) and the HUD card's hover hint - a
        full amber frame on the dialog itself would read as "alarm"
        during normal-flow radius adjustment. */
-    border-color: rgba(148, 163, 184, 0.35);
+    border-color: var(--anchor-edit-border);
     /* Override the inherited flex-wrap: nowrap on .route-edit-bar.
        Anchor's SetRadius mode renders title + Auto chip + 5 numeric
        chips + Arm + Close which won't fit on one line at iPad-portrait
@@ -8555,27 +8522,6 @@ div.rotation-fallback-chip { cursor: default; }
     outline-offset: 1px;
 }
 
-/* Theme-aware overrides for the panel chrome. The shared
-   `.route-edit-bar` surface follows --hud-card-bg; these rules give
-   the anchor panel an opaque-white surface and contrast-correct text
-   (title / Drop / Cancel) in the light branches.
-   `:root.theme-effective-light` matches both `theme-light` and
-   `theme-system` resolved against a light OS, mirroring the existing
-   light-cascade convention in the app. */
-:root.theme-effective-light .anchor-edit-bar {
-    background: var(--hud-card-bg);
-    color: var(--sk-text);
-    /* Slate-700 on white: AA-clear silhouette without the alarm tone
-       a deep-amber would carry. The dark-theme rule sets the same
-       quiet neutral; both branches read as system chrome. */
-    border-color: rgba(15, 23, 42, 0.25);
-}
-:root.theme-high-contrast .anchor-edit-bar {
-    background: #ffffff;
-    color: #000000;
-    border-color: #000000;
-}
-
 .route-edit-hint {
     position: absolute;
     /* Push below the chart quick-bar so the two chips don't collide
@@ -8585,22 +8531,18 @@ div.rotation-fallback-chip { cursor: default; }
     left: 50%;
     transform: translateX(-50%);
     z-index: var(--z-controls);
-    /* Violet tint over an opaque panel surface: legible over any
-       chart tile without a per-frame backdrop blur. */
-    background:
-        linear-gradient(rgba(var(--map-current-rgb), 0.2), rgba(var(--map-current-rgb), 0.2)),
-        var(--panel-bg-strong);
-    color: #e0e7ff;
+    background: var(--route-edit-hint-bg);
+    color: var(--route-edit-ink);
     border-radius: 16px;
     padding: 6px 14px;
     font-size: 0.8rem;
-    border: 1px solid rgba(167, 139, 250, 0.4);
+    border: 1px solid var(--route-edit-hint-border);
     pointer-events: none;
 }
 
 .route-edit-stats {
     font-size: 0.8rem;
-    color: #c4b5fd;
+    color: var(--route-edit-accent);
     font-weight: 500;
     padding: 0 8px;
     font-variant-numeric: tabular-nums;
@@ -8646,7 +8588,7 @@ div.rotation-fallback-chip { cursor: default; }
     z-index: calc(var(--z-controls) + 10);
     background: var(--hud-card-bg);
     border-radius: 8px;
-    border: 1px solid rgba(167, 139, 250, 0.3);
+    border: 1px solid var(--route-edit-border);
     color: var(--sk-text);
     /* Fit to content but cap so the panel doesn't drift wider than
        the HUD stack below. The full coordinate row
@@ -8686,7 +8628,7 @@ div.rotation-fallback-chip { cursor: default; }
        so the count chip lands at the right via margin-left:auto. */
     padding: 6px 10px;
     font-weight: 600;
-    color: #c4b5fd;
+    color: var(--route-edit-accent);
     letter-spacing: 0.02em;
     text-transform: uppercase;
     font-size: 0.72rem;
@@ -8694,7 +8636,7 @@ div.rotation-fallback-chip { cursor: default; }
        browser styling. */
     background: transparent;
     border: 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid var(--route-edit-divider);
     width: 100%;
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
@@ -8704,7 +8646,6 @@ div.rotation-fallback-chip { cursor: default; }
     flex: 0 0 auto;
     font-size: 0.85rem;
     line-height: 1;
-    color: #c4b5fd;
 }
 .route-edit-list.collapsed .route-edit-list-header {
     /* Drop the bottom border when collapsed - no list below, so the
@@ -8722,8 +8663,8 @@ div.rotation-fallback-chip { cursor: default; }
 }
 
 .route-edit-list-count {
-    background: rgba(167, 139, 250, 0.2);
-    color: #e0e7ff;
+    background: var(--route-edit-count-bg);
+    color: var(--route-edit-ink);
     border-radius: 10px;
     padding: 1px 8px;
     font-size: 0.72rem;
@@ -8744,7 +8685,7 @@ div.rotation-fallback-chip { cursor: default; }
     padding: 4px 10px;
     font-variant-numeric: tabular-nums;
 }
-.route-edit-wp-row:hover { background: rgba(255, 255, 255, 0.04); }
+.route-edit-wp-row:hover { background: var(--route-edit-row-hover); }
 
 .route-edit-wp-badge {
     flex: 0 0 auto;
@@ -8762,7 +8703,6 @@ div.rotation-fallback-chip { cursor: default; }
 
 .route-edit-wp-coord {
     flex: 1 1 auto;
-    color: #e2e8f0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -9798,7 +9738,6 @@ div.rotation-fallback-chip { cursor: default; }
     stroke-linecap: round;
 }
 
-
 /* Compass-ring scaffolding strokes + fills. Dedicated classes so the
    tokens flip per theme; hard-coded white alphas would vanish on the
    white card in light theme, leaving the lubber line + readouts with
@@ -10184,38 +10123,6 @@ div.rotation-fallback-chip { cursor: default; }
     --bs-table-hover-color: var(--sk-text);
 }
 
-/* Route-edit + polygon-edit bar / hint / list. The base rules
-   hard-code violet identity (rgba(167,139,250,...)); :root.theme-
-   effective-light has its own light-theme override block, and
-   night-mode-global needs a matching warm-tone pass or the bar +
-   hint stay violet on a red-shifted chart. Re-tint to the night
-   palette - the panel is still recognisable as "route
-   edit" via shape + position rather than hue. */
-.night-mode-global .route-edit-bar,
-.night-mode-global .route-edit-list {
-    background: var(--hud-card-bg);
-    border-color: rgba(255, 154, 107, 0.45);
-}
-.night-mode-global .route-edit-hint {
-    background: rgba(60, 15, 10, 0.85);
-    color: var(--sk-text);
-    border-color: rgba(255, 154, 107, 0.45);
-}
-.night-mode-global .route-edit-stats,
-.night-mode-global .route-edit-list-header,
-.night-mode-global .route-edit-list-chevron {
-    color: var(--sk-text);
-}
-.night-mode-global .route-edit-list-count {
-    background: rgba(255, 154, 107, 0.18);
-    color: var(--sk-text);
-}
-.night-mode-global .route-edit-list-header {
-    border-bottom-color: var(--sk-border);
-}
-.night-mode-global .route-edit-wp-coord {
-    color: var(--sk-text);
-}
 .night-mode-global .route-name-input {
     background: rgba(60, 15, 10, 0.6);
     border-color: var(--sk-border);
