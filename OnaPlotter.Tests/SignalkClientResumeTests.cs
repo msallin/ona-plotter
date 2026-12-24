@@ -291,6 +291,24 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    public async Task The_Vessel_Of_The_Last_Server_Is_Traffic_On_Another()
+    {
+        const string first = "vessels.urn:mrn:imo:mmsi:244000001", second = "vessels.urn:mrn:imo:mmsi:244000002";
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        rig.Client.SetSelfContext(first);
+
+        server.ChangeBaseUrl("/other");
+        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, 2, $$"""{"name":"b","version":"2.0.0","self":"{{second}}"}""");
+        foreach (var vessel in new[] { first, second })
+            await rig.HearsAsync(server, 2, Position(vessel));
+
+        await Assert.That(rig.Ais.GetVessels().Select(v => v.Context)).IsEquivalentTo([first]);
+    }
+
+    [Test]
     public async Task A_Link_Made_Again_Is_Of_Another_Attempt()
     {
         await using var server = StreamServer.Started();
@@ -511,6 +529,9 @@ public class SignalkClientResumeTests
 
     private static string Wind(int second, double speed) =>
         Delta($$"""{"path":"{{SkPaths.Environment.Wind.SpeedTrue}}","value":{{speed}}}""", second);
+
+    private static string Position(string vessel) =>
+        $$"""{"context":"{{vessel}}","updates":[{"timestamp":"2025-01-01T12:00:00Z","values":[{"path":"navigation.position","value":{"latitude":47.4,"longitude":8.5} }]}]}""";
 
     private static string Delta(string value, int second) =>
         $$"""{"context":"vessels.self","updates":[{"$source":"n2k","timestamp":"2026-01-01T00:00:0{{second}}.000Z","values":[{{value}}]}]}""";

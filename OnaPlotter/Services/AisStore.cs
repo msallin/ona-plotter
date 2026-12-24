@@ -349,6 +349,11 @@ public sealed class AisStore
             Interlocked.Increment(ref _version);
     }
 
+    /// <summary>Takes <paramref name="context"/> off the blocklist of
+    /// <see cref="Evict"/>: on another vessel's server our last one is
+    /// traffic.</summary>
+    public void Readmit(string context) => _blocklist.TryRemove(context, out _);
+
     /// <summary>
     /// Non-blocklisting remove. Used for radar target deletions
     /// (Signal K Radar API emits <c>value: null</c> on a target
