@@ -484,6 +484,9 @@ public class PolygonFillTests
             var triangles = fill.Triangulate(points, starts, out bool tooTangled).ToArray();
             await Assert.That(tooTangled).IsFalse().Because(seen);
             _ = fill.UsedTrapezoids ? byTrapezoids++ : byEars++;
+            // The indices are of the same triangles, or there are none.
+            var corners = fill.Corners.ToArray();
+            await Assert.That(fill.UsedTrapezoids ? corners.Length == 0 : corners.Select(c => points[c]).SequenceEqual(triangles)).IsTrue().Because(seen);
             await Assert.That(Mismatch(rng, polygon, triangles, 60, x, y, size)).IsNull().Because(seen);
         }
         await Assert.That(byEars).IsGreaterThan(Runs / 20);
