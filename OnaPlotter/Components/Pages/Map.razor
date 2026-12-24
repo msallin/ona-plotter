@@ -2064,13 +2064,13 @@
         : _lastPageSnapshot.AnchorDragging ? "dragging"
         : "holding";
 
-    /// <summary>Last frame sent to <c>applyFrame</c> and when. A wind or
-    /// depth delta produces a byte-identical frame; each send still pays
-    /// JSON serialisation and an interop crossing. An identical frame is
-    /// skipped for up to <see cref="FrameResendInterval"/>, so JS state
-    /// rebuilt behind C#'s back (map re-init, an overlay un-hidden) is
-    /// repainted within that interval without every such path having to
-    /// invalidate this cache.</summary>
+    /// <summary>Last frame sent to the chart and when. A depth delta, say,
+    /// produces an identical frame, and every frame sent makes the chart
+    /// draw. An identical one is skipped, but only for up to
+    /// <see cref="FrameResendInterval"/>: what the chart took off by itself
+    /// comes back with the next frame (e.g. the course line once its route
+    /// is no longer edited, the destination marker once the active route no
+    /// longer draws its own).</summary>
     private OnaPlotter.Utilities.FramePayload? _lastSentFrame;
 
     /// <summary>What the chart turns by in course-up / head-up, from the
@@ -2138,11 +2138,10 @@
     /// Leading + trailing throttle around <see cref="HandleDataChanged"/>.
     /// SignalK deltas land per path, so a well-instrumented vessel fires
     /// 5-10 <c>OnDataChanged</c> events a second while nothing visible
-    /// moves; each pass crosses the JS bridge for <c>applyFrame</c> and
-    /// runs the anchor / active-route sync. 150 ms is below the helm's
-    /// felt responsiveness threshold. Page-local: MainLayout, the alarm
-    /// pipeline and NavigationAverages subscribe directly and stay
-    /// unthrottled.
+    /// moves; each pass builds a frame and runs the anchor / active-route
+    /// sync. 150 ms is below the helm's felt responsiveness threshold.
+    /// Page-local: MainLayout, the alarm pipeline and NavigationAverages
+    /// subscribe directly and stay unthrottled.
     /// </summary>
     private RenderThrottle? _dataThrottleInstance;
     private RenderThrottle _dataThrottle =>
@@ -2184,8 +2183,7 @@
             // Push own callsign once the SK feed has delivered it so
             // the ownship popup can show MMSI + callsign together.
             // Re-pushable: an SK feed might re-publish callsignVhf on
-            // a sensor swap, so we don't latch - the JS setter is
-            // idempotent for unchanged values anyway.
+            // a sensor swap, so we don't latch.
             if (SignalkClient.OwnCallsign is string callsign
                 && callsign != _lastPushedOwnCallsign
                 && _aisJs is not null)
@@ -2200,13 +2198,9 @@
             // no chart to push the night mode to.
             await CheckAutoNightAsync();
 
-            // Build the per-tick frame via the extracted builder. One
-            // Blazor->JS bridge crossing per tick for up to six
-            // overlays (position / track segment / course line / clear-
-            // course / current arrow / laylines). Blazor's default
-            // JSRuntime JsonOptions is CamelCase so the record-struct
-            // fields arrive in JS as `pos.lat`, `pos.iconTrueRad`, etc,
-            // which is exactly what applyFrame expects.
+            // Build the per-tick frame via the extracted builder: one
+            // record for up to six overlays (position / track segment /
+            // course line / clear-course / current arrow / laylines).
             // Laylines have their own Layers-panel toggle, separate
             // from the master ShipLines knob (which gates COG vector
             // + tidal current arrow only). Helms who motor never
@@ -2214,8 +2208,8 @@
             // independently of the always-on indicators.
             _frameBuilder.LaylinesVisible = Settings.LaylinesVisible;
             _frameBuilder.SuppressLocalTrack = _serverTrack?.Visible != true;
-            // Push the arrival-circle radius each tick so the JS
-            // course-line layer can draw the ring at the active WP.
+            // Give the frame the arrival-circle radius each tick so the
+            // course line can draw the ring at the active WP.
             // Single source of truth: navigation.course.arrivalCircle
             // from the SK v2 Course API. Null (server doesn't publish)
             // becomes 0, which the chart treats as "hide the ring"
@@ -2260,7 +2254,7 @@
             if (_controlsJs is not null && ShouldSendFrame(frame)) await _controlsJs.ApplyFrameAsync(frame);
 
             // Sync server-side anchor alarm to map visualization. Kept
-            // out of applyFrame because it has its own diff-before-push
+            // out of the frame because it has its own diff-before-push
             // logic (href / radii) that doesn't map to a plain per-tick
             // snapshot.
             if (_anchorSync is not null) await _anchorSync.SyncAsync(Data);
