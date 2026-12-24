@@ -16,4 +16,11 @@ internal static class CpaTestExtensions
             double lat2, double lon2, double? cog2Rad, double? sog2Ms) =>
             Cpa.PrecomputeOwn(lat1, lon1, cog1Rad, sog1Ms) is { } own ? Cpa.Compute(own, lat2, lon2, cog2Rad, sog2Ms) : null;
     }
+
+    extension(Cpa.Passage passage)
+    {
+        /// <summary>Separation now, by the position the zones judge.</summary>
+        public double CurrentDistanceNm =>
+            Math.Sqrt(passage.TargetEastM * passage.TargetEastM + passage.TargetNorthM * passage.TargetNorthM) / Format.MetersPerNm;
+    }
 }
