@@ -4053,40 +4053,27 @@ html, body {
    should NOT blend into the background like the other neutral
    chips. It stays until the page is reloaded, so it does not move. */
 .update-available-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
     background: var(--sk-accent);
     border: 1px solid var(--sk-accent);
     color: #fff;
-    padding: 4px 12px;
-    font-size: 0.75rem;
-    font-weight: 600;
-    border-radius: 4px;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-    margin-left: 8px;
-    position: relative;
-}
-.update-available-chip:hover {
-    filter: brightness(1.1);
-}
-@media (pointer: coarse) {
-    .update-available-chip { min-height: 44px; padding: 10px 16px; font-size: 0.8rem; }
 }
 
-/* Not-logged-in chip. Same shape as .update-available-chip (helm
-   reads it as another "topbar status pill") but uses the warning
-   colour family to read as "you've got a problem to fix" rather
-   than "good news, take this update". Anchor (not button) because
-   it opens the SK admin login in a new tab. */
+/* Not-logged-in chip: the same shape in the warning colour family, to
+   read as "you've got a problem to fix" rather than "good news, take
+   this update". Anchor (not button) because it opens the SK admin
+   login. */
+.auth-warning-chip {
+    background: var(--alarm-warn-bg);
+    border: 1px solid var(--alarm-warn-bg);
+    color: var(--alarm-warn-fg);
+    text-decoration: none;
+}
+
+.update-available-chip,
 .auth-warning-chip {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    background: var(--alarm-warn-bg);
-    border: 1px solid var(--alarm-warn-bg);
-    color: var(--alarm-warn-fg);
     padding: 4px 12px;
     font-size: 0.75rem;
     font-weight: 600;
@@ -4094,12 +4081,13 @@ html, body {
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
     margin-left: 8px;
-    text-decoration: none;
 }
+.update-available-chip:hover,
 .auth-warning-chip:hover {
     filter: brightness(1.1);
 }
 @media (pointer: coarse) {
+    .update-available-chip,
     .auth-warning-chip { min-height: 44px; padding: 10px 16px; font-size: 0.8rem; }
 }
 
