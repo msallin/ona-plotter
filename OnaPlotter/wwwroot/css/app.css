@@ -5979,34 +5979,34 @@ html:fullscreen .chart-panel {
     flex: 1;
 }
 
-/* Weather (rain radar) opacity slider sitting under the radar
-   checkbox in the Misc section. Hidden until the radar checkbox
-   is on - a slider for an inactive overlay reads as broken. Inset
-   alignment matches the existing chart-item lefthand padding so
-   the row reads as a child control of the checkbox above. */
-.weather-opacity-row {
+/* A label, a slider and its value on one line in the Layers panel. */
+.slider-row {
     display: flex;
     align-items: center;
     gap: 0.6rem;
-    padding: 0.25rem 0 0.25rem 1.85rem;
     font-size: 0.78rem;
     color: var(--sk-text-muted);
 }
-.weather-opacity-label {
-    flex: 0 0 auto;
-}
-.weather-opacity-slider {
+.slider-row-label { flex: 0 0 auto; }
+.slider-row-input {
     flex: 1 1 auto;
     min-width: 80px;
     accent-color: var(--sk-accent);
 }
-.weather-opacity-value {
+.slider-row-value {
     flex: 0 0 auto;
     min-width: 2.6rem;
     text-align: right;
     font-variant-numeric: tabular-nums;
     color: var(--sk-text);
 }
+
+/* Weather (rain radar) opacity slider sitting under the radar
+   checkbox in the Misc section. Hidden until the radar checkbox
+   is on - a slider for an inactive overlay reads as broken. Inset
+   alignment matches the existing chart-item lefthand padding so
+   the row reads as a child control of the checkbox above. */
+.weather-opacity-row { padding: 0.25rem 0 0.25rem 1.85rem; }
 
 /* Chart-display CSS-filter group at the bottom of the Charts section
    in the Layers panel: contrast / saturation / brightness sliders
@@ -6058,29 +6058,8 @@ html:fullscreen .chart-panel {
     opacity: 0.4;
     cursor: default;
 }
-.chart-filter-row {
-    display: flex;
-    align-items: center;
-    gap: 0.6rem;
-    padding: 0.2rem 0;
-    font-size: 0.78rem;
-    color: var(--sk-text-muted);
-}
-.chart-filter-label {
-    flex: 0 0 5rem;
-}
-.chart-filter-slider {
-    flex: 1 1 auto;
-    min-width: 80px;
-    accent-color: var(--sk-accent);
-}
-.chart-filter-value {
-    flex: 0 0 auto;
-    min-width: 2.6rem;
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-    color: var(--sk-text);
-}
+.chart-filter-row { padding: 0.2rem 0; }
+.chart-filter-row .slider-row-label { flex-basis: 5rem; }
 
 /* Raw stream path filter chips */
 .path-chip {
