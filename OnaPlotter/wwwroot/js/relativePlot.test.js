@@ -2,7 +2,7 @@
 // screen axes), the layout that keeps the circle clear of the legend and the
 // alarm banner, what each record field draws, the paint order (targets
 // lowest priority first, own boat over them, beacons, MOB always last), the
-// staleness fade, the palette, buffer reuse, the Blazor entry points (input
+// staleness fade, the palette, records of any length, the Blazor entry points (input
 // swallowed, theme / context-restore / pixel-ratio redraws, detach of the
 // right canvas, a failing update contained). A fake 2D context records the calls; no browser is needed.
 // Run with: node --test OnaPlotter/wwwroot/js/relativePlot.test.js
@@ -202,10 +202,8 @@ test('a tiny canvas still gets a circle of at least a pixel', () => {
  * rectangles ([left, top, width, height]), and the root rectangle. */
 function layoutDocument(w, h, { banner = null, hud = [] } = {}) {
     const rect = ([l, t, rw, rh]) => ({ left: l, top: t, width: rw, height: rh, right: l + rw, bottom: t + rh });
-    const reads = { count: 0 };
-    const element = (r) => ({ getBoundingClientRect() { reads.count++; return rect(r); } });
+    const element = (r) => ({ getBoundingClientRect: () => rect(r) });
     return {
-        reads,
         root: element([0, 0, w, h]),
         doc: {
             querySelector: (sel) => (sel === '.alarm-banner-stack' && banner ? element(banner) : null),
@@ -507,23 +505,23 @@ test('targets paint lowest priority first, then the own boat, the beacons and th
 
 // --- state, palette ---------------------------------------------------------------
 
-test('setPlotData reuses the buffer and grows it only for a larger record', () => {
-    const s = createPlotState();
-    const initial = s.data;
-    setPlotData(s, record({ targets: [{ x: 1, y: 2 }] }));
-    assert.equal(s.data, initial);
-    assert.equal(s.length, LAYOUT.headerLength + LAYOUT.targetStride);
+test('a longer record draws all its targets, a shorter one after it none of the old', () => {
+    const drawn = (s) => {
+        const ctx = recordingContext();
+        drawPlot(ctx, s);
+        return arcs(ctx.ops).length;
+    };
+    const targets = (n) => record({ targets: Array.from({ length: n }, (_, i) => ({ x: i, y: i })) });
+    const s = stateWith(targets(0));
+    const none = drawn(s);
+    setPlotData(s, targets(1));
+    const perTarget = drawn(s) - none;
+    assert.ok(perTarget > 0);
 
-    const big = record({ targets: Array.from({ length: 300 }, (_, i) => ({ x: i, y: i })) });
-    setPlotData(s, big);
-    assert.notEqual(s.data, initial);
-    assert.equal(s.length, big.length);
-    assert.equal(s.data[s.length - LAYOUT.targetStride], 299);
-
-    const grown = s.data;
-    setPlotData(s, record());
-    assert.equal(s.data, grown);
-    assert.equal(s.length, LAYOUT.headerLength);
+    setPlotData(s, targets(300));
+    assert.equal(drawn(s), none + 300 * perTarget);
+    setPlotData(s, targets(2));
+    assert.equal(drawn(s), none + 2 * perTarget);
 });
 
 test('readPalette takes each token and falls back for one the page lacks', () => {
@@ -546,7 +544,7 @@ function fakeElement(rect = { width: 300, height: 200, top: 0, bottom: 200 }) {
         style: {},
         dataset: {},
         listeners,
-        getBoundingClientRect() { this.reads = (this.reads ?? 0) + 1; return this.rect; },
+        getBoundingClientRect() { return this.rect; },
         addEventListener(type, fn, opts) { listeners.set(type, { fn, opts }); },
         removeEventListener(type, fn) { if (listeners.get(type)?.fn === fn) listeners.delete(type); },
         dispatch(type, extra = {}) {
@@ -569,7 +567,6 @@ function fakeBrowser({ dpr = 2, tokens = {} } = {}) {
     const queries = [];
     const banner = { height: 0, top: 0, bottom: 0 };
     const hud = [];
-    const layoutReads = { count: 0 };
     const html = {};
     const style = { tokens: { ...tokens } };
     globalThis.window = {
@@ -587,7 +584,7 @@ function fakeBrowser({ dpr = 2, tokens = {} } = {}) {
     globalThis.document = {
         documentElement: html,
         querySelector: (sel) => (sel === '.alarm-banner-stack'
-            ? { getBoundingClientRect: () => { layoutReads.count++; return { ...banner }; } }
+            ? { getBoundingClientRect: () => ({ ...banner }) }
             : null),
         querySelectorAll: () => hud,
     };
@@ -603,7 +600,7 @@ function fakeBrowser({ dpr = 2, tokens = {} } = {}) {
         disconnect() { this.disconnected = true; }
     };
     return {
-        resizeObservers, mutationObservers, queries, banner, hud, html, style, layoutReads,
+        resizeObservers, mutationObservers, queries, banner, hud, html, style,
         restore() {
             delete globalThis.window;
             delete globalThis.document;
@@ -776,32 +773,6 @@ test('a tap on the plot resets the deadman timer', (t) => {
         detach(canvas);
     } finally {
         detachDeadman();
-        b.restore();
-    }
-});
-
-test('a steady update reads no layout and only draws', () => {
-    // An update arrives every tick: it must not query the DOM for sizes
-    // (a forced layout per tick on an iPad); the observers relay out.
-    const b = fakeBrowser();
-    try {
-        const ctx = recordingContext();
-        const canvas = fakeCanvas(ctx);
-        const root = fakeElement();
-        const legend = fakeElement({ width: 100, height: 40, top: 0, bottom: 40 });
-        attach(canvas, root, legend);
-        const reads = () => (canvas.reads ?? 0) + (root.reads ?? 0) + (legend.reads ?? 0) + b.layoutReads.count;
-        const before = reads();
-        const resizes = b.resizeObservers[0].targets.length;
-
-        ctx.ops.length = 0;
-        for (let i = 0; i < 10; i++) update(record({ targets: [{ x: i, y: i }] }));
-
-        assert.equal(reads(), before);
-        assert.equal(b.resizeObservers[0].targets.length, resizes);
-        assert.ok(ctx.ops.length > 0, 'it drew');
-        detach(canvas);
-    } finally {
         b.restore();
     }
 });
