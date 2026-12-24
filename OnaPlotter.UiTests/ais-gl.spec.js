@@ -21,13 +21,12 @@
 //     npx playwright test ais-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, waitForMapReady } from './helpers.js';
+import { collectErrors, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
 import {
-    CANVAS_ONLY, centreOn, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt,
-    STREAM, relayStream, withoutAtonsAndSelf, withoutCpa, withoutRadar, withoutServerWaypoints, withoutWaypointValues,
+    CANVAS_ONLY, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt, STREAM, relayStream,
+    withoutAtonsAndSelf, withoutCpa, withoutRadar, withoutServerWaypoints, withoutWaypointValues,
 } from './glPixels.js';
 
-const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 const ZOOM = 12;
 // Targets this close to the canvas edge may be drawn half off it.
 const EDGE = 16;
@@ -80,10 +79,10 @@ test.describe('AIS on the chart', () => {
         const errors = collectErrors(page);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.
-        await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, (route) => route.abort());
+        await blockBaseTiles(page);
         await withoutRadar(page);
         await withoutServerWaypoints(page);
-        const start = await serverVessels(request, SK_URL);
+        const start = await serverVessels(request);
         expect(start.self).not.toBeNull();
         await page.routeWebSocket(STREAM, (ws) => relayStream(ws,
             (frame) => withShipTypeNames(withoutWaypointValues(withoutAtonsAndSelf(frame, start.self.id)))));
@@ -110,7 +109,7 @@ test.describe('AIS on the chart', () => {
             expect(color, `a colour in SHIP_TYPES for ${id}, type ${shipType}`).toBeDefined();
             await centreOn(page, target, ZOOM);
             await expect.poll(async () => {
-                const t = (await serverVessels(request, SK_URL)).targets.find((v) => v.id === id);
+                const t = (await serverVessels(request)).targets.find((v) => v.id === id);
                 if (!t) return `${id} gone from the server`;
                 const seen = await seenAt(page, canvas, { ...t, color, tolerance: COLOR_TOLERANCE });
                 return seen.inside && seen.drawn >= 20 && seen.colored >= 20 ? 'drawn'
@@ -122,7 +121,7 @@ test.describe('AIS on the chart', () => {
         // started, the point of the view farthest from everything the server
         // has to draw now is empty.
         await centreOn(page, start.self, ZOOM);
-        const empty = await emptiestPoint(page, request, SK_URL, canvas, ZOOM, EDGE + BOX);
+        const empty = await emptiestPoint(page, request, canvas, ZOOM, EDGE + BOX);
         expect(empty.clear, 'an empty point in the view').toBeGreaterThan(CLEAR_PX);
         const far = await seenAt(page, canvas, empty);
         expect(far.inside).toBe(true);

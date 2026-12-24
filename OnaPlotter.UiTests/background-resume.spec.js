@@ -22,8 +22,8 @@
 
 import net from 'node:net';
 import { test, expect } from './fixtures.js';
-import { collectErrors, emulateVisibility, fulfillJson, waitForMapReady } from './helpers.js';
-import { centreOn, installPixelReader, MAP_ONLY, pageAt, solidPng, startAt } from './glPixels.js';
+import { collectErrors, emulateVisibility, fulfillJson, waitForMapReady, centreOn } from './helpers.js';
+import { installPixelReader, MAP_ONLY, pageAt, solidPng, startAt } from './glPixels.js';
 import { FETCH_TIMEOUT_MS } from '../OnaPlotter/wwwroot/js/gl/glTiles.js';
 import { expectActiveRoute, expectNoActiveRoute, mockRoute, openChart } from './routeScene.js';
 

@@ -4,6 +4,7 @@
 // canvas. OSM and OpenSeaMap tiles are refused, so the chart is one colour.
 
 import { expect } from './fixtures.js';
+import { blockBaseTiles } from './helpers.js';
 import { CANVAS_ONLY, installPixelReader, startAt, withoutServerWaypoints } from './glPixels.js';
 import { encodeRadarMessage } from '../docker/fake-radar/spokeEncoder.mjs';
 import { FRAME_INTERVAL_MS } from '../docker/fake-radar/radarProvider.mjs';
@@ -51,7 +52,7 @@ const blankSpoke = (angle) => Buffer.from(encodeRadarMessage({ spokes: [{ angle,
  * course lines a minute long, the shortest there is. Call before openChart.
  */
 export async function prepareChart(page) {
-    await page.route(/openstreetmap|openseamap/, (route) => route.abort());
+    await blockBaseTiles(page);
     await withoutServerWaypoints(page);
     await startAt(page, SCENE, 14);
     await page.addInitScript(() => {

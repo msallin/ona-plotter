@@ -4,8 +4,8 @@
 // points (window.__onaMap).
 
 import { expect, popup, POPUP } from './fixtures.js';
-import { centreOn, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
-import { CANVAS_ONLY, drawnAround } from './glPixels.js';
+import { centreOn, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady, blockBaseTiles } from './helpers.js';
+import { drawnAround, withoutChrome } from './glPixels.js';
 
 /** The route, its waypoints about 5.6 km apart, running north. */
 export const ROUTE = {
@@ -80,7 +80,7 @@ export async function mockRoute(page, { active = true, next = 1, reverse = false
     };
     const sendCourse = () =>
         send(Object.entries(course()).map(([leaf, value]) => ({ path: `navigation.course.${leaf}`, value })));
-    await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, route => route.abort());
+    await blockBaseTiles(page);
     await stubEmptyServer(page);
     await page.route(/\/signalk\/v2\/api\/resources\/routes$/, route => fulfillJson(route, 200, { [ROUTE.id]: RESOURCE }));
     await page.route(new RegExp(`/signalk/v[12]/api/resources/routes/${ROUTE.id}\\b.*`), route => fulfillJson(route, 200, RESOURCE));
@@ -139,19 +139,14 @@ export async function legAt(page, n) {
 /** Of the canvas's pixels round the middle of each leg, how many are drawn
  * (`drawn`) and how many are the active route's own colour at full strength
  * (`colored`), with the page's chrome hidden. No leg may be passed yet. */
-async function legPixels(page) {
+function legPixels(page) {
     const legs = ROUTE.points.slice(1).map((b, i) => ({
         latitude: (ROUTE.points[i].latitude + b.latitude) / 2,
         longitude: (ROUTE.points[i].longitude + b.longitude) / 2,
         color: LEG_COLOR,
         tolerance: LEG_TOLERANCE,
     }));
-    const hidden = await page.addStyleTag({ content: CANVAS_ONLY });
-    try {
-        return await drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null, legs, null, 6, 0);
-    } finally {
-        await hidden.evaluate(el => el.remove());
-    }
+    return withoutChrome(page, () => drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null, legs, null, 6, 0));
 }
 
 /** Waits until every leg of the active route is drawn at full strength.

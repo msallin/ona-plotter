@@ -11,9 +11,7 @@
 //     npx playwright test popups-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
-import {
-    collectErrors, waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen,
-} from './helpers.js';
+import { collectErrors, waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing } from './helpers.js';
 
 const ZOOM = 15;
 // PopupPlacement.TipPx plus the marker gap: the tip's point over the anchor.
@@ -35,12 +33,11 @@ test.describe('Popups on the chart', () => {
         async ({ page, request }) => {
             test.setTimeout(180_000);
             const errors = collectErrors(page);
-            await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, (route) => route.abort());
+            await blockBaseTiles(page);
             await page.goto('map');
             await waitForMapReady(page);
             // Free, so the boat's next fix does not pull the view back.
-            await page.locator('.map-controls .ctrl-btn', { hasText: 'Follow' }).first().click();
-            await expect(page.locator('.map-controls .ctrl-btn', { hasText: 'Free' }).first()).toBeVisible();
+            await stopFollowing(page);
 
             const start = await scene(request);
             expect(start.targets.length).toBeGreaterThanOrEqual(1);
@@ -108,11 +105,10 @@ test.describe('Popups on the chart', () => {
     test('a tap on an AtoN opens its popup with its name; a second tap and Escape close it', async ({ page, request }) => {
         test.setTimeout(240_000);
         const errors = collectErrors(page);
-        await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, (route) => route.abort());
+        await blockBaseTiles(page);
         await page.goto('map');
         await waitForMapReady(page);
-        await page.locator('.map-controls .ctrl-btn', { hasText: 'Follow' }).first().click();
-        await expect(page.locator('.map-controls .ctrl-btn', { hasText: 'Free' }).first()).toBeVisible();
+        await stopFollowing(page);
 
         // The atons tier is subscribed at a 60 s period: wait for the first.
         let aton = null;

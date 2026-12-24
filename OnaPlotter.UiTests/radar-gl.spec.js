@@ -20,8 +20,8 @@
 // talking to it. Without RADAR=1 it skips.
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, serverGet } from './helpers.js';
-import { destination, drawnCamera, freshTargets, serverVessels } from './glPixels.js';
+import { collectErrors, serverGet, SK_URL, drawnCamera } from './helpers.js';
+import { destination, freshTargets, serverVessels } from './glPixels.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, OVERLAY_OPACITY, SCENE, SPOKES, STRONG_ECHO,
     canvasShot, openChart, prepareChart, radarPixels, recordChip, relaySpokes, revolution,
@@ -30,7 +30,6 @@ import { CIRCLE_PERIOD_SEC } from '../docker/fake-data/scene.js';
 import { SPOKES_PER_REVOLUTION, TARGETS } from '../docker/fake-radar/syntheticScene.mjs';
 import { DISMISSED_HINTS } from './storage-state.js';
 
-const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 // How far a vessel has to stay from a spot looked at (degrees of latitude):
 // 150 m, over 20 px at the zoom the spec opens at.
 const CLEAR_DEG = 150 / 111_320;
@@ -106,7 +105,7 @@ function boatIn(self, seconds) {
  * there hides the echo.
  */
 async function clearTarget(page) {
-    const { self, targets } = await serverVessels(page.request, SK_URL);
+    const { self, targets } = await serverVessels(page.request);
     const vessels = [0, 10, 20, 30, 40, 50, 60, 70, 80, 90].flatMap((s) => [
         ...(self ? [boatIn(self, s)] : []),
         ...freshTargets(targets).map((v) => destination(v, v.cog, v.sog * s)),
@@ -121,7 +120,7 @@ async function clearTarget(page) {
 
 /** The spoke angle off the bow, in spokes, that points away from `spot`. */
 async function angleAwayFrom(page, spot) {
-    const { self } = await serverVessels(page.request, SK_URL);
+    const { self } = await serverVessels(page.request);
     const north = spot.latitude - self.latitude;
     const east = (spot.longitude - self.longitude) * Math.cos(spot.latitude * Math.PI / 180);
     const turns = (Math.atan2(east, north) - self.cog) / (2 * Math.PI) + 0.5;
@@ -238,7 +237,7 @@ test.describe('radar on the chart', () => {
         await openChart(page);
         const { target } = await clearTarget(page);
         const moved = async (from) => {
-            const { self } = await serverVessels(page.request, SK_URL);
+            const { self } = await serverVessels(page.request);
             return Math.hypot(self.latitude - from.latitude,
                 (self.longitude - from.longitude) * Math.cos(from.latitude * Math.PI / 180)) * 111_320;
         };
@@ -246,7 +245,7 @@ test.describe('radar on the chart', () => {
         // The blank spokes wipe or shift what they pass: away from the target.
         relay.blankAngle = await angleAwayFrom(page, target);
         relay.feed = FEED.blank;
-        const { self: start } = await serverVessels(page.request, SK_URL);
+        const { self: start } = await serverVessels(page.request);
         test.skip(start.sog === 0, 'the fake boat is stopped (FAKE_TRACK_LOOPS)');
         const [before] = await redAround(page, [target]);
         expect(before).toBeGreaterThan(5);

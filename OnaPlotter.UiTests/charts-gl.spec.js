@@ -14,8 +14,8 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, CORS_HEADERS } from './helpers.js';
-import { CANVAS_ONLY, STREAM, installPixelReader, serveResources, setCamera } from './glPixels.js';
+import { collectErrors, CORS_HEADERS, setCamera } from './helpers.js';
+import { CANVAS_ONLY, STREAM, installPixelReader, serveResources } from './glPixels.js';
 import { encodePng, GRID, gridMetadata, renderTile, TILE_SIZE, tileOf } from './gridChart.js';
 
 const CENTRE = { lat: 43.2, lon: -7.6 };

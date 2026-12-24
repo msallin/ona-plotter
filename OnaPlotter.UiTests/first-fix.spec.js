@@ -9,8 +9,7 @@
 //     npx playwright test first-fix.spec.js
 
 import { test, expect } from './fixtures.js';
-import { controllableStream, waitForMapReady } from './helpers.js';
-import { drawnCamera } from './glPixels.js';
+import { controllableStream, waitForMapReady, drawnCamera } from './helpers.js';
 import { mouseDrag } from './editScene.js';
 
 const BOAT = { latitude: 48.0, longitude: 7.85 };
