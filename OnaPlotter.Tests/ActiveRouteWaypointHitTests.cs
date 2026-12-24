@@ -33,10 +33,13 @@ public class ActiveRouteWaypointHitTests
         (wp[0] + meters / MetersPerDegLat, wp[1]);
 
     [Test]
-    public async Task PressExactlyOnWaypoint_ReturnsIt()
+    [Arguments(0, 2)]
+    [Arguments(3, 1)] // going back is allowed, to round a missed mark
+    [Arguments(null, 0)] // no active leg known
+    public async Task PressExactlyOnWaypoint_ReturnsIt_WhateverTheLeg(int? leg, int waypoint)
     {
-        int? got = ActiveRouteWaypointHit.Resolve(Route, 0, Route[2][0], Route[2][1], Mpp);
-        await Assert.That(got).IsEqualTo(2);
+        int? got = ActiveRouteWaypointHit.Resolve(Route, leg, Route[waypoint][0], Route[waypoint][1], Mpp);
+        await Assert.That(got).IsEqualTo(waypoint);
     }
 
     [Test]
@@ -73,21 +76,6 @@ public class ActiveRouteWaypointHitTests
         // It is already the target; offering "Make WP 3 next" would be a no-op.
         int? got = ActiveRouteWaypointHit.Resolve(Route, 2, Route[2][0], Route[2][1], Mpp);
         await Assert.That(got).IsNull();
-    }
-
-    [Test]
-    public async Task PressOnAPassedWaypoint_ReturnsIt()
-    {
-        // Going back is allowed (e.g. the helm missed a mark and wants to round it).
-        int? got = ActiveRouteWaypointHit.Resolve(Route, 3, Route[1][0], Route[1][1], Mpp);
-        await Assert.That(got).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task UnknownLeg_ReturnsNearestWaypoint()
-    {
-        int? got = ActiveRouteWaypointHit.Resolve(Route, null, Route[0][0], Route[0][1], Mpp);
-        await Assert.That(got).IsEqualTo(0);
     }
 
     [Test]

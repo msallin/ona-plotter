@@ -71,16 +71,16 @@ public class HazardousRegionAlarmRuleTests
     }
 
     [Test]
-    public async Task NoGps_ReturnsNothing()
+    [Arguments("Reefs", true, null)] // no fix yet
+    [Arguments("Reefs", true, 20.0)] // outside
+    [Arguments("Pretty Bay", false, 5.0)] // inside a region that is no hazard
+    public async Task StaysSilent(string name, bool isHazard, double? position)
     {
-        // GPS hasn't published yet; the rule must not throw and must
-        // not emit a phantom alarm just because a hazardous region
-        // exists.
         var store = new StubRegionStore();
-        store.SetRegions(new[] { SquareRegion("r1", "Reefs", isHazard: true) });
+        store.SetRegions(new[] { SquareRegion("r1", name, isHazard: isHazard) });
         var rule = new HazardousRegionAlarmRule(store);
 
-        var alarms = rule.CheckMany(Ctx(NavAt(null, null))).ToList();
+        var alarms = rule.CheckMany(Ctx(NavAt(position, position))).ToList();
         await Assert.That(alarms.Count).IsEqualTo(0);
     }
 
@@ -102,17 +102,6 @@ public class HazardousRegionAlarmRuleTests
     }
 
     [Test]
-    public async Task OutsideRegion_Silent()
-    {
-        var store = new StubRegionStore();
-        store.SetRegions(new[] { SquareRegion("r1", "Reefs", isHazard: true) });
-        var rule = new HazardousRegionAlarmRule(store);
-
-        var alarms = rule.CheckMany(Ctx(NavAt(20.0, 20.0))).ToList();
-        await Assert.That(alarms.Count).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task HazardOverTheAntimeridian_FiresInItAndNotRoundTheWorld()
     {
         var store = new StubRegionStore();
@@ -123,20 +112,6 @@ public class HazardousRegionAlarmRuleTests
         await Assert.That(rule.CheckMany(Ctx(NavAt(0, -179.5))).Count()).IsEqualTo(1);
         await Assert.That(rule.CheckMany(Ctx(NavAt(0, 0))).Count()).IsEqualTo(0);
         await Assert.That(rule.CheckMany(Ctx(NavAt(0, 178.5))).Count()).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task InsideNonHazardousRegion_Silent()
-    {
-        // Decorative regions (the existing common case) must NOT
-        // start firing an alarm just because they're now hazard-aware.
-        // Pin so a refactor that drops the IsHazard gate surfaces.
-        var store = new StubRegionStore();
-        store.SetRegions(new[] { SquareRegion("r1", "Pretty Bay", isHazard: false) });
-        var rule = new HazardousRegionAlarmRule(store);
-
-        var alarms = rule.CheckMany(Ctx(NavAt(5.0, 5.0))).ToList();
-        await Assert.That(alarms.Count).IsEqualTo(0);
     }
 
     [Test]

@@ -112,21 +112,14 @@ public class AisSartAlarmRuleTests
     }
 
     [Test]
-    public async Task MobMmsi_FiresWithMobTitle()
+    [Arguments("vessels.urn:mrn:imo:mmsi:972555555", "972555555", "MOB")]
+    [Arguments("vessels.urn:mrn:imo:mmsi:974777777", "974777777", "EPIRB")]
+    public async Task DistressMmsi_FiresWithItsOwnTitle(string context, string mmsi, string title)
     {
         var rule = new AisSartAlarmRule();
-        var alarm = rule.Check(Ctx([MakeVessel("vessels.urn:mrn:imo:mmsi:972555555", "972555555", 47.5, 8.5)]));
+        var alarm = rule.Check(Ctx([MakeVessel(context, mmsi, 47.5, 8.5)]));
         await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Title).IsEqualTo("MOB");
-    }
-
-    [Test]
-    public async Task EpirbMmsi_FiresWithEpirbTitle()
-    {
-        var rule = new AisSartAlarmRule();
-        var alarm = rule.Check(Ctx([MakeVessel("vessels.urn:mrn:imo:mmsi:974777777", "974777777", 47.5, 8.5)]));
-        await Assert.That(alarm).IsNotNull();
-        await Assert.That(alarm!.Title).IsEqualTo("EPIRB");
+        await Assert.That(alarm!.Title).IsEqualTo(title);
     }
 
     [Test]

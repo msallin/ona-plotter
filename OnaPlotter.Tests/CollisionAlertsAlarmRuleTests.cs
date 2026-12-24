@@ -162,10 +162,12 @@ public class CollisionAlertsAlarmRuleTests
     }
 
     [Test]
-    public async Task UntrackedTarget_UnparsableMessage_FallsBackToMmsi()
+    [Arguments("risk")]
+    [Arguments("Collision risk: urn:mrn:imo:mmsi:211234567, CPA 0.42 NM in 6 min")]
+    public async Task UntrackedTarget_WithoutANameInTheMessage_IsCalledByItsMmsi(string message)
     {
         var r = new Rig();
-        r.Store.Apply(PluginPath, "warn", "risk", collision: Data());
+        r.Store.Apply(PluginPath, "warn", message, collision: Data());
         await Assert.That(r.Check().Single().TargetLabel).IsEqualTo("MMSI 211234567");
     }
 
@@ -407,14 +409,5 @@ public class CollisionAlertsAlarmRuleTests
     public async Task LocalTargetKey_Maps(string targetRef, string expected)
     {
         await Assert.That(CollisionAlertsAlarmRule.LocalTargetKey(targetRef)).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task NameFromMessage_RawUrnMadeReadable()
-    {
-        var r = new Rig();
-        r.Store.Apply(PluginPath, "warn", "Collision risk: urn:mrn:imo:mmsi:211234567, CPA 0.42 NM in 6 min",
-            collision: Data());
-        await Assert.That(r.Check().Single().TargetLabel).IsEqualTo("MMSI 211234567");
     }
 }

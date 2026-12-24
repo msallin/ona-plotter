@@ -70,18 +70,12 @@ public class ShallowAlarmRuleTests
     }
 
     [Test]
-    public async Task Fires_On_BelowKeel_Only_Install()
+    [Arguments("environment.depth.belowKeel", 1.0)]
+    [Arguments("environment.depth.belowSurface", 1.8)]
+    public async Task Fires_On_An_Install_With_One_Depth_Reference(string path, double depth)
     {
         var nav = new NavigationData();
-        nav.Apply("environment.depth.belowKeel", 1.0);
-        await Assert.That(new ShallowAlarmRule().Check(Ctx(nav, 2.0, TestClock.FixedUtcNow))).IsNotNull();
-    }
-
-    [Test]
-    public async Task Fires_On_BelowSurface_Only_Install()
-    {
-        var nav = new NavigationData();
-        nav.Apply("environment.depth.belowSurface", 1.8);
+        nav.Apply(path, depth);
         await Assert.That(new ShallowAlarmRule().Check(Ctx(nav, 2.0, TestClock.FixedUtcNow))).IsNotNull();
     }
 

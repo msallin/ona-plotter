@@ -15,18 +15,12 @@ public class PathsAnchorTests
     }
 
     [Test]
-    public async Task MaxRadiusValue_Armed_ShowsMetres()
+    [Arguments(false, 40, "40.0 m")]
+    [Arguments(true, null, "not set - alarm not armed")] // the pin is down, no radius set yet
+    public async Task MaxRadiusValue(bool anchorIncomplete, int? maxRadius, string expected)
     {
-        await Assert.That(Paths.AnchorMaxRadiusValue(anchorIncomplete: false, maxRadius: 40))
-            .IsEqualTo("40.0 m");
-    }
-
-    [Test]
-    public async Task MaxRadiusValue_DroppedWithoutRadius_SaysNotArmed()
-    {
-        // The helm dropped the pin and has not set the radius yet.
-        await Assert.That(Paths.AnchorMaxRadiusValue(anchorIncomplete: true, maxRadius: null))
-            .IsEqualTo("not set - alarm not armed");
+        await Assert.That(Paths.AnchorMaxRadiusValue(anchorIncomplete: anchorIncomplete, maxRadius: maxRadius))
+            .IsEqualTo(expected);
     }
 
     [Test]

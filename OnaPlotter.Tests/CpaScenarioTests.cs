@@ -277,26 +277,34 @@ public class CpaScenarioTests
     }
 
     [Test]
-    public async Task OvertakenFromAstern_Passing40m_WarnsThenAlarmsInsideSixMinutes()
+    // 1 kn faster, 200 m astern, 40 m to starboard, 6.5 min to the closest
+    // approach: the alarm comes inside 6 min.
+    [Arguments("OVERTAKER", -1, 390, 40, 7, 20, 31)]
+    // Harbour limits for a stopped boat dead ahead at 6 kn: warning from 5
+    // min, alarm from 2 min (370 m).
+    [Arguments("STOPPED", 6, 150, 0, 0, 25, 32)]
+    public async Task PassingClose_WarnsFirst_ThenAlarms(
+        string name, int closingKn, int seconds, int east, int boatKn, int stillWarnAt, int alarmAt)
     {
-        // A boat 1 kn faster, 200 m astern, 40 m to starboard: 6.5 min to
-        // the closest approach. Warning now; the alarm once inside 6 min.
         var r = new Rig();
-        var b = r.Boat("OVERTAKER", -1 * Kn * 390, 40, 0, 7);
+        var b = r.Boat(name, closingKn * Kn * seconds, east, 0, boatKn);
         r.At(0);
         await Assert.That(r.Banner(b)).IsEqualTo("warn");
-        r.At(20);
+        r.At(stillWarnAt);
         await Assert.That(r.Banner(b)).IsEqualTo("warn");
-        r.At(31);
+        r.At(alarmAt);
         await Assert.That(r.Banner(b)).IsEqualTo("alarm");
     }
 
     [Test]
-    public async Task OvertakenFromAstern_Passing70m_Quiet()
+    [Arguments("OVERTAKER", -1, 300, 70, 7, 400, 20)] // overtaken, 70 m clear
+    [Arguments("STOPPED", 6, 150, 80, 0, 160, 10)] // a stopped boat 80 m off our track
+    public async Task PassingWellClear_StaysQuiet(
+        string name, int closingKn, int seconds, int east, int boatKn, int lastSecond, int step)
     {
         var r = new Rig();
-        var b = r.Boat("OVERTAKER", -1 * Kn * 300, 70, 0, 7);
-        for (int t = 0; t <= 400; t += 20)
+        var b = r.Boat(name, closingKn * Kn * seconds, east, 0, boatKn);
+        for (int t = 0; t <= lastSecond; t += step)
         {
             r.At(t);
             await Assert.That(r.Banner(b)).IsEqualTo("none").Because($"t={t}s");
@@ -317,21 +325,6 @@ public class CpaScenarioTests
     // --- stopped and moored targets -------------------------------------------
 
     [Test]
-    public async Task StoppedBoatDeadAhead_At6Kn_AlarmsAboutTwoMinutesOut()
-    {
-        // Harbour limits for a stopped boat: warning from 5 min, alarm
-        // from 2 min (370 m at 6 kn).
-        var r = new Rig();
-        var b = r.Boat("STOPPED", 6 * Kn * 150, 0, 0, 0);
-        r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
-        r.At(25);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
-        r.At(32);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
-    }
-
-    [Test]
     public async Task StoppedBoat40mOffOurTrack_SilentWarningNeverAlarm()
     {
         // Outside the 15 m harbour alarm passing distance; inside the
@@ -347,18 +340,6 @@ public class CpaScenarioTests
     }
 
     [Test]
-    public async Task StoppedBoat80mOffOurTrack_Quiet()
-    {
-        var r = new Rig();
-        var b = r.Boat("STOPPED", 6 * Kn * 150, 80, 0, 0);
-        for (int t = 0; t <= 160; t += 10)
-        {
-            r.At(t);
-            await Assert.That(r.Banner(b)).IsEqualTo("none").Because($"t={t}s");
-        }
-    }
-
-    [Test]
     public async Task Marina_MooredHull30mDeadAhead_Alarm()
     {
         var r = new Rig(ownKn: 1.5);
@@ -369,23 +350,12 @@ public class CpaScenarioTests
     }
 
     [Test]
-    public async Task Marina_MooredHull120mAhead_SilentWarningOnly()
-    {
-        // 155 s out at 1.5 kn: inside the harbour warning time, not the
-        // alarm's 2 min. No sound.
-        var r = new Rig(ownKn: 1.5);
-        var b = r.Boat("BERTH", 120, 0, 0, 0);
-        b.NavState = "moored";
-        r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
-        await Assert.That(r.Sounded).IsEmpty();
-    }
-
-    [Test]
-    public async Task Marina_MooredHullBesideOurTrack_SilentWarning()
+    [Arguments(120, 0)] // 155 s out at 1.5 kn: inside the harbour warning time, not the alarm's 2 min
+    [Arguments(30, 20)]
+    public async Task Marina_MooredHullNearOurTrack_SilentWarningOnly(int north, int east)
     {
         var r = new Rig(ownKn: 1.5);
-        var b = r.Boat("BERTH", 30, 20, 0, 0);
+        var b = r.Boat("BERTH", north, east, 0, 0);
         b.NavState = "moored";
         r.At(0);
         await Assert.That(r.Banner(b)).IsEqualTo("warn");
@@ -558,21 +528,15 @@ public class CpaScenarioTests
     }
 
     [Test]
-    public async Task Drifting_SixKnotBoatPassing20mInTwoMinutes_Alarm()
+    [Arguments("LAUNCH", -5.9, 110, 20, 5.9)]
+    // 8 kn keeps the coastal limits; a drifting boat alarms on the alarm
+    // distance itself (0.25 nm), not just the passing distance.
+    [Arguments("SHIP", -8d, 180, 100, 8d)]
+    public async Task Drifting_AnotherVesselPassingClose_Alarms(
+        string name, double closingKn, int seconds, int east, double boatKn)
     {
         var r = new Rig(ownKn: 0.3);
-        var b = r.Boat("LAUNCH", -5.9 * Kn * 110, 20, 0, 5.9);
-        r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
-    }
-
-    [Test]
-    public async Task Drifting_ShipPassing100mInThreeMinutes_Alarm()
-    {
-        // 8 kn keeps the coastal limits; a drifting boat alarms on the
-        // alarm distance itself (0.25 nm), not just the passing distance.
-        var r = new Rig(ownKn: 0.3);
-        var b = r.Boat("SHIP", -8 * Kn * 180, 100, 0, 8);
+        var b = r.Boat(name, closingKn * Kn * seconds, east, 0, boatKn);
         r.At(0);
         await Assert.That(r.Banner(b)).IsEqualTo("alarm");
     }

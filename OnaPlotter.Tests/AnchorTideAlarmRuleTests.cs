@@ -36,12 +36,19 @@ public class AnchorTideAlarmRuleTests
         => new(nav, [], settings, now, _ => false);
 
     [Test]
-    public async Task NotAnchored_NoAlarm()
+    [Arguments(false, 3.0, 2.0, 3.0, 1.5)] // not anchored: 0 m left at low water would alarm
+    [Arguments(true, 8.0, 2.5, 3.0, 1.5)] // 6 m at low water, 4.5 m under the keel
+    [Arguments(true, 2.0, 0.4, 2.0, 1.5)] // the next low is higher than the water now
+    [Arguments(true, 2.0, 2.0, -1.0, 1.5)] // stale tide data: low water has passed
+    // Without a draft from Signal K the rule stays dormant: a guessed one
+    // could mask a real grounding risk. The HUD tells how to set it.
+    [Arguments(true, 2.3, 2.0, 3.0, null)]
+    public async Task StaysSilent(bool anchored, double depth, double heightNow, double hoursToLow, double? draft)
     {
         var rule = new AnchorTideAlarmRule();
         var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: false, depth: 3.0,
-            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(3));
+        var nav = BuildNav(anchored, depth, heightNow, heightLow: 0.5,
+            timeLow: now.AddHours(hoursToLow), signalkDraft: draft);
         await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
     }
 
@@ -53,18 +60,6 @@ public class AnchorTideAlarmRuleTests
         var rule = new AnchorTideAlarmRule();
         var nav = BuildNav(anchored: true, depth: 3.0);
         await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), TestClock.FixedUtcNow))).IsNull();
-    }
-
-    [Test]
-    public async Task Anchored_SafeClearanceAtLw_NoAlarm()
-    {
-        // 8m depth now, tide drops 2m -> 6m at LW. Draft 1.5m, margin 1m.
-        // Clearance 4.5m >> 1m margin. No alarm.
-        var rule = new AnchorTideAlarmRule();
-        var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: true, depth: 8.0,
-            heightNow: 2.5, heightLow: 0.5, timeLow: now.AddHours(3));
-        await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
     }
 
     [Test]
@@ -106,35 +101,6 @@ public class AnchorTideAlarmRuleTests
     }
 
     [Test]
-    public async Task NoSignalKDraft_NoAlarm()
-    {
-        // Draft comes from SignalK only. Without design.draft.current
-        // (or .maximum) the rule stays dormant - better a quiet alarm
-        // than one running on a guessed default that could mask a real
-        // grounding risk. The dormancy hint in the HUD tells the user
-        // to set vessel.json.
-        var rule = new AnchorTideAlarmRule();
-        var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: true, depth: 2.3,
-            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(3));
-        // NB: no signalkDraft passed.
-        await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
-    }
-
-    [Test]
-    public async Task RisingTide_NoAlarm()
-    {
-        // heightNow < heightLow means the next "low water" is actually
-        // higher than current height - i.e. tide is rising into its
-        // next low or we're already past it. No grounding risk.
-        var rule = new AnchorTideAlarmRule();
-        var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: true, depth: 2.0,
-            heightNow: 0.4, heightLow: 0.5, timeLow: now.AddHours(2));
-        await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
-    }
-
-    [Test]
     public async Task LwBeyondHorizon_NoAlarm()
     {
         // LW is 25 hours away - beyond the 24 h look-ahead.
@@ -171,17 +137,6 @@ public class AnchorTideAlarmRuleTests
             signalkDraft: 1.5);
         var settings = new FakeSettings { AnchorTideHorizonHours = 6 };
         await Assert.That(rule.Check(Ctx(nav, settings, now))).IsNull();
-    }
-
-    [Test]
-    public async Task LwInPast_NoAlarm()
-    {
-        // Stale tide data (timeLow already passed) shouldn't alarm.
-        var rule = new AnchorTideAlarmRule();
-        var now = TestClock.FixedUtcNow;
-        var nav = BuildNav(anchored: true, depth: 2.0,
-            heightNow: 2.0, heightLow: 0.5, timeLow: now.AddHours(-1));
-        await Assert.That(rule.Check(Ctx(nav, new FakeSettings(), now))).IsNull();
     }
 
     [Test]

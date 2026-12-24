@@ -83,20 +83,23 @@ public class SignalkClientNotificationTests
     }
 
     [Test]
-    public async Task Perpendicular_StateAlert_Sets_Flag_True()
+    [Arguments("alert")]
+    [Arguments("emergency")] // a severity a plugin invents must not be dropped
+    public async Task Perpendicular_AnyStateButAClearance_Arms(string state)
     {
         var c = NewClient();
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "alert"));
+        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", state));
         await Assert.That(c.Data.PerpendicularPassed).IsTrue();
     }
 
     [Test]
-    public async Task Perpendicular_NullValue_Clears_Flag()
+    [Arguments(null)] // the plugin's value on leaving
+    [Arguments("cleared")]
+    public async Task Perpendicular_AClearance_Disarms(string? state)
     {
         var c = NewClient();
-        // arm, then clear with value=null (plugin emits on exit)
         c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "alert"));
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", null));
+        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", state));
         await Assert.That(c.Data.PerpendicularPassed).IsFalse();
     }
 
@@ -150,29 +153,6 @@ public class SignalkClientNotificationTests
     // --- fail-safe: unknown / missing severity states ---
 
     [Test]
-    public async Task Perpendicular_UnknownState_FailsSafeArmed()
-    {
-        // A plugin inventing a new severity (emergency / critical / etc.)
-        // must not be silently dropped. The handler treats anything that
-        // isn't an explicit "normal" / "cleared" as armed so the helm
-        // isn't misled into thinking a situation is quiet when it isn't.
-        var c = NewClient();
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "emergency"));
-        await Assert.That(c.Data.PerpendicularPassed).IsTrue();
-    }
-
-    [Test]
-    public async Task Perpendicular_ClearedState_Disarms()
-    {
-        // "cleared" is another commonly-used clearance word alongside
-        // "normal". Both must disarm the flag.
-        var c = NewClient();
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "alert"));
-        c.ProcessMessage(Delta("notifications.navigation.course.perpendicularPassed", "cleared"));
-        await Assert.That(c.Data.PerpendicularPassed).IsFalse();
-    }
-
-    [Test]
     public async Task Perpendicular_ObjectWithoutState_FailsSafeArmed()
     {
         // Some older plugin builds emit the notification envelope without
@@ -192,17 +172,18 @@ public class SignalkClientNotificationTests
         await Assert.That(c.Data.PerpendicularPassed).IsTrue();
     }
 
+    /// <summary>Some plugin builds send a bare boolean instead of a notification.</summary>
     [Test]
-    public async Task Perpendicular_BareBoolTrue_FailsSafeArmed()
+    [Arguments("notifications.navigation.course.perpendicularPassed")]
+    [Arguments("navigation.course.calcValues.perpendicularPassed")]
+    public async Task Perpendicular_BareTrue_Arms(string path)
     {
-        // v3 plugin builds occasionally push a bare boolean for
-        // notification paths. True -> armed.
         var c = NewClient();
         string payload = $@"{{
           ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
           ""updates"":[{{
             ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""notifications.navigation.course.perpendicularPassed"",
+            ""values"":[{{ ""path"":""{path}"",
               ""value"":true }}]
           }}]
         }}";
@@ -220,22 +201,6 @@ public class SignalkClientNotificationTests
     // same edge regardless of which shape the server uses. Without
     // this, auto-advance silently dies on a server that doesn't ship
     // the notifications.
-
-    [Test]
-    public async Task Perpendicular_CalcValues_BareBool_True_SetsFlag()
-    {
-        var c = NewClient();
-        string payload = $@"{{
-          ""context"":""vessels.urn:mrn:imo:mmsi:261006533"",
-          ""updates"":[{{
-            ""timestamp"":""2026-04-22T22:00:00.000Z"",
-            ""values"":[{{ ""path"":""navigation.course.calcValues.perpendicularPassed"",
-              ""value"":true }}]
-          }}]
-        }}";
-        c.ProcessMessage(payload);
-        await Assert.That(c.Data.PerpendicularPassed).IsTrue();
-    }
 
     [Test]
     public async Task Perpendicular_CalcValues_BareBool_False_ClearsFlag()

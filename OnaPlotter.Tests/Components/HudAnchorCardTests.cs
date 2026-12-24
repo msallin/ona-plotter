@@ -188,14 +188,15 @@ public class HudAnchorCardTests
     // ---- Bearing ----
 
     [Test]
-    public async Task Bearing_HiddenWhenNull()
+    [Arguments(null)] // older plugin, or before the first delta after the drop
+    [Arguments(double.NaN)]
+    [Arguments(double.PositiveInfinity)] // normalising it by adding or taking 360 would never end
+    [Arguments(double.NegativeInfinity)]
+    public async Task Bearing_WithoutAUsableValue_HidesTheNeedle(double? bearing)
     {
-        // No bearing data (older plugin, or first delta after drop
-        // hasn't arrived). The needle row should NOT render so the
-        // card height stays unchanged.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: null)));
+            .Add(x => x.Snapshot, Snap(bearingTrue: bearing)));
         await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
     }
 
@@ -225,39 +226,6 @@ public class HudAnchorCardTests
         var text = cut.Find(".anchor-bearing-value").TextContent;
         await Assert.That(text).Contains("270");
         await Assert.That(text).DoesNotContain("-");
-    }
-
-    [Test]
-    public async Task Bearing_NaN_HidesNeedle()
-    {
-        // A NaN delta from a misbehaving plugin must hide the needle
-        // entirely rather than render an invalid angle.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: double.NaN)));
-        await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Bearing_PositiveInfinity_HidesNeedle()
-    {
-        // Guards against a HUD freeze: with a `while (deg < 0) deg +=
-        // 360` style normaliser, +Infinity casts to int.MaxValue and
-        // the loop runs ~6M iterations PER RENDER. The helper must
-        // return null and hide the needle.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: double.PositiveInfinity)));
-        await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Bearing_NegativeInfinity_HidesNeedle()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: double.NegativeInfinity)));
-        await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
     }
 
     [Test]

@@ -130,15 +130,14 @@ public class SignalkCourseSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_EmptyObject_DoesNotFireOnDataChanged()
+    [Arguments("{}")] // no active route: nothing to redraw
+    [Arguments("[]")] // a misbehaving server
+    public async Task SeedAsync_NothingUsable_DoesNotFireOnDataChanged(string body)
     {
-        // Server replies {} (no active route): nothing to seed,
-        // OnDataChanged stays silent so the UI doesn't redraw for
-        // nothing.
         var data = new NavigationData();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
-            ApiTestHelpers.JsonClient(_ => "{}"),
+            ApiTestHelpers.JsonClient(_ => body),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
@@ -158,25 +157,6 @@ public class SignalkCourseSeederTests
         int calls = 0;
         var seeder = new SignalkCourseSeeder(
             ApiTestHelpers.JsonClient(_ => "", HttpStatusCode.NotFound),
-            new FakeBaseUrl(), data,
-            NullLogger<SignalkCourseSeeder>.Instance,
-            onDataChanged: () => calls++);
-
-        await seeder.SeedAsync(CancellationToken.None);
-
-        await Assert.That(data.HasActiveCourse).IsFalse();
-        await Assert.That(calls).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SeedAsync_NonObjectRoot_DoesNotFireOnDataChanged()
-    {
-        // Defensive: the body returned by a misbehaving server
-        // (array, scalar, malformed object) bails before any apply.
-        var data = new NavigationData();
-        int calls = 0;
-        var seeder = new SignalkCourseSeeder(
-            ApiTestHelpers.JsonClient(_ => "[]"),
             new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance,
             onDataChanged: () => calls++);
