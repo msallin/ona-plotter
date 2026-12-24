@@ -68,9 +68,10 @@ export function groupDepthHi(n, perClear) {
  * `depthBits` sizes the slices; `pool` holds the tile pages
  * (glTilePool.js); `matrices` are the slot colour chains
  * (glColorMatrix.js); `textures` the created textures (glTextures.js),
- * which a quad run names by a texture value of -3 or less.
+ * which a quad run names by a texture value of -3 or less;
+ * `background` the clear colour (r, g, b in 0..1), read at every draw.
  */
-export function createDrawer(gl, depthBits, pool, matrices, textures) {
+export function createDrawer(gl, depthBits, pool, matrices, textures, background) {
     const perClear = groupsPerClear(depthBits);
     const slice = 1 / perClear;
     const matrix = new Float32Array(16);
@@ -134,7 +135,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures) {
         camUniform[1] = snapped[CAM_COS];
         camUniform[2] = snapped[CAM_SCALE];
         gl.viewport(0, 0, width, height);
-        gl.clearColor(0, 0, 0, 0);
+        gl.clearColor(background[0], background[1], background[2], 1);
         gl.clearDepth(1);
         gl.depthMask(true);
         gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);

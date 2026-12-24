@@ -172,7 +172,7 @@ export function createFakeGl({
         uniform2f: (loc, a, b) => setUniform(loc, [a, b]),
         uniform1i: (loc, v) => setUniform(loc, v),
         viewport: (...a) => calls.push(['viewport', ...a]),
-        clearColor: () => {},
+        clearColor: (...rgba) => calls.push(['clearColor', ...rgba]),
         clearDepth: () => {},
         depthMask: (v) => { state.depthMask = v; },
         depthFunc: (f) => calls.push(['depthFunc', f]),

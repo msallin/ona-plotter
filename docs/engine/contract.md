@@ -983,7 +983,8 @@ same before the next batch.
   would need more folds the rest into its last stage. Composition is
   double, narrowed once; it allocates nothing. Pane filters also touch
   the pane's transparent pixels; the chain only touches drawn fragments,
-  so a non-zero alpha offset (`m[19]`) does not fill the gaps.
+  so a non-zero alpha offset (`m[19]`) does not fill the gaps, which show
+  the background colour (§9).
 - **Who sets it.** `Layers/Charts/SlotColorFilters`, where the
   Leaflet chart sets its CSS filters: the chart filter, then the night
   chain, on `BaseCharts` and `ChartOverlays` (`applyChartFilter` on every
@@ -1347,6 +1348,13 @@ Nothing allocates per call. Spans are valid only during the call.
     texture (§5.4), whose owners make it again after the restore.
 
   JS keeps the URL templates and the slot colour chains (§5.5).
+- **Background.** The context is opaque (`alpha: false`), so the
+  compositor need not blend the chart over the page. Every draw clears to
+  the CSS `background-color` of the renderer's own element, read at mount
+  and after a `class` change on any element around it, which also redraws
+  at once: C# has no part in it. An opaque canvas without a picture is
+  black, so the canvas is see-through (`opacity: 0`) before the first draw
+  and from a loss to the first draw after the restore.
 - **Restore deadline.** A context still lost at the deadline gets one
   restore request (`IGlBridge.RestoreContext`) and a new deadline; still
   lost then, the engine raises `Failed`. A restore before a deadline

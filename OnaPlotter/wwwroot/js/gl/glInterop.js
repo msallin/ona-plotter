@@ -53,6 +53,7 @@ function browserEnv() {
             return c;
         },
         ResizeObserver,
+        MutationObserver,
         devicePixelRatio: () => window.devicePixelRatio || 1,
         userAgent: navigator.userAgent,
         platform: navigator.platform,

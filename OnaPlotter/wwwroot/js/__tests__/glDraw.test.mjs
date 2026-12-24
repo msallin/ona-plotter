@@ -46,7 +46,7 @@ function rig({ depthBits = 24, maxLayers = 256 } = {}) {
     for (const id of [11, 12, 13]) pool.add(id, { width: 256, height: 256 });
     const store = createBatchStore(gl, programs, pool);
     const textures = createTextureStore(gl, 4096);
-    const drawer = createDrawer(gl, depthBits, pool, createSlotMatrices(), textures);
+    const drawer = createDrawer(gl, depthBits, pool, createSlotMatrices(), textures, new Float32Array(3));
     const atlas = gl.createTexture();
     const draw = (cam = CAM) => drawer.draw(store, programs, cam, atlas);
     const depth = (d) => d.uniforms.get('u_batch')[0];
