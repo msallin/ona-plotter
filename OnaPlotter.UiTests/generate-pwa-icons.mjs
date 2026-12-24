@@ -1,8 +1,7 @@
 // Render the OnaPlotter favicon SVG into the PNG sizes iOS / iPadOS
 // requires for the home-screen / PWA install path. iPad rejects SVG
 // for `apple-touch-icon` so without these PNGs the home-screen tile
-// silently falls back to a screenshot of the page (the user reported
-// this - "OpenPlotter icon isn't shown in the PWA installation").
+// silently falls back to a screenshot of the page.
 //
 // Uses Playwright (already a dev dep for UI tests) so no extra
 // install is needed - just `scripts/generate-pwa-icons.sh`.
