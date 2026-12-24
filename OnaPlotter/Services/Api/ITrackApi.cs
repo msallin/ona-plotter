@@ -12,13 +12,6 @@ namespace OnaPlotter.Services.Api;
 public interface ITrackApi
 {
     /// <summary>
-    /// Position-only fetch, light-weight, used by the Map page's
-    /// own-vessel track overlay. Returns coordinates as
-    /// <c>[lat, lon]</c> pairs.
-    /// </summary>
-    Task<double[][]?> GetServerTrackAsync(string timespan = "1d", string resolution = "1m", CancellationToken ct = default);
-
-    /// <summary>
     /// Rich fetch including timestamps + SOG + (when the server has
     /// the path) wind. Used by the History page for segmentation
     /// (stationary vs moving) and per-segment stats. Either pass
