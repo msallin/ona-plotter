@@ -19,12 +19,6 @@
        lets the icon pick up sidebar text + active-state colours. */
     width: 1.4rem;
     height: 1.4rem;
-}
-
-/* Inline SVG icons (Chart / Resources) track currentColor for stroke
-   and pick up the .nav-icon font-size via 1.1em so they read at the
-   same apparent weight as the unicode glyphs on the other links. */
-.nav-icon svg {
     display: block;
 }
 
@@ -50,14 +44,21 @@
 ::deep .nav-link {
     color: var(--sk-sidebar-text);
     border-radius: 6px;
+    /* A tall target for iPad touch. */
     min-height: 3rem;
     display: flex;
     align-items: center;
     justify-content: flex-start;
     gap: 0.6rem;
     padding: 0.5rem 0.6rem;
-    /* Bigger tap target for iPad touch. */
     touch-action: manipulation;
+    /* Suppress the WebKit / iOS link-drag preview ("drag-and-drop" of
+       the icon glyph) on nav links. Without this the helm could grab
+       any nav icon on iPad and drag it sideways, leaving a ghost glyph
+       floating across the rail until they let go. */
+    -webkit-user-drag: none;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
 ::deep .nav-link:hover {
@@ -102,23 +103,13 @@
     display: none;                          /* Chrome / Safari / Edge */
 }
 
-/* Suppress the WebKit / iOS link-drag preview ("drag-and-drop" of
-   the icon glyph) on nav links. Without this the helm could grab
-   any nav icon on iPad and drag it sideways, leaving a ghost glyph
-   floating across the rail until they let go. */
-::deep .nav-link {
-    -webkit-user-drag: none;
-    user-select: none;
-    -webkit-user-select: none;
-}
 ::deep .nav-link img,
 ::deep .nav-link svg {
     -webkit-user-drag: none;
     pointer-events: none;
 }
 
-/* Collapse labels + shrink nav-link padding when the sidebar is in
-   icon-rail mode. The .sidebar width itself is in
+/* Collapse labels when the sidebar is in icon-rail mode. The .sidebar width itself is in
    MainLayout.razor.css. Triggered solely by .page.sidebar-collapsed
    (mirrored off Settings.SidebarCollapsed). MainLayout auto-flips
    that setting on fullscreen enter/exit so fullscreen narrows the
@@ -126,11 +117,6 @@
    chevron-toggle in the rail keeps working as an override. */
 .page.sidebar-collapsed .nav-label {
     display: none;
-}
-.page.sidebar-collapsed ::deep .nav-link {
-    justify-content: center;
-    gap: 0;
-    padding: 0.5rem;
 }
 /* The collapsed-rail icon-centring overrides for .nav-item / .nav-link
    are in app.css (global). Blazor CSS isolation scopes those scoped
@@ -166,7 +152,7 @@
     cursor: pointer;
 }
 .nav-collapse-btn:focus-visible {
-    outline: 2px solid var(--sk-accent-dim, rgba(255,255,255,0.3));
+    outline: 2px solid var(--sk-accent-dim);
     outline-offset: -2px;
 }
 
