@@ -29,7 +29,7 @@ main {
        eye a stable anchor regardless of theme. Drop-shadow below floats
        it above the chart in light theme so the dark rail reads as a
        deliberate frame instead of an unflipped island. */
-    box-shadow: var(--sidebar-shadow, none);
+    box-shadow: var(--sidebar-shadow);
     /* Default expanded width (icons + labels). iPad touch target
        floor is 44 px; 10 rem leaves comfortable room for every
        label without wrapping. Collapses to the 4 rem icon rail via
