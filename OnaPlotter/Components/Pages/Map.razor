@@ -2198,8 +2198,9 @@
         ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal);
 
     // What the chart has of our identity. The MMSI comes with the
-    // server's hello, and may be another one after a server change.
-    private string? _lastPushedOwnMmsi;
+    // server's hello, and may be another one, or none, after a server
+    // change.
+    private string _lastPushedOwnMmsi = "";
     private string? _lastPushedOwnCallsign;
 
     /// <summary>
@@ -2276,7 +2277,8 @@
             // Push own MMSI to JS once the SignalK hello resolves it so
             // buildSelfPopupHtml can fetch the country flag from the
             // signalk-flags plugin (same endpoint as AIS markers).
-            if (SignalkClient.OwnMmsi is string mmsi && mmsi != _lastPushedOwnMmsi && _aisJs is not null)
+            var mmsi = SignalkClient.OwnMmsi ?? "";
+            if (mmsi != _lastPushedOwnMmsi && _aisJs is not null)
             {
                 await _aisJs.SetOwnMmsiAsync(mmsi);
                 // After the call: one that failed is made again next tick.
