@@ -1,5 +1,6 @@
 using System.Net.Http.Headers;
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Components.WebAssembly.Http;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Json;
@@ -49,12 +50,6 @@ public sealed class AuthApi : IAuthApi
         // /signalk-onaplotter/ webapp mount.
         var url = _baseUrl.Combine("/skServer/loginStatus");
 
-        // Bound the call with a timeout linked to the caller's CT
-        // so a slow / hanging server can't stack pending probes
-        // against the next 5-min tick.
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(ProbeTimeout);
-
         // Live server state: never answered from the browser's HTTP cache
         // (the service worker passes /skServer/ through as well), so an
         // offline probe fails and yields "unknown" instead of the last
@@ -62,50 +57,7 @@ public sealed class AuthApi : IAuthApi
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.SetBrowserRequestCache(BrowserRequestCache.NoStore);
 
-        HttpResponseMessage response;
-        try { response = await _http.SendAsync(request, cts.Token); }
-        catch (HttpRequestException ex)
-        {
-            // Network error: log so a 3 a.m. "the chip just won't
-            // appear" diagnosis has something to grep for. Warning
-            // level (not error) - the chip retries on the next tick.
-            _logger.LogWarning("[auth] probe failed: {Message}", ex.Message);
-            return null;
-        }
-        catch (TaskCanceledException)
-        {
-            // Either the caller cancelled or our 8 s timeout fired.
-            // Both are "no signal this tick"; the next poll retries.
-            // Information level - timeouts are routine on flaky LTE.
-            _logger.LogInformation("[auth] probe timed out");
-            return null;
-        }
-        using (response)
-        {
-            if (!response.IsSuccessStatusCode)
-            {
-                // 404 = third-party SK server without /skServer/loginStatus
-                // (degrades to "unknown"); 401/403 = auth lapse caught
-                // here too. Both are recoverable; warn rather than error.
-                _logger.LogWarning("[auth] probe HTTP {StatusCode}", (int)response.StatusCode);
-                return null;
-            }
-            var json = await response.Content.ReadAsStringAsync(cts.Token);
-            if (string.IsNullOrWhiteSpace(json)) return null;
-            try
-            {
-                // Source-gen path. The context-level
-                // PropertyNameCaseInsensitive=true means a server that
-                // capitalises "Status" or "AuthenticationRequired" still
-                // parses.
-                return JsonSerializer.Deserialize(json, OnaJsonContext.Default.LoginStatus);
-            }
-            catch (JsonException ex)
-            {
-                _logger.LogWarning("[auth] probe parse failed: {Message}", ex.Message);
-                return null;
-            }
-        }
+        return await SendAsync("probe", token => _http.SendAsync(request, token), OnaJsonContext.Default.LoginStatus, ct);
     }
 
     public async Task<LoginResult?> LoginAsync(string username, string password,
@@ -133,47 +85,45 @@ public sealed class AuthApi : IAuthApi
         using var content = new StringContent(bodyJson);
         content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
 
+        return await SendAsync("login", token => _http.PostAsync(url, content, token), OnaJsonContext.Default.LoginResult, ct);
+    }
+
+    /// <summary>Sends one request, which gets <see cref="ProbeTimeout"/>, and
+    /// reads the answer. Null when there is none to be had, a cancel by the
+    /// caller included: the reason goes to the log, not above Warning, as
+    /// the helm or the next poll tries again.</summary>
+    private async Task<T?> SendAsync<T>(string what, Func<CancellationToken, Task<HttpResponseMessage>> send,
+        JsonTypeInfo<T> type, CancellationToken ct) where T : class
+    {
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         cts.CancelAfter(ProbeTimeout);
-
-        HttpResponseMessage response;
-        try { response = await _http.PostAsync(url, content, cts.Token); }
-        catch (HttpRequestException ex)
+        try
         {
-            // Network / CORS / DNS - all surface as HttpRequestException
-            // in the browser HTTP stack. Most common in standalone mode
-            // is a CORS-block on the SK server (the helm hasn't added
-            // this origin to security.allowedCorsOrigins yet); the helm
-            // sees a "sign-in failed" toast and the next chip refresh
-            // confirms they're still signed out.
-            _logger.LogWarning("[auth] login failed: {Message}", ex.Message);
-            return null;
-        }
-        catch (TaskCanceledException)
-        {
-            _logger.LogInformation("[auth] login timed out");
-            return null;
-        }
-
-        using (response)
-        {
+            using var response = await send(cts.Token);
             if (!response.IsSuccessStatusCode)
             {
-                _logger.LogWarning("[auth] login HTTP {StatusCode}", (int)response.StatusCode);
+                _logger.LogWarning("[auth] {What} HTTP {StatusCode}", what, (int)response.StatusCode);
                 return null;
             }
             var json = await response.Content.ReadAsStringAsync(cts.Token);
-            if (string.IsNullOrWhiteSpace(json)) return null;
-            try
-            {
-                return JsonSerializer.Deserialize(json, OnaJsonContext.Default.LoginResult);
-            }
-            catch (JsonException ex)
-            {
-                _logger.LogWarning("[auth] login parse failed: {Message}", ex.Message);
-                return null;
-            }
+            return string.IsNullOrWhiteSpace(json) ? null : JsonSerializer.Deserialize(json, type);
         }
+        catch (HttpRequestException ex)
+        {
+            // No network, or in the standalone mode a CORS block: the helm
+            // has not added this origin to security.allowedCorsOrigins yet.
+            _logger.LogWarning("[auth] {What} failed: {Message}", what, ex.Message);
+        }
+        catch (OperationCanceledException)
+        {
+            // Routine on flaky LTE.
+            _logger.LogInformation("[auth] {What} timed out", what);
+        }
+        catch (JsonException ex)
+        {
+            _logger.LogWarning("[auth] {What} parse failed: {Message}", what, ex.Message);
+        }
+        return null;
     }
 
     public async Task LogoutAsync(CancellationToken ct = default)
