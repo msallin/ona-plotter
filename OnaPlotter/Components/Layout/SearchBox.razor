@@ -45,7 +45,7 @@
     <input @ref="_inputRef"
            type="search"
            class="topbar-search-input"
-           placeholder="@Placeholder"
+           placeholder="Search places"
            @oninput="HandleInput"
            @onkeydown="OnKeyDown"
            @onfocusin="HandleFocusIn"
@@ -116,9 +116,6 @@
 </div>
 
 @code {
-    /// <summary>Placeholder text shown when the input is empty.</summary>
-    [Parameter] public string Placeholder { get; set; } = "Search places";
-
     /// <summary>Fired when the helm picks a result from the dropdown
     /// (mouse click or Enter on a highlighted row). Parent flies the
     /// map and drops a search pin.</summary>

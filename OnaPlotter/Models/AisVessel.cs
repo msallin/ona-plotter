@@ -238,7 +238,7 @@ public sealed class AisVessel
     /// <param name="rawValue">Value payload.</param>
     /// <param name="observedUtc">Client-clock instant the value was observed;
     /// null for now.</param>
-    public bool Apply(string path, DeltaValue rawValue, DateTime? observedUtc = null) =>
+    internal bool Apply(string path, DeltaValue rawValue, DateTime? observedUtc = null) =>
         Apply(path, rawValue, new Observation(observedUtc ?? UtcNow()));
 
     /// <summary>

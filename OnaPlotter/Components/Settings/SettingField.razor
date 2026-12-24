@@ -12,7 +12,7 @@
    DOM for the page's "Find a setting" box (onaSettingsFilter), which opens
    it on a match. *@
 
-<div class="setting-field @Class">
+<div class="setting-field">
     <div class="setting-head">
         <div class="setting-name">
             @if (Head is not null)
@@ -61,7 +61,6 @@
     [Parameter] public RenderFragment? ChildContent { get; set; }
     [Parameter] public RenderFragment? Hint { get; set; }
     [Parameter] public RenderFragment? More { get; set; }
-    [Parameter] public string? Class { get; set; }
 
     private readonly string _moreId = $"more-{Guid.NewGuid():N}";
     private bool _open;
