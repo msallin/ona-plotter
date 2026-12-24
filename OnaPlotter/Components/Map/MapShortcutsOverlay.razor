@@ -1,7 +1,7 @@
 @* Modal card listing the keyboard shortcuts. The single-key rows come
    from MapKeyboardShortcuts.All, the same table that tells
-   keyboardShortcuts.js which keys to forward; the arrow-key pan rows are
-   the chart engine's (gl/glKeyboard.js). Dismissed by clicking outside or pressing Esc. *@
+   gl/glKeyboard.js which keys to forward; the arrow-key pan rows are the
+   chart engine's. Dismissed by clicking outside or pressing Esc. *@
 
 <div class="shortcuts-overlay" @onclick="OnDismiss">
     <div class="shortcuts-card" @onclick:stopPropagation>

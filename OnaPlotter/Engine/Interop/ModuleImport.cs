@@ -15,9 +15,8 @@ namespace OnaPlotter.Engine.Interop;
 /// <remarks>What the module itself imports keeps its URL, so an entry whose
 /// own import failed stays failed until the page is loaded again. Not so the
 /// published <c>gl/glInterop.js</c>, which hands the fragment on to its
-/// bundle (<c>scripts/bundle-interop.mjs</c>); without its
-/// <c>keyboardShortcuts.js</c>, <c>glKeyboard.js</c> leaves the chart without
-/// shortcuts till then.</remarks>
+/// bundle (<c>scripts/bundle-interop.mjs</c>); the other modules import
+/// none.</remarks>
 [SupportedOSPlatform("browser")]
 internal static class ModuleImport
 {

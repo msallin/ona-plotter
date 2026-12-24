@@ -36,7 +36,9 @@ test('a bound key goes lower-cased, never as a repeat; an unbound one stays', ()
     assert.deepEqual(keyAction({ key: 'F' }, ['f']), { key: 'f', shift: false });
     assert.equal(keyAction({ key: 'a', repeat: true }, ['a']), null);
     assert.equal(keyAction({ key: 'q' }, ['f']), null);
+    // Autofill sends a keydown without a key.
     assert.equal(keyAction({ key: '' }, ['f']), null);
+    assert.equal(keyAction({}, ['f']), null);
 });
 
 test('nothing while typing or with Ctrl, Cmd or Alt', () => {
