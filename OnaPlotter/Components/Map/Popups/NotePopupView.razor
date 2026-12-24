@@ -4,11 +4,11 @@
 @using OnaPlotter.Utilities
 @inject TimeProvider Time
 
-<div class="note-popup-inner">
-    <div class="note-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled)" : Popup.Title)</div>
+<div class="resource-popup-inner">
+    <div class="resource-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled)" : Popup.Title)</div>
     @if (!string.IsNullOrEmpty(Popup.Description))
     {
-        <div class="note-popup-body">@PopupLines.Render(Popup.Description)</div>
+        <div class="resource-popup-body">@PopupLines.Render(Popup.Description)</div>
     }
     <div class="note-popup-meta">
         <div><span class="note-popup-meta-label">Coords:</span> <code>@Format.LatLonDms(Popup.Lat, Popup.Lon, ", ")</code></div>
@@ -21,7 +21,7 @@
                 @onclick="() => Host.Call(p => p.NoteEdit(Popup.Id), WhatEdit)">Edit</button>
         <button class="note-share-btn map-btn" type="button" title="Share this note via system share or copy to clipboard"
                 @onclick="() => Host.Call(p => p.NoteShare(Popup.Id), WhatShare)">Share</button>
-        <PopupConfirmButton CssClass="note-delete-btn map-btn"
+        <PopupConfirmButton CssClass="resource-delete-btn map-btn"
                             OnConfirm="() => Host.Call(p => p.DeleteNote(Popup.Id), WhatDelete)" />
     </div>
 </div>

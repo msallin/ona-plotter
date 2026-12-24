@@ -250,25 +250,25 @@ public class MapPopupHostTests
         var box = rig.Show(new WaypointPopup("abcdef123456", "", 47.5, 8.5, "2026-12-20T09:05:00Z", false));
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("waypoint");
-        await Assert.That(box.ClassList).Contains("note-popup");
-        await Assert.That(rig.Text(".note-popup-title")).IsEqualTo("abcdef12");
+        await Assert.That(box.ClassList).Contains("resource-popup");
+        await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("abcdef12");
         await Assert.That(rig.Text(".note-popup-meta code")).IsEqualTo("47.50000°N, 8.50000°E");
         await Assert.That(rig.Cut.Find(".note-popup-meta").TextContent).Contains("Sun 2026-12-20 09:05");
         rig.Cut.Find(".waypoint-go-btn").Click();
         rig.Cut.Find(".waypoint-edit-btn").Click();
         rig.Cut.Find(".waypoint-share-btn").Click();
 
-        rig.Cut.Find(".waypoint-delete-btn").Click();
-        await Assert.That(rig.Text(".waypoint-delete-btn")).IsEqualTo("Really?");
-        await Assert.That(rig.Cut.Find(".waypoint-delete-btn").ClassList).Contains("confirming");
-        rig.Cut.Find(".waypoint-delete-btn").Click();
+        rig.Cut.Find(".resource-delete-btn").Click();
+        await Assert.That(rig.Text(".resource-delete-btn")).IsEqualTo("Really?");
+        await Assert.That(rig.Cut.Find(".resource-delete-btn").ClassList).Contains("confirming");
+        rig.Cut.Find(".resource-delete-btn").Click();
 
         await Assert.That(rig.Page.Calls).IsEquivalentTo(new[]
         {
             "WaypointGoTo abcdef123456", "WaypointEdit abcdef123456", "WaypointShare abcdef123456",
             "DeleteWaypoint abcdef123456",
         }, CollectionOrdering.Matching);
-        await Assert.That(rig.Text(".waypoint-delete-btn")).IsEqualTo("Delete");
+        await Assert.That(rig.Text(".resource-delete-btn")).IsEqualTo("Delete");
     }
 
     [Test]
@@ -277,13 +277,13 @@ public class MapPopupHostTests
         using var rig = new Rig();
         rig.Show(new NotePopup("n1", "Anchorage", null, 47.5, 8.5, null));
 
-        rig.Cut.Find(".note-delete-btn").Click();
+        rig.Cut.Find(".resource-delete-btn").Click();
         rig.Time.Advance(PopupConfirmButton.ConfirmWindow);
-        rig.Cut.WaitForState(() => rig.Text(".note-delete-btn") == "Delete");
-        rig.Cut.Find(".note-delete-btn").Click();
+        rig.Cut.WaitForState(() => rig.Text(".resource-delete-btn") == "Delete");
+        rig.Cut.Find(".resource-delete-btn").Click();
 
         await Assert.That(rig.Page.Calls).IsEmpty();
-        await Assert.That(rig.Text(".note-delete-btn")).IsEqualTo("Really?");
+        await Assert.That(rig.Text(".resource-delete-btn")).IsEqualTo("Really?");
     }
 
     [Test]
@@ -381,8 +381,8 @@ public class MapPopupHostTests
         var box = rig.Show(new NotePopup("n1", null, "Holding <b>good</b>\nSand", 47.5, 8.5, "2026-12-20T09:05:00Z"));
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("note");
-        await Assert.That(rig.Text(".note-popup-title")).IsEqualTo("(untitled)");
-        var body = rig.Cut.Find(".note-popup-body");
+        await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled)");
+        var body = rig.Cut.Find(".resource-popup-body");
         await Assert.That(body.InnerHtml).IsEqualTo("Holding &lt;b&gt;good&lt;/b&gt;<br>Sand");
         rig.Cut.Find(".note-go-btn").Click();
         rig.Cut.Find(".note-edit-btn").Click();
@@ -413,9 +413,9 @@ public class MapPopupHostTests
         var polygon = rig.Show(new RegionPopup("g2", null, "Keep out", false, 500.5, null, null, null, 47.4, 8.55, 5, null), 9);
         await Assert.That(polygon.QuerySelectorAll(".region-popup-meta").Select(m => m.TextContent.Trim()).ToArray())
             .IsEquivalentTo(new[] { "Area: 501 m²", "Coords: 47.40000, 8.55000, 5 vertices" }, CollectionOrdering.Matching);
-        await Assert.That(rig.Text(".region-popup-title")).IsEqualTo("(untitled region)");
-        polygon.QuerySelector(".region-delete-btn")!.Click();
-        rig.Cut.Find(".region-delete-btn").Click();
+        await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled region)");
+        polygon.QuerySelector(".resource-delete-btn")!.Click();
+        rig.Cut.Find(".resource-delete-btn").Click();
         await Assert.That(rig.Page.Calls[^1]).IsEqualTo("DeleteRegion g2");
     }
 
@@ -599,11 +599,11 @@ public class MapPopupHostTests
             (new OwnBoatPopup(default, null, null, null), new("own-boat", "ais-popup", 260, false, "Own boat")),
             (new AisPopup(Vessel(), Identity(), null), new("ais", "ais-popup", 420, false, "Freya")),
             (new RoutePopup("r", null, 0, 0, false), new("route", "route-popup", 320, true, "Route")),
-            (new WaypointPopup("w", "W", 0, 0, null, false), new("waypoint", "note-popup", 320, false, "W")),
+            (new WaypointPopup("w", "W", 0, 0, null, false), new("waypoint", "resource-popup", 320, false, "W")),
             (new MobPopup("m", 0, 0, Now, null), new("mob", "mob-popup", 280, true, "MOB")),
-            (new NotePopup("n", null, null, 0, 0, null), new("note", "note-popup", 320, true, "Note")),
+            (new NotePopup("n", null, null, 0, 0, null), new("note", "resource-popup", 320, true, "Note")),
             (new RegionPopup("g", null, null, false, null, null, null, null, null, null, 0, null),
-                new("region", "region-popup", 280, true, "Region")),
+                new("region", "resource-popup region-popup", 280, true, "Region")),
             (new AtonPopup(new AtonPayload("a", 0, 0, "", "", false, "A", null, null)), new("aton", "", 300, true, "A")),
             (new MarinePoiPopup(new MarinePoiPayload("n1", MarinePoiCategory.Fuel, 0, 0, null, new Dictionary<string, string>())),
                 new("marine-poi", "", 300, true, "Fuel")),
@@ -620,7 +620,7 @@ public class MapPopupHostTests
         rig.Host.Show(3, new NotePopup("n", "A", null, 1, 2, null));
 
         var box = rig.Cut.Find("[data-ona-anchor=\"3\"]");
-        await Assert.That(box.GetAttribute("class")).IsEqualTo("ona-popup note-popup");
+        await Assert.That(box.GetAttribute("class")).IsEqualTo("ona-popup resource-popup");
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("note");
         // glPopup.js's own: rendered here, a new popup would undo its place.
         foreach (var written in new[] { "style", "data-ona-placed", "data-ona-side" })
