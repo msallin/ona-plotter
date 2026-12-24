@@ -2,120 +2,23 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
-/// <summary>
-/// Layered coverage for <see cref="AnchorRadiusHeuristic.Suggest"/>:
-/// boundary values (null depth, zero, MinValue, MaxValue, NaN, +inf,
-/// -inf), the floor + ceiling clamps, scope-multiplier scaling, and
-/// the realistic-anchorage scenarios that motivated the helper.
-/// </summary>
+/// <summary>The depth hint, and the Auto radius with its breakdown.</summary>
 public class AnchorRadiusHeuristicTests
 {
-    // --- white-box: scope multiplier + clamp boundaries ---------------
+    // --- DescribeDepth (the panel's eyebrow) --------------------------
 
     [Test]
-    // 5:1 scope on the depth, whatever the last choice was.
-    [Arguments(4.0, 50.0, 20)] // exactly on the floor
-    [Arguments(6.0, 30.0, 30)]
-    [Arguments(10.0, 30.0, 50)]
-    [Arguments(15.0, 30.0, 75)]
-    [Arguments(40.0, 30.0, 200)] // exactly on the ceiling
-    // Shallow: under the floor a wind shift would edge the alarm.
-    [Arguments(2.0, 30.0, 20)]
-    [Arguments(0.5, 30.0, 20)]
-    // Deep: cut to the ceiling.
-    [Arguments(50.0, 30.0, 200)]
-    [Arguments(100.0, 30.0, 200)]
-    // No depth, or one that is none: the last choice.
-    [Arguments(null, 30.0, 30)]
-    [Arguments(double.NaN, 30.0, 30)] // transducer on, not locked in yet
-    [Arguments(0.0, 30.0, 30)] // calibration error or aground: no seed for a radius
-    [Arguments(-3.0, 30.0, 30)] // sign flipped by a plugin config
-    [Arguments(1500.0, 30.0, 30)] // over 1000 m the transducer has lost the bottom
-    [Arguments(double.PositiveInfinity, 30.0, 30)] // a transducer fault, not a deep anchorage
-    [Arguments(double.NegativeInfinity, 30.0, 30)]
-    [Arguments(null, 250.0, 250)] // a radius the helm chose is not cut to the 200 m ceiling
-    // The stored choice is a double, the radius whole metres: half to even.
-    [Arguments(null, 32.4, 32)]
-    [Arguments(null, 32.5, 32)]
-    [Arguments(null, 33.5, 34)]
-    [Arguments(null, 32.6, 33)]
-    // Corrupted storage or a first run with 0: still a preset to show.
-    [Arguments(null, 0.0, 20)]
-    [Arguments(null, -10.0, 20)]
-    [Arguments(null, double.NaN, 20)]
-    [Arguments(null, double.NegativeInfinity, 20)]
-    [Arguments(null, double.PositiveInfinity, 200)]
-    public async Task Suggest_FromTheDepth_OrTheLastChosenRadius(double? depth, double lastChosen, int expected) =>
-        await Assert.That(AnchorRadiusHeuristic.Suggest(depth, lastChosen)).IsEqualTo(expected);
-
-    // --- DescribeSuggestion (eyebrow label) --------------------------
-    // Same gate as Suggest. The exact format ("5x 6.0 m depth" / "from
-    // last drop") is consumed by AnchorEditPanel's eyebrow; cross-call
-    // invariant tests pin it so a multiplier change can't drift.
-
-    [Test]
-    public async Task DescribeSuggestion_UsableDepth_IncludesScopeAndDepth()
-    {
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(6.0))
-            .IsEqualTo("5x 6.0 m depth");
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(13.5))
-            .IsEqualTo("5x 13.5 m depth");
-    }
-
-    [Test]
-    public async Task DescribeSuggestion_NoDepth_FromLastDrop()
-    {
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(null))
-            .IsEqualTo("from last drop");
-    }
-
-    [Test]
-    public async Task DescribeSuggestion_UnusableDepth_FromLastDrop()
-    {
-        // Same gate as Suggest - non-finite or out-of-range depth
-        // routes to the fallback message so the eyebrow doesn't lie
-        // about what the heuristic actually used.
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(double.NaN))
-            .IsEqualTo("from last drop");
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(double.PositiveInfinity))
-            .IsEqualTo("from last drop");
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(0.0))
-            .IsEqualTo("from last drop");
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(-3.0))
-            .IsEqualTo("from last drop");
-        await Assert.That(AnchorRadiusHeuristic.DescribeSuggestion(1500.0))
-            .IsEqualTo("from last drop");
-    }
-
-    [Test]
-    public async Task ScopeMultiplier_IsWhole_SoIntCastInLabelIsLossless()
-    {
-        // The eyebrow renders ScopeMultiplier as "(int)5" -> "5".
-        // If a future bump to 5.5 lands silently the label would
-        // show "5x" while the heuristic uses 5.5x - a one-line
-        // contradiction. Either the multiplier stays whole (this
-        // test pins it) or the format string moves to "G3" so
-        // the displayed value tracks the applied value.
-        double mod = AnchorRadiusHeuristic.ScopeMultiplier % 1.0;
-        await Assert.That(mod).IsEqualTo(0.0);
-    }
-
-    // --- Property-style continuity check -----------------------------
-    // For a sweep across the typical-anchorage depth range, the
-    // result must always land in [floor, ceiling]. Catches a
-    // refactor that breaks the clamp at a boundary spot-checks
-    // happen to miss.
-
-    [Test]
-    public async Task Suggest_AcrossDepthRange_AlwaysInClampBounds()
-    {
-        for (double d = 0.1; d < 60.0; d += 0.3)
-        {
-            var got = AnchorRadiusHeuristic.Suggest(d, 30.0);
-            await Assert.That(got).IsGreaterThanOrEqualTo(AnchorRadiusHeuristic.MinSuggestedMeters);
-            await Assert.That(got).IsLessThanOrEqualTo(AnchorRadiusHeuristic.MaxSuggestedMeters);
-        }
-    }
+    [Arguments(6.0, "5x 6.0 m depth")]
+    [Arguments(13.5, "5x 13.5 m depth")]
+    [Arguments(999.9, "5x 999.9 m depth")]
+    [Arguments(null, null)]
+    [Arguments(double.NaN, null)] // transducer on, not locked in yet
+    [Arguments(double.PositiveInfinity, null)]
+    [Arguments(0.0, null)] // calibration error or aground
+    [Arguments(-3.0, null)] // sign flipped by a plugin config
+    [Arguments(1000.0, null)] // the transducer has lost the bottom
+    public async Task DescribeDepth_OnlyWithAUsableDepth(double? depth, string? expected) =>
+        await Assert.That(AnchorRadiusHeuristic.DescribeDepth(depth)).IsEqualTo(expected);
 
     // --- ChainHorizontalProjection -----------------------------------
     // Taut-rode horizontal reach: sqrt(rode^2 - depth^2), with

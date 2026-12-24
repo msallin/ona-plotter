@@ -181,9 +181,8 @@
 
     [Parameter, EditorRequired] public AnchorPanelMode Mode { get; set; } = AnchorPanelMode.Drop;
 
-    /// <summary>Heuristic-derived initial radius in metres (only used
-    /// in <see cref="AnchorPanelMode.SetRadius"/>). Same heuristic
-    /// the v1 panel used: <c>AnchorRadiusHeuristic.Suggest</c>.
+    /// <summary>The anchor's radius now, in metres (only used
+    /// in <see cref="AnchorPanelMode.SetRadius"/>).
     /// Sentinel <see cref="UnseededInitialRadius"/> means "no opinion"
     /// - panel skips the snap-to-preset step and the chip row opens
     /// without an active numeric chip (Auto becomes the default).</summary>
@@ -222,11 +221,11 @@
     /// tap can't fire two PUTs.</summary>
     [Parameter] public bool Busy { get; set; }
 
-    /// <summary>Optional source label for the "(suggestion)" subline
-    /// in SetRadius mode (e.g. "5x 6m depth"). Empty hides the line.
+    /// <summary>Optional line under the title
+    /// in SetRadius mode (e.g. "5x 6m depth"). Null or empty hides the line.
     /// In Drop mode this can carry a one-line reminder ("back down
     /// before setting the radius") or be left empty.</summary>
-    [Parameter] public string SuggestionLabel { get; set; } = "";
+    [Parameter] public string? SuggestionLabel { get; set; }
 
     /// <summary>Drop button tapped (Drop mode). No radius arg - step
     /// 2 carries that. Parent calls
