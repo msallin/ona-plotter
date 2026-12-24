@@ -17,6 +17,16 @@ public class MapPageStartTests
     private static SignalkChart Chart(string id) =>
         new() { Identifier = id, Name = "Chart " + id, Type = "tilelayer", Format = "png", TilemapUrl = $"/{id}/{{z}}/{{x}}/{{y}}" };
 
+    private static SignalkRoute Route(string id)
+    {
+        var route = JsonSerializer.Deserialize<SignalkRoute>("""
+            {"feature":{"type":"Feature","properties":{},
+             "geometry":{"type":"LineString","coordinates":[[8.0,47.0],[8.1,47.1]]}}}
+            """)!;
+        (route.Id, route.Name) = (id, "Route " + id);
+        return route;
+    }
+
     private static List<SignalkChart> List(params string[] ids) => [.. BuiltInCharts.All, .. ids.Select(Chart)];
 
     // A returning helm with charts c1 and c2 and a waypoint.
@@ -108,12 +118,7 @@ public class MapPageStartTests
     {
         await using var page = Page(MapEngineKind.Leaflet);
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
-        var route = JsonSerializer.Deserialize<SignalkRoute>("""
-            {"name":"Coast","feature":{"type":"Feature","properties":{},
-             "geometry":{"type":"LineString","coordinates":[[8.0,47.0],[8.1,47.1]]}}}
-            """)!;
-        route.Id = "r1";
-        page.Routes.Routes.Add(route);
+        page.Routes.Routes.Add(Route("r1"));
         var answer = new TaskCompletionSource<List<SignalkChart>>();
         page.ChartsHook = () => answer.Task;
 
@@ -347,5 +352,131 @@ public class MapPageStartTests
 
         await Assert.That(page.LeafletCalls.ContainsKey("addChartLayer")).IsFalse();
         await Assert.That(page.Settings.ChartsSeeded).IsFalse();
+    }
+
+    // A page with a route, a waypoint, a note and a region, opened while the
+    // server has not answered yet for any of them.
+    private static async Task<(MapPageFixture Page, TaskCompletionSource Lists)> OpenBeforeListsAsync(string link)
+    {
+        var page = Page(MapEngineKind.Leaflet);
+        page.Routes.Routes.AddRange([Route("r1"), Route("r2")]);
+        page.Notes.Notes.Add(new() { Id = "n1", Title = "Shop", Position = new() { Latitude = 47, Longitude = 8 } });
+        page.Regions.Regions.Add(new() { Id = "g1", Name = "Reef", OuterRings = [[[47, 8], [47, 8.1], [47.1, 8.1]]] });
+        var lists = new TaskCompletionSource();
+        page.Routes.LoadHook = page.Waypoints.LoadHook = page.Notes.LoadHook = page.Regions.LoadHook = () => lists.Task;
+        await page.OpenAsync(link, beforeResources: true);
+        return (page, lists);
+    }
+
+    [Test]
+    public async Task Routes_That_Come_After_The_Start_Are_Drawn_When_Switched_On_And_Stay_Switched_On()
+    {
+        await using var page = Page(MapEngineKind.Leaflet);
+        page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
+        page.Routes.Routes.AddRange([Route("r1"), Route("r2")]);
+        var list = new TaskCompletionSource();
+        page.Routes.LoadHook = () => list.Task;
+        await page.OpenAsync(beforeResources: true);
+        await page.ReadyAsync();
+
+        list.SetResult();
+        await page.Until(() => page.LeafletCallsFor("r1").Contains("updateRoute"));
+        await Assert.That(page.LeafletCallsFor("r2")).IsEmpty();
+
+        await page.ToggleLayerAsync("Routes", "Route r2", on: true);
+        await Assert.That(page.Settings.EnabledRouteIds).IsEquivalentTo(["r1", "r2"]);
+    }
+
+    // The helm changes one route while the list is out: the others stay on.
+    [Test]
+    public async Task A_Route_Switched_On_Before_The_List_Is_Read_Leaves_The_Other_Choices()
+    {
+        await using var page = Page(MapEngineKind.Leaflet);
+        page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
+        var list = new TaskCompletionSource();
+        page.Routes.LoadHook = () => list.Task;
+        await page.OpenAsync(beforeResources: true);
+        await page.ReadyAsync();
+        await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "r2", JsonSerializer.SerializeToElement(Route("r2"))));
+        await page.Until(() => page.Resources.GetRoute("r2") is not null);
+
+        await page.ToggleLayerAsync("Routes", "Route r2", on: true);
+        list.SetResult();
+
+        await Assert.That(page.Settings.EnabledRouteIds).IsEquivalentTo(["r1", "r2"]);
+    }
+
+    [Test]
+    [Arguments("focus=route:r1", "fitBounds", "updateRoute")]
+    [Arguments("edit=route:r1", "loadRouteForEdit", null)]
+    [Arguments("focus=waypoint:w1", "panTo", "addWaypointMarker")]
+    [Arguments("focus=note:n1", "openNotePopup", "addNoteMarker")]
+    [Arguments("focus=region:g1", "focusRegion", "addRegion")]
+    public async Task A_Link_Waits_For_What_It_Is_About(string link, string shown, string? drawn)
+    {
+        var (page, lists) = await OpenBeforeListsAsync(link);
+        await using var _ = page;
+        await page.Until(() => page.LeafletCalls.ContainsKey("setFollow"));
+        await Assert.That(page.LeafletCalls.ContainsKey(shown)).IsFalse();
+
+        lists.SetResult();
+        await page.Until(() => page.LeafletCalls.ContainsKey(shown));
+
+        var calls = page.LeafletLog.Select(i => i.Identifier).ToList();
+        if (drawn is not null) await Assert.That(calls.IndexOf(drawn)).IsBetween(0, calls.IndexOf(shown));
+        await page.ReadyAsync();
+        await Assert.That(page.Toasts.Active).IsEmpty();
+        await Assert.That(page.Address).EndsWith("/map");
+    }
+
+    [Test]
+    public async Task A_Link_Waits_For_No_Other_List()
+    {
+        await using var page = Page(MapEngineKind.Leaflet);
+        page.Routes.Routes.Add(Route("r1"));
+        var routes = new TaskCompletionSource();
+        var notes = new TaskCompletionSource();
+        page.Routes.LoadHook = () => routes.Task;
+        page.Notes.LoadHook = () => notes.Task;
+        await page.OpenAsync("focus=route:r1", beforeResources: true);
+
+        routes.SetResult();
+        await page.Until(() => page.LeafletCalls.ContainsKey("fitBounds"));
+        await page.ReadyAsync();
+
+        await Assert.That(page.Resources.IsLoaded).IsFalse();
+        notes.SetResult();
+    }
+
+    [Test]
+    [Arguments(false, "Route not found")]
+    [Arguments(true, "The routes could not be read from the server")]
+    public async Task A_Link_To_A_Route_That_Does_Not_Come_Says_Why(bool isFailed, string message)
+    {
+        var (page, lists) = await OpenBeforeListsAsync("focus=route:gone");
+        await using var _ = page;
+
+        if (isFailed) lists.SetException(new HttpRequestException("down"));
+        else lists.SetResult();
+        await page.ReadyAsync();
+
+        await Assert.That(page.Toasts.Active.Select(t => t.Message)).Contains(message);
+    }
+
+    [Test]
+    public async Task A_Link_That_Waits_Does_Not_Bring_Back_A_Helm_Who_Left()
+    {
+        var (page, lists) = await OpenBeforeListsAsync("focus=route:r1");
+        await using var _ = page;
+        await page.Until(() => page.LeafletCalls.ContainsKey("setFollow"));
+
+        await page.LeaveAsync();
+        page.GoTo("history");
+        await page.Cut.InvokeAsync(lists.SetResult);
+        await page.Until(() => page.Resources.IsLoaded);
+        await page.Cut.InvokeAsync(() => { });
+
+        await Assert.That(page.Address).EndsWith("/history");
+        await Assert.That(page.Toasts.Active).IsEmpty();
     }
 }

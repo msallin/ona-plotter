@@ -597,6 +597,29 @@ public class ResourceStoreTests
         await Assert.That(store.Routes.Count + store.Waypoints.Count + store.Notes.Count).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task A_List_That_Failed_Is_Waited_For_Only_While_It_Is_Read_Again()
+    {
+        var api = new FakeRouteApi { LoadHook = () => throw new HttpRequestException("down") };
+        api.Routes.Add(NewRoute("r1", "Berlin"));
+        await using var store = new ResourceStore(
+            api, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
+            NewStubClient(), NullLogger<ResourceStore>.Instance);
+        await store.RefreshAllAsync();
+        await Assert.That(store.ReadOnceAsync("routes").IsCompleted).IsTrue();
+
+        var answer = new TaskCompletionSource();
+        api.LoadHook = () => answer.Task;
+        var again = store.RefreshAllAsync();
+        var read = store.ReadOnceAsync("routes");
+        await Assert.That(read.IsCompleted).IsFalse();
+        answer.SetResult();
+        await read;
+
+        await Assert.That(store.GetRoute("r1")).IsNotNull();
+        await again;
+    }
+
     // --- Helpers ------------------------------------------------------
 
     private static SignalkRoute NewRoute(string id, string name) => new()

@@ -58,6 +58,14 @@ internal sealed class ResourceListReader<T>(
     /// what deltas brought.</summary>
     public bool HasBeenRead { get; private set; }
 
+    /// <summary>Completes once a read has succeeded or the last one failed;
+    /// one that runs already will do.</summary>
+    public Task ReadOnceAsync() =>
+        HasBeenRead ? Task.CompletedTask
+        : _running is { IsCompleted: false } running ? running
+        : failedLoads.Contains(label) ? Task.CompletedTask
+        : ReadAsync();
+
     /// <summary>The list, not older than <paramref name="age"/>.</summary>
     public Task<ResourceTypeCache<T>.ReplaceCounts> ReadAsync(ListAge age) => age switch
     {
