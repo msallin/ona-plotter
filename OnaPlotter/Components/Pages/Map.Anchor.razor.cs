@@ -61,9 +61,17 @@ public partial class Map
     private (Action<string> Show, string Text) Describe(AnchorNotice notice) => notice switch
     {
         AnchorNotice.Raised => (Toasts.Success, "Anchor raised"),
+        AnchorNotice.RaiseUnanswered r => (Toasts.Error,
+            "No answer to the anchor raise - the anchor watch may be gone, waiting to see" + StoppedNote(r.IsSetStopped)),
         AnchorNotice.Failed { Command: AnchorCommand.SetRadius, IsAnchorMoved: true } f =>
             (Toasts.Error, "Anchor moved, but the alarm radius is NOT set - " + Describe(f)),
-        AnchorNotice.Failed f => (Toasts.Error, Describe(f)),
+        AnchorNotice.Failed { IsAnchorGone: true } f =>
+            (Toasts.Error, Describe(f) + ". The anchor is gone all the same - there is no anchor watch"),
+        AnchorNotice.Failed { IsAnchorReplaced: true } f =>
+            (Toasts.Error, Describe(f) + ". The anchor was replaced elsewhere meanwhile - check the new one and its radius"),
+        AnchorNotice.Failed f => (Toasts.Error, Describe(f) + StoppedNote(f.IsSetStopped)),
+        AnchorNotice.RaiseInProgress =>
+            (Toasts.Warning, "The anchor is being raised - radius and position are not sent"),
         AnchorNotice.DropPending =>
             (Toasts.Info, "Anchor drop sent - waiting for its position from the server"),
         AnchorNotice.DropInProgress => (Toasts.Info, "Anchor drop already in progress"),
@@ -81,18 +89,21 @@ public partial class Map
         AnchorNotice.Superseded s => (Toasts.Warning, Describe(s)),
         AnchorNotice.AnchorGone =>
             (Toasts.Warning, "Anchor was raised by another plotter or the server - panel closed"),
-        AnchorNotice.RadiusCleared => (Toasts.Warning, "Alarm radius was cleared elsewhere - panel closed"),
         AnchorNotice.RadiusChanged r => (Toasts.Warning, $"Alarm radius changed elsewhere to {r.Meters:0} m"),
         _ => throw new ArgumentOutOfRangeException(nameof(notice)),
     };
 
     private static string CourseNote(bool isActive) => isActive ? ". The course is still active" : "";
 
+    private static string StoppedNote(bool isStopped) => isStopped
+        ? ". It stopped a change of the anchor's radius or position - check that and set it again" : "";
+
     private static string Describe(AnchorNotice.Superseded superseded)
     {
         string what = superseded.Why switch
         {
             AnchorSuperseded.SetElsewhere => "Alarm radius was set elsewhere - panel closed",
+            AnchorSuperseded.ClearedElsewhere => "Alarm radius was cleared elsewhere - panel closed",
             AnchorSuperseded.RaisedElsewhere => "Anchor was raised elsewhere - panel closed",
             _ => "Anchor was moved elsewhere - panel closed",
         };

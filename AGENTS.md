@@ -1099,10 +1099,40 @@ re-checks `AnchorFirstArmGuard` right before the move PUT and again before
 the radius PUT, and closes ("Alarm radius was set elsewhere") instead of
 overwriting another plotter's arm. Residual window: Signal K has no
 compare-and-set, so an arm landing between that check and the PUT still
-loses to ours. Drop / Set own the request (`IsBusy`, cleared only by the
+loses to ours. Where our own moves were sent (`_ownMoves`, until the anchor is
+gone) is no move elsewhere, also when unanswered and arriving in a later panel.
+The Adjust panel checks at the same two places that the anchor is
+there and still has a radius. An anchor raised elsewhere stops a Set that is out,
+so that its radius does not reach the next anchor, and the helm is told, also when
+an edit closed the panel. Drop / Set own the request (`IsBusy`, cleared only by the
 command itself); closing or suspending the panel never clears it, and each
 opening is a new `AnchorPanel`, so a late answer leaves a replacement panel
 alone.
+A raise is sent at once, whatever the chart does, and stops a Set that is out:
+it cancels its request and the radius after a move is not sent. From then until
+the anchor is gone, the raise is refused, or the watchdog gives up on it, no Set
+is sent, as a write after the raise could bring the anchor or its radius back.
+The watchdog waits 5 s from the tap, the answer, or the link's return, whichever
+is last. A refusal does not settle an earlier raise that got no answer. A raise
+without an answer says that the watch may be gone; "Anchor raised" or the
+watchdog's "still anchored" follows. A refused raise says so when the anchor is
+gone all the same, or another one is down by now. All this is settled on the
+message (`FollowMessageAsync`), not in the data tick, which can fail or hang in an
+earlier step.
+Not covered: a raise and a new drop that reach us as one change, because they came
+in one message or during an outage. The page then sees an anchor that moved: our
+raise ends with "still anchored", an open Adjust panel stays, and its Set gives the
+new anchor its radius.
+Nor a cancelled request that the network still delivers after the raise.
+A late move brings the anchor back, as one without a radius. A late radius leaves
+one on the server with no anchor, which shows nowhere; our own next drop clears
+it, a drop from another client may take it over.
+Nor a raise or a Set from an earlier visit of the Map page: the flow and its drawing are
+new with each visit. After leaving the page while a raise is out or without an
+answer, Set is not held back, and what became of the anchor is no longer said; the
+page shows the anchor as the server has it. A Set that is out goes on, and is not
+stopped when its anchor goes: with a new armed one down by its move's answer, the
+radius reaches that.
 ANCHOR NOT ARMED (`AnchorIncompleteAlarmRule`) times the gap from
 `AnchorIncompleteTracker`, a singleton observing the client itself (the
 manager skips a disabled rule's Check) that persists the first sighting

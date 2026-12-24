@@ -350,7 +350,8 @@ internal sealed class MapPageFixture : IAsyncDisposable
     private sealed class Server(MapPageFixture page) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            page.Answer?.Invoke(request) ?? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+            page.Answer?.Invoke(request)?.WaitAsync(ct)
+            ?? Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
     }
 
     private sealed class ChartList(MapPageFixture page) : IChartApi

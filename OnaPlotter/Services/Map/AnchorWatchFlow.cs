@@ -48,6 +48,18 @@ public sealed class AnchorWatchFlow
     // The first change an open Adjust panel sees uses it up, or the echo while
     // no panel is open.
     private double? _awaitedEcho;
+    // The helm was told that a raise got no answer, and is to hear when the
+    // anchor goes.
+    private bool _isRaiseUnanswered;
+    // The anchor went since the last raise was sent. One that is down when the
+    // answer comes is a new one.
+    private bool _hasAnchorGone;
+    // Where our moves put the anchor that is down, or may have: also those that
+    // are out or got no answer. Its position there is no news from elsewhere,
+    // however late it comes and whichever panel is open by then.
+    private readonly List<(double Lat, double Lon)> _ownMoves = [];
+    // Stops the Set that is out.
+    private CancellationTokenSource? _set;
 
     /// <param name="notify">Tells the helm.</param>
     /// <param name="render">Shows the page's state now, in the middle of a
@@ -85,6 +97,11 @@ public sealed class AnchorWatchFlow
     /// <summary>A raise is out: the anchor stays "active" until the server's
     /// change is here.</summary>
     public bool IsRaising { get; private set; }
+
+    // From the tap until the anchor is gone, the raise is refused, or the
+    // watchdog gives up on it. The anchor looks "active", but no write may
+    // follow the raise: it could bring the anchor or its radius back.
+    private bool IsRaiseUnsettled => IsRaising || _drawing is { RaisePending: true };
 
     private bool IsRadiusPanelOpen => Panel is { Step: not AnchorPanelStep.Drop };
 
@@ -131,33 +148,62 @@ public sealed class AnchorWatchFlow
 
     private bool HasFix => Data.Latitude is not null && Data.Longitude is not null;
 
+    // A raise never waits for a Set that is out, which can hang until its
+    // timeout: it stops it. The stopped request is gone, or reached the server
+    // first.
     private async Task RaiseAsync(IMapAnchorJs chart)
     {
         IsRaising = true;
+        _hasAnchorGone = false;
+        bool isSetStopped = _set is not null;
+        _set?.Cancel();
         try
         {
             // Before the request: the helm sees the tap taken while a slow
             // server answers.
-            _drawing?.MarkRaisePending();
-            await DrawAsync(() => chart.SetAnchorRaisingAsync(true), "Set anchor raising");
+            AwaitRaise(chart);
             ApiResult result;
             try { result = await _api.RaiseAsync(); }
-            catch (Exception ex) { _toasts.LogException(ex, "Raise anchor"); return; }
+            catch (Exception ex) { result = ApiResult.Fail(ex.Message); }
 
-            if (result.Success)
+            if (result.Success || result.IsOutcomeUnknown)
             {
-                _notify(new AnchorNotice.Raised());
+                bool isAnchorLeft = Data.AnchorActive && !_hasAnchorGone;
+                if (isAnchorLeft) AwaitRaise(chart);
+                _isRaiseUnanswered = !result.Success && isAnchorLeft;
+                _notify(_isRaiseUnanswered ? new AnchorNotice.RaiseUnanswered(isSetStopped) : new AnchorNotice.Raised());
                 return;
             }
-            _drawing?.CancelRaisePending();
-            await DrawAsync(() => chart.SetAnchorRaisingAsync(false), "Reset anchor raising");
-            _notify(new AnchorNotice.Failed(AnchorCommand.Raise, result));
+            // An earlier raise without an answer can still take the anchor.
+            if (!_isRaiseUnanswered)
+            {
+                _drawing?.CancelRaisePending();
+                ShowRaising(chart, false);
+            }
+            bool isAnchorGone = !Data.AnchorActive;
+            _notify(new AnchorNotice.Failed(AnchorCommand.Raise, result, IsSetStopped: isSetStopped,
+                IsAnchorGone: isAnchorGone, IsAnchorReplaced: !isAnchorGone && _hasAnchorGone));
+            // Here, or the next message would say it again.
+            if (isAnchorGone) await CloseRadiusPanelWithoutAnchorAsync();
         }
         finally
         {
             IsRaising = false;
         }
     }
+
+    // Dims the anchor until it is gone or the watchdog gives up on that, which
+    // counts from here: again from the answer, which can take longer than it
+    // waits.
+    private void AwaitRaise(IMapAnchorJs chart)
+    {
+        _drawing?.MarkRaisePending();
+        ShowRaising(chart, true);
+    }
+
+    // Not awaited: a raise and its answer wait for no chart.
+    private void ShowRaising(IMapAnchorJs chart, bool isRaising) =>
+        _ = DrawAsync(() => chart.SetAnchorRaisingAsync(isRaising), "Show anchor raising");
 
     /// <summary>Opens the panel to set or change the radius. A move that is
     /// open is cancelled: its handle and drag would stay on the chart with
@@ -282,6 +328,9 @@ public sealed class AnchorWatchFlow
             await CancelMoveAsync();
             return;
         }
+        // A tap that lands while the panel closes would show a handle that no
+        // panel takes away.
+        if (!IsRadiusPanelOpen) return;
         IsMoving = true;
         await DrawAsync(() => _chart.SetAnchorMoveModeAsync(true), "Enable anchor move");
     }
@@ -301,43 +350,54 @@ public sealed class AnchorWatchFlow
     }
 
     /// <summary>Set: sends a dragged pin and then the radius, and closes the
-    /// panel. No radius follows a move that failed, or an anchor that was armed,
-    /// moved or raised elsewhere since its first radius was asked for.</summary>
+    /// panel. No radius follows a move that failed, and neither is sent once a
+    /// raise is, or when the anchor is gone or no longer the one the panel opened
+    /// for.</summary>
     /// <param name="meters">The radius.</param>
     /// <param name="isAuto">Whether Auto was picked.</param>
     public async Task SetRadiusAsync(int meters, bool isAuto)
     {
         if (IsBusy || Panel is not { } panel) return;
+        if (IsRaiseUnsettled)
+        {
+            _notify(new AnchorNotice.RaiseInProgress());
+            return;
+        }
         IsBusy = true;
+        using var set = new CancellationTokenSource();
+        _set = set;
         try
         {
-            if (Superseded(panel, checkPin: true) is { } before)
+            if (Superseded(panel) is { } before)
             {
-                if (Panel == panel) await CloseWithAsync(new AnchorNotice.Superseded(before));
+                await GiveUpAsync(panel, new(before));
                 return;
             }
 
-            var move = IsMoving ? await SendMoveAsync() : MoveOutcome.None;
-            if (move == MoveOutcome.Failed) return;
+            var move = IsMoving ? await SendMoveAsync(set.Token) : MoveOutcome.None;
+            if (move == MoveOutcome.Failed || set.IsCancellationRequested) return;
             bool isMoved = move == MoveOutcome.Moved;
 
-            // The echo of our own move may not be here yet.
-            if (Superseded(panel, checkPin: !isMoved) is { } between)
+            if (Superseded(panel) is { } between)
             {
-                if (Panel == panel) await CloseWithAsync(new AnchorNotice.Superseded(between, isMoved));
+                await GiveUpAsync(panel, new(between, isMoved));
                 return;
             }
 
             ApiResult result;
-            try { result = await _api.SetMaxRadiusAsync(meters); }
+            try { result = await _api.SetMaxRadiusAsync(meters, set.Token); }
             catch (Exception ex) { result = ApiResult.Fail(ex.Message); }
 
+            // From here there is nothing left to stop.
+            _set = null;
             // Also without an answer: the server may have it, and what comes
             // over the stream then is ours.
             if (result.Success || result.IsOutcomeUnknown) _drop.OwnRadius = _awaitedEcho = meters;
             if (!result.Success)
             {
-                _notify(new AnchorNotice.Failed(AnchorCommand.SetRadius, result, isMoved));
+                // What stopped it has the word.
+                if (!set.IsCancellationRequested)
+                    _notify(new AnchorNotice.Failed(AnchorCommand.SetRadius, result, isMoved));
                 return;
             }
             await _settings.SetManualAnchorRadiusMetersAsync(meters);
@@ -350,6 +410,7 @@ public sealed class AnchorWatchFlow
         }
         finally
         {
+            _set = null;
             IsBusy = false;
         }
     }
@@ -357,7 +418,7 @@ public sealed class AnchorWatchFlow
     private enum MoveOutcome { None, Moved, Failed }
 
     // Sends the dragged position. After a failure the drag stays, to try again.
-    private async Task<MoveOutcome> SendMoveAsync()
+    private async Task<MoveOutcome> SendMoveAsync(CancellationToken ct)
     {
         if (_chart is null) { IsMoving = false; return MoveOutcome.None; }
 
@@ -372,23 +433,22 @@ public sealed class AnchorWatchFlow
             await EndMoveAsync(_chart);
             return MoveOutcome.None;
         }
+        if (ct.IsCancellationRequested) return MoveOutcome.Failed;
 
+        (double, double) sent = (to.Lat, to.Lon);
+        _ownMoves.Add(sent);
         ApiResult result;
-        try { result = await _api.SetPositionAsync(to.Lat, to.Lon); }
+        try { result = await _api.SetPositionAsync(to.Lat, to.Lon, ct); }
         catch (Exception ex) { result = ApiResult.Fail(ex.Message); }
 
-        var firstArm = Panel is { Step: AnchorPanelStep.FirstArm } open ? open : null;
         if (!result.Success)
         {
-            _notify(new AnchorNotice.Failed(AnchorCommand.Move, result));
-            if (result.IsOutcomeUnknown && firstArm is not null) firstArm.UnansweredMove = (to.Lat, to.Lon);
+            if (!ct.IsCancellationRequested) _notify(new AnchorNotice.Failed(AnchorCommand.Move, result));
+            if (!result.IsOutcomeUnknown) _ownMoves.Remove(sent);
             return MoveOutcome.Failed;
         }
 
         _notify(new AnchorNotice.Moved());
-        // So that a second try of a radius that fails now isn't read as a move
-        // elsewhere.
-        if (firstArm is not null) firstArm.Pin = (to.Lat, to.Lon);
         await EndMoveAsync(_chart);
         // A server that answers with the position it already had changes
         // nothing the drawing would see: the pin goes to the server's position
@@ -403,15 +463,33 @@ public sealed class AnchorWatchFlow
         return DrawAsync(() => chart.SetAnchorMoveModeAsync(false), "Clear anchor move handle");
     }
 
-    // Why a first-arm panel no longer arms the anchor it opened for. While our
-    // drop is on its way the server has the anchor already, so a radius may
-    // follow at once, unless one arrived that is not ours.
-    private AnchorSuperseded? Superseded(AnchorPanel panel, bool checkPin)
+    // Ends a Set whose anchor is another one now, or not to be set any more.
+    private async Task GiveUpAsync(AnchorPanel panel, AnchorNotice.Superseded notice)
     {
-        if (panel.Step != AnchorPanelStep.FirstArm) return null;
+        if (Panel == panel)
+        {
+            await CloseWithAsync(notice);
+            // An anchor left without a radius asks for one again.
+            _reopen.Rearm();
+        }
+        else _notify(notice);
+    }
+
+    // Why a panel's radius is no longer for the anchor it opened for. While our
+    // drop is on its way the server has the anchor already, so a first radius
+    // may follow at once, unless one arrived that is not ours. An armed anchor
+    // may have moved, but a radius sent after its watch ended would be left on
+    // the server, or arm an anchor that has none.
+    private AnchorSuperseded? Superseded(AnchorPanel panel)
+    {
+        if (panel.Step != AnchorPanelStep.FirstArm)
+        {
+            if (!Data.AnchorActive) return AnchorSuperseded.RaisedElsewhere;
+            return Data.AnchorIncomplete ? AnchorSuperseded.ClearedElsewhere : null;
+        }
         if (_drop.Pending)
             return Data.AnchorMaxRadius is null || _drop.IsOwnRadiusActive ? null : AnchorSuperseded.SetElsewhere;
-        return AnchorFirstArmGuard.Superseded(Data, panel.Pin, checkPin, panel.UnansweredMove);
+        return AnchorFirstArmGuard.Superseded(Data, panel.Pin, _ownMoves);
     }
 
     /// <summary>Close: the helm wants neither to drop nor to set.</summary>
@@ -442,13 +520,33 @@ public sealed class AnchorWatchFlow
         if (notice is not null) _notify(notice);
     }
 
-    /// <summary>Closes the radius panel once no anchor is down and none on its
-    /// way. The first thing on every data tick, before the drawing
-    /// follows.</summary>
-    public async Task CloseIfRaisedElsewhereAsync()
+    /// <summary>What a message of the server means at once: whether a raise is
+    /// through or waited for too long, and that the radius panel closes when no
+    /// anchor is down and none on its way. Not left to the data tick: a new
+    /// anchor can be here before it, and a step of it that fails or hangs would
+    /// keep the raise unsettled, and Set refused.</summary>
+    public async Task FollowMessageAsync()
     {
-        if (!Data.AnchorActive && !_drop.Pending && await CloseRadiusPanelWithoutAnchorAsync())
-            _notify(new AnchorNotice.AnchorGone());
+        // Before the raise is settled below.
+        bool isOurs = IsRaiseUnsettled || _isRaiseUnanswered;
+        if (_isRaiseUnanswered && !Data.AnchorActive)
+        {
+            _isRaiseUnanswered = false;
+            _notify(new AnchorNotice.Raised());
+        }
+        if (_chart is not null && _drawing is { } drawing && drawing.SettleRaise(Data)) ShowRaising(_chart, false);
+        // The watchdog said that the anchor is still there.
+        if (!IsRaiseUnsettled) _isRaiseUnanswered = false;
+        if (Data.AnchorActive || _drop.Pending) return;
+        _ownMoves.Clear();
+        _hasAnchorGone = true;
+        _drawing?.FollowAnchorGone();
+        // Before the drawing: a chart that hangs keeps no news from the helm. A
+        // Set that is out is stopped: its anchor is gone, and the radius would
+        // go to the next one.
+        if (!isOurs && (IsRadiusPanelOpen || _set is not null)) _notify(new AnchorNotice.AnchorGone());
+        _set?.Cancel();
+        await CloseRadiusPanelWithoutAnchorAsync();
     }
 
     /// <summary>The drop's state changed. Closes the radius panel when the
@@ -460,13 +558,12 @@ public sealed class AnchorWatchFlow
 
     // The drawing takes the handle and the drag away with the anchor. A preview
     // held for a pin that was not drawn yet would show with the next one.
-    private async Task<bool> CloseRadiusPanelWithoutAnchorAsync()
+    private async Task CloseRadiusPanelWithoutAnchorAsync()
     {
-        if (!IsRadiusPanelOpen) return false;
+        if (!IsRadiusPanelOpen) return;
         Panel = null;
         IsMoving = false;
         await EndPreviewAsync();
-        return true;
     }
 
     /// <summary>What the server's anchor of this data tick means for the panel:
@@ -474,8 +571,8 @@ public sealed class AnchorWatchFlow
     /// the radius for an anchor without one. After the drawing followed.</summary>
     public async Task FollowServerAsync()
     {
-        // A command that is out settles its panel itself.
-        if (!IsBusy && Data.AnchorActive && Panel is { } panel) await FollowInPanelAsync(panel);
+        // A command that is out settles its panel itself, and a raise ends it.
+        if (!IsBusy && !IsRaiseUnsettled && Data.AnchorActive && Panel is { } panel) await FollowInPanelAsync(panel);
         // Also right after that closed it.
         if (Panel is null && Data.AnchorMaxRadius is double now && IsAwaitedEcho(now)) _awaitedEcho = null;
 
@@ -484,7 +581,7 @@ public sealed class AnchorWatchFlow
         // can have started while a panel closed above.
         if (_reopen.ShouldReopen(Data.AnchorIncomplete, Data.AnchorLatitude, Data.AnchorLongitude,
                 panelOpen: IsRadiusPanelOpen, otherEditOpen: _isOtherEditOpen() || _drop.RequestInFlight,
-                raiseInFlight: IsRaising))
+                raiseInFlight: IsRaiseUnsettled))
         {
             await OpenRadiusPanelAsync();
             await _render();
@@ -513,7 +610,7 @@ public sealed class AnchorWatchFlow
             // Dropped again or cleared: a Set would arm the new pin with a pick
             // that the chart no longer shows.
             case AnchorPanelStep.Adjust when Data.AnchorIncomplete:
-                await CloseWithAsync(new AnchorNotice.RadiusCleared());
+                await CloseWithAsync(new AnchorNotice.Superseded(AnchorSuperseded.ClearedElsewhere));
                 await _render();
                 break;
 

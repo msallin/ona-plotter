@@ -302,19 +302,19 @@ public class ServerAnchorControllerTests
     {
         // Helm tapped raise; controller arms the watchdog. SK delta
         // doesn't clear the anchor within the 5 s window; controller
-        // surfaces the warning + un-dims the marker.
+        // surfaces the warning and has the marker un-dimmed.
         var (sync, js, warnings, time) = NewSync();
         await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
         sync.MarkRaisePending();
 
-        // Advance past the timeout. Sync again with anchor still active.
+        // Advance past the timeout, with the anchor still active.
         time.Advance(TimeSpan.FromSeconds(6));
-        await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
+        bool isGivenUp = sync.SettleRaise(WithAnchor(54.5, 11.2, 30));
 
         await Assert.That(warnings.Count).IsEqualTo(1);
         await Assert.That(warnings[0]).Contains("not confirmed");
-        // Un-dim is the false flip, sent after the warning.
-        await Assert.That(js.Raisings).IsEquivalentTo([false]);
+        await Assert.That(isGivenUp).IsTrue();
+        await Assert.That(sync.RaisePending).IsFalse();
     }
 
     [Test]
@@ -327,10 +327,10 @@ public class ServerAnchorControllerTests
         sync.MarkRaisePending();
 
         time.Advance(TimeSpan.FromSeconds(20));
-        await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
 
+        await Assert.That(sync.SettleRaise(WithAnchor(54.5, 11.2, 30))).IsFalse();
         await Assert.That(warnings).IsEmpty();
-        await Assert.That(js.Raisings).IsEmpty();
+        await Assert.That(sync.RaisePending).IsTrue();
     }
 
     [Test]
@@ -341,12 +341,12 @@ public class ServerAnchorControllerTests
         var (sync, js, warnings, time) = NewSync();
         await sync.SyncAsync(WithAnchor(54.5, 11.2, 30));
         sync.MarkRaisePending();
-        await sync.SyncAsync(new NavigationData());      // server cleared anchor
+        await Assert.That(sync.SettleRaise(new NavigationData())).IsFalse();      // server cleared anchor
 
         // Even after the timeout window, no warning should fire because
         // the pending flag was cleared along with the anchor.
         time.Advance(TimeSpan.FromSeconds(20));
-        await sync.SyncAsync(new NavigationData());
+        sync.SettleRaise(WithAnchor(54.5, 11.2, 30));
 
         await Assert.That(warnings).IsEmpty();
     }
