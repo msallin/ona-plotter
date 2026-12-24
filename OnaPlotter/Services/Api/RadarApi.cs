@@ -89,19 +89,9 @@ public sealed class RadarApi : IRadarApi
     public async Task<RadarLiveState?> GetStateAsync(string radarId, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(radarId)) return null;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(_stateCallTimeout);
-        try
-        {
-            var result = await ResourceHttp.GetJsonAsync(
-                _http, _baseUrl.Combine(SignalKUrls.RadarState(radarId)), _logger, ParseState, cts.Token);
-            return result.Success ? result.Value : null;
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            _logger.LogWarning("GET radar {RadarId} state took longer than {Timeout}", radarId, _stateCallTimeout);
-            return null;
-        }
+        var result = await ResourceHttp.GetJsonAsync(
+            _http, _baseUrl.Combine(SignalKUrls.RadarState(radarId)), _logger, ParseState, ct, _stateCallTimeout);
+        return result.Success ? result.Value : null;
     }
 
     // Internal for unit testing. Picks status and the range control's
@@ -199,19 +189,9 @@ public sealed class RadarApi : IRadarApi
     public async Task<RadarCapabilities?> GetCapabilitiesAsync(string radarId, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(radarId)) return null;
-        using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        cts.CancelAfter(_capabilitiesCallTimeout);
-        try
-        {
-            var result = await ResourceHttp.GetJsonAsync<RadarCapabilities>(
-                _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger, cts.Token, s_json);
-            return result.Success ? result.Value : null;
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        {
-            _logger.LogWarning("GET radar {RadarId} capabilities took longer than {Timeout}", radarId, _capabilitiesCallTimeout);
-            return null;
-        }
+        var result = await ResourceHttp.GetJsonAsync<RadarCapabilities>(
+            _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger, ct, s_json, _capabilitiesCallTimeout);
+        return result.Success ? result.Value : null;
     }
 
     /// <summary>Text the helm sees when the server refuses a control write
