@@ -20,11 +20,10 @@ import { collectErrors, seedMapView, stubEmptyServer, twoFrames } from './helper
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
 
-// Viewport + variant matrix. The first six are the device targets at
-// default density (.density-comfortable, no expand-all). The last two
-// are 21.5" helm-console variants the user picks via Settings: bigger
-// type via .density-helm-console, plus an "expand all HUDs" mode that
-// shows every corner card in its expanded state. */
+// Viewport + variant matrix. The first six are the device targets with
+// default settings. The last two are 21.5" helm-console variants the user
+// picks via Settings: big type, then also "expand all HUDs", which shows
+// every corner card in its expanded state.
 const VIEWPORTS = [
     { name: 'iphone-portrait',           width: 393,  height: 852 },
     { name: 'iphone-landscape',          width: 852,  height: 393 },
@@ -32,8 +31,8 @@ const VIEWPORTS = [
     { name: 'ipad-landscape',            width: 1194, height: 834 },
     { name: 'notebook',                  width: 1440, height: 900 },
     { name: 'helm-console',              width: 1920, height: 1200 },
-    { name: 'helm-console-big',          width: 1920, height: 1200, density: 'density-helm-console' },
-    { name: 'helm-console-big-details',  width: 1920, height: 1200, density: 'density-helm-console', expandAll: true },
+    { name: 'helm-console-big',          width: 1920, height: 1200, bigType: true },
+    { name: 'helm-console-big-details',  width: 1920, height: 1200, bigType: true, expandAll: true },
 ];
 
 // Canned SignalK delta. Values picked so every HUD card has something to
@@ -171,6 +170,10 @@ test.describe('HUD layout', () => {
             const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
 
             await stubSignalk(page, buildDelta());
+            await page.addInitScript(({ bigType, expandAll }) => {
+                if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
+                if (expandAll) localStorage.setItem('ona.expandAllHud.v1', 'true');
+            }, vp);
 
             await page.setViewportSize({ width: vp.width, height: vp.height });
             await page.goto('/map');
@@ -184,30 +187,7 @@ test.describe('HUD layout', () => {
             // First-run modals are pre-suppressed via addInitScript above;
             // no dismissal needed.
 
-            // Apply optional helm-console variants. The density class is
-            // a CSS hook the user picks via Settings; we add it directly
-            // for the screenshot. ExpandAllHud is wired via its own KV
-            // flag set in addInitScript - but we set it per-test here so
-            // the same helm-console viewport produces both variants.
-            if (vp.density) {
-                await page.evaluate((cls) => {
-                    document.querySelector('.map-container')?.classList.add(cls);
-                }, vp.density);
-            }
-            if (vp.expandAll) {
-                await page.evaluate(() => {
-                    localStorage.setItem('ona.expandAllHud.v1', 'true');
-                });
-                // Reload so the Settings service reads the flag.
-                await page.reload();
-                await page.waitForSelector('.hud-stack-tl .hud-card',
-                    { state: 'attached', timeout: 15000 });
-                if (vp.density) {
-                    await page.evaluate((cls) => {
-                        document.querySelector('.map-container')?.classList.add(cls);
-                    }, vp.density);
-                }
-            }
+            if (vp.bigType) await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
 
             // Wait for the HUD to show the mocked values, not '--'.
             await page.waitForFunction(() => {

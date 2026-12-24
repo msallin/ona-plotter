@@ -384,36 +384,6 @@
     --hud-dur-med:   240ms;
 }
 
-/* ===== Density modes =====
-   Three intent-based densities the user picks (Settings). Container
-   queries adapt WITHIN a density to stack-width changes; the density
-   class controls the BASE values. comfortable is the default; compact
-   is for phones / tight tablet portrait; helm-console is the 21" multi-
-   touch where viewing distance is ~1.5 m and CSS can't infer that. */
-.density-comfortable {
-    /* defaults inherited from :root */
-}
-.density-compact {
-    --hud-edge: 8px;
-    --hud-gap: 6px;
-    --hud-card-pad-x: 10px;
-    --hud-card-pad-y: 6px;
-    --hud-stack-max-w: 220px;
-    --hud-font-label:   clamp(0.6rem, 1.3dvh, 0.7rem);
-    --hud-font-value:   clamp(0.9rem, 2.6dvh, 1.2rem);
-    --hud-font-primary: clamp(1.2rem, 3.6dvh, 1.8rem);
-}
-.density-helm-console {
-    --hud-edge: 16px;
-    --hud-gap: 12px;
-    --hud-card-pad-x: 22px;
-    --hud-card-pad-y: 14px;
-    --hud-stack-max-w: 360px;
-    --hud-font-label:   clamp(0.85rem, 1.6vw, 1rem);
-    --hud-font-value:   clamp(1.6rem,  3vw,   2.4rem);
-    --hud-font-primary: clamp(2.4rem,  4.5vw, 4rem);
-}
-
 /* === Night mode token overrides ===
    Night mode is a red-shifted helm palette: the display drops to
    warm reds so the helmsman's dark-adapted vision isn't wiped by
@@ -1077,7 +1047,7 @@ h2 {
 
 /* .btn-outline-secondary in Bootstrap 5.3 still hard-codes #6c757d
    for color + border (no --bs-secondary indirection in the rule body),
-   so the segmented controls (Sailing Mode, Heading source, Course
+   so the button groups (Sailing Mode, Heading source, Course
    source on the Settings page) render in Bootstrap's gray instead of
    our slate palette even after data-bs-theme flips. Rebind the
    per-component --bs-btn-* tokens to our theme tokens for the two
@@ -1610,12 +1580,9 @@ h2 {
          the map below.
        - contain:style scopes counter / quote resets so a card's style
          recalc doesn't propagate out.
-       - contain:paint clips paint to the padding box AND strongly
-         hints the browser to promote the card to its own GPU
-         compositor layer - so a digit change becomes a layer redraw
-         instead of repainting the chart tiles underneath. Safe
-         because --hud-card-halo is not in the box-shadow chain
-         (it would be clipped). */
+       - contain:paint keeps a digit change's repaint inside the
+         card. Safe because --hud-card-halo is not in the box-shadow
+         chain (it would be clipped). */
     contain: layout style paint;
 }
 /* Click-to-expand cards (the four corner cards) get a pointer cursor.
@@ -2004,10 +1971,8 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 /* === Container queries on the HUD stacks ===
    When a stack ends up narrow (iPad portrait squeezing the right
-   column, or a long card wrapping), step the density down. These
-   compose with the user-selected .density-* class: the density sets
-   the BASE token values; the container query trims them further when
-   the actual stack width says we have less room.
+   column, or a long card wrapping), step the density down from the
+   :root token values.
 
    Why container queries and not @media: iPad portrait + landscape
    often produce SIMILAR right-column widths. Targeting the stack's
@@ -2132,7 +2097,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 /* Depth alarm threshold label under the depth HUD value. Muted by
    default so it's glanceable context ("you'll hear an alarm below
-   this"); switches to a pulsing danger-red when the current depth is
+   this"); switches to danger-red when the current depth is
    actually below the threshold, so the helm sees the exact number
    that just triggered the audio.
 
@@ -2149,7 +2114,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .hud-threshold.threshold-active {
     color: var(--sev-danger);
     font-weight: 600;
-    animation: alarm-flash 2.5s ease-in-out infinite;
+    animation: cue-dim 2.5s steps(1, end) infinite;
 }
 
 /* Position display in HUD.
@@ -2173,18 +2138,11 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
    so these single-class selectors always win. */
 .depth-ok { color: var(--sev-ok); }
 .depth-warn { color: var(--sev-warn); }
-.depth-danger { color: var(--sev-danger); font-weight: 700; animation: value-pulse 0.8s ease-in-out infinite; }
+.depth-danger { color: var(--sev-danger); font-weight: 700; }
 
 /* .xte-* rules live further down with the active route HUD section
    so the route card's XTE marker + textual XTE class share one
    declaration site. */
-
-/* Subtle pulse for critical values */
-@keyframes value-pulse {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
-}
-
 
 /* === Wind dial =============================================
    Both apparent (blue) and true (green) arrows live on the SAME
@@ -2439,14 +2397,22 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     border-radius: inherit;
     pointer-events: none;
     opacity: 0;
-    animation: glow-opacity-pulse 1.5s ease-in-out infinite;
+    animation: cue-blink 1.5s steps(1, end) infinite;
 }
 .ctrl-btn-danger.active::after {
     box-shadow: inset 0 0 0 1px rgba(var(--sev-danger-rgb), 0.9), 0 0 14px rgba(var(--sev-danger-rgb), 0.6);
 }
-@keyframes glow-opacity-pulse {
-    0%, 100% { opacity: 0; }
-    50%      { opacity: 1; }
+/* The alarm cues' keyframes, always run with steps(1, end): on for half
+   the period, then off (cue-blink) or dim (cue-dim). A fade would have
+   the compositor draw every frame for as long as the alarm lasts, a
+   step two per period. cue-dim is for text, which stays readable. */
+@keyframes cue-blink {
+    0%        { opacity: 1; }
+    50%, 100% { opacity: 0; }
+}
+@keyframes cue-dim {
+    0%        { opacity: 1; }
+    50%, 100% { opacity: 0.55; }
 }
 /* Two-step confirm state on the Stop-Navigation button: first tap
    arms, second tap invokes. Flashing accent (same palette as the
@@ -2709,6 +2675,11 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
     font-size: 0.75rem;
     line-height: 1.5;
+}
+/* An empty host still covers the chart, and makes the compositor merge
+   the whole HUD above it into one screen-sized layer. */
+.ona-popup-host:not(:has(*)) {
+    display: none;
 }
 .ona-popup-host a { color: #0078A8; }
 .ona-popup,
@@ -3765,21 +3736,26 @@ html, body {
     padding: 10px 16px;
     font-size: 0.9rem;
     text-align: center;
-    animation: alarm-flash 2.5s ease-in-out infinite;
-    /* No backdrop-filter. The combo of opacity-flash animation +
-       blur(6 px) is a known perf trap: the browser may re-rasterise
-       the blurred backdrop on every opacity frame. Alarms run for
-       the duration of an emergency (collision, anchor drag, deadman)
-       which is the worst possible time for the helm's tablet to
-       drain its battery. The severity-coloured backgrounds below
-       (.alarm-banner-danger, .alarm-banner-warn) are fully opaque
-       so they punch through the chart cleanly without needing the
-       blur to mask the chart underneath. */
+    position: relative;      /* the ring below */
+    /* No backdrop-filter: it would be re-rasterised with the chart for
+       as long as the alarm lasts. The severity backgrounds below are
+       opaque instead, and the banner itself never fades, so no chart
+       shows through the text. */
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 12px;
     flex-wrap: wrap;         /* narrow viewport: buttons drop below text */
+}
+/* The alarm's blink: a ring in the text ink. */
+.alarm-banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    box-shadow: inset 0 0 0 4px currentColor;
+    pointer-events: none;
+    animation: cue-blink 2.5s steps(1, end) infinite;
 }
 /* Compact tier (phones, both orientations): the banner moves to the
    bottom of the screen, in the thumb zone and just above the map's
@@ -3851,11 +3827,12 @@ html, body {
     .alarm-banner .alarm-snooze,
     .alarm-banner .alarm-action { flex: 1 1 auto; min-width: 120px; min-height: 44px; }
 }
-/* Within the stack, only the top alarm pulses. Lower entries stay
-   steady so the viewport isn't a disco. */
+/* Within the stack, only the top alarm has the blinking ring. Lower
+   entries stay steady so the viewport isn't a disco. */
+.alarm-banner-stack > .alarm-banner:not(:first-child)::after {
+    content: none;
+}
 .alarm-banner-stack > .alarm-banner:not(:first-child) {
-    animation: none;
-    opacity: 0.9;
     font-size: 0.82rem;
     padding: 6px 16px;
 }
@@ -4096,12 +4073,6 @@ html, body {
    as "something's broken" on every alarm. The banner may briefly
    overlap them during its own acknowledge window. */
 
-/* Alarm fills are mostly opaque (80 %) - the helm is expected to act
-   on them, so they should read clearly over a busy chart instead of
-   leaving the chart bleeding through. A 15-20 % alpha is too subtle
-   and gets lost against satellite imagery / shallow-water tints.
-   Solid-ish ink + bold text colour + the existing flash
-   keep them obviously alarm-state without being a wall of red. */
 .alarm-banner-danger {
     /* Opaque fill - alarms must be eye-catching, and translucency
        lets chart pixels bleed through and desaturate the colour.
@@ -4115,17 +4086,6 @@ html, body {
 .alarm-banner-warn {
     background: var(--alarm-warn-bg);
     color: var(--alarm-warn-fg);
-}
-
-@keyframes alarm-flash {
-    /* 2.5 s pulse with a moderate dim at the trough - slow enough
-       that the helm can read the alarm text comfortably, just deep
-       enough to register as "this is moving / pay attention".
-       0.55, not lower: at 60 % transparent the alarm text visibly
-       fades mid-glance on a tablet in sun. 0.55 keeps the motion
-       cue without making the text disappear. */
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.55; }
 }
 
 /* ===== First-run welcome card =====
@@ -4353,8 +4313,7 @@ html, body {
    accent style so it competes for attention - this is a
    "something on the server changed; tap to take it" signal that
    should NOT blend into the background like the other neutral
-   chips. Pulses subtly so the helm catches it on a glance even if
-   they were focused elsewhere when the poll resolved. */
+   chips. It stays until the page is reloaded, so it does not move. */
 .update-available-chip {
     display: inline-flex;
     align-items: center;
@@ -4374,17 +4333,6 @@ html, body {
 .update-available-chip:hover {
     filter: brightness(1.1);
 }
-/* Polite tap-me ring: painted once, only its opacity pulses. */
-.update-available-chip::after {
-    content: "";
-    position: absolute;
-    inset: 0;
-    border-radius: inherit;
-    box-shadow: 0 0 0 4px rgba(var(--sk-accent-rgb), 0.25);
-    opacity: 0;
-    animation: glow-opacity-pulse 2.4s ease-in-out infinite;
-    pointer-events: none;
-}
 @media (pointer: coarse) {
     .update-available-chip { min-height: 44px; padding: 10px 16px; font-size: 0.8rem; }
 }
@@ -4393,10 +4341,7 @@ html, body {
    reads it as another "topbar status pill") but uses the warning
    colour family to read as "you've got a problem to fix" rather
    than "good news, take this update". Anchor (not button) because
-   it opens the SK admin login in a new tab. No pulse: a steady
-   warning is less aggressive than the update-chip's polite tap-me
-   nudge - helm doesn't need an animation reminding them every
-   2.4 s that they're read-only. */
+   it opens the SK admin login in a new tab. */
 .auth-warning-chip {
     display: inline-flex;
     align-items: center;
@@ -4942,15 +4887,11 @@ html, body {
     pointer-events: none;
 }
 
-/* Mobile-only blink on the topbar button when active alarms exist.
-   Banner stack is hidden on mobile (see the .alarm-banner-stack
-   display:none rule above), so the blinking button is the helm's
-   only visual cue that something is firing. A steady danger tint on
-   the button plus a 1.2 s pulse of a pre-painted ::after (fill +
-   ring; only its opacity animates) reads as urgent without being
-   seizure-inducing; reduced-motion users keep the steady tint and
-   an outline (see the prefers-reduced-motion block). Desktop / iPad
-   don't blink because they still render the banner. */
+/* Compact-tier blink on the topbar button while alarms are active. The
+   banner is at the bottom of the screen there and shows only the top
+   alarm, so the button marks the way to the rest: a steady danger tint
+   plus a blinking ::after (fill + ring). Reduced-motion users keep the
+   tint and get an outline. */
 @media (max-width: 600px), (max-height: 500px) and (pointer: coarse) {
     .alarm-log-btn.alarm-log-btn-active {
         position: relative;
@@ -4964,7 +4905,7 @@ html, body {
         background: rgba(var(--sev-danger-rgb), 0.3);
         box-shadow: 0 0 0 4px rgba(var(--sev-danger-rgb), 0.25);
         opacity: 0;
-        animation: glow-opacity-pulse 1.2s ease-in-out infinite;
+        animation: cue-blink 1.2s steps(1, end) infinite;
         pointer-events: none;
     }
 }
@@ -5147,7 +5088,7 @@ html.night-mode-global body {
 }
 
 /* Mobile responsive: control-bar tweaks. HUD card density is handled
-   by the .density-compact class + container queries on the stacks -
+   by container queries on the stacks -
    no per-breakpoint padding/font overrides on .hud-panel.
 
    Bar overflow strategy: secondary buttons (Centre / Orient / Add /
@@ -6802,7 +6743,7 @@ html:fullscreen .chart-panel {
 }
 
 .connection-status.stale .connection-dot {
-    animation: stale-pulse 1.5s ease-in-out infinite;
+    animation: cue-dim 1.5s steps(1, end) infinite;
 }
 
 .connection-status.disconnected {
@@ -6812,26 +6753,11 @@ html:fullscreen .chart-panel {
     font-weight: 600;
 }
 
-
-@keyframes stale-pulse {
-    /* 50% trough dim at 0.5, not lower: going 70% transparent makes
-       the stale-data label hard to read on a tablet in sun. The
-       1.5 s cadence keeps the motion cue saying "this is stale". */
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.5; }
-}
-
 /* ===== Route Info HUD Panel ===== */
 
 /* Active route panel. The route + anchor cards live in
    .hud-stack-bc which provides bottom anchoring + width clamp
    so per-card rules don't need to restate position / width. */
-
-.route-panel {
-    /* Sizes to its content. The waypoint progress chip's intrinsic
-       width is enough; no min-width needed because the BC stack
-       does the layout. */
-}
 
 /* Title row: route name on the left, "WP 3 of 7" progress on the right.
    Flex so the progress chip stays pinned even when the name is long
@@ -7575,15 +7501,16 @@ html:fullscreen .chart-panel {
 }
 
 /* Depth-alarm non-colour affordance. The hud-value already goes red
-   when depth < threshold; the ⚠ glyph gives a colour-blind sailor
-   a shape-based signal so they're not relying on hue alone. */
+   below 3 m (Format.DepthClass) and the glyph shows below 8 m
+   (Format.IsShallow), both for as long as the boat is there, so neither
+   moves; an alarm set by the user has its own banner. The glyph gives a
+   colour-blind sailor a shape-based signal, not hue alone. */
 .depth-warn-glyph {
     display: inline-block;
     margin-left: 6px;
     font-size: 0.7em;
     color: var(--sev-danger);
     vertical-align: middle;
-    animation: alarm-flash 2.5s ease-in-out infinite;
 }
 
 /* Depth trend: "↓ 0.3 m/min" chip next to the depth value. Arrow
@@ -7953,7 +7880,10 @@ html:fullscreen .chart-panel {
        compositing op per frame, whereas a CSS filter chain would
        re-filter the whole pane on every zoom-animation frame. The
        pane's own z-index makes it a stacking context, so the blend
-       touches chart tiles only, never vector overlays or markers. */
+       touches chart tiles only, never vector overlays or markers.
+       The chart page adds a filter to the pane (setNightMode in
+       leafletInterop.js), which WebKit paints only while this box
+       gives the pane something with a size. */
     position: absolute;
     left: -50000px;
     top: -50000px;
@@ -8136,6 +8066,9 @@ html:fullscreen .chart-panel {
     font-size: 1.1rem;
     padding: 14px 18px;
     min-height: 52px;
+}
+.page.page-big-type .alarm-banner::after {
+    box-shadow: inset 0 0 0 6px currentColor;
 }
 .page.page-big-type .alarm-banner strong {
     font-size: 1.2rem;
@@ -10331,12 +10264,7 @@ div.rotation-fallback-chip { cursor: default; }
      1. The SVGs inherit the page font (Inter Variable) instead of the
         browser default, so the page doesn't read as two products
         glued together.
-     2. The single-select control is a project-owned .segmented
-        control sharing the instrument-badge chips' typographic
-        vocabulary but with a clearly different *track* shape (single
-        pill containing cells), so the helm reads "this is a control"
-        vs "this is status" in <300 ms.
-     3. The right column caps at 520 px so the layout balances the
+     2. The right column caps at 520 px so the layout balances the
         480 px rose instead of stretching the TWD chart to the
         viewport edge on big screens. Symmetric two-column dashboards
         read as "two halves of one thing" (Apple HIG).
@@ -10598,59 +10526,6 @@ div.rotation-fallback-chip { cursor: default; }
     gap: 0.5rem 0.6rem;
 }
 
-/* Project-owned segmented control, so it doesn't sit next to the
-   chips with mismatched geometry the way a Bootstrap btn-group would
-   (4 px radius vs 10 px pill, different padding, different
-   weight). It uses a single shared pill *track* with
-   inner cells, visually distinct from the chips' free-standing pills
-   so the helm reads "control" vs "status" without touching either.
-   Same font-size + tabular-nums as chips for typographic harmony. */
-.segmented {
-    display: inline-flex;
-    background: var(--sk-surface-hover);
-    border: 1px solid var(--sk-border);
-    border-radius: 999px;
-    padding: 2px;
-    gap: 2px;
-}
-.segmented .btn-check {
-    /* Hide the underlying radio. */
-    position: absolute;
-    opacity: 0;
-    pointer-events: none;
-}
-.segmented .btn,
-.segmented label.btn {
-    /* Reset Bootstrap so the segment cells share the chip rhythm. */
-    border: none;
-    border-radius: 999px;
-    padding: 4px 12px;
-    margin: 0;
-    background: transparent;
-    color: var(--sk-text-muted);
-    font-size: 0.78rem;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-    line-height: 1.2;
-    min-height: 26px;
-    box-shadow: none;
-    transition: background-color 120ms ease, color 120ms ease;
-}
-.segmented .btn-check:checked + .btn,
-.segmented .btn-check:checked + label.btn {
-    background: var(--sk-accent);
-    color: var(--sk-bg);
-    font-weight: 600;
-}
-.segmented .btn:hover {
-    background: rgba(var(--sk-accent-rgb), 0.10);
-    color: var(--sk-text);
-}
-.segmented .btn-check:focus-visible + .btn {
-    outline: 2px solid var(--sk-accent);
-    outline-offset: 2px;
-}
-
 /* TWD slope numeric headline. Always rendered (even when no signal)
    so the helm has a stable place to look for the tactical "is the
    wind shifting?" answer. Three states:
@@ -10694,7 +10569,7 @@ div.rotation-fallback-chip { cursor: default; }
     font-style: italic;
 }
 
-/* TWD history section: title + segmented selector on one line; meta
+/* TWD history section: title + range picker on one line; meta
    sits to the side of the title (sample count, right-aligned). */
 .wind-history-section {
     display: flex;
@@ -10773,10 +10648,6 @@ div.rotation-fallback-chip { cursor: default; }
     stroke-linecap: round;
 }
 
-.sailsteer-compass {
-    /* No transform transition - same per-tick tween problem as the
-       map HUD's .wind-dial / .compass-rose above. */
-}
 
 /* Compass-ring scaffolding strokes + fills. Dedicated classes so the
    tokens flip per theme; hard-coded white alphas would vanish on the
@@ -11190,12 +11061,6 @@ div.rotation-fallback-chip { cursor: default; }
    Shares the .hud-stack-bc slot with the route card. They are
    mutually exclusive in the code (NavigateRouteInternal /
    ToggleAnchor) so the slot is never double-booked. */
-.anchor-panel {
-    /* Sizes to its content - the anchor card has much shorter content
-       than the active-route card, and forcing a 120 px floor made it
-       look as wide as the route when the two stacked together. The
-       parent .hud-stack-bc centres each child at its own width. */
-}
 
 /* Anchor dropped without an alarm radius: amber card that says the
    watch is NOT active and opens the Set-radius panel on tap. Amber, not
@@ -11273,7 +11138,7 @@ div.rotation-fallback-chip { cursor: default; }
 }
 
 /* Anchor-drag card: severity tint painted once, plus a pre-painted
-   ::after wash whose opacity pulses. .hud-card's contain:paint makes
+   ::after wash that blinks. .hud-card's contain:paint makes
    the card a stacking context, so z-index:-1 keeps the wash above the
    card background and below its text. */
 .anchor-alarm {
@@ -11291,7 +11156,7 @@ div.rotation-fallback-chip { cursor: default; }
     border-radius: inherit;
     background: rgba(var(--sev-danger-rgb), 0.3);
     opacity: 0;
-    animation: glow-opacity-pulse 1s ease-in-out infinite;
+    animation: cue-blink 1s steps(1, end) infinite;
     pointer-events: none;
 }
 
@@ -11579,10 +11444,8 @@ div.rotation-fallback-chip { cursor: default; }
    `animation: none !important` beats the keyframe rules regardless of
    specificity. */
 @media (prefers-reduced-motion: reduce) {
-    .alarm-banner,
+    .alarm-banner::after,
     .hud-threshold.threshold-active,
-    .depth-danger,
-    .depth-warn-glyph,
     .ctrl-btn-danger.active::after,
     .ctrl-btn-confirming::after,
     .mob-icon .mob-pulse,
@@ -11591,7 +11454,6 @@ div.rotation-fallback-chip { cursor: default; }
     .active-wp-pulse::before,
     .anchor-alarm::after,
     .alarm-log-btn-active::after,
-    .update-available-chip::after,
     .search-pin-dot,
     .connection-status.stale .connection-dot,
     .route-panel.route-stopping,
@@ -11608,13 +11470,9 @@ div.rotation-fallback-chip { cursor: default; }
         animation: none !important;
     }
     /* Static stand-ins for alarm cues: a solid outline in the
-       severity ink keeps "this is firing" legible without motion. */
-    .alarm-banner-stack > .alarm-banner:first-child {
-        outline: 3px solid currentColor;
-        outline-offset: -5px;
-    }
-    .hud-threshold.threshold-active,
-    .depth-warn-glyph {
+       severity ink keeps "this is firing" legible without motion. The
+       banner's ring needs none: without its blink it stays on. */
+    .hud-threshold.threshold-active {
         outline: 2px solid var(--sev-danger);
         outline-offset: 1px;
         border-radius: 3px;

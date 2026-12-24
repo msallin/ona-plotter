@@ -2418,7 +2418,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `Detach` or the page's dispose it shows nothing.
 - **Place.** `glPopup.js` reports each box's border-box size when it
   appears and when it resizes, and one band per HUD element at the top
-  and bottom (`HudBands`: the corner card stacks, as far as their cards
+  and bottom of the map's viewport, not of the host, which has no box while
+  it is empty (`HudBands`: the corner card stacks, as far as their cards
   reach, and the control bar, each its x range and depth) when they, a
   card or the chart resize, and when the map container's children or style
   change: that brings and removes them, and moves them without a resize

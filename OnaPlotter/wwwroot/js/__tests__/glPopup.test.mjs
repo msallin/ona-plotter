@@ -72,7 +72,8 @@ function env() {
 
 function page() {
     const container = new El({ top: 0, bottom: 800, left: 0, right: 1000, height: 800 });
-    const host = new El({ top: 0, bottom: 800, left: 0, right: 1000, height: 800 });
+    // Empty at the start of a watch, so not displayed: it has no box.
+    const host = new El();
     host.parent = container;
     const tl = new El({ top: 8, bottom: 120, left: 8, right: 200, height: 112 });
     const bc = new El({ top: 700, bottom: 760, left: 300, right: 700, height: 60 });
@@ -82,7 +83,10 @@ function page() {
     empty.cls = 'hud-stack-tr';
     container.children.push(host, tl, bc, empty);
     // The map's element and the host are siblings in the upright viewport.
-    const viewport = { querySelector: (s) => (s === '[data-ona-popup-host]' ? host : null) };
+    const viewport = {
+        querySelector: (s) => (s === '[data-ona-popup-host]' ? host : null),
+        getBoundingClientRect: () => container.getBoundingClientRect(),
+    };
     const map = { closest: (s) => (s === '.map-viewport' ? viewport : null) };
     const doc = { getElementById: (id) => (id === 'mapDiv' ? map : null) };
     return { container, host, tl, bc, doc };

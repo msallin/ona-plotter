@@ -63,11 +63,12 @@ let lastId = 0;
  */
 export function watch(elementId, onSize, onHud, doc = globalThis.document, env = globalThis) {
     if (watching) unwatch(watching.id);
-    const host = doc.getElementById(elementId)?.closest('.map-viewport')?.querySelector(HOST);
+    const viewport = doc.getElementById(elementId)?.closest('.map-viewport');
+    const host = viewport?.querySelector(HOST);
     if (!host) return 0;
     const container = host.closest('.map-container') ?? host.parentElement ?? host;
     const w = {
-        id: ++lastId, host, container, onSize, onHud,
+        id: ++lastId, viewport, host, container, onSize, onHud,
         boxes: new Map(),
         hudElements: [], hudObserved: new Set(),
         bands: new Float64Array((TOP_HUD.length + BOTTOM_HUD.length) * STRIDE),
@@ -219,7 +220,8 @@ function hudBox(el) {
 // left and right, and how far it reaches in from its edge; all 0 for one not
 // shown or empty. True when one changed.
 function measureHud(w) {
-    const chart = w.host.getBoundingClientRect();
+    // Not the host: it has no box while it is empty (app.css).
+    const chart = w.viewport.getBoundingClientRect();
     let changed = false;
     w.hudElements.forEach((el, slot) => {
         const r = hudBox(el);

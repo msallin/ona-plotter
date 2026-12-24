@@ -57,8 +57,6 @@ const ALLOWED_PAIRS = new Map([
     ['.map-container .route-edit-list => .route-edit-list.collapsed', { props: ['max-height'], reason: 'collapsed chip has no height cap' }],
     // Different components that both use Bootstrap's .btn.
     ['.active-route-pin-actions .btn => .history-controls .btn-group-sm > .btn', 'History page buttons, not the route pin'],
-    ['.active-route-pin-actions .btn => .segmented .btn', 'segmented controls, not the route pin'],
-    ['.active-route-pin-actions .btn => .segmented label.btn', 'segmented controls, not the route pin'],
     // Different svgs.
     ['.alarm-log-icon svg => .polar-plot svg', 'polar plot, not the alarm-log icon'],
     ['.alarm-log-icon svg => .sailsteer-container svg', 'SailSteer, not the alarm-log icon'],
