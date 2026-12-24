@@ -1,6 +1,9 @@
 using System.Net;
 using Bunit;
 using OnaPlotter.Components.Map;
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Interop;
+using OnaPlotter.Engine.Map;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Js;
@@ -71,7 +74,7 @@ public class MapPageAnchorTests
     private static List<string> Messages(MapPageFixture page) => [.. page.Toasts.Active.Select(t => t.Message)];
 
     [Test]
-    public async Task An_Unanswered_Drop_Leaves_The_Course_And_Says_So()
+    public async Task An_Unanswered_Drop_Leaves_The_Course_And_Leads_To_The_Radius_Once_The_Anchor_Is_There()
     {
         var (page, writes) = await PageAsync(new() { [Drop] = NoAnswer }, Boat, Course);
         await using var _ = page;
@@ -81,7 +84,13 @@ public class MapPageAnchorTests
 
         await Assert.That(Messages(page)).Contains(
             "No answer to the anchor drop - waiting to see whether it is down. The course is still active");
+        await Assert.That(HasPanel(page)).IsFalse();
+        await Assert.That(DroppingButtons(page)).IsEqualTo(1);
+        await page.ReceiveAsync(Self, Pin, Radius("null"));
+        await page.Until(() => HasPanel(page, "Set alarm radius"));
+        await Assert.That(DroppingButtons(page)).IsEqualTo(0);
         await Assert.That(writes).DoesNotContain(w => w.StartsWith("DELETE"));
+        await Assert.That(writes.Count(w => w.StartsWith("POST"))).IsEqualTo(1);
     }
 
     [Test]
@@ -159,6 +168,7 @@ public class MapPageAnchorTests
     private const string NeedsPlugin = "anchor plugin v2.0.0+ required (open SignalK admin -> App Store -> Anchor Alarm)";
     private const string RaisedElsewhere = "Anchor was raised by another plotter or the server - panel closed";
     private const string Handle = "SetAnchorMoveMode";
+    private const string Dropping = "Anchor dropping, waiting for the server";
 
     private static Task<HttpResponseMessage> Status(HttpStatusCode code) => Task.FromResult(new HttpResponseMessage(code));
 
@@ -166,6 +176,10 @@ public class MapPageAnchorTests
 
     private static bool HasPanel(MapPageFixture page, string title) =>
         HasPanel(page) && page.Cut.Find(Panel).TextContent.Contains(title);
+
+    /// <summary>How many buttons say that a drop is under way.</summary>
+    private static int DroppingButtons(MapPageFixture page) =>
+        page.Cut.FindAll($".map-controls button[title='{Dropping}']").Count;
 
     private static bool Says(MapPageFixture page, string message) =>
         page.Toasts.Active.Any(t => t.Message == message);
@@ -581,14 +595,15 @@ public class MapPageAnchorTests
     [Test]
     public async Task An_Anchor_Armed_Elsewhere_Closes_The_Drop_Panel()
     {
-        var (page, _) = await PageAsync([], Boat);
-        await using var __ = page;
+        var (page, writes) = await PageAsync([], Boat);
+        await using var _ = page;
         await OpenDropPanelAsync(page);
 
         await page.ReceiveAsync(Self, Pin, Radius("40"));
 
         await page.Until(() => !HasPanel(page));
         await Assert.That(Messages(page)).Contains("An anchor is down already, dropped elsewhere - panel closed");
+        await Assert.That(writes).IsEmpty();
     }
 
     [Test]
@@ -612,7 +627,7 @@ public class MapPageAnchorTests
         await OpenDropPanelAsync(page);
         await PressAsync(page, ".anchor-edit-drop");
 
-        await page.ClickAsync("Anchor dropping, waiting for the server", ".map-controls");
+        await page.ClickAsync(Dropping, ".map-controls");
 
         await Assert.That(Messages(page)).Contains("Anchor drop sent - waiting for its position from the server");
         await Assert.That(writes.Count(w => w.StartsWith("POST"))).IsEqualTo(1);
@@ -632,7 +647,7 @@ public class MapPageAnchorTests
         await OpenDropPanelAsync(page);
         var dropping = PressAsync(page, ".anchor-edit-drop");
 
-        await page.ClickAsync("Anchor dropping, waiting for the server", ".map-controls");
+        await page.ClickAsync(Dropping, ".map-controls");
 
         await Assert.That(Messages(page)).Contains("Anchor drop already in progress");
         answer.SetResult(Done());
@@ -698,6 +713,25 @@ public class MapPageAnchorTests
         await Assert.That(writes).Count().IsEqualTo(sent);
         await Assert.That(HasPanel(page)).IsFalse();
         await Assert.That(Messages(page)).Contains("Alarm radius was set elsewhere - panel closed");
+    }
+
+    [Test]
+    public async Task A_Radius_Does_Not_Wait_For_The_Course_To_Be_Cleared()
+    {
+        var cleared = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await PageAsync(new() { ["navigation/course"] = () => cleared.Task }, Boat, Course);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+        var dropping = PressAsync(page, ".anchor-edit-drop");
+        await page.Until(() => writes.Count > 0 && writes[^1].StartsWith("DELETE"));
+
+        await PickAsync(page, 75);
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes[^1]).EndsWith(MaxRadius + """ {"value":75}""");
+        await Assert.That(HasPanel(page)).IsFalse();
+        cleared.SetResult(Done());
+        await dropping;
     }
 
     [Test]
@@ -876,6 +910,31 @@ public class MapPageAnchorTests
         else await Assert.That(writes.Single()).EndsWith(MaxRadius + """ {"value":75}""");
     }
 
+    [Test]
+    public async Task A_Drop_Still_Out_When_The_Helm_Left_The_Chart_Is_Not_Sent_Again_On_Return()
+    {
+        var answer = new TaskCompletionSource<HttpResponseMessage>();
+        var (page, writes) = await PageAsync(new() { [Drop] = () => answer.Task }, Boat);
+        await using var _ = page;
+        await OpenDropPanelAsync(page);
+        var dropping = PressAsync(page, ".anchor-edit-drop");
+        await page.LeaveAsync();
+        await page.RenderAsync();
+
+        await page.ClickAsync(Dropping, ".map-controls");
+        await Assert.That(Messages(page)).Contains("Anchor drop already in progress");
+        await Assert.That(HasPanel(page)).IsFalse();
+
+        answer.SetResult(Done());
+        await dropping;
+        await Assert.That(Messages(page)).Contains(m => m.StartsWith("Anchor dropped - back down"));
+        await page.ClickAsync(Dropping, ".map-controls");
+        await Assert.That(HasPanel(page, "Set alarm radius")).IsTrue();
+        await page.ReceiveAsync(Self, Pin, Radius("null"));
+        await page.Until(() => page.Cut.FindAll(".anchor-panel.anchor-incomplete").Count == 1);
+        await Assert.That(writes.Count(w => w.StartsWith("POST"))).IsEqualTo(1);
+    }
+
     // --- Set, armed anchor ---
 
     [Test]
@@ -891,16 +950,21 @@ public class MapPageAnchorTests
     }
 
     [Test]
-    public async Task The_First_Change_After_Our_Own_Radius_Is_Not_From_Elsewhere_But_The_Next_One_Is()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task The_First_Change_After_Our_Own_Radius_Is_Not_From_Elsewhere_But_The_Next_One_Is(bool isAnswered)
     {
-        var (page, _) = await AdjustAsync([]);
+        var (page, _) = await AdjustAsync(new() { [MaxRadius] = isAnswered ? () => Task.FromResult(Done()) : NoAnswer });
         await using var __ = page;
         await PickAsync(page, 75);
         await PressAsync(page, ".anchor-edit-set");
-        await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        // Without an answer the panel stays, to try again.
+        await Assert.That(HasPanel(page)).IsEqualTo(!isAnswered);
+        if (!isAnswered) await page.ClickAsync("Close", Panel);
         await OpenAdjustAsync(page);
 
         await ReceiveAndHandleAsync(page, Radius("75"));
+        await Assert.That(Messages(page)).DoesNotContain(m => m.Contains("changed elsewhere"));
         await page.ReceiveAsync(Self, Radius("50"));
         await page.Until(() => Says(page, "Alarm radius changed elsewhere to 50 m"));
         await page.ReceiveAsync(Self, Radius("75"));
@@ -1322,5 +1386,55 @@ public class MapPageAnchorTests
         await page.Until(() => page.LastCall(Handle) is [false]
             && page.LastCall("SetAnchorPosition") is [47.0001, 8.0]);
         await Assert.That(writes).IsEmpty();
+    }
+
+    /// <summary>Drags the pin on the chart itself, <paramref name="dx"/>
+    /// pixels to the right.</summary>
+    private static Task DragOnChartAsync(MapPageFixture page, double dx) => page.Cut.InvokeAsync(() =>
+    {
+        // The handle is on the chart from the next frame on.
+        page.Bridge.Frame();
+        var camera = page.Engine.Host!.Camera;
+        var pin = camera.WorldToScreen(Projection.ToWorld(47.0001, 8));
+        page.Bridge.Pointer(PointerEventType.Down, 7, pin.X, pin.Y);
+        page.Bridge.Pointer(PointerEventType.Move, 7, pin.X + dx / 2, pin.Y, atMs: 4);
+        page.Bridge.Pointer(PointerEventType.Move, 7, pin.X + dx, pin.Y, atMs: 8);
+        page.Bridge.Pointer(PointerEventType.Up, 7, pin.X + dx, pin.Y, buttons: 0, atMs: 12);
+        page.Bridge.Frame();
+    });
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task An_Armed_Anchor_Moved_Elsewhere_During_Our_Drag_Is_Not_Put_Back(bool isMovedElsewhere)
+    {
+        var (page, writes) = await AdjustAsync([]);
+        await using var _ = page;
+        await PickAsync(page, 75);
+        await PressAsync(page, ".anchor-edit-move");
+        await DragOnChartAsync(page, 60);
+
+        if (isMovedElsewhere) await ReceiveAndHandleAsync(page, Moved);
+        await PressAsync(page, ".anchor-edit-set");
+
+        // Without the other's move the drag is sent.
+        await Assert.That(writes.Count(w => w.Contains(Position))).IsEqualTo(isMovedElsewhere ? 0 : 1);
+        await Assert.That(writes.Count(w => w.Contains(MaxRadius))).IsEqualTo(1);
+        await Assert.That(HasPanel(page)).IsFalse();
+    }
+
+    [Test]
+    public async Task Adjust_During_A_Move_Drops_The_Drag_And_Sets_The_Radius_Alone()
+    {
+        var (page, writes) = await AdjustAsync([]);
+        await using var _ = page;
+        await DragAsync(page);
+
+        await OpenAdjustAsync(page);
+        await Assert.That(page.Cut.Find($"{Panel} .anchor-edit-move").GetAttribute("aria-pressed")).IsEqualTo("false");
+        await PickAsync(page, 75);
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(writes.Single()).EndsWith(MaxRadius + """ {"value":75}""");
     }
 }
