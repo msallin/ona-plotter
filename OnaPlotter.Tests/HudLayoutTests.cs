@@ -238,9 +238,8 @@ public class HudLayoutTests
     [Test]
     public async Task The_Module_Has_What_Is_Called()
     {
-        string root = OnaPlotter.Tests.Engine.RenderPartsTests.RepoRoot();
         string path = HudLayout.ModulePath["./".Length..];
-        string js = await File.ReadAllTextAsync(Path.Combine(root, "OnaPlotter", "wwwroot", path));
+        string js = RepoFiles.Read("OnaPlotter", "wwwroot", path);
 
         var exports = Regex.Matches(js, @"export function (\w+)").Select(m => m.Groups[1].Value).ToList();
         await Assert.That(exports).Contains("observeBottomStack");

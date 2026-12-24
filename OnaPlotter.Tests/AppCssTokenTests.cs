@@ -20,10 +20,7 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class AppCssTokenTests
 {
-    private static readonly string WebRoot = Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..", "OnaPlotter");
-
-    private static readonly string CssPath = Path.Combine(WebRoot, "wwwroot", "css", "app.css");
+    private static readonly string CssPath = RepoFiles.PathOf("OnaPlotter", "wwwroot", "css", "app.css");
 
     // Tokens defined outside app.css: Bootstrap's --bs-* palette, the bottom HUD
     // stack and route-edit bar sizes hudLayout.js publishes there
@@ -69,7 +66,7 @@ public class AppCssTokenTests
         var defined = TokenDeclaration.Matches(css).Select(m => m.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
         var sources = new List<(string File, string Text)> { (CssPath, css) };
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(WebRoot, "Components"), "*.razor*", SearchOption.AllDirectories))
+        foreach (var file in Directory.EnumerateFiles(RepoFiles.PathOf("OnaPlotter", "Components"), "*.razor*", SearchOption.AllDirectories))
             sources.Add((file, Comment.Replace(File.ReadAllText(file), "")));
 
         var undefined = sources

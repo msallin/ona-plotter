@@ -19,22 +19,10 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class AisPaletteCssParityTests
 {
-    private static readonly string CssPath = Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..",
-        "OnaPlotter", "wwwroot", "css", "app.css");
-
     [Test]
     public async Task LegendAisTokens_MatchAisPaletteConstants()
     {
-        string css;
-        try { css = File.ReadAllText(CssPath); }
-        catch (FileNotFoundException)
-        {
-            // Test assembly was copied without the repo layout (e.g.
-            // `dotnet publish`). Skip rather than fail; the CI run
-            // from the repo root always sees the file.
-            return;
-        }
+        string css = RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css");
 
         // Expected: C# constant -> CSS token name. Add to this dict
         // when a new AisPalette entry earns a legend swatch.

@@ -17,17 +17,6 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class RelativePlotLayoutParityTests
 {
-    private static readonly string WebRoot = Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..", "OnaPlotter", "wwwroot");
-
-    private static string Read(params string[] parts)
-    {
-        var path = Path.Combine([WebRoot, .. parts]);
-        // A missing file is a broken checkout or a moved file, never a pass.
-        if (!File.Exists(path)) throw new FileNotFoundException("The parity test needs the repo file", path);
-        return File.ReadAllText(path);
-    }
-
     // A frozen table: "export const LAYOUT = Object.freeze({ flags: 0, ... });"
     // -> name "LAYOUT", body "flags: 0, ...".
     private static readonly Regex Table = new(
@@ -57,7 +46,7 @@ public class RelativePlotLayoutParityTests
     [Test]
     public async Task Every_Layout_Constant_Has_Its_Twin_In_The_Renderer()
     {
-        string js = Read("js", "relativePlot.js");
+        string js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "relativePlot.js");
 
         var fromJs = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (Match table in Table.Matches(js))
@@ -84,8 +73,8 @@ public class RelativePlotLayoutParityTests
     {
         // "export const SIDE_LEGEND_FRACTION = 0.28;" against
         // ".relative-plot-legend[data-layout="side"] { max-width: 28%; ... }".
-        string js = Read("js", "relativePlot.js");
-        string css = Read("css", "app.css");
+        string js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "relativePlot.js");
+        string css = RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css");
         var fraction = Regex.Match(js, @"export const SIDE_LEGEND_FRACTION = (?<f>[\d.]+);");
         var maxWidth = Regex.Match(css, @"\.relative-plot-legend\[data-layout=""side""\]\s*\{[^}]*max-width:\s*(?<p>[\d.]+)%;");
 
