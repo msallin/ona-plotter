@@ -61,6 +61,10 @@ public static class DecodeLimits
     /// <summary>Per polygon, cut at the tile's edge and thinned; one of more
     /// is left out and the tile goes on.</summary>
     public const int MaxPolygonPoints = 50_000;
+    /// <summary>The same for a feature of a version 1 layer: without ring
+    /// roles all its polygons are filled as one, and real features have up to
+    /// 48 000 points.</summary>
+    public const int MaxUnsortedPolygonPoints = 100_000;
     /// <summary>Per tile, of what is drawn of it.</summary>
     public const int MaxRecordBytes = 16 * 1024 * 1024;
     public const int MinExtent = 256;
