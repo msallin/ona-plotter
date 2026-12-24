@@ -28,11 +28,9 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// <item>"Measure from here": a fresh one-point ruler, tool on, the next tap
 /// extends it: <see cref="FromPoint_SeedsOneFixedPointAndTheNextTapExtendsIt"/>.</item>
 /// <item>A tap on a leg inserts a fixed point into the nearest leg, judged
-/// at the vessel points' live positions, and suppresses the same tap's map
-/// click once: <see cref="InsertOnSegment_SplitsTheNearestLegWithAFixedPoint"/>,
+/// at the vessel points' live positions: <see cref="InsertOnSegment_SplitsTheNearestLegWithAFixedPoint"/>,
 /// <see cref="InsertOnSegment_MeasuresAVesselLegWhereTheBoatIsNow"/>,
-/// <see cref="InsertOnSegment_NeedsTwoPoints"/>, <see cref="ConsumeSuppressNextMapClick_TrueOnceAfterAnInsert"/>,
-/// <see cref="ConsumeSuppressNextMapClick_DisarmedByAnyOtherEditCall"/>.</item>
+/// <see cref="InsertOnSegment_NeedsTwoPoints"/>.</item>
 /// <item>Only fixed points drag, with the ghost at the start and the delta
 /// from it; the legs follow the drag: <see cref="Drag_OnlyFixedPoints"/>.</item>
 /// <item>A long-press clears the ruler and keeps the tool on:
@@ -41,7 +39,7 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// The click priority (measure before route edit before polygon edit) and
 /// long-press-clears-instead-of-menu belong to <c>EditLayerTests</c>.
 /// Also: edits ignored while off, non-finite input refused, drag cancel,
-/// structural edits ending a drag, snapshot and restore, and a lost boat
+/// structural edits ending a drag, and a lost boat
 /// position (<see cref="LoseBoatPosition_LeavesTheLegsAtTheBoatUnmeasuredUntilTheNextFix"/>).
 /// </summary>
 public class MeasureSessionTests
@@ -109,7 +107,6 @@ public class MeasureSessionTests
         await Assert.That(s.Legs.Length).IsEqualTo(2);
         await Assert.That(s.Legs[0]).IsEqualTo(first);
         await Assert.That(s.Legs[1]).IsEqualTo(second);
-        await Assert.That(s.TotalMeters).IsEqualTo(second.TotalMeters);
         // South-east of the mark, roughly 130 deg true.
         await Assert.That(s.Legs[1].BearingDeg).IsBetween(120.0, 140.0);
     }
@@ -119,10 +116,8 @@ public class MeasureSessionTests
     {
         var s = Active();
         await Assert.That(s.Legs.Length).IsEqualTo(0);
-        await Assert.That(s.TotalMeters).IsEqualTo(0.0);
         s.Add(MarkLat, MarkLon);
         await Assert.That(s.Legs.Length).IsEqualTo(0);
-        await Assert.That(s.TotalMeters).IsEqualTo(0.0);
     }
 
     [Test]
@@ -148,39 +143,6 @@ public class MeasureSessionTests
         s.FromVesselTo(MarkLat, MarkLon);
         await Assert.That(s.Count).IsEqualTo(2);
         await Assert.That(s.Points[0].IsVessel).IsTrue();
-    }
-
-    [Test]
-    public async Task ConsumeSuppressNextMapClick_DisarmedByAnyOtherEditCall()
-    {
-        // Refused edits count; a position fix is not an edit.
-        (string Name, Action<MeasureSession> Edit, bool StaysArmed)[] edits =
-        [
-            ("Add", s => s.Add(60.1, 25.5), false),
-            ("AddVessel", s => s.AddVessel(), false),
-            ("InsertOnSegment", s => s.InsertOnSegment(60.0, 24.7), true),
-            ("BeginDrag", s => s.BeginDrag(0), false),
-            ("BeginDrag out of range", s => s.BeginDrag(99), false),
-            ("DragTo without a drag", s => s.DragTo(60.2, 25.0), false),
-            ("EndDrag without a drag", s => s.EndDrag(), false),
-            ("CancelDrag without a drag", s => s.CancelDrag(), false),
-            ("Clear", s => s.Clear(), false),
-            ("SetActive(true) while on", s => s.SetActive(true), false),
-            ("SetActive(false)", s => s.SetActive(false), false),
-            ("FromPoint", s => s.FromPoint(60.0, 24.0), false),
-            ("FromVesselTo", s => s.FromVesselTo(60.0, 24.0), false),
-            ("Restore", s => s.Restore(s.ToPoints()), false),
-            ("SetBoatPosition", s => s.SetBoatPosition(60.3, 25.3), true),
-        ];
-        foreach (var (name, edit, staysArmed) in edits)
-        {
-            var s = Active();
-            s.Add(60.0, 24.0);
-            s.Add(60.0, 25.0);
-            s.InsertOnSegment(60.0, 24.5);
-            edit(s);
-            await Assert.That(s.ConsumeSuppressNextMapClick()).IsEqualTo(staysArmed).Because(name);
-        }
     }
 
     [Test]
@@ -216,7 +178,6 @@ public class MeasureSessionTests
         Step("Clear", () => s.Clear());
         Step("FromPoint", () => s.FromPoint(MarkLat, MarkLon));
         Step("FromVesselTo", () => s.FromVesselTo(FarLat, FarLon));
-        Step("Restore", () => { s.Restore(s.ToPoints()); return true; });
         Step("SetActive(false)", () => s.SetActive(false));
         Step("SetActive(false) again", () => s.SetActive(false));
         foreach (var (step, changed, bumped) in changes)
@@ -332,7 +293,6 @@ public class MeasureSessionTests
         await Assert.That(s.Points[0]).IsEqualTo(new MeasurePoint(BoatLat, BoatLon, IsVessel: true));
         await Assert.That(s.Legs.ToArray().Select(l => l.IsKnown)).IsEquivalentTo([false, true], CollectionOrdering.Matching);
         await Assert.That(s.Legs[1].Meters).IsEqualTo(known[1].Meters);
-        await Assert.That(s.TotalMeters).IsNaN();
         await Assert.That(s.AddVessel()).IsFalse();
 
         // The same position again is a new fix.
@@ -400,19 +360,6 @@ public class MeasureSessionTests
         var s = Active();
         s.Add(MarkLat, MarkLon);
         await Assert.That(s.InsertOnSegment(MarkLat, MarkLon)).IsFalse();
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
-    }
-
-    [Test]
-    public async Task ConsumeSuppressNextMapClick_TrueOnceAfterAnInsert()
-    {
-        var s = Active();
-        s.Add(60.0, 24.0);
-        s.Add(60.0, 25.0);
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
-        s.InsertOnSegment(60.0, 24.5);
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsTrue();
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
     }
 
     [Test]
@@ -427,7 +374,6 @@ public class MeasureSessionTests
         await Assert.That(s.IsActive).IsTrue();
         await Assert.That(s.Count).IsEqualTo(0);
         await Assert.That(s.Legs.Length).IsEqualTo(0);
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
         await Assert.That(s.Clear()).IsFalse();
         // No vessel point is left to follow the boat.
         long version = s.Version;
@@ -520,45 +466,5 @@ public class MeasureSessionTests
         await Assert.That(() => s.FromPoint(lat, lon)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => s.FromVesselTo(lat, lon)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(s.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task ToPoints_RestoresTheRulerAfterAReset()
-    {
-        // Read before an engine reset, restored after it; meanwhile the
-        // boat moved, and the vessel point goes where the boat is now.
-        var s = Active();
-        s.AddVessel();
-        s.Add(MarkLat, MarkLon);
-        s.Add(FarLat, FarLon);
-        MeasurePoint[] saved = s.ToPoints();
-
-        var waiting = new MeasureSession();
-        waiting.Restore(saved);
-        await Assert.That(waiting.Points[0]).IsEqualTo(saved[0]);
-        await Assert.That(waiting.Legs[0].IsKnown).IsFalse();
-
-        var restored = new MeasureSession();
-        restored.SetBoatPosition(60.2, 24.9);
-        restored.Restore(saved);
-        await Assert.That(restored.IsActive).IsTrue();
-        await Assert.That(restored.Points.ToArray()).IsEquivalentTo(
-            [new MeasurePoint(60.2, 24.9, true), saved[1], saved[2]],
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        restored.SetBoatPosition(60.3, 24.9);
-        await Assert.That(restored.Points[0].Lat).IsEqualTo(60.3);
-    }
-
-    [Test]
-    public async Task Restore_RefusesANonFinitePointBeforeChangingAnything()
-    {
-        var s = Active();
-        s.Add(MarkLat, MarkLon);
-        long version = s.Version;
-        await Assert.That(() => s.Restore([new MeasurePoint(FarLat, FarLon, false), new MeasurePoint(double.NaN, 0, false)]))
-            .Throws<ArgumentOutOfRangeException>();
-        await Assert.That(s.Points.ToArray()).IsEquivalentTo(
-            [new MeasurePoint(MarkLat, MarkLon, false)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(s.Version).IsEqualTo(version);
     }
 }

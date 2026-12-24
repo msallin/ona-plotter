@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Engine.Editing;
 
 /// <summary>
 /// <see cref="RouteEditSession"/>: loading, adding, inserting and removing
-/// points, their origins, the drag, undo, leg-cache and restore rules, and
+/// points, their origins, the drag, undo and leg-cache rules, and
 /// the leg labels (<c>LegMeters</c> and <c>ShowsLegLabels</c>).
 /// </summary>
 public class RouteEditSessionTests
@@ -67,7 +67,6 @@ public class RouteEditSessionTests
         await Assert.That(s.Count).IsEqualTo(4000);
         await Assert.That(s.LegMeters.Length).IsEqualTo(3999);
         await Assert.That(s.ShowsLegLabels).IsFalse();
-        await Assert.That(s.TotalMeters).IsEqualTo(RouteProgress.TotalDistanceMeters(rows));
     }
 
     [Test]
@@ -93,7 +92,6 @@ public class RouteEditSessionTests
         await Assert.That(s.Count).IsEqualTo(0);
         await Assert.That(s.LegMeters.Length).IsEqualTo(0);
         await Assert.That(s.ShowsLegLabels).IsFalse();
-        await Assert.That(s.TotalMeters).IsEqualTo(0.0);
 
         s.Load(Along(1));
         await Assert.That(s.Count).IsEqualTo(1);
@@ -178,7 +176,6 @@ public class RouteEditSessionTests
         await Assert.That(s.LegMeters.Length).IsEqualTo(0);
         s.Remove(0);
         await Assert.That(s.Count).IsEqualTo(0);
-        await Assert.That(s.TotalMeters).IsEqualTo(0.0);
     }
 
     [Test]
@@ -209,18 +206,6 @@ public class RouteEditSessionTests
         await Assert.That(s.Remove(index)).IsFalse();
         await Assert.That(s.Count).IsEqualTo(3);
         await Assert.That(s.Version).IsEqualTo(version);
-    }
-
-    [Test]
-    public async Task TotalMeters_MatchesRouteProgressExactly()
-    {
-        var s = Loaded(6);
-        s.Add(60.2, 23.7);
-        s.InsertOnSegment(60.001, 23.401);
-        s.Remove(2);
-        s.Reverse();
-        double[][] coords = s.ToEditState().Coords;
-        await Assert.That(s.TotalMeters).IsEqualTo(RouteProgress.TotalDistanceMeters(coords));
     }
 
     // ---- Origins -------------------------------------------------------
@@ -401,7 +386,6 @@ public class RouteEditSessionTests
     {
         var s = Loaded(1);
         await Assert.That(s.InsertOnSegment(60.0, 23.4)).IsFalse();
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
     }
 
     [Test]
@@ -415,63 +399,6 @@ public class RouteEditSessionTests
         await Assert.That(s.LegMeters[1]).IsEqualTo(Haversine(s.Vertices[1], s.Vertices[2]));
         await Assert.That(s.LegMeters[2]).IsEqualTo(Haversine(s.Vertices[2], s.Vertices[3]));
         await Assert.That(s.LegMeters[3]).IsEqualTo(before[2]);
-    }
-
-    [Test]
-    public async Task ConsumeSuppressNextMapClick_TrueOnceAfterAnInsert()
-    {
-        var s = Loaded(3);
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
-        s.Add(60.1, 23.5);
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
-        s.InsertOnSegment(60.0001, 23.401);
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsTrue();
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
-    }
-
-    [Test]
-    public async Task ConsumeSuppressNextMapClick_ClearedWhenTheEditEnds()
-    {
-        var s = Loaded(3);
-        s.InsertOnSegment(60.0001, 23.401);
-        s.Stop();
-        await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse();
-    }
-
-    [Test]
-    public async Task ConsumeSuppressNextMapClick_DisarmedByAnyOtherEditCall()
-    {
-        // A tap that inserted on a leg but whose chart click never came
-        // here (another tool took it) must not eat the next real tap, and
-        // a refused edit is an edit call like any other.
-        (string Name, Action<RouteEditSession> Edit)[] edits =
-        [
-            ("Add", s => s.Add(60.1, 23.5)),
-            ("InsertOnSegment", s => s.InsertOnSegment(60.0001, 23.4019)),
-            ("Remove", s => s.Remove(0)),
-            ("Remove out of range", s => s.Remove(99)),
-            ("Reverse", s => s.Reverse()),
-            ("BeginDrag", s => s.BeginDrag(0)),
-            ("BeginDrag out of range", s => s.BeginDrag(99)),
-            ("DragTo without a drag", s => s.DragTo(60.2, 23.5)),
-            ("EndDrag without a drag", s => s.EndDrag()),
-            ("CancelDrag without a drag", s => s.CancelDrag()),
-            ("Undo", s => s.Undo()),
-            ("Start", s => s.Start()),
-            ("Load", s => s.Load(Along(2))),
-            ("Restore", s => s.Restore(s.ToEditState())),
-            ("Stop", s => s.Stop()),
-        ];
-        foreach (var (name, edit) in edits)
-        {
-            var s = Loaded(3);
-            s.InsertOnSegment(60.0001, 23.401);
-            edit(s);
-            if (name == "InsertOnSegment")
-                await Assert.That(s.ConsumeSuppressNextMapClick()).IsTrue().Because(name);
-            else
-                await Assert.That(s.ConsumeSuppressNextMapClick()).IsFalse().Because(name);
-        }
     }
 
     // ---- Drag ------------------------------------------------------------
@@ -662,7 +589,6 @@ public class RouteEditSessionTests
     {
         var s = Loaded(6);
         double[] legs = s.LegMeters.ToArray();
-        double total = s.TotalMeters;
         s.Remove(3);
         s.InsertOnSegment(60.0002, 23.4033);
         s.Reverse();
@@ -670,7 +596,6 @@ public class RouteEditSessionTests
         s.Undo();
         s.Undo();
         await Assert.That(s.LegMeters.ToArray()).IsEquivalentTo(legs, CollectionOrdering.Matching);
-        await Assert.That(s.TotalMeters).IsEqualTo(total);
     }
 
     [Test]
@@ -728,7 +653,7 @@ public class RouteEditSessionTests
         await Assert.That(s.Undo()).IsFalse();
     }
 
-    // ---- Snapshot and restore -------------------------------------------
+    // ---- Snapshot -------------------------------------------
 
     [Test]
     public async Task ToEditState_IsACopy()
@@ -738,39 +663,6 @@ public class RouteEditSessionTests
         state.Coords[0][0] = 0.0;
         state.Origins[0] = 7;
         await Assert.That(s.Vertices[0]).IsEqualTo(new RouteVertex(60.0, 23.4, 0));
-    }
-
-    [Test]
-    public async Task Restore_BringsBackOriginsThatLoadWouldRenumber()
-    {
-        // After a map engine reset: the edit had reordered and added
-        // vertices, and the names must still follow their points.
-        var s = Loaded(3);
-        s.Add(60.1, 23.5);
-        s.Reverse();
-        RouteEditState state = s.ToEditState();
-
-        var restored = new RouteEditSession();
-        restored.Restore(state);
-        await Assert.That(restored.IsActive).IsTrue();
-        await AssertState(restored, state);
-        await Assert.That(restored.LegMeters.ToArray()).IsEquivalentTo(s.LegMeters.ToArray(), CollectionOrdering.Matching);
-        await Assert.That(restored.CanUndo).IsFalse();
-    }
-
-    [Test]
-    public async Task Restore_RefusesMismatchedOrMalformedStateBeforeChangingAnything()
-    {
-        var s = Loaded(2);
-        long version = s.Version;
-        await Assert.That(() => s.Restore(new RouteEditState([[60.0, 23.4]], [0, 1]))).Throws<ArgumentException>();
-        await Assert.That(() => s.Restore(new RouteEditState([[60.0, 23.4]], [-2]))).Throws<ArgumentException>();
-        await Assert.That(() => s.Restore(new RouteEditState([[double.NaN, 23.4]], [0]))).Throws<ArgumentException>();
-        await Assert.That(() => s.Restore(new RouteEditState(null!, []))).Throws<ArgumentNullException>();
-        await Assert.That(() => s.Restore(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => s.Restore(new RouteEditState([[60.0, 23.4], [60.1, 23.5]], [1, 1]))).Throws<ArgumentException>();
-        await Assert.That(Origins(s)).IsEquivalentTo([0, 1], CollectionOrdering.Matching);
-        await Assert.That(s.Version).IsEqualTo(version);
     }
 
     // ---- Version ---------------------------------------------------------
@@ -804,7 +696,6 @@ public class RouteEditSessionTests
         Step("Undo", () => s.Undo());
         Step("Stop", () => { s.Stop(); return true; });
         Step("Undo while inactive", () => s.Undo());
-        Step("Restore", () => { s.Restore(new RouteEditState([[60.0, 23.4]], [3])); return true; });
         foreach (var (step, changed, bumped) in changes)
             await Assert.That(bumped).IsEqualTo(changed).Because(step);
     }

@@ -30,12 +30,9 @@ public readonly record struct RouteVertex(double Lat, double Lon, int Origin) : 
 ///
 /// <para>Leg <c>k</c> runs from vertex <c>k</c> to <c>k + 1</c>. Its
 /// distance is computed once per change of its two ends, so a drag move
-/// costs two haversines. <see cref="TotalMeters"/> re-sums the legs in
-/// order once per version (additions only, a few microseconds for a
-/// 4000-leg import), which keeps it bit-identical to
-/// <c>RouteProgress.TotalDistanceMeters</c>. Every leg is a pure function
-/// of its two vertices, which is what lets <see cref="Undo"/> restore the
-/// previous state bit for bit.</para>
+/// costs two haversines. Every leg is a pure function of its two vertices,
+/// which is what lets <see cref="Undo"/> restore the previous state bit for
+/// bit.</para>
 ///
 /// <para>Every mutation returns whether it changed anything and bumps
 /// <see cref="Version"/> when it did, so a renderer redraws only on a new
@@ -64,9 +61,6 @@ public sealed class RouteEditSession : IEditSession
     private int _undoStart;
     private int _undoCount;
     private VertexDrag _drag;
-    private bool _suppressNextMapClick;
-    private double _totalMeters;
-    private long _totalVersion = -1;
 
     /// <summary>True from the start of the edit until it is stopped. The
     /// Map page defers a map engine reset while an edit is active.</summary>
@@ -86,23 +80,6 @@ public sealed class RouteEditSession : IEditSession
     /// <see cref="Count"/> (none below two vertices). Valid until the next
     /// mutation.</summary>
     public ReadOnlySpan<double> LegMeters => CollectionsMarshal.AsSpan(_legMeters);
-
-    /// <summary>The route's length in metres, the in-order sum of
-    /// <see cref="LegMeters"/>. Summed once per <see cref="Version"/>.</summary>
-    public double TotalMeters
-    {
-        get
-        {
-            if (_totalVersion != Version)
-            {
-                double sum = 0;
-                foreach (double leg in LegMeters) sum += leg;
-                _totalMeters = sum;
-                _totalVersion = Version;
-            }
-            return _totalMeters;
-        }
-    }
 
     /// <summary>True when the route has legs and no more than
     /// <see cref="MaxLegLabels"/> of them.</summary>
@@ -160,40 +137,6 @@ public sealed class RouteEditSession : IEditSession
         Version++;
     }
 
-    /// <summary>
-    /// Brings back an edit read earlier with <see cref="ToEditState"/>,
-    /// origins included, for example after the map engine was reset. The
-    /// undo history starts empty. Throws before anything changes when a
-    /// row is malformed, the two arrays differ in length, or an origin is
-    /// below <see cref="RouteVertex.Added"/> or appears twice (one source
-    /// point's name would land on two vertices).
-    /// </summary>
-    public void Restore(RouteEditState state)
-    {
-        ArgumentNullException.ThrowIfNull(state);
-        double[][] coords = state.Coords;
-        int[] origins = state.Origins;
-        ArgumentNullException.ThrowIfNull(coords, nameof(state));
-        ArgumentNullException.ThrowIfNull(origins, nameof(state));
-        if (coords.Length != origins.Length)
-            throw new ArgumentException($"{coords.Length} coordinates but {origins.Length} origins", nameof(state));
-        var seen = new HashSet<int>();
-        for (int i = 0; i < coords.Length; i++)
-        {
-            EditGeometry.RequireLatLonRow(coords[i], i, nameof(state));
-            if (origins[i] < RouteVertex.Added)
-                throw new ArgumentException($"origin {i} is {origins[i]}", nameof(state));
-            if (origins[i] != RouteVertex.Added && !seen.Add(origins[i]))
-                throw new ArgumentException($"origin {origins[i]} appears twice", nameof(state));
-        }
-        Reset();
-        IsActive = true;
-        for (int i = 0; i < coords.Length; i++)
-            _vertices.Add(new RouteVertex(coords[i][0], coords[i][1], origins[i]));
-        RebuildLegs();
-        Version++;
-    }
-
     /// <summary>Ends the edit and forgets everything in it.</summary>
     public void Stop() => Reset();
 
@@ -201,7 +144,6 @@ public sealed class RouteEditSession : IEditSession
     public bool Add(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         if (!IsActive) return false;
         BeginEdit();
         InsertVertex(_vertices.Count, new RouteVertex(lat, lon, RouteVertex.Added));
@@ -210,35 +152,15 @@ public sealed class RouteEditSession : IEditSession
 
     /// <summary>
     /// Inserts a vertex at the tapped position into the leg closest to it
-    /// (a tap on the route line), and arms
-    /// <see cref="ConsumeSuppressNextMapClick"/>. Needs at least two
-    /// vertices.
+    /// (a tap on the route line). Needs at least two vertices.
     /// </summary>
     public bool InsertOnSegment(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         if (!IsActive || _vertices.Count < 2) return false;
         BeginEdit();
         int index = EditGeometry.NearestLeg(Vertices, lat, lon) + 1;
         InsertVertex(index, new RouteVertex(lat, lon, RouteVertex.Added));
-        _suppressNextMapClick = true;
-        return true;
-    }
-
-    /// <summary>
-    /// True once, right after <see cref="InsertOnSegment"/>, for a
-    /// renderer that sees one tap twice: first as a click on the route
-    /// line, then as a click on the chart, which would also append a
-    /// vertex. It asks this on the chart click and skips the append. Any
-    /// other edit call, refused or not, disarms it, so a flag whose chart
-    /// click went elsewhere never eats a later tap. A renderer that
-    /// resolves each tap once does not call it.
-    /// </summary>
-    public bool ConsumeSuppressNextMapClick()
-    {
-        if (!_suppressNextMapClick) return false;
-        _suppressNextMapClick = false;
         return true;
     }
 
@@ -246,7 +168,6 @@ public sealed class RouteEditSession : IEditSession
     /// out of range changes nothing.</summary>
     public bool Remove(int index)
     {
-        _suppressNextMapClick = false;
         if (!IsActive || (uint)index >= (uint)_vertices.Count) return false;
         BeginEdit();
         RouteVertex removed = _vertices[index];
@@ -259,7 +180,6 @@ public sealed class RouteEditSession : IEditSession
     /// least two vertices.</summary>
     public bool Reverse()
     {
-        _suppressNextMapClick = false;
         if (!IsActive || _vertices.Count < 2) return false;
         BeginEdit();
         ReverseVertices();
@@ -271,7 +191,6 @@ public sealed class RouteEditSession : IEditSession
     /// drag already in progress is committed first.</summary>
     public bool BeginDrag(int index)
     {
-        _suppressNextMapClick = false;
         if (!IsActive || (uint)index >= (uint)_vertices.Count) return false;
         BeginEdit();
         RouteVertex v = _vertices[index];
@@ -285,7 +204,6 @@ public sealed class RouteEditSession : IEditSession
     public bool DragTo(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         if (!_drag.IsActive) return false;
         int index = _drag.Index;
         ref RouteVertex v = ref CollectionsMarshal.AsSpan(_vertices)[index];
@@ -300,7 +218,6 @@ public sealed class RouteEditSession : IEditSession
     /// step when the vertex moved.</summary>
     public bool EndDrag()
     {
-        _suppressNextMapClick = false;
         if (!_drag.IsActive) return false;
         CommitDrag();
         return true;
@@ -309,7 +226,6 @@ public sealed class RouteEditSession : IEditSession
     /// <summary>Ends the drag with the vertex back where it started.</summary>
     public bool CancelDrag()
     {
-        _suppressNextMapClick = false;
         if (!_drag.IsActive) return false;
         int index = _drag.Index;
         ref RouteVertex v = ref CollectionsMarshal.AsSpan(_vertices)[index];
@@ -327,7 +243,6 @@ public sealed class RouteEditSession : IEditSession
     /// </summary>
     public bool Undo()
     {
-        _suppressNextMapClick = false;
         if (!IsActive) return false;
         if (_drag.IsActive) return CancelDrag();
         if (_undoCount == 0) return false;
@@ -386,7 +301,6 @@ public sealed class RouteEditSession : IEditSession
         _undoStart = 0;
         _undoCount = 0;
         _drag.End();
-        _suppressNextMapClick = false;
         if (drawn) Version++;
     }
 

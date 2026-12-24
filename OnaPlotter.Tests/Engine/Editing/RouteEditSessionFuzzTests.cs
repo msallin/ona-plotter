@@ -8,7 +8,7 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// Seeded fuzz for <see cref="RouteEditSession"/>: random adds, inserts
 /// on legs, removals (in and out of range), reverses, drags (ended,
 /// cancelled, undone, or interrupted by another edit or drag), undos,
-/// restores of the session's own snapshot, fresh starts and reloads,
+/// fresh starts and reloads,
 /// replayed against a plain-list reference model.
 ///
 /// <para>Invariants after every step, compared bit for bit:</para>
@@ -16,12 +16,9 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// <item>the vertices and origins equal the reference's;</item>
 /// <item>every undo restores exactly the state before the step it takes
 /// back, up to <see cref="RouteEditSession.UndoDepth"/> steps;</item>
-/// <item>each leg equals a fresh haversine of its two vertices and the
-/// total equals <c>RouteProgress.TotalDistanceMeters</c>;</item>
+/// <item>each leg equals a fresh haversine of its two vertices;</item>
 /// <item>origins are -1 or a distinct index of the route as loaded;</item>
-/// <item><c>Version</c> rises exactly when an edit reports a change;</item>
-/// <item>the suppressed map click is armed exactly from an insert on a leg
-/// until the next edit call or its consumption.</item>
+/// <item><c>Version</c> rises exactly when an edit reports a change.</item>
 /// </list>
 /// <para>Resets are rare, so each seed's history overflows
 /// <see cref="RouteEditSession.UndoDepth"/> and the ring's wraparound is
@@ -56,8 +53,6 @@ public class RouteEditSessionFuzzTests
         private int _loadedCount;
         private int _step;
         private string? _failure;
-        // Whether the session's suppressed map click should be armed.
-        private bool _armed;
 
         /// <summary>History steps the reference dropped at the depth bound.</summary>
         public int DroppedSteps { get; private set; }
@@ -73,17 +68,10 @@ public class RouteEditSessionFuzzTests
                 else if (op < 500) Remove();
                 else if (op < 550) Reverse();
                 else if (op < 750) Drag();
-                else if (op < 997) Undo();
-                else if (op < 998) RestoreSnapshot();
+                else if (op < 998) Undo();
                 else if (op < 999) Start();
                 else Load();
                 CheckInvariants();
-                // Now and then a chart click arrives and asks.
-                if (_rng.Next(4) == 0)
-                {
-                    Expect(_session.ConsumeSuppressNextMapClick(), _armed, "ConsumeSuppressNextMapClick");
-                    _armed = false;
-                }
             }
             DrainHistory();
             return _failure;
@@ -108,8 +96,6 @@ public class RouteEditSessionFuzzTests
         private bool Call(Func<bool> edit, bool expected, string what)
         {
             long before = _session.Version;
-            // Every edit call, refused or not, disarms the suppressed click.
-            _armed = false;
             bool changed = edit();
             Expect(changed, expected, what);
             if ((_session.Version > before) != changed)
@@ -133,7 +119,6 @@ public class RouteEditSessionFuzzTests
             long version = _session.Version;
             _session.Load(rows);
             if (_session.Version <= version) Fail("Load kept the Version");
-            _armed = false;
             _reference = [];
             for (int i = 0; i < n; i++) _reference.Add(new RouteVertex(rows[i][0], rows[i][1], i));
             _undo.Clear();
@@ -145,21 +130,9 @@ public class RouteEditSessionFuzzTests
             long version = _session.Version;
             _session.Start();
             if (_session.Version <= version) Fail("Start kept the Version");
-            _armed = false;
             _reference = [];
             _undo.Clear();
             _loadedCount = 0;
-        }
-
-        // An engine reset: the edit read out and brought back into the
-        // same session. Same vertices and origins, empty history.
-        private void RestoreSnapshot()
-        {
-            long version = _session.Version;
-            _session.Restore(_session.ToEditState());
-            if (_session.Version <= version) Fail("Restore kept the Version");
-            _undo.Clear();
-            _armed = false;
         }
 
         private void Add()
@@ -180,7 +153,6 @@ public class RouteEditSessionFuzzTests
             if (!expected) return;
             _reference.Insert(ReferenceNearestLeg(lat, lon) + 1, new RouteVertex(lat, lon, RouteVertex.Added));
             Push(before);
-            _armed = true;
         }
 
         private void Remove(int? valid = null)
@@ -363,9 +335,6 @@ public class RouteEditSessionFuzzTests
                     return;
                 }
             }
-            double total = RouteProgress.TotalDistanceMeters(_session.ToEditState().Coords);
-            if (!SameBits(_session.TotalMeters, total))
-                Fail($"total {_session.TotalMeters:R}, RouteProgress {total:R}");
         }
 
         private void Expect(bool actual, bool expected, string what)

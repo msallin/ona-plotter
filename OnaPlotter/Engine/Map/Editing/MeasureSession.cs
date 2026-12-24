@@ -36,10 +36,9 @@ public readonly record struct MeasureLeg(double Meters, double BearingDeg, doubl
 /// always holds where every point is drawn. Without a fix there is no
 /// boat to anchor to, so no vessel point can be added: a ruler from a
 /// made-up position would show a real-looking bearing and distance. A
-/// vessel point whose boat has no fix (<see cref="LoseBoatPosition"/>, or
-/// <see cref="Restore"/> before the first one) stays where the boat was
-/// last, and its legs are not measured (<see cref="MeasureLeg.IsKnown"/>)
-/// until the next fix moves it.</para>
+/// vessel point whose boat has no fix (<see cref="LoseBoatPosition"/>)
+/// stays where the boat was last, and its legs are not measured
+/// (<see cref="MeasureLeg.IsKnown"/>) until the next fix moves it.</para>
 ///
 /// <para>Every mutation bumps <see cref="Version"/> when it changed
 /// anything. A non-finite position from the helm (tap or drag) throws, even
@@ -61,7 +60,6 @@ public sealed class MeasureSession : IEditSession
     private double _boatLat;
     private double _boatLon;
     private VertexDrag _drag;
-    private bool _suppressNextMapClick;
 
     /// <summary>True while the tool is on, with or without points. The
     /// Map page defers a map engine reset while it is.</summary>
@@ -89,17 +87,6 @@ public sealed class MeasureSession : IEditSession
         {
             if (_legsVersion != Version) RebuildLegs();
             return CollectionsMarshal.AsSpan(_legs);
-        }
-    }
-
-    /// <summary>The ruler's whole length in metres, NaN while a leg is not
-    /// known.</summary>
-    public double TotalMeters
-    {
-        get
-        {
-            ReadOnlySpan<MeasureLeg> legs = Legs;
-            return legs.IsEmpty ? 0.0 : legs[^1].TotalMeters;
         }
     }
 
@@ -133,7 +120,6 @@ public sealed class MeasureSession : IEditSession
     /// </summary>
     public bool SetActive(bool active)
     {
-        _suppressNextMapClick = false;
         if (active == IsActive) return false;
         if (!active) ClearCore();
         IsActive = active;
@@ -188,7 +174,6 @@ public sealed class MeasureSession : IEditSession
     public bool Add(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         if (!IsActive) return false;
         BeginEdit();
         _points.Add(new MeasurePoint(lat, lon, IsVessel: false));
@@ -200,7 +185,6 @@ public sealed class MeasureSession : IEditSession
     /// while measuring). False without a boat position.</summary>
     public bool AddVessel()
     {
-        _suppressNextMapClick = false;
         if (!IsActive || !HasBoatPosition) return false;
         BeginEdit();
         _points.Add(new MeasurePoint(_boatLat, _boatLon, IsVessel: true));
@@ -216,7 +200,6 @@ public sealed class MeasureSession : IEditSession
     public bool FromVesselTo(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         StartFresh();
         bool fromBoat = AddVessel();
         Add(lat, lon);
@@ -228,7 +211,6 @@ public sealed class MeasureSession : IEditSession
     public bool FromPoint(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         StartFresh();
         Add(lat, lon);
         return true;
@@ -236,36 +218,17 @@ public sealed class MeasureSession : IEditSession
 
     /// <summary>
     /// Inserts a fixed point at the tapped position into the leg closest
-    /// to it, judged at the points' current positions (a tap on the ruler),
-    /// and arms <see cref="ConsumeSuppressNextMapClick"/>. Needs at least
-    /// two points.
+    /// to it, judged at the points' current positions (a tap on the ruler).
+    /// Needs at least two points.
     /// </summary>
     public bool InsertOnSegment(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         if (!IsActive || _points.Count < 2) return false;
         BeginEdit();
         int index = EditGeometry.NearestLeg(Points, lat, lon) + 1;
         _points.Insert(index, new MeasurePoint(lat, lon, IsVessel: false));
-        _suppressNextMapClick = true;
         Version++;
-        return true;
-    }
-
-    /// <summary>
-    /// True once, right after <see cref="InsertOnSegment"/>, for a
-    /// renderer that sees one tap twice: first as a click on the ruler, then
-    /// as a click on the chart, which would also append a point. It asks
-    /// this on the chart click and skips the append. Any other edit call,
-    /// refused or not, disarms it (a position fix is not an edit), so a flag
-    /// whose chart click went elsewhere never eats a later tap. A renderer
-    /// that resolves each tap once does not call it.
-    /// </summary>
-    public bool ConsumeSuppressNextMapClick()
-    {
-        if (!_suppressNextMapClick) return false;
-        _suppressNextMapClick = false;
         return true;
     }
 
@@ -273,7 +236,6 @@ public sealed class MeasureSession : IEditSession
     /// while measuring). False when the ruler is already empty.</summary>
     public bool Clear()
     {
-        _suppressNextMapClick = false;
         bool changed = _points.Count > 0 || _drag.IsActive;
         ClearCore();
         if (changed) Version++;
@@ -290,7 +252,6 @@ public sealed class MeasureSession : IEditSession
     /// False for a vessel point.</summary>
     public bool BeginDrag(int index)
     {
-        _suppressNextMapClick = false;
         if (!IsActive || !IsDraggable(index)) return false;
         BeginEdit();
         MeasurePoint p = _points[index];
@@ -304,7 +265,6 @@ public sealed class MeasureSession : IEditSession
     public bool DragTo(double lat, double lon)
     {
         EditGeometry.RequireFinite(lat, lon);
-        _suppressNextMapClick = false;
         if (!_drag.IsActive) return false;
         ref MeasurePoint p = ref CollectionsMarshal.AsSpan(_points)[_drag.Index];
         if (p.Lat == lat && p.Lon == lon) return false;
@@ -316,7 +276,6 @@ public sealed class MeasureSession : IEditSession
     /// <summary>Ends the drag where the point is.</summary>
     public bool EndDrag()
     {
-        _suppressNextMapClick = false;
         if (!_drag.IsActive) return false;
         _drag.End();
         Version++;
@@ -326,35 +285,11 @@ public sealed class MeasureSession : IEditSession
     /// <summary>Ends the drag with the point back where it started.</summary>
     public bool CancelDrag()
     {
-        _suppressNextMapClick = false;
         if (!_drag.IsActive) return false;
         CollectionsMarshal.AsSpan(_points)[_drag.Index] = new MeasurePoint(_drag.OriginLat, _drag.OriginLon, IsVessel: false);
         _drag.End();
         Version++;
         return true;
-    }
-
-    /// <summary>A copy of the ruler's points, for reading the
-    /// measurement before a map engine reset.</summary>
-    public MeasurePoint[] ToPoints() => Points.ToArray();
-
-    /// <summary>
-    /// Brings back a ruler read with <see cref="ToPoints"/> and turns the
-    /// tool on. Vessel points take the boat's current position, or keep
-    /// their saved one until the first fix. A non-finite point throws
-    /// before anything changes.
-    /// </summary>
-    public void Restore(ReadOnlySpan<MeasurePoint> points)
-    {
-        _suppressNextMapClick = false;
-        foreach (MeasurePoint p in points) EditGeometry.RequireFinite(p.Lat, p.Lon);
-        StartFresh();
-        foreach (MeasurePoint p in points)
-        {
-            _points.Add(p.IsVessel && HasBoatPosition
-                ? new MeasurePoint(_boatLat, _boatLon, IsVessel: true)
-                : p);
-        }
     }
 
     // A structural edit or a new drag starts by ending a drag in progress.
@@ -371,7 +306,6 @@ public sealed class MeasureSession : IEditSession
     {
         _points.Clear();
         _drag.End();
-        _suppressNextMapClick = false;
     }
 
     private void RebuildLegs()
