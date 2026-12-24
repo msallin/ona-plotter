@@ -374,7 +374,7 @@ public class WaypointApproachAlarmRuleTests
         var s = new Server();
         s.Notifications.Apply(Path, "warn", "Entered arrival zone");
         if (acknowledged)
-            s.Notifications.Apply(Path, "warn", "Entered arrival zone", status: new NotificationStatus(false, true, true, true, true));
+            s.Notifications.Apply(Path, "warn", "Entered arrival zone", status: new NotificationStatus(false, true, true, true));
         else
             s.Time.Advance(TimeSpan.FromSeconds(11));
         s.Nav.ApplyBool(Arrival, true);

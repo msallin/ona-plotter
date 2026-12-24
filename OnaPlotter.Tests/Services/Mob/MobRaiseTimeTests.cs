@@ -32,7 +32,7 @@ public class MobRaiseTimeTests
 
     private static void RaiseNotification(ServerNotificationStore store, string alarmId, DateTime? createdAt) =>
         store.Apply("notifications.mob." + alarmId, "emergency", "Person Overboard!", id: alarmId,
-            status: new NotificationStatus(false, false, false, true, true), createdAt: createdAt);
+            status: new NotificationStatus(false, false, false, true), createdAt: createdAt);
 
     [Test]
     public async Task WaypointStamp_InThePast_IsTheRaiseTime()

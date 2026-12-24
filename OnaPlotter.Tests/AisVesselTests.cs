@@ -238,16 +238,6 @@ public class AisVesselTests
     }
 
     [Test]
-    public async Task Apply_UpdatesLastSeen()
-    {
-        var vessel = new AisVessel("vessels.test");
-        var before = vessel.LastSeen;
-        var je = JsonSerializer.SerializeToElement(3.0);
-        vessel.Apply("navigation.speedOverGround", je);
-        await Assert.That(vessel.LastSeen).IsGreaterThanOrEqualTo(before);
-    }
-
-    [Test]
     public async Task Apply_AisEvidencePath_AdvancesLastAisSeen()
     {
         // A whitelisted AIS-evidence path (here: SOG, a motion field that

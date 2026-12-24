@@ -624,7 +624,7 @@ public class MobServiceTests
         f.Api.FailClearCount = 2;
         f.Store.Apply("notifications.mob.bar", "emergency", "MOB",
             id: "bar",
-            status: new NotificationStatus(false, false, false, true, true));
+            status: new NotificationStatus(false, false, false, true));
 
         await f.Service.ClearAsync("bar");
 
@@ -664,7 +664,7 @@ public class MobServiceTests
         f.Api.NextClearStatusCode = 404;   // server says "not found"
         f.Store.Apply("notifications.mob.ghost", "emergency", "MOB",
             id: "ghost",
-            status: new NotificationStatus(false, false, false, true, true));
+            status: new NotificationStatus(false, false, false, true));
 
         await f.Service.ClearAsync("ghost");
         var loop = f.Service.GetClearLoopForTest("ghost");
@@ -775,7 +775,7 @@ public class MobServiceTests
             f.Api.NextServerId = "srv-echo-first";
             f.Api.BeforeRaiseSucceeds = serverId => f.Store.Apply(
                 MobPathPrefix + serverId, "emergency", "MOB", id: serverId,
-                status: new NotificationStatus(false, false, false, true, true));
+                status: new NotificationStatus(false, false, false, true));
 
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
             await WaitForWaypointCreateAsync(waypoints, target: 1);
@@ -816,7 +816,7 @@ public class MobServiceTests
 
             f.Store.Apply(MobPathPrefix + "srv-echo-later", "emergency", "MOB",
                 id: "srv-echo-later",
-                status: new NotificationStatus(false, false, false, true, true));
+                status: new NotificationStatus(false, false, false, true));
             await Assert.That(f.Service.GetPendingForTest(localId)).IsNull();
 
             var rewrite = f.Service.GetAlarmIdRewriteForTest(localId);
@@ -851,7 +851,7 @@ public class MobServiceTests
 
             f.Store.Apply(MobPathPrefix + "srv-remote-clear", "emergency", "MOB",
                 id: "srv-remote-clear",
-                status: new NotificationStatus(false, false, false, true, true));
+                status: new NotificationStatus(false, false, false, true));
             f.Store.Clear(MobPathPrefix + "srv-remote-clear");
             waypoints.CreateGate.TrySetResult();
             await rewrite!.WaitAsync(LoopSafetyTimeout);
@@ -877,7 +877,7 @@ public class MobServiceTests
             f.Api.NextServerId = "srv-offline-wp";
             f.Api.BeforeRaiseSucceeds = serverId => f.Store.Apply(
                 MobPathPrefix + serverId, "emergency", "MOB", id: serverId,
-                status: new NotificationStatus(false, false, false, true, true));
+                status: new NotificationStatus(false, false, false, true));
 
             var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
             await AwaitRaiseLoopAsync(f.Service, localId);
@@ -926,7 +926,7 @@ public class MobServiceTests
                 if (key != "mob.pendingRaise.v1" || !value.Contains("srv-persist")) return false;
                 f.Store.Apply(MobPathPrefix + "srv-persist", "emergency", "MOB",
                     id: "srv-persist",
-                    status: new NotificationStatus(false, false, false, true, true));
+                    status: new NotificationStatus(false, false, false, true));
                 return true;
             };
 
@@ -1081,7 +1081,7 @@ public class MobServiceTests
 
             f.Store.Apply(MobPathPrefix + "srv-remote-late", "emergency", "MOB",
                 id: "srv-remote-late",
-                status: new NotificationStatus(false, false, false, true, true));
+                status: new NotificationStatus(false, false, false, true));
             f.Store.Clear(MobPathPrefix + "srv-remote-late");
             Task? clearLoop = null;
             await WaitUntilAsync(() => (clearLoop = f.Service.GetClearLoopForTest("srv-remote-late")) is not null,
@@ -1125,7 +1125,7 @@ public class MobServiceTests
 
             f.Store.Apply(MobPathPrefix + "srv-remote-create", "emergency", "MOB",
                 id: "srv-remote-create",
-                status: new NotificationStatus(false, false, false, true, true));
+                status: new NotificationStatus(false, false, false, true));
             await Assert.That(f.Service.GetPendingForTest(localId)).IsNull();
             f.Store.Clear(MobPathPrefix + "srv-remote-create");
             Task? clearLoop = null;
@@ -1169,7 +1169,7 @@ public class MobServiceTests
         if (serverStateBeforeClear is not null) waypoints.EditServerDoc(pinId, serverStateBeforeClear);
 
         f.Store.Apply(MobPathPrefix + serverId, "emergency", "MOB", id: serverId,
-            status: new NotificationStatus(false, false, false, true, true));
+            status: new NotificationStatus(false, false, false, true));
         f.Store.Clear(MobPathPrefix + serverId);
         await WaitUntilAsync(
             () => Volatile.Read(ref waypoints.GetCalls) > 0 && f.Service.GetPendingClearForTest(serverId) is null,
@@ -1414,7 +1414,7 @@ public class MobServiceTests
             // so ClearAsync has something to clear.
             f.Store.Apply("notifications.mob.previous-session-id", "emergency", "MOB",
                 id: "previous-session-id",
-                status: new NotificationStatus(false, false, false, true, true),
+                status: new NotificationStatus(false, false, false, true),
                 latitude: 47.5, longitude: 8.5);
 
             await f.Service.ClearAsync("previous-session-id");
@@ -1451,7 +1451,7 @@ public class MobServiceTests
             reader.WaypointsList.Add(OnaPlotter.Services.Api.ResourceNormalizer.Waypoint("wp-cached", cached));
             f.Store.Apply("notifications.mob.previous-session-id", "emergency", "MOB",
                 id: "previous-session-id",
-                status: new NotificationStatus(false, false, false, true, true),
+                status: new NotificationStatus(false, false, false, true),
                 latitude: 47.5, longitude: 8.5);
 
             await f.Service.ClearAsync("previous-session-id");
@@ -1525,7 +1525,7 @@ public class MobServiceTests
         // Simulate the WS echo arriving via the standard WS path.
         f.Store.Apply("notifications.mob.server-foo", "emergency", "MOB",
             id: "server-foo",
-            status: new NotificationStatus(false, false, false, true, true),
+            status: new NotificationStatus(false, false, false, true),
             latitude: 47.5, longitude: 8.5);
 
         var paths = f.Store.Active.Select(n => n.Path).ToList();
@@ -1553,7 +1553,7 @@ public class MobServiceTests
         // (matches signalk-server's actual behaviour).
         f.Store.Apply("notifications.mob.srv-no-pos", "emergency", "MOB",
             id: "srv-no-pos",
-            status: new NotificationStatus(false, false, false, true, true),
+            status: new NotificationStatus(false, false, false, true),
             latitude: null, longitude: null);
 
         var serverEntry = f.Store.Active.FirstOrDefault(
@@ -1598,7 +1598,7 @@ public class MobServiceTests
         // OnPathChanged fires; ReconcileMobPath has nothing to match.
         f.Store.Apply("notifications.mob.race-srv", "emergency", "MOB",
             id: "race-srv",
-            status: new NotificationStatus(false, false, false, true, true),
+            status: new NotificationStatus(false, false, false, true),
             latitude: 47.5, longitude: 8.5);
         // Both entries are in the store right now - this is the
         // duplicate-banner state.
@@ -1625,7 +1625,7 @@ public class MobServiceTests
 
         f.Store.Apply("notifications.mob.someone-else", "emergency", "MOB from buddy",
             id: "someone-else",
-            status: new NotificationStatus(false, false, false, true, true),
+            status: new NotificationStatus(false, false, false, true),
             latitude: 48.0, longitude: 9.0);
 
         var entry = f.Store.Active.FirstOrDefault(n => n.Path == "notifications.mob.someone-else");
@@ -1684,7 +1684,7 @@ public class MobServiceTests
         // WS echo arrives at the server-twin path.
         f.Store.Apply("notifications.mob.after-retries", "emergency", "MOB",
             id: "after-retries",
-            status: new NotificationStatus(false, false, false, true, true),
+            status: new NotificationStatus(false, false, false, true),
             latitude: 47.5, longitude: 8.5);
 
         var mobPaths = f.Store.Active
@@ -1778,7 +1778,7 @@ public class MobServiceTests
             // another plotter clears it.
             f.Store.Apply(MobPathPrefix + "srv-replay", "emergency", "MOB",
                 id: "srv-replay",
-                status: new NotificationStatus(false, false, false, true, true));
+                status: new NotificationStatus(false, false, false, true));
             f.Store.Clear(MobPathPrefix + "srv-replay");
             // Well past every backoff: a surviving retry would PUT again.
             f.Clock.Advance(TimeSpan.FromMinutes(5));
@@ -1838,7 +1838,7 @@ public class MobServiceTests
                 Value: new ServerNotificationDto(
                     Id: "uuid-1", State: "emergency", Message: "MOB",
                     Method: ["visual", "sound"],
-                    Status: new NotificationStatusDto(false, false, false, true, true),
+                    Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(48.5, 9.5),
                     CreatedAt: DateTime.UtcNow)),
         };
@@ -1879,7 +1879,7 @@ public class MobServiceTests
                 Value: new ServerNotificationDto(
                     Id: "recovered-id", State: "emergency", Message: "MOB",
                     Method: ["visual", "sound"],
-                    Status: new NotificationStatusDto(false, false, false, true, true),
+                    Status: new NotificationStatusDto(false, false, false, true),
                     Position: null,
                     CreatedAt: DateTime.UtcNow)),
         };
@@ -1911,7 +1911,7 @@ public class MobServiceTests
                 Value: new ServerNotificationDto(
                     Id: id, State: state, Message: "MOB",
                     Method: ["visual", "sound"],
-                    Status: new NotificationStatusDto(false, false, false, true, true),
+                    Status: new NotificationStatusDto(false, false, false, true),
                     Position: null, CreatedAt: DateTime.UtcNow)),
         };
 
@@ -1938,7 +1938,7 @@ public class MobServiceTests
                 Value: new ServerNotificationDto(
                     Id: "fire-1", State: "emergency", Message: "Fire in engine room",
                     Method: ["visual", "sound"],
-                    Status: new NotificationStatusDto(false, false, false, true, true),
+                    Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(47.5, 8.5),
                     CreatedAt: DateTime.UtcNow)),
         };
@@ -1999,7 +1999,7 @@ public class MobServiceTests
                 Value: new ServerNotificationDto(
                     Id: "uuid-recon", State: "emergency", Message: "MOB on plotter B",
                     Method: ["visual", "sound"],
-                    Status: new NotificationStatusDto(false, false, false, true, true),
+                    Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(47.5, 8.5),
                     CreatedAt: DateTime.UtcNow)),
         };
@@ -2059,7 +2059,7 @@ public class MobServiceTests
         using var f = NewFixture();
         f.Store.Apply("notifications.mob.bar", "emergency", "MOB",
             id: "bar",
-            status: new NotificationStatus(false, false, false, true, true));
+            status: new NotificationStatus(false, false, false, true));
 
         await f.Service.ClearAsync("bar");
 
@@ -2089,7 +2089,7 @@ public class MobServiceTests
         f.Api.FailClearCount = 1;
         f.Store.Apply("notifications.mob.bar", "emergency", "MOB",
             id: "bar",
-            status: new NotificationStatus(false, false, false, true, true));
+            status: new NotificationStatus(false, false, false, true));
 
         await f.Service.ClearAsync("bar");
 
@@ -2158,7 +2158,7 @@ public class MobServiceTests
         var localId = await f.Service.RaiseAsync("MOB pending", 47.5, 8.5);
         f.Store.Apply("notifications.mob.server-foo", "emergency", "MOB server",
             id: "server-foo",
-            status: new NotificationStatus(false, false, false, true, true));
+            status: new NotificationStatus(false, false, false, true));
 
         await f.Service.ClearAllAsync();
 
@@ -2216,7 +2216,7 @@ public class MobServiceTests
 
         f.Store.Apply("notifications.mob.x", "emergency", "MOB",
             id: "x",
-            status: new NotificationStatus(false, false, false, true, true));
+            status: new NotificationStatus(false, false, false, true));
 
         // No throw, no rehydrate. Store still has the entry (the
         // Apply itself works); we just check the service didn't

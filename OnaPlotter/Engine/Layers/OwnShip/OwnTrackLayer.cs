@@ -117,9 +117,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
     /// is not clipped (tests).</summary>
     internal GeoBounds? Clip => _clip;
 
-    /// <summary>The batches' shared origin (tests).</summary>
-    internal WorldPoint Origin => _origin.Value;
-
     // --- ITrackLayer -------------------------------------------------------------------------
 
     /// <summary>Replaces the trail with the page's runs; an empty seed clears

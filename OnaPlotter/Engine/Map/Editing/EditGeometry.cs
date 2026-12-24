@@ -70,12 +70,6 @@ internal static class EditGeometry
         return new WorldPoint(at.X - tap.X, at.Y - tap.Y);
     }
 
-    /// <summary>The squared point-to-segment distance the legs are ranked
-    /// by; <see cref="SegmentMath.DistanceSquaredToSegment"/> is the one
-    /// implementation and this forwards to it.</summary>
-    internal static double DistanceSquaredToSegment(WorldPoint p, WorldPoint a, WorldPoint b) =>
-        SegmentMath.DistanceSquaredToSegment(p, a, b);
-
     /// <summary>Throws for a NaN or infinite coordinate. A non-finite
     /// vertex would poison every leg distance and vanish from the GPU
     /// batch, so it is a caller bug, never data to keep.</summary>

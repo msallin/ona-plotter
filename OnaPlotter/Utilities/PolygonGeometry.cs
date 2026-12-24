@@ -61,8 +61,8 @@ public static class PolygonGeometry
         double metersPerDegLon = CircleGeometry.MetersPerDegLatitude * cosLat;
 
         var reading = RegionRing.Of(coords);
-        // Whole turns of a's longitude and b's.
-        double turnA = 0, turnB = 0;
+        // Whole turns of b's longitude.
+        double turnB = 0;
         double signedDoubleArea = 0;
         int n = coords.Length;
         for (int i = 0; i < n; i++)
@@ -71,7 +71,7 @@ public static class PolygonGeometry
             double[] b = coords[(i + 1) % n];
             if (a is null || b is null || a.Length < 2 || b.Length < 2) continue;
 
-            turnA = turnB;
+            double turnA = turnB;
             // Closed at the first vertex as it was, not a turn further on.
             turnB = i + 1 == n ? 0 : turnA + reading.Turn(b[1], a[1]);
             double x1 = (a[1] + turnA) * metersPerDegLon;

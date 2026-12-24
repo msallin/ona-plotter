@@ -193,7 +193,7 @@ public class RelativePlotMobsTests
         var store = Store(("notifications.navigation.anchor", null, 54.31, 10.91, null),
                           ("notifications.mobility", null, 54.31, 10.91, null));
         store.Apply("notifications.mob.acked", "alarm", "MOB", id: "acked",
-            status: new NotificationStatus(Silenced: false, Acknowledged: true, CanSilence: true, CanAcknowledge: true, CanClear: true),
+            status: new NotificationStatus(Silenced: false, Acknowledged: true, CanSilence: true, CanAcknowledge: true),
             latitude: 54.32, longitude: 10.92);
 
         var plot = Collect([], store);

@@ -13,9 +13,6 @@ namespace OnaPlotter.Models;
 /// </summary>
 public interface IStoredResource
 {
-    /// <summary>Its id on the server.</summary>
-    string Id { get; }
-
     /// <summary>The resource object as the server sent it, including the
     /// server's own <c>timestamp</c> / <c>$source</c> stamps (which
     /// <c>ResourceBodyMerge</c> never writes back and the content

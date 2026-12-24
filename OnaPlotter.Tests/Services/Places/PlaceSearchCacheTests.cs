@@ -6,7 +6,7 @@ namespace OnaPlotter.Tests.Services.Places;
 /// <summary>
 /// Pins cache hit / miss / FIFO eviction. localStorage is faked
 /// with an in-memory dictionary; the cache layer is then exercised
-/// directly with PutAsync / TryGetAsync / ClearAsync.
+/// directly with PutAsync / TryGetAsync.
 /// </summary>
 public class PlaceSearchCacheTests
 {
@@ -112,17 +112,6 @@ public class PlaceSearchCacheTests
         var hit = await cache2.TryGetAsync("Marathon");
         await Assert.That(hit).IsNotNull();
         await Assert.That(hit![0].Lat).IsEqualTo(24.7);
-    }
-
-    [Test]
-    public async Task ClearAsync_Wipes_Storage()
-    {
-        var (cache, kv) = NewCache();
-        await cache.PutAsync("Berlin", new[] { Pl("Berlin") });
-        await cache.ClearAsync();
-
-        await Assert.That(await cache.TryGetAsync("Berlin")).IsNull();
-        await Assert.That(kv.Values.ContainsKey(PlaceSearchCache.StorageKey)).IsFalse();
     }
 
     [Test]

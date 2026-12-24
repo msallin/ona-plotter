@@ -44,7 +44,7 @@ public class CollisionAlertsAlarmRuleTests
         new(targetRef, "ais", cpaM, tcpaS, 4100, Math.PI, 5);
 
     private static readonly NotificationStatus Managed = new(
-        Silenced: false, Acknowledged: false, CanSilence: true, CanAcknowledge: true, CanClear: true);
+        Silenced: false, Acknowledged: false, CanSilence: true, CanAcknowledge: true);
 
     [Test]
     public async Task Identity_MatchesTheCpaAlarm()

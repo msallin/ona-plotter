@@ -48,7 +48,6 @@ public class PageCallsTests
         public Task OnSnoozeVessel(string context, string? name) => Task.CompletedTask;
         public Task OnUnsnoozeVessel(string context, string? name) => Task.CompletedTask;
         public Task DeleteWaypoint(string id) => Task.CompletedTask;
-        public Task WaypointFocus(string id) => Task.CompletedTask;
         public Task WaypointGoTo(string id) => Task.CompletedTask;
         public Task WaypointEdit(string id) => Task.CompletedTask;
         public Task WaypointShare(string id) => Task.CompletedTask;

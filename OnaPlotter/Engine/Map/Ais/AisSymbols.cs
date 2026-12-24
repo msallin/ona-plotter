@@ -34,13 +34,8 @@ public static class AisSymbols
     /// of the GL AIS layer; it allocates only for a context with a 9xx
     /// MMSI and no MMSI field, so callers cache it per identity.
     /// </summary>
-    public static bool IsBeacon(AisVesselStatic identity, string context) =>
-        AisSart.IsDistressBeacon(identity.Mmsi, context);
-
-    /// <summary><see cref="IsBeacon(AisVesselStatic, string)"/>, with the
-    /// beacon's category ("SART", "MOB", "EPIRB"; null for a vessel that is
-    /// not one, or a beacon whose category the test does not give) from the
-    /// same classification, worked out once.</summary>
+    /// <param name="category">"SART", "MOB" or "EPIRB"; null for a vessel
+    /// that is not a beacon.</param>
     public static bool IsBeacon(AisVesselStatic identity, string context, out string? category)
     {
         category = AisSart.CategoryFromAny(identity.Mmsi, context);

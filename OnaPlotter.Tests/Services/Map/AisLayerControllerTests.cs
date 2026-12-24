@@ -650,7 +650,7 @@ public class AisLayerControllerTests
         var notifications = new ServerNotificationStore();
         if (pluginState is not null)
             notifications.Apply(PluginPath, pluginState, "Collision risk",
-                status: new NotificationStatus(false, acknowledged, true, true, true));
+                status: new NotificationStatus(false, acknowledged, true, true));
         var source = new FakeCollisionAlertSource();
         if (covered) source.Covered.Add(PluginTarget);
         var js = new FakeAisJs();
@@ -836,7 +836,7 @@ public class AisLayerControllerTests
         var (store, nav) = PluginScene(headOn: false);
         var notifications = new ServerNotificationStore();
         notifications.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data"), state,
-            "Crossing vessel", status: new NotificationStatus(false, acknowledged, true, true, false),
+            "Crossing vessel", status: new NotificationStatus(false, acknowledged, true, true),
             targetRef: PluginTarget, source: "derived-data");
         var js = new FakeAisJs();
         var svc = NewService(store, js, settings: settings, source: new FakeCollisionAlertSource(), notifications: notifications);

@@ -82,7 +82,7 @@ internal sealed class ServerNotificationDeltaHandler
         //
         // SignalK v2 (>= 2.21) enriches every notification value with
         // `id` (stable UUID) and `status` (silenced / acknowledged /
-        // canSilence / canAcknowledge / canClear). Both are optional;
+        // canSilence / canAcknowledge). Both are optional;
         // we read them when present and store them on the
         // ServerNotification so the alarm pipeline can drive
         // server-side ack and the banner can hide the Acknowledge
@@ -218,8 +218,7 @@ internal sealed class ServerNotificationDeltaHandler
             Silenced: ReadBool(el, "silenced"),
             Acknowledged: ReadBool(el, "acknowledged"),
             CanSilence: ReadBool(el, "canSilence"),
-            CanAcknowledge: ReadBool(el, "canAcknowledge"),
-            CanClear: ReadBool(el, "canClear"));
+            CanAcknowledge: ReadBool(el, "canAcknowledge"));
 
         static bool ReadBool(JsonElement obj, string name) =>
             obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.True;

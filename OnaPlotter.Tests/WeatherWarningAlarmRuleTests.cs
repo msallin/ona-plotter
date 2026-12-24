@@ -340,7 +340,7 @@ public class WeatherWarningAlarmRuleTests
         rig.Notifications.Apply("notifications.environment.weather.fog", "warn", "Fog bank");
         rig.Notifications.Apply("notifications.environment.depth.belowKeel", "alarm", "Gale warning");
         rig.Notifications.Apply("notifications.environment.weather.gale", "warn", "Gale warning",
-            status: new NotificationStatus(false, true, true, true, true));
+            status: new NotificationStatus(false, true, true, true));
 
         await Assert.That(rig.Check().Count).IsEqualTo(1);
     }

@@ -118,10 +118,8 @@ public sealed class WeatherApi : IWeatherApi
                 PrecipitationM: Number(outside, "precipitationVolume"),
                 WaveHeightM: Number(water, "waveSignificantHeight"),
                 WavePeriodS: Number(water, "wavePeriod"),
-                WaveDirectionRad: Number(water, "waveDirection"),
                 SwellHeightM: Number(water, "swellHeight"),
-                SwellPeriodS: Number(water, "swellPeriod"),
-                SwellDirectionRad: Number(water, "swellDirection")));
+                SwellPeriodS: Number(water, "swellPeriod")));
         }
         list.Sort(static (a, b) => a.TimeUtc.CompareTo(b.TimeUtc));
         return list;

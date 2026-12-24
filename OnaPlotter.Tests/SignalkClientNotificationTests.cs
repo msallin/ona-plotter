@@ -463,7 +463,6 @@ public class SignalkClientNotificationTests
         await Assert.That(n.Status).IsNotNull();
         await Assert.That(n.Status!.CanAcknowledge).IsTrue();
         await Assert.That(n.Status.CanSilence).IsTrue();
-        await Assert.That(n.Status.CanClear).IsTrue();
         await Assert.That(n.Status.Silenced).IsFalse();
         await Assert.That(n.Status.Acknowledged).IsFalse();
     }
@@ -532,7 +531,6 @@ public class SignalkClientNotificationTests
         await Assert.That(n.Status).IsNotNull();
         await Assert.That(n.Status!.CanAcknowledge).IsFalse();
         await Assert.That(n.Status.CanSilence).IsFalse();
-        await Assert.That(n.Status.CanClear).IsFalse();
     }
 
     // --- method array -> MethodIncludesSound -------------------------

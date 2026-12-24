@@ -86,16 +86,6 @@ public sealed class AisVessel
     public double? BeamMeters { get; set; }
 
     /// <summary>
-    /// Last delta-arrival time, bumped on every <see cref="Apply"/> regardless
-    /// of path. Useful for diagnostics, NOT for staleness UI - some SK plugins
-    /// keep emitting derived paths (distance-to-self, sensors.ais.*) for ghost
-    /// vessels long after the underlying AIS transponder stopped, which would
-    /// reset this clock and make a stale vessel look fresh. Use
-    /// <see cref="LastAisSeen"/> for staleness decisions.
-    /// </summary>
-    public DateTime LastSeen { get; set; }
-
-    /// <summary>
     /// Wall-clock instant of the most recent delta that carried genuine AIS
     /// evidence: a position fix, motion field (COG / SOG / HDG), navigation
     /// state, or AIS static data (name / MMSI / callsign / dimensions /
@@ -229,7 +219,7 @@ public sealed class AisVessel
         Context = context;
         IsDistressBeacon = AisSart.IsDistressBeacon(null, context);
         _time = time;
-        LastSeen = CreatedUtc = UtcNow();
+        CreatedUtc = UtcNow();
         // Default MinValue so the FIRST AIS-evidence delta always sets
         // the clock, even if its wire timestamp is in the past (typical:
         // ~hundreds of ms of network + SK-server lag). A `now` default
@@ -262,7 +252,6 @@ public sealed class AisVessel
     /// age.</param>
     public bool Apply(string path, DeltaValue rawValue, in Observation seen)
     {
-        LastSeen = UtcNow();
 
         // Only advance the staleness clock when this delta carries actual AIS
         // evidence (see AisEvidencePaths). The empty-path identity-object

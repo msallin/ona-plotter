@@ -150,10 +150,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// <summary>The range rings' batch.</summary>
     public BatchHandle Rings { get; }
 
-    /// <summary>Where the picture is centred while placed (world units, the
-    /// copy the camera shows).</summary>
-    public WorldPoint Centre => _centre;
-
     /// <summary>Moves whenever the rings or where they sit changed: the
     /// layer offers their labels again.</summary>
     public int LabelVersion { get; private set; }

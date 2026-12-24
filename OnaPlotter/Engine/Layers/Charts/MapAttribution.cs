@@ -27,9 +27,6 @@ public sealed class MapAttribution
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
     }
 
-    /// <summary>The line as last sent (tests).</summary>
-    internal string Shown => _shown;
-
     /// <summary>A layer with <paramref name="html"/> as its credit went on
     /// the map; empty or null is no credit.</summary>
     public void Add(string? html)

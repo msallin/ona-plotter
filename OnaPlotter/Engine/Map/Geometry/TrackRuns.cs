@@ -64,8 +64,6 @@ public sealed class TrackRuns
         _ring = new TrackSegment[maxSegments];
     }
 
-    public int MaxSegments => _ring.Length;
-
     /// <summary>Live segments.</summary>
     public int Count { get; private set; }
 

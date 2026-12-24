@@ -7,7 +7,10 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// each <c>notifications.navigation.closestApproach.&lt;targetId&gt;</c>
 /// notification. Everything the banner needs to show the threat in
 /// OnaPlotter's own CPA format, without re-deriving it from the message
-/// text. SI units throughout, as on the wire.
+/// text. SI units throughout, as on the wire. Source, range, course and
+/// speed are here because they make two blocks differ: a refresh that
+/// repeats the CPA and TCPA but moves the range restarts the countdown
+/// (<see cref="ServerNotificationStore.DataChangedAtUtc"/>).
 /// <para>Wire example:</para>
 /// <code>
 /// "data": { "targetRef": "vessels.urn:mrn:imo:mmsi:211234567",
