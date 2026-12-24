@@ -15,13 +15,13 @@
 // context loss and restore.
 //
 //   RADAR=1 BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     SK_USER=admin SK_PASSWORD=admin npx playwright test radar-gl.spec.js --project chromium
+//     SK_USER=admin SK_PASSWORD=admin npx playwright test radar.spec.js --project chromium
 // Needs the dev stack with FAKE_RADAR=1 (scripts/dev-sk.sh) and the app
 // talking to it. Without RADAR=1 it skips.
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { serverGet, SK_URL, drawnCamera } from './helpers.js';
-import { destination, freshTargets, serverVessels } from './glPixels.js';
+import { destination, freshTargets, serverVessels } from './chartPixels.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, OVERLAY_OPACITY, SCENE, SPOKES, STRONG_ECHO,
     canvasShot, openChart, prepareChart, radarPixels, recordChip, relaySpokes, revolution,

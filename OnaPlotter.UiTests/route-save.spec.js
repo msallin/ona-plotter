@@ -11,7 +11,7 @@
 
 import { test, expect } from './fixtures.js';
 import { controllableStream, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
-import { startAt } from './glPixels.js';
+import { startAt } from './chartPixels.js';
 import { answerDialog, darkChart, dialog, editBar, editPoints, openLayersAt, toast, toggleLayers } from './editScene.js';
 import { ROUTE_POPUP } from './routeScene.js';
 

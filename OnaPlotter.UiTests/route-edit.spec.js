@@ -10,7 +10,7 @@
 
 import { test, expect, chromiumOnly } from './fixtures.js';
 import { centreOn, controllableStream, emulateVisibility, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
-import { loseAndRestoreContext, startAt } from './glPixels.js';
+import { loseAndRestoreContext, startAt } from './chartPixels.js';
 import {
     answerDialog, between, clickAt, darkChart, editBar, editPoints, mouseDrag, openLayersAt, pixelsAt, toast, toggleLayers,
     touchDrag, turnTo,

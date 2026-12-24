@@ -5,7 +5,7 @@
 
 import { expect } from './fixtures.js';
 import { blockBaseTiles } from './helpers.js';
-import { CANVAS_ONLY, installPixelReader, startAt, withoutServerWaypoints } from './glPixels.js';
+import { CANVAS_ONLY, installPixelReader, startAt, withoutServerWaypoints } from './chartPixels.js';
 import { encodeRadarMessage } from '../docker/fake-radar/spokeEncoder.mjs';
 import { FRAME_INTERVAL_MS } from '../docker/fake-radar/radarProvider.mjs';
 import { LEGEND, ROTATIONS_PER_MINUTE } from '../docker/fake-radar/syntheticScene.mjs';

@@ -1925,7 +1925,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   while the layer is hidden).
 - Per frame (pans, origin moves, world copies), per hit test and per
   re-push of known marks nothing is allocated. See `AtonLayerTests` and
-  `MarinePoiLayerTests`; `aton-gl.spec.js` checks the marks at the
+  `MarinePoiLayerTests`; `aton.spec.js` checks the marks at the
   server's positions on the fake-data AtoNs (`FAKE_ATONS`).
 
 ### 10.3 Own ship and tracks (`Engine/Layers/OwnShip`)
@@ -2097,7 +2097,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Costs**: idle, panning and copy-change frames, 1 Hz fixes (with a
   trail at its cap sampling and trimming), raise toggles and drag moves
   (armed and incomplete) allocate nothing. See `AnchorLayerTests` and
-  `SwingTrailTests`; `anchor-gl.spec.js` drops, previews, drags and sets
+  `SwingTrailTests`; `anchor.spec.js` drops, previews, drags and sets
   on the chart, and checks the alarm look both ways.
 
 ### 10.5 Radar (`Engine/Layers/Radar`)
@@ -2255,13 +2255,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Costs.** A spoke frame with its upload, a steady frame, and a fix
   underway with a spoke frame each frame allocate nothing.
 - See `GlRadarLayerTests`, `RadarCanvasOracleTests`, `glDraw.test.mjs`,
-  `glPrograms.test.mjs`, `glVisibility.test.mjs` and `radar-gl.spec.js`
+  `glPrograms.test.mjs`, `glVisibility.test.mjs` and `radar.spec.js`
   (the fake radar on the chart, through the real shader: a 1008 close
   keeps the picture and reopens after 500 ms, a 1011 and a lost link clear
   it and reopen 3 s later, a 401 on the upgrade shows NO DATA and retries
   3 s later with no error toast, the target is red on its charted spot
   north-up and head-up and not at its mirror image, and it is back after a
-  context loss and restore), and `radar-resume-gl.spec.js` (the page
+  context loss and restore), and `radar-resume.spec.js` (the page
   hidden for under and for over 5 s).
 
 ### 10.6 Popups and tooltips (`Engine/Facades/Popups`, `MapPopupHost`)
@@ -2377,7 +2377,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   the canvas, under the HUD tier, the controls and the alarm banners, and
   hides with the chart while its context is lost.
 - See `MapPopupLayerTests`, `PopupPlacementTests`, `MapPopupHostTests`,
-  `glPopup.test.mjs`, `popups-gl.spec.js` (a tap on an AIS target and on an
+  `glPopup.test.mjs`, `popups.spec.js` (a tap on an AIS target and on an
   AtoN opens their popups over them, the popup follows a pan, a tap on open
   chart, a second tap on the mark and Escape close it) and
   `dom-hooks.spec.js` (the own boat and an AIS target).
@@ -2576,7 +2576,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   28 px pin and the usual slack. The half of a
   region's stroke outside its ring takes no tap.
 - See also `MapPopupLayerTests`, `glAnnotationSprites.test.mjs` and
-  `notes-regions-gl.spec.js` (fills seen through the real shader, a
+  `notes-regions.spec.js` (fills seen through the real shader, a
   concave notch and the antimeridian included; popups, tooltip, panel
   focus, preview).
 

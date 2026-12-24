@@ -3,11 +3,11 @@
 // context loss and restore with the same picture, and never shows
 // #blazor-error-ui. Night mode on History is checked too.
 //
-//   BASE_URL=http://localhost:5282 npx playwright test history-gl.spec.js --project chromium
+//   BASE_URL=http://localhost:5282 npx playwright test history.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
 import { CORS_HEADERS, drawnCamera } from './helpers.js';
-import { STREAM, installPixelReader, solidPng } from './glPixels.js';
+import { STREAM, installPixelReader, solidPng } from './chartPixels.js';
 
 const TILE_RGB = [200, 204, 208];
 // The tile in night mode.

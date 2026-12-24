@@ -13,7 +13,7 @@
 // The page's visibility is emulated (document.hidden and the event).
 //
 //   RADAR=1 BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test radar-resume-gl.spec.js --project chromium
+//     npx playwright test radar-resume.spec.js --project chromium
 // Without RADAR=1 it skips.
 
 import { writeFile } from 'node:fs/promises';

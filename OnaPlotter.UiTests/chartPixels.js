@@ -1,6 +1,6 @@
 // Reading the chart's canvas in a spec: the chart has no DOM per feature,
 // so a spec takes a screenshot of the canvas and looks at the pixels where
-// the server says a feature is. Shared by the *-gl.spec.js specs: the pixel
+// the server says a feature is. Shared by the specs that do: the pixel
 // reader, the camera, what the fake scene can cover, and the server state a
 // spec keeps off its page.
 

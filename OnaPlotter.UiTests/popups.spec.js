@@ -8,7 +8,7 @@
 // #blazor-error-ui.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test popups-gl.spec.js --project chromium
+//     npx playwright test popups.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
 import { waitForMapReady, scene, screenPointOf, onCanvas, tapUntilOpen, blockBaseTiles, stopFollowing } from './helpers.js';

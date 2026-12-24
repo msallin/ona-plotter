@@ -11,11 +11,11 @@
 //     tile through the filter, then the wash and the night filter.
 // No SignalK server.
 //
-//   BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test charts.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { CORS_HEADERS, setCamera } from './helpers.js';
-import { CANVAS_ONLY, STREAM, installPixelReader, serveResources } from './glPixels.js';
+import { CANVAS_ONLY, STREAM, installPixelReader, serveResources } from './chartPixels.js';
 import { encodePng, GRID, gridMetadata, renderTile, TILE_SIZE, tileOf } from './gridChart.js';
 
 const CENTRE = { lat: 43.2, lon: -7.6 };

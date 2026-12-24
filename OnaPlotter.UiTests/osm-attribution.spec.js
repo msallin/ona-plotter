@@ -25,7 +25,7 @@
 
 import { test, expect } from './fixtures.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
-import { solidPng } from './glPixels.js';
+import { solidPng } from './chartPixels.js';
 import { gridMetadata } from './gridChart.js';
 import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
 
