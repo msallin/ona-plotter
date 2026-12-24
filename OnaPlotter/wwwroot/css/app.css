@@ -1140,7 +1140,6 @@ h2 {
     border: 1px solid var(--sev-warn);
     border-radius: 4px;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 .connection-retry:hover { background: var(--sev-warn-bg); }
 @media (pointer: coarse) {
@@ -2314,7 +2313,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease, transform 0.08s ease;
     white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
 }
 
 .ctrl-btn .ctrl-ico {
@@ -2459,7 +2457,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
        and color, so list those. */
     transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) { .map-btn:hover {
     background: rgba(45, 50, 62, 0.95);
@@ -2965,7 +2962,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 .mob-popup-go-btn {
     color: var(--sev-danger);
@@ -3032,6 +3028,8 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 
 /* iOS-specific: safe areas, momentum scroll, tap highlight */
 html {
+    /* Inherited: no grey flash on tap; controls show their own states. */
+    -webkit-tap-highlight-color: transparent;
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     /* Disable browser pinch-zoom + double-tap-zoom everywhere. Single-
        finger pan (both axes) still works, so scrollable pages like
@@ -3068,7 +3066,6 @@ html {
 }
 
 .map-btn, .ap-btn, .ap-mode-btn, .ctx-menu-item, .path-chip {
-    -webkit-tap-highlight-color: transparent;
     /* touch-action: manipulation kills the 300 ms click delay AND the
        double-tap-zoom reflex on these buttons. The chart is pinch-
        zoomed by its own gestures; the buttons sit over the chart and an
@@ -3347,7 +3344,6 @@ html, body {
     text-transform: uppercase;
     letter-spacing: 0.05em;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
     white-space: nowrap;
 }
 .toast-action:hover { background: var(--sk-surface-hover); border-color: var(--sk-accent); }
@@ -3556,7 +3552,6 @@ html, body {
     -webkit-touch-callout: none;
     -webkit-user-select: none;
     user-select: none;
-    -webkit-tap-highlight-color: transparent;
 }
 
 /* Danger-alarm body: hold-to-dismiss. Same sweep pattern as the
@@ -3612,7 +3607,6 @@ html, body {
     border-radius: 4px;
     cursor: pointer;
     white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
 }
 .alarm-snooze:hover,
 .alarm-action:hover { background: rgba(0, 0, 0, 0.5); }
@@ -3795,7 +3789,6 @@ html, body {
     border-radius: 4px;
     cursor: pointer;
     text-align: center;
-    -webkit-tap-highlight-color: transparent;
     margin-top: 2px;
 }
 .alarm-overflow:hover { background: rgba(255, 255, 255, 0.08); }
@@ -3933,7 +3926,6 @@ html, body {
     border: 1px solid var(--sk-border);
     box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
     /* Slide-in once, then a gentle opacity breathe. No colour halo,
        no pulsing box-shadow - the shape of the pill is enough to
        say "this is a tip, tap to dismiss". */
@@ -3993,7 +3985,6 @@ html, body {
     color: #cbd5e1;
     font-size: 0.72rem;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 .snooze-chip:hover { background: rgba(48, 48, 56, 0.95); }
 .snooze-chip-label { font-weight: 500; }
@@ -4031,7 +4022,6 @@ html, body {
     font-size: 0.72rem;
     border-radius: 4px;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
     margin-left: 12px;
     display: inline-flex;
     align-items: center;
@@ -4081,7 +4071,6 @@ html, body {
     font-weight: 600;
     border-radius: 4px;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
     margin-left: 8px;
 }
 .update-available-chip:hover,
@@ -5670,7 +5659,6 @@ html:fullscreen .chart-panel {
     font-size: 0.65rem;
     line-height: 1;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 .chart-reorder-btn:hover:not(:disabled) {
     background: var(--sk-surface-hover);
@@ -6519,7 +6507,6 @@ html:fullscreen .chart-panel {
     line-height: 1;
     font-size: 1rem;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
     touch-action: manipulation;
 }
 .route-wp-step-btn:hover:not(:disabled),
@@ -6762,7 +6749,6 @@ html:fullscreen .chart-panel {
     font-size: 0.85rem;
     text-align: left;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) { .ctrl-more-item:hover {
     background: rgba(255, 255, 255, 0.08);
@@ -7196,7 +7182,6 @@ html:fullscreen .chart-panel {
        visually changing. */
     transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease, transform 0.12s ease;
     font-variant-numeric: tabular-nums;
-    -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) { .ap-btn:hover {
     background: var(--hud-btn-bg-hover, rgba(255,255,255,0.12));
@@ -7223,7 +7208,6 @@ html:fullscreen .chart-panel {
     /* Explicit list, not `all`. See .ap-btn above for the per-tick
        re-render rationale. */
     transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-    -webkit-tap-highlight-color: transparent;
 }
 @media (hover: hover) { .ap-mode-btn:hover { border-color: var(--sk-accent); color: var(--sk-text); } }
 /* 44 px to hit WCAG 2.5.5 AAA. Engage / mode select are safety-critical
@@ -7714,7 +7698,6 @@ html:fullscreen .chart-panel {
     font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
     font-size: 0.75rem;
     line-height: 1.5;
-    -webkit-tap-highlight-color: transparent;
 }
 .ona-gl-canvas {
     position: absolute;
@@ -8059,7 +8042,6 @@ html:fullscreen .chart-panel {
     cursor: pointer;
     white-space: nowrap;
     transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
-    -webkit-tap-highlight-color: transparent;
     -webkit-touch-callout: none;
 }
 
@@ -8140,7 +8122,6 @@ html:fullscreen .chart-panel {
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    -webkit-tap-highlight-color: transparent;
 }
 .harbor-chip-label { text-transform: uppercase; letter-spacing: 0.06em; }
 .harbor-chip-detail { font-weight: 500; }
@@ -8637,7 +8618,6 @@ div.rotation-fallback-chip { cursor: default; }
     border-bottom: 1px solid var(--route-edit-divider);
     width: 100%;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 .route-edit-list-header:hover { background: rgba(255, 255, 255, 0.03); }
 .route-edit-list-chevron {
@@ -8740,7 +8720,6 @@ div.rotation-fallback-chip { cursor: default; }
     font-size: 0.95rem;
     line-height: 1;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 .route-edit-wp-remove:hover,
 .route-edit-wp-remove:focus {
@@ -9028,7 +9007,6 @@ div.rotation-fallback-chip { cursor: default; }
     font-size: 0.72rem;
     border-radius: 4px;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
 }
 .resource-delete-btn:hover {
     background: rgba(239, 68, 68, 0.15);
@@ -9184,7 +9162,6 @@ div.rotation-fallback-chip { cursor: default; }
     font-size: 0.72rem;
     border-radius: 4px;
     cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
     border: 1px solid rgba(148, 163, 184, 0.35);
 }
 /* Activate + Deactivate share the amber primary styling: visually
@@ -10221,7 +10198,6 @@ div.rotation-fallback-chip { cursor: default; }
     font-weight: 600;
     cursor: pointer;
     border: 1px solid transparent;
-    -webkit-tap-highlight-color: transparent;
 }
 .confirm-btn-cancel {
     background: transparent;
