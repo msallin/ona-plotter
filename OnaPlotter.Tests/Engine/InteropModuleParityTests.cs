@@ -13,11 +13,7 @@ namespace OnaPlotter.Tests.Engine;
 /// </summary>
 public class InteropModuleParityTests
 {
-    private static string Root => RenderPartsTests.RepoRoot();
-
-    private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([Root, .. parts]));
-
-    private static string Module(string name) => Read("OnaPlotter", "wwwroot", "js", "gl", name);
+    private static string Module(string name) => RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", name);
 
     // A file may hold several classes: one class's part of it.
     private static string ClassPart(string cs, string name)
@@ -37,7 +33,7 @@ public class InteropModuleParityTests
     public async Task Every_JSImport_Is_A_Module_Export_And_Back(
         string file, string cls, string module, string[] expected)
     {
-        var cs = ClassPart(Read("OnaPlotter", "Engine", "Interop", file), cls);
+        var cs = ClassPart(RepoFiles.Read("OnaPlotter", "Engine", "Interop", file), cls);
 
         var imports = Regex.Matches(cs, @"\[JSImport\(""(\w+)"", ModuleName\)\]").Select(m => m.Groups[1].Value).ToHashSet();
         // keyAction is the pure part the node test reads, not C#'s.

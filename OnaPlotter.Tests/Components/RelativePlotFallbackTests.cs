@@ -555,15 +555,8 @@ public class RelativePlotFallbackTests
         await Assert.That(Regex.IsMatch(cut.Markup, @"blazor:on\w+")).IsFalse();
     }
 
-    private static readonly string CssPath = Path.Combine(
-        AppContext.BaseDirectory, "..", "..", "..", "..", "OnaPlotter", "wwwroot", "css", "app.css");
-
-    private static string Css()
-    {
-        // A missing file is a broken checkout or a moved file, never a pass.
-        if (!File.Exists(CssPath)) throw new FileNotFoundException("The CSS test needs app.css", CssPath);
-        return Regex.Replace(File.ReadAllText(CssPath), @"/\*.*?\*/", "", RegexOptions.Singleline);
-    }
+    private static string Css() =>
+        Regex.Replace(RepoFiles.Read("OnaPlotter", "wwwroot", "css", "app.css"), @"/\*.*?\*/", "", RegexOptions.Singleline);
 
     [Test]
     public async Task Its_Css_Puts_It_Over_The_Chart_Under_Every_Tier_The_Helm_Acts_On_And_Takes_The_Input()
