@@ -651,8 +651,16 @@ public sealed class MobService : IMobService, IDisposable
         return null;
     }
 
-    /// <inheritdoc/>
-    public Task ClearAsync(string id, CancellationToken ct = default)
+    /// <summary>Clear the one MOB with the id <paramref name="id"/>, the
+    /// key it is kept under here. Stops a raise that is still being sent,
+    /// takes the MOB off this plotter at once, and deletes its alarms on
+    /// the server in the background until the server confirms. Another
+    /// device's MOB at the same path stays up. The helm is told once when
+    /// that fails, or when the server does not let the alarm be cleared.
+    /// Idempotent. The helm clears all at once
+    /// (<see cref="ClearAllAsync"/>); this is what that does to each one, for
+    /// the tests.</summary>
+    internal Task ClearAsync(string id)
     {
         CancelMob(id);
         // The local clear is done; the server follows in the clear loop,
