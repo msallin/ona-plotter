@@ -576,6 +576,37 @@ public class MapHudTests
         await Assert.That(cut.Find(".hud-position").ClassList).DoesNotContain("hud-value-dead");
     }
 
+    [Test]
+    public async Task HeadingNotConfirmedYet_ShowsTheStaleMark()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
+        var data = new NavigationData(time);
+        data.BeginSubscription();
+        var cut = Render(ctx, data, time);
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+        await Assert.That(cut.Find(".compass-dial").ClassList).DoesNotContain("hud-value-dead");
+
+        data.Apply("navigation.headingTrue", 0.7, TestClock.FixedUtcNow.Ticks, "compass");
+        await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
+
+        await Assert.That(cut.Find(".compass-dial").ClassList).Contains("hud-value-dead");
+    }
+
+    [Test]
+    public async Task RouteTurnedRound_ChangesTheSnapshot()
+    {
+        // The direction decides whether the next waypoint's forecast shows.
+        var data = new NavigationData(new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow));
+        var avg = new NavigationAverages(TimeProvider.System, data);
+        data.ApplyBool("navigation.course.activeRoute.reverse", false);
+        var before = HudSnapshot.From(data, avg, Live(), TestClock.FixedUtcNow);
+
+        data.ApplyBool("navigation.course.activeRoute.reverse", true);
+
+        await Assert.That(HudSnapshot.From(data, avg, Live(), TestClock.FixedUtcNow)).IsNotEqualTo(before);
+    }
+
     // --- Depth staleness ---
 
     [Test]
