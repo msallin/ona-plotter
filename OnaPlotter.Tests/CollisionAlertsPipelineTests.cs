@@ -201,7 +201,7 @@ public class CollisionAlertsPipelineTests
     {
         var r = new Rig();
         r.PluginReports();
-        var acked = new NotificationStatus(false, true, true, true, true);
+        var acked = new NotificationStatus(false, true, true, true);
         r.Store.Apply(CollisionAlertData.NotificationPathPrefix + Key, "warn", "m", id: "n1", status: acked,
             methodIncludesSound: false, collision: new CollisionAlertData(Context, "ais", 300, 300, 600, Math.PI, 5));
         await Assert.That(r.Evaluate()).IsEmpty();
@@ -225,7 +225,7 @@ public class CollisionAlertsPipelineTests
         // after the acknowledged coverage ends the local rule alarms.
         var r = new Rig();
         r.Store.Apply(CollisionAlertData.NotificationPathPrefix + Key, "warn", "m", id: "n1",
-            status: new NotificationStatus(false, true, true, true, true),
+            status: new NotificationStatus(false, true, true, true),
             collision: new CollisionAlertData(Context, "ais", 300, 300, 600, Math.PI, 5));
         await Assert.That(r.Evaluate()).IsEmpty();
 

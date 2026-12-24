@@ -81,9 +81,6 @@ public sealed class FrameStages
     /// after the upload would set data nothing sends this frame).</summary>
     public static bool Accepts(FramePhase phase) => phase is >= FramePhase.Input and <= FramePhase.Tiles;
 
-    /// <summary>Stages registered for <paramref name="phase"/>.</summary>
-    public int Count(FramePhase phase) => _stages[(int)phase].Count;
-
     /// <exception cref="ArgumentOutOfRangeException">A phase stages may
     /// not register for.</exception>
     /// <exception cref="InvalidOperationException">The stage is registered

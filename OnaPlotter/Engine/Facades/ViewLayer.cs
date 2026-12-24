@@ -145,9 +145,6 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// <summary>The camera animations (tests).</summary>
     internal CameraAnimator Animator => _animator;
 
-    /// <summary>The keyboard (tests).</summary>
-    internal KeyboardLayer Keyboard => _keyboard;
-
     /// <summary>Completes when every page callback posted so far has run (tests).</summary>
     internal Task CallbacksRun => _page.Run;
 

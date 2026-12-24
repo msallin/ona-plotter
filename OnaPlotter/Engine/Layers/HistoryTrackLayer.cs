@@ -54,8 +54,6 @@ internal sealed class HistoryTrackLayer : IHitSource
     private readonly List<Segment> _segments = [];
     private float[] _scratch = new float[256];
 
-    public IReadOnlyList<Segment> Segments => _segments;
-
     /// <summary>Replaces every segment. Colours come resolved
     /// (<paramref name="resolveColor"/>, the live theme); orders start at
     /// <paramref name="firstOrder"/> in payload order, so later segments

@@ -10,7 +10,7 @@ namespace OnaPlotter.Tests.Components;
 /// </summary>
 public class MapMobActiveTests
 {
-    private static NotificationStatus Status(bool acknowledged) => new(false, acknowledged, true, true, true);
+    private static NotificationStatus Status(bool acknowledged) => new(false, acknowledged, true, true);
 
     [Test]
     public async Task Empty_IsNotActive()

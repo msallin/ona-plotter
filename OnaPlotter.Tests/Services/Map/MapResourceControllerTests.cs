@@ -515,7 +515,7 @@ public class MapResourceControllerTests
         var clock = new FakeTimeProvider(new DateTimeOffset(Now));
         var store = new ServerNotificationStore(clock);
         store.Apply("notifications.mob.srv-m1", "emergency", "Person Overboard!", id: "srv-m1",
-            status: new NotificationStatus(false, false, false, true, true),
+            status: new NotificationStatus(false, false, false, true),
             createdAt: Now.AddMinutes(-4));
         var js = new FakeResourceJs();
 
@@ -556,7 +556,7 @@ public class MapResourceControllerTests
         foreach (var id in new[] { "srv-m1", "srv-m2" })
         {
             store.Apply("notifications.mob." + id, "emergency", "MOB", id: id,
-                status: new NotificationStatus(false, false, false, true, true),
+                status: new NotificationStatus(false, false, false, true),
                 createdAt: Now.AddMinutes(-4));
         }
 

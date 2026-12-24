@@ -167,8 +167,6 @@
         ms is double v ? $"{v * Format.MsToKnots:F2} kn" : null;
     private static string? Metres(double? m, string fmt = "F2") =>
         m is double v ? v.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture) + " m" : null;
-    private static string? Minutes(double? mins) =>
-        mins is double v ? $"{v:F0} min" : null;
     private static string? Utc(DateTime? t) =>
         t is DateTime d ? d.ToUniversalTime().ToString("HH:mm'Z'") : null;
     private static string? LatLon(double? lat, double? lon) =>

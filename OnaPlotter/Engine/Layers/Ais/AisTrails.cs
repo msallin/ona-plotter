@@ -74,17 +74,6 @@ internal sealed class AisTrails
 
     public AisTrails(SceneBuffers scene) => _scene = scene;
 
-    /// <summary>Chunk batches in the scene, over every trail (tests).</summary>
-    internal int ChunkCount
-    {
-        get
-        {
-            int n = 0;
-            foreach (var s in _streams) n += s?.Batch.ChunkCount ?? 0;
-            return n;
-        }
-    }
-
     /// <summary>The stream of <paramref name="slot"/>, or none (tests).</summary>
     internal ChunkedBatch? StreamOf(int slot) => (uint)slot < (uint)_streams.Length && _streams[slot] is { Live: true } s ? s.Batch : null;
 

@@ -1180,7 +1180,7 @@ public class AutoAdvanceServiceTests
         // silence it.
         ActiveLeg(f.Data, index: 4, total: 9);
         await Tick(f);
-        f.Notifications.Apply(ServerArrival, "alert", "arrived", status: new NotificationStatus(true, false, true, true, true));
+        f.Notifications.Apply(ServerArrival, "alert", "arrived", status: new NotificationStatus(true, false, true, true));
         await Assert.That(changes).IsEqualTo(1);
         await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
         await f.Service.NextWaypointAsync(banner);

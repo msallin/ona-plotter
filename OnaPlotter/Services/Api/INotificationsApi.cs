@@ -124,8 +124,7 @@ public sealed record NotificationStatusDto(
     bool Silenced,
     bool Acknowledged,
     bool CanSilence,
-    bool CanAcknowledge,
-    bool CanClear);
+    bool CanAcknowledge);
 
 public sealed record NotificationPositionDto(
     double Latitude,

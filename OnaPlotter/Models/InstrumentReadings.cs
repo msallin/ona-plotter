@@ -581,9 +581,6 @@ public sealed class InstrumentReadings
     /// <see cref="InstrumentFreshness.LostAfter"/>. Returns true when the
     /// stale or lost set changed.
     /// </summary>
-    public bool Refresh() => Refresh(ClockMoment.Now(_time));
-
-    /// <inheritdoc cref="Refresh()"/>
     /// <param name="at">The time it is.</param>
     public bool Refresh(ClockMoment at)
     {

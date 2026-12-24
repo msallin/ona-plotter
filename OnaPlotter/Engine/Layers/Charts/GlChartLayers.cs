@@ -91,9 +91,6 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
         host.AddStage(FramePhase.Layers, this);
     }
 
-    /// <summary>The slot colour chains (tests).</summary>
-    internal SlotColorFilters Filters => _filters;
-
     /// <summary>The batch of a drawn chart, or none (tests).</summary>
     internal BatchHandle BatchOf(string id) => _byId.TryGetValue(id, out var c) ? c.Batch : BatchHandle.None;
 

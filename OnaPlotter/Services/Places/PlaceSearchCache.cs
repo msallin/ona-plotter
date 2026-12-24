@@ -86,14 +86,6 @@ public sealed class PlaceSearchCache
         await PersistAsync(entries, ct);
     }
 
-    /// <summary>Wipe the cache. Used by tests + a future "clear
-    /// cache" affordance on Settings.</summary>
-    public async Task ClearAsync(CancellationToken ct = default)
-    {
-        _entries = [];
-        await _kv.RemoveAsync(StorageKey, ct);
-    }
-
     private async Task<List<CachedQuery>> EnsureLoadedAsync(CancellationToken ct)
     {
         if (_entries is not null) return _entries;

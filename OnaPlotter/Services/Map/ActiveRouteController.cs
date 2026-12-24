@@ -472,10 +472,9 @@ public sealed class ActiveRouteController
         _reverse = reverse;
         if (turned && !routeChanged) TurnRoute();
 
-        int change = _change;
         if (applyDue || retryDue)
         {
-            change = ++_change;
+            int change = ++_change;
             bool replaces = !routeChanged && _activeRouteCoords is not null;
             bool fetched;
             try

@@ -20,10 +20,8 @@ public sealed record WeatherPoint(
     double? PrecipitationM = null,
     double? WaveHeightM = null,
     double? WavePeriodS = null,
-    double? WaveDirectionRad = null,
     double? SwellHeightM = null,
-    double? SwellPeriodS = null,
-    double? SwellDirectionRad = null);
+    double? SwellPeriodS = null);
 
 /// <summary>
 /// One weather warning from <c>/signalk/v2/api/weather/warnings</c>. The

@@ -730,7 +730,7 @@ public class AlarmPublisherTests
     // --- Silence from another plotter ---------------------------------
 
     private static NotificationStatus SilencedStatus() =>
-        new(Silenced: true, Acknowledged: false, CanSilence: true, CanAcknowledge: true, CanClear: true);
+        new(Silenced: true, Acknowledged: false, CanSilence: true, CanAcknowledge: true);
 
     [Test]
     public async Task OwnNotificationSilencedElsewhere_MutesLocalAlarm()

@@ -242,7 +242,7 @@ public class MultiInstancePlotterTests
             // plotter ack works as expected.
             var status = new NotificationStatus(
                 Silenced: false, Acknowledged: false,
-                CanSilence: true, CanAcknowledge: true, CanClear: true);
+                CanSilence: true, CanAcknowledge: true);
             var sev = ServerNotificationStore.MapSeverity(payload.State)
                 ?? AlarmSeverity.Danger;
             _byPath[path] = new ServerNotification(
@@ -343,7 +343,7 @@ public class MultiInstancePlotterTests
 
     private static NotificationStatus FullPermissions =>
         new(Silenced: false, Acknowledged: false,
-            CanSilence: true, CanAcknowledge: true, CanClear: true);
+            CanSilence: true, CanAcknowledge: true);
 
     // -----------------------------------------------------------------
     // Cross-plotter ack: the headline behaviour the SK v2 spec promises.
@@ -483,7 +483,7 @@ public class MultiInstancePlotterTests
         server.Connect(a); server.Connect(b);
         var emergencyStatus = new NotificationStatus(
             Silenced: false, Acknowledged: false,
-            CanSilence: false, CanAcknowledge: false, CanClear: false);
+            CanSilence: false, CanAcknowledge: false);
         server.Raise("notifications.mob", "emergency",
             "Man overboard", "mob-1", emergencyStatus);
         a.Tick(); b.Tick();

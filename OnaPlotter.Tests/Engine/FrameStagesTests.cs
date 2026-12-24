@@ -96,7 +96,7 @@ public class FrameStagesTests
         await Assert.That(() => stages.Add(FramePhase.Layers, stage)).Throws<InvalidOperationException>();
         // The same stage in another phase is another registration.
         stages.Add(FramePhase.Labels, stage);
-        await Assert.That(stages.Count(FramePhase.Labels)).IsEqualTo(1);
+        await Assert.That(stages.Remove(FramePhase.Labels, stage)).IsTrue();
 
         var meddler = new ActionStage(_ => stages.Remove(FramePhase.Layers, stage));
         stages.Add(FramePhase.Tiles, meddler);

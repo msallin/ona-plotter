@@ -70,9 +70,6 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         public int Order;
     }
 
-    /// <summary>The page left; the map does nothing any more.</summary>
-    public bool IsDisposed => _life.IsDisposed;
-
     private readonly GlMapLifetime _life;
     private readonly TileBudget _budget;
     private readonly ILogger _logger;

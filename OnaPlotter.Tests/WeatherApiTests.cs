@@ -82,11 +82,9 @@ public class WeatherApiTests
         await Assert.That(p.PressurePa).IsEqualTo(101320);
         await Assert.That(p.WaveHeightM).IsEqualTo(1.2);
         await Assert.That(p.WavePeriodS).IsEqualTo(7.1);
-        await Assert.That(p.WaveDirectionRad).IsEqualTo(4.5);
         await Assert.That(p.SwellHeightM).IsEqualTo(0.8);
         await Assert.That(p.SwellPeriodS).IsEqualTo(9.5);
         // JSON null reads as absent.
-        await Assert.That(p.SwellDirectionRad).IsNull();
         await Assert.That(p.PrecipitationM).IsNull();
         await Assert.That(p.PressureTendency).IsNull();
         await Assert.That(points[0].PressurePa).IsEqualTo(101410);
