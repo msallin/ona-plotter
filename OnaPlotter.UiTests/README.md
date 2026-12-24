@@ -19,9 +19,10 @@ npm run install:deps    # downloads chromium and webkit; WebKit also needs
 # Smoke: every page loads, every control button clicks, no crash banner.
 npm run test:smoke
 
-# Fuzz: 40 random steps on the map page with a seeded PRNG. Re-run a
-# specific seed to reproduce a failure:
-FUZZ_SEED=12345 npm run test:fuzz
+# Fuzz: 200 random steps on the map page, on demand only (without FUZZ_CLICKS
+# it skips). The log names the seed; add it to replay a failure:
+FUZZ_CLICKS=200 npm run test:fuzz
+FUZZ_CLICKS=200 FUZZ_SEED=12345 npm run test:fuzz
 
 # Point at a locally-running dev build instead of the deployed instance:
 BASE_URL=http://localhost:5282 npm test
@@ -41,7 +42,9 @@ ones:
   spec (`fixtures.js`).
 - **fuzz.spec.js**: a seeded-PRNG walk over the chart page: buttons, keys,
   gestures, edits, dialogs and a lost GPU context. It answers every write to
-  the server itself, so none reaches it.
+  the server itself, so none reaches it. For after a larger change: it runs
+  only with `FUZZ_CLICKS`, and in CI only when the workflow is started by hand
+  (`gh workflow run CI --ref <branch>`).
 - **dom-hooks.spec.js**: the DOM hook contract below on a live map (needs the
   dev SignalK stack for the own position and AIS targets). It taps the own
   boat and an AIS target where the chart draws them (`screenPointOf`) and

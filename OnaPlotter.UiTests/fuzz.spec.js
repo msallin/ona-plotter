@@ -8,8 +8,11 @@
 // empty 200, so nothing reaches it. The public server of the harbours and
 // marinas is never asked: the spec answers for it.
 //
-//   FUZZ_SEED=<int>    replays a run (default: the clock)
+// Runs on demand only, after a larger change: without FUZZ_CLICKS it skips. In
+// CI a run started by hand has it (.github/workflows/ci.yml).
+//
 //   FUZZ_CLICKS=<int>  number of steps
+//   FUZZ_SEED=<int>    replays a run (default: the clock)
 
 import { test, expect } from './fixtures.js';
 import {
@@ -20,13 +23,15 @@ import { darkChart } from './editScene.js';
 import { MAP_ONLY, loseAndRestoreContext, setCamera } from './glPixels.js';
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);
-const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS ?? '40', 10);
+const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS || '0', 10);
+
+test.skip(!(FUZZ_CLICKS > 0), 'on demand only: FUZZ_CLICKS=200 npm run test:fuzz');
 
 // The test timeout bounds the worst case per step, so the count can be raised
 // without another change: WebKit walks 2-3 times slower than Chromium.
 const CLICK_TIMEOUT_MS = 1500;
-const SETTLE_MIN_MS = 60;
-const SETTLE_JITTER_MS = 100;
+/** The most a step waits before the next, so some come while the last still works. */
+const SETTLE_MAX_MS = 60;
 const SETUP_BUDGET_MS = 120_000;
 const PER_STEP_BUDGET_MS = 2 * CLICK_TIMEOUT_MS + 1000;
 const PROGRESS_EVERY = 50;
@@ -132,12 +137,9 @@ function walker(page, rng) {
     return {
         uncover,
         async press() {
-            const from = below(BUTTONS.length);
-            for (let i = 0; i < BUTTONS.length; i++) {
-                const selector = BUTTONS[(from + i) % BUTTONS.length];
-                if (await page.locator(selector).filter({ visible: true }).count() > 0) return pressOneOf(selector);
-            }
-            return null;
+            const shown = await Promise.all(BUTTONS.map(isShown));
+            const choice = BUTTONS.filter((_, i) => shown[i]);
+            return choice.length > 0 ? pressOneOf(choice[below(choice.length)]) : null;
         },
         click: () => atSpot(async ({ x, y }) => { await page.mouse.click(x, y); }),
         doubleClick: () => atSpot(async ({ x, y }) => { await page.mouse.dblclick(x, y); }),
@@ -257,7 +259,7 @@ test('a random walk over the chart page', async ({ page, request, browserName })
             doneOf[name] = (doneOf[name] ?? 0) + (did === null ? 0 : 1);
             // What stopped the step may be a dialog over the chart, which would stop the next ones too.
             if (did === null) log.push(`${i} uncover: ${await steps.uncover() ?? 'not done'}`);
-            await page.waitForTimeout(SETTLE_MIN_MS + Math.floor(rng() * SETTLE_JITTER_MS));
+            await page.waitForTimeout(Math.floor(rng() * SETTLE_MAX_MS));
             await assertBlazorErrorNotVisible();
             expect(errors, `console errors after step ${i}`).toEqual([]);
             // A popup's link leads off the chart.

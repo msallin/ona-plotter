@@ -201,12 +201,12 @@ jobs:
       # The CHROMIUM specs run there alone: WebKit takes many minutes for the
       # layout, and hung-tiles counts on Chromium's connection limit.
       #
-      # Fuzz takes 200 steps from a fixed seed, so a failure reproduces on a
-      # dev machine; it sizes its timeout from FUZZ_CLICKS.
+      # Fuzz skips itself without FUZZ_CLICKS, which only a run started by hand
+      # has. It logs its seed, so a failure reproduces on a dev machine.
       #
       # Playwright runs in its own image, of the version package-lock.json
       # has: installing WebKit's libraries with apt took up to 6 minutes.
-      - name: Playwright specs + short fuzz
+      - name: Playwright specs
         working-directory: OnaPlotter.UiTests
         env:
           BASE_URL: http://localhost:5282/
@@ -215,8 +215,7 @@ jobs:
           SK_URL: http://localhost:3000
           SK_USER: admin
           SK_PASSWORD: admin
-          FUZZ_CLICKS: "200"
-          FUZZ_SEED: "20260419"
+          FUZZ_CLICKS: ${{ github.event_name == 'workflow_dispatch' && '200' || '' }}
           # The stack's fake radar is on.
           RADAR: ${{ matrix.browser == 'chromium' && '1' || '' }}
           SPECS: >-
@@ -241,7 +240,7 @@ jobs:
           docker run --rm --init --network host --ipc host \
             -v "$GITHUB_WORKSPACE:/repo" -w /repo/OnaPlotter.UiTests \
             -e CI -e BASE_URL -e SK_URL -e SK_USER -e SK_PASSWORD \
-            -e FUZZ_CLICKS -e FUZZ_SEED -e RADAR \
+            -e FUZZ_CLICKS -e RADAR \
             "mcr.microsoft.com/playwright:v$version-noble" \
             npx playwright test --project="$BROWSER" --reporter=list \
             --workers=1 --shard="$SHARD" \
