@@ -170,14 +170,14 @@ public class MapControlsTests
 
         // Closed initially: no menu, no backdrop.
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
-        await Assert.That(cut.FindAll(".ctrl-more-backdrop").Count).IsEqualTo(0);
+        await Assert.That(cut.FindAll(".menu-backdrop").Count).IsEqualTo(0);
 
         cut.Find(".ctrl-more-wrap > button").Click();
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(1);
-        await Assert.That(cut.FindAll(".ctrl-more-backdrop").Count).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".menu-backdrop").Count).IsEqualTo(1);
 
         // Backdrop click dismisses - no re-toggle of More required.
-        cut.Find(".ctrl-more-backdrop").Click();
+        cut.Find(".menu-backdrop").Click();
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
     }
 
