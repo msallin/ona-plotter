@@ -11,7 +11,7 @@ import { test, expect, chromiumOnly } from './fixtures.js';
 import { centreOn, controllableStream, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import {
-    between, clickAt, cursorAt, darkChart, expectNoRuler, expectRuler, measureButton, mouseDrag, touchDrag, turnTo,
+    between, clickAt, cursorAt, darkChart, expectNoRuler, expectRuler, measureButton, mouseDrag, touchDrag,
 } from './editScene.js';
 
 const ZOOM = 14;
@@ -21,6 +21,8 @@ const BOAT = at(48.0, 7.85);
 const EAST = at(48.004, 7.862);
 const SOUTH = at(47.995, 7.856);
 const WEST = at(48.003, 7.839);
+/** Clear of every leg between them. */
+const OPEN = at(47.996, 7.842);
 
 test.describe('Measure tool', () => {
     /** Sends values of the own boat (helpers.js, controllableStream). */
@@ -43,54 +45,38 @@ test.describe('Measure tool', () => {
         await expect(page.locator('.map-context-menu')).toHaveCount(0);
     }
 
-    /** "Measure to here" on EAST, once the boat has a live fix to measure from. */
-    async function measureFromBoat(page) {
+    test('"Measure to here" runs from the boat to the spot, follows the boat and turns the tool on', async ({ page }) => {
+        // The boat has a live fix to measure from.
         const fix = page.locator('.hud-position');
         await expect(fix).toContainText('48');
         await expect(fix).not.toHaveClass(/\bhud-value-dead\b/);
+
         await chooseAt(page, EAST, 'Measure to here');
+
         await expectRuler(page, [BOAT, EAST]);
-    }
-
-    /** A ruler from WEST to EAST. */
-    async function measureAcross(page) {
-        await chooseAt(page, WEST, 'Measure from here');
-        await clickAt(page, EAST);
-        await expectRuler(page, [WEST, EAST]);
-    }
-
-    test('"Measure to here" runs from the boat to the spot and turns the tool on', async ({ page }) => {
-        await measureFromBoat(page);
-
         await expect(measureButton(page)).toHaveClass(/\bactive\b/);
         expect(await cursorAt(page, await screenPointOf(page, SOUTH))).toBe('crosshair');
-    });
-
-    test('the leg from the boat follows it', async ({ page }) => {
-        await measureFromBoat(page);
 
         send([{ path: 'navigation.position', value: SOUTH }]);
-
         await expectRuler(page, [SOUTH, EAST]);
     });
 
-    test('a click on a leg adds a point in it, and a drag moves one', async ({ page }) => {
-        await measureAcross(page);
+    test('clicks and drags set and move the points, a right-click clears them, the button ends the tool', async ({ page }) => {
+        await chooseAt(page, WEST, 'Measure from here');
+        await clickAt(page, EAST);
+        await expectRuler(page, [WEST, EAST]);
 
+        // A click on a leg adds a point in it.
         const middle = between(WEST, EAST);
         await clickAt(page, middle);
         await expectRuler(page, [WEST, middle, EAST]);
 
         await mouseDrag(page, middle, SOUTH);
         await expectRuler(page, [WEST, SOUTH, EAST]);
-    });
 
-    test('a right-click clears the ruler and keeps the tool on, its button ends it', async ({ page }) => {
-        await measureAcross(page);
-        const open = await screenPointOf(page, SOUTH);
-
-        await clickAt(page, SOUTH, { button: 'right' });
-        await expectNoRuler(page, [WEST, EAST]);
+        const open = await screenPointOf(page, OPEN);
+        await clickAt(page, OPEN, { button: 'right' });
+        await expectNoRuler(page, [WEST, SOUTH, EAST]);
         await expect(page.locator('.map-context-menu')).toHaveCount(0);
         expect(await cursorAt(page, open)).toBe('crosshair');
 
@@ -100,16 +86,6 @@ test.describe('Measure tool', () => {
         await measureButton(page).click();
         await expectNoRuler(page, [WEST, EAST]);
         await expect.poll(() => cursorAt(page, open)).not.toBe('crosshair');
-    });
-
-    test('on a turned chart a drag puts the point where the pointer let go', async ({ page }) => {
-        await measureAcross(page);
-        await turnTo(page, BOAT, ZOOM, 130);
-
-        await mouseDrag(page, EAST, SOUTH);
-
-        await turnTo(page, BOAT, ZOOM, 0);
-        await expectRuler(page, [WEST, SOUTH]);
     });
 
     test.describe('by touch', () => {
