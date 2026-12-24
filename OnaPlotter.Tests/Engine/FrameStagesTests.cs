@@ -137,7 +137,7 @@ public class FrameStagesTests
 
         var hit = host.HitTest(at, PointerKind.Mouse);
         await Assert.That(hit.Target.Key).IsEqualTo(8L);
-        await Assert.That(host.Hits.Pointer).IsEqualTo(PointerKind.Mouse);
+        await Assert.That(host.Hits.ReachPx(0)).IsEqualTo(HitTester.MouseTolerancePx);
         await Assert.That(host.RemoveHitSource(upper)).IsTrue();
         await Assert.That(host.HitTest(at, PointerKind.Touch).Target.Key).IsEqualTo(7L);
         host.RemoveHitSource(lower);
