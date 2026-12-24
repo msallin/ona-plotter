@@ -1,5 +1,4 @@
 using OnaPlotter.Engine;
-using OnaPlotter.Services.Bench;
 
 namespace OnaPlotter.Services.Js;
 
@@ -23,9 +22,8 @@ public interface IHistoryMapCallbacks
 /// <summary>
 /// Typed C# contract over the History page's map: base layers, chart
 /// layers, the trip segments, the boat and playback markers and the
-/// viewport read-back, plus the engine surfaces the bake-off bench drives
-/// (the same four <see cref="IMapEngineSession"/> carries for the chart
-/// page). The page that created it disposes it: that removes the map and
+/// viewport read-back, plus the engine's health and context-loss hooks.
+/// The page that created it disposes it: that removes the map and
 /// releases its module, and every call after is a silent no-op.
 /// </summary>
 public interface IHistoryMapJs : IAsyncDisposable
@@ -37,14 +35,9 @@ public interface IHistoryMapJs : IAsyncDisposable
     /// map has drawn after <see cref="InitAsync"/>.</summary>
     IMapEngineHealth Health { get; }
 
-    /// <summary>Forced context loss for the bench; engines without a GPU
+    /// <summary>Forced context loss for tests; engines without a GPU
     /// context return <see cref="NoGpuContextTestApi.Instance"/>.</summary>
     IMapTestApi TestApi { get; }
-
-    /// <summary>The bake-off scene on this map (<c>/history?bench=</c>).
-    /// Every engine implements it here; on a north-up engine
-    /// <see cref="IBenchApi.SetBearingAsync"/> is a no-op.</summary>
-    IBenchApi Bench { get; }
 
     /// <summary>Mount the map in <paramref name="elementId"/>.
     /// <paramref name="callbacks"/> receives viewport-change and

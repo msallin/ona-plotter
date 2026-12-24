@@ -26,7 +26,7 @@ public enum MapEngineKind
 public static class MapEngine
 {
     /// <summary>Query parameter that picks the engine for one boot
-    /// (Playwright legs, bench runs) without persisting it, whatever it
+    /// (Playwright legs) without persisting it, whatever it
     /// names: a bookmark, a test URL or browser Back to one never changes
     /// the helm's setting.</summary>
     public const string QueryParameter = "mapEngine";

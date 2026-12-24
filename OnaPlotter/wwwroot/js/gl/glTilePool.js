@@ -9,8 +9,8 @@
 // resident (the engine never evicts a tile it draws). A new tile goes to
 // the fullest page with room, so the others can empty. The engine budgets
 // on whole pages (TileCache.cs): each reply names the tile's page and the
-// page's layers. `allocatedBytes` is what the pages hold on the GPU, which
-// the bench reports.
+// page's layers. `allocatedBytes` is what the pages hold on the GPU
+// (tests).
 //
 // A slot is one number: page id * 65536 + layer. Pages bind on their own
 // unit (UNIT_TILES), whatever unit an upload before left active.

@@ -231,7 +231,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// one hidden behind the table view never had the chance.</summary>
     public bool HasBeenVisible { get; private set; }
 
-    /// <summary>Frames drawn (bench and tests).</summary>
+    /// <summary>Frames drawn (tests).</summary>
     public long DrawCount { get; private set; }
 
     /// <summary>A recognised gesture (tap, long-press, interaction start
@@ -247,7 +247,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public event Action<double>? ZoomButton;
 
     /// <summary>A program is about to place the camera itself
-    /// (<see cref="MoveCamera"/>, a bench step, which passes true: it sets
+    /// (<see cref="MoveCamera"/>, a test camera step, which passes true: it sets
     /// the bearing too): what animates it stops, or its next step would undo
     /// this. The caller settles the camera.</summary>
     public event Action<bool>? CameraTaken;
@@ -1006,37 +1006,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
             (P: p, Zoom: zoom));
     }
 
-    /// <summary>
-    /// Tiles the view needs that are not drawn in full yet, for the bench's
-    /// full-frame wait: the pending visible tiles of every drawn chart; one
-    /// for a chart that has not selected for the current camera yet (the
-    /// next frame will), for a lost context, and for a picture not yet
-    /// drawn. Failed tiles are done. Allocation free.
-    /// </summary>
-    public int PendingTiles
-    {
-        get
-        {
-            if (!_mounted || _disposed) return 0;
-            if (_lost) return 1;
-            int n = 0;
-            var charts = Frame.Charts;
-            for (int i = 0; i < charts.Count; i++)
-            {
-                var chart = charts[i];
-                if (chart.IsStaged || chart.IsQueued) continue;
-                if (chart.ComputedForVersion != Camera.Version)
-                {
-                    n++;
-                    continue;
-                }
-                foreach (var t in chart.Selection.Visible)
-                    if (Frame.StateOf(new TileKey(chart.Source, t.Id)) == TileState.Pending) n++;
-            }
-            return n == 0 && _dirty ? 1 : n;
-        }
-    }
-
     /// <summary>The renderer could not rebuild itself (a restore whose
     /// programs did not compile): the engine will not draw again.</summary>
     public void OnRendererFailed(double nowMs)
@@ -1045,8 +1014,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _logger.LogHandledError($"[gl] the renderer failed at {nowMs:F0} ms and cannot draw");
         _health.RaiseFailed();
     }
-
-    public double TextureBytes => Frame.TextureBytes;
 
     void IMapFrameSink.SourceAdded(int source, string urlTemplate) => _bridge.AddSource(source, urlTemplate);
 

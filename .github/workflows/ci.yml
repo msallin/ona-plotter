@@ -199,7 +199,7 @@ jobs:
         run: npm ci
 
       # The explicit list keeps out what is run by hand: the diagnose*.spec.js
-      # debug helpers, the bench-*.spec.js benchmarks, screenshots.spec.js
+      # debug helpers, screenshots.spec.js
       # and hud-layout-real.spec.js.
       # Playwright runs them by file name, whatever the order here. The *-gl
       # specs skip themselves where they don't apply.

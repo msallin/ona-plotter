@@ -21,7 +21,7 @@ public class GlMapLifetimeTests
         var page = new FakePageVisibility();
         var life = new GlMapLifetime(bridge, new RecordingLogger<GlMapLifetimeTests>(), "[test]", gridPhaseMs: 0, visibility: page);
         await Assert.That(page.OnHidden).IsNull();
-        var host = life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, 0, static _ => { })!;
+        var host = life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, static _ => { })!;
         bridge.Settle();
 
         page.OnHidden!(true);
@@ -52,7 +52,7 @@ public class GlMapLifetimeTests
             Life = new GlMapLifetime(Bridge, new RecordingLogger<GlMapLifetimeTests>(), "[test]", gridPhaseMs: 0,
                 visibility: Page, time: Time);
             Life.Health.Settled += () => Settled++;
-            Host = Life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, 0, static _ => { })!;
+            Host = Life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, static _ => { })!;
         }
     }
 
@@ -114,7 +114,7 @@ public class GlMapLifetimeTests
         var page = new FakePageVisibility { ThrowOnStop = true };
         var log = new RecordingLogger<GlMapLifetimeTests>();
         var life = new GlMapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: page);
-        life.Start("map", Budget, 0, 20, 0, static _ => { });
+        life.Start("map", Budget, 0, 20, static _ => { });
         bridge.Settle();
 
         life.Dispose(static _ => throw new InvalidOperationException("detach failed"));
@@ -149,7 +149,7 @@ public class GlMapLifetimeTests
         var log = new RecordingLogger<GlMapLifetimeTests>();
         var life = new GlMapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
 
-        var host = life.Start("map", Budget, 0, 20, 0, static _ => throw new InvalidOperationException("no layers"));
+        var host = life.Start("map", Budget, 0, 20, static _ => throw new InvalidOperationException("no layers"));
 
         await Assert.That(host).IsNull();
         await Assert.That(life.Health.HasFailed).IsTrue();

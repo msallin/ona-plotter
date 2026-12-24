@@ -182,7 +182,7 @@ describe('Release publish precache', () => {
         for (const name of hashed) assert.ok(cached.has(`js/${name}`), name);
         // The GL entry (a re-export of its bundle) and the modules both
         // bundles import at runtime from js/ rather than inline.
-        for (const rel of ['js/gl/glInterop.js', 'js/bench.js', 'js/mapTestHandle.js']) {
+        for (const rel of ['js/gl/glInterop.js', 'js/mapTestHandle.js']) {
             assert.ok(cached.has(rel), rel);
         }
         for (const rel of ['', 'js/errorRelayBoot.js', 'lib/leaflet/dist/leaflet.js', 'OnaPlotter.styles.css',

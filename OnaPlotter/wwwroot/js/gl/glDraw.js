@@ -40,7 +40,7 @@
 // Per frame nothing here creates an object, array, closure or string: the
 // uniforms are packed into Float32Arrays made once. That is by
 // construction, not measured (node:test has no allocation counter, and
-// V8 may still box a double); the bench's JS heap row is the measurement.
+// V8 may still box a double).
 
 import {
     BATCH_QUADS, BATCH_LINES, BATCH_RADAR, UNIT_ATLAS, UNIT_GLYPHS, UNIT_TILES, UNIT_TEXTURES, FIRST_CREATED_TEXTURE,

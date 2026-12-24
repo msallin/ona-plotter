@@ -36,7 +36,6 @@ test('a texture is made with immutable storage of its format, its filter, clampe
     assert.equal(cells.params[gl.TEXTURE_WRAP_S], gl.CLAMP_TO_EDGE);
     assert.equal(cells.params[gl.TEXTURE_WRAP_T], gl.CLAMP_TO_EDGE);
     assert.equal(store.get(8).texture.params[gl.TEXTURE_MIN_FILTER], gl.LINEAR);
-    assert.equal(store.bytes, 256 * 2048 + 16 * 4);
     assert.equal(store.size, 2);
     assert.equal(bytesPerTexel(FORMAT_RGBA8), 4);
     assert.equal(bytesPerTexel(FORMAT_R8), 1);
@@ -83,7 +82,6 @@ test('storage the GPU has no memory for makes nothing and counts nothing; an ear
     gl.state.outOfMemory = true;
     assert.equal(store.create(1, 4096, 4096, FORMAT_RGBA8, FILTER_LINEAR), false);
     assert.equal(store.size, 0);
-    assert.equal(store.bytes, 0);
     assert.equal(named(gl, 'deleteTexture').length, 1, 'the texture object goes');
 
     gl.state.outOfMemory = false;
@@ -181,14 +179,12 @@ test('making an id it holds replaces the texture; free deletes it, and an unknow
 
     store.create(6, 8, 8, FORMAT_RGBA8, FILTER_NEAREST);
     assert.deepEqual(named(gl, 'deleteTexture').map((c) => c[1]), [old.id]);
-    assert.equal(store.bytes, 8 * 8 * 4);
 
     store.free(6);
     store.free(6);
     store.free(42);
     assert.equal(named(gl, 'deleteTexture').length, 2);
     assert.equal(store.size, 0);
-    assert.equal(store.bytes, 0);
 });
 
 test('a lost context forgets every texture without deleting; destroy deletes what is held', () => {
@@ -198,7 +194,6 @@ test('a lost context forgets every texture without deleting; destroy deletes wha
 
     store.forgetAll();
     assert.equal(store.size, 0);
-    assert.equal(store.bytes, 0);
     assert.equal(named(gl, 'deleteTexture').length, 0, 'a lost context\'s objects are gone already');
     // The owner's re-upload for a texture it has not made again is a no-op.
     store.updateRows(1, 0, 1, memoryView(new Uint8Array(4)));

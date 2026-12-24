@@ -1,19 +1,15 @@
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// Engine hooks for tests, the bench and the rollback rehearsal:
-/// forcing a GPU context loss and its restore. Engines without a GPU
+/// Engine hooks for tests: forcing a GPU context loss and its restore. Engines without a GPU
 /// context implement both as no-ops (<see cref="NoGpuContextTestApi"/>).
 /// <para><b>JS side: <c>window.__onaMap</c></b> (<c>wwwroot/js/mapTestHandle.js</c>).
 /// Every engine installs it for its live map and removes it with the map,
-/// so <c>bench.js</c> and the Playwright specs read any engine the same
-/// way. Contract, per engine:</para>
+/// so the Playwright specs read any engine the same way. Contract, per engine:</para>
 /// <list type="bullet">
 ///   <item><description><c>cameraInto(out: Float64Array)</c>: writes the
 ///     camera of the engine's latest drawn frame (not a target it is still
-///     animating towards) into <c>out[0..4)</c> and returns nothing. The
-///     bench calls it every frame while it probes input, so it must not
-///     allocate beyond what the engine's own camera read costs.
+///     animating towards) into <c>out[0..4)</c> and returns nothing.
 ///     <list type="number">
 ///       <item><description><c>out[0]</c> latitude of the viewport centre,
 ///         WGS84 degrees.</description></item>

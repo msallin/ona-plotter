@@ -1,8 +1,7 @@
 // Tests for gl/glRenderer.js with a fake browser and WebGL2 context: the
 // contexts it refuses (none, software without allowSoftware, too few depth
 // bits), mount into an element of its own (the page's element untouched),
-// the test handle and the three bench providers (installed and released),
-// the frame loop that runs only when asked and measures its work, the one
+// the test handle, the frame loop that runs only when asked, the one
 // wake timer (firing calls C#'s Wake), the online event, context loss and
 // restore driven by the extension's real events (a restore that fails is
 // reported), reinit, draw sizing from the unrounded CSS box, the atlas
@@ -18,8 +17,6 @@ import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
 import {
     createGlRenderer, packCssColor, CONTEXT_ATTRIBUTES, contextAttributes, atlasMaxSize, ATLAS_MAX_SIZE,
 } from '../gl/glRenderer.js';
-import { sampleMemory } from '../bench.js';
-import { setFrameCostProvider, setTextureBytesProvider, setPendingTilesProvider } from '../benchProviders.js';
 import { BATCH_LINES, LINE_FLOATS, UNIT_GLYPHS } from '../gl/glPrograms.js';
 import { SHAPE_CIRCLE } from '../gl/glAtlas.js';
 
@@ -113,7 +110,6 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
     for (const name of NET_EXPORTS) {
         net[name] = (...args) => { net.calls.push([name, ...args]); if (name === 'Frame') now += 3; };
     }
-    net.PendingTiles = () => 7;
     const env = {
         document: doc,
         window: win,
@@ -166,9 +162,6 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
 
 afterEach(() => {
     delete globalThis.__onaMap;
-    setFrameCostProvider(null);
-    setTextureBytesProvider(null);
-    setPendingTilesProvider(null);
 });
 
 test('no WebGL2 context throws, so the factory falls back to Leaflet', () => {
@@ -199,7 +192,7 @@ test('the atlas is at most 4096 px, less where the GPU\'s textures are smaller',
     assert.equal(rig({ gl: { maxTextureSize: 2048 } }).renderer.atlasMaxSize, 2048);
 });
 
-test('mount builds its own element in the page\'s, installs the test handle and the bench providers', async () => {
+test('mount builds its own element in the page\'s, and installs the test handle', () => {
     const r = rig();
     r.renderer.mount('map');
 
@@ -212,9 +205,6 @@ test('mount builds its own element in the page\'s, installs the test handle and 
     assert.equal(r.host.attributes['data-ona-map'], 'gl');
     assert.equal(r.parent.attributes['data-ona-map'], undefined);
     assert.equal(typeof globalThis.__onaMap.cameraInto, 'function');
-    // Nothing on the GPU yet.
-    assert.equal((await sampleMemory()).textureBytes, 0);
-    assert.equal(globalThis.__onaBenchProviders.pendingTiles(), 7);
     assert.throws(() => r.renderer.mount('nope'), /no element #nope/);
     assert.throws(() => r.renderer.mount('map'), /already mounted/);
 });
@@ -228,7 +218,6 @@ test('the test handle\'s setCamera / endCamera are C#\'s camera step and settle'
 
     assert.deepEqual(r.named('CameraStep'), [['CameraStep', 54.1, 10.2, 12.5, 30]]);
     assert.equal(r.named('CameraEnd').length, 1);
-    assert.equal(globalThis.__onaMap.depthBits, 24);
 });
 
 test('the test handle\'s panBy / setView are C#\'s settled moves; screenPointOf is in client px from the drawn view', () => {
@@ -256,7 +245,7 @@ test('the test handle\'s panBy / setView are C#\'s settled moves; screenPointOf 
     assert.ok(Math.abs(p.x - (10 + 128)) < 1e-9 && Math.abs(p.y - (20 + 64)) < 1e-9, JSON.stringify(p));
 });
 
-test('the loop runs one frame per request and measures C#\'s work', () => {
+test('the loop runs one frame per request', () => {
     const r = rig();
     r.renderer.mount('map');
     r.renderer.requestFrame();
@@ -266,7 +255,6 @@ test('the loop runs one frame per request and measures C#\'s work', () => {
     r.runFrame(1234);
 
     assert.deepEqual(r.named('Frame'), [['Frame', 1234]]);
-    assert.equal(r.renderer.frameCostMs, 3);
     assert.equal(r.pendingFrames(), 0);
 });
 
@@ -552,22 +540,6 @@ test('a hidden page, which runs no frames, uploads its tiles as they come', asyn
 // One 14 px circle sprite (SpriteSpec.Stride doubles).
 const CIRCLE = Float64Array.of(SHAPE_CIRCLE, 14, 2, -1, -1, 0, 0);
 
-test('the bench reads what the GPU holds: the tile pages (slack included) and both atlases', async () => {
-    const r = rig();
-    r.renderer.mount('map');
-    r.renderer.pool.add(1, { width: 256, height: 256 });
-    const out = new Float64Array(2 + 4);
-
-    r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(out));
-    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
-
-    // One 16 MB page for one tile, the sprite atlas's w x h x 4 and the label atlas's.
-    const atlas = out[0] * out[1] * 4;
-    assert.equal((await sampleMemory()).textureBytes, 16 * 1024 * 1024 + atlas + 512 * 256 * 4);
-    r.canvas.fire('webglcontextlost');
-    assert.equal((await sampleMemory()).textureBytes, 0);
-});
-
 // The look table of LabelLooks.Dark: the Name pill, then the two chips.
 const LOOKS = Float64Array.of(
     11, 400, 11, 400, 1.5, 6, 2, 0, 4, -1, -1, 0,
@@ -644,14 +616,12 @@ test('the label texture is freed by a 0 x 0 reset, dropped with the context and 
 
     draw(0, 0, 0, true);
     assert.equal(r.gl.calls.filter((c) => c[0] === 'deleteTexture').length, 1);
-    assert.equal((await sampleMemory()).textureBytes, 0);
     // Nothing to draw into: an incremental draw does nothing.
     draw(1, 0, 0, false);
     assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 1);
 
     draw(1, 512, 256, true);
     r.canvas.fire('webglcontextlost');
-    assert.equal((await sampleMemory()).textureBytes, 0);
     draw(1, 512, 256, true);
     assert.equal(r.gl.calls.filter((c) => c[0] === 'texImage2D').length, 2, 'nothing is drawn into a lost context');
     r.canvas.fire('webglcontextrestored');
@@ -775,29 +745,16 @@ test('unmount takes everything down, leaves the page\'s element as it was and ha
     r.renderer.unmount();
 
     assert.equal(globalThis.__onaMap, undefined);
-    assert.equal((await sampleMemory()).textureBytes, null);
-    assert.equal(globalThis.__onaBenchProviders.pendingTiles, null);
     assert.equal(r.parent.children.length, 0);
     assert.equal(r.pendingFrames(), 0);
     assert.ok(r.gl.calls.some((c) => c[0] === 'loseContext'));
     assert.equal(r.canvas.listeners.size, 0);
 });
 
-test('unmount releases only its own providers: a newer map\'s stay', () => {
-    const r = rig();
-    r.renderer.mount('map');
-    const newer = () => 1;
-    setPendingTilesProvider(newer);
-
-    r.renderer.unmount();
-
-    assert.equal(globalThis.__onaBenchProviders.pendingTiles, newer);
-});
-
 const R8 = 1;
 const NEAREST = 0;
 
-test('created textures: the GPU\'s limit, not the atlas cap; made, filled and freed; counted for the bench', async () => {
+test('created textures: the GPU\'s limit, not the atlas cap; made, filled and freed', () => {
     const r = rig({ gl: { maxTextureSize: 8192 } });
     r.renderer.mount('map');
 
@@ -806,10 +763,8 @@ test('created textures: the GPU\'s limit, not the atlas cap; made, filled and fr
     assert.equal(r.renderer.createTexture(6, 8193, 4, R8, NEAREST), false);
     r.renderer.updateTextureRows(5, 10, 2, memoryView(new Uint8Array(2048)));
     assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 1);
-    assert.equal((await sampleMemory()).textureBytes, 1024 * 8192);
 
     r.renderer.freeTexture(5);
-    assert.equal((await sampleMemory()).textureBytes, 0);
     assert.equal(r.renderer.textures.size, 0);
 });
 
@@ -823,7 +778,6 @@ test('a lost context forgets the created textures (their owners make them again)
 
     assert.equal(r.renderer.textures.size, 0);
     assert.equal(r.gl.calls.filter((c) => c[0] === 'deleteTexture').length, deletes, 'not deleted: gone with the context');
-    assert.equal((await sampleMemory()).textureBytes, 0);
     assert.equal(r.renderer.createTexture(5, 16, 16, R8, NEAREST), false);
     r.renderer.updateTextureRows(5, 0, 1, memoryView(new Uint8Array(16)));
     r.renderer.freeTexture(5);

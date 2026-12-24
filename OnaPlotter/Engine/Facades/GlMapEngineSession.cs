@@ -11,7 +11,6 @@ using OnaPlotter.Engine.Layers.Radar;
 using OnaPlotter.Engine.Layers.Routes;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Bench;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Radar;
 
@@ -108,10 +107,6 @@ public sealed class GlMapEngineSession : IMapEngineSession
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;
 
-    /// <summary>The bench scene on the chart page (<c>/map?bench=</c>), as
-    /// on the History map.</summary>
-    public IBenchApi? Bench => _life.Bench;
-
     /// <summary>The engine, once <see cref="InitAsync"/> started it (tests).</summary>
     internal GlEngineHost? Host => _life.Host;
 
@@ -136,7 +131,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
     {
         ArgumentNullException.ThrowIfNull(request);
         var host = _life.Start(request.ElementId, TileBudget.For(request.IsSlowClient), MinZoom, request.Options.MaxZoom,
-            benchOrder: 1, host =>
+            host =>
             {
                 host.Camera.ZoomStep = ZoomStep;
                 host.Camera.JumpTo(Projection.ToWorld(request.Lat, request.Lon), request.Zoom, 0);

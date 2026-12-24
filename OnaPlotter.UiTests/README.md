@@ -32,8 +32,7 @@ BASE_URL=http://localhost:5282 npm test
 Every spec's header says what it covers and what it needs. The
 `e2e` job in `.github/workflows/ci.yml` lists the ones CI runs, on the
 dev SignalK stack, whose fake radar runs on the Chromium GL leg; the rest are run
-by hand, the bench and chart-tile specs among them because they need a
-bigger stack. The main ones:
+by hand. The main ones:
 
 - **smoke.spec.js**: walks every top-level route, exercises all map control
   buttons, opens/closes the layers panel. Fails if the Blazor error banner

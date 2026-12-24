@@ -53,7 +53,7 @@ namespace OnaPlotter.Services.Radar;
 /// replaced on every mutation (Blazor parameter change detection is
 /// reference equality).</para>
 /// </summary>
-public sealed class RadarOverlayManager : OnaPlotter.Services.Bench.IRadarStreamStatus
+public sealed class RadarOverlayManager
 {
     /// <summary>REST poll period for radars the stream doesn't cover
     /// (or whose status or range is unknown); also the retry pace of

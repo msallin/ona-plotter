@@ -1,5 +1,4 @@
 using OnaPlotter.Engine;
-using OnaPlotter.Services.Bench;
 using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Services.Js;
@@ -48,8 +47,6 @@ public interface IMapEngineSession
     IMapEditJs Edit { get; }
     IMapEngineHealth Health { get; }
     IMapTestApi TestApi { get; }
-    /// <summary>Null while the engine has no bench scene on the Map page.</summary>
-    IBenchApi? Bench { get; }
 
     /// <summary>Mount the map. Raises <see cref="IMapEngineHealth.FirstFrame"/>
     /// once the engine has drawn.</summary>
@@ -125,7 +122,6 @@ public sealed class MapSurfaces : IAsyncDisposable
     public IMapEditJs Edit => _session.Edit;
     public IMapEngineHealth Health => _session.Health;
     public IMapTestApi TestApi => _session.TestApi;
-    public IBenchApi? Bench => _session.Bench;
 
     /// <summary>The state recorded by <see cref="Controls"/> and
     /// <see cref="Ais"/> (<see cref="StateRecordingControls"/>,

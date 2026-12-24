@@ -32,7 +32,6 @@ import { installRotationSupport, attachRotation, detachRotation, setRotation,
          toContainerPoint, toLayoutPoint, toContainerVector, orientationDeg,
          rotationBearing } from './mapRotation.js';
 import { installTestHandle, removeTestHandle, leafletTestHandle } from './mapTestHandle.js';
-import { attachLeafletBench } from './leafletBenchLoader.js';
 import { installDomHooks, markMap, unmarkMap } from './domHooks.leaflet.js';
 import { FEATURE, POPUP } from './domHookKinds.js';
 import { isTypingTarget, shortcutKey } from './keyboardShortcuts.js';
@@ -45,8 +44,6 @@ import { createChartLabel, setChartLabelHtml } from './chartLabel.js';
 let map = null;
 // window.__onaMap for the live map (mapTestHandle.js).
 let testHandle = null;
-// The bench on this map (leafletBenchLoader.js).
-let bench = null;
 // The pending bounds report, which dispose() cancels.
 let boundsTimer = null;
 // The centre C# was last told of; null before the first report.
@@ -554,12 +551,8 @@ export function initMap(elementId, lat, lon, zoom, dotNetObjRef, slowClient, opt
     // container is new, whatever a previous map left behind is gone.
     attachRotation(map);
     if (testHandle) removeTestHandle(testHandle);
-    // The bench camera turns the chart through the same rotation the
-    // course-up mode uses.
     testHandle = leafletTestHandle(map, rotationBearing, setRotation);
     installTestHandle(testHandle);
-    bench?.dispose();
-    bench = attachLeafletBench(map);
 
     // Hook the newly-created Leaflet map into each MarkerLayer dict so
     // remove() / clear() can pull layers off the map. Done here rather
@@ -2074,8 +2067,6 @@ export function dispose() {
     // orientation is re-applied from the next fix.
     detachRotation();
     if (testHandle) { removeTestHandle(testHandle); testHandle = null; }
-    bench?.dispose();
-    bench = null;
     if (map) { unmarkMap(map); map.remove(); map = null; }
     boatMarker = null; boatVector = null; boatVectorTip = null; vectorLabel = null; trackLayer = null;
     ownTrack.reset();
@@ -2106,32 +2097,4 @@ export function dispose() {
     // AIS state cleanup happens in aisLayerMod.dispose() above.
     // dotNetRef is nulled at the TOP of dispose() so map.remove()'s
     // synchronous unload handlers can't race into a half-disposed ref.
-}
-
-// ------------------------------------------------------------ bench scene
-// IBenchApi on the chart page (LeafletBenchJs in C#), the Leaflet
-// rotation baseline of the bake-off (/map?bench=...): the History map is
-// north-up only.
-
-export function benchSetLabels(labels) {
-    return bench?.call('setLabels', labels);
-}
-
-/** @param {number[]} packed [lat, lon, headingDeg, labelIdx, ...] */
-export function benchSetIcons(packed) {
-    return bench?.call('setIcons', packed);
-}
-
-/** @param {number[]} lonLat [lon, lat, ...]; bucket one speed bucket per
- *  point; palette the colour per bucket. */
-export function benchSetTrack(lonLat, bucket, palette) {
-    return bench?.call('setTrack', lonLat, bucket, palette);
-}
-
-/** Turns the chart so `deg` points up, with the course-up oversize on
- *  so the corners stay covered while it turns. */
-export function benchSetBearing(deg) {
-    if (!map) return;
-    setOverscanEnabled(true);
-    setRotation(deg);
 }

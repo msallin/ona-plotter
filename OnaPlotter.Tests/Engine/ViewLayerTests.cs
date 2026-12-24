@@ -484,14 +484,14 @@ public class ViewLayerTests
         r.Bridge.Settle(200);
 
         await Assert.That((r.Cam.Center, r.Cam.Zoom)).IsEqualTo(placed);
-        // Only a bench step sets the bearing; its settle is OnCameraEnd.
+        // Only a camera step sets the bearing; its settle is OnCameraEnd.
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(how == "step" ? 200 : 90).Within(1e-9);
         // The placing and the end of the turn it left running.
         await Assert.That(settles).IsEqualTo(how == "step" ? 0 : 2);
     }
 
     [Test]
-    public async Task A_Bench_Step_Takes_Over_The_Settle_An_Ended_Move_Owes_And_The_Turn()
+    public async Task A_Camera_Step_Takes_Over_The_Settle_An_Ended_Move_Owes_And_The_Turn()
     {
         var r = new Rig();
         await r.View.PanToAsync(Lat + 0.01, Lon + 0.01);

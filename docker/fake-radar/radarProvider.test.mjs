@@ -146,7 +146,7 @@ test('start publishes power and range, arms the pump; stop disarms it', () => {
 });
 
 test('a radar started in standby says so, sends no spokes, and transmits when told', async () => {
-    // The bench loop runs on a standby radar so no overlay is in the scene.
+    // A standby radar sends nothing, so no overlay is in the scene.
     const h = harness({ power: POWER.standby });
     h.radar.start();
     assert.deepEqual(h.deltas[0][0], { path: 'radars.fake0.controls.power', value: POWER.standby });
@@ -294,7 +294,7 @@ test('replay keeps its recorded range: another one is refused', async () => {
 });
 
 test('replay moves spokes recorded elsewhere to the own position, byte for byte otherwise', () => {
-    // Recorded off the Dutch coast; replayed in the bench scene.
+    // Recorded off the Dutch coast; replayed for a heavy scene.
     const recorded = { lat: 52.1, lon: 4.3 };
     const caps = { spokesPerRevolution: 4096, maxSpokeLength: 1024, supportedRanges: [1852], legend: { pixels: [] } };
     const spokes = [0, 1].map(a => ({ angle: a, bearing: a + 10, range: 1852, time: 1_766_000_000_000, data: [a + 1, 9], ...recorded }));

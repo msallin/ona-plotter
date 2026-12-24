@@ -97,7 +97,7 @@ services:
       - FAKE_CENTRE_LON=${FAKE_CENTRE_LON:--7.6}
       # Scene size and cadence (see docker/fake-data/scene.js). Empty
       # means the default: 5 AIS targets, AIS on every tick, endless
-      # own-vessel circle. docker-compose.bench.yml sets 200 targets.
+      # own-vessel circle.
       - FAKE_AIS_COUNT=${FAKE_AIS_COUNT:-5}
       - FAKE_AIS_RATE_HZ=${FAKE_AIS_RATE_HZ:-}
       - FAKE_TRACK_LOOPS=${FAKE_TRACK_LOOPS:-}

@@ -155,7 +155,7 @@ public class HistoryMapLifecycleTests
     public async Task The_Map_Element_Reads_Ready_Once_The_Map_Drew_And_The_Trip_Load_Ended()
     {
         var gate = new ImportGate();
-        await using var ctx = NewContext(gate, new NoTrackApi(), new OnaPlotter.Tests.Bench.FakeChartApi());
+        await using var ctx = NewContext(gate, new NoTrackApi(), new FakeChartApi());
         var module = new CountingModule();
         gate.Import.SetResult(module);
 
@@ -177,7 +177,7 @@ public class HistoryMapLifecycleTests
     {
         var settings = new FakeSettings { NightMode = true };
         var gl = new FakeGlBridge();
-        await using var ctx = NewContext(new ImportGate(), new NoTrackApi(), new OnaPlotter.Tests.Bench.FakeChartApi(), gl, settings);
+        await using var ctx = NewContext(new ImportGate(), new NoTrackApi(), new FakeChartApi(), gl, settings);
         ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?mapEngine=gl");
         var cut = ctx.Render<History>();
         bool Dimmed()
@@ -221,7 +221,7 @@ public class HistoryMapLifecycleTests
     public async Task A_Failed_Engine_Is_Replaced_Once_The_Trip_Is_Named()
     {
         var gl = new FakeGlBridge();
-        await using var ctx = NewContext(new ImportGate(), new OneTripApi(), new OnaPlotter.Tests.Bench.FakeChartApi(), gl);
+        await using var ctx = NewContext(new ImportGate(), new OneTripApi(), new FakeChartApi(), gl);
         var nav = ctx.Services.GetRequiredService<Bunit.TestDoubles.BunitNavigationManager>();
         nav.NavigateTo("history?view=table&mapEngine=gl");
         var cut = ctx.Render<History>();
@@ -247,7 +247,7 @@ public class HistoryMapLifecycleTests
     {
         var gl = new FakeGlBridge();
         var api = new OneTripApi();
-        await using var ctx = NewContext(new ImportGate(), api, new OnaPlotter.Tests.Bench.FakeChartApi(), gl);
+        await using var ctx = NewContext(new ImportGate(), api, new FakeChartApi(), gl);
         ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table&mapEngine=gl");
         var cut = ctx.Render<History>();
         await WaitUntilAsync(() => gl.Events is not null && cut.FindAll(".history-trip-row").Count == 1);

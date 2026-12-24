@@ -181,7 +181,7 @@ public sealed class RadarStreamStateMachine : IRadarSpokeConnectionEvents, IDisp
 
     /// <summary>Sockets the server closed as too slow (1008) after they
     /// delivered spokes, each reopened with the picture kept: the health
-    /// and bench counter for a link too slow for the radar. Counts for the
+    /// counter for a link too slow for the radar. Counts for the
     /// machine's life (no reopen, pause or replacement resets it).</summary>
     public int ThroughputReconnects { get; private set; }
 

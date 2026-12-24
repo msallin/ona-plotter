@@ -79,10 +79,6 @@
            Leaflet draws its own and never calls it. *@
         <OnaPlotter.Components.Map.MapPopupHost @ref="_popups" Callbacks="this" />
     </div>
-    @if (_bench is not null)
-    {
-        <OnaPlotter.Components.Bench.BenchRunnerCard Request="_bench" Target="_benchTarget" Unavailable="@_benchUnavailable" />
-    }
 
     @* Zoom buttons live in the app-level topbar (MainLayout.razor)
        alongside Night + Fullscreen so the whole "viewport controls"
@@ -1786,9 +1782,6 @@
         // The restored state is on the map: with the first frame, the
         // UI tests' data-map-ready.
         _mapReady.MarkPageReady();
-
-        // ?bench=: the Leaflet rotation baseline runs on this map.
-        OfferBenchTarget();
         }
         catch (JSDisconnectedException) { /* the page is going away */ }
         catch (ObjectDisposedException) { /* navigated away during load */ }

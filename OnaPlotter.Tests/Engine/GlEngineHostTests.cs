@@ -1112,16 +1112,6 @@ public class GlEngineHostTests
         await Assert.That(rig.Bridge.Events).IsNull();
     }
 
-    [Test]
-    public async Task TextureBytes_Reads_The_Frame()
-    {
-        var rig = new Rig();
-        rig.Settle();
-
-        await Assert.That(rig.Host.TextureBytes).IsEqualTo((double)rig.Host.Frame.TextureBytes);
-        await Assert.That(rig.Host.TextureBytes).IsGreaterThan(0);
-    }
-
     // --- A frame that throws --------------------------------------------------------------
 
     [Test]
@@ -1282,7 +1272,7 @@ public class GlEngineHostTests
     [Test]
     public async Task Camera_Steps_Move_Without_Settling_And_The_End_Settles_Once()
     {
-        // The bench loop's setCamera / endCamera (mapTestHandle.js).
+        // The test handle's setCamera / endCamera (mapTestHandle.js).
         var rig = new Rig();
         rig.Settle();
         int bounds = 0;
@@ -1390,29 +1380,6 @@ public class GlEngineHostTests
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(9);
         await Assert.That(bounds).IsEqualTo(1);
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
-    }
-
-    // --- Pending tiles (the bench's full-frame wait) ----------------------------------------
-
-    [Test]
-    public async Task Pending_Tiles_Count_From_The_Camera_Change_On()
-    {
-        var rig = new Rig();
-        rig.Settle();
-        await Assert.That(rig.Host.PendingTiles).IsEqualTo(0);
-
-        // Moved, not yet ticked: the chart owes a selection.
-        rig.Host.OnCameraStep(54.5, 10.5, 12, 0);
-        await Assert.That(rig.Host.PendingTiles).IsGreaterThan(0);
-        rig.Bridge.Frame();
-        int pending = rig.Host.PendingTiles;
-        await Assert.That(pending).IsGreaterThan(0);
-        await Assert.That(pending).IsLessThanOrEqualTo(rig.Host.Frame.Charts[0].Selection.Visible.Length);
-
-        rig.Bridge.Settle();
-        await Assert.That(rig.Host.PendingTiles).IsEqualTo(0);
-        rig.Host.OnContextLost(rig.Bridge.Clock);
-        await Assert.That(rig.Host.PendingTiles).IsEqualTo(1);
     }
 
     // --- Gestures carry the pointer, renderer failure, dispose ----------------------------

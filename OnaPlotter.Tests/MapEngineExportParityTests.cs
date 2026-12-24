@@ -142,31 +142,6 @@ public class MapEngineExportParityTests
         await Assert.That(string.Join(", ", missing)).IsEqualTo("");
     }
 
-    [Test]
-    public async Task Both_Leaflet_Maps_Export_The_Bench_Scene()
-    {
-        // One LeafletBenchJs drives the History map and the chart page.
-        var called = CalledNames([Read("Services", "Js", "LeafletBenchJs.cs")]);
-        await Assert.That(called).IsEquivalentTo(new[] { "benchSetBearing", "benchSetIcons", "benchSetLabels", "benchSetTrack" });
-        foreach (var module in new[] { "historyMapLayer.js", "leafletInterop.js" })
-        {
-            var exports = JsExports(Read("wwwroot", "js", module));
-            var missing = called.Where(n => !exports.Contains(n)).Order().ToArray();
-            await Assert.That(string.Join(", ", missing)).IsEqualTo("").Because($"{module} must export the bench scene");
-        }
-    }
-
-    [Test]
-    public async Task Every_Function_BenchJs_Calls_Is_Exported_By_bench_js()
-    {
-        var exports = JsExports(Read("wwwroot", "js", "bench.js"));
-        var called = CalledNames([Read("Services", "Bench", "IBenchJs.cs")]);
-
-        await Assert.That(called.Count).IsGreaterThan(15).Because("sanity: the scraper found the wrapper's calls");
-        var missing = called.Where(n => !exports.Contains(n)).Order().ToArray();
-        await Assert.That(string.Join(", ", missing)).IsEqualTo("");
-    }
-
     // A Razor page that imports a map module or calls one through a raw
     // reference bypasses the engine seam (and its teardown).
     //   JS.InvokeAsync<IJSObjectReference>("import", "./js/leafletInterop.js")

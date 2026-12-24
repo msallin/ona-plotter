@@ -102,9 +102,8 @@ public class GlHistoryMapTests
         await Assert.That(rig.Bridge.ZoomButtons).IsEqualTo((true, true));
         await Assert.That(rig.Host.Camera.MaxZoom).IsEqualTo(19.0);
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(13.0);
-        await Assert.That(rig.Map.Bench).IsNotNull();
         await Assert.That(rig.Map.Health.HasDrawnFirstFrame).IsTrue();
-        // The History map places no labels; its label atlas serves the bench.
+        // The History map places no labels.
         await Assert.That(rig.Host.Labels).IsNull();
     }
 

@@ -13,7 +13,7 @@ describe('downloadSize', () => {
         const sizes = {
             '_framework/dotnet.native.wasm': 5000, '_framework/dotnet.native.wasm.br': 1200,
             '_framework/dotnet.native.wasm.gz': 1500,
-            'js/bench.js': 30, 'js/bench.js.br': 8,
+            'js/hudLayout.js': 30, 'js/hudLayout.js.br': 8,
             'css/app.css': 150, 'css/app.css.br': 20,
             'icon-512.png': 40,
         };

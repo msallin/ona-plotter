@@ -13,7 +13,7 @@ namespace OnaPlotter.Tests.Engine.Map;
 /// its CPA chip, both Danger; <see cref="OneSpot"/> is
 /// <see cref="OneSpotLabels"/> Danger names on a single point.
 /// </summary>
-public static class BenchLabelScenes
+public static class CrowdLabelScenes
 {
     /// <summary>Seed of the scenes' generator.</summary>
     private const ulong Seed = 42;
@@ -88,7 +88,7 @@ public static class BenchLabelScenes
         }
     }
 
-    // SplitMix64, as in BenchScript: a fixed generator, so a scene is the
+    // SplitMix64: a fixed generator, so a scene is the
     // same on every runtime.
     private struct SplitMix64(ulong seed)
     {

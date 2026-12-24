@@ -1,8 +1,7 @@
 // Tests for bundle-interop.mjs against the real source tree: every entry
 // becomes one flat hashed bundle the service worker routes as immutable,
-// each published entry re-exports its bundle by a path that resolves, a
-// rebuild replaces the previous bundles, and bench.js stays a shared
-// runtime import instead of a second copy with its own provider state.
+// each published entry re-exports its bundle by a path that resolves, and
+// a rebuild replaces the previous bundles.
 // Run with: node --test scripts/__tests__/bundle-interop.test.mjs
 
 import { test } from 'node:test';
@@ -52,34 +51,6 @@ test('the published GL entry has every export, and hands its fragment on to the 
         // Another bundle would only be seen by an import under a new URL.
         writeFileSync(bundle, names.map((n) => `export const ${n} = 'again';`).join('\n'));
         assert.equal((await import(`${entry}#1`)).draw, 'again');
-    } finally {
-        rmSync(out, { recursive: true, force: true });
-    }
-});
-
-test('no bundle takes in bench.js: the GL renderer registers through benchProviders.js', async () => {
-    const out = publishDir();
-    try {
-        const bundles = await bundleInterop(SRC, out);
-        const gl = readFileSync(join(out, bundles['gl/glInterop.js']), 'utf8');
-
-        assert.doesNotMatch(gl, /bench\.js/);
-        // The registry is the globalThis one, not a copy of the runner's.
-        assert.match(gl, /__onaBenchProviders/);
-        assert.doesNotMatch(gl, /createFrameSampler|measureInputToPhoton/);
-    } finally {
-        rmSync(out, { recursive: true, force: true });
-    }
-});
-
-test('the chart bundle leaves the bench scene to a file of its own, next to it', async () => {
-    const out = publishDir();
-    try {
-        const bundles = await bundleInterop(SRC, out);
-        const chart = readFileSync(join(out, bundles['leafletInterop.js']), 'utf8');
-
-        assert.match(chart, /import\("\.\/leafletBench\.js"\)/);
-        assert.doesNotMatch(chart, /onaBenchPane/);
     } finally {
         rmSync(out, { recursive: true, force: true });
     }

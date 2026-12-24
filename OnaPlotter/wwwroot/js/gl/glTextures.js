@@ -17,8 +17,7 @@
 // texSubImage2D with an offset, rows tightly packed (UNPACK_ALIGNMENT 1 for the call),
 // uploaded as given (no premultiplication). Once the staging array has
 // reached the largest upload nothing here allocates per call. The staging
-// array is CPU memory (up to twice the largest upload), not in the bench's
-// texture bytes, which count what the GPU holds.
+// array is CPU memory (up to twice the largest upload).
 //
 // Drawing. A quad record names created texture `id` by the texture value
 // -2 - id (QuadRecord.CreatedTexture); its run binds it on UNIT_TEXTURES
@@ -51,7 +50,6 @@ export function bytesPerTexel(format) {
 export function createTextureStore(gl, maxSize) {
     const textures = new Map();
     let staging = new Uint8Array(0);
-    let bytes = 0;
 
     function bind(entry) {
         gl.activeTexture(gl.TEXTURE0 + UNIT_TEXTURES);
@@ -61,14 +59,11 @@ export function createTextureStore(gl, maxSize) {
     function drop(id, entry) {
         gl.deleteTexture(entry.texture);
         textures.delete(id);
-        bytes -= entry.width * entry.height * entry.bpp;
         if (textures.size === 0) staging = new Uint8Array(0);
     }
 
     return {
         get size() { return textures.size; },
-        /** What the created textures hold on the GPU, for the bench. */
-        get bytes() { return bytes; },
         get maxSize() { return maxSize; },
 
         /** The texture of `id` ({ texture, width, height, format }) or undefined. */
@@ -105,7 +100,6 @@ export function createTextureStore(gl, maxSize) {
                 return false;
             }
             textures.set(id, entry);
-            bytes += width * height * bpp;
             return true;
         },
 
@@ -151,7 +145,6 @@ export function createTextureStore(gl, maxSize) {
         /** The context is gone: forget every texture without deleting. */
         forgetAll() {
             textures.clear();
-            bytes = 0;
             staging = new Uint8Array(0);
         },
 

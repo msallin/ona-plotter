@@ -7,8 +7,7 @@ namespace OnaPlotter.Engine.Facades;
 /// <see cref="IMapTestApi"/> on Engine A: drops and restores the WebGL
 /// context through <c>WEBGL_lose_context</c>, so the restore path runs as
 /// it does when the browser takes the GPU away. Each call completes when
-/// the engine has reported the event (<see cref="IMapEngineHealth"/>), so
-/// the bench times the real loss and restore, or at once when the browser
+/// the engine has reported the event (<see cref="IMapEngineHealth"/>), or at once when the browser
 /// has no such extension, or after <paramref name="eventTimeout"/>
 /// (<see cref="DefaultEventTimeout"/>) on <paramref name="time"/> (the
 /// system clock when null) if the browser never answers.

@@ -194,7 +194,7 @@ public interface IGlBridge
     void SetZoomButtons(bool canZoomIn, bool canZoomOut);
 
     /// <summary>Drops and restores the GPU context
-    /// (<c>WEBGL_lose_context</c>; tests, bench). False when the browser
+    /// (<c>WEBGL_lose_context</c>; tests). False when the browser
     /// has no such extension and nothing happens.</summary>
     bool LoseContext();
 
@@ -224,7 +224,7 @@ public interface IGlRendererEvents
     /// <summary>The renderer could not rebuild itself (a restore failed).</summary>
     void OnRendererFailed(double nowMs);
 
-    /// <summary>The bench camera loop (<c>__onaMap.setCamera</c>): one
+    /// <summary>The test handle's <c>__onaMap.setCamera</c>: one
     /// gesture step to this view, without the end-of-move work.</summary>
     void OnCameraStep(double lat, double lon, double zoom, double bearingDeg);
 
@@ -243,11 +243,6 @@ public interface IGlRendererEvents
     /// <paramref name="zoom"/>, keeping the engine's bearing, and
     /// settles.</summary>
     void OnCameraJump(double lat, double lon, double zoom);
-
-    /// <summary>Tiles the current view needs that are not drawn in full
-    /// yet, counted from the change on (bench.js
-    /// <c>setPendingTilesProvider</c>). Allocation free.</summary>
-    int PendingTiles { get; }
 
     /// <summary>One DOM pointer or wheel event, the nine
     /// <see cref="PointerBatch"/> fields. The engine batches them and feeds

@@ -214,7 +214,7 @@ export function relocateSpokes(frame, lat, lon) {
 }
 
 // Little-endian bytes of the two doubles relocateSpokes writes (every JS
-// engine Ona's bench runs on is little-endian, as is the wire).
+// engine Ona runs on is little-endian, as is the wire).
 const SCRATCH_F64 = new Float64Array(2);
 const SCRATCH_LAT = new Uint8Array(SCRATCH_F64.buffer, 0, 8);
 const SCRATCH_LON = new Uint8Array(SCRATCH_F64.buffer, 8, 8);

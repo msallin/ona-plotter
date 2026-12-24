@@ -232,7 +232,7 @@ public class RadarStreamStateMachineTests
     [Test]
     public async Task ThroughputReconnects_CountsForTheMachinesLife()
     {
-        // The health and bench counter: neither the reopen, a pause and
+        // The health counter: neither the reopen, a pause and
         // resume nor a silent-socket replacement resets it.
         var rig = new Rig();
         rig.Machine.Connect();
