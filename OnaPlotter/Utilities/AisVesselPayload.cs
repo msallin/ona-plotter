@@ -12,15 +12,11 @@ namespace OnaPlotter.Utilities;
 /// <param name="Seq">Sequence number of this push.</param>
 /// <param name="BaseSeq">Sequence the delta applies on top of; -1 for a
 /// full snapshot.</param>
-/// <param name="NowUtc">C# clock at build time (ISO 8601). The popup's
-/// "N min ago" is measured against it so client clock skew can't
-/// change the reading.</param>
 /// <param name="Vessels">New or changed vessels.</param>
 /// <param name="Removed">Contexts to drop from the chart.</param>
 public sealed record AisUpdatePayload(
     int Seq,
     int BaseSeq,
-    string NowUtc,
     AisVesselPayload[] Vessels,
     string[] Removed)
 {

@@ -174,7 +174,7 @@ public class AisSceneFuzzTests
     {
         double roll = rng.NextDouble();
         // An update without its arrays, rarely.
-        if (roll > 0.99) return new AisUpdatePayload(seq, reference.HeldSeq, AisPayloads.NowUtc, null!, []);
+        if (roll > 0.99) return new AisUpdatePayload(seq, reference.HeldSeq, null!, []);
         // After a refusal the controller answers with a snapshot; the
         // stream does so too, most of the time.
         bool lost = reference.HeldSeq == AisScene.NoSequence;
@@ -192,7 +192,7 @@ public class AisSceneFuzzTests
                     Trail = RandomTrail(rng, rng.Next(0, 24)),
                 });
             }
-            return new AisUpdatePayload(seq, AisUpdatePayload.FullSnapshot, AisPayloads.NowUtc, vessels, []);
+            return new AisUpdatePayload(seq, AisUpdatePayload.FullSnapshot, vessels, []);
         }
 
         // A delta on a stale base now and then. Base -1 would make it a
@@ -225,7 +225,7 @@ public class AisSceneFuzzTests
         }
         var removed = new string[rng.NextDouble() < 0.3 ? rng.Next(1, 3) : 0];
         for (int i = 0; i < removed.Length; i++) removed[i] = rng.NextDouble() < 0.05 ? null! : Contexts[rng.Next(Pool)];
-        return new AisUpdatePayload(seq, baseSeq, AisPayloads.NowUtc, entries, removed);
+        return new AisUpdatePayload(seq, baseSeq, entries, removed);
     }
 
     /// <summary>One entry in twenty-five made unusable in one of the ways a

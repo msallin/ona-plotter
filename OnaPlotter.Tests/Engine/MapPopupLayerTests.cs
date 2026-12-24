@@ -108,7 +108,7 @@ public class MapPopupLayerTests
         public async Task Calls() => await Popups.CallsRun;
 
         public void PushVessel(AisVesselPayload vessel, int seq = 1, int baseSeq = -1) =>
-            Ais.UpdateAisTargetsAsync(new AisUpdatePayload(seq, baseSeq, "2026-12-21T12:00:00Z", [vessel], []))
+            Ais.UpdateAisTargetsAsync(new AisUpdatePayload(seq, baseSeq, [vessel], []))
                 .GetAwaiter().GetResult();
 
         // A second popup layer on the session's engine, its boxes measured
@@ -180,7 +180,7 @@ public class MapPopupLayerTests
         await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
 
         // The vessel leaves: its popup closes.
-        await rig.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(3, -1, "2026-12-21T12:00:05Z", [], []));
+        await rig.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(3, -1, [], []));
         rig.Bridge.Settle();
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
