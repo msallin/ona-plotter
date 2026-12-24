@@ -5,6 +5,7 @@ using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -84,6 +85,40 @@ public class MapPageStartTests
         await Assert.That(calls.IndexOf("AddWaypointMarker")).IsGreaterThanOrEqualTo(0);
         await Assert.That(calls.IndexOf("AddChartLayer")).IsGreaterThan(calls.LastIndexOf("AddWaypointMarker"));
     }
+
+    [Test]
+    public async Task Without_A_Saved_View_Or_A_Position_The_World_Waits_Unsaved_For_The_First_Fix()
+    {
+        await using var page = new MapPageFixture();
+        await page.RenderAsync();
+        page.Bridge.Settle(100);
+        page.PassDataTick();
+        await Assert.That(page.Settings.MapViewZoom).IsNull();
+
+        await FixAsync(page, 48.0);
+        await page.Until(() => page.Calls.ContainsKey("ShowFirstFix"));
+        page.Bridge.Settle(100);
+        await page.Until(() => page.Settings.MapViewZoom == OpeningView.BoatZoom);
+        await Assert.That(page.Settings.MapViewLat!.Value).IsEqualTo(48.0).Within(0.02);
+
+        await FixAsync(page, 48.001);
+        await page.Until(() => page.Calls["ApplyFrame"] > 1);
+        await Assert.That(page.Calls["ShowFirstFix"]).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Saved_View_Does_Not_Wait_For_The_First_Fix()
+    {
+        await using var page = new MapPageFixture();
+        await page.Settings.SetMapViewAsync(43, 5, 13);
+        await page.RenderAsync();
+        await FixAsync(page, 48.0);
+        await page.Until(() => page.Calls.ContainsKey("ApplyFrame"));
+        await Assert.That(page.Calls).DoesNotContainKey("ShowFirstFix");
+    }
+
+    private static Task FixAsync(MapPageFixture page, double latitude) =>
+        page.ReceiveAsync("vessels.self", ("navigation.position", $$"""{"latitude":{{latitude}},"longitude":7.85}"""));
 
     // The charts plugin comes up while the engine starts: the first answer
     // holds only the built-ins, the one after the reconnect all charts.
