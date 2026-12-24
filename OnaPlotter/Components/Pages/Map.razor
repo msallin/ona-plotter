@@ -2955,6 +2955,8 @@
         if (r.Success)
         {
             Toasts.Success(currentlyBuddy ? $"Removed {friendly} from buddies" : $"Added {friendly} to buddies");
+            AisStore.SetBuddy($"vessels.{urn}", !currentlyBuddy);
+            if (currentlyBuddy) loadedBuddies = [.. loadedBuddies.Where(b => b.Urn != urn)];
             await RefreshBuddiesAsync();
             // Force an immediate AIS re-push so the open popup (and all
             // vessel markers) rebind with the new buddy flag - otherwise
@@ -3026,9 +3028,16 @@
         // The read of the start can still be out when the helm changes a
         // buddy. A list that comes after the page is left still counts for
         // the alarms.
-        if (refreshed is null
-            || !AisStore.UpdateBuddies(refreshed.Select(b => $"vessels.{b.Urn}"), read)
-            || _disposing) return;
+        if (refreshed is null) return;
+        bool isNewest = AisStore.UpdateBuddies(refreshed.Select(b => $"vessels.{b.Urn}"), read);
+        if (_disposing) return;
+        if (!isNewest)
+        {
+            // The later read can be one of the page before this one, which
+            // leaves this page without a list.
+            if (loadedBuddies.Count == 0) await RefreshBuddiesAsync();
+            return;
+        }
         loadedBuddies = refreshed;
         await InvokeAsync(StateHasChanged);
     }

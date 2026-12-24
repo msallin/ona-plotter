@@ -317,6 +317,24 @@ public sealed class AisStore
     }
 
     /// <summary>
+    /// Takes over a change of one buddy that the server has confirmed. It
+    /// does not wait for the list to be read again: that read can fail, and
+    /// a removed buddy must not stay out of the collision alarm. The answer
+    /// to a read sent before the change no longer counts.
+    /// </summary>
+    public void SetBuddy(string context, bool isBuddy)
+    {
+        lock (_buddyLock)
+        {
+            _buddyReadHeld = BeginBuddyRead();
+            if (isBuddy) _buddyContexts.Add(context);
+            else _buddyContexts.Remove(context);
+            if (_vessels.TryGetValue(context, out var vessel)) vessel.IsBuddy = isBuddy;
+        }
+        Interlocked.Increment(ref _version);
+    }
+
+    /// <summary>
     /// Removes a context from the store - used once SignalkClient learns
     /// the self-URN AFTER own-boat deltas were already routed to AIS
     /// (hello message arrives late, or server doesn't send "vessels.self"
