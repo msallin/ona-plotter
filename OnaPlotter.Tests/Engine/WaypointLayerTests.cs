@@ -12,6 +12,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -28,10 +29,9 @@ public class WaypointLayerTests
     private const double Lat = 54.3233, Lon = 10.1394;
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    private sealed class Rig
+    private sealed class Rig : ChartRig
     {
-        public FakeGlBridge Bridge { get; } = new();
-        public GlEngineHost Host { get; }
+        public override GlEngineHost Host { get; }
         public GlyphAtlas Glyphs { get; }
         public WaypointLayer Layer { get; }
         public FakeTimeProvider Clock { get; } = new(Now);
@@ -61,35 +61,9 @@ public class WaypointLayerTests
             return Layer.AddWaypointMarkerAsync(id, lat, lon, name, raisedAt, mob, active);
         }
 
-        public void Pan(double dx, double dy) => Host.MoveCamera(static (cam, d) => cam.PanByScreen(d.dx, d.dy), (dx, dy));
-
-        public bool Has(BatchHandle batch) => Bridge.Batches.ContainsKey(batch.Value);
-
-        public float[] Records(BatchHandle batch) => Bridge.Batches[batch.Value].Records;
-
-        /// <summary>The screen points of a batch's quads (or of its lines'
-        /// chosen ends), in order.</summary>
-        public ScreenPoint[] On(BatchHandle batch, int floats = QuadRecord.Floats, int x = QuadRecord.X, int y = QuadRecord.Y)
-        {
-            var b = Bridge.Batches[batch.Value];
-            var points = new ScreenPoint[b.Records.Length / floats];
-            for (int i = 0; i < points.Length; i++)
-            {
-                var r = b.Records.AsSpan(i * floats);
-                points[i] = Host.Camera.WorldToScreen(new WorldPoint(b.Origin.X + r[x], b.Origin.Y + r[y]));
-            }
-            return points;
-        }
-
-        public PlacedLabel[] Placed => Host.Labels!.Placed.ToArray().Where(p => ReferenceEquals(p.Source, Layer)).ToArray();
+        public PlacedLabel[] Placed => PlacedFor(Layer);
 
         public ILabelSource Source => Layer;
-    }
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 1e-3)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
     }
 
     // --- Waypoints -----------------------------------------------------------------------------
@@ -103,7 +77,7 @@ public class WaypointLayerTests
         // A name is a lower label: the next budgeted pass places it.
         rig.Bridge.Settle();
 
-        await IsAt(rig.On(rig.Layer.Batches.Waypoints).Single(), 300, 200);
+        await IsAt(rig.QuadPoints(rig.Layer.Batches.Waypoints).Single(), 300, 200);
         await Assert.That(rig.Bridge.Log).Contains("color " + WaypointLayer.WaypointColor);
         var name = rig.Placed.Single();
         await Assert.That(name.Text).IsEqualTo("Buoy A");
@@ -123,7 +97,7 @@ public class WaypointLayerTests
 
         rig.Bridge.Settle();
 
-        await Assert.That(rig.On(rig.Layer.Batches.Waypoints).Length).IsEqualTo(1);
+        await Assert.That(rig.QuadPoints(rig.Layer.Batches.Waypoints).Length).IsEqualTo(1);
         await Assert.That(rig.Source.LabelCandidates.Length).IsEqualTo(0);
         await Assert.That(rig.Has(rig.Layer.Labels.Labels)).IsFalse();
     }
@@ -139,7 +113,7 @@ public class WaypointLayerTests
         await rig.Add("w1", 600, 500, "Buoy B");
         rig.Bridge.Settle();
         await Assert.That(rig.Layer.Count).IsEqualTo(2);
-        var at = rig.On(rig.Layer.Batches.Waypoints);
+        var at = rig.QuadPoints(rig.Layer.Batches.Waypoints);
         await Assert.That(at.Length).IsEqualTo(2);
         await Assert.That(at.Any(p => Math.Abs(p.X - 600) < 1e-3 && Math.Abs(p.Y - 500) < 1e-3)).IsTrue();
         await Assert.That(rig.Placed.Select(p => p.Text)).Contains("Buoy B");
@@ -176,7 +150,7 @@ public class WaypointLayerTests
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(Lat, 179.999), 16, 0), 0);
         await rig.Layer.AddWaypointMarkerAsync("w1", Lat, -179.999, "Dateline", null, false, false);
         rig.Bridge.Frame();
-        var at = rig.On(rig.Layer.Batches.Waypoints).Single();
+        var at = rig.QuadPoints(rig.Layer.Batches.Waypoints).Single();
         await Assert.That(at.X).IsGreaterThan(512.0).And.IsLessThan(1024.0);
 
         // A world further east, without a settle: the pin follows into the
@@ -184,7 +158,7 @@ public class WaypointLayerTests
         rig.Host.Camera.JumpTo(new WorldPoint(rig.Host.Camera.Center.X + 1, rig.Host.Camera.Center.Y));
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
-        await IsAt(rig.On(rig.Layer.Batches.Waypoints).Single(), at.X, at.Y);
+        await IsAt(rig.QuadPoints(rig.Layer.Batches.Waypoints).Single(), at.X, at.Y);
     }
 
     [Test]
@@ -203,7 +177,7 @@ public class WaypointLayerTests
         rig.Bridge.Frame();
 
         var target = rig.Host.Camera.WorldToScreen(Projection.ToWorld(far.Lat, far.Lon));
-        var drawn = rig.On(rig.Layer.Batches.Waypoints).OrderBy(p => Math.Abs(p.X - target.X)).First();
+        var drawn = rig.QuadPoints(rig.Layer.Batches.Waypoints).OrderBy(p => Math.Abs(p.X - target.X)).First();
         await IsAt(drawn, target.X, target.Y, within: 0.5);
     }
 
@@ -236,7 +210,7 @@ public class WaypointLayerTests
         // Where the pan has moved it to in that frame.
         var now = rig.Host.Camera.WorldToScreen(Projection.ToWorld(lat, lon));
         await Assert.That(now.X).IsGreaterThan(400.0);
-        await IsAt(rig.On(rig.Layer.Batches.Mobs).Single(), now.X, now.Y);
+        await IsAt(rig.QuadPoints(rig.Layer.Batches.Mobs).Single(), now.X, now.Y);
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
         var pin = rig.Placed.Single();
         await Assert.That(pin.Priority).IsEqualTo(LabelPriority.Distress);
@@ -275,8 +249,8 @@ public class WaypointLayerTests
         rig.Layer.SetBoatPosition(lat, lon);
         rig.Bridge.Frame();
 
-        await Assert.That(rig.On(rig.Layer.Batches.Mobs).Length).IsEqualTo(2);
-        await Assert.That(rig.On(rig.Layer.Overlay.Pulses).Length).IsEqualTo(2);
+        await Assert.That(rig.QuadPoints(rig.Layer.Batches.Mobs).Length).IsEqualTo(2);
+        await Assert.That(rig.QuadPoints(rig.Layer.Overlay.Pulses).Length).IsEqualTo(2);
         await Assert.That(rig.Records(rig.Layer.Overlay.Circles).Length).IsEqualTo(2 * MobOverlay.CircleSegments * LineRecord.Floats);
         await Assert.That(rig.Records(rig.Layer.Overlay.Lines).Length).IsEqualTo(2 * LineRecord.Floats);
         await Assert.That(rig.Source.DangerCount).IsEqualTo(4);
@@ -318,7 +292,7 @@ public class WaypointLayerTests
         var rig = new Rig();
         await rig.Add("mob", 400, 300, mob: true, active: true, raisedAt: "2027-03-21T12:00:00Z");
         rig.Bridge.Frame();
-        await IsAt(rig.On(rig.Layer.Batches.Mobs).Single(), 400, 300);
+        await IsAt(rig.QuadPoints(rig.Layer.Batches.Mobs).Single(), 400, 300);
         await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+0s\n");
 
         rig.Clock.Advance(TimeSpan.FromDays(90) + TimeSpan.FromMinutes(2));
@@ -373,7 +347,7 @@ public class WaypointLayerTests
         var line = rig.Records(overlay.Lines);
         await Assert.That(line.Length).IsEqualTo(LineRecord.Floats);
         await Assert.That(line[LineRecord.Dash]).IsEqualTo(MobOverlay.DashPx);
-        await IsAt(rig.On(overlay.Lines, LineRecord.Floats, LineRecord.X0, LineRecord.Y0).Single(), 400, 500);
+        await IsAt(rig.Points(overlay.Lines, LineRecord.Floats, LineRecord.X0).Single(), 400, 500);
         // A fix moves the line, not the circle.
         await Assert.That(rig.Bridge.Log).DoesNotContain("upload " + overlay.Circles.Value);
         await Assert.That(rig.Bridge.Log).DoesNotContain("upload " + overlay.Fills.Value);
@@ -397,8 +371,8 @@ public class WaypointLayerTests
         rig.Layer.SetBoatPosition(Lat, -179.999);
         rig.Bridge.Frame();
 
-        var boat = rig.On(rig.Layer.Overlay.Lines, LineRecord.Floats, LineRecord.X0, LineRecord.Y0).Single();
-        var mob = rig.On(rig.Layer.Batches.Mobs).Single();
+        var boat = rig.Points(rig.Layer.Overlay.Lines, LineRecord.Floats, LineRecord.X0).Single();
+        var mob = rig.QuadPoints(rig.Layer.Batches.Mobs).Single();
         // 0.002° of longitude at zoom 16: under 100 px apart, the boat east.
         await Assert.That(boat.X - mob.X).IsGreaterThan(0.0).And.IsLessThan(100.0);
         var mid = rig.Placed.Single(p => p.Text.Contains("°T", StringComparison.Ordinal));
@@ -416,8 +390,8 @@ public class WaypointLayerTests
 
         rig.Bridge.Settle();
 
-        await IsAt(rig.On(rig.Layer.Batches.Cleared).Single(), 300, 300);
-        await IsAt(rig.On(rig.Layer.Batches.Waypoints).Single(), 600, 300);
+        await IsAt(rig.QuadPoints(rig.Layer.Batches.Cleared).Single(), 300, 300);
+        await IsAt(rig.QuadPoints(rig.Layer.Batches.Waypoints).Single(), 600, 300);
         await Assert.That(rig.Host.Scene[rig.Layer.Batches.Cleared].Order).IsEqualTo(WaypointLayer.MobOrder);
         await Assert.That(rig.Host.Scene[rig.Layer.Batches.Cleared].Slot).IsEqualTo(SceneSlot.Icons);
         await Assert.That(rig.Has(rig.Layer.Batches.Mobs)).IsFalse();
@@ -476,7 +450,7 @@ public class WaypointLayerTests
         await rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Settle();
 
-        await Assert.That(rig.On(rig.Layer.Batches.Mobs).Count()).IsEqualTo(2);
+        await Assert.That(rig.QuadPoints(rig.Layer.Batches.Mobs).Count()).IsEqualTo(2);
         await Assert.That(rig.Has(rig.Layer.Overlay.Circles)).IsTrue();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsFalse();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -536,7 +510,7 @@ public class WaypointLayerTests
         await Assert.That(pin.HasLeader).IsTrue();
         var leaders = rig.Layer.Labels.Leaders;
         await Assert.That(rig.Records(leaders).Length).IsEqualTo(LineRecord.Floats);
-        var end = rig.On(leaders, LineRecord.Floats, LineRecord.X1, LineRecord.Y1).Single();
+        var end = rig.Points(leaders, LineRecord.Floats, LineRecord.X1).Single();
         var anchor = rig.Host.Camera.WorldToScreen(pin.Anchor);
         await IsAt(end, anchor.X + pin.LeaderEnd.X, anchor.Y + pin.LeaderEnd.Y);
     }
@@ -638,7 +612,7 @@ public class WaypointLayerTests
 
         foreach (var batch in new[] { rig.Layer.Batches.Waypoints, rig.Layer.Batches.Mobs, rig.Layer.Overlay.Pulses, rig.Layer.Labels.Labels })
             await Assert.That(rig.Bridge.Log).Contains("upload " + batch.Value);
-        await Assert.That(rig.On(rig.Layer.Batches.Mobs).Length).IsEqualTo(2);
+        await Assert.That(rig.QuadPoints(rig.Layer.Batches.Mobs).Length).IsEqualTo(2);
         await Assert.That(rig.Placed.Count(p => p.Priority == LabelPriority.Distress)).IsEqualTo(2);
         await Assert.That(rig.Placed.All(p => !p.IsPending)).IsTrue();
     }
@@ -655,7 +629,7 @@ public class WaypointLayerTests
         await rig.Add("mob", 410, 300, mob: true, active: true);
         rig.Bridge.Frame();
 
-        await IsAt(rig.On(rig.Layer.Batches.Mobs).Single(), 410, 300);
+        await IsAt(rig.QuadPoints(rig.Layer.Batches.Mobs).Single(), 410, 300);
         var pin = rig.Placed.Single();
         await Assert.That(pin.Key).IsNotEqualTo(before);
         await Assert.That(pin.IsPending).IsFalse();

@@ -16,6 +16,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Layers.OwnShip;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Utilities;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.Anchor;
 
@@ -37,10 +38,9 @@ public class AnchorLayerTests
     private static readonly Rgba Drag = new(239, 68, 68, 255);
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
-    private sealed class Rig
+    private sealed class Rig : ChartRig
     {
-        public FakeGlBridge Bridge { get; } = new();
-        public GlEngineHost Host { get; }
+        public override GlEngineHost Host { get; }
         public GlyphAtlas Glyphs { get; }
         public AnchorLayer Layer { get; }
         public FakeTimeProvider Clock { get; } = new(Now);
@@ -85,27 +85,11 @@ public class AnchorLayerTests
         /// anchor.</summary>
         public double Px(double meters) => CircleFigure.RadiusWorld(meters, Layer.Position.Lat) * Host.Camera.Scale;
 
-        public bool Has(BatchHandle batch) => Bridge.Batches.ContainsKey(batch.Value);
-
-        public float[] Records(BatchHandle batch) => Bridge.Batches[batch.Value].Records;
-
         /// <summary>The trail's first chunk, or none.</summary>
         public BatchHandle Trail =>
             F.Trail.Batch.TryGetChunk(Layer.Trail.First / TrailLines.RecordsPerChunk, out var h) ? h : BatchHandle.None;
 
         public bool HasTrail => Trail != BatchHandle.None && Has(Trail);
-
-        public ScreenPoint On(BatchHandle batch, int i, int floats, int x, int y)
-        {
-            var b = Bridge.Batches[batch.Value];
-            var r = b.Records.AsSpan(i * floats);
-            return Host.Camera.WorldToScreen(new WorldPoint(b.Origin.X + r[x], b.Origin.Y + r[y]));
-        }
-
-        public ScreenPoint Quad(BatchHandle batch, int i = 0) => On(batch, i, QuadRecord.Floats, QuadRecord.X, QuadRecord.Y);
-        public ScreenPoint LineStart(BatchHandle batch, int i = 0) => On(batch, i, LineRecord.Floats, LineRecord.X0, LineRecord.Y0);
-        public ScreenPoint LineEnd(BatchHandle batch, int i = 0) => On(batch, i, LineRecord.Floats, LineRecord.X1, LineRecord.Y1);
-        public int Lines(BatchHandle batch) => Records(batch).Length / LineRecord.Floats;
 
         public Rgba LineColor(BatchHandle batch, int i = 0) =>
             Rgba.FromPacked(MemoryMarshal.Cast<float, int>(Records(batch).AsSpan(i * LineRecord.Floats, LineRecord.Floats))[LineRecord.Color]);
@@ -115,21 +99,17 @@ public class AnchorLayerTests
         /// <summary>The circle's radius on screen, from the pin.</summary>
         public double RingRadiusPx()
         {
-            var centre = Quad(F.Pin);
+            var centre = QuadAt(F.Pin);
             return (LineStart(F.Ring.Edge) - centre).Length;
         }
 
-        /// <summary>The sprite spec a quad draws, read back from the fake
-        /// atlas (sprite i at ((i % 32) * 32, (i / 32) * 32) in 1024).</summary>
         public (double Size, double Stroke, Rgba Fill, Rgba Stroked) SpriteOf(BatchHandle batch, int q = 0)
         {
-            var r = Records(batch).AsSpan(q * QuadRecord.Floats);
-            int i = (int)Math.Round(r[QuadRecord.V0] * 32) * 32 + (int)Math.Round(r[QuadRecord.U0] * 32);
-            var s = Bridge.AtlasSprites.AsSpan(i * SpriteSpec.Stride);
+            var s = SpriteSpecOf(Quad(batch, q));
             return (s[1], s[2], Rgba.FromPacked((int)s[3]), Rgba.FromPacked((int)s[4]));
         }
 
-        public PlacedLabel[] Placed => Host.Labels!.Placed.ToArray().Where(p => ReferenceEquals(p.Source, Layer)).ToArray();
+        public PlacedLabel[] Placed => PlacedFor(Layer);
 
         public long LabelVersion => ((ILabelSource)Layer).LabelVersion;
 
@@ -175,12 +155,6 @@ public class AnchorLayerTests
         }
     }
 
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 0.05)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
-    }
-
     // --- The armed watch ------------------------------------------------------------------
 
     [Test]
@@ -190,7 +164,7 @@ public class AnchorLayerTests
         await rig.Drop(500, 380, radius: 40);
         rig.Bridge.Settle();
 
-        await IsAt(rig.Quad(rig.F.Pin), 500, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
         var pin = rig.SpriteOf(rig.F.Pin);
         await Assert.That(pin.Size).IsEqualTo(AnchorLook.PinDiameterPx);
         await Assert.That(pin.Stroke).IsEqualTo(AnchorLook.FreshPinStrokePx);
@@ -434,7 +408,7 @@ public class AnchorLayerTests
         await rig.Drop(500, 380);
         await rig.Layer.SetAnchorPositionAsync(Lat, double.NaN);
         rig.Run();
-        await IsAt(rig.Quad(rig.F.Pin), 500, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
     }
 
     [Test]
@@ -833,7 +807,7 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorMoveModeAsync(true);
         rig.Bridge.Settle();
         await Assert.That(rig.Records(rig.F.Handle).Length).IsEqualTo(3 * QuadRecord.Floats);
-        await IsAt(rig.Quad(rig.F.Handle), 500, 380);
+        await IsAt(rig.QuadAt(rig.F.Handle), 500, 380);
         // Nothing dragged yet: a Set sends no position.
         await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
 
@@ -843,8 +817,8 @@ public class AnchorLayerTests
         rig.DragFrom(505, 383, 80, -20);
 
         await Assert.That(rig.Host.Camera.Center).IsEqualTo(camera);
-        await IsAt(rig.Quad(rig.F.Pin), 580, 360);
-        await IsAt(rig.Quad(rig.F.Handle), 580, 360);
+        await IsAt(rig.QuadAt(rig.F.Pin), 580, 360);
+        await IsAt(rig.QuadAt(rig.F.Handle), 580, 360);
         await IsAt(rig.LineEnd(rig.F.Line), 580, 360);
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(radius).Within(0.05);
         var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
@@ -863,7 +837,7 @@ public class AnchorLayerTests
 
         rig.DragFrom(500, 380, 30, 10, kind: PointerKind.Mouse);
 
-        await IsAt(rig.Quad(rig.F.Pin), 530, 390);
+        await IsAt(rig.QuadAt(rig.F.Pin), 530, 390);
     }
 
     [Test]
@@ -879,11 +853,11 @@ public class AnchorLayerTests
         rig.Bridge.Pointer(PointerEventType.Up, 7, 502, 380, buttons: 0, atMs: 50);
         rig.Bridge.Frame();
         rig.Bridge.Settle();
-        await IsAt(rig.Quad(rig.F.Pin), 500, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
 
         rig.Bridge.Clock += 1000;
         rig.DragFrom(500, 380, 0, 50);
-        await IsAt(rig.Quad(rig.F.Pin), 500, 430);
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 430);
     }
 
     [Test]
@@ -902,7 +876,7 @@ public class AnchorLayerTests
         rig.Bridge.Frame();
 
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(zoom);
-        await IsAt(rig.Quad(rig.F.Pin), 520, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 520, 380);
         rig.Host.OnCancelInput(rig.Bridge.Clock);
     }
 
@@ -918,7 +892,7 @@ public class AnchorLayerTests
 
         rig.DragFrom(500, 380, -60, 45);
 
-        await IsAt(rig.Quad(rig.F.Pin), 440, 425);
+        await IsAt(rig.QuadAt(rig.F.Pin), 440, 425);
         var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
         var want = rig.At(440, 425);
         await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
@@ -936,7 +910,7 @@ public class AnchorLayerTests
 
         rig.DragFrom(500, 380, 300, 0);
 
-        await IsAt(rig.Quad(rig.F.Pin), 800, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 800, 380);
         var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
         await Assert.That(moved.Lon).IsGreaterThanOrEqualTo(-180.0).And.IsLessThan(-179.0);
         await Assert.That(rig.RingRadiusPx()).IsGreaterThan(1.0).And.IsLessThan(1000.0);
@@ -960,7 +934,7 @@ public class AnchorLayerTests
         rig.DragFrom(500, 380, 80, 0, lift: false);
 
         await Assert.That(rig.Layer.Position).IsEqualTo(before);
-        await IsAt(rig.Quad(rig.F.Pin), 580, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 580, 380);
         await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
         rig.Host.OnCancelInput(rig.Bridge.Clock);
     }
@@ -990,7 +964,7 @@ public class AnchorLayerTests
         rig.DragFrom(500, 380, 40, 0, lift: false);
         rig.Host.OnCancelInput(rig.Bridge.Clock);
         rig.Bridge.Settle();
-        await IsAt(rig.Quad(rig.F.Pin), 540, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         var dragged = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
         await Assert.That(dragged.Lon).IsEqualTo(rig.At(540, 380).Lon).Within(1e-9);
 
@@ -1001,7 +975,7 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorMoveModeAsync(false);
         rig.Bridge.Pointer(PointerEventType.Move, 7, 700, 380);
         rig.Bridge.Frame();
-        await IsAt(rig.Quad(rig.F.Pin), 500, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
         await Assert.That(rig.Has(rig.F.Handle)).IsFalse();
         await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
         rig.Host.OnCancelInput(rig.Bridge.Clock);
@@ -1019,7 +993,7 @@ public class AnchorLayerTests
         await rig.Drop(300, 300);
         rig.Bridge.Pointer(PointerEventType.Move, 7, 700, 380);
         rig.Bridge.Frame();
-        await IsAt(rig.Quad(rig.F.Pin), 300, 300);
+        await IsAt(rig.QuadAt(rig.F.Pin), 300, 300);
 
         await rig.Layer.ClearAnchorAsync();
         rig.Bridge.Pointer(PointerEventType.Move, 7, 650, 380);
@@ -1050,11 +1024,11 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorMoveModeAsync(false);
         rig.Bridge.Frame();
 
-        await IsAt(rig.Quad(rig.F.Pin), 540, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         await Assert.That(rig.Layer.Position.Lat).IsEqualTo(read.Lat).Within(1e-12);
         if (echoLate) await rig.Layer.SetAnchorPositionAsync(read.Lat, read.Lon);
         rig.Bridge.Frame();
-        await IsAt(rig.Quad(rig.F.Pin), 540, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         rig.Host.OnCancelInput(rig.Bridge.Clock);
     }
 
@@ -1149,7 +1123,7 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorPositionAsync(lat, lon);
         rig.Bridge.Settle();
 
-        await IsAt(rig.Quad(rig.F.Pin), 450, 300);
+        await IsAt(rig.QuadAt(rig.F.Pin), 450, 300);
         await IsAt(rig.LineEnd(rig.F.Line), 450, 300);
         await Assert.That(rig.Layer.Trail.Count).IsEqualTo(2);
         await IsAt(rig.LineStart(rig.Trail), 560, 420);
@@ -1173,14 +1147,14 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorPositionAsync(server.Lat, server.Lon);
         rig.Bridge.Settle();
 
-        await IsAt(rig.Quad(rig.F.Pin), 400, 250);
-        await IsAt(rig.Quad(rig.F.Handle), 400, 250);
+        await IsAt(rig.QuadAt(rig.F.Pin), 400, 250);
+        await IsAt(rig.QuadAt(rig.F.Handle), 400, 250);
         await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
 
         rig.DragFrom(400, 250, 0, 40);
         var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
         var want = rig.At(400, 290);
-        await IsAt(rig.Quad(rig.F.Pin), 400, 290);
+        await IsAt(rig.QuadAt(rig.F.Pin), 400, 290);
         await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
     }
 
@@ -1197,7 +1171,7 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorPositionAsync(server.Lat, server.Lon);
         rig.Bridge.Settle();
 
-        await IsAt(rig.Quad(rig.F.Pin), 400, 250);
+        await IsAt(rig.QuadAt(rig.F.Pin), 400, 250);
         await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
     }
 
@@ -1217,7 +1191,7 @@ public class AnchorLayerTests
         var want = rig.At(560, 380);
         await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
         await Assert.That(moved.Lon).IsEqualTo(want.Lon).Within(1e-9);
-        await IsAt(rig.Quad(rig.F.Pin), 560, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 560, 380);
     }
 
     [Test]
@@ -1232,7 +1206,7 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorMoveModeAsync(false);
         rig.Bridge.Settle();
 
-        await IsAt(rig.Quad(rig.F.Pin), 500, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
     }
 
     [Test]
@@ -1268,7 +1242,7 @@ public class AnchorLayerTests
         await rig.Layer.SetAnchorPositionAsync(server.Lat, server.Lon);
         rig.Bridge.Settle();
 
-        await IsAt(rig.Quad(rig.F.Pin), 500, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
         await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
     }
 
@@ -1282,7 +1256,7 @@ public class AnchorLayerTests
         rig.Layer.SetBoatPosition(-17, 179.9998);
         rig.Bridge.Settle();
 
-        var pin = rig.Quad(rig.F.Pin);
+        var pin = rig.QuadAt(rig.F.Pin);
         await Assert.That(pin.X).IsGreaterThan(512.0).And.IsLessThan(1024.0);
         var boat = rig.LineStart(rig.F.Line);
         await Assert.That((rig.LineEnd(rig.F.Line) - boat).Length).IsLessThan(200.0);
@@ -1290,7 +1264,7 @@ public class AnchorLayerTests
         rig.Host.Camera.JumpTo(new WorldPoint(rig.Host.Camera.Center.X + 1, rig.Host.Camera.Center.Y));
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
-        await IsAt(rig.Quad(rig.F.Pin), pin.X, pin.Y);
+        await IsAt(rig.QuadAt(rig.F.Pin), pin.X, pin.Y);
     }
 
     // --- Theme ----------------------------------------------------------------------------
@@ -1394,8 +1368,8 @@ public class AnchorLayerTests
 
         foreach (var b in new[] { rig.F.Pin, rig.F.Ring.Edge, rig.F.Ring.Fill, rig.F.Line, rig.F.Handle, rig.Trail })
             await Assert.That(rig.Bridge.Log).Contains("upload " + b.Value);
-        await IsAt(rig.Quad(rig.F.Pin), 560, 380);
-        await IsAt(rig.Quad(rig.F.Handle), 560, 380);
+        await IsAt(rig.QuadAt(rig.F.Pin), 560, 380);
+        await IsAt(rig.QuadAt(rig.F.Handle), 560, 380);
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(radius).Within(0.05);
         await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(Ok);
         var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;

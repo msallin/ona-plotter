@@ -58,7 +58,7 @@ public class RegionLayerTests
         await Assert.That(rig.FillColor("h")).IsEqualTo(RegionLayer.HazardColor.WithOpacity(RegionLayer.HazardFillOpacity));
         await Assert.That(rig.EdgeColor("h")).IsEqualTo(RegionLayer.HazardColor.WithOpacity(RegionLayer.EdgeOpacity));
         await Assert.That(rig.Records(rig.Regions.Batches("h").Edge)[LineRecord.Width]).IsEqualTo(RegionLayer.HazardWidthPx);
-        var glyph = rig.Quads(rig.Regions.Glyphs).Single();
+        var glyph = rig.QuadPoints(rig.Regions.Glyphs).Single();
         await Assert.That(glyph.X).IsEqualTo(400).Within(0.1);
         await Assert.That(glyph.Y).IsEqualTo(250).Within(0.1);
         await Assert.That(rig.Sprite(rig.Regions.Glyphs).Shape).IsEqualTo(SpriteShape.RegionHazard);
@@ -73,7 +73,7 @@ public class RegionLayerTests
         rig.Regions.Add("c", [rig.Box(300, 200, 200, 100)], "C", null, true, 500, c[0], c[1], 120, "2026-01-01T00:00:00Z");
         rig.Bridge.Settle();
 
-        var glyph = rig.Quads(rig.Regions.Glyphs).Single();
+        var glyph = rig.QuadPoints(rig.Regions.Glyphs).Single();
         await Assert.That(glyph.X).IsEqualTo(420).Within(0.1);
         await Assert.That(glyph.Y).IsEqualTo(260).Within(0.1);
         await Assert.That(rig.Regions.TryGetFocus("c", out long key, out var min, out var max, out var focus)).IsTrue();
@@ -168,7 +168,7 @@ public class RegionLayerTests
         await Assert.That(rig.Regions.TryGetShown(key, out var popup)).IsTrue();
         await Assert.That((popup.Title, popup.IsHazard)).IsEqualTo(("New", true));
         await Assert.That(rig.FillColor("r")).IsEqualTo(RegionLayer.HazardColor.WithOpacity(RegionLayer.HazardFillOpacity));
-        await Assert.That(rig.Quads(rig.Regions.Glyphs).Length).IsEqualTo(1);
+        await Assert.That(rig.QuadPoints(rig.Regions.Glyphs).Length).IsEqualTo(1);
 
         rig.Regions.Remove("r");
         rig.Add("r", ring, title: "New");
@@ -194,7 +194,7 @@ public class RegionLayerTests
         await Assert.That(rig.Has(oldEdge)).IsFalse();
         await Assert.That(rig.Regions.TryGetShown(oldKey, out _)).IsFalse();
         await Assert.That(rig.Cover(rig.Regions.Batches("r").Fill, 701, 452)).IsEqualTo(1);
-        await Assert.That(rig.Quads(rig.Regions.Glyphs).Single().X).IsEqualTo(700).Within(0.1);
+        await Assert.That(rig.QuadPoints(rig.Regions.Glyphs).Single().X).IsEqualTo(700).Within(0.1);
         await Assert.That(rig.RegionAt(400, 250)).IsNull();
         await Assert.That(rig.Regions.Count).IsEqualTo(1);
     }
@@ -226,7 +226,7 @@ public class RegionLayerTests
         await Assert.That(rig.Regions.TryGetFocus("m", out _, out _, out var max, out var focus)).IsTrue();
         await Assert.That(rig.Host.Camera.WorldToScreen(max).X).IsEqualTo(200).Within(1e-3);
         await Assert.That(rig.Host.Camera.WorldToScreen(focus).X).IsEqualTo(150).Within(0.01);
-        await Assert.That(rig.Quads(rig.Regions.Glyphs).Single().X).IsEqualTo(150).Within(0.1);
+        await Assert.That(rig.QuadPoints(rig.Regions.Glyphs).Single().X).IsEqualTo(150).Within(0.1);
     }
 
     [Test]
@@ -540,7 +540,7 @@ public class RegionLayerTests
             double middle = 512 + (lon > 0 ? 1 : -1) * 0.5 * 256 * 128 / 360;
             await Assert.That(rig.Cover(rig.Regions.Batches("am").Fill, middle + 3, 385)).IsEqualTo(1);
             await Assert.That(rig.RegionAt(middle + 3, 385)).IsEqualTo("am");
-            await Assert.That(rig.Quads(rig.Regions.Glyphs).Single().X).IsEqualTo(middle).Within(0.1);
+            await Assert.That(rig.QuadPoints(rig.Regions.Glyphs).Single().X).IsEqualTo(middle).Within(0.1);
         }
         await Assert.That(rig.Regions.TryGetFocus("am", out long key, out _, out _, out _)).IsTrue();
         rig.Regions.TryGetShown(key, out var popup);
@@ -584,7 +584,7 @@ public class RegionLayerTests
         foreach (double lon in new[] { 179, -179 })
         {
             rig.Jump(0, lon, 5);
-            await Assert.That(rig.Quads(rig.Regions.Glyphs).Single().X)
+            await Assert.That(rig.QuadPoints(rig.Regions.Glyphs).Single().X)
                 .IsEqualTo(512 + Math.Sign(lon) * 256d * 32 / 360).Within(0.1);
         }
     }

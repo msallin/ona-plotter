@@ -6,6 +6,7 @@ using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 
 namespace OnaPlotter.Tests.Engine.Layers.Marks;
 
@@ -27,12 +28,6 @@ public class MarinePoiLayerTests
         return new MarinePoiPayload(id, category, lat, lon, name, NoTags);
     }
 
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 1e-3)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
-    }
-
     [Test]
     public async Task Every_Category_Has_Its_Own_Symbol_In_Its_Own_Box()
     {
@@ -43,7 +38,7 @@ public class MarinePoiLayerTests
         rig.Bridge.Frame();
 
         var sprites = rig.Sprites(rig.Pois.Set.Batch);
-        var at = rig.On(rig.Pois.Set.Batch);
+        var at = rig.QuadPoints(rig.Pois.Set.Batch);
         await Assert.That(sprites.Select(s => s.Shape).Distinct().Count()).IsEqualTo(categories.Length);
         for (int i = 0; i < categories.Length; i++)
         {
@@ -70,13 +65,13 @@ public class MarinePoiLayerTests
 
         await rig.Pois.SetMarinePoisVisibleAsync(true);
         rig.Bridge.Settle();
-        await IsAt(rig.On(rig.Pois.Set.Batch).Single(), 300, 300);
-        await Assert.That(rig.Placed(rig.Pois.Set).Single().Text).IsEqualTo("Marina Ona");
+        await IsAt(rig.QuadPoints(rig.Pois.Set.Batch).Single(), 300, 300);
+        await Assert.That(rig.PlacedFor(rig.Pois.Set).Single().Text).IsEqualTo("Marina Ona");
 
         await rig.Pois.SetMarinePoisVisibleAsync(false);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Pois.Set.Batch)).IsFalse();
-        await Assert.That(rig.Placed(rig.Pois.Set)).IsEmpty();
+        await Assert.That(rig.PlacedFor(rig.Pois.Set)).IsEmpty();
         await Assert.That(rig.Pois.Set.Count).IsEqualTo(1);
     }
 
@@ -129,8 +124,8 @@ public class MarinePoiLayerTests
         var c = source.LabelCandidates.ToArray().Single();
         await Assert.That(c.Priority).IsEqualTo(LabelPriority.Poi);
         await Assert.That(source.DangerCount).IsEqualTo(0);
-        await Assert.That(rig.Placed(rig.Atons.Set).Single().Text).IsEqualTo("Red 5");
-        await Assert.That(rig.Placed(rig.Pois.Set)).IsEmpty();
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Single().Text).IsEqualTo("Red 5");
+        await Assert.That(rig.PlacedFor(rig.Pois.Set)).IsEmpty();
     }
 
     [Test]
@@ -167,10 +162,10 @@ public class MarinePoiLayerTests
 
         rig.Pois.SetNamesShown(false);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Pois.Set)).IsEmpty();
+        await Assert.That(rig.PlacedFor(rig.Pois.Set)).IsEmpty();
 
         rig.Pois.SetNamesShown(true);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Pois.Set).Single().Text).IsEqualTo("Marina Ona");
+        await Assert.That(rig.PlacedFor(rig.Pois.Set).Single().Text).IsEqualTo("Marina Ona");
     }
 }

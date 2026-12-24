@@ -37,11 +37,10 @@ public class GlAisLayerTests
     private static readonly Rgba WarnLine = new(240, 160, 10, 255);
     private static readonly Rgba AlarmCross = new(230, 50, 50, 255);
 
-    internal sealed class Rig
+    internal sealed class Rig : ChartRig
     {
-        public Rig(int zoom = 14, FakeGlBridge? bridge = null)
+        public Rig(int zoom = 14, FakeGlBridge? bridge = null) : base(bridge)
         {
-            Bridge = bridge ?? new FakeGlBridge();
             Bridge.Colors["#3b82f6"] = Ship.Packed;
             Bridge.Colors[AisColors.DangerToken] = DangerTone.Packed;
             Bridge.Colors[AisColors.BuddyToken] = BuddyTone.Packed;
@@ -55,11 +54,10 @@ public class GlAisLayerTests
             Bridge.Frame();
         }
 
-        public FakeGlBridge Bridge { get; }
         public RecordingLogger<GlAisLayerTests> Log { get; } = new();
         public GlMapEngineSession Session { get; }
         public GlAisLayer Layer => (GlAisLayer)((ChartNamesTap)Session.Layers.Ais).Inner;
-        public GlEngineHost Host => Session.Host!;
+        public override GlEngineHost Host => Session.Host!;
 
         public bool Push(AisUpdatePayload update) => Layer.UpdateAisTargetsAsync(update).GetAwaiter().GetResult();
 
@@ -70,19 +68,9 @@ public class GlAisLayerTests
             for (int i = 0; i < frames; i++) Bridge.StrayFrame(stepMs);
         }
 
-        public float[] Records(BatchHandle batch) => Bridge.Batches.TryGetValue(batch.Value, out var b) ? b.Records : [];
-        public int Quads(BatchHandle batch) => Records(batch).Length / QuadRecord.Floats;
-        public int Lines(BatchHandle batch) => Records(batch).Length / LineRecord.Floats;
-
-        public static float[] Quad(float[] records, int i) => records.AsSpan(i * QuadRecord.Floats, QuadRecord.Floats).ToArray();
-        public static float[] Line(float[] records, int i) => records.AsSpan(i * LineRecord.Floats, LineRecord.Floats).ToArray();
-
-        /// <summary>The sprite spec a quad draws, read back from the fake
-        /// atlas's layout (sprite i at ((i % 32) * 32, (i / 32) * 32) in 1024).</summary>
         public (SpriteShape Shape, Rgba Fill) SpriteOf(ReadOnlySpan<float> quad)
         {
-            int i = (int)Math.Round(quad[QuadRecord.V0] * 32) * 32 + (int)Math.Round(quad[QuadRecord.U0] * 32);
-            var spec = Bridge.AtlasSprites.AsSpan(i * SpriteSpec.Stride, SpriteSpec.Stride);
+            var spec = SpriteSpecOf(quad);
             return ((SpriteShape)(int)spec[0], Rgba.FromPacked((int)spec[3]));
         }
 
