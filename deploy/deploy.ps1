@@ -3,7 +3,7 @@
 #
 # Usage:
 #   pwsh ./deploy/deploy.ps1                # default target: pi@home.ona
-#   pwsh ./deploy/deploy.ps1 -Host user@host # custom target
+#   pwsh ./deploy/deploy.ps1 -SshTarget user@host # custom target
 #   pwsh ./deploy/deploy.ps1 -SkipBuild     # skip dotnet publish (reuse prior build)
 
 param(
@@ -18,15 +18,13 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 $ProjectPath = Join-Path $RepoRoot "OnaPlotter/OnaPlotter.csproj"
 $PublishDir = Join-Path $RepoRoot "deploy/publish"
-$WwwRootSrc = Join-Path $PublishDir "wwwroot"
-$StagingDir = Join-Path $RepoRoot "deploy/staging"
 
 # 1. Build & publish Release.
 if (-not $SkipBuild) {
     Write-Host "Publishing Release build..." -ForegroundColor Cyan
 
     # Ensure the JS toolchain is installed. The MinifyPublishedJs target
-    # in OnaPlotter.csproj invokes esbuild on Release publish and the
+    # in OnaPlotter.PublishAssets.targets invokes esbuild on Release publish and the
     # CheckEsbuildPresent guard fails the publish with a clear MSBuild
     # error if node_modules is missing. npm install (incremental) is
     # cheap when the tree is already populated, so a fresh-clone deploy
@@ -58,68 +56,13 @@ if (-not $SkipBuild) {
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed" }
 }
 
-if (-not (Test-Path $WwwRootSrc)) {
-    throw "Expected publish output at $WwwRootSrc but it does not exist."
-}
-
-# 2. Patch index.html <base href="/"> to "/{WebappName}/" for subpath serving.
-$IndexHtml = Join-Path $WwwRootSrc "index.html"
-$content = Get-Content $IndexHtml -Raw
-$patched = $content -replace '<base href="/" />', "<base href=""/$WebappName/"" />"
-Set-Content -Path $IndexHtml -Value $patched -NoNewline
-Write-Host "Patched <base href> to /$WebappName/" -ForegroundColor Green
-
-# 2b. Set appsettings.json ServerUrl to "auto" so the deployed app uses the
-#     page origin (the SignalK server hosting it), not a hardcoded dev URL.
-$AppSettings = Join-Path $WwwRootSrc "appsettings.json"
-Set-Content -Path $AppSettings -Value '{ "SignalK": { "ServerUrl": "auto" } }'
-Write-Host "Set ServerUrl to 'auto' for deployed build" -ForegroundColor Green
-
-# The SDK precompressed index.html and appsettings.json before the
-# patches above. SignalK server serves .br/.gz siblings of webapp files,
-# so stale siblings would boot the app with base href "/".
-foreach ($name in @("index.html", "appsettings.json")) {
-    foreach ($ext in @(".br", ".gz")) {
-        $sibling = Join-Path $WwwRootSrc "$name$ext"
-        if (Test-Path $sibling) { Remove-Item -Force $sibling }
-    }
-}
-
-# 3. Prepare staging folder with SignalK webapp layout:
-#    signalk-onaplotter/
-#      package.json
-#      public/  <- wwwroot contents
+# 2. Patch the published files and stage them as a SignalK webapp.
 Write-Host "Staging SignalK webapp bundle..." -ForegroundColor Cyan
-if (Test-Path $StagingDir) { Remove-Item -Recurse -Force $StagingDir }
-$WebappStaging = Join-Path $StagingDir $WebappName
-New-Item -ItemType Directory -Path $WebappStaging -Force | Out-Null
+& (Join-Path $PSScriptRoot "stage-only.ps1") -WebappName $WebappName
+$WebappStaging = Join-Path $RepoRoot "deploy/staging/$WebappName"
+$version = (Get-Content (Join-Path $WebappStaging "package.json") -Raw | ConvertFrom-Json).version
 
-# Read version from csproj (fallback to timestamp).
-$csproj = Get-Content $ProjectPath -Raw
-$versionMatch = [regex]::Match($csproj, '<Version>([^<]+)</Version>')
-$version = if ($versionMatch.Success) { $versionMatch.Groups[1].Value } else { (Get-Date -Format "1.0.yyyyMMdd.HHmm") }
-
-# deploy/package.json is the published manifest; stamp this build's
-# version. index.js is the dep-free plugin shim (SPA fallback so client
-# routes like /signalk-onaplotter/map survive a reload, error relay,
-# br/gzip serving); its tests and the App Store screenshots ship too,
-# since the App Store runs npm test and shows the listed images.
-foreach ($f in "package.json", "index.js", "index.test.js") {
-    Copy-Item -Path (Join-Path $PSScriptRoot $f) -Destination (Join-Path $WebappStaging $f)
-}
-Push-Location $WebappStaging
-try { npm pkg set "version=$version"; if ($LASTEXITCODE -ne 0) { throw "npm pkg set version failed" } }
-finally { Pop-Location }
-Copy-Item -Recurse -Path (Join-Path $PSScriptRoot "screenshots") -Destination (Join-Path $WebappStaging "screenshots")
-Copy-Item -Path (Join-Path $PSScriptRoot "README.npm.md") -Destination (Join-Path $WebappStaging "README.md")
-Copy-Item -Path (Join-Path $RepoRoot "LICENSE") -Destination (Join-Path $WebappStaging "LICENSE")
-
-# Copy wwwroot -> public/
-Copy-Item -Recurse -Path $WwwRootSrc -Destination (Join-Path $WebappStaging "public")
-
-Write-Host "Staged at $WebappStaging" -ForegroundColor Green
-
-# 4. SCP to SignalK node_modules.
+# 3. SCP to SignalK node_modules.
 # ~ is expanded by the remote shell; quoted so PowerShell leaves it alone.
 $RemotePath = "~/.signalk/node_modules/$WebappName"
 Write-Host "Deploying to $SshTarget : $RemotePath ..." -ForegroundColor Cyan

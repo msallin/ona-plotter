@@ -637,7 +637,7 @@ docker compose -f docker/docker-compose.dev.yml \
 
 Served at `http://localhost:3000/signalk-onaplotter/`.
 
-`stage-only.ps1` does NOT run `dotnet publish` itself; it stages
+`stage-only.ps1` (which `deploy.ps1` calls too) does NOT run `dotnet publish` itself; it stages
 whatever's in `deploy/publish/`. Forgetting the publish step ships
 yesterday's WASM with today's HTML.
 
