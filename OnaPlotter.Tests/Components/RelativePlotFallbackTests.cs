@@ -228,7 +228,7 @@ public class RelativePlotFallbackTests
 
         await rig.Time.AdvanceWhenArmedAsync(1, RelativePlotFallback.FirstAttachRetry);
         await rig.Time.AdvanceWhenArmedAsync(2, RelativePlotFallback.FirstAttachRetry * 2);
-        await WaitUntil(() => rig.Script.Count("update") == 1);
+        await Eventually.Is(() => rig.Script.Count("update") == 1);
 
         await Assert.That(attempts).IsEqualTo(3);
         await Assert.That(Warnings(rig, "Relative plot")).IsEqualTo(1);
@@ -245,7 +245,7 @@ public class RelativePlotFallbackTests
 
         await cut.Instance.DisposeAsync();
         attachGate.SetResult(true);
-        await WaitUntil(() => rig.Script.DisposeCount == 1);
+        await Eventually.Is(() => rig.Script.DisposeCount == 1);
 
         await Assert.That(rig.Script.Count("detach")).IsEqualTo(1);
         // detach names the canvas it attached, so a newer instance stays.
@@ -264,7 +264,7 @@ public class RelativePlotFallbackTests
 
         await cut.Instance.DisposeAsync();
         importGate.SetResult();
-        await WaitUntil(() => rig.Script.DisposeCount == 1);
+        await Eventually.Is(() => rig.Script.DisposeCount == 1);
 
         await Assert.That(rig.Script.Count("attach")).IsEqualTo(0);
         await Assert.That(rig.Script.Count("detach")).IsEqualTo(0);
@@ -279,7 +279,7 @@ public class RelativePlotFallbackTests
         await rig.Time.WaitForTimersCreatedAsync(1);
 
         await cut.Instance.DisposeAsync();
-        await WaitUntil(() => rig.Script.DisposeCount == 1);
+        await Eventually.Is(() => rig.Script.DisposeCount == 1);
 
         await Assert.That(rig.Script.Count("attach")).IsEqualTo(1);
         await Assert.That(rig.Script.Count("detach")).IsEqualTo(0);
@@ -598,16 +598,5 @@ public class RelativePlotFallbackTests
             @"\.map-container\.chart-engine-lost \.ona-map-controls,\s*\.map-container\.chart-engine-lost \.ona-range-scale\s*\{\s*visibility:\s*hidden;\s*\}");
 
         await Assert.That(rule.Success).IsTrue();
-    }
-
-    /// <summary>Waits for fire-and-forget work; throws after 10 s.</summary>
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline) throw new TimeoutException("condition not reached");
-            await Task.Delay(1);
-        }
     }
 }
