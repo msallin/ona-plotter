@@ -508,8 +508,8 @@ drop anchor at sundown.
 `OnaPlotter/wwwroot/js/*.test.js` (plus `js/__tests__/*.test.mjs`,
 `deploy/*.test.js`, `scripts/__tests__/`). The renderer's modules (`js/gl`),
 the page helpers and the service worker. node:test runner. `npm run lint`
-covers `OnaPlotter/wwwroot/js`, `deploy`, `scripts`, `docker/fake-radar`,
-`docker/fake-data` and the Playwright specs in `OnaPlotter.UiTests`.
+covers `OnaPlotter/wwwroot/js`, the service worker, `deploy`, `scripts`,
+`docker/fake-radar`, `docker/fake-data` and the Playwright specs in `OnaPlotter.UiTests`.
 
 ```bash
 node --test OnaPlotter/wwwroot/js/*.test.js OnaPlotter/wwwroot/js/__tests__/*.test.mjs \

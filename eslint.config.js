@@ -1,10 +1,10 @@
 // Repo-root ESLint config. Lints the hand-written JS interop layer
-// under OnaPlotter/wwwroot/js so runtime-only crashes (a TDZ
+// under OnaPlotter/wwwroot so runtime-only crashes (a TDZ
 // ReferenceError on a `const` read before its declaration, an
 // undefined global) are caught at review time, not on a freshly
 // loaded helm tablet.
 //
-// Scope: OnaPlotter/wwwroot/js, the deploy/ plugin shim, the
+// Scope: OnaPlotter/wwwroot/js, the service worker, the deploy/ plugin shim, the
 // scripts/ build helpers, the docker/fake-radar dev radar, the
 // docker/fake-data delta pump and the OnaPlotter.UiTests Playwright
 // specs. The Razor-managed WASM runtime and node_modules are outside
@@ -78,6 +78,24 @@ export default [
             },
         },
         rules: runtimeRules,
+    },
+    {
+        files: ['OnaPlotter/wwwroot/service-worker.js'],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: 'script',
+            globals: {
+                ...globals.serviceworker,
+                AbortController: 'readonly',
+            },
+        },
+        rules: {
+            ...runtimeRules,
+            // One file, read top down: its functions name constants of a
+            // later section. They run in events, long after the whole script
+            // did; a use at load time is still an error.
+            'no-use-before-define': ['error', { functions: false, classes: false, variables: false }],
+        },
     },
     {
         // Test files get the same rules but Node-runner globals.
