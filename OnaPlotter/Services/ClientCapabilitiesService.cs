@@ -50,24 +50,18 @@ public sealed class ClientCapabilitiesService : IClientCapabilities
 
     public async Task InitializeAsync()
     {
-        // Pull both signals in one round-trip rather than two interop
-        // calls. The eval returns a typed object so we can deserialise
-        // into a record below; falls back to the desktop-class default
-        // (IsSlowClient = false) on any interop error.
+        // Both signals in one round-trip (index.html). Any interop error
+        // leaves the desktop-class default (IsSlowClient = false).
         try
         {
-            var probe = await _js.InvokeAsync<NavigatorProbe?>("eval",
-                "({ hc: navigator.hardwareConcurrency || 0, "
-                + "ua: navigator.userAgent || '' })");
+            var probe = await _js.InvokeAsync<NavigatorProbe?>("readNavigator");
             if (probe is null) return;
-            IsSlowClient = ResolveIsSlowClient(probe.hc, probe.ua);
+            IsSlowClient = ResolveIsSlowClient(probe.HardwareConcurrency, probe.UserAgent);
         }
         catch (JSException) { /* leave at default */ }
         catch (JSDisconnectedException) { /* page tore down mid-bootstrap */ }
     }
 
-    /// <summary>Shape of the eval'd probe object. Lower-case names match
-    /// the JS object literal so System.Text.Json can deserialise without
-    /// a custom naming policy.</summary>
-    private sealed record NavigatorProbe(int hc, string ua);
+    /// <summary>What <c>readNavigator</c> in index.html returns.</summary>
+    private sealed record NavigatorProbe(int HardwareConcurrency, string UserAgent);
 }

@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.JSInterop;
 using OnaPlotter.Services;
 
 namespace OnaPlotter.Tests;
@@ -34,5 +36,47 @@ public class ClientCapabilitiesServiceTests
     {
         bool slow = ClientCapabilitiesService.ResolveIsSlowClient(cores, userAgent);
         await Assert.That(slow).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Browser_Is_Asked_Once_For_Both_Signals()
+    {
+        var js = new NavigatorRuntime("""{"hardwareConcurrency":8,"userAgent":"Mozilla/5.0 (Linux; armv7l)"}""");
+        var capabilities = new ClientCapabilitiesService(js);
+
+        await capabilities.InitializeAsync();
+
+        await Assert.That(capabilities.IsSlowClient).IsTrue();
+        await Assert.That(js.Asked).IsEquivalentTo(["readNavigator"]);
+    }
+
+    [Test]
+    public async Task A_Browser_That_Fails_To_Answer_Is_Fast()
+    {
+        var capabilities = new ClientCapabilitiesService(new NavigatorRuntime(null));
+
+        await capabilities.InitializeAsync();
+
+        await Assert.That(capabilities.IsSlowClient).IsFalse();
+    }
+
+    /// <summary>Answers every call with <paramref name="json"/>, read as
+    /// Blazor reads it; without one the call fails.</summary>
+    private sealed class NavigatorRuntime(string? json) : IJSRuntime
+    {
+        private static readonly JsonSerializerOptions Options = new() { PropertyNameCaseInsensitive = true };
+
+        public List<string> Asked { get; } = [];
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, CancellationToken cancellationToken, object?[]? args) =>
+            throw new NotSupportedException();
+
+        public ValueTask<TValue> InvokeAsync<TValue>(string identifier, object?[]? args)
+        {
+            Asked.Add(identifier);
+            return json is null
+                ? throw new JSException("not a function")
+                : ValueTask.FromResult(JsonSerializer.Deserialize<TValue>(json, Options)!);
+        }
     }
 }

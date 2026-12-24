@@ -85,7 +85,7 @@
         </div>
     </details>
 
-    <div id="rawStreamBox" class="rawstream-log">
+    <div @ref="logBox" class="rawstream-log">
         @* Three-state empty pattern, matching Dashboard. *@
         @if (entries.Count == 0)
         {
@@ -147,6 +147,7 @@
     private string pathFilterText = "";
     private bool filterPanelOpen;
     private bool needsScroll;
+    private ElementReference logBox;
 
     // --- Path subscription ---------------------------------------------
     private List<string> availablePaths = [];
@@ -385,11 +386,7 @@
         needsScroll = false;
         try
         {
-            await JS.InvokeVoidAsync("eval", @"
-                (function(){
-                    var el = document.getElementById('rawStreamBox');
-                    if (el) el.scrollTop = el.scrollHeight;
-                })()");
+            await JS.InvokeVoidAsync("scrollElementToBottom", logBox, "instant");
         }
         catch (JSDisconnectedException) { }
         catch (ObjectDisposedException) { }
