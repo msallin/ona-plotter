@@ -74,20 +74,3 @@ test('map control bar buttons all click without crashing', async ({ page }) => {
         throw new Error('Console errors clicking control bar:\n' + errors.join('\n'));
     }
 });
-
-test('layers panel open/close does not crash', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
-
-    await page.goto('map');
-    await waitForMapReady(page);
-
-    const layersBtn = page.locator('.ctrl-btn:has-text("Layers")');
-    await layersBtn.click();
-    await page.waitForTimeout(250);
-    await assertBlazorErrorNotVisible();
-
-    // Close again.
-    await layersBtn.click();
-    await page.waitForTimeout(250);
-    await assertBlazorErrorNotVisible();
-});

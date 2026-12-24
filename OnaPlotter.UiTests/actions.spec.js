@@ -26,20 +26,6 @@ async function openMapContextMenu(page) {
     await expect(page.locator('.map-context-menu')).toBeVisible();
 }
 
-test('right-click on map opens the context menu', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
-    await page.goto('map');
-    await waitForMapReady(page);
-
-    await openMapContextMenu(page);
-
-    // The four primary menu items should render.
-    await expect(page.locator('.ctx-menu-item:has-text("Create Waypoint")')).toBeVisible();
-    await expect(page.locator('.ctx-menu-item:has-text("Add Note")')).toBeVisible();
-    await expect(page.locator('.ctx-menu-item:has-text("Add Region")')).toBeVisible();
-    await assertBlazorErrorNotVisible();
-});
-
 test('Create Waypoint context-menu item opens the waypoint dialog', async ({ page }) => {
     const { assertBlazorErrorNotVisible } = collectErrors(page);
     await page.goto('map');

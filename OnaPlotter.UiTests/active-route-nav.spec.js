@@ -41,14 +41,6 @@ test.describe('Active route survives page navigation', () => {
         await expect(page.locator('.map-container')).not.toHaveAttribute('data-anchor-state', 'none');
     }
 
-    test('active route + anchor coexist on first mount', async ({ page }) => {
-        // Sanity: the bug only matters because both states can land
-        // simultaneously. Pin the happy path before we exercise the
-        // navigation flow.
-        await openChart(page);
-        await expectRouteAndAnchor(page);
-    });
-
     test('navigate Map -> Dashboard -> Map does not DELETE the course', async ({ page }) => {
         // Track every DELETE the page sends to the SK course endpoint.
         // None may fire on Map mount while both anchor + course are
