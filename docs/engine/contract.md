@@ -972,16 +972,17 @@ same before the next batch.
   work; a steady frame uploads no chain.
 - **Composing** (`Render/ColorChain`). A CSS filter chain (`brightness`,
   `contrast`, `saturate`, `sepia`, `hue-rotate`, the Filter Effects 1
-  matrices) becomes stages that are exact, folding whenever that provably
-  is: a function folds
-  into the current stage when that stage maps the whole colour cube into
-  the cube (checked at the cube's corners, where an affine map's range
-  lies), so the clamp between them is a no-op, and starts a new stage
-  otherwise. The night chain is one stage; each of the chart filter's
-  `contrast`, `saturate` and `brightness` above 1 costs one; the longest
-  chart chain (all three boosted, then the night) is four. A chain that
-  would need more folds the rest into its last stage. Composition is
-  double, narrowed once; it allocates nothing. Pane filters also touch
+  matrices), with a colour multiplied in where one is (`Multiply`, CSS
+  `mix-blend-mode: multiply`), becomes stages that are exact, folding
+  whenever that provably is: a function folds into the current stage when
+  that stage maps the whole colour cube into the cube (checked at the
+  cube's corners, where an affine map's range lies), so the clamp between
+  them is a no-op, and starts a new stage otherwise. The night chain is
+  one stage, with the wash too; each of the chart filter's `contrast`,
+  `saturate` and `brightness` above 1 costs one; the longest chart chain
+  (all three boosted, then the night) is four. A chain that would need
+  more folds the rest into its last stage. Composition is double, narrowed
+  once; it allocates nothing. Pane filters also touch
   the pane's transparent pixels; the chain only touches drawn fragments,
   so a non-zero alpha offset (`m[19]`) does not fill the gaps, which show
   the background colour (§9).
@@ -989,9 +990,11 @@ same before the next batch.
   Leaflet chart sets its CSS filters: the chart filter, then the night
   chain, on `BaseCharts` and `ChartOverlays` (`applyChartFilter` on every
   chart layer, then the pane's night filter); the night chain alone on
-  `WeatherTiles` and `RadarSweep`. Icons, labels and tracks keep their C#
-  night palettes, so the alarm colours are never filtered. Each slot is
-  sent only when its floats change.
+  `WeatherTiles` and `RadarSweep`. On the chart page `BaseCharts` also has
+  the night wash between the two (`#b05a40` multiplied in, app.css's
+  `.leaflet-tile-pane::after`, which lies inside the filtered pane).
+  Icons, labels and tracks keep their C# night palettes, so the alarm
+  colours are never filtered. Each slot is sent only when its floats change.
 - It is the renderer's state, not the GPU's: it survives a context loss,
   and the restored programs take it at their first batch of the slot. C#
   sends it once per change. A slot out of range, or a length that is not
@@ -1865,7 +1868,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   warning until a good one. Both are slot chains (§5.5).
   The GL History map has the night chain too, on its base layers and
   charts (`SetNightModeAsync`), and no chart filter; its track and markers
-  keep their colours.
+  keep their colours. It has no wash: Leaflet's History has the wash alone,
+  which looks nearly the same as the night chain alone, and both would be
+  twice as dark.
 - **Attribution** (`MapAttribution`), Leaflet's control: a credit shows
   while a layer holds it, the credits joined by ", " in first-added order
   (a credit back on keeps its place), sent only when the line changes

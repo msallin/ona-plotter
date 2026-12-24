@@ -2,8 +2,9 @@ namespace OnaPlotter.Engine.Render;
 
 /// <summary>
 /// A CSS filter chain (<c>brightness</c>, <c>contrast</c>, <c>saturate</c>,
-/// <c>sepia</c>, <c>hue-rotate</c>, in the order given) composed into the
-/// stages of a slot colour chain (<see cref="ColorMatrixLayout"/>).
+/// <c>sepia</c>, <c>hue-rotate</c>, in the order given), or a colour drawn over
+/// with <c>mix-blend-mode: multiply</c>, composed into the stages of a slot
+/// colour chain (<see cref="ColorMatrixLayout"/>).
 ///
 /// <para><b>Exact, folding whenever that provably is.</b> A CSS filter chain clamps
 /// to 0..1 after every function (Filter Effects 1), and one function's
@@ -53,11 +54,15 @@ public sealed class ColorChain
 
     /// <summary><c>brightness(amount)</c>: each colour channel times
     /// <paramref name="amount"/> (0 or more).</summary>
-    public ColorChain Brightness(double amount)
+    public ColorChain Brightness(double amount) => Multiply(amount, amount, amount);
+
+    /// <summary>Each channel times its own factor (0 or more): an opaque
+    /// colour over it with <c>mix-blend-mode: multiply</c>.</summary>
+    public ColorChain Multiply(double red, double green, double blue)
     {
-        double b = NonNegative(amount);
-        if (b == 1) return this;
-        Diagonal(b, 0);
+        double r = NonNegative(red), g = NonNegative(green), b = NonNegative(blue);
+        if (r == 1 && g == 1 && b == 1) return this;
+        Rgb(r, 0, 0, 0, g, 0, 0, 0, b);
         return Append();
     }
 
@@ -67,7 +72,8 @@ public sealed class ColorChain
     {
         double c = NonNegative(amount);
         if (c == 1) return this;
-        Diagonal(c, 0.5 - 0.5 * c);
+        Rgb(c, 0, 0, 0, c, 0, 0, 0, c);
+        _fn[4] = _fn[9] = _fn[14] = 0.5 - 0.5 * c;
         return Append();
     }
 
@@ -166,17 +172,6 @@ public sealed class ColorChain
         }
         _product.CopyTo(last);
         return this;
-    }
-
-    private void Diagonal(double scale, double offset)
-    {
-        Array.Clear(_fn);
-        for (int i = 0; i < 3; i++)
-        {
-            _fn[i * 5 + i] = scale;
-            _fn[i * 5 + 4] = offset;
-        }
-        _fn[18] = 1;
     }
 
     private void Rgb(double rr, double rg, double rb, double gr, double gg, double gb, double br, double bg, double bb)

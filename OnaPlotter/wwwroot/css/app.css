@@ -7883,7 +7883,8 @@ html:fullscreen .chart-panel {
        touches chart tiles only, never vector overlays or markers.
        The chart page adds a filter to the pane (setNightMode in
        leafletInterop.js), which WebKit paints only while this box
-       gives the pane something with a size. */
+       gives the pane something with a size. The GL chart multiplies
+       the same colour in (SlotColorFilters.AppendNightWash). */
     position: absolute;
     left: -50000px;
     top: -50000px;

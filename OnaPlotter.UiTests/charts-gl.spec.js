@@ -6,10 +6,10 @@
 //     pixel (the grid, the z/x/y label, the border and the diagonal in
 //     place, not flipped, stretched or shifted);
 //   - with night mode on (the topbar's button), every pixel is the tile
-//     through the Leaflet chart's CSS night filter, as the browser's own
-//     filter functions draw it;
+//     as the Leaflet chart shows it: the night wash multiplied in, then the
+//     CSS night filter, drawn by the browser's own functions;
 //   - with a boosted chart filter and night mode saved, every pixel is the
-//     tile through the filter, then the night filter.
+//     tile through the filter, then the wash and the night filter.
 // No SignalK server. Tiles from the real plugin: bench-chart-tiles.spec.js.
 //
 //   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ npx playwright test charts-gl.spec.js --project chromium
@@ -24,6 +24,8 @@ const GRID = TEST_CHARTS[0];
 const CENTRE = { lat: 43.2, lon: -7.6 };
 const Z = 14;
 const NIGHT = 'brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)';
+// What app.css multiplies into the tiles at night, below that filter.
+const NIGHT_WASH = '#b05a40';
 // The browser rounds to 8 bits between filter functions; the GL chain
 // does not (ColorChainTests: within 3.5 / 255 of Chromium's).
 const FILTER_TOLERANCE = 4;
@@ -101,20 +103,34 @@ async function openOnCorner(page, saved = {}) {
 
 /**
  * How the canvas's 512 px square around the corner (inside the canvas)
- * differs from the tiles drawn through the CSS `filter` (none: '') by the
- * browser: the largest 8-bit step, and the pixels more than `tolerance`
- * steps off.
+ * differs from the tiles drawn by the browser through the CSS `filter`
+ * (none: '') and, with `night`, the wash and the night filter: the largest
+ * 8-bit step, and the pixels more than `tolerance` steps off.
  */
-async function differences(page, { canvas, tiles, cx, cy }, filter, tolerance) {
+async function differences(page, { canvas, tiles, cx, cy }, { filter = '', night = false }, tolerance) {
     const shot = (await canvas.screenshot()).toString('base64');
     await installPixelReader(page);
-    return page.evaluate(async ([png, tiles, cx, cy, filter, tolerance]) => {
+    return page.evaluate(async ([png, tiles, cx, cy, filter, night, tolerance]) => {
         const { decode } = window.__onaSpecPixels;
         const s = await decode(png);
+        const context = (width, height) => Object.assign(document.createElement('canvas'), { width, height }).getContext('2d');
+        // The tile's RGBA bytes through the wash and the night filter.
+        const atNight = ({ d, width, height }) => {
+            const washed = context(width, height);
+            washed.putImageData(new ImageData(d, width, height), 0, 0);
+            washed.globalCompositeOperation = 'multiply';
+            washed.fillStyle = night.wash;
+            washed.fillRect(0, 0, width, height);
+            const out = context(width, height);
+            out.filter = night.filter;
+            out.drawImage(washed.canvas, 0, 0);
+            return out.getImageData(0, 0, width, height);
+        };
         let worst = 0, off = 0, compared = 0;
         for (const [key, b64] of Object.entries(tiles)) {
             const [dx, dy] = key.split(',').map(Number);
-            const t = await decode(b64, filter || 'none');
+            const day = await decode(b64, filter || 'none');
+            const t = night ? atNight(day).data : day.d;
             for (let ty = 0; ty < 256; ty++) {
                 const sy = cy + dy * 256 + ty;
                 if (sy < 0 || sy >= s.height) continue;
@@ -122,7 +138,7 @@ async function differences(page, { canvas, tiles, cx, cy }, filter, tolerance) {
                     const sx = cx + dx * 256 + tx;
                     if (sx < 0 || sx >= s.width) continue;
                     const i = (sy * s.width + sx) * 4, j = (ty * 256 + tx) * 4;
-                    const e = Math.max(Math.abs(s.d[i] - t.d[j]), Math.abs(s.d[i + 1] - t.d[j + 1]), Math.abs(s.d[i + 2] - t.d[j + 2]));
+                    const e = Math.max(Math.abs(s.d[i] - t[j]), Math.abs(s.d[i + 1] - t[j + 1]), Math.abs(s.d[i + 2] - t[j + 2]));
                     if (e > tolerance) off++;
                     if (e > worst) worst = e;
                     compared++;
@@ -130,17 +146,17 @@ async function differences(page, { canvas, tiles, cx, cy }, filter, tolerance) {
             }
         }
         return { worst, off, compared };
-    }, [shot, tiles, cx, cy, filter, tolerance]);
+    }, [shot, tiles, cx, cy, filter, night && { wash: NIGHT_WASH, filter: NIGHT }, tolerance]);
 }
 
-/** Polls until every pixel matches the tiles through `filter`. */
-async function expectTiles(page, view, filter, tolerance, message) {
+/** Polls until every pixel matches the tiles in `look` ({ filter, night }, as `differences`). */
+async function expectTiles(page, view, look, tolerance, message) {
     let result;
     await expect.poll(async () => {
         // Before the chart list arrives the page may still move the view;
         // the camera is put again each look.
         await view.place();
-        result = await differences(page, view, filter, tolerance);
+        result = await differences(page, view, look, tolerance);
         return result.off;
     }, { timeout: 30_000, message }).toBe(0);
     expect(result.compared).toBeGreaterThan(100_000);
@@ -151,23 +167,23 @@ test.describe('charts on Engine A', () => {
     // A worker would ask for the tiles itself, past page.route.
     test.use({ serviceWorkers: 'block' });
 
-    test('grid chart tiles land on their exact pixels; night mode is the CSS night filter', async ({ page, browserName }) => {
+    test('grid chart tiles land on their exact pixels; night mode is the Leaflet chart\'s wash and filter', async ({ page, browserName }) => {
         test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet places <img> tiles (bench-chart-tiles.spec.js)');
         chromiumOnly(browserName, SHORT_GL_RUN);
         const errors = collectErrors(page);
         const view = await openOnCorner(page);
 
-        await expectTiles(page, view, '', 1, 'the grid tiles drawn pixel for pixel');
+        await expectTiles(page, view, {}, 1, 'the grid tiles drawn pixel for pixel');
 
         // The topbar's Night button (hidden above, so clicked from the page).
         await page.locator('.topbar-night-btn').evaluate((button) => button.click());
-        await expectTiles(page, view, NIGHT, FILTER_TOLERANCE, 'night mode draws the CSS night filter');
+        await expectTiles(page, view, { night: true }, FILTER_TOLERANCE, 'night mode draws the wash, then the CSS night filter');
 
         await errors.assertBlazorErrorNotVisible();
         expect(errors.errors).toEqual([]);
     });
 
-    test('a boosted chart filter at night is the filter, then the night filter', async ({ page, browserName }) => {
+    test('a boosted chart filter at night is the filter, then the wash and the night filter', async ({ page, browserName }) => {
         test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: Leaflet sets CSS filters (the reference itself)');
         chromiumOnly(browserName, SHORT_GL_RUN);
         const errors = collectErrors(page);
@@ -178,8 +194,8 @@ test.describe('charts on Engine A', () => {
             'ona.nightMode.v1': 'true',
         });
 
-        await expectTiles(page, view, `contrast(1.50) saturate(1.50) brightness(1.20) ${NIGHT}`, FILTER_TOLERANCE,
-            'the chart filter, then night, as the CSS filters draw them');
+        await expectTiles(page, view, { filter: 'contrast(1.50) saturate(1.50) brightness(1.20)', night: true }, FILTER_TOLERANCE,
+            'the chart filter, then the wash and the night filter, as CSS draws them');
 
         await errors.assertBlazorErrorNotVisible();
         expect(errors.errors).toEqual([]);

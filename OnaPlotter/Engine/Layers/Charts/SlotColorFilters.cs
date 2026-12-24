@@ -18,6 +18,10 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// and <see cref="SceneSlot.RadarSweep"/>, after the chart filter as the
 /// pane's filter comes after its layers'. Icons, labels and tracks keep
 /// their C# night palettes, so no alarm colour is ever filtered.</item>
+/// <item><b>The night wash</b> (<see cref="AppendNightWash"/>, the colour
+/// app.css multiplies into the chart page's tile pane at night) is on
+/// <see cref="SceneSlot.BaseCharts"/> alone, between the two: it lies inside
+/// the pane, over its layers. Only a chart built with it has it.</item>
 /// </list>
 /// Each chain is composed by <see cref="ColorChain"/> (exact against the
 /// CSS chain, clamps included) and sent only when its floats change.
@@ -30,6 +34,7 @@ public sealed class SlotColorFilters
         [SceneSlot.BaseCharts, SceneSlot.WeatherTiles, SceneSlot.ChartOverlays, SceneSlot.RadarSweep];
 
     private readonly GlEngineHost _host;
+    private readonly bool _nightWash;
     private readonly ColorChain _chain = new();
     private readonly float[] _scratch = new float[ColorMatrixLayout.MaxLength];
     // What each of the four slots (SceneSlot 0..3, NightSlots) was last
@@ -37,9 +42,15 @@ public sealed class SlotColorFilters
     private readonly float[][] _sent = new float[4][];
     private readonly int[] _sentLength = new int[4];
 
-    public SlotColorFilters(GlEngineHost host)
+    /// <param name="host">The chart's engine.</param>
+    /// <param name="nightWash">Whether night mode also washes the base
+    /// charts: on the chart page. Leaflet's History page has the wash without
+    /// the night filter, which looks nearly the same as the filter without
+    /// the wash.</param>
+    public SlotColorFilters(GlEngineHost host, bool nightWash)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
+        _nightWash = nightWash;
         // The renderer starts every slot at the identity.
         for (int i = 0; i < _sent.Length; i++)
         {
@@ -80,24 +91,9 @@ public sealed class SlotColorFilters
         Apply();
     }
 
-    /// <summary>Writes the chart slots' chain (filter, then night) into
-    /// <paramref name="chain"/>.</summary>
-    public void ChartChain(ColorChain chain)
-    {
-        ArgumentNullException.ThrowIfNull(chain);
-        var (c, s, b) = Filter;
-        chain.Clear().Contrast(c / 100.0).Saturate(s / 100.0).Brightness(b / 100.0);
-        if (Night) AppendNight(chain);
-    }
-
-    /// <summary>Writes the weather and radar slots' chain (night only) into
-    /// <paramref name="chain"/>.</summary>
-    public void NightOnlyChain(ColorChain chain)
-    {
-        ArgumentNullException.ThrowIfNull(chain);
-        chain.Clear();
-        if (Night) AppendNight(chain);
-    }
+    /// <summary>Appends the night wash: <c>#b05a40</c> multiplied in.</summary>
+    public static ColorChain AppendNightWash(ColorChain chain) =>
+        chain.Multiply(0xb0 / 255.0, 0x5a / 255.0, 0x40 / 255.0);
 
     /// <summary>Appends the Leaflet chart's night filter: <c>brightness(0.35)
     /// sepia(1) hue-rotate(-30deg) saturate(3)</c>.</summary>
@@ -106,14 +102,31 @@ public sealed class SlotColorFilters
 
     private void Apply()
     {
-        ChartChain(_chain);
-        int length = _chain.CopyTo(_scratch);
+        int length = Compose(chartFilter: true, wash: _nightWash);
         Send(SceneSlot.BaseCharts, length);
+        if (_nightWash) length = Compose(chartFilter: true, wash: false);
         Send(SceneSlot.ChartOverlays, length);
-        NightOnlyChain(_chain);
-        length = _chain.CopyTo(_scratch);
+        length = Compose(chartFilter: false, wash: false);
         Send(SceneSlot.WeatherTiles, length);
         Send(SceneSlot.RadarSweep, length);
+    }
+
+    // The chain of a slot into _scratch: the chart filter, then at night the
+    // wash and the night filter. Returns its length.
+    private int Compose(bool chartFilter, bool wash)
+    {
+        _chain.Clear();
+        if (chartFilter)
+        {
+            var (c, s, b) = Filter;
+            _chain.Contrast(c / 100.0).Saturate(s / 100.0).Brightness(b / 100.0);
+        }
+        if (Night)
+        {
+            if (wash) AppendNightWash(_chain);
+            AppendNight(_chain);
+        }
+        return _chain.CopyTo(_scratch);
     }
 
     private void Send(SceneSlot slot, int length)
