@@ -66,27 +66,12 @@ public static class TilePyramid
         return Math.Clamp(z, 0, MaxTileZoom);
     }
 
-    /// <summary>
-    /// Selects the tiles one chart needs into <paramref name="into"/> and
-    /// returns it. <paramref name="stateOf"/> reports each tile's residency
-    /// (the host's view of the <see cref="TileCache"/> and failed
-    /// requests); it decides the draw list only, never the request set.
-    /// Pass a delegate created once, not a fresh lambda per frame. Nothing
-    /// is selected while the camera is not visible, or when the selection
-    /// would exceed <see cref="MaxCandidates"/>.
-    /// </summary>
-    public static TileSelection Select(MapCamera camera, ChartTileSource source, int rings,
-        Func<TileId, TileState> stateOf, TileSelection into)
-    {
-        ArgumentNullException.ThrowIfNull(camera);
-        ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(stateOf);
-        ArgumentNullException.ThrowIfNull(into);
-        ArgumentOutOfRangeException.ThrowIfNegative(rings);
-        Reselect(camera, source, rings, stateOf, into, keepIfSameTiles: false);
-        return into;
-    }
-
+    // Selects the tiles one chart needs into `into`. `stateOf` reports each
+    // tile's residency (the host's view of the TileCache and failed
+    // requests); it decides the draw list only, never the request set. Pass
+    // a delegate created once, not a fresh lambda per frame. Nothing is
+    // selected while the camera is not visible, or when the selection would
+    // exceed MaxCandidates.
     // Covers into the selection's spare lists; with `keepIfSameTiles`, a
     // covering identical to the current one (same tile zoom, same visible
     // and ring tiles) is dropped and false returned: the draw list is a
@@ -114,31 +99,10 @@ public static class TilePyramid
     }
 
     /// <summary>
-    /// The tiles at zoom <paramref name="z"/> intersecting the viewport
-    /// grown by <paramref name="rings"/> tile widths on every side, inside
-    /// the chart's bounds when <paramref name="source"/> has any. A tile id
-    /// may appear in several world copies when the viewport is wider than
-    /// the world; each (id, copy) appears once. Allocates its result: for
-    /// tests and diagnostics; <see cref="CountCovering"/> counts the same
-    /// set without building it.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The zoom is out of
-    /// range, or so far above the camera's that the covering would exceed
-    /// <see cref="MaxCandidates"/>.</exception>
-    internal static IReadOnlyList<PlacedTile> Covering(MapCamera camera, int z, int rings, ChartTileSource? source = null)
-    {
-        ArgumentNullException.ThrowIfNull(camera);
-        if (z < 0 || z > MaxTileZoom) throw new ArgumentOutOfRangeException(nameof(z), z, $"tile zoom must be 0..{MaxTileZoom}");
-        ArgumentOutOfRangeException.ThrowIfNegative(rings);
-        var result = new List<PlacedTile>();
-        if (Cover(camera, z, rings, source, result, null) < 0)
-            throw new ArgumentOutOfRangeException(nameof(z), z, $"tile zoom {z} is too far above camera zoom {camera.Zoom}");
-        return result;
-    }
-
-    /// <summary>
-    /// The number of tiles <see cref="Covering"/> would return, without
-    /// allocating: what <see cref="TileBudget.RingsFor"/> prices each ring
+    /// The number of tiles at zoom <paramref name="z"/> intersecting the
+    /// viewport grown by <paramref name="rings"/> tile widths on every side,
+    /// inside the chart's bounds when <paramref name="source"/> has any, each
+    /// world copy counted, without allocating: what <see cref="TileBudget.RingsFor"/> prices each ring
     /// count with. Returns -1 when the covering would exceed
     /// <see cref="MaxCandidates"/> (it fits no budget).
     /// </summary>
@@ -156,7 +120,7 @@ public static class TilePyramid
     // counts; with `ring` null every tile goes to `visible` (a plain
     // covering); otherwise a tile that also meets the bare viewport is
     // visible and the rest are ring tiles.
-    private static int Cover(MapCamera camera, int z, int rings, ChartTileSource? source,
+    internal static int Cover(MapCamera camera, int z, int rings, ChartTileSource? source,
         List<PlacedTile>? visible, List<PlacedTile>? ring)
     {
         int dim = 1 << z;
@@ -176,7 +140,7 @@ public static class TilePyramid
 
         // The visible tag uses the same half-open bounding box as a plain
         // covering, so a tile that only touches the viewport edge is a ring
-        // tile, exactly as Covering(rings: 0) leaves it out.
+        // tile, exactly as a covering of the bare viewport leaves it out.
         int ix0 = (int)Math.Floor(inner.MinX), ix1 = (int)Math.Ceiling(inner.MaxX) - 1;
         int iy0 = (int)Math.Floor(inner.MinY), iy1 = (int)Math.Ceiling(inner.MaxY) - 1;
         var corners = source?.WorldBounds;

@@ -16,7 +16,7 @@ public class CpaZonesTests
     /// <paramref name="tcpaS"/>, and a bow crossing when given.</summary>
     private static Passage P(double cpaM, double tcpaS, double? bowM = null, double? bowS = null,
         bool ownStationary = false)
-        => new(cpaM / 1852, tcpaS / 60, cpaM / 1852, 5,
+        => new(cpaM / 1852, tcpaS / 60, cpaM / 1852,
             bowM is double d ? new BowCrossing(d, bowS ?? tcpaS) : null, ownStationary, 0, 0);
 
     [Test]
