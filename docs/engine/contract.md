@@ -1180,6 +1180,10 @@ set 1 active again before the next batch.
 - Each source's URL template resolves once, at `AddChart` or
   `ReplaceSource`, to its origin (`UrlOrigin.Of`, the browser's URL
   parsing rules). The link state is kept per origin, as a small int id.
+- **Tile zoom** is the rounded camera zoom plus the source's
+  `ChartTileSource.ZoomOffset`: 0, or -1 for tiles made to be shown
+  512 CSS px wide. A source's `MinZoom`, `MaxNativeZoom` and `MaxZoom` are
+  tile zooms.
 
 ### 8.2 `IMapFrameSink`
 
@@ -1317,7 +1321,8 @@ Nothing allocates per call. Spans are valid only during the call.
   over budget (`IsOverBudget`).
 - **Rings.** `TileBudget.RingsFor(chartCount, camera, chart)` runs on
   settle, resize, a chart-list change and after a downshift. Only drawn
-  charts count.
+  charts count. A tile's price is `ChartTileSource.RingTileBytes`, its
+  texture's bytes unless whoever draws the source sets another.
 
 ### 8.4 Source swap
 

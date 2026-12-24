@@ -62,6 +62,31 @@ public class TilePyramidTests
         await Assert.That(TilePyramid.TileZoomFor(zoom, chart)).IsNull();
     }
 
+    // Data zooms 0 to 14, four levels stretched, made for 512 CSS px.
+    private static readonly ChartTileSource Vector = new(0, 14, 4, tileSizePx: 512, zoomOffset: -1);
+
+    [Test]
+    [Arguments(0.4, null)]
+    [Arguments(0.5, 0)]
+    [Arguments(9.4, 8)]
+    [Arguments(9.5, 9)]
+    [Arguments(15.2, 14)]
+    [Arguments(18.6, 14)]
+    [Arguments(19.6, null)]
+    public async Task TileZoomFor_TilesMadeFor512Px_AreOfTheZoomBelow(double zoom, int? expected)
+    {
+        await Assert.That(TilePyramid.TileZoomFor(zoom, Vector)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task TilesMadeFor512Px_CoverTheView_AQuarterAsMany()
+    {
+        // Exactly 4 x 2 tiles of 512 px, 8 x 4 of 256.
+        var cam = Camera(2048, 1024, new WorldPoint(258.0 / 512, 201.0 / 512), 10, 0);
+        await Assert.That(Sel(cam, Vector, 0, _ => true).Visible.Length).IsEqualTo(8);
+        await Assert.That(Sel(cam, World, 0, _ => true).Visible.Length).IsEqualTo(32);
+    }
+
     [Test]
     public async Task TileZoomFor_NoUpscale_HidesPastNative()
     {

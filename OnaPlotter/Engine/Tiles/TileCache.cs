@@ -41,8 +41,8 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
     /// Off-screen rings for one chart at the camera's current view: the
     /// most rings (up to <see cref="MaxRings"/>) whose tiles, visible set
     /// included and chart bounds respected, fit in
-    /// <see cref="PerChartBytes"/>, priced at the chart's own tile size
-    /// (<see cref="ChartTileSource.TileBytes"/>: a 512 px source costs four
+    /// <see cref="PerChartBytes"/>, priced at the chart's own tiles
+    /// (<see cref="ChartTileSource.RingTileBytes"/>: a 512 px source costs four
     /// times a 256 px one). Returns 0 when even the visible set does not
     /// fit (the visible tiles are always kept, rings are what gets given
     /// up), and when the chart is hidden at this zoom or the camera is not
@@ -63,7 +63,7 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
         for (int r = MaxRings; r > 0; r--)
         {
             int tiles = TilePyramid.CountCovering(camera, z, r, source);
-            if (tiles >= 0 && tiles * source.TileBytes <= share) return r;
+            if (tiles >= 0 && tiles * source.RingTileBytes <= share) return r;
         }
         return 0;
     }
