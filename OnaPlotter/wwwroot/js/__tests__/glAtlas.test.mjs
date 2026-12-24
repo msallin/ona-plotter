@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
     packShelves, cssRgba, rasterizeSprites, addSprites, measureLabel, measureLabels, drawLabel, rasterizeLabels, lineFont, labelLines, baselineY,
-    lineHeight, PADDING, SPRITE_STRIDE, SHAPE_CIRCLE, SHAPE_VESSEL, SHAPE_CHEVRON, VARIANT_OWN, CATEGORY_SAIL,
+    lineHeight, PADDING, SPRITE_STRIDE, SHAPE_CIRCLE, SHAPE_CHEVRON, VARIANT_OWN, CATEGORY_SAIL,
     CATEGORY_COMMERCIAL, LOOK_STRIDE, PLACEMENT_STRIDE, SHAPE_RADAR_TARGET, SHAPE_BEACON, SHAPE_SART_BEACON,
     SHAPE_MOB_BEACON, SHAPE_EPIRB_BEACON, SHAPE_CROSS, SHAPE_OWN_RING,
 } from '../gl/glAtlas.js';
@@ -79,7 +79,7 @@ test('cssRgba reads Rgba.Packed: little-endian R, G, B, A', () => {
 
 test('sprites rasterise at the ratio and report device-pixel rects', () => {
     const f = fakeCanvasFactory();
-    const specs = Float64Array.of(SHAPE_CIRCLE, 14, 2, 0xff0000ff | 0, 0xff00ff00 | 0, 0, 0, SHAPE_VESSEL, 20, 1.5, -1, -1, 0, 0);
+    const specs = Float64Array.of(SHAPE_CIRCLE, 14, 2, 0xff0000ff | 0, 0xff00ff00 | 0, 0, 0, SHAPE_CIRCLE, 20, 1.5, -1, -1, 0, 0);
 
     const r = rasterizeSprites(f.create, 4096, 2, specs);
 
