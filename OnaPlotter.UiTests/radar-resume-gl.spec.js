@@ -16,6 +16,7 @@
 //     npx playwright test radar-resume-gl.spec.js --project chromium
 // Without RADAR=1 it skips.
 
+import { writeFile } from 'node:fs/promises';
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { emulateVisibility } from './helpers.js';
 import {
@@ -34,9 +35,42 @@ test.skip(process.env.RADAR !== '1', 'needs the fake radar (FAKE_RADAR=1) and RA
 /** The canvas pixels in the strong echoes' colour. */
 const echoPixels = (page) => radarPixels(page, [STRONG_ECHO]);
 
-test('shown again, the last picture is back only while it is fresh, and never as live', async ({ page, browserName }) => {
+/**
+ * Attaches what tells why a look found too few echoes: the look's
+ * screenshot, the picture and the chip at some later looks, the radar's
+ * sockets and the page's console errors and warnings. Times are ms since
+ * the page was hidden.
+ */
+async function attachEvidence(page, testInfo, { shot, hiddenAt, relay, consoleLines, ...counts }) {
+    const since = (at) => at - hiddenAt;
+    const later = [];
+    for (let i = 0; i < 5; i++) {
+        later.push({ at: since(Date.now()), echoes: await echoPixels(page), chip: await page.locator(CHIP).textContent() });
+    }
+    const evidence = {
+        ...counts, later,
+        sockets: relay.sockets.map(({ openedAt, closed, frames }) =>
+            ({ opened: since(openedAt), closed: closed.map((c) => ({ ...c, at: since(c.at) })), frames })),
+        console: consoleLines.map(({ at, text }) => ({ at: since(at), text })),
+    };
+    // Files, not bodies: CI keeps the output folder.
+    for (const [name, content] of [['radar-look.png', Buffer.from(shot, 'base64')],
+        ['radar-evidence.json', JSON.stringify(evidence, null, 2)]]) {
+        const path = testInfo.outputPath(name);
+        await writeFile(path, content);
+        await testInfo.attach(name, { path });
+    }
+}
+
+test('shown again, the last picture is back only while it is fresh, and never as live', async ({ page, browserName }, testInfo) => {
     chromiumOnly(browserName, SHORT_RUN);
     test.setTimeout(300_000);
+    const consoleLines = [];
+    page.on('console', (m) => {
+        // The tiles prepareChart refuses would bury the rest.
+        if (!['error', 'warning'].includes(m.type()) || m.text().includes('net::ERR_FAILED')) return;
+        consoleLines.push({ at: Date.now(), text: m.text().slice(0, 500) });
+    });
     await prepareChart(page);
     await emulateVisibility(page);
     const relay = await relaySpokes(page);
@@ -50,6 +84,8 @@ test('shown again, the last picture is back only while it is fresh, and never as
     // came too late on a slow machine says nothing: again, from a live one.
     let back = 0;
     let lookedAt = Infinity;
+    let hiddenAt;
+    let shot;
     for (let round = 0; round < 8 && lookedAt >= FRESH_MS; round++) {
         if (round > 0) {
             relay.feed = FEED.server;
@@ -58,16 +94,19 @@ test('shown again, the last picture is back only while it is fresh, and never as
         }
         relay.feed = FEED.none;
         const before = relay.sockets.length;
-        const hiddenAt = Date.now();
+        hiddenAt = Date.now();
         await page.evaluate(() => window.__setHidden(true));
         await expect(chip).toHaveText(/NO DATA/);
         await page.evaluate(() => window.__setHidden(false));
         await expect.poll(() => relay.sockets.length).toBeGreaterThan(before);
-        const shot = await canvasShot(page);
+        shot = await canvasShot(page);
         lookedAt = Date.now() - hiddenAt;
         back = await countRadarPixels(page, shot, [STRONG_ECHO]);
     }
     expect(lookedAt, 'looked at before the picture was stale').toBeLessThan(FRESH_MS);
+    if (back <= live / 2) {
+        await attachEvidence(page, testInfo, { live, back, lookedAt, shot, hiddenAt, relay, consoleLines });
+    }
     expect(back).toBeGreaterThan(live / 2);
     await expect(chip).toHaveText(/NO DATA/);
 

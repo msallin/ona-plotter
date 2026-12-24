@@ -77,15 +77,24 @@ export async function openChart(page) {
 
 /**
  * Sits between the page and the spoke server. Returns { sockets, feed }:
- * every socket the page opened ({ route, server, openedAt, frames (passed
- * on to the page) }), and the FEED they all carry, which the spec may set.
+ * every socket the page opened ({ route, server, openedAt, closed ({ at, by
+ * ('page' or 'server'), code, reason } of each side that closed it), frames
+ * (passed on to the page) }), and the FEED they all carry, which the spec
+ * may set.
  * Call before openChart.
  */
 export async function relaySpokes(page) {
     const relay = { sockets: [], feed: FEED.server, blankAngle: 0 };
     await page.routeWebSocket(SPOKES, (route) => {
-        const socket = { route, server: route.connectToServer(), openedAt: Date.now(), frames: 0 };
+        const socket = { route, server: route.connectToServer(), openedAt: Date.now(), closed: [], frames: 0 };
         relay.sockets.push(socket);
+        // A listener takes over the passing on of the close.
+        const passOn = (by, from, to) => from.onClose((code, reason) => {
+            socket.closed.push({ at: Date.now(), by, code, reason });
+            to.close({ code, reason });
+        });
+        passOn('page', route, socket.server);
+        passOn('server', socket.server, route);
         socket.server.onMessage((frame) => {
             if (relay.feed === FEED.none) return;
             socket.frames++;
