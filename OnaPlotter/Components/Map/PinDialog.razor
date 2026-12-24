@@ -9,7 +9,7 @@
               aria-label="@(Draft.IsWaypoint ? "Waypoint description" : "Note description")"
               placeholder="Description (optional)" rows="4"
               @bind="Draft.Description" @bind:event="oninput"></textarea>
-    <div style="display:flex; gap:6px; margin-top:8px;">
+    <div class="dialog-actions">
         <button class="map-btn active" disabled="@Saving" @onclick="OnSave">@(Saving ? "Saving..." : "Save")</button>
         <button class="map-btn" @onclick="OnCancel">Cancel</button>
     </div>

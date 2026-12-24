@@ -398,7 +398,7 @@
                     <input type="checkbox" @bind="newRegionIsHazard" />
                     <span>Hazard</span>
                 </label>
-                <div style="display:flex; gap:6px; margin-top:10px;">
+                <div class="dialog-actions">
                     <button class="map-btn active" @onclick="SaveRegion"
                             disabled="@RegionSaves.InFlight">@(RegionSaves.InFlight ? "Saving..." : "Save")</button>
                     <button class="map-btn" @onclick="CancelRegionDialog">Cancel</button>
@@ -425,7 +425,7 @@
                     <input type="checkbox" @bind="newRegionIsHazard" />
                     <span>Hazard</span>
                 </label>
-                <div style="display:flex; gap:6px; margin-top:10px;">
+                <div class="dialog-actions">
                     <button class="map-btn active" @onclick="StartPolygonFromDialog"
                             disabled="@RegionSaves.InFlight">Start drawing</button>
                     <button class="map-btn" @onclick="CancelRegionDialog">Cancel</button>
