@@ -116,19 +116,27 @@ public class VectorTileStoreTests
     }
 
     [Test]
-    public async Task Parked_Tiles_Wait_For_The_Camera_To_Rest()
+    public async Task A_Parked_Tile_Waits_For_The_Camera_To_Rest_And_Is_Then_Next()
     {
+        // Another tile in the meantime would cost the builder what it has.
         var rig = new Rig().Queue(1, 2);
         rig.Visible.Add(Key(1));
-        rig.Store.MarkDecoding(Key(1));
-        rig.Store.MarkParked(Key(1));
-        await Assert.That(rig.Next(cameraBusy: true)).IsEqualTo(2);
-        await Assert.That(rig.Next()).IsEqualTo(1);
-        await Assert.That(rig.Store.UndecodedBytes).IsEqualTo(300);
-
+        rig.Store.MarkDecoding(Key(2));
         rig.Store.MarkParked(Key(2));
         await Assert.That(rig.Next(cameraBusy: true)).IsNull();
-        rig.Store.MarkDecoding(Key(1));
+        await Assert.That(() => rig.Store.MarkDecoding(Key(1))).Throws<InvalidOperationException>();
+        await Assert.That(rig.Next()).IsEqualTo(2);
+        await Assert.That(rig.Store.UndecodedBytes).IsEqualTo(300);
+
+        rig.Store.MarkDecoding(Key(2));
+        await Assert.That(rig.Next(cameraBusy: true)).IsEqualTo(2);
+        rig.Store.MarkParked(Key(2));
+
+        // The frame drops it: the others go on, gesture or not.
+        rig.Store.Cancel(2);
+        await Assert.That(rig.Next(cameraBusy: true)).IsEqualTo(1);
+        // Only a tile in work can be parked.
+        rig.Store.MarkParked(Key(1));
         await Assert.That(rig.Next(cameraBusy: true)).IsEqualTo(1);
     }
 
@@ -146,7 +154,7 @@ public class VectorTileStoreTests
             switch (state)
             {
                 case VectorTileState.Decoding: rig.Store.MarkDecoding(Key(1)); break;
-                case VectorTileState.Parked: rig.Store.MarkParked(Key(1)); break;
+                case VectorTileState.Parked: rig.Store.MarkDecoding(Key(1)); rig.Store.MarkParked(Key(1)); break;
                 case VectorTileState.Ready: rig.Store.MarkReady(Key(1), 9); break;
                 case VectorTileState.Failed: rig.Store.MarkFailed(Key(1), DecodeFailure.Truncated); break;
             }
@@ -182,6 +190,51 @@ public class VectorTileStoreTests
     }
 
     [Test]
+    public async Task After_A_Lost_Context_Tiles_Go_On_Under_Their_New_Ids()
+    {
+        var rig = new Rig().Queue(1, 2, 3, 4);
+        rig.Store.MarkReady(Key(1), 500);
+        rig.Store.MarkDecoding(Key(2));
+
+        rig.Store.ForgetIds();
+        // No id to report to: nothing is due, and an old id names nothing.
+        await Assert.That(rig.Next()).IsNull();
+        await Assert.That(rig.Store.Cancel(1) || rig.Store.TryGetById(2, out _)).IsFalse();
+        await Assert.That(rig.Store.Count).IsEqualTo(4);
+
+        await Assert.That(rig.Store.Rekey(Key(1), 11)).IsTrue();
+        await Assert.That(rig.Store.Rekey(Key(3), 13)).IsTrue();
+        await Assert.That(rig.Store.Rekey(Key(2), 12)).IsTrue();
+        await Assert.That(rig.Store.TryGetById(11, out var ready) && ready is { State: VectorTileState.Ready, RecordBytes: 500, Id: 11 }).IsTrue();
+        // The one that was in work waits its turn like the others.
+        await Assert.That(rig.Next()).IsEqualTo(12);
+        rig.Store.MarkDecoding(Key(3));
+        await Assert.That(rig.Next()).IsEqualTo(13);
+
+        // Nobody asked for the fourth again.
+        var freed = new List<TileKey> { Key(9) };
+        rig.Store.FreeUnclaimed(freed);
+        await Assert.That(freed).IsEquivalentTo([Key(9), Key(4)]);
+
+        await Assert.That(rig.Store.Cancel(11) && rig.Store.Cancel(12) && rig.Store.Cancel(13)).IsTrue();
+        await Assert.That(rig.Store.Count).IsEqualTo(0);
+        await Assert.That(rig.Pool.Rented).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_New_Id_Takes_The_Old_Ones_Place()
+    {
+        var rig = new Rig().Queue(1, 2);
+        await Assert.That(rig.Store.Rekey(Key(1), 7)).IsTrue();
+        await Assert.That(rig.Store.Rekey(Key(1), 7)).IsTrue();
+        await Assert.That(rig.Store.Cancel(1)).IsFalse();
+        await Assert.That(rig.Store.Rekey(Key(1), 2)).IsFalse();
+        await Assert.That(rig.Store.Rekey(Key(1), VectorTileStore.NoId)).IsFalse();
+        await Assert.That(rig.Store.Rekey(Key(9), 9)).IsFalse();
+        await Assert.That(rig.Store.TryGetById(7, out var entry) && entry.Key == Key(1)).IsTrue();
+    }
+
+    [Test]
     public async Task A_Tile_Longer_Than_Its_Buffer_Is_A_Bug()
     {
         var rig = new Rig();
@@ -202,7 +255,7 @@ public class VectorTileStoreTests
         byte[] damaged = [0x1A, 99];
         var rig = new Rig();
         var index = new MvtTileIndex();
-        var builder = new TileGeometryBuilder(OsmBaseStyle.Style, new OnaPlotter.Engine.Map.Geometry.PolygonFill());
+        var builder = new TileGeometryBuilder(OsmBaseStyle.Style);
         for (int n = 1; n <= 9; n++)
         {
             byte[] tile = n == 5 ? damaged : sound;
