@@ -6,7 +6,7 @@
 //   BASE_URL=http://localhost:5282 npx playwright test history-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { CORS_HEADERS, collectErrors } from './helpers.js';
+import { CORS_HEADERS, collectErrors, drawnCamera } from './helpers.js';
 import { STREAM, installPixelReader, solidPng } from './glPixels.js';
 
 const TILE_RGB = [200, 204, 208];
@@ -33,14 +33,6 @@ function history() {
         ],
         data,
     };
-}
-
-async function readCamera(page) {
-    return page.evaluate(() => {
-        const out = new Float64Array(4);
-        window.__onaMap.cameraInto(out);
-        return Array.from(out);
-    });
 }
 
 // Counts the map's pixels (inside a margin that keeps the zoom buttons
@@ -97,10 +89,10 @@ test.describe('The History map', () => {
 
         // The trip loads and the map frames it: the camera lands near Kiel
         // on a whole zoom level.
-        await expect.poll(async () => (await readCamera(page))[0], { timeout: 20_000 }).toBeGreaterThan(54.3);
-        const [lat, lon, zoom, bearing] = await readCamera(page);
-        expect(lat).toBeLessThan(54.6);
-        expect(lon).toBeGreaterThan(10.1);
+        await expect.poll(async () => (await drawnCamera(page)).latitude, { timeout: 20_000 }).toBeGreaterThan(54.3);
+        const { latitude, longitude, zoom, bearing } = await drawnCamera(page);
+        expect(latitude).toBeLessThan(54.6);
+        expect(longitude).toBeGreaterThan(10.1);
         expect(zoom).toBe(Math.floor(zoom));
         expect(bearing).toBe(0);
 
@@ -116,9 +108,9 @@ test.describe('The History map', () => {
         const box = await canvas.boundingBox();
         await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
         await page.mouse.wheel(0, -100);
-        await expect.poll(async () => (await readCamera(page))[2], { timeout: 5_000 }).toBe(zoom + 1);
+        await expect.poll(async () => (await drawnCamera(page)).zoom, { timeout: 5_000 }).toBe(zoom + 1);
         await page.mouse.wheel(0, 100);
-        await expect.poll(async () => (await readCamera(page))[2], { timeout: 5_000 }).toBe(zoom);
+        await expect.poll(async () => (await drawnCamera(page)).zoom, { timeout: 5_000 }).toBe(zoom);
         await expect.poll(async () => (await census(page, canvas)).drawn, { timeout: 10_000 }).toBeGreaterThan(500);
         const settled = await census(page, canvas);
 
@@ -134,9 +126,9 @@ test.describe('The History map', () => {
             .toBeGreaterThan(settled.tiles * 0.95);
         const after = await census(page, canvas);
         expect(Math.abs(after.drawn - settled.drawn)).toBeLessThan(settled.drawn * 0.05);
-        expect((await readCamera(page))[2]).toBe(zoom);
+        expect((await drawnCamera(page)).zoom).toBe(zoom);
         await page.mouse.wheel(0, 100);
-        await expect.poll(async () => (await readCamera(page))[2], { timeout: 5_000 }).toBe(zoom - 1);
+        await expect.poll(async () => (await drawnCamera(page)).zoom, { timeout: 5_000 }).toBe(zoom - 1);
 
         await errors.assertBlazorErrorNotVisible();
         expect(errors.errors).toEqual([]);

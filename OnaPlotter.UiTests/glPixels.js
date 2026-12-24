@@ -6,7 +6,7 @@
 
 import zlib from 'node:zlib';
 import { expect } from './fixtures.js';
-import { CORS_HEADERS, seedMapView, serverGet } from './helpers.js';
+import { CORS_HEADERS, SK_URL, drawnCamera, seedMapView, serverGet } from './helpers.js';
 
 /** Style: only the chart's canvas shows, for the chrome over it would read as drawn. */
 export const CANVAS_ONLY = 'body * { visibility: hidden !important; } canvas.ona-gl-canvas { visibility: visible !important; }';
@@ -20,6 +20,16 @@ export const MAP_ONLY = 'body * { visibility: hidden !important; } #mapDiv, #map
  * presses.
  */
 export const NO_ALARM_BANNERS = '.alarm-banner-stack { display: none !important; }';
+
+/** What `read` returns, run with only the chart's canvas showing (CANVAS_ONLY). */
+export async function withoutChrome(page, read) {
+    const hidden = await page.addStyleTag({ content: CANVAS_ONLY });
+    try {
+        return await read();
+    } finally {
+        await hidden.evaluate(el => el.remove());
+    }
+}
 
 /**
  * Puts the pixel reader on the page as `window.__onaSpecPixels`, for the
@@ -116,19 +126,6 @@ export async function drawnAround(page, canvas, center, points, zoom, box, edge,
 }
 
 /**
- * The camera of the latest drawn frame ({ latitude, longitude, zoom,
- * bearing }): a spec projects from this, read next to its screenshot, not
- * from where it put the camera. The readers here take it as north up.
- */
-export async function drawnCamera(page) {
-    return page.evaluate(() => {
-        const out = new Float64Array(4);
-        window.__onaMap.cameraInto(out);
-        return { latitude: out[0], longitude: out[1], zoom: out[2], bearing: out[3] };
-    });
-}
-
-/**
  * The colour ([r, g, b]) of the canvas pixel at each of `points` ({ latitude,
  * longitude }), from the drawn camera (north up): for an area, whose colour
  * is the one below it seen through its fill. Null for a point outside the
@@ -170,36 +167,12 @@ export async function startAt(page, p, zoom) {
     await seedMapView(page, p, zoom);
 }
 
-/** Puts the camera on `p` at `zoom`, north up, in one settled move. */
-export async function setCamera(page, p, zoom) {
-    await page.evaluate(([lat, lon, z]) => {
-        window.__onaMap.setCamera(lat, lon, z, 0);
-        window.__onaMap.endCamera();
-    }, [p.latitude, p.longitude, zoom]);
-}
-
-/**
- * setCamera, then waits for a frame drawn there: a screenshot of the frame
- * before would show the last view, which the drawn camera no longer
- * describes. Follow must be off (startAt).
- */
-export async function centreOn(page, p, zoom) {
-    await setCamera(page, p, zoom);
-    // Two pixels: the drawn camera lands on device pixels.
-    const twoPx = 2 * 360 / (256 * 2 ** zoom);
-    await expect.poll(async () => {
-        const cam = await drawnCamera(page);
-        return Math.abs(cam.latitude - p.latitude) < twoPx && Math.abs(cam.longitude - p.longitude) < twoPx
-            && cam.zoom === zoom && cam.bearing === 0;
-    }, { message: `a north-up frame drawn on ${p.latitude}, ${p.longitude}` }).toBe(true);
-}
-
 const isPosition = (p) => Number.isFinite(p?.latitude) && Number.isFinite(p?.longitude);
 const finiteOr0 = (v) => (Number.isFinite(v) ? v : 0);
 
 /** A server resource as JSON; fails the test when the server refuses it. */
-async function serverJson(request, skUrl, path) {
-    const res = await serverGet(request, `${skUrl}${path}`);
+async function serverJson(request, path) {
+    const res = await serverGet(request, `${SK_URL}${path}`);
     expect(res.ok(), path).toBe(true);
     return res.json();
 }
@@ -209,9 +182,9 @@ async function serverJson(request, skUrl, path) {
  * fix), targets }, each { id, name (null without one), latitude, longitude,
  * sog, cog, time (its position's, ms), shipType (its AIS code) }.
  */
-export async function serverVessels(request, skUrl) {
-    const vessels = await serverJson(request, skUrl, '/signalk/v1/api/vessels');
-    const selfId = (await serverJson(request, skUrl, '/signalk/v1/api/self')).replace(/^vessels\./, '');
+export async function serverVessels(request) {
+    const vessels = await serverJson(request, '/signalk/v1/api/vessels');
+    const selfId = (await serverJson(request, '/signalk/v1/api/self')).replace(/^vessels\./, '');
     const out = { self: null, targets: [] };
     for (const [id, v] of Object.entries(vessels)) {
         const position = v?.navigation?.position;
@@ -242,9 +215,9 @@ export function freshTargets(targets) {
 }
 
 /** The AtoNs the server reports with a position: { id, latitude, longitude, type }. */
-export async function serverAtons(request, skUrl) {
+export async function serverAtons(request) {
     const out = [];
-    for (const [id, a] of Object.entries(await serverJson(request, skUrl, '/signalk/v1/api/atons'))) {
+    for (const [id, a] of Object.entries(await serverJson(request, '/signalk/v1/api/atons'))) {
         const p = a?.navigation?.position?.value;
         if (isPosition(p)) out.push({ id, latitude: p.latitude, longitude: p.longitude, type: a?.atonType?.value?.id });
     }
@@ -300,13 +273,13 @@ function disc(p, radius) {
  * a 20 px grid, north up. The page must draw no waypoint, course or CPA
  * figure (withoutServerWaypoints, withoutCpa).
  */
-export async function emptiestPoint(page, request, skUrl, canvas, zoom, margin) {
-    const { self, targets } = await serverVessels(request, skUrl);
+export async function emptiestPoint(page, request, canvas, zoom, margin) {
+    const { self, targets } = await serverVessels(request);
     const covered = self ? disc(self, OWN_TRACK_DEG) : [];
     for (const v of self ? [self, ...targets] : targets) covered.push(...vectorFigure(v), ...labelFigure(v, zoom));
     // The own vector's label stands east of the vector's 10-minute tip.
     if (self) covered.push(...labelFigure(destination(self, self.cog, self.sog * 600), zoom));
-    for (const a of await serverAtons(request, skUrl)) covered.push(...labelFigure(a, zoom));
+    for (const a of await serverAtons(request)) covered.push(...labelFigure(a, zoom));
 
     const { width, height } = await canvas.boundingBox();
     const camera = await drawnCamera(page);

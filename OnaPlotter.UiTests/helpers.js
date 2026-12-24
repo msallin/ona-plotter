@@ -238,15 +238,47 @@ export function onCanvas(page, x, y) {
         document.elementFromPoint(px, py)?.matches?.('[data-ona-map] canvas') ?? false, [x, y]);
 }
 
-/** Centres the drawn camera on `position`, north up, and waits for the
- * frame. */
-export async function centreOn(page, { latitude, longitude }, zoom) {
-    await page.evaluate(([la, lo, z]) => window.__onaMap.setView(la, lo, z), [latitude, longitude, zoom]);
-    await expect.poll(() => page.evaluate(([la, lo, z]) => {
+/**
+ * The camera of the latest drawn frame ({ latitude, longitude, zoom,
+ * bearing }): a spec projects from this, read next to its screenshot, not
+ * from where it put the camera. The readers here take it as north up.
+ */
+export async function drawnCamera(page) {
+    return page.evaluate(() => {
         const out = new Float64Array(4);
         window.__onaMap.cameraInto(out);
-        return Math.abs(out[0] - la) < 1e-6 && Math.abs(out[1] - lo) < 1e-6 && Math.abs(out[2] - z) < 1e-6;
-    }, [latitude, longitude, zoom]), { message: 'camera on the feature' }).toBe(true);
+        return { latitude: out[0], longitude: out[1], zoom: out[2], bearing: out[3] };
+    });
+}
+
+/** Puts the camera on `p` at `zoom`, north up, in one settled move. */
+export async function setCamera(page, p, zoom) {
+    await page.evaluate(([lat, lon, z]) => {
+        window.__onaMap.setCamera(lat, lon, z, 0);
+        window.__onaMap.endCamera();
+    }, [p.latitude, p.longitude, zoom]);
+}
+
+/**
+ * setCamera, then waits for a frame drawn there: a screenshot of the frame
+ * before would show the last view, which the drawn camera no longer
+ * describes. Follow must be off (startAt).
+ */
+export async function centreOn(page, p, zoom) {
+    await setCamera(page, p, zoom);
+    // Two pixels: the drawn camera lands on device pixels.
+    const twoPx = 2 * 360 / (256 * 2 ** zoom);
+    await expect.poll(async () => {
+        const cam = await drawnCamera(page);
+        return Math.abs(cam.latitude - p.latitude) < twoPx && Math.abs(cam.longitude - p.longitude) < twoPx
+            && cam.zoom === zoom && cam.bearing === 0;
+    }, { message: `a north-up frame drawn on ${p.latitude}, ${p.longitude}` }).toBe(true);
+}
+
+/** Takes the chart off the boat, so its next fix does not pull the view back. */
+export async function stopFollowing(page) {
+    await page.locator('.map-controls .ctrl-btn', { hasText: 'Follow' }).first().click();
+    await expect(page.locator('.map-controls .ctrl-btn', { hasText: 'Free' }).first()).toBeVisible();
 }
 
 /** Taps the chart where it draws the position `pick()` gives
@@ -296,6 +328,12 @@ export function weatherForecast(hours = 36) {
 /** Headers of a stubbed answer for the SignalK origin or a tile server,
  * which is another origin than the app on the dev host: CORS allowed. */
 export const CORS_HEADERS = Object.freeze({ 'access-control-allow-origin': '*' });
+
+/** Refuses the tiles of the built-in charts (OSM, OpenSeaMap), so the empty
+ * chart is one colour. Call before page.goto. */
+export function blockBaseTiles(page) {
+    return page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, route => route.abort());
+}
 
 /** Answers `route` with `body` as JSON. */
 export function fulfillJson(route, status, body) {

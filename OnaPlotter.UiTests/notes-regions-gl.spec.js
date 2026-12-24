@@ -11,9 +11,9 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test notes-regions-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
-import { collectErrors, controllableStream, screenPointOf, tapUntilOpen, waitForMapReady } from './helpers.js';
+import { collectErrors, controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
 import {
-    CANVAS_ONLY, centreOn, colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt,
+    colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt, withoutChrome,
     withoutRadar, withoutServerCourse, withoutVesselList,
 } from './glPixels.js';
 
@@ -48,16 +48,6 @@ const NOTE = { title: 'Rock <b>', description: 'Below LAT', position: at(43.1975
 // On the pin, which stands on its position.
 const NOTE_PIN = at(NOTE.position.latitude + 0.0004, NOTE.position.longitude);
 
-/** Reads the canvas with the page's chrome hidden. */
-async function chartOnly(page, read) {
-    const hidden = await page.addStyleTag({ content: CANVAS_ONLY });
-    try {
-        return await read();
-    } finally {
-        await hidden.evaluate((el) => el.remove());
-    }
-}
-
 /** The colour of the CSS `variable`, as the theme has it now. */
 const token = (page, variable) => page.evaluate((v) =>
     getComputedStyle(document.documentElement).getPropertyValue(v).trim(), variable);
@@ -71,7 +61,7 @@ test.describe('Notes and regions on the chart', () => {
         test.setTimeout(120_000);
         errors = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });
-        await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, (route) => route.abort());
+        await blockBaseTiles(page);
         await serveResources(page, {
             regions: { harbour: HARBOUR, cables: CABLES, line: LINE }, notes: { rock: NOTE }, waypoints: {}, routes: {}, charts: {},
         });
@@ -96,7 +86,7 @@ test.describe('Notes and regions on the chart', () => {
     /** Waits until both regions, the hazard's edge and glyph and the note's
      * pin are where the server put them. */
     async function expectRegionsAndNote(page) {
-        await expect.poll(() => chartOnly(page, async () => {
+        await expect.poll(() => withoutChrome(page, async () => {
             const [harbour, notch, cables, open] = await colorsAt(page, canvas, [IN_HARBOUR, IN_NOTCH, IN_CABLES, at(43.1960, -7.5990)]);
             return {
                 harbour: near(harbour, mix(open, GOLD, 0.18)), notch: near(notch, open), cables: near(cables, mix(open, RED, 0.20)),
@@ -106,7 +96,7 @@ test.describe('Notes and regions on the chart', () => {
         // Both edges, the glyph's 24 px disc and the pin.
         const least = [21, 21, 150, 80];
         await expect.poll(async () => {
-            const drawn = await chartOnly(page, async () => drawnAround(page, canvas, null, [
+            const drawn = await withoutChrome(page, async () => drawnAround(page, canvas, null, [
                 { ...at(43.1990, -7.6052), color: GOLD }, { ...at(43.1990, -7.5945), color: RED },
                 { ...CABLES_MIDDLE, color: RED }, { ...NOTE_PIN, color: await token(page, '--ann-note'), tolerance: 12 },
             ], ZOOM, 10, 16));
@@ -119,7 +109,7 @@ test.describe('Notes and regions on the chart', () => {
 
         // Over the antimeridian: filled on both sides of it, and nowhere else.
         await centreOn(page, at(0, 179.9999), ZOOM);
-        await expect.poll(() => chartOnly(page, async () => {
+        await expect.poll(() => withoutChrome(page, async () => {
             const [west, east, beyond, open] = await colorsAt(page, canvas,
                 [at(0.002, 179.9970), at(0.002, 180.0030), at(0.002, 179.9920), at(-0.0055, 180)]);
             return [near(west, mix(open, GOLD, 0.18)), near(east, mix(open, GOLD, 0.18)), near(beyond, open)];
@@ -188,7 +178,7 @@ test.describe('Notes and regions on the chart', () => {
         });
         // The edge is dashed 4 on, 4 off: any 9 px box round a point on it
         // shows some of it.
-        const showing = (metres) => chartOnly(page, async () =>
+        const showing = (metres) => withoutChrome(page, async () =>
             (await drawnAround(page, canvas, null, ring(metres), ZOOM, 4, 8)).filter((p) => p.inside && p.colored > 0).length);
 
         const press = await screenPointOf(page, centre);

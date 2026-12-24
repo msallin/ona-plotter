@@ -17,10 +17,10 @@
 import { test, expect } from './fixtures.js';
 import {
     CORS_HEADERS, SK_URL, collectErrors, dismissInitialOverlays, fulfillJson, scene, screenPointOf, seededRandom,
-    waitForMapReady,
+    waitForMapReady, setCamera,
 } from './helpers.js';
 import { darkChart } from './editScene.js';
-import { MAP_ONLY, loseAndRestoreContext, setCamera } from './glPixels.js';
+import { MAP_ONLY, loseAndRestoreContext } from './glPixels.js';
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);
 const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS || '0', 10);
