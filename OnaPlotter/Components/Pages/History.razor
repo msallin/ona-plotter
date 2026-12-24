@@ -22,6 +22,7 @@
 @inject OnaPlotter.Services.State.HistoryPageState State
 @inject ILogger<History> Logger
 @inject MapEngineFactory MapEngines
+@inject IAppSettings Settings
 @using OnaPlotter.Services.Js
 
 <PageTitle>History</PageTitle>
@@ -543,7 +544,22 @@
         customToLocal = State.CustomToLocal;
         resolution = State.Resolution;
         viewMode = State.ViewMode;
+        Settings.OnSettingsChanged += HandleSettingsChanged;
         InitBench();
+    }
+
+    // Night mode as last told to the map.
+    private bool _mapNight;
+
+    private void HandleSettingsChanged()
+    {
+        if (_map is not null && Settings.NightMode != _mapNight) _ = TellNightModeAsync(_map);
+    }
+
+    private Task TellNightModeAsync(IHistoryMapJs map)
+    {
+        _mapNight = Settings.NightMode;
+        return map.SetNightModeAsync(_mapNight);
     }
 
     /// <summary>Snapshot the current input state into the page-state
@@ -600,6 +616,7 @@
             // the bbox-filtered chart picker, segment taps open the trip.
             await _map.InitAsync("historyMapDiv", lat, lon, zoom,
                 HistoryMapJs.DefaultBaseLayers, this);
+            await TellNightModeAsync(_map);
 
             // Draw boat position if available.
             if (SignalkClient.Data.Latitude is not null && SignalkClient.Data.Longitude is not null)
@@ -1365,6 +1382,7 @@
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
+        Settings.OnSettingsChanged -= HandleSettingsChanged;
         // Persist the helm's last-seen inputs so the next visit
         // restores the same window + view. Catches a helm who
         // tweaked the range and navigated away without tapping

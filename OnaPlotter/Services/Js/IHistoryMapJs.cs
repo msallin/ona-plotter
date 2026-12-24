@@ -52,6 +52,10 @@ public interface IHistoryMapJs : IAsyncDisposable
     Task InitAsync(string elementId, double lat, double lon, int zoom,
         IReadOnlyList<HistoryBaseLayer> baseLayers, IHistoryMapCallbacks callbacks);
 
+    /// <summary>Night mode on the base layers and charts, as on the chart
+    /// page; the track and the markers keep their colours.</summary>
+    Task SetNightModeAsync(bool enabled);
+
     Task SetViewAsync(double lat, double lon, int zoom);
 
     Task SetBoatMarkerAsync(double lat, double lon, string color);

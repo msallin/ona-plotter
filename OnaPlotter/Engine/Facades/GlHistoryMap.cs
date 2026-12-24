@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Layers;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
@@ -84,6 +85,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     private readonly Dictionary<string, BatchHandle> _charts = [];
     private readonly float[] _markerRecord = new float[QuadRecord.Floats];
     private readonly MarkerHits _markerHits;
+    private SlotColorFilters? _filters;
     private IHistoryMapCallbacks? _callbacks;
     private int _nextOrder = 1;
     private int _chartCount;
@@ -147,6 +149,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
             _nextOrder++;
             _callbacks = callbacks;
             host.Camera.ZoomStep = ZoomStep;
+            _filters = new SlotColorFilters(host);
             _boat.Batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
             _playback.Batch = host.Scene.Create(SceneSlot.Icons, BatchKind.TexturedQuads);
             host.Camera.JumpTo(Projection.ToWorld(lat, lon), zoom, 0);
@@ -188,6 +191,14 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
             host.Tiles.Add(b.Url, 0, b.MaxZoom, 0, null, SceneSlot.ChartOverlays, order, b.Opacity, policy: SwapPolicy.Freshness);
         else
             host.Tiles.Add(b.Url, 0, b.MaxZoom, 0, null, SceneSlot.BaseCharts, order, b.Opacity);
+    }
+
+    public Task SetNightModeAsync(bool enabled)
+    {
+        if (Live() is not { } host) return Task.CompletedTask;
+        try { host.Theme.SetNight(enabled); }
+        catch (Exception ex) { Logged(nameof(SetNightModeAsync), ex); }
+        return Task.CompletedTask;
     }
 
     public Task SetViewAsync(double lat, double lon, int zoom)
@@ -315,10 +326,11 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
 
     private void Logged(string entry, Exception ex) => _life.Logged(entry, ex);
 
-    // The Layers phase of the frame: batches whose data or atlas rects changed.
+    // The Layers phase of the frame: night mode, and batches whose data or atlas rects changed.
     void IFrameStage.Run(double t)
     {
         var host = _life.Host!;
+        _filters!.FollowTheme();
         bool atlasMoved = host.Atlas.Version != _atlasVersion;
         _atlasVersion = host.Atlas.Version;
         if (_trackDirty || atlasMoved)

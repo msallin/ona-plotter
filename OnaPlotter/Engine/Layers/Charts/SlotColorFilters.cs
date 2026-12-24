@@ -56,6 +56,13 @@ public sealed class SlotColorFilters
     public (int Contrast, int Saturation, int Brightness) Filter { get; private set; } =
         (ChartFilter.DefaultPercent, ChartFilter.DefaultPercent, ChartFilter.DefaultPercent);
 
+    /// <summary>Takes night mode from the engine's
+    /// <see cref="ChartTheme"/>.</summary>
+    public void FollowTheme()
+    {
+        if (Night != _host.Theme.IsNight) SetNight(_host.Theme.IsNight);
+    }
+
     /// <summary>Night mode on or off; the slots follow at once.</summary>
     public void SetNight(bool night)
     {
