@@ -10,6 +10,7 @@ public interface ICollisionAlertsApi
 {
     /// <summary>PUT <c>{value: 1}</c> (pause) or <c>{value: 0}</c>
     /// (resume). Needs a login with write access; a failure leaves the
-    /// plugin's alarms as they were.</summary>
+    /// plugin's alarms as they were, unless its outcome is unknown
+    /// (<see cref="ApiResult.IsOutcomeUnknown"/>).</summary>
     Task<ApiResult> SetPausedAsync(bool paused, CancellationToken ct = default);
 }

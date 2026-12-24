@@ -9,8 +9,8 @@ namespace OnaPlotter.Tests;
 /// Pins <see cref="CollisionAlertsPauseService"/>: Harbor mode pauses the
 /// server's Collision Alerts plugin only while it is in use and active,
 /// resumes only a pause this plotter set, never resumes a pause found on
-/// startup, toasts every failure (the plugin's alarms stay as they were)
-/// and tells the helm when the plugin resumes under Harbor mode.
+/// startup, toasts every failure and tells the helm when the plugin resumes
+/// under Harbor mode.
 /// </summary>
 public class CollisionAlertsPauseServiceTests
 {
@@ -127,17 +127,32 @@ public class CollisionAlertsPauseServiceTests
     }
 
     [Test]
-    [Arguments(500)]
-    [Arguments(null)]
-    public async Task HarborOn_NoAnswer_DoesNotBlameTheLogin(int? status)
+    public async Task HarborOn_ServerError_DoesNotBlameTheLogin()
     {
-        // A dropped connection or a server error is not a permissions
-        // problem; the toast must not send the helm to the user settings.
         var r = new Rig();
-        r.Api.Result = ApiResult.Fail("no route", status);
+        r.Api.Result = ApiResult.Fail("broken", 500);
+        await r.HarborAsync(true);
+        await r.HarborAsync(false);
+        await Assert.That(r.Toasts.Warnings.Single())
+            .IsEqualTo("Couldn't pause the server's collision alarms (server error). They stay on.");
+        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true });
+    }
+
+    [Test]
+    [Arguments(null)]
+    [Arguments(504)]
+    public async Task HarborOn_NoAnswer_IsUndoneByHarborOff(int? status)
+    {
+        // The pause may have reached the server: say so, and undo it.
+        var r = new Rig();
+        r.Api.Result = ApiResult.Fail("timed out", status);
         await r.HarborAsync(true);
         await Assert.That(r.Toasts.Warnings.Single())
-            .IsEqualTo("Couldn't pause the server's collision alarms (no answer from the server). They stay on.");
+            .IsEqualTo("No answer to pausing the server's collision alarms. They may be paused until Harbor mode is switched off.");
+
+        r.Api.Result = ApiResult.Ok;
+        await r.HarborAsync(false);
+        await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -147,7 +162,7 @@ public class CollisionAlertsPauseServiceTests
         var r = new Rig();
         r.Api.Throws = new InvalidOperationException("boom");
         await r.HarborAsync(true);
-        await Assert.That(r.Toasts.Warnings).IsEquivalentTo(new[] { CollisionAlertsPauseService.PauseFailedMessage });
+        await Assert.That(r.Toasts.Warnings).IsEquivalentTo(new[] { CollisionAlertsPauseService.PauseUnansweredMessage });
     }
 
     // --- Harbor off ---------------------------------------------------
@@ -209,7 +224,9 @@ public class CollisionAlertsPauseServiceTests
     }
 
     [Test]
-    public async Task QuickOnOff_WhilePauseInFlight_ResumesAfterIt()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task QuickOnOff_WhilePauseInFlight_ResumesAfterIt(bool answered)
     {
         // Harbor on and straight off again before the server answered:
         // the resume goes out after the pause, never before or not at all.
@@ -220,11 +237,12 @@ public class CollisionAlertsPauseServiceTests
         var off = r.HarborAsync(false);
         await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true });
 
-        hold.SetResult(ApiResult.Ok);
+        hold.SetResult(answered ? ApiResult.Ok : ApiResult.Fail("timed out"));
         await on;
         await off;
 
         await Assert.That(r.Api.Calls).IsEquivalentTo(new[] { true, false }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(r.Toasts.Shown).IsEmpty();
     }
 
     // --- plugin turns active while Harbor mode is on -----------------
