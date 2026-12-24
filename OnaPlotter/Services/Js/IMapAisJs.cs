@@ -6,7 +6,7 @@ namespace OnaPlotter.Services.Js;
 /// Typed C# wrapper over the leafletInterop.js AIS / AtoN / harbor-mode
 /// surface. Groups the per-tick AIS push, the AtoN snapshot push, the
 /// own-MMSI seed, the AtoN visibility toggle, and the harbor-mode
-/// filter into one feature contract so call sites stop re-implementing
+/// name switch into one feature contract so call sites stop re-implementing
 /// the JSDisconnected / ObjectDisposed dance.
 /// </summary>
 public interface IMapAisJs
@@ -47,9 +47,11 @@ public interface IMapAisJs
     /// without leaving the chart.</summary>
     Task SetOwnCallsignAsync(string callsign);
 
-    /// <summary>Push harbor-mode flag to JS so name labels, COG vectors,
-    /// CPA arcs, and the guard-zone ring vanish in lock-step with the
-    /// C# alarm-suppression flip.</summary>
+    /// <summary>Hides the name labels that yield to the declutter while
+    /// Harbor mode is on (on the C# engine the AtoN and marine POI names
+    /// too); labels that always show stay. Moored vessels and the local CPA
+    /// band are left out of <see cref="UpdateAisTargetsAsync"/>'s payload,
+    /// not by this call.</summary>
     Task SetHarborModeAsync(bool enabled);
 
     /// <summary>Pan to the AIS marker for the given vessel context and
