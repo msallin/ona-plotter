@@ -46,9 +46,11 @@ test.describe('Measure tool', () => {
         await expect(page.locator('.map-context-menu')).toHaveCount(0);
     }
 
-    /** "Measure to here" on EAST, once the boat has a fix to measure from. */
+    /** "Measure to here" on EAST, once the boat has a live fix to measure from. */
     async function measureFromBoat(page) {
-        await expect(page.locator('.hud-position')).toContainText('48');
+        const fix = page.locator('.hud-position');
+        await expect(fix).toContainText('48');
+        await expect(fix).not.toHaveClass(/\bhud-value-dead\b/);
         await chooseAt(page, EAST, 'Measure to here');
         await expectRuler(page, [onBoat(BOAT), EAST]);
     }
@@ -123,6 +125,8 @@ test.describe('Measure tool', () => {
             for (const p of [WEST, EAST]) {
                 const { x, y } = await screenPointOf(page, p);
                 await page.touchscreen.tap(x, y);
+                // Leaflet zooms on two taps within 200 ms, however far apart.
+                await page.waitForTimeout(300);
             }
             await expectRuler(page, [WEST, EAST]);
 

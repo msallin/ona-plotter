@@ -12,10 +12,11 @@
 // stack runs (docker/fake-data/scene.js), so the spec never assumes where
 // they are: it centres the camera on each target in turn, with follow off
 // so the camera stays there, and it picks the empty point away from
-// everything any target can draw now (emptiestPoint). The CPA alarms are
-// off, and the server's waypoints, course, AtoNs and own vessel are kept off
-// the page: the chart draws nothing else, and nothing over a target (the
-// moored one lies by an AtoN, inside the boat's circle).
+// everything any target can draw now (emptiestPoint). The CPA alarms and
+// the targets' names are off, and the server's waypoints, course, AtoNs
+// and own vessel are kept off the page: the chart draws nothing else, and
+// nothing over a target (the moored one lies by an AtoN, inside the boat's
+// circle).
 //
 //   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test ais-gl.spec.js --project chromium
@@ -90,6 +91,7 @@ test.describe('AIS on Engine A', () => {
         await page.routeWebSocket(STREAM, (ws) => relayStream(ws,
             (frame) => withShipTypeNames(withoutWaypointValues(withoutAtonsAndSelf(frame, start.self.id)))));
         await withoutCpa(page);
+        await page.addInitScript(() => localStorage.setItem('ona.aisLabelsVisible.v1', 'false'));
         const fresh = freshTargets(start.targets);
         expect(fresh.length).toBeGreaterThanOrEqual(5);
         await startAt(page, start.self, ZOOM);
