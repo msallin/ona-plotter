@@ -47,7 +47,7 @@ public class RadarFrameFuzzTests
             await Assert.That(new PictureFuzz(0x4AD0_0000 + run, reached).Run()).IsNull();
         await Assert.That(Missing(reached, Runs / 4,
             "painted", "bad frame", "refused", "unplaced", "value past 32 bits", "empty data", "bad angle",
-            "range changed", "aged out", "filled", "wire bearing", "old kept", "old cleared", "reset")).IsEqualTo("");
+            "range changed", "aged out", "filled", "skipped too long", "wire bearing", "old kept", "old cleared", "reset")).IsEqualTo("");
     }
 
     [Test]
@@ -478,15 +478,25 @@ public class RadarFrameFuzzTests
                 int row = (byBearing ? (int)s.Bearing!.Value : angle + turned!.Value) + _processor.AlignmentSpokes;
                 row = (row % _n + _n) % _n;
                 PaintRow(row, s.Data, _sweep * _n + angle);
-                // A radar sending every other spoke: the rows since the last
-                // one, unless that is a real gap.
-                if (_sparse && _lastRow >= 0)
+                // The rows since the last one, unless that is a real gap: a
+                // radar sending every other spoke has them filled, another
+                // only loses there what is two revolutions old.
+                int gap = _lastRow < 0 ? 0 : (row - _lastRow + _n) % _n;
+                for (int back = 1; back < gap && 32 * gap < _n; back++)
                 {
-                    int gap = (row - _lastRow + _n) % _n;
-                    for (int back = 1; back < gap && 32 * gap < _n; back++)
+                    int skipped = (row - back + _n) % _n;
+                    long at = _sweep * _n + angle;
+                    if (_sparse)
                     {
-                        PaintRow((row - back + _n) % _n, s.Data, _sweep * _n + angle);
+                        PaintRow(skipped, s.Data, at);
                         Reached("filled");
+                        continue;
+                    }
+                    for (int i = skipped * _cells; i < (skipped + 1) * _cells; i++)
+                    {
+                        if (_cell[i] == 0 || at - _echoAt[i] <= 2 * _n) continue;
+                        _cell[i] = 0;
+                        Reached("skipped too long");
                     }
                 }
                 _lastRow = row;

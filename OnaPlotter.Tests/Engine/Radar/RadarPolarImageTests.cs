@@ -302,6 +302,25 @@ public class RadarPolarImageTests
     }
 
     [Test]
+    public async Task ARowSkippedForTwoRevolutions_LosesItsEchoes()
+    {
+        // Every second spoke; then the boat turns by one, and the even rows
+        // get no more spokes.
+        const int spokes = 128;
+        var image = Image(spokes: spokes, maxSpokeLength: 16, sparse: false);
+        void Sweep(uint first)
+        {
+            for (uint s = first; s < spokes; s += 2) Paint(image, s, Full(16, 4));
+        }
+        Sweep(0);
+        Sweep(1);
+        await Assert.That(image.Row(10)[0]).IsNotEqualTo((byte)0);
+        Sweep(1);
+        await Assert.That(image.Row(10)[0]).IsEqualTo((byte)0);
+        await Assert.That(image.Row(11)[0]).IsNotEqualTo((byte)0);
+    }
+
+    [Test]
     public async Task OldEchoesCleared_NoLongerWidenThePicture()
     {
         var image = Image(spokes: 64, maxSpokeLength: 256, sparse: false);
