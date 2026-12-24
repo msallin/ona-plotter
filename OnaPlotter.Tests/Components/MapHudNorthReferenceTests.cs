@@ -107,7 +107,7 @@ public class MapHudNorthReferenceTests
         var data = new NavigationData { PreferMagneticHeading = true };
         data.Apply("navigation.headingTrue", 45 * Deg);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         await Assert.That(ExtraRow(cut, "HDG")).IsNull();
     }
@@ -126,7 +126,7 @@ public class MapHudNorthReferenceTests
         data.Apply("navigation.courseOverGroundTrue", 110 * Deg);
         data.Apply("navigation.magneticVariation", 10 * Deg);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         await Assert.That(ExtraRow(cut, "Drift")).IsEqualTo("0°");
     }
@@ -139,7 +139,7 @@ public class MapHudNorthReferenceTests
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 110 * Deg);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         await Assert.That(ExtraRow(cut, "Drift")).IsNull();
     }
@@ -156,7 +156,7 @@ public class MapHudNorthReferenceTests
         data.Apply("navigation.headingMagnetic", 100 * Deg);
         data.Apply("navigation.magneticVariation", 10 * Deg);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         await Assert.That(ExtraRow(cut, "HDG err")).IsNull();
     }
@@ -170,7 +170,7 @@ public class MapHudNorthReferenceTests
         data.Apply("steering.autopilot.target.headingTrue", 110 * Deg);
         data.Apply("navigation.headingTrue", 100 * Deg);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         await Assert.That(ExtraRow(cut, "HDG err")).IsEqualTo("+10°");
     }
@@ -242,7 +242,7 @@ public class MapHudNorthReferenceTests
         data.Apply("environment.wind.speedTrue", 5.0);
         data.Apply("navigation.magneticVariation", 10 * Deg);
         var cut = Render(ctx, data);
-        cut.Find(".hud-stack-tr .hud-panel").Click();
+        cut.Find(".hud-stack-tr .hud-card").Click();
 
         var row = cut.FindAll(".hud-stack-tr .hud-extra-row")
             .First(r => r.QuerySelector(".hud-extra-k")?.TextContent.Trim() == "TWD");
@@ -291,7 +291,7 @@ public class MapHudNorthReferenceTests
         data.Apply("navigation.courseOverGroundMagnetic", 100 * Deg);
         data.Apply("navigation.magneticVariation", 10 * Deg);
         var cut = Render(ctx, data, cogSource: "magneticRealtime");
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         await Assert.That(ExtraRow(cut, "Drift")).IsEqualTo("0°");
     }
@@ -305,7 +305,7 @@ public class MapHudNorthReferenceTests
         data.Apply("navigation.headingTrue", 90 * Deg);
         data.Apply("navigation.courseOverGroundTrue", 100.5 * Deg);
         var cut = Render(ctx, data, cogSource: "trueRealtime");
-        cut.Find(".hud-stack-br .hud-panel").Click();
+        cut.Find(".hud-stack-br .hud-card").Click();
 
         await Assert.That(ExtraRow(cut, "Drift")).IsEqualTo("+11°");
     }
