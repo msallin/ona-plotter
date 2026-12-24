@@ -7,7 +7,7 @@
 //   - tap it: a single tap can land by accident mid-passage, so it asks
 //     first.
 // Each waypoint but the next takes a tap up to 18 px off its 3-5 px dot,
-// less where waypoints crowd; the pulsing next waypoint is never offered.
+// less where waypoints crowd; the next waypoint is never offered.
 // In measure mode a tap on a waypoint drops a measure point instead of
 // re-routing.
 //

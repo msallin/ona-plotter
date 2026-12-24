@@ -24,7 +24,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Routes;
 /// (<see cref="GlMapEngineSession"/> through <see cref="FakeGlBridge"/>), as
 /// <c>routeLayer.js</c> and <c>activeRouteLayer.js</c> on Leaflet's: the saved
 /// routes' lines and vertices, the active route's passed, current and later
-/// legs, its dots, pulse and next-waypoint label, the stop dim, the overlay an
+/// legs, its dots, marker and next-waypoint label, the stop dim, the overlay an
 /// edit hides, taps that skip to a waypoint or open the route's popup, the
 /// mouse's tooltips, bad data, the date line and a context loss.
 /// </summary>
@@ -37,9 +37,9 @@ public class RouteLayerTests
 
     private sealed class Rig
     {
-        public Rig(double lat = Lat, double lon = Lon, int zoom = 14, bool reducedMotion = true, double width = 1024, double height = 768)
+        public Rig(double lat = Lat, double lon = Lon, int zoom = 14, double width = 1024, double height = 768)
         {
-            (Bridge.Width, Bridge.Height, Bridge.ReducedMotion) = (width, height, reducedMotion);
+            (Bridge.Width, Bridge.Height) = (width, height);
             Bridge.Colors[RouteLayer.RouteToken] = Route.Packed;
             Bridge.Colors[RouteLayer.PassedToken] = Slate.Packed;
             Bridge.Colors[OwnShipColors.BearingToken] = Bearing.Packed;
@@ -234,7 +234,7 @@ public class RouteLayerTests
 
         await Assert.That(rig.Has(rig.Saved.Lines)).IsFalse();
         await Assert.That(rig.Has(rig.Saved.Dots)).IsFalse();
-        foreach (var batch in new[] { rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Pulse })
+        foreach (var batch in new[] { rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Marker })
             await Assert.That(rig.Has(batch)).IsFalse();
         await Assert.That(rig.LabelText).IsNull();
         await Assert.That(rig.Warnings.Length).IsEqualTo(2);
@@ -316,7 +316,7 @@ public class RouteLayerTests
     // --- The active route ----------------------------------------------------------------------
 
     [Test]
-    public async Task Passed_Legs_Are_Dotted_The_Current_And_Later_Ones_Solid_And_The_Next_Waypoint_Pulses()
+    public async Task Passed_Legs_Are_Dotted_The_Current_And_Later_Ones_Solid_And_The_Next_Waypoint_Has_The_Marker()
     {
         var rig = new Rig();
         rig.Activate(rig.Path((100, 400), (300, 400), (500, 400), (700, 400), (900, 400)), next: 2);
@@ -337,7 +337,7 @@ public class RouteLayerTests
         await Assert.That(planned[LineRecord.Dash]).IsEqualTo(0f);
         await Assert.That(ColorOf(planned, LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.8));
 
-        // Two small faded dots behind, two ahead, none under the pulse.
+        // Two small faded dots behind, two ahead, none under the marker.
         await Assert.That(rig.Quads(rig.Active.Dots)).IsEqualTo(4);
         await IsAt(rig.QuadAt(rig.Active.Dots, 1), 300, 400);
         await IsAt(rig.QuadAt(rig.Active.Dots, 2), 700, 400);
@@ -345,8 +345,8 @@ public class RouteLayerTests
         await Assert.That(rig.SpriteDiameter(rig.Quad(rig.Active.Dots, 3))).IsEqualTo(10);
         await Assert.That(ColorOf(rig.Quad(rig.Active.Dots, 0), QuadRecord.Color)).IsEqualTo(Rgba.White.WithOpacity(0.35));
         await Assert.That(ColorOf(rig.Quad(rig.Active.Dots, 3), QuadRecord.Color)).IsEqualTo(Rgba.White);
-        await IsAt(rig.QuadAt(rig.Active.Pulse), 500, 400);
-        await Assert.That(rig.Bridge.Batches[rig.Active.Pulse.Value].Slot).IsEqualTo(SceneSlot.Icons);
+        await IsAt(rig.QuadAt(rig.Active.Marker), 500, 400);
+        await Assert.That(rig.Bridge.Batches[rig.Active.Marker.Value].Slot).IsEqualTo(SceneSlot.Icons);
     }
 
     [Test]
@@ -386,7 +386,7 @@ public class RouteLayerTests
     }
 
     [Test]
-    public async Task While_Drawn_The_Course_Line_Leaves_The_Pulse_To_It()
+    public async Task While_Drawn_The_Course_Line_Leaves_The_Marker_To_It()
     {
         var rig = new Rig();
         var wp = rig.At(500, 400);
@@ -394,17 +394,17 @@ public class RouteLayerTests
         var frame = OwnShip.OwnShipLayerTests.Frame(course: course);
         await rig.Session.Controls.ApplyFrameAsync(frame);
         rig.Run();
-        await Assert.That(rig.Has(rig.OwnShip.Pulse.Batch)).IsTrue();
+        await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsTrue();
 
         rig.Activate(Three(rig));
-        await Assert.That(rig.Has(rig.OwnShip.Pulse.Batch)).IsFalse();
-        await Assert.That(rig.Has(rig.Active.Pulse)).IsTrue();
+        await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsFalse();
+        await Assert.That(rig.Has(rig.Active.Marker)).IsTrue();
 
         await rig.Session.Route.ClearActiveRouteAsync();
         await rig.Session.Controls.ApplyFrameAsync(frame);
         rig.Run();
-        await Assert.That(rig.Has(rig.Active.Pulse)).IsFalse();
-        await Assert.That(rig.Has(rig.OwnShip.Pulse.Batch)).IsTrue();
+        await Assert.That(rig.Has(rig.Active.Marker)).IsFalse();
+        await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsTrue();
         await Assert.That(rig.Has(rig.Active.Planned)).IsFalse();
         await Assert.That(rig.Placed).IsEmpty();
     }
@@ -430,42 +430,36 @@ public class RouteLayerTests
     }
 
     [Test]
-    public async Task A_New_Next_Waypoint_Pings_And_Then_Rests_And_The_Same_Route_Does_Not_Ping_Again()
+    public async Task The_Marker_And_Its_Label_Follow_The_Next_Waypoint_And_The_Same_Route_Again_Asks_For_No_Frame()
     {
-        var rig = new Rig(reducedMotion: false);
+        var rig = new Rig();
         rig.Activate(Three(rig));
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        long key = rig.Placed.Single().Key;
 
-        rig.Bridge.Clock += DestinationPulse.AnimationMs;
-        rig.Run();
+        await rig.Session.Route.SetActiveRouteAsync(Three(rig), 1, "r1", "Passage", 12.3, false);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
-        rig.Activate(Three(rig));
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         rig.Activate(Three(rig), next: 2);
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
-        await IsAt(rig.QuadAt(rig.Active.Pulse), 800, 400);
+        await IsAt(rig.QuadAt(rig.Active.Marker), 800, 400);
+        await Assert.That(rig.Placed.Single().Key).IsNotEqualTo(key);
     }
 
     // The page takes the route off and draws it again to redraw it.
     [Test]
-    public async Task Taken_Off_And_Drawn_Again_To_The_Same_Waypoint_It_Does_Not_Ping_Again()
+    public async Task Taken_Off_And_Drawn_Again_To_The_Same_Waypoint_Its_Label_Is_The_Same_One()
     {
-        var rig = new Rig(reducedMotion: false);
+        var rig = new Rig();
         rig.Activate(Three(rig));
-        rig.Bridge.Clock += DestinationPulse.AnimationMs;
-        rig.Run();
         long key = rig.Placed.Single().Key;
 
         await rig.Session.Route.ClearActiveRouteAsync();
         rig.Activate(Three(rig));
-        await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        await IsAt(rig.QuadAt(rig.Active.Pulse), 500, 400);
+        await IsAt(rig.QuadAt(rig.Active.Marker), 500, 400);
         await Assert.That(rig.Placed.Single().Key).IsEqualTo(key);
 
         await rig.Session.Route.ClearActiveRouteAsync();
         rig.Activate(Three(rig), id: "r2");
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        await Assert.That(rig.Placed.Single().Key).IsNotEqualTo(key);
     }
 
     [Test]
@@ -825,7 +819,7 @@ public class RouteLayerTests
             await Assert.That(rig.LineStart(batch, 1).X).IsEqualTo(rig.LineEnd(batch).X).Within(0.05);
         }
         double y = rig.LineEnd(rig.Active.Planned).Y;
-        await IsAt(rig.QuadAt(rig.Active.Pulse), rig.LineEnd(rig.Active.Planned).X, y);
+        await IsAt(rig.QuadAt(rig.Active.Marker), rig.LineEnd(rig.Active.Planned).X, y);
         rig.Tap(rig.LineEnd(rig.Active.Planned, 1).X, y);
         await Assert.That(rig.Jumps.Single()).IsEqualTo("JumpToRouteWaypoint r1 2");
 
@@ -835,7 +829,7 @@ public class RouteLayerTests
         rig.Run();
         await IsAt(rig.LineEnd(rig.Saved.Lines), 512, 384);
         await IsAt(rig.LineEnd(rig.Active.Planned), 512, 384);
-        await IsAt(rig.QuadAt(rig.Active.Pulse), 512, 384);
+        await IsAt(rig.QuadAt(rig.Active.Marker), 512, 384);
     }
 
     // Its first point is nearest the view in a copy whose line runs away
@@ -870,7 +864,7 @@ public class RouteLayerTests
         rig.Run(60);
 
         var end = rig.LineEnd(rig.Active.Planned);
-        await IsAt(rig.QuadAt(rig.Active.Pulse), end.X, end.Y);
+        await IsAt(rig.QuadAt(rig.Active.Marker), end.X, end.Y);
         await IsAt(rig.QuadAt(rig.Layer.Label.Labels), end.X, end.Y);
         await Assert.That(end.X).IsGreaterThan(1100);
         // The placer kept it clear of other labels there.
@@ -960,7 +954,7 @@ public class RouteLayerTests
     }
 
     private static string[] Snapshot(Rig rig) =>
-        [.. new[] { rig.Saved.Lines, rig.Saved.Dots, rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Pulse }
+        [.. new[] { rig.Saved.Lines, rig.Saved.Dots, rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Marker }
             .Select(b => string.Join(",", rig.Records(b)))];
 
     [Test]
@@ -1033,7 +1027,7 @@ public class RouteLayerTests
             rig.Bridge.Colors[OwnShipColors.OwnToken] = red.Packed;
         }
 
-        string[] Markers() => [.. new[] { rig.Active.Dots, rig.Active.Pulse, rig.OwnShip.Markers.Boat }.Select(b => string.Join(",", rig.Records(b)))];
+        string[] Markers() => [.. new[] { rig.Active.Dots, rig.Active.Marker, rig.OwnShip.Markers.Boat }.Select(b => string.Join(",", rig.Records(b)))];
     }
 
     [Test]
@@ -1057,7 +1051,7 @@ public class RouteLayerTests
         await layer.ClearActiveRouteAsync();
         rig.Run();
 
-        foreach (var batch in new[] { rig.Saved.Lines, rig.Saved.Dots, rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Pulse })
+        foreach (var batch in new[] { rig.Saved.Lines, rig.Saved.Dots, rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Marker })
             await Assert.That(rig.Has(batch)).IsFalse();
         rig.Tap(800, 400);
         await Assert.That(rig.Jumps).IsEmpty();

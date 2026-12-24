@@ -189,7 +189,7 @@ public sealed class ActiveRouteController
         var href = data.ActiveRouteHref;
         if (string.IsNullOrEmpty(href) || href != _drawnRouteHref || !IsHeldRoute(data)) return null;
         if (_activeRouteCoords is not { Length: > 0 } coords) return null;
-        // Excludes the waypoint drawn as the pulse: what the helm sees.
+        // Excludes the waypoint drawn as the marker: what the helm sees.
         return ActiveRouteWaypointHit.Resolve(coords, _drawnNextIndex, lat, lon, metersPerPixel) is int index
             ? new PressedWaypoint(index, SignalKUrls.ExtractRouteId(href), _reverse)
             : null;

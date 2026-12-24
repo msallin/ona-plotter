@@ -22,7 +22,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <item><b>Its lines</b> (<see cref="OwnShipLines"/>): the COG vector with
 /// its tip and its "10min / 1.6nm" label, and the current arrow, both behind
 /// the ship-lines toggle; the course line to the next waypoint with its
-/// arrival ring and destination pulse, dimmed while a Stop Navigation is
+/// arrival ring and destination marker, dimmed while a Stop Navigation is
 /// pending (<see cref="FrameCourseLine.Stopping"/>); the laylines; the
 /// distance rings with their labels.</item>
 /// <item><b>The fix</b> goes to every <see cref="IOwnPositionListener"/>
@@ -49,9 +49,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// unchanged, and marks what changed. The Layers stage resolves the boat's
 /// world copy (<see cref="WorldWrap.NearView"/>; every figure is continuous
 /// with the boat, so they all move with it) and the batches' origin near the
-/// camera (<see cref="CameraOrigin"/>), and rewrites only what changed. The
-/// destination pulse (<see cref="DestinationPulseMarker"/>) pings from when it
-/// appeared, then rests.
+/// camera (<see cref="CameraOrigin"/>), and rewrites only what changed.
 /// The Labels stage draws what the placer placed (<see cref="PlacedLabelBatch"/>).</para>
 ///
 /// <para><b>Labels</b> (an <see cref="ILabelSource"/>): the boat is a
@@ -107,7 +105,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     private readonly IOwnPositionListener[] _listeners;
     private readonly OwnShipColors _colors;
     private readonly OwnShipMarkers _markers;
-    private readonly DestinationPulseMarker _pulse;
+    private readonly DestinationMarker _marker;
     private readonly OwnShipLines _lines;
     private readonly PlacedLabelBatch _labels;
     private readonly LabelStage _labelStage;
@@ -145,7 +143,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     // The vector label's recent texts: a figure flipping back costs no string.
     private readonly RecentTexts _vectorTexts = new();
 
-    private bool _boatDirty, _vectorDirty, _currentDirty, _courseDirty, _laylinesDirty, _ringsDirty;
+    private bool _boatDirty, _vectorDirty, _currentDirty, _courseDirty, _markerDirty, _laylinesDirty, _ringsDirty;
     private bool _candidatesDirty;
     private long _cameraVersion = -1;
     private long _atlasVersion = -1;
@@ -166,10 +164,10 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _listeners = listeners is null ? [] : [.. listeners];
         _colors = new OwnShipColors(host, OnColors);
         _markers = new OwnShipMarkers(host.Scene, host.Atlas);
-        _pulse = new DestinationPulseMarker(host, OwnShipMarkers.PulseOrder);
+        _marker = new DestinationMarker(host, OwnShipMarkers.DestinationOrder);
         _lines = new OwnShipLines(host.Scene);
         _markers.AddSprites(_colors.Own);
-        _pulse.SetColor(_colors.Bearing);
+        _marker.SetColor(_colors.Bearing);
         _labels = new PlacedLabelBatch(host, glyphs, this, LabelOrder, LeaderWidthPx, _colors.Own);
         _labelStage = new LabelStage(this);
 
@@ -192,7 +190,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     /// <summary>The batches (tests).</summary>
     internal OwnShipMarkers Markers => _markers;
-    internal DestinationPulseMarker Pulse => _pulse;
+    internal DestinationMarker Destination => _marker;
     internal OwnShipLines Lines => _lines;
     internal PlacedLabelBatch Labels => _labels;
 
@@ -305,13 +303,13 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _host.RequestFrame();
     }
 
-    /// <summary>Hides the destination pulse while the active route draws its
-    /// own marker at the waypoint (<c>setCoursePulseSuppressed</c>);
-    /// lifting it pings afresh at the next frame.</summary>
-    public void SetCoursePulseSuppressed(bool suppressed)
+    /// <summary>Hides the destination marker while the active route draws its
+    /// own at the waypoint (<c>setCoursePulseSuppressed</c>); after lifting
+    /// it the next page frame with a course draws it.</summary>
+    public void SetCourseMarkerSuppressed(bool suppressed)
     {
         if (_disposed) return;
-        if (_course.SetPulseSuppressed(suppressed) != CourseLineChanges.None) _pulse.Invalidate();
+        if (_course.SetMarkerSuppressed(suppressed) != CourseLineChanges.None) _markerDirty = true;
         _host.RequestFrame();
     }
 
@@ -384,14 +382,12 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
             // Not while the active route is edited: its overlay is hidden.
             if (_overlayHidden) return;
             var changes = _course.Update(_boat, course);
-            if ((changes & CourseLineChanges.PulseStarted) != 0) _pulse.Start();
             if ((changes & (CourseLineChanges.Bearing | CourseLineChanges.Ring)) != 0) _courseDirty = true;
-            if ((changes & CourseLineChanges.Pulse) != 0) _pulse.Invalidate();
+            if ((changes & CourseLineChanges.Marker) != 0) _markerDirty = true;
             if (course.Stopping != _stopping)
             {
                 _stopping = course.Stopping;
-                _courseDirty = true;
-                _pulse.Invalidate();
+                _courseDirty = _markerDirty = true;
             }
         }
         else if (frame.ClearCourse) ClearCourse();
@@ -450,8 +446,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     {
         if (!_course.IsDrawn) return;
         _course.Clear();
-        _courseDirty = true;
-        _pulse.Invalidate();
+        _courseDirty = _markerDirty = true;
     }
 
     private void AllDirty()
@@ -463,8 +458,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     private void FiguresDirty()
     {
-        _boatDirty = _vectorDirty = _currentDirty = _courseDirty = _laylinesDirty = _ringsDirty = true;
-        _pulse.Invalidate();
+        _boatDirty = _vectorDirty = _currentDirty = _courseDirty = _markerDirty = _laylinesDirty = _ringsDirty = true;
     }
 
     // --- Frame -------------------------------------------------------------------------------
@@ -483,8 +477,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         if (_host.Atlas.Version != _atlasVersion)
         {
             _atlasVersion = _host.Atlas.Version;
-            _boatDirty = true;
-            _pulse.Invalidate();
+            _boatDirty = _markerDirty = true;
         }
         if (_candidatesDirty) OfferLabels();
         var origin = _origin.Value;
@@ -508,6 +501,12 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
             _lines.WriteCourse(_course, _stopping, _shift, origin, _colors.Bearing);
             _courseDirty = false;
         }
+        if (_markerDirty)
+        {
+            _marker.Write(_course.HasMarker ? new WorldPoint(_course.Destination.X + _shift, _course.Destination.Y) : null,
+                _stopping ? OwnShipLines.StoppingOpacity : 1, origin);
+            _markerDirty = false;
+        }
         if (_laylinesDirty)
         {
             _lines.WriteLaylines(_laylines, _shift, origin, _colors.Starboard, _colors.Port);
@@ -518,8 +517,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
             _lines.WriteRings(_rings, _hasBoat && !_pos.PositionStale ? _drawnBoat : null, _boat.Lat, camera.Scale, _colors.Ring);
             _ringsDirty = false;
         }
-        _pulse.Write(t, _course.HasPulse ? new WorldPoint(_course.Destination.X + _shift, _course.Destination.Y) : null,
-            _stopping ? OwnShipLines.StoppingOpacity : 1, origin);
     }
 
     // The boat's world copy for this camera; true when the figures' shift
@@ -563,7 +560,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     private void OnColors()
     {
         _markers.AddSprites(_colors.Own);
-        _pulse.SetColor(_colors.Bearing);
+        _marker.SetColor(_colors.Bearing);
         _labels.LeaderColor = _colors.Own;
         AllDirty();
     }
@@ -595,7 +592,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _colors.Dispose();
         _labels.Dispose();
         _markers.Dispose();
-        _pulse.Dispose();
+        _marker.Dispose();
         _lines.Dispose();
         // The removals reach the renderer in the next frame.
         _host.RequestFrame();

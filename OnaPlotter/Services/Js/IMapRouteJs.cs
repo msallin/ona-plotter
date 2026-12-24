@@ -28,7 +28,7 @@ public interface IMapRouteJs
     Task RemoveRouteAsync(string id);
 
     /// <summary>Render the active course overlay - the leg polyline +
-    /// pulsing next-WP marker. <paramref name="wpIndex"/> is the
+    /// next-WP marker. <paramref name="wpIndex"/> is the
     /// 0-based index of the leg currently being navigated; the JS side
     /// dims earlier legs as "passed". <paramref name="totalNm"/> is the
     /// route length shown in the tap-the-line popup. <paramref name="stopping"/>

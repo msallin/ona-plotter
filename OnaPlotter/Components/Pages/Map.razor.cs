@@ -421,7 +421,7 @@ public partial class Map
 
     /// <summary>
     /// Jumps the active route to a specific 0-based leg index. Wired to a
-    /// tap on a non-active waypoint of the route polyline (the pulsing
+    /// tap on a non-active waypoint of the route polyline (the
     /// next-WP marker is skipped since it's already the target): the
     /// "tap a WP to make it the next leg" gesture for re-routing on the
     /// fly without entering edit mode. Asks before re-routing.

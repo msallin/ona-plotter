@@ -10,9 +10,9 @@ namespace OnaPlotter.Engine.Layers.Routes;
 /// <c>--map-bearing</c>: the legs already passed, 2 px at 0.5 dotted 2 6;
 /// the current leg and the ones after it, 3 px solid at 0.8; a dot per
 /// waypoint, radius 5, or 3 at 0.35 with a slate fill once passed; and at
-/// the next waypoint the pulse (<see cref="DestinationPulseMarker"/>)
+/// the next waypoint the marker (<see cref="DestinationMarker"/>)
 /// instead of a dot. While a Stop Navigation is pending lines and dots are
-/// at <see cref="OwnShipLines.StoppingOpacity"/>, the pulse as it was.
+/// at <see cref="OwnShipLines.StoppingOpacity"/>, the marker as it was.
 /// </summary>
 internal sealed class ActiveRoute : IDisposable
 {
@@ -20,8 +20,8 @@ internal sealed class ActiveRoute : IDisposable
     public const int PlannedOrder = 11;
     public const int DotOrder = 12;
 
-    /// <summary>The next waypoint's pulse in <see cref="SceneSlot.Icons"/>:
-    /// above the waypoints, the AIS targets and the course line's pulse,
+    /// <summary>The next waypoint's marker in <see cref="SceneSlot.Icons"/>:
+    /// above the waypoints, the AIS targets and the course line's marker,
     /// under the own boat.</summary>
     public const int NextOrder = 850;
 
@@ -46,13 +46,13 @@ internal sealed class ActiveRoute : IDisposable
     private const long LineKey = 0;
 
     private readonly SceneBuffers _scene;
-    private readonly DestinationPulseMarker _pulse;
+    private readonly DestinationMarker _marker;
     private float[] _records = [];
-    // Where the pulse last went: the same destination drawn again, also after
-    // the route was off the chart for a while, does not ping again.
-    private string? _pingedRoute;
-    private int _pingedNext;
-    private WorldPoint _pingedAt;
+    // The next waypoint last drawn: the same one drawn again, also after the
+    // route was off the chart for a while, is no Change.Next.
+    private string? _lastRoute;
+    private int _lastNext;
+    private WorldPoint _lastAt;
     private readonly AtlasSprite _dotSprite;
     private readonly AtlasSprite _passedSprite;
     private bool _disposed;
@@ -65,13 +65,13 @@ internal sealed class ActiveRoute : IDisposable
         Passed = _scene.Create(SceneSlot.Routes, BatchKind.Lines);
         Planned = _scene.Create(SceneSlot.Routes, BatchKind.Lines);
         Dots = _scene.Create(SceneSlot.Routes, BatchKind.TexturedQuads);
-        _pulse = new DestinationPulseMarker(host, NextOrder);
+        _marker = new DestinationMarker(host, NextOrder);
     }
 
     public BatchHandle Passed { get; }
     public BatchHandle Planned { get; }
     public BatchHandle Dots { get; }
-    public BatchHandle Pulse => _pulse.Batch;
+    public BatchHandle Marker => _marker.Batch;
 
     public RouteShape Shape { get; } = new();
 
@@ -127,7 +127,7 @@ internal sealed class ActiveRoute : IDisposable
         if (!double.IsFinite(totalNm)) totalNm = 0;
         var change = Change.None;
         if (!was || shape == RouteShapeResult.Changed || next != Next || stopping != Stopping) change |= Change.Drawing;
-        if (next != _pingedNext || Shape.World[next] != _pingedAt || !string.Equals(routeId, _pingedRoute, StringComparison.Ordinal))
+        if (next != _lastNext || Shape.World[next] != _lastAt || !string.Equals(routeId, _lastRoute, StringComparison.Ordinal))
             change |= Change.Next;
         if (!string.Equals(name, Name, StringComparison.Ordinal) || totalNm != TotalNm
             || !string.Equals(routeId, RouteId, StringComparison.Ordinal)) change |= Change.Text;
@@ -138,8 +138,7 @@ internal sealed class ActiveRoute : IDisposable
         TotalNm = totalNm;
         Stopping = stopping;
         if ((change & Change.Next) == 0) return change;
-        (_pingedRoute, _pingedNext, _pingedAt) = (routeId, next, Shape.World[next]);
-        _pulse.Start();
+        (_lastRoute, _lastNext, _lastAt) = (routeId, next, Shape.World[next]);
         return change;
     }
 
@@ -160,7 +159,6 @@ internal sealed class ActiveRoute : IDisposable
         IsDrawn = false;
         RouteId = "";
         Name = null;
-        _pulse.Invalidate();
         return true;
     }
 
@@ -169,16 +167,12 @@ internal sealed class ActiveRoute : IDisposable
     {
         _dotSprite.Ask(new SpriteSpec(SpriteShape.Circle, 2 * DotRadiusPx, DotStrokePx, bearing, bearing));
         _passedSprite.Ask(new SpriteSpec(SpriteShape.Circle, 2 * PassedDotRadiusPx, PassedDotStrokePx, passedFill, bearing));
-        _pulse.SetColor(bearing);
+        _marker.SetColor(bearing);
     }
-
-    /// <summary>The pulse's origin or sprites changed.</summary>
-    public void InvalidatePulse() => _pulse.Invalidate();
-
-    public void WritePulse(double t, WorldPoint origin) => _pulse.Write(t, IsDrawn ? NextDrawn : null, 1, origin);
 
     public void Write(WorldPoint origin, Rgba bearing)
     {
+        _marker.Write(IsDrawn ? NextDrawn : null, 1, origin);
         if (!IsDrawn)
         {
             _scene.Remove(Passed);
@@ -218,7 +212,7 @@ internal sealed class ActiveRoute : IDisposable
         for (int i = 0; i < world.Length; i++)
         {
             var rect = i < Next ? passed : ahead;
-            // The next waypoint has the pulse; a sprite not built yet comes
+            // The next waypoint has the marker; a sprite not built yet comes
             // with the atlas's next version.
             if (i == Next || rect.IsEmpty) continue;
             QuadRecord.WriteSprite(_records.AsSpan(n++ * QuadRecord.Floats), (float)(world[i].X - shifted.X),
@@ -240,8 +234,8 @@ internal sealed class ActiveRoute : IDisposable
         double scale = tester.Camera.Scale, shift = Shape.Shift;
         var world = Shape.World;
         var at = new WorldPoint(tester.World.X - shift, tester.World.Y);
-        if (Within(at, NextWorld, DestinationPulse.DotRadiusPx / scale))
-            TestDot(new HitTarget(SceneSlot.Icons, NextOrder, Pulse, Next), Next, DestinationPulse.DotRadiusPx);
+        if (Within(at, NextWorld, DestinationMarker.RadiusPx / scale))
+            TestDot(new HitTarget(SceneSlot.Icons, NextOrder, Marker, Next), Next, DestinationMarker.RadiusPx);
         double most = MaxDiscRadiusPx / scale;
         for (int i = 0; i < world.Length; i++)
         {
@@ -297,7 +291,7 @@ internal sealed class ActiveRoute : IDisposable
     public bool TryWaypoint(in HitResult hit, out int index)
     {
         index = (int)hit.Target.Key;
-        return IsDrawn && hit.IsHit && (hit.Target.Batch == Dots || hit.Target.Batch == Pulse) && index < Shape.Count;
+        return IsDrawn && hit.IsHit && (hit.Target.Batch == Dots || hit.Target.Batch == Marker) && index < Shape.Count;
     }
 
     /// <summary>Destroys the batches. Idempotent.</summary>
@@ -308,6 +302,6 @@ internal sealed class ActiveRoute : IDisposable
         _scene.Destroy(Passed);
         _scene.Destroy(Planned);
         _scene.Destroy(Dots);
-        _pulse.Dispose();
+        _marker.Dispose();
     }
 }

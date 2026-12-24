@@ -21,7 +21,7 @@ namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 /// <see cref="OwnShipLayer"/> on the GL chart session, through
 /// <see cref="FakeGlBridge"/>: the boat (chevron or ring, faded on a stale
 /// fix), the COG vector with its tip and label, the current arrow, the course
-/// line with its arrival ring, stop dim and destination pulse, the laylines
+/// line with its arrival ring, stop dim and destination marker, the laylines
 /// and the distance rings, as the Leaflet chart draws them; the fix reaching
 /// the MOB line; correct while the chart is turned and across the
 /// antimeridian; and a context
@@ -39,9 +39,8 @@ public class OwnShipLayerTests
 
     internal sealed class Rig
     {
-        public Rig(double lat = Lat, double lon = Lon, int zoom = 14, bool reducedMotion = false)
+        public Rig(double lat = Lat, double lon = Lon, int zoom = 14)
         {
-            Bridge.ReducedMotion = reducedMotion;
             Bridge.Colors[OwnShipColors.OwnToken] = Own.Packed;
             Bridge.Colors[OwnShipColors.CurrentToken] = Current.Packed;
             Bridge.Colors[OwnShipColors.BearingToken] = Bearing.Packed;
@@ -319,7 +318,7 @@ public class OwnShipLayerTests
         rig.Run();
         await Assert.That(ColorOf(rig.Line(batch, 0), LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.3));
         await Assert.That(ColorOf(rig.Line(batch, 1), LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.3));
-        await Assert.That(ColorOf(rig.Quad(rig.Layer.Pulse.Batch, 0), QuadRecord.Color)).IsEqualTo(Rgba.White.WithOpacity(0.3));
+        await Assert.That(ColorOf(rig.Quad(rig.Layer.Destination.Batch, 0), QuadRecord.Color)).IsEqualTo(Rgba.White.WithOpacity(0.3));
 
         // A radius of 0 (the APPROACH alarm off) draws no ring.
         rig.Apply(Frame(course: course with { ArrivalRadiusMeters = 0 }));
@@ -344,7 +343,7 @@ public class OwnShipLayerTests
         rig.Apply(Frame(clearCourse: true));
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsFalse();
-        await Assert.That(rig.Has(rig.Layer.Pulse.Batch)).IsFalse();
+        await Assert.That(rig.Has(rig.Layer.Destination.Batch)).IsFalse();
 
         // The active route under edit hides it; lifting the edit draws it
         // from the next frame.
@@ -366,69 +365,39 @@ public class OwnShipLayerTests
     }
 
     [Test]
-    public async Task The_Destination_Pulse_Pings_While_On_Screen_Then_Rests_And_Asks_For_No_Frames()
+    public async Task The_Destination_Marker_Is_Steady_And_Follows_A_Leg_Advance()
     {
         var rig = new Rig();
         rig.Apply(Frame(course: new FrameCourseLine(Lat + 0.005, Lon, 0, false)));
-        rig.Bridge.Frame();
-        var pulse = rig.Layer.Pulse.Batch;
-        await IsAt(rig.QuadAt(pulse, 0), rig.ScreenOf(Lat + 0.005, Lon));
-        await IsAt(rig.QuadAt(pulse, 1), rig.ScreenOf(Lat + 0.005, Lon));
-        float first = rig.Quad(pulse, 1)[QuadRecord.OffsetW];
-
-        rig.Bridge.Frame(600);
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
-        await Assert.That(rig.Quad(pulse, 1)[QuadRecord.OffsetW]).IsGreaterThan(first);
-
-        // After eight pings the ring rests on the disc's edge and the loop stops.
-        for (int i = 0; i < 30 && rig.Bridge.FrameRequested; i++) rig.Bridge.Frame(500);
+        rig.Run();
+        var marker = rig.Layer.Destination.Batch;
+        await IsAt(rig.QuadAt(marker, 0), rig.ScreenOf(Lat + 0.005, Lon));
+        await Assert.That(ColorOf(rig.Quad(marker, 0), QuadRecord.Color)).IsEqualTo(Rgba.White);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        var rest = rig.Quad(pulse, 1);
-        await Assert.That(rest[QuadRecord.OffsetW]).IsEqualTo(first).Within(1e-3f);
-        await Assert.That(ColorOf(rest, QuadRecord.Color)).IsEqualTo(Rgba.White);
 
-        // A leg advance moves it without a replay.
         rig.Apply(Frame(course: new FrameCourseLine(Lat + 0.006, Lon, 0, false)));
         rig.Bridge.Frame();
-        await IsAt(rig.QuadAt(pulse, 0), rig.ScreenOf(Lat + 0.006, Lon));
+        await IsAt(rig.QuadAt(marker, 0), rig.ScreenOf(Lat + 0.006, Lon));
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }
 
     [Test]
-    public async Task Off_Screen_Or_Under_Reduced_Motion_The_Pulse_Asks_For_No_Frames()
-    {
-        // The labels' passes may ask for a few frames; a ping would ask for
-        // frames for twelve seconds.
-        var far = new Rig();
-        far.Apply(Frame(course: new FrameCourseLine(Lat + 1, Lon, 0, false)));
-        for (int i = 0; i < 40 && far.Bridge.FrameRequested; i++) far.Bridge.Frame();
-        await Assert.That(far.Bridge.FrameRequested).IsFalse();
-
-        var still = new Rig(reducedMotion: true);
-        still.Apply(Frame(course: new FrameCourseLine(Lat + 0.005, Lon, 0, false)));
-        for (int i = 0; i < 40 && still.Bridge.FrameRequested; i++) still.Bridge.Frame();
-        await Assert.That(still.Bridge.FrameRequested).IsFalse();
-        await Assert.That(ColorOf(still.Quad(still.Layer.Pulse.Batch, 1), QuadRecord.Color)).IsEqualTo(Rgba.White);
-    }
-
-    [Test]
-    public async Task The_Active_Routes_Marker_Suppresses_The_Pulse_And_Lifting_It_Pings_Afresh()
+    public async Task The_Active_Routes_Marker_Suppresses_The_Course_Lines_And_Lifting_It_Draws_It_Again()
     {
         var rig = new Rig();
         var course = new FrameCourseLine(Lat + 0.005, Lon, 0, false);
         rig.Apply(Frame(course: course));
         rig.Run();
 
-        rig.Layer.SetCoursePulseSuppressed(true);
+        rig.Layer.SetCourseMarkerSuppressed(true);
         rig.Run();
-        await Assert.That(rig.Has(rig.Layer.Pulse.Batch)).IsFalse();
+        await Assert.That(rig.Has(rig.Layer.Destination.Batch)).IsFalse();
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsTrue();
 
-        rig.Layer.SetCoursePulseSuppressed(false);
+        rig.Layer.SetCourseMarkerSuppressed(false);
         rig.Apply(Frame(course: course));
-        rig.Bridge.Frame();
-        await Assert.That(rig.Has(rig.Layer.Pulse.Batch)).IsTrue();
-        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Run();
+        await Assert.That(rig.Has(rig.Layer.Destination.Batch)).IsTrue();
     }
 
     // --- Laylines and rings ------------------------------------------------------------------
@@ -571,7 +540,6 @@ public class OwnShipLayerTests
         await rig.Session.Controls.SetMapOrientationAsync("head");
         var course = new FrameCourseLine(Lat + 0.005, Lon + 0.005, 50, false);
         rig.Apply(Frame(icon: Math.PI / 2, cog: Math.PI / 2, course: course));
-        // The pulse pings for twelve seconds: run through the turn.
         rig.Run(120);
         await Assert.That(rig.Camera.BearingDeg).IsEqualTo(90.0).Within(1e-6);
 
@@ -682,7 +650,7 @@ public class OwnShipLayerTests
         rig.Bridge.RestoreContext();
         rig.Run();
         foreach (var batch in new[] { rig.Layer.Markers.Boat, rig.Layer.Lines.Vector, rig.Layer.Lines.Course,
-                     rig.Layer.Lines.Laylines, rig.Layer.Lines.Current, rig.Layer.Pulse.Batch, rig.Layer.Labels.Labels })
+                     rig.Layer.Lines.Laylines, rig.Layer.Lines.Current, rig.Layer.Destination.Batch, rig.Layer.Labels.Labels })
             await Assert.That(rig.Bridge.Log).Contains("upload " + batch.Value);
         await Assert.That(Snapshot(rig)).IsEquivalentTo(before, CollectionOrdering.Matching);
         await Assert.That(rig.Placed.Any(p => p.Look == LabelLook.Vector && !p.IsPending)).IsTrue();

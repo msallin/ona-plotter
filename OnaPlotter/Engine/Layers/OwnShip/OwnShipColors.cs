@@ -17,7 +17,7 @@ internal sealed class OwnShipColors(GlEngineHost host, Action changed) : IDispos
     /// <summary>The current arrow (<c>MapColors.current</c>).</summary>
     public const string CurrentToken = "var(--map-current, #a78bfa)";
 
-    /// <summary>The course line, its arrival ring and the destination pulse
+    /// <summary>The course line, its arrival ring and the destination marker
     /// (<c>MapColors.bearing</c>).</summary>
     public const string BearingToken = "var(--map-bearing, #06b6d4)";
 

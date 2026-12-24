@@ -1,6 +1,6 @@
 // Active route navigation overlay: the route polyline split into
 // already-passed (dotted, dim) and future (solid) legs, numbered
-// waypoint dots, a pulsing marker at the next waypoint, and a tap-
+// waypoint dots, a steady marker at the next waypoint, and a tap-
 // targeted popup on the polyline carrying Deactivate / Edit / Delete.
 //
 // The course line (boat -> next WP bearing + XTE perpendicular tick)
@@ -50,7 +50,7 @@ let activeOverlayHidden = false;
 // dropped with it (clearActiveRoute).
 let wpLabels = [];
 // Tooltip owner per waypoint index (a dot's hit disc, or for the next
-// waypoint the pulse marker, which replaces its dot) so a label update rewrites
+// waypoint the next-WP marker, which replaces its dot) so a label update rewrites
 // tooltips without redrawing the route.
 let wpMarkers = [];
 let nextWpIdx = -1;
@@ -193,10 +193,10 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
     drawnCoords = coords;
     const routePts = projectRoute(coords);
     activeRouteLayer = L.layerGroup().addTo(mapRef);
-    // Hide the course-line layer's own pulsing destination marker
+    // Hide the course-line layer's own destination marker
     // for the duration of this route - our nextWpMarker (drawn
     // below) covers the same coord with a higher zIndex + a "WP N"
-    // tooltip, so two pulses would stack visibly.
+    // tooltip, so two markers would stack visibly.
     courseLineLayerMod.setCoursePulseSuppressed(true);
     const dotNetRef = getDotNetRef();
     const tappable = !!(routeId && dotNetRef);
@@ -273,7 +273,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
         });
     }
 
-    // Waypoint markers (skip the next WP - it gets the pulsing marker
+    // Waypoint markers (skip the next WP - it gets the marker
     // below). Each remaining waypoint is tappable: clicking asks the C#
     // side to jump pointIndex to that WP (the on-the-fly leg-skip gesture).
     for (let i = 0; i < coords.length; i++) {
@@ -321,7 +321,7 @@ export function setActiveRoute(coords, wpIdx, routeId, routeName, totalNm, stopp
         hitDiscs.push({ disc: hit, i, dotRadius });
     }
 
-    // Pulsing marker at the next waypoint.
+    // Marker at the next waypoint.
     nextWpMarker = L.marker(coords[idx], {
         icon: activeWpIcon,
         zIndexOffset: 900
@@ -364,7 +364,7 @@ export function waypointTooltip(i) {
     return text ? `${html}<span class="route-wx-label"> \u00b7 ${esc(text)}</span>` : html;
 }
 
-// The next waypoint's point text and full forecast go on its pulse
+// The next waypoint's point text and full forecast go on its
 // marker's hover title in full, since its visible label cuts the point
 // text and carries only the short forecast. A title attribute is plain
 // text, so no escaping.
@@ -431,7 +431,7 @@ function removeActiveRouteLayer() {
     nextWpIdx = -1;
     hitDiscs = [];
     drawnCoords = null;
-    // Hand the destination pulse back to courseLineLayer so a
+    // Hand the destination marker back to courseLineLayer so a
     // Navigate-Here destination (without an active route) still
     // gets a visible marker.
     courseLineLayerMod.setCoursePulseSuppressed(false);
@@ -453,14 +453,14 @@ export function refreshActiveRoute() {
 // tick don't keep redrawing on every position update against stale
 // pre-edit geometry) and any stray setActiveRoute call during edit
 // is a no-op. Also tears down the course-line elements AND the
-// active-route layer (numbered WP dots + the pulsing next-WP marker)
+// active-route layer (numbered WP dots + the next-WP marker)
 // so the helm's view is clean from the moment edit starts.
 //
 // Tearing down the next-WP marker matters specifically for drag:
-// Leaflet stacks markers by zIndexOffset and our active-WP pulse
-// sits at 900 vs the route-edit drag handles' 800. With the pulse
+// Leaflet stacks markers by zIndexOffset and our active-WP marker
+// sits at 900 vs the route-edit drag handles' 800. With it
 // still on the map during edit mode, pointer events on the
-// next-WP coordinate hit the (non-draggable) pulse marker first
+// next-WP coordinate hit the (non-draggable) WP marker first
 // and never reach the underlying drag handle - the helm taps
 // the WP, nothing happens, and the route edit feels broken.
 //
