@@ -15,35 +15,19 @@ public class RouteProgressTests
     // --- ResolveLegIndex precedence (server pointIndex > lat/lon > null) ---
 
     [Test]
-    public async Task ResolveLegIndex_ServerPointIndex_Wins_Over_LatLon_Match()
+    [Arguments(2, 0, 2)] // the server is the source of truth: no reset to WP 1 on a reload
+    [Arguments(null, 2, 2)] // an older server without pointIndex
+    [Arguments(0, 3, 0)] // 0 is a legal value, not a missing one
+    [Arguments(-1, 1, 1)] // a malformed delta must not index out of bounds
+    public async Task ResolveLegIndex_TheServersIndexWins_TheLatLonMatchIsTheFallback(
+        int? serverIndex, int nextPoint, int expected)
     {
-        // Guards against "every reload resets to WP 1": the SK course
-        // engine is the source of truth for the active leg. The
-        // lat/lon match exists only as a fallback for older servers
-        // - if the server tells us pointIndex=2, we use 2 even when
-        // the next-point lat/lon would match a different vertex
-        // (e.g. boat already crossed past the next-point and the
-        // server hasn't caught up yet).
         var idx = RouteProgress.ResolveLegIndex(
-            serverPointIndex: 2,
+            serverPointIndex: serverIndex,
             coords: Route,
-            nextLat: Route[0][0],   // would otherwise resolve to 0
-            nextLon: Route[0][1]);
-        await Assert.That(idx).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task ResolveLegIndex_FallsBack_To_LatLon_When_PointIndex_Null()
-    {
-        // Older SK / non-conforming provider that doesn't ship
-        // pointIndex: the lat/lon match is the only signal. Pin so
-        // the fallback path keeps working.
-        var idx = RouteProgress.ResolveLegIndex(
-            serverPointIndex: null,
-            coords: Route,
-            nextLat: Route[2][0],
-            nextLon: Route[2][1]);
-        await Assert.That(idx).IsEqualTo(2);
+            nextLat: Route[nextPoint][0],
+            nextLon: Route[nextPoint][1]);
+        await Assert.That(idx).IsEqualTo(expected);
     }
 
     [Test]
@@ -71,35 +55,6 @@ public class RouteProgressTests
         // pointIndex case explicitly: returns the pointIndex.
         await Assert.That(RouteProgress.ResolveLegIndex(2, null, null, null)).IsEqualTo(2);
         await Assert.That(RouteProgress.ResolveLegIndex(null, [], 47.0, 8.0)).IsNull();
-    }
-
-    [Test]
-    public async Task ResolveLegIndex_Honours_Index_Zero()
-    {
-        // Boundary: pointIndex=0 is a legal value (just-activated
-        // route, heading to first waypoint). Must not be treated as
-        // "missing" by an over-eager null check.
-        var idx = RouteProgress.ResolveLegIndex(
-            serverPointIndex: 0,
-            coords: Route,
-            nextLat: Route[3][0],   // would otherwise resolve to 3
-            nextLon: Route[3][1]);
-        await Assert.That(idx).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task ResolveLegIndex_Negative_PointIndex_Falls_Back()
-    {
-        // Defensive against a malformed server delta (e.g. signed
-        // overflow). A negative index would index out of bounds in
-        // the JS layer; treat as "unknown" and use lat/lon if we
-        // have it.
-        var idx = RouteProgress.ResolveLegIndex(
-            serverPointIndex: -1,
-            coords: Route,
-            nextLat: Route[1][0],
-            nextLon: Route[1][1]);
-        await Assert.That(idx).IsEqualTo(1);
     }
 
     [Test]

@@ -216,28 +216,16 @@ public class AnchorEditPanelTests
     }
 
     [Test]
-    public async Task SetRadiusMode_InitialRadius_LandsOnPresetChip()
+    [Arguments(30, "30")]
+    [Arguments(65, "75")] // rounds up, which keeps the scope at 5:1 or more
+    public async Task SetRadiusMode_InitialRadius_LandsOnAPresetChip(int initial, string chip)
     {
-        // Initial=30 -> 30 chip is active (panel seeds _pickedNumeric
-        // from InitialRadiusMeters on first parameter set).
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30);
+        var cut = RenderSetRadius(ctx, initial: initial);
 
         var actives = cut.FindAll(".anchor-edit-chips .map-btn.active");
         await Assert.That(actives.Count).IsEqualTo(1);
-        await Assert.That(actives[0].TextContent).Contains("30");
-    }
-
-    [Test]
-    public async Task SetRadiusMode_InitialBetweenPresets_SnapsUp()
-    {
-        // 65 m -> 75 m chip (round UP keeps scope >= 5:1).
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 65);
-
-        var actives = cut.FindAll(".anchor-edit-chips .map-btn.active");
-        await Assert.That(actives.Count).IsEqualTo(1);
-        await Assert.That(actives[0].TextContent).Contains("75");
+        await Assert.That(actives[0].TextContent).Contains(chip);
     }
 
     [Test]
@@ -802,17 +790,18 @@ public class AnchorEditPanelTests
     }
 
     [Test]
-    public async Task SetRadiusMode_MoveButton_Tap_RequestsEnable()
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task SetRadiusMode_MoveButton_Tap_AsksForTheOtherState(bool active, bool requested)
     {
-        // Move off -> tapping asks the parent to enable (true).
         using var ctx = new Bunit.BunitContext();
         var toggles = new List<bool>();
         var cut = RenderSetRadius(ctx, initial: 30, canMove: true,
-            moveActive: false, onToggleMove: v => toggles.Add(v));
+            moveActive: active, onToggleMove: v => toggles.Add(v));
 
         cut.Find(".anchor-edit-move").Click();
 
-        await Assert.That(toggles).IsEquivalentTo([true]);
+        await Assert.That(toggles).IsEquivalentTo([requested]);
     }
 
     [Test]
@@ -828,20 +817,6 @@ public class AnchorEditPanelTests
 
         // Drag instruction replaces the suggestion sub-line while moving.
         await Assert.That(cut.FindAll(".anchor-edit-moving").Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task SetRadiusMode_MoveActive_Tap_RequestsDisable()
-    {
-        // Move on -> tapping asks the parent to disable (false).
-        using var ctx = new Bunit.BunitContext();
-        var toggles = new List<bool>();
-        var cut = RenderSetRadius(ctx, initial: 30, canMove: true,
-            moveActive: true, onToggleMove: v => toggles.Add(v));
-
-        cut.Find(".anchor-edit-move").Click();
-
-        await Assert.That(toggles).IsEquivalentTo([false]);
     }
 
     [Test]

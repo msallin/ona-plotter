@@ -5,9 +5,11 @@ namespace OnaPlotter.Tests;
 public class XteTests
 {
     [Test]
-    public async Task OnLine_WhenNull()
+    [Arguments(null)]
+    [Arguments(0)]
+    public async Task OnLine_WithoutAnOffset(int? xte)
     {
-        await Assert.That(Xte.Classify(null)).IsEqualTo(Xte.Severity.OnLine);
+        await Assert.That(Xte.Classify(xte)).IsEqualTo(Xte.Severity.OnLine);
     }
 
     [Test]
@@ -16,12 +18,6 @@ public class XteTests
         await Assert.That(Xte.Classify(double.NaN)).IsEqualTo(Xte.Severity.OnLine);
         await Assert.That(Xte.Classify(double.PositiveInfinity)).IsEqualTo(Xte.Severity.OnLine);
         await Assert.That(Xte.Classify(double.NegativeInfinity)).IsEqualTo(Xte.Severity.OnLine);
-    }
-
-    [Test]
-    public async Task OnLine_AtZero()
-    {
-        await Assert.That(Xte.Classify(0)).IsEqualTo(Xte.Severity.OnLine);
     }
 
     [Test]

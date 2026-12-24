@@ -149,48 +149,24 @@ public class DeadmanAlarmRuleTests
         await Assert.That(rule.Check(ctx)).IsNotNull();
     }
 
+    /// <summary>0 disables the watch, and the mode picks which timeout counts: a helm
+    /// who sets a night watch only must not get one by day.</summary>
     [Test]
-    public async Task DayMode_NightOnlyConfigured_StaysSilent()
+    [Arguments(-2, 15, false)] // by day, a night watch only
+    [Arguments(-3, 0, true)] // both off
+    public async Task TheTimeoutOfTheModeIsZero_StaysSilent(int hoursSinceInput, int nightMinutes, bool nightMode)
     {
-        // Inverse of the Night_Override case: a helm who only wants the
-        // deadman watch at night sets day=0, night=15. During day mode
-        // the rule MUST stay silent - the ternary picks the day value
-        // (0) when NightMode is false, and 0 disables the feature. A
-        // refactor that flipped the precedence (e.g. always preferring
-        // the larger of the two) would silently re-enable a watch the
-        // user explicitly turned off for daytime cruising.
         var now = DateTime.UtcNow;
         var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddHours(-2));
+        tracker.ForceLastInteraction(now.AddHours(hoursSinceInput));
         var rule = new DeadmanAlarmRule(tracker);
 
         var ctx = new AlarmEvaluationContext(new NavigationData(), [],
             new FakeSettings
             {
                 DeadmanTimeoutMinutes = 0,
-                DeadmanNightMinutes = 15,
-                NightMode = false
-            },
-            now, _ => false);
-
-        await Assert.That(rule.Check(ctx)).IsNull();
-    }
-
-    [Test]
-    public async Task NightMode_BothZero_StaysSilent()
-    {
-        // Both timeouts off -> feature fully disabled regardless of mode.
-        var now = DateTime.UtcNow;
-        var tracker = new DeadmanTracker(TimeProvider.System);
-        tracker.ForceLastInteraction(now.AddHours(-3));
-        var rule = new DeadmanAlarmRule(tracker);
-
-        var ctx = new AlarmEvaluationContext(new NavigationData(), [],
-            new FakeSettings
-            {
-                DeadmanTimeoutMinutes = 0,
-                DeadmanNightMinutes = 0,
-                NightMode = true
+                DeadmanNightMinutes = nightMinutes,
+                NightMode = nightMode
             },
             now, _ => false);
 

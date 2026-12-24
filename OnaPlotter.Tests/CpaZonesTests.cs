@@ -85,22 +85,12 @@ public class CpaZonesTests
     }
 
     [Test]
-    public async Task CrossingAstern_SameDistance_None()
+    [Arguments(250, -200, 240)] // astern of us
+    [Arguments(800, 200, 780)] // 200 m ahead but 13 min out: beyond the warning time
+    [Arguments(60, 200, -10)] // the crossing is behind us
+    public async Task Crossing_WithoutDanger_None(int tcpaS, int bowM, int bowS)
     {
-        await Assert.That(CpaZones.Assess(Coastal, P(150, 250, -200, 240), Threat.None)).IsEqualTo(Threat.None);
-    }
-
-    [Test]
-    public async Task CrossingAhead_TooLate_None()
-    {
-        // 200 m ahead but 13 min out: beyond the warning time.
-        await Assert.That(CpaZones.Assess(Coastal, P(150, 800, 200, 780), Threat.None)).IsEqualTo(Threat.None);
-    }
-
-    [Test]
-    public async Task CrossingAhead_InThePast_DoesNotRaise()
-    {
-        await Assert.That(CpaZones.Assess(Coastal, P(150, 60, 200, -10), Threat.None)).IsEqualTo(Threat.None);
+        await Assert.That(CpaZones.Assess(Coastal, P(150, tcpaS, bowM, bowS), Threat.None)).IsEqualTo(Threat.None);
     }
 
     [Test]

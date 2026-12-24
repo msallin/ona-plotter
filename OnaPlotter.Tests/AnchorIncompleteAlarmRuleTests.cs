@@ -162,23 +162,16 @@ public class AnchorIncompleteAlarmRuleTests
         await Assert.That(r.Rule.Check(r.CtxAfter(10))!.Severity).IsEqualTo(AlarmSeverity.Danger);
     }
 
+    /// <summary>A locally audible Danger must not undo what the helm did on the
+    /// server.</summary>
     [Test]
-    public async Task Stays_Quiet_When_The_Plugins_Alarm_Was_Silenced()
-    {
-        // Silenced on the server: a locally audible Danger must not undo it.
-        var r = new Rig();
-        r.Drop();
-        r.PluginAlarm("warn", status: new NotificationStatus(Silenced: true, Acknowledged: false,
-            CanSilence: true, CanAcknowledge: true, CanClear: false));
-        await Assert.That(r.Rule.Check(r.CtxAfter(20))).IsNull();
-    }
-
-    [Test]
-    public async Task Stays_Quiet_When_The_Plugins_Alarm_Was_Acknowledged()
+    [Arguments(true, false)]
+    [Arguments(false, true)]
+    public async Task Stays_Quiet_When_The_Plugins_Alarm_Was_Dealt_With(bool silenced, bool acknowledged)
     {
         var r = new Rig();
         r.Drop();
-        r.PluginAlarm("warn", status: new NotificationStatus(Silenced: false, Acknowledged: true,
+        r.PluginAlarm("warn", status: new NotificationStatus(Silenced: silenced, Acknowledged: acknowledged,
             CanSilence: true, CanAcknowledge: true, CanClear: false));
         await Assert.That(r.Rule.Check(r.CtxAfter(20))).IsNull();
     }

@@ -25,28 +25,14 @@ public class AnchorDragAlarmRuleTests
         new(nav, [], new FakeSettings(), DateTime.UtcNow, _ => false);
 
     [Test]
-    public async Task NotAnchored_NoAlarm()
+    [Arguments(false, 30d, 40)] // not anchored
+    [Arguments(true, 30d, 25)] // inside the circle
+    [Arguments(true, 30d, 31)] // in the 2 m dead band: no gust chatter
+    [Arguments(true, double.NaN, 50)] // no usable maximum
+    public async Task StaysSilent(bool anchored, double maxRadius, int currentRadius)
     {
         var rule = new AnchorDragAlarmRule();
-        var nav = BuildNav(anchored: false, maxR: 30, curR: 40);
-        await Assert.That(rule.Check(Ctx(nav))).IsNull();
-    }
-
-    [Test]
-    public async Task Anchored_InsideRadius_NoAlarm()
-    {
-        var rule = new AnchorDragAlarmRule();
-        var nav = BuildNav(anchored: true, maxR: 30, curR: 25);
-        await Assert.That(rule.Check(Ctx(nav))).IsNull();
-    }
-
-    [Test]
-    public async Task Anchored_JustOverRadius_DoesNotFire_DueToHysteresis()
-    {
-        // Dead-band is 2 m. 31 m against a 30 m max is inside the
-        // upper band; should stay silent to avoid gust chatter.
-        var rule = new AnchorDragAlarmRule();
-        var nav = BuildNav(anchored: true, maxR: 30, curR: 31);
+        var nav = BuildNav(anchored: anchored, maxR: maxRadius, curR: currentRadius);
         await Assert.That(rule.Check(Ctx(nav))).IsNull();
     }
 
@@ -86,14 +72,6 @@ public class AnchorDragAlarmRuleTests
         // Server-anchor active but radius fields haven't landed yet.
         var rule = new AnchorDragAlarmRule();
         var nav = BuildNav(anchored: true);  // no maxR / curR
-        await Assert.That(rule.Check(Ctx(nav))).IsNull();
-    }
-
-    [Test]
-    public async Task NaN_Inputs_NoAlarm()
-    {
-        var rule = new AnchorDragAlarmRule();
-        var nav = BuildNav(anchored: true, maxR: double.NaN, curR: 50);
         await Assert.That(rule.Check(Ctx(nav))).IsNull();
     }
 

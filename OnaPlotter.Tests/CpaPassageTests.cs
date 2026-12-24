@@ -36,18 +36,12 @@ public class CpaPassageTests
     }
 
     [Test]
-    public async Task BothStationary_Null()
+    [Arguments(0.3, 30, 0, 90, 0.4)] // two boats at anchor 30 m apart
+    [Arguments(6d, 0, 80, 0, 6d)] // abreast at the same course and speed
+    public async Task NothingCloses_Null(double sog, int tgtX, int tgtY, int tgtCog, double tgtSog)
     {
-        // Two boats at anchor 30 m apart: nothing closes.
-        var own = Own(0, 0.3);
-        await Assert.That(Target(own, 30, 0, 90, 0.4)).IsNull();
-    }
-
-    [Test]
-    public async Task SameCourseAndSpeedAbreast_Null()
-    {
-        var own = Own(0, 6);
-        await Assert.That(Target(own, 0, 80, 0, 6)).IsNull();
+        var own = Own(0, sog);
+        await Assert.That(Target(own, tgtX, tgtY, tgtCog, tgtSog)).IsNull();
     }
 
     [Test]

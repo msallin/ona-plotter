@@ -1450,20 +1450,24 @@ public class AlarmManagerTests
     }
 
     [Test]
-    public async Task DismissAsync_V2Alarm_FiresAcknowledgeOnApi()
+    // The server gets the ack, so the other plotters see it.
+    [Arguments("anchor-uuid-1", true, "ANCHOR", "dragging", "notifications.navigation.anchor.position", 1)]
+    // status.canAcknowledge=false (an emergency MOB): the banner goes from
+    // this plotter only.
+    [Arguments("mob-1", false, "MOB", "Man overboard", "notifications.mob", 0)]
+    public async Task DismissAsync_AcknowledgesOnTheServer_OnlyWhenItMay(
+        string id, bool canAcknowledge, string title, string message, string targetKey, int expectedCalls)
     {
-        // Standard v2 path: acknowledger present + CanAcknowledge=true.
-        // Dismiss must invoke the handle so other plotters see the ack.
-        var ack = new FakeAcknowledger("anchor-uuid-1", canAcknowledge: true);
-        var alarm = new AlarmInfo(AlarmRuleId.ServerNotification, "ANCHOR", "dragging", AlarmSeverity.Danger,
-            TargetKey: "notifications.navigation.anchor.position",
+        var ack = new FakeAcknowledger(id, canAcknowledge: canAcknowledge);
+        var alarm = new AlarmInfo(AlarmRuleId.ServerNotification, title, message, AlarmSeverity.Danger,
+            TargetKey: targetKey,
             Acknowledger: ack);
         var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { alarm }));
         mgr.Evaluate(new NavigationData(), []);
 
         await mgr.DismissAsync(mgr.ActiveAlarms.Single());
 
-        await Assert.That(ack.AcknowledgeCount).IsEqualTo(1);
+        await Assert.That(ack.AcknowledgeCount).IsEqualTo(expectedCalls);
     }
 
     [Test]
@@ -1478,25 +1482,6 @@ public class AlarmManagerTests
 
         await mgr.DismissAsync(mgr.ActiveAlarm!);
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task DismissAsync_ServerForbidsAck_NoAckPosted()
-    {
-        // status.canAcknowledge=false (e.g. emergency MOB notification):
-        // server explicitly says this can't be silenced. The plotter
-        // must respect that and not invoke the acknowledger - the
-        // local dismiss is still allowed (the helm can clear the
-        // banner from THIS plotter's view), but no cross-plotter sync.
-        var ack = new FakeAcknowledger("mob-1", canAcknowledge: false);
-        var alarm = new AlarmInfo(AlarmRuleId.ServerNotification, "MOB", "Man overboard", AlarmSeverity.Danger,
-            TargetKey: "notifications.mob", Acknowledger: ack);
-        var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => new[] { alarm }));
-        mgr.Evaluate(new NavigationData(), []);
-
-        await mgr.DismissAsync(mgr.ActiveAlarms.Single());
-
-        await Assert.That(ack.AcknowledgeCount).IsEqualTo(0);
     }
 
     [Test]

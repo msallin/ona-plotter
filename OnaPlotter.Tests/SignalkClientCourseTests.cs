@@ -107,30 +107,18 @@ public class SignalkClientCourseTests
     }
 
     [Test]
-    public async Task NextPoint_ParentObject_ExtractsNestedPosition()
+    // what the server publishes on activation
+    [Arguments("""{"type":"RoutePoint","position":{"latitude":24.6,"longitude":-76.82}}""", "navigation.course.nextPoint", 24.6, -76.82)]
+    // some plugins send the leaf
+    [Arguments("""{"latitude":12.5,"longitude":-45.0}""", "navigation.course.nextPoint.position", 12.5, -45.0)]
+    public async Task NextPoint_FromTheParentObjectOrThePositionLeaf(
+        string value, string path, double lat, double lon)
     {
-        // Server publishes nextPoint as a parent object on activation.
-        // We must read the nested position.{lat,lon}.
         var c = NewClient();
-        string value = """{"type":"RoutePoint","position":{"latitude":24.6,"longitude":-76.82}}""";
-        c.ProcessMessage(Delta("navigation.course.nextPoint", value));
+        c.ProcessMessage(Delta(path, value));
 
-        await Assert.That(c.Data.CourseNextPointLatitude).IsEqualTo(24.6);
-        await Assert.That(c.Data.CourseNextPointLongitude).IsEqualTo(-76.82);
-    }
-
-    [Test]
-    public async Task NextPoint_LeafPositionPath_StillHandled()
-    {
-        // Some plugin variants emit the .position leaf directly. The
-        // leaf-path branch must still fire in addition to the new
-        // parent-object branch.
-        var c = NewClient();
-        string value = """{"latitude":12.5,"longitude":-45.0}""";
-        c.ProcessMessage(Delta("navigation.course.nextPoint.position", value));
-
-        await Assert.That(c.Data.CourseNextPointLatitude).IsEqualTo(12.5);
-        await Assert.That(c.Data.CourseNextPointLongitude).IsEqualTo(-45.0);
+        await Assert.That(c.Data.CourseNextPointLatitude).IsEqualTo(lat);
+        await Assert.That(c.Data.CourseNextPointLongitude).IsEqualTo(lon);
     }
 
     [Test]

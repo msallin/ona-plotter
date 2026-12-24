@@ -133,9 +133,11 @@ public class ColregsTests
     }
 
     [Test]
-    public async Task BothStationary_Indeterminate()
+    [Arguments(1d, 0, 0, 0d)] // both at rest
+    [Arguments(0.5, 180, 5, 0.05)] // own boat under way, the target adrift
+    public async Task NothingMovingToRuleOn_Indeterminate(double latNm, int tgtCogDeg, int ownSogKn, double tgtSogKn)
     {
-        var r = Run(tgtLatNm: 1, tgtLonNm: 0, tgtCogDeg: 0, ownSogKn: 0, tgtSogKn: 0);
+        var r = Run(tgtLatNm: latNm, tgtLonNm: 0, tgtCogDeg: tgtCogDeg, ownSogKn: ownSogKn, tgtSogKn: tgtSogKn);
         await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
     }
 
@@ -151,16 +153,6 @@ public class ColregsTests
             ownSogKn: 0.05, tgtSogKn: 5);
         await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
         await Assert.That(r.Role).IsEqualTo(Colregs.Role.None);
-    }
-
-    [Test]
-    public async Task TargetStationary_Indeterminate()
-    {
-        // Mirror: own under way, target drifting. Can't be stand-on
-        // against something that isn't moving in a rule-driven sense.
-        var r = Run(tgtLatNm: 0.5, tgtLonNm: 0, tgtCogDeg: 180,
-            ownSogKn: 5, tgtSogKn: 0.05);
-        await Assert.That(r.Category).IsEqualTo(Colregs.Category.Indeterminate);
     }
 
     [Test]

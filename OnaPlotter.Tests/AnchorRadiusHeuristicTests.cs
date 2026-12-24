@@ -13,12 +13,18 @@ public class AnchorRadiusHeuristicTests
     // --- white-box: scope multiplier + clamp boundaries ---------------
 
     [Test]
-    public async Task NullDepth_FallsBackToLastChosen()
+    [Arguments(null, 30.0, 30)] // no depth sensor: the last choice, or the 30 m default
+    [Arguments(4.0, 30.0, 20)] // 5:1 scope lands exactly on the floor
+    [Arguments(4.0, 50.0, 20)] // the depth wins over the last choice
+    [Arguments(40.0, 30.0, 200)] // exactly on the ceiling
+    [Arguments(double.NaN, 30.0, 30)] // transducer on, not locked in yet
+    [Arguments(0.0, 30.0, 30)] // calibration error or aground: no seed for a radius
+    [Arguments(-3.0, 30.0, 30)] // sign flipped by a plugin config
+    [Arguments(1500.0, 30.0, 30)] // over 1000 m the transducer has lost the bottom
+    [Arguments(null, 250.0, 250)] // a radius the helm chose is not cut to the 200 m ceiling
+    public async Task Suggest_FromTheDepth_OrTheLastChosenRadius(double? depth, double lastChosen, int expected)
     {
-        // Boat at the dock, transducer parked, helm hits Drop. We don't
-        // know depth, so we trust whatever radius the helm picked last
-        // time (persisted in Settings).
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 30.0)).IsEqualTo(30);
+        await Assert.That(AnchorRadiusHeuristic.Suggest(depth, lastChosen)).IsEqualTo(expected);
     }
 
     [Test]
@@ -37,13 +43,22 @@ public class AnchorRadiusHeuristicTests
     }
 
     [Test]
-    public async Task NullDepth_FallsBack_ClampsToFloor()
-    {
-        // Corrupted storage / first-run-with-zero: never go below the
-        // floor. The chip row's smallest preset is 20 m for a reason.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 0.0)).IsEqualTo(20);
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, -10.0)).IsEqualTo(20);
-    }
+    // Corrupted storage or a first run with 0: never below the smallest preset.
+    [Arguments(null, 0.0, 20)]
+    [Arguments(null, -10.0, 20)]
+    [Arguments(null, double.NaN, 20)]
+    [Arguments(null, double.NegativeInfinity, 20)]
+    // Shallow: 5:1 scope is under the floor, a wind shift would edge the alarm.
+    [Arguments(2.0, 30.0, 20)]
+    [Arguments(0.5, 30.0, 20)]
+    // Deep: 5:1 scope is over the ceiling.
+    [Arguments(50.0, 30.0, 200)]
+    [Arguments(100.0, 30.0, 200)]
+    // An infinite reading is a transducer fault, not a deep anchorage.
+    [Arguments(double.PositiveInfinity, 30.0, 30)]
+    [Arguments(double.NegativeInfinity, 30.0, 30)]
+    public async Task Suggest_ClampsAndIgnoresInfiniteDepths(double? depth, double lastChosen, int expected) =>
+        await Assert.That(AnchorRadiusHeuristic.Suggest(depth, lastChosen)).IsEqualTo(expected);
 
     [Test]
     public async Task PositiveDepth_AppliesScopeMultiplier()
@@ -57,123 +72,15 @@ public class AnchorRadiusHeuristicTests
         await Assert.That(AnchorRadiusHeuristic.Suggest(15.0, 30.0)).IsEqualTo(75);
     }
 
-    [Test]
-    public async Task ShallowDepth_ClampsToFloor()
-    {
-        // 2 m * 5 = 10 m raw. Floor pulls it back to 20 m so a wind
-        // shift doesn't immediately edge the alarm.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(2.0, 30.0)).IsEqualTo(20);
-        await Assert.That(AnchorRadiusHeuristic.Suggest(0.5, 30.0)).IsEqualTo(20);
-    }
-
-    [Test]
-    public async Task DeepDepth_ClampsToCeiling()
-    {
-        // 50 m * 5 = 250 m raw - bigger than the chip row's biggest
-        // preset (150 m). The 200 m ceiling caps it; a real 50 m
-        // anchorage is unusual on small craft and the helm can still
-        // tap a chip if they really want 250 m.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(50.0, 30.0)).IsEqualTo(200);
-        await Assert.That(AnchorRadiusHeuristic.Suggest(100.0, 30.0)).IsEqualTo(200);
-    }
-
-    [Test]
-    public async Task ExactlyAtFloorBoundary_StaysAtFloor()
-    {
-        // 4 m * 5 = exactly 20 m. The clamp uses Math.Clamp which is
-        // inclusive at the boundary; pin so a refactor to >, not >=,
-        // doesn't accidentally drop a legitimate floor-hit value.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(4.0, 30.0)).IsEqualTo(20);
-    }
-
-    [Test]
-    public async Task ExactlyAtCeilingBoundary_StaysAtCeiling()
-    {
-        await Assert.That(AnchorRadiusHeuristic.Suggest(40.0, 30.0)).IsEqualTo(200);
-    }
-
     // --- equivalence-class boundaries on depth: NaN / infinities / 0 / negative
 
-    [Test]
-    public async Task NaNDepth_TreatedAsMissing()
-    {
-        // Transducer publishing NaN means it powered up but hasn't
-        // locked in yet. Treat as missing depth -> fallback path.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(double.NaN, 30.0)).IsEqualTo(30);
-    }
-
-    [Test]
-    public async Task InfiniteDepth_TreatedAsMissing()
-    {
-        // Both directions of infinity reduce to "transducer fault";
-        // never let a bogus reading propose a clamp-ceiling default
-        // when the fallback is more trustworthy.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(double.PositiveInfinity, 30.0)).IsEqualTo(30);
-        await Assert.That(AnchorRadiusHeuristic.Suggest(double.NegativeInfinity, 30.0)).IsEqualTo(30);
-    }
-
-    [Test]
-    public async Task ZeroDepth_TreatedAsMissing()
-    {
-        // 0 metres = boat is on the bottom. Either calibration error
-        // or the worst news of the day; neither is a useful seed for
-        // the alarm radius. Fall back.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(0.0, 30.0)).IsEqualTo(30);
-    }
-
-    [Test]
-    public async Task NegativeDepth_TreatedAsMissing()
-    {
-        // SK plugins should publish positive metres-below-surface but
-        // some publish height-of-water-above-keel and a config swap
-        // can flip the sign. Defensive fallback rather than feed a
-        // negative through the multiplier.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(-3.0, 30.0)).IsEqualTo(30);
-    }
-
-    [Test]
-    public async Task AbyssalDepth_TreatedAsMissing()
-    {
-        // > 1000 m: the helm isn't anchoring there. Almost certainly
-        // a deep-water transit reading or a transducer that lost
-        // bottom return. Don't propose a 5000 m alarm circle.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(1500.0, 30.0)).IsEqualTo(30);
-    }
-
     // --- realistic helm scenarios -------------------------------------
-
-    [Test]
-    public async Task RealWorld_LakeAnchorageWith4mDepth_Suggests20m()
-    {
-        // Lake-of-Constance shore: 4 m at the chosen spot, helm has
-        // 50 m chain in storage. 5:1 scope = 20 m, lands exactly on
-        // the floor and matches the chip row's first preset. One tap
-        // = anchored.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(4.0, 50.0)).IsEqualTo(20);
-    }
-
-    [Test]
-    public async Task RealWorld_FirstRunNoDepthYet_FallsBackTo30Default()
-    {
-        // First time the helm taps Anchor on a brand-new install.
-        // Depth hasn't published yet (or no depth plugin); the seeded
-        // fallback (Settings.ManualAnchorRadiusMeters default = 30 m)
-        // is what they'd have typed by hand anyway.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 30.0)).IsEqualTo(30);
-    }
 
     // --- lastChosenMeters boundary defence ---------------------------
     // Storage corruption (private-browsing fallthrough, manual
     // edit of localStorage, future migration glitch) can produce
     // NaN / +/-Infinity in the persisted radius. Pin the behaviour
     // so a refactor that drops the IsNaN/IsInfinity guard surfaces.
-
-    [Test]
-    public async Task NullDepth_NaNLastChosen_LandsOnFloor()
-    {
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, double.NaN))
-            .IsEqualTo(AnchorRadiusHeuristic.MinSuggestedMeters);
-    }
 
     [Test]
     public async Task NullDepth_PositiveInfinityLastChosen_LandsOnCeiling()
@@ -185,24 +92,6 @@ public class AnchorRadiusHeuristicTests
         // and snap-up to the largest preset only by accident).
         await Assert.That(AnchorRadiusHeuristic.Suggest(null, double.PositiveInfinity))
             .IsEqualTo(AnchorRadiusHeuristic.MaxSuggestedMeters);
-    }
-
-    [Test]
-    public async Task NullDepth_NegativeInfinityLastChosen_LandsOnFloor()
-    {
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, double.NegativeInfinity))
-            .IsEqualTo(AnchorRadiusHeuristic.MinSuggestedMeters);
-    }
-
-    [Test]
-    public async Task NullDepth_LastChosenAboveCeiling_KeepsValue()
-    {
-        // The fallback path intentionally does NOT clamp at
-        // MaxSuggestedMeters: a helm who's chosen 250 m for a
-        // genuinely-deep anchorage shouldn't have it silently
-        // capped at 200 m the next time they drop. Pin the
-        // behaviour so a refactor that adds the clamp surfaces.
-        await Assert.That(AnchorRadiusHeuristic.Suggest(null, 250.0)).IsEqualTo(250);
     }
 
     // --- IsUsableDepth (now public) ----------------------------------
@@ -316,15 +205,18 @@ public class AnchorRadiusHeuristicTests
     }
 
     [Test]
-    public async Task ChainProjection_UnusableDepth_ReturnsFullRode()
-    {
-        // Non-positive / non-finite depth routes to the same
-        // conservative full-rode fallback as null.
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(40, 0)).IsEqualTo(40.0);
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(40, -5)).IsEqualTo(40.0);
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(40, double.NaN)).IsEqualTo(40.0);
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(40, double.PositiveInfinity)).IsEqualTo(40.0);
-    }
+    // No usable depth: the conservative full rode, as for a null depth.
+    [Arguments(40.0, 0.0, 40.0)]
+    [Arguments(40.0, -5.0, 40.0)]
+    [Arguments(40.0, double.NaN, 40.0)]
+    [Arguments(40.0, double.PositiveInfinity, 40.0)]
+    // No usable rode: the chain adds nothing, and never feeds NaN onward.
+    [Arguments(0.0, 8.0, 0.0)]
+    [Arguments(-10.0, 8.0, 0.0)]
+    [Arguments(double.NaN, 8.0, 0.0)]
+    [Arguments(double.PositiveInfinity, 8.0, 0.0)]
+    public async Task ChainProjection_UnusableInput(double rode, double depth, double expected) =>
+        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(rode, depth)).IsEqualTo(expected);
 
     [Test]
     public async Task ChainProjection_RodeShorterThanDepth_ReturnsZero()
@@ -334,17 +226,6 @@ public class AnchorRadiusHeuristicTests
         // collapses to 0.
         await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(5, 8)).IsEqualTo(0.0);
         await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(8, 8)).IsEqualTo(0.0);
-    }
-
-    [Test]
-    public async Task ChainProjection_NoRode_ReturnsZero()
-    {
-        // Rode <= 0 / NaN / Infinity -> the chain term simply doesn't
-        // contribute (and never feeds NaN into the caller's max()).
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(0, 8)).IsEqualTo(0.0);
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(-10, 8)).IsEqualTo(0.0);
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(double.NaN, 8)).IsEqualTo(0.0);
-        await Assert.That(AnchorRadiusHeuristic.ChainHorizontalProjection(double.PositiveInfinity, 8)).IsEqualTo(0.0);
     }
 
     [Test]
@@ -482,17 +363,12 @@ public class AnchorRadiusHeuristicTests
     }
 
     [Test]
-    public async Task DescribeAuto_WithTide_ListsAllThreeTerms()
+    [Arguments(38.2, 3.6, "swing 38 m + tide drop 4 m + 5 m margin")]
+    [Arguments(38d, 0.4, "swing 38 m + 5 m margin")] // a tide that rounds to zero is left out
+    public async Task DescribeAuto_ListsTheTermsThatCount(double swing, double tideDrop, string expected)
     {
-        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(38.2, 3.6), 5))
-            .IsEqualTo("swing 38 m + tide drop 4 m + 5 m margin");
-    }
-
-    [Test]
-    public async Task DescribeAuto_TideRoundingToZero_IsOmitted()
-    {
-        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(38, 0.4), 5))
-            .IsEqualTo("swing 38 m + 5 m margin");
+        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(swing, tideDrop), 5))
+            .IsEqualTo(expected);
     }
 
     [Test]

@@ -57,15 +57,14 @@ public class WindShiftAlarmRuleTests
     }
 
     [Test]
-    public async Task Within_Lookback_Silent()
+    [Arguments(140, 2)] // 50 deg, but inside the 5 min lookback
+    [Arguments(100, 5)] // 10 deg after it, under the 15 deg threshold
+    public async Task NoShiftWorthAnAlarm_StaysSilent(int twd, int minutes)
     {
-        // Anchor at 90deg, 2 min later wind is at 140deg. 5-min lookback
-        // hasn't elapsed, so even a big shift stays silent - the rule
-        // won't rotate the anchor until the window passes.
         var rule = new WindShiftAlarmRule();
         var t0 = DateTime.UtcNow;
         rule.Check(Ctx(NavWithTwd(90), t0));
-        await Assert.That(rule.Check(Ctx(NavWithTwd(140), t0.AddMinutes(2)))).IsNull();
+        await Assert.That(rule.Check(Ctx(NavWithTwd(twd), t0.AddMinutes(minutes)))).IsNull();
     }
 
     [Test]
@@ -83,16 +82,6 @@ public class WindShiftAlarmRuleTests
         await Assert.That(alarm!.Title).IsEqualTo("WIND SHIFT");
         await Assert.That(alarm.Severity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(alarm.Message).Contains("30");
-    }
-
-    [Test]
-    public async Task Shift_Below_Threshold_Does_Not_Fire()
-    {
-        var rule = new WindShiftAlarmRule();
-        var t0 = DateTime.UtcNow;
-        rule.Check(Ctx(NavWithTwd(90), t0));
-        // 10deg shift, threshold 15 - no alarm, but the anchor rotates.
-        await Assert.That(rule.Check(Ctx(NavWithTwd(100), t0.AddMinutes(5)))).IsNull();
     }
 
     [Test]
