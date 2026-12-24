@@ -233,8 +233,7 @@ public class GeoMathTests
     [Test]
     public async Task VectorEnd_AtSpeedThreshold_ReturnsNonNull()
     {
-        // Exactly 0.1 m/s is the boundary the JS uses (sogMs < 0.1
-        // returns null; >= 0.1 produces a vector).
+        // Below 0.1 m/s there is no vector; at exactly 0.1 there is.
         var v = GeoMath.VectorEnd(48.0, -123.0, cogRad: 0, sogMs: 0.1);
         await Assert.That(v).IsNotNull();
     }

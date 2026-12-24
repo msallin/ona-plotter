@@ -111,7 +111,7 @@ public class HistorySegmentRenderTests
         // [20..29 stationary]. The slicer must produce exactly three
         // payloads with point counts matching the source segments,
         // AND the seam between adjacent segments must be clean (no
-        // overlap that would render as a tiny "spike" in JS).
+        // overlap that would render as a tiny "spike").
         var pts = new TrackPoint[30];
         for (int i = 0; i < 30; i++) pts[i] = Pt(TimeSpan.FromMinutes(i), 47.4 + i * 0.001, 8.5);
 
@@ -194,7 +194,7 @@ public class HistorySegmentRenderTests
         // segments, a downstream caller that hand-constructs segments
         // (e.g. a future stats-page feature) might pass a one-point
         // window. The slicer drops it because a one-coord polyline
-        // doesn't render and confuses the JS bounds calc.
+        // doesn't render.
         var pts = new TrackPoint[]
         {
             Pt(TimeSpan.FromMinutes(0), 47.4, 8.5),

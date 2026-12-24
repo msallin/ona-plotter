@@ -107,21 +107,21 @@ public class RadarCanvasOracleTests
             processor.HeadingRad = cfg.HeadingAt(f);
             processor.HandleFrame(capture.Frames[f], ref stats);
             sampler.Sample(gl);
-            var js = expected[f];
+            var reference = expected[f];
             int lit = 0, exact = 0;
             string? stray = null;
             for (int i = 0; i < gl.Length && stray is null; i++)
             {
-                if (gl[i] == 0 && js[i] == 0) continue;
+                if (gl[i] == 0 && reference[i] == 0) continue;
                 lit++;
-                if (gl[i] == js[i])
+                if (gl[i] == reference[i])
                 {
                     exact++;
                     continue;
                 }
                 int x = i % side, y = i / side;
-                if (gl[i] != 0 && !Near(js, side, x, y, gl[i])) stray = $"frame {f}: GL {gl[i]:x8} at ({x}, {y}) is on no JS pixel within {Reach}";
-                else if (js[i] != 0 && !UnderPixel(image, trim, x, y, js[i])) stray = $"frame {f}: JS {js[i]:x8} at ({x}, {y}) is no cell under that pixel";
+                if (gl[i] != 0 && !Near(reference, side, x, y, gl[i])) stray = $"frame {f}: GL {gl[i]:x8} at ({x}, {y}) is on no reference pixel within {Reach}";
+                else if (reference[i] != 0 && !UnderPixel(image, trim, x, y, reference[i])) stray = $"frame {f}: reference {reference[i]:x8} at ({x}, {y}) is no cell under that pixel";
             }
             await Assert.That(stray ?? "").IsEqualTo("");
             if (lit == 0) continue;

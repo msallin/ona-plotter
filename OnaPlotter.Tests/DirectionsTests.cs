@@ -191,7 +191,7 @@ public class DirectionsTests
     [Arguments(359.4, "359°T")]
     [Arguments(89.5, "90°T")]
     [Arguments(450.0, "90°T")]
-    public async Task Text_OfShow_MatchesTheJsProbeValues(double trueDeg, string expected)
+    public async Task Text_OfShow_WrapsThenRoundsHalfUp(double trueDeg, string expected)
     {
         await Assert.That(Directions.ShownReference(false, null).Text(trueDeg * D)).IsEqualTo(expected);
     }

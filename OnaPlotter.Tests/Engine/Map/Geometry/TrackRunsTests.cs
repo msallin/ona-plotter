@@ -147,8 +147,6 @@ public class TrackRunsTests
         await AssertStroke(Strokes(Segments(t))[0], 1, (1, 1), (2, 2), (3, 3));
     }
 
-    // --- Behaviour beyond the JS test ---
-
     [Test]
     public async Task Seed_SeparateRunsDoNotMerge_EvenWhenContiguousInOneBucket()
     {
@@ -244,14 +242,14 @@ public class TrackRunsTests
     }
 
     [Test]
-    public async Task Property_MatchesTheJsTrackRunsAlgorithm()
+    public async Task Property_MatchesTheReferenceTrackRuns()
     {
         var rng = new Random(Seed);
         for (int round = 0; round < 40; round++)
         {
             int max = rng.Next(1, 30);
             var t = new TrackRuns(max);
-            var js = new JsTrackRuns(max);
+            var reference = new ReferenceTrackRuns(max);
             double lat = 54, lon = 10;
             for (int step = 0; step < 200; step++)
             {
@@ -259,7 +257,7 @@ public class TrackRunsTests
                 {
                     var runs = RandomRuns(rng, ref lat, ref lon);
                     t.Seed(runs);
-                    js.Seed(runs);
+                    reference.Seed(runs);
                 }
                 else
                 {
@@ -268,14 +266,14 @@ public class TrackRunsTests
                     if (rng.Next(8) == 0) { prevLat += 0.01; prevLon -= 0.01; }
                     lat = prevLat + 1e-3 * rng.NextDouble();
                     lon = prevLon + 1e-3 * rng.NextDouble();
-                    int bucket = rng.Next(6) == 0 ? rng.Next(4) : js.LastBucket;
+                    int bucket = rng.Next(6) == 0 ? rng.Next(4) : reference.LastBucket;
                     t.Append(lat, lon, bucket, prevLat, prevLon);
-                    js.Append(lat, lon, bucket, prevLat, prevLon);
+                    reference.Append(lat, lon, bucket, prevLat, prevLon);
                 }
-                var expected = js.Segments();
+                var expected = reference.Segments();
                 var actual = Segments(t);
                 await Assert.That(actual.Length).IsEqualTo(expected.Count);
-                await Assert.That(t.First).IsEqualTo(js.End - expected.Count);
+                await Assert.That(t.First).IsEqualTo(reference.End - expected.Count);
                 for (int i = 0; i < expected.Count; i++)
                     await Assert.That(actual[i]).IsEqualTo(expected[i]);
             }
@@ -302,7 +300,7 @@ public class TrackRunsTests
     // The reference for TrackRuns, on lists of [lat, lon]; a run
     // trimmed at its head keeps a joining first segment, as the C# ring
     // records it.
-    private sealed class JsTrackRuns(int max)
+    private sealed class ReferenceTrackRuns(int max)
     {
         private sealed class JsRun
         {
@@ -429,8 +427,6 @@ public class TrackRunsTests
         await Assert.That(Split([]).Length).IsEqualTo(0);
         await Assert.That(Split([[0, 0, 1]]).Length).IsEqualTo(0);
     }
-
-    // --- Behaviour beyond the JS test ---
 
     [Test]
     public async Task Split_ReturningToTheLastPointAfterAGap_StartsANewStroke()

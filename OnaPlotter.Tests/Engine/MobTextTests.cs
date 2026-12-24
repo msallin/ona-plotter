@@ -32,7 +32,7 @@ public class MobTextTests
     [Arguments(3_540L, "T+59m")]
     [Arguments(3_600L, "T+1h0m")]
     [Arguments(3_900L, "T+1h5m")]
-    public async Task The_Elapsed_Time_Reads_As_Format_Js_Mob_Elapsed(long shown, string text)
+    public async Task The_Elapsed_Time_Reads_In_Seconds_Minutes_Or_Hours(long shown, string text)
     {
         await Assert.That(MobText.Elapsed(shown)).IsEqualTo(text);
     }

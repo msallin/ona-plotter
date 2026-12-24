@@ -192,7 +192,7 @@ public class RadarCaptureOracleTests
         return recorder;
     }
 
-    // The JS names a sparse-fill wedge after the previous spoke by its
+    // The reference names a sparse-fill wedge after the previous spoke by its
     // unwrapped first index (up to spokesPerRevolution); the image wraps it.
     private static string Normalise(string line, int spokes)
     {
@@ -207,7 +207,7 @@ public class RadarCaptureOracleTests
     [Arguments("heading")]   // own heading, clutter filter, sparse fill, -1.3 deg trim
     [Arguments("wire")]      // the helm trusts the wire bearing, +2 deg trim
     [Arguments("edges")]     // sparse fill over gaps, a jumping heading, a range change
-    public async Task AReplayedCapture_PaintsTheCellsRadarPaintJsPaints(string config)
+    public async Task AReplayedCapture_PaintsTheCellsTheReferencePaints(string config)
     {
         var capture = CaptureFor(config);
         var (cfg, expected) = LoadOracle(config);
@@ -218,7 +218,7 @@ public class RadarCaptureOracleTests
         int mismatch = Enumerable.Range(0, Math.Min(normalised.Count, recorder.Events.Count))
             .FirstOrDefault(i => normalised[i] != recorder.Events[i], -1);
         // Empty when they agree; else names the first event that differs.
-        string firstDifference = mismatch < 0 ? "" : $"event {mismatch}: JS '{normalised[mismatch]}', C# '{recorder.Events[mismatch]}'";
+        string firstDifference = mismatch < 0 ? "" : $"event {mismatch}: reference '{normalised[mismatch]}', C# '{recorder.Events[mismatch]}'";
         await Assert.That(firstDifference).IsEqualTo("");
         await Assert.That(recorder.Events.Count).IsEqualTo(normalised.Count);
         int wedges = recorder.Events.Count(e => e[0] == 'W');

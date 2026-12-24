@@ -84,9 +84,9 @@ public class RadarPaletteTests
     }
 
     [Test]
-    public async Task TheFallbackPalette_HasTheJsColours()
+    public async Task TheFallbackPalette_HasItsColours()
     {
-        // DEFAULT_LEGEND_PIXELS: #0000c8ff, #00c800ff, #c80000ff, #c8c8c8ff,
+        // As RGBA: #0000c8ff, #00c800ff, #c80000ff, #c8c8c8ff,
         // #c8c800ff, #90d0f0ff, history #ffffffff fading to #4d4d4dff.
         var p = new RadarPalette(null, clutterFilter: false);
         await Assert.That(p.Rgba[0]).IsEqualTo(0u);

@@ -87,8 +87,6 @@ public sealed class TrackPolylineGroupingTests
         // bucket 2. Expected: a single run for bucket 0 (with the
         // transition coord at the end), and NO trailing bucket-2 run
         // because that run would have a single coord (degenerate).
-        // Mirrors the JS `if (runCoords.length >= 2)` guard on the
-        // final flush.
         double[][] points =
         [
             [54.0, 11.0, 0.5],
