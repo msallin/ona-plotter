@@ -211,7 +211,7 @@ public sealed class AisVessel
     /// <summary>Its time is <see cref="PositionUpdatedUtc"/>.</summary>
     private Held _position;
 
-    /// <summary>System clock; <see cref="AisStore"/> passes its own.</summary>
+    /// <summary>System clock; <see cref="OnaPlotter.Services.AisStore"/> passes its own.</summary>
     public AisVessel(string context) : this(context, TimeProvider.System) { }
 
     public AisVessel(string context, TimeProvider time)

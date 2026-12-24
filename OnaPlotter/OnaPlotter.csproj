@@ -15,6 +15,14 @@
     <!-- The [JSImport] / [JSExport] generator (Engine/Interop/GlBridge.cs)
          emits unsafe marshalling stubs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Fails the build on an unused using (IDE0005, .editorconfig) and on a
+         cref or param that names nothing. The compiler checks both only when
+         it writes the documentation file. Not asked for: a comment on every
+         public member (1591) or parameter (1573), one overload picked in a
+         cref (0419), and comments on record parameters (1587). -->
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591;CS1573;CS0419;CS1587</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Configuration)' == 'Release'">
@@ -23,7 +31,7 @@
          publish duration but gives a 2-5x speedup on the hot data-apply
          and alarm-eval path at runtime, measurable on a Raspberry Pi
          kiosk where the interpreter bottlenecks the main thread.
-         WASM exception-handling note: .NET 10's runtime emits the
+         WASM exception-handling note: the .NET runtime emits the
          older `try` instruction; Firefox console flags it as
          "deprecated, recompile to use try_table". The instruction
          choice is dotnet/runtime's; no SDK property surfaces a knob

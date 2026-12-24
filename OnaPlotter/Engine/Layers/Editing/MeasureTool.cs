@@ -1,4 +1,3 @@
-using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;

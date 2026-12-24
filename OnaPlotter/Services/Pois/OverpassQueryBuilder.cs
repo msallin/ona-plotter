@@ -12,7 +12,7 @@ namespace OnaPlotter.Services.Pois;
 /// returns each match's center + tags.
 ///
 /// <para>Tested in isolation: no HTTP, no I/O, no allocations beyond
-/// the StringBuilder. Lets <see cref="OverpassQueryBuilderTests"/>
+/// the StringBuilder. Lets <c>OverpassQueryBuilderTests</c>
 /// pin the exact wire shape for each category combination so a
 /// future tag-mapping change has to come through a test edit.</para>
 ///

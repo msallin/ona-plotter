@@ -1,4 +1,3 @@
-using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Engine.Layers.Editing;

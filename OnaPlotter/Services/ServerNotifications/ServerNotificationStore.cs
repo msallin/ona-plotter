@@ -18,7 +18,7 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// </list>
 /// The store does NOT distinguish between the two surfaces in its
 /// data model - the alarm pipeline + the
-/// <see cref="ServerNotificationsAlarmRule"/> consume it uniformly.
+/// <see cref="Alarms.ServerNotificationsAlarmRule"/> consume it uniformly.
 /// If a future caller cares about provenance ("which entries came
 /// from the server?"), add an <c>Origin</c> field to
 /// <see cref="ServerNotification"/> rather than a parallel store.

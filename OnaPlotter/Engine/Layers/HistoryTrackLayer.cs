@@ -194,7 +194,7 @@ internal sealed class HistoryTrackLayer : IHitSource
     /// Offers every segment near the query: each is rejected by its box
     /// (grown by the query's reach) first, so a hover far from the track
     /// costs one box test per segment. The key is the segment's
-    /// place in <see cref="Segments"/>, so a later one ranks above an earlier
+    /// place in the track, so a later one ranks above an earlier
     /// one at equal distance, as it is painted.
     /// </summary>
     public void Test(HitTester tester)

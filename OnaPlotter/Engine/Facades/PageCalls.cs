@@ -1,6 +1,4 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Js;
-using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Facades;
 

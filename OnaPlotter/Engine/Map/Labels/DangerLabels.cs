@@ -1,4 +1,3 @@
-using OnaPlotter.Engine.Map.Geometry;
 using static OnaPlotter.Engine.Map.Labels.LabelLayout;
 
 namespace OnaPlotter.Engine.Map.Labels;

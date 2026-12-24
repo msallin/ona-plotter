@@ -12,7 +12,7 @@ namespace OnaPlotter.Services;
 /// The SignalK course-provider plugin publishes
 /// <c>perpendicularPassed</c> / <c>arrivalCircleEntered</c> on every
 /// active leg. On the false -> true edge of either (and with
-/// <see cref="IAppSettings.AutoAdvanceWaypoints"/> on) the service moves
+/// <see cref="Settings.INavPreferences.AutoAdvanceWaypoints"/> on) the service moves
 /// the route to the next point so the boat flows through the route
 /// without a tap per waypoint, like a commercial chartplotter.
 /// </para>

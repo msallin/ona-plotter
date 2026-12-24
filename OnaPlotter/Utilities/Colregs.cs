@@ -48,7 +48,7 @@ public static class Colregs
     /// <summary>Propulsion category used for Rule 18 priority. The
     /// classifier reads this off both vessels (from
     /// <c>IAppSettings.OwnVesselType</c> for own, from the target's
-    /// <c>design.aisShipType</c> via <see cref="VesselType.FromAisShipType"/>
+    /// <c>design.aisShipType</c> via <see cref="FromAisShipType"/>
     /// for AIS targets). Unknown collapses to Power so the existing
     /// Rule 13-15 geometry classification still applies - never
     /// silently downgrade a give-way to stand-on just because a type

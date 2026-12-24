@@ -45,7 +45,7 @@ public sealed class WeatherOverlayController
     }
 
     /// <summary>Toggle the overlay on or off. Pushes the persisted
-    /// opacity from <see cref="IAppSettings.WeatherOverlayOpacity"/>
+    /// opacity from <see cref="Settings.IMapDisplaySettings.WeatherOverlayOpacity"/>
     /// when enabling.</summary>
     public async Task ToggleAsync(bool enabled)
     {

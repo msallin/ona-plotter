@@ -119,7 +119,7 @@ public interface IAlarmManager : ISnoozeLedger
     /// <summary>Ids of every registered rule, in priority order.
     /// Settings -> Alarms uses this for the master "all off" switch;
     /// <see cref="AlarmRuleIds.PersistedKey"/> turns each into the
-    /// membership key for <see cref="IAlarmThresholds.DisabledAlarmRules"/>.</summary>
+    /// membership key for <see cref="Settings.IAlarmThresholds.DisabledAlarmRules"/>.</summary>
     IReadOnlyList<AlarmRuleId> RegisteredRuleIds { get; }
 
     /// <summary>Loads persisted snooze state from

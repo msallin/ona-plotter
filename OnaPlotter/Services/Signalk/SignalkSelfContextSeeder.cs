@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Services.Signalk;

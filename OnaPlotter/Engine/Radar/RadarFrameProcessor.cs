@@ -1,5 +1,3 @@
-using Microsoft.Extensions.Logging;
-
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Radar;

@@ -25,5 +25,9 @@ indent_size = 4
 # already on 4 everywhere; staying consistent is worth more than
 # fighting existing files. Revisit if we start a new build config.
 
+# An unused using fails the build of the app (OnaPlotter.csproj).
+[OnaPlotter/**.cs]
+dotnet_diagnostic.IDE0005.severity = warning
+
 [*.{csproj,props,targets,xml}]
 indent_size = 2

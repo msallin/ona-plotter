@@ -233,7 +233,7 @@ public sealed class AppSettingsService : IAppSettings
 
     /// <summary>Master ship-track visibility (gates BOTH the local
     /// in-memory SOG trail AND the SignalK history polyline; see
-    /// <see cref="IMapDisplaySettings.ServerTrackVisible"/> for the
+    /// <see cref="Settings.IMapDisplaySettings.ServerTrackVisible"/> for the
     /// unification rationale). Default true.</summary>
     public bool ServerTrackVisible => _serverTrackVisible.Value;
     private readonly Setting<bool> _serverTrackVisible = Setting.Bool(SettingKeys.ServerTrackVisible, true);
@@ -451,7 +451,7 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.ServerSideApproachAlarms, true);
     /// <summary>Default true: leave the targets the server's Collision
     /// Alerts plugin reports to its alarms. See
-    /// <see cref="IAlarmThresholds.UseServerCollisionAlerts"/>.</summary>
+    /// <see cref="Settings.IAlarmThresholds.UseServerCollisionAlerts"/>.</summary>
     public bool UseServerCollisionAlerts => _useServerCollisionAlerts.Value;
     private readonly Setting<bool> _useServerCollisionAlerts = Setting.Bool(
         SettingKeys.UseServerCollisionAlerts, true);
@@ -499,7 +499,7 @@ public sealed class AppSettingsService : IAppSettings
     /// target's last AIS-evidence delta is older than this, the chart fades
     /// the marker to the stale-floor opacity and hides its name label.
     /// Default 10 min; clamp 1..240. See
-    /// <see cref="IMapDisplaySettings.AisInactiveMinutes"/>.</summary>
+    /// <see cref="Settings.IMapDisplaySettings.AisInactiveMinutes"/>.</summary>
     public double AisInactiveMinutes { get; private set; } = 10.0;
 
     /// <summary>Helm-configured "AIS remove" threshold in minutes. When a
@@ -549,19 +549,19 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<int> _radarRangeRingsCount = Setting.Whole(
         SettingKeys.RadarRangeRingsCount, 4, normalize: v => Math.Clamp(v, 1, 8));
     /// <summary>Trust the wire spoke <c>bearing</c> field as true-north
-    /// (opt-in). Default false; see <see cref="IMapDisplaySettings.RadarUseWireBearing"/>
+    /// (opt-in). Default false; see <see cref="Settings.IMapDisplaySettings.RadarUseWireBearing"/>
     /// for why most installs should leave it off.</summary>
     public bool RadarUseWireBearing => _radarUseWireBearing.Value;
     private readonly Setting<bool> _radarUseWireBearing = Setting.Bool(SettingKeys.RadarUseWireBearing, false);
     /// <summary>Hide normal radar returns below the legend's
     /// medium-return level. Default false; see
-    /// <see cref="IMapDisplaySettings.RadarClutterFilter"/>.</summary>
+    /// <see cref="Settings.IMapDisplaySettings.RadarClutterFilter"/>.</summary>
     public bool RadarClutterFilter => _radarClutterFilter.Value;
     private readonly Setting<bool> _radarClutterFilter = Setting.Bool(SettingKeys.RadarClutterFilter, false);
     /// <summary>Helm-side bearing trim in degrees, added to every spoke's
     /// canvas index on top of the radar's installation
     /// <c>bearingAlignment</c>. Default 0; clamped to -180..180. See
-    /// <see cref="IMapDisplaySettings.RadarBearingCorrectionDeg"/>.</summary>
+    /// <see cref="Settings.IMapDisplaySettings.RadarBearingCorrectionDeg"/>.</summary>
     public double RadarBearingCorrectionDeg => _radarBearingCorrectionDeg.Value;
     private readonly Setting<double> _radarBearingCorrectionDeg = Setting.Number(
         SettingKeys.RadarBearingCorrection, 0.0, normalize: v => Math.Clamp(v, -180.0, 180.0));
@@ -666,7 +666,7 @@ public sealed class AppSettingsService : IAppSettings
 
     /// <summary>Standalone-mode flag - when on, the SignalK base URL
     /// resolves to <see cref="StandaloneServerUrl"/> instead of the
-    /// page origin. See <see cref="IServerSettings"/>. Default off so
+    /// page origin. See <see cref="Settings.IServerSettings"/>. Default off so
     /// the bundled-webapp install path (the common case) keeps its
     /// origin-matches-server behaviour without any helm action.</summary>
     public bool StandaloneMode => _standaloneMode.Value;
@@ -693,7 +693,7 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<bool> _rememberSession = Setting.Bool(SettingKeys.RememberSession, true);
 
     /// <summary>OPT-IN to persist the password too. Off by default.
-    /// See <see cref="IServerSettings.RememberPassword"/> for the risk
+    /// See <see cref="Settings.IServerSettings.RememberPassword"/> for the risk
     /// trade-off.</summary>
     public bool RememberPassword => _rememberPassword.Value;
     private readonly Setting<bool> _rememberPassword = Setting.Bool(SettingKeys.RememberPassword, false);

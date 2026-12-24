@@ -30,7 +30,7 @@ public sealed class AlarmManager : IAlarmManager
     public const int EvaluationIntervalMs = 1_000;
 
     /// <summary>Fallback snooze duration used when the user's
-    /// <see cref="IAppSettings.SnoozeDurationMinutes"/> is not positive.
+    /// <see cref="Settings.IAlarmThresholds.SnoozeDurationMinutes"/> is not positive.
     /// The setting lets the helm pick a shorter / longer snooze to match
     /// the passage style - loitering fishing fleet vs. a distant freighter.</summary>
     public const int SnoozeMinutes = 10;

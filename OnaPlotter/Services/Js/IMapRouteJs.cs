@@ -13,7 +13,7 @@ public interface IMapRouteJs
     /// <param name="id">The route's id.</param>
     /// <param name="name">Its name, if it has one.</param>
     /// <param name="coords">Its points, <c>[lat, lon]</c> each.</param>
-    /// <param name="totalNm">Its length for the popup's "<c>N WP &middot; X.X
+    /// <param name="totalNm">Its length for the popup's "<c>N WP · X.X
     /// nm</c>" line, worked out here
     /// (<c>RouteProgress.TotalDistanceMeters</c>).</param>
     /// <param name="pointLabels">Parallel to <paramref name="coords"/>: the

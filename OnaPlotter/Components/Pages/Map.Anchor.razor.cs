@@ -1,6 +1,5 @@
 using OnaPlotter.Components.Map;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;

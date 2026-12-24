@@ -10,7 +10,7 @@ namespace OnaPlotter.Services.Settings;
 /// SK server when CORS is enabled on that server.
 ///
 /// <para>Narrow slice of <see cref="IAppSettings"/>;
-/// <see cref="ISignalKBaseUrl"/> binds against this narrow surface so
+/// <see cref="Api.ISignalKBaseUrl"/> binds against this narrow surface so
 /// the URL-resolver doesn't have to know about night-mode or chart
 /// filters.</para>
 ///
