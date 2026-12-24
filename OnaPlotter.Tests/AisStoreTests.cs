@@ -61,6 +61,22 @@ public class AisStoreTests
         await Assert.That(vessels.First(v => v.Context.EndsWith("444")).IsBuddy).IsFalse();
     }
 
+    // The reads of two pages overlap, and the older one answers last.
+    [Test]
+    public async Task UpdateBuddies_AnOlderReadDoesNotReplaceANewerOne()
+    {
+        const string friend = "vessels.urn:mrn:imo:mmsi:444";
+        var store = new AisStore();
+        int older = store.BeginBuddyRead();
+        int newer = store.BeginBuddyRead();
+
+        await Assert.That(store.UpdateBuddies([], newer)).IsTrue();
+        await Assert.That(store.UpdateBuddies([friend], older)).IsFalse();
+
+        store.Apply(friend, "navigation.position", JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 }));
+        await Assert.That(store.GetVessels().Single().IsBuddy).IsFalse();
+    }
+
     [Test]
     public async Task UpdateBuddies_RemovesBuddyFlag()
     {

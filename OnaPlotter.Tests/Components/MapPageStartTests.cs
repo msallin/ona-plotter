@@ -190,6 +190,32 @@ public class MapPageStartTests
         await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsTrue();
     }
 
+    // The helm removes a buddy and leaves before the new list is there: its
+    // collision alarm must not stay off.
+    [Test]
+    public async Task A_Buddy_Removed_Just_Before_The_Page_Is_Left_Is_No_Buddy_Any_More()
+    {
+        const string friend = "urn:mrn:imo:mmsi:123456789";
+        await using var page = Page(MapEngineKind.Leaflet);
+        var after = new TaskCompletionSource<HttpResponseMessage>();
+        int reads = 0;
+        page.Answer = request =>
+            request.RequestUri!.AbsolutePath == SignalKUrls.BuddiesPath && ++reads > 1 ? after.Task
+            : request.RequestUri.AbsolutePath.StartsWith(SignalKUrls.BuddiesPath) ? Task.FromResult(Json("{\"" + friend + "\":{}}"))
+            : null;
+        await page.RenderAsync();
+        await page.ReceiveAsync("vessels." + friend, ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
+        await page.Until(() => page.Ais.GetVessels().Single().IsBuddy);
+        var removing = page.Cut.InvokeAsync(() => page.Cut.Instance.OnToggleBuddy("vessels." + friend, "123456789", "Friend", currentlyBuddy: true));
+        await page.Until(() => reads == 2);
+
+        await page.Cut.InvokeAsync(async () => await page.Cut.Instance.DisposeAsync());
+        after.SetResult(Json("{}"));
+        await removing;
+
+        await Assert.That(page.Ais.GetVessels().Single().IsBuddy).IsFalse();
+    }
+
     private static HttpResponseMessage Json(string body) => new(HttpStatusCode.OK) { Content = new StringContent(body) };
 
     [Test]
