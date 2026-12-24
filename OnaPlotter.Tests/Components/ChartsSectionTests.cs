@@ -219,4 +219,19 @@ public class ChartsSectionTests
         await Assert.That(cut.FindAll(".chart-saved-title").Count).IsEqualTo(0);
         await Assert.That(cut.FindAll(".chart-saved-item").Count).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task A_Listed_Chart_That_Cannot_Be_Drawn_Joins_The_Saved_Rows()
+    {
+        // The server now describes the saved chart as one Ona can't draw:
+        // it keeps its row and gets a saved one while the panel is open.
+        using var ctx = new Bunit.BunitContext();
+        var cut = RenderExpanded(ctx, [Chart("a", "A"), Chart("b", "B")], ["a"]);
+
+        cut.Render(p => p.Add(x => x.SavedNotDrawn,
+            [new OnaPlotter.Services.Map.ChartLayerController.SavedChart("a", "A", "vector charts are not supported yet")]));
+
+        await Assert.That(cut.FindAll(".chart-item").Count).IsEqualTo(2);
+        await Assert.That(cut.FindAll(".chart-saved-item").Count).IsEqualTo(1);
+    }
 }

@@ -126,7 +126,9 @@
         <div class="chart-saved-title">Saved, not drawn</div>
         @foreach (var saved in SavedNotDrawn)
         {
-            <div @key="saved.Id" class="chart-saved-item">
+            @* A listed chart has its own row above, a sibling of this one:
+               the same key twice is an error that ends the page. *@
+            <div @key='("saved", saved.Id)' class="chart-saved-item">
                 <div class="chart-item-body">
                     <div class="chart-name">@saved.Name</div>
                     <div class="chart-desc">@saved.Reason</div>
