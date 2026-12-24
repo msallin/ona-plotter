@@ -91,7 +91,6 @@ public sealed class TrackApi : ITrackApi
         DateTimeOffset? to,
         string? timespan,
         string resolution = "30s",
-        TrackBbox? bbox = null,
         TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
         CancellationToken ct = default)
     {
@@ -118,19 +117,6 @@ public sealed class TrackApi : ITrackApi
             // first paint.
             string isoDuration = ToIsoDuration(timespan ?? "1d");
             url += $"&duration={Uri.EscapeDataString(isoDuration)}";
-        }
-
-        if (bbox is TrackBbox b)
-        {
-            // bbox query convention: south,west,north,east. GeoJSON's bbox
-            // member is (west,south,east,north); this one is
-            // (south,west,north,east) because that's the order the
-            // signalk-parquet bbox extension accepts and our server is the
-            // source of truth. Servers that don't recognise bbox just ignore
-            // it; the page falls back to client-side filtering.
-            url += "&bbox="
-                + Uri.EscapeDataString(string.Format(CultureInfo.InvariantCulture,
-                    "{0},{1},{2},{3}", b.South, b.West, b.North, b.East));
         }
 
         var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, ParseRichResponse, ct);

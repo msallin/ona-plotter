@@ -38,21 +38,11 @@ public interface ITrackApi
     /// <param name="resolution">Sampling cadence (30s, 1m, ...). Drives
     /// how aggressively the server downsamples; 30s is the helm-page
     /// default.</param>
-    /// <param name="bbox">Optional geographic bounding box. When
-    /// supplied, the History API call includes
-    /// <c>&amp;bbox=south,west,north,east</c> as a hint so a server
-    /// that supports it (signalk-parquet has the extension; others
-    /// ignore unknown query params) can return only points inside
-    /// the box. The History page passes the current viewport with a
-    /// ~20 % outward pad so a small pan doesn't trigger an immediate
-    /// re-fetch. Null = no bbox hint, server returns the full
-    /// time-windowed track.</param>
     Task<TrackPoint[]?> GetServerTrackPointsAsync(
         DateTimeOffset? from,
         DateTimeOffset? to,
         string? timespan,
         string resolution = "30s",
-        TrackBbox? bbox = null,
         TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
         CancellationToken ct = default);
 }
