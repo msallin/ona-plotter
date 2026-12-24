@@ -66,18 +66,18 @@ public static class TilePyramid
         return Math.Clamp(z, 0, MaxTileZoom);
     }
 
-    // Selects the tiles one chart needs into `into`. `stateOf` reports each
-    // tile's residency (the host's view of the TileCache and failed
-    // requests); it decides the draw list only, never the request set. Pass
-    // a delegate created once, not a fresh lambda per frame. Nothing is
-    // selected while the camera is not visible, or when the selection would
-    // exceed MaxCandidates.
-    // Covers into the selection's spare lists; with `keepIfSameTiles`, a
-    // covering identical to the current one (same tile zoom, same visible
-    // and ring tiles) is dropped and false returned: the draw list is a
-    // function of those tiles and their states, so it still holds as long
-    // as the caller knows no state changed. Otherwise the covering
-    // becomes current, the draw list is rebuilt and true returned.
+    // Selects the tiles one chart needs into `into`: the visible ones, `rings`
+    // rings around them, and the draw list. Nothing is selected while the
+    // camera is not visible, or when it would take more than MaxCandidates.
+    //
+    // `stateOf` reports each tile's residency (the host's view of the
+    // TileCache and failed requests); it decides the draw list only, never the
+    // request set. Pass a delegate created once, not a fresh lambda per frame.
+    //
+    // Returns whether the selection was replaced. With `keepIfSameTiles` it is
+    // not when the tile zoom and the tiles are the same as before: the draw
+    // list follows from those and their states, so it still holds as long as
+    // the caller knows that no state changed.
     internal static bool Reselect(MapCamera camera, ChartTileSource source, int rings,
         Func<TileId, TileState> stateOf, TileSelection into, bool keepIfSameTiles)
     {
@@ -102,8 +102,8 @@ public static class TilePyramid
     /// The number of tiles at zoom <paramref name="z"/> intersecting the
     /// viewport grown by <paramref name="rings"/> tile widths on every side,
     /// inside the chart's bounds when <paramref name="source"/> has any, each
-    /// world copy counted, without allocating: what <see cref="TileBudget.RingsFor"/> prices each ring
-    /// count with. Returns -1 when the covering would exceed
+    /// world copy counted, without allocating: what
+    /// <see cref="TileBudget.RingsFor"/> prices each ring count with. Returns -1 when the covering would exceed
     /// <see cref="MaxCandidates"/> (it fits no budget).
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The zoom is out of range.</exception>

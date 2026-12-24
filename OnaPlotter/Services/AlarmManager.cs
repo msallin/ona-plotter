@@ -138,7 +138,6 @@ public sealed class AlarmManager : IAlarmManager
     // active; an escalation drops it so the worse condition sounds again.
     private readonly Dictionary<AlarmKey, AlarmSeverity> _muted = [];
 
-
     // Ordering:
     //   1. Severity descending (Danger before Warn)
     //   2. Time-to-event ascending (most imminent first); alarms with

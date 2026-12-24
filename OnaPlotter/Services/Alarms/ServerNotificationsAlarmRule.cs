@@ -43,14 +43,6 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         _monitor = monitor;
     }
 
-    /// <summary>Empty title - this rule never goes through the
-    /// single-output <see cref="Check"/> path. <see cref="CheckMany"/>
-    /// builds a per-notification title via
-    /// <see cref="DeriveTitleAndDefault"/>. Empty string is safer than
-    /// a magic placeholder ("_SERVER_NOTIFICATIONS_") which a future
-    /// debugger seeing it on the banner would chase across the codebase
-    /// before noticing the doc.</summary>
-
     /// <summary>Rule-level id. Individual alarms carry the id of the
     /// local rule they correspond to (see <see cref="DeriveRuleId"/>), so
     /// the manager filters disabled sources per alarm, not per rule.</summary>
