@@ -177,8 +177,8 @@ public interface IMapFrameSink
 ///   chart's downshift (applied by the chart, see <see cref="ChartTiles.Chart"/>);
 ///   under <see cref="SwapPolicy.Freshness"/> it never downshifts and is
 ///   asked again by a refresh in the retry backoff (so
-///   <see cref="NextWakeMs"/> covers it): first <see cref="RefreshBaseMs"/>,
-///   doubling per further 404 up to <see cref="RefreshMaxMs"/>, reset by a
+///   <see cref="NextWakeMs"/> covers it): first <see cref="TileRetryPolicy.RefreshBaseMs"/>,
+///   doubling per further 404 up to <see cref="TileRetryPolicy.RefreshMaxMs"/>, reset by a
 ///   load, on the wake grid (below). A transient failure of a refresh
 ///   keeps its level: the next one is due at the same interval. The
 ///   refresh is served while the tile is retained, in the view or in the
@@ -188,16 +188,16 @@ public interface IMapFrameSink
 ///   ring tile; once it becomes visible it is requested again.</item>
 ///   <item>Anything else (0 for a network failure or a fetch timeout,
 ///   5xx, 429, 403 ...) is transient: the tile stays pending and is
-///   retried after a backoff of <see cref="RetryBaseMs"/> doubling per
+///   retried after a backoff of <see cref="TileRetryPolicy.RetryBaseMs"/> doubling per
 ///   failure, measured from the failure's own time (the
 ///   <c>performance.now()</c> JS reports it with), never by a wall clock;
-///   once the doubling reaches <see cref="RetryMaxMs"/> the retry is due
-///   at the next <see cref="RetryMaxMs"/> point of the wake grid.</item>
+///   once the doubling reaches <see cref="TileRetryPolicy.RetryMaxMs"/> the retry is due
+///   at the next <see cref="TileRetryPolicy.RetryMaxMs"/> point of the wake grid.</item>
 /// </list>
 /// <b>The wake grid.</b> Every long wait (a capped retry, a refresh, a
 /// link probe) is due at the next point after the failure of a grid of
 /// its interval: <c>phase + k · interval</c>, never the failure's own
-/// time. Every interval is <see cref="RetryMaxMs"/> · 2^n, so the grids
+/// time. Every interval is <see cref="TileRetryPolicy.RetryMaxMs"/> · 2^n, so the grids
 /// nest and the waits of a view coalesce into one wake per interval,
 /// across sources and backoff levels. The phase is one random offset per
 /// frame (<see cref="GridPhaseMs"/>), so devices reloaded together do not
@@ -206,16 +206,16 @@ public interface IMapFrameSink
 /// source's URL template (<see cref="UrlOrigin"/>), resolved once when
 /// the source is added, so the boat's Signal K server answering says
 /// nothing about an internet weather server. After
-/// <see cref="OfflineAfterFailures"/> status 0 failures in a row from one
+/// <see cref="OriginLinks.OfflineAfterFailures"/> status 0 failures in a row from one
 /// origin, with no load or HTTP answer from it in between, that origin is
 /// offline (<see cref="IsOffline"/>): nothing of it is requested, neither
 /// waits nor tiles coming into view, except one probe at a time, its
 /// nearest pending tile across its charts, on the grid: first
-/// <see cref="RetryMaxMs"/>, doubling per failed probe up to
-/// <see cref="OfflineProbeMaxMs"/> while the view is still. A visible
+/// <see cref="TileRetryPolicy.RetryMaxMs"/>, doubling per failed probe up to
+/// <see cref="OriginLinks.OfflineProbeMaxMs"/> while the view is still. A visible
 /// tile held for the first time in the offline spell that never failed
 /// (no retry entry, no 404) is a demand: the next probe is due at the
-/// next <see cref="RetryMaxMs"/> point and is the nearest such tile (a
+/// next <see cref="TileRetryPolicy.RetryMaxMs"/> point and is the nearest such tile (a
 /// demand probe), so a router that regains the internet without the
 /// browser noticing shows a new area within 30 s. Ring tiles, tiles held
 /// in view before in the spell (a zoom inside one tile zoom, fewer rings,
@@ -224,8 +224,8 @@ public interface IMapFrameSink
 /// back. A probe that ends without an answer (cancelled by a pan,
 /// <see cref="RemoveChart"/>, <see cref="CancelReplacement"/> or a
 /// completed swap, or lost with the context) is followed by the next one
-/// at the next <see cref="RetryMaxMs"/> point. Every probe is due on the
-/// grid at least <see cref="RetryMaxMs"/> after the previous one was
+/// at the next <see cref="TileRetryPolicy.RetryMaxMs"/> point. Every probe is due on the
+/// grid at least <see cref="TileRetryPolicy.RetryMaxMs"/> after the previous one was
 /// sent, so an offline origin costs at most one request per grid
 /// interval, at least 30 s apart, while the view changes. When an origin
 /// goes offline, all but its <see cref="FetchesPerOrigin"/> oldest requests
@@ -282,7 +282,7 @@ public interface IMapFrameSink
 ///     view, replaces the previous frame.</item>
 ///   </list></item>
 ///   <item>It takes over as soon as it is complete (every visible tile
-///   loaded or 404'd) and covers; from <see cref="SwapTimeoutMs"/> after
+///   loaded or 404'd) and covers; from <see cref="SwapCoordinator.SwapTimeoutMs"/> after
 ///   staging also when it covers without being complete. A tile in
 ///   flight or in a retry backoff is not in: offline, the drawn source
 ///   stays for as long as the outage lasts. The check runs on replies
@@ -291,7 +291,7 @@ public interface IMapFrameSink
 ///   (<see cref="IsSwapStalled"/>) once it is past the deadline and nothing
 ///   can change that any more: no visible tile in flight, and none
 ///   waiting for a retry it has not yet failed
-///   <see cref="StallAfterFailures"/> times in a row, and none held by
+///   <see cref="SwapCoordinator.StallAfterFailures"/> times in a row, and none held by
 ///   its origin being offline (<see cref="IsOffline"/>); what is left is
 ///   loaded, 404'd, failing for good or held by a dead link. A slow tile is therefore not a
 ///   stall. The facade then keeps waiting or drops the replacement with
@@ -331,30 +331,6 @@ public interface IMapFrameSink
 /// </summary>
 public sealed class MapFrame
 {
-    /// <inheritdoc cref="TileRetryPolicy.RetryBaseMs"/>
-    public const double RetryBaseMs = TileRetryPolicy.RetryBaseMs;
-
-    /// <inheritdoc cref="TileRetryPolicy.RefreshBaseMs"/>
-    public const double RefreshBaseMs = TileRetryPolicy.RefreshBaseMs;
-
-    /// <inheritdoc cref="TileRetryPolicy.RefreshMaxMs"/>
-    public const double RefreshMaxMs = TileRetryPolicy.RefreshMaxMs;
-
-    /// <inheritdoc cref="TileRetryPolicy.RetryMaxMs"/>
-    public const double RetryMaxMs = TileRetryPolicy.RetryMaxMs;
-
-    /// <inheritdoc cref="OriginLinks.OfflineAfterFailures"/>
-    public const int OfflineAfterFailures = OriginLinks.OfflineAfterFailures;
-
-    /// <inheritdoc cref="OriginLinks.OfflineProbeMaxMs"/>
-    public const double OfflineProbeMaxMs = OriginLinks.OfflineProbeMaxMs;
-
-    /// <inheritdoc cref="SwapCoordinator.SwapTimeoutMs"/>
-    public const double SwapTimeoutMs = SwapCoordinator.SwapTimeoutMs;
-
-    /// <inheritdoc cref="SwapCoordinator.StallAfterFailures"/>
-    public const int StallAfterFailures = SwapCoordinator.StallAfterFailures;
-
     /// <summary>The fetch timeout JS applies to every tile request before
     /// it replies with status 0 (a contract value; the frame never waits on
     /// a fetch itself).</summary>
@@ -421,7 +397,7 @@ public sealed class MapFrame
 
     /// <param name="budget">The texture budget the frame's cache keeps to.</param>
     /// <param name="gridPhaseMs">The wake grid's offset (see the class
-    /// remarks on failures), 0 to <see cref="RefreshMaxMs"/>; null (the
+    /// remarks on failures), 0 to <see cref="TileRetryPolicy.RefreshMaxMs"/>; null (the
     /// default) draws a random one. Tests pin it.</param>
     public MapFrame(MapCamera camera, TileBudget budget, IMapFrameSink sink, double? gridPhaseMs = null)
     {
@@ -456,13 +432,13 @@ public sealed class MapFrame
 
     /// <summary>The wake grid's offset on the <c>performance.now()</c>
     /// clock (see the class remarks on failures).</summary>
-    public double GridPhaseMs => _retries.GridPhaseMs;
+    internal double GridPhaseMs => _retries.GridPhaseMs;
 
     /// <summary>The link to the origin of <paramref name="source"/>'s URL
     /// template (a drawn or staged handle) is down: its tiles wait for a
     /// probe (see the class remarks on failures). False for an unknown
     /// handle. A facade may show it per layer.</summary>
-    public bool IsOffline(int source) => ChartOf(source) is { } chart && _links.IsOffline(chart.Origin);
+    internal bool IsOffline(int source) => ChartOf(source) is { } chart && _links.IsOffline(chart.Origin);
 
     // The link state (tests read a demand).
     internal OriginLinks Links => _links;
@@ -470,23 +446,19 @@ public sealed class MapFrame
     // Retry and refresh entries (fuzz liveness check).
     internal int WaitingTiles => _retries.Count;
 
-    // Request passes run (tests pin that an offline origin's waits do not
-    // cost one per frame).
-    internal long RequestPassCount { get; private set; }
-
     /// <summary>The charts in retain order (later charts' tiles more
     /// recently used).</summary>
     public IReadOnlyList<ChartTiles> Charts => _charts;
 
     /// <summary>Selections that changed (tests).</summary>
-    public long SelectCount { get; private set; }
+    internal long SelectCount { get; private set; }
 
     /// <summary>Retain passes run (tests).</summary>
-    public long RetainCount { get; private set; }
+    internal long RetainCount { get; private set; }
 
     /// <summary>GPU memory of the tile textures, by whole texture
     /// pages.</summary>
-    public long TextureBytes => _cache.AllocatedBytes;
+    internal long TextureBytes => _cache.AllocatedBytes;
 
     /// <summary>Textures resident.</summary>
     internal int ResidentTiles => _cache.Count;
@@ -496,7 +468,7 @@ public sealed class MapFrame
 
     /// <summary>True when the texture pages of retained tiles exceed the
     /// budget.</summary>
-    public bool IsOverBudget => _cache.IsOverBudget;
+    internal bool IsOverBudget => _cache.IsOverBudget;
 
     /// <summary>
     /// When the frame next has work no event will announce, on the
@@ -555,7 +527,7 @@ public sealed class MapFrame
     public bool IsSwapStalled(int source) => _swaps.IsStalled(source);
 
     /// <summary>A replacement source is loading behind a drawn one.</summary>
-    public bool IsSwapPending => _swaps.IsPending;
+    internal bool IsSwapPending => _swaps.IsPending;
 
     /// <summary>Staged sources that took over or turned stalled
     /// (<see cref="IsSwapStalled"/>), ever. It changes only in a
@@ -685,7 +657,7 @@ public sealed class MapFrame
 
     /// <summary>A tile's residency: loaded, failed, or pending (not yet
     /// requested, or in flight).</summary>
-    public TileState StateOf(TileKey key) => _retries.StateOf(key);
+    internal TileState StateOf(TileKey key) => _retries.StateOf(key);
 
     /// <summary>The id that names a loaded tile's texture in JS (the id of
     /// the request that loaded it); false for a tile that is not loaded.
@@ -938,9 +910,6 @@ public sealed class MapFrame
         return any;
     }
 
-    // Swap readiness checks run (tests pin that they run on events only).
-    internal long SwapCheckCount => _swaps.CheckCount;
-
     // Swaps completed, ever (SwapOutcomes).
     private long _swapsDone;
 
@@ -1027,7 +996,6 @@ public sealed class MapFrame
     // charts.
     private void Request()
     {
-        RequestPassCount++;
         _retryWakeMs = null;
         _requests.Clear();
         _links.BeginPass();
@@ -1114,6 +1082,7 @@ public sealed class MapFrame
     {
         _inFlight.Add(key);
         int id = _ids.Acquire(key, out _);
+        // One record, in TileRequest's order.
         _requests.Add(id);
         _requests.Add(key.Source);
         _requests.Add(key.Tile.Z);

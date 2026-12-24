@@ -51,16 +51,16 @@ public class MapFrameRetryTests
         foreach (var t in visible) frame.OnTileFailed(sink.IdOf(new TileKey(Osm, t.Id)), 404, 100);
         frame.Tick(116);
         await Assert.That(frame.StateOf(new TileKey(Osm, visible[0].Id))).IsEqualTo(TileState.Failed);
-        await Assert.That(frame.NextWakeMs).IsEqualTo(MapFrame.RefreshBaseMs);
+        await Assert.That(frame.NextWakeMs).IsEqualTo(TileRetryPolicy.RefreshBaseMs);
         sink.Requests.Clear();
-        frame.Tick(MapFrame.RefreshBaseMs - 1);
+        frame.Tick(TileRetryPolicy.RefreshBaseMs - 1);
         await Assert.That(sink.Requests.Count).IsEqualTo(0);
-        frame.Tick(MapFrame.RefreshBaseMs);
+        frame.Tick(TileRetryPolicy.RefreshBaseMs);
         await Assert.That(sink.Requests.Count).IsEqualTo(visible.Length);
         // Still Failed (draws nothing) until the answers come.
         await Assert.That(frame.StateOf(new TileKey(Osm, visible[0].Id))).IsEqualTo(TileState.Failed);
-        foreach (var q in sink.Requests.ToList()) frame.OnTileLoaded(q.Id, 256, 256, MapFrame.RefreshBaseMs + 50);
-        frame.Tick(MapFrame.RefreshBaseMs + 66);
+        foreach (var q in sink.Requests.ToList()) frame.OnTileLoaded(q.Id, 256, 256, TileRetryPolicy.RefreshBaseMs + 50);
+        frame.Tick(TileRetryPolicy.RefreshBaseMs + 66);
         await Assert.That(frame.CoverageOf(Osm)).IsEqualTo(1.0);
         await Assert.That(chart.Selection.Draw.Length).IsEqualTo(visible.Length);
         await Assert.That(frame.NextWakeMs).IsNull();
@@ -94,7 +94,7 @@ public class MapFrameRetryTests
             double expected = (Math.Floor(failedAt / intervals[i]) + 1) * intervals[i];
             if (dues[i] != expected) throw new InvalidOperationException($"refresh {i} due {dues[i]}, expected {expected}");
         }
-        await Assert.That(dues[^1] - dues[^2]).IsLessThanOrEqualTo(MapFrame.RefreshMaxMs);
+        await Assert.That(dues[^1] - dues[^2]).IsLessThanOrEqualTo(TileRetryPolicy.RefreshMaxMs);
     }
 
     [Test]
@@ -109,9 +109,9 @@ public class MapFrameRetryTests
             frame.OnTileFailed(sink.IdOf(new TileKey(Osm, visible[i].Id)), 404, 1000 + 1000 * i);
         // The rings go out; what is left to wake for is the refresh.
         frame.Tick(1000 * visible.Length + 16);
-        await Assert.That(frame.NextWakeMs).IsEqualTo(MapFrame.RefreshBaseMs);
+        await Assert.That(frame.NextWakeMs).IsEqualTo(TileRetryPolicy.RefreshBaseMs);
         sink.Clear();
-        frame.Tick(MapFrame.RefreshBaseMs);
+        frame.Tick(TileRetryPolicy.RefreshBaseMs);
         await Assert.That(sink.Requests.Count).IsEqualTo(visible.Length);
         await Assert.That(sink.RequestCalls).IsEqualTo(1);
     }
@@ -156,7 +156,7 @@ public class MapFrameRetryTests
         sink.Requests.Clear();
         frame.Tick(frame.NextWakeMs!.Value);
         await Assert.That(sink.WasRequested(key)).IsTrue();
-        await Assert.That(frame.NextWakeMs is null || frame.NextWakeMs > MapFrame.RefreshBaseMs).IsTrue();
+        await Assert.That(frame.NextWakeMs is null || frame.NextWakeMs > TileRetryPolicy.RefreshBaseMs).IsTrue();
     }
 
     [Test]
@@ -169,7 +169,7 @@ public class MapFrameRetryTests
         frame.Tick(116);
         await Assert.That(frame.NextWakeMs).IsNull();
         sink.Requests.Clear();
-        frame.Tick(100 + 10 * MapFrame.RetryMaxMs);
+        frame.Tick(100 + 10 * TileRetryPolicy.RetryMaxMs);
         await Assert.That(sink.Requests.Count).IsEqualTo(0);
     }
 
@@ -210,8 +210,8 @@ public class MapFrameRetryTests
         double failedAt = r.Now;
         // Each retry waits twice as long: 1, 2, 4, 8 s. Four failures in a
         // row: one short of the link counting as down, even for status 0.
-        double expected = MapFrame.RetryBaseMs;
-        for (int attempt = 1; attempt < MapFrame.OfflineAfterFailures; attempt++)
+        double expected = TileRetryPolicy.RetryBaseMs;
+        for (int attempt = 1; attempt < OriginLinks.OfflineAfterFailures; attempt++)
         {
             r.Sink.Clear();
             r.Now = failedAt + expected - 17;
@@ -220,12 +220,12 @@ public class MapFrameRetryTests
             r.Tick(); // due
             await Assert.That(r.Sink.WasRequested(key)).IsTrue();
             await Assert.That(r.Sink.Requests.Count).IsEqualTo(1);
-            if (attempt == MapFrame.OfflineAfterFailures - 1) break;
+            if (attempt == OriginLinks.OfflineAfterFailures - 1) break;
             failedAt = r.Now;
             r.Frame.OnTileFailed(r.Sink.IdOf(key), status, r.Now);
             expected *= 2;
         }
-        await Assert.That(expected).IsEqualTo(8 * MapFrame.RetryBaseMs);
+        await Assert.That(expected).IsEqualTo(8 * TileRetryPolicy.RetryBaseMs);
         await Assert.That(r.Frame.IsOffline(Osm)).IsFalse();
         // A success ends the backoff.
         r.Load(key);
@@ -250,7 +250,7 @@ public class MapFrameRetryTests
         {
             double due = r.Frame.NextWakeMs!.Value;
             double expected = attempt <= delays.Length ? failedAt + delays[attempt - 1]
-                : phase + (Math.Floor((failedAt - phase) / MapFrame.RetryMaxMs) + 1) * MapFrame.RetryMaxMs;
+                : phase + (Math.Floor((failedAt - phase) / TileRetryPolicy.RetryMaxMs) + 1) * TileRetryPolicy.RetryMaxMs;
             if (due != expected) throw new InvalidOperationException($"attempt {attempt}: due {due}, expected {expected}");
             r.Sink.Clear();
             r.Now = due;
@@ -262,7 +262,7 @@ public class MapFrameRetryTests
         }
         // Steady state: one request per 30 s grid point, on the phase.
         double last = r.Frame.NextWakeMs!.Value;
-        await Assert.That(((last - phase) % MapFrame.RetryMaxMs + MapFrame.RetryMaxMs) % MapFrame.RetryMaxMs).IsLessThan(1e-6);
+        await Assert.That(((last - phase) % TileRetryPolicy.RetryMaxMs + TileRetryPolicy.RetryMaxMs) % TileRetryPolicy.RetryMaxMs).IsLessThan(1e-6);
         await Assert.That(r.Frame.IsOffline(Osm)).IsFalse();
     }
 
@@ -292,7 +292,7 @@ public class MapFrameRetryTests
         frame.Tick(500);
         await Assert.That(sink.Requests.Take(failed.Count).Select(q => q.Key)).IsEquivalentTo(failed);
         await Assert.That(sink.WasRequested(noData)).IsFalse();
-        await Assert.That(frame.NextWakeMs).IsEqualTo(MapFrame.RefreshBaseMs);
+        await Assert.That(frame.NextWakeMs).IsEqualTo(TileRetryPolicy.RefreshBaseMs);
     }
 
     [Test]
@@ -352,9 +352,9 @@ public class MapFrameRetryTests
         var chart = frame.AddChart(Osm, new ChartTileSource(1, 18, 0), 1, "layer", SwapPolicy.Freshness);
         frame.Tick(16);
         var key = new TileKey(Osm, chart.Selection.Visible[0].Id);
-        double onPoint = phase + MapFrame.RefreshBaseMs;
+        double onPoint = phase + TileRetryPolicy.RefreshBaseMs;
         frame.OnTileFailed(sink.IdOf(key), 404, onPoint);
-        await Assert.That(frame.NextWakeMs).IsEqualTo(onPoint + MapFrame.RefreshBaseMs);
+        await Assert.That(frame.NextWakeMs).IsEqualTo(onPoint + TileRetryPolicy.RefreshBaseMs);
         await Assert.That(frame.GridPhaseMs).IsEqualTo(phase);
     }
 
@@ -395,9 +395,9 @@ public class MapFrameRetryTests
         var budget = new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 3);
         var phases = Enumerable.Range(0, 8).Select(_ => new MapFrame(cam, budget, new RecordingSink()).GridPhaseMs).ToArray();
         await Assert.That(phases.Distinct().Count()).IsGreaterThan(1);
-        await Assert.That(phases.All(p => p >= 0 && p < MapFrame.RefreshMaxMs)).IsTrue();
+        await Assert.That(phases.All(p => p >= 0 && p < TileRetryPolicy.RefreshMaxMs)).IsTrue();
         await Assert.That(() => new MapFrame(cam, budget, new RecordingSink(), -1)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => new MapFrame(cam, budget, new RecordingSink(), MapFrame.RefreshMaxMs)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => new MapFrame(cam, budget, new RecordingSink(), TileRetryPolicy.RefreshMaxMs)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => new MapFrame(cam, budget, new RecordingSink(), double.NaN)).Throws<ArgumentOutOfRangeException>();
         // A 404 at 100 ms on a frame with phase 7 s is due at 7 s.
         var sink = new RecordingSink();
@@ -419,14 +419,14 @@ public class MapFrameRetryTests
         await Assert.That(r.Frame.NextWakeMs).IsNull();
         var key = r.Visible(Osm);
         r.Frame.OnTileFailed(r.Sink.IdOf(key), 0, 5000);
-        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(5000 + MapFrame.RetryBaseMs);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(5000 + TileRetryPolicy.RetryBaseMs);
         r.Now = 6000 - 16;
         r.Tick();
         await Assert.That(r.Sink.WasRequested(key)).IsTrue();
         // Retried and waiting for the reply: nothing to wake for.
         await Assert.That(r.Frame.NextWakeMs).IsNull();
         r.Frame.OnTileFailed(r.Sink.IdOf(key), 503, 7000);
-        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(7000 + 2 * MapFrame.RetryBaseMs);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(7000 + 2 * TileRetryPolicy.RetryBaseMs);
         // A load clears the pending retry: no wake, and no later re-request.
         r.Now = 9000 - 16;
         r.Tick();
@@ -497,7 +497,7 @@ public class MapFrameRetryTests
         r.Tick();
         var key = new TileKey(Osm, new TileId(12, 2000, 1500));
         r.Frame.OnTileFailed(r.Sink.IdOf(key), 0, r.Now);
-        double due = r.Now + MapFrame.RetryBaseMs;
+        double due = r.Now + TileRetryPolicy.RetryBaseMs;
         r.Sink.Clear();
         r.Cam.PanByScreen(0.4 * 256, 0);
         r.Tick();

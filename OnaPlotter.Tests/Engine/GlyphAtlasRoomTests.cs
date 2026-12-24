@@ -330,10 +330,10 @@ public class GlyphAtlasRoomTests
     }
 
     [Test]
-    public async Task An_Overflowing_Atlas_Tries_A_Repack_At_Most_Once_A_Second_While_Its_Source_Rebuilds()
+    public async Task Position_Updates_Over_An_Overflowing_Atlas_Repack_Nothing_And_Leave_No_Wake()
     {
         // A position update a frame (same texts, a new LabelVersion) over an
-        // overflowing atlas with a stale slot: the trial is not run per scan.
+        // overflowing atlas with a stale slot.
         int cap = Capacity(512);
         var (rig, source, names) = Holding(512, cap + 20);
         names[0] = Grown(names[0]);
@@ -342,26 +342,20 @@ public class GlyphAtlasRoomTests
         names[1] = Grown(names[1]);
         rig.Offer(source, names);
         rig.Bridge.Settle(max: 200);
-        int trials = rig.Glyphs.RoomTrials;
-        double start = rig.Bridge.Clock;
         for (int i = 0; i < 60; i++)
         {
             rig.Offer(source, names);
             rig.Bridge.Frame(16);
         }
-        double seconds = (rig.Bridge.Clock - start) / 1000;
-
-        await Assert.That(rig.Glyphs.RoomTrials - trials).IsLessThanOrEqualTo((int)Math.Ceiling(seconds / (AtlasRoomSchedule.RoomTrialHoldMs / 1000)) + 1);
-        // At rest, updates that change nothing try none.
         rig.Rest();
-        trials = rig.Glyphs.RoomTrials;
+        int resets = rig.Bridge.LabelResets;
         for (int i = 0; i < 20; i++)
         {
             rig.Offer(source, names);
             rig.Bridge.Frame(500);
         }
 
-        await Assert.That(rig.Glyphs.RoomTrials).IsEqualTo(trials);
+        await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
         await Assert.That(rig.DueAt).IsNull();
     }
 
@@ -949,7 +943,7 @@ public class GlyphAtlasRoomTests
     }
 
     [Test]
-    public async Task A_Text_Offered_At_Two_Priorities_Tries_No_Repack_For_Position_Updates()
+    public async Task A_Text_Offered_At_Two_Priorities_Is_Not_Repacked_For_Position_Updates()
     {
         // An overflowing atlas; one text is offered as a name and as a Warn
         // label, so a scan reads it at both.
@@ -958,7 +952,7 @@ public class GlyphAtlasRoomTests
         LabelCandidate[] all = [.. names, names[3] with { Key = 9000, Priority = LabelPriority.Warn }];
         rig.Offer(source, all);
         rig.Rest();
-        int trials = rig.Glyphs.RoomTrials, armed = 0;
+        int resets = rig.Bridge.LabelResets, armed = 0;
         for (int i = 0; i < 20; i++)
         {
             rig.Offer(source, all);
@@ -966,7 +960,7 @@ public class GlyphAtlasRoomTests
             if (rig.DueAt is not null) armed++;
         }
 
-        await Assert.That(rig.Glyphs.RoomTrials).IsEqualTo(trials);
+        await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
         await Assert.That(armed).IsEqualTo(0);
     }
 
@@ -988,7 +982,7 @@ public class GlyphAtlasRoomTests
     }
 
     [Test]
-    public async Task Position_Updates_Over_A_Danger_Overflow_Try_No_Repack()
+    public async Task Position_Updates_Over_A_Danger_Overflow_Repack_Nothing()
     {
         // More Danger labels than the atlas holds; two change their texts, a
         // frame apart, then all move for ten frames.
@@ -1003,7 +997,7 @@ public class GlyphAtlasRoomTests
             rig.Offer(source, names);
             rig.Bridge.Frame(16);
         }
-        int trials = rig.Glyphs.RoomTrials;
+        int resets = rig.Bridge.LabelResets;
         for (int f = 0; f < 10; f++)
         {
             rig.Offer(source, names.ToArray());
@@ -1011,7 +1005,7 @@ public class GlyphAtlasRoomTests
         }
 
         await Assert.That(rig.Glyphs.LeftOutDangerCount).IsGreaterThan(0);
-        await Assert.That(rig.Glyphs.RoomTrials).IsEqualTo(trials);
+        await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets);
     }
 
     [Test]

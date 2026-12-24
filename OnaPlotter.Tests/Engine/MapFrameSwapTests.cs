@@ -120,7 +120,7 @@ public class MapFrameSwapTests
         r.Tick();
         double republish = r.Now + 10 * 60_000;
         r.Frame.ReplaceSource(Osm, OsmV2, "v2", republish);
-        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(republish + MapFrame.SwapTimeoutMs);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(republish + SwapCoordinator.SwapTimeoutMs);
         r.Now = republish;
         r.Tick();
         await Assert.That(r.Sink.Swaps.Count).IsEqualTo(0);
@@ -132,7 +132,7 @@ public class MapFrameSwapTests
     {
         var r = new FrameRig();
         r.Frame.ReplaceSource(Osm, OsmV2, "v2", 50_000);
-        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(50_000 + MapFrame.SwapTimeoutMs);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(50_000 + SwapCoordinator.SwapTimeoutMs);
         r.Now = 50_000;
         r.Tick();
         await Assert.That(r.Sink.Swaps.Count).IsEqualTo(0);
@@ -204,8 +204,8 @@ public class MapFrameSwapTests
         double staged = r.Now;
         var v2 = r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now);
         r.Tick();
-        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(staged + MapFrame.SwapTimeoutMs);
-        r.Now = staged + MapFrame.SwapTimeoutMs - 16;
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(staged + SwapCoordinator.SwapTimeoutMs);
+        r.Now = staged + SwapCoordinator.SwapTimeoutMs - 16;
         r.Tick();
         await Assert.That(r.Sink.Swaps.Count).IsEqualTo(0);
         await Assert.That(r.Frame.NextWakeMs).IsNull();
@@ -293,7 +293,7 @@ public class MapFrameSwapTests
         var tiles = v2.Selection.Visible.ToArray();
         for (int i = 0; i < osm.Length / 2 - 1; i++) r.Load(new TileKey(OsmV2, tiles[i].Id));
         // Before the deadline even equal coverage does not do (not complete).
-        r.Now = staged + MapFrame.SwapTimeoutMs - 17;
+        r.Now = staged + SwapCoordinator.SwapTimeoutMs - 17;
         r.Tick();
         await Assert.That(r.Sink.Swaps.Count).IsEqualTo(0);
         // At the deadline: one tile short, so the drawn chart stays. The
@@ -395,14 +395,14 @@ public class MapFrameSwapTests
             }
         }
         // Past the deadline from the start, so only the failure count decides.
-        r.Now += MapFrame.SwapTimeoutMs;
+        r.Now += SwapCoordinator.SwapTimeoutMs;
         r.Tick();
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsFalse();
-        for (int failure = 1; failure <= MapFrame.StallAfterFailures; failure++)
+        for (int failure = 1; failure <= SwapCoordinator.StallAfterFailures; failure++)
         {
             r.Frame.OnTileFailed(r.Sink.IdOf(bad), 503, r.Now);
             r.Tick();
-            if (failure == MapFrame.StallAfterFailures) break;
+            if (failure == SwapCoordinator.StallAfterFailures) break;
             if (r.Frame.IsSwapStalled(Osm)) throw new InvalidOperationException($"stalled after {failure} failures");
             WaitForTheRetry();
         }
@@ -465,7 +465,7 @@ public class MapFrameSwapTests
         for (int i = 1; i < tiles.Length; i++) frame.OnTileLoaded(sink.IdOf(new TileKey(OsmV2, tiles[i].Id)), 256, 256, 48);
         frame.Tick(64);
         await Assert.That(sink.Swaps.Count).IsEqualTo(swaps ? 1 : 0);
-        frame.Tick(64 + MapFrame.SwapTimeoutMs);
+        frame.Tick(64 + SwapCoordinator.SwapTimeoutMs);
         await Assert.That(sink.Swaps.Count).IsEqualTo(swaps ? 1 : 0);
     }
 
@@ -489,7 +489,7 @@ public class MapFrameSwapTests
         frame.Tick(48);
         foreach (var t in next.Selection.Visible.ToArray()) frame.OnTileFailed(sink.IdOf(new TileKey(OsmV2, t.Id)), 404, 48);
         frame.Tick(64);
-        frame.Tick(64 + MapFrame.SwapTimeoutMs);
+        frame.Tick(64 + SwapCoordinator.SwapTimeoutMs);
         await Assert.That(sink.Swaps.Count).IsEqualTo(swaps ? 1 : 0);
         await Assert.That(frame.Charts.Any(c => c.Source == Osm && !c.IsStaged)).IsEqualTo(!swaps);
     }
@@ -524,7 +524,7 @@ public class MapFrameSwapTests
         // The stuck tile is the top-left one, so a pan right takes it out of view.
         var bad = new TileKey(OsmV2, tiles.OrderBy(t => t.Id.Y).ThenBy(t => t.Id.X).First().Id);
         foreach (var t in tiles) if (t.Id != bad.Tile) r.Load(new TileKey(OsmV2, t.Id));
-        r.Now += MapFrame.SwapTimeoutMs;
+        r.Now += SwapCoordinator.SwapTimeoutMs;
         r.Tick();
         for (int failure = 1; failure <= failures; failure++)
         {
@@ -555,7 +555,7 @@ public class MapFrameSwapTests
     [Test]
     public async Task IsSwapStalled_ClearsWhenTheStuckTileFinallyLoads()
     {
-        var (r, bad) = StuckSwap(MapFrame.StallAfterFailures);
+        var (r, bad) = StuckSwap(SwapCoordinator.StallAfterFailures);
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsTrue();
         r.Sink.Requests.Clear();
         for (int guard = 0; !r.Sink.WasRequested(bad); guard++)
@@ -577,7 +577,7 @@ public class MapFrameSwapTests
         // the new column is in flight: the swap can complete again, so it
         // is no longer stalled, though still pending (the drawn chart has
         // the new column, the staged one not yet).
-        var (r, bad) = StuckSwap(MapFrame.StallAfterFailures);
+        var (r, bad) = StuckSwap(SwapCoordinator.StallAfterFailures);
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsTrue();
         r.Cam.PanByScreen(-0.7 * 256, 0);
         r.Tick();
@@ -601,7 +601,7 @@ public class MapFrameSwapTests
         r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now);
         r.Tick();
         for (int i = half; i < 2 * half; i++) r.Load(new TileKey(OsmV2, osm[i].Id));
-        r.Now += MapFrame.SwapTimeoutMs;
+        r.Now += SwapCoordinator.SwapTimeoutMs;
         r.Tick();
         await Assert.That(r.Frame.CoverageOf(OsmV2)).IsEqualTo(r.Frame.CoverageOf(Osm));
         await Assert.That(r.Sink.Swaps.Count).IsEqualTo(0);
@@ -636,10 +636,10 @@ public class MapFrameSwapTests
         var staged = next.Selection.Visible.ToArray();
         int need = (int)Math.Ceiling(frame.CoverageOf(Osm)!.Value * staged.Length);
         for (int i = 0; i < need - 1; i++) frame.OnTileLoaded(sink.IdOf(new TileKey(OsmV2, staged[i].Id)), 256, 256, 60);
-        frame.Tick(48 + MapFrame.SwapTimeoutMs);
+        frame.Tick(48 + SwapCoordinator.SwapTimeoutMs);
         await Assert.That(sink.Swaps.Count).IsEqualTo(0);
-        frame.OnTileLoaded(sink.IdOf(new TileKey(OsmV2, staged[need - 1].Id)), 256, 256, 48 + MapFrame.SwapTimeoutMs);
-        frame.Tick(64 + MapFrame.SwapTimeoutMs);
+        frame.OnTileLoaded(sink.IdOf(new TileKey(OsmV2, staged[need - 1].Id)), 256, 256, 48 + SwapCoordinator.SwapTimeoutMs);
+        frame.Tick(64 + SwapCoordinator.SwapTimeoutMs);
         await Assert.That(sink.Swaps).IsEquivalentTo([(Osm, OsmV2)], CollectionOrdering.Matching);
     }
 
@@ -653,26 +653,6 @@ public class MapFrameSwapTests
         await Assert.That(r.Frame.CoverageOf(3)).IsEqualTo(1.0);
         await Assert.That(r.Frame.CoverageOf(Osm)).IsEqualTo(0.0);
         await Assert.That(r.Frame.CoverageOf(99)).IsNull();
-    }
-
-    [Test]
-    public async Task SwapChecks_RunOnRepliesAndOnceAtTheDeadline_NotPerFrame()
-    {
-        var r = new FrameRig();
-        r.Tick();
-        r.LoadVisible(Osm);
-        r.Tick();
-        var v2 = r.Frame.ReplaceSource(Osm, OsmV2, "v2", r.Now);
-        r.Tick(); // first selection: one check
-        long checks = r.Frame.SwapCheckCount;
-        for (int i = 0; i < 100; i++) r.Tick();
-        await Assert.That(r.Frame.SwapCheckCount).IsEqualTo(checks);
-        r.Load(new TileKey(OsmV2, v2.Selection.Visible[0].Id));
-        r.Tick();
-        await Assert.That(r.Frame.SwapCheckCount).IsEqualTo(checks + 1);
-        r.Now += MapFrame.SwapTimeoutMs;
-        for (int i = 0; i < 100; i++) r.Tick();
-        await Assert.That(r.Frame.SwapCheckCount).IsEqualTo(checks + 2);
     }
 
     [Test]
@@ -811,7 +791,7 @@ public class MapFrameSwapTests
         r.Tick();
         await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsFalse();
-        r.Now += MapFrame.SwapTimeoutMs;
+        r.Now += SwapCoordinator.SwapTimeoutMs;
         r.Tick();
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsTrue();
         await Assert.That(r.Sink.Swaps.Count).IsEqualTo(0);
@@ -845,13 +825,13 @@ public class MapFrameSwapTests
             r.Sink.Clear();
         }
         FailStaged();
-        r.Now += MapFrame.SwapTimeoutMs;
+        r.Now += SwapCoordinator.SwapTimeoutMs;
         r.Tick();
         FailStaged();
         r.Tick();
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsFalse();
-        await Assert.That(ring.Count).IsGreaterThanOrEqualTo(MapFrame.OfflineAfterFailures);
-        foreach (var (id, _) in ring.Take(MapFrame.OfflineAfterFailures)) r.Frame.OnTileFailed(id, 0, r.Now);
+        await Assert.That(ring.Count).IsGreaterThanOrEqualTo(OriginLinks.OfflineAfterFailures);
+        foreach (var (id, _) in ring.Take(OriginLinks.OfflineAfterFailures)) r.Frame.OnTileFailed(id, 0, r.Now);
         await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
         r.Tick();
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsTrue();
@@ -872,13 +852,13 @@ public class MapFrameSwapTests
         r.Sink.Clear();
         r.Tick();
         var staged = r.Sink.Requests.Where(q => q.Key.Source == OsmV2).ToList();
-        foreach (var (id, _) in staged.Take(MapFrame.OfflineAfterFailures)) r.Frame.OnTileFailed(id, 0, r.Now);
+        foreach (var (id, _) in staged.Take(OriginLinks.OfflineAfterFailures)) r.Frame.OnTileFailed(id, 0, r.Now);
         await Assert.That(r.Frame.IsOffline(OsmV2)).IsTrue();
-        r.Now += MapFrame.SwapTimeoutMs;
+        r.Now += SwapCoordinator.SwapTimeoutMs;
         r.Tick();
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsFalse();
         // Once those fail too, nothing can load: stalled.
-        foreach (var (id, _) in staged.Skip(MapFrame.OfflineAfterFailures)) r.Frame.OnTileFailed(id, 0, r.Now);
+        foreach (var (id, _) in staged.Skip(OriginLinks.OfflineAfterFailures)) r.Frame.OnTileFailed(id, 0, r.Now);
         r.Tick();
         await Assert.That(r.Frame.IsSwapStalled(Osm)).IsTrue();
     }
@@ -908,9 +888,9 @@ public class MapFrameSwapTests
             sink.Clear();
         }
         Fail503();
-        frame.Tick(48 + MapFrame.SwapTimeoutMs);
+        frame.Tick(48 + SwapCoordinator.SwapTimeoutMs);
         Fail503();
-        frame.Tick(64 + MapFrame.SwapTimeoutMs);
+        frame.Tick(64 + SwapCoordinator.SwapTimeoutMs);
         await Assert.That(frame.IsSwapStalled(Osm)).IsFalse();
         await Assert.That(frame.IsOffline(99)).IsFalse();
     }

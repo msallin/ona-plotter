@@ -458,7 +458,7 @@ public class MapFrameTests
         r.Tick();
         var key = r.Visible(Osm);
         r.Frame.OnTileFailed(r.Sink.IdOf(key), 0, 3000);
-        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(10_016 + MapFrame.RetryBaseMs);
+        await Assert.That(r.Frame.NextWakeMs).IsEqualTo(10_016 + TileRetryPolicy.RetryBaseMs);
         r.Sink.Clear();
         r.Frame.Tick(4000); // a stale frame time changes nothing either
         r.Now = 10_500;

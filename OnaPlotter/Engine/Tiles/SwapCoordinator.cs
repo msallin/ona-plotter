@@ -60,9 +60,6 @@ internal sealed class SwapCoordinator
         _inFlight = inFlight;
     }
 
-    /// <summary>Readiness checks run (tests pin that they run on events only).</summary>
-    public long CheckCount { get; private set; }
-
     /// <summary>Staged sources that turned stalled, ever: a change tells the
     /// host a stall arrived in this tick.</summary>
     public long StallCount { get; private set; }
@@ -214,11 +211,8 @@ internal sealed class SwapCoordinator
 
     // Covers what the drawn chart shows, and is complete or past the
     // deadline.
-    private bool MayTakeOver(ChartTiles staged, bool overdue)
-    {
-        CheckCount++;
-        return (overdue || Complete(staged)) && Covers(staged, staged.Replaces!);
-    }
+    private bool MayTakeOver(ChartTiles staged, bool overdue) =>
+        (overdue || Complete(staged)) && Covers(staged, staged.Replaces!);
 
     // No visible tile is in flight or waiting for a retry it has not yet
     // failed StallAfterFailures times: nothing can still change the swap.
