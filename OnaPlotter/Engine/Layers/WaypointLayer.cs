@@ -224,9 +224,6 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// <summary>The label and leader batches (tests).</summary>
     internal PlacedLabelBatch Labels => _labels;
 
-    /// <summary>The batches' shared origin (tests).</summary>
-    internal WorldPoint Origin => _cameraOrigin.Value;
-
     long ILabelSource.LabelVersion => _labelVersion;
 
     ReadOnlySpan<LabelCandidate> ILabelSource.LabelCandidates => _candidates.AsSpan(0, _candidateCount);

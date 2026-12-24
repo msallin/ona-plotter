@@ -128,8 +128,6 @@ public sealed class ServerNotificationStore
 
         internal ActiveEntries(Dictionary<string, ServerNotification> map) => _map = map;
 
-        public int Count => _map.Count;
-
         public Dictionary<string, ServerNotification>.ValueCollection.Enumerator GetEnumerator() =>
             _map.Values.GetEnumerator();
     }

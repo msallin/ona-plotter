@@ -144,9 +144,6 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     /// <summary>The names' batches, null without names (tests).</summary>
     internal PlacedLabelBatch? Labels => _labels;
 
-    /// <summary>The batches' origin (tests).</summary>
-    internal WorldPoint Origin => _origin.Value;
-
     long ILabelSource.LabelVersion => _labelVersion;
 
     ReadOnlySpan<LabelCandidate> ILabelSource.LabelCandidates => _candidates.AsSpan(0, _candidateCount);

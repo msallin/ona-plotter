@@ -33,7 +33,6 @@ public static class Icons
     private const string PathMob = "<circle cx=\"12\" cy=\"12\" r=\"9\"/><circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 3v3M12 18v3M3 12h3M18 12h3\"/>";
     private const string PathFit = "<path d=\"M9 3H5a2 2 0 0 0-2 2v4\"/><path d=\"M15 3h4a2 2 0 0 1 2 2v4\"/><path d=\"M3 15v4a2 2 0 0 0 2 2h4\"/><path d=\"M21 15v4a2 2 0 0 1-2 2h-4\"/>";
     private const string PathCentre = "<circle cx=\"12\" cy=\"12\" r=\"3\" fill=\"currentColor\"/><path d=\"M12 2v4M12 18v4M2 12h4M18 12h4\"/>";
-    private const string PathLaylines = "<path d=\"M12 22 L4 4\"/><path d=\"M12 22 L20 4\"/><circle cx=\"12\" cy=\"22\" r=\"1\" fill=\"currentColor\"/>";
     private const string PathMeasure = "<path d=\"M3 17 L17 3\"/><path d=\"M7 17 L11 13\" stroke-width=\"1.3\"/><path d=\"M13 11 L17 7\" stroke-width=\"1.3\"/><circle cx=\"3\" cy=\"17\" r=\"1.4\" fill=\"currentColor\"/><circle cx=\"17\" cy=\"3\" r=\"1.4\" fill=\"currentColor\"/>";
     private const string PathRoute = "<circle cx=\"5\" cy=\"6\" r=\"2\"/><circle cx=\"19\" cy=\"18\" r=\"2\"/><circle cx=\"12\" cy=\"12\" r=\"1.5\" fill=\"currentColor\"/><path d=\"M7 7 l4 4 M13 13 l4.5 4\" stroke-dasharray=\"3,2\"/>";
     private const string PathFlag = "<path d=\"M4 21V5a2 2 0 0 1 2-2h10l-2 5 2 5H6\"/><line x1=\"4\" y1=\"21\" x2=\"4\" y2=\"13\"/>";
@@ -43,8 +42,6 @@ public static class Icons
     private const string PathPlus = "<line x1=\"12\" y1=\"5\" x2=\"12\" y2=\"19\"/><line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/>";
     private const string PathMinus = "<line x1=\"5\" y1=\"12\" x2=\"19\" y2=\"12\"/>";
     private const string PathMenu = "<line x1=\"4\" y1=\"6\" x2=\"20\" y2=\"6\"/><line x1=\"4\" y1=\"12\" x2=\"20\" y2=\"12\"/><line x1=\"4\" y1=\"18\" x2=\"20\" y2=\"18\"/>";
-    private const string PathUndo = "<path d=\"M3 10h10a5 5 0 0 1 0 10h-2\"/><polyline points=\"7,6 3,10 7,14\"/>";
-    private const string PathCheck = "<polyline points=\"20,6 9,17 4,12\"/>";
     private const string PathX = "<line x1=\"18\" y1=\"6\" x2=\"6\" y2=\"18\"/><line x1=\"6\" y1=\"6\" x2=\"18\" y2=\"18\"/>";
     private const string PathFullscreenEnter = "<path d=\"M3 8V5a2 2 0 0 1 2-2h3\"/><path d=\"M16 3h3a2 2 0 0 1 2 2v3\"/><path d=\"M21 16v3a2 2 0 0 1-2 2h-3\"/><path d=\"M8 21H5a2 2 0 0 1-2-2v-3\"/>";
     private const string PathFullscreenExit = "<path d=\"M8 3v4a1 1 0 0 1-1 1H3\"/><path d=\"M21 8h-4a1 1 0 0 1-1-1V3\"/><path d=\"M3 16h4a1 1 0 0 1 1 1v4\"/><path d=\"M16 21v-4a1 1 0 0 1 1-1h4\"/>";
@@ -95,13 +92,11 @@ public static class Icons
     public static readonly string Follow = Render(PathFollow, 20);
     public static readonly string Compass = Render(PathCompass, 20);
     public static readonly string Moon = Render(PathMoon, 20);
-    public static readonly string Sun = Render(PathSun, 20);
     public static readonly string Anchor = Render(PathAnchor, 20);
     public static readonly string Harbor = Render(PathHarbor, 20);
     public static readonly string Mob = Render(PathMob, 20);
     public static readonly string Fit = Render(PathFit, 20);
     public static readonly string Centre = Render(PathCentre, 20);
-    public static readonly string Laylines = Render(PathLaylines, 20);
     public static readonly string Measure = Render(PathMeasure, 20);
     public static readonly string Route = Render(PathRoute, 20);
     public static readonly string Flag = Render(PathFlag, 20);
@@ -109,14 +104,8 @@ public static class Icons
     public static readonly string Legend = Render(PathLegend, 20);
     public static readonly string More = Render(PathMore, 20);
     public static readonly string Plus = Render(PathPlus, 20);
-    public static readonly string Minus = Render(PathMinus, 20);
-    public static readonly string Undo = Render(PathUndo, 20);
-    public static readonly string Check = Render(PathCheck, 20);
     public static readonly string X = Render(PathX, 20);
-    public static readonly string FullscreenEnter = Render(PathFullscreenEnter, 20);
-    public static readonly string FullscreenExit = Render(PathFullscreenExit, 20);
     public static readonly string Help = Render(PathHelp, 20);
-    public static readonly string History = Render(PathHistory, 20);
 
     /// <summary>
     /// 14-px variants for the topbar row, where the surrounding chrome

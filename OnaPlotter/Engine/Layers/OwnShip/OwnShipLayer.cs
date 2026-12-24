@@ -190,9 +190,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     internal OwnShipLines Lines => _lines;
     internal PlacedLabelBatch Labels => _labels;
 
-    /// <summary>The batches' shared origin (tests).</summary>
-    internal WorldPoint Origin => _origin.Value;
-
     long ILabelSource.LabelVersion => _labelVersion;
 
     ReadOnlySpan<LabelCandidate> ILabelSource.LabelCandidates => _candidates.AsSpan(0, _candidateCount);
