@@ -29,12 +29,11 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>A created texture as the renderer holds it: its size,
     /// format and filter, its bytes (every one 0 at creation) and the row
     /// uploads it took.</summary>
-    internal sealed class Texture(int width, int height, TextureFormat format, TextureFilter filter)
+    internal sealed class Texture(int width, int height, TextureFormat format)
     {
         public int Width { get; } = width;
         public int Height { get; } = height;
         public TextureFormat Format { get; } = format;
-        public TextureFilter Filter { get; } = filter;
         public byte[] Bytes { get; } = new byte[width * height * GpuTexture.BytesPer(format)];
         /// <summary>(first row, row count) per upload.</summary>
         public List<(int First, int Count)> Uploads { get; } = [];
@@ -335,12 +334,12 @@ internal sealed class FakeGlBridge : IGlBridge
     /// large ones refuses them (the small RGBA tables still made).</summary>
     public bool RefuseR8Textures { get; set; }
 
-    public bool CreateTexture(int texture, int width, int height, TextureFormat format, TextureFilter filter)
+    public bool CreateTexture(int texture, int width, int height, TextureFormat format)
     {
         Log.Add("createTexture " + texture.ToString(CultureInfo.InvariantCulture));
         if (IsLost || width < 1 || height < 1 || width > MaxTextureSizePx || height > MaxTextureSizePx) return false;
         if (RefuseR8Textures && format == TextureFormat.R8) return false;
-        CreatedTextures[texture] = new Texture(width, height, format, filter);
+        CreatedTextures[texture] = new Texture(width, height, format);
         TexturesMade++;
         return true;
     }

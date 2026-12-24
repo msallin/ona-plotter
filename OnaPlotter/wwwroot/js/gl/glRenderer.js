@@ -557,8 +557,8 @@ export function createGlRenderer(env, net) {
         /** The GPU's MAX_TEXTURE_SIZE: the largest side of a created texture. */
         maxTextureSize() { return maxTextureSize; },
         /** False, nothing made, while lost or for a size the GPU cannot hold. */
-        createTexture(texture, width, height, format, filter) {
-            return !lost && textures.create(texture, width, height, format, filter);
+        createTexture(texture, width, height, format) {
+            return !lost && textures.create(texture, width, height, format);
         },
         updateTextureRows(texture, firstRow, rowCount, view) {
             if (!lost) textures.updateRows(texture, firstRow, rowCount, view);

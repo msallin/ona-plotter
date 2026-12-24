@@ -20,7 +20,7 @@ import { createBatchStore } from '../gl/glBuffers.js';
 import { createTilePool } from '../gl/glTilePool.js';
 import { createDrawer, groupDepthHi, groupsPerClear, MIN_DEPTH_BITS } from '../gl/glDraw.js';
 import { createSlotMatrices } from '../gl/glColorMatrix.js';
-import { createTextureStore, FORMAT_RGBA8, FORMAT_R8, FILTER_NEAREST } from '../gl/glTextures.js';
+import { createTextureStore, FORMAT_RGBA8, FORMAT_R8 } from '../gl/glTextures.js';
 
 const CAM = Float64Array.of(0.5, 0.5, 256 * 2 ** 10, 0, 1, 1024, 768);
 
@@ -308,10 +308,10 @@ function radarRecord(lut, origins, parts, opacity = 0.75) {
 
 test('a radar picture binds its table on unit 3, its origins on 4 and its parts on 5 up, sets its sampling, then leaves unit 1 active', () => {
     const r = rig();
-    r.textures.create(1, 256, 1, FORMAT_RGBA8, FILTER_NEAREST);
-    r.textures.create(2, 64, 256, FORMAT_R8, FILTER_NEAREST);
-    r.textures.create(3, 64, 256, FORMAT_R8, FILTER_NEAREST);
-    r.textures.create(6, 64, 8, FORMAT_RGBA8, FILTER_NEAREST);
+    r.textures.create(1, 256, 1, FORMAT_RGBA8);
+    r.textures.create(2, 64, 256, FORMAT_R8);
+    r.textures.create(3, 64, 256, FORMAT_R8);
+    r.textures.create(6, 64, 8, FORMAT_RGBA8);
     r.store.upload(4, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, 6, [2, 3]));
     r.store.setOrder(memoryView(Int32Array.of(4)));
 
@@ -334,9 +334,9 @@ test('a radar picture binds its table on unit 3, its origins on 4 and its parts 
 
 test('a radar picture with any texture missing (a restore before the layer made it again) is not drawn at all', () => {
     const r = rig();
-    r.textures.create(1, 256, 1, FORMAT_RGBA8, FILTER_NEAREST);
-    r.textures.create(2, 64, 256, FORMAT_R8, FILTER_NEAREST);
-    r.textures.create(6, 64, 8, FORMAT_RGBA8, FILTER_NEAREST);
+    r.textures.create(1, 256, 1, FORMAT_RGBA8);
+    r.textures.create(2, 64, 256, FORMAT_R8);
+    r.textures.create(6, 64, 8, FORMAT_RGBA8);
     r.store.upload(4, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, 6, [2, 3]));
     r.store.upload(5, BATCH_RADAR, 3, -1, 0, 0, radarRecord(9, 6, [2]));
     r.store.upload(7, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, 0, [2]));
@@ -345,7 +345,7 @@ test('a radar picture with any texture missing (a restore before the layer made 
     r.draw();
     assert.equal(r.gl.draws.length, 0, 'part 3, table 9 and the third one\'s origins are not held');
 
-    r.textures.create(3, 64, 256, FORMAT_R8, FILTER_NEAREST);
+    r.textures.create(3, 64, 256, FORMAT_R8);
     r.draw();
     assert.equal(r.gl.draws.length, 1, 'made: drawn without a re-upload');
     assert.equal(r.gl.state.unit, 1);

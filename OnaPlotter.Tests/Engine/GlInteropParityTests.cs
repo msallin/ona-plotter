@@ -141,17 +141,14 @@ public class GlInteropParityTests
         int.Parse(Regex.Match(js, $@"export const {name} = (-?\d+);").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
 
     [Test]
-    public async Task The_Texture_Formats_And_Filters_Are_The_Same_Numbers_In_Both()
+    public async Task The_Texture_Formats_Are_The_Same_Numbers_In_Both()
     {
         var js = Read("OnaPlotter", "wwwroot", "js", "gl", "glTextures.js");
 
         await Assert.That(JsConst(js, "FORMAT_RGBA8")).IsEqualTo((int)TextureFormat.Rgba8);
         await Assert.That(JsConst(js, "FORMAT_R8")).IsEqualTo((int)TextureFormat.R8);
-        await Assert.That(JsConst(js, "FILTER_NEAREST")).IsEqualTo((int)TextureFilter.Nearest);
-        await Assert.That(JsConst(js, "FILTER_LINEAR")).IsEqualTo((int)TextureFilter.Linear);
         // Every C# value has its JS name (a new format must be added to both).
         await Assert.That(Enum.GetValues<TextureFormat>().Length).IsEqualTo(Regex.Matches(js, @"export const FORMAT_\w+ =").Count);
-        await Assert.That(Enum.GetValues<TextureFilter>().Length).IsEqualTo(Regex.Matches(js, @"export const FILTER_\w+ =").Count);
     }
 
     [Test]
