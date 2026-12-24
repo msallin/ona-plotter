@@ -36,7 +36,7 @@ whose fake radar runs on the Chromium leg; the rest are run by hand. The main
 ones:
 
 - **smoke.spec.js**: walks every top-level route, exercises all map control
-  buttons, opens/closes the layers panel. Fails if the Blazor error banner
+  buttons. Fails if the Blazor error banner
   (`#blazor-error-ui`) ever becomes visible, or the page raises errors. The
   MOB its click raises on the server is cleared after the test, as for every
   spec (`fixtures.js`).
