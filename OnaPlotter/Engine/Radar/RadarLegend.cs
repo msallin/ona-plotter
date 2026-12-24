@@ -10,10 +10,9 @@ namespace OnaPlotter.Engine.Radar;
 /// <summary>
 /// Pixel-byte-to-semantic-color lookup table shipped in
 /// <c>RadarCapabilities.Legend</c> (the app's capabilities model). Each byte in a spoke's
-/// data indexes into <see cref="Pixels"/>; the <see cref="PixelColors"/>
-/// field says how many of those leading entries are normal returns
-/// (0 = no echo, increasing = stronger) before the semantic byte
-/// values (target border, doppler, history trails) take over.
+/// data indexes into <see cref="Pixels"/>: the leading entries are normal
+/// returns (0 = no echo, increasing = stronger), then come the semantic
+/// byte values (target border, doppler, history trails).
 /// </summary>
 public sealed class RadarLegend
 {
@@ -21,38 +20,6 @@ public sealed class RadarLegend
     /// server sends none. Its lowReturn and strongReturn are not read.</summary>
     [JsonPropertyName("mediumReturn")]
     public int MediumReturn { get; set; }
-
-    /// <summary>Byte value that marks the edge of a tracked ARPA
-    /// target in the spoke stream. Null when the provider doesn't
-    /// annotate targets on the sweep itself (ARPA is still published
-    /// separately via the targets API).</summary>
-    [JsonPropertyName("targetBorder")]
-    public int? TargetBorder { get; set; }
-
-    // The doppler-band byte indices (dopplerApproaching, dopplerReceding,
-    // dopplerRain) are intentionally not modelled here. Two wire shapes
-    // exist - a scalar (older SK spec docs, e.g. 18) and a 2-element
-    // array (Mayara, e.g. [17, 1] = startByte + count) - and modelling
-    // the field as int? made STJ throw on the array form, RadarApi's
-    // catch swallowed it, capabilities returned null, and the picture fell
-    // back to a default palette that paints sea-clutter bytes bright blue.
-    // The same semantic is already on LegendPixel.Type ("dopplerApproaching"
-    // / "dopplerReceding" / "history") which the renderer reads instead, so
-    // no C# code consumes the byte indices. Letting STJ skip these properties
-    // on deserialisation (default behaviour for properties absent from the
-    // type) is the simplest fix. If a future reader actually needs the byte
-    // indices, add a typed property and a tolerant converter then.
-
-    /// <summary>First byte value in the history-trail range. Null when
-    /// the provider doesn't emit trails.</summary>
-    [JsonPropertyName("historyStart")]
-    public int? HistoryStart { get; set; }
-
-    /// <summary>Count of pure-return colours (byte values 0 to
-    /// <c>PixelColors - 1</c>). Values at / above this but below
-    /// <see cref="HistoryStart"/> are semantic markers.</summary>
-    [JsonPropertyName("pixelColors")]
-    public int PixelColors { get; set; }
 
     /// <summary>Full per-byte-value table. A byte of N in a spoke
     /// means "paint pixel with Pixels[N].Color if it's not transparent".
