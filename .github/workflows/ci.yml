@@ -193,10 +193,8 @@ jobs:
         working-directory: OnaPlotter.UiTests
         run: npm ci
 
-      # The explicit list keeps out what is run by hand: the diagnose*.spec.js
-      # debug helpers, screenshots.spec.js and hud-layout-real.spec.js.
-      # Playwright runs them by file name, whatever the order here. Some skip
-      # themselves on WebKit.
+      # Playwright runs the specs by file name, whatever the order here. Some
+      # skip themselves on WebKit.
       #
       # The CHROMIUM specs run there alone: WebKit takes many minutes for the
       # layout, and hung-tiles counts on Chromium's connection limit.
