@@ -2390,7 +2390,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 }
 /* Two-step confirm state on the Stop-Navigation button: first tap
    arms, second tap invokes. Flashing accent (same palette as the
-   waypoint-delete confirm) reads as "acknowledged, tap again to
+   resource delete confirm) reads as "acknowledged, tap again to
    commit". Animation killed under reduced-motion (see end of file). */
 /* Same :root lift as MOB above; listed with :hover / .active so the
    armed state also beats the MOB hover and active rules. */
@@ -9097,32 +9097,32 @@ div.rotation-fallback-chip { cursor: default; }
     margin-top: 8px;
 }
 
-/* Note popup: muted amber accent matching the pin colour. Title
-   bold, body pre-wrapped (line breaks preserved), delete button stays
+/* Note, waypoint and region popup: an accent matching the pin or the
+   polygon stroke, so the popup reads as "from this". Title bold, body pre-wrapped (line breaks preserved), delete button stays
    visually quiet until hover to avoid the "I might click it by accident"
    fear.
    -
    The wrapper background flips through the base
    .ona-popup-content-wrapper rule (var(--panel-bg-strong)) so the popup is dark slate on dark theme and a clean
-   cream card on light. We keep the amber border across both - it's
-   the "note pin colour" cue the helm reads as "from the note", and
-   var(--ann-note) renders fine on either bg.
+   cream card on light. The accent renders fine on either bg.
    -
    Inner element colours (title, coords, body, delete-btn) are theme
    tokens, since hardcoded values vanish on one theme or the other
-   (pale gold / near-white text on the cream card). Title pulls var(--ann-note)
+   (pale gold / near-white text on the cream card). Title pulls the accent
    (mid-amber, readable on dark slate AND light cream), coords +
    body pull --panel-text-muted / --panel-text (theme-flipping), the
    delete button uses --sk-text-muted for its resting label so the
    helm can read "Delete" before hovering. */
-.note-popup .ona-popup-content-wrapper {
+.resource-popup { --popup-accent: var(--ann-note); }
+.region-popup { --popup-accent: var(--ann-region); }
+.resource-popup .ona-popup-content-wrapper {
     border-radius: 6px;
-    border: 1px solid var(--ann-note);
+    border: 1px solid var(--popup-accent);
 }
-.note-popup-inner { padding: 2px 4px; min-width: 180px; }
-.note-popup-title { font-weight: 600; color: var(--ann-note); margin-bottom: 4px; }
+.resource-popup-inner { padding: 2px 4px; min-width: 180px; }
+.resource-popup-title { font-weight: 600; color: var(--popup-accent); margin-bottom: 4px; }
 
-.note-popup-body {
+.resource-popup-body {
     color: var(--panel-text);
     font-size: 0.85rem;
     line-height: 1.35;
@@ -9178,7 +9178,8 @@ div.rotation-fallback-chip { cursor: default; }
         font-size: 0.85rem;
     }
 }
-.note-delete-btn {
+.resource-delete-btn,
+.region-edit-btn {
     background: transparent;
     color: var(--sk-text-muted);
     border: 1px solid rgba(239, 68, 68, 0.4);
@@ -9188,18 +9189,24 @@ div.rotation-fallback-chip { cursor: default; }
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
 }
-.note-delete-btn:hover {
+.resource-delete-btn:hover {
     background: rgba(239, 68, 68, 0.15);
     color: #f87171;
     border-color: var(--sev-danger);
 }
+.region-edit-btn { border-color: rgba(96, 165, 250, 0.45); }
+.region-edit-btn:hover {
+    background: rgba(96, 165, 250, 0.15);
+    color: #93c5fd;
+    border-color: #60a5fa;
+}
 @media (pointer: coarse) {
-    .note-delete-btn { min-height: 44px; padding: 11px 18px; font-size: 0.85rem; }
+    .resource-delete-btn,
+    .region-edit-btn { min-height: 44px; padding: 11px 18px; font-size: 0.85rem; }
 }
 /* First-tap state on a resource delete button. Full red fill so the
    confirm intent is obvious; second tap within 3s actually deletes. */
-.note-delete-btn.confirming,
-.region-delete-btn.confirming {
+.resource-delete-btn.confirming {
     background: rgba(239, 68, 68, 0.85);
     color: #fff;
     border-color: var(--sev-danger);
@@ -9247,26 +9254,7 @@ div.rotation-fallback-chip { cursor: default; }
     font-size: 0.82rem;
 }
 
-/* Region popup: amber-gold accent matching the polygon stroke so the
-   popup reads as "from this shape". Same user-annotation hue family
-   as the note popup. Background, title, body, and delete-button
-   colours flip per theme via panel + ann-region tokens so the popup
-   never renders pale gold text on a cream card on light theme. */
-.region-popup .ona-popup-content-wrapper {
-    border-radius: 6px;
-    border: 1px solid var(--ann-region);
-}
-.region-popup-inner { padding: 2px 4px; min-width: 180px; }
-.region-popup-title { font-weight: 600; color: var(--ann-region); margin-bottom: 4px; }
-.region-popup-body {
-    color: var(--panel-text);
-    font-size: 0.85rem;
-    line-height: 1.35;
-    margin-bottom: 8px;
-    white-space: pre-wrap;
-    word-break: break-word;
-}
-/* Metadata rows under the title / description: area, coords,
+/* Region popup: metadata rows under the title / description: area, coords,
    created. Borrows the panel-text / muted token pairing so the
    key reads dimmer than the value, matching the note popup
    convention. */
@@ -9299,7 +9287,7 @@ div.rotation-fallback-chip { cursor: default; }
     font-size: 0.7rem;
     margin-bottom: 4px;
 }
-.region-popup-hazard-bg .region-popup-title {
+.region-popup-hazard-bg .resource-popup-title {
     color: var(--sev-danger);
 }
 
@@ -9307,36 +9295,6 @@ div.rotation-fallback-chip { cursor: default; }
     display: flex;
     gap: 6px;
     margin-top: 6px;
-}
-.region-edit-btn,
-.region-delete-btn {
-    background: transparent;
-    color: var(--sk-text-muted);
-    padding: 3px 10px;
-    font-size: 0.72rem;
-    border-radius: 4px;
-    cursor: pointer;
-    -webkit-tap-highlight-color: transparent;
-}
-.region-edit-btn {
-    border: 1px solid rgba(96, 165, 250, 0.45);
-}
-.region-edit-btn:hover {
-    background: rgba(96, 165, 250, 0.15);
-    color: #93c5fd;
-    border-color: #60a5fa;
-}
-.region-delete-btn {
-    border: 1px solid rgba(239, 68, 68, 0.4);
-}
-.region-delete-btn:hover {
-    background: rgba(239, 68, 68, 0.15);
-    color: #f87171;
-    border-color: var(--sev-danger);
-}
-@media (pointer: coarse) {
-    .region-edit-btn,
-    .region-delete-btn { min-height: 44px; padding: 11px 18px; font-size: 0.85rem; }
 }
 
 /* Route popup: amber-tinted variant aligned with the route polyline
@@ -10539,7 +10497,7 @@ div.rotation-fallback-chip { cursor: default; }
     .alarm-log-btn-active::after,
     .connection-status.stale .connection-dot,
     .route-panel.route-stopping,
-    .region-delete-btn.confirming,
+    .resource-delete-btn.confirming,
     .loading-dots > span,
     .touch-coachmark,
     .welcome-card,

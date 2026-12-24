@@ -8,11 +8,11 @@
         Popup.CentroidLat, Popup.CentroidLon, Popup.VertexCount);
     var created = PopupText.CreatedUtc(Popup.CreatedAtIso);
 }
-<div class="region-popup-inner @(Popup.IsHazard ? "region-popup-hazard-bg" : "")">
-    <div class="region-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled region)" : Popup.Title)</div>
+<div class="resource-popup-inner @(Popup.IsHazard ? "region-popup-hazard-bg" : "")">
+    <div class="resource-popup-title">@(string.IsNullOrEmpty(Popup.Title) ? "(untitled region)" : Popup.Title)</div>
     @if (!string.IsNullOrEmpty(Popup.Description))
     {
-        <div class="region-popup-body">@PopupLines.Render(Popup.Description)</div>
+        <div class="resource-popup-body">@PopupLines.Render(Popup.Description)</div>
     }
     @if (Popup.IsHazard)
     {
@@ -32,7 +32,7 @@
     }
     <div class="region-popup-actions">
         <button class="region-edit-btn" type="button" @onclick="Edit" @onclick:stopPropagation>Edit</button>
-        <PopupConfirmButton CssClass="region-delete-btn"
+        <PopupConfirmButton CssClass="resource-delete-btn"
                             OnConfirm="() => Host.Call(p => p.DeleteRegion(Popup.Id), WhatDelete)" />
     </div>
 </div>
