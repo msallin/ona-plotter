@@ -46,6 +46,7 @@ public class PositionLostAlarmRuleTests
 
         await Assert.That(alarm).IsNotNull();
         await Assert.That(alarm!.RuleId).IsEqualTo(AlarmRuleId.PositionLost);
+        await Assert.That(alarm.Title).IsEqualTo("POSITION LOST");
         await Assert.That(alarm.Severity).IsEqualTo(AlarmSeverity.Warn);
         await Assert.That(alarm.Message).Contains("30 s");
     }

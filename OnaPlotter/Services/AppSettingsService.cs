@@ -647,11 +647,11 @@ public sealed class AppSettingsService : IAppSettings
     private readonly HashSet<string> _enabledRouteIds = new(StringComparer.Ordinal);
     private readonly HashSet<string> _quickBarChartIds = new(StringComparer.Ordinal);
     private readonly List<string> _chartOrder = [];
-    // Disabled alarm rules: per-Title kill-switch the helm flips from
+    // Disabled alarm rules: per-rule kill-switch the helm flips from
     // Settings -> Alarms. Persisted as a newline-separated list. Empty
     // means every registered rule is armed (the default for fresh
-    // installs). The set membership matches IAlarmRule.Title exactly
-    // (uppercase, no whitespace) so AlarmManager.Evaluate can do a
+    // installs). The set membership matches AlarmRuleIds.PersistedKey
+    // exactly (uppercase, no whitespace) so AlarmManager.Evaluate can do a
     // single Contains check per rule.
     private readonly HashSet<string> _disabledAlarmRules = new(StringComparer.Ordinal);
     public IReadOnlySet<string> EnabledChartIds => _enabledChartIds;
@@ -1172,8 +1172,8 @@ public sealed class AppSettingsService : IAppSettings
     {
         // Trim + uppercase normalisation: a UI binding's stray
         // whitespace or a future rename to mixed-case can't desync
-        // the persisted set from IAlarmRule.Title (which is uppercase
-        // by interface contract). Empty title is a no-op so a binding
+        // the persisted set from AlarmRuleIds.PersistedKey (which is
+        // uppercase). Empty title is a no-op so a binding
         // that fires on its initial empty render doesn't poison the
         // set with "".
         var key = (title ?? string.Empty).Trim().ToUpperInvariant();

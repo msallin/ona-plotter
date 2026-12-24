@@ -251,7 +251,7 @@ public class AlarmManagerTests
 
         // First two calls might have fired CPA before the 120s hold; clear
         // any residual snooze-free alarm.
-        await mgr.DismissAsync();
+        foreach (var alarm in mgr.ActiveAlarms.ToArray()) await mgr.DismissAsync(alarm);
         clock.Now = clock.Now.AddSeconds(2);
 
         mgr.Evaluate(data, [moored]);
@@ -271,7 +271,7 @@ public class AlarmManagerTests
         mgr.Evaluate(data, [a]);
         await Assert.That(mgr.ActiveAlarm!.TargetKey).IsEqualTo("vessels.a");
 
-        await mgr.SnoozeActiveAsync();
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
         clock.Now = clock.Now.AddSeconds(2);
 
         // Same target comes back -> still silenced.
@@ -317,7 +317,7 @@ public class AlarmManagerTests
         int firesBefore = 0;
         mgr.OnAlarmChanged += _ => firesBefore++;
 
-        await mgr.DismissAsync();
+        await mgr.DismissAsync(mgr.ActiveAlarm!);
 
         await Assert.That(mgr.ActiveAlarm).IsNull();
         await Assert.That(firesBefore).IsEqualTo(1);
@@ -424,21 +424,7 @@ public class AlarmManagerTests
 
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(1);
         await Assert.That(mgr.ActiveAlarms[0].Title).IsEqualTo("B");
-    }
-
-    [Test]
-    public async Task DismissAll_LogsEachAsUserDismissed()
-    {
-        var a = new StubRule("A", 100, AlarmSeverity.Danger);
-        var b = new StubRule("B", 200, AlarmSeverity.Warn);
-        var (mgr, _, settings) = NewMgrWith(a, b);
-        mgr.Evaluate(Nav(), []);
-
-        await mgr.DismissAsync();
-
-        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(0);
-        await Assert.That(mgr.DismissedHistory.Count).IsEqualTo(2);
-        await Assert.That(mgr.DismissedHistory.All(d => d.Reason == DismissReason.UserDismissed)).IsTrue();
+        await Assert.That(mgr.DismissedHistory.Single().Reason).IsEqualTo(DismissReason.UserDismissed);
     }
 
     // --- dismiss cooldown ----------------------------------------------
@@ -768,7 +754,7 @@ public class AlarmManagerTests
         var (mgr, _, settings) = NewMgrWith(a);
         mgr.Evaluate(Nav(), []);
 
-        await mgr.SnoozeActiveAsync();
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
 
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(0);
         await Assert.That(mgr.SnoozedTargets.Count).IsEqualTo(1);
@@ -782,7 +768,7 @@ public class AlarmManagerTests
         var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
         var (mgr, clock, settings) = NewMgrWith(a);
         mgr.Evaluate(Nav(), []);
-        await mgr.SnoozeActiveAsync();
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
 
         await mgr.UnsnoozeAsync("vessels.x");
         clock.Now = clock.Now.AddSeconds(2);
@@ -810,7 +796,7 @@ public class AlarmManagerTests
         mgr.Evaluate(Nav(), []);
         var start = clock.Now;
         int before = mgr.SnoozeVersion;
-        await mgr.SnoozeActiveAsync();
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
 
         await Assert.That(mgr.IsSnoozed("vessels.x")).IsTrue();
         await Assert.That(mgr.IsSnoozed("vessels.y")).IsFalse();
@@ -832,7 +818,7 @@ public class AlarmManagerTests
         var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
         var (mgr, _, _) = NewMgrWith(a);
         mgr.Evaluate(Nav(), []);
-        await mgr.SnoozeActiveAsync();
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
         int v = mgr.SnoozeVersion;
 
         await mgr.UnsnoozeAsync("vessels.x");
@@ -852,7 +838,7 @@ public class AlarmManagerTests
         var a = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
         var first = AlarmManagerFactory.Create([a], time, new FakeSettings(), kv);
         first.Evaluate(Nav(), []);
-        await first.SnoozeActiveAsync();
+        await first.SnoozeAsync(first.ActiveAlarm!);
 
         var second = AlarmManagerFactory.Create([a], time, new FakeSettings(), kv);
         await second.InitializeAsync();
@@ -1043,7 +1029,7 @@ public class AlarmManagerTests
         var mgr = NewMgrWithKv(kv, clock, rule);
         mgr.Evaluate(Nav(), []);
 
-        await mgr.SnoozeActiveAsync();
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
 
         // KV now has the snooze record.
         var raw = await kv.GetAsync("alarmSnoozes.v1");
@@ -1114,7 +1100,7 @@ public class AlarmManagerTests
         var rule = new StubRule("A", 100, AlarmSeverity.Danger, "vessels.x");
         var mgr = NewMgrWithKv(kv, clock, rule);
         mgr.Evaluate(Nav(), []);
-        await mgr.SnoozeActiveAsync();
+        await mgr.SnoozeAsync(mgr.ActiveAlarm!);
 
         await mgr.UnsnoozeAsync("vessels.x");
 
@@ -1286,41 +1272,28 @@ public class AlarmManagerTests
         await Assert.That(mgr.HiddenAlarmsCount).IsEqualTo(5 - AlarmManager.MaxActiveAlarms);
     }
 
-    // --- RearmStatuses: forwards each rule's rearm chip to the UI ---
+    // --- IsWaitingToRearm ---
 
     [Test]
-    public async Task RearmStatuses_EmptyByDefault()
-    {
-        // No rule has been dismissed yet - the panel chip section must
-        // be empty so the UI doesn't render a phantom "rearm pending" row.
-        var rule = new ShallowAlarmRule();
-        var (mgr, clock, settings) = NewMgrWith(rule);
-        await Assert.That(mgr.RearmStatuses(clock.Now).Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task RearmStatuses_SurfacesShallowRearmAfterDismiss()
+    public async Task IsWaitingToRearm_AfterADismissedShallow()
     {
         // After a SHALLOW dismiss while still on the shoal, the rule
-        // reports an indefinite-wait status; the manager forwards it.
-        // Pin the wiring so a new rule that overrides GetRearmStatus
-        // (e.g. a future wind-shift cooldown) auto-shows up too.
+        // stays quiet until the depth has been clear for a while, and the
+        // manager says so for that rule alone.
         var rule = new ShallowAlarmRule();
         var (mgr, clock, settings) = NewMgrWith(rule);
         var data = Nav(depth: 1.5);
         mgr.Evaluate(data, []);
 
-        var alarm = mgr.ActiveAlarm;
-        await Assert.That(alarm).IsNotNull();
-        await mgr.DismissAsync(alarm!);
+        await Assert.That(mgr.IsWaitingToRearm(AlarmRuleId.Shallow)).IsFalse();
+        await mgr.DismissAsync(mgr.ActiveAlarm!);
 
         // Still shallow on the next tick; rule starts the rearm flow.
         clock.Now = clock.Now.AddSeconds(2);
         mgr.Evaluate(Nav(depth: 1.5), []);
 
-        var statuses = mgr.RearmStatuses(clock.Now);
-        await Assert.That(statuses.Count).IsEqualTo(1);
-        await Assert.That(statuses[0].Title).IsEqualTo("SHALLOW");
+        await Assert.That(mgr.IsWaitingToRearm(AlarmRuleId.Shallow)).IsTrue();
+        await Assert.That(mgr.IsWaitingToRearm(AlarmRuleId.WindShift)).IsFalse();
     }
 
     // --- InitializeAsync: snooze-list rehydration on restart ---
@@ -1482,38 +1455,6 @@ public class AlarmManagerTests
 
         await mgr.DismissAsync(mgr.ActiveAlarm!);
         await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task DismissAsync_NoArgClearsAll_FiresAckPerV2Alarm()
-    {
-        // "Dismiss all" on a stack with two server-emitted alarms +
-        // one client-side: only the two with Acknowledger+CanAck
-        // should fire. The client-side one stays local-only.
-        var ackAnchor = new FakeAcknowledger("anchor-1", canAcknowledge: true);
-        var ackDepth = new FakeAcknowledger("depth-1", canAcknowledge: true);
-        var alarms = new[]
-        {
-            new AlarmInfo(AlarmRuleId.ServerNotification, "ANCHOR", "dragging", AlarmSeverity.Danger,
-                TargetKey: "notifications.navigation.anchor",
-                Acknowledger: ackAnchor),
-            new AlarmInfo(AlarmRuleId.ServerNotification, "DEPTH", "shallow", AlarmSeverity.Danger,
-                TargetKey: "notifications.environment.depth",
-                Acknowledger: ackDepth),
-            new AlarmInfo(AlarmRuleId.WindShift, "WIND SHIFT", "30 deg", AlarmSeverity.Warn,
-                TargetKey: "wind"), // client-side, no acknowledger
-        };
-        var (mgr, _, settings) = NewMgrWithMulti(new MultiAlarmRule(() => alarms));
-        mgr.Evaluate(new NavigationData(), []);
-        await Assert.That(mgr.ActiveAlarms.Count).IsEqualTo(3);
-
-        await mgr.DismissAsync();
-
-        await Assert.That(ackAnchor.AcknowledgeCount).IsEqualTo(1);
-        await Assert.That(ackDepth.AcknowledgeCount).IsEqualTo(1);
-        // No phantom ack for the wind-shift alarm (no acknowledger).
-        // Pinning the negative catches a future regression that
-        // fires ack on every dismiss-all entry.
     }
 
     [Test]

@@ -25,7 +25,7 @@ public static class AlarmReadiness
     /// prerequisite worth a line.</summary>
     /// <param name="waitingToRearm">The helm dismissed the alarm and the rule
     /// stays quiet until the danger has cleared for a while
-    /// (<see cref="IAlarmRule.GetRearmStatus"/>).</param>
+    /// (<see cref="IAlarmRule.IsWaitingToRearm"/>).</param>
     public static AlarmReadinessLine? For(AlarmRuleId rule, IAppSettings settings, NavigationData data,
         WeatherForecastStore weather, DateTime nowUtc, bool waitingToRearm = false)
     {

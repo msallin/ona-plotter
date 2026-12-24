@@ -57,7 +57,7 @@
     private bool Refresh()
     {
         var now = Time.GetUtcNow().UtcDateTime;
-        bool waitingToRearm = Alarms.RearmStatuses(now).Any(s => s.Title == Rule.PersistedKey());
+        bool waitingToRearm = Alarms.IsWaitingToRearm(Rule);
         var line = AlarmReadiness.For(Rule, AppSettings, Client.Data, Weather, now, waitingToRearm);
         bool changed = line != _line;
         _line = line;

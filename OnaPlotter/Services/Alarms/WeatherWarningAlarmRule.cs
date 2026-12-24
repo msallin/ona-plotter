@@ -47,7 +47,7 @@ public sealed class WeatherWarningAlarmRule : IAlarmRule
     internal const string NotificationPrefix = "notifications.environment.weather.";
 
     public AlarmRuleId Id => AlarmRuleId.Weather;
-    public string Title => "WEATHER";
+    private const string Title = "WEATHER";
     /// <summary>Below WIND SHIFT (300): an advisory about the hours
     /// ahead, not something happening to the boat now.</summary>
     public int Priority => 400;

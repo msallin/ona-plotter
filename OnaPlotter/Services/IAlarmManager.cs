@@ -12,11 +12,6 @@ namespace OnaPlotter.Services;
 /// </summary>
 public interface IAlarmManager : ISnoozeLedger
 {
-    /// <summary>The top-severity alarm in <see cref="ActiveAlarms"/>, or
-    /// null if the stack is empty. Kept as a single-alarm convenience for
-    /// audio-driver code and callers that only need the most-urgent entry.</summary>
-    AlarmInfo? ActiveAlarm { get; }
-
     /// <summary>All currently-active alarms, ordered by severity descending
     /// then by rule priority ascending. Capped so a stuck condition cannot
     /// flood the banner; lower-priority alarms fall off when the cap is
@@ -55,12 +50,9 @@ public interface IAlarmManager : ISnoozeLedger
     /// includes a label and expiry so the UI can render a countdown chip.</summary>
     IReadOnlyList<SnoozedTarget> SnoozedTargets { get; }
 
-    /// <summary>Rules currently in a post-dismiss rearm window. UI
-    /// renders one chip per entry next to the snooze chips so the
-    /// helm can see why a just-dismissed alarm is silent. Evaluated
-    /// per call so the remaining-seconds field is fresh on each
-    /// render.</summary>
-    IReadOnlyList<AlarmRearmInfo> RearmStatuses(DateTime now);
+    /// <summary>True while the rule stays quiet after the helm dismissed
+    /// its alarm (<see cref="IAlarmRule.IsWaitingToRearm"/>).</summary>
+    bool IsWaitingToRearm(AlarmRuleId id);
 
     /// <summary>Ring buffer of the last N alarms that left the active
     /// stack (user dismiss / user snooze / auto-clear), newest first.
@@ -89,22 +81,12 @@ public interface IAlarmManager : ISnoozeLedger
     /// <summary>
     /// Fires alarm evaluation across all configured sources (depth, CPA,
     /// wind shift). Internally debounced so calling at 3 Hz is free. Pass
-    /// the current navigation snapshot and AIS snapshot; settings come from
-    /// the manager's own dependencies.
-    /// </summary>
-    void Evaluate(NavigationData data, IReadOnlyCollection<AisVessel> vessels);
-
-    /// <summary>
-    /// Same as the snapshot overload, but the AIS snapshot is pulled from
-    /// <paramref name="vessels"/> only when an evaluation is actually due.
-    /// Callers driven by the high-rate delta stream use this so a
-    /// throttled call doesn't pay for building the vessel snapshot.
+    /// the current navigation snapshot; settings come from the manager's own
+    /// dependencies. The AIS snapshot is pulled from
+    /// <paramref name="vessels"/> only when an evaluation is actually due, so
+    /// a throttled call doesn't pay for building it.
     /// </summary>
     void Evaluate(NavigationData data, Func<IReadOnlyCollection<AisVessel>> vessels);
-
-    /// <summary>Clears all active alarms and logs each as
-    /// <see cref="DismissReason.UserDismissed"/>. No effect on an empty stack.</summary>
-    Task DismissAsync();
 
     /// <summary>Takes away one alarm whose cause is over. Unlike a dismiss
     /// it does not keep the same alarm away should its cause come back, and
@@ -122,11 +104,6 @@ public interface IAlarmManager : ISnoozeLedger
     /// escalates. When the alarm's acknowledger can silence, the mute is
     /// also sent to the server so other plotters go quiet.</summary>
     Task MuteAsync(AlarmInfo alarm);
-
-    /// <summary>Snoozes the top-severity alarm's target for
-    /// <see cref="SnoozeDurationMinutes"/> minutes and clears it from
-    /// the banner. No-op when the top alarm has no target key.</summary>
-    Task SnoozeActiveAsync();
 
     /// <summary>Snoozes one specific alarm's target. No-op when the alarm
     /// has no target key.</summary>

@@ -48,7 +48,7 @@ public sealed class AnchorIncompleteAlarmRule : IAlarmRule
     }
 
     public AlarmRuleId Id => AlarmRuleId.AnchorIncomplete;
-    public string Title => "ANCHOR NOT ARMED";
+    private const string Title = "ANCHOR NOT ARMED";
     // Between ANCHOR DRAG (140) and ANCHOR TIDE (150).
     public int Priority => 145;
     public bool AutoClear => true;

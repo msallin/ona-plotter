@@ -32,7 +32,7 @@ namespace OnaPlotter.Services.Alarms;
 public sealed class HazardousRegionAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.Hazard;
-    public string Title => "HAZARD";
+    private const string Title = "HAZARD";
     public int Priority => 150;
     public bool AutoClear => true;
 

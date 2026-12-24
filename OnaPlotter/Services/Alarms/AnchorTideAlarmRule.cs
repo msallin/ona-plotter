@@ -47,7 +47,7 @@ namespace OnaPlotter.Services.Alarms;
 public sealed class AnchorTideAlarmRule : IAlarmRule
 {
     public AlarmRuleId Id => AlarmRuleId.AnchorTide;
-    public string Title => "ANCHOR TIDE";
+    private const string Title = "ANCHOR TIDE";
 
     // Sits between SHALLOW (100) and CPA (200): SHALLOW is an
     // immediate grounding, ANCHOR TIDE is a predicted one. Both

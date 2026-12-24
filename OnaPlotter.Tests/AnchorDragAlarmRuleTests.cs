@@ -92,7 +92,6 @@ public class AnchorDragAlarmRuleTests
     public async Task RuleMetadata()
     {
         var rule = new AnchorDragAlarmRule();
-        await Assert.That(rule.Title).IsEqualTo("ANCHOR DRAG");
         await Assert.That(rule.Priority).IsEqualTo(140);
         await Assert.That(rule.AutoClear).IsTrue();
     }
