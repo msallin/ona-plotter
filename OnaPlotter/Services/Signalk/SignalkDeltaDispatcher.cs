@@ -159,12 +159,14 @@ internal sealed class SignalkDeltaDispatcher
     /// seed and retro-evicts that vessel from <see cref="AisStore"/>.
     /// Servers supply it as "vessels.urn:mrn:imo:mmsi:..." or bare
     /// "urn:mrn:imo:mmsi:..."; the prefixed form is stored so it
-    /// compares equal to delta contexts.
+    /// compares equal to delta contexts. Null or blank forgets the vessel,
+    /// which then may show as AIS traffic.
     /// </summary>
     public void SetSelfContext(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw))
         {
+            _ais.Readmit(_selfContext);
             _selfContext = "";
             return;
         }

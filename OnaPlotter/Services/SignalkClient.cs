@@ -750,7 +750,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 watchdog.Proved();
                 _ws = ws;
                 // Another server may be another vessel's. Until it says
-                // which, nothing is taken for foreign.
+                // which, whose a MOB is stays open.
                 var server = wsUri.GetLeftPart(UriPartial.Path);
                 if (_server is not null && _server != server) _dispatcher.SetSelfContext(null);
                 _server = server;
