@@ -12,6 +12,7 @@
 import { test, expect } from './fixtures.js';
 import { controllableStream, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
+import { watchPageErrors } from './pageErrors.js';
 import { answerDialog, darkChart, dialog, editBar, editPoints, openLayersAt, toast, toggleLayers } from './editScene.js';
 import { ROUTE_POPUP } from './routeScene.js';
 
@@ -186,6 +187,7 @@ test.describe('Saving a route', () => {
         await expect(toast(page, 'Failed to save route')).toBeVisible();
 
         const second = await context.newPage();
+        const secondErrors = watchPageErrors(second);
         await stub(second);
         await second.goto(page.url());
         await waitForMapReady(second);
@@ -207,6 +209,7 @@ test.describe('Saving a route', () => {
         await answerDialog(second, 'Discard');
         await expect(toast(second, 'in another tab meanwhile')).toBeVisible();
         expect(await draftsKept(page)).toBe(1);
+        await secondErrors.expectNone('in the second tab');
     });
 
     test('a new route whose answer is lost is there once, also when it is saved again after a reload', async ({ page }) => {

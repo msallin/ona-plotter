@@ -26,14 +26,23 @@ import { waitForMapReady } from './helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 
-// The app logs what these tests break.
-test.beforeEach(({ pageErrors }) => pageErrors.allow(/./));
+// What the app logs.
+const VISIBILITY_FAILED = 'the page visibility listener failed to start';
+const ENGINE_FAILED = 'the chart engine failed to load';
+const RANGE_SCALE_FAILED = 'the range-scale chip failed to start';
+const HUD_LAYOUT_FAILED = 'the HUD layout failed';
+const TAB_HOLDS_FAILED = 'the other tabs could not be asked or told';
+const DEADMAN_FAILED = 'Deadman tracking unavailable';
 
 /** Fails every request for `/js/<name>` with a network error, until the
- * function it returns is called. */
-async function abortModule(page, name) {
-    const url = new RegExp(`/js/${name.replaceAll('.', '\\.')}(\\?.*)?$`);
+ * function it returns is called. `message` is the error the app logs then;
+ * any other fails the test. */
+async function abortModule(page, pageErrors, name, message) {
+    const path = `/js/${name.replaceAll('.', '\\.')}`;
+    const url = new RegExp(`${path}(\\?.*)?$`);
     await page.route(url, route => route.abort());
+    pageErrors.allow(new RegExp(`Failed to load resource.*${path}`));
+    if (message) pageErrors.allow(new RegExp(message));
     return () => page.unroute(url);
 }
 
@@ -72,15 +81,15 @@ async function expectRelayed(page, relayed, message, open) {
         { message: `relayed: ${JSON.stringify(relayed)}` }).toBe(true);
 }
 
-test('a handled module import failure leaves the error UI hidden', async ({ page }) => {
-    await abortModule(page, 'gl/glVisibility.js');
-    await abortModule(page, 'alarmBannerLayout.js');
+test('a handled module import failure leaves the error UI hidden', async ({ page, pageErrors }) => {
+    await abortModule(page, pageErrors, 'gl/glVisibility.js', VISIBILITY_FAILED);
+    await abortModule(page, pageErrors, 'alarmBannerLayout.js');
     const deadman = moduleLoaded(page, 'deadman.js');
     const wakeLock = moduleLoaded(page, 'platform/wakeLock.js');
     // The layout imports alarmBannerLayout.js last, after the deadman
     // and wake-lock wiring; its catch logging is the end of the chain.
     const bannerWiringFailed = logged(page, 'Alarm banner layout unavailable');
-    const visibilityFailed = logged(page, 'the page visibility listener failed to start');
+    const visibilityFailed = logged(page, VISIBILITY_FAILED);
 
     await page.goto('map');
     await Promise.all([deadman, wakeLock, visibilityFailed]);
@@ -101,18 +110,18 @@ test('a handled module import failure leaves the error UI hidden', async ({ page
 
 // The relay drops a second error within 200 ms of the first, so each test from
 // here on aborts a single module.
-test('a handled failure reaches the server log without the error UI', async ({ page }) => {
+test('a handled failure reaches the server log without the error UI', async ({ page, pageErrors }) => {
     const relayed = await acceptRelay(page);
-    await abortModule(page, 'gl/glVisibility.js');
-    await expectRelayed(page, relayed, 'the page visibility listener failed to start', () => page.goto('map'));
+    await abortModule(page, pageErrors, 'gl/glVisibility.js', VISIBILITY_FAILED);
+    await expectRelayed(page, relayed, VISIBILITY_FAILED, () => page.goto('map'));
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
 for (const path of ['map', 'history']) {
-    test(`without the chart's own module the ${path} page says so and goes on`, async ({ page }) => {
+    test(`without the chart's own module the ${path} page says so and goes on`, async ({ page, pageErrors }) => {
         const relayed = await acceptRelay(page);
-        await abortModule(page, 'gl/glInterop.js');
-        await expectRelayed(page, relayed, 'the chart engine failed to load', () => page.goto(path));
+        await abortModule(page, pageErrors, 'gl/glInterop.js', ENGINE_FAILED);
+        await expectRelayed(page, relayed, ENGINE_FAILED, () => page.goto(path));
         const notice = page.locator('[data-ona-chart-unavailable]');
         await expect(notice).toContainText('Chart unavailable');
         await expect(notice).toContainText('The chart could not be loaded.');
@@ -122,8 +131,8 @@ for (const path of ['map', 'history']) {
     });
 }
 
-test("the notice's Reload stays while the server is down, and reloads once it answers", async ({ page }) => {
-    await abortModule(page, 'gl/glInterop.js');
+test("the notice's Reload stays while the server is down, and reloads once it answers", async ({ page, pageErrors }) => {
+    await abortModule(page, pageErrors, 'gl/glInterop.js', ENGINE_FAILED);
     await page.goto('map');
     const notice = page.locator('[data-ona-chart-unavailable]');
     const reload = notice.getByRole('button', { name: 'Reload' });
@@ -146,22 +155,23 @@ test("the notice's Reload stays while the server is down, and reloads once it an
     await expect(page).toHaveURL(/\/map$/);
 });
 
-test('a browser without WebGL2 is told apart from a chart that did not load', async ({ page }) => {
+test('a browser without WebGL2 is told apart from a chart that did not load', async ({ page, pageErrors }) => {
     await page.addInitScript(() => {
         const getContext = HTMLCanvasElement.prototype.getContext;
         HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
             return type === 'webgl2' ? null : getContext.call(this, type, ...rest);
         };
     });
+    pageErrors.allow(/WebGL2 is not available/);
     await page.goto('map');
     await expect(page.locator('[data-ona-chart-unavailable]')).toContainText('does not offer the WebGL2');
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
-test('a chart module that failed to load is asked for again by the next chart', async ({ page }) => {
-    const serveModule = await abortModule(page, 'gl/glRangeScale.js');
+test('a chart module that failed to load is asked for again by the next chart', async ({ page, pageErrors }) => {
+    const serveModule = await abortModule(page, pageErrors, 'gl/glRangeScale.js', RANGE_SCALE_FAILED);
     const chip = page.locator('.map-viewport .ona-range-scale');
-    await Promise.all([logged(page, 'the range-scale chip failed to start'), page.goto('map')]);
+    await Promise.all([logged(page, RANGE_SCALE_FAILED), page.goto('map')]);
     await waitForMapReady(page);
     await expect(chip).toHaveCount(0);
 
@@ -176,10 +186,10 @@ test('a chart module that failed to load is asked for again by the next chart', 
     expect(await page.evaluate(() => window.__samePage), 'no page load in between').toBe(true);
 });
 
-test('without hudLayout.js the chart comes up and the HUD keeps its unmeasured layout', async ({ page }) => {
+test('without hudLayout.js the chart comes up and the HUD keeps its unmeasured layout', async ({ page, pageErrors }) => {
     const relayed = await acceptRelay(page);
-    await abortModule(page, 'hudLayout.js');
-    await expectRelayed(page, relayed, 'the HUD layout failed', () => page.goto('map'));
+    await abortModule(page, pageErrors, 'hudLayout.js', HUD_LAYOUT_FAILED);
+    await expectRelayed(page, relayed, HUD_LAYOUT_FAILED, () => page.goto('map'));
     await waitForMapReady(page);
     await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
 
@@ -198,22 +208,22 @@ test('without hudLayout.js the chart comes up and the HUD keeps its unmeasured l
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
-test('without tabHolds.js a kept route draft is still offered, and opens', async ({ page }) => {
+test('without tabHolds.js a kept route draft is still offered, and opens', async ({ page, pageErrors }) => {
     const relayed = await acceptRelay(page);
-    await abortModule(page, 'tabHolds.js');
+    await abortModule(page, pageErrors, 'tabHolds.js', TAB_HOLDS_FAILED);
     await page.addInitScript(draft => localStorage.setItem('ona.route.drafts.v2', JSON.stringify([draft])), {
         id: 'edit-1', name: 'Night run', coords: [[47.997, 7.841], [48.0, 7.858]], savedAt: new Date().toISOString(),
     });
-    await expectRelayed(page, relayed, 'the other tabs could not be asked or told', () => page.goto('map'));
+    await expectRelayed(page, relayed, TAB_HOLDS_FAILED, () => page.goto('map'));
     await expect(dialog(page)).toContainText("Restore unsaved route 'Night run'");
     await answerDialog(page, 'Restore');
     await expect(editPoints(page)).toHaveCount(2);
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
-test('without deadman.js a pinned card offers Retry, which loads it once it can be fetched', async ({ page }) => {
+test('without deadman.js a pinned card offers Retry, which loads it once it can be fetched', async ({ page, pageErrors }) => {
     const relayed = await acceptRelay(page);
-    const serveModule = await abortModule(page, 'deadman.js');
+    const serveModule = await abortModule(page, pageErrors, 'deadman.js', DEADMAN_FAILED);
     // Once wired, the module listens for taps on the document. The chart and
     // the page's other wiring do too, so count by the script that asks.
     await page.addInitScript(() => {
@@ -225,15 +235,15 @@ test('without deadman.js a pinned card offers Retry, which loads it once it can 
         };
     });
     const deadmanListeners = () => page.evaluate(() => window.__deadmanListeners);
-    await expectRelayed(page, relayed, 'Deadman tracking unavailable', () => page.goto('map'));
-    const card = page.locator('.toast-error', { hasText: 'Deadman tracking unavailable' });
+    await expectRelayed(page, relayed, DEADMAN_FAILED, () => page.goto('map'));
+    const card = page.locator('.toast-error', { hasText: DEADMAN_FAILED });
     const retry = card.getByRole('button', { name: 'Retry' });
     await expect(retry).toBeVisible();
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 
     // Still unreachable: the tap closes the card, and the failure pins a
     // new one.
-    const failedAgain = logged(page, 'Deadman tracking unavailable');
+    const failedAgain = logged(page, DEADMAN_FAILED);
     await retry.click();
     await failedAgain;
     await expect(card).toHaveCount(1);

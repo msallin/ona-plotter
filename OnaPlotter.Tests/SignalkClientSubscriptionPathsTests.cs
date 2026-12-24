@@ -230,6 +230,7 @@ public class SignalkClientSubscriptionPathsTests
         // another fast-moving field doesn't leak into SlowSelfPaths.
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("navigation.anchor.position");
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("navigation.anchor.maxRadius");
+        await Assert.That(SignalkClient.SlowSelfPaths).Contains("navigation.anchor.currentRadius");
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("environment.sun");
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("environment.tide.heightNow");
         await Assert.That(SignalkClient.SlowSelfPaths).Contains("environment.tide.stationDistance");
