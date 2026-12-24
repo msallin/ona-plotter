@@ -58,7 +58,7 @@ public class MapPopupLayerTests
     {
         public Rig()
         {
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
             Session.InitAsync(TestMapInit.At(Lat, Lon, 15,
                 callbacks: PageCalls, edits: EditState, popups: Page)).GetAwaiter().GetResult();
             Bridge.Settle();

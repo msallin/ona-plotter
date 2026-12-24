@@ -115,7 +115,7 @@ public class GlMapEngineSessionFuzzTests
         {
             if (bridgeLike is { } b) (Bridge.Width, Bridge.Height, Bridge.Dpr) = (b.Width, b.Height, b.Dpr);
             Bridge.ReducedMotion = true;
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
             Session.InitAsync(TestMapInit.At(lat, lon, (int)zoom, callbacks: new FakeMapPageCallbacks(), edits: Edits, popups: Page))
                 .GetAwaiter().GetResult();
             if (like is { } c) Host.MoveCamera(static (cam, l) => cam.JumpTo(l.Center, l.Zoom, l.BearingDeg), c);

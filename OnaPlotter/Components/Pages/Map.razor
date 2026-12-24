@@ -1348,17 +1348,12 @@
         // or take over their live-state run.
         if (!_radarCts.IsCancellationRequested)
         {
-            // Point the app's radar host at this engine so the manager
-            // can drive it. Wired here (not in DI) because each visit of
-            // the page opens an engine of its own. Toast surface plugged
-            // in once - the manager calls back through here on
-            // overlay-start failures.
-            surfaces.AttachRadarHost();
             // The last page's engine is gone, but the manager still
             // claims its overlays are running. Tell it to forget what it
-            // sent, so the bootstrap radar poll below starts them on
-            // this engine.
+            // sent, so its next pass starts them on this engine, whose
+            // session attaches its radar once the map is up.
             RadarOverlay.OnHostModuleReplaced();
+            // Its overlay-start failures and warnings toast on this page.
             RadarOverlay.OnError = msg => Toasts.Error(msg);
             RadarOverlay.OnWarning = msg => Toasts.Warning(msg);
             RadarOverlay.OnChanged += HandleRadarChanged;

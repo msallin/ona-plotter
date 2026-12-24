@@ -42,7 +42,7 @@ public class RouteLayerTests
             Bridge.Colors[RouteLayer.RouteToken] = Route.Packed;
             Bridge.Colors[RouteLayer.PassedToken] = Slate.Packed;
             Bridge.Colors[OwnShipColors.BearingToken] = Bearing.Packed;
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
             Session.InitAsync(TestMapInit.At(lat, lon, zoom,
                 callbacks: PageCalls, edits: EditState, popups: Page)).GetAwaiter().GetResult();
             Run();

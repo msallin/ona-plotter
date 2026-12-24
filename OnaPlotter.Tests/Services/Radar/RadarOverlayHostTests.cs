@@ -4,12 +4,12 @@ using OnaPlotter.Services.Radar;
 namespace OnaPlotter.Tests.Services.Radar;
 
 /// <summary>
-/// Pins the app-wide radar host the manager drives: before an engine
-/// attaches its host, starts and range pushes report "not delivered" so
-/// the manager retries; afterwards every call and every spoke-state event
-/// goes through the attached host, and swapping hosts moves both.
+/// Pins the app-wide radar host the manager drives: while no engine is
+/// attached, starts and range pushes report "not delivered" so the manager
+/// retries; while one is, every call and every spoke-state event goes
+/// through it, and swapping engines moves both.
 /// </summary>
-public class SwitchableRadarOverlayHostTests
+public class RadarOverlayHostTests
 {
     private static readonly RadarOverlayStartConfig Cfg = new(
         RadarId: "nav1", SpokeDataUrl: "wss://boat.local/spokes", SpokesPerRevolution: 2048,
@@ -38,7 +38,7 @@ public class SwitchableRadarOverlayHostTests
     [Test]
     public async Task Before_Attach_Start_And_Range_Report_Not_Delivered_And_Stop_Is_A_NoOp()
     {
-        var sut = new SwitchableRadarOverlayHost();
+        var sut = new RadarOverlayHost();
 
         await Assert.That(await sut.StartOverlayAsync(Cfg)).IsFalse();
         await Assert.That(await sut.UpdateRangeAsync("nav1", 3704)).IsFalse();
@@ -50,7 +50,7 @@ public class SwitchableRadarOverlayHostTests
     public async Task After_Attach_Calls_Go_To_The_Inner_Host_With_Its_Results()
     {
         var inner = new FakeHost { StartResult = true, RangeResult = false };
-        var sut = new SwitchableRadarOverlayHost();
+        var sut = new RadarOverlayHost();
         sut.Attach(inner);
 
         await Assert.That(await sut.StartOverlayAsync(Cfg)).IsTrue();
@@ -63,7 +63,7 @@ public class SwitchableRadarOverlayHostTests
     [Test]
     public async Task Start_Failure_Of_The_Inner_Host_Propagates()
     {
-        var sut = new SwitchableRadarOverlayHost();
+        var sut = new RadarOverlayHost();
         sut.Attach(new ThrowingHost());
 
         await Assert.That(async () => await sut.StartOverlayAsync(Cfg)).Throws<RadarOverlayException>();
@@ -73,7 +73,7 @@ public class SwitchableRadarOverlayHostTests
     public async Task Spoke_State_Events_Are_Forwarded()
     {
         var inner = new FakeHost();
-        var sut = new SwitchableRadarOverlayHost();
+        var sut = new RadarOverlayHost();
         var seen = new List<(string, RadarStreamState)>();
         sut.SpokeStreamStateChanged += (id, state) => seen.Add((id, state));
         sut.Attach(inner);
@@ -89,7 +89,7 @@ public class SwitchableRadarOverlayHostTests
         // A map that starts brings its own host.
         var first = new FakeHost();
         var second = new FakeHost();
-        var sut = new SwitchableRadarOverlayHost();
+        var sut = new RadarOverlayHost();
         var seen = new List<string>();
         sut.SpokeStreamStateChanged += (id, state) => seen.Add($"{id}:{state}");
         sut.Attach(first);
@@ -109,9 +109,8 @@ public class SwitchableRadarOverlayHostTests
     [Test]
     public async Task Reattaching_The_Same_Host_Keeps_One_Subscription()
     {
-        // Every Map page mount re-attaches the singleton JS host.
         var inner = new FakeHost();
-        var sut = new SwitchableRadarOverlayHost();
+        var sut = new RadarOverlayHost();
         int events = 0;
         sut.SpokeStreamStateChanged += (_, _) => events++;
 
@@ -124,19 +123,52 @@ public class SwitchableRadarOverlayHostTests
     }
 
     [Test]
+    public async Task Detached_It_Is_Quiet_Again_And_Holds_Nothing()
+    {
+        var inner = new FakeHost();
+        var sut = new RadarOverlayHost();
+        int events = 0;
+        sut.SpokeStreamStateChanged += (_, _) => events++;
+        sut.Attach(inner);
+
+        sut.Detach(inner);
+        inner.Raise("nav1", RadarStreamState.Live);
+
+        await Assert.That(await sut.StartOverlayAsync(Cfg)).IsFalse();
+        await Assert.That(inner.Calls).IsEmpty();
+        await Assert.That(events).IsEqualTo(0);
+        await Assert.That(inner.SubscriberCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Page_That_Leaves_Late_Does_Not_Detach_The_Next_Pages_Engine()
+    {
+        var left = new FakeHost();
+        var next = new FakeHost();
+        var sut = new RadarOverlayHost();
+        sut.Attach(left);
+        sut.Attach(next);
+
+        sut.Detach(left);
+
+        await Assert.That(await sut.StartOverlayAsync(Cfg)).IsTrue();
+        await Assert.That(next.Calls).IsEquivalentTo(new[] { "start:nav1" });
+    }
+
+    [Test]
     public async Task Attach_Null_Throws()
     {
-        var sut = new SwitchableRadarOverlayHost();
+        var sut = new RadarOverlayHost();
         await Assert.That(() => sut.Attach(null!)).Throws<ArgumentNullException>();
     }
 
     [Test]
     public async Task Manager_Retries_A_Start_That_Arrived_Before_Attach()
     {
-        // Real wiring: the manager holds the switchable host; a start
-        // before the page attached the JS host reports false, so the
-        // overlay is not counted as running.
-        var sut = new SwitchableRadarOverlayHost();
+        // Real wiring: the manager holds this host; a start before the
+        // page's engine attached reports false, so the overlay is not
+        // counted as running.
+        var sut = new RadarOverlayHost();
         var inner = new FakeHost();
 
         bool beforeAttach = await sut.StartOverlayAsync(Cfg);

@@ -109,7 +109,7 @@ public class ResourceDataFuzzTests
                 _ => (60.15, 24.95),
             };
             if (Math.Abs(BaseLon) > 179) reached.Add("date line");
-            Session = new GlMapEngineSession(Bridge, Log, new SwitchableRadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
             try
             {
                 await Session.InitAsync(TestMapInit.At(BaseLat, BaseLon, 10));

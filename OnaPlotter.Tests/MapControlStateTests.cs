@@ -22,7 +22,7 @@ public class MapControlStateTests
     private static (StateRecordingControls Controls, StateRecordingAis Ais, MapControlState State, GlMapEngineSession Engine) Make()
     {
         var engine = new GlMapEngineSession(new FakeGlBridge(), new RecordingLogger<MapControlStateTests>(),
-            new SwitchableRadarOverlayHost(), _ => { });
+            new RadarOverlayHost(), _ => { });
         var state = new MapControlState();
         return (new StateRecordingControls(engine.Controls, state),
             new StateRecordingAis(engine.Ais, state), state, engine);
