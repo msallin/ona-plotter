@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Time.Testing;
+
 namespace OnaPlotter.Tests;
 
 /// <summary>
@@ -23,4 +25,8 @@ public static class TestClock
     /// doesn't double-shift the value.</summary>
     public static readonly DateTime FixedUtcNow =
         new(2025, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+
+    /// <summary>A clock standing at <see cref="FixedUtcNow"/> until a test
+    /// moves it.</summary>
+    public static FakeTimeProvider New() => new(new DateTimeOffset(FixedUtcNow));
 }

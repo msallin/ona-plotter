@@ -15,15 +15,13 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class ToastServiceTests
 {
-    private static FakeTimeProvider NewClock() => new(new DateTimeOffset(TestClock.FixedUtcNow));
-
     [Test]
     public async Task Show_DedupesIdenticalActiveToasts_RefreshesExpiry()
     {
         // A flaky transport firing the same "Failed to fetch" 5 times
         // in 200 ms must not pile up. Same (message, level) -> the
         // existing toast's expiry is bumped, no second card appears.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var svc = new ToastService(clock);
 
         svc.Show("Failed to fetch", ToastLevel.Error, durationSec: 6);
@@ -50,7 +48,7 @@ public class ToastServiceTests
         //         toast is gone even though current ExpiresAt is t=1.6
         // Pin: after the original timer fires the toast must STILL be
         // present because its refreshed expiry hasn't elapsed yet.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var svc = new ToastService(clock);
         svc.Show("Repeating", ToastLevel.Error, durationSec: 1);
         clock.Advance(TimeSpan.FromMilliseconds(600));
@@ -116,7 +114,7 @@ public class ToastServiceTests
         // VHF; a 30 s timer dropping the card mid-sentence is the
         // bug we're fixing. Pinned toasts must still be active
         // an hour after creation.
-        var clock = NewClock();
+        var clock = TestClock.New();
         var svc = new ToastService(clock);
 
         var id = svc.Pinned("MOB! 47.123 N 8.456 E", ToastLevel.Error);
