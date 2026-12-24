@@ -16,14 +16,11 @@ internal sealed class FakeSignalkClient : ISignalkClient
     public bool IsConnected { get; private set; }
     public int LinkAttempt { get; private set; }
     public bool IsDataStale { get; set; }
-    public string? OwnMmsi { get; set; }
-    public string? OwnCallsign { get; set; }
     public const string OwnContext = "vessels.urn:mrn:signalk:uuid:00000000-0000-4000-8000-000000000000";
 
     /// <summary>This boat's context, null while the server has not said
     /// it.</summary>
     public string? SelfContext { get; set; } = OwnContext;
-    public int ReconnectNowCalls { get; private set; }
 
     public event Action? OnDataChanged;
     public event Action? OnConnectionChanged;
@@ -54,6 +51,4 @@ internal sealed class FakeSignalkClient : ISignalkClient
 
     public void RaiseResourceDelta(string type, string id, JsonElement value) =>
         OnResourceDelta?.Invoke(type, id, value);
-
-    public void ReconnectNow() => ReconnectNowCalls++;
 }
