@@ -388,4 +388,7 @@ test('the radar shader wraps its spoke in integers, its % operands never negativ
     assert.ok(source.includes('if (dist >= cells) discard;'));
     assert.ok(source.includes('return (t.xz + t.yw * 256.0 - 32768.0) / 16.0;'));
     assert.ok(source.includes('float dist = length(p - origin);'));
+    assert.ok(source.includes('for (int i = 0; i < 6; i++) {'));
+    assert.ok(source.includes('row = rowAt(p - origin);'));
+    assert.ok(source.includes('if (moved > 1.0) discard;'));
 });

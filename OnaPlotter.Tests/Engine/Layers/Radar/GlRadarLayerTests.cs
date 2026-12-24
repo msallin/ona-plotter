@@ -378,6 +378,25 @@ public class GlRadarLayerTests
     }
 
     [Test]
+    public async Task A_New_Range_Under_Way_Starts_About_The_Boat()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        double lat = Lat + 10 * DegreesPerCell;
+        rig.Layer.SetBoat(lat, Lon, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Record(p)[RadarRecord.Extent]).IsGreaterThan(Cells);
+
+        rig.Socket.Frame(Spoke(128, range: 2 * Range));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.Record(p)[RadarRecord.Extent]).IsEqualTo((float)Cells);
+        await Assert.That(rig.EchoAt(p, Projection.ToWorld(lat, Lon + 2 * 25.5 * LonPerCell))).IsEqualTo((byte)10);
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon, 0, 1))).IsEqualTo((byte)0);
+    }
+
+    [Test]
     public async Task Echoes_Kept_Through_A_Missing_Fix_Are_Still_In_Their_Place_When_It_Is_Back_Elsewhere()
     {
         var rig = new Rig();

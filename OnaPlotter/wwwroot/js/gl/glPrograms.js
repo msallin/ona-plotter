@@ -282,7 +282,7 @@ precision highp float;
 precision highp int;
 in vec2 v_uv;
 uniform sampler2D u_lut;
-uniform sampler2D u_origins;
+uniform highp sampler2D u_origins;
 uniform sampler2D u_part0;
 uniform sampler2D u_part1;
 uniform sampler2D u_part2;
@@ -313,19 +313,21 @@ void main() {
     float cells = u_radar.y;
     vec2 p = v_uv * (2.0 * u_radarExtent) - u_radarExtent;
     // The row over p, seen from that row's own origin. The first guess is the
-    // boat; each round looks from the last row's origin, until it stays. At
-    // the seam between a new spoke and an old one it may not: the last
-    // guess stands.
+    // boat; each round looks from the last row's origin, until it stays. Two
+    // rows sent from within a cell of each other may take turns for ever:
+    // either will do. Further apart, at the seam between the newest spoke and
+    // the oldest, no spoke saw p: an echo there would be a false one.
     int row = 0;
     vec2 origin = vec2(0.0);
-    for (int i = 0; i < 4; i++) {
-        int next = rowAt(p - origin);
-        vec2 from = originOf(next);
-        bool stays = from == origin;
-        if (stays || i < 3) row = next;
-        if (stays) break;
-        if (i < 3) origin = from;
+    float moved = 0.0;
+    for (int i = 0; i < 6; i++) {
+        row = rowAt(p - origin);
+        vec2 from = originOf(row);
+        moved = length(from - origin);
+        origin = from;
+        if (moved == 0.0) break;
     }
+    if (moved > 1.0) discard;
     float dist = length(p - origin);
     if (dist >= cells) discard;
     int rows = int(u_radar.z);
