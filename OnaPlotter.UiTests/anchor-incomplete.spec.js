@@ -2,8 +2,8 @@
 // forgot step 2 must not see a working anchor watch. A stubbed stream
 // gives the boat a position and an anchor pin with no maxRadius, the
 // state a reload during the gap between Drop and Set radius lands in.
-// What the panel does with every answer and every change on the server is in
-// MapPageAnchorTests. No SignalK server needed; CI runs it on Chromium and
+// What the panel does with every answer and every change on the server, and
+// what the button and the card say, is in MapPageAnchorTests. No SignalK server needed; CI runs it on Chromium and
 // WebKit.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
@@ -31,53 +31,6 @@ async function coveredMenuItems(page) {
         })
         .map(el => el.textContent.trim()));
 }
-
-test('reload mid-gap: panel reopens, card and button say not armed, Close keeps the card', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await stubSelfDelta(page, HALF_ARMED);
-
-    await page.goto('map');
-    await waitForMapReady(page);
-    await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'incomplete');
-
-    // The Set-radius panel reopened by itself, with a way out.
-    const panel = page.locator('.anchor-edit-bar[role=dialog]');
-    await expect(panel).toBeVisible();
-    await expect(panel.locator('.anchor-edit-set')).toBeVisible();
-    const close = panel.locator('button', { hasText: 'Close' });
-    await expect(close).toBeVisible();
-
-    const card = page.locator('.anchor-panel.anchor-incomplete');
-    await expect(card).toContainText('NOT active');
-
-    const bar = page.locator('.ctrl-btn.ctrl-btn-warn');
-    await expect(bar).toContainText('Not armed');
-    await expect(page.locator('.ctrl-btn', { hasText: 'Anchored' })).toHaveCount(0);
-
-    await close.click();
-    await expect(panel).toHaveCount(0);
-    await expect(card).toBeVisible();
-
-    // The card is the way back to step 2.
-    await card.click();
-    await expect(panel).toBeVisible();
-});
-
-test('phone: the More menu row reads Raise Anchor (not armed)', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await stubSelfDelta(page, HALF_ARMED);
-
-    await page.goto('map');
-    await waitForMapReady(page);
-    await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'incomplete');
-
-    const close = page.locator('.anchor-edit-bar[role=dialog] button', { hasText: 'Close' });
-    if (await close.count()) await close.click();
-
-    await page.getByRole('button', { name: 'More', exact: true }).click();
-    const row = page.locator('.ctrl-more-item.ctrl-more-warn');
-    await expect(row).toContainText('Raise Anchor (not armed)');
-});
 
 test('data before the dropped position leaves the Set-radius panel open, and the radius can be set at once', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 });
@@ -125,7 +78,9 @@ for (const [width, height] of [[1280, 800], [390, 844], [1920, 1080]]) {
 
         await page.goto('map');
         await waitForMapReady(page);
-        await expect(page.locator(PANEL)).toBeVisible();
+        // A reload in the gap opens the panel again.
+        await expect(page.locator(PANEL + ' .anchor-edit-set')).toBeVisible();
+        await expect(page.locator('.anchor-panel.anchor-incomplete')).toContainText('NOT active');
 
         await page.getByRole('button', { name: 'More', exact: true }).click();
         await expect(page.locator('.ctrl-more-menu')).toBeVisible();
