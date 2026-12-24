@@ -370,6 +370,9 @@ public class OwnShipLayerTests
         rig.Run();
         var marker = rig.Layer.Destination.Batch;
         await IsAt(rig.QuadAt(marker, 0), rig.ScreenOf(Lat + 0.005, Lon));
+        // Centred on the waypoint.
+        await Assert.That(rig.Quad(marker, 0)[QuadRecord.OffsetX]).IsEqualTo(-rig.Quad(marker, 0)[QuadRecord.OffsetW] / 2);
+        await Assert.That(rig.Quad(marker, 0)[QuadRecord.OffsetY]).IsEqualTo(-rig.Quad(marker, 0)[QuadRecord.OffsetH] / 2);
         await Assert.That(ColorOf(rig.Quad(marker, 0), QuadRecord.Color)).IsEqualTo(Rgba.White);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 

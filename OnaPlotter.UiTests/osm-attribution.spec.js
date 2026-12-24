@@ -16,15 +16,15 @@
 // AND the fallback for failed tiles. This test pins the contract: OSM
 // and OpenSeaMap attributions are always present.
 //
-// The chart comes from the server's charts and is switched on and off with
-// its chip in the quick bar.
+// The chart comes from the server's charts; it is switched on in the Layers
+// panel and off with its chip in the quick bar.
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test osm-attribution.spec.js
 
 import { test, expect } from './fixtures.js';
-import { openLayersAt } from './editScene.js';
+import { openLayersAt, toggleLayers } from './editScene.js';
 import { solidPng } from './glPixels.js';
 import { gridMetadata } from './gridChart.js';
 import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
@@ -52,14 +52,13 @@ test.describe('OSM attribution', () => {
         await expect(attribution).not.toContainText(CHART.attribution);
 
         await (await openLayersAt(page, 'Charts', CHART.name)).locator('input').check();
-        const chip = page.locator('.chart-quick-chip', { hasText: CHART.name });
-        await chip.click();
+        await toggleLayers(page);
         await expect(attribution).toContainText(CHART.attribution);
         // OSM is the fallback for any tiles the SignalK chart fails to
         // fetch; OpenSeaMap is the always-on seamark overlay.
         await expectDefaultCredits(attribution);
 
-        await chip.click();
+        await page.locator('.chart-quick-chip', { hasText: CHART.name }).click();
         await expect(attribution).not.toContainText(CHART.attribution);
         await expectDefaultCredits(attribution);
     });
