@@ -13,9 +13,11 @@ namespace OnaPlotter.Services.Map;
 /// The last good address is saved and used until the TileJSON answers, and
 /// for as long as it does not.
 ///
-/// <para>The document is fetched on start and, until it was read once, again
-/// on every Signal K connect edge (the usual sign that the network is back),
-/// each time with the retries of <see cref="ChartCatalog.RetrySchedule"/>. No
+/// <para>The document is fetched on start and every
+/// <see cref="RefreshInterval"/>: a plotter runs for weeks, and an old
+/// build's tiles go away. The first failures after an answer are retried on
+/// <see cref="ChartCatalog.RetrySchedule"/>. Until it was read once it is also fetched on
+/// every Signal K connect edge, the usual sign that the network is back. No
 /// failure reaches the caller.</para>
 ///
 /// <para>Threading: as <see cref="ChartCatalog"/>, everything runs on the
@@ -24,6 +26,10 @@ namespace OnaPlotter.Services.Map;
 public sealed class OpenFreeMapSource : IDisposable
 {
     public const string TileJsonUrl = "https://tiles.openfreemap.org/planet";
+
+    /// <summary>How long an answer is good, the max-age the TileJSON has;
+    /// also the wait after the retries ran out.</summary>
+    public static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(1);
 
     /// <summary>The credit OpenFreeMap, OpenMapTiles and OpenStreetMap ask
     /// for.</summary>
@@ -38,7 +44,7 @@ public sealed class OpenFreeMapSource : IDisposable
     private readonly ILogger<OpenFreeMapSource> _logger;
     private readonly TimeProvider _time;
     private readonly CancellationTokenSource _disposeCts = new();
-    // The fetch and its retries running now.
+    // The fetches running now, and the waits between them.
     private CancellationTokenSource? _session;
     private CancellationToken _stopped;
     private bool _started;
@@ -68,14 +74,14 @@ public sealed class OpenFreeMapSource : IDisposable
     /// changed.</summary>
     public event Action? Changed;
 
-    /// <summary>The fetch-and-retry run in progress, or the last, so tests
-    /// can await it.</summary>
+    /// <summary>The run of fetches in progress, or the last, so tests can
+    /// await its end.</summary>
     internal Task Session { get; private set; } = Task.CompletedTask;
 
     /// <summary>Fetches the TileJSON; the task ends with the first answer or
-    /// failure, and retries go on behind it. Only the first call does
-    /// anything.</summary>
-    /// <param name="ct">Stops the source, retries included.</param>
+    /// failure, and retries and refreshes go on behind it. Only the first call
+    /// does anything.</summary>
+    /// <param name="ct">Stops the source.</param>
     public Task StartAsync(CancellationToken ct)
     {
         if (_disposed || _started) return Task.CompletedTask;
@@ -83,6 +89,14 @@ public sealed class OpenFreeMapSource : IDisposable
         _stopped = ct;
         _link.OnConnectionChanged += HandleConnectionChanged;
         return BeginSession();
+    }
+
+    /// <summary>Fetches the TileJSON now instead of when it is next due, for
+    /// a sign that the address is out of date or the network is back.
+    /// Nothing before the start and after the end.</summary>
+    public void Refresh()
+    {
+        if (_started && !_disposed && !_stopped.IsCancellationRequested) BeginSession();
     }
 
     /// <summary>An address is accepted when it is an https URL with the
@@ -107,7 +121,7 @@ public sealed class OpenFreeMapSource : IDisposable
 
     private void HandleConnectionChanged()
     {
-        if (_link.IsConnected && _fetched is null && !_stopped.IsCancellationRequested) BeginSession();
+        if (_link.IsConnected && _fetched is null) Refresh();
     }
 
     // Replaces the session; the task ends with its first attempt.
@@ -125,21 +139,17 @@ public sealed class OpenFreeMapSource : IDisposable
     {
         try
         {
-            for (int retry = 0; !await FetchAsync(ct); retry++)
+            for (int failures = 0; ;)
             {
+                failures = await FetchAsync(ct) ? 0 : failures + 1;
                 firstAttempt.TrySetResult();
-                if (retry == ChartCatalog.RetrySchedule.Count) return;
-                await Task.Delay(ChartCatalog.RetrySchedule[retry], _time, ct);
+                bool retriesSoon = failures > 0 && failures <= ChartCatalog.RetrySchedule.Count;
+                await Task.Delay(retriesSoon ? ChartCatalog.RetrySchedule[failures - 1] : RefreshInterval, _time, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             // A newer session, the caller or Dispose took over.
-        }
-        catch (Exception ex)
-        {
-            // A subscriber or the store: the map keeps the address it has.
-            _logger.LogError(ex, "The vector base map's tile address could not be taken over");
         }
         finally
         {
@@ -165,7 +175,15 @@ public sealed class OpenFreeMapSource : IDisposable
             _logger.LogWarning("The vector base map's TileJSON has no usable tile address: {Template}", template);
             return false;
         }
-        await TakeOverAsync(template!, result.Value!.Attribution);
+        try
+        {
+            await TakeOverAsync(template!, result.Value!.Attribution);
+        }
+        catch (Exception ex)
+        {
+            // A subscriber or the store: the address is used all the same.
+            _logger.LogError(ex, "The vector base map's tile address could not be taken over");
+        }
         return true;
     }
 
