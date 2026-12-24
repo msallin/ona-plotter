@@ -236,20 +236,28 @@ public static class TriangleVertex
 /// south-east corner, in world units relative to the batch origin, drawn as
 /// Leaflet stretches the radar canvas over the same rectangle. Each fragment
 /// is sampled in polar form, with canvas coordinates <c>p</c> from the
-/// centre in cells (the square is <see cref="Cells"/> x 2 cells a side):
+/// centre in cells (the square is <see cref="Extent"/> x 2 cells a side):
 /// <code>
-/// dist  = |p|                                   discarded at Cells and beyond
-/// turns = atan2(p.x, -p.y) / 2 pi               clockwise from north (up)
+/// origin = Origins texel of row                 where the row's spoke was sent from
+/// q     = p - origin
+/// dist  = |q|                                   discarded at Cells and beyond
+/// turns = atan2(q.x, -q.y) / 2 pi               clockwise from north (up)
 /// row   = (floor(turns * Spokes + 0.5) - TrimSpokes) mod Spokes
 /// cell  = floor(dist)
 /// byte  = part[row / RowsPerPart] texel (cell, row mod RowsPerPart)
 /// colour = Lut texel (byte, 0) x Opacity        premultiplied; alpha 0 discarded
 /// </code>
+/// The row and its origin name each other, so the shader finds them by
+/// repeating: it starts at the antenna, takes the row there, that row's
+/// origin, the row from that one, and so on until the origin stays (four
+/// rounds at most; a boat at rest, or a spoke just painted, takes one).
+/// <see cref="Engine.Radar.RadarSpokeOrigins"/> has the texels. The square reaches as far
+/// past <see cref="Cells"/> as the furthest origin lies from the antenna.
 /// Spoke <c>i</c> covers <c>i - 0.5 .. i + 0.5</c> spokes from north, as the
 /// JS painter's wedges; the helm's bearing trim turns the whole picture by
 /// whole spokes at once (the JS painter applies the same whole spokes to
 /// each spoke as it paints). The textures are the layer's own
-/// (<see cref="GpuTexture"/>, R8 cells and an RGBA8 colour table), named by
+/// (<see cref="GpuTexture"/>, R8 cells, the RGBA8 origins and colour table), named by
 /// id; a picture whose textures the renderer does not hold (not made yet,
 /// or not again after a context restore) is not drawn.
 /// <para>Texture ids are written through an int view, as
@@ -258,7 +266,7 @@ public static class TriangleVertex
 /// </summary>
 public static class RadarRecord
 {
-    public const int Floats = 14;
+    public const int Floats = 16;
 
     /// <summary>The north-west corner.</summary>
     public const int X0 = 0;
@@ -276,6 +284,11 @@ public static class RadarRecord
     public const int RowsPerPart = 11;
     public const int TrimSpokes = 12;
     public const int Opacity = 13;
+    /// <summary>The spoke origins' texture id
+    /// (<see cref="Engine.Radar.RadarSpokeOrigins.Texels"/>, RGBA8).</summary>
+    public const int Origins = 14;
+    /// <summary>Half the square's side in cells: <see cref="Cells"/> or more.</summary>
+    public const int Extent = 15;
 
     /// <summary>Cell textures a picture may span: 8192 spokes on the
     /// smallest <c>MAX_TEXTURE_SIZE</c> WebGL2 allows (2048).</summary>
@@ -285,7 +298,7 @@ public static class RadarRecord
     /// <param name="parts">The cell textures' ids, in row order, 1 to
     /// <see cref="MaxParts"/>.</param>
     public static void Write(Span<float> record, float x0, float y0, float x1, float y1, int lut,
-        ReadOnlySpan<int> parts, int spokes, int cells, int rowsPerPart, int trimSpokes, float opacity)
+        int origins, ReadOnlySpan<int> parts, int spokes, int cells, int extent, int rowsPerPart, int trimSpokes, float opacity)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(parts.Length, 1, nameof(parts));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(parts.Length, MaxParts, nameof(parts));
@@ -302,5 +315,7 @@ public static class RadarRecord
         r[RowsPerPart] = rowsPerPart;
         r[TrimSpokes] = trimSpokes;
         r[Opacity] = opacity;
+        ints[Origins] = origins;
+        r[Extent] = extent;
     }
 }

@@ -11,7 +11,8 @@
 //     NO DATA and retries 3 s later, never an error-toast loop.
 // It also reads the real shader's picture: the synthetic scene's target
 // is red where the chart says it is (and not at its mirror image), north-up
-// and head-up, and comes back after a context loss and restore.
+// and head-up, stays there while the boat moves on, and comes back after a
+// context loss and restore.
 //
 //   RADAR=1 MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     SK_USER=admin SK_PASSWORD=admin npx playwright test radar-gl.spec.js --project chromium
@@ -222,6 +223,28 @@ test.describe('radar on the GL chart', () => {
         const { target, mirror } = await clearTarget(page);
         await expect.poll(async () => (await redAround(page, [target]))[0], { timeout: LOOK_TIMEOUT }).toBeGreaterThan(5);
         expect((await redAround(page, [mirror]))[0]).toBe(0);
+    });
+
+    test('an echo stays over the ground while the boat moves on, with no new spoke to paint it again', async ({ page }) => {
+        const relay = await relaySpokes(page);
+        await openChart(page);
+        const { target } = await clearTarget(page);
+        const moved = async (from) => {
+            const { self } = await serverVessels(page.request, SK_URL);
+            return Math.hypot(self.latitude - from.latitude,
+                (self.longitude - from.longitude) * Math.cos(from.latitude * Math.PI / 180)) * 111_320;
+        };
+        await revolution(relay);
+        relay.feed = FEED.blank;
+        const { self: start } = await serverVessels(page.request, SK_URL);
+        test.skip(start.sog === 0, 'the fake boat is stopped (FAKE_TRACK_LOOPS)');
+        const [before] = await redAround(page, [target]);
+        expect(before).toBeGreaterThan(5);
+
+        // Over 20 px at this zoom: a picture carried along would have taken
+        // the echo off its spot.
+        await expect.poll(() => moved(start), { message: 'metres the boat went', timeout: 60_000 }).toBeGreaterThan(150);
+        expect((await redAround(page, [target]))[0]).toBeGreaterThan(before / 2);
     });
 
     test.describe('without a session token', () => {

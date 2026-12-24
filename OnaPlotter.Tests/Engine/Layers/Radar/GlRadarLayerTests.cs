@@ -78,6 +78,24 @@ public class GlRadarLayerTests
 
         public int Int(RadarPicture p, int slot) => MemoryMarshal.Cast<float, int>(Record(p).AsSpan())[slot];
 
+        /// <summary>The cell byte the chart shows at a place in the world, by the
+        /// shader's steps over the record and the textures the GPU holds.</summary>
+        public byte EchoAt(RadarPicture p, WorldPoint at)
+        {
+            var batch = Bridge.Batches[p.Picture.Value];
+            var r = batch.Records;
+            double u = (at.X - batch.Origin.X - r[RadarRecord.X0]) / (r[RadarRecord.X1] - r[RadarRecord.X0]);
+            double v = (at.Y - batch.Origin.Y - r[RadarRecord.Y0]) / (r[RadarRecord.Y1] - r[RadarRecord.Y0]);
+            if (u is < 0 or > 1 || v is < 0 or > 1) return 0;
+            double extent = r[RadarRecord.Extent];
+            int cells = (int)r[RadarRecord.Cells], partCells = (int)r[RadarRecord.RowsPerPart] * cells;
+            int cell = RadarPolarSampler.CellAt(Bridge.CreatedTextures[Int(p, RadarRecord.Origins)].Bytes,
+                (int)r[RadarRecord.Spokes], cells, (int)r[RadarRecord.TrimSpokes],
+                u * 2 * extent - extent, v * 2 * extent - extent);
+            return cell < 0 ? (byte)0
+                : Bridge.CreatedTextures[Int(p, RadarRecord.Part0 + cell / partCells)].Bytes[cell % partCells];
+        }
+
         public bool Has(BatchHandle batch) => Bridge.Batches.ContainsKey(batch.Value);
     }
 
@@ -276,6 +294,122 @@ public class GlRadarLayerTests
         await Assert.That(rig.Has(p.Picture)).IsFalse();
     }
 
+    // --- True motion: an echo stays where it was when its spoke came in -------------------------
+
+    private const double DegreesPerCell = Range / 111_320.0 / Cells;
+    private static readonly double LonPerCell = DegreesPerCell / Math.Cos(Lat * Math.PI / 180);
+
+    // Where a 64-cell picture painted at (lat, lon) has the middle of its
+    // cell 25 in a direction: where Spoke()'s echo lies.
+    private static WorldPoint EchoPlace(double lat, double lon, int east, int north) =>
+        Projection.ToWorld(lat + north * 25.5 * DegreesPerCell, lon + east * 25.5 * LonPerCell);
+
+    [Test]
+    public async Task Under_Way_The_Echoes_Stay_Over_The_Ground_And_The_New_Ones_Are_About_The_New_Place()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Socket.Frame(Spoke(128, value: 12));
+        rig.Bridge.Settle();
+        var north = EchoPlace(Lat, Lon, 0, 1);
+        var east = EchoPlace(Lat, Lon, 1, 0);
+
+        // 12 cells to the north-west in steps far below a cell.
+        const int steps = 400;
+        double lat = Lat, lon = Lon;
+        for (int k = 1; k <= steps; k++)
+        {
+            lat = Lat + 12 * DegreesPerCell * k / steps;
+            lon = Lon - 12 * LonPerCell * k / steps;
+            rig.Layer.SetBoat(lat, lon, 0);
+            if (k % 7 == 0) rig.Bridge.Settle();
+        }
+        rig.Bridge.Settle();
+        await Assert.That((rig.EchoAt(p, north), rig.EchoAt(p, east))).IsEqualTo(((byte)10, (byte)12));
+        await Assert.That(rig.EchoAt(p, EchoPlace(lat, lon, 0, 1))).IsEqualTo((byte)0);
+        await Assert.That(rig.EchoAt(p, EchoPlace(lat, lon, 1, 0))).IsEqualTo((byte)0);
+
+        // The next sweep's spoke replaces its last one, from where the boat is.
+        rig.Socket.Frame(Spoke(0, value: 14));
+        rig.Bridge.Settle();
+        await Assert.That(rig.EchoAt(p, EchoPlace(lat, lon, 0, 1))).IsEqualTo((byte)14);
+        await Assert.That(rig.EchoAt(p, north)).IsEqualTo((byte)0);
+        await Assert.That(rig.EchoAt(p, east)).IsEqualTo((byte)12);
+    }
+
+    [Test]
+    public async Task Left_Behind_Echoes_Are_Trimmed_And_Read_From_Their_Part_As_The_Others()
+    {
+        // Four parts, a quarter turn of trim: spoke 0's echo lies east.
+        var rig = new Rig(maxTextureSize: 2048);
+        var p = await rig.Start(spokes: 8192);
+        await rig.Layer.SetRadarBearingCorrectionAsync(90);
+        // Five spokes an echo: one is thinner here than the origins' steps.
+        for (uint k = 0; k < 5; k++)
+        {
+            rig.Socket.Frame(Spoke((8190 + k) % 8192));
+            rig.Socket.Frame(Spoke(6142 + k, value: 12));
+        }
+        double cell = Range / 111_320.0 / p.Image.CellsPerSpoke;
+        WorldPoint At(double eastCells, double northCells) => Projection.ToWorld(Lat + northCells * cell,
+            Lon + eastCells * cell / Math.Cos(Lat * Math.PI / 180));
+        double echo = 100 * p.Image.CellsPerSpoke / SpokeLength + 0.5;
+
+        rig.Layer.SetBoat(Lat + 9 * cell, Lon, 0);
+        rig.Bridge.Settle();
+        await Assert.That((rig.EchoAt(p, At(echo, 0)), rig.EchoAt(p, At(0, echo)))).IsEqualTo(((byte)10, (byte)12));
+    }
+
+    [Test]
+    public async Task A_Spoke_Left_A_Whole_Range_Behind_Is_Gone_And_The_Square_Is_The_Ranges_Again()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(256));
+        rig.Layer.SetBoat(Lat + 63 * DegreesPerCell, Lon, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon, 0, -1))).IsEqualTo((byte)10);
+
+        rig.Layer.SetBoat(Lat + 65 * DegreesPerCell, Lon, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Texture(p.Parts[0]).Bytes.AsSpan().ContainsAnyExcept((byte)0)).IsFalse();
+        await Assert.That(rig.Record(p)[RadarRecord.Extent]).IsEqualTo((float)Cells);
+    }
+
+    [Test]
+    public async Task Echoes_Kept_Through_A_Missing_Fix_Are_Still_In_Their_Place_When_It_Is_Back_Elsewhere()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Layer.SetBoat(null, null, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon, 0, 1))).IsEqualTo((byte)10);
+
+        rig.Layer.SetBoat(Lat + 10 * DegreesPerCell, Lon, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon, 0, 1))).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task Over_The_Antimeridian_The_Echoes_Stay_Too()
+    {
+        var rig = new Rig();
+        rig.Host.Camera.JumpTo(Projection.ToWorld(Lat, 180), 14, 0);
+        rig.Layer.SetBoat(Lat, 180 - 3 * LonPerCell, 0);
+        var p = await rig.Start(fix: false);
+        rig.Socket.Frame(Spoke(0));
+        rig.Layer.SetBoat(Lat, -180 + 3 * LonPerCell, 0);
+        rig.Bridge.Settle();
+
+        // Six cells west of the boat, in the copy of the world it is drawn in.
+        var batch = rig.Bridge.Batches[p.Picture.Value];
+        var place = EchoPlace(Lat, 0, 0, 1);
+        double sixCells = Projection.ToWorld(Lat, 6 * LonPerCell).X - Projection.ToWorld(Lat, 0).X;
+        await Assert.That(rig.EchoAt(p, new WorldPoint(batch.Origin.X - sixCells, place.Y))).IsEqualTo((byte)10);
+    }
+
     // --- The stream's closes ----------------------------------------------------------------
 
     [Test]
@@ -466,8 +600,9 @@ public class GlRadarLayerTests
             rig.Bridge.Settle();
 
             await Assert.That(p.Parts.Length).IsEqualTo(parts);
-            // Nothing of the split before is left, and the record names this one.
-            await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(parts + 1);
+            // Nothing of the split before is left (the parts, the colour table
+            // and the origins are this one's), and the record names this one.
+            await Assert.That(rig.Bridge.CreatedTextures.Count).IsEqualTo(parts + 2);
             for (int k = 0; k < RadarRecord.MaxParts; k++)
                 await Assert.That(rig.Int(p, RadarRecord.Part0 + k)).IsEqualTo(k < parts ? p.Parts[k].Id : 0);
             int rows = 8192 / parts;
@@ -847,6 +982,8 @@ public class GlRadarLayerTests
         var parts = Enumerable.Range(0, RadarRecord.MaxParts).Select(k => rig.Int(p, RadarRecord.Part0 + k))
             .TakeWhile(id => id != 0).Select(id => rig.Bridge.CreatedTextures[id].Bytes).ToArray();
         await Assert.That(parts.Length).IsEqualTo((spokes + maxTexture - 1) / maxTexture);
+        var origins = rig.Bridge.CreatedTextures[rig.Int(p, RadarRecord.Origins)].Bytes;
+        await Assert.That(r[RadarRecord.Extent]).IsEqualTo((float)cells);
         var expected = new uint[4 * cells * cells];
         new RadarPolarSampler(p.Image, trim).Sample(expected);
         int side = 2 * cells, compared = 0;
@@ -854,13 +991,9 @@ public class GlRadarLayerTests
         {
             for (int x = 0; x < side; x++)
             {
-                double px = x + 0.5 - cells, py = y + 0.5 - cells, dist = Math.Sqrt(px * px + py * py);
-                if (dist >= cells) continue;
-                double turns = Math.Atan2(px, -py) / (2 * Math.PI);
-                int spoke = (int)Math.Floor(turns * n + 0.5);
-                int row = (spoke - trim + 2 * n) % n;
-                int part = row / rows;
-                byte b = parts[part][(row - part * rows) * cells + Math.Min((int)dist, cells - 1)];
+                int cell = RadarPolarSampler.CellAt(origins, n, cells, trim, x + 0.5 - cells, y + 0.5 - cells);
+                if (cell < 0) continue;
+                byte b = parts[cell / (rows * cells)][cell % (rows * cells)];
                 uint word = expected[y * side + x];
                 uint a = word >> 24;
                 // The image's colour, premultiplied as the table holds it.

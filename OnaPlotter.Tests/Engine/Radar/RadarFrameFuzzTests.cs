@@ -749,6 +749,9 @@ public class RadarFrameFuzzTests
             foreach (var part in shown.Parts) onGpu.AddRange(_bridge.CreatedTextures[part.Id].Bytes);
             if (!onGpu.ToArray().AsSpan(0, shown.Image.Cells.Length).SequenceEqual(shown.Image.Cells))
                 Fail("the GPU holds another picture");
+            if (!_bridge.CreatedTextures[shown.OriginsTexture!.Id].Bytes.AsSpan().SequenceEqual(shown.Image.Origins.Texels))
+                Fail("the GPU holds other spoke origins");
+            if (shown.Image.Origins.MaxOffsetCells > 0) Reached("spokes left behind");
             if (shown.Image.Cells.ContainsAnyExcept((byte)0)) Reached("echoes on the GPU");
         }
 

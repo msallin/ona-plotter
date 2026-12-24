@@ -322,23 +322,24 @@ test('the fake catches an instanced draw past the end of its buffer', () => {
     assert.throws(() => r.draw(), /reads \d+ bytes of a 72-byte buffer/);
 });
 
-// A radar record: table `lut`, parts `parts`, 512 spokes of 64 cells.
-function radarRecord(lut, parts, opacity = 0.75) {
+// A radar record: table `lut`, origins `origins`, parts `parts`, 512 spokes of 64 cells.
+function radarRecord(lut, origins, parts, opacity = 0.75) {
     const f = new Float32Array(RADAR_FLOATS);
     const i = new Int32Array(f.buffer);
     f.set([-1, -1, 1, 1], 0);
     i[4] = lut;
     parts.forEach((p, k) => { i[5 + k] = p; });
-    f[9] = 512; f[10] = 64; f[11] = 256; f[12] = 3; f[13] = opacity;
+    f[9] = 512; f[10] = 64; f[11] = 256; f[12] = 3; f[13] = opacity; i[14] = origins; f[15] = 70;
     return byteView(f);
 }
 
-test('a radar picture binds its table on unit 3 and its parts on 4 up, sets its sampling, then leaves unit 1 active', () => {
+test('a radar picture binds its table on unit 3, its origins on 4 and its parts on 5 up, sets its sampling, then leaves unit 1 active', () => {
     const r = rig();
     r.textures.create(1, 256, 1, FORMAT_RGBA8, FILTER_NEAREST);
     r.textures.create(2, 64, 256, FORMAT_R8, FILTER_NEAREST);
     r.textures.create(3, 64, 256, FORMAT_R8, FILTER_NEAREST);
-    r.store.upload(4, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, [2, 3]));
+    r.textures.create(6, 64, 8, FORMAT_RGBA8, FILTER_NEAREST);
+    r.store.upload(4, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, 6, [2, 3]));
     r.store.setOrder(memoryView(Int32Array.of(4)));
 
     r.draw();
@@ -348,10 +349,12 @@ test('a radar picture binds its table on unit 3 and its parts on 4 up, sets its 
     assert.equal(d.instances, 1);
     assert.equal(d.program, r.programs.radar.program.id);
     assert.equal(d.textures2d[3], r.textures.get(1).texture);
-    assert.equal(d.textures2d[4], r.textures.get(2).texture);
-    assert.equal(d.textures2d[5], r.textures.get(3).texture);
+    assert.equal(d.textures2d[4], r.textures.get(6).texture);
+    assert.equal(d.textures2d[5], r.textures.get(2).texture);
+    assert.equal(d.textures2d[6], r.textures.get(3).texture);
     assert.deepEqual([...d.uniforms.get('u_radar')], [512, 64, 256, 3]);
     assert.equal(d.uniforms.get('u_radarOpacity'), 0.75);
+    assert.equal(d.uniforms.get('u_radarExtent'), 70);
     assert.equal(d.depthTest, false, 'one picture: no coverage group');
     assert.equal(r.gl.state.unit, 1);
 });
@@ -360,12 +363,14 @@ test('a radar picture with any texture missing (a restore before the layer made 
     const r = rig();
     r.textures.create(1, 256, 1, FORMAT_RGBA8, FILTER_NEAREST);
     r.textures.create(2, 64, 256, FORMAT_R8, FILTER_NEAREST);
-    r.store.upload(4, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, [2, 3]));
-    r.store.upload(5, BATCH_RADAR, 3, -1, 0, 0, radarRecord(9, [2]));
-    r.store.setOrder(memoryView(Int32Array.of(4, 5)));
+    r.textures.create(6, 64, 8, FORMAT_RGBA8, FILTER_NEAREST);
+    r.store.upload(4, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, 6, [2, 3]));
+    r.store.upload(5, BATCH_RADAR, 3, -1, 0, 0, radarRecord(9, 6, [2]));
+    r.store.upload(7, BATCH_RADAR, 3, -1, 0, 0, radarRecord(1, 0, [2]));
+    r.store.setOrder(memoryView(Int32Array.of(4, 5, 7)));
 
     r.draw();
-    assert.equal(r.gl.draws.length, 0, 'part 3 and table 9 are not held');
+    assert.equal(r.gl.draws.length, 0, 'part 3, table 9 and the third one\'s origins are not held');
 
     r.textures.create(3, 64, 256, FORMAT_R8, FILTER_NEAREST);
     r.draw();

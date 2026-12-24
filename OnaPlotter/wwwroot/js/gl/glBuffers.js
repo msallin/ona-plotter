@@ -16,8 +16,8 @@
 
 import {
     BATCH_QUADS, BATCH_LINES, BATCH_RADAR, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE, GLYPH_TEXTURE, FIRST_CREATED_TEXTURE,
-    RADAR_LUT, RADAR_PART0, RADAR_SPOKES, RADAR_CELLS, RADAR_ROWS_PER_PART, RADAR_TRIM, RADAR_OPACITY, RADAR_MAX_PARTS,
-    programFor,
+    RADAR_LUT, RADAR_PART0, RADAR_SPOKES, RADAR_CELLS, RADAR_ROWS_PER_PART, RADAR_TRIM, RADAR_OPACITY, RADAR_ORIGINS,
+    RADAR_EXTENT, RADAR_MAX_PARTS, programFor,
 } from './glPrograms.js';
 import { SLOT_PAGE } from './glTilePool.js';
 import { SLOT_COUNT } from './glColorMatrix.js';
@@ -82,21 +82,23 @@ export function splitRuns(batch, ints, floats, records, pool) {
 }
 
 /**
- * Reads a radar batch's one record into batch.radar: the colour table and
- * part texture ids (0 past the last part) and the sampling uniforms, which
+ * Reads a radar batch's one record into batch.radar: the colour table, spoke
+ * origins and part texture ids (0 past the last part) and the sampling uniforms, which
  * the drawer binds and sets (glDraw.js). Throws for any other record count.
  */
 export function readRadar(batch, ints, floats, records) {
     if (records !== 1) throw new Error(`gl: a radar batch holds one picture, not ${records}`);
-    batch.radar ??= { textures: new Int32Array(1 + RADAR_MAX_PARTS), params: new Float32Array(4), opacity: 1 };
+    batch.radar ??= { textures: new Int32Array(2 + RADAR_MAX_PARTS), params: new Float32Array(4), opacity: 1, extent: 1 };
     const r = batch.radar;
     r.textures[0] = ints[RADAR_LUT];
-    for (let k = 0; k < RADAR_MAX_PARTS; k++) r.textures[1 + k] = ints[RADAR_PART0 + k];
+    r.textures[1] = ints[RADAR_ORIGINS];
+    for (let k = 0; k < RADAR_MAX_PARTS; k++) r.textures[2 + k] = ints[RADAR_PART0 + k];
     r.params[0] = floats[RADAR_SPOKES];
     r.params[1] = floats[RADAR_CELLS];
     r.params[2] = floats[RADAR_ROWS_PER_PART];
     r.params[3] = floats[RADAR_TRIM];
     r.opacity = floats[RADAR_OPACITY];
+    r.extent = floats[RADAR_EXTENT];
 }
 
 /** Records (instances, or vertices for triangles) in `bytes` of a kind. */

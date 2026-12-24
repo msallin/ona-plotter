@@ -584,7 +584,7 @@ share one run.
 | 0 | the sprite atlas (§5.2) | for the frame |
 | 1 | the tile page of a quad run | per run; the unit left active while batches draw |
 | 2 | the label atlas (§5.3) | for the frame |
-| 3 and up | created textures (§5.4) | 3 for their uploads and for a quad run of one; the radar program binds its colour table on 3 and its cell parts on 4 to 7 at draw time |
+| 3 and up | created textures (§5.4) | 3 for their uploads and for a quad run of one; the radar program binds its colour table on 3, its spoke origins on 4 and its cell parts on 5 to 8 at draw time |
 
 Every owner binds on its own unit, whatever unit an upload before left
 active (the tile pool sets unit 1 itself), and the drawer rebinds what it
@@ -2243,6 +2243,16 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   arrives, and the kept picture belongs where the boat was. Unlike
   Leaflet, every move of the boat re-places it in the next frame (one
   record), with no sub-pixel gate.
+- **True motion.** An echo stays over the ground where its spoke found it;
+  only the rings and the spokes to come go with the boat. Leaflet carried
+  the whole picture along until each spoke was painted anew.
+  `RadarSpokeOrigins` keeps, for each row, where the boat was when it was
+  painted, in 1/16 cells from where it is now; a move of the boat shifts
+  them all the other way (`RadarPolarImage.MoveAntenna`). A row the
+  picture's radius or more behind is cleared. At the seam between the
+  newest spoke and the oldest the two were sent from different places, so
+  a thin wedge there is seen by both or by neither, until the sweep has
+  passed.
 - **No GPU room.** While a texture of the picture is not held outside a
   context loss (the GPU made no room for it), nothing of the picture is on
   the chart (no picture, rings or labels) and its painted frames are
@@ -2261,7 +2271,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     `RadarRecord.MaxParts`), each part one row run of the picture, never
     downsampled. The colour table is a 256 x 1 RGBA8 texture, the palette
     premultiplied, uploaded again when `RadarPalette.Version` moves (the
-    clutter filter: the whole picture at once).
+    clutter filter: the whole picture at once). The origins are an RGBA8
+    texture 64 wide, one texel a row (x and y, 16 bits each), uploaded
+    whole when one changed.
   - **Uploads.** Every row when a texture was made in this frame (first
     use, a restore) or an upload threw after rows were taken; else each
     dirty run (`TryTakeDirtyRun`) to its part or parts as `RowRun` views,
@@ -2270,7 +2282,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - **The record** (`RadarRecord`, slot `RadarSweep`): Leaflet's square
     (`radarHost.leaflet.js` `_geoBounds`: the range over 111 320 m a degree,
     the longitude step at the latitude clamped to the Mercator limit,
-    projected), its centre the batch origin in the world copy the camera
+    projected; widened by the furthest painted origin, `Extent`, so spokes
+    sent from behind fit), the boat the batch origin in the world copy the camera
     shows (`WorldWrap.NearView`), the textures, the sampling, the trim
     (`RadarSpokeMath.BearingTrimSpokes` of the helm's degrees) and the
     opacity of the start config. It is in the world, so north-, course-
@@ -2287,8 +2300,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     0.25 px, otherwise moved by their origin.
 - **The shader** (`RADAR_VS` / `RADAR_FS`): the sampling `RadarRecord`
   describes, the spoke and its wrap in integers (`%` on non-negative
-  operands only; the exact centre reads spoke 0), `texelFetch` only (no
-  filtering), the table on unit 3 and the parts on 4 to 7, then the slot
+  operands only; the exact centre reads spoke 0), found from the spoke's own
+  origin in up to four rounds (the first looks from the boat, each next from
+  the origin of the row the last one found), `texelFetch` only (no
+  filtering), the table on unit 3, the origins on 4 and the parts on 5 to 8,
+  then the slot
   chain (`RadarSweep`: the night chain alone). A picture any of whose
   textures the renderer does not hold is not drawn, never in part.
 - **Ring labels** (an `ILabelSource`, no Danger prefix, drawn by a

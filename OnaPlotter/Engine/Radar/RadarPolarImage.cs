@@ -33,6 +33,9 @@ namespace OnaPlotter.Engine.Radar;
 /// <item>Sparse radars (<c>hasSparseSpokes</c>) fill the rows back to
 /// the previous painted spoke when the gap is under 1/32 of a
 /// revolution; a larger jump is a dropped frame or a heading step.</item>
+/// <item>True motion: a painted row stays where the antenna was, whatever
+/// the boat does next (<see cref="MoveAntenna"/>, <see cref="Origins"/>).
+/// The canvas, which moves with the boat, has no such thing.</item>
 /// </list>
 /// <para>A cell holds 0 or a byte that was an echo when it was painted,
 /// with its age in the stamp; paint never stores a byte the palette hides
@@ -48,7 +51,8 @@ namespace OnaPlotter.Engine.Radar;
 /// <para>The checks on a spoke (angle and painted bearing inside the
 /// revolution, data present) belong to <see cref="RadarFrameProcessor"/>,
 /// the only caller; <see cref="PaintSpoke"/> assumes them. Memory: 5 bytes
-/// per cell (byte plus stamp), 2.5 MB at 2048 spokes x 256 cells.
+/// per cell (byte plus stamp), 2.5 MB at 2048 spokes x 256 cells, and 5 per
+/// row for the origins.
 /// <see cref="PaintSpoke"/> allocates nothing.</para>
 /// </summary>
 public sealed class RadarPolarImage
@@ -71,6 +75,7 @@ public sealed class RadarPolarImage
     private readonly ulong[] _dirty;
     private readonly int _halfRevolution;
     private readonly bool _hasSparseSpokes;
+    private readonly Action<int> _clearRow;
 
     // Revolutions counted from 1; a stamp of 0 means "never painted".
     private uint _sweep = 1;
@@ -110,6 +115,8 @@ public sealed class RadarPolarImage
         _reduced = new byte[CellsPerSpoke];
         _dirty = new ulong[(Spokes + 63) / 64];
         Palette = new RadarPalette(legend, clutterFilter);
+        Origins = new RadarSpokeOrigins(Spokes, CellsPerSpoke);
+        _clearRow = row => ClearRow(row);
     }
 
     /// <summary>Whether a radar of this geometry fits a picture: at least
@@ -143,6 +150,9 @@ public sealed class RadarPolarImage
 
     /// <summary>Byte -> colour LUT and byte -> priority of this picture.</summary>
     public RadarPalette Palette { get; }
+
+    /// <summary>Where the antenna was for each row, from where it is now.</summary>
+    public RadarSpokeOrigins Origins { get; }
 
     /// <summary>Every cell, row-major (<see cref="Spokes"/> rows of
     /// <see cref="CellsPerSpoke"/>).</summary>
@@ -253,9 +263,19 @@ public sealed class RadarPolarImage
         _lastDisplayIndex = index;
         Reduce(data);
         Observer?.Painted(first % n, count, seq, _reduced);
-        for (int k = 0; k < count; k++) WriteRow((first + k) % n, seq);
+        for (int k = 0; k < count; k++)
+        {
+            int row = (first + k) % n;
+            WriteRow(row, seq);
+            Origins.Place(row);
+        }
         return true;
     }
+
+    /// <summary>The boat moved by so many cells east and south since the
+    /// last call: what is painted stays over the ground, and an echo whose
+    /// spoke was sent a whole radius away or more is gone.</summary>
+    public void MoveAntenna(double cellsX, double cellsY) => Origins.Move(cellsX, cellsY, _clearRow);
 
     /// <summary>
     /// Blanks the picture and every piece of per-revolution paint state:
@@ -267,14 +287,8 @@ public sealed class RadarPolarImage
     public void Reset()
     {
         Observer?.Reset();
-        int cells = CellsPerSpoke;
-        for (int row = 0; row < Spokes; row++)
-        {
-            var span = _cells.AsSpan(row * cells, cells);
-            if (!span.ContainsAnyExcept((byte)0)) continue;
-            span.Clear();
-            MarkDirty(row);
-        }
+        for (int row = 0; row < Spokes; row++) ClearRow(row);
+        Origins.Reset();
         Array.Clear(_stamp);
         _sweep = 1;
         _oldBelow = 0;
@@ -433,6 +447,14 @@ public sealed class RadarPolarImage
             changed = true;
         }
         if (changed) MarkDirty(row);
+    }
+
+    private void ClearRow(int row)
+    {
+        var cells = _cells.AsSpan(row * CellsPerSpoke, CellsPerSpoke);
+        if (!cells.ContainsAnyExcept((byte)0)) return;
+        cells.Clear();
+        MarkDirty(row);
     }
 
     private void MarkDirty(int row) => _dirty[row >> 6] |= 1UL << (row & 63);

@@ -929,7 +929,9 @@ show unless the helm sets "Hide weak radar returns"
 own fix sends the radar no position, so it shows NO FIX. The picture is
 centred on own boat only: the `lat` / `lon` on the spokes is not used,
 since mayara fills it with a copy of the vessel's position that can lag
-or come from another source than the boat on the chart.
+or come from another source than the boat on the chart. On the GL engine
+an echo stays over the ground where its spoke found it while the boat
+moves on (`RadarSpokeOrigins`, true motion); the rings go with the boat.
 
 **Instrument readings go stale per path.** Position, SOG, COG (true /
 magnetic), heading (true / magnetic), the five wind paths, current set /
