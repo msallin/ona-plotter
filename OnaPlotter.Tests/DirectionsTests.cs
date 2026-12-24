@@ -103,7 +103,7 @@ public class DirectionsTests
     [Test]
     public async Task Show_PreferMagneticWithVariation_IsMagnetic()
     {
-        var r = Directions.Show(95 * D, preferMagnetic: true, variationRad: 10 * D)!.Value;
+        var r = Directions.ShownReference(preferMagnetic: true, variationRad: 10 * D).Show(95 * D)!.Value;
         await Assert.That(r.Reference).IsEqualTo(NorthReference.Magnetic);
         await Assert.That(r.Rad / D).IsEqualTo(85).Within(1e-9);
     }
@@ -112,30 +112,30 @@ public class DirectionsTests
     public async Task Show_PreferMagneticWithoutVariation_IsTrue()
     {
         // A magnetic number without a variation would be a guess.
-        await Assert.That(Directions.Show(95 * D, preferMagnetic: true, variationRad: null)).IsEqualTo(T(95));
-        await Assert.That(Directions.Show(95 * D, preferMagnetic: true, variationRad: double.NaN)).IsEqualTo(T(95));
+        await Assert.That(Directions.ShownReference(preferMagnetic: true, variationRad: null).Show(95 * D)).IsEqualTo(T(95));
+        await Assert.That(Directions.ShownReference(preferMagnetic: true, variationRad: double.NaN).Show(95 * D)).IsEqualTo(T(95));
     }
 
     [Test]
     public async Task Show_PreferTrue_IsTrueEvenWithAVariation()
     {
-        await Assert.That(Directions.Show(95 * D, preferMagnetic: false, variationRad: 10 * D)).IsEqualTo(T(95));
+        await Assert.That(Directions.ShownReference(preferMagnetic: false, variationRad: 10 * D).Show(95 * D)).IsEqualTo(T(95));
     }
 
     [Test]
     public async Task Show_WrapsAcrossNorth()
     {
         // 5°T with 10° east variation is 355°M.
-        var r = Directions.Show(5 * D, preferMagnetic: true, variationRad: 10 * D)!.Value;
+        var r = Directions.ShownReference(preferMagnetic: true, variationRad: 10 * D).Show(5 * D)!.Value;
         await Assert.That(r.Rad / D).IsEqualTo(355).Within(1e-9);
     }
 
     [Test]
     public async Task Show_NullOrNonFinite_IsNull()
     {
-        await Assert.That(Directions.Show(null, true, 0.1)).IsNull();
-        await Assert.That(Directions.Show(double.NaN, true, 0.1)).IsNull();
-        await Assert.That(Directions.Show(double.PositiveInfinity, false, null)).IsNull();
+        await Assert.That(Directions.ShownReference(true, 0.1).Show(null)).IsNull();
+        await Assert.That(Directions.ShownReference(true, 0.1).Show(double.NaN)).IsNull();
+        await Assert.That(Directions.ShownReference(false, null).Show(double.PositiveInfinity)).IsNull();
     }
 
     [Test]

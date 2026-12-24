@@ -99,14 +99,7 @@ public static class Colregs
     private const double AbaftBeamTo = 270 - 22.5;     // 247.5
     private const double StationaryMs = 0.1;      // ~0.2 kn
 
-    public static Result Classify(
-        double ownLat, double ownLon, double ownCogRad, double ownSogMs,
-        double tgtLat, double tgtLon, double tgtCogRad, double tgtSogMs)
-        => Classify(ownLat, ownLon, ownCogRad, ownSogMs,
-                    tgtLat, tgtLon, tgtCogRad, tgtSogMs,
-                    VesselType.Power, VesselType.Power);
-
-    /// <summary>Type-aware overload: applies Rule 18 (priority order)
+    /// <summary>Who gives way, from geometry and propulsion: applies Rule 18 (priority order)
     /// when own + target propulsion differ. Sail-vs-power encounters
     /// resolve as power-gives-way regardless of geometry; the
     /// CATEGORY (head-on / crossing / overtaking) still describes the

@@ -219,15 +219,13 @@ public class TilePyramidTests
     }
 
     [Test]
-    public async Task Covering_TooFineForCamera_Throws()
+    public async Task CountCovering_TooFineForCamera_SaysSo()
     {
         var cam = Camera(800, 600, new WorldPoint(0.5, 0.5), 2, 0);
-        await Assert.That(() => TilePyramid.Covering(cam, 20, 0)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => TilePyramid.Covering(cam, -1, 0)).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => TilePyramid.Covering(cam, 2, -1)).Throws<ArgumentOutOfRangeException>();
-        // The count-only form reports "too many" instead of throwing.
         await Assert.That(TilePyramid.CountCovering(cam, 20, 0)).IsEqualTo(-1);
         await Assert.That(() => TilePyramid.CountCovering(cam, 31, 0)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => TilePyramid.CountCovering(cam, -1, 0)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => TilePyramid.CountCovering(cam, 2, -1)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]

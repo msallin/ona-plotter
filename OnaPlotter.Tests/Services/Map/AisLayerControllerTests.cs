@@ -334,7 +334,7 @@ public class AisLayerControllerTests
     public async Task BuildSnapshot_Skips_Vessel_With_Infinity_Sog()
     {
         // Same defensive shape on SOG. NaN/Infinity in COG/SOG would
-        // flow into Cpa.Compute (which guards) but ALSO into the
+        // flow into Cpa.ComputePassage (which guards) but ALSO into the
         // anonymous-payload write that JSInterop serialises - which
         // doesn't.
         var store = new AisStore();
@@ -507,7 +507,7 @@ public class AisLayerControllerTests
     public async Task BuildSnapshot_NonClosingVessel_ProducesNoneWireString()
     {
         // Parallel-course vessel at the same speed never closes.
-        // Cpa.Compute returns null for parallel-same-velocity pairs,
+        // Cpa.ComputePassage returns null for parallel-same-velocity pairs,
         // which surfaces as Threat.None on the wire. Pin so the
         // chart stays quiet on convoy formations.
         const double ownLat = 47.0, ownLon = 8.0;

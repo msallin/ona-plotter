@@ -53,7 +53,6 @@ public class CpaPassageTests
         await Assert.That(p.CpaNm).IsLessThan(0.001);
         await Assert.That(p.TcpaMin).IsEqualTo(6.0).Within(0.05);
         await Assert.That(p.CurrentDistanceNm).IsEqualTo(1.0).Within(0.001);
-        await Assert.That(p.RelativeSpeedMs).IsEqualTo(10 * Kn).Within(1e-6);
         await Assert.That(p.Bow).IsNull();
         await Assert.That(p.OwnStationary).IsFalse();
         await Assert.That(p.TargetNorthM).IsEqualTo(1852).Within(0.01);
