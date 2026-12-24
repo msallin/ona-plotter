@@ -164,7 +164,7 @@ public class GlMapEngineSessionTests
         var rig = new Rig();
         var layer = (OnaPlotter.Engine.Layers.Ais.GlAisLayer)((ChartNamesTap)rig.Session.Layers.Ais).Inner;
 
-        await Assert.That(await rig.Session.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(1, -1, "2025-01-01T12:00:00Z",
+        await Assert.That(await rig.Session.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(1, -1,
             [new AisVesselPayload { Context = "vessels.a", Lat = Lat, Lon = Lon, Static = new AisVesselStatic { Title = "A" } }], [])))
             .IsTrue();
         await Assert.That(layer.Scene.Count).IsEqualTo(1);
@@ -174,7 +174,7 @@ public class GlMapEngineSessionTests
 
         // Teardown takes the layer off the engine with the rest.
         await rig.Session.TeardownAsync();
-        await Assert.That(await layer.UpdateAisTargetsAsync(new AisUpdatePayload(2, -1, "2025-01-01T12:00:00Z", [], []))).IsFalse();
+        await Assert.That(await layer.UpdateAisTargetsAsync(new AisUpdatePayload(2, -1, [], []))).IsFalse();
     }
 
     [Test]
@@ -294,7 +294,7 @@ public class GlMapEngineSessionTests
         var rig = new Rig(init: false);
 
         // An AIS push is taken, so the controller keeps sending deltas.
-        await Assert.That(await rig.Session.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(1, -1, "2025-01-01T12:00:00Z", [], []))).IsTrue();
+        await Assert.That(await rig.Session.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(1, -1, [], []))).IsTrue();
         await Assert.That(await rig.Session.Ais.FocusVesselAsync("urn:mrn:imo:mmsi:1")).IsFalse();
         await Assert.That(await rig.Session.Anchor.GetAnchorMovedLatLngAsync()).IsNull();
         await Assert.That(await rig.Session.Edit.GetEditRouteStateAsync()).IsNull();

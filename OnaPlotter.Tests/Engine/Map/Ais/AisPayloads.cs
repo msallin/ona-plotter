@@ -75,10 +75,10 @@ internal static class AisPayloads
     };
 
     public static AisUpdatePayload Full(int seq, params AisVesselPayload[] vessels) =>
-        new(seq, AisUpdatePayload.FullSnapshot, NowUtc, vessels, []);
+        new(seq, AisUpdatePayload.FullSnapshot, vessels, []);
 
     public static AisUpdatePayload Delta(int seq, int baseSeq, AisVesselPayload[] vessels, params string[] removed) =>
-        new(seq, baseSeq, NowUtc, vessels, removed);
+        new(seq, baseSeq, vessels, removed);
 
     /// <summary>Flat wire trail for the given (lat, lon) pairs.</summary>
     public static double[] Wire(params (double Lat, double Lon)[] points)
