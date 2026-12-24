@@ -100,9 +100,12 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     /// <param name="bridge">This map's renderer, created with its context;
     /// null when the browser could not load or create one.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
-    public GlHistoryMap(IGlBridge? bridge, TileBudget budget, ILogger logger, double? gridPhaseMs = null)
+    /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
+    /// unused with one.</param>
+    public GlHistoryMap(IGlBridge? bridge, TileBudget budget, ILogger logger, double? gridPhaseMs = null,
+        MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
     {
-        _life = new GlMapLifetime(bridge, logger, "[history]", gridPhaseMs);
+        _life = new GlMapLifetime(bridge, logger, "[history]", gridPhaseMs, loadFailure: loadFailure);
         _budget = budget ?? throw new ArgumentNullException(nameof(budget));
         _logger = logger;
         _markerHits = new MarkerHits(this);

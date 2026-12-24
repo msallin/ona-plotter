@@ -267,7 +267,7 @@ test.describe('context loss on the chart', () => {
         await assertBlazorErrorNotVisible();
     });
 
-    test('a loss for good says so and offers Reload', async ({ page, browserName }) => {
+    test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(120_000);
         // The renderer asks for a restore itself: it gets none.
@@ -275,6 +275,7 @@ test.describe('context loss on the chart', () => {
             const getExtension = WebGL2RenderingContext.prototype.getExtension;
             WebGL2RenderingContext.prototype.getExtension = function (name) {
                 const extension = getExtension.call(this, name);
+                if (name === 'WEBGL_lose_context' && extension) window.__mend = () => extension.restoreContext();
                 return name === 'WEBGL_lose_context' && extension
                     ? { loseContext: () => extension.loseContext(), restoreContext() { } }
                     : extension;
@@ -286,10 +287,16 @@ test.describe('context loss on the chart', () => {
 
         expect(await page.evaluate(() => window.__onaMap.loseContext())).toBe(true);
         const notice = page.locator('[data-ona-chart-unavailable]');
-        await expect(notice).toContainText('The chart stopped and could not restart.', { timeout: 40_000 });
+        await expect(notice).toContainText('The chart stopped.', { timeout: 40_000 });
         await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
         await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
         await expect(page.locator('#blazor-error-ui')).toBeHidden();
+
+        // Back after all: the chart takes the place of the notice.
+        await page.evaluate(() => window.__mend());
+        await expect(notice).toHaveCount(0);
+        await expect(page.locator('.map-container.chart-engine-lost')).toHaveCount(0);
+        await expect(page.locator('#mapDiv canvas').first()).toHaveCSS('opacity', '1');
         expect(await page.evaluate(() => window.__samePage), 'no page load by itself').toBe(true);
     });
 });

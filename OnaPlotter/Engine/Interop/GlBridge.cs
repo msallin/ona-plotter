@@ -41,12 +41,14 @@ internal sealed partial class GlBridge : IGlBridge
 
     /// <summary>Imports the renderer module once per app (handing it the
     /// <c>[JSExport]</c>s), then creates a renderer with its own WebGL2
-    /// context for one map. Throws (a <c>JSException</c>) when the module
-    /// does not load or the browser gives no fitting context. The next map waits again for an import that took
-    /// longer than <paramref name="importTimeout"/>, and asks again for one
-    /// that failed (<see cref="ModuleImport"/>).</summary>
+    /// context for one map. Throws a <c>JSException</c> when the module does
+    /// not load. The next map waits again for an import that took longer
+    /// than <paramref name="importTimeout"/>, and asks again for one that
+    /// failed (<see cref="ModuleImport"/>).</summary>
     /// <param name="moduleUrl">Absolute URL of <see cref="ModulePath"/>.</param>
     /// <param name="importTimeout">Longest wait for the module.</param>
+    /// <exception cref="WebGlUnavailableException">The browser gives no
+    /// fitting context.</exception>
     public static async Task<GlBridge> LoadAsync(string moduleUrl, ILogger logger, TimeSpan importTimeout)
     {
         var module = s_module ??= ImportAsync(moduleUrl);
@@ -59,7 +61,14 @@ internal sealed partial class GlBridge : IGlBridge
             if (ReferenceEquals(s_module, module)) s_module = null;
             throw;
         }
-        return new GlBridge(CreateRendererJs(), logger);
+        try
+        {
+            return new GlBridge(CreateRendererJs(), logger);
+        }
+        catch (JSException ex)
+        {
+            throw new WebGlUnavailableException(ex);
+        }
     }
 
     private static async Task ImportAsync(string moduleUrl)

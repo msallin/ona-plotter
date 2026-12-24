@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bunit;
+using OnaPlotter.Engine.Interop;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
@@ -250,8 +251,8 @@ public class MapPageEngineResetTests
         await FailEngineAsync(page);
         await page.Until(() => Notice(page) is not null);
 
-        await Assert.That(Notice(page)).Contains("The chart stopped and could not restart.")
-            .And.Contains("Reload the page").And.Contains("hardware acceleration");
+        await Assert.That(Notice(page)).Contains("The chart stopped.").And.Contains("Reload the page")
+            .And.DoesNotContain("hardware acceleration");
         await InstrumentsReadAsync(page);
         await Assert.That(page.Cut.Markup).Contains("Chart unavailable: relative plot");
         await Assert.That(page.Reloads).IsEmpty();
@@ -286,13 +287,17 @@ public class MapPageEngineResetTests
     }
 
     [Test]
-    public async Task An_Engine_That_Does_Not_Start_Says_So_On_The_Map_And_The_Page_Goes_On()
+    [Arguments(false, "could not be loaded", "Check the connection")]
+    [Arguments(true, "does not offer the WebGL2", "hardware acceleration")]
+    public async Task An_Engine_That_Does_Not_Start_Says_Why_On_The_Map_And_The_Page_Goes_On(bool loaded, string why, string advice)
     {
-        await using var page = new MapPageFixture { EngineGate = Task.FromException(new InvalidOperationException("no WebGL2")) };
+        Exception cause = new InvalidOperationException("no such module");
+        if (loaded) cause = new WebGlUnavailableException(cause);
+        await using var page = new MapPageFixture { EngineGate = Task.FromException(cause) };
         await page.OpenAsync();
         await page.Until(() => Notice(page) is not null);
 
-        await Assert.That(Notice(page)).Contains("The chart could not start.").And.Contains("the chart needs WebGL2");
+        await Assert.That(Notice(page)).Contains(why).And.Contains(advice);
         await InstrumentsReadAsync(page);
         await Assert.That(page.Reloads).IsEmpty();
     }

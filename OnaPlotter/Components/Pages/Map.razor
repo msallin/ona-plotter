@@ -74,9 +74,9 @@
             <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"
                                                             ChartFailed="_mapReady.HasFailed" />
         }
-        @if (_mapReady.HasFailed)
+        @if (_mapReady.Failure is { } chartFailure)
         {
-            <OnaPlotter.Components.Map.ChartUnavailable HasDrawn="_mapReady.HasDrawn" Closable="true" />
+            <OnaPlotter.Components.Map.ChartUnavailable Failure="chartFailure" Closable="true" />
         }
         @* The chart's popups and tooltips (MapPopupHost, contract §10.6). *@
         <OnaPlotter.Components.Map.MapPopupHost @ref="_popups" Callbacks="this" />

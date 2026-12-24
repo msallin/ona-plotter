@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine
 @inject NavigationManager Nav
 
 @*
@@ -10,13 +11,7 @@
 {
     <div class="chart-unavailable" role="alert" data-ona-chart-unavailable>
         <h2 class="chart-unavailable-title">Chart unavailable</h2>
-        <p>
-            @(HasDrawn
-                ? "The chart stopped and could not restart."
-                : "The chart could not start.")
-            Reload the page. If that does not help, update the browser or turn
-            on hardware acceleration in its settings: the chart needs WebGL2.
-        </p>
+        <p>@Advice</p>
         <p>Everything else, alarms included, keeps working.</p>
         <div class="chart-unavailable-actions">
             <button type="button" class="btn btn-primary" @onclick="Reload">Reload</button>
@@ -29,14 +24,25 @@
 }
 
 @code {
-    /// <summary>The chart drew before it failed.</summary>
-    [Parameter] public bool HasDrawn { get; set; }
+    /// <summary>Why the chart cannot draw.</summary>
+    [Parameter, EditorRequired] public MapEngineFailure Failure { get; set; }
 
     /// <summary>Something useful is underneath (the Map page's relative
     /// plot), so the helm can close the notice.</summary>
     [Parameter] public bool Closable { get; set; }
 
     private bool _closed;
+
+    private string Advice => Failure switch
+    {
+        MapEngineFailure.NotLoaded =>
+            "The chart could not be loaded. Check the connection to the server, then reload the page.",
+        MapEngineFailure.NoWebGl2 =>
+            "The browser does not offer the WebGL2 graphics the chart needs. Update the browser or turn on "
+            + "hardware acceleration in its settings, then reload the page.",
+        _ => "The chart stopped. Reload the page if it does not come back by itself; if it stops again, "
+            + "restart the browser.",
+    };
 
     private void Reload() => Nav.NavigateTo(Nav.Uri, forceLoad: true);
 }

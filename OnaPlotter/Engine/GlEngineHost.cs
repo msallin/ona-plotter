@@ -486,7 +486,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         catch
         {
             _recoveryDraws = 0;
-            if (++_failedFrames == MaxFailedFrames) _health.RaiseFailed();
+            if (++_failedFrames == MaxFailedFrames) _health.RaiseFailed(MapEngineFailure.Stopped);
             throw;
         }
         finally
@@ -782,7 +782,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         }
         _restoreDueMs = null;
         _logger.LogHandledError($"[gl] the WebGL context did not come back in {2 * ContextRestoreTimeoutMs:F0} ms");
-        _health.RaiseFailed();
+        _health.RaiseFailed(MapEngineFailure.Stopped);
     }
 
     public void OnPointer(double type, double pointerId, double x, double y, double dx, double dy,
@@ -1028,7 +1028,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         if (_disposed) return;
         _logger.LogHandledError($"[gl] the renderer failed at {nowMs:F0} ms and cannot draw");
-        _health.RaiseFailed();
+        _health.RaiseFailed(MapEngineFailure.Stopped);
     }
 
     void IMapFrameSink.SourceAdded(int source, string urlTemplate) => _bridge.AddSource(source, urlTemplate);

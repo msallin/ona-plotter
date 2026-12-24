@@ -803,7 +803,7 @@ public class GlHistoryMapTests
 
         var restore = api.RestoreContextAsync();
         await Assert.That(restore.IsCompleted).IsFalse();
-        health.RaiseFailed();
+        health.RaiseFailed(MapEngineFailure.Stopped);
 
         await restore.WaitAsync(TimeSpan.FromSeconds(10));
         await Assert.That(restore.IsCompletedSuccessfully).IsTrue();

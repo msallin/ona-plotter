@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Tiles;
@@ -18,7 +19,7 @@ namespace OnaPlotter.Services.Js;
 /// <see cref="GlLoadTimeout"/>. A failure or a hang is logged and never
 /// thrown: the map is then created without a renderer, so every surface
 /// takes the page's calls, nothing is drawn, and starting it raises
-/// <see cref="OnaPlotter.Engine.IMapEngineHealth.Failed"/>, on which the
+/// <see cref="IMapEngineHealth.Failed"/>, on which the
 /// page says that the chart is unavailable.</para>
 /// </summary>
 public sealed class MapEngineFactory
@@ -66,8 +67,9 @@ public sealed class MapEngineFactory
     /// <exception cref="JSDisconnectedException">The page goes away.</exception>
     public async Task<MapSurfaces> CreateAsync(ILogger mapLogger)
     {
-        var bridge = await TryLoadGlAsync(mapLogger);
-        IMapEngineSession session = new GlMapEngineSession(bridge, mapLogger, _radarHost, _toasts.Warning);
+        var (bridge, failure) = await TryLoadGlAsync(mapLogger);
+        IMapEngineSession session = new GlMapEngineSession(bridge, mapLogger, _radarHost, _toasts.Warning,
+            loadFailure: failure);
         return new MapSurfaces(Decorate?.Invoke(session) ?? session, new MapControlState(), _holder.Withdraw);
     }
 
@@ -83,23 +85,26 @@ public sealed class MapEngineFactory
     /// <summary>Create the History page's map.</summary>
     /// <param name="pageLogger">The History page's logger.</param>
     /// <exception cref="JSDisconnectedException">The page goes away.</exception>
-    public async Task<IHistoryMapJs> CreateHistoryMapAsync(ILogger pageLogger) =>
-        new GlHistoryMap(await TryLoadGlAsync(pageLogger),
-            TileBudget.For(_clientCaps?.IsSlowClient ?? false), pageLogger);
+    public async Task<IHistoryMapJs> CreateHistoryMapAsync(ILogger pageLogger)
+    {
+        var (bridge, failure) = await TryLoadGlAsync(pageLogger);
+        return new GlHistoryMap(bridge, TileBudget.For(_clientCaps?.IsSlowClient ?? false), pageLogger,
+            loadFailure: failure);
+    }
 
-    // Null for a renderer that did not load, a browser without WebGL2 or a
-    // context it refused: the page stays up without a chart.
-    private async Task<IGlBridge?> TryLoadGlAsync(ILogger logger)
+    // No renderer when it did not load or the browser gives it no fitting
+    // context, and which of the two: the page stays up without a chart.
+    private async Task<(IGlBridge? Bridge, MapEngineFailure Failure)> TryLoadGlAsync(ILogger logger)
     {
         try
         {
-            return await LoadGlAsync(logger);
+            return (await LoadGlAsync(logger), default);
         }
         catch (JSDisconnectedException) { throw; }
         catch (Exception ex)
         {
             _logger.LogHandledError("[mapEngine] the chart engine failed to load", ex);
-            return null;
+            return (null, ex is WebGlUnavailableException ? MapEngineFailure.NoWebGl2 : MapEngineFailure.NotLoaded);
         }
     }
 
@@ -126,7 +131,8 @@ public sealed class MapEngineFactory
     }
 
     // The renderer exists only in the browser; anywhere else (tests without
-    // a loader) it fails like a missing GPU.
+    // a loader) it fails like a module that does
+    // not load.
     private async Task<IGlBridge> LoadBrowserGlAsync(ILogger logger)
     {
         if (!OperatingSystem.IsBrowser()) throw new PlatformNotSupportedException("The chart engine needs a browser");

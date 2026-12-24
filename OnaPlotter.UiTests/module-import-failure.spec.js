@@ -114,12 +114,24 @@ for (const path of ['map', 'history']) {
         await expectRelayed(page, relayed, 'the chart engine failed to load', () => page.goto(path));
         const notice = page.locator('[data-ona-chart-unavailable]');
         await expect(notice).toContainText('Chart unavailable');
-        await expect(notice).toContainText('The chart could not start.');
+        await expect(notice).toContainText('The chart could not be loaded.');
         await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
         if (path === 'map') await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
         await expect(page.locator('#blazor-error-ui')).toBeHidden();
     });
 }
+
+test('a browser without WebGL2 is told apart from a chart that did not load', async ({ page }) => {
+    await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (type, ...rest) {
+            return type === 'webgl2' ? null : getContext.call(this, type, ...rest);
+        };
+    });
+    await page.goto('map');
+    await expect(page.locator('[data-ona-chart-unavailable]')).toContainText('does not offer the WebGL2');
+    await expect(page.locator('#blazor-error-ui')).toBeHidden();
+});
 
 test('a chart module that failed to load is asked for again by the next chart', async ({ page }) => {
     const serveModule = await abortModule(page, 'gl/glRangeScale.js');

@@ -1403,6 +1403,9 @@ Nothing allocates per call. Spans are valid only during the call.
   - `TilesStalled` once, when requests are in flight and none completed
     for 20 s;
   - `Failed` once per failure, `HasFailed` standing until `Recovered`;
+    `Failure` says why: `NotLoaded` (the module, or the timeout),
+    `NoWebGl2` (the module loaded, the browser gives no fitting context:
+    `WebGlUnavailableException`) or `Stopped` (everything after that);
   - `Recovered` once a failed engine draws again (§2.2), after a restore
     as after frames that threw. A map that never started does not recover.
 - **Creating it.** `MapEngineFactory` (`CreateAsync` for the chart,
@@ -1417,10 +1420,9 @@ Nothing allocates per call. Spans are valid only during the call.
 - **On `Failed`**, at the start (no renderer, a start that throws in
   `GlMapLifetime.Start`) or later (`MaxFailedFrames`, `OnRendererFailed`,
   the restore deadline), the page shows `ChartUnavailable` in the map's
-  area: that the chart could not start, or stopped and could not restart,
-  what to do (reload; else update the browser or turn on hardware
-  acceleration, as the chart needs WebGL2), and that everything else goes
-  on working. Nothing reloads by itself: a reload could lose what the helm
+  area: what is wrong and what to do, by `Failure` (check the connection;
+  update the browser or turn on hardware acceleration; wait, reload or
+  restart the browser), and that everything else goes on working. Nothing reloads by itself: a reload could lose what the helm
   is editing, and ends on an error page while the server is down. On the
   Map page the relative plot stands in beneath the message (§9.1), which
   can be closed. On `Recovered` both go and the chart shows again.

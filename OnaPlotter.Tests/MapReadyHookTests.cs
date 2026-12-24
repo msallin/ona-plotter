@@ -24,15 +24,16 @@ public class MapReadyHookTests
     {
         using var hook = new MapReadyHook();
         var health = new MapEngineHealth();
-        var seen = new List<bool>();
-        hook.Attach(health, () => seen.Add(hook.HasFailed));
+        var seen = new List<MapEngineFailure?>();
+        hook.Attach(health, () => seen.Add(hook.Failure));
 
         health.RaiseFirstFrame();
-        health.RaiseFailed();
-        health.RaiseFailed();
+        health.RaiseFailed(MapEngineFailure.NoWebGl2);
+        // The first reason stands until the engine recovers.
+        health.RaiseFailed(MapEngineFailure.Stopped);
         health.RaiseRecovered();
 
-        await Assert.That(seen).IsEquivalentTo([false, false, true, false],
+        await Assert.That(seen).IsEquivalentTo(new MapEngineFailure?[] { null, null, MapEngineFailure.NoWebGl2, null },
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 

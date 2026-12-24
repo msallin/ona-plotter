@@ -82,7 +82,7 @@ public class GlMapLifetimeTests
         var host = life.Start("map", Budget, 0, 20, static _ => throw new InvalidOperationException("no layers"));
 
         await Assert.That(host).IsNull();
-        await Assert.That(life.Health.HasFailed).IsTrue();
+        await Assert.That(life.Health.Failure).IsEqualTo(MapEngineFailure.Stopped);
         await Assert.That(log.Entries.Select(e => e.Message)).IsEquivalentTo(
             ["[test] the map failed to start", "[test] releasing the renderer failed on the map"], CollectionOrdering.Matching);
         // The renderer was let go once: leaving does not try again.

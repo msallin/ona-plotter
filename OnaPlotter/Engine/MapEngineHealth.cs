@@ -1,5 +1,22 @@
 namespace OnaPlotter.Engine;
 
+/// <summary>Why the chart engine draws nothing.</summary>
+public enum MapEngineFailure
+{
+    /// <summary>The renderer's module did not load, or not in
+    /// time.</summary>
+    NotLoaded,
+
+    /// <summary>The module loaded, but the browser gives it no WebGL2
+    /// context that fits.</summary>
+    NoWebGl2,
+
+    /// <summary>It had its context and stopped: the start or its frames
+    /// throw, or a lost context did not come back or could not be
+    /// rebuilt.</summary>
+    Stopped,
+}
+
 /// <summary>
 /// Lifecycle signals of the running chart engine: the engine raises them,
 /// the page that owns the map observes them.
@@ -35,7 +52,10 @@ public interface IMapEngineHealth
 
     /// <summary>True from <see cref="Failed"/> to
     /// <see cref="Recovered"/>.</summary>
-    bool HasFailed { get; }
+    bool HasFailed => Failure is not null;
+
+    /// <summary>Why it failed; null while it has not.</summary>
+    MapEngineFailure? Failure { get; }
 }
 
 /// <summary>
@@ -53,7 +73,9 @@ public sealed class MapEngineHealth : IMapEngineHealth
 
     public bool HasDrawnFirstFrame { get; private set; }
 
-    public bool HasFailed { get; private set; }
+    public MapEngineFailure? Failure { get; private set; }
+
+    public bool HasFailed => Failure is not null;
 
     public void RaiseContextLost() => ContextLost?.Invoke();
     public void RaiseContextRestored() => ContextRestored?.Invoke();
@@ -61,10 +83,10 @@ public sealed class MapEngineHealth : IMapEngineHealth
 
     /// <summary>Raises <see cref="Failed"/>, unless it stands
     /// already.</summary>
-    public void RaiseFailed()
+    public void RaiseFailed(MapEngineFailure failure)
     {
         if (HasFailed) return;
-        HasFailed = true;
+        Failure = failure;
         Failed?.Invoke();
     }
 
@@ -73,7 +95,7 @@ public sealed class MapEngineHealth : IMapEngineHealth
     public void RaiseRecovered()
     {
         if (!HasFailed) return;
-        HasFailed = false;
+        Failure = null;
         Recovered?.Invoke();
     }
 

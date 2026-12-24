@@ -162,9 +162,9 @@
         <div id="historyMapDiv"
              class="@(viewMode == "table" ? "history-map-hidden" : "")"
              data-map-ready="@(viewMode == "table" ? null : _mapReady.Ready)"></div>
-        @if (_mapReady.HasFailed && viewMode != "table")
+        @if (_mapReady.Failure is { } mapFailure && viewMode != "table")
         {
-            <OnaPlotter.Components.Map.ChartUnavailable HasDrawn="_mapReady.HasDrawn" />
+            <OnaPlotter.Components.Map.ChartUnavailable Failure="mapFailure" />
         }
 
         @if (viewMode == "table" && segments is { Length: > 0 })

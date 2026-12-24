@@ -14,7 +14,7 @@ namespace OnaPlotter.Services.Js;
 /// renders it from its first render on, so a test can tell a page with a map
 /// from one without.
 /// <para>The page also learns here that the engine failed, and that it
-/// recovered (<see cref="HasFailed"/>), and re-renders to say so.</para>
+/// recovered (<see cref="Failure"/>), and re-renders to say so.</para>
 /// </summary>
 public sealed class MapReadyHook : IDisposable
 {
@@ -29,14 +29,15 @@ public sealed class MapReadyHook : IDisposable
     private bool _pageReady;
 
     /// <summary><c>data-map-ready</c>.</summary>
-    public string Ready => _pageReady && HasDrawn ? ReadyValue : NotReadyValue;
+    public string Ready => _pageReady && _health?.HasDrawnFirstFrame == true ? ReadyValue : NotReadyValue;
 
     /// <summary>The page's map draws nothing
     /// (<see cref="IMapEngineHealth.HasFailed"/>).</summary>
-    public bool HasFailed => _health?.HasFailed == true;
+    public bool HasFailed => Failure is not null;
 
-    /// <summary>The page's map drew before (<see cref="IMapEngineHealth.FirstFrame"/>).</summary>
-    public bool HasDrawn => _health?.HasDrawnFirstFrame == true;
+    /// <summary>Why it does (<see cref="IMapEngineHealth.Failure"/>); null
+    /// while it draws.</summary>
+    public MapEngineFailure? Failure => _health?.Failure;
 
     /// <summary>Follow the page's map: <paramref name="changed"/> runs now,
     /// on the map's first frame, when it fails and when it recovers. A map

@@ -35,6 +35,7 @@ public sealed class GlMapLifetime
     private readonly string _tag;
     private readonly double? _gridPhaseMs;
     private readonly IPageVisibility? _visibility;
+    private readonly MapEngineFailure _loadFailure;
     private readonly MapEngineHealth _health = new();
     private GlEngineHost? _host;
     private GlyphAtlas? _glyphs;
@@ -51,10 +52,14 @@ public sealed class GlMapLifetime
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="visibility">Whether the page is hidden; null takes the
     /// browser's (<see cref="BrowserPage.Visibility"/>).</param>
+    /// <param name="loadFailure">Why there is no
+    /// <paramref name="bridge"/>; unused with one.</param>
     public GlMapLifetime(IGlBridge? bridge, ILogger logger, string tag,
-        double? gridPhaseMs = null, IPageVisibility? visibility = null)
+        double? gridPhaseMs = null, IPageVisibility? visibility = null,
+        MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
     {
         _bridge = bridge;
+        _loadFailure = loadFailure;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _tag = tag ?? throw new ArgumentNullException(nameof(tag));
         _gridPhaseMs = gridPhaseMs;
@@ -113,7 +118,7 @@ public sealed class GlMapLifetime
         Budget = budget;
         if (_bridge is null)
         {
-            _health.RaiseFailed();
+            _health.RaiseFailed(_loadFailure);
             return null;
         }
         GlEngineHost? host = null;
@@ -152,7 +157,7 @@ public sealed class GlMapLifetime
                 }
             }
             catch (Exception release) { Logged("releasing the renderer", release); }
-            _health.RaiseFailed();
+            _health.RaiseFailed(MapEngineFailure.Stopped);
             return null;
         }
     }
