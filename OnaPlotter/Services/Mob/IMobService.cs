@@ -11,7 +11,6 @@ namespace OnaPlotter.Services.Mob;
 /// Contract for callers (Map.razor + the alarm banner buttons):
 /// <list type="bullet">
 ///   <item><see cref="RaiseAsync"/> on a new MOB.</item>
-///   <item><see cref="ClearAsync"/> on a single MOB by id.</item>
 ///   <item><see cref="ClearAllAsync"/> on the bar-button two-tap clear
 ///   (clears every active MOB, cancels in-flight pending raises).</item>
 ///   <item><see cref="InitializeAsync"/> at startup - replays the
@@ -46,15 +45,6 @@ public interface IMobService
     /// <param name="longitude">Companion to <paramref name="latitude"/>.</param>
     /// <returns>The local UUID. Used by tests + diagnostics.</returns>
     Task<string> RaiseAsync(string? message, double? latitude, double? longitude, CancellationToken ct = default);
-
-    /// <summary>Clear the one MOB with the id <paramref name="id"/>, the
-    /// key it is kept under here. Stops a raise that is still being sent,
-    /// takes the MOB off this plotter at once, and deletes its alarms on
-    /// the server in the background until the server confirms. Another
-    /// device's MOB at the same path stays up. The helm is told once when
-    /// that fails, or when the server does not let the alarm be cleared.
-    /// Idempotent.</summary>
-    Task ClearAsync(string id, CancellationToken ct = default);
 
     /// <summary>Clear every active MOB. Used by the bar-button
     /// two-tap clear. Cancels every in-flight
