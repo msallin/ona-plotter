@@ -33,20 +33,22 @@ export const FEED = Object.freeze({
     /** The server's spokes. */
     server: 'server',
     /** One blank spoke for each of the server's frames: the stream is live
-     * and paints no echo, so any that show were there before. It lies on
-     * the bow, so over a minute it wipes a narrow wedge there. */
+     * and paints no echo, so any that show were there before. It lies at
+     * the relay's `blankAngle` off the bow, so while the boat turns it wipes
+     * or shifts a wedge there, 36 degrees a minute. */
     blank: 'blank',
     /** Nothing. */
     none: 'none',
 });
 // No range, so the picture keeps its scale; the bearing places it even
 // while the boat's heading is unknown.
-const BLANK_SPOKE = Buffer.from(encodeRadarMessage({ spokes: [{ angle: 0, bearing: 0, range: 0, data: [0] }] }));
+const blankSpoke = (angle) => Buffer.from(encodeRadarMessage({ spokes: [{ angle, bearing: 0, range: 0, data: [0] }] }));
 
 /**
  * The chart's settings for a radar spec: the view stays on the scene at a
- * zoom that shows it whole, the radar HUD card is up, and the AtoNs and the
- * vessels' names, which reach over a target, are off. Call before openChart.
+ * zoom that shows it whole, the radar HUD card is up, and what reaches over
+ * a target is out of the way: the AtoNs and the vessels' names are off, the
+ * course lines a minute long, the shortest there is. Call before openChart.
  */
 export async function prepareChart(page) {
     await page.route(/openstreetmap|openseamap/, (route) => route.abort());
@@ -56,6 +58,8 @@ export async function prepareChart(page) {
         localStorage.setItem('ona.showRadarHud.v1', 'true');
         localStorage.setItem('ona.atonsVisible.v1', 'false');
         localStorage.setItem('ona.aisLabelsVisible.v1', 'false');
+        localStorage.setItem('ona.ownCogVectorMinutes.v1', '1');
+        localStorage.setItem('ona.aisCogVectorMinutes.v1', '1');
     });
 }
 
@@ -77,14 +81,14 @@ export async function openChart(page) {
  * Call before openChart.
  */
 export async function relaySpokes(page) {
-    const relay = { sockets: [], feed: FEED.server };
+    const relay = { sockets: [], feed: FEED.server, blankAngle: 0 };
     await page.routeWebSocket(SPOKES, (route) => {
         const socket = { route, server: route.connectToServer(), openedAt: Date.now(), frames: 0 };
         relay.sockets.push(socket);
         socket.server.onMessage((frame) => {
             if (relay.feed === FEED.none) return;
             socket.frames++;
-            route.send(relay.feed === FEED.blank ? BLANK_SPOKE : frame);
+            route.send(relay.feed === FEED.blank ? blankSpoke(relay.blankAngle) : frame);
         });
     });
     return relay;
