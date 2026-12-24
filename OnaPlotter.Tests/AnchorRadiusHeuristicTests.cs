@@ -48,20 +48,6 @@ public class AnchorRadiusHeuristicTests
     public async Task Suggest_FromTheDepth_OrTheLastChosenRadius(double? depth, double lastChosen, int expected) =>
         await Assert.That(AnchorRadiusHeuristic.Suggest(depth, lastChosen)).IsEqualTo(expected);
 
-    // --- equivalence-class boundaries on depth: NaN / infinities / 0 / negative
-
-    // --- realistic helm scenarios -------------------------------------
-
-    // --- lastChosenMeters boundary defence ---------------------------
-    // Storage corruption (private-browsing fallthrough, manual
-    // edit of localStorage, future migration glitch) can produce
-    // NaN / +/-Infinity in the persisted radius. Pin the behaviour
-    // so a refactor that drops the IsNaN/IsInfinity guard surfaces.
-
-    // --- IsUsableDepth (now public) ----------------------------------
-    // Single source of truth shared with DescribeSuggestion + Suggest;
-    // pin a few cases so a future tweak is visible to consumers.
-
     // --- DescribeSuggestion (eyebrow label) --------------------------
     // Same gate as Suggest. The exact format ("5x 6.0 m depth" / "from
     // last drop") is consumed by AnchorEditPanel's eyebrow; cross-call

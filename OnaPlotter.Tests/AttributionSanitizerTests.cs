@@ -81,7 +81,6 @@ public class AttributionSanitizerTests
     [Arguments("<a href=\"javascript:alert(1)\">click</a>", "<a ", "&lt;a")]
     public async Task Sanitize_UntrustedTag_IsEncoded(string hostile, string tag, string encoded)
     {
-
         var result = AttributionSanitizer.Sanitize(hostile, trusted: false);
 
         await Assert.That(result).DoesNotContain(tag);

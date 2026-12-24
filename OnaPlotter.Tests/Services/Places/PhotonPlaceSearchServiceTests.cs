@@ -142,8 +142,13 @@ public class PhotonPlaceSearchServiceTests
     {
         // No provider, no position fix yet, or not a number: Photon then ranks
         // globally, and the URL stays valid.
-        Func<(double Lat, double Lon)?>?[] providers = [null, () => null, () => (double.NaN, 13.0582)];
-        foreach (var selfPosition in providers)
+        (string Case, Func<(double Lat, double Lon)?>? SelfPosition)[] providers =
+        [
+            ("no provider", null),
+            ("no fix", () => null),
+            ("not a number", () => (double.NaN, 13.0582)),
+        ];
+        foreach (var (name, selfPosition) in providers)
         {
             var handler = new RecordingHandler();
             var svc = new PhotonPlaceSearchService(
@@ -154,8 +159,8 @@ public class PhotonPlaceSearchServiceTests
             await svc.SearchAsync("marina");
 
             var url = handler.LastRequest!.RequestUri!.AbsoluteUri;
-            await Assert.That(url).DoesNotContain("lat=");
-            await Assert.That(url).DoesNotContain("lon=");
+            await Assert.That(url).DoesNotContain("lat=").Because(name);
+            await Assert.That(url).DoesNotContain("lon=").Because(name);
         }
     }
 
