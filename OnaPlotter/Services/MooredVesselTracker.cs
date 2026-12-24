@@ -146,18 +146,9 @@ public sealed class MooredVesselTracker : IMooredVesselTracker
         return (now - since).TotalSeconds >= MooredHoldSeconds;
     }
 
-    public void Cleanup(IReadOnlyCollection<string> activeContexts)
-    {
-        if (_lowSpeedSince.Count == 0) return;
-        _scratch.Clear();
-        foreach (var k in _lowSpeedSince.Keys)
-            if (!activeContexts.Contains(k)) _scratch.Add(k);
-        RemoveScratch();
-    }
-
     public void Cleanup(IEnumerable<AisVessel> activeVessels)
     {
-        // Hot-path overload: most ticks have no tracked dwellers, so we
+        // Most ticks have no tracked dwellers, so we
         // can skip the HashSet build entirely. Only when something is
         // tracked do we materialise a context set to do O(1) lookups.
         if (_lowSpeedSince.Count == 0) return;

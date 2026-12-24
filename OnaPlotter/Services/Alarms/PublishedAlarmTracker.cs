@@ -30,8 +30,4 @@ public sealed class PublishedAlarmTracker : IPublishedAlarmTracker
     /// after a successful clear / on raise failure / on dispose. Returns
     /// true when the path was present.</summary>
     internal bool Remove(string path) => _paths.Remove(path);
-
-    /// <summary>Snapshot of currently-owned paths. Test-only; production
-    /// callers go through <see cref="IsOwnedPath"/>.</summary>
-    internal IReadOnlyCollection<string> OwnedPaths => _paths;
 }

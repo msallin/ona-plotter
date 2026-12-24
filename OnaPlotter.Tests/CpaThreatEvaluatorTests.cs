@@ -178,7 +178,7 @@ public class CpaThreatEvaluatorTests
     }
 
     [Test]
-    public async Task Cleanup_DropsVanishedTargets_ForgetDropsOne()
+    public async Task Cleanup_DropsVanishedTargets()
     {
         var ev = New();
         var a = Target(300, 0, 180, 5, T0, "vessels.a");
@@ -188,8 +188,6 @@ public class CpaThreatEvaluatorTests
         await Assert.That(ev.TrackedCount).IsEqualTo(2);
         ev.Cleanup([a]);
         await Assert.That(ev.TrackedCount).IsEqualTo(1);
-        ev.Forget("vessels.a");
-        await Assert.That(ev.TrackedCount).IsEqualTo(0);
         ev.Cleanup([]);
         await Assert.That(ev.TrackedCount).IsEqualTo(0);
     }

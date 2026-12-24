@@ -212,10 +212,10 @@ public class WeatherApiTests
             """);
 
         await Assert.That(list.Count).IsEqualTo(3);
-        await Assert.That(list[0]).IsEqualTo(new WeatherProvider("@signalk/open-meteo-provider", "OpenMeteo", true));
+        await Assert.That(list[0]).IsEqualTo(new WeatherProvider("OpenMeteo", true));
         await Assert.That(list[1].IsDefault).IsFalse();
         // No name: the plugin id stands in.
-        await Assert.That(list[2]).IsEqualTo(new WeatherProvider("nameless", "nameless", false));
+        await Assert.That(list[2]).IsEqualTo(new WeatherProvider("nameless", false));
     }
 
     [Test]

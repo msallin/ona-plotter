@@ -1837,7 +1837,6 @@ public class MobServiceTests
                 Path: "notifications.mob.uuid-1",
                 Value: new ServerNotificationDto(
                     Id: "uuid-1", State: "emergency", Message: "MOB",
-                    Method: ["visual", "sound"],
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(48.5, 9.5),
                     CreatedAt: DateTime.UtcNow)),
@@ -1878,7 +1877,6 @@ public class MobServiceTests
                 Path: "notifications.mob.recovered-id",
                 Value: new ServerNotificationDto(
                     Id: "recovered-id", State: "emergency", Message: "MOB",
-                    Method: ["visual", "sound"],
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: null,
                     CreatedAt: DateTime.UtcNow)),
@@ -1910,7 +1908,6 @@ public class MobServiceTests
                 Path: "notifications.mob.x",
                 Value: new ServerNotificationDto(
                     Id: id, State: state, Message: "MOB",
-                    Method: ["visual", "sound"],
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: null, CreatedAt: DateTime.UtcNow)),
         };
@@ -1937,7 +1934,6 @@ public class MobServiceTests
                 Path: "notifications.environment.fire",
                 Value: new ServerNotificationDto(
                     Id: "fire-1", State: "emergency", Message: "Fire in engine room",
-                    Method: ["visual", "sound"],
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(47.5, 8.5),
                     CreatedAt: DateTime.UtcNow)),
@@ -1998,7 +1994,6 @@ public class MobServiceTests
                 Path: "notifications.mob.uuid-recon",
                 Value: new ServerNotificationDto(
                     Id: "uuid-recon", State: "emergency", Message: "MOB on plotter B",
-                    Method: ["visual", "sound"],
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: new NotificationPositionDto(47.5, 8.5),
                     CreatedAt: DateTime.UtcNow)),

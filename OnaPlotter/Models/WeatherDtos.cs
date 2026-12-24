@@ -43,9 +43,8 @@ public sealed record WeatherWarning(
     string Key);
 
 /// <summary>A registered Weather API provider plugin, from
-/// <c>/signalk/v2/api/weather/_providers</c>. <see cref="Id"/> is the
-/// plugin id; only <see cref="Name"/> is shown.</summary>
-public sealed record WeatherProvider(string Id, string Name, bool IsDefault);
+/// <c>/signalk/v2/api/weather/_providers</c>.</summary>
+public sealed record WeatherProvider(string Name, bool IsDefault);
 
 /// <summary>Pressure trend over the next hours.</summary>
 public enum WeatherTendency
