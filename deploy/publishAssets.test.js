@@ -151,8 +151,7 @@ describe('Release publish precache', () => {
         return all;
     }
 
-    // A copy of the published wwwroot per test (it holds the vendored
-    // lib/, ~10 MB), removed afterwards.
+    // A copy of the published wwwroot per test, removed afterwards.
     const outs = [];
     after(() => { for (const out of outs) fs.rmSync(out, { recursive: true, force: true }); });
 
