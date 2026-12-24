@@ -307,6 +307,8 @@ public class NotesAndPinsTests
     {
         var rig = new AnnotationRig();
         await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Layer.SearchPin.IsPulsing).IsTrue();
         while (rig.Layer.SearchPin.IsPulsing) rig.Bridge.WakeFrame(200);
 
         await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat + 0.01, AnnotationRig.Lon, 14);
