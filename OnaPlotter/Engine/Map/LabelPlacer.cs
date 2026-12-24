@@ -71,7 +71,7 @@ public readonly record struct PlacedLabel(
 /// the camera (<see cref="MapCamera.Version"/>: a pan, zoom, turn, follow
 /// fix or resize) or the data (a <see cref="ILabelSource.LabelVersion"/>,
 /// the <see cref="ILabelMetrics.MetricsVersion"/>, a source added or
-/// removed, <see cref="Invalidate"/>) changed, the Danger stage reserves
+/// removed) changed, the Danger stage reserves
 /// every protected symbol and places every never-dropped label, Distress
 /// (a MOB, a SART, an EPIRB) before Danger (a CPA alarm), for that frame's
 /// camera, unbudgeted but capped (the rule and its cost are in

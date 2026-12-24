@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Components;
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;

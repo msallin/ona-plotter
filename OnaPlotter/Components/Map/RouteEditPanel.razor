@@ -194,7 +194,7 @@
     /// edited (<c>RoutePointLabels</c>), null for points without one or
     /// added during the edit.</summary>
     [Parameter] public string?[]? PointLabels { get; set; }
-    /// <summary>True while a Save / Save & Go is in flight. Disables the
+    /// <summary>True while a Save / Save &amp; Go is in flight. Disables the
     /// action buttons so a double-tap can't post two identical routes; Cancel
     /// says that the save is still under way.
     /// Flips back to false once the REST round-trip + side-effects
@@ -212,7 +212,7 @@
     /// in the fresh-create flow.</summary>
     [Parameter] public bool IsEditingExisting { get; set; }
     /// <summary>True when the existing route is the currently-active
-    /// course. In that case Save & Go is hidden because saving
+    /// course. In that case Save &amp; Go is hidden because saving
     /// already keeps the route active - the two operations would be
     /// identical. Also influences future deactivate / re-activate
     /// affordances if added.</summary>

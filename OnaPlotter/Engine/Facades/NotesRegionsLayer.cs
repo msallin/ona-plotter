@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Layers.Regions;

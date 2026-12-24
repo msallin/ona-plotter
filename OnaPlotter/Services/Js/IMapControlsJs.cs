@@ -62,21 +62,21 @@ public interface IMapControlsJs
     /// <summary>Push the helm's "Trust wire bearing" opt-in to every
     /// active radar overlay so a live toggle takes effect on the next
     /// sweep without needing the helm to disable + re-enable the
-    /// overlay. See <see cref="IMapDisplaySettings.RadarUseWireBearing"/>
+    /// overlay. See <see cref="Settings.IMapDisplaySettings.RadarUseWireBearing"/>
     /// for what the flag does.</summary>
     Task SetRadarUseWireBearingAsync(bool value);
 
     /// <summary>Push the helm's "Hide weak radar returns" setting to
     /// every active radar overlay; their palettes change at once and
     /// already painted weak echoes clear as the sweep passes. See
-    /// <see cref="IMapDisplaySettings.RadarClutterFilter"/>.</summary>
+    /// <see cref="Settings.IMapDisplaySettings.RadarClutterFilter"/>.</summary>
     Task SetRadarClutterFilterAsync(bool enabled);
 
     /// <summary>Push the helm's bearing-correction trim (degrees) to
     /// every active radar overlay so the picture re-rotates on the
     /// next sweep. Lets the helm tune visually against the chart with
     /// immediate feedback. See
-    /// <see cref="IMapDisplaySettings.RadarBearingCorrectionDeg"/>
+    /// <see cref="Settings.IMapDisplaySettings.RadarBearingCorrectionDeg"/>
     /// for the use case.</summary>
     Task SetRadarBearingCorrectionAsync(double degrees);
 

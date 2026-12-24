@@ -31,7 +31,7 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// dedup key in that case.</param>
 /// <param name="Status">Server-side ack / silence flags. Null on
 /// pre-2.21 servers. When present, drives the Acknowledge / Silence
-/// banner buttons and lets <see cref="ServerNotificationsAlarmRule"/>
+/// banner buttons and lets <see cref="Alarms.ServerNotificationsAlarmRule"/>
 /// suppress already-acknowledged notifications.</param>
 /// <param name="Latitude">Optional latitude attached to the
 /// notification value (SignalK v2 safety alarms - MOB / fire /

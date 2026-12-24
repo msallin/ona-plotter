@@ -105,7 +105,7 @@ public static class Format
     }
 
     /// <summary>Formats a lat/lon pair as DMS with hemisphere
-    /// indicators: "47.50000&deg;N 8.50000&deg;W". Five decimals on
+    /// indicators: "47.50000°N 8.50000°W". Five decimals on
     /// the degrees ~= 1m precision. <paramref name="separator"/>
     /// goes between the two (the popups' <c>", "</c>).</summary>
     public static string LatLonDms(double lat, double lon, string separator = " ") =>

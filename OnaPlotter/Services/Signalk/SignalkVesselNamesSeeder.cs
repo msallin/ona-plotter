@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Services.Signalk;
@@ -80,7 +79,7 @@ public sealed class SignalkVesselNamesSeeder
 
     /// <summary>
     /// Walks the value tree for a single vessel and forwards the leaves
-    /// <see cref="AisVessel.Apply"/> understands, each with its own
+    /// <see cref="OnaPlotter.Models.AisVessel.Apply"/> understands, each with its own
     /// <c>timestamp</c> so the store ages it correctly: the snapshot holds
     /// whatever the server last heard, possibly hours ago, and must not
     /// read as a fresh fix. A vessel the store doesn't track yet is skipped

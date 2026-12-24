@@ -7,7 +7,7 @@ namespace OnaPlotter.Services.Alarms;
 /// <summary>
 /// ANCHOR TIDE: warns when the boat is anchored and the lowest low water
 /// predicted within the look-ahead window
-/// (<see cref="IAlarmThresholds.AnchorTideHorizonHours"/>, default 24 h)
+/// (<see cref="Settings.IAlarmThresholds.AnchorTideHorizonHours"/>, default 24 h)
 /// says the keel is likely to touch bottom. Needs both an active anchor
 /// (SignalK anchor-alarm plugin) AND a tide plugin publishing
 /// <c>environment.tide.heightNow</c> + <c>heightLow</c> + <c>timeLow</c>.

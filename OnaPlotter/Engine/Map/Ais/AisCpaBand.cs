@@ -3,7 +3,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Map.Ais;
 
 /// <summary>
-/// A target's CPA threat band as <see cref="AisLayerController"/> decided
+/// A target's CPA threat band as <c>AisLayerController</c> decided
 /// it (<see cref="AisVesselPayload.CpaThreat"/>: the local classification
 /// combined with a server plugin's alarm and capped by a snooze). It can
 /// be <see cref="Alarm"/> with no <see cref="AisCpaOverlay"/> drawn, for

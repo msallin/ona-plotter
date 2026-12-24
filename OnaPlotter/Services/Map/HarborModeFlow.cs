@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Js;
 

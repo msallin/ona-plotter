@@ -19,7 +19,7 @@ namespace OnaPlotter.Services.Auth;
 ///
 /// <para>The token does NOT get stored when the helm hasn't opted in.
 /// Storing the password is governed by separate settings flags
-/// (<see cref="IServerSettings.RememberPassword"/>) and lives on the
+/// (<see cref="Settings.IServerSettings.RememberPassword"/>) and lives on the
 /// settings store, not here - this service is JWT-only.</para>
 /// </summary>
 public interface ITokenStore

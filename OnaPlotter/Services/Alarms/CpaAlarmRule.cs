@@ -24,10 +24,10 @@ public sealed class CpaAlarmRule : IAlarmRule
     /// <c>security.collision.*</c> prefix mapping. The vessel-context
     /// suffix is sanitised so an AIS-supplied URN can't smuggle path
     /// hierarchy past the <c>notifications.security.collision.</c>
-    /// namespace (PARA-002).
-    /// <para>Only the alarm band is published: the warning band is this
+    /// namespace (PARA-002).</summary>
+    /// <remarks>Only the alarm band is published: the warning band is this
     /// plotter's quiet heads-up, and every other plotter judges the same
-    /// boats with its own CPA rule.</para>
+    /// boats with its own CPA rule.</remarks>
     public string? GetPublishPath(AlarmInfo alarm)
     {
         if (string.IsNullOrEmpty(alarm.TargetKey) || alarm.Severity != AlarmSeverity.Danger) return null;

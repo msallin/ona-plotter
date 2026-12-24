@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services.ServerNotifications;
 

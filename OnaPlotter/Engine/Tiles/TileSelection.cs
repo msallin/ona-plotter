@@ -4,7 +4,7 @@ namespace OnaPlotter.Engine.Tiles;
 
 /// <summary>
 /// What one chart needs for the current camera. Owned by its caller and
-/// refilled by every <see cref="TilePyramid.Select"/>, so selection does
+/// refilled by every selection (<see cref="TilePyramid"/>), so that does
 /// not allocate per frame; the spans are valid until the next refill
 /// (spans, so iterating them allocates no enumerator).
 /// </summary>

@@ -1,5 +1,4 @@
 using System.Net.WebSockets;
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Radar;

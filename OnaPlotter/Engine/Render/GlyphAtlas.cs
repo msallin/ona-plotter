@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;

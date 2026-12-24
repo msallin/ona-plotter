@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Layers.Charts;
@@ -6,7 +5,6 @@ using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
 

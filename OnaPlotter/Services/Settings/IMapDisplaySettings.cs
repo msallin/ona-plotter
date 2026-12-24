@@ -20,8 +20,8 @@ public interface IMapDisplaySettings
     /// <c>"cogTrue"</c>, <c>"cogMagnetic"</c>. Default
     /// <c>"headingTrue"</c> (marine charts are north-true; digital
     /// compasses with a true-heading output are the most accurate
-    /// live source). Distinct from <see cref="OnaPlotter.Services.IAppSettings.PreferMagneticHeading"/>
-    /// / <see cref="OnaPlotter.Services.IAppSettings.PreferMagneticCourse"/>
+    /// live source). Distinct from <see cref="INavPreferences.PreferMagneticHeading"/>
+    /// / <see cref="INavPreferences.PreferMagneticCourse"/>
     /// which decide which variant the HDG / COG NUMERIC readouts
     /// pick: this setting picks the FIELD that drives the boat-icon
     /// arrow. Falls back through the four fields in

@@ -1,5 +1,4 @@
 using System.Globalization;
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Map.Ais;
@@ -21,14 +20,14 @@ public enum AisUpdateResult
 
 /// <summary>
 /// The AIS picture as plain data: every vessel the chart
-/// draws, as <see cref="AisLayerController"/> shaped it, in world units
+/// draws, as <c>AisLayerController</c> shaped it, in world units
 /// and laid out struct-of-arrays so a layer packs sprites, lines and
 /// labels straight from spans. It renders nothing and decides nothing:
 /// classification, colour roles, opacity, label visibility and the CPA
 /// band all arrive on the payload; the scene only applies them.
 ///
 /// <para><b>Protocol.</b> <see cref="Apply"/> takes the
-/// <see cref="AisUpdatePayload"/> stream of <see cref="AisLayerController"/>
+/// <see cref="AisUpdatePayload"/> stream of <c>AisLayerController</c>
 /// and accepts:
 /// <list type="bullet">
 /// <item>a full snapshot (<c>baseSeq = -1</c>) is always accepted, and
@@ -173,8 +172,8 @@ public sealed class AisScene
         TrailPoint,
     }
 
-    /// <param name="time">The clock of <see cref="LastAcceptedUtc"/> and of
-    /// the malformed-entry warnings.</param>
+    /// <param name="time">The clock of the malformed-entry
+    /// warnings.</param>
     /// <param name="logger">Where skipped entries are reported (the
     /// layer's logger).</param>
     public AisScene(TimeProvider time, ILogger logger)

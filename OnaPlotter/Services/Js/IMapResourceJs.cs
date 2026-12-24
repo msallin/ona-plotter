@@ -14,7 +14,7 @@ public interface IMapResourceJs
     // ---- Waypoints ----------------------------------------------------
 
     /// <summary>Draw a waypoint pin at the given lat/lon. Nullable
-    /// coords mirror the call sites that pass <see cref="double?"/>
+    /// coords mirror the call sites that pass <c>double?</c>
     /// straight through after a non-null gate. <paramref name="createdAtIso"/>
     /// renders in the popup as the "Created" line; null = dash
     /// (waypoints from peer SignalK clients or pre-feature

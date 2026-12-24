@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 
@@ -36,7 +35,7 @@ namespace OnaPlotter.Engine.Facades;
 ///
 /// <para><b>Bounds.</b> Each settle of the camera (an interaction, an
 /// animation or a resize came to rest) is reported to the page
-/// <see cref="BoundsDebounceMs"/> later, coalesced:
+/// <see cref="BoundsDebounce"/> later, coalesced:
 /// a timer on the injected <see cref="TimeProvider"/>, so the wait runs no
 /// frames. The first report goes when the view is made. Follow never rests:
 /// it reports at once when it has moved the chart

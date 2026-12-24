@@ -1,4 +1,3 @@
-using System.Net.Http;
 using Microsoft.Extensions.Hosting;
 
 namespace OnaPlotter.Services;
