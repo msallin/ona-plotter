@@ -421,7 +421,7 @@ public class AisLabelCandidatesTests
         await Assert.That(Of(Candidates(labels, Open), AisLabelKind.CpaChip)[0].Text).IsEqualTo("Freya\n0.30nm  T -9′");
     }
 
-    // --- chip placement (cpaChipCompact) -----------------------------------
+    // --- chip placement -----------------------------------
 
     [Test]
     [Arguments(0.0, false, true)]

@@ -21,12 +21,12 @@ public interface IKeyboardInput
 }
 
 /// <summary>
-/// The chart's keyboard: the arrow
-/// keys pan a fifth of the viewport (Shift: all of it) in screen directions,
-/// also when the chart is turned, animated over <see cref="ArrowPanMs"/>,
-/// and the pan breaks follow by the camera's rule; every other bound key
-/// goes to the page (<see cref="Services.Js.IMapPageCallbacks.OnKeyShortcut"/>).
-/// Without a listener (outside a browser) it does nothing.
+/// The chart's keyboard: the arrow keys pan a fifth of the viewport (Shift:
+/// all of it) in screen directions, also when the chart is turned, animated
+/// over <see cref="ArrowPanMs"/>, and the pan breaks follow by the camera's
+/// rule; every other bound key goes to the page
+/// (<see cref="Services.Js.IMapPageCallbacks.OnKeyShortcut"/>). Without a
+/// listener (outside a browser) it does nothing.
 /// </summary>
 public sealed class KeyboardLayer : IDisposable
 {

@@ -72,8 +72,8 @@ public interface IMapEngineSession
 
 /// <summary>
 /// The live map of one Map page mount: one implementation of every
-/// <c>IMap*Js</c> surface, the engine's health signals and test hooks, the control-state
-/// record, and the teardown.
+/// <c>IMap*Js</c> surface, the engine's health signals and test hooks, the
+/// control-state record, and the teardown.
 /// <para>Teardown runs in two steps, matching the page's dispose order:
 /// <see cref="MarkDisposed"/> first (in-flight calls parked between
 /// awaits become no-ops while the page stops its timers), then

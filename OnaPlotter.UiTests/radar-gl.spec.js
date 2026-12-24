@@ -1,8 +1,8 @@
-// The radar on the chart, against the
-// Docker fake radar (docker/fake-radar, FAKE_RADAR=1). The spoke socket is
-// C#'s ClientWebSocket, which is the browser's WebSocket underneath, so
-// the spec sits between it and the server (page.routeWebSocket) and ends
-// the link the ways a server or a network does:
+// The radar on the chart, against the Docker fake radar (docker/fake-radar,
+// FAKE_RADAR=1). The spoke socket is C#'s ClientWebSocket, which is the
+// browser's WebSocket underneath, so the spec sits between it and the server
+// (page.routeWebSocket) and ends the link the ways a server or a network
+// does:
 //   - a 1008 close ("Client cannot keep up with data rate") after spokes
 //     keeps the picture and reopens at once (half a second);
 //   - a 1011 close, and a link lost without a close frame, clear the

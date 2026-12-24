@@ -1,12 +1,11 @@
-// AIS targets on the chart: with the dev
-// Signal K stack's fake-data AIS, the chart draws a marker in its ship type's
-// colour at every target the server reports, draws nothing where no figure
-// can be, and never shows #blazor-error-ui. The canvas has no per-target
-// DOM, so the spec reads the pixels: it hides the page's chrome over the
-// canvas (HUD cards, the alarm banner), takes each target's position from
-// the server and finds drawn pixels (the marker, over an empty chart: the
-// built-in charts' tiles are refused, so no map shows under the targets)
-// where the target projects.
+// AIS targets on the chart: with the dev Signal K stack's fake-data AIS, the
+// chart draws a marker in its ship type's colour at every target the server
+// reports, draws nothing where no figure can be, and never shows
+// #blazor-error-ui. The canvas has no per-target DOM, so the spec reads the
+// pixels: it hides the page's chrome over the canvas (HUD cards, the alarm
+// banner), takes each target's position from the server and finds drawn
+// pixels (the marker, over an empty chart: the built-in charts' tiles are
+// refused, so no map shows under the targets) where the target projects.
 //
 // The fake scene's named targets drift away from the boat for as long as the
 // stack runs (docker/fake-data/scene.js), so the spec never assumes where

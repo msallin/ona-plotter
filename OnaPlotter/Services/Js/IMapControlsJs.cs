@@ -4,20 +4,20 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// The chart's "imperative map state" surface. Covers the global map flags (follow / orientation / night
-/// mode / SK base URL), the camera moves (panTo / fitBounds /
-/// zoomToBoat), the keyboard-shortcut bridge, the laylines + guard
-/// zone push, the per-tick frame channel, and the MOB pin. These are
-/// the calls a helm wires from a button or settings flip; they mutate
-/// global map state rather than draw a specific resource (those live
-/// on <see cref="IMapResourceJs"/>) or a specific layer
+/// The chart's "imperative map state" surface. Covers the global map flags
+/// (follow / orientation / night mode / SK base URL), the camera moves (pan,
+/// fit bounds, zoom to the boat), the keyboard-shortcut bridge, the laylines
+/// + guard zone push, the per-tick frame channel, and the MOB pin. These are
+/// the calls a helm wires from a button or settings flip; they mutate global
+/// map state rather than draw a specific resource (those live on
+/// <see cref="IMapResourceJs"/>) or a specific layer
 /// (<see cref="IMapOverlaysJs"/>).
 /// </summary>
 public interface IMapControlsJs
 {
     /// <summary>Tell the chart where the SignalK server lives so its
-    /// origin-bound URLs (flag images) target the
-    /// configured server rather than the page origin.</summary>
+    /// origin-bound URLs (flag images) target the configured server rather
+    /// than the page origin.</summary>
     Task SetSignalKBaseUrlAsync(string url);
 
     /// <summary>Set the map orientation: <c>"north"</c> / <c>"course"</c>
@@ -29,10 +29,9 @@ public interface IMapControlsJs
     /// update re-centres the chart on own boat.</summary>
     Task SetFollowAsync(bool follow);
 
-    /// <summary>Drop the laylines polylines (close-hauled tack
-    /// projections). Push happens automatically on every applyFrame
-    /// when laylines are enabled, so there's no setLaylines wrapper
-    /// here - only the explicit clear on toggle-off.</summary>
+    /// <summary>Drop the laylines polylines (close-hauled tack projections).
+    /// Every frame carries them while they are enabled, so there is no call
+    /// to set them here - only the explicit clear on toggle-off.</summary>
     Task ClearLaylinesAsync();
 
     /// <summary>Master gate for own-ship informational lines (COG
@@ -42,13 +41,12 @@ public interface IMapControlsJs
     /// waiting for the next frame.</summary>
     Task SetShipLinesVisibleAsync(bool enabled);
 
-    /// <summary>Push the range-rings config (enabled + ring count)
-    /// to every active radar overlay. Rings are concentric circles
-    /// on own boat at evenly-spaced fractions of the radar's current
-    /// range, helping the helm read "how far is the sweep showing
-    /// me" at a glance. The chart refreshes each overlay
-    /// so the rings appear / disappear / re-count on the
-    /// next render tick.</summary>
+    /// <summary>Push the range-rings config (enabled + ring count) to every
+    /// active radar overlay. Rings are concentric circles on own boat at
+    /// evenly-spaced fractions of the radar's current range, helping the helm
+    /// read "how far is the sweep showing me" at a glance. The chart
+    /// refreshes each overlay so the rings appear / disappear / re-count on
+    /// the next render tick.</summary>
     Task SetRadarRangeRingsAsync(bool enabled, int count);
 
     /// <summary>Push the helm-configured distance-rings config to the
@@ -147,12 +145,11 @@ public interface IMapControlsJs
     /// segment, course line, current arrow, laylines).</summary>
     Task ApplyFrameAsync(FramePayload frame);
 
-    /// <summary>Returns the current map centre as <c>[lat, lon]</c>.
-    /// Null when the chart has torn down or
-    /// hasn't initialised yet; callers fall back to the previous
-    /// target. Used by the FAB menu's "Create at map centre" actions
-    /// to seed the same target fields the long-press context-menu
-    /// handlers already write.</summary>
+    /// <summary>Returns the current map centre as <c>[lat, lon]</c>. Null
+    /// when the chart has torn down or hasn't initialised yet; callers fall
+    /// back to the previous target. Used by the FAB menu's "Create at map
+    /// centre" actions to seed the same target fields the long-press
+    /// context-menu handlers already write.</summary>
     Task<double[]?> GetMapCenterAsync();
 
     /// <summary>Hide / show the bottom-centre range-scale chip. The

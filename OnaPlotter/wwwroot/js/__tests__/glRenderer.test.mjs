@@ -1,13 +1,14 @@
 // Tests for gl/glRenderer.js with a fake browser and WebGL2 context: the
-// contexts it refuses (none, too few depth bits), mount into an element of its own (the page's element untouched),
-// the test handle, the frame loop that runs only when asked, the one
-// wake timer (firing calls C#'s Wake), the online event, context loss and
-// restore driven by the extension's real events (a restore that fails is
-// reported), reinit, draw sizing from the unrounded CSS box, the atlas
-// (capped by the GPU, its canvas let go), colour resolution and unmount,
-// the created textures (the GPU's limit, forgotten with the context,
-// deleted on unmount), a slot colour matrix that outlives a loss, and the
-// opaque canvas (its background colour, hidden while it has no picture).
+// contexts it refuses (none, too few depth bits), mount into an element of
+// its own (the page's element untouched), the test handle, the frame loop
+// that runs only when asked, the one wake timer (firing calls C#'s Wake), the
+// online event, context loss and restore driven by the extension's real
+// events (a restore that fails is reported), reinit, draw sizing from the
+// unrounded CSS box, the atlas (capped by the GPU, its canvas let go), colour
+// resolution and unmount, the created textures (the GPU's limit, forgotten
+// with the context, deleted on unmount), a slot colour matrix that outlives a
+// loss, and the opaque canvas (its background colour, hidden while it has no
+// picture).
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glRenderer.test.mjs
 
 import { test, afterEach } from 'node:test';

@@ -8,8 +8,7 @@ namespace OnaPlotter.Engine.Facades;
 /// tooltip; live while they show, closed when the note leaves.</summary>
 public sealed class NotePopups : IPopupSource, IPopupOpener, IDisposable
 {
-    /// <summary>From the note's position to the tip: over the pin
-    /// (<c>popupAnchor: [0, -26]</c>).</summary>
+    /// <summary>From the note's position to the tip: over the pin.</summary>
     public const double GapPx = 26 + PopupGaps.Marker;
 
     private readonly NotesRegionsLayer _layer;
@@ -74,8 +73,8 @@ public sealed class NotePopups : IPopupSource, IPopupOpener, IDisposable
 
 /// <summary>A region's popup: where it was tapped, or at its focus from
 /// <see cref="NotesRegionsLayer.FocusRegionAsync"/>; live while it shows,
-/// closed when the region leaves. Another
-/// tap in the region moves it there instead of closing it.</summary>
+/// closed when the region leaves. Another tap in the region moves it there
+/// instead of closing it.</summary>
 public sealed class RegionPopups : IPopupSource, IPopupOpener, IDisposable
 {
     private readonly NotesRegionsLayer _layer;

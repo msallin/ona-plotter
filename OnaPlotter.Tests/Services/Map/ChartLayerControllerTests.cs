@@ -422,7 +422,7 @@ public class ChartLayerControllerTests
     [Test]
     public async Task Toggle_On_PassesOverlayFlagFromChart()
     {
-        // OpenSeaMap must land in the overlay pane (above weather radar);
+        // OpenSeaMap must be drawn as an overlay (above weather radar);
         // a plain SK chart stays a base chart.
         var (ctrl, js, _, _, _) = New();
 
@@ -452,10 +452,9 @@ public class ChartLayerControllerTests
     public async Task Toggle_On_UntrustedAttribution_HtmlEscaped()
     {
         // SK chart-server entries default IsTrustedAttribution = false
-        // because the credit line renders markup; a
-        // hostile provider's "<img onerror=...>" would otherwise
-        // execute in the WASM origin. Pin the escape so the tag
-        // renders as visible text.
+        // because the credit line renders markup; a hostile provider's
+        // "<img onerror=...>" would otherwise execute in the WASM origin. Pin
+        // the escape so the tag renders as visible text.
         var (ctrl, js, _, _, _) = New();
         var chart = Chart("c1");
         chart.Attribution = "<img src=x onerror=alert(1)>";

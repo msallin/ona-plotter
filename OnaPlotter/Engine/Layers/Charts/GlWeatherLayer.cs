@@ -27,10 +27,10 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <see cref="Coverage"/> is the staged frame's progress. The same URL
 /// again changes nothing but the opacity.</para>
 /// <para><b>Age.</b> RainViewer's URL names no time ("nowcast"), and the
-/// engine keeps loaded tiles while its budget allows. So the drawn frame is fetched again every
-/// <see cref="RefreshInterval"/>, RainViewer's update step, on the
-/// <see cref="TimeProvider"/> (the age of data, not frame time), staged
-/// as any new frame, so the picture never blanks.</para>
+/// engine keeps loaded tiles while its budget allows. So the drawn frame is
+/// fetched again every <see cref="RefreshInterval"/>, RainViewer's update
+/// step, on the <see cref="TimeProvider"/> (the age of data, not frame time),
+/// staged as any new frame, so the picture never blanks.</para>
 /// <para>Night mode filters the slot (<see cref="SlotColorFilters"/>); the
 /// chart filter does not. The frame stage costs one check
 /// while no frame is staged and allocates nothing. Not thread safe; the

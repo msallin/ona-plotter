@@ -20,33 +20,31 @@ public enum CourseLineChanges
 }
 
 /// <summary>
-/// The active-course overlay: the bearing
-/// line from the boat to the next waypoint, the marker at the destination
-/// and the helm's arrival-radius ring around it, built from the frame's
-/// <see cref="FrameCourseLine"/>.
+/// The active-course overlay: the bearing line from the boat to the next
+/// waypoint, the marker at the destination and the helm's arrival-radius ring
+/// around it, built from the frame's <see cref="FrameCourseLine"/>.
 ///
-/// <para><b>Diffing.</b> <see cref="Update"/> runs on every position
-/// update (1-10 Hz), while the waypoint and the radius change only on a
-/// leg advance or a settings change. Each part
-/// depends only on its own inputs: the bearing line on both ends, the
-/// marker on the destination, the ring on the destination and the radius.
-/// An update recomputes, and reports, only the parts whose inputs
-/// changed, so a moving boat costs nothing beyond its one projection per
-/// frame, and the ring's <see cref="RingSegments"/> great-circle points
-/// are built only when the destination or the radius changes.</para>
+/// <para><b>Diffing.</b> <see cref="Update"/> runs on every position update
+/// (1-10 Hz), while the waypoint and the radius change only on a leg advance
+/// or a settings change. Each part depends only on its own inputs: the
+/// bearing line on both ends, the marker on the destination, the ring on the
+/// destination and the radius. An update recomputes, and reports, only the
+/// parts whose inputs changed, so a moving boat costs nothing beyond its one
+/// projection per frame, and the ring's <see cref="RingSegments"/>
+/// great-circle points are built only when the destination or the radius
+/// changes.</para>
 ///
 /// <para><b>Marker suppression.</b> While the active-route layer draws its
-/// own marker at the same waypoint the
-/// course's is not drawn; it comes back on the first update after the
-/// suppression is lifted.</para>
+/// own marker at the same waypoint the course's is not drawn; it comes back
+/// on the first update after the suppression is lifted.</para>
 ///
-/// <para><b>Placement.</b> The destination is placed in the
-/// world copy nearest the boat, so a course across the antimeridian runs the
-/// short way. The ring is a true geodesic circle
+/// <para><b>Placement.</b> The destination is placed in the world copy
+/// nearest the boat, so a course across the antimeridian runs the short way.
+/// The ring is a true geodesic circle
 /// (<see cref="VectorGeometry.Circle"/>).</para>
 ///
-/// <para>The stopping dim and the colours are the
-/// layer's: they change how the parts are drawn, not where.</para>
+/// <para>The stopping dim and the colours are the layer's: they change how
+/// the parts are drawn, not where.</para>
 /// </summary>
 public sealed class CourseLineGeometry
 {

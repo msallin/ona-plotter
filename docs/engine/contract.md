@@ -283,8 +283,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   so does the end of an eased turn; a turn that snaps does not.
 - A program that places the camera itself (`GlEngineHost.CameraTaken`:
   `MoveCamera`, a step of the test handle's `setCamera`) stops the move and
-  settles the camera itself; a `setCamera` step, which sets the bearing, stops the turn too, and its
-  bearing stays until the orientation's angle next changes.
+  settles the camera itself; a `setCamera` step, which sets the bearing, stops
+  the turn too, and its bearing stays until the orientation's angle next
+  changes.
 - A turn of 10° or more from the last target eases; a smaller one snaps,
   or moves the end of a running turn.
 - Per frame nothing is allocated. See `CameraAnimatorTests`.
@@ -742,19 +743,15 @@ same before the next batch.
 - **Pending labels.** A pending label draws the texture its (source, key)
   last drew while that entry is still resident (`TryGetRect`), else
   `EmptyPill(look)`: an entry per look kept while any label is offered.
-- **Looks** (`LabelLooks`): the Name pill is
-  (11 px at line height 1.5, padding 2 x 6, radius
-  4), the chips are `.cpa-label` (a bold 11.5 px title on line 1, the 11 px
-  figures on line 2, line height 1.25, padding 3 x 8, a 1 px
-  `--sev-danger` or `--sev-warn` border), `Vector` is `.vector-label` (the
-  COG vector's tip label: 10 px weight 500, padding 2 x 6, a dark pill and
-  light blue ink in every theme and size) and `RangeRing` is
-  `.distance-ring-label` (10 px bold ink, no box, a 1 px clear edge so its
-  empty pill has a size). Left out, as the tooltip shadow is: the ring
-  label's text halo, letter spacing and tabular figures, and the vector
-  pill's drop shadow.
-  `LabelLooks.For(light, bigType)`
-  gives the dark and `.theme-effective-light` tables, each also under
+- **Looks** (`LabelLooks`): the Name pill (11 px at line height
+  1.5, padding 2 x 6, radius 4), the CPA chips (a bold 11.5 px title on
+  line 1, the 11 px figures on line 2, line height 1.25, padding 3 x 8, a
+  1 px `--sev-danger` or `--sev-warn` border), `Vector` (the COG vector's
+  tip label: 10 px weight 500, padding 2 x 6, a dark pill and light blue
+  ink in every theme and size) and `RangeRing` (10 px bold ink, no box, a
+  1 px clear edge so its empty pill has a size). No look has a text halo,
+  letter spacing or a drop shadow. `LabelLooks.For(light, bigType)` gives
+  the dark and `.theme-effective-light` tables, each also under
   `.map-container.big-type`. Colours come from the chart's theme
   (`ChartTheme`) at each rebuild. On the chart, `GlLabelStyle` (the
   session's `LabelStyle` layer) keeps them in step with the page:
@@ -764,7 +761,7 @@ same before the next batch.
   or dark ones (`IGlBridge.IsLightTheme`, the `theme-effective-light` class)
   and redraws them in the new colours (`SetLooks`, `ThemeChanged`). Text sits
   on the alphabetic baseline CSS gives it, and runs of spaces collapse as in
-  HTML. The tooltip's drop shadow is left out.
+  HTML.
 - **Texts cross** in a small array for a frame's new labels and a large
   one for rebuilds, so an incremental call does not marshal thousands of
   empty slots.
@@ -921,10 +918,10 @@ same before the next batch.
   `UNPACK_ALIGNMENT` 1 for the call), on unit 3. The span crosses as a
   `MemoryView` with no copy in C# (an `ArraySegment<byte>` such as
   `RadarPolarImage.RowRun` converts to it); JS copies it into one reused
-  staging array (CPU memory, up to twice the largest upload). The upload format follows the storage (RED for
-  R8, RGBA for RGBA8). Rows outside the texture or a length that does not
-  match throw on both sides; a texture the renderer does not hold is a
-  no-op.
+  staging array (CPU memory, up to twice the largest upload). The upload
+  format follows the storage (RED for R8, RGBA for RGBA8). Rows outside
+  the texture or a length that does not match throw on both sides; a
+  texture the renderer does not hold is a no-op.
 - **Owners** use `GpuTexture(bridge, health, width, height, format,
   filter)`, made after the host's `Mount` (before it, and after the
   renderer is gone, `MaxTextureSize()` answers 0 and the constructor
@@ -1372,9 +1369,10 @@ Nothing allocates per call. Spans are valid only during the call.
   - nothing is reported while hidden: no restore request, no `Failed`, no
     `TilesStalled`;
   - shown again, a context still lost gets the whole restore deadline and
-    its one restore request again, also after `Failed`. Browsers give contexts back at the show, so each show is a new
-    try: `Failed` needs both deadlines to pass in one visible stretch, and
-    a page switched away from more often keeps asking, its chart blank;
+    its one restore request again, also after `Failed`. Browsers give
+    contexts back at the show, so each show is a new try: `Failed` needs
+    both deadlines to pass in one visible stretch, and a page switched
+    away from more often keeps asking, its chart blank;
   - otherwise the tiles get a whole stall window, origins offline and
     waits after transient failures end, and requests in flight start anew,
     as on `online` (§8.3), so tiles the sleep cut off are requested in the
@@ -1422,12 +1420,13 @@ Nothing allocates per call. Spans are valid only during the call.
   the restore deadline), the page shows `ChartUnavailable` in the map's
   area: what is wrong and what to do, by `Failure` (check the connection;
   update the browser or turn on hardware acceleration; wait, reload or
-  restart the browser), and that everything else goes on working. Nothing reloads by itself: a reload could lose what the helm
-  is editing, and ends on an error page while the server is down. The
-  notice's Reload therefore asks first (`onaReloadWouldFail`, index.html)
-  and stays, saying so, when the server does not answer. On the
-  Map page the relative plot stands in beneath the message (§9.1), which
-  can be closed. On `Recovered` both go and the chart shows again.
+  restart the browser), and that everything else goes on working. Nothing
+  reloads by itself: a reload could lose what the helm is editing, and
+  ends on an error page while the server is down. The notice's Reload
+  therefore asks first (`onaReloadWouldFail`, index.html) and stays,
+  saying so, when the server does not answer. On the Map page
+  the relative plot stands in beneath the message (§9.1), which can be
+  closed. On `Recovered` both go and the chart shows again.
 
   See `MapEngineFactoryTests`, `GlMapLifetimeTests` and
   `MapPageEngineResetTests`.
@@ -1772,7 +1771,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   order, so moving it in the ramp alone would split ramp from paint); the
   controller's order push after the rebuild settles it. A rebuild into
   the other slot is a removal and an add. A plain add of a drawn id is ignored
-  (`addChartLayer` refuses it). A staged edition that stalls is cancelled
+  (the add is refused). A staged edition that stalls is cancelled
   with a warning in the frame the host runs for it (§2.1), and the drawn
   edition and its credit stay; asking for it again stages it again.
 - **Weather.** One `WeatherTiles` layer, native to 12,
@@ -2071,8 +2070,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   relative to its own origin, so a fix writes one record, a sample one
   more, a trim slides the head, and a drag does not touch it. An unchanged
   fix asks for no frame unless the trail sampled or trimmed.
-- **Move.** In move mode the handle (`.anchor-move-handle-dot`: a 30 px
-  amber ring over a 0.25 fill, a 2 px dark shadow, an 8 px dot) is drawn
+- **Move.** In move mode the handle (a 30 px amber ring over a 0.25
+  fill, a 2 px dark ring round it, an 8 px dot) is drawn
   and hit in `EditHandles` (§7). Its `Press` takes the pointer
   (`TryCapture`); from `DragStart` the anchor follows the pointer at the
   screen offset it was taken at (`ScreenToWorld`, so a turned chart lands
@@ -2221,10 +2220,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Ring labels** (an `ILabelSource`, no Danger prefix, drawn by a
   `PlacedLabelBatch` at 40): each ring's distance (`DistanceRings.LabelText`)
   on its ring's top, the box above it (`LabelAlign.Above`), the inner ones
-  `LabelLook.RadarRing`, the outer `LabelLook.RadarRingActive`
-  (`.radar-ring-label`, its `--active` variant; halo and the dimmed unit
-  left out). Offered again whenever a picture's rings or their place
-  change (`RadarPicture.LabelVersion`): a new wire or control range
+  `LabelLook.RadarRing`, the outer `LabelLook.RadarRingActive`.
+  Offered again whenever a picture's rings or their place change
+  (`RadarPicture.LabelVersion`): a new wire or control range
   relabels them in that frame, the boat still or not. Each picture's keys
   are its own (`LabelKeyBase`), whatever starts and stops around it; the
   texts are built per count and range.
@@ -2559,10 +2557,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   1.6 px, filled at 12 %, in `Regions` over the saved ones, by
   `CircleFigure`, which the anchor's circles use too. It takes no
   pointer. A place or radius that is not usable shows no circle.
-- **Search pin** (`.search-pin-dot`), in `Icons` at order 700: pulses six
-  times when set (`search-pin-pulse`; still under the system's reduced
-  motion), asking for its next step (`RequestPulseFrame`, §2.1) only while it
-  pulses on screen, then rests.
+- **Search pin**, in `Icons` at order 700: pulses six times when set (never
+  under the system's reduced motion), asking for its next step (`RequestPulseFrame`,
+  §2.1) only while it pulses on screen, then rests.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
   page's colours and of night mode on a chart: `RefreshPaletteAsync` (after
   a theme flip) and `SetNightModeAsync` of `GlControls`, and

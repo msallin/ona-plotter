@@ -890,8 +890,8 @@ describe('tile cache trim', () => {
 
 describe('synthetic offline responses', () => {
     // Every response the worker makes up when the network fails is a 504
-    // carrying X-Ona-Offline: 1, so the chart counts
-    // the origin as unreachable (status 0) rather than as answering.
+    // carrying X-Ona-Offline: 1, so the chart counts the origin as
+    // unreachable (status 0) rather than as answering.
     function assertOffline(response, statusText) {
         assert.equal(response.status, 504);
         assert.equal(response.statusText, statusText);

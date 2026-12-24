@@ -5,10 +5,10 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// In-progress route edit serialised to localStorage. Captures
 /// everything needed to resume the edit on a fresh page load:
-/// the coords ([lat, lon] pairs), the helm-typed name,
-/// and the source route's id when editing an existing route in
-/// place. The save instant is recorded so the restore prompt can
-/// say "from 12 minutes ago" rather than just "your last session".
+/// the coords ([lat, lon] pairs), the helm-typed name, and the source route's
+/// id when editing an existing route in place. The save instant is recorded
+/// so the restore prompt can say "from 12 minutes ago" rather than just "your
+/// last session".
 /// </summary>
 public sealed record RouteDraft(
     /// <summary>Source route id when the draft is editing an
@@ -22,9 +22,9 @@ public sealed record RouteDraft(
     /// re-restored drafts pick up where the helm left off in the
     /// name field too.</summary>
     [property: JsonPropertyName("name")] string? Name,
-    /// <summary>Vertex list in [lat, lon] order. Kept as
-    /// a flat double[][] (not a typed wrapper) so it round-trips
-    /// through System.Text.Json without a custom converter.</summary>
+    /// <summary>Vertex list in [lat, lon] order. Kept as a flat double[][]
+    /// (not a typed wrapper) so it round-trips through System.Text.Json
+    /// without a custom converter.</summary>
     [property: JsonPropertyName("coords")] double[][] Coords,
     /// <summary>UTC instant the draft was last persisted, ISO
     /// 8601. Used for the "from N minutes ago" hint on the

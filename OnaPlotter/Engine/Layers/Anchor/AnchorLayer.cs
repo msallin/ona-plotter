@@ -26,34 +26,33 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 ///
 /// <para><b>The alarm look.</b> The armed circle turns
 /// <c>--map-anchor-drag</c> when the boat's last fresh fix lies outside it
-/// (great-circle distance over the radius drawn), measured whenever the
-/// fix, the radius, the anchor or the armed state changes; an unarmed
-/// anchor's placeholder radius is never measured against. A stale fix
-/// (the own-ship layer sends null) takes the rode line off, as nothing
-/// starts at a stale fix (contract §10.3), and the circle keeps its answer
-/// for the last fresh fix. Before any
-/// fresh fix the circle is drawn as inside. The circle is
+/// (great-circle distance over the radius drawn), measured whenever the fix,
+/// the radius, the anchor or the armed state changes; an unarmed anchor's
+/// placeholder radius is never measured against. A stale fix (the own-ship
+/// layer sends null) takes the rode line off, as nothing starts at a stale
+/// fix (contract §10.3), and the circle keeps its answer for the last fresh
+/// fix. Before any fresh fix the circle is drawn as inside. The circle is
 /// only the chart's picture: the anchor alarm itself is the app's and the
 /// server's, whatever this layer draws.</para>
 ///
-/// <para><b>Moving the anchor.</b> In move mode a primary press on the
-/// drawn handle (the top of the hit test, <see cref="SceneSlot.EditHandles"/>)
+/// <para><b>Moving the anchor.</b> In move mode a primary press on the drawn
+/// handle (the top of the hit test, <see cref="SceneSlot.EditHandles"/>)
 /// takes the pointer (<see cref="GestureRecognizer.TryCapture"/>); from its
 /// <see cref="GestureKind.DragStart"/> the anchor follows the pointer at the
 /// screen offset it took the handle at, so on a turned chart it lands under
 /// the finger. A camera move during the drag (follow, a turn) keeps the
 /// anchor where it is on the chart until the pointer next moves, so a lost
-/// lift never lets the camera carry it off. The moved position the page
-/// reads (<see cref="GetAnchorMovedLatLngAsync"/>) is null until the helm
-/// drags, then the anchor as drawn; reading it ends a drag under way, so
-/// what the page commits is what stays drawn. A cancelled drag (blur, a lost context) keeps where it was
-/// dragged to. Leaving move mode ends a drag; a
-/// drag the page never read is not left on the chart: the anchor goes back
-/// where the page last placed it (<see cref="SetAnchorAsync"/>,
+/// lift never lets the camera carry it off. The moved position the page reads
+/// (<see cref="GetAnchorMovedLatLngAsync"/>) is null until the helm drags,
+/// then the anchor as drawn; reading it ends a drag under way, so what the
+/// page commits is what stays drawn. A cancelled drag (blur, a lost context)
+/// keeps where it was dragged to. Leaving move mode ends a drag; a drag the
+/// page never read is not left on the chart: the anchor goes back where the
+/// page last placed it (<see cref="SetAnchorAsync"/>,
 /// <see cref="SetAnchorPositionAsync"/>), while one it read (and committed)
-/// stays until the page next places the anchor. A server move
-/// under an open move (<see cref="SetAnchorPositionAsync"/>) takes the
-/// handle along and drops the drag.</para>
+/// stays until the page next places the anchor. A server move under an open
+/// move (<see cref="SetAnchorPositionAsync"/>) takes the handle along and
+/// drops the drag.</para>
 ///
 /// <para><b>Resets.</b> Everything is the layer's state: a lost and
 /// restored context re-uploads the scene and the rebuilt atlas rewrites the

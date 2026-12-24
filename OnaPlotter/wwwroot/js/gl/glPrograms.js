@@ -272,11 +272,11 @@ void main() {
     v_uv = a_corner;
 }`;
 
-// v_uv is (0, 0) at the north-west corner, (1, 1) at the south-east; p is
-// the position from the boat in cells (y down).
-// Spoke i covers i - 0.5 .. i + 0.5 spokes clockwise from north;
-// cell c covers distances c .. c + 1. RadarRecord's remarks are the
-// reference for this sampling, and RadarPolarSampler (tests) its CPU twin.
+// v_uv is (0, 0) at the north-west corner, (1, 1) at the south-east; p is the
+// position from the boat in cells (y down). Spoke i covers i - 0.5 .. i + 0.5
+// spokes clockwise from north; cell c covers distances c .. c + 1.
+// RadarRecord's remarks are the reference for this sampling, and
+// RadarPolarSampler (tests) its CPU twin.
 const RADAR_FS = `#version 300 es
 precision highp float;
 precision highp int;

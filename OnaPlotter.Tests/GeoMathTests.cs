@@ -313,7 +313,7 @@ public class SpeedBucketsTests
     [Test]
     public async Task Buckets_Constants_HoldExpectedValues()
     {
-        // Pinned because JS-side renderers index colour / label tables
+        // Pinned because the track layers index colour / label tables
         // off these thresholds; a drift would silently re-bucket every
         // history segment in the playback view.
         await Assert.That(SpeedBuckets.Buckets).IsEquivalentTo(new[] { 0.0, 1.0, 2.0, 3.0, 5.0, 8.0 });

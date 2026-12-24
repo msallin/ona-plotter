@@ -75,7 +75,7 @@ public interface IMapDisplaySettings
 
     /// <summary>Server-side ship-track clip-to-bounds filter. Default
     /// true: the long polyline is interesting in the local area, not
-    /// for paint-the-globe; the JS module re-clips on pan/zoom
+    /// for paint-the-globe; the chart re-clips on pan/zoom
     /// without re-fetching.</summary>
     bool ServerTrackWithinBounds { get; }
 
@@ -118,12 +118,11 @@ public interface IMapDisplaySettings
     /// up.</summary>
     int ChartBrightnessPercent { get; }
 
-    /// <summary>Chart upscale ("overzoom") master flag. Off by
-    /// default; see design draft for the rationale (helms who don't
-    /// ask for it shouldn't see pixelated tiles past native zoom).
-    /// When true, the chart GPU-upscales a layer's
-    /// tiles at <c>maxNativeZoom</c> when the helm zooms
-    /// past it.</summary>
+    /// <summary>Chart upscale ("overzoom") master flag. Off by default; see
+    /// design draft for the rationale (helms who don't ask for it shouldn't
+    /// see pixelated tiles past native zoom). When true, the chart
+    /// GPU-upscales a layer's tiles at <c>maxNativeZoom</c> when the helm
+    /// zooms past it.</summary>
     bool ChartUpscaleEnabled { get; }
 
     /// <summary>Chart upscale levels, 0..3. <c>2</c> (4x upscale)
@@ -242,9 +241,9 @@ public interface IMapDisplaySettings
     bool RadarRangeRingsEnabled { get; }
 
     /// <summary>How many concentric rings to draw when
-    /// <see cref="RadarRangeRingsEnabled"/> is true. Default 4
-    /// (quarter / half / three-quarter / full range). Drawn as 1..8; below 1 there's nothing to draw, above 8 the
-    /// chart turns into a bullseye.</summary>
+    /// <see cref="RadarRangeRingsEnabled"/> is true. Default 4 (quarter /
+    /// half / three-quarter / full range). Drawn as 1..8; below 1 there's
+    /// nothing to draw, above 8 the chart turns into a bullseye.</summary>
     int RadarRangeRingsCount { get; }
 
     /// <summary>Helm-tunable trim in degrees, added to every spoke's

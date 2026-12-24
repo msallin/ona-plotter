@@ -14,10 +14,11 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="GlHistoryMap"/> through <see cref="FakeGlBridge"/>: every
-/// call the page makes: the segments with their styles and paint order, the hover tooltip with the depth at the nearest fix, the tap
-/// that opens a trip, fitting, the viewport callback after settled moves,
-/// markers, chart layers, re-basing and dispose.
+/// <see cref="GlHistoryMap"/> through <see cref="FakeGlBridge"/>: every call
+/// the page makes: the segments with their styles and paint order, the hover
+/// tooltip with the depth at the nearest fix, the tap that opens a trip,
+/// fitting, the viewport callback after settled moves, markers, chart layers,
+/// re-basing and dispose.
 /// </summary>
 public class GlHistoryMapTests
 {

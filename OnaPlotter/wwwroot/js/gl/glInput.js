@@ -51,10 +51,9 @@ export function wheelPxFactor(platform, userAgent, dpr) {
 }
 
 /**
- * A wheel event's scroll in the units the zoom reads, whatever its
- * deltaMode: pixels divided by the px factor, lines x 20, pages x 60,
- * horizontal-only events 0.
- * Positive scrolls up (zooms in).
+ * A wheel event's scroll in the units the zoom reads, whatever its deltaMode:
+ * pixels divided by the px factor, lines x 20, pages x 60, horizontal-only
+ * events 0. Positive scrolls up (zooms in).
  */
 export function wheelDelta(e, pxFactor) {
     if (e.deltaY && e.deltaMode === 0) return -e.deltaY / pxFactor;

@@ -96,10 +96,10 @@
     [Parameter] public bool AtonsVisible { get; set; }
     [Parameter] public bool AisLabelsVisible { get; set; } = true;
     [Parameter] public bool RouteForecastLabels { get; set; } = true;
-    /// <summary>0-100 integer matching the slider input value. The
-    /// underlying setting uses 0.0-1.0; conversion
-    /// happens in OnOpacityInput so the slider stays in pleasant
-    /// integer ticks the helm can read at a glance.</summary>
+    /// <summary>0-100 integer matching the slider input value. The underlying
+    /// setting uses 0.0-1.0; conversion happens in OnOpacityInput so the
+    /// slider stays in pleasant integer ticks the helm can read at a
+    /// glance.</summary>
     [Parameter] public int WeatherOpacityPercent { get; set; } = 50;
     [Parameter] public EventCallback<bool> OnToggleWeather { get; set; }
     [Parameter] public EventCallback<bool> OnToggleAtons { get; set; }

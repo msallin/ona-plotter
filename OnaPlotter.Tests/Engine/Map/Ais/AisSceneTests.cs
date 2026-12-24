@@ -31,12 +31,11 @@ public class AisSceneTests
         if (result != AisUpdateResult.Accepted) throw new InvalidOperationException($"refused: {result}");
     }
 
-    // --- acceptance (acceptsUpdate) ---------------------------------------
+    // --- acceptance ---------------------------------------
 
     [Test]
     public async Task FullSnapshot_IsAlwaysAccepted()
     {
-        // acceptsUpdate(-1, {baseSeq: -1}) and acceptsUpdate(7, {baseSeq: -1}).
         var empty = NewScene();
         await Assert.That(empty.HeldSeq).IsEqualTo(AisScene.NoSequence);
         await Assert.That(empty.Apply(Full(1, Vessel(A, identity: Identity())))).IsEqualTo(AisUpdateResult.Accepted);
@@ -50,7 +49,6 @@ public class AisSceneTests
     [Test]
     public async Task Delta_OnTheHeldSequence_IsAccepted()
     {
-        // acceptsUpdate(7, {baseSeq: 7}).
         var scene = Holding(7, Vessel(A, identity: Identity()));
         await Assert.That(scene.Apply(Delta(8, 7, [Vessel(A, lat: 54.5)]))).IsEqualTo(AisUpdateResult.Accepted);
         await Assert.That(scene.HeldSeq).IsEqualTo(8);
@@ -65,8 +63,7 @@ public class AisSceneTests
     [Arguments(7, int.MinValue)]
     public async Task Delta_OnAnyOtherBase_IsRefusedAndChangesNothing(int held, int baseSeq)
     {
-        // acceptsUpdate(-1, {baseSeq: 7}) and acceptsUpdate(6, {baseSeq: 7}):
-        // the renderer lost or skipped state. It drops its sequence so
+        // The renderer lost or skipped state. It drops its sequence so
         // only a full snapshot is accepted next.
         var scene = NewScene();
         if (held != AisScene.NoSequence) scene = Holding(held, Vessel(A, identity: Identity()));
@@ -108,9 +105,9 @@ public class AisSceneTests
     [Test]
     public async Task UnknownVesselWithoutIdentity_RefusesTheWholeUpdate()
     {
-        // updateAisTargets: "A vessel's first appearance always carries
-        // its identity fields; one without them would mean C# and JS
-        // disagree on what is held." The scene checks first, so the
+        // A vessel's first appearance always carries its identity fields;
+        // one without them would mean that the controller and the scene
+        // disagree on what is held. The scene checks first, so the
         // entries and removals before the culprit are not applied either.
         var scene = Holding(1, Vessel(A, identity: Identity()), Vessel(B, identity: Identity()));
         long version = scene.Version;
@@ -184,9 +181,9 @@ public class AisSceneTests
     [Test]
     public async Task FullSnapshot_EntryWithoutIdentityOrTrail_KeepsWhatIsHeld()
     {
-        // renderVessel keeps rec.s without v.static and the trail without
-        // trail fields, in a full snapshot as in a delta. The controller
-        // always sends both on a snapshot; this pins the renderer's rule.
+        // An entry without an identity or a trail leaves them as they are,
+        // in a full snapshot as in a delta. The controller always sends
+        // both on a snapshot; this pins the scene's rule.
         var identity = Identity("Kept");
         var scene = Holding(1, Vessel(A, identity: identity, trail: Wire((54, 11), (54.1, 11))));
         Accept(scene, Full(2, Vessel(A, lat: 56)));
@@ -654,8 +651,8 @@ public class AisSceneTests
     [Test]
     public async Task IgnoredTrailData_IsNotChecked()
     {
-        // A whole trail makes the append moot, as in applyTrailUpdate; the
-        // odd trailing element is never read.
+        // A whole trail makes the append moot; the odd trailing element is
+        // never read.
         var scene = Holding(1, Vessel(A, identity: Identity(), trail: [54, 11, double.NaN], append: [double.NaN, double.NaN]));
         await Assert.That(TrailOf(scene, A)).IsEquivalentTo(World((54, 11)), CollectionOrdering.Matching);
     }
@@ -674,7 +671,7 @@ public class AisSceneTests
         await Assert.That(scene.IsLive(1)).IsFalse();
     }
 
-    // --- trails (applyTrailUpdate) ---------------------------------------
+    // --- trails ---------------------------------------
 
     private static WorldPoint[] TrailAfter(double[] held, double[]? trail, double[]? append, int trim)
     {
@@ -686,7 +683,6 @@ public class AisSceneTests
     [Test]
     public async Task Trail_AWholeTrailReplacesWhateverIsHeld()
     {
-        // applyTrailUpdate([[9, 9]], [1, 1, 2, 2], [3, 3], 5) -> [[1, 1], [2, 2]]
         await Assert.That(TrailAfter(Wire((9, 9)), [1, 1, 2, 2], [3, 3], 5))
             .IsEquivalentTo(World((1, 1), (2, 2)), CollectionOrdering.Matching);
     }
@@ -694,7 +690,6 @@ public class AisSceneTests
     [Test]
     public async Task Trail_TrimsFromTheHeadThenAppends()
     {
-        // applyTrailUpdate([[1, 1], [2, 2]], undefined, [3, 3], 1) -> [[2, 2], [3, 3]]
         await Assert.That(TrailAfter(Wire((1, 1), (2, 2)), null, [3, 3], 1))
             .IsEquivalentTo(World((2, 2), (3, 3)), CollectionOrdering.Matching);
     }
@@ -724,7 +719,6 @@ public class AisSceneTests
     [Test]
     public async Task Trail_DropsATrailingOddWireElement()
     {
-        // applyTrailUpdate([], [54.0, 11.0, 54.1], undefined, 0) -> [[54.0, 11.0]]
         await Assert.That(TrailAfter([], [54.0, 11.0, 54.1], null, 0))
             .IsEquivalentTo(World((54.0, 11.0)), CollectionOrdering.Matching);
         await Assert.That(TrailAfter([], null, [54.0, 11.0, 54.1], 0))

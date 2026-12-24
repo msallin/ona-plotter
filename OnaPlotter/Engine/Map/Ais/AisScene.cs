@@ -48,12 +48,11 @@ public enum AisUpdateResult
 /// what is held) drop from the head and <c>TrailAppend</c> is appended;
 /// a trailing odd wire element is ignored.</item>
 /// </list>
-/// An update is checked
-/// whole before anything is written, so a refused or malformed update
-/// leaves the picture exactly as it was rather than half applied.
-/// Either way the next accepted update is a full snapshot. Refusing an update
-/// the scene could apply is the layer's call: it answers false without
-/// applying.</para>
+/// An update is checked whole before anything is written, so a refused or
+/// malformed update leaves the picture exactly as it was rather than half
+/// applied. Either way the next accepted update is a full snapshot. Refusing
+/// an update the scene could apply is the layer's call: it answers false
+/// without applying.</para>
 ///
 /// <para><b>Malformed entries.</b> One bad vessel never freezes the
 /// picture. An entry that cannot be applied (a null entry or context, an

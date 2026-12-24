@@ -1,9 +1,9 @@
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// The chart's route + active-route surface. Covers the saved-route polylines (update / remove) and the
-/// active-course overlay (set / clear / dim-while-stopping / hide
-/// during edit / live ETA push).
+/// The chart's route + active-route surface. Covers the saved-route polylines
+/// (update / remove) and the active-course overlay (set / clear /
+/// dim-while-stopping / hide during edit / live ETA push).
 /// </summary>
 public interface IMapRouteJs
 {
@@ -13,8 +13,8 @@ public interface IMapRouteJs
     /// <param name="id">The route's id.</param>
     /// <param name="name">Its name, if it has one.</param>
     /// <param name="coords">Its points, <c>[lat, lon]</c> each.</param>
-    /// <param name="totalNm">Its length for the popup's
-    /// "<c>N WP &middot; X.X nm</c>" line, worked out here
+    /// <param name="totalNm">Its length for the popup's "<c>N WP &middot; X.X
+    /// nm</c>" line, worked out here
     /// (<c>RouteProgress.TotalDistanceMeters</c>).</param>
     /// <param name="pointLabels">Parallel to <paramref name="coords"/>: the
     /// text in each waypoint dot's tooltip next to the route name and number

@@ -29,9 +29,9 @@ public enum RadarFrameOutcome
     /// <summary>Spokes were accepted but none could be placed north-up
     /// (no true heading, no wire bearing): noHeading.</summary>
     Unplaced,
-    /// <summary>Spokes painted, but the owner has nowhere to put the
-    /// picture (no live own fix): noFix. The stream
-    /// is alive and the picture keeps painting off the chart.</summary>
+    /// <summary>Spokes painted, but the owner has nowhere to put the picture
+    /// (no live own fix): noFix. The stream is alive and the picture keeps
+    /// painting off the chart.</summary>
     Unanchored,
     /// <summary>Spokes painted, but the owner cannot draw the picture (the
     /// GPU made no room for its textures): noGpu. The picture keeps

@@ -12,12 +12,12 @@ namespace OnaPlotter.Services.Radar;
 /// </summary>
 public interface IRadarOverlayHost
 {
-    /// <summary>Open the overlay and the spoke stream for one radar. True when the overlay was created or is already active;
-    /// false when nothing could be opened yet (no engine attached, the
-    /// map not ready, the page going away), so the manager does not
-    /// count it as running and retries on its next pass. Throws
-    /// <see cref="RadarOverlayException"/> on a failure so the
-    /// manager can surface the message to the helm.</summary>
+    /// <summary>Open the overlay and the spoke stream for one radar. True
+    /// when the overlay was created or is already active; false when nothing
+    /// could be opened yet (no engine attached, the map not ready, the page
+    /// going away), so the manager does not count it as running and retries
+    /// on its next pass. Throws <see cref="RadarOverlayException"/> on a
+    /// failure so the manager can surface the message to the helm.</summary>
     Task<bool> StartOverlayAsync(RadarOverlayStartConfig cfg, CancellationToken ct = default);
 
     /// <summary>Tear down the overlay for one radar. Errors are

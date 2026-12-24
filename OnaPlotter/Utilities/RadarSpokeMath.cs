@@ -1,8 +1,8 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Pure decision logic for the radar overlay, run per
-/// spoke by the radar pipeline (<c>OnaPlotter.Engine.Radar</c>).
+/// Pure decision logic for the radar overlay, run per spoke by the radar
+/// pipeline (<c>OnaPlotter.Engine.Radar</c>).
 ///
 /// <para>Rounding takes halves toward +∞, not .NET's default banker's
 /// rounding, so every heading or trim on an exact half spoke picks the
@@ -10,8 +10,7 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class RadarSpokeMath
 {
-    /// <summary>Largest helm bearing trim either way, in degrees; the
-    /// JS clamps <c>setRadarBearingCorrection</c> to the same.</summary>
+    /// <summary>Largest helm bearing trim either way, in degrees.</summary>
     public const double MaxBearingTrimDegrees = 180;
 
     /// <summary>
@@ -127,8 +126,8 @@ public static class RadarSpokeMath
 
     /// <summary>Positive modulo into <c>[0, n)</c>: C#'s <c>%</c> keeps the
     /// dividend's sign, and a negative trim can make the sum negative.
-    /// 64-bit: a wire angle is a
-    /// uint32, so angle + trim + offset can pass <c>int.MaxValue</c>.</summary>
+    /// 64-bit: a wire angle is a uint32, so angle + trim + offset can pass
+    /// <c>int.MaxValue</c>.</summary>
     private static int Wrap(long i, int n)
     {
         long r = i % n;

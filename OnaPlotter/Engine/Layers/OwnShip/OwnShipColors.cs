@@ -9,21 +9,20 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// </summary>
 internal sealed class OwnShipColors(GlEngineHost host, Action changed) : IDisposable
 {
-    /// <summary>The own boat, its COG vector and the vector's tip
-    /// (<c>MapColors.own</c>).</summary>
+    /// <summary>The own boat, its COG vector and the vector's tip.</summary>
     public const string OwnToken = "var(--map-own, #ec4899)";
 
-    /// <summary>The current arrow (<c>MapColors.current</c>).</summary>
+    /// <summary>The current arrow.</summary>
     public const string CurrentToken = "var(--map-current, #a78bfa)";
 
-    /// <summary>The course line, its arrival ring and the destination marker
-    /// (<c>MapColors.bearing</c>).</summary>
+    /// <summary>The course line, its arrival ring and the destination
+    /// marker.</summary>
     public const string BearingToken = "var(--map-bearing, #06b6d4)";
 
-    /// <summary>The starboard-tack laylines (<c>MapColors.anchorOk</c>).</summary>
+    /// <summary>The starboard-tack laylines.</summary>
     public const string StarboardToken = "var(--map-anchor-ok, #22c55e)";
 
-    /// <summary>The port-tack laylines (<c>MapColors.mob</c>).</summary>
+    /// <summary>The port-tack laylines.</summary>
     public const string PortToken = "var(--map-mob, #ef4444)";
 
     /// <summary>The distance rings, a fixed grey.</summary>

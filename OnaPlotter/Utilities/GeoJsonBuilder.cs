@@ -240,15 +240,14 @@ internal static class GeoJsonBuilder
 
     // --- geometry builders ----------------------------------------
 
-    /// <summary>Point geometry. Caller passes
-    /// (lat, lon); we flip to GeoJSON's (lon, lat).</summary>
+    /// <summary>Point geometry. Caller passes (lat, lon); we flip to
+    /// GeoJSON's (lon, lat).</summary>
     public static object Point(double lat, double lon) =>
         new { type = "Point", coordinates = new[] { lon, lat } };
 
-    /// <summary>LineString (route polyline). Takes an
-    /// array of [lat, lon] pairs, returns GeoJSON-order wrapped in
-    /// a type envelope. Caller is responsible for &gt;= 2
-    /// vertices.</summary>
+    /// <summary>LineString (route polyline). Takes an array of [lat, lon]
+    /// pairs, returns GeoJSON-order wrapped in a type envelope. Caller is
+    /// responsible for &gt;= 2 vertices.</summary>
     public static object LineString(double[][] latLon, IReadOnlyList<System.Text.Json.JsonElement?>? stored = null) =>
         new { type = "LineString", coordinates = Coordinates(latLon, stored) };
 

@@ -13,14 +13,14 @@ namespace OnaPlotter.Engine;
 /// shows its start.</para>
 ///
 /// <para><b>Two channels.</b> The move (pan, zoom, fit, fly) and the turn
-/// (orientation) run side by side: a turn does not stop a pan, and a new
-/// move replaces the move only. A press or any camera gesture
-/// (<see cref="GestureKind.Press"/>, <see cref="GestureKind.InteractionStart"/>)
-/// stops the move where it is, and so
-/// does follow engaging (<see cref="MapCamera.FollowEngaged"/>); the turn
-/// goes on. When a move ends or stops, the camera settles
-/// (<see cref="MapCamera.Settle"/>, the bounds report) once the gestures
-/// are idle, and at the end of an eased turn. A program placing the camera itself
+/// (orientation) run side by side: a turn does not stop a pan, and a new move
+/// replaces the move only. A press or any camera gesture
+/// (<see cref="GestureKind.Press"/>,
+/// <see cref="GestureKind.InteractionStart"/>) stops the move where it is,
+/// and so does follow engaging (<see cref="MapCamera.FollowEngaged"/>); the
+/// turn goes on. When a move ends or stops, the camera settles
+/// (<see cref="MapCamera.Settle"/>, the bounds report) once the gestures are
+/// idle, and at the end of an eased turn. A program placing the camera itself
 /// stops the move, and the turn when it sets the bearing
 /// (<see cref="Release"/>).</para>
 ///
@@ -38,7 +38,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// <summary>An animated zoom's duration.</summary>
     public const double ZoomDurationMs = 250;
 
-    /// <summary>The chart's turn (<c>app.css</c> <c>--map-rot</c>, 0.5 s).</summary>
+    /// <summary>How long the chart takes to turn to a new bearing.</summary>
     public const double TurnDurationMs = 500;
 
     /// <summary>A turn of less than this from the last target snaps rather
@@ -93,7 +93,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private double _fromZoom;
     private double _toZoom;
     private ScreenPoint _pivot;
-    // flyTo's path, fixed at its start: the larger viewport side, the
+    // The flight's path, fixed at its start: the larger viewport side, the
     // distance in start-zoom pixels, the curve's start and its length.
     private double _flyW0;
     private double _flyU1;
@@ -141,9 +141,9 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     // A pan that started at its zoom leaves the zoom to a pinch under it.
     private double LandingZoom => _move == Move.Pan && _toZoom == _fromZoom ? _camera.Zoom : _toZoom;
 
-    /// <summary><see cref="SetView"/> at the current
-    /// zoom, or the one a running move lands on, so a pan during a zoom does
-    /// not leave the chart between two zoom steps.</summary>
+    /// <summary><see cref="SetView"/> at the current zoom, or the one a
+    /// running move lands on, so a pan during a zoom does not leave the chart
+    /// between two zoom steps.</summary>
     public void PanTo(WorldPoint center) => SetView(center, TargetZoom);
 
     /// <summary>Moves the view by
@@ -173,10 +173,9 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         double z = Math.Clamp(zoom, _camera.MinZoom, _camera.MaxZoom);
         var target = new WorldPoint(center.X, Math.Clamp(center.Y, 0.0, 1.0));
         var offset = _camera.WorldToScreen(target) - _camera.ViewportCenter;
-        // A zoom change is judged by the point the similarity keeps in
-        // place: the offset over 1 - 1 / scale.
-        // Not one under way: what is left of it goes to nothing, which would
-        // put every centre out of reach.
+        // A zoom change is judged by the point the similarity keeps in place:
+        // the offset over 1 - 1 / scale. Not one under way: what is left of
+        // it goes to nothing, which would put every centre out of reach.
         if (!IsCameraZoom(z) && z != TargetZoom)
         {
             double k = 1 - Math.Pow(2, _camera.Zoom - z);

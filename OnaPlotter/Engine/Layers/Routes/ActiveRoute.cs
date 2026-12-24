@@ -256,7 +256,7 @@ internal sealed class ActiveRoute : IDisposable
 
     /// <summary>
     /// The radius of waypoint <paramref name="index"/>'s target at
-    /// <paramref name="scale"/> CSS px per world unit (<c>hitRadiusFor</c>):
+    /// <paramref name="scale"/> CSS px per world unit:
     /// at most <see cref="MaxDiscRadiusPx"/>, at least its dot, and between
     /// them a third of the gap to its neighbours on the route (so a dense
     /// route keeps line to tap) and half the gap to any other waypoint (so a

@@ -35,9 +35,9 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// </list>
 /// <para>The write rule's boundaries are also pinned by
 /// <see cref="RadarPolarImageTests"/>; the oracle shows they hold on stream
-/// data. A clutter-filter change mid-stream is not
-/// in the oracle: there the picture deliberately differs (stored bytes take
-/// the new LUT at once, the reference keeps its colours until repainted);
+/// data. A clutter-filter change mid-stream is not in the oracle: there the
+/// picture deliberately differs (stored bytes take the new LUT at once, the
+/// reference keeps its colours until repainted);
 /// <see cref="RadarPolarImageTests"/> pins that.</para>
 /// </summary>
 public class RadarCaptureOracleTests

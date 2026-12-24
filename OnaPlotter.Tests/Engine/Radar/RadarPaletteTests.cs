@@ -5,9 +5,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
-/// <see cref="RadarPalette"/>: the palette cases of
-/// <c>radarLayer.paint.test.js</c> (legend colours, clutter filter,
-/// fallback palette, zero alpha, short legends) and the word layout.
+/// <see cref="RadarPalette"/>: legend colours, the clutter
+/// filter, the fallback palette, zero alpha, short legends and the word
+/// layout.
 /// </summary>
 public class RadarPaletteTests
 {

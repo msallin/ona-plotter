@@ -650,7 +650,8 @@ public class RouteLayerTests
         await Assert.That(rig.Popups.PopupId).IsNotEqualTo(0);
     }
 
-    // The gap rule of hitRadiusFor, and that a dense route still opens its popup.
+    // The gap rule of a waypoint's target, and that a dense route still opens
+    // its popup.
     [Test]
     public async Task A_Disc_Leaves_Two_Thirds_Of_A_Short_Leg_To_The_Line()
     {

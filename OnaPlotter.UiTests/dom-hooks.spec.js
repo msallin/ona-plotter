@@ -1,6 +1,6 @@
 // The DOM hook contract (README "DOM hooks") on a live map: what the chart
-// marks, so the other specs need no class of it. Needs the dev SignalK stack (scripts/dev-sk.sh): an own
-// position and the fake AIS targets.
+// marks, so the other specs need no class of it. Needs the dev SignalK stack
+// (scripts/dev-sk.sh): an own position and the fake AIS targets.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test dom-hooks.spec.js
 

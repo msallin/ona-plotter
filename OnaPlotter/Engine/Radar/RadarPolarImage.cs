@@ -21,12 +21,11 @@ namespace OnaPlotter.Engine.Radar;
 /// cells)</c>, at least one; the byte with the highest
 /// <see cref="RadarPalette.Priority"/> wins (the first on a tie), so a
 /// one-cell target survives the reduction.</item>
-/// <item>Write rule: an echo (a byte the palette
-/// colours) writes its byte and the spoke's sequence number; a byte that
-/// paints nothing (transparent, or hidden by the clutter filter) clears a
-/// cell to 0 only when the cell's echo is more than half a revolution
-/// old, so two spokes landing on one row within a sweep (heading jitter)
-/// keep each other's echoes.</item>
+/// <item>Write rule: an echo (a byte the palette colours) writes its byte and
+/// the spoke's sequence number; a byte that paints nothing (transparent, or
+/// hidden by the clutter filter) clears a cell to 0 only when the cell's echo
+/// is more than half a revolution old, so two spokes landing on one row
+/// within a sweep (heading jitter) keep each other's echoes.</item>
 /// <item>Sparse radars (<c>hasSparseSpokes</c>) fill the rows back to
 /// the previous painted spoke when the gap is under 1/32 of a
 /// revolution; a larger jump is a dropped frame or a heading step.

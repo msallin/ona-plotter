@@ -97,7 +97,7 @@ public class CpaAlarmRuleTests
     {
         // Harbor mode bundle: helm entering / leaving a busy port
         // suppresses every CPA alarm at the rule level. The
-        // collision-warning overlays are also gated JS-side, but the
+        // chart hides its collision overlays too, but the
         // audio alarm comes through here - pinning that the rule
         // short-circuits when Settings.HarborMode is true so a
         // dismissed visual overlay can't keep the klaxon chirping.

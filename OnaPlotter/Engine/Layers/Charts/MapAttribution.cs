@@ -4,13 +4,13 @@ namespace OnaPlotter.Engine.Layers.Charts;
 
 /// <summary>
 /// The chart page's attribution line, the map chrome's
-/// (<see cref="IGlBridge.SetAttribution"/>, <c>glChrome.js</c>): each layer adds its credit when it goes on the
-/// map and takes it off when it leaves; a credit shows while any layer holds
-/// it; the credits are joined by <c>", "</c> in the order each was first
-/// added, and a credit added again after it went keeps its first place.
-/// The texts are trusted HTML (<c>AttributionSanitizer</c> has run in the
-/// app). The line goes to the renderer only when its text changes. Not
-/// thread safe.
+/// (<see cref="IGlBridge.SetAttribution"/>, <c>glChrome.js</c>): each layer
+/// adds its credit when it goes on the map and takes it off when it leaves; a
+/// credit shows while any layer holds it; the credits are joined by
+/// <c>", "</c> in the order each was first added, and a credit added again
+/// after it went keeps its first place. The texts are trusted HTML
+/// (<c>AttributionSanitizer</c> has run in the app). The line goes to the
+/// renderer only when its text changes. Not thread safe.
 /// </summary>
 public sealed class MapAttribution
 {

@@ -1451,8 +1451,7 @@
 // v175 -> v176: Leaflet zooms to the boat at the first fix; APPROACH
 //               arrival banner and auto-advance; a retried tile has a URL of
 //               its own (js/tileRetry.js), its key in the tile cache is the
-//               tile's.
-//               Follow reports the bounds as the chart moves
+//               tile's. Follow reports the bounds as the chart moves
 //               (js/leafletInterop.js).
 // v176 -> v177: one chart engine: Leaflet (js/leafletInterop.js, its layer
 //               modules, js/historyMapLayer.js, lib/leaflet), the engine
@@ -1512,7 +1511,8 @@ const APP_SHELL = [...new Set([
     // the GPU context is lost, which can be offline: it must be in the
     // shell, not left to the opportunistic cache.
     new URL('js/relativePlot.js', SCOPE).toString(),
-    // The chart's renderer entry, so the maps can start offline; a Release build also lists it and its hashed bundle in
+    // The chart's renderer entry, so the maps can start offline; a
+    // Release build also lists it and its hashed bundle in
     // PUBLISHED_ASSETS.
     new URL('js/gl/glInterop.js', SCOPE).toString(),
     // The chart's keyboard listener, overlay probe, range-scale chip,
@@ -1772,9 +1772,10 @@ async function pruneBuildCaches({ dropUnrecorded = false } = {}) {
 
 // The header on every response this worker makes up because the network
 // (or the cache layer) failed. Such a response has status 504, but no
-// server sent it: the chart's tile loader (js/gl/glTiles.js OFFLINE_HEADER) reads the header and
-// reports the tile as status 0, so the engine counts the origin as
-// unreachable rather than as a server that answers .
+// server sent it: the chart's tile loader (js/gl/glTiles.js
+// OFFLINE_HEADER) reads the header and reports the tile as status 0, so
+// the engine counts the origin as unreachable rather than as a server
+// that answers.
 const OFFLINE_HEADER = 'X-Ona-Offline';
 
 /** A synthetic 504 for a request the network did not answer. */
@@ -1786,10 +1787,10 @@ function offlineResponse(statusText) {
 // in a top-level try/catch that always returns *some* Response, so
 // the respondWith() promise never rejects. A bare rejection is what
 // Firefox surfaces as "ServiceWorker intercepted the request and
-// encountered an unexpected error" - the cause is hard to pin (Cache-API quota, transient
-// IndexedDB corruption, body-clone on a partial 206, ...) but the
-// effect is uniform and so is the mitigation: any exception path,
-// however unlikely, falls back to a 504 placeholder.
+// encountered an unexpected error" - the cause is hard to pin
+// (Cache-API quota, transient IndexedDB corruption, body-clone on a
+// partial 206, ...) but the effect is uniform and so is the mitigation:
+// any exception path, however unlikely, falls back to a 504 placeholder.
 async function tileCacheFirst(request, clientId) {
     const asked = { clientId, at: Date.now(), controller: new AbortController(), timeoutId: 0 };
     tileRequests.add(asked);
@@ -1799,9 +1800,10 @@ async function tileCacheFirst(request, clientId) {
         return await tileCacheFirstInner(request, asked);
     } catch (_) {
         // Last-resort fallback: a 504 placeholder rather than the
-        // generic Firefox SW-intercept error in the console. This branch should be unreachable - the
-        // inner function has its own per-step guards - but the
-        // outer net is what guarantees respondWith() never rejects.
+        // generic Firefox SW-intercept error in the console. This branch
+        // should be unreachable - the inner function has its own per-step
+        // guards - but the outer net is what guarantees respondWith()
+        // never rejects.
         endTileRequest(asked);
         return offlineResponse('Tile error');
     }
@@ -1833,16 +1835,17 @@ const TILE_TRIM_BATCH = 250;
 let tileCount = null;
 let trimInFlight = false;
 
-// A page that drops a tile request (js/gl/glTiles.js)
-// doesn't end the worker's: Chromium tells the worker nothing. In a dead link
-// the worker's hangs on, makes the next one for the same URL wait, and six of
-// them take every connection to the server, a reload's too. So the worker
-// ends its own on DROP_TILES (index.html), and after TILE_TIMEOUT_MS when no
-// event told that the link is back. A tile that is only slow gets longer than
-// a page waits for it at first, so that the page finds it in the cache when it
-// asks again (js/gl/glTiles.js FETCH_TIMEOUT_MS). Not in a browser that tells the
-// worker: there the request ends with the page's. A second request for a URL
-// doesn't tell that the first was given up: two charts can share tiles.
+// A page that drops a tile request (js/gl/glTiles.js) doesn't end the
+// worker's: Chromium tells the worker nothing. In a dead link the worker's
+// hangs on, makes the next one for the same URL wait, and six of them take
+// every connection to the server, a reload's too. So the worker ends its
+// own on DROP_TILES (index.html), and after TILE_TIMEOUT_MS when no event
+// told that the link is back. A tile that is only slow gets longer than a
+// page waits for it at first, so that the page finds it in the cache when
+// it asks again (js/gl/glTiles.js FETCH_TIMEOUT_MS). Not in a browser that
+// tells the worker: there the request ends with the page's. A second
+// request for a URL doesn't tell that the first was given up: two charts
+// can share tiles.
 const TILE_TIMEOUT_MS = 90_000;
 
 /** The tile requests that may be on their way. One leaves when it failed or

@@ -9,7 +9,7 @@
 
 @{
     var raised = TimeZoneInfo.ConvertTime(Popup.RaisedAt, Time.LocalTimeZone);
-    // mobElapsed(seconds): whole seconds since the raise, 0 before it.
+    // Whole seconds since the raise, 0 before it.
     var elapsed = MobText.Elapsed((long)Math.Max(0, Math.Floor((Time.GetUtcNow() - Popup.RaisedAt).TotalSeconds)));
 }
 <div class="mob-popup-body">
@@ -34,7 +34,7 @@
 </div>
 
 @code {
-    /// <summary>GO's least zoom (<c>Math.max(mapRef.getZoom(), 15)</c>).</summary>
+    /// <summary>GO's least zoom; a chart zoomed in further stays there.</summary>
     public const double GoMinZoom = 15;
 
     private const string WhatShare = "MOB share";

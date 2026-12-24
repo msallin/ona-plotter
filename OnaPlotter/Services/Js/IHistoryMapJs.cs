@@ -3,8 +3,8 @@ using OnaPlotter.Engine;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// What the History map reports to its page. Calls come after the event that caused them,
-/// never from inside a map call the page made.
+/// What the History map reports to its page. Calls come after the event that
+/// caused them, never from inside a map call the page made.
 /// </summary>
 public interface IHistoryMapCallbacks
 {

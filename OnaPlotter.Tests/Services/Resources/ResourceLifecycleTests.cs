@@ -400,11 +400,10 @@ public class ResourceLifecycleTests
         // Active-route identity should NOT have changed.
         await Assert.That(client.Data.ActiveRouteHref).IsEqualTo("/resources/routes/r1");
 
-        // Delete r2 - assert BOTH the cache mutation AND the
-        // OnRouteRemoved event fire. A regression where the cache
-        // drops the entry but the event doesn't fire would leave
-        // consumer overlays (Map.razor's route layer) with
-        // a stale polyline; the event is the load-bearing signal.
+        // Delete r2 - assert BOTH the cache mutation AND the OnRouteRemoved
+        // event fire. A regression where the cache drops the entry but the
+        // event doesn't fire would leave consumer overlays (Map.razor's route
+        // layer) with a stale polyline; the event is the load-bearing signal.
         var removed = new List<string>();
         store.OnRouteRemoved += removed.Add;
         client.ProcessMessage(DeleteRouteDeltaJson("r2"));

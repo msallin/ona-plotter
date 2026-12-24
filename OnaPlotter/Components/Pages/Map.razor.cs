@@ -137,12 +137,11 @@ public partial class Map
         await NavigateToNote(note);
     }
 
-    /// <summary>Run by the popup's Edit button: open the
-    /// same dialog used for Add Note, pre-filled with the current
-    /// title + description. A single-field prompt would hide the
-    /// description and force two trips (one to rename, a separate flow
-    /// to edit description); the reused dialog gives a single edit
-    /// surface.
+    /// <summary>Run by the popup's Edit button: open the same dialog used for
+    /// Add Note, pre-filled with the current title + description. A
+    /// single-field prompt would hide the description and force two trips
+    /// (one to rename, a separate flow to edit description); the reused
+    /// dialog gives a single edit surface.
     /// </summary>
     public Task NoteEdit(string id)
     {
@@ -184,9 +183,9 @@ public partial class Map
     {
         if (_controlsJs is null || _resourceJs is null || note.Position is null) return;
         chartPanelOpen = false;
-        // Un-hide first so the pin's popup actually has something to
-        // open - hidden notes have no marker on the chart
-        // and openNotePopup would silently no-op.
+        // Un-hide first so the pin's popup actually has something to open -
+        // hidden notes have no marker on the chart and opening its popup
+        // would silently do nothing.
         if (!notesVisible)
         {
             await ToggleNotesVisible(true);

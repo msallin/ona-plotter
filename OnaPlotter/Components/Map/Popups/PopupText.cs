@@ -5,8 +5,8 @@ namespace OnaPlotter.Components.Map.Popups;
 
 /// <summary>
 /// The texts the chart popups print. Positions come from
-/// <see cref="Utilities.Format.LatLonDms"/>.
-/// Invariant culture throughout; local times in the given zone.
+/// <see cref="Utilities.Format.LatLonDms"/>. Invariant culture throughout;
+/// local times in the given zone.
 /// </summary>
 public static class PopupText
 {
@@ -24,8 +24,8 @@ public static class PopupText
         n is double v ? v.ToString("F" + digits.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : Missing;
 
     /// <summary>The signalk-flags image of an MMSI on the server at
-    /// <paramref name="baseUrl"/> (trailing slashes dropped, as
-    /// <c>setSignalKBaseUrl</c>; none is the app's own origin).</summary>
+    /// <paramref name="baseUrl"/> (trailing slashes dropped;
+    /// none is the app's own origin).</summary>
     public static string FlagUrl(string? baseUrl, string mmsi) =>
         $"{(baseUrl ?? "").TrimEnd('/')}/signalk/v2/api/resources/flags/mmsi/{Uri.EscapeDataString(mmsi)}";
 
@@ -45,12 +45,12 @@ public static class PopupText
             ? at
             : null;
 
-    /// <summary><c>localHhMm</c>: an instant as the helm's 24 h "HH:mm",
-    /// or null. Example: "2026-05-17T11:42:13Z" in UTC+2 gives "13:42".</summary>
+    /// <summary>An instant as the helm's 24 h "HH:mm", or null. Example:
+    /// "2026-05-17T11:42:13Z" in UTC+2 gives "13:42".</summary>
     public static string? LocalHhMm(string? iso, TimeZoneInfo zone) =>
         ParseInstant(iso) is { } at ? TimeZoneInfo.ConvertTime(at, zone).ToString("HH:mm", CultureInfo.InvariantCulture) : null;
 
-    /// <summary><c>formatAgo</c>: "12 s ago", "3 min ago", "2 h 5 min ago",
+    /// <summary>An age: "12 s ago", "3 min ago", "2 h 5 min ago",
     /// or null for a missing or negative age (clock skew).</summary>
     public static string? Ago(double? ageSeconds)
     {
@@ -62,7 +62,7 @@ public static class PopupText
         return string.Create(CultureInfo.InvariantCulture, $"{h} h {m - h * 60} min ago");
     }
 
-    /// <summary>The AIS popup's "Last" cell (<c>formatLastAisSeenRow</c>):
+    /// <summary>The AIS popup's "Last" cell:
     /// "13:42 (3 min ago)", or one half when the other is unknown; null for
     /// neither (no row).</summary>
     public static string? LastSeen(string? lastAisSeenIso, DateTimeOffset now, TimeZoneInfo zone)
@@ -73,8 +73,8 @@ public static class PopupText
         return hhmm is not null && ago is not null ? $"{hhmm} ({ago})" : hhmm ?? ago;
     }
 
-    /// <summary>A waypoint's or note's creation (<c>formatCreatedAt</c>), the
-    /// helm's local time: "Sun 2026-05-17 13:42", or "—".</summary>
+    /// <summary>A waypoint's or note's creation, the helm's local time: "Sun
+    /// 2026-05-17 13:42", or "—".</summary>
     public static string CreatedLocal(string? iso, TimeZoneInfo zone)
     {
         if (ParseInstant(iso) is not { } at) return MissingDate;
@@ -82,12 +82,13 @@ public static class PopupText
         return Days[(int)local.DayOfWeek] + " " + local.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>A region's creation, in UTC: "2026-04-01 14:32 UTC", or null.</summary>
+    /// <summary>A region's creation, in UTC: "2026-04-01 14:32 UTC", or
+    /// null.</summary>
     public static string? CreatedUtc(string? iso) =>
         ParseInstant(iso) is { } at ? at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC" : null;
 
-    /// <summary>A region's area (<c>formatArea</c>): "1,234 m²" under a
-    /// hectare, "2.4 ha" under a square kilometre, then "3.21 km²".</summary>
+    /// <summary>A region's area: "1,234 m²" under a hectare, "2.4 ha" under a
+    /// square kilometre, then "3.21 km²".</summary>
     public static string Area(double sqm)
     {
         if (sqm < 10_000) return Math.Round(sqm, MidpointRounding.AwayFromZero).ToString("#,0", CultureInfo.InvariantCulture) + " m²";
@@ -95,9 +96,9 @@ public static class PopupText
         return (sqm / 1_000_000).ToString("F2", CultureInfo.InvariantCulture) + " km²";
     }
 
-    /// <summary>A region's place (<c>formatCoords</c>): a circle's
-    /// "47.40000, 8.55000  r 250 m", else a polygon's centroid and vertex
-    /// count "47.40000, 8.55000, 5 vertices"; null for neither.</summary>
+    /// <summary>A region's place: a circle's "47.40000, 8.55000 r 250 m",
+    /// else a polygon's centroid and vertex count "47.40000, 8.55000, 5
+    /// vertices"; null for neither.</summary>
     public static string? RegionCoords(double? centerLat, double? centerLon, double? radiusMeters,
         double? centroidLat, double? centroidLon, int vertexCount)
     {
@@ -139,8 +140,8 @@ public static class PopupText
     }
 
     /// <summary>A POI's website (<c>website</c>, else <c>contact:website</c>)
-    /// when it is an http(s) URL, trimmed; else
-    /// null, so a "javascript:" value never becomes a link.</summary>
+    /// when it is an http(s) URL, trimmed; else null, so a "javascript:"
+    /// value never becomes a link.</summary>
     public static string? PoiWebsite(IReadOnlyDictionary<string, string>? tags)
     {
         if (tags is null) return null;

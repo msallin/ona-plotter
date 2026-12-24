@@ -134,7 +134,7 @@
                 }
             </button>
             @* Stationary-as-dot toggle. Default ON: each stationary
-               segment collapses to a single circleMarker at its
+               segment collapses to a single dot at its
                centroid so a 7-day window of swing-at-anchor doesn't
                drown the moving passages in dashed grey. OFF brings
                back the full polyline. Reuses the cached points +
@@ -485,7 +485,7 @@
     private string viewMode = "map";
     private bool tableShowStationary;
     /// <summary>Map-side stationary render mode. <c>true</c> (default)
-    /// collapses each stationary segment to a single circleMarker at
+    /// collapses each stationary segment to a single dot at
     /// its centroid - visually quiet, the eye walks moving-trip
     /// passages without getting tangled in dwell jitter. <c>false</c>
     /// brings back the full dashed-grey polyline so the helm can see
@@ -762,10 +762,9 @@
     }
 
     /// <summary>Pull the current viewport bounds and stash on
-    /// <see cref="viewportBounds"/>. Used by the chart picker's
-    /// bbox filter. Silently no-ops while the page tears
-    /// down or the map is not ready, so a load-time invocation can't
-    /// crash the page.</summary>
+    /// <see cref="viewportBounds"/>. Used by the chart picker's bbox filter.
+    /// Silently no-ops while the page tears down or the map is not ready, so
+    /// a load-time invocation can't crash the page.</summary>
     private async Task RefreshViewportBoundsAsync()
     {
         if (_map is null) return;
@@ -1338,10 +1337,10 @@
         catch (ObjectDisposedException) { }
     }
 
-    /// <summary>The map's viewport-settled callback, after a move or a zoom, carrying the new viewport bounds.
-    /// Re-renders so the chart-picker's bbox filter shows the charts
-    /// that actually cover the map area in front of the helm. Cheap;
-    /// doesn't refetch chart metadata.</summary>
+    /// <summary>The map's viewport-settled callback, after a move or a zoom,
+    /// carrying the new viewport bounds. Re-renders so the chart-picker's
+    /// bbox filter shows the charts that actually cover the map area in front
+    /// of the helm. Cheap; doesn't refetch chart metadata.</summary>
     public void OnHistoryViewportChanged(double south, double west, double north, double east)
     {
         viewportBounds = [south, west, north, east];

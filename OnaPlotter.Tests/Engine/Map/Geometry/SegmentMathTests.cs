@@ -4,9 +4,7 @@ using OnaPlotter.Engine.Map.Geometry;
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
 /// <summary>
-/// <see cref="SegmentMath.DistanceSquaredToSegment"/>, case for case the
-/// oracle in <c>wwwroot/js/geomPixels.test.js</c> (squared here): the
-/// route editor and the hit tester pick "the segment nearest the tap"
+/// <see cref="SegmentMath.DistanceSquaredToSegment"/>: the route editor and the hit tester pick "the segment nearest the tap"
 /// with it, so a flipped clamp would insert a vertex on the wrong leg or
 /// open the wrong route.
 /// </summary>
@@ -38,7 +36,7 @@ public class SegmentMathTests
     [Test]
     public async Task PicksTheNearerOfTwoSegments()
     {
-        // The oracle's use case: a tap at (5, 3) between legs at y 0
+        // The use case: a tap at (5, 3) between legs at y 0
         // (3 away) and y 7 (4 away).
         double toA = D2(5, 3, 0, 0, 10, 0);
         double toB = D2(5, 3, 0, 7, 10, 7);

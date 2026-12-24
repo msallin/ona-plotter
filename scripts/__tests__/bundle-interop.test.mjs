@@ -1,7 +1,7 @@
 // Tests for bundle-interop.mjs against the real source tree: the entry
-// becomes one flat hashed bundle the service worker routes as immutable,
-// the published entry re-exports its bundle by a path that resolves, and
-// a rebuild replaces the previous bundles.
+// becomes one flat hashed bundle the service worker routes as immutable, the
+// published entry re-exports its bundle by a path that resolves, and a
+// rebuild replaces the previous bundles.
 // Run with: node --test scripts/__tests__/bundle-interop.test.mjs
 
 import { test } from 'node:test';

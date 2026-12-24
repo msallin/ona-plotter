@@ -5,10 +5,10 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Js;
 
 /// <summary>
-/// <see cref="IMapControlsJs"/> that records the state a <see cref="MapControlState"/>
-/// holds, then forwards to the engine's controls. A value is recorded before the call, so the state
-/// holds what the page asked for even when the call is lost or the engine is
-/// gone.
+/// <see cref="IMapControlsJs"/> that records the state a
+/// <see cref="MapControlState"/> holds, then forwards to the engine's
+/// controls. A value is recorded before the call, so the state holds what the
+/// page asked for even when the call is lost or the engine is gone.
 /// </summary>
 public sealed class StateRecordingControls(IMapControlsJs inner, MapControlState state) : IMapControlsJs
 {

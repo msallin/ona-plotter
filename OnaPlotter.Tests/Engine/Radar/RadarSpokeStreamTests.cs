@@ -264,8 +264,7 @@ public partial class RadarSpokeStreamTests
     [Test]
     public async Task ATextMessage_IsAnEmptyFrame()
     {
-        // The JS socket decodes a text message to no spokes; it still
-        // counts as a frame.
+        // A text message holds no spokes; it still counts as a frame.
         var link = new MemoryLink();
         var (_, listener) = Open(FakeUrl, link.Stream);
         using var ws = link.Server;

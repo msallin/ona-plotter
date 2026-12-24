@@ -344,13 +344,12 @@ public static class ResourceExporter
 
     // ---------------- REGION ----------------------------------------
 
-    /// <summary>GeoJSON Polygon / MultiPolygon export. GPX has no
-    /// equivalent so this is the only format on offer. Outer rings
-    /// only - <see cref="SignalkRegion.OuterRings"/> already drops
-    /// inner holes during parse, matching the rendering pipeline.
-    /// Order: each ring is closed (first == last) per RFC 7946; the
-    /// model carries [lat, lon] which we swap to
-    /// [lon, lat] here.</summary>
+    /// <summary>GeoJSON Polygon / MultiPolygon export. GPX has no equivalent
+    /// so this is the only format on offer. Outer rings only -
+    /// <see cref="SignalkRegion.OuterRings"/> already drops inner holes
+    /// during parse, matching the rendering pipeline. Order: each ring is
+    /// closed (first == last) per RFC 7946; the model carries [lat, lon]
+    /// which we swap to [lon, lat] here.</summary>
     public static string? RegionGeoJson(SignalkRegion r)
     {
         if (r.OuterRings.Count == 0) return null;

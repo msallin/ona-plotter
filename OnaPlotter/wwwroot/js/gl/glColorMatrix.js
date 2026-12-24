@@ -48,8 +48,9 @@ export const COLOR_MATRIX_GLSL = `
 uniform highp mat4 u_colorMatrix[${MAX_STAGES}];
 uniform highp vec4 u_colorOffset[${MAX_STAGES}];
 uniform int u_colorStages;
-// A slot's colour chain on a premultiplied colour, as a CSS filter chain on
-// its pane: straight colour, each 4 x 5 stage clamped in turn, premultiplied.
+// A slot's colour chain on a premultiplied colour, computed as CSS does a
+// filter chain: straight colour, each 4 x 5 stage clamped in turn,
+// premultiplied.
 vec4 applySlotColor(vec4 c) {
     highp vec4 s = c.a > 0.0 ? vec4(c.rgb / c.a, c.a) : vec4(0.0);
     for (int i = 0; i < ${MAX_STAGES}; i++) {

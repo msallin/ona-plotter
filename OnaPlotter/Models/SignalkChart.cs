@@ -94,12 +94,12 @@ public sealed class SignalkChart
     /// the licence as soon as a basemap is enabled.
     ///
     /// <para>NOTE: this string lands in the chart's credit line
-    /// (<c>glChrome.js</c>), which uses <c>innerHTML</c>. Untrusted SK-server-supplied
-    /// values are HTML-escaped via
+    /// (<c>glChrome.js</c>), which uses <c>innerHTML</c>. Untrusted
+    /// SK-server-supplied values are HTML-escaped via
     /// <see cref="OnaPlotter.Utilities.AttributionSanitizer"/> before
-    /// forwarding; only entries with
-    /// <see cref="IsTrustedAttribution"/> = true are passed through
-    /// raw. See the sanitizer doc for the trust-boundary rationale.</para>
+    /// forwarding; only entries with <see cref="IsTrustedAttribution"/> =
+    /// true are passed through raw. See the sanitizer doc for the
+    /// trust-boundary rationale.</para>
     /// </summary>
     [JsonPropertyName("attribution")]
     public string Attribution { get; set; } = "";
@@ -134,10 +134,10 @@ public sealed class SignalkChart
     /// <summary>
     /// True for a transparent overlay chart (OpenSeaMap seamarks, depth
     /// surveys and the like) rather than a base chart. Overlays are drawn
-    /// in their own map pane above the weather radar and the base charts,
-    /// so precipitation or an opaque chart never hides a buoy, light or
-    /// sounding. The SignalK charts API has no dedicated overlay field, so
-    /// it is recognised from the descriptor:
+    /// above the weather radar and the base charts, so precipitation or an
+    /// opaque chart never hides a buoy, light or sounding. The SignalK charts
+    /// API has no dedicated overlay field, so it is recognised from the
+    /// descriptor:
     /// <list type="bullet">
     /// <item>a <see cref="Type"/> of "overlay" (case-insensitive): the
     /// MBTiles-spec value ("overlay" | "baselayer") that

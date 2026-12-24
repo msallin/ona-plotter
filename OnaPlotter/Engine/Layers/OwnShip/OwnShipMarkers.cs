@@ -5,20 +5,18 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
 /// The own boat's sprite in <see cref="SceneSlot.Icons"/>,
-/// <see cref="BoatSizePx"/> square.
-/// With a true direction it is the own chevron (<c>makeBoatSvg</c>,
-/// <see cref="SpriteVariant.Own"/>) turned with the chart by that angle;
-/// without one it is the ring with no bow (<c>makeOwnNoHeadingSvg</c>,
-/// <see cref="SpriteShape.OwnRing"/>), never turned. A stale fix draws it at
-/// <see cref="StaleOpacity"/> (<c>markBoatStale</c>). A new colour's sprite
-/// not built yet draws the boat in the sprite it had. Above the AIS
-/// targets, the waypoints and the destination markers
-/// (<see cref="DestinationMarker"/>), under a MOB.
+/// <see cref="BoatSizePx"/> square. With a true direction it is the own
+/// chevron (<see cref="SpriteVariant.Own"/>) turned with the chart by that
+/// angle; without one it is the ring with no bow
+/// (<see cref="SpriteShape.OwnRing"/>), never turned. A stale fix draws it at
+/// <see cref="StaleOpacity"/>. A new colour's sprite not built yet draws the
+/// boat in the sprite it had. Above the AIS targets, the waypoints and the
+/// destination markers (<see cref="DestinationMarker"/>), under a MOB.
 /// Allocation free.
 /// </summary>
 internal sealed class OwnShipMarkers : IDisposable
 {
-    /// <summary>The own boat's box, CSS px (<c>makeIcon(..., 30)</c>).</summary>
+    /// <summary>The own boat's box, CSS px.</summary>
     public const float BoatSizePx = 30;
 
     /// <summary>The boat's opacity while its fix is stale

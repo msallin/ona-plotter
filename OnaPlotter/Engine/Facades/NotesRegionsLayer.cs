@@ -17,8 +17,7 @@ namespace OnaPlotter.Engine.Facades;
 /// </summary>
 public sealed class NotesRegionsLayer : INotesRegionsLayer, IDisposable
 {
-    /// <summary>The highest zoom a focus on a region goes to
-    /// (<c>focusRegion</c>'s <c>maxZoom: 14</c>).</summary>
+    /// <summary>The highest zoom a focus on a region goes to.</summary>
     public const double FocusMaxZoom = 14;
 
     private readonly ViewLayer _view;

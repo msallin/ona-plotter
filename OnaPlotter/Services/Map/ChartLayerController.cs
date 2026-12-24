@@ -55,7 +55,7 @@ namespace OnaPlotter.Services.Map;
 /// add or remove in flight, because only its loop calls them.</para>
 ///
 /// <para>Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available. The settings must be
+/// once the chart engine has opened. The settings must be
 /// initialised before construction (<c>SettingsBootstrap</c> loads them
 /// before the first render): the constructor reads the wanted set and
 /// the quick bar. <see cref="MarkDisposed"/> goes with the JS wrapper's:
@@ -670,9 +670,8 @@ public sealed class ChartLayerController
                 }
                 catch (Microsoft.JSInterop.JSException ex)
                 {
-                    // A JS-side regression (wrong object shape, missing
-                    // layer type, etc.) must not bubble into Blazor's
-                    // error UI and freeze the render pass.
+                    // A chart that cannot be added or removed must not bubble
+                    // into Blazor's error UI and freeze the render pass.
                     if (InLine(id)) break;
                     var name = target?.Name ?? _names.GetValueOrDefault(id, id);
                     if (failures == RetrySchedule.Count)
@@ -854,14 +853,12 @@ public sealed class ChartLayerController
     private async Task AddLayerAsync(SignalkChart chart)
     {
         var tileUrl = chart.GetTileUrl()!;
-        // The upscale levels (master flag * configured
-        // levels * the chart's own AllowUpscale opt-out),
-        // 0 for none. The built-in OSM + OpenSeaMap charts
-        // disable AllowUpscale because their upscaled tiles
-        // arriving a frame after a SK chart's GPU upscale
-        // looked like the basemap was loading on top of the
-        // chart - helm reported the visual flicker as
-        // confusing during a close-quarters zoom.
+        // The upscale levels (master flag * configured levels * the chart's
+        // own AllowUpscale opt-out), 0 for none. The built-in OSM +
+        // OpenSeaMap charts disable AllowUpscale because their upscaled tiles
+        // arriving a frame after a SK chart's GPU upscale looked like the
+        // basemap was loading on top of the chart - helm reported the visual
+        // flicker as confusing during a close-quarters zoom.
         int upscale = chart.AllowUpscale
             ? ChartUpscale.Effective(_display.ChartUpscaleEnabled, _display.ChartUpscaleLevels)
             : 0;
@@ -871,13 +868,12 @@ public sealed class ChartLayerController
         // Force a positive int with a sane default.
         int safeMin = chart.MinZoom is int mn and > 0 ? mn : 1;
         int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
-        // Attribution lands in the chart's credit line
-        // which uses innerHTML - a SK chart provider is an
-        // in-scope trust boundary, so untrusted values are
-        // HTML-escaped here. Only the built-in OSM + OpenSeaMap
+        // Attribution lands in the chart's credit line which uses innerHTML -
+        // a SK chart provider is an in-scope trust boundary, so untrusted
+        // values are HTML-escaped here. Only the built-in OSM + OpenSeaMap
         // entries (synthesised in BuiltInCharts.cs) ship
-        // IsTrustedAttribution=true and pass through with
-        // their clickable ODbL / CC-BY-SA links intact.
+        // IsTrustedAttribution=true and pass through with their clickable
+        // ODbL / CC-BY-SA links intact.
         string safeAttribution = AttributionSanitizer.Sanitize(chart.Attribution, chart.IsTrustedAttribution);
         // chart.Opacity is only the initial value: ChartStack
         // sets the final opacity in the same call (base-chart

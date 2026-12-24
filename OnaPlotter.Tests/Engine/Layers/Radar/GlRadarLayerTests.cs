@@ -149,8 +149,8 @@ public class GlRadarLayerTests
         rig.Socket.Frame(Spoke(0));
         rig.Bridge.Settle();
 
-        // The square: lat +- range / 111320, lon +- that
-        // over cos(lat), projected.
+        // The square: lat +- range / 111320, lon +- that over cos(lat),
+        // projected.
         double dLat = Range / 111_320.0, dLon = Range / (111_320.0 * Math.Cos(Lat * Math.PI / 180));
         var nw = Projection.ToWorld(Lat + dLat, Lon - dLon);
         var se = Projection.ToWorld(Lat - dLat, Lon + dLon);

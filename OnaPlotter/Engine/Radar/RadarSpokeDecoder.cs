@@ -58,11 +58,11 @@ public enum RadarDecodeError
 ///     repeated Spoke spokes = 2;
 ///   }
 /// </code>
-/// Mayara fills lat / lon with a copy of the vessel's position, which can
-/// lag or come from another source than the chart's own boat, so the picture
-/// is centred on the boat and they are not read.
-/// Unknown fields are skipped (forward compatible), absent optional fields
-/// read as null, a frame decodes whole or not at all. One spoke, bytes as hex:
+/// Mayara fills lat / lon with a copy of the vessel's position, which can lag
+/// or come from another source than the chart's own boat, so the picture is
+/// centred on the boat and they are not read. Unknown fields are skipped
+/// (forward compatible), absent optional fields read as null, a frame decodes
+/// whole or not at all. One spoke, bytes as hex:
 /// <code>
 ///   12 0a                RadarMessage.spokes, 10 bytes
 ///      08 2a             angle 42

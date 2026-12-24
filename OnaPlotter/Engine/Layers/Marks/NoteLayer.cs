@@ -9,9 +9,9 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Marks;
 
 /// <summary>
-/// The saved notes on the chart: a pin per
-/// note standing on its position, in the theme's note colours, with no name
-/// on the chart (its title is the hover tooltip's and the popup's).
+/// The saved notes on the chart: a pin per note standing on its position, in
+/// the theme's note colours, with no name on the chart (its title is the
+/// hover tooltip's and the popup's).
 ///
 /// <para>The page adds and removes notes one by one; they are gathered here
 /// and handed to the marks (<see cref="MarkSet{T}"/>) as one snapshot in the
@@ -31,7 +31,7 @@ internal sealed class NoteLayer : IFrameStage, IDisposable
     public const int Order = -5;
 
     /// <summary>The pin's box and how far its centre stands above the
-    /// position, CSS px (<c>iconAnchor: [11, 28]</c>): its tip is on it.</summary>
+    /// position, CSS px: its tip is on it.</summary>
     public const float SizePx = 28;
     public const float LiftPx = SizePx / 2;
 

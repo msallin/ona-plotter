@@ -90,7 +90,8 @@ public sealed class ChartOrientation
         return true;
     }
 
-    /// <summary>Wraps an angle delta into (-180, 180]. Example: 350 gives -10, -180 gives 180.</summary>
+    /// <summary>Wraps an angle delta into (-180, 180]. Example: 350 gives
+    /// -10, -180 gives 180.</summary>
     public static double NormalizeDeltaDeg(double delta)
     {
         double d = ((delta % 360) + 360) % 360;
@@ -99,9 +100,8 @@ public sealed class ChartOrientation
 
     /// <summary>The angle nearest <paramref name="currentDeg"/> that shows
     /// <paramref name="targetDeg"/>: the current one plus the shortest delta,
-    /// so a turn between them never takes the long way round.
-    /// Example: current -359 (shown
-    /// as 1°), target 359 gives -361.</summary>
+    /// so a turn between them never takes the long way round. Example:
+    /// current -359 (shown as 1°), target 359 gives -361.</summary>
     public static double Unwrap(double currentDeg, double targetDeg) =>
         currentDeg + NormalizeDeltaDeg(targetDeg - currentDeg);
 }

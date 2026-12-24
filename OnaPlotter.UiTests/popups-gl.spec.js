@@ -1,11 +1,11 @@
-// Popups on the chart: the canvas has no
-// element per feature, so the spec finds a feature by where the chart draws
-// it (window.__onaMap.screenPointOf, README "DOM hooks") and taps there.
-// With the dev Signal K stack's fake-data scene, a tap on an AIS target and
-// on an AtoN opens that feature's popup ([data-ona-popup]) with its
-// name and figures, placed over the feature; the popup follows the camera;
-// a tap on open chart, a second tap on the mark and Escape (in the popup or
-// on the page) close it; nothing shows #blazor-error-ui.
+// Popups on the chart: the canvas has no element per feature, so the spec
+// finds a feature by where the chart draws it (window.__onaMap.screenPointOf,
+// README "DOM hooks") and taps there. With the dev Signal K stack's fake-data
+// scene, a tap on an AIS target and on an AtoN opens that feature's popup
+// ([data-ona-popup]) with its name and figures, placed over the feature; the
+// popup follows the camera; a tap on open chart, a second tap on the mark and
+// Escape (in the popup or on the page) close it; nothing shows
+// #blazor-error-ui.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test popups-gl.spec.js --project chromium

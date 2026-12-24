@@ -12,7 +12,7 @@ namespace OnaPlotter.Services.Map;
 /// "wire a list to the map and let the helm hide/show it" facade.
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
-/// once the JS module reference is available; <see cref="ResetActiveMobsAsync"/>
+/// once the chart engine has opened; <see cref="ResetActiveMobsAsync"/>
 /// and <see cref="ResetRestAsync"/> after the chart engine lost its state. Disposal via the wrapper's
 /// MarkDisposed.
 /// </summary>
@@ -168,13 +168,13 @@ public sealed class MapResourceController
 
     // --- Per-resource redraw (delta-driven path) ---------------------
     //
-    // Map.razor's HandleXxxChangedFromStore handlers call these when
-    // a SignalK delta or REST reconcile lands a new / updated entry.
-    // The pattern is remove-then-add: cheaper than the route-side
-    // setLatLngs because waypoints / notes are single-point markers
-    // (no geometry-update micro-flicker concern), and regions rebuild
-    // their ring polygon either way. Add silently no-ops if the marker
-    // already exists for a duplicate-add path; remove is idempotent.
+    // Map.razor's HandleXxxChangedFromStore handlers call these when a
+    // SignalK delta or REST reconcile lands a new / updated entry. The
+    // pattern is remove-then-add, not an update in place as for a route:
+    // waypoints / notes are single-point markers (no geometry-update
+    // micro-flicker concern), and regions rebuild their ring polygon either
+    // way. Add silently no-ops if the marker already exists for a
+    // duplicate-add path; remove is idempotent.
 
     /// <summary>Re-render a waypoint marker after a store delta. No-op
     /// when the waypoint has no position (delta-fed waypoints with
@@ -235,8 +235,8 @@ public sealed class MapResourceController
     }
 
     /// <summary>
-    /// Show / hide the notes layer. Hide tears down every marker via
-    /// <c>clearNotes</c>; show re-pushes the supplied collection (the
+    /// Show / hide the notes layer. Hide takes every marker off
+    /// the chart; show re-pushes the supplied collection (the
     /// page passes its current notes since the controller
     /// doesn't own that state).
     /// </summary>

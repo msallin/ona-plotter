@@ -1,7 +1,7 @@
 // index.html's onaReloadWouldFail tells whether a reload would end on an
 // error page: the Reload of the chart notice asks it first
-// (module-import-failure.spec.js). The repository's worker and index.html's script, on a server of this
-// spec's own (no app, no Signal K).
+// (module-import-failure.spec.js). The repository's worker and index.html's
+// script, on a server of this spec's own (no app, no Signal K).
 
 import { test, expect } from './fixtures.js';
 import { readFileSync } from 'node:fs';

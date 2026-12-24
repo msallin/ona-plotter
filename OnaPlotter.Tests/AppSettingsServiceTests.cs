@@ -1660,9 +1660,10 @@ public class AppSettingsServiceTests
     {
         var svc = new AppSettingsService(new InMemoryKv());
         await svc.InitializeAsync();
-        // Default master flag ON so a fresh helm gets readable tiles
-        // past a chart's native max out of the box (otherwise charts with
-        // maxzoom < 18 go blank past it: no tile is requested above a chart's native max).
+        // Default master flag ON so a fresh helm gets readable tiles past a
+        // chart's native max out of the box (otherwise charts with maxzoom <
+        // 18 go blank past it: no tile is requested above a chart's native
+        // max).
         await Assert.That(svc.ChartUpscaleEnabled).IsTrue();
         // Default levels = ChartUpscale.DefaultLevels = 2.
         await Assert.That(svc.ChartUpscaleLevels)

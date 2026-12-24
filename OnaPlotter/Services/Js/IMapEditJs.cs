@@ -29,10 +29,9 @@ public interface IMapEditJs
     /// <summary>Returns the current route-edit vertices together with
     /// each vertex's index in the route as loaded (-1 when added during
     /// the edit), read in one call so the two always describe the same
-    /// edit step. Null when no route is being edited, and when the JS
-    /// side has torn down. The C# poll derives stats (count + total NM) from the coords via
-    /// <c>RouteProgress.TotalDistanceMeters</c> rather than a JS-side
-    /// haversine loop, per the project rule (decisions in C#); the
+    /// edit step. Null when no route is being edited, and once the
+    /// chart is torn down. The page's poll derives the stats (count + total
+    /// NM) from the coords via <c>RouteProgress.TotalDistanceMeters</c>; the
     /// origins feed <c>RoutePointMetaMerge.Apply</c>.</summary>
     Task<RouteEditState?> GetEditRouteStateAsync();
 

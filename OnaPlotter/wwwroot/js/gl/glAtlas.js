@@ -193,7 +193,7 @@ function drawBeacon(ctx, shape, dpr) {
     ctx.fillText(text, 0, 3);
 }
 
-// .cpa-x: a bold 22 px "×" in the severity colour under two dark text
+// The CPA cross: a bold 22 px "×" in the severity colour under two dark text
 // shadows (2 px at 0.85, 4 px at 0.55), centred in its box.
 function drawCross(ctx, fill, dpr) {
     ctx.scale(dpr, dpr);

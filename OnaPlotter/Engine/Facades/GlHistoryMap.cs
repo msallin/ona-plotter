@@ -165,11 +165,11 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         return Task.CompletedTask;
     }
 
-    // Native tiles up to maxZoom. The seamark
-    // overlay answers 404 for a tile with no seamark on it, so it must not
-    // read 404s as a native-zoom cap (the downshift would ratchet it down
-    // to its lowest zoom): it takes the Freshness policy, under which a
-    // 404 is "no data", asked again in a long backoff, never a cap.
+    // Native tiles up to maxZoom. The seamark overlay answers 404 for a tile
+    // with no seamark on it, so it must not read 404s as a native-zoom cap
+    // (the downshift would ratchet it down to its lowest zoom): it takes the
+    // Freshness policy, under which a 404 is "no data", asked again in a long
+    // backoff, never a cap.
     private static void AddBaseLayer(GlEngineHost host, HistoryBaseLayer b, int order)
     {
         if (b.Overlay)

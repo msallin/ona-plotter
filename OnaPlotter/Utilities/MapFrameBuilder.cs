@@ -187,15 +187,14 @@ public sealed class MapFrameBuilder
         bool fix = pos is not null && !positionStale;
 
         // Track segment: [lat, lon, speedBucket, prevLat, prevLon]. The
-        // bucket indexes SpeedColor.PaletteFor. Emitted
-        // only when BOTH endpoints are known AND the configured
-        // cadence has elapsed since the last emit. Without the
-        // cadence gate the trail's segment cap is used up in 1-2
-        // minutes on bursty feeds and the helm sees only the last
-        // ~20 s of it (TrackEmitIntervalMs). PrevLat/PrevLon
-        // advance on EMIT, not on every fix, so the next emitted
-        // segment connects end-to-end with the previous one (no
-        // gaps and no zigzag from intermediate skipped fixes).
+        // bucket indexes SpeedColor.PaletteFor. Emitted only when BOTH
+        // endpoints are known AND the configured cadence has elapsed since
+        // the last emit. Without the cadence gate the trail's segment cap is
+        // used up in 1-2 minutes on bursty feeds and the helm sees only the
+        // last ~20 s of it (TrackEmitIntervalMs). PrevLat/PrevLon advance on
+        // EMIT, not on every fix, so the next emitted segment connects
+        // end-to-end with the previous one (no gaps and no zigzag from
+        // intermediate skipped fixes).
         double[]? track = null;
         long nowTicks = TimeProvider.GetUtcNow().UtcTicks;
         long intervalTicks = (long)TrackEmitIntervalMs * TimeSpan.TicksPerMillisecond;

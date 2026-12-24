@@ -13,8 +13,8 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// (<see cref="IMapMarinePoiJs"/>, behind <see cref="GlMarinePoi"/>): every
 /// <see cref="MarinePoiPayload"/> of <see cref="MarinePoiController"/>'s
 /// snapshots is a mark (<see cref="MarkSet{T}"/>) drawn with its category's
-/// symbol in its own box (<see cref="SizeOf"/>), centred on its position.
-/// The mouse takes the symbol's own box, a finger the 44 px floor.
+/// symbol in its own box (<see cref="SizeOf"/>), centred on its position. The
+/// mouse takes the symbol's own box, a finger the 44 px floor.
 /// <list type="bullet">
 /// <item><b>Names</b> are <see cref="LabelPriority.Poi"/>, the lowest: they
 /// take what room the rest leave.</item>

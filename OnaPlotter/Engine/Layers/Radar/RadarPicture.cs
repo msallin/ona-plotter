@@ -317,9 +317,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         return true;
     }
 
-    // A flat-earth square of side twice the
-    // range, its longitude step taken at the latitude clamped to the
-    // Mercator limit, projected.
+    // A flat-earth square of side twice the range, its longitude step taken
+    // at the latitude clamped to the Mercator limit, projected.
     private static (WorldPoint NorthWest, WorldPoint SouthEast) SquareAbout(double lat, double lon, uint range)
     {
         double dLat = range / MetresPerDegree;

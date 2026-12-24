@@ -1,12 +1,12 @@
 // Tests for gl/glDraw.js with a fake WebGL2 context: batches drawn in C#'s
-// order with their own matrices, one instanced draw per tile-pool page
-// run (the layer in the record), per-frame uniforms on every program,
+// order with their own matrices, one instanced draw per tile-pool page run
+// (the layer in the record), per-frame uniforms on every program,
 // created-texture runs on their own unit, coverage groups placed in
-// descending depth slices sized by the depth
-// buffer, the depth clear between slices honouring the depth mask, and
-// per-layer opacity: a one-pixel compositor replays the recorded draws
-// with the depth test and premultiplied blending, so the chart stack's ramp
-// (1.0 -> 0.725 -> 0.45) comes out exact even where an ancestor tile lies under its children.
+// descending depth slices sized by the depth buffer, the depth clear between
+// slices honouring the depth mask, and per-layer opacity: a one-pixel
+// compositor replays the recorded draws with the depth test and premultiplied
+// blending, so the chart stack's ramp (1.0 -> 0.725 -> 0.45) comes out exact
+// even where an ancestor tile lies under its children.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glDraw.test.mjs
 
 import { test } from 'node:test';

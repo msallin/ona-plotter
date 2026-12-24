@@ -16,38 +16,34 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <see cref="SceneSlot.BaseCharts"/> layer, an overlay chart
 /// (<c>SignalkChart.IsOverlay</c>) a <see cref="SceneSlot.ChartOverlays"/>
 /// layer above the weather. Both take the <see cref="SwapPolicy.Coverage"/>
-/// policy: a
-/// 404 on a visible tile is a hole, not asked again while it is in view,
-/// and two at the native cap downshift the chart
-/// (<c>ChartNativeZoomCalibrator</c>). The tile pyramid, its zoom
-/// coercion, bounds and antimeridian are <see cref="ChartTileSource"/>'s,
-/// which takes <c>addChartLayer</c>'s rules.</item>
+/// policy: a 404 on a visible tile is a hole, not asked again while it is in
+/// view, and two at the native cap downshift the chart
+/// (<c>ChartNativeZoomCalibrator</c>). The tile pyramid, its zoom coercion,
+/// bounds and antimeridian are <see cref="ChartTileSource"/>'s.</item>
 /// <item><b>Order and opacity.</b> A new chart is at z 50; the draw order
-/// sets 50 + its rank (ids not drawn are skipped), the paint order within
-/// the slot, ties in add order. The
-/// opacities are <see cref="ChartStack"/>'s (base charts ramp from 1.0 to
-/// 0.45, overlays stay 1.0), redone on every add, removal and reorder, as
-/// a whole-layer tint: an ancestor under its children never doubles up.
-/// The active chart (whose tiles the cache keeps first) is the top base
-/// chart, <see cref="TileLayers"/>'s pick.</item>
+/// sets 50 + its rank (ids not drawn are skipped), the paint order within the
+/// slot, ties in add order. The opacities are <see cref="ChartStack"/>'s
+/// (base charts ramp from 1.0 to 0.45, overlays stay 1.0), redone on every
+/// add, removal and reorder, as a whole-layer tint: an ancestor under its
+/// children never doubles up. The active chart (whose tiles the cache keeps
+/// first) is the top base chart, <see cref="TileLayers"/>'s pick.</item>
 /// <item><b>Rebuilds without a blank.</b> The controller rebuilds a chart
-/// whose descriptor changed by removing it and adding it again in one
-/// run. A removal takes effect in the next frame's
-/// <see cref="FramePhase.Layers"/> stage, so an add of the same id before
-/// then keeps the layer: the same descriptor keeps its tiles (an engine
-/// reset's remove-and-add fetches nothing), new tile URLs or metadata
-/// stage the new edition behind the drawn one
-/// (<see cref="TileLayers.ReplaceUrl"/>), which keeps drawing until the
-/// new one covers it. At most one edition is staged: a newer one replaces
-/// it, and asking for the drawn one again drops it, so what is drawn is
-/// always known. The layer keeps its place and z: the engine paints ties in batch order,
-/// so moving it in the ramp alone would ramp it as the top chart while it
-/// paints below; the controller pushes the order after every rebuild,
-/// which settles both. A rebuild into the other slot (base to overlay) is
-/// a removal and an add. A staged edition that stalls (past its deadline, nothing left
-/// to load; the host runs a frame for it) is cancelled with a warning and
-/// the drawn edition, and its credit, stay. An add of an id that is drawn,
-/// with no removal before it, is ignored.</item>
+/// whose descriptor changed by removing it and adding it again in one run. A
+/// removal takes effect in the next frame's <see cref="FramePhase.Layers"/>
+/// stage, so an add of the same id before then keeps the layer: the same
+/// descriptor keeps its tiles (an engine reset's remove-and-add fetches
+/// nothing), new tile URLs or metadata stage the new edition behind the drawn
+/// one (<see cref="TileLayers.ReplaceUrl"/>), which keeps drawing until the
+/// new one covers it. At most one edition is staged: a newer one replaces it,
+/// and asking for the drawn one again drops it, so what is drawn is always
+/// known. The layer keeps its place and z: the engine paints ties in batch
+/// order, so moving it in the ramp alone would ramp it as the top chart while
+/// it paints below; the controller pushes the order after every rebuild,
+/// which settles both. A rebuild into the other slot (base to overlay) is a
+/// removal and an add. A staged edition that stalls (past its deadline,
+/// nothing left to load; the host runs a frame for it) is cancelled with a
+/// warning and the drawn edition, and its credit, stay. An add of an id that
+/// is drawn, with no removal before it, is ignored.</item>
 /// <item><b>Filter and night.</b> The chart filter (the CSS string
 /// <see cref="ChartFilter.Format"/> builds, read back with
 /// <see cref="ChartFilter.TryParse"/>) and night mode are slot colour

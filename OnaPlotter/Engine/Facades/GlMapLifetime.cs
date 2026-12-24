@@ -48,7 +48,8 @@ public sealed class GlMapLifetime
 
     /// <param name="bridge">This map's renderer, created with its context;
     /// null when the browser could not load or create one.</param>
-    /// <param name="tag">The log prefix of the page, as in <c>"[history]"</c>.</param>
+    /// <param name="tag">The log prefix of the page, as in
+    /// <c>"[history]"</c>.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="visibility">Whether the page is hidden; null takes the
     /// browser's (<see cref="BrowserPage.Visibility"/>).</param>

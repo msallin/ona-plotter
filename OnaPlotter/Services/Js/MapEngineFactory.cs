@@ -17,10 +17,10 @@ namespace OnaPlotter.Services.Js;
 /// page asks (<see cref="Publish"/>).
 /// <para>The renderer and its WebGL2 context are made here, within
 /// <see cref="GlLoadTimeout"/>. A failure or a hang is logged and never
-/// thrown: the map is then created without a renderer, so every surface
-/// takes the page's calls, nothing is drawn, and starting it raises
-/// <see cref="IMapEngineHealth.Failed"/>, on which the
-/// page says that the chart is unavailable.</para>
+/// thrown: the map is then created without a renderer, so every surface takes
+/// the page's calls, nothing is drawn, and starting it raises
+/// <see cref="IMapEngineHealth.Failed"/>, on which the page says that the
+/// chart is unavailable.</para>
 /// </summary>
 public sealed class MapEngineFactory
 {
@@ -130,9 +130,8 @@ public sealed class MapEngineFactory
         catch (Exception ex) { _logger.LogHandledError("[mapEngine] a late engine load failed or could not be released", ex); }
     }
 
-    // The renderer exists only in the browser; anywhere else (tests without
-    // a loader) it fails like a module that does
-    // not load.
+    // The renderer exists only in the browser; anywhere else (tests without a
+    // loader) it fails like a module that does not load.
     private async Task<IGlBridge> LoadBrowserGlAsync(ILogger logger)
     {
         if (!OperatingSystem.IsBrowser()) throw new PlatformNotSupportedException("The chart engine needs a browser");

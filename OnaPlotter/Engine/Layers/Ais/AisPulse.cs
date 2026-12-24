@@ -1,19 +1,19 @@
 namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>
-/// The two AIS marker animations of <c>app.css</c>, as functions of frame
-/// time, so the layer redraws them per frame without a shader:
+/// The two AIS marker animations as functions of frame time, so the layer
+/// redraws them per frame without a shader:
 /// <list type="bullet">
-/// <item><c>cpa-danger-pulse</c> (1.1 s, ease-out): the CPA-alarm ring grows
-/// from 1x to <see cref="RingMaxScale"/> while it fades out, over the first
-/// 80 % of the period, then holds, invisible.</item>
-/// <item><c>sart-pulse</c> (1 s, ease-in-out): a distress beacon swells to
+/// <item>The CPA-alarm ring (1.1 s, ease-out) grows from 1x to
+/// <see cref="RingMaxScale"/> while it fades out, over the first 80 % of the
+/// period, then holds, invisible.</item>
+/// <item>A distress beacon (1 s, ease-in-out) swells to
 /// 1.18x and dims to 0.85 at half period, and back.</item>
 /// </list>
-/// Each timing function is applied per keyframe interval, as CSS does.
-/// Under reduced motion both hold still: the ring at
-/// <see cref="StillRingScale"/>, the beacon at rest (app.css's
-/// <c>prefers-reduced-motion</c> rules). Pure and allocation free.
+/// The easing runs over each of these parts on its own, not over the whole
+/// period. Under reduced motion both hold still: the ring at
+/// <see cref="StillRingScale"/>, the beacon at rest. Pure and allocation
+/// free.
 /// </summary>
 internal static class AisPulse
 {

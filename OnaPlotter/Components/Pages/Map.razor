@@ -702,7 +702,7 @@
     private bool _awaitsFirstFix;
     private bool chartPanelOpen;
     private AisPushTimer? aisTimer;
-    // Active-route session state (href / wpIdx diff, geometry cache,
+    // Active-route session state (route and waypoint diff, geometry cache,
     // regular-polyline suppression id) lives in
     // ActiveRouteController so the page stays a wiring layer. Page accesses
     // a few read-only views (ActiveRouteDistanceTotal
@@ -774,9 +774,8 @@
     private bool moreMenuOpen;
     private bool legendOpen;
 
-    /// <summary>Whether the COLREGS quick-reference modal is open.
-    /// Toggled from the AIS popup's "?" link via the
-    /// <see cref="OnShowColregsHelp"/>.
+    /// <summary>Whether the COLREGS quick-reference modal is open. Toggled
+    /// from the AIS popup's "?" link via the <see cref="OnShowColregsHelp"/>.
     /// Backdrop click + Close button both flip this back to false.</summary>
     private bool colregsHelpOpen;
 
@@ -1005,12 +1004,12 @@
     private Task DeleteWaypointFromLayers(SignalkWaypoint wp)
         => string.IsNullOrEmpty(wp.Id) ? Task.CompletedTask : DeleteWaypointCore(wp.Id, wp);
 
-    /// <summary>Center the map on a waypoint and dismiss the layers
-    /// panel so the helm can see what they just picked. Mirrors
-    /// <see cref="FocusNote"/>; no popup-open call because waypoint
-    /// markers don't have an "open popup" call
-    /// and the centred view is the field-tested win on its
-    /// own (helm can tap the marker if they want the popup).</summary>
+    /// <summary>Center the map on a waypoint and dismiss the layers panel so
+    /// the helm can see what they just picked. Mirrors
+    /// <see cref="FocusNote"/>; no popup-open call because waypoint markers
+    /// don't have an "open popup" call and the centred view is the
+    /// field-tested win on its own (helm can tap the marker if they want the
+    /// popup).</summary>
     private async Task FocusWaypoint(SignalkWaypoint wp)
     {
         if (_controlsJs is null) return;
@@ -1034,10 +1033,9 @@
             success: $"Navigating to {(string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title)}");
     }
 
-    /// <summary>Layers-panel "Delete" button for notes. The
-    /// confirmation prompt lives in <see cref="NotesSection"/>; this
-    /// is the wrapper that re-uses the existing
-    /// <see cref="DeleteNote"/> body so the delete +
+    /// <summary>Layers-panel "Delete" button for notes. The confirmation
+    /// prompt lives in <see cref="NotesSection"/>; this is the wrapper that
+    /// re-uses the existing <see cref="DeleteNote"/> body so the delete +
     /// toast flow stays in one place.</summary>
     private Task DeleteNoteFromLayers(SignalkNote n) => DeleteNote(n.Id);
 
@@ -1124,7 +1122,7 @@
         if (_aisJs is null || _controlsJs is null) return;
         chartPanelOpen = false;
         // Follow-boat mode re-centres on own boat on every position
-        // update (roughly once per second), so focusVessel's panTo was
+        // update (roughly once per second), so the pan to the vessel was
         // being overwritten within 1 s - the user saw a brief flash
         // of the selected vessel, then a snap back to own boat. Treat
         // "tap a vessel in the list" as the user asking for a look at
@@ -1301,7 +1299,7 @@
     // Server anchor visualisation + raise-confirmation watchdog live in
     // ServerAnchorController; the page hands the controller per-tick deltas
     // and the manual-clear callback. Created in OnAfterRenderAsync once
-    // the JS module is loaded.
+    // the chart engine has opened.
     private OnaPlotter.Services.Map.ServerAnchorController? _anchorSync;
 
     // Every Stop Navigation (the request guard, the course it clears, the
@@ -1411,16 +1409,15 @@
         if (!_radarCts.IsCancellationRequested)
         {
             // Point the app's radar host at this engine so the manager
-            // can drive it. Wired here (not in DI) because the engine
-            // only exists after its module import resolves. Toast
-            // surface plugged in once - the manager calls back through
-            // here on overlay-start failures.
+            // can drive it. Wired here (not in DI) because each visit of
+            // the page opens an engine of its own. Toast surface plugged
+            // in once - the manager calls back through here on
+            // overlay-start failures.
             surfaces.AttachRadarHost();
-            // On nav-away the prior module is disposed but _enabled /
-            // _lastRange still claim overlays are running. Tell the
-            // manager to forget the JS-side memory so the bootstrap
-            // radar poll below re-issues startRadarOverlay against the
-            // fresh module.
+            // The last page's engine is gone, but the manager still
+            // claims its overlays are running. Tell it to forget what it
+            // sent, so the bootstrap radar poll below starts them on
+            // this engine.
             RadarOverlay.OnHostModuleReplaced();
             RadarOverlay.OnError = msg => Toasts.Error(msg);
             RadarOverlay.OnWarning = msg => Toasts.Warning(msg);
@@ -1433,9 +1430,9 @@
         // Per-tick / per-event sync controllers. Each owns a slice of
         // the "diff state + interop pipeline" so the page stays a thin
         // wiring layer that forwards data + UI events.
-        // Constructed once the JS module is available; disposed
-        // implicitly on page unload via the JS wrappers' MarkDisposed
-        // hooks that the page calls in DisposeAsync.
+        // Constructed once the chart engine has opened; it ends with the
+        // session, whose surfaces the page marks disposed in
+        // DisposeAsync.
         AttachAnchor(surfaces.Anchor);
         _routeJs = surfaces.Route;
         // A stop started before the chart opened (another page) dims at once.
@@ -1533,10 +1530,10 @@
         _frameBuilder.InvalidateRenderer();
         _lastSentFrame = null;
 
-        // Tell the chart where the SignalK server lives so its
-        // origin-bound URLs (flag images) target the configured server rather than the
-        // page origin. With the default same-origin setup this
-        // pushes "" and existing relative URLs keep working.
+        // Tell the chart where the SignalK server lives so its origin-bound
+        // URLs (flag images) target the configured server rather than the
+        // page origin. With the default same-origin setup this pushes "" and
+        // existing relative URLs keep working.
         await _controlsJs.SetSignalKBaseUrlAsync(SkBaseUrl.BaseUrl);
 
         _trailShownUtc = Time.GetUtcNow().UtcDateTime;
@@ -1576,16 +1573,14 @@
         {
             // Resources (routes / waypoints / notes / regions) come from
             // ResourceStore. The store is populated at app startup
-            // (ConnectionBootstrap kicks RefreshAllAsync) and kept fresh via SK
-            // resources.* deltas + reconnect reconcile, so reading the
+            // (ConnectionBootstrap kicks RefreshAllAsync) and kept fresh via
+            // SK resources.* deltas + reconnect reconcile, so reading the
             // snapshot here avoids a duplicate REST round-trip on every
-            // mount. Cold-start cases where
-            // the startup-load hasn't completed yet land an empty
-            // snapshot; the per-id Changed events fired during the
-            // store's bulk Replace then drop the markers in via
-            // the mirrors a moment later
-            // (idempotent JS-side: AddWaypointMarker returns early when
-            // the id is already on the map).
+            // mount. Cold-start cases where the startup-load hasn't completed
+            // yet land an empty snapshot; the per-id Changed events fired
+            // during the store's bulk Replace then drop the markers in via
+            // the mirrors a moment later (idempotent on the chart: a waypoint
+            // already on the map is not added again).
 
             // The saved choice of routes first: one that comes later is
             // drawn as it comes, and a save meanwhile keeps the rest.
@@ -1663,12 +1658,11 @@
         mapOrientation = Settings.MapOrientation;
         mapOrientationLabel = mapOrientation switch { "course" => "C\u2191", "head" => "H\u2191", _ => "N\u2191" };
 
-        // Night mode lives on the new map's panes and initMap already
-        // took its track palette, so only a helm in night mode needs it.
+        // The engine opens in day colours, so only a helm in night mode
+        // needs the push.
         if (nightMode) await _controlsJs.SetNightModeAsync(true);
-        // The rest are pushed whatever the value: the JS module outlives
-        // the map, so after a page revisit it holds the last page's
-        // state, not its own defaults.
+        // The rest are pushed whatever the value, so the page does not
+        // depend on the engine's own defaults.
         await _controlsJs.SetFollowAsync(follow);
         await _controlsJs.SetMapOrientationAsync(mapOrientation);
         await _controlsJs.SetShipLinesVisibleAsync(Settings.ShipLinesVisible);
@@ -2238,8 +2232,8 @@
             // Keep the sticky last-heading field current for the HUD compass needle.
             if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
 
-            // Push own MMSI to JS once the SignalK hello resolves it so
-            // buildSelfPopupHtml can fetch the country flag from the
+            // Push own MMSI to the chart once the SignalK hello resolves
+            // it so the own boat's popup can fetch the country flag from the
             // signalk-flags plugin (same endpoint as AIS markers).
             var mmsi = SignalkClient.OwnMmsi ?? "";
             if (mmsi != _lastPushedOwnMmsi && _aisJs is not null)
@@ -2263,8 +2257,8 @@
 
             // Auto-flip Night mode near / past civil twilight if enabled.
             // Throttled to once per 30 s because sun altitude changes slowly.
-            // Must sit after the mapInitialized guard so we don't try to
-            // push setNightMode at a not-yet-imported module.
+            // Must sit after the mapInitialized guard: before it there is
+            // no chart to push the night mode to.
             await CheckAutoNightAsync();
 
             // Build the per-tick frame via the extracted builder. One
@@ -2376,13 +2370,12 @@
         catch (ObjectDisposedException) { }
         catch (JSException ex)
         {
-            // A JS-side regression in any of updatePosition / setCourseLine
-            // / setLaylines etc. would otherwise bubble into Blazor's error
+            // A failed JS call would otherwise bubble into Blazor's error
             // UI and freeze the render pass (hiding the own-boat marker,
-            // for example). Swallow + log so the UI stays live
-            // and the browser console still surfaces the regression for
-            // the dev. We fire at 1 Hz; a toast or log line per tick would
-            // be spam, so both come once per failure streak.
+            // for example). Swallow + log so the UI stays live and the
+            // browser console still surfaces the regression for the dev.
+            // We fire at 1 Hz; a toast or log line per tick would be spam,
+            // so both come once per failure streak.
             _dataTickFailures.Failed("interop", "[interop] HandleDataChanged failed", ex);
         }
         catch (Exception ex)
@@ -2544,14 +2537,13 @@
             await _controlsJs.SetShipLinesVisibleAsync(enabled);
     }
 
-    /// <summary>Helm flipped the "Show laylines" toggle. Persist;
-    /// the per-tick frame already reads Settings.LaylinesVisible
-    /// directly so no extra push is needed - when the flag goes
-    /// false the next frame carries no laylines and the
-    /// chart drops them on its own. We do call the
-    /// explicit clear here so the lines vanish on the same tick the
-    /// helm flipped the switch instead of "next time the boat
-    /// moves" (idle moment, no fix yet).</summary>
+    /// <summary>Helm flipped the "Show laylines" toggle. Persist; the
+    /// per-tick frame already reads Settings.LaylinesVisible directly so no
+    /// extra push is needed - when the flag goes false the next frame carries
+    /// no laylines and the chart drops them on its own. We do call the
+    /// explicit clear here so the lines vanish on the same tick the helm
+    /// flipped the switch instead of "next time the boat moves" (idle moment,
+    /// no fix yet).</summary>
     private async Task OnToggleLaylinesPersist(bool enabled)
     {
         await Settings.SetLaylinesVisibleAsync(enabled);
@@ -2986,18 +2978,17 @@
     {
         // Settings.SetAtonsVisibleAsync fires OnSettingsChanged; the
         // handler in HandleSettingsChanged forwards the new value to
-        // setAtonsVisible JS-side. Persist via Settings so the helm's
-        // choice survives reload.
+        // the chart. Persist via Settings so the helm's choice survives
+        // reload.
         await Settings.SetAtonsVisibleAsync(enabled);
     }
 
     private async Task ToggleAisLabelsVisible(bool enabled)
     {
         // Persist via Settings; HandleSettingsChanged pushes the new
-        // value to setAisLabelsVisible JS-side. The JS gate ANDs
-        // aisLabelsVisible with !harborMode so harbor mode still
-        // suppresses labels while it's on, and toggling harbor mode
-        // off doesn't resurrect labels the helm hid here.
+        // value to the chart, which shows labels only while harbor mode
+        // is off too: harbor mode suppresses them while it's on, and
+        // toggling it off doesn't resurrect labels the helm hid here.
         await Settings.SetAisLabelsVisibleAsync(enabled);
     }
 
@@ -3501,12 +3492,11 @@
     {
         // Flip mapInitialized FIRST so any HandleDataChanged / Sync*Async
         // that's currently parked between awaits bails at its next check
-        // instead of hitting a half-torn-down JS module. The unsubscribe
-        // below stops NEW invocations, but an in-flight one that's
-        // already past its entry guard (fetching route coords, waiting
-        // on an HTTP round-trip, etc.) would otherwise resume into a
-        // disposed module and throw "addLayer on null" in the browser
-        // console.
+        // instead of drawing on a chart that is being torn down. The
+        // unsubscribe below stops NEW invocations, but an in-flight one
+        // that's already past its entry guard (fetching route coords,
+        // waiting on an HTTP round-trip, etc.) would otherwise carry on
+        // for a page that has left.
         mapInitialized = false;
         _disposing = true;
         // A save that is under way goes on, but its edit is over: it starts no
@@ -3554,8 +3544,7 @@
         if (_hudLayout is not null) await _hudLayout.DisposeAsync();
         if (aisTimer is not null) await aisTimer.DisposeAsync();
         // Cancel any in-flight Overpass debounce / fetch so a
-        // straggler doesn't try to push markers into a torn-down
-        // JS module.
+        // straggler doesn't push markers to a chart that is gone.
         if (_marinePoi is not null) await _marinePoi.DisposeAsync();
         if (raceTimer is not null) await raceTimer.DisposeAsync();
         if (routeStatsTimer is not null) await routeStatsTimer.DisposeAsync();

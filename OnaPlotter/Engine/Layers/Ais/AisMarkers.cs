@@ -42,12 +42,12 @@ internal sealed class AisMarkers
     public const int MarkerOrder = 1;
     public const int AnimatedOrder = 2;
 
-    /// <summary>The cross's box (<c>.cpa-x</c>, 18 px).</summary>
+    /// <summary>The cross's box, CSS px.</summary>
     public const float CrossPx = 18;
 
     /// <summary>The ring at rest: a 10 px circle with a 2 px border, so 12 px
-    /// at the stroke's centre (<c>.boat-icon.cpa-pulse::after</c>); it is
-    /// rasterised at its widest and drawn scaled down.</summary>
+    /// at the stroke's centre; it is rasterised at its widest and drawn
+    /// scaled down.</summary>
     public const float RingDiameterPx = 12;
     public const float RingBorderPx = 2;
 

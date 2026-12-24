@@ -18,12 +18,11 @@ public static class Easing
     }
 
     /// <summary>
-    /// CSS <c>cubic-bezier(x1, y1, x2, y2)</c> at progress <paramref name="p"/>
-    /// (the curve from (0, 0) to (1, 1)): a zoom is
-    /// <c>cubic-bezier(0, 0, 0.25, 1)</c>, a turn
-    /// CSS <c>ease-out</c>, <c>cubic-bezier(0, 0, 0.58, 1)</c>.
-    /// Solves x(s) = p by Newton's method, bisecting where the slope is
-    /// flat, then returns y(s).
+    /// CSS <c>cubic-bezier(x1, y1, x2, y2)</c> at progress
+    /// <paramref name="p"/> (the curve from (0, 0) to (1, 1)): a zoom is
+    /// <c>cubic-bezier(0, 0, 0.25, 1)</c>, a turn CSS <c>ease-out</c>,
+    /// <c>cubic-bezier(0, 0, 0.58, 1)</c>. Solves x(s) = p by Newton's
+    /// method, bisecting where the slope is flat, then returns y(s).
     /// </summary>
     public static double CubicBezier(double p, double x1, double y1, double x2, double y2)
     {
@@ -52,7 +51,8 @@ public static class Easing
         return Bezier(s, y1, y2);
     }
 
-    /// <summary>The curve of an animated zoom, <c>cubic-bezier(0, 0, 0.25, 1)</c>.</summary>
+    /// <summary>The curve of an animated zoom, <c>cubic-bezier(0, 0, 0.25,
+    /// 1)</c>.</summary>
     public static double Zoom(double p) => CubicBezier(p, 0, 0, 0.25, 1);
 
     /// <summary>CSS <c>ease-out</c>, the chart's turn.</summary>

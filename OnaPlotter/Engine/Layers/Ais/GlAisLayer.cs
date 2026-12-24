@@ -34,16 +34,16 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// stay under an active MOB (<c>WaypointLayer.MobOrder</c>).
 /// <para><b>Frame.</b> A push only applies the payload and asks for a frame.
 /// The Layers stage takes the scene's changes, brings the trails of the
-/// vessels whose trail changed up to date, rebuilds the label candidates
-/// (for the harbour mode, the labels toggle, the open warning chip and the
-/// zoom, read while no gesture runs) and rewrites the markers and lines when a target moved or
-/// changed, the sprites were rebuilt, the camera shows a target in another
-/// world copy or the origin moved; the animated targets are rewritten every
-/// frame while one is in view, unless the system asks for less motion, and
-/// while every ring in view has faded out the engine rests until the next one
-/// starts (<see cref="IWakeSource"/>). The
-/// Labels stage draws what the placer placed. A frame with no push, no
-/// change and nothing animating writes nothing.</para>
+/// vessels whose trail changed up to date, rebuilds the label candidates (for
+/// the harbour mode, the labels toggle, the open warning chip and the zoom,
+/// read while no gesture runs) and rewrites the markers and lines when a
+/// target moved or changed, the sprites were rebuilt, the camera shows a
+/// target in another world copy or the origin moved; the animated targets are
+/// rewritten every frame while one is in view, unless the system asks for
+/// less motion, and while every ring in view has faded out the engine rests
+/// until the next one starts (<see cref="IWakeSource"/>). The Labels stage
+/// draws what the placer placed. A frame with no push, no change and nothing
+/// animating writes nothing.</para>
 /// <para><b>Origin.</b> Every batch is written relative to one origin near
 /// the camera (<see cref="CameraOrigin"/>), so a target stays exact on
 /// screen at any zoom; when it moves, everything is written again.</para>
@@ -53,9 +53,9 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// within a push.</para>
 /// <para><b>Warning chips.</b> A CPA-warning chip shows while the mouse
 /// hovers the warning's segment or crosses, and from a tap on them until a
-/// tap lands elsewhere; a
-/// hover never shuts a chip a tap opened, and a target that leaves the
-/// warning band takes its chip with it. An alarm's chip always shows.</para>
+/// tap lands elsewhere; a hover never shuts a chip a tap opened, and a target
+/// that leaves the warning band takes its chip with it. An alarm's chip
+/// always shows.</para>
 /// <para>Popups are the popup host's: a hit names its vessel
 /// (<see cref="TryResolveHit"/>) and a focus raises
 /// <see cref="VesselFocused"/>. Every per-frame and per-push path allocates
@@ -312,8 +312,8 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
         }
         ApplyChanges();
         _trails.Cull(camera);
-        // Names follow the zoom once it rests: no finger
-        // is on it and no animated zoom is under way.
+        // Names follow the zoom once it rests: no finger is on it and no
+        // animated zoom is under way.
         if (_host.Gestures.IsIdle && _animator.TargetZoom == camera.Zoom) _labelZoom = camera.Zoom;
         Candidates.Rebuild(new AisLabelView(_harborMode, _labelsVisible, _labelZoom, _hoveredChip ?? _pinnedChip));
         long sprites = _host.Atlas.Version;

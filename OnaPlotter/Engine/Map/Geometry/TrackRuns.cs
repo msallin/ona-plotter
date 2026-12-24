@@ -11,12 +11,12 @@ namespace OnaPlotter.Engine.Map.Geometry;
 /// <paramref name="Start"/>.</param>
 /// <param name="Bucket">Index into the speed palette
 /// (<see cref="SpeedBuckets"/>, <c>SpeedColor.PaletteFor</c>).</param>
-/// <param name="JoinsPrevious">This segment continues the one before it
-/// in the same stroke: same bucket, and it starts where that one ended.
-/// False where a new stroke starts: at a colour
-/// change, after a gap, and at each seeded run. It describes the segment
-/// as it was recorded, so the oldest live segment can carry true after
-/// the one it joined has been dropped.</param>
+/// <param name="JoinsPrevious">This segment continues the one before it in
+/// the same stroke: same bucket, and it starts where that one ended. False
+/// where a new stroke starts: at a colour change, after a gap, and at each
+/// seeded run. It describes the segment as it was recorded, so the oldest
+/// live segment can carry true after the one it joined has been
+/// dropped.</param>
 public readonly record struct TrackSegment(WorldPoint Start, WorldPoint End, int Bucket, bool JoinsPrevious);
 
 /// <summary>
@@ -219,10 +219,10 @@ public sealed class TrackRuns
 /// (1,1)-(2,2) bucket 2 starting a stroke, and (2,5)-(1,6) bucket 2
 /// starting a stroke after the gap.</para>
 ///
-/// <para><b>Clip.</b> The clip is the view padded by half
-/// its size each way (<see cref="ClipFor"/>), and the split is redone only
-/// once the view leaves that box (<see cref="Covers"/>), so pans and zoom-ins
-/// inside it, follow mode included, cost nothing.</para>
+/// <para><b>Clip.</b> The clip is the view padded by half its size each way
+/// (<see cref="ClipFor"/>), and the split is redone only once the view leaves
+/// that box (<see cref="Covers"/>), so pans and zoom-ins inside it, follow
+/// mode included, cost nothing.</para>
 ///
 /// <para><b>Placement.</b> Each kept point is placed in the
 /// world copy nearest the previous one, and the clip compares longitudes

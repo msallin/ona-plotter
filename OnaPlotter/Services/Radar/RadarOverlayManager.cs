@@ -90,7 +90,7 @@ public sealed class RadarOverlayManager
     /// provider restart answers with an empty list for a few seconds.</summary>
     public static readonly TimeSpan PruneAfter = TimeSpan.FromSeconds(10);
 
-    // The overlay's canvas opacity. 0.50 keeps the chart underneath
+    // The overlay's opacity. 0.50 keeps the chart underneath
     // readable (depth contours, soundings, labels) while strong radar
     // returns still draw the eye.
     private const double OverlayOpacity = 0.50;
@@ -329,8 +329,8 @@ public sealed class RadarOverlayManager
     /// first is a session-level UI choice; the second is spec-stable per
     /// radar.
     /// <para>Does NOT call <c>StopOverlayAsync</c> on the forgotten ids:
-    /// the old host is gone, and calling stop on the new
-    /// one would target overlays that aren't open there.</para></summary>
+    /// the old host is gone, and calling stop on the new one would target
+    /// overlays that aren't open there.</para></summary>
     public void OnHostModuleReplaced()
     {
         _enabled = new HashSet<string>(StringComparer.Ordinal);
@@ -669,7 +669,7 @@ public sealed class RadarOverlayManager
     }
 
     // The spoke URLs carry the session token from when each overlay
-    // started; after a sign-in, sign-out or token rotation the JS socket
+    // started; after a sign-in, sign-out or token rotation its socket
     // would keep reconnecting with the old one. Reopen every overlay so
     // it picks up the current token.
     private void HandleTokenChanged() => _ = RestartOverlaysAsync();
@@ -826,9 +826,9 @@ public sealed class RadarOverlayManager
 
     // --- overlay control (gate held by the caller) ----------------------
 
-    /// <summary>Open the overlay canvas + spoke WS for one radar.
-    /// Idempotent. Never starts without real capabilities (the canvas
-    /// and the spoke geometry come from them) and never fetches them:
+    /// <summary>Open the overlay and its spoke WebSocket for one radar.
+    /// Idempotent. Never starts without real capabilities (the picture's
+    /// size and the spoke geometry come from them) and never fetches them:
     /// the caller prefetched them before taking the gate. True when the
     /// overlay is open afterwards.</summary>
     private async Task<bool> EnableAsync(RadarInfo radar, bool userInitiated, CancellationToken ct)
@@ -859,8 +859,8 @@ public sealed class RadarOverlayManager
             return false;
         }
 
-        // Clamp server-supplied geometry: the chart allocates canvas
-        // memory from it, so an absurd value from a buggy plugin would
+        // Clamp server-supplied geometry: the chart allocates the picture
+        // from it, so an absurd value from a buggy plugin would
         // crash the tab.
         int spokes = RadarOverlayLimits.ClampSpokesPerRevolution(caps.SpokesPerRevolution);
         int maxLen = RadarOverlayLimits.ClampSpokeLength(caps.MaxSpokeLength);
@@ -871,8 +871,8 @@ public sealed class RadarOverlayManager
         // the radar firmware, which shifts its azimuth output before the
         // spoke leaves the antenna, so the wire angle is already
         // corrected. Adding it again client-side would double-count it.
-        // The helm-side trim (RadarBearingCorrectionDeg) is a separate
-        // JS path for residual fine-tune.
+        // The helm-side trim (RadarBearingCorrectionDeg) reaches the chart
+        // on its own, for residual fine-tune.
 
         var cfg = new RadarOverlayStartConfig(
             RadarId: id,
@@ -1115,10 +1115,8 @@ public sealed class RadarOverlayManager
         string.Equals(status, RadarStatus.Transmit, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Forward range changes for any active overlay. Skips
-    /// radars whose range is unchanged since the last push - the JS
-    /// layer recomputes its bounds + reposition on every range update
-    /// and we don't want to thrash that on every poll. A push the JS
-    /// layer didn't take is repeated on the next pass.</summary>
+    /// radars whose range is unchanged since the last push. A push the
+    /// chart didn't take is repeated on the next pass.</summary>
     private async Task PushRangeUpdatesAsync(CancellationToken ct)
     {
         foreach (var r in _radars)

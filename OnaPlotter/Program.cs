@@ -292,7 +292,7 @@ builder.Services.AddSingleton<IPlaceSearchService>(sp =>
         caching);
 });
 
-// MarinePoiController is built by Map.razor once the JS module ref lands.
+// MarinePoiController is built by Map.razor once the chart engine has opened.
 builder.Services.AddSingleton<OverpassPoiService>();
 builder.Services.AddSingleton<IMarinePoiService>(
     sp => sp.GetRequiredService<OverpassPoiService>());

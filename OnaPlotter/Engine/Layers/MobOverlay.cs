@@ -22,13 +22,13 @@ internal sealed class MobOverlay : IDisposable
     /// <summary>The alarm circle's radius, metres.</summary>
     public const double AlarmRadiusMeters = 50;
 
-    /// <summary>The alarm circle's fill opacity (<c>fillOpacity: 0.15</c>).</summary>
+    /// <summary>The alarm circle's fill opacity.</summary>
     public const double FillOpacity = 0.15;
 
     /// <summary>The alarm circle's edge and the boat line, CSS px.</summary>
     public const float LineWidthPx = 2;
 
-    /// <summary>The boat line's dash and gap, CSS px (<c>dashArray: '4,4'</c>).</summary>
+    /// <summary>The boat line's dash and gap, CSS px.</summary>
     public const float DashPx = 4;
 
     /// <summary>Segments of the alarm circle.</summary>

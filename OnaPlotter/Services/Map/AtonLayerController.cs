@@ -4,11 +4,10 @@ using OnaPlotter.Services.Js;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// One AtoN as the chart draws it: symbol kind and
-/// side resolved through <see cref="AtonTypeCatalog"/>, popup text
-/// pre-built. <see cref="Name"/> is the mark's own name, without the
-/// MMSI or "AtoN" a nameless title falls back to: what the chart
-/// labels it with (none when null).
+/// One AtoN as the chart draws it: symbol kind and side resolved through
+/// <see cref="AtonTypeCatalog"/>, popup text pre-built. <see cref="Name"/> is
+/// the mark's own name, without the MMSI or "AtoN" a nameless title falls
+/// back to: what the chart labels it with (none when null).
 /// </summary>
 public sealed record AtonPayload(
     string Context,

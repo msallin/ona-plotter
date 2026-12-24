@@ -1,12 +1,12 @@
-// Chart tiles on the chart, against a grid chart
-// (gridChart.js), served by this spec as the charts
-// plugin serves it. With ona-grid the only chart on and the camera on a tile
-// corner at a whole zoom:
+// Chart tiles on the chart, against a grid chart (gridChart.js), served by
+// this spec as the charts plugin serves it. With ona-grid the only chart on
+// and the camera on a tile corner at a whole zoom:
 //   - every canvas pixel of the four tiles around it is the tile's own
 //     pixel (the grid, the z/x/y label, the border and the diagonal in
 //     place, not flipped, stretched or shifted);
-//   - with night mode on (the topbar's button), every pixel is the tile
-//     with the night wash multiplied in, then through the CSS night filter, drawn by the browser's own functions;
+//   - with night mode on (the topbar's button), every pixel is the tile with
+//     the night wash multiplied in, then through the CSS night filter, drawn
+//     by the browser's own functions;
 //   - with a boosted chart filter and night mode saved, every pixel is the
 //     tile through the filter, then the wash and the night filter.
 // No SignalK server.

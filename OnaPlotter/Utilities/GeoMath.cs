@@ -109,13 +109,12 @@ public static class GeoMath
     }
 
     /// <summary>
-    /// Course-vector endpoint: the position the boat would reach if
-    /// it held its current SOG + COG for <paramref name="minutes"/>.
-    /// Returns null when COG or SOG is missing (a vessel without a
-    /// reported heading or speed produces no meaningful vector) OR
-    /// when the speed is below the minimum drawn
-    /// (0.1 m/s) - a stationary boat would otherwise render a stub
-    /// pointing some arbitrary way. The inputs are nullable so a caller
+    /// Course-vector endpoint: the position the boat would reach if it held
+    /// its current SOG + COG for <paramref name="minutes"/>. Returns null
+    /// when COG or SOG is missing (a vessel without a reported heading or
+    /// speed produces no meaningful vector) OR when the speed is below the
+    /// minimum drawn (0.1 m/s) - a stationary boat would otherwise render a
+    /// stub pointing some arbitrary way. The inputs are nullable so a caller
     /// can't pass default(0,0) and silently render a due-north vector.
     /// <para>Pass <c>null</c> for <paramref name="minutes"/> to use
     /// <see cref="DefaultVectorMinutes"/>; pass an explicit value
@@ -127,9 +126,9 @@ public static class GeoMath
     {
         if (cogRad is not double cog) return null;
         if (sogMs is not double sog) return null;
-        // Below 0.1 m/s the
-        // vector renders as a hairline that doesn't communicate
-        // direction to the helm. Anchored / drifting boats fall here.
+        // Below 0.1 m/s the vector renders as a hairline that doesn't
+        // communicate direction to the helm. Anchored / drifting boats fall
+        // here.
         if (sog < 0.1) return null;
         double m = (minutes is double mm && double.IsFinite(mm) && mm > 0)
             ? mm
