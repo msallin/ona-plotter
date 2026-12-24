@@ -62,7 +62,7 @@ public class MiscSectionTests
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, weatherVisible: true, opacityPercent: 35);
-        var input = cut.Find(".weather-opacity-slider");
+        var input = cut.Find(".slider-row-input");
         await Assert.That(input.GetAttribute("value")).IsEqualTo("35");
     }
 
@@ -71,7 +71,7 @@ public class MiscSectionTests
     {
         using var ctx = new Bunit.BunitContext();
         var cut = RenderExpanded(ctx, weatherVisible: true, opacityPercent: 70);
-        await Assert.That(cut.Find(".weather-opacity-value").TextContent).IsEqualTo("70%");
+        await Assert.That(cut.Find(".slider-row-value").TextContent).IsEqualTo("70%");
     }
 
     // === preview vs commit split ===
@@ -86,7 +86,7 @@ public class MiscSectionTests
             onPreview: v => { previewCalls++; previewLast = v; },
             onCommit: _ => commitCalls++);
 
-        cut.Find(".weather-opacity-slider").Input("65");
+        cut.Find(".slider-row-input").Input("65");
 
         await Assert.That(previewCalls).IsEqualTo(1);
         await Assert.That(previewLast).IsEqualTo(65);
@@ -103,7 +103,7 @@ public class MiscSectionTests
             onPreview: _ => previewCalls++,
             onCommit: v => { commitCalls++; commitLast = v; });
 
-        cut.Find(".weather-opacity-slider").Change("80");
+        cut.Find(".slider-row-input").Change("80");
 
         await Assert.That(commitCalls).IsEqualTo(1);
         await Assert.That(commitLast).IsEqualTo(80);
@@ -122,7 +122,7 @@ public class MiscSectionTests
         int got = -1;
         var cut = RenderExpanded(ctx, weatherVisible: true,
             onPreview: v => got = v);
-        cut.Find(".weather-opacity-slider").Input(input);
+        cut.Find(".slider-row-input").Input(input);
         await Assert.That(got).IsEqualTo(percent);
     }
 
@@ -135,7 +135,7 @@ public class MiscSectionTests
         int previewCalls = 0;
         var cut = RenderExpanded(ctx, weatherVisible: true,
             onPreview: _ => previewCalls++);
-        cut.Find(".weather-opacity-slider").Input(input);
+        cut.Find(".slider-row-input").Input(input);
         await Assert.That(previewCalls).IsEqualTo(0);
     }
 }

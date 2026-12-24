@@ -42,15 +42,15 @@
            every intermediate value during a 1-second drag,
            triggering ~20 disk writes + as many StateHasChanged
            cascades on every helm tweak. *@
-        <div class="weather-opacity-row">
-            <span class="weather-opacity-label">Opacity</span>
-            <input type="range" class="weather-opacity-slider"
+        <div class="slider-row weather-opacity-row">
+            <span class="slider-row-label">Opacity</span>
+            <input type="range" class="slider-row-input"
                    min="5" max="95" step="5"
                    value="@WeatherOpacityPercent"
                    @oninput="OnOpacityInput"
                    @onchange="OnOpacityCommit"
                    aria-label="Rain radar opacity" />
-            <span class="weather-opacity-value">@WeatherOpacityPercent%</span>
+            <span class="slider-row-value">@WeatherOpacityPercent%</span>
         </div>
     }
 
