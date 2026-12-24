@@ -91,8 +91,8 @@ export function cameraScreenPoint(cam, lat, lon, out) {
 
 /**
  * Copies the camera into `out` with its centre moved by under half a
- * device pixel so the world's pixel grid lands on device pixels, as
- * Leaflet rounds its map pane's offset: at a whole zoom every tile corner
+ * device pixel so the world's pixel grid lands on device pixels: at a
+ * whole zoom every tile corner
  * then sits on a device pixel and a tile's texels map 1:1, crisp instead
  * of resampled half a texel off. Only for a camera with no rotation (a
  * turned grid has no pixel alignment to keep); otherwise a plain copy.

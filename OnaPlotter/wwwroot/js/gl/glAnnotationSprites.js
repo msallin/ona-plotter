@@ -1,8 +1,6 @@
 // Engine A's annotation symbols in the sprite atlas (glAtlas.js
-// rasterizeSprites): the note pin of noteLayer.js makeNoteIcon, a hazard
-// region's warning glyph (regionLayer.js, .region-hazard-glyph) and the
-// place-search pin (.search-pin-dot), drawn with Canvas 2D from the same
-// geometry. The shape numbers are SpriteShape's (SpriteAtlas.cs), pinned by
+// rasterizeSprites): the note pin, a hazard region's warning glyph and the
+// place-search pin, drawn with Canvas 2D. The shape numbers are SpriteShape's (SpriteAtlas.cs), pinned by
 // RenderPartsTests.
 //
 // The caller has moved the origin to the centre of the sprite's box and

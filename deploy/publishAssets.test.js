@@ -28,54 +28,54 @@ function* walk(dir, skip = () => false) {
 }
 
 describe('bundleInterop', () => {
-    // A two-module stand-in for leafletInterop.js and one of its imports.
+    // A stand-in for gl/glInterop.js and one of its imports.
     function sourceTree() {
         const src = tmp();
         fs.writeFileSync(path.join(src, 'helper.js'), 'export const twice = (x) => x * 2;\n');
-        fs.writeFileSync(path.join(src, 'leafletInterop.js'),
-            "import { twice } from './helper.js';\nexport function initMap(x) { return twice(x); }\n");
         fs.mkdirSync(path.join(src, 'gl'));
         fs.writeFileSync(path.join(src, 'gl', 'glInterop.js'),
             "import { twice } from '../helper.js';\nexport function start(x) { return twice(x); }\n");
         return src;
     }
 
+    /** A publish folder: it holds js/gl/ before the bundle step runs. */
+    function outTree() {
+        const out = tmp();
+        fs.mkdirSync(path.join(out, 'gl'));
+        return out;
+    }
+
     it('writes one hashed bundle and a re-export under the stable name', async () => {
         const { bundleInterop } = await import(pathToFileURL(path.join(scripts, 'bundle-interop.mjs')));
         const src = sourceTree();
-        const out = tmp();
-        const bundle = (await bundleInterop(src, out, ['leafletInterop.js']))['leafletInterop.js'];
-        assert.match(bundle, /^leafletInterop\.[A-Z0-9]{8}\.js$/);
-        assert.equal(fs.readFileSync(path.join(out, 'leafletInterop.js'), 'utf8'),
-            `export * from './${bundle}';\n`);
+        const out = outTree();
+        const bundle = (await bundleInterop(src, out))['gl/glInterop.js'];
+        assert.match(bundle, /^glInterop\.[A-Z0-9]{8}\.js$/);
         assert.ok(!fs.readFileSync(path.join(out, bundle), 'utf8').includes('import'),
             'static imports are inlined');
-        const mod = await import(pathToFileURL(path.join(out, 'leafletInterop.js')));
-        assert.equal(mod.initMap(21), 42);
+        const mod = await import(pathToFileURL(path.join(out, 'gl', 'glInterop.js')));
+        assert.equal(mod.start(21), 42);
     });
 
     it('replaces the bundle of a previous publish into the same folder', async () => {
         const { bundleInterop } = await import(pathToFileURL(path.join(scripts, 'bundle-interop.mjs')));
         const src = sourceTree();
-        const out = tmp();
-        fs.writeFileSync(path.join(out, 'leafletInterop.AAAAAAAA.js'), 'stale');
+        const out = outTree();
+        fs.writeFileSync(path.join(out, 'glInterop.AAAAAAAA.js'), 'stale');
         // The published entry is already a re-export; the source tree wins.
-        fs.writeFileSync(path.join(out, 'leafletInterop.js'), "export * from './leafletInterop.AAAAAAAA.js';\n");
-        const bundle = (await bundleInterop(src, out, ['leafletInterop.js']))['leafletInterop.js'];
-        const bundles = fs.readdirSync(out).filter((f) => /^leafletInterop\.[A-Z0-9]{8}\.js$/.test(f));
+        fs.writeFileSync(path.join(out, 'gl', 'glInterop.js'), "export * from '../glInterop.AAAAAAAA.js';\n");
+        const bundle = (await bundleInterop(src, out))['gl/glInterop.js'];
+        const bundles = fs.readdirSync(out).filter((f) => /^glInterop\.[A-Z0-9]{8}\.js$/.test(f));
         assert.deepEqual(bundles, [bundle]);
     });
 
     it('bundles when the CLI runs through a symlinked path', () => {
         // A symlinked checkout must bundle, not exit 0 having written nothing.
         const src = sourceTree();
-        const out = tmp();
-        // A publish copies js/gl/ before the bundle step rewrites its entry.
-        fs.mkdirSync(path.join(out, 'gl'));
+        const out = outTree();
         const link = path.join(tmp(), 'bundle-interop.mjs');
         fs.symlinkSync(path.join(scripts, 'bundle-interop.mjs'), link);
         execFileSync('node', [link, src, out]);
-        assert.equal(fs.readdirSync(out).filter((f) => /^leafletInterop\.[A-Z0-9]{8}\.js$/.test(f)).length, 1);
         assert.equal(fs.readdirSync(out).filter((f) => /^glInterop\.[A-Z0-9]{8}\.js$/.test(f)).length, 1);
     });
 });
@@ -178,15 +178,9 @@ describe('Release publish precache', () => {
         outs.push(out);
         const cached = await precached(out);
         const hashed = fs.readdirSync(path.join(out, 'js')).filter((f) => /\.[A-Z0-9]{8}\.js$/.test(f));
-        // Engine A's bundle lands flat in js/ beside leafletInterop's.
         assert.equal(hashed.filter((f) => /^glInterop\./.test(f)).length, 1, 'one hashed glInterop bundle');
         for (const name of hashed) assert.ok(cached.has(`js/${name}`), name);
-        // The GL entry (a re-export of its bundle) and the modules both
-        // bundles import at runtime from js/ rather than inline.
-        for (const rel of ['js/gl/glInterop.js', 'js/mapTestHandle.js']) {
-            assert.ok(cached.has(rel), rel);
-        }
-        for (const rel of ['', 'js/errorRelayBoot.js', 'lib/leaflet/dist/leaflet.js', 'OnaPlotter.styles.css',
+        for (const rel of ['', 'js/errorRelayBoot.js', 'js/gl/glInterop.js', 'OnaPlotter.styles.css',
                            '_framework/blazor.webassembly.js', '_framework/dotnet.js',
                            '_framework/dotnet.native.l9w6gmu0b1.wasm', '_framework/OnaPlotter.fs8ygj2sr2.wasm']) {
             assert.ok(cached.has(rel), rel);

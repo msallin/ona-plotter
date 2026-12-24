@@ -1,16 +1,15 @@
 // The kinds the data-ona-* DOM hooks name (OnaPlotter.UiTests/README.md,
-// "DOM hooks"): the one spelling the layer modules, the Playwright specs
-// and the README table share. Engine-neutral; every engine names the
-// same kinds.
+// "DOM hooks"): the one spelling the renderer, the Playwright specs and
+// the README table share.
 //
 // When adding a kind:
 // 1. Add it here.
 // 2. Add its row to the README's kind table (a node test compares them).
-// 3. Name it in the layer's options (onaFeature / onaPopup) on every
-//    engine, and pin it in that layer's node test.
+// 3. Name it where the popup is drawn (MapPopupHost.razor.cs) and pin it
+//    in MapPopupHostTests.
 
-/** The data-ona-* attribute names themselves, spelt once for every
- *  engine (domHooks.leaflet.js, gl/glChrome.js, gl/glRenderer.js). */
+/** The data-ona-* attribute names (gl/glChrome.js, gl/glRenderer.js,
+ *  MapPopupHost.razor). */
 export const ATTR = Object.freeze({
     map: 'data-ona-map',
     attribution: 'data-ona-attribution',
@@ -44,7 +43,7 @@ export const POPUP = Object.freeze({
     marinePoi: 'marine-poi',
 });
 
-/** data-ona-map values: the running engine, spelt as ?mapEngine= does. */
+/** data-ona-map values: what draws the map. */
 export const ENGINE = Object.freeze({
     leaflet: 'leaflet',
     gl: 'gl',

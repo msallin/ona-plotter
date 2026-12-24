@@ -12,7 +12,7 @@
 //   - lostpointercapture sends Cancel for its pointer; window blur, the
 //     page turning hidden and a press on an alarm banner cancel every
 //     pointer (CancelAll);
-//   - the wheel's dy is -getWheelDelta(e) with Leaflet 1.9.4's scaling.
+//   - the wheel's dy is -wheelDelta(e), the scroll in notch pixels.
 //
 // Positions are canvas CSS px: clientX/Y minus the canvas's page box,
 // which is read on a press, when the pointer enters, and after a resize
@@ -37,7 +37,7 @@ export function pointerKind(pointerType) {
 }
 
 /**
- * Leaflet 1.9.4's wheelPxFactor (DomEvent.js) from navigator.platform and
+ * How much a browser inflates wheel pixels, from navigator.platform and
  * the user agent: Chrome on Linux reports wheel pixels scaled by the
  * device ratio, macOS by three times it, everything else by twice it.
  * Example: ('MacIntel', Safari UA, 2) -> 6; ('Linux x86_64', Chrome UA, 2) -> 2.
@@ -51,8 +51,9 @@ export function wheelPxFactor(platform, userAgent, dpr) {
 }
 
 /**
- * Leaflet's getWheelDelta for the modern deltaMode events: pixels divided
- * by the px factor, lines x 20, pages x 60, horizontal-only events 0.
+ * A wheel event's scroll in the units the zoom reads, whatever its
+ * deltaMode: pixels divided by the px factor, lines x 20, pages x 60,
+ * horizontal-only events 0.
  * Positive scrolls up (zooms in).
  */
 export function wheelDelta(e, pxFactor) {
@@ -162,8 +163,7 @@ export function attachInput(canvas, sink, env) {
     const onScroll = () => { rectStale = true; };
     // A press on an alarm banner cancels every pointer, so a long-press
     // armed on the chart before the banner appeared over the finger does
-    // not open the context menu a beat after the helm dismisses the alarm
-    // (leafletInterop.js cancels its long-press the same way).
+    // not open the context menu a beat after the helm dismisses the alarm.
     const onDocumentPointerDown = (e) => {
         if (e.target?.closest?.('.alarm-banner-stack')) sink.cancelAll(e.timeStamp);
     };

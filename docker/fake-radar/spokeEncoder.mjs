@@ -1,5 +1,5 @@
 // Protobuf encoder for the Signal K Radar spoke stream: the exact
-// inverse of OnaPlotter/wwwroot/js/radarProtobuf.js (decodeRadarMessage).
+// inverse of spokeDecoder.mjs (decodeRadarMessage).
 //
 //   message RadarMessage {
 //     message Spoke {

@@ -171,7 +171,7 @@ export function createTileLoader(deps) {
             });
             // The service worker's own answer for a fetch that never
             // reached the network: no server spoke, so it is status 0
-            // (offline), not the 504 Leaflet needs it to carry.
+            // (offline), not the 504 it carries.
             const offline = response.headers?.get(OFFLINE_HEADER) === '1';
             if (offline || !response.ok) {
                 // Let the connection go without reading the error page.

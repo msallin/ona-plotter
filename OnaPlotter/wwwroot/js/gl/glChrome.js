@@ -1,9 +1,7 @@
-// The DOM around Engine A's canvas: zoom buttons, attribution, the hover
-// tooltip and the cursor. C# decides content and state; this module only
-// builds the elements and places the tooltip at the pointer. It reuses
-// Leaflet's control and tooltip classes (leaflet.css is loaded app-wide)
-// so the History page looks the same on both engines until the
-// engine-neutral popup host replaces them.
+// The DOM around the chart's canvas: zoom buttons, attribution and the
+// hover tooltip. C# decides content and state; this module only builds
+// the elements and places the tooltip at the pointer. app.css styles them
+// (.ona-map-tooltip, .ona-map-attribution, .ona-map-zoom).
 //
 // The elements carry the data-ona-* chrome hooks of the DOM hook contract
 // (OnaPlotter.UiTests/README.md, "DOM hooks"; names from domHookKinds.js):
@@ -33,42 +31,36 @@ export function createTranslate(css) {
 /** `css` defaults to the browser globals; tests pass their own. */
 export function createChrome(container, doc, onZoom, css = globalThis) {
     const controls = doc.createElement('div');
-    controls.className = 'leaflet-control-container';
-    const topLeft = doc.createElement('div');
-    topLeft.className = 'leaflet-top leaflet-left';
-    const bottomRight = doc.createElement('div');
-    bottomRight.className = 'leaflet-bottom leaflet-right';
+    controls.className = 'ona-map-controls';
     const attribution = doc.createElement('div');
-    attribution.className = 'leaflet-control-attribution leaflet-control';
+    attribution.className = 'ona-map-attribution';
     attribution.setAttribute(ATTR.attribution, '');
-    bottomRight.append(attribution);
-    controls.append(topLeft, bottomRight);
+    controls.append(attribution);
 
-    const tooltipPane = doc.createElement('div');
-    tooltipPane.className = 'leaflet-pane leaflet-tooltip-pane';
     const tooltip = doc.createElement('div');
-    tooltip.className = 'leaflet-tooltip leaflet-tooltip-top';
+    tooltip.className = 'ona-map-tooltip';
     tooltip.setAttribute('role', 'tooltip');
     tooltip.style.display = 'none';
-    tooltipPane.append(tooltip);
-    container.append(tooltipPane, controls);
+    container.append(tooltip, controls);
 
     // The zoom bar, once C# sets its state.
     let zoomIn = null;
     let zoomOut = null;
-    const onIn = (e) => { e.preventDefault(); e.stopPropagation(); if (!zoomIn.classList.contains('leaflet-disabled')) onZoom(1); };
-    const onOut = (e) => { e.preventDefault(); e.stopPropagation(); if (!zoomOut.classList.contains('leaflet-disabled')) onZoom(-1); };
+    let canZoomIn = false;
+    let canZoomOut = false;
+    const onIn = (e) => { e.preventDefault(); e.stopPropagation(); if (canZoomIn) onZoom(1); };
+    const onOut = (e) => { e.preventDefault(); e.stopPropagation(); if (canZoomOut) onZoom(-1); };
     function addZoomBar() {
         const bar = doc.createElement('div');
-        bar.className = 'leaflet-control-zoom leaflet-bar leaflet-control';
-        zoomIn = button(doc, 'leaflet-control-zoom-in', 'Zoom in', '+');
-        zoomOut = button(doc, 'leaflet-control-zoom-out', 'Zoom out', '−');
+        bar.className = 'ona-map-zoom';
+        zoomIn = button(doc, 'Zoom in', '+');
+        zoomOut = button(doc, 'Zoom out', '−');
         zoomIn.setAttribute(ATTR.zoomIn, '');
         zoomOut.setAttribute(ATTR.zoomOut, '');
         zoomIn.addEventListener('click', onIn);
         zoomOut.addEventListener('click', onOut);
         bar.append(zoomIn, zoomOut);
-        topLeft.append(bar);
+        controls.append(bar);
     }
     // Keeps a press on a control from reaching the canvas as a pan.
     const stop = (e) => e.stopPropagation();
@@ -95,7 +87,7 @@ export function createChrome(container, doc, onZoom, css = globalThis) {
             shown = true;
             placedX = NaN;
         },
-        /** Leaflet's direction "top": centred above the point. */
+        /** Centres the tooltip above the point (container CSS px). */
         placeTooltip(x, y) {
             if (!shown || (x === placedX && y === placedY)) return;
             placedX = x;
@@ -115,24 +107,23 @@ export function createChrome(container, doc, onZoom, css = globalThis) {
          *  direction. */
         setZoomButtons(canIn, canOut) {
             if (zoomIn === null) addZoomBar();
-            zoomIn.classList.toggle('leaflet-disabled', !canIn);
+            canZoomIn = canIn;
+            canZoomOut = canOut;
             zoomIn.setAttribute('aria-disabled', String(!canIn));
-            zoomOut.classList.toggle('leaflet-disabled', !canOut);
             zoomOut.setAttribute('aria-disabled', String(!canOut));
         },
         destroy() {
             zoomIn?.removeEventListener('click', onIn);
             zoomOut?.removeEventListener('click', onOut);
             controls.removeEventListener('pointerdown', stop);
-            tooltipPane.remove();
+            tooltip.remove();
             controls.remove();
         },
     };
 }
 
-function button(doc, className, title, text) {
+function button(doc, title, text) {
     const a = doc.createElement('a');
-    a.className = className;
     a.href = '#';
     a.title = title;
     a.setAttribute('role', 'button');

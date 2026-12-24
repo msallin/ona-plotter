@@ -1,5 +1,5 @@
 // Tests for gl/glRangeScale.js: the chip mounts in the chart's upright
-// viewport with the Leaflet chip's three spans, writes only what changed,
+// viewport with its three spans, writes only what changed,
 // shows, fades after its linger, hides on the page's flag, and unmounts.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glRangeScale.test.mjs
 
@@ -54,7 +54,7 @@ function page({ viewport = true } = {}) {
     return { root, map, doc };
 }
 
-test('the chip mounts in the upright viewport with the Leaflet chip spans', () => {
+test('the chip mounts in the upright viewport with its three spans', () => {
     const { root, doc } = page();
     const id = mount('mapDiv', doc);
     assert.ok(id > 0);

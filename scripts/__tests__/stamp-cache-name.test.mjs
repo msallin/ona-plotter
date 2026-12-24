@@ -318,13 +318,13 @@ test('lists every published _framework file and js module, sorted', () => {
             '_framework/dotnet.native.l9w6gmu0b1.wasm.br',
             '_framework/OnaPlotter.fs8ygj2sr2.wasm',
             '_framework/OnaPlotter.fs8ygj2sr2.wasm.gz',
-            'js/leafletInterop.js',
-            'js/leafletInterop.5QWJ3KXR.js',
-            'js/leafletInterop.5QWJ3KXR.js.br',
+            'js/gl/glInterop.js',
+            'js/glInterop.7HD2KQ1M.js',
+            'js/glInterop.7HD2KQ1M.js.br',
             'js/platform/viewport.js',
             'js/version.g.js',
             'css/bootstrap/bootstrap.min.css',
-            'lib/leaflet/dist/leaflet.js',
+            'lib/vendor/vendor.js',
         ]) put(dir, rel, `/* ${rel} */`);
         const swPath = join(dir, 'service-worker.js');
         runStamp(swPath);
@@ -334,8 +334,8 @@ test('lists every published _framework file and js module, sorted', () => {
             '_framework/dotnet.js',
             '_framework/dotnet.native.l9w6gmu0b1.wasm',
             'js/errorRelayBoot.js',
-            'js/leafletInterop.5QWJ3KXR.js',
-            'js/leafletInterop.js',
+            'js/gl/glInterop.js',
+            'js/glInterop.7HD2KQ1M.js',
             'js/platform/viewport.js',
             'js/version.g.js',
         ]);
@@ -353,7 +353,7 @@ test('a second hashed bundle is precached and bumps the CACHE_NAME', () => {
     const dir = setupTempWwwroot();
     try {
         const swPath = join(dir, 'service-worker.js');
-        put(dir, 'js/leafletInterop.5QWJ3KXR.js', 'export const a = 1;');
+        put(dir, 'js/other.5QWJ3KXR.js', 'export const a = 1;');
         runStamp(swPath);
         const before = readCacheName(swPath);
 
@@ -367,7 +367,7 @@ test('a second hashed bundle is precached and bumps the CACHE_NAME', () => {
 });
 
 test('changing a precached module\'s bytes bumps the CACHE_NAME', () => {
-    // A stable-named module (leafletInterop.js re-exporting a new
+    // A stable-named module (gl/glInterop.js re-exporting a new
     // bundle, a changed C#-imported module) must not stay pinned in
     // the old cache: its contents feed the stamp like a shell file's.
     const dir = setupTempWwwroot();
@@ -452,7 +452,7 @@ test('one version per asset is a single publish', () => {
     const dir = setupTempWwwroot();
     try {
         const swPath = join(dir, 'service-worker.js');
-        for (const rel of ['js/leafletInterop.js', 'js/leafletInterop.5QWJ3KXR.js',
+        for (const rel of ['js/gl/glInterop.js', 'js/glInterop.7HD2KQ1M.js',
                            '_framework/dotnet.native.gyn70opcq7.js', '_framework/dotnet.native.mjledzavap.wasm',
                            '_framework/Microsoft.Extensions.Logging.xjram1wz68.wasm',
                            '_framework/Microsoft.Extensions.Logging.Abstractions.9ej5t6lkh9.wasm']) {

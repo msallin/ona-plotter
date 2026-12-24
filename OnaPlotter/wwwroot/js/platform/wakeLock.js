@@ -1,6 +1,5 @@
-// Screen Wake Lock — standalone from leafletInterop so it can be held
-// across the whole app, not only the Map page. Tied to the map module,
-// the lock would release every time the user navigated to Settings /
+// Screen Wake Lock, held across the whole app, not only the Map page:
+// tied to the map, the lock would release every time the user navigated to Settings /
 // Wind / History, defeating the "don't let the helm's tablet sleep
 // mid-watch" intent.
 //

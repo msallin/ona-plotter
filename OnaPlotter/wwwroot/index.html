@@ -14,7 +14,7 @@
     <meta charset="utf-8" />
     <!-- maximum-scale=1.0 + user-scalable=no: disable iOS Safari's
          document-level pinch-to-zoom and double-tap zoom. The chart
-         has its own pinch-to-zoom on the Leaflet container, and
+         has its own pinch-to-zoom, and
          document-level pinch zooms the HUD chrome OUT of position
          (the cards float on absolute coordinates relative to the
          viewport, not the page). Helms double-tap on AIS targets
@@ -77,11 +77,8 @@
          anything else, so it loads along with the runtime. -->
     <link rel="modulepreload" href="js/keyValueStore.js" />
     <!-- Bootstrap cut down to the rules the app uses (PurgeCSS, see
-         scripts/purge-bootstrap.config.mjs; ~50 KB instead of ~230 KB).
-         leaflet.css loads before app.css so app overrides of Leaflet's
-         popup / control chrome win on source order, not !important. -->
+         scripts/purge-bootstrap.config.mjs; ~50 KB instead of ~230 KB). -->
     <link rel="stylesheet" href="css/bootstrap/bootstrap.min.css" />
-    <link rel="stylesheet" href="lib/leaflet/dist/leaflet.css" />
     <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="OnaPlotter.styles.css" />
     <!-- The HUD font is referenced from app.css, so without a preload
@@ -136,15 +133,6 @@
     <div id="blazor-error-ui">
         An unhandled error has occurred.
         <a href="" class="reload">Reload</a>
-        <!-- Rollback for a chart engine that keeps failing on a PWA with
-             no URL bar: rollback=1 makes Leaflet the setting and clears the
-             failed-boot counter before the chart starts
-             (MapEngineBootGuard), then the flag is dropped from the
-             address so Back cannot roll back a later pick; a plain
-             ?mapEngine= lasts one boot. target="_top" keeps Blazor's router
-             from turning it into an in-app navigation: it must be a full
-             page load. -->
-        <a href="./map?mapEngine=leaflet&amp;rollback=1" target="_top" class="use-leaflet">Chart: use Leaflet</a>
         <a class="dismiss">X</a>
     </div>
 
@@ -174,7 +162,6 @@
             } catch (_) { /* boot-time decoration; never block boot. */ }
         })();
     </script>
-    <script src="lib/leaflet/dist/leaflet.js"></script>
     <script src="_framework/blazor.webassembly.js"></script>
     <script>
         if ('serviceWorker' in navigator) {
@@ -190,22 +177,6 @@
             document.addEventListener('visibilitychange', () => { if (!document.hidden) dropTiles(); });
             for (const type of ['online', 'pagehide']) window.addEventListener(type, dropTiles);
         }
-
-        // Whether a reload would end on an error page, which never comes
-        // back by itself. MapEngineFactory asks before it reloads on its own.
-        // The page is asked for the way a reload gets it: the service worker
-        // answers from its build cache, else from the server, else with a
-        // 504; without a worker (plain http) the server answers. A 5xx or
-        // no answer counts as failing, a redirect as an answer.
-        window.onaReloadWouldFail = async function () {
-            const giveUp = new AbortController();
-            const timer = setTimeout(() => giveUp.abort(), 5000);
-            try {
-                const answer = await fetch(document.baseURI,
-                    { cache: 'no-store', redirect: 'manual', signal: giveUp.signal });
-                return answer.status >= 500;
-            } catch (_) { return true; } finally { clearTimeout(timer); }
-        };
 
         // Settings page filter helper. Settings.razor calls this on every
         // keystroke in the "Find a setting" input: scrolls the best match

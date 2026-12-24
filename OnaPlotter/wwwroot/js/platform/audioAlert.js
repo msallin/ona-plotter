@@ -11,7 +11,7 @@ let unlockArmed = false;
 // (backgrounding). Alarms fire from SignalK deltas with no preceding
 // tap, so a gesture listener stays armed whenever the context isn't
 // running: the next tap anywhere revives it before an alarm needs it.
-// Capture + passive so Leaflet pans and Blazor clicks are untouched.
+// Capture + passive so chart pans and Blazor clicks are untouched.
 const GESTURES = ['pointerdown', 'keydown', 'touchstart'];
 const GESTURE_OPTS = { capture: true, passive: true };
 

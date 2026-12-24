@@ -1,12 +1,12 @@
-// Tests for bundle-interop.mjs against the real source tree: every entry
+// Tests for bundle-interop.mjs against the real source tree: the entry
 // becomes one flat hashed bundle the service worker routes as immutable,
-// each published entry re-exports its bundle by a path that resolves, and
+// the published entry re-exports its bundle by a path that resolves, and
 // a rebuild replaces the previous bundles.
 // Run with: node --test scripts/__tests__/bundle-interop.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -33,7 +33,6 @@ test('each entry becomes a flat hashed bundle the service worker serves as immut
             assert.match(`js/${bundle}`, JS_BUNDLE);
             assert.ok(readdirSync(out).includes(bundle));
         }
-        assert.equal(readFileSync(join(out, 'leafletInterop.js'), 'utf8'), `export * from './${bundles['leafletInterop.js']}';\n`);
     } finally {
         rmSync(out, { recursive: true, force: true });
     }
@@ -60,14 +59,12 @@ test('a rebuild removes the previous bundles of the entries and nothing else', a
     const out = publishDir();
     try {
         writeFileSync(join(out, 'glInterop.AAAAAAAA.js'), 'old');
-        writeFileSync(join(out, 'leafletInterop.BBBBBBBB.js'), 'old');
         writeFileSync(join(out, 'other.CCCCCCCC.js'), 'keep');
 
         await bundleInterop(SRC, out);
 
         const names = readdirSync(out);
         assert.ok(!names.includes('glInterop.AAAAAAAA.js'));
-        assert.ok(!names.includes('leafletInterop.BBBBBBBB.js'));
         assert.ok(names.includes('other.CCCCCCCC.js'));
     } finally {
         rmSync(out, { recursive: true, force: true });

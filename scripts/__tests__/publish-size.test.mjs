@@ -33,7 +33,7 @@ describe('areaOf', () => {
         assert.equal(areaOf('js/gl/glInterop.js'), 'js');
         assert.equal(areaOf('css/bootstrap/bootstrap.min.css'), 'css');
         assert.equal(areaOf('index.html'), 'other');
-        assert.equal(areaOf('lib/leaflet/dist/leaflet.js'), 'other');
+        assert.equal(areaOf('fonts/InterVariable.woff2'), 'other');
     });
 });
 

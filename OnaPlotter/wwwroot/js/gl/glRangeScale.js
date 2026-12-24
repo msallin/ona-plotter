@@ -1,7 +1,6 @@
 // Engine A's range-scale chip (C# GlRangeScale, RangeScaleLayer): the
-// Leaflet chart's .ona-range-scale chip (leafletInterop.js initRangeScale),
-// the same three spans under the same CSS, so it sits in the bottom-centre
-// column above the card stack and fades in and out the same way. C# picks
+// .ona-range-scale chip in the bottom-centre column above the card stack,
+// three spans (range label, bar, zoom) that app.css fades in and out. C# picks
 // the reading and decides when it shows and fades; this module only writes
 // the DOM, and only what changed (a pinch updates it every frame).
 //

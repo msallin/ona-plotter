@@ -1,6 +1,6 @@
 /**
- * Pure filters for the chart's global keydown handler (leafletInterop
- * enableKeyboardShortcuts). Kept free of Leaflet so node can test them.
+ * Pure filters for the chart's global keydown handler
+ * (gl/glKeyboard.js).
  */
 
 /**

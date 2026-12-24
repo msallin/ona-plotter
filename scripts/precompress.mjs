@@ -8,8 +8,8 @@
 //
 //   node precompress.mjs <dir> [<dir> ...]
 //
-// Example: js/leafletInterop.5QWJ3KXR.js (180 KB)
-//       -> js/leafletInterop.5QWJ3KXR.js.br (~40 KB) and .js.gz (~50 KB)
+// Example: js/glInterop.7HD2KQ1M.js
+//       -> js/glInterop.7HD2KQ1M.js.br and js/glInterop.7HD2KQ1M.js.gz
 // A sibling that would not be smaller than the original is not written
 // (or removed if left over), so the server falls back to identity.
 

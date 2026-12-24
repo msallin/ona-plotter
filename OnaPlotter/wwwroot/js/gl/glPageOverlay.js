@@ -1,7 +1,7 @@
 // What the page puts over Engine A's chart (C# GlPageOverlay,
 // ContextMenuLayer): whether an alarm banner or the auth warning chip
-// covers a chart point now, and the long-press buzz. Leaflet's long-press
-// asks the same at fire time: a banner that popped in under a held finger
+// covers a chart point now, and the long-press buzz. A long-press asks when
+// it fires: a banner that popped in under a held finger
 // keeps the finger's pointer on the chart, so only the page can tell the
 // helm is touching the alarm, not the chart.
 //
