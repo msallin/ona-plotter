@@ -342,32 +342,35 @@ test('a lost context: the pool refuses uploads and forgets its pages without del
     assert.equal(gl.calls.filter((c) => c[0] === 'deleteTexture').length, deletes);
 });
 
-test('the radar program reads its colour table on unit 3 and its cell parts on 4 to 7, through the slot colour chain', () => {
+test('the radar program reads its colour table on unit 3, its spoke origins on 4 and its cell parts on 5 to 8, through the slot colour chain', () => {
     const gl = createFakeGl();
     const programs = createPrograms(gl);
     const radar = gl.state.programs.get(programs.radar.program.id);
 
     assert.equal(radar.uniforms.get('u_lut'), UNIT_TEXTURES);
-    for (let k = 0; k < RADAR_MAX_PARTS; k++) assert.equal(radar.uniforms.get(`u_part${k}`), UNIT_TEXTURES + 1 + k);
+    assert.equal(radar.uniforms.get('u_origins'), UNIT_TEXTURES + 1);
+    for (let k = 0; k < RADAR_MAX_PARTS; k++) assert.equal(radar.uniforms.get(`u_part${k}`), UNIT_TEXTURES + 2 + k);
     // Every program carries the slot chain (night mode reaches the sweep).
     assert.notEqual(programs.radar.uniforms.u_colorMatrix, null);
     assert.notEqual(programs.radar.uniforms.u_batch, null);
     assert.notEqual(programs.radar.uniforms.u_radar, null);
     assert.notEqual(programs.radar.uniforms.u_radarOpacity, null);
+    assert.notEqual(programs.radar.uniforms.u_radarExtent, null);
 });
 
 test('a radar record is read into the batch: textures by int bits, the sampling as floats; one picture per batch', () => {
     const f = new Float32Array(RADAR_FLOATS * 2);
     const i = new Int32Array(f.buffer);
     i[4] = 9; i[5] = 7; i[6] = 8; i[7] = 0; i[8] = 0;
-    f[9] = 8192; f[10] = 256; f[11] = 4096; f[12] = -7; f[13] = 0.75;
+    f[9] = 8192; f[10] = 256; f[11] = 4096; f[12] = -7; f[13] = 0.75; i[14] = 5; f[15] = 300;
     const batch = {};
 
     readRadar(batch, i, f, 1);
 
-    assert.deepEqual([...batch.radar.textures], [9, 7, 8, 0, 0]);
+    assert.deepEqual([...batch.radar.textures], [9, 5, 7, 8, 0, 0]);
     assert.deepEqual([...batch.radar.params], [8192, 256, 4096, -7]);
     assert.equal(batch.radar.opacity, 0.75);
+    assert.equal(batch.radar.extent, 300);
     const kept = batch.radar;
     readRadar(batch, i, f, 1);
     assert.equal(batch.radar, kept, 'the next upload reuses the arrays');
@@ -378,9 +381,11 @@ test('a radar record is read into the batch: textures by int bits, the sampling 
 test('the radar shader wraps its spoke in integers, its % operands never negative, and guards the centre', async () => {
     // RadarPolarSampler (C#) mirrors these lines; a change here must follow there.
     const source = (await import('node:fs')).readFileSync(new URL('../gl/glPrograms.js', import.meta.url), 'utf8');
-    assert.ok(source.includes('float turns = p.x == 0.0 && p.y == 0.0 ? 0.0 : atan(p.x, -p.y) / 6.283185307179586;'));
+    assert.ok(source.includes('float turns = q.x == 0.0 && q.y == 0.0 ? 0.0 : atan(q.x, -q.y) / 6.283185307179586;'));
     assert.ok(source.includes('int spoke = int(floor(turns * n + 0.5));'));
-    assert.ok(source.includes('int row = (spoke - int(round(u_radar.w)) + 2 * spokes) % spokes;'));
+    assert.ok(source.includes('return (spoke - int(round(u_radar.w)) + 2 * spokes) % spokes;'));
     assert.ok(source.includes('ivec2 at = ivec2(min(int(dist), int(cells) - 1), row - part * rows);'));
     assert.ok(source.includes('if (dist >= cells) discard;'));
+    assert.ok(source.includes('return (t.xz + t.yw * 256.0 - 32768.0) / 16.0;'));
+    assert.ok(source.includes('float dist = length(p - origin);'));
 });

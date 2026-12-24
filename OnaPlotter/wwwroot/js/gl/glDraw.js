@@ -27,7 +27,7 @@
 // texture the store does not hold is skipped.
 //
 // Radar pictures. A radar batch (one picture) binds its colour table on
-// UNIT_TEXTURES and its cell parts on the units after it, then sets
+// UNIT_TEXTURES, its spoke origins and its cell parts on the units after it, then sets
 // UNIT_TILES active again; a picture any of whose textures the store does
 // not hold (not made yet, or not again after a restore) is not drawn at
 // all, never in part.
@@ -82,16 +82,16 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
     let current = null;
     let frameId = 0;
 
-    // A radar batch's textures, looked up once: the table, then its parts.
-    const radarTextures = new Array(1 + RADAR_MAX_PARTS).fill(null);
+    // A radar batch's textures, looked up once: the table, the origins, then its parts.
+    const radarTextures = new Array(2 + RADAR_MAX_PARTS).fill(null);
 
     // Whether every texture of a radar batch is held; then binds them, the
-    // table on UNIT_TEXTURES and the parts after it, and leaves UNIT_TILES
+    // table on UNIT_TEXTURES and the others after it, and leaves UNIT_TILES
     // active.
     function bindRadar(radar) {
         const ids = radar.textures;
         let held = 0;
-        for (; held < radarTextures.length && (held === 0 || ids[held] !== 0); held++) {
+        for (; held < radarTextures.length && (held < 2 || ids[held] !== 0); held++) {
             const entry = textures.get(ids[held]);
             if (entry === undefined) return false;
             radarTextures[held] = entry.texture;
@@ -224,6 +224,7 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
                 if (!bindRadar(batch.radar)) continue;
                 gl.uniform4fv(u.u_radar, batch.radar.params);
                 gl.uniform1f(u.u_radarOpacity, batch.radar.opacity);
+                gl.uniform1f(u.u_radarExtent, batch.radar.extent);
                 gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, 1);
             } else {
                 gl.drawArrays(gl.TRIANGLES, 0, batch.count);

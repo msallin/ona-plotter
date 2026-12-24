@@ -10,14 +10,15 @@
 //   line  a capsule per 9-float segment record: round caps (so round
 //         joins), solid or dashed along the path, anti-aliased;
 //   tri   flat triangles, 3 floats per vertex;
-//   radar one radar picture per batch (a 14-float record): a world square
-//         sampled in polar form, the cell byte of (spoke, range cell) read
-//         from its R8 cell textures (split into up to four parts on a GPU
-//         whose MAX_TEXTURE_SIZE is under the spoke count) and coloured
+//   radar one radar picture per batch (a 16-float record): a world square
+//         sampled in polar form, each spoke about the place it was sent
+//         from (its origins texture), the cell byte of (spoke, range cell)
+//         read from its R8 cell textures (split into up to four parts on a
+//         GPU whose MAX_TEXTURE_SIZE is under the spoke count) and coloured
 //         through its 256 x 1 colour table, times the picture's opacity.
 //         The bearing trim turns it by whole spokes. Its textures are
 //         created textures (glTextures.js), bound at draw time: the table on
-//         UNIT_TEXTURES, the parts on the units after it.
+//         UNIT_TEXTURES, the origins and the parts on the units after it.
 //
 // The shaders work in device pixels of the real drawing buffer. Every
 // program writes premultiplied colour (the context is premultipliedAlpha).
@@ -65,7 +66,7 @@ export const LINE_FLOATS = 9;
 export const TRI_FLOATS = 3;
 
 // RadarRecord: the square's corners, then the textures and the sampling.
-export const RADAR_FLOATS = 14;
+export const RADAR_FLOATS = 16;
 export const RADAR_LUT = 4;
 export const RADAR_PART0 = 5;
 export const RADAR_SPOKES = 9;
@@ -73,14 +74,16 @@ export const RADAR_CELLS = 10;
 export const RADAR_ROWS_PER_PART = 11;
 export const RADAR_TRIM = 12;
 export const RADAR_OPACITY = 13;
+export const RADAR_ORIGINS = 14;
+export const RADAR_EXTENT = 15;
 export const RADAR_MAX_PARTS = 4;
 
 // Texture units: the sprite atlas stays bound on 0 and the label atlas on
 // 2 for the frame; tile pages bind on 1, the unit left active while the
 // batches draw. Created textures (glTextures.js) upload on 3; a quad run
-// of one binds it on 3, and the radar program binds its colour table on 3
-// and its cell parts on 4..7; either sets UNIT_TILES active again before
-// the next run.
+// of one binds it on 3, and the radar program binds its colour table on 3,
+// its spoke origins on 4 and its cell parts on 5..8; either sets
+// UNIT_TILES active again before the next run.
 export const UNIT_ATLAS = 0;
 export const UNIT_TILES = 1;
 export const UNIT_GLYPHS = 2;
@@ -270,8 +273,8 @@ void main() {
 }`;
 
 // v_uv is (0, 0) at the north-west corner, (1, 1) at the south-east; p is
-// the canvas position from the centre in cells (y down, as radarPaint.js's
-// canvas). Spoke i covers i - 0.5 .. i + 0.5 spokes clockwise from north;
+// the position from the boat in cells (y down, as radarPaint.js's canvas).
+// Spoke i covers i - 0.5 .. i + 0.5 spokes clockwise from north;
 // cell c covers distances c .. c + 1. RadarRecord's remarks are the
 // reference for this sampling, and RadarPolarSampler (tests) its CPU twin.
 const RADAR_FS = `#version 300 es
@@ -279,29 +282,52 @@ precision highp float;
 precision highp int;
 in vec2 v_uv;
 uniform sampler2D u_lut;
+uniform sampler2D u_origins;
 uniform sampler2D u_part0;
 uniform sampler2D u_part1;
 uniform sampler2D u_part2;
 uniform sampler2D u_part3;
 uniform vec4 u_radar;
 uniform float u_radarOpacity;
+uniform float u_radarExtent;
 uniform vec4 u_batch;
 out vec4 o_color;
 ${COLOR_MATRIX_GLSL}
-void main() {
-    float cells = u_radar.y;
-    vec2 p = v_uv * (2.0 * cells) - cells;
-    float dist = length(p);
-    if (dist >= cells) discard;
-    // The spoke index and its wrap in integers: spoke in -n/2 .. n/2 and the
-    // trim in -n/2 .. n/2, so adding 2n keeps the % operands positive (GLSL
-    // leaves % of a negative undefined). atan(0, 0) is undefined too: the
-    // centre texel reads spoke 0.
+// The picture row whose spoke covers q, cells from where the spoke was sent.
+// Index and wrap in integers: spoke in -n/2 .. n/2 and the trim in
+// -n/2 .. n/2, so adding 2n keeps the % operands positive (GLSL leaves % of
+// a negative undefined). atan(0, 0) is undefined too: there it is spoke 0.
+int rowAt(vec2 q) {
     float n = u_radar.x;
     int spokes = int(n);
-    float turns = p.x == 0.0 && p.y == 0.0 ? 0.0 : atan(p.x, -p.y) / 6.283185307179586;
+    float turns = q.x == 0.0 && q.y == 0.0 ? 0.0 : atan(q.x, -q.y) / 6.283185307179586;
     int spoke = int(floor(turns * n + 0.5));
-    int row = (spoke - int(round(u_radar.w)) + 2 * spokes) % spokes;
+    return (spoke - int(round(u_radar.w)) + 2 * spokes) % spokes;
+}
+// Where the row's spoke was sent from, cells from the boat (RadarSpokeOrigins).
+vec2 originOf(int row) {
+    vec4 t = floor(texelFetch(u_origins, ivec2(row & 63, row >> 6), 0) * 255.0 + 0.5);
+    return (t.xz + t.yw * 256.0 - 32768.0) / 16.0;
+}
+void main() {
+    float cells = u_radar.y;
+    vec2 p = v_uv * (2.0 * u_radarExtent) - u_radarExtent;
+    // The row over p, seen from that row's own origin. The first guess is the
+    // boat; each round looks from the last row's origin, until it stays. At
+    // the seam between a new spoke and an old one it may not: the last
+    // guess stands.
+    int row = 0;
+    vec2 origin = vec2(0.0);
+    for (int i = 0; i < 4; i++) {
+        int next = rowAt(p - origin);
+        vec2 from = originOf(next);
+        bool stays = from == origin;
+        if (stays || i < 3) row = next;
+        if (stays) break;
+        if (i < 3) origin = from;
+    }
+    float dist = length(p - origin);
+    if (dist >= cells) discard;
     int rows = int(u_radar.z);
     int part = row / rows;
     ivec2 at = ivec2(min(int(dist), int(cells) - 1), row - part * rows);
@@ -341,7 +367,7 @@ export const TRI_ATTRIBS = [
 
 const UNIFORMS = [
     'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_atlas', 'u_glyphs', 'u_tiles', 'u_texture', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
-    'u_radar', 'u_radarOpacity', 'u_lut', 'u_part0', 'u_part1', 'u_part2', 'u_part3',
+    'u_radar', 'u_radarOpacity', 'u_radarExtent', 'u_lut', 'u_origins', 'u_part0', 'u_part1', 'u_part2', 'u_part3',
 ];
 
 function compile(gl, type, source) {
@@ -409,7 +435,8 @@ export function createPrograms(gl) {
     gl.uniform1i(quad.uniforms.u_tiles, UNIT_TILES);
     gl.useProgram(radar.program);
     gl.uniform1i(radar.uniforms.u_lut, UNIT_TEXTURES);
-    for (let k = 0; k < RADAR_MAX_PARTS; k++) gl.uniform1i(radar.uniforms[`u_part${k}`], UNIT_TEXTURES + 1 + k);
+    gl.uniform1i(radar.uniforms.u_origins, UNIT_TEXTURES + 1);
+    for (let k = 0; k < RADAR_MAX_PARTS; k++) gl.uniform1i(radar.uniforms[`u_part${k}`], UNIT_TEXTURES + 2 + k);
     gl.useProgram(null);
     // Unit quad as a triangle strip; the line quad spans -1..1 across.
     const quadCorners = gl.createBuffer();

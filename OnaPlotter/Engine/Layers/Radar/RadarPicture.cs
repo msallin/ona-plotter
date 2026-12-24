@@ -13,7 +13,8 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// picture (<see cref="RadarPolarImage"/>, painted by
 /// <see cref="RadarFrameProcessor"/>), centred on the own boat's fix, and
 /// what it puts on the GPU: the cell textures
-/// (<see cref="RadarTextureSplit"/>), the colour table, the picture batch
+/// (<see cref="RadarTextureSplit"/>), the colour table, the spokes' origins
+/// (<see cref="RadarSpokeOrigins"/>), the picture batch
 /// (<see cref="RadarRecord"/>) and the range rings
 /// (<see cref="RadarRings"/>). The port of <c>RadarOverlay</c> in
 /// <c>radarLayer.js</c>, with the Leaflet host's placement done in the frame.
@@ -23,6 +24,10 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// the rows they changed in the next frame's Layers stage
 /// (<see cref="Draw"/>), each run of dirty rows one upload straight from the
 /// picture's memory.</item>
+/// <item><b>True motion.</b> A spoke is painted about the fix it came in
+/// at and stays there over the ground while the boat moves on
+/// (<see cref="RadarSpokeOrigins"/>); the rings go with the boat. Leaflet
+/// carried the whole picture along.</item>
 /// <item><b>No fix.</b> A frame that painted while there is no live own fix
 /// answers <see cref="RadarFrameOutcome.Unanchored"/> (noFix): the picture keeps
 /// painting off the chart and comes back placed with the next fix. What was
@@ -71,6 +76,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private readonly byte[] _lut = new byte[RadarPalette.Size * 4];
     private readonly string[] _ringTexts = new string[RadarRings.MaxCount];
     private GpuTexture? _lutTexture;
+    private GpuTexture? _originsTexture;
     private GpuTexture[] _parts = [];
     private RadarTextureSplit _split;
     private bool _undrawable;
@@ -79,10 +85,11 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     // Frames in a row whose textures the GPU did not make.
     private int _refusedFrames;
     private int _lutVersion = -1;
+    private int _originsVersion = -1;
     private bool _uploadWhole;
     private bool _placed;
-    // Whether the picture holds echoes painted under a fix, and the last
-    // such fix: where it stays while the fix is away.
+    // The last fix the picture followed the boat to, and whether it holds
+    // echoes painted under a fix: they stay there while the fix is away.
     private double _latitude;
     private double _longitude;
     private bool _holdsPlace;
@@ -94,6 +101,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private WorldPoint _centre;
     private long _cameraVersion = -1;
     private uint _writtenRange;
+    private int _writtenExtent;
     private int _writtenTrim;
     // The ring texts: built for this count and range.
     private int _textsCount;
@@ -179,6 +187,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     internal GpuTexture? Lut => _lutTexture;
 
+    internal GpuTexture? OriginsTexture => _originsTexture;
+
     public void Connect() => _stream.Connect();
 
     /// <summary>Own true heading in radians, null when unknown; read per frame.</summary>
@@ -196,7 +206,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     /// (noGpu).</summary>
     public RadarFrameOutcome HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
     {
-        bool noFix = _layer.BoatLatitude is null || _layer.BoatLongitude is null;
+        bool noFix = !FollowFix();
         // The echoes placed at the old fix do not mix with the ones to come.
         if (noFix && _holdsPlace) ClearPicture();
         var outcome = _processor.HandleFrame(frame, ref stats);
@@ -204,15 +214,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         {
             // No fix first: an unplaced picture is not drawn whatever the
             // GPU, so NO FIX says what the helm can fix.
-            if (_layer.BoatLatitude is double lat && _layer.BoatLongitude is double lon)
-            {
-                (_latitude, _longitude, _holdsPlace) = (lat, lon, true);
-                if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
-            }
-            else
-            {
-                outcome = RadarFrameOutcome.Unanchored;
-            }
+            _holdsPlace = !noFix;
+            if (noFix) outcome = RadarFrameOutcome.Unanchored;
+            else if (_undrawable) outcome = RadarFrameOutcome.Undrawable;
         }
         if (outcome is not (RadarFrameOutcome.BadFrame or RadarFrameOutcome.Refused))
             _host.RequestFrame();
@@ -262,16 +266,13 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     public void Draw(MapCamera camera)
     {
         if (_disposed) return;
-        double lat = _latitude, lon = _longitude;
-        bool placeable = _holdsPlace;
-        if (_layer.BoatLatitude is double fixLat && _layer.BoatLongitude is double fixLon)
-            (lat, lon, placeable) = (fixLat, fixLon, true);
-        if (!placeable || !EnsureTextures() || !Upload())
+        if ((!FollowFix() && !_holdsPlace) || !EnsureTextures() || !Upload())
         {
             TakeOff();
             return;
         }
 
+        double lat = _latitude, lon = _longitude;
         var at = Projection.ToWorld(lat, lon);
         bool moved = !_placed || at != _at;
         if (moved || camera.Version != _cameraVersion)
@@ -285,32 +286,62 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         _placed = true;
         uint range = _processor.Range;
         int trim = RadarSpokeMath.BearingTrimSpokes(_layer.BearingCorrectionDeg, Image.Spokes);
-        if (moved || range != _writtenRange || trim != _writtenTrim)
+        int extent = Image.CellsPerSpoke + Image.Origins.MaxOffsetCells;
+        if (moved || range != _writtenRange || trim != _writtenTrim || extent != _writtenExtent)
         {
-            WriteRecord(lat, lon, at, range, trim);
+            WriteRecord(lat, lon, at, range, extent, trim);
             _writtenRange = range;
+            _writtenExtent = extent;
             _writtenTrim = trim;
         }
         WriteRings(lat, lon, camera.Scale, moved);
     }
 
+    // Moves the antenna to the live own fix, if there is one: what is
+    // painted stays over the ground behind it. False without one.
+    private bool FollowFix()
+    {
+        if (_layer.BoatLatitude is not double lat || _layer.BoatLongitude is not double lon) return false;
+        if (_holdsPlace && (lat != _latitude || lon != _longitude))
+        {
+            var from = Projection.ToWorld(_latitude, _longitude);
+            var to = Projection.ToWorld(lat, lon);
+            var (nw, se) = SquareAbout(lat, lon, _processor.Range);
+            double diameter = 2 * Image.CellsPerSpoke;
+            Image.MoveAntenna(Cells(WorldWrap.Continue(to.X, from.X) - from.X, se.X - nw.X),
+                Cells(to.Y - from.Y, se.Y - nw.Y));
+
+            // At a pole the projected square has no height.
+            double Cells(double travel, double side) => side > 0 ? travel / side * diameter : 0;
+        }
+        _latitude = lat;
+        _longitude = lon;
+        return true;
+    }
+
     // radarHost.leaflet.js _geoBounds: a flat-earth square of side twice the
     // range, its longitude step taken at the latitude clamped to the
-    // Mercator limit, projected; relative to the centre in the world copy
-    // the camera shows.
-    private void WriteRecord(double lat, double lon, WorldPoint at, uint range, int trim)
+    // Mercator limit, projected.
+    private static (WorldPoint NorthWest, WorldPoint SouthEast) SquareAbout(double lat, double lon, uint range)
     {
         double dLat = range / MetresPerDegree;
         double dLon = range / (MetresPerDegree
             * Math.Cos(Math.Clamp(lat, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180));
-        var nw = Projection.ToWorld(lat + dLat, lon - dLon);
-        var se = Projection.ToWorld(lat - dLat, lon + dLon);
-        double shift = _centre.X - at.X;
+        return (Projection.ToWorld(lat + dLat, lon - dLon), Projection.ToWorld(lat - dLat, lon + dLon));
+    }
+
+    // The square, relative to the boat and widened about its middle to
+    // `extent` cells either way, so the spokes sent from behind fit.
+    private void WriteRecord(double lat, double lon, WorldPoint at, uint range, int extent, int trim)
+    {
+        var (nw, se) = SquareAbout(lat, lon, range);
+        double wider = (extent / (double)Image.CellsPerSpoke - 1) / 2;
+        double padX = (se.X - nw.X) * wider, padY = (se.Y - nw.Y) * wider;
         RadarRecord.Write(_record,
-            (float)(nw.X + shift - _centre.X), (float)(nw.Y - _centre.Y),
-            (float)(se.X + shift - _centre.X), (float)(se.Y - _centre.Y),
-            _lutTexture!.Id, _partIds.AsSpan(0, _split.Parts), Image.Spokes, Image.CellsPerSpoke, _split.RowsPerPart,
-            trim, Opacity);
+            (float)(nw.X - padX - at.X), (float)(nw.Y - padY - at.Y),
+            (float)(se.X + padX - at.X), (float)(se.Y + padY - at.Y),
+            _lutTexture!.Id, _originsTexture!.Id, _partIds.AsSpan(0, _split.Parts), Image.Spokes, Image.CellsPerSpoke,
+            extent, _split.RowsPerPart, trim, Opacity);
         _host.Scene.Set(Picture, _centre, _record);
     }
 
@@ -379,6 +410,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         }
         _lutTexture = new GpuTexture(_host.Bridge, _host.Health, RadarPalette.Size, 1, TextureFormat.Rgba8,
             TextureFilter.Nearest);
+        _originsTexture = new GpuTexture(_host.Bridge, _host.Health, RadarSpokeOrigins.TextureWidth,
+            Image.Origins.TextureHeight, TextureFormat.Rgba8, TextureFilter.Nearest);
         _uploadWhole = true;
         return true;
     }
@@ -394,6 +427,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private bool Upload()
     {
         bool made = _lutTexture!.EnsureCreated();
+        made |= _originsTexture!.EnsureCreated();
         foreach (var part in _parts) made |= part.EnsureCreated();
         if (made) _uploadWhole = true;
         if (!AllResident())
@@ -407,7 +441,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
             _undrawable = false;
             _textureLog.Recover();
         }
-        bool uploaded = UploadLut();
+        bool uploaded = UploadLut() | UploadOrigins();
         try
         {
             uploaded |= UploadCells();
@@ -440,6 +474,16 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         }
         _lutTexture!.UpdateRows(0, 1, _lut);
         _lutVersion = palette.Version;
+        return true;
+    }
+
+    // Where the spokes were sent from, when the boat or a spoke moved one.
+    private bool UploadOrigins()
+    {
+        var origins = Image.Origins;
+        if (!_uploadWhole && origins.Version == _originsVersion) return false;
+        _originsTexture!.UpdateRows(0, origins.TextureHeight, origins.Texels);
+        _originsVersion = origins.Version;
         return true;
     }
 
@@ -479,7 +523,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     private bool AllResident()
     {
-        if (!_lutTexture!.IsResident) return false;
+        if (!_lutTexture!.IsResident || !_originsTexture!.IsResident) return false;
         foreach (var part in _parts)
             if (!part.IsResident) return false;
         return true;
@@ -512,6 +556,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     {
         _lutTexture?.Dispose();
         _lutTexture = null;
+        _originsTexture?.Dispose();
+        _originsTexture = null;
         foreach (var part in _parts) part.Dispose();
         _parts = [];
         Array.Clear(_partIds);

@@ -199,33 +199,52 @@ public class RadarCanvasOracleTests
 internal sealed class RadarPolarSampler
 {
     private readonly RadarPolarImage _image;
-    // The picture's cell under each pixel, the same in every frame; -1
-    // outside the circle.
+    // The picture's cell under each pixel, the same in every frame of a
+    // boat that lies still; -1 outside the circle.
     private readonly int[] _cellAt;
 
     public RadarPolarSampler(RadarPolarImage image, int trimSpokes)
     {
         _image = image;
-        int cells = image.CellsPerSpoke, n = image.Spokes, side = 2 * cells;
+        int cells = image.CellsPerSpoke, side = 2 * cells;
         _cellAt = new int[side * side];
-        for (int y = 0; y < side; y++)
+        for (int i = 0; i < _cellAt.Length; i++)
         {
-            for (int x = 0; x < side; x++)
-            {
-                // v_uv * (2 * cells) - cells at the pixel's centre.
-                double px = x + 0.5 - cells, py = y + 0.5 - cells;
-                double dist = Math.Sqrt(px * px + py * py);
-                if (dist >= cells)
-                {
-                    _cellAt[y * side + x] = -1;
-                    continue;
-                }
-                double turns = px == 0 && py == 0 ? 0 : Math.Atan2(px, -py) / (2 * Math.PI);
-                int spoke = (int)Math.Floor(turns * n + 0.5);
-                int row = (spoke - trimSpokes + 2 * n) % n;
-                int cell = Math.Min((int)dist, cells - 1);
-                _cellAt[y * side + x] = row * cells + cell;
-            }
+            // v_uv * (2 * extent) - extent at the pixel's centre, unmoved.
+            _cellAt[i] = CellAt(image.Origins.Texels, image.Spokes, cells, trimSpokes,
+                i % side + 0.5 - cells, i / side + 0.5 - cells);
+        }
+    }
+
+    /// <summary>The picture's cell (row-major) under a place so many cells
+    /// east and south of the boat, -1 for none.</summary>
+    public static int CellAt(ReadOnlySpan<byte> origins, int spokes, int cells, int trimSpokes, double px, double py)
+    {
+        int row = 0;
+        (double X, double Y) origin = (0, 0);
+        for (int i = 0; i < 4; i++)
+        {
+            int next = RowAt(px - origin.X, py - origin.Y);
+            var from = OriginOf(origins, next);
+            bool stays = from == origin;
+            if (stays || i < 3) row = next;
+            if (stays) break;
+            if (i < 3) origin = from;
+        }
+        double qx = px - origin.X, qy = py - origin.Y, dist = Math.Sqrt(qx * qx + qy * qy);
+        return dist >= cells ? -1 : row * cells + Math.Min((int)dist, cells - 1);
+
+        int RowAt(double x, double y)
+        {
+            double turns = x == 0 && y == 0 ? 0 : Math.Atan2(x, -y) / (2 * Math.PI);
+            int spoke = (int)Math.Floor(turns * spokes + 0.5);
+            return (spoke - trimSpokes + 2 * spokes) % spokes;
+        }
+
+        static (double, double) OriginOf(ReadOnlySpan<byte> texels, int row)
+        {
+            var t = texels.Slice(4 * ((row >> 6) * 64 + (row & 63)), 4);
+            return ((t[0] + t[1] * 256 - 32768) / 16.0, (t[2] + t[3] * 256 - 32768) / 16.0);
         }
     }
 
