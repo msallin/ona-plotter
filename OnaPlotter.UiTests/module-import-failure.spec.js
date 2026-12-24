@@ -26,6 +26,9 @@ import { waitForMapReady } from './helpers.js';
 
 test.use({ serviceWorkers: 'block' });
 
+// The app logs what these tests break.
+test.beforeEach(({ pageErrors }) => pageErrors.allow(/./));
+
 /** Fails every request for `/js/<name>` with a network error, until the
  * function it returns is called. */
 async function abortModule(page, name) {

@@ -84,7 +84,8 @@ test.describe('Saving a route', () => {
         return controllableStream(page, []);
     }
 
-    test.beforeEach(async ({ page }) => {
+    test.beforeEach(async ({ page, pageErrors }) => {
+        pageErrors.allow(/status of 500 .*\/resources\/routes\//);
         writes = [];
         newIds = new Set();
         courses = [];

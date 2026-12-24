@@ -5,7 +5,7 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test dom-hooks.spec.js
 
 import { test, expect, popup, POPUP } from './fixtures.js';
-import { collectErrors, drawnCamera, screenPointOf, stopFollowing, tapUntilOpen, waitForMapReady } from './helpers.js';
+import { drawnCamera, screenPointOf, stopFollowing, tapUntilOpen, waitForMapReady } from './helpers.js';
 import { freshTargets, serverAtons, serverVessels } from './glPixels.js';
 
 /** Centre of the page's own map element, in client px. */
@@ -14,20 +14,11 @@ async function mapCentre(page, selector) {
     return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
 }
 
-/** Opens `route` and waits until its map is marked; the error checks of
- * the page come back for the test to assert. */
+/** Opens `route` and waits until its map is marked. */
 async function openMap(page, route) {
-    const checks = collectErrors(page);
     await page.goto(route);
     await waitForMapReady(page);
-    try {
-        await expect(page.locator('[data-ona-map]')).toHaveCount(1, { timeout: 30_000 });
-    } catch (e) {
-        // A map that never came up: name the exception behind it.
-        await checks.assertBlazorErrorNotVisible();
-        throw e;
-    }
-    return checks;
+    await expect(page.locator('[data-ona-map]')).toHaveCount(1, { timeout: 30_000 });
 }
 
 // Close enough to tell the scene's vessels apart.
@@ -46,20 +37,9 @@ async function clearestTarget(request) {
     return [...shown].sort((a, b) => room(b) - room(a))[0];
 }
 
-async function expectNoErrors(checks) {
-    await checks.assertBlazorErrorNotVisible();
-    expect(checks.errors, 'console and page errors').toEqual([]);
-}
-
 test.describe('DOM hooks on the chart page', () => {
-    let checks;
-
     test.beforeEach(async ({ page }) => {
-        checks = await openMap(page, 'map');
-    });
-
-    test.afterEach(async () => {
-        await expectNoErrors(checks);
+        await openMap(page, 'map');
     });
 
     test('the page marks its map ready', async ({ page }) => {
@@ -142,13 +122,12 @@ test.describe('DOM hooks on the chart page', () => {
 
 test.describe('DOM hooks on the History page', () => {
     test('the page marks its map ready', async ({ page }) => {
-        const checks = await openMap(page, 'history');
+        await openMap(page, 'history');
         await expect(page.locator('#historyMapDiv[data-map-ready="1"]')).toHaveCount(1);
-        await expectNoErrors(checks);
     });
 
     test('the map marks its container, and its zoom-in button zooms it', async ({ page }) => {
-        const checks = await openMap(page, 'history');
+        await openMap(page, 'history');
         const zoomIn = page.locator('[data-ona-map] [data-ona-zoom-in]');
         await expect(zoomIn).toHaveCount(1);
         await expect(page.locator('[data-ona-map] [data-ona-zoom-out]')).toHaveCount(1);
@@ -156,6 +135,5 @@ test.describe('DOM hooks on the History page', () => {
         const { zoom: zoomBefore } = await drawnCamera(page);
         await zoomIn.click();
         await expect.poll(async () => (await drawnCamera(page)).zoom).toBeGreaterThan(zoomBefore);
-        await expectNoErrors(checks);
     });
 });

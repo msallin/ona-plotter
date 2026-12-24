@@ -1,10 +1,11 @@
 // The `test` every spec imports: Playwright's, with preserved WebGL buffers
-// on WebKit, and after each test the MOBs its page raised come off the
-// server.
+// on WebKit. A test fails on an error of its page, and after each test the
+// MOBs its page raised come off the server.
 
 import { test as base, expect } from '@playwright/test';
 import { POPUP } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
 import { watchRaisedMobs } from './helpers.js';
+import { watchPageErrors } from './pageErrors.js';
 
 /**
  * Playwright's WebKit on Linux shows a WebGL canvas one frame late, on any
@@ -25,6 +26,15 @@ export const test = base.extend({
         await use(page);
         await clearRaisedMobs();
     },
+
+    /** Checks every test's page at its end. A test that provokes errors
+     * allows them (`pageErrors.allow`); one that loads several pages also
+     * checks in between, as a load takes the error bar away. */
+    pageErrors: [async ({ page }, use) => {
+        const pageErrors = watchPageErrors(page);
+        await use(pageErrors);
+        await pageErrors.expectNone('at the end');
+    }, { auto: true }],
 });
 
 /** Skips the calling describe block or test on any browser but Chromium, saying why. */

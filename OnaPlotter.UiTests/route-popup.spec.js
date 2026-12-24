@@ -102,7 +102,8 @@ test.describe('Route popups', () => {
         release(true);
     });
 
-    test('stopping dims the route, and a refused stop restores it', async ({ page }) => {
+    test('stopping dims the route, and a refused stop restores it', async ({ page, pageErrors }) => {
+        pageErrors.allow(/status of 500 .*\/navigation\/course/);
         await mockRoute(page, { next: 2 });
         const { asked, release } = await holdCourseDelete(page);
         await openChart(page);

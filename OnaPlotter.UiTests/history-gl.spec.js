@@ -6,7 +6,7 @@
 //   BASE_URL=http://localhost:5282 npx playwright test history-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { CORS_HEADERS, collectErrors, drawnCamera } from './helpers.js';
+import { CORS_HEADERS, drawnCamera } from './helpers.js';
 import { STREAM, installPixelReader, solidPng } from './glPixels.js';
 
 const TILE_RGB = [200, 204, 208];
@@ -75,7 +75,6 @@ test.describe('The History map', () => {
 
     test('draws the trip on WebGL, answers the test handle and recovers a lost context', async ({ page, browserName }) => {
         chromiumOnly(browserName, 'a lost canvas goes blank only without the preserved buffer of fixtures.js');
-        const errors = collectErrors(page);
         await page.goto('history');
 
         const canvas = page.locator('#historyMapDiv canvas.ona-gl-canvas');
@@ -129,15 +128,11 @@ test.describe('The History map', () => {
         expect((await drawnCamera(page)).zoom).toBe(zoom);
         await page.mouse.wheel(0, 100);
         await expect.poll(async () => (await drawnCamera(page)).zoom, { timeout: 5_000 }).toBe(zoom - 1);
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 });
 
 test('night mode dims the History tiles, from the start and when toggled', async ({ page }) => {
     await stubTrip(page);
-    const errors = collectErrors(page);
     await page.addInitScript(() => localStorage.setItem('ona.nightMode.v1', 'true'));
     await page.goto('history');
     const map = page.locator('[data-ona-map]');
@@ -151,7 +146,4 @@ test('night mode dims the History tiles, from the start and when toggled', async
     await expect.poll(() => share(TILE_RGB), { timeout: 10_000 }).toBeGreaterThan(0.5);
     await page.locator('.topbar-night-btn').click();
     await expect.poll(() => share(NIGHT_RGB), { timeout: 10_000 }).toBeGreaterThan(0.5);
-
-    await errors.assertBlazorErrorNotVisible();
-    expect(errors.errors).toEqual([]);
 });

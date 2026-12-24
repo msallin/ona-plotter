@@ -4,7 +4,7 @@
 // panels, navigation) that don't need live data to open/close.
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, waitForMapReady } from './helpers.js';
+import { waitForMapReady } from './helpers.js';
 
 /** Right-clicks the middle of the chart and waits for the context menu.
  * A right-click before the chart attached its input handlers lands on a
@@ -27,7 +27,6 @@ async function openMapContextMenu(page) {
 }
 
 test('Create Waypoint context-menu item opens the waypoint dialog', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
     await page.goto('map');
     await waitForMapReady(page);
 
@@ -46,11 +45,9 @@ test('Create Waypoint context-menu item opens the waypoint dialog', async ({ pag
     // Cancel path: dialog closes, no crash.
     await dialog.locator('.map-btn:has-text("Cancel")').click();
     await expect(dialog).not.toBeVisible();
-    await assertBlazorErrorNotVisible();
 });
 
 test('Add Note context-menu item opens the note dialog with description field', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
     await page.goto('map');
     await waitForMapReady(page);
 
@@ -65,11 +62,9 @@ test('Add Note context-menu item opens the note dialog with description field', 
 
     await dialog.locator('.map-btn:has-text("Cancel")').click();
     await expect(dialog).not.toBeVisible();
-    await assertBlazorErrorNotVisible();
 });
 
 test('Add Region dialog shows radius preset chips', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
     await page.goto('map');
     await waitForMapReady(page);
 
@@ -89,11 +84,9 @@ test('Add Region dialog shows radius preset chips', async ({ page }) => {
     }
 
     await dialog.locator('.map-btn:has-text("Cancel")').click();
-    await assertBlazorErrorNotVisible();
 });
 
 test('settings page persists the depth-alarm threshold across reload', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
     await page.goto('settings');
     await waitForMapReady(page);
 
@@ -129,12 +122,9 @@ test('settings page persists the depth-alarm threshold across reload', async ({ 
     await restore.blur();
     await expect.poll(async () => Number.parseFloat(await readDepthKv()),
         { timeout: 5_000 }).toBe(3);
-
-    await assertBlazorErrorNotVisible();
 });
 
 test('find a setting: names first, then the text behind "More", which it opens', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
     await page.goto('settings');
     await waitForMapReady(page);
 
@@ -158,12 +148,9 @@ test('find a setting: names first, then the text behind "More", which it opens',
     await search.fill('snooze');
     await expect(found).toHaveText('Snooze duration');
     await expect(open).toHaveCount(0);
-    await assertBlazorErrorNotVisible();
 });
 
 test('keyboard shortcut ? opens and Esc closes the shortcut overlay', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
-
     // ShowKeyboardHints defaults OFF so '?' is a no-op for new devices.
     // Flip it on via Settings first so the overlay is reachable in CI.
     // Matches what a desktop-keyboard user would do once in a session.
@@ -203,5 +190,4 @@ test('keyboard shortcut ? opens and Esc closes the shortcut overlay', async ({ p
 
     await page.keyboard.press('Escape');
     await expect(page.locator('.shortcuts-overlay')).not.toBeVisible();
-    await assertBlazorErrorNotVisible();
 });
