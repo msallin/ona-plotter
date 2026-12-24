@@ -184,7 +184,7 @@ public class AppSettingsContractTests
             foreach (var arg in ps.Length == 0 ? [null!] : Samples(ps[0].ParameterType))
             {
                 var kv = new RecordingKv();
-                var svc = new AppSettingsService(kv, new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow));
+                var svc = new AppSettingsService(kv);
                 await svc.InitializeAsync();
                 kv.Writes.Clear();
                 await (Task)m.Invoke(svc, ps.Length == 0 ? [] : [arg])!;

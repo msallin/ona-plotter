@@ -119,12 +119,10 @@ public class ServiceClockTests
         var services = new ServiceCollection();
         services.AddSingleton<TimeProvider>(clock);
         services.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(new FakeSettings());
-        services.AddSingleton<OnaPlotter.Services.IKeyValueStore>(new InMemoryKv());
         services.AddSingleton<NavigationData>();
         services.AddSingleton<AisStore>();
         services.AddSingleton<TrackBuffer>();
         services.AddSingleton<IToastService, ToastService>();
-        services.AddSingleton<AppSettingsService>();
         services.AddSingleton<DeadmanTracker>();
         using var sp = services.BuildServiceProvider(validateScopes: true);
 
@@ -144,6 +142,5 @@ public class ServiceClockTests
         await Assert.That(toasts.Active.Count).IsEqualTo(0);
 
         await Assert.That(sp.GetRequiredService<TrackBuffer>()).IsNotNull();
-        await Assert.That(sp.GetRequiredService<AppSettingsService>()).IsNotNull();
     }
 }

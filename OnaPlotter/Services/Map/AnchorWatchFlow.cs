@@ -32,7 +32,6 @@ public sealed class AnchorWatchFlow
     private readonly ISignalkClient _client;
     private readonly AnchorDropFlow _drop;
     private readonly StopNavigationFlow _stop;
-    private readonly IAlarmThresholds _settings;
     private readonly IToastService _toasts;
     private readonly Action<AnchorNotice> _notify;
     private readonly Func<Task> _render;
@@ -67,14 +66,13 @@ public sealed class AnchorWatchFlow
     /// <param name="isOtherEditOpen">Whether an edit has the panel's place right
     /// now.</param>
     public AnchorWatchFlow(IAnchorAlarmApi api, ISignalkClient client, AnchorDropFlow drop, StopNavigationFlow stop,
-        IAlarmThresholds settings, IToastService toasts, Action<AnchorNotice> notify, Func<Task> render,
+        IToastService toasts, Action<AnchorNotice> notify, Func<Task> render,
         Func<bool> isOtherEditOpen)
     {
         _api = api;
         _client = client;
         _drop = drop;
         _stop = stop;
-        _settings = settings;
         _toasts = toasts;
         _notify = notify;
         _render = render;
@@ -402,7 +400,6 @@ public sealed class AnchorWatchFlow
                     _notify(new AnchorNotice.Failed(AnchorCommand.SetRadius, result, isMoved));
                 return;
             }
-            await _settings.SetManualAnchorRadiusMetersAsync(meters);
             _wasSetOnAuto = isAuto;
             // A panel opened since closes with the echo.
             if (Panel != panel) return;

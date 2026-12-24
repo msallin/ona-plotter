@@ -158,8 +158,7 @@ public class AppSettingsServiceTests
     // 0.95]. If the floor/ceiling drifts here, the slider could offer a value
     // the layer does not draw. Ladder of boundary cases follows the same
     // shape every other "double with clamp + invariant culture persistence"
-    // setting on this service covers (CpaAlarmNm, ManualAnchorRadiusMeters,
-    // etc).
+    // setting on this service covers (CpaAlarmNm etc).
 
     [Test]
     public async Task WeatherOverlayOpacity_DefaultsTo0_5()
@@ -288,65 +287,6 @@ public class AppSettingsServiceTests
         await Assert.That(svc.TcpaAlarmMin).IsEqualTo(30.0);
         // Garbage rejected -> default applied
         await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
-    }
-
-    [Test]
-    public async Task LastManualNightToggleUtc_RoundTripsFromIsoString()
-    {
-        // Guards against a ConflictingDateTimeRoundtripStyles
-        // ArgumentException crashing boot once the user has tapped
-        // Night mode at least once. RoundtripKind | AssumeUniversal
-        // is rejected by the runtime, so the parser uses RoundtripKind
-        // alone and forces Utc when the parsed Kind is Unspecified.
-        // This test pins both
-        // behaviours: a normal "o"-format Z-suffixed string and a
-        // legacy stored value with no kind information must both
-        // load without throwing and resolve to UTC.
-        var kv = new InMemoryKv();
-        var stamp = new DateTime(2026, 4, 24, 22, 30, 0, DateTimeKind.Utc);
-        await kv.SetAsync("lastManualNightToggle.v1",
-            stamp.ToString("o", System.Globalization.CultureInfo.InvariantCulture));
-
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.LastManualNightToggleUtc).IsEqualTo(stamp);
-    }
-
-    /// <summary>A date far off parses, but would put the 12-hour manual override
-    /// outside its window, or inside it for ever. Missing lets the automatic
-    /// night mode go on.</summary>
-    [Test]
-    [Arguments("0001-01-01T00:00:00Z")] // before 2020
-    [Arguments("9999-12-31T23:59:00Z")] // after 2100
-    [Arguments("not-a-date")]
-    public async Task LastManualNightToggleUtc_UnusableStoredValue_TreatedAsMissing(string stored)
-    {
-        var kv = new InMemoryKv();
-        await kv.SetAsync("lastManualNightToggle.v1", stored);
-
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.LastManualNightToggleUtc).IsNull();
-    }
-
-    [Test]
-    public async Task LastManualNightToggleUtc_LegacyUnspecifiedTreatedAsUtc()
-    {
-        // Hand-edited / older localStorage values may lack a kind
-        // suffix. The loader should treat those as UTC rather than
-        // shifting them by the browser's TZ offset (which is what
-        // ToUniversalTime would otherwise do for an Unspecified
-        // DateTime, since it falls back to "assume Local").
-        var kv = new InMemoryKv();
-        await kv.SetAsync("lastManualNightToggle.v1", "2026-04-24T22:30:00");
-
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        var expected = new DateTime(2026, 4, 24, 22, 30, 0, DateTimeKind.Utc);
-        await Assert.That(svc.LastManualNightToggleUtc).IsEqualTo(expected);
     }
 
     [Test]
@@ -1351,26 +1291,6 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task SetManualAnchorRadiusMeters_RoundTrips_InvariantCulture()
-    {
-        // Persisted doubles always use '.' regardless of OS locale.
-        // Belt-and-braces companion to the existing CPA/Wind tests -
-        // anchor radius matters at sea, where a parse-failure default
-        // could double the alarm radius.
-        var kv = new InMemoryKv();
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-        await svc.SetManualAnchorRadiusMetersAsync(45.5);
-
-        var stored = await kv.GetAsync("manualAnchorRadiusMeters.v1");
-        await Assert.That(stored).IsEqualTo("45.5");
-
-        var svc2 = new AppSettingsService(kv);
-        await svc2.InitializeAsync();
-        await Assert.That(svc2.ManualAnchorRadiusMeters).IsEqualTo(45.5);
-    }
-
-    [Test]
     public async Task SetDeadmanTimeoutAndNight_RoundTrip()
     {
         // Both deadman knobs are persisted independently. Day-only and
@@ -1618,25 +1538,16 @@ public class AppSettingsServiceTests
     }
 
     [Test]
-    public async Task MarkManualNightToggleAsync_PersistsRoundTrippableTimestamp()
+    public async Task MarkManualNightToggleAsync_PersistsTheSunCluster()
     {
-        // The mark method writes the timestamp via "o" round-trip
-        // format, then a fresh service must load it back. Pin both
-        // halves so a setter+loader pair drift can't break the
-        // 12-hour manual-override window silently.
         var kv = new InMemoryKv();
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
         await svc.MarkManualNightToggleAsync(sunCluster: "day");
-        await Assert.That(svc.LastManualNightToggleUtc).IsNotNull();
         await Assert.That(svc.LastManualNightOverrideSunCluster).IsEqualTo("day");
-
-        var stored = await kv.GetAsync("lastManualNightToggle.v1");
-        await Assert.That(stored).IsNotNull();
 
         var svc2 = new AppSettingsService(kv);
         await svc2.InitializeAsync();
-        await Assert.That(svc2.LastManualNightToggleUtc).IsNotNull();
         await Assert.That(svc2.LastManualNightOverrideSunCluster).IsEqualTo("day");
 
         // Cluster transition simulated: clearing the override must

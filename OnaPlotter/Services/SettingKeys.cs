@@ -15,7 +15,6 @@ public static class SettingKeys
 {
     public const string NightMode = "nightMode.v1";
     public const string NightModeAuto = "nightModeAuto.v1";
-    public const string LastManualNightToggle = "lastManualNightToggle.v1";
     public const string LastManualNightOverrideSunCluster = "lastManualNightOverrideSunCluster.v1";
     public const string ChartsSeeded = "chartsSeeded.v1";
     public const string Theme = "theme.v1";
@@ -52,7 +51,6 @@ public static class SettingKeys
     public const string AnchorTideSafetyMargin = "anchorTideSafetyMargin.v1";
     public const string AnchorTideHorizonHours = "anchorTideHorizonHours.v1";
     public const string AnchorAutoRadiusSafetyMargin = "anchorAutoRadiusSafetyMargin.v1";
-    public const string ManualAnchorRadiusMeters = "manualAnchorRadiusMeters.v1";
     public const string AnchorChainLengthMeters = "anchorChainLengthMeters.v1";
     public const string AnchorIncompleteAlarmMinutes = "anchorIncompleteAlarmMinutes.v1";
     public const string DeadmanTimeoutMinutes = "deadmanTimeoutMinutes.v1";

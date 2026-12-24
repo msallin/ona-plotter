@@ -725,7 +725,7 @@ public class MapPageAnchorTests
     // --- Set, first radius ---
 
     [Test]
-    public async Task A_Radius_Set_Once_Is_Stored_And_Closes_The_Panel()
+    public async Task A_Radius_Is_Written_Once_And_Closes_The_Panel()
     {
         var answer = new TaskCompletionSource<HttpResponseMessage>();
         var (page, writes) = await FirstArmAsync(new() { [MaxRadius] = () => answer.Task });
@@ -741,7 +741,6 @@ public class MapPageAnchorTests
 
         await Assert.That(writes.Single()).EndsWith(MaxRadius + """ {"value":75}""");
         await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
-        await Assert.That(page.Settings.ManualAnchorRadiusMeters).IsEqualTo(75);
     }
 
     [Test]
@@ -874,7 +873,7 @@ public class MapPageAnchorTests
         await command;
 
         if (isDrop) await Assert.That(writes[^1]).StartsWith("DELETE");
-        else await Assert.That(page.Settings.ManualAnchorRadiusMeters).IsEqualTo(75);
+        else await Assert.That(writes.Single()).EndsWith(MaxRadius + """ {"value":75}""");
     }
 
     // --- Set, armed anchor ---
