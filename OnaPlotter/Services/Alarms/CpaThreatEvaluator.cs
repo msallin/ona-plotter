@@ -283,16 +283,16 @@ public sealed class CpaThreatEvaluator : ICpaThreatEvaluator
     public void Cleanup(IReadOnlyCollection<AisVessel> vessels)
     {
         if (_states.Count == 0) return;
-        var live = new HashSet<string>(vessels.Count, StringComparer.Ordinal);
-        foreach (var v in vessels) live.Add(v.Context);
-        List<string>? gone = null;
+        _live.Clear();
+        foreach (var v in vessels) _live.Add(v.Context);
         foreach (var ctx in _states.Keys)
         {
-            if (!live.Contains(ctx)) (gone ??= new List<string>(2)).Add(ctx);
+            if (!_live.Contains(ctx)) _states.Remove(ctx);
         }
-        if (gone is null) return;
-        foreach (var ctx in gone) _states.Remove(ctx);
     }
+
+    // Reused: the alarm rule and the chart's push both clean up.
+    private readonly HashSet<string> _live = new(StringComparer.Ordinal);
 
     private void Forget(string context) => _states.Remove(context);
 }
