@@ -1,8 +1,10 @@
 // Editing a saved route and a saved region, opened from the
 // Layers panel and driven the way the helm does: taps, drags, the vertex
 // list and the edit bar. What a save sends is what the spec checks: the
-// edited points and, untouched, everything else the resource holds. No
-// SignalK server: the resources, their PUTs and the stream are stubbed.
+// edited points and, untouched, everything else the resource holds. The tools
+// (date line, turned chart) and the page round them (copies, drafts, other
+// clients) are tested in C# (EditLayerTests, MapPageEditTests). No SignalK
+// server: the resources, their PUTs and the stream are stubbed.
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \
@@ -12,14 +14,12 @@ import { test, expect, chromiumOnly } from './fixtures.js';
 import { centreOn, controllableStream, emulateVisibility, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { loseAndRestoreContext, startAt } from './chartPixels.js';
 import {
-    answerDialog, between, clickAt, darkChart, editBar, editPoints, mouseDrag, openLayersAt, pixelsAt, toast, toggleLayers,
-    touchDrag, turnTo,
+    between, clickAt, darkChart, editBar, editPoints, mouseDrag, openLayersAt, pixelsAt, touchDrag,
 } from './editScene.js';
 
 const ZOOM = 14;
 const at = (latitude, longitude) => ({ latitude, longitude });
 const MIDDLE = at(48.0, 7.85);
-const DATE_LINE = at(0, 179.9999);
 // The points lie within 150 px of the middle: clear of the HUD in the corners.
 const FREE = at(47.9955, 7.8605);
 
@@ -48,13 +48,6 @@ const REGION = {
         properties: { depth: 1.2 },
     },
 };
-const REGION_OVER_DATE_LINE = {
-    name: 'Date line', description: '', isHazard: false,
-    feature: {
-        type: 'Feature', properties: {},
-        geometry: { type: 'Polygon', coordinates: [[[179.993, 0.004], [179.993, -0.004], [-179.993, -0.004], [-179.993, 0.004], [179.993, 0.004]]] },
-    },
-};
 const position = ([longitude, latitude]) => at(latitude, longitude);
 const ROUTE_AT = ROUTE.feature.geometry.coordinates.map(position);
 const REGION_AT = REGION.feature.geometry.coordinates[0][0].slice(0, 3).map(position);
@@ -75,52 +68,38 @@ const LEG_HALF = 6;
 test.use({ serviceWorkers: 'block' });
 
 test.describe('Editing on the chart', () => {
-    /** Body of every PUT of a route or region the server had, in order. */
+    /** Body of every PUT of a route or region, in order. */
     let puts;
-    /** Body of every PUT of a new route, in order; the first `refusals` fail. */
-    let creates;
-    let refusals;
-    /** Whether the server fails to answer for r1 alone. */
-    let isRouteDown;
-    /** Sends values of the stream (helpers.js, controllableStream). */
-    let send;
     /** What the server holds. */
     let stored;
 
-    test.beforeEach(async ({ page, pageErrors }) => {
-        pageErrors.allow(/status of 500 .*\/resources\/routes\//);
+    test.beforeEach(async ({ page }) => {
         puts = [];
-        creates = [];
-        refusals = 0;
-        isRouteDown = false;
-        stored = { routes: { r1: ROUTE }, regions: { g1: REGION, g2: REGION_OVER_DATE_LINE } };
+        stored = { routes: { r1: ROUTE }, regions: { g1: REGION } };
         await darkChart(page);
         await stubEmptyServer(page);
         await page.route(/\/signalk\/v2\/api\/resources\/(routes|regions)(\/[\w-]+)?$/, route => {
             const [, kind, id] = /resources\/(routes|regions)(?:\/([\w-]+))?$/.exec(route.request().url());
             if (route.request().method() === 'PUT') {
                 const body = route.request().postDataJSON();
-                const isNew = !/^[rg]\d$/.test(id);
-                (isNew ? creates : puts).push(body);
-                if (isNew && creates.length <= refusals) return fulfillJson(route, 500, {});
+                puts.push(body);
                 stored[kind][id] = body;
             }
-            if (isRouteDown && id === 'r1') return fulfillJson(route, 500, {});
             const found = id ? stored[kind][id] : stored[kind];
             return fulfillJson(route, found ? 200 : 404, found ?? {});
         });
-        send = await controllableStream(page, []);
+        await controllableStream(page, []);
         await startAt(page, MIDDLE, ZOOM);
         await page.goto('map');
         await waitForMapReady(page);
     });
 
-    /** Opens `name` in the editor from the Layers panel, the chart on `middle`. */
-    async function edit(page, section, name, middle = MIDDLE) {
+    /** Opens `name` in the editor from the Layers panel. */
+    async function edit(page, section, name) {
         const row = await openLayersAt(page, section, name);
         await row.locator(`button[title="Edit ${section === 'Routes' ? 'route' : 'region'}"]`).click();
         await expect(editBar(page)).toBeVisible();
-        await centreOn(page, middle, ZOOM);
+        await centreOn(page, MIDDLE, ZOOM);
     }
     const editRoute = page => edit(page, 'Routes', ROUTE.name);
     const editRegion = page => edit(page, 'Regions', REGION.name);
@@ -152,27 +131,6 @@ test.describe('Editing on the chart', () => {
         return puts[0];
     }
 
-    for (const [section, resource, points, middle] of [
-        ['Routes', ROUTE, ROUTE_AT, MIDDLE],
-        ['Regions', REGION, REGION_AT, MIDDLE],
-        ['Regions', REGION_OVER_DATE_LINE, REGION_OVER_DATE_LINE.feature.geometry.coordinates[0].slice(0, 4).map(position), DATE_LINE],
-    ]) {
-        test(`"${resource.name}" saved unchanged is not written, and with a new name keeps its geometry`, async ({ page }) => {
-            await edit(page, section, resource.name, middle);
-            await expectEditing(page, points);
-            await editBar(page).locator('button[title^="Save r"]').click();
-            await expect(editBar(page)).toHaveCount(0);
-            expect(puts).toEqual([]);
-
-            await edit(page, section, resource.name, middle);
-            await expectEditing(page, points);
-            await editBar(page).locator('input.route-name-input').fill('Renamed');
-
-            const { feature, ...rest } = resource;
-            expect(await save(page)).toMatchObject({ ...rest, name: 'Renamed', feature: { geometry: feature.geometry } });
-        });
-    }
-
     test('a route takes a new end, a point in a leg and a moved one, and keeps the rest', async ({ page }) => {
         await editRoute(page);
         const [first, second, third] = ROUTE_AT;
@@ -200,9 +158,13 @@ test.describe('Editing on the chart', () => {
         expect({ description, plannedBy }).toEqual({ description: ROUTE.description, plannedBy: ROUTE.plannedBy });
     });
 
-    test('a region with a moved vertex keeps its hole, its other polygon and its hazard flag', async ({ page }) => {
+    test('a region with a moved vertex, after an undo, keeps its hole, its other polygon and its hazard flag', async ({ page }) => {
         await editRegion(page);
         const [first, second, third] = REGION_AT;
+        await clickAt(page, FREE);
+        await expectEditing(page, [first, second, third, FREE]);
+        await editBar(page).locator('button[title="Remove last vertex"]').click();
+        await expectEditing(page, REGION_AT);
         const moved = at(48.0045, 7.846);
         await mouseDrag(page, third, moved);
         await expectEditing(page, [first, second, moved]);
@@ -216,165 +178,6 @@ test.describe('Editing on the chart', () => {
         const stored = REGION.feature.geometry.coordinates;
         expect([outer[0], outer[1], outer[3]]).toEqual([stored[0][0][0], stored[0][0][1], stored[0][0][3]]);
         expect({ holes, others }).toEqual({ holes: [HOLE], others: [stored[1]] });
-    });
-
-    test('a region over the date line takes a drag across it', async ({ page }) => {
-        await edit(page, 'Regions', REGION_OVER_DATE_LINE.name, DATE_LINE);
-        const points = REGION_OVER_DATE_LINE.feature.geometry.coordinates[0].slice(0, 4).map(position);
-        await expectEditing(page, points);
-        const moved = at(0.006, -179.998);
-
-        await mouseDrag(page, points[0], moved);
-
-        await expectEditing(page, [moved, ...points.slice(1)]);
-        const [ring] = (await save(page)).feature.geometry.coordinates;
-        expect(near(position(ring[0]), moved)).toBe(true);
-        expect(ring[4]).toEqual(ring[0]);
-        expect(ring.slice(1, 4)).toEqual(REGION_OVER_DATE_LINE.feature.geometry.coordinates[0].slice(1, 4));
-    });
-
-    test('Undo takes a region\'s last vertex back, its row removes one', async ({ page }) => {
-        await editRegion(page);
-        const [first, second, third] = REGION_AT;
-        await clickAt(page, FREE);
-        await expectEditing(page, [first, second, third, FREE]);
-
-        await editBar(page).locator('button[title="Remove last vertex"]').click();
-        await expectEditing(page, REGION_AT);
-
-        await page.locator('button[title="Remove vertex 2"]').click();
-        await expectEditing(page, [first, third]);
-        expect(puts).toEqual([]);
-    });
-
-    /** Leaves a draft: a copy of the route that the server refused. */
-    async function leaveDraft(page) {
-        refusals = 1;
-        await editRoute(page);
-        await expectEditing(page, ROUTE_AT);
-        await editBar(page).locator('button[title^="Save as a new route"]').click();
-        await expect(toast(page, 'Failed to save route')).toBeVisible();
-        await expect(editBar(page)).toBeVisible();
-    }
-
-    /** Starts the app anew over the open edit and takes its draft up again. */
-    async function restoreDraft(page) {
-        // The browser asks before it lets go of an unsaved edit.
-        page.once('dialog', d => d.accept());
-        await page.reload();
-        await answerDialog(page, 'Restore');
-        await expect(editBar(page)).toBeVisible();
-    }
-    const pressSave = page => editBar(page).locator('button[title^="Save r"]').click();
-
-    /** Expects every copy sent to have what the route has besides its identity. */
-    function expectWholeCopies(count) {
-        const { id: _id, ...original } = ROUTE.feature;
-        expect(creates).toHaveLength(count);
-        for (const copy of creates) {
-            expect(copy).toMatchObject({ plannedBy: ROUTE.plannedBy, description: ROUTE.description, feature: original });
-            expect(copy.feature).not.toHaveProperty('id');
-        }
-        expect(puts).toEqual([]);
-    }
-
-    test('a copy keeps what the editor does not show, also when it is saved from the draft of a failed one', async ({ page }) => {
-        await leaveDraft(page);
-        await restoreDraft(page);
-        await pressSave(page);
-        await expect(editBar(page)).toHaveCount(0);
-
-        expectWholeCopies(2);
-    });
-
-    test('a copy of a route deleted during the edit keeps what the editor does not show', async ({ page }) => {
-        await editRoute(page);
-        await expectEditing(page, ROUTE_AT);
-        const other = { ...structuredClone(ROUTE), name: 'Just arrived' };
-        stored.routes = { r2: other };
-        send([{ path: 'resources.routes.r1', value: null }, { path: 'resources.routes.r2', value: other }]);
-        await openLayersAt(page, 'Routes', 'Just arrived');
-        await expect(page.locator('.chart-panel .chart-item', { hasText: ROUTE.name })).toHaveCount(0);
-        await toggleLayers(page);
-
-        await editBar(page).locator('button[title^="Save as a new route"]').click();
-        await expect(editBar(page)).toHaveCount(0);
-
-        expectWholeCopies(1);
-    });
-
-    test('a restored copy is not saved while its original gets no answer', async ({ page }) => {
-        await leaveDraft(page);
-        isRouteDown = true;
-        // The list has it not either: the original is asked for alone.
-        stored.routes = {};
-        await restoreDraft(page);
-
-        await pressSave(page);
-        await expect(toast(page, 'the original route could not be read')).toBeVisible();
-        await expect(editBar(page)).toBeVisible();
-        expect(creates).toHaveLength(1);
-
-        isRouteDown = false;
-        stored.routes = { r1: ROUTE };
-        await pressSave(page);
-        await expect(editBar(page)).toHaveCount(0);
-        expectWholeCopies(2);
-    });
-
-    for (const [what, routes] of [
-        ['is gone', {}],
-        ['has data Ona cannot use', { r1: { name: ROUTE.name } }],
-    ]) {
-        test(`a restored copy of a route that ${what} is saved, and says what is missing`, async ({ page }) => {
-            await leaveDraft(page);
-            stored.routes = routes;
-            await restoreDraft(page);
-
-            await pressSave(page);
-
-            await expect(toast(page, 'its altitudes and other data are not in the saved one')).toBeVisible();
-            await expect(editBar(page)).toHaveCount(0);
-            expect(creates).toHaveLength(2);
-        });
-    }
-
-    test('Cancel puts nothing on the server and the next edit starts from what it holds', async ({ page }) => {
-        await editRoute(page);
-        await mouseDrag(page, ROUTE_AT[1], FREE);
-        await expectEditing(page, [ROUTE_AT[0], FREE, ROUTE_AT[2]]);
-
-        await editBar(page).locator('button', { hasText: 'Cancel' }).click();
-        await answerDialog(page, 'Discard');
-        await expect(editBar(page)).toHaveCount(0);
-
-        await editRoute(page);
-        await expectEditing(page, ROUTE_AT);
-        expect(puts).toEqual([]);
-    });
-
-    test('another client\'s change to the route leaves the points being edited alone, and neither goes over the other', async ({ page }) => {
-        await editRoute(page);
-        const [first, , third] = ROUTE_AT;
-        const moved = at(48.0045, 7.846);
-        await mouseDrag(page, ROUTE_AT[1], moved);
-        await expectEditing(page, [first, moved, third]);
-
-        const theirs = structuredClone(ROUTE);
-        theirs.plannedBy = 'the other helm';
-        theirs.feature.geometry.coordinates = [[7.846, 47.995], [7.855, 47.996], [7.86, 48.004]];
-        const other = { ...structuredClone(ROUTE), name: 'Just arrived' };
-        stored.routes = { r1: theirs, r2: other };
-        send([{ path: 'resources.routes.r1', value: theirs }, { path: 'resources.routes.r2', value: other }]);
-        // The list has the frame's second route, so the first is in as well.
-        await openLayersAt(page, 'Routes', 'Just arrived');
-        await toggleLayers(page);
-
-        await expectEditing(page, [first, moved, third]);
-        await editBar(page).locator('button[title^="Save r"]').click();
-        await expect(toast(page, 'Save copy keeps yours')).toBeVisible();
-        expect(puts).toEqual([]);
-        await expectEditing(page, [first, moved, third]);
     });
 
     test('an edit of the active route is still open after a sleep and a lost context', async ({ page }) => {
@@ -410,18 +213,6 @@ test.describe('Editing on the chart', () => {
         await expectLastLeg(null);
         await save(page);
         await expectLastLeg(moved);
-    });
-
-    test('on a turned chart taps and drags land where the pointer is', async ({ page }) => {
-        await editRoute(page);
-        await turnTo(page, MIDDLE, ZOOM, 130);
-        const [first, second, third] = ROUTE_AT;
-        const moved = at(48.0035, 7.846);
-
-        await mouseDrag(page, second, moved);
-        await clickAt(page, FREE);
-        await turnTo(page, MIDDLE, ZOOM, 0);
-        await expectEditing(page, [first, moved, third, FREE]);
     });
 
     test.describe('by touch', () => {

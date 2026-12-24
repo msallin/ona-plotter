@@ -368,6 +368,22 @@ public class EditLayerTests
     }
 
     [Test]
+    public async Task A_Corner_Of_A_Polygon_Over_The_Date_Line_Is_Dragged_Across_It()
+    {
+        var rig = new Rig(lat: 0, lon: 179.9999, zoom: 14);
+        double[][] ring = [[0.004, 179.993], [-0.004, 179.993], [-0.004, -179.993], [0.004, -179.993]];
+        rig.Do(e => e.LoadPolygonForEditAsync(ring));
+        var (from, to) = (rig.On(0.004, 179.993), rig.On(0.006, -179.998));
+
+        rig.Drag((from.X, from.Y), (to.X, to.Y));
+
+        var edited = (await rig.Edit.GetPolygonEditCoordsAsync())!;
+        await Assert.That(edited[0][0]).IsEqualTo(0.006).Within(1e-9);
+        await Assert.That(edited[0][1]).IsEqualTo(-179.998).Within(1e-9);
+        await Assert.That(EditTestRoutes.Flat(edited[1..])).IsEquivalentTo(EditTestRoutes.Flat(ring[1..]), CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task A_Vertex_Dragged_Off_The_Maps_Edge_Stays_On_It()
     {
         var rig = new Rig(lat: 84.9, lon: 0, zoom: 3);
