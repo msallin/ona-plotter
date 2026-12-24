@@ -37,6 +37,8 @@ test.afterEach(() => {
 });
 
 const wouldFail = (page) => page.evaluate(() => window.onaReloadWouldFail());
+/** WebKit can fail the first request after broken connections. */
+const answersAgain = (page) => expect.poll(() => wouldFail(page), { timeout: 10_000 }).toBe(false);
 
 async function open(page, { worker }) {
     hasWorker = worker;
@@ -77,8 +79,8 @@ test('a page the worker has lost waits for the server, and no longer', async ({ 
     isDown = true;
     expect(await wouldFail(page)).toBe(true);
     isDown = false;
-    // Although the worker spares a host that just failed further requests.
-    expect(await wouldFail(page)).toBe(false);
+    // The probe asks although the worker spares a host that failed for 30 s.
+    await answersAgain(page);
 });
 
 test("another build's copy of the page does not count", async ({ page }) => {
@@ -94,5 +96,5 @@ test('without a worker the server alone decides', async ({ page }) => {
     isDown = true;
     expect(await wouldFail(page)).toBe(true);
     isDown = false;
-    expect(await wouldFail(page)).toBe(false);
+    await answersAgain(page);
 });

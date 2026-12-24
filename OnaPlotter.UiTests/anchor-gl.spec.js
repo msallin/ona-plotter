@@ -115,8 +115,12 @@ test.describe('The anchor watch on Engine A', () => {
         // the page drew the anchor first (on either engine a preview before
         // the anchor is dropped is lost), so whatever is drawn at the Auto
         // radius is never a watch's green or red.
-        const auto = parseInt((await page.locator(PANEL + ' .anchor-edit-auto').innerText()).replace(/\D+/g, ' ').trim(), 10);
-        expect(auto).toBeGreaterThan(0);
+        // Auto has a number only while the fix is live.
+        let auto = NaN;
+        await expect.poll(async () => {
+            auto = parseInt((await page.locator(PANEL + ' .anchor-edit-auto').innerText()).replace(/\D+/g, ' ').trim(), 10);
+            return auto;
+        }, { message: 'a radius on the Auto pick' }).toBeGreaterThan(0);
         expect(await showing(PIN, auto, OK, NORTH)).toBe(0);
         expect(await showing(PIN, auto, DRAG, NORTH)).toBe(0);
 
