@@ -844,6 +844,13 @@ public class MapPageAnchorTests
         await page.ClickAsync("Close", Panel);
         await ReceiveAndHandleAsync(page);
         await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        // The button and the card still say that no alarm is set; the card
+        // is the way back to the radius.
+        await Assert.That(page.Cut.Find(".map-container").GetAttribute("data-anchor-state")).IsEqualTo("incomplete");
+        await Assert.That(page.Cut.Find(".ctrl-btn-warn").TextContent).Contains("Not armed");
+        await page.ClickElementAsync(".anchor-panel.anchor-incomplete");
+        await Assert.That(HasPanel(page, "Set alarm radius")).IsTrue();
+        await page.ClickAsync("Close", Panel);
 
         await page.ReceiveAsync(Self, ("navigation.anchor.position", """{"latitude":47.0012,"longitude":8}"""));
         await page.Until(() => HasPanel(page, "Set alarm radius"));
