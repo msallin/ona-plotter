@@ -122,7 +122,7 @@ public class AutopilotFreshnessTests
         boat.Wait(15);
         await Assert.That(boat.Nav.AutopilotTargetHeading).IsNull();
         await Assert.That(boat.Nav.AutopilotTargetHeadingReported).IsNull();
-        await Assert.That(boat.Nav.AutopilotTargetWindAngle).IsNull();
+        await Assert.That(boat.Nav.IsLive(InstrumentChannel.AutopilotTargetWindAngle)).IsFalse();
         await Assert.That(boat.Nav.Reported(InstrumentChannel.AutopilotTargetWindAngle)).IsEqualTo(0.8);
     }
 

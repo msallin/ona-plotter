@@ -62,7 +62,7 @@ public class InstrumentFreshnessTests
             ? double.Parse(state.AsSpan(StateNumber.Length), System.Globalization.CultureInfo.InvariantCulture) : null,
         InstrumentChannel.AutopilotTargetHeadingTrue => nav.AutopilotTargetHeading,
         InstrumentChannel.AutopilotTargetHeadingMagnetic => nav.AutopilotTargetHeadingMagnetic,
-        InstrumentChannel.AutopilotTargetWindAngle => nav.AutopilotTargetWindAngle,
+        InstrumentChannel.AutopilotTargetWindAngle => nav.IsLive(channel) ? nav.Reported(channel) : null,
         InstrumentChannel.RudderAngle or InstrumentChannel.AutopilotRudderAngle => nav.RudderAngle,
         _ => throw new ArgumentOutOfRangeException(nameof(channel)),
     };

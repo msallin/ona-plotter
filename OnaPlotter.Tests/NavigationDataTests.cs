@@ -340,49 +340,6 @@ public class NavigationDataTests
         // Peak resets too - the next anchor drop must not greet the
         // helm with yesterday's worst-case distance.
         await Assert.That(nav.AnchorPeakRadius).IsNull();
-        // v2.0.0+ plugin-published fields all clear so a raise +
-        // re-drop in a different anchorage doesn't show stale rode /
-        // bearing for one tick before the new ones land.
-        await Assert.That(nav.AnchorBearingTrue).IsNull();
-        await Assert.That(nav.AnchorApparentBearing).IsNull();
-        await Assert.That(nav.AnchorRodeLength).IsNull();
-        await Assert.That(nav.AnchorDistanceFromBow).IsNull();
-    }
-
-    [Test]
-    public async Task Apply_AnchorBearingTrue_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(1.234);
-        await Assert.That(nav.Apply("navigation.anchor.bearingTrue", je)).IsTrue();
-        await Assert.That(nav.AnchorBearingTrue).IsEqualTo(1.234);
-    }
-
-    [Test]
-    public async Task Apply_AnchorApparentBearing_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(0.78);
-        await Assert.That(nav.Apply("navigation.anchor.apparentBearing", je)).IsTrue();
-        await Assert.That(nav.AnchorApparentBearing).IsEqualTo(0.78);
-    }
-
-    [Test]
-    public async Task Apply_AnchorRodeLength_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(45.5);
-        await Assert.That(nav.Apply("navigation.anchor.rodeLength", je)).IsTrue();
-        await Assert.That(nav.AnchorRodeLength).IsEqualTo(45.5);
-    }
-
-    [Test]
-    public async Task Apply_AnchorDistanceFromBow_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(17.2);
-        await Assert.That(nav.Apply("navigation.anchor.distanceFromBow", je)).IsTrue();
-        await Assert.That(nav.AnchorDistanceFromBow).IsEqualTo(17.2);
     }
 
     [Test]
@@ -746,17 +703,6 @@ public class NavigationDataTests
         var nav = new NavigationData();
         await Assert.That(nav.ApplyString("steering.autopilot.state", "auto")).IsTrue();
         await Assert.That(nav.AutopilotState).IsEqualTo("auto");
-    }
-
-    [Test]
-    public async Task Apply_AutopilotTargetWindAngle_SetsProperty()
-    {
-        // Wind-mode AP target. Used by the HDG HUD to display "tracking
-        // wind at ~Xdeg" so the helm can see the AP's intended hold
-        // alongside the current AWA.
-        var nav = new NavigationData();
-        nav.Apply("steering.autopilot.target.windAngleApparent", 0.78);
-        await Assert.That(nav.AutopilotTargetWindAngle).IsEqualTo(0.78);
     }
 
     [Test]
