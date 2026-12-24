@@ -86,7 +86,7 @@ public class OsmBaseStyleTests
             foreach (var feature in group)
             {
                 MvtGeometry.Decode(tile, index, layer, at++, buffer);
-                int match = matcher.Match(tile, index, buffer);
+                int match = matcher.Match(buffer);
                 PaletteColor? expected = zoom is <= 14 && zoom >= feature.From ? feature.Color : null;
                 PaletteColor? color = match < 0 ? null : OsmBaseStyle.Style.Rules[match].Color;
                 await Assert.That(color).IsEqualTo(expected).Because($"{feature} at {zoom}");
@@ -118,7 +118,7 @@ public class OsmBaseStyleTests
         await Assert.That(matcher.BindLayer(tile, index, 0, 14)).IsFalse();
         await Assert.That(matcher.BindLayer(tile, index, 1, 14)).IsFalse();
         await Assert.That(matcher.BindLayer(tile, index, 2, 14)).IsTrue();
-        await Assert.That(OsmBaseStyle.Style.Rules[matcher.Match(tile, index, buffer)].Layer).IsEqualTo("water");
+        await Assert.That(OsmBaseStyle.Style.Rules[matcher.Match(buffer)].Layer).IsEqualTo("water");
     }
 
     [Test]
@@ -139,7 +139,7 @@ public class OsmBaseStyleTests
     {
         var style = OsmBaseStyle.Style;
         var fills = style.FillWriteOrder.ToArray().Select(i => style.Rules[i].Color);
-        await Assert.That(string.Join(" ", fills)).IsEqualTo("Water BuiltUp Wetland Sand Grass Wood Ice Land");
+        await Assert.That(string.Join(" ", fills)).IsEqualTo("Water BuiltUp Wetland Sand Wood Grass Ice Land");
         await Assert.That(style.Rules[style.FillWriteOrder[^1]].Layer).IsEqualTo("");
         var lines = style.LineWriteOrder.ToArray().Select(i => style.Rules[i].Color);
         await Assert.That(string.Join(" ", lines)).IsEqualTo("RoadMajor RoadMajor RoadMinor Path Water Water");

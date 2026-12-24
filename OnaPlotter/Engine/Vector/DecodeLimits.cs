@@ -18,6 +18,9 @@ public enum DecodeFailure : byte
     TooDeep,
     TooManyLayers,
     TooManyFeatures,
+    /// <summary>The layers' key and value tables have more than
+    /// <see cref="DecodeLimits.MaxTableEntries"/> together.</summary>
+    TooManyTableEntries,
     /// <summary>The tile's features have more than
     /// <see cref="DecodeLimits.MaxPoints"/> together.</summary>
     TooManyPoints,
@@ -35,20 +38,31 @@ public enum DecodeFailure : byte
     /// <summary>A feature's drawing commands are not those of its
     /// type.</summary>
     BadGeometry,
+    /// <summary>What is drawn of the tile takes more than
+    /// <see cref="DecodeLimits.MaxRecordBytes"/>.</summary>
+    TooManyRecords,
 }
 
-/// <summary>What a vector tile may hold before it is refused: far more than
-/// any real tile, and little enough that a hostile one cannot stall the page
-/// or take its memory.</summary>
+/// <summary>What a vector tile may hold before it is refused: several times
+/// what the heaviest real tiles have, and little enough that a hostile one
+/// cannot stall the page or take its memory.</summary>
 public static class DecodeLimits
 {
     public const int MaxBytes = 8 * 1024 * 1024;
     public const int MaxLayers = 64;
     /// <summary>Per tile.</summary>
     public const int MaxFeatures = 500_000;
+    /// <summary>Keys and values per tile, over all layers: the index keeps
+    /// room for as many as it ever had.</summary>
+    public const int MaxTableEntries = 262_144;
     /// <summary>Per tile, over the features decoded.</summary>
-    public const int MaxPoints = 4_000_000;
-    public const int MaxFeaturePoints = 1_000_000;
+    public const int MaxPoints = 1_000_000;
+    public const int MaxFeaturePoints = 250_000;
+    /// <summary>Per polygon, cut at the tile's edge and thinned; one of more
+    /// is left out and the tile goes on.</summary>
+    public const int MaxPolygonPoints = 50_000;
+    /// <summary>Per tile, of what is drawn of it.</summary>
+    public const int MaxRecordBytes = 16 * 1024 * 1024;
     public const int MinExtent = 256;
     public const int MaxExtent = 65536;
     public const int MaxVarintBytes = 10;

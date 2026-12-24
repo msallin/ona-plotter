@@ -1,29 +1,55 @@
+using System.Text;
+
 namespace OnaPlotter.Engine.Vector;
 
 /// <summary>
 /// Finds the rule of a <see cref="VectorStyle"/> a feature is drawn by. The
-/// names are looked up in the tile's tables once per layer
-/// (<see cref="BindLayer"/>); a feature then compares indices, and only the
-/// tag values as text. Not thread safe.
+/// texts a rule compares with are looked up in the tile's key and value
+/// tables once per layer (<see cref="BindLayer"/>); a feature then compares
+/// numbers only. Reuses its buffers. Not thread safe.
 /// </summary>
 public sealed class StyleMatcher
 {
-    // A key the bound layer does not have.
+    // A key the bound layer does not have, or a value no rule names.
     private const int Absent = -1;
+
+    // A rule's values as places in _texts.
+    private readonly record struct RuleTexts(int[] AnyOf, int Exclude);
 
     // A rule for the bound layer, with its keys' places in the layer's table.
     private readonly record struct BoundRule(int Rule, int Key, int ExcludeKey);
 
     private readonly VectorStyle _style;
+    // Every value a rule names, once, and which each rule names.
+    private readonly string[] _texts;
+    private readonly RuleTexts[] _ruleTexts;
+
     private readonly BoundRule[] _bound;
     private int _boundCount;
-    private int _layer;
+    // For each value of the bound layer its place in _texts.
+    private int[] _textOfValue = [];
 
     public StyleMatcher(VectorStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
         _style = style;
+        var texts = new List<string>();
+        _ruleTexts = new RuleTexts[style.Rules.Length];
+        for (int i = 0; i < _ruleTexts.Length; i++)
+        {
+            var match = style.Rules[i].Match;
+            _ruleTexts[i] = new RuleTexts([.. match.AnyOf.Select(Place)], match.ExcludeValue is { } value ? Place(value) : Absent);
+        }
+        _texts = [.. texts];
         _bound = new BoundRule[style.Rules.Length];
+
+        int Place(string text)
+        {
+            int at = texts.IndexOf(text);
+            if (at >= 0) return at;
+            texts.Add(text);
+            return texts.Count - 1;
+        }
     }
 
     /// <summary>Takes a layer of a tile, for <see cref="Match"/>. False when
@@ -32,7 +58,6 @@ public sealed class StyleMatcher
     public bool BindLayer(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int dataZoom)
     {
         ArgumentNullException.ThrowIfNull(index);
-        _layer = layer;
         _boundCount = 0;
         for (int i = 0; i < _style.Rules.Length; i++)
         {
@@ -44,37 +69,53 @@ public sealed class StyleMatcher
             int exclude = rule.Match.ExcludeKey is { } name ? index.KeyIndex(tile, layer, name) : Absent;
             _bound[_boundCount++] = new BoundRule(i, key, exclude);
         }
-        return _boundCount > 0;
+        if (_boundCount == 0) return false;
+        BindValues(tile, index, layer);
+        return true;
     }
 
     /// <summary>The first rule that matches a feature of the bound layer; -1
     /// for none.</summary>
-    public int Match(ReadOnlySpan<byte> tile, MvtTileIndex index, MvtFeatureBuffer feature)
+    public int Match(MvtFeatureBuffer feature)
     {
-        ArgumentNullException.ThrowIfNull(index);
         ArgumentNullException.ThrowIfNull(feature);
         foreach (ref readonly var bound in _bound.AsSpan(0, _boundCount))
         {
-            var match = _style.Rules[bound.Rule].Match;
-            if (TagIs(tile, index, feature, bound.ExcludeKey, match.ExcludeValue)) continue;
-            if (match.AnyOf.Length == 0) return bound.Rule;
-            foreach (string value in match.AnyOf)
-            {
-                if (TagIs(tile, index, feature, bound.Key, value)) return bound.Rule;
-            }
+            ref readonly var texts = ref _ruleTexts[bound.Rule];
+            if (texts.Exclude != Absent && TextOf(feature, bound.ExcludeKey) == texts.Exclude) continue;
+            if (texts.AnyOf.Length == 0) return bound.Rule;
+            int text = TextOf(feature, bound.Key);
+            if (text != Absent && texts.AnyOf.AsSpan().Contains(text)) return bound.Rule;
         }
         return -1;
     }
 
-    // Whether the feature has the tag with this value.
-    private bool TagIs(ReadOnlySpan<byte> tile, MvtTileIndex index, MvtFeatureBuffer feature, int key, string? value)
+    private void BindValues(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer)
     {
-        if (key == Absent) return false;
+        int count = index.Layer(layer).ValueCount;
+        Buffers.EnsureCapacityDiscarding(ref _textOfValue, count);
+        for (int i = 0; i < count; i++)
+        {
+            var value = index.Value(tile, layer, i);
+            _textOfValue[i] = value.Kind == MvtValueKind.String ? PlaceOf(MvtTileIndex.Text(tile, value)) : Absent;
+        }
+    }
+
+    private int PlaceOf(ReadOnlySpan<byte> value)
+    {
+        for (int i = 0; i < _texts.Length; i++) if (Ascii.Equals(value, _texts[i])) return i;
+        return Absent;
+    }
+
+    // The place in _texts of the feature's value for a key.
+    private int TextOf(MvtFeatureBuffer feature, int key)
+    {
+        if (key == Absent) return Absent;
         var tags = feature.Tags;
         for (int i = 0; i < tags.Length; i += 2)
         {
-            if (tags[i] == key) return index.ValueEquals(tile, _layer, tags[i + 1], value);
+            if (tags[i] == key) return _textOfValue[tags[i + 1]];
         }
-        return false;
+        return Absent;
     }
 }

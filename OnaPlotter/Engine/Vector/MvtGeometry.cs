@@ -12,6 +12,12 @@ namespace OnaPlotter.Engine.Vector;
 /// Parts nothing can be drawn of are dropped: repeated points, lines of one
 /// point, rings of less than three or of no area. Points past the tile's
 /// edge (its buffer) are kept as they are.
+///
+/// <para>The format has tags and geometry packed, one length and all numbers
+/// behind it. Protobuf would let a writer send them one by one or in several
+/// packs, which no tile maker does: such a feature is refused
+/// (<see cref="DecodeFailure.BadWireType"/>, <see cref="DecodeFailure.BadTags"/>,
+/// <see cref="DecodeFailure.BadGeometry"/>), never drawn wrong.</para>
 /// </summary>
 public static class MvtGeometry
 {
@@ -62,7 +68,6 @@ public static class MvtGeometry
                 case 1 when reader.TryVarint(wire, out ulong id):
                     into.SetId(id);
                     break;
-                // A list in two pieces is legal protobuf, but no tile has it.
                 case 2:
                     if (tags.Length > 0) return DecodeFailure.BadTags;
                     reader.TryBytes(wire, out tags);
@@ -95,6 +100,9 @@ public static class MvtGeometry
             if (reader.AtEnd) return DecodeFailure.BadTags;
             if (!reader.TryVarint(out ulong value)) return reader.Failure;
             if (key >= (ulong)layer.KeyCount || value >= (ulong)layer.ValueCount) return DecodeFailure.BadTags;
+            // A feature has a key once, so never more tags than a table may
+            // have keys.
+            if (into.Tags.Length == 2 * DecodeLimits.MaxTableEntries) return DecodeFailure.BadTags;
             into.AddTag((int)key, (int)value);
         }
         return DecodeFailure.None;

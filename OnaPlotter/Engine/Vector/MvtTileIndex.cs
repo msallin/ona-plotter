@@ -34,6 +34,9 @@ public sealed class MvtTileIndex
 
     public int LayerCount { get; private set; }
 
+    /// <summary>The keys and values of all layers.</summary>
+    internal int TableEntryCount => _keyCount + _valueCount;
+
     /// <summary>The features of all layers.</summary>
     internal int FeatureCount => _featureCount;
 
@@ -69,8 +72,11 @@ public sealed class MvtTileIndex
     public bool ValueEquals(ReadOnlySpan<byte> tile, int layer, int valueIndex, ReadOnlySpan<char> text)
     {
         var value = Value(tile, layer, valueIndex);
-        return value.Kind == MvtValueKind.String && Matches(tile, new ByteRange(value.Start, value.Length), text);
+        return value.Kind == MvtValueKind.String && Ascii.Equals(Text(tile, value), text);
     }
+
+    /// <summary>The bytes of a string value.</summary>
+    internal static ReadOnlySpan<byte> Text(ReadOnlySpan<byte> tile, in MvtValue value) => tile.Slice(value.Start, value.Length);
 
     /// <summary>Forgets the tile; the tables are kept for the next.</summary>
     public void Clear() => LayerCount = _featureCount = _keyCount = _valueCount = 0;

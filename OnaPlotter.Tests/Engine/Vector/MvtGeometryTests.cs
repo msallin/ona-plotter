@@ -193,6 +193,10 @@ public class MvtGeometryTests
         yield return () => ("tags in two pieces", new ProtoWriter().Packed(2, [0, 0]).Packed(2, [0, 0]).ToArray(), DecodeFailure.BadTags);
         yield return () => ("a key cut short", new ProtoWriter().Bytes(2, [0x80]).ToArray(), DecodeFailure.Truncated);
         yield return () => ("a value cut short", new ProtoWriter().Bytes(2, [0, 0x80]).ToArray(), DecodeFailure.Truncated);
+        yield return () => ("tags one by one", new ProtoWriter().Varint(2, 0).Varint(2, 0).ToArray(), DecodeFailure.BadWireType);
+        yield return () => ("geometry one by one", new ProtoWriter().Varint(3, 1).Varint(4, 9).ToArray(), DecodeFailure.BadWireType);
+        yield return () => ("more tags than a table has keys", new ProtoWriter()
+            .Bytes(2, new byte[2 * DecodeLimits.MaxTableEntries + 2]).ToArray(), DecodeFailure.BadTags);
         yield return () => ("geometry in two pieces", [.. geometry, .. geometry], DecodeFailure.BadGeometry);
         yield return () => ("a command past 32 bits", new ProtoWriter().Varint(3, 2)
             .Bytes(4, new ProtoWriter().Varint(past32 | 9).ToArray()).ToArray(), DecodeFailure.BadGeometry);
@@ -202,7 +206,7 @@ public class MvtGeometryTests
         yield return () => ("a delta cut short", new ProtoWriter().Varint(3, 2).Bytes(4, [9, 0, 0x80]).ToArray(), DecodeFailure.Truncated);
         yield return () => ("more points than bytes", new ProtoWriter().Varint(3, 2)
             .Packed(4, [C(MoveTo, 1), 0, 0, C(LineTo, 100), 2, 2]).ToArray(), DecodeFailure.Truncated);
-        yield return () => ("more than 1 000 000 points", new ProtoWriter().Varint(3, 1)
+        yield return () => ("more than 250 000 points", new ProtoWriter().Varint(3, 1)
             .Packed(4, [C(MoveTo, DecodeLimits.MaxFeaturePoints + 1), 0, 0]).ToArray(), DecodeFailure.FeatureTooLarge);
         yield return () => ("an id that is text", new ProtoWriter().Text(1, "x").ToArray(), DecodeFailure.BadWireType);
         yield return () => ("a type that is text", new ProtoWriter().Text(3, "x").ToArray(), DecodeFailure.BadWireType);

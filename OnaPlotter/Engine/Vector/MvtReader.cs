@@ -9,7 +9,8 @@ namespace OnaPlotter.Engine.Vector;
 ///       int64 int_value = 4;  uint64 uint_value = 5;  sint64 sint_value = 6;  bool bool_value = 7;
 ///     }
 ///     message Feature {             // read by MvtGeometry, one at a time
-///       uint64 id = 1;  repeated uint32 tags = 2;  GeomType type = 3;  repeated uint32 geometry = 4;
+///       uint64 id = 1;  repeated uint32 tags = 2 [packed = true];  GeomType type = 3;
+///       repeated uint32 geometry = 4 [packed = true];
 ///     }
 ///     message Layer {
 ///       uint32 version = 15;  string name = 1;  repeated Feature features = 2;
@@ -75,9 +76,11 @@ public static class MvtReader
                     into.AddFeature(range);
                     break;
                 case 3 when reader.TryBytes(wire, out range):
+                    if (into.TableEntryCount == DecodeLimits.MaxTableEntries) return DecodeFailure.TooManyTableEntries;
                     into.AddKey(range);
                     break;
                 case 4 when reader.TryBytes(wire, out range):
+                    if (into.TableEntryCount == DecodeLimits.MaxTableEntries) return DecodeFailure.TooManyTableEntries;
                     var failure = ReadValue(tile, range, out _);
                     if (failure != DecodeFailure.None) return failure;
                     into.AddValue(range);
