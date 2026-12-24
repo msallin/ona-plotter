@@ -2621,7 +2621,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .ona-popup-host:not(:has(*)) {
     display: none;
 }
-.ona-popup-host a { color: #0078A8; }
+.ona-popup-host a { color: var(--sk-accent); }
 .ona-popup,
 .ona-tooltip {
     position: absolute;
