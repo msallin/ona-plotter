@@ -388,6 +388,8 @@
     --route-edit-divider:     rgba(255, 255, 255, 0.08);
     --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
     --anchor-edit-border:     rgba(148, 163, 184, 0.35);
+    --route-name-bg:          rgba(255, 255, 255, 0.06);
+    --route-name-border:      rgba(255, 255, 255, 0.15);
 
     /* Touch */
     --hud-touch-min: 44px;
@@ -566,6 +568,9 @@
     --route-edit-divider:     rgba(15, 23, 42, 0.12);
     --route-edit-row-hover:   rgba(15, 23, 42, 0.05);
     --anchor-edit-border:     rgba(15, 23, 42, 0.25);
+    /* Darker than the panel, so the input reads as a field. */
+    --route-name-bg:          rgba(15, 23, 42, 0.04);
+    --route-name-border:      rgba(15, 23, 42, 0.2);
     /* Slightly darker green for sun: green-500 (#22c55e) washes into
        the pastel water on the light basemap; green-600 holds. */
     --map-anchor-ok:       #16a34a;
@@ -644,6 +649,8 @@
     --route-edit-divider:     #000000;
     --route-edit-row-hover:   rgba(0, 0, 0, 0.06);
     --anchor-edit-border:     #000000;
+    --route-name-bg:          #ffffff;
+    --route-name-border:      #000000;
     --map-anchor-ok:       #15803d;
     /* High-contrast: deeper shadow for sun-glare visibility. */
     --sidebar-shadow:      4px 0 18px rgba(0, 0, 0, 0.18);
@@ -4672,6 +4679,8 @@ html, body {
     --route-edit-divider:     var(--sk-border);
     --route-edit-row-hover:   rgba(255, 255, 255, 0.04);
     --anchor-edit-border:     rgba(255, 154, 107, 0.45);
+    --route-name-bg:          rgba(60, 15, 10, 0.6);
+    --route-name-border:      var(--sk-border);
     --panel-bg:             rgba(30, 5, 5, 0.95);
     --panel-bg-strong:      #1e0505;
     --panel-text:           #ffcccc;
@@ -8353,17 +8362,6 @@ div.rotation-fallback-chip { cursor: default; }
     cursor: pointer;
 }
 
-/* The name input's fill and border on the light themes: it needs a
-   visible border and a darker tint than the panel to read as a field. */
-:root.theme-effective-light .route-name-input {
-    background: rgba(15, 23, 42, 0.04);
-    border-color: rgba(15, 23, 42, 0.2);
-}
-:root.theme-high-contrast .route-name-input {
-    background: #ffffff;
-    border-color: #000000;
-}
-
 /* ===== Anchor Drop Panel =====
    Anchor-specific tweaks layered onto the shared route-edit-bar
    chrome. The anchor flow opens this panel on a single bar-button
@@ -8549,8 +8547,8 @@ div.rotation-fallback-chip { cursor: default; }
 }
 
 .route-name-input {
-    background: rgba(255,255,255,0.06);
-    border: 1px solid rgba(255,255,255,0.15);
+    background: var(--route-name-bg);
+    border: 1px solid var(--route-name-border);
     border-radius: 6px;
     padding: 5px 10px;
     font-size: 0.8rem;
@@ -10121,11 +10119,6 @@ div.rotation-fallback-chip { cursor: default; }
     --bs-table-striped-color: var(--sk-text);
     --bs-table-hover-bg: var(--sk-surface-hover);
     --bs-table-hover-color: var(--sk-text);
-}
-
-.night-mode-global .route-name-input {
-    background: rgba(60, 15, 10, 0.6);
-    border-color: var(--sk-border);
 }
 
 /* ===== Global confirmation modal =====
