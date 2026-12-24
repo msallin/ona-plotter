@@ -10,6 +10,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
+using static OnaPlotter.Tests.Engine.ScreenAssert;
 using static OnaPlotter.Services.AtonTypeCatalog;
 
 namespace OnaPlotter.Tests.Engine.Layers.Marks;
@@ -28,12 +29,6 @@ public class AtonLayerTests
     {
         var (lat, lon) = rig.At(x, y);
         return new AtonPayload(context, lat, lon, symbol, side, isVirtual, name ?? context, null, null, name);
-    }
-
-    private static async Task IsAt(ScreenPoint p, double x, double y, double within = 1e-3)
-    {
-        await Assert.That(p.X).IsEqualTo(x).Within(within);
-        await Assert.That(p.Y).IsEqualTo(y).Within(within);
     }
 
     // --- Symbols -------------------------------------------------------------------------------
@@ -96,7 +91,7 @@ public class AtonLayerTests
         rig.Bridge.Frame();
 
         var batch = rig.Atons.Set.Batch;
-        var at = rig.On(batch);
+        var at = rig.QuadPoints(batch);
         await IsAt(at[0], 300, 200);
         await IsAt(at[1], 600, 400);
         await Assert.That(rig.Sprites(batch)).IsEquivalentTo(
@@ -128,14 +123,14 @@ public class AtonLayerTests
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(MarkRig.Lat, 179.999), 16, 0), 0);
         await rig.Atons.SetAtonsAsync([new AtonPayload("atons.d", MarkRig.Lat, -179.999, "SafeWater", "None", false, "D", null, null)]);
         rig.Bridge.Frame();
-        var at = rig.On(rig.Atons.Set.Batch).Single();
+        var at = rig.QuadPoints(rig.Atons.Set.Batch).Single();
         await Assert.That(at.X).IsGreaterThan(512.0).And.IsLessThan(1024.0);
 
         // A world further east: the mark follows into the copy on screen.
         rig.Host.Camera.JumpTo(new WorldPoint(rig.Host.Camera.Center.X + 1, rig.Host.Camera.Center.Y));
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
-        await IsAt(rig.On(rig.Atons.Set.Batch).Single(), at.X, at.Y);
+        await IsAt(rig.QuadPoints(rig.Atons.Set.Batch).Single(), at.X, at.Y);
     }
 
     // --- Snapshots ---------------------------------------------------------------------------
@@ -156,7 +151,7 @@ public class AtonLayerTests
         rig.Bridge.Settle();
 
         await Assert.That(rig.Atons.Set.Count).IsEqualTo(3);
-        var at = rig.On(rig.Atons.Set.Batch);
+        var at = rig.QuadPoints(rig.Atons.Set.Batch);
         var sprites = rig.Sprites(rig.Atons.Set.Batch);
         await Assert.That(at.Length).IsEqualTo(3);
         int b = Array.FindIndex(at, p => Math.Abs(p.X - 250) < 1e-3);
@@ -184,7 +179,7 @@ public class AtonLayerTests
         rig.Bridge.Settle();
         // In snapshot order, b at its later entry's place and turn (the
         // controllers never send a duplicate; the later entry wins).
-        await Assert.That(rig.On(rig.Atons.Set.Batch).Select(p => Math.Round(p.X))).IsEquivalentTo([100.0, 300.0, 250.0],
+        await Assert.That(rig.QuadPoints(rig.Atons.Set.Batch).Select(p => Math.Round(p.X))).IsEquivalentTo([100.0, 300.0, 250.0],
             CollectionOrdering.Matching);
 
         await rig.Atons.SetAtonsAsync(snapshot);
@@ -193,7 +188,7 @@ public class AtonLayerTests
         // a leaves, d arrives: the rest keep their order, the newest on top.
         await rig.Atons.SetAtonsAsync([Aton(rig, "atons.d", 50, 100), snapshot[2], snapshot[3]]);
         rig.Bridge.Settle();
-        await Assert.That(rig.On(rig.Atons.Set.Batch).Select(p => Math.Round(p.X))).IsEquivalentTo([300.0, 250.0, 50.0],
+        await Assert.That(rig.QuadPoints(rig.Atons.Set.Batch).Select(p => Math.Round(p.X))).IsEquivalentTo([300.0, 250.0, 50.0],
             CollectionOrdering.Matching);
     }
 
@@ -233,8 +228,8 @@ public class AtonLayerTests
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Log).Contains("upload " + rig.Atons.Set.Batch.Value);
-        await Assert.That(rig.On(rig.Atons.Set.Batch).Length).IsEqualTo(2);
-        await Assert.That(rig.Placed(rig.Atons.Set).Select(p => p.Text)).IsEquivalentTo(["Alpha", "Bravo"]);
+        await Assert.That(rig.QuadPoints(rig.Atons.Set.Batch).Length).IsEqualTo(2);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Select(p => p.Text)).IsEquivalentTo(["Alpha", "Bravo"]);
     }
 
     [Test]
@@ -254,9 +249,9 @@ public class AtonLayerTests
         await controller.ResetAsync();
         rig.Bridge.Settle();
 
-        await IsAt(rig.On(rig.Atons.Set.Batch).Single(), 400, 300);
+        await IsAt(rig.QuadPoints(rig.Atons.Set.Batch).Single(), 400, 300);
         await Assert.That(rig.Sprites(rig.Atons.Set.Batch).Single().Shape).IsEqualTo(SpriteShape.AtonIsolatedDanger);
-        await Assert.That(rig.Placed(rig.Atons.Set).Single().Text).IsEqualTo("Wreck");
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Single().Text).IsEqualTo("Wreck");
     }
 
     // --- Visibility ----------------------------------------------------------------------------
@@ -267,12 +262,12 @@ public class AtonLayerTests
         var rig = new MarkRig();
         await rig.Atons.SetAtonsAsync([Aton(rig, "atons.a", 300, 300, name: "Alpha")]);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Atons.Set).Length).IsEqualTo(1);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Length).IsEqualTo(1);
 
         await rig.Atons.SetAtonsVisibleAsync(false);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Atons.Set.Batch)).IsFalse();
-        await Assert.That(rig.Placed(rig.Atons.Set)).IsEmpty();
+        await Assert.That(rig.PlacedFor(rig.Atons.Set)).IsEmpty();
         await Assert.That(rig.Host.HitTest(new ScreenPoint(300, 300), PointerKind.Touch).IsHit).IsFalse();
         // Hidden, the camera moves on; shown, the mark is where it belongs.
         rig.Pan(100, 50);
@@ -282,8 +277,8 @@ public class AtonLayerTests
         // Shown, but not drawn yet: nothing to hit where it was before.
         await Assert.That(rig.Host.HitTest(new ScreenPoint(300, 300), PointerKind.Touch).IsHit).IsFalse();
         rig.Bridge.Settle();
-        await IsAt(rig.On(rig.Atons.Set.Batch).Single(), 400, 350);
-        await Assert.That(rig.Placed(rig.Atons.Set).Single().Text).IsEqualTo("Alpha");
+        await IsAt(rig.QuadPoints(rig.Atons.Set.Batch).Single(), 400, 350);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Single().Text).IsEqualTo("Alpha");
         await Assert.That(rig.Host.HitTest(new ScreenPoint(400, 350), PointerKind.Touch).IsHit).IsTrue();
     }
 
@@ -324,7 +319,7 @@ public class AtonLayerTests
             await Assert.That(c.Align).IsEqualTo(LabelAlign.Right);
             await Assert.That(c.OffsetXPx).IsEqualTo(AtonLayer.SizePx / 2 + MarkSet<AtonPayload>.NameGapPx);
         }
-        var placed = rig.Placed(rig.Atons.Set);
+        var placed = rig.PlacedFor(rig.Atons.Set);
         await Assert.That(placed.Select(p => p.Text)).IsEquivalentTo(["Wreck", "West Rock", "Red 3"]);
         await Assert.That(placed.All(p => !p.IsPending && !p.HasLeader)).IsTrue();
         await Assert.That(rig.Has(rig.Atons.Set.Labels!.Labels)).IsTrue();
@@ -343,7 +338,7 @@ public class AtonLayerTests
         rig.Bridge.Settle();
 
         string[] shown = neighbour is null ? [] : [neighbour];
-        await Assert.That(rig.Placed(rig.Atons.Set).Select(p => p.Text)).IsEquivalentTo(shown);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Select(p => p.Text)).IsEquivalentTo(shown);
     }
 
     [Test]
@@ -358,7 +353,7 @@ public class AtonLayerTests
         rig.Host.AddLabelSource(alarm);
         rig.Bridge.Settle();
 
-        var chip = rig.Placed(alarm).Single();
+        var chip = rig.PlacedFor(alarm).Single();
         await Assert.That(chip.HasLeader).IsFalse();
         await Assert.That(rig.Host.Labels!.InvalidCount).IsEqualTo(0);
     }
@@ -374,7 +369,7 @@ public class AtonLayerTests
         {
             rig.Pan(0.0137, 0.0071);
             rig.Bridge.Settle();
-            await Assert.That(rig.Placed(rig.Atons.Set).Select(p => p.Text)).IsEquivalentTo(["Wreck"]).Because($"step {i}");
+            await Assert.That(rig.PlacedFor(rig.Atons.Set).Select(p => p.Text)).IsEquivalentTo(["Wreck"]).Because($"step {i}");
         }
     }
 
@@ -387,13 +382,13 @@ public class AtonLayerTests
 
         rig.Atons.SetNamesShown(false);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Atons.Set)).IsEmpty();
+        await Assert.That(rig.PlacedFor(rig.Atons.Set)).IsEmpty();
         // The marks stay.
-        await Assert.That(rig.On(rig.Atons.Set.Batch).Length).IsEqualTo(1);
+        await Assert.That(rig.QuadPoints(rig.Atons.Set.Batch).Length).IsEqualTo(1);
 
         rig.Atons.SetNamesShown(true);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Atons.Set).Single().Text).IsEqualTo("Alpha");
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Single().Text).IsEqualTo("Alpha");
     }
 
     [Test]
@@ -407,24 +402,24 @@ public class AtonLayerTests
             atons[i] = Aton(rig, $"atons.{i}", 40 + (i % 5) * 200, 20 + (i / 5) * 36, name: $"Buoy {i}");
         await rig.Atons.SetAtonsAsync(atons);
         rig.Bridge.Settle();
-        int named = rig.Placed(rig.Atons.Set).Length;
+        int named = rig.PlacedFor(rig.Atons.Set).Length;
         int measures = rig.Bridge.MeasureCalls, draws = rig.Bridge.LabelDrawCalls;
         double zoom = rig.Host.Camera.Zoom;
 
         rig.Atons.SetNamesShown(false);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Atons.Set).Length).IsEqualTo(0);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Length).IsEqualTo(0);
         rig.Atons.SetNamesShown(true);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Atons.Set).Length).IsEqualTo(named);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Length).IsEqualTo(named);
         rig.Host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), OnaPlotter.Engine.Map.Ais.AisLabelCandidates.MinLabelZoom - 0.5);
         rig.Bridge.Settle();
-        await Assert.That(rig.Placed(rig.Atons.Set).Length).IsEqualTo(0);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Length).IsEqualTo(0);
         rig.Host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), zoom);
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.MeasureCalls).IsEqualTo(measures);
         await Assert.That(rig.Bridge.LabelDrawCalls).IsEqualTo(draws);
-        await Assert.That(rig.Placed(rig.Atons.Set).Length).IsEqualTo(named);
+        await Assert.That(rig.PlacedFor(rig.Atons.Set).Length).IsEqualTo(named);
         await Assert.That(named).IsGreaterThan(50);
     }
 

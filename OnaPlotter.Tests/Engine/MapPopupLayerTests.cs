@@ -54,7 +54,7 @@ public class MapPopupLayerTests
         public void Dispose() => Disposed = true;
     }
 
-    private sealed class Rig
+    private sealed class Rig : ChartRig
     {
         public Rig()
         {
@@ -64,14 +64,12 @@ public class MapPopupLayerTests
             Bridge.Settle();
         }
 
-        public FakeGlBridge Bridge { get; } = new();
         public RecordingLogger<MapPopupLayerTests> Log { get; } = new();
         public FakePopupHost Page { get; } = new();
         public FakeMapPageCallbacks PageCalls { get; } = new();
         public FakeEditSession EditState { get; } = new();
         public GlMapEngineSession Session { get; }
-        public GlEngineHost Host => Session.Host!;
-        public MapCamera Camera => Host.Camera;
+        public override GlEngineHost Host => Session.Host!;
         public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
         public ViewLayer View => (ViewLayer)Session.Layers.View;
         public GlAisLayer Ais => (GlAisLayer)((ChartNamesTap)Session.Layers.Ais).Inner;

@@ -31,7 +31,7 @@ public class NotesAndPinsTests
         rig.Bridge.Settle();
 
         var batch = rig.Notes.Set.Batch;
-        var at = rig.Quads(batch).Single();
+        var at = rig.QuadPoints(batch).Single();
         await Assert.That(at.X).IsEqualTo(400).Within(0.01);
         await Assert.That(at.Y).IsEqualTo(300).Within(0.01);
         // The sprite's centre is lifted by half its height.
@@ -93,7 +93,7 @@ public class NotesAndPinsTests
         rig.Notes.Remove("never");
         rig.Bridge.Settle();
 
-        var at = rig.Quads(rig.Notes.Set.Batch).Single();
+        var at = rig.QuadPoints(rig.Notes.Set.Batch).Single();
         await Assert.That(at.X).IsEqualTo(350).Within(0.01);
         await Assert.That(rig.Notes.TryGetShown(key, out var note, out _)).IsTrue();
         await Assert.That((note.Title, note.Description)).IsEqualTo(("New", "Text"));
@@ -315,7 +315,7 @@ public class NotesAndPinsTests
         rig.Bridge.Frame();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsTrue();
         while (rig.Layer.SearchPin.IsPulsing) rig.Bridge.WakeFrame(200);
-        var at = rig.Quads(rig.Layer.SearchPin.Batch).Single();
+        var at = rig.QuadPoints(rig.Layer.SearchPin.Batch).Single();
         await Assert.That(at.X).IsEqualTo(512).Within(0.5);
         await Assert.That(at.Y).IsEqualTo(384).Within(0.5);
     }
