@@ -47,12 +47,18 @@ public sealed class PolygonFill
     // Of MaxWork, for the polygon being filled.
     private int _workLeft;
 
+    // What the next Continue goes on with, and where in the holes it is: the
+    // hole and the ring it is held against.
+    private enum Step : byte { Contacts, Holes, Trapezoids }
+    private Step _step;
+    private int _hole, _ring;
+
     /// <summary>What every polygon so far took together, for a caller that
     /// spreads many over several frames.</summary>
     public long Work { get; private set; }
 
     /// <summary>Whether the last polygon is cut into trapezoids.</summary>
-    internal bool UsedTrapezoids { get; private set; }
+    internal bool UsedTrapezoids => _step == Step.Trapezoids;
 
     /// <summary>Whether the last polygon was given up on: it crosses itself
     /// more than <see cref="RingContacts.MaxCrossings"/> times or takes more
@@ -86,9 +92,11 @@ public sealed class PolygonFill
     /// a time; one not finished is dropped.</summary>
     public void Start(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
     {
-        TooTangled = UsedTrapezoids = false;
+        TooTangled = false;
         _triangleCount = 0;
         _workLeft = MaxWork;
+        _step = Step.Contacts;
+        (_hole, _ring) = (1, 0);
         _contacts.Start(points, ringStarts);
     }
 
@@ -96,7 +104,7 @@ public sealed class PolygonFill
     /// Goes on with the polygon started until it is filled or given up on
     /// (true), or about <paramref name="maxWork"/> edges were looked at
     /// (false). Ears are cut in one go, at most <see cref="MaxEarWork"/> on
-    /// top.
+    /// top. The triangles are the same however the work is divided.
     /// </summary>
     /// <param name="points">The points given to <see cref="Start"/>.</param>
     /// <param name="ringStarts">The ring starts given to it.</param>
@@ -113,15 +121,26 @@ public sealed class PolygonFill
 
     private bool Fill(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, ref int work)
     {
-        if (!UsedTrapezoids)
+        if (_step == Step.Contacts)
         {
             if (!_contacts.Find(ref work)) return false;
             if (_contacts.TooMany) return TooTangled = true;
-            if (!_contacts.Any && HolesInside(points, ringStarts, ref work) && CutEars(points, ringStarts)) return true;
-            UsedTrapezoids = true;
-            _trapezoids.Start(_contacts.Edges, _contacts.CrossingYs);
+            if (_contacts.Any) StartTrapezoids();
+            else _step = Step.Holes;
+        }
+        if (_step == Step.Holes)
+        {
+            if (AreHolesInside(points, ringStarts, ref work) is not { } inside) return false;
+            if (inside && CutEars(points, ringStarts)) return true;
+            StartTrapezoids();
         }
         return _trapezoids.Cut(_contacts.Edges, ref work);
+    }
+
+    private void StartTrapezoids()
+    {
+        _step = Step.Trapezoids;
+        _trapezoids.Start(_contacts.Edges, _contacts.CrossingYs);
     }
 
     // Fills by ears; false when they take too much work or do not add up to
@@ -138,19 +157,21 @@ public sealed class PolygonFill
     }
 
     // Whether every ring after the first is in the first and in no other; the
-    // rings do not meet, so one point of each tells. False also once the work
-    // is used up: trapezoids take any rings.
-    private static bool HolesInside(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, ref int work)
+    // rings do not meet, so one point of each tells. Null when the work is
+    // used up first: the next call goes on.
+    private bool? AreHolesInside(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts, ref int work)
     {
-        for (int h = 1; h <= ringStarts.Length; h++)
+        for (; _hole <= ringStarts.Length; _hole++, _ring = 0)
         {
-            var hole = Ring(points, ringStarts, h);
+            var hole = Ring(points, ringStarts, _hole);
             if (hole.IsEmpty) continue;
-            for (int r = 0; r <= ringStarts.Length; r++)
+            for (; _ring <= ringStarts.Length; _ring++)
             {
-                if (r == h) continue;
-                var ring = Ring(points, ringStarts, r);
-                if ((work -= ring.Length) < 0 || EvenOdd.Contains(ring, hole[0]) != (r == 0)) return false;
+                if (_ring == _hole) continue;
+                if (work <= 0) return null;
+                var ring = Ring(points, ringStarts, _ring);
+                work -= ring.Length;
+                if (EvenOdd.Contains(ring, hole[0]) != (_ring == 0)) return false;
             }
         }
         return true;
