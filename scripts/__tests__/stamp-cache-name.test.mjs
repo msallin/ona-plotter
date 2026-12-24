@@ -61,12 +61,11 @@ function buildSwSource() {
         `const TILE_CACHE_NAME = 'ona-plotter-tiles-v1';`,
         `const SCOPE = self.registration ? self.registration.scope : self.location.href;`,
         `const PUBLISHED_ASSETS = [];`,
-        `const APP_SHELL = [...new Set([`,
+        `const APP_SHELL = [`,
         `    SCOPE,`,
         `    new URL('css/app.css', SCOPE).toString(),`,
-        `    new URL('js/errorRelayBoot.js', SCOPE).toString(),`,
         `    ...PUBLISHED_ASSETS.map((rel) => new URL(rel, SCOPE).toString())`,
-        `])];`,
+        `];`,
         ``,
     ].join('\n');
 }
