@@ -15,8 +15,9 @@ namespace OnaPlotter.Engine.Layers.Editing;
 /// <para><b>Taps</b> go to one tool: the ruler while it is on, else the
 /// route, else the polygon. A tap on a handle does nothing, a tap on the
 /// route's or the ruler's line inserts a point there, any other adds one,
-/// whatever feature is under it; on the own boat the ruler's point follows
-/// the boat. The second tap of a double tap adds nothing, and double-tap
+/// whatever feature is under it. On a waypoint of the active route the point
+/// is exactly the waypoint's position; on the own boat the ruler's point
+/// follows the boat. The second tap of a double tap adds nothing, and double-tap
 /// zoom is off while a tool is on. A long press or a context click clears
 /// the ruler, which stays on.</para>
 ///
@@ -78,6 +79,10 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     /// <summary>Whether a hit is the own boat; set once the own ship's layer
     /// is wired.</summary>
     internal Func<HitResult, bool>? IsOwnBoat { get; set; }
+
+    /// <summary>The position a hit has a point put on, null for where the tap
+    /// was; set once the routes are wired.</summary>
+    internal Func<HitResult, (double Lat, double Lon)?>? SnapTo { get; set; }
 
     internal RouteEditSession Route => _route;
     internal PolygonEditSession Polygon => _polygon;
@@ -258,7 +263,7 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     {
         var hit = _host.HitTest(e.Position, e.Pointer);
         if (tool.IsHandle(hit)) return;
-        var (lat, lon) = PositionAt(e.Position);
+        var (lat, lon) = SnapTo?.Invoke(hit) ?? PositionAt(e.Position);
         if (tool == _ruler && IsOwnBoat?.Invoke(hit) == true)
         {
             // Once on the boat is enough: another point there has no length.

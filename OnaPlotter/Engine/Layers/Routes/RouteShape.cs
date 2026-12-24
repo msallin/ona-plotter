@@ -43,6 +43,9 @@ internal sealed class RouteShape
     /// <summary>A point in the world copy the shape is drawn in.</summary>
     public WorldPoint Drawn(int index) => new(_world[index].X + Shift, _world[index].Y);
 
+    /// <summary>A point as it was given.</summary>
+    public (double Lat, double Lon) Geo(int index) => (_geo[2 * index], _geo[2 * index + 1]);
+
     /// <summary>The middle of the shape as drawn, X: about the same whichever
     /// way round and from whichever copy its points are given.</summary>
     public double DrawnCenterX => (_min.X + _max.X) / 2 + Shift;

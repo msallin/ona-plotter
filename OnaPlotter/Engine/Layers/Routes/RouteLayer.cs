@@ -318,6 +318,16 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
     /// <summary>The active route's waypoint a hit landed on.</summary>
     internal bool TryResolveWaypoint(in HitResult hit, out int index) => _active.TryWaypoint(hit, out index);
 
+    /// <summary>Where the active route's waypoint under a hit is, to the
+    /// digit; null when the hit is none.</summary>
+    internal (double Lat, double Lon)? WaypointPosition(HitResult hit)
+    {
+        if (!TryResolveWaypoint(hit, out int index)) return null;
+        var (lat, lon) = _active.Shape.Geo(index);
+        // Normalizing rounds, so only what needs it.
+        return (lat, Math.Abs(lon) <= 180 ? lon : Projection.NormalizeLongitude(lon));
+    }
+
     /// <summary>The active route's waypoint: where it is drawn, what its label
     /// says and whether it is the next.</summary>
     internal bool TryGetWaypoint(string routeId, int index, out WorldPoint world, out RouteWaypointLabel? label, out bool isNext)

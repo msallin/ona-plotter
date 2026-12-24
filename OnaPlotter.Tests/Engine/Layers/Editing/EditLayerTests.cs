@@ -838,6 +838,40 @@ public class EditLayerTests
     }
 
     [Test]
+    [Arguments("ruler")]
+    [Arguments("route")]
+    [Arguments("polygon")]
+    public async Task A_Tap_On_The_Active_Routes_Waypoint_Adds_A_Point_Exactly_There(string tool)
+    {
+        var rig = new PageRig();
+        double[][] route = [[60.1501234, 24.9401234], [60.1512345, 24.9612345]];
+        await rig.Session.Route.SetActiveRouteAsync(route, 1, "r", "Harbour run", 1.2, stopping: false);
+        rig.Edits.IsActive = true;
+        await (tool switch
+        {
+            "ruler" => rig.Session.Edit.SetMeasureModeAsync(true),
+            "route" => rig.Session.Edit.StartRouteEditAsync(),
+            _ => rig.Session.Edit.StartPolygonEditAsync(),
+        });
+        rig.Run();
+
+        foreach (var wp in route)
+        {
+            var at = rig.Session.Host!.Camera.WorldToScreen(Projection.ToWorld(wp[0], wp[1]));
+            rig.Tap(at.X + 3, at.Y - 2);
+        }
+
+        (double, double)[] points = tool switch
+        {
+            "ruler" => [.. rig.Edit.Measure.Points.ToArray().Select(p => (p.Lat, p.Lon))],
+            "route" => [.. rig.Edit.Route.Vertices.ToArray().Select(p => (p.Lat, p.Lon))],
+            _ => [.. rig.Edit.Polygon.Vertices.ToArray().Select(p => (p.Lat, p.Lon))],
+        };
+        await Assert.That(points).IsEquivalentTo(route.Select(wp => (wp[0], wp[1])), CollectionOrdering.Matching);
+        await Assert.That(rig.Calls.Calls.Any(c => c.StartsWith("Jump", StringComparison.Ordinal))).IsFalse();
+    }
+
+    [Test]
     public async Task No_Push_From_The_Server_Moves_The_Route_Being_Edited()
     {
         var rig = new PageRig();

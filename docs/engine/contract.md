@@ -2601,6 +2601,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   point on it. An edit of the active route stays open through a sleep and a
   lost context, its overlay hidden (§10.7): the leg the server is on by then
   is drawn when the edit ends, on the route as saved.
+- **Snapping.** A tap on a waypoint of the active route adds the route's,
+  the polygon's or the ruler's point at the waypoint's own coordinates
+  (`EditLayer.SnapTo`).
 - **Precision.** A vertex that is not moved comes back as the doubles it
   was loaded with. So `RouteApi` and `RegionApi` can tell what the helm left
   alone: a save keeps an unmoved route point's altitude and its

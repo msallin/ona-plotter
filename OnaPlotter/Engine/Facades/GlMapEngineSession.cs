@@ -180,6 +180,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
         edit.IsOwnBoat = hit => ownShip.IsOwnBoat(hit);
         var routes = context.Own(new RouteLayer(context.Host, context.Glyphs, ownShip, context.Page, context.Edits, context.Logger,
             context.Notify));
+        edit.SnapTo = routes.WaypointPosition;
         context.Own(new MapPopupLayer(context.Host, context.Popups,
             Interop.BrowserPage.PopupFrame(context.ElementId, context.Logger), context.Logger, view, context.Edits,
             new OwnBoatPopups(ownShip, ais), new AisPopups(ais), new WaypointPopups(waypoints, ownShip),
