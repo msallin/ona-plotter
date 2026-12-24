@@ -1052,10 +1052,8 @@ h2 {
    eat GPU on every scroll for an invisible effect. The shadow is
    tuned at ~5 px total reach (cap on the outer layer) - enough for
    depth, short enough that polarised sunglasses don't read it as a
-   blur. */
-/* Card lift on light themes (incl. system on a light OS, which the
-   prior 2-selector form silently missed). theme-effective-light is
-   set on <html> by themeApply.js. */
+   blur. theme-effective-light also stands for "system" on a light OS;
+   themeApply.js sets it on <html>. */
 .theme-effective-light .card {
     box-shadow:
         0 1px 2px rgba(15, 23, 42, 0.06),
@@ -1263,12 +1261,6 @@ h2 {
     color: var(--sk-text);
     background: rgba(var(--sk-accent-rgb), 0.20);
 }
-/* Nav-tab labels: Bootstrap's default uses --bs-link-color which the
-   dark theme remaps but the light theme leaves as a saturated blue,
-   making inactive tabs (Waypoints / Notes / Regions) shout while the
-   active one whispers. Force inactive tabs to muted slate; let the
-   active one pick up regular text colour and the bottom-border accent
-   carries the active state. */
 /* Compact tier: the History trip table stacks each trip into a card
    (label: value pairs in two columns, actions full-width underneath)
    instead of a nine-column row that only scrolls sideways. */
@@ -2001,12 +1993,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     .hud-card .hud-extra { font-size: 0.7rem; }
 }
 
-/* === XTE deviation bar (route card) ===
-   Centerline = on-track. Filled marker drifts left/right proportional
-   to the cross-track-error magnitude (clamped to the bar range).
-   Same idea as an aviation ILS localizer - the bar IS the data, the
-   number is confirmation. Range: clamp -100 m .. +100 m. */
-
 /* Three type sizes only - label, value, primary - driven by tokens
    so a single density change cascades to every card. Locked-grid digits
    (tabular-nums slashed-zero) so the layout doesn't twitch when 9.8
@@ -2138,10 +2124,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .depth-ok { color: var(--sev-ok); }
 .depth-warn { color: var(--sev-warn); }
 .depth-danger { color: var(--sev-danger); font-weight: 700; }
-
-/* .xte-* rules live further down with the active route HUD section
-   so the route card's XTE marker + textual XTE class share one
-   declaration site. */
 
 /* === Wind dial =============================================
    Both apparent (blue) and true (green) arrows live on the SAME
@@ -2549,7 +2531,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     border-color: rgba(180, 40, 40, 0.5);
 }
 
-/* Night mode for the new ctrl-btn bar. */
+/* Night mode for the control bar. */
 .night-mode-global .map-controls {
     background: rgba(30, 5, 5, 0.9);
     border-color: rgba(255, 100, 100, 0.15);
@@ -2853,9 +2835,9 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     color: var(--panel-text);
 }
 
-/* Footer: external lookups + situational snooze. Buddy moved up
-   to the title row so the footer is just "look this vessel up
-   elsewhere" + the optional snooze action. */
+/* Footer: external lookups + situational snooze. The buddy
+   link sits in the title row, so the footer is just "look this vessel
+   up elsewhere" + the optional snooze action. */
 .ais-popup-footer {
     margin-top: 6px;
     padding-top: 6px;
@@ -2886,6 +2868,19 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .ais-popup-content .ais-popup-snoozed {
     font-size: 11px;
     opacity: 0.8;
+}
+@media (any-pointer: coarse) {
+    /* AIS popup links (Buddy / Snooze / external) become real
+       targets instead of 11 px text. */
+    .ais-popup-content .ais-popup-extern,
+    .ais-popup-content .ais-popup-snooze {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 4px 10px;
+        font-size: 0.85rem;
+    }
 }
 
 /* Bearing/distance tooltip */
@@ -3630,9 +3625,6 @@ html, body {
     outline: 3px solid var(--sk-orange);
     outline-offset: -3px;
 }
-/* No "EDITING" chip above the map: the orange outline + crosshair
-   cursor + edit-panel hint already communicate "editing" strongly
-   enough, and an extra chip reads as noise. */
 
 /* ===== Paths overview page =====
    Table showing which SignalK paths OnaPlotter consumes, what features
@@ -4003,11 +3995,9 @@ html, body {
 }
 
 /* ===== Alarm log button + dropdown panel =====
-   The button reads as a chip on the topbar. Originally hardcoded
-   white-on-rgba styling, which vanished on the white topbar in light
-   theme. Tokens drive both palettes now: --sk-text-muted for the label,
-   --sk-border for the outline, transparent fill so the chip blends
-   with whichever topbar bg the theme picks. */
+   The button reads as a chip on the topbar. Its colours are tokens, so
+   it stays visible on the white topbar of the light theme; the
+   transparent fill blends with the topbar of each theme. */
 /* Topbar history / active-alarm button. Stretches to the top-row's
    full 3 rem height regardless of viewport (helm asked for "no
    height restriction; same as the zoom buttons"). align-self does
@@ -4360,10 +4350,8 @@ html, body {
     flex-direction: column;
     animation: alarm-log-pop 0.18s ease-out;
 }
-/* 640 / 641 matches the snooze-chips breakpoint so a 620 px tablet
-   doesn't get the desktop drawer with mobile snooze-chip placement
-   (a mismatch drops chips to the left while the drawer stays
-   side-anchored, splitting alarm UI across two layouts).
+/* The query is the one of the snooze chips, so a small tablet does not
+   get the desktop drawer with the phone placement of the chips.
    Mobile: full-height overlay STARTING BELOW the topbar so the
    helm can still see the connection chip / blinking button while
    reviewing alarms. With top:0 the overlay would cover the topbar
@@ -5322,12 +5310,6 @@ html, body {
 @container topbar (max-width: 361px) {
     [data-status-chips="3"] .topbar-zoom-btn { display: none !important; }
 }
-/* DEFAULT for every viewport: hide the More-menu overflow items.
-   The default-off rule + the @media phone override that turns
-   them back on live near the top of the mobile-responsive block
-   above; this comment is a pointer for grep ("ctrl-more-overflow"). */
-
-/* Chart picker panel */
 /* Map attribution bar: OSM / OpenSeaMap credits must stay visible by
    default per ODbL, but should be as unobtrusive as the licence
    tolerates. Approach: tiny font, very low opacity background and
@@ -5640,10 +5622,6 @@ html:fullscreen .chart-panel {
     margin-left: auto;
 }
 
-/* The green .chart-rendering-dot next to the chart name carries the
-   "this chart is on the map" signal; there is no row highlight, which
-   would fight the quick-bar's active-chip styling and make the Layers
-   panel look busier. */
 /* Reorder arrows use a neutral button shape that follows panel-text /
    panel-border so they read like the "Transmit" radar HUD button -
    ordinary chrome, not a coloured affordance. Amber (the "route"
@@ -6301,13 +6279,6 @@ html:fullscreen .chart-panel {
 
 /* ===== Route Info HUD Panel ===== */
 
-/* Active route panel. The route + anchor cards live in
-   .hud-stack-bc which provides bottom anchoring + width clamp
-   so per-card rules don't need to restate position / width. */
-
-/* Title row: route name on the left, "WP 3 of 7" progress on the right.
-   Flex so the progress chip stays pinned even when the name is long
-   (truncate handled by parent overflow). */
 /* Shared title row for both the Route HUD card and the Anchor HUD
    card. One rule across both means a font-size tweak or colour
    change lands on both cards at once and keeps the two sibling
@@ -6832,8 +6803,8 @@ html:fullscreen .chart-panel {
 /* Each swatch is a simple fill - fidelity to the actual icon
    (SVG chevron etc.) would double the CSS for almost no gain; a
    solid swatch of the right hue anchors the name in the reader's
-   memory well enough. */
-/* Every swatch below pulls from :root's --map-* palette so a colour
+   memory well enough.
+   Every swatch below pulls from :root's --map-* palette so a colour
    change reaches the legend and the chart (gl/glRenderer.js).
    One edit site for every on-chart symbol. */
 .legend-own        { background: var(--map-own); }
@@ -8348,9 +8319,8 @@ div.rotation-fallback-chip { cursor: default; }
    chrome. The anchor flow opens this panel on a single bar-button
    tap (no anchor active) and the helm picks a radius from the chip
    row before committing to the server-side drop. Visually it differs
-   from the route panel only by the accent border (anchor-amber, not
-   route-purple) and a stacked title+subtitle eyebrow on the left
-   instead of a name input. */
+   from the route panel by a neutral border and a stacked title+subtitle
+   eyebrow on the left instead of a name input. */
 .anchor-edit-bar {
     /* Neutral slate border so the dialog reads as system chrome.
        Amber is reserved for the alarm-adjacent affordances inside
@@ -8539,19 +8509,6 @@ div.rotation-fallback-chip { cursor: default; }
 }
 .route-name-input:focus { border-color: var(--sk-accent); }
 
-@media (any-pointer: coarse) {
-    /* AIS popup links (Buddy / Snooze / external) become real
-       targets instead of 11 px text. */
-    .ais-popup-content .ais-popup-extern,
-    .ais-popup-content .ais-popup-snooze {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        min-height: 44px;
-        padding: 4px 10px;
-        font-size: 0.85rem;
-    }
-}
 /* In-panel waypoint list, offset down from the top-right corner.
    Max-height keeps the list from blanketing the map on long routes;
    internal scroll takes over. */
