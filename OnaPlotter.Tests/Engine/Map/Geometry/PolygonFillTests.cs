@@ -523,6 +523,27 @@ public class PolygonFillTests
     }
 
     [Test]
+    public async Task A_Polygon_Of_Many_Holes_Filled_A_Part_At_A_Time_Gets_The_Same_Triangles()
+    {
+        var rng = new Random(Seed);
+        WorldPoint[][] polygon =
+        [
+            Square(0, 0, 1),
+            .. Enumerable.Range(0, 100).Select(i => Star(rng, 0.05 + 0.1 * (i % 10), 0.05 + 0.1 * (i / 10), 0.04, 12)),
+        ];
+        var (points, starts) = Join(polygon);
+        var fill = new PolygonFill();
+        var whole = Fill(fill, polygon);
+        await Assert.That(fill.UsedTrapezoids).IsFalse();
+        foreach (int step in new[] { 1, 50, 1000 })
+        {
+            fill.Start(points, starts);
+            while (!fill.Continue(points, starts, step)) { }
+            await Assert.That(fill.Triangles.SequenceEqual(whole)).IsTrue().Because($"steps of {step}");
+        }
+    }
+
+    [Test]
     public async Task A_Scribble_Beyond_The_Crossing_Limit_Is_Given_Up_On_And_Says_So()
     {
         var rng = new Random(Seed);
