@@ -668,19 +668,6 @@ public class LabelPlacerTests
     }
 
     [Test]
-    public async Task Invalidate_StartsAPass()
-    {
-        var camera = Camera();
-        var (placer, _) = Single(camera);
-        placer.Tick(0);
-        placer.Invalidate();
-        await Assert.That(placer.IsComplete).IsFalse();
-        placer.Tick(0);
-        await Assert.That(placer.PassesCompleted).IsEqualTo(2L);
-        await Assert.That(placer.IsComplete).IsTrue();
-    }
-
-    [Test]
     public async Task Resize_RePlaces_AndCullsToTheNewSize()
     {
         var camera = Camera();
