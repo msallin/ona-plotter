@@ -2,9 +2,7 @@ name: CI
 
 on:
   push:
-    # feat/map-engine: the chart engine work, whose pushes also run the
-    # GL e2e leg (see the e2e job).
-    branches: [master, feat/map-engine]
+    branches: [master]
   pull_request:
     branches: [master]
   workflow_dispatch:
@@ -99,20 +97,17 @@ jobs:
   # running both side by side makes the PR wall time the longer of the
   # two instead of their sum. A red build job still fails the run.
   #
-  # One leg per chart engine and browser. The Leaflet legs boot without an
-  # override, as every helm does by default; the GL ones pass MAP_ENGINE,
-  # which the specs turn into ?mapEngine= (OnaPlotter.UiTests/mapEngine.js).
+  # One leg per browser.
   #
   # Each leg is split over three runners, and each runs one test at a time:
   # Chromium draws WebGL on the CPU here and takes every core for it, so two
   # tests side by side run into the time limits of the app and the specs.
   e2e:
-    name: e2e (${{ matrix.engine }}, ${{ matrix.browser }}, ${{ matrix.shard }}/3)
+    name: e2e (${{ matrix.browser }}, ${{ matrix.shard }}/3)
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        engine: [leaflet, gl]
         browser: [chromium, webkit]
         shard: [1, 2, 3]
     steps:
@@ -149,7 +144,7 @@ jobs:
       # The stack of the leg that runs the radar specs has a radar too.
       - name: Start dev SignalK stack
         env:
-          FAKE_RADAR: ${{ matrix.engine == 'gl' && matrix.browser == 'chromium' && '1' || '' }}
+          FAKE_RADAR: ${{ matrix.browser == 'chromium' && '1' || '' }}
         run: docker compose -f docker/docker-compose.dev.yml up -d --build --wait
 
       # Give the pipedProvider a few ticks to fan deltas onto the bus
@@ -201,12 +196,11 @@ jobs:
       # The explicit list keeps out what is run by hand: the diagnose*.spec.js
       # debug helpers, screenshots.spec.js
       # and hud-layout-real.spec.js.
-      # Playwright runs them by file name, whatever the order here. The *-gl
-      # specs skip themselves where they don't apply.
+      # Playwright runs them by file name, whatever the order here. Some
+      # skip themselves on WebKit.
       #
-      # The LEAFLET specs look at what is the same on every engine. The
-      # LEAFLET_CHROMIUM ones too, and WebKit takes many minutes for the
-      # layout; hung-tiles counts on Chromium's connection limit.
+      # The CHROMIUM specs run there alone: WebKit takes many minutes for the
+      # layout, and hung-tiles counts on Chromium's connection limit.
       #
       # Fuzz takes 200 steps from a fixed seed, so a failure reproduces on a
       # dev machine; it sizes its timeout from FUZZ_CLICKS.
@@ -224,27 +218,22 @@ jobs:
           SK_PASSWORD: admin
           FUZZ_CLICKS: "200"
           FUZZ_SEED: "20260419"
-          # Empty for Leaflet: that leg boots as a helm does, no override.
-          MAP_ENGINE: ${{ matrix.engine != 'leaflet' && matrix.engine || '' }}
           # The stack's fake radar is on.
-          RADAR: ${{ matrix.engine == 'gl' && matrix.browser == 'chromium' && '1' || '' }}
+          RADAR: ${{ matrix.browser == 'chromium' && '1' || '' }}
           SPECS: >-
             smoke dom-hooks actions phone-hud module-import-failure
-            map-engine-setting anchor-incomplete route-popup route-wp-next
+            active-route-nav course-arrival osm-attribution
+            anchor-incomplete route-popup route-wp-next
             first-fix measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
             ais-gl aton-gl charts-gl popups-gl anchor-gl notes-regions-gl
             history-gl context-loss-gl radar-gl radar-resume-gl night-overlays
             fuzz
-          LEAFLET: active-route-nav course-arrival osm-attribution reload-probe
-          LEAFLET_CHROMIUM: hud-layout layout-matrix weather hung-tiles
+          CHROMIUM: hud-layout layout-matrix weather hung-tiles
           BROWSER: ${{ matrix.browser }}
           SHARD: ${{ matrix.shard }}/3
         run: |
-          if [ -z "$MAP_ENGINE" ]; then
-            SPECS="$SPECS $LEAFLET"
-            if [ "$BROWSER" = chromium ]; then SPECS="$SPECS $LEAFLET_CHROMIUM"; fi
-          fi
+          if [ "$BROWSER" = chromium ]; then SPECS="$SPECS $CHROMIUM"; fi
           FILES=$(printf '%s.spec.js ' $SPECS)
           # Playwright passes over a name without a file.
           ls $FILES > /dev/null
@@ -252,7 +241,7 @@ jobs:
           docker run --rm --init --network host --ipc host \
             -v "$GITHUB_WORKSPACE:/repo" -w /repo/OnaPlotter.UiTests \
             -e CI -e BASE_URL -e SK_URL -e SK_USER -e SK_PASSWORD \
-            -e FUZZ_CLICKS -e FUZZ_SEED -e MAP_ENGINE -e RADAR \
+            -e FUZZ_CLICKS -e FUZZ_SEED -e RADAR \
             "mcr.microsoft.com/playwright:v$version-noble" \
             npx playwright test --project="$BROWSER" --reporter=list \
             --workers=1 --shard="$SHARD" \
@@ -264,7 +253,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-results-${{ matrix.engine }}-${{ matrix.browser }}-${{ matrix.shard }}
+          name: playwright-results-${{ matrix.browser }}-${{ matrix.shard }}
           path: OnaPlotter.UiTests/test-results/
           retention-days: 7
 

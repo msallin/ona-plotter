@@ -1,10 +1,9 @@
 // A three-waypoint route without a SignalK server, for the route specs
 // (active-route-nav, route-popup, route-wp-next): the stubs that serve it
-// saved or active, and how a spec finds it on either engine: by where the
-// engine draws its points (window.__onaMap), never by its own elements.
+// saved or active, and how a spec finds it: by where the chart draws its
+// points (window.__onaMap).
 
-import { expect, feature, popup, EXPECTED_ENGINE, FEATURE, POPUP } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { expect, popup, POPUP } from './fixtures.js';
 import { centreOn, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { CANVAS_ONLY, drawnAround } from './glPixels.js';
 
@@ -156,30 +155,20 @@ async function legPixels(page) {
 }
 
 /** Waits until every leg of the active route is drawn at full strength.
- * Leaflet: its own elements; Engine A: the pixels where they are, once the
- * view shows them (`viewRoute`). */
+ * The view must show them (`viewRoute`). */
 export async function expectActiveRoute(page) {
-    if (EXPECTED_ENGINE === ENGINE.gl) {
-        await expect.poll(async () => Math.min(...(await legPixels(page)).map(s => s.colored)),
-            { timeout: 15_000, message: 'the active route on the chart' }).toBeGreaterThanOrEqual(LEG_PIXELS);
-    } else {
-        // One line for the legs ahead: none is passed.
-        await expect(page.locator(feature(FEATURE.activeRouteLeg))).not.toHaveCount(0, { timeout: 15_000 });
-    }
+    await expect.poll(async () => Math.min(...(await legPixels(page)).map(s => s.colored)),
+        { timeout: 15_000, message: 'the active route on the chart' }).toBeGreaterThanOrEqual(LEG_PIXELS);
 }
 
 /** Waits until no leg of an active route is drawn. */
 export async function expectNoActiveRoute(page) {
-    if (EXPECTED_ENGINE === ENGINE.gl) {
-        await expect.poll(async () => (await legPixels(page)).every(s => s.colored === 0),
-            { message: 'no active route on the chart' }).toBe(true);
-    } else {
-        await expect(page.locator(feature(FEATURE.activeRouteLeg))).toHaveCount(0);
-    }
+    await expect.poll(async () => (await legPixels(page)).every(s => s.colored === 0),
+        { message: 'no active route on the chart' }).toBe(true);
 }
 
-/** Waits until the active route is dimmed on Engine A's canvas: still
- * there, none of it at full strength. */
+/** Waits until the active route is dimmed: still there, none of it at full
+ * strength. */
 export async function expectActiveRouteDimmed(page) {
     await expect.poll(async () => (await legPixels(page)).every(s => s.colored === 0 && s.drawn >= LEG_PIXELS),
         { message: 'the active route dimmed, not gone' }).toBe(true);

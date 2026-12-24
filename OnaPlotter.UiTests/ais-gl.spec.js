@@ -1,4 +1,4 @@
-// AIS targets on Engine A's chart (WebGL2, ?mapEngine=gl): with the dev
+// AIS targets on the chart: with the dev
 // Signal K stack's fake-data AIS, the chart draws a marker in its ship type's
 // colour at every target the server reports, draws nothing where no figure
 // can be, and never shows #blazor-error-ui. The canvas has no per-target
@@ -18,11 +18,10 @@
 // nothing over a target (the moored one lies by an AtoN, inside the boat's
 // circle).
 //
-//   MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
+//   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test ais-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { collectErrors, waitForMapReady } from './helpers.js';
 import {
     CANVAS_ONLY, centreOn, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt,
@@ -75,13 +74,12 @@ function withShipTypeNames(frame) {
 
 const seenAt = (page, canvas, point) => drawnAround(page, canvas, null, [point], ZOOM, BOX, EDGE).then(([seen]) => seen);
 
-test.describe('AIS on Engine A', () => {
+test.describe('AIS on the chart', () => {
     test('draws a marker in its type colour at every AIS target the server reports', async ({ page, request, browserName }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: the Leaflet markers are DOM elements (dom-hooks.spec.js)');
-        chromiumOnly(browserName, SHORT_GL_RUN);
+        chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(120_000);
         const errors = collectErrors(page);
-        // The built-in OSM and OpenSeaMap charts draw on the GL chart: their
+        // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.
         await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, (route) => route.abort());
         await withoutRadar(page);

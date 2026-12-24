@@ -7,5 +7,5 @@
 /** Shows the crosshair over the GL map in element `elementId`, or the
  *  chart's own cursor again; a no-op without a GL map there. */
 export function setCrosshair(elementId, crosshair, doc = globalThis.document) {
-    doc.getElementById(elementId)?.querySelector('[data-ona-map="gl"]')?.classList.toggle('ona-gl-measuring', crosshair);
+    doc.getElementById(elementId)?.querySelector('[data-ona-map]')?.classList.toggle('ona-gl-measuring', crosshair);
 }

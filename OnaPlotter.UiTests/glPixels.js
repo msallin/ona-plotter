@@ -1,4 +1,4 @@
-// Reading Engine A's canvas in a spec: the GL chart has no DOM per feature,
+// Reading the chart's canvas in a spec: the chart has no DOM per feature,
 // so a spec takes a screenshot of the canvas and looks at the pixels where
 // the server says a feature is. Shared by the *-gl.spec.js specs: the pixel
 // reader, the camera, what the fake scene can cover, and the server state a
@@ -8,10 +8,10 @@ import zlib from 'node:zlib';
 import { expect } from './fixtures.js';
 import { CORS_HEADERS, seedMapView, serverGet } from './helpers.js';
 
-/** Style: only the GL canvas shows, for the chrome over it would read as drawn. */
+/** Style: only the chart's canvas shows, for the chrome over it would read as drawn. */
 export const CANVAS_ONLY = 'body * { visibility: hidden !important; } canvas.ona-gl-canvas { visibility: visible !important; }';
 
-/** Style: only the chart page's map shows, on any engine. */
+/** Style: only the chart page's map shows. */
 export const MAP_ONLY = 'body * { visibility: hidden !important; } #mapDiv, #mapDiv * { visibility: visible !important; }';
 
 /**
@@ -132,7 +132,7 @@ export async function drawnCamera(page) {
  * The colour ([r, g, b]) of the canvas pixel at each of `points`
  * ({ latitude, longitude }), from the drawn camera (north up): for an area,
  * whose colour is the one below it seen through its fill. Null for a point
- * outside the canvas. `canvas` may be the map's element, on any engine.
+ * outside the canvas. `canvas` may be the map's element.
  */
 export async function colorsAt(page, canvas, points) {
     const png = (await canvas.screenshot({ scale: 'css' })).toString('base64');

@@ -1,4 +1,4 @@
-// The dev stack's fake radar (docker/fake-radar, FAKE_RADAR=1) on the GL
+// The dev stack's fake radar (docker/fake-radar, FAKE_RADAR=1) on the
 // chart, for the radar specs: the chart opened on its scene, the spoke
 // sockets, what the stream chip said, and the radar's colours read off the
 // canvas. OSM and OpenSeaMap tiles are refused, so the chart is one colour.
@@ -69,7 +69,7 @@ export async function prepareChart(page) {
  */
 export async function openChart(page) {
     await page.goto('map');
-    await expect(page.locator('[data-ona-map="gl"]')).toBeVisible({ timeout: 30_000 });
+    await expect(page.locator('[data-ona-map]')).toBeVisible({ timeout: 30_000 });
     await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: 30_000 });
     await page.addStyleTag({ content: CANVAS_ONLY });
 }
@@ -121,10 +121,10 @@ export async function recordChip(page) {
     return () => texts.jsonValue();
 }
 
-/** A screenshot of the GL canvas (base64), the pixel reader ready on the page. */
+/** A screenshot of the chart's canvas (base64), the pixel reader ready on the page. */
 export async function canvasShot(page) {
     await installPixelReader(page);
-    const canvas = page.locator('[data-ona-map="gl"] canvas').first();
+    const canvas = page.locator('[data-ona-map] canvas').first();
     return (await canvas.screenshot()).toString('base64');
 }
 

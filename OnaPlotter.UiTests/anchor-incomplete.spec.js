@@ -7,8 +7,7 @@
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
 
-import { test, expect, feature, EXPECTED_ENGINE } from './fixtures.js';
-import { ENGINE, FEATURE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect } from './fixtures.js';
 import { collectErrors, controllableStream as streamOf, stubSelfDelta, waitForMapReady } from './helpers.js';
 import { pageAt } from './glPixels.js';
 
@@ -72,12 +71,6 @@ test('reload mid-gap: panel reopens, card and button say not armed, Close keeps 
     const bar = page.locator('.ctrl-btn.ctrl-btn-warn');
     await expect(bar).toContainText('Not armed');
     await expect(page.locator('.ctrl-btn', { hasText: 'Anchored' })).toHaveCount(0);
-
-    // The pin is labelled on the chart. Leaflet draws the label as its
-    // own tooltip element (anchorLayer.js); an engine that paints it on
-    // a canvas has no element to read.
-    if (EXPECTED_ENGINE === ENGINE.leaflet)
-        await expect(page.locator('.anchor-incomplete-tip')).toHaveText('Radius not set');
 
     await close.click();
     await expect(panel).toHaveCount(0);
@@ -502,28 +495,15 @@ test('a Set in flight survives a route edit: the reopened panel stays busy, the 
 
 // About 130 m north of the boat, clear of the own-boat marker.
 const PIN_FAR = { path: 'navigation.anchor.position', value: { latitude: 43.2012, longitude: -7.6 } };
-// Under the own-boat marker: the boat lies about 11 m south of its
-// anchor, so Leaflet stacks the boat (lower on screen) over the pin.
+// Under the own-boat marker: the boat lies about 11 m south of its anchor.
 const PIN_ON_BOAT = PIN;
 
 /** Tap Move and drag the anchor's handle (on `pin`) 60 px to the right. */
 async function dragAnchor(page, pin) {
     await page.locator(PANEL + ' .anchor-edit-move').click();
-    let x, y;
-    if (EXPECTED_ENGINE === ENGINE.gl) {
-        // The handle is drawn on the pin, above every marker: a press
-        // there takes it, whatever lies under it.
-        ({ x, y } = await pageAt(page, page.locator('#mapDiv canvas.ona-gl-canvas'), pin.value));
-    } else {
-        const handle = page.locator('.anchor-move-handle');
-        await expect(handle).toBeVisible();
-        const b = await handle.boundingBox();
-        x = b.x + b.width / 2;
-        y = b.y + b.height / 2;
-        // The handle, not a marker drawn over it, takes the press.
-        expect(await page.evaluate(([px, py]) =>
-            !!document.elementFromPoint(px, py)?.closest('.anchor-move-handle'), [x, y])).toBe(true);
-    }
+    // The handle is drawn on the pin, above every marker: a press there takes
+    // it, whatever lies under it.
+    const { x, y } = await pageAt(page, page.locator('#mapDiv canvas.ona-gl-canvas'), pin.value);
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 30, y, { steps: 5 });
@@ -618,10 +598,6 @@ async function recordAnchorPuts(page) {
     return puts;
 }
 
-/** On-screen diameter (px) of the anchor's watch ring, 0 without one. */
-const ringDiameter = page => page.evaluate(ring =>
-    document.querySelector(ring)?.getBBox().width ?? 0, feature(FEATURE.anchorRing));
-
 /** Open the Set-radius panel of an armed anchor from its HUD card. */
 async function adjustAnchor(page) {
     await page.locator('.anchor-panel.anchor-panel-tappable').click();
@@ -646,8 +622,6 @@ test('a server move while Move is open is what Set keeps: no PUT of the old spot
     await adjustAnchor(page);
     await dragAnchor(page, PIN_FAR);
 
-    const handle = page.locator('.anchor-move-handle');
-    const dragged = EXPECTED_ENGINE === ENGINE.leaflet ? await handle.boundingBox() : null;
     await expect(distanceCell(page)).toHaveCount(0);
     const radius = { path: 'navigation.anchor.currentRadius', value: 37 };
     send([{ path: 'navigation.anchor.position', value: { latitude: 43.2015, longitude: -7.6003 } }, radius]);
@@ -657,14 +631,6 @@ test('a server move while Move is open is what Set keeps: no PUT of the old spot
         send([radius]);
         await expect(distanceCell(page)).toContainText('37', { timeout: 500 });
     }).toPass({ timeout: 10_000 });
-    // The handle jumps to the server's new position. (The GL chart has no
-    // element for it.)
-    if (dragged) {
-        await expect.poll(async () => {
-            const b = await handle.boundingBox();
-            return Math.hypot(b.x - dragged.x, b.y - dragged.y);
-        }).toBeGreaterThan(10);
-    }
 
     await page.locator(PANEL + ' .anchor-edit-set').click();
     await expect(page.locator(PANEL)).toHaveCount(0);
@@ -724,40 +690,11 @@ test('Adjust during a move drops the handle and the drag: Set sends no position'
     await page.locator('.anchor-panel.anchor-panel-tappable').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator(PANEL)).toBeVisible();
-    await expect(page.locator('.anchor-move-handle')).toHaveCount(0);
     await expect(page.locator(PANEL + ' .anchor-edit-move')).toHaveAttribute('aria-pressed', 'false');
 
     await page.locator(PANEL + ' .anchor-edit-set').click();
     await expect(page.locator(PANEL)).toHaveCount(0);
     expect(puts.filter(p => p.path === 'position')).toEqual([]);
-
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
-});
-
-test('a Set the server answers with its old radius leaves the server radius drawn', async ({ page }) => {
-    // Helm previews 75 m and taps Set; the PUT succeeds but the server
-    // keeps 40 m. The ring must show the 40 m the server watches, not
-    // the 75 m preview.
-    test.skip(EXPECTED_ENGINE !== ENGINE.leaflet, 'reads the SVG ring; anchor-gl.spec.js looks at the GL one');
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await controllableStream(page, [POSITION, PIN_FAR, ARMED_40]);
-    const puts = await recordAnchorPuts(page);
-
-    await page.goto('map');
-    await waitForMapReady(page);
-    await expect.poll(() => ringDiameter(page)).toBeGreaterThan(0);
-    const server = await ringDiameter(page);
-
-    await adjustAnchor(page);
-    await page.locator(PANEL + ' .anchor-edit-chips button', { hasText: /^75/ }).click();
-    await expect.poll(() => ringDiameter(page)).toBeGreaterThan(server * 1.5);
-
-    await page.locator(PANEL + ' .anchor-edit-set').click();
-    await expect(page.locator(PANEL)).toHaveCount(0);
-    expect(puts).toEqual([{ path: 'maxRadius', value: 75 }]);
-    await expect.poll(() => ringDiameter(page)).toBeCloseTo(server, 0);
 
     await assertBlazorErrorNotVisible();
     if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));

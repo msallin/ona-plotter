@@ -143,7 +143,7 @@ for (const vp of VIEWPORTS) {
 }
 
 test('leaving the chart mid-load never shows the error UI', async ({ page }) => {
-    // Navigating away from /map before Leaflet has mounted must not
+    // Navigating away from /map before the chart has mounted must not
     // surface "Map container not found" in Blazor's error bar.
     const { assertBlazorErrorNotVisible } = collectErrors(page);
     const network = watchNetwork(page);

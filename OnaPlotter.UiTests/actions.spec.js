@@ -3,15 +3,12 @@
 // SignalK server required - these test UI-only flows (dialogs,
 // panels, navigation) that don't need live data to open/close.
 
-import { test, expect, SLOW_CLIENT_CORES } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { collectErrors, waitForMapReady } from './helpers.js';
 
-// Leaflet as a Pi runs it, its lines on a canvas.
-test.use({ leafletCores: SLOW_CLIENT_CORES });
-
 /** Right-clicks the middle of the chart and waits for the context menu.
- * A right-click before the engine attached its input handlers lands on a
- * bare div with no handler. The engine marks its container
+ * A right-click before the chart attached its input handlers lands on a
+ * bare div with no handler. The chart marks its container
  * [data-ona-map] once they, the contextmenu one among them, are
  * attached (before waitForMapReady's data-map-ready), so that attribute
  * is the signal for a caller that did not wait. The menu itself takes a

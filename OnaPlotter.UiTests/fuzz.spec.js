@@ -1,9 +1,8 @@
 // Fuzz test: a seeded random walk over the chart page. It presses buttons and
 // keys, drags, turns the wheel, clicks and right-clicks the chart, starts
-// edits and dialogs and answers them, and on Engine A takes the GPU context
-// away and gives it back. No step may raise the Blazor error UI or write an
-// error to the console, and afterwards the page still draws the own boat on
-// the engine it started with.
+// edits and dialogs and answers them, and takes the GPU context away and gives
+// it back. No step may raise the Blazor error UI or write an error to the
+// console, and afterwards the page still draws the own boat.
 //
 // Reads come from the live server; every write to it is answered here with an
 // empty 200, so nothing reaches it. The public server of the harbours and
@@ -12,17 +11,13 @@
 //   FUZZ_SEED=<int>    replays a run (default: the clock)
 //   FUZZ_CLICKS=<int>  number of steps
 
-import { test, expect, EXPECTED_ENGINE, SLOW_CLIENT_CORES } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect } from './fixtures.js';
 import {
     CORS_HEADERS, SK_URL, collectErrors, dismissInitialOverlays, fulfillJson, scene, screenPointOf, seededRandom,
     waitForMapReady,
 } from './helpers.js';
 import { darkChart } from './editScene.js';
 import { MAP_ONLY, loseAndRestoreContext, setCamera } from './glPixels.js';
-
-// Leaflet as a Pi runs it, its lines on a canvas.
-test.use({ leafletCores: SLOW_CLIENT_CORES });
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);
 const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS ?? '40', 10);
@@ -73,7 +68,7 @@ const KEYS = ['f', 'n', 'o', 'd', 'l', '+', '-', 'ArrowLeft', 'ArrowUp', 'Escape
 /** The steps by how often they come. */
 const STEPS = [
     ['press', 10], ['click', 5], ['drag', 5], ['wheel', 3], ['doubleClick', 1], ['menu', 3], ['key', 2], ['wayOut', 4],
-    ...(EXPECTED_ENGINE === ENGINE.gl ? [['loseContext', 1]] : []),
+    ['loseContext', 1],
 ];
 
 function pickStep(rng) {
@@ -279,7 +274,7 @@ test('a random walk over the chart page', async ({ page, request, browserName })
 
         const chart = page.locator('#mapDiv');
         await expect(chart).toHaveAttribute('data-map-ready', '1');
-        await expect(chart).toHaveAttribute('data-map-engine', EXPECTED_ENGINE);
+        await expect(page.locator('[data-ona-chart-unavailable]')).toHaveCount(0);
         await dismissInitialOverlays(page);
         await expectBoatDrawn(page, request);
         expect(errors).toEqual([]);

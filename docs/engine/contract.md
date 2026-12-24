@@ -1710,7 +1710,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Chrome.** The chart page sets no zoom-button state, so `glChrome.js`
   builds no zoom buttons there (the topbar has them, `data-ona-zoom-in` /
   `data-ona-zoom-out`); it marks the
-  attribution, and `glRenderer.js` the container (`data-ona-map="gl"`).
+  attribution, and `glRenderer.js` the container (`data-ona-map`).
 - **Waypoints and MOB** (`WaypointLayer`, A10a). Per frame it re-resolves
   each pin's world copy and its batches' shared origin on a camera
   change (the origin, a point near the camera, moves only when a float

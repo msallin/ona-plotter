@@ -7,10 +7,10 @@
 //    the feature stays off;
 //  - a module a page depends on (the Map page's visibility.js, which pauses
 //    chart work while hidden, and its hudLayout.js, which measures the HUD;
-//    historyMapLayer.js on Leaflet's History map; tabHolds.js, by which a tab
-//    learns what is open in another): an error, which errorRelayBoot.js sends
-//    to the SignalK server log;
-//  - the GL engine's module: the same, and the page draws on Leaflet;
+//    tabHolds.js, by which a tab learns what is open in another): an error,
+//    which errorRelayBoot.js sends to the SignalK server log;
+//  - the chart's own module (gl/glInterop.js): the same, and the map area
+//    says the chart is unavailable, with Reload; the instruments go on;
 //  - a safety module (deadman.js): the same, and a pinned card with Retry.
 // Each must leave Blazor's error UI hidden and the rest of the wiring
 // running.
@@ -20,8 +20,7 @@
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test module-import-failure.spec.js
 
-import { test, expect, EXPECTED_ENGINE } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect } from './fixtures.js';
 import { answerDialog, dialog, editPoints } from './editScene.js';
 import { waitForMapReady } from './helpers.js';
 
@@ -99,44 +98,30 @@ test('a handled module import failure leaves the error UI hidden', async ({ page
     await expect(page.locator('#blazor-error-ui')).toBeHidden();
 });
 
-// One failure per page: the relay drops a second error within 200 ms of
-// the first, so each case aborts a single module. The GL History map is
-// drawn by C# and imports no layer module.
-for (const { path, module, message } of [
-    { path: 'map', module: 'visibility.js', message: 'visibility-edges hook failed' },
-    ...(EXPECTED_ENGINE === ENGINE.leaflet ? [
-        { path: 'history', module: 'historyMapLayer.js', message: '[history] init' },
-    ] : []),
-]) {
-    test(`a handled failure reaches the server log without the error UI (${module})`, async ({ page }) => {
-        const relayed = await acceptRelay(page);
-        await abortModule(page, module);
-        await expectRelayed(page, relayed, message, () => page.goto(path));
-        await expect(page.locator('#blazor-error-ui')).toBeHidden();
-    });
-}
+// The relay drops a second error within 200 ms of the first, so each test from
+// here on aborts a single module.
+test('a handled failure reaches the server log without the error UI', async ({ page }) => {
+    const relayed = await acceptRelay(page);
+    await abortModule(page, 'visibility.js');
+    await expectRelayed(page, relayed, 'visibility-edges hook failed', () => page.goto('map'));
+    await expect(page.locator('#blazor-error-ui')).toBeHidden();
+});
 
-for (const { path, map, message } of [
-    { path: 'map', map: '#mapDiv', message: 'failed to start; using Leaflet' },
-    { path: 'history', map: '#historyMapDiv', message: 'failed to start on History; using Leaflet' },
-]) {
-    test(`without the GL engine's module the ${path} page says so and draws on Leaflet`, async ({ page }) => {
-        test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: no other engine imports it');
+for (const path of ['map', 'history']) {
+    test(`without the chart's own module the ${path} page says so and goes on`, async ({ page }) => {
         const relayed = await acceptRelay(page);
         await abortModule(page, 'gl/glInterop.js');
-        // Together: the toast goes by itself after 6 s.
-        await Promise.all([
-            expect(page.locator('.toast-error', { hasText: 'failed to start: using Leaflet' })).toBeVisible({ timeout: 30_000 }),
-            expectRelayed(page, relayed, message, () => page.goto(path)),
-        ]);
-        await waitForMapReady(page);
-        await expect(page.locator(map)).toHaveAttribute('data-map-engine', ENGINE.leaflet);
+        await expectRelayed(page, relayed, 'the chart engine failed to load', () => page.goto(path));
+        const notice = page.locator('[data-ona-chart-unavailable]');
+        await expect(notice).toContainText('Chart unavailable');
+        await expect(notice).toContainText('The chart could not start.');
+        await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
+        if (path === 'map') await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
         await expect(page.locator('#blazor-error-ui')).toBeHidden();
     });
 }
 
-test('a GL page module that failed to load is asked for again by the next chart', async ({ page }) => {
-    test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'GL only: no other engine imports it');
+test('a chart module that failed to load is asked for again by the next chart', async ({ page }) => {
     const serveModule = await abortModule(page, 'gl/glRangeScale.js');
     const chip = page.locator('.map-viewport .ona-range-scale');
     await Promise.all([logged(page, 'the range-scale chip failed to start'), page.goto('map')]);
@@ -148,7 +133,7 @@ test('a GL page module that failed to load is asked for again by the next chart'
     await serveModule();
     await page.evaluate(() => { window.__samePage = true; window.Blazor.navigateTo('stats'); });
     await expect(page.locator('#mapDiv')).toHaveCount(0);
-    await page.evaluate(() => window.Blazor.navigateTo('map?mapEngine=gl'));
+    await page.evaluate(() => window.Blazor.navigateTo('map'));
     await waitForMapReady(page);
     await expect(chip).toHaveCount(1);
     expect(await page.evaluate(() => window.__samePage), 'no page load in between').toBe(true);

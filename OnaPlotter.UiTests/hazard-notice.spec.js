@@ -1,4 +1,4 @@
-// A hazard area whose outline the server has wrong, on both engines: it is
+// A hazard area whose outline the server has wrong: it is
 // not on the chart, and a notice names it, as the hazard alarm does not
 // cover it. A hazard whose outline is valid is drawn all the same. The
 // stream, the course and the saved resources are stubbed; the chart is one

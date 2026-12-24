@@ -46,13 +46,6 @@ export function collectErrors(page) {
     });
     page.on('console', (msg) => {
         const text = msg.text();
-        // A data-ona-* hook Leaflet could not install (domHooks.leaflet.js
-        // warns and keeps the chart): name it rather than leave the specs
-        // that select by it to time out.
-        if (msg.type() === 'warning' && text.startsWith('[domHooks]')) {
-            errors.push(`console.warn: ${text}`);
-            return;
-        }
         if (msg.type() !== 'error') return;
         if (text.includes('crit:')) {
             // Capture for the assertion thrower; don't fail the test
@@ -234,13 +227,12 @@ export async function scene(request) {
     };
 }
 
-/** Page point where the engine draws `position` ({ latitude, longitude }). */
+/** Page point where the chart draws `position` ({ latitude, longitude }). */
 export function screenPointOf(page, { latitude, longitude }) {
     return page.evaluate(([la, lo]) => window.__onaMap.screenPointOf(la, lo), [latitude, longitude]);
 }
 
-/** Whether a click at (x, y) reaches a canvas engine's chart (no HUD over
- * it). */
+/** Whether a click at (x, y) reaches the chart (no HUD over it). */
 export function onCanvas(page, x, y) {
     return page.evaluate(([px, py]) =>
         document.elementFromPoint(px, py)?.matches?.('[data-ona-map] canvas') ?? false, [x, y]);
@@ -257,7 +249,7 @@ export async function centreOn(page, { latitude, longitude }, zoom) {
     }, [latitude, longitude, zoom]), { message: 'camera on the feature' }).toBe(true);
 }
 
-/** Taps a canvas engine's chart where it draws the position `pick()` gives
+/** Taps the chart where it draws the position `pick()` gives
  * (null: not there yet; asked again each time, as a vessel moves at 1 Hz)
  * until the popup of `kind` shows, centring on it first when `zoom` is
  * given. A second tap on the feature would close its popup, so each tap gets
@@ -408,22 +400,14 @@ export async function mockWeatherAbsent(page) {
     return unexpected;
 }
 
-/** Opens the chart with a silent SignalK stream and empty resources. */
-export async function openChartWithoutServer(page) {
+/** Opens the chart with a silent SignalK stream and empty resources, but for
+ * `charts` ({ id: chart }). */
+export async function openChartWithoutServer(page, charts = {}) {
     await page.routeWebSocket(/.*\/signalk\/v1\/stream.*/, ws => { ws.onMessage(() => { /* ignore subscribe messages */ }); });
     await stubEmptyServer(page);
+    await page.route(/\/signalk\/v[12]\/api\/resources\/charts$/, route => fulfillJson(route, 200, charts));
     await page.goto('map');
     await waitForMapReady(page);
-}
-
-/**
- * The app's own leafletInterop.js module (a JSHandle for `page.evaluate`),
- * for a spec that drives the Leaflet layers itself. Import it as the app
- * does, from the page's base: another URL would be a second module instance,
- * without the map, or none (the app is served under a subpath on the boat).
- */
-export function leafletInterop(page) {
-    return page.evaluateHandle(() => import(new URL('js/leafletInterop.js', document.baseURI).href));
 }
 
 /** Replaces the SignalK stream with one that sends a single self delta

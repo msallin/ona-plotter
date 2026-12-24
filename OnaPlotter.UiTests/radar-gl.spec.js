@@ -1,4 +1,4 @@
-// The radar on Engine A's chart (WebGL2, ?mapEngine=gl), against the
+// The radar on the chart, against the
 // Docker fake radar (docker/fake-radar, FAKE_RADAR=1). The spoke socket is
 // C#'s ClientWebSocket, which is the browser's WebSocket underneath, so
 // the spec sits between it and the server (page.routeWebSocket) and ends
@@ -14,13 +14,12 @@
 // and head-up, stays there while the boat moves on, and comes back after a
 // context loss and restore.
 //
-//   RADAR=1 MAP_ENGINE=gl BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
+//   RADAR=1 BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     SK_USER=admin SK_PASSWORD=admin npx playwright test radar-gl.spec.js --project chromium
 // Needs the dev stack with FAKE_RADAR=1 (scripts/dev-sk.sh) and the app
 // talking to it. Without RADAR=1 it skips.
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, SHORT_GL_RUN } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { collectErrors, serverGet } from './helpers.js';
 import { destination, drawnCamera, freshTargets, serverVessels } from './glPixels.js';
 import {
@@ -36,7 +35,6 @@ const SK_URL = process.env.SK_URL ?? 'http://localhost:3000';
 const CLEAR_DEG = 150 / 111_320;
 
 test.skip(process.env.RADAR !== '1', 'needs the fake radar (FAKE_RADAR=1) and RADAR=1');
-test.skip(EXPECTED_ENGINE !== ENGINE.gl, 'the GL chart\'s radar (MAP_ENGINE=gl)');
 
 /** The radar's legend colours (#rrggbb, each once), from its capabilities. */
 async function legendColours(page) {
@@ -129,9 +127,9 @@ async function angleAwayFrom(page, spot) {
     return Math.floor((turns - Math.floor(turns)) * SPOKES_PER_REVOLUTION);
 }
 
-test.describe('radar on the GL chart', () => {
+test.describe('radar on the chart', () => {
     test.beforeEach(async ({ page, browserName }) => {
-        chromiumOnly(browserName, SHORT_GL_RUN);
+        chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(300_000);
         await prepareChart(page);
     });
@@ -287,7 +285,7 @@ test.describe('radar on the GL chart', () => {
             page.on('websocket', (socket) => { if (SPOKES.test(socket.url())) opened.push(Date.now()); });
 
             await page.goto('map');
-            await expect(page.locator('[data-ona-map="gl"]')).toBeVisible({ timeout: 30_000 });
+            await expect(page.locator('[data-ona-map]')).toBeVisible({ timeout: 30_000 });
             await expect(page.locator(CHIP)).toHaveText(/NO DATA/, { timeout: 30_000 });
             await expect.poll(() => opened.length, { timeout: LOOK_TIMEOUT }).toBeGreaterThanOrEqual(2);
             expect(opened[1] - opened[0]).toBeGreaterThanOrEqual(2_700);

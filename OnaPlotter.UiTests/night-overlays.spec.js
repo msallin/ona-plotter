@@ -1,11 +1,10 @@
 // Night mode dims what lies over the base chart as well: the overlay charts
 // (seamarks) and the rain radar. One bright layer left ruins dark adaptation.
-// On every engine, and in WebKit above all: it leaves the filter of a pane
-// out when nothing in the pane has a size. No SignalK server.
+// No SignalK server.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test night-overlays.spec.js --project webkit
 
-import { test, expect, EXPECTED_ENGINE } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, collectErrors, openChartWithoutServer } from './helpers.js';
 import { openLayersAt } from './editScene.js';
 import { MAP_ONLY, installPixelReader, solidPng } from './glPixels.js';
@@ -62,7 +61,7 @@ test.describe('Night mode over the base chart', () => {
         await (await openLayersAt(page, 'Misc', 'Rain radar')).locator('input').check();
         // Only the map shows; the Night button is pressed from the page.
         await page.addStyleTag({ content: MAP_ONLY });
-        const map = page.locator(`[data-ona-map="${EXPECTED_ENGINE}"]`);
+        const map = page.locator('[data-ona-map]');
 
         await expect.poll(() => Math.min(served.seamarks, served.rain), { timeout: 20_000 }).toBeGreaterThan(0);
         await expect.poll(() => shareOf(page, map, DAY), { timeout: 20_000 }).toBeGreaterThan(0.9);

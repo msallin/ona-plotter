@@ -12,14 +12,13 @@
 //    far from the line they are already pointing at.
 //
 // No SignalK server: the route, saved or active, is mocked (routeScene.js)
-// and its line tapped where the engine draws it.
+// and its line tapped where the chart draws it.
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test route-popup.spec.js
 
-import { test, expect, feature, EXPECTED_ENGINE, FEATURE } from './fixtures.js';
-import { ENGINE } from '../OnaPlotter/wwwroot/js/domHookKinds.js';
+import { test, expect } from './fixtures.js';
 import {
     ROUTE, ROUTE_POPUP, expectActiveRoute, expectActiveRouteDimmed, mockRoute, openActiveRoutePopup, openChart,
     openSavedRoutePopup,
@@ -111,29 +110,9 @@ test.describe('Route popups', () => {
         await (await openActiveRoutePopup(page)).locator('.route-deactivate-btn').click();
         await asked;
 
-        if (EXPECTED_ENGINE === ENGINE.gl) {
-            await expect(page.locator(ROUTE_POPUP)).toHaveCount(0);
-            await expectActiveRouteDimmed(page);
-            release(false);
-            await expectActiveRoute(page);
-            return;
-        }
-        // On Leaflet the hit line (36 px) and the waypoint hit discs are
-        // elements at opacity 0; the dim must not paint them in at 30 %,
-        // nor the restore at 100 %. One hit line plus discs on WP 1 and
-        // WP 3 (WP 2 has the destination marker).
-        const leg = page.locator(feature(FEATURE.activeRouteLeg)).last();
-        const expectTargetsInvisible = async () => {
-            await expect(page.locator(feature(FEATURE.activeRouteHit))).toHaveCount(1);
-            await expect(page.locator(feature(FEATURE.activeRouteHit))).toHaveAttribute('stroke-opacity', '0');
-            const discs = page.locator(feature(FEATURE.activeRouteWpHit));
-            await expect(discs).toHaveCount(2);
-            for (const disc of await discs.all()) await expect(disc).toHaveAttribute('fill-opacity', '0');
-        };
-        await expect(leg).toHaveAttribute('stroke-opacity', '0.3');
-        await expectTargetsInvisible();
+        await expect(page.locator(ROUTE_POPUP)).toHaveCount(0);
+        await expectActiveRouteDimmed(page);
         release(false);
-        await expect(leg).toHaveAttribute('stroke-opacity', '0.8');
-        await expectTargetsInvisible();
+        await expectActiveRoute(page);
     });
 });

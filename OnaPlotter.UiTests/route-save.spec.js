@@ -1,4 +1,4 @@
-// Saving a route on either engine when something comes between: the server
+// Saving a route when something comes between: the server
 // refuses it or its answer is lost, the helm goes on to something else or
 // changes the route meanwhile, another edit starts. What must not happen is
 // that the helm's work is lost without a word, that a save lands on another
@@ -9,7 +9,7 @@
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test route-save.spec.js
 
-import { test, expect, feature, FEATURE } from './fixtures.js';
+import { test, expect } from './fixtures.js';
 import { controllableStream, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
 import { startAt } from './glPixels.js';
 import { answerDialog, darkChart, dialog, editBar, editPoints, openLayersAt, toast, toggleLayers } from './editScene.js';
@@ -164,7 +164,6 @@ test.describe('Saving a route', () => {
         await press(page, 'Save');
         await expect(editBar(page)).toHaveCount(0);
 
-        // Not a reload: the app's own link here named no engine (fixtures.js).
         await page.goto('map');
         await started(page);
         await expect(dialog(page)).toContainText('Restore unsaved route \'Night run\'');
@@ -387,9 +386,6 @@ test.describe('Saving a route', () => {
         send([{ path: 'resources.routes.r1', value: route('Harbour run', [7.841, 48.003], [7.858, 48.004]) }]);
 
         await expectRouteAt(page, { latitude: 48.0035, longitude: 7.8495 }, 'active');
-        // Leaflet alone has an element for a saved route's line; on GL the
-        // active one covers it.
-        await expect(page.locator(feature(FEATURE.routeHit))).toHaveCount(0);
         await page.locator('body').press('Escape');
         await expect(popup).toHaveCount(0);
 

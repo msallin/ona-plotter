@@ -1,22 +1,16 @@
-// Engine A (WebGL2) on the History page, chosen per boot with
-// ?mapEngine=gl: the map mounts its canvas, draws the trip from a stubbed
-// History API over fixture tiles, answers the engine-neutral test handle,
-// survives a forced context loss and restore with the same picture, and
-// never shows #blazor-error-ui. Headless Chromium gives WebGL2 through
-// SwiftShader; the page says ?glSoftware=1 (the CI flag) so a browser that
-// flags its rasteriser as a major performance caveat still gives one.
-// Night mode on History is checked on the engine of the leg, Leaflet too.
+// The History page's map: it mounts its canvas, draws the trip from a stubbed
+// History API over fixture tiles, answers the test handle, survives a forced
+// context loss and restore with the same picture, and never shows
+// #blazor-error-ui. Night mode on History is checked too.
 //
 //   BASE_URL=http://localhost:5282 npx playwright test history-gl.spec.js --project chromium
 
-import { test, expect, chromiumOnly, EXPECTED_ENGINE, MAP_ENGINE } from './fixtures.js';
+import { test, expect, chromiumOnly } from './fixtures.js';
 import { CORS_HEADERS, collectErrors } from './helpers.js';
 import { STREAM, installPixelReader, solidPng } from './glPixels.js';
 
-const GL = 'history?mapEngine=gl&glSoftware=1';
 const TILE_RGB = [200, 204, 208];
-// The tile in night mode: the GL engine's night chain, and within the
-// tolerance also Leaflet's night layer (138, 72, 52).
+// The tile in night mode.
 const NIGHT_RGB = [141, 74, 50];
 
 // A 3-hour passage with a dwell off Kiel, as signalk-parquet returns it.
@@ -84,25 +78,25 @@ async function stubTrip(page) {
         route.fulfill({ status: 200, contentType: 'image/png', body: seamark, headers: CORS_HEADERS }));
 }
 
-test.describe('History on Engine A', () => {
+test.describe('The History map', () => {
     test.beforeEach(({ page }) => stubTrip(page));
 
     test('draws the trip on WebGL, answers the test handle and recovers a lost context', async ({ page, browserName }) => {
         chromiumOnly(browserName, 'a lost canvas goes blank only without the preserved buffer of fixtures.js');
         const errors = collectErrors(page);
-        await page.goto(GL);
+        await page.goto('history');
 
         const canvas = page.locator('#historyMapDiv canvas.ona-gl-canvas');
         await expect(canvas).toBeVisible({ timeout: 30_000 });
         // The renderer's own element inside the page's is the map
         // container of the DOM hooks.
-        await expect(page.locator('#historyMapDiv > [data-ona-map="gl"]')).toHaveCount(1);
+        await expect(page.locator('#historyMapDiv > [data-ona-map]')).toHaveCount(1);
         await expect(page.locator('#historyMapDiv')).not.toHaveAttribute('data-ona-map');
         await expect(page.locator('#historyMapDiv [data-ona-attribution]')).toContainText('OpenStreetMap');
         await expect(page.locator('#historyMapDiv [data-ona-zoom-in]')).toHaveCount(1);
 
         // The trip loads and the map frames it: the camera lands near Kiel
-        // on a whole zoom level (Leaflet's fit step on this map).
+        // on a whole zoom level.
         await expect.poll(async () => (await readCamera(page))[0], { timeout: 20_000 }).toBeGreaterThan(54.3);
         const [lat, lon, zoom, bearing] = await readCamera(page);
         expect(lat).toBeLessThan(54.6);
@@ -147,13 +141,6 @@ test.describe('History on Engine A', () => {
         await errors.assertBlazorErrorNotVisible();
         expect(errors.errors).toEqual([]);
     });
-
-    test('without ?mapEngine=gl the History page stays on Leaflet', async ({ page }) => {
-        test.skip(MAP_ENGINE !== '', 'the leg picks the engine for every page');
-        await page.goto('history');
-        await expect(page.locator('#historyMapDiv[data-ona-map="leaflet"]')).toBeVisible({ timeout: 30_000 });
-        await expect(page.locator('#historyMapDiv canvas.ona-gl-canvas')).toHaveCount(0);
-    });
 });
 
 test('night mode dims the History tiles, from the start and when toggled', async ({ page }) => {
@@ -161,7 +148,7 @@ test('night mode dims the History tiles, from the start and when toggled', async
     const errors = collectErrors(page);
     await page.addInitScript(() => localStorage.setItem('ona.nightMode.v1', 'true'));
     await page.goto('history');
-    const map = page.locator(`[data-ona-map="${EXPECTED_ENGINE}"]`);
+    const map = page.locator('[data-ona-map]');
     const share = async (rgb) => {
         const seen = await census(page, map, rgb);
         return seen.tiles / seen.total;

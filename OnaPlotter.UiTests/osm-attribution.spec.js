@@ -16,48 +16,51 @@
 // AND the fallback for failed tiles. This test pins the contract: OSM
 // and OpenSeaMap attributions are always present.
 //
-// The charts are added at the JS-interop layer (the app's own
-// leafletInterop.js module) so we exercise the actual addChartLayer /
-// removeChartLayer flow Blazor uses, not a synthetic Leaflet stub.
+// The chart comes from the server's charts and is switched on and off with
+// its chip in the quick bar.
 //
 // Run with:
 //   BASE_URL=http://localhost:5282 \
 //     npx playwright test osm-attribution.spec.js
 
-import { test, expect, leafletOnly } from './fixtures.js';
-import { leafletInterop, openChartWithoutServer } from './helpers.js';
+import { test, expect } from './fixtures.js';
+import { openLayersAt } from './editScene.js';
+import { solidPng } from './glPixels.js';
+import { gridMetadata } from './gridChart.js';
+import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
 
-const TILE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNgAAIAAAUAAeImBZsAAAAASUVORK5CYII=';
 // The added chart's own credit says when it is on the map.
-const CHART_CREDIT = 'Test chart credit';
+const CHART = { ...gridMetadata(0, 0), name: 'Credited chart', bounds: [-180, -85, 180, 85], attribution: 'Test chart credit' };
 
 test.describe('OSM attribution', () => {
-    test.beforeEach(({ page }) => openChartWithoutServer(page));
-
     async function expectDefaultCredits(attribution) {
         await expect(attribution).toContainText('OpenStreetMap');
         await expect(attribution).toContainText('OpenSeaMap');
     }
 
     test('OSM + OpenSeaMap shown by default', async ({ page }) => {
+        await openChartWithoutServer(page);
         await expectDefaultCredits(page.locator('[data-ona-attribution]'));
     });
 
     test('OSM + OpenSeaMap stay when a SignalK chart layer is added, and after it is removed', async ({ page }) => {
-        leafletOnly('adds charts through leafletInterop.js');
+        await page.route(/\/signalk\/chart-tiles\//, (route) =>
+            route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng([200, 215, 230, 255]) }));
+        await openChartWithoutServer(page, { [CHART.identifier]: CHART });
         const attribution = page.locator('[data-ona-attribution]');
         await expectDefaultCredits(attribution);
-        const interop = await leafletInterop(page);
+        await expect(attribution).not.toContainText(CHART.attribution);
 
-        await interop.evaluate((mod, [tile, credit]) =>
-            mod.addChartLayer('test-chart', tile, 1, 18, 1.0, null, 0, credit, false), [TILE, CHART_CREDIT]);
-        await expect(attribution).toContainText(CHART_CREDIT);
+        await (await openLayersAt(page, 'Charts', CHART.name)).locator('input').check();
+        const chip = page.locator('.chart-quick-chip', { hasText: CHART.name });
+        await chip.click();
+        await expect(attribution).toContainText(CHART.attribution);
         // OSM is the fallback for any tiles the SignalK chart fails to
         // fetch; OpenSeaMap is the always-on seamark overlay.
         await expectDefaultCredits(attribution);
 
-        await interop.evaluate((mod) => mod.removeChartLayer('test-chart'));
-        await expect(attribution).not.toContainText(CHART_CREDIT);
+        await chip.click();
+        await expect(attribution).not.toContainText(CHART.attribution);
         await expectDefaultCredits(attribution);
     });
 });

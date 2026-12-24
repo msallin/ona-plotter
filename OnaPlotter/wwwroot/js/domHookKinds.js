@@ -15,19 +15,7 @@ export const ATTR = Object.freeze({
     attribution: 'data-ona-attribution',
     zoomIn: 'data-ona-zoom-in',
     zoomOut: 'data-ona-zoom-out',
-    feature: 'data-ona-feature',
     popup: 'data-ona-popup',
-});
-
-/** data-ona-feature values: a map feature drawn as its own element. */
-export const FEATURE = Object.freeze({
-    ownBoat: 'own-boat',
-    aisTarget: 'ais-target',
-    routeHit: 'route-hit',
-    activeRouteLeg: 'active-route-leg',
-    activeRouteHit: 'active-route-hit',
-    activeRouteWpHit: 'active-route-wp-hit',
-    anchorRing: 'anchor-ring',
 });
 
 /** data-ona-popup values: a popup's outer element. */
@@ -41,10 +29,4 @@ export const POPUP = Object.freeze({
     region: 'region',
     aton: 'aton',
     marinePoi: 'marine-poi',
-});
-
-/** data-ona-map values: what draws the map. */
-export const ENGINE = Object.freeze({
-    leaflet: 'leaflet',
-    gl: 'gl',
 });
