@@ -1235,10 +1235,10 @@ public class MapHudTests
     }
 
     /// <summary>"auto", 120 degrees and 5 degrees of rudder every second
-    /// for 15 s, then nothing for 20.</summary>
+    /// for 20 s, then nothing for 20.</summary>
     private static void AutoThenDead(NavigationData data, Microsoft.Extensions.Time.Testing.FakeTimeProvider time)
     {
-        for (int i = 0; i < 15; i++)
+        for (int i = 0; i < 20; i++)
         {
             long now = time.GetUtcNow().UtcTicks;
             data.ApplyString("steering.autopilot.state", "auto", now, "pilot");
@@ -1343,7 +1343,7 @@ public class MapHudTests
         using var ctx = new Bunit.BunitContext();
         var (cut, _, _) = RenderAutopilot(ctx, (data, time) =>
         {
-            for (int i = 0; i < 15; i++)
+            for (int i = 0; i < 20; i++)
             {
                 data.ApplyString("steering.autopilot.state", "standby", time.GetUtcNow().UtcTicks, "pilot");
                 time.Advance(TimeSpan.FromSeconds(1));

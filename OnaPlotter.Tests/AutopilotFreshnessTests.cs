@@ -48,10 +48,10 @@ public class AutopilotFreshnessTests
     public async Task APilotThatRepeatsItsState_IsGoneOnceSilent()
     {
         var boat = new Boat();
-        boat.Repeat("auto", 15);
+        boat.Repeat("auto", 20);
         await Assert.That(boat.Nav.AutopilotState).IsEqualTo("auto");
 
-        boat.Wait(10);
+        boat.Wait(15);
         await Assert.That(boat.Nav.AutopilotState).IsNull();
         await Assert.That(boat.Nav.AutopilotStateReported).IsNull();
         await Assert.That(StaleBadges.Autopilot(boat.Nav)!.Value.Value).Contains("No live AP");
@@ -65,13 +65,13 @@ public class AutopilotFreshnessTests
     public async Task ARepeaterWithoutTimestamps_IsGoneOnceSilentToo()
     {
         var boat = new Boat();
-        for (int i = 0; i < 15; i++)
+        for (int i = 0; i < 20; i++)
         {
             boat.Say("auto", at: 0);
             boat.Wait(1);
         }
         await Assert.That(boat.Nav.AutopilotState).IsEqualTo("auto");
-        boat.Wait(10);
+        boat.Wait(15);
         await Assert.That(boat.Nav.AutopilotStateReported).IsNull();
     }
 
@@ -99,9 +99,9 @@ public class AutopilotFreshnessTests
     [Test]
     public async Task APilotThatWasTakenForARepeater_IsJudgedAnewAfterAChange()
     {
-        // The helm hammers Auto for 10 s; then the pilot sends changes only.
+        // The helm hammers Auto for 15 s; then the pilot sends changes only.
         var boat = new Boat();
-        boat.Repeat("auto", 12);
+        boat.Repeat("auto", 17);
         boat.Wait(300);
         await Assert.That(boat.Nav.AutopilotStateReported).IsNull();
         boat.Say("standby");
@@ -113,13 +113,13 @@ public class AutopilotFreshnessTests
     public async Task TheTargetsAreJudgedLikeTheState()
     {
         var boat = new Boat();
-        for (int i = 0; i < 12; i++)
+        for (int i = 0; i < 17; i++)
         {
             boat.Nav.Apply(Target, 1.5, boat.Now, "pilot");
             boat.Wait(1);
         }
         boat.Nav.Apply(SkPaths.Steering.Autopilot.TargetWindAngleApparent, 0.8, boat.Now, "pilot");
-        boat.Wait(10);
+        boat.Wait(15);
         await Assert.That(boat.Nav.AutopilotTargetHeading).IsNull();
         await Assert.That(boat.Nav.AutopilotTargetHeadingReported).IsNull();
         await Assert.That(boat.Nav.AutopilotTargetWindAngle).IsNull();
@@ -176,7 +176,7 @@ public class AutopilotFreshnessTests
     {
         // Its cached word after the reconnect is not its return.
         var boat = new Boat();
-        boat.Repeat("auto", 15);
+        boat.Repeat("auto", 20);
         long last = boat.Now;
         boat.Wait(60);
         boat.Nav.BeginSubscription();
@@ -208,12 +208,12 @@ public class AutopilotFreshnessTests
         await Assert.That(boat.Nav.RudderAngle).IsEqualTo(0.2);
         boat.Nav.Apply(SkPaths.Steering.RudderAngle, 0.3);
         await Assert.That(boat.Nav.RudderAngle).IsEqualTo(0.3);
-        boat.Wait(6);
+        boat.Wait(8);
         boat.Nav.Apply(SkPaths.Steering.Autopilot.RudderAngle, 0.4);
-        boat.Wait(6);
+        boat.Wait(8);
         await Assert.That(boat.Nav.RudderAngle).IsEqualTo(0.4);
         await Assert.That(StaleBadges.Rudder(boat.Nav)).IsNull();
-        boat.Wait(6);
+        boat.Wait(8);
         await Assert.That(boat.Nav.RudderAngle).IsNull();
         await Assert.That(StaleBadges.Rudder(boat.Nav)).IsNotNull();
     }

@@ -111,7 +111,9 @@ public class InstrumentFreshnessTests
         foreach (var c in Enum.GetValues<InstrumentChannel>())
         {
             await Assert.That(InstrumentFreshness.StaleAfter(c)).IsGreaterThan(TimeSpan.Zero);
-            await Assert.That(InstrumentFreshness.StaleAfter(c)).IsLessThanOrEqualTo(InstrumentFreshness.LostAfter);
+            // The current feeds no alarm, so it may outlive "lost".
+            if (c is not (InstrumentChannel.CurrentSet or InstrumentChannel.CurrentDrift))
+                await Assert.That(InstrumentFreshness.StaleAfter(c)).IsLessThan(InstrumentFreshness.LostAfter);
             int bit = InstrumentFreshness.Bit(c);
             await Assert.That(seen & bit).IsEqualTo(0);
             seen |= bit;
@@ -127,34 +129,34 @@ public class InstrumentFreshnessTests
     }
 
     [Test]
-    [Arguments(InstrumentChannel.Position, 10)]
-    [Arguments(InstrumentChannel.SpeedOverGround, 10)]
-    [Arguments(InstrumentChannel.CourseOverGroundTrue, 10)]
-    [Arguments(InstrumentChannel.CourseOverGroundMagnetic, 10)]
-    [Arguments(InstrumentChannel.HeadingTrue, 5)]
-    [Arguments(InstrumentChannel.HeadingMagnetic, 5)]
-    [Arguments(InstrumentChannel.WindAngleApparent, 10)]
-    [Arguments(InstrumentChannel.WindSpeedApparent, 10)]
-    [Arguments(InstrumentChannel.WindAngleTrue, 10)]
-    [Arguments(InstrumentChannel.WindSpeedTrue, 10)]
-    [Arguments(InstrumentChannel.WindDirectionTrue, 10)]
-    [Arguments(InstrumentChannel.CurrentSet, 30)]
-    [Arguments(InstrumentChannel.CurrentDrift, 30)]
-    [Arguments(InstrumentChannel.DepthBelowKeel, 10)]
-    [Arguments(InstrumentChannel.DepthBelowTransducer, 10)]
-    [Arguments(InstrumentChannel.DepthBelowSurface, 10)]
-    [Arguments(InstrumentChannel.AnchorCurrentRadius, 10)]
-    [Arguments(InstrumentChannel.SpeedThroughWater, 10)]
-    [Arguments(InstrumentChannel.AutopilotState, 10)]
-    [Arguments(InstrumentChannel.AutopilotTargetHeadingTrue, 10)]
-    [Arguments(InstrumentChannel.AutopilotTargetHeadingMagnetic, 10)]
-    [Arguments(InstrumentChannel.AutopilotTargetWindAngle, 10)]
-    [Arguments(InstrumentChannel.RudderAngle, 10)]
-    [Arguments(InstrumentChannel.AutopilotRudderAngle, 10)]
+    [Arguments(InstrumentChannel.Position, 15)]
+    [Arguments(InstrumentChannel.SpeedOverGround, 15)]
+    [Arguments(InstrumentChannel.CourseOverGroundTrue, 15)]
+    [Arguments(InstrumentChannel.CourseOverGroundMagnetic, 15)]
+    [Arguments(InstrumentChannel.HeadingTrue, 10)]
+    [Arguments(InstrumentChannel.HeadingMagnetic, 10)]
+    [Arguments(InstrumentChannel.WindAngleApparent, 15)]
+    [Arguments(InstrumentChannel.WindSpeedApparent, 15)]
+    [Arguments(InstrumentChannel.WindAngleTrue, 15)]
+    [Arguments(InstrumentChannel.WindSpeedTrue, 15)]
+    [Arguments(InstrumentChannel.WindDirectionTrue, 15)]
+    [Arguments(InstrumentChannel.CurrentSet, 35)]
+    [Arguments(InstrumentChannel.CurrentDrift, 35)]
+    [Arguments(InstrumentChannel.DepthBelowKeel, 15)]
+    [Arguments(InstrumentChannel.DepthBelowTransducer, 15)]
+    [Arguments(InstrumentChannel.DepthBelowSurface, 15)]
+    [Arguments(InstrumentChannel.AnchorCurrentRadius, 15)]
+    [Arguments(InstrumentChannel.SpeedThroughWater, 15)]
+    [Arguments(InstrumentChannel.AutopilotState, 15)]
+    [Arguments(InstrumentChannel.AutopilotTargetHeadingTrue, 15)]
+    [Arguments(InstrumentChannel.AutopilotTargetHeadingMagnetic, 15)]
+    [Arguments(InstrumentChannel.AutopilotTargetWindAngle, 15)]
+    [Arguments(InstrumentChannel.RudderAngle, 15)]
+    [Arguments(InstrumentChannel.AutopilotRudderAngle, 15)]
     public async Task Channel_GoesStale_ExactlyAtItsThreshold(InstrumentChannel channel, int seconds)
     {
         // The table the helm relies on: position / COG / SOG, wind, depth
-        // and anchor distance 10 s, heading 5 s, current 30 s. One tick
+        // and anchor distance 15 s, heading 10 s, current 35 s. One tick
         // before the threshold the reading is live; at it, it is gone.
         var clock = NewClock();
         var nav = new NavigationData(clock);
@@ -162,7 +164,8 @@ public class InstrumentFreshnessTests
         await Assert.That(InstrumentFreshness.StaleAfter(channel)).IsEqualTo(TimeSpan.FromSeconds(seconds));
 
         clock.Advance(TimeSpan.FromSeconds(seconds) - TimeSpan.FromTicks(1));
-        await Assert.That(nav.RefreshFreshness()).IsFalse();
+        // Only the current is lost (30 s) before it is stale.
+        await Assert.That(nav.RefreshFreshness()).IsEqualTo(seconds > 30);
         await Assert.That(nav.IsStale(channel)).IsFalse();
         await Assert.That(Fresh(nav, channel)).IsNotNull();
 
@@ -258,7 +261,7 @@ public class InstrumentFreshnessTests
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.0);
-        clock.Advance(TimeSpan.FromSeconds(4));
+        clock.Advance(TimeSpan.FromSeconds(9));
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 6.2);
         clock.Advance(TimeSpan.FromSeconds(1));
         nav.RefreshFreshness();
@@ -356,9 +359,9 @@ public class InstrumentFreshnessTests
     [Test]
     public async Task ReplayedReading_KeepsItsAge()
     {
-        // The GPS died 8 s ago; the Wi-Fi blips and the server replays its
+        // The GPS died 13 s ago; the Wi-Fi blips and the server replays its
         // cached fix (same update timestamp) on resubscribe. It must still
-        // go stale 10 s after the real fix, and POSITION LOST must not
+        // go stale 15 s after the real fix, and POSITION LOST must not
         // clear 30 s after it.
         var clock = NewClock();
         var nav = new NavigationData(clock);
@@ -367,7 +370,7 @@ public class InstrumentFreshnessTests
         nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0, ts, "gps");
         var fixUtc = nav.PositionUpdatedUtc;
 
-        clock.Advance(TimeSpan.FromSeconds(8));
+        clock.Advance(TimeSpan.FromSeconds(13));
         nav.BeginSubscription();
         nav.ApplyPosition(54.1, 11.2, ts, "gps");
         nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0, ts, "gps");
@@ -378,7 +381,7 @@ public class InstrumentFreshnessTests
         await Assert.That(nav.SpeedOverGround).IsNull();
         await Assert.That(nav.PositionUpdatedUtc).IsEqualTo(fixUtc);
 
-        clock.Advance(TimeSpan.FromSeconds(20));
+        clock.Advance(TimeSpan.FromSeconds(15));
         nav.ApplyPosition(54.1, 11.2, ts, "gps");
         await Assert.That(nav.IsPositionFixLost).IsTrue();
     }
@@ -404,9 +407,9 @@ public class InstrumentFreshnessTests
         var clock = NewClock();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Navigation.HeadingTrue, first, firstTicks, "compass");
-        clock.Advance(TimeSpan.FromSeconds(4));
+        clock.Advance(TimeSpan.FromSeconds(9));
         nav.Apply(SkPaths.Navigation.HeadingTrue, second, secondTicks, "compass");
-        clock.Advance(TimeSpan.FromSeconds(4));
+        clock.Advance(TimeSpan.FromSeconds(9));
         nav.RefreshFreshness();
         await Assert.That(nav.HeadingTrue).IsEqualTo(second);
     }
@@ -425,7 +428,7 @@ public class InstrumentFreshnessTests
         nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.2, 950, "gps.main");
 
         // gps.main dies too; the reconnect replays both caches.
-        clock.Advance(TimeSpan.FromSeconds(9));
+        clock.Advance(TimeSpan.FromSeconds(14));
         nav.BeginSubscription();
         nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.0, 100, "gps.backup");
         nav.Apply(SkPaths.Navigation.SpeedOverGround, 3.2, 950, "gps.main");

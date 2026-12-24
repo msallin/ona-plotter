@@ -568,7 +568,7 @@ public class ServerTrackControllerTests
     }
 
     [Test]
-    [Arguments(20, 5)]
+    [Arguments(25, 5)]
     [Arguments(600, 1)]
     public async Task A_Hole_In_The_Live_Trail_Brings_The_Refresh_Forward(int missedSeconds, int minutes)
     {

@@ -1621,7 +1621,7 @@ tile failed:
 - Two failed tiles at the cap lower it even if others load in between.
 
 A device can also sleep with the page showing, and no event tells. Every
-250 ms, and before each message, `InstrumentFreshnessWatch` compares both
+second, and before each message, `InstrumentFreshnessWatch` compares both
 clocks with its last look: the wall clock 2 s further than the monotonic one,
 or 10 s since the last look on either, is a sleep and does what a show does
 for the data and the link, once when both tell of one waking. (So does a

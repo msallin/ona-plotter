@@ -45,7 +45,7 @@ public class FieldFreshnessTests
     }
 
     [Test]
-    public async Task Depth_Live_Below10s()
+    public async Task Depth_Live_Below15s()
     {
         var (nav, clock) = Make();
         nav.Apply("environment.depth.belowTransducer", 5.0);
@@ -54,13 +54,13 @@ public class FieldFreshnessTests
     }
 
     [Test]
-    public async Task Depth_Stale_Between10sAnd30s_ReadsNull_ButStillFeedsShallow()
+    public async Task Depth_Stale_Between15sAnd30s_ReadsNull_ButStillFeedsShallow()
     {
         // The card shows dashes; SHALLOW rides the gap on the last known
         // depth until it is lost.
         var (nav, clock) = Make();
         nav.Apply("environment.depth.belowTransducer", 5.0);
-        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(15))).IsEqualTo(FieldFreshness.Stale);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(20))).IsEqualTo(FieldFreshness.Stale);
         await Assert.That(nav.Depth).IsNull();
         await Assert.That(nav.FreshGroundingDepth).IsEqualTo(5.0);
         await Assert.That(nav.IsDepthLost).IsFalse();
@@ -89,11 +89,11 @@ public class FieldFreshnessTests
     }
 
     [Test]
-    public async Task Depth_AtExactly10s_IsStale_JustBefore_IsLive()
+    public async Task Depth_AtExactly15s_IsStale_JustBefore_IsLive()
     {
         var (nav, clock) = Make();
         nav.Apply("environment.depth.belowKeel", 5.0);
-        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(10) - TimeSpan.FromTicks(1))).IsEqualTo(FieldFreshness.Live);
+        await Assert.That(After(nav, clock, TimeSpan.FromSeconds(15) - TimeSpan.FromTicks(1))).IsEqualTo(FieldFreshness.Live);
         await Assert.That(After(nav, clock, TimeSpan.FromTicks(1))).IsEqualTo(FieldFreshness.Stale);
     }
 

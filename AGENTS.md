@@ -924,7 +924,7 @@ The NO DATA / NO HDG chips come from
 `RadarStreamChip` only, so the HUD card and Layers agree; one
 replaces the status chip (one pill per radar). Weak returns
 show unless the helm sets "Hide weak radar returns"
-(`radarClutterFilter.v1`). A heading silent for 5 s reads null
+(`radarClutterFilter.v1`). A heading silent for 10 s reads null
 (instrument freshness below), so a dead compass shows NO HDG; a stale
 own fix sends the radar no position, so it shows NO FIX unless the
 spokes carry their own antenna position.
@@ -936,7 +936,7 @@ drift, depth (keel / transducer / surface), the anchor distance
 autopilot's state and targets and the rudder angle are
 `InstrumentChannel`s with a threshold each (`InstrumentFreshness`:
 position / COG / SOG, wind, depth, anchor distance, autopilot and rudder
-10 s, heading 5 s, current 30 s; every channel is lost at 30 s). State lives in
+15 s, heading 10 s, current 35 s; every channel is lost at 30 s). State lives in
 `InstrumentReadings`. Not live (stale, withdrawn by a null delta, not
 heard since the tab resumed, or not yet confirmed) means the
 `NavigationData` getter reads null, so every display and the smoothed
@@ -953,7 +953,7 @@ short gap on last-known values and hand over at 30 s: CPA reads
 `AnchorCurrentRadiusLastKnown`. Course-up / head-up without a live angle
 shows north up (`ChartRotation`: "heading stale" / "position stale" chip from `FrameRotation`'s C#-only flags), never the last angle. The stale and lost
 sets are state, changed only by a reading, a withdrawal,
-`RefreshFreshness` (run every 250 ms by `InstrumentFreshnessWatch` in
+`RefreshFreshness` (run every second by `InstrumentFreshnessWatch` in
 `SignalkClient`, which answers a change with `OnDataChanged`) or
 `Resume` (`MainLayout.OnTabVisible`, or `InstrumentFreshnessWatch` on a
 device that slept with the page showing, which the browser reports

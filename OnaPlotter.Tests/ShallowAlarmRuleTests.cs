@@ -60,7 +60,7 @@ public class ShallowAlarmRuleTests
     [Test]
     public async Task Fires_From_Stale_But_Not_Dead_Depth()
     {
-        // 10-30 s old is Stale, not Dead: a slow sounder still counts.
+        // 15-30 s old is Stale, not Dead: a slow sounder still counts.
         var clock = new Clock();
         var nav = new NavigationData(new DelegateTimeProvider(() => clock.Now));
         nav.Apply("environment.depth.belowTransducer", 1.5);

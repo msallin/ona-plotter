@@ -112,7 +112,7 @@ function selfDelta(values) {
 // Seeds local settings and stubs SignalK (REST + WebSocket) so the map
 // boots with the canned delta, streamed every second as live instruments
 // do: a source counts as live from its second reading, and its values go
-// stale after 5 to 10 s of silence. Returns `send(delta)`, which pushes a
+// stale after 10 s or more of silence. Returns `send(delta)`, which pushes a
 // further delta down the same socket; its values are streamed from then on.
 async function stubSignalk(page, delta) {
     // Pre-set the first-run dismissal flags so the Welcome card +

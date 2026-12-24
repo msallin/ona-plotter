@@ -25,12 +25,12 @@ public class InstrumentFreshnessWatchTests
         using var watch = new InstrumentFreshnessWatch(nav, clock, () => { }, () => changes++);
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
 
-        // Fresh: checks run every 250 ms, nothing to report up to the
+        // Fresh: checks run every second, nothing to report up to the
         // last check before the threshold.
         clock.Advance(InstrumentFreshness.HeadingStaleAfter - InstrumentFreshnessWatch.CheckInterval);
         await Assert.That(changes).IsEqualTo(0);
 
-        // The compass has been silent for its 5 s; that check says so.
+        // The compass has been silent for its 10 s; that check says so.
         clock.Advance(InstrumentFreshnessWatch.CheckInterval);
         await Assert.That(changes).IsEqualTo(1);
         await Assert.That(nav.HeadingTrue).IsNull();
@@ -41,7 +41,7 @@ public class InstrumentFreshnessWatchTests
 
         // Back and gone again: one more.
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.1);
-        clock.Advance(TimeSpan.FromSeconds(5) + InstrumentFreshnessWatch.CheckInterval);
+        clock.Advance(InstrumentFreshness.HeadingStaleAfter + InstrumentFreshnessWatch.CheckInterval);
         await Assert.That(changes).IsEqualTo(2);
     }
 
@@ -156,7 +156,8 @@ public class InstrumentFreshnessWatchTests
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0);
         nav.Apply(SkPaths.Environment.Wind.SpeedTrue, 5.0);
 
-        clock.Advance(InstrumentFreshness.HeadingStaleAfter + InstrumentFreshnessWatch.CheckInterval);
+        // In steps, as awake: one jump would read as a sleep.
+        for (int i = 0; i < 2; i++) clock.Advance(InstrumentFreshness.HeadingStaleAfter / 2);
         clock.Advance(InstrumentFreshness.WindStaleAfter - InstrumentFreshness.HeadingStaleAfter);
         await Assert.That(calls).IsEqualTo(2);
     }

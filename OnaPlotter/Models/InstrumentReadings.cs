@@ -136,7 +136,7 @@ public sealed class InstrumentReadings
     /// more than that older than the source's last one is no delayed
     /// update but the server clock stepping back (NTP on an RTC-less Pi, a
     /// manual set), and the source starts afresh. Any longer and a step
-    /// back of, say, 25 s would freeze a 10 s instrument until the clock
+    /// back of, say, 25 s would freeze a 15 s instrument until the clock
     /// caught up.</summary>
     private readonly long[] _staleTicks;
 
@@ -355,7 +355,7 @@ public sealed class InstrumentReadings
     /// Learns from a source's new reading whether it repeats itself
     /// (<see cref="SourceSlot.Repeater"/>).
     /// <code>
-    /// auto, auto, auto, ... every second for 10 s   -> repeats itself
+    /// auto, auto, auto, ... every second for 15 s   -> repeats itself
     /// auto, 20 minutes, standby, 3 minutes, auto    -> doesn't
     /// </code>
     /// A repeater that was silent and comes back with another value starts

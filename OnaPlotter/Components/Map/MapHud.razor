@@ -37,7 +37,7 @@
                 Depth
                 @if (stripDepthFreshness == FieldFreshness.Stale)
                 {
-                    <span class="hud-stale-badge" title="No live depth for 10 s or more: the last value is not shown">No live depth</span>
+                    <span class="hud-stale-badge" title="@($"No live depth for {InstrumentFreshness.DepthStaleAfter.TotalSeconds:0} s or more: the last value is not shown")">No live depth</span>
                 }
                 else if (stripDepthFreshness == FieldFreshness.Dead)
                 {
@@ -268,7 +268,7 @@
             }
             @if (depthFreshness == FieldFreshness.Stale)
             {
-                <span class="hud-stale-badge" title="No live depth for 10 s or more: the last value is not shown">No live depth</span>
+                <span class="hud-stale-badge" title="@($"No live depth for {InstrumentFreshness.DepthStaleAfter.TotalSeconds:0} s or more: the last value is not shown")">No live depth</span>
             }
             else if (depthFreshness == FieldFreshness.Dead)
             {

@@ -604,14 +604,14 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task ClockStep_IsTheChannelsStaleThreshold()
     {
-        // Heading goes stale after 5 s: a stamp 6 s older is a clock step,
-        // a stamp 4 s older a delayed update.
+        // Heading goes stale after 10 s: a stamp 11 s older is a clock step,
+        // a stamp 9 s older a delayed update.
         var nav = new NavigationData(NewClock());
         nav.Apply(SkPaths.Navigation.HeadingTrue, 1.0, At(TimeSpan.Zero), "compass");
-        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.5, At(TimeSpan.FromSeconds(-4)), "compass");
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 1.5, At(TimeSpan.FromSeconds(-9)), "compass");
         await Assert.That(nav.HeadingTrue).IsEqualTo(1.0);
-        nav.Apply(SkPaths.Navigation.HeadingTrue, 2.0, At(TimeSpan.FromSeconds(-6)), "compass");
-        nav.Apply(SkPaths.Navigation.HeadingTrue, 2.1, At(TimeSpan.FromSeconds(-5)), "compass");
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 2.0, At(TimeSpan.FromSeconds(-11)), "compass");
+        nav.Apply(SkPaths.Navigation.HeadingTrue, 2.1, At(TimeSpan.FromSeconds(-10)), "compass");
         await Assert.That(nav.HeadingTrue).IsEqualTo(2.1);
     }
 
@@ -620,13 +620,13 @@ public class InstrumentFreshnessRegressionTests
     [Test]
     public async Task GroundingDepth_PrefersARecentKeel_OverALiveSurface()
     {
-        // The keel reading is 12 s old (stale, not lost); the surface
+        // The keel reading is 17 s old (stale, not lost); the surface
         // depth is live and reads deeper by the draft. SHALLOW judges the
         // keel one until it is lost.
         var clock = NewClock();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Depth.BelowKeel, 2.0);
-        clock.Advance(TimeSpan.FromSeconds(12));
+        clock.Advance(TimeSpan.FromSeconds(17));
         nav.Apply(SkPaths.Environment.Depth.BelowSurface, 4.0);
         nav.RefreshFreshness();
         await Assert.That(nav.DepthBelowKeel).IsNull();
@@ -644,7 +644,7 @@ public class InstrumentFreshnessRegressionTests
         var clock = NewClock();
         var nav = new NavigationData(clock);
         nav.Apply(SkPaths.Environment.Depth.BelowKeel, 6.0);
-        clock.Advance(TimeSpan.FromSeconds(12));
+        clock.Advance(TimeSpan.FromSeconds(17));
         nav.Apply(SkPaths.Environment.Depth.BelowTransducer, 1.5);
         nav.RefreshFreshness();
         await Assert.That(nav.FreshGroundingDepth).IsEqualTo(1.5);

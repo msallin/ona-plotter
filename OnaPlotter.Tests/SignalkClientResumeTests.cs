@@ -127,7 +127,7 @@ public class SignalkClientResumeTests
         rig.Clock.Advance(StreamWatchdog.ResumeLimit);
         await server.Connections(2);
         rig.StaysAwake(StreamWatchdog.HandshakeLimit);
-        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await rig.BacksOffAsync(FirstBackoff);
         rig.Clock.Advance(FirstBackoff);
 
         await rig.HearsAsync(server, connection: 3);
@@ -151,7 +151,7 @@ public class SignalkClientResumeTests
         await using var rig = await Rig.StartAsync(server, AbortedWhenCancelled);
 
         rig.StaysAwake(StreamWatchdog.HandshakeLimit);
-        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await rig.BacksOffAsync(FirstBackoff);
 
         await Assert.That(rig.Logged("No answer to the connect from SignalK for 30s")).IsTrue();
         await Assert.That(rig.Logged("connection lost")).IsFalse();
@@ -183,7 +183,7 @@ public class SignalkClientResumeTests
 
         rig.Client.OnResumed();
         rig.Clock.Advance(StreamWatchdog.ResumeLimit);
-        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await rig.BacksOffAsync(FirstBackoff);
         await Assert.That(server.Count).IsEqualTo(2);
         rig.Clock.Advance(FirstBackoff);
 
@@ -202,7 +202,7 @@ public class SignalkClientResumeTests
             second.TrySetResult();
             return AbortedWhenCancelled(url, cancel);
         });
-        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await rig.BacksOffAsync(FirstBackoff);
 
         rig.Client.OnResumed();
 
@@ -218,7 +218,7 @@ public class SignalkClientResumeTests
 
         foreach (int seconds in new[] { 1, 2, 4, 8, 16 })
         {
-            await rig.Clock.WaitForTimerAsync(TimeSpan.FromSeconds(seconds), 1);
+            await rig.BacksOffAsync(TimeSpan.FromSeconds(seconds));
             rig.StaysAwake(TimeSpan.FromSeconds(seconds));
         }
         // Six handshakes had a limit as long as the capped wait.
@@ -281,7 +281,7 @@ public class SignalkClientResumeTests
         };
 
         server.ChangeBaseUrl(path);
-        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await rig.BacksOffAsync(FirstBackoff);
         rig.Clock.Advance(FirstBackoff);
         await rig.HearsAsync(server, connection: 2);
         await Assert.That(onConnect).IsEqualTo(isOwn);
@@ -299,7 +299,7 @@ public class SignalkClientResumeTests
         rig.Client.SetSelfContext(first);
 
         server.ChangeBaseUrl("/other");
-        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await rig.BacksOffAsync(FirstBackoff);
         rig.Clock.Advance(FirstBackoff);
         await rig.HearsAsync(server, 2, $$"""{"name":"b","version":"2.0.0","self":"{{second}}"}""");
         foreach (var vessel in new[] { first, second })
@@ -316,7 +316,7 @@ public class SignalkClientResumeTests
         int before = rig.Client.LinkAttempt;
 
         await server.CloseAsync(connection: 1);
-        await rig.Clock.WaitForTimerAsync(FirstBackoff, 1);
+        await rig.BacksOffAsync(FirstBackoff);
         rig.Clock.Advance(FirstBackoff);
         await rig.HearsAsync(server, connection: 2);
 
@@ -591,6 +591,13 @@ public class SignalkClientResumeTests
             for (; time > step; time -= step) Clock.Advance(step);
             Clock.Advance(time);
         }
+
+        /// <summary>The client has begun its first wait of
+        /// <paramref name="backoff"/>. The freshness watch, made with the
+        /// client, has a timer of <see cref="InstrumentFreshnessWatch.CheckInterval"/>
+        /// too, which is no backoff.</summary>
+        public Task BacksOffAsync(TimeSpan backoff) =>
+            Clock.WaitForTimerAsync(backoff, backoff == InstrumentFreshnessWatch.CheckInterval ? 2 : 1);
 
         /// <summary>The server sends <paramref name="message"/> on its
         /// <paramref name="connection"/>-th connection, which is the newest,

@@ -102,66 +102,66 @@ public static class InstrumentFreshness
     /// <summary>Position, SOG and COG. NMEA 2000 sends position at 10 Hz
     /// (PGN 129025) and COG / SOG at 4 Hz (129026), NMEA 0183 RMC / VTG
     /// at 1 Hz. One receiver feeds all three, so they share one threshold
-    /// and fail together: ten 1 Hz fixes.</summary>
-    public static readonly TimeSpan PositionStaleAfter = TimeSpan.FromSeconds(10);
+    /// and fail together: fifteen 1 Hz fixes.</summary>
+    public static readonly TimeSpan PositionStaleAfter = TimeSpan.FromSeconds(15);
 
     /// <summary>Heading, true and magnetic. NMEA 2000 sends it at 10 Hz
     /// (PGN 127250), NMEA 0183 HDG / HDM / HDT at 1 to 10 Hz. It changes
-    /// fastest (a tack turns the boat 90 degrees in a few seconds), so a
-    /// heading 5 s old already turns a head-up chart and a radar picture
-    /// the wrong way.</summary>
-    public static readonly TimeSpan HeadingStaleAfter = TimeSpan.FromSeconds(5);
+    /// fastest (a tack turns the boat 90 degrees in a few seconds) and an
+    /// old one turns a head-up chart and a radar picture the wrong way, so
+    /// it has the shortest threshold.</summary>
+    public static readonly TimeSpan HeadingStaleAfter = TimeSpan.FromSeconds(10);
 
     /// <summary>Apparent and true wind angle, speed and direction. NMEA
     /// 2000 sends wind at 10 Hz (PGN 130306), NMEA 0183 MWV at about 1 Hz;
     /// true wind derived on the server (signalk-derived-data) arrives at
     /// the rate of its inputs. A shift that moves a layline takes tens of
-    /// seconds, so 10 s keeps the laylines honest without flagging a
+    /// seconds, so 15 s keeps the laylines honest without flagging a
     /// 1 Hz sensor that skips a few beats.</summary>
-    public static readonly TimeSpan WindStaleAfter = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan WindStaleAfter = TimeSpan.FromSeconds(15);
 
     /// <summary>Current set and drift. NMEA 2000 sends them at 1 Hz
     /// (PGN 130577), NMEA 0183 VDR at 1 Hz, signalk-derived-data at the
     /// rate of heading, log and GPS. The current itself changes over
-    /// minutes, so a value 30 s old still describes it; past that the
-    /// source (or one of its inputs) has stopped.</summary>
-    public static readonly TimeSpan CurrentStaleAfter = TimeSpan.FromSeconds(30);
+    /// minutes, so a value 35 s old still describes it; past that the
+    /// source (or one of its inputs) has stopped. The only threshold past
+    /// <see cref="LostAfter"/>: no alarm rides on the current.</summary>
+    public static readonly TimeSpan CurrentStaleAfter = TimeSpan.FromSeconds(35);
 
     /// <summary>Depth below keel, transducer and surface. NMEA 2000 sends
     /// water depth at 1 Hz (PGN 128267), NMEA 0183 DBT / DPT at 1 Hz.
     /// Sounders drop single pings in aeration, prop wash or a steep
-    /// bottom, so 10 s (the depth card's long-standing "stale" edge) lets
-    /// those pass; past it the number is no longer what is under the
-    /// boat. The SHALLOW alarm keeps the last known depth up to
+    /// bottom, so 15 s lets those pass; past it the number is no longer
+    /// what is under the boat. The SHALLOW alarm keeps the last known depth up to
     /// <see cref="LostAfter"/>, then DEPTH LOST takes over.</summary>
-    public static readonly TimeSpan DepthStaleAfter = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan DepthStaleAfter = TimeSpan.FromSeconds(15);
 
     /// <summary>The anchor plugin's measured distance to the anchor. It
     /// recomputes it on every position fix, so it lives and dies with the
     /// GPS: the position threshold. The drag check keeps the last known
     /// distance up to <see cref="LostAfter"/>, as POSITION LOST does for
     /// the fix.</summary>
-    public static readonly TimeSpan AnchorRadiusStaleAfter = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan AnchorRadiusStaleAfter = TimeSpan.FromSeconds(15);
 
     /// <summary>Speed through water. NMEA 2000 sends it at 1 Hz (PGN
-    /// 128259), NMEA 0183 VHW at 1 Hz: ten missed updates, as for SOG, so
-    /// the SOG / STW pair the helm compares goes stale together.</summary>
-    public static readonly TimeSpan SpeedThroughWaterStaleAfter = TimeSpan.FromSeconds(10);
+    /// 128259), NMEA 0183 VHW at 1 Hz: fifteen missed updates, as for SOG,
+    /// so the SOG / STW pair the helm compares goes stale together.</summary>
+    public static readonly TimeSpan SpeedThroughWaterStaleAfter = TimeSpan.FromSeconds(15);
 
     /// <summary>The autopilot's state, its targets and the rudder. The
     /// pilots on a bus repeat them about once a second (SeaTalk gateways at
-    /// 1 to 2 Hz, NMEA 2000 rudder, PGN 127245, at 10 Hz): ten missed
+    /// 1 to 2 Hz, NMEA 2000 rudder, PGN 127245, at 10 Hz): fifteen missed
     /// updates. Pilots that send only changes go stale between them;
     /// <see cref="InstrumentReadings.IsLastReported"/> keeps their last
     /// word apart.</summary>
-    public static readonly TimeSpan SteeringStaleAfter = TimeSpan.FromSeconds(10);
+    public static readonly TimeSpan SteeringStaleAfter = TimeSpan.FromSeconds(15);
 
     /// <summary>Age at which a reading is lost, not just stale: its last
     /// known value stops feeding the alarms that ride through a short
     /// gap (CPA on the last own motion, SHALLOW on the last depth, the
     /// anchor drag check), and POSITION LOST (fix or motion) and DEPTH
-    /// LOST take over. Later than the stale thresholds on purpose: the
-    /// chart and HUD show a stale reading at once, the alarm sounds only
+    /// LOST take over. Later than those readings' stale thresholds on
+    /// purpose: the chart and HUD show a stale reading at once, the alarm sounds only
     /// once the reading is truly gone (the <see cref="FieldFreshness.Dead"/>
     /// edge).</summary>
     public static readonly TimeSpan LostAfter = TimeSpan.FromSeconds(30);

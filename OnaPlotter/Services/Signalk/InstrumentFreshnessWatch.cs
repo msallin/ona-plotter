@@ -16,7 +16,7 @@ namespace OnaPlotter.Services.Signalk;
 /// visible, of which the browser says nothing. Each check and each message
 /// (<see cref="LookForSleep"/>) looks at both clocks:
 /// <code>
-/// last look 12:00:00.0, now 12:10:00.2, monotonic +0.2 s -> slept
+/// last look 12:00:00.0, now 12:10:01.0, monotonic +1 s   -> slept
 /// last look 12:00:00.0, now 12:10:00.0, monotonic +600 s -> slept (its clock runs on)
 /// </code>
 /// A page stalled that long counts too, what queued up meanwhile being as
@@ -26,9 +26,9 @@ namespace OnaPlotter.Services.Signalk;
 internal sealed class InstrumentFreshnessWatch : IDisposable
 {
     /// <summary>How often the ages are checked. A channel turns stale on
-    /// screen at most this long after its threshold: 5 % of the shortest
-    /// one (heading, 5 s). The check is a handful of integer compares.</summary>
-    public static readonly TimeSpan CheckInterval = TimeSpan.FromMilliseconds(250);
+    /// screen at most this long after its threshold: 10 % of the shortest
+    /// one (heading, 10 s). The check is a handful of integer compares.</summary>
+    public static readonly TimeSpan CheckInterval = TimeSpan.FromSeconds(1);
 
     /// <summary>The monotonic clock missed this much since the last look:
     /// the device slept. Less is within what clock corrections do, and
