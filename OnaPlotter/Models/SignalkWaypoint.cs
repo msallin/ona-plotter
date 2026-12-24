@@ -78,7 +78,7 @@ public sealed class SignalkWaypoint : IStoredResource
     /// <summary>SignalK <c>notifications.mob.&lt;id&gt;</c> id this
     /// waypoint correlates with. Source:
     /// <see cref="GeoJsonProperties.MobAlarmId"/>. Used by
-    /// <c>MobService.ClearAsync</c> to find the right waypoint when
+    /// <c>MobService</c> to find the right waypoint when
     /// the helm dismisses an alarm.</summary>
     [JsonIgnore]
     public string? MobAlarmId { get; set; }
