@@ -1,5 +1,7 @@
 using System.Text.Json.Serialization;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Settings;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -16,9 +18,10 @@ namespace OnaPlotter.Services.Map;
 /// <para>The document is fetched on start and every
 /// <see cref="RefreshInterval"/>: a plotter runs for weeks, and an old
 /// build's tiles go away. The first failures after an answer are retried on
-/// <see cref="ChartCatalog.RetrySchedule"/>. Until it was read once it is also fetched on
-/// every Signal K connect edge, the usual sign that the network is back. No
-/// failure reaches the caller.</para>
+/// <see cref="ChartCatalog.RetrySchedule"/>, then hourly too, or every
+/// <see cref="RetryWithoutAddress"/> while no address is known at all. Until
+/// it was read once it is also fetched on Signal K connect edges, the usual
+/// sign that the network is back. No failure reaches the caller.</para>
 ///
 /// <para>Threading: as <see cref="ChartCatalog"/>, everything runs on the
 /// renderer's context.</para>
@@ -31,31 +34,35 @@ public sealed class OpenFreeMapSource : IDisposable
     /// also the wait after the retries ran out.</summary>
     public static readonly TimeSpan RefreshInterval = TimeSpan.FromHours(1);
 
-    /// <summary>The credit OpenFreeMap, OpenMapTiles and OpenStreetMap ask
-    /// for.</summary>
-    internal const string DefaultAttribution =
-        "<a href=\"https://openfreemap.org\" target=\"_blank\" rel=\"noreferrer\">OpenFreeMap</a> "
-        + "<a href=\"https://www.openmaptiles.org/\" target=\"_blank\" rel=\"noreferrer\">&copy; OpenMapTiles</a> "
-        + "Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a>";
+    /// <summary>The wait once the retries ran out with no address, fetched or
+    /// saved: the map cannot be drawn until the internet is there.</summary>
+    public static readonly TimeSpan RetryWithoutAddress = TimeSpan.FromMinutes(1);
+
+    /// <summary><see cref="Refresh"/> fetches at most once in this
+    /// time.</summary>
+    public static readonly TimeSpan RefreshFloor = TimeSpan.FromMinutes(1);
 
     private readonly HttpClient _http;
-    private readonly IVectorBaseTemplateStore _store;
+    private readonly IVectorBaseSettings _settings;
     private readonly ISignalkClient _link;
     private readonly ILogger<OpenFreeMapSource> _logger;
     private readonly TimeProvider _time;
-    private readonly CancellationTokenSource _disposeCts = new();
+    // From the start to the stop; null while stopped.
+    private CancellationTokenSource? _run;
     // The fetches running now, and the waits between them.
     private CancellationTokenSource? _session;
-    private CancellationToken _stopped;
-    private bool _started;
     private bool _disposed;
     private string? _fetched;
+    // When Refresh last fetched, on the time provider's own clock.
+    private long? _refreshedAt;
+    // A Refresh asked for too soon waits for the floor to pass.
+    private bool _refreshWaits;
 
-    public OpenFreeMapSource(HttpClient http, IVectorBaseTemplateStore store, ISignalkClient link,
+    public OpenFreeMapSource(HttpClient http, IVectorBaseSettings settings, ISignalkClient link,
         ILogger<OpenFreeMapSource> logger, TimeProvider time)
     {
         _http = http;
-        _store = store;
+        _settings = settings;
         _link = link;
         _logger = logger;
         _time = time;
@@ -63,12 +70,13 @@ public sealed class OpenFreeMapSource : IDisposable
 
     /// <summary>The tile address to use now: the one fetched, else the one
     /// saved, else null.</summary>
-    public string? Template => _fetched ?? (IsValidTemplate(_store.SavedTemplate) ? _store.SavedTemplate : null);
+    public string? Template =>
+        _fetched ?? (IsValidTemplate(_settings.VectorBaseTileUrl) ? _settings.VectorBaseTileUrl : null);
 
-    /// <summary>The credit as HTML: the TileJSON's once fetched, else the
-    /// one known. The TileJSON's comes from the network, so it is untrusted
-    /// (<see cref="Utilities.AttributionSanitizer"/>).</summary>
-    public string Attribution { get; private set; } = DefaultAttribution;
+    /// <summary>The credit as HTML, safe to show: the one known, or the
+    /// TileJSON's once fetched, which comes from the network and is therefore
+    /// plain text (<see cref="AttributionSanitizer"/>).</summary>
+    public string Attribution { get; private set; } = BuiltInCharts.VectorBaseAttribution;
 
     /// <summary><see cref="Template"/> or <see cref="Attribution"/>
     /// changed.</summary>
@@ -79,24 +87,59 @@ public sealed class OpenFreeMapSource : IDisposable
     internal Task Session { get; private set; } = Task.CompletedTask;
 
     /// <summary>Fetches the TileJSON; the task ends with the first answer or
-    /// failure, and retries and refreshes go on behind it. Only the first call
-    /// does anything.</summary>
-    /// <param name="ct">Stops the source.</param>
-    public Task StartAsync(CancellationToken ct)
+    /// failure, and retries and refreshes go on behind it until
+    /// <see cref="Stop"/>. Nothing while it runs already.</summary>
+    public Task StartAsync()
     {
-        if (_disposed || _started) return Task.CompletedTask;
-        _started = true;
-        _stopped = ct;
+        if (_disposed || _run is not null) return Task.CompletedTask;
+        _run = new CancellationTokenSource();
         _link.OnConnectionChanged += HandleConnectionChanged;
-        return BeginSession();
+        return BeginSession(_run);
+    }
+
+    /// <summary>Asks for nothing more, a fetch in flight included, until the
+    /// next start. The address stays known.</summary>
+    public void Stop()
+    {
+        if (_run is null) return;
+        _link.OnConnectionChanged -= HandleConnectionChanged;
+        _run.Cancel();
+        _run.Dispose();
+        _run = null;
+        _refreshWaits = false;
     }
 
     /// <summary>Fetches the TileJSON now instead of when it is next due, for
-    /// a sign that the address is out of date or the network is back.
-    /// Nothing before the start and after the end.</summary>
+    /// a sign that the address is out of date or the network is back. Asked
+    /// again within <see cref="RefreshFloor"/>, it does so once that is over.
+    /// Nothing while stopped.</summary>
     public void Refresh()
     {
-        if (_started && !_disposed && !_stopped.IsCancellationRequested) BeginSession();
+        if (_run is null || _refreshWaits) return;
+        var wait = _refreshedAt is { } at ? RefreshFloor - _time.GetElapsedTime(at) : TimeSpan.Zero;
+        if (wait <= TimeSpan.Zero) RefreshNow(_run);
+        else _ = RefreshAfterAsync(wait, _run);
+    }
+
+    private async Task RefreshAfterAsync(TimeSpan wait, CancellationTokenSource run)
+    {
+        _refreshWaits = true;
+        try
+        {
+            await Task.Delay(wait, _time, run.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;   // Stopped, which forgot the refresh too.
+        }
+        _refreshWaits = false;
+        RefreshNow(run);
+    }
+
+    private void RefreshNow(CancellationTokenSource run)
+    {
+        _refreshedAt = _time.GetTimestamp();
+        BeginSession(run);
     }
 
     /// <summary>An address is accepted when it is an https URL with the
@@ -112,9 +155,7 @@ public sealed class OpenFreeMapSource : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
-        _link.OnConnectionChanged -= HandleConnectionChanged;
-        _disposeCts.Cancel();
-        _disposeCts.Dispose();
+        Stop();
         _session?.Dispose();
         Changed = null;
     }
@@ -125,11 +166,11 @@ public sealed class OpenFreeMapSource : IDisposable
     }
 
     // Replaces the session; the task ends with its first attempt.
-    private Task BeginSession()
+    private Task BeginSession(CancellationTokenSource run)
     {
         _session?.Cancel();
         _session?.Dispose();
-        _session = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token, _stopped);
+        _session = CancellationTokenSource.CreateLinkedTokenSource(run.Token);
         var firstAttempt = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         Session = RunSessionAsync(firstAttempt, _session.Token);
         return firstAttempt.Task;
@@ -153,13 +194,12 @@ public sealed class OpenFreeMapSource : IDisposable
                 }
                 failures = read ? 0 : failures + 1;
                 firstAttempt.TrySetResult();
-                bool retriesSoon = failures > 0 && failures <= ChartCatalog.RetrySchedule.Count;
-                await Task.Delay(retriesSoon ? ChartCatalog.RetrySchedule[failures - 1] : RefreshInterval, _time, ct);
+                await Task.Delay(WaitAfter(failures), _time, ct);
             }
         }
         catch (Exception) when (ct.IsCancellationRequested)
         {
-            // A newer session, the caller or Dispose took over.
+            // A newer session took over, or it was stopped.
         }
         finally
         {
@@ -167,12 +207,21 @@ public sealed class OpenFreeMapSource : IDisposable
         }
     }
 
+    // The wait after that many failures in a row.
+    private TimeSpan WaitAfter(int failures) =>
+        failures == 0 ? RefreshInterval
+        : failures <= ChartCatalog.RetrySchedule.Count ? ChartCatalog.RetrySchedule[failures - 1]
+        : Template is null ? RetryWithoutAddress
+        : RefreshInterval;
+
     // Whether the TileJSON was read and its address is usable.
     private async Task<bool> FetchAsync(CancellationToken ct)
     {
         // Transport and parse failures are logged by ResourceHttp.
+        // Asked past the browser's cache, which may hold an answer as old as
+        // the refresh interval.
         var result = await ResourceHttp.GetJsonAsync<OpenFreeMapTileJson>(
-            _http, TileJsonUrl, _logger, ct, OpenFreeMapJsonContext.Default.Options);
+            _http, TileJsonUrl, _logger, ct, OpenFreeMapJsonContext.Default.Options, revalidate: true);
         ct.ThrowIfCancellationRequested();
         if (!result.Success)
         {
@@ -201,9 +250,10 @@ public sealed class OpenFreeMapSource : IDisposable
     {
         var before = (Template, Attribution);
         _fetched = template;
-        if (!string.IsNullOrWhiteSpace(attribution)) Attribution = attribution;
+        if (!string.IsNullOrWhiteSpace(attribution))
+            Attribution = AttributionSanitizer.Sanitize(attribution, trusted: false);
         if (before != (Template, Attribution)) Changed?.Invoke();
-        if (_store.SavedTemplate != template) await _store.SaveTemplateAsync(template);
+        if (_settings.VectorBaseTileUrl != template) await _settings.SetVectorBaseTileUrlAsync(template);
     }
 }
 

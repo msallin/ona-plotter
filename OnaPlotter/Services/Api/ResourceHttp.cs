@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Components.WebAssembly.Http;
 
 namespace OnaPlotter.Services.Api;
 
@@ -83,7 +84,7 @@ internal static class ResourceHttp
     /// returned map to <c>Dictionary&lt;string, T&gt;</c>. Null on any
     /// failure (non-2xx, transport error, timeout, malformed body) so
     /// callers can early-return with an empty list. Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>'s.
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>'s.
     /// </summary>
     public static async Task<Dictionary<string, T>?> GetDictAsync<T>(
         HttpClient http, string url, ILogger logger, CancellationToken ct = default, TimeSpan? timeout = null)
@@ -111,20 +112,21 @@ internal static class ResourceHttp
     /// Defaults to case-insensitive property matching; pass
     /// <paramref name="options"/> to override (e.g.
     /// <see cref="JsonSerializerOptions.Web"/> for DTOs that rely on the
-    /// <c>System.Net.Http.Json</c> defaults).
+    /// <c>System.Net.Http.Json</c> defaults). With <paramref name="revalidate"/>
+    /// the browser asks the server before it answers from its HTTP cache.
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
         HttpClient http, string url, ILogger logger, CancellationToken ct = default,
-        JsonSerializerOptions? options = null, TimeSpan? timeout = null)
+        JsonSerializerOptions? options = null, TimeSpan? timeout = null, bool revalidate = false)
     {
         return GetCoreAsync(http, url, logger,
             static async (content, opts, token) =>
                 await content.ReadFromJsonAsync<T>(opts, token),
-            options ?? JsonOptions, ct, timeout);
+            options ?? JsonOptions, ct, timeout, revalidate);
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>
     /// for bodies whose shape needs hand parsing (multi-shape payloads,
     /// positional history rows). <paramref name="parse"/> runs against
     /// the root element of a document that is disposed afterwards, so
@@ -146,7 +148,7 @@ internal static class ResourceHttp
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>
     /// for endpoints whose body is not reliably JSON (e.g.
     /// <c>/signalk/v1/api/self</c>, which some servers answer with a
     /// bare, unquoted URN). Returns the raw body text.
@@ -162,13 +164,15 @@ internal static class ResourceHttp
     private static async Task<ApiResult<T>> GetCoreAsync<T, TState>(
         HttpClient http, string url, ILogger logger,
         Func<HttpContent, TState, CancellationToken, Task<T?>> read, TState state,
-        CancellationToken ct, TimeSpan? timeout = null)
+        CancellationToken ct, TimeSpan? timeout = null, bool revalidate = false)
     {
         using var limited = Limited(ct, timeout);
         var token = limited.Token;
         try
         {
-            using var response = await http.GetAsync(url, token);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            if (revalidate) request.SetBrowserRequestCache(BrowserRequestCache.NoCache);
+            using var response = await http.SendAsync(request, token);
             if (!response.IsSuccessStatusCode)
             {
                 int status = (int)response.StatusCode;
@@ -295,7 +299,7 @@ internal static class ResourceHttp
     /// <summary>GETs one resource. <paramref name="read"/> makes it of the
     /// answer; null, or a <see cref="JsonException"/>, when it cannot be one.
     /// Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>'s.</summary>
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>'s.</summary>
     public static async Task<ApiResult<T>> GetResourceAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, CancellationToken ct) where T : class
     {

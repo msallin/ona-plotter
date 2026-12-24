@@ -41,6 +41,8 @@ internal sealed class FakeSettings : IAppSettings
     public bool AisLabelsVisible { get; set; } = true;
     public bool ChartUpscaleEnabled { get; set; }
     public int ChartUpscaleLevels { get; set; } = 2;
+    public bool VectorBasePrototype { get; set; }
+    public string VectorBaseTileUrl { get; set; } = "";
     public double WeatherOverlayOpacity { get; set; } = 0.5;
     public int ChartContrastPercent { get; set; } = 100;
     public int ChartSaturationPercent { get; set; } = 100;
@@ -178,6 +180,8 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetAisLabelsVisibleAsync(bool v) { AisLabelsVisible = v; return Task.CompletedTask; }
     public Task SetChartUpscaleEnabledAsync(bool v) { ChartUpscaleEnabled = v; return Task.CompletedTask; }
     public Task SetChartUpscaleLevelsAsync(int v) { ChartUpscaleLevels = v; return Task.CompletedTask; }
+    public Task SetVectorBasePrototypeAsync(bool v) { VectorBasePrototype = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
+    public Task SetVectorBaseTileUrlAsync(string v) { VectorBaseTileUrl = v; return Task.CompletedTask; }
     public Task SetWeatherOverlayOpacityAsync(double v) { WeatherOverlayOpacity = v; return Task.CompletedTask; }
     public Task SetChartContrastPercentAsync(int v) { ChartContrastPercent = v; return Task.CompletedTask; }
     public Task SetChartSaturationPercentAsync(int v) { ChartSaturationPercent = v; return Task.CompletedTask; }

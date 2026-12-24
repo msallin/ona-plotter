@@ -26,6 +26,7 @@ public interface IAppSettings :
     IMapDisplaySettings,
     INavPreferences,
     IChartSettings,
+    IVectorBaseSettings,
     IPersistedView,
     IWindPageSettings,
     IMarinePoiSettings,
