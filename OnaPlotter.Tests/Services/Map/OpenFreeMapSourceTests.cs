@@ -1,6 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Services.Settings;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -14,17 +15,20 @@ public class OpenFreeMapSourceTests
     private const string Build1 = "https://tiles.example/planet/1/{z}/{x}/{y}.pbf";
     private const string Build2 = "https://tiles.example/planet/2/{z}/{x}/{y}.pbf";
 
-    private sealed class TemplateStore(string? saved) : IVectorBaseTemplateStore
+    private sealed class SavedAddress(string saved) : IVectorBaseSettings
     {
-        public string? SavedTemplate { get; private set; } = saved;
+        public bool VectorBasePrototype => true;
+        public string VectorBaseTileUrl { get; private set; } = saved;
         public int Saves { get; private set; }
         public Exception? Failure { get; init; }
 
-        public Task SaveTemplateAsync(string template)
+        public Task SetVectorBasePrototypeAsync(bool value) => throw new NotSupportedException();
+
+        public Task SetVectorBaseTileUrlAsync(string value)
         {
             if (Failure is not null) return Task.FromException(Failure);
             Saves++;
-            SavedTemplate = template;
+            VectorBaseTileUrl = value;
             return Task.CompletedTask;
         }
     }
@@ -33,20 +37,25 @@ public class OpenFreeMapSourceTests
     {
         private readonly Queue<Func<HttpResponseMessage>> _answers = new();
 
-        public Rig(string? saved = null, Exception? saveFails = null)
+        public Rig(string saved = "", Exception? saveFails = null)
         {
-            Store = new TemplateStore(saved) { Failure = saveFails };
+            Store = new SavedAddress(saved) { Failure = saveFails };
             Source = new OpenFreeMapSource(ApiTestHelpers.MockClient(Respond), Store, Link, Log, Time);
             Source.Changed += () => Changes++;
         }
 
-        public TemplateStore Store { get; }
+        public SavedAddress Store { get; }
         public FakeSignalkClient Link { get; } = new();
         public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
         public RecordingLogger<OpenFreeMapSource> Log { get; } = new();
         public OpenFreeMapSource Source { get; }
         public List<string> Requests { get; } = [];
         public int Changes { get; private set; }
+
+        /// <summary>For each request, whether the browser must ask the server
+        /// rather than its cache.</summary>
+        public List<bool> Revalidates { get; } = [];
+        private static readonly HttpRequestOptionsKey<IDictionary<string, object>> FetchOptions = new("WebAssemblyFetchOptions");
 
         public Rig Answer(string body, HttpStatusCode status = HttpStatusCode.OK) =>
             Answer(() => new HttpResponseMessage(status) { Content = new StringContent(body) });
@@ -61,6 +70,8 @@ public class OpenFreeMapSourceTests
         private HttpResponseMessage Respond(HttpRequestMessage request)
         {
             Requests.Add(request.RequestUri!.ToString());
+            Revalidates.Add(request.Options.TryGetValue(FetchOptions, out var options)
+                && options.TryGetValue("cache", out var cache) && cache is "no-cache");
             return _answers.TryDequeue(out var answer) ? answer() : throw new HttpRequestException("no internet");
         }
 
@@ -98,13 +109,23 @@ public class OpenFreeMapSourceTests
         await Assert.That(rig.Source.Template).IsNull();
         await Assert.That(rig.Source.Attribution).Contains("OpenStreetMap");
 
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
 
         await Assert.That(rig.Requests).IsEquivalentTo([OpenFreeMapSource.TileJsonUrl]);
+        await Assert.That(rig.Revalidates).IsEquivalentTo([true]);
         await Assert.That(rig.Source.Template).IsEqualTo(Build1);
         await Assert.That(rig.Source.Attribution).IsEqualTo("OpenFreeMap et al.");
-        await Assert.That(rig.Store.SavedTemplate).IsEqualTo(Build1);
+        await Assert.That(rig.Store.VectorBaseTileUrl).IsEqualTo(Build1);
         await Assert.That(rig.Changes).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Credit_From_The_Network_Is_Plain_Text()
+    {
+        var rig = new Rig().Answer(TileJson(Build1, "<script>x()</script><img src=x onerror=x()>"));
+        await rig.Source.StartAsync();
+        await Assert.That(rig.Source.Attribution)
+            .IsEqualTo("&lt;script&gt;x()&lt;/script&gt;&lt;img src=x onerror=x()&gt;");
     }
 
     [Test]
@@ -112,9 +133,9 @@ public class OpenFreeMapSourceTests
     {
         var rig = new Rig(saved: Build1).Answer(TileJson(Build2));
         await Assert.That(rig.Source.Template).IsEqualTo(Build1);
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
         await Assert.That(rig.Source.Template).IsEqualTo(Build2);
-        await Assert.That(rig.Store.SavedTemplate).IsEqualTo(Build2);
+        await Assert.That(rig.Store.VectorBaseTileUrl).IsEqualTo(Build2);
         await Assert.That(rig.Changes).IsEqualTo(1);
     }
 
@@ -122,7 +143,7 @@ public class OpenFreeMapSourceTests
     public async Task The_Address_It_Has_Is_Neither_News_Nor_Saved_Again()
     {
         var rig = new Rig(saved: Build1).Answer(TileJson(Build1));
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
         await Assert.That(rig.Changes).IsEqualTo(0);
         await Assert.That(rig.Store.Saves).IsEqualTo(0);
     }
@@ -152,7 +173,7 @@ public class OpenFreeMapSourceTests
     {
         var rig = new Rig(saved: Build1).Answer(answer).Answer(TileJson(Build2));
 
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
         await Assert.That(rig.Source.Template).IsEqualTo(Build1).Because(what);
         await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Warning)).IsEqualTo(1).Because(what);
 
@@ -162,13 +183,16 @@ public class OpenFreeMapSourceTests
     }
 
     [Test]
-    public async Task Without_Internet_It_Asks_Soon_Then_Hourly_And_On_A_Connect_Edge()
+    [Arguments("", 1)]
+    [Arguments(Build2, 60)]
+    public async Task Without_Internet_It_Asks_Soon_Then_Now_And_Then_And_On_A_Connect_Edge(string saved, int minutes)
     {
-        var rig = new Rig();
-        await rig.Source.StartAsync(CancellationToken.None);
+        // Without any address the map cannot be drawn, so it asks oftener.
+        var rig = new Rig(saved);
+        await rig.Source.StartAsync();
         foreach (var wait in ChartCatalog.RetrySchedule) await rig.PassWaitAsync(wait);
-        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
-        await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
+        await rig.PassWaitAsync(TimeSpan.FromMinutes(minutes));
+        await rig.PassWaitAsync(TimeSpan.FromMinutes(minutes));
         int asked = 1 + ChartCatalog.RetrySchedule.Count + 2;
         await Assert.That(rig.Requests.Count).IsEqualTo(asked);
 
@@ -187,14 +211,14 @@ public class OpenFreeMapSourceTests
     public async Task While_The_App_Runs_The_Address_Is_Refreshed_And_Kept_On_A_Failure()
     {
         var rig = new Rig().Answer(TileJson(Build1));
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
 
         rig.Answer("busy", HttpStatusCode.ServiceUnavailable).Answer(TileJson(Build2));
         await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
         await Assert.That(rig.Source.Template).IsEqualTo(Build1);
         await rig.PassWaitAsync(ChartCatalog.RetrySchedule[0]);
         await Assert.That(rig.Source.Template).IsEqualTo(Build2);
-        await Assert.That(rig.Store.SavedTemplate).IsEqualTo(Build2);
+        await Assert.That(rig.Store.VectorBaseTileUrl).IsEqualTo(Build2);
         await Assert.That(rig.Changes).IsEqualTo(2);
         rig.Source.Dispose();
     }
@@ -203,7 +227,7 @@ public class OpenFreeMapSourceTests
     public async Task Refreshes_Go_On_After_An_Error_Nobody_Expected()
     {
         var rig = new Rig().Answer(TileJson(Build1));
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
 
         rig.Answer(() => throw new InvalidOperationException("a bug")).Answer(TileJson(Build2));
         await rig.PassWaitAsync(OpenFreeMapSource.RefreshInterval);
@@ -220,7 +244,7 @@ public class OpenFreeMapSourceTests
         var rig = new Rig().Answer(TileJson(Build1)).Answer(TileJson(Build2)).Answer(TileJson(Build2));
         rig.Source.Refresh();
         await Assert.That(rig.Requests).IsEmpty();
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
 
         await rig.RestartAsync(rig.Source.Refresh);
         await Assert.That(rig.Source.Template).IsEqualTo(Build2);
@@ -233,7 +257,7 @@ public class OpenFreeMapSourceTests
     public async Task A_Disconnect_Edge_Asks_Nothing()
     {
         var rig = new Rig();
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
         rig.Link.Disconnect();
         await Assert.That(rig.Requests.Count).IsEqualTo(1);
         rig.Source.Dispose();
@@ -243,8 +267,8 @@ public class OpenFreeMapSourceTests
     public async Task A_Second_Start_Does_Nothing()
     {
         var rig = new Rig().Answer(TileJson(Build1));
-        await rig.Source.StartAsync(CancellationToken.None);
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
+        await rig.Source.StartAsync();
         await Assert.That(rig.Requests.Count).IsEqualTo(1);
     }
 
@@ -252,7 +276,7 @@ public class OpenFreeMapSourceTests
     public async Task An_Address_That_Cannot_Be_Saved_Is_Used_All_The_Same()
     {
         var rig = new Rig(saveFails: new InvalidOperationException("storage full")).Answer(TileJson(Build1));
-        await rig.Source.StartAsync(CancellationToken.None);
+        await rig.Source.StartAsync();
         await Assert.That(rig.Source.Template).IsEqualTo(Build1);
         await Assert.That(rig.Log.Entries.Select(e => e.Level)).IsEquivalentTo([LogLevel.Error]);
         // And refreshed.
@@ -262,25 +286,60 @@ public class OpenFreeMapSourceTests
     }
 
     [Test]
+    public async Task Signs_Of_A_Network_In_One_Minute_Make_Two_Fetches()
+    {
+        // The harbour's Wi-Fi comes and goes: the first sign is taken at
+        // once, the rest together when the minute is over.
+        var rig = new Rig();
+        await rig.Source.StartAsync();
+        for (int i = 0; i < 5; i++)
+        {
+            rig.Source.Refresh();
+            rig.Link.Connect();
+            rig.Link.Disconnect();
+        }
+        await Assert.That(rig.Requests.Count).IsEqualTo(2);
+
+        rig.Answer(TileJson(Build1));
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(rig.Requests.Count).IsEqualTo(2);
+        rig.Source.Stop();
+        await rig.Source.StartAsync();
+        await Assert.That(rig.Requests.Count).IsEqualTo(3);
+
+        rig.Source.Refresh();
+        rig.Time.Advance(OpenFreeMapSource.RefreshFloor - TimeSpan.FromSeconds(2));
+        await Assert.That(rig.Requests.Count).IsEqualTo(3);
+        rig.Time.Advance(TimeSpan.FromSeconds(1));
+        await Eventually.Is(() => rig.Requests.Count == 4);
+        rig.Source.Dispose();
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
-    public async Task Stopped_Or_Disposed_It_Waits_And_Asks_No_More(bool dispose)
+    public async Task Stopped_Or_Disposed_It_Asks_No_More(bool dispose)
     {
-        var rig = new Rig();
-        using var stop = new CancellationTokenSource();
-        await rig.Source.StartAsync(stop.Token);
-        await rig.Time.WaitForTimersCreatedAsync(1);
+        var rig = new Rig().Answer(TileJson(Build1));
+        await rig.Source.StartAsync();
+        rig.Source.Refresh();
+        rig.Source.Refresh();
+        int asked = rig.Requests.Count;
 
         if (dispose) rig.Source.Dispose();
-        else stop.Cancel();
+        else rig.Source.Stop();
         await rig.Source.Session;
         rig.Link.Connect();
         rig.Source.Refresh();
-        await rig.Source.StartAsync(CancellationToken.None);
+        rig.Time.Advance(OpenFreeMapSource.RefreshInterval);
 
-        await Assert.That(rig.Requests.Count).IsEqualTo(1);
-        rig.Source.Dispose();
+        await Assert.That(rig.Requests.Count).IsEqualTo(asked);
+        await Assert.That(rig.Source.Template).IsEqualTo(Build1);
         await Assert.That(rig.Link.HasConnectionListeners).IsFalse();
+        // Only a stopped one starts again.
+        await rig.Source.StartAsync();
+        await Assert.That(rig.Requests.Count).IsEqualTo(dispose ? asked : asked + 1);
+        rig.Source.Dispose();
     }
 
     [Test]

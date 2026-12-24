@@ -15,7 +15,8 @@ public class AppSettingsContractTests
     // deliberate: the Map page owns the live value and applies it itself
     // (follow / layers toggles, server-track options), the value feeds no
     // other subscriber (enabled chart / route ids, stored credentials,
-    // map view, the chart-engine boot counter), or the call is a one-shot
+    // map view, the chart-engine boot counter, the vector base map's tile
+    // address), or the call is a one-shot
     // flag (charts seeded).
     private static readonly string[] QuietSetters =
     [
@@ -33,6 +34,7 @@ public class AppSettingsContractTests
         "SetEnabledRoutesAsync",
         "SetStoredUsernameAsync",
         "SetStoredPasswordAsync",
+        "SetVectorBaseTileUrlAsync",
     ];
 
     private static IEnumerable<MethodInfo> AllSetters() =>

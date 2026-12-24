@@ -36,6 +36,8 @@ public static class SettingKeys
     public const string ChartBrightnessPercent = "chartBrightnessPercent.v1";
     public const string ChartUpscaleEnabled = "chartUpscaleEnabled.v1";
     public const string ChartUpscaleLevels = "chartUpscaleLevels.v1";
+    public const string VectorBasePrototype = "vectorBasePrototype.v1";
+    public const string VectorBaseTileUrl = "vectorBaseTileUrl.v1";
     public const string SidebarCollapsed = "sidebarCollapsed.v1";
     public const string DepthAlarmThreshold = "depthAlarmThreshold.v1";
     public const string CpaAlarmNm = "cpaAlarmNm.v1";

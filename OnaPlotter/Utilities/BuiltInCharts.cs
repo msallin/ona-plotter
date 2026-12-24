@@ -34,6 +34,13 @@ public static class BuiltInCharts
     /// <see cref="OsmIdentifier"/>.</summary>
     public const string OpenSeaMapIdentifier = "openseamap";
 
+    /// <summary>The credit OpenFreeMap, OpenMapTiles and OpenStreetMap ask
+    /// for.</summary>
+    internal const string VectorBaseAttribution =
+        "<a href=\"https://openfreemap.org\" target=\"_blank\" rel=\"noreferrer\">OpenFreeMap</a> "
+        + "<a href=\"https://www.openmaptiles.org/\" target=\"_blank\" rel=\"noreferrer\">&copy; OpenMapTiles</a> "
+        + "Data from <a href=\"https://www.openstreetmap.org/copyright\" target=\"_blank\" rel=\"noreferrer\">OpenStreetMap</a>";
+
     /// <summary>The two synthetic basemap / seamark charts. Returned as an immutable read-only list
     /// so callers can foreach without surprising a downstream
     /// modification.</summary>

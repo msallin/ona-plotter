@@ -123,6 +123,8 @@ public sealed class AppSettingsService : IAppSettings
         _chartBrightnessPercent,
         _chartUpscaleEnabled,
         _chartUpscaleLevels,
+        _vectorBasePrototype,
+        _vectorBaseTileUrl,
         _depthAlarmThreshold,
         _cpaWarnAudible,
         _windShiftAlarmThreshold,
@@ -326,6 +328,10 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.ChartUpscaleLevels,
         OnaPlotter.Utilities.ChartUpscale.DefaultLevels,
         normalize: OnaPlotter.Utilities.ChartUpscale.ClampLevels);
+    public bool VectorBasePrototype => _vectorBasePrototype.Value;
+    private readonly Setting<bool> _vectorBasePrototype = Setting.Bool(SettingKeys.VectorBasePrototype, false);
+    public string VectorBaseTileUrl => _vectorBaseTileUrl.Value;
+    private readonly Setting<string> _vectorBaseTileUrl = Setting.Text(SettingKeys.VectorBaseTileUrl, "");
     /// <summary>In-memory only - never persisted, never restored.
     /// See IAppSettings.HarborMode for the rationale (a forgotten
     /// Harbor mode silently riding into open water is the worst-case
@@ -961,6 +967,10 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetChartUpscaleEnabledAsync(bool value) => SetAsync(_chartUpscaleEnabled, value);
 
     public Task SetChartUpscaleLevelsAsync(int value) => SetAsync(_chartUpscaleLevels, value);
+
+    public Task SetVectorBasePrototypeAsync(bool value) => SetAsync(_vectorBasePrototype, value);
+
+    public Task SetVectorBaseTileUrlAsync(string value) => SetQuietAsync(_vectorBaseTileUrl, value);
 
     public Task SetWeatherOverlayOpacityAsync(double value) => SetAsync(_weatherOverlayOpacity, value);
 
