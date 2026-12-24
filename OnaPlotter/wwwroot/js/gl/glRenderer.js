@@ -64,7 +64,9 @@ import {
 export const MAP_ATTR = ATTR.map;
 
 export const CONTEXT_ATTRIBUTES = Object.freeze({
-    alpha: true,
+    // Opaque, so the compositor need not blend the whole chart over the
+    // page: the drawer clears to the map element's background colour.
+    alpha: false,
     antialias: false,
     depth: true,
     stencil: false,
@@ -109,6 +111,7 @@ export function packCssColor(normalized) {
 /**
  * env: { document, window, now, raf, cancelRaf, setTimeout, clearTimeout,
  *        fetch, createImageBitmap, createCanvas(w, h), ResizeObserver,
+ *        MutationObserver,
  *        devicePixelRatio(), userAgent, platform }
  * net: the C# exports (GlExports).
  * Throws when the browser gives no fitting WebGL2 context (none, a
@@ -124,6 +127,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     const loseExtension = gl.getExtension('WEBGL_lose_context');
     // Renderer state, not GPU state: kept across a context loss.
     const matrices = createSlotMatrices();
+    const background = new Float32Array(3);
     let depthBits, maxTextureSize, atlasMax, pool, programs, store, textures, drawer;
 
     // The context's limits and all that is built on them, at the start and
@@ -137,7 +141,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         programs = createPrograms(gl);
         store = createBatchStore(gl, programs, pool);
         textures = createTextureStore(gl, maxTextureSize);
-        drawer = createDrawer(gl, depthBits, pool, matrices, textures);
+        drawer = createDrawer(gl, depthBits, pool, matrices, textures, background);
     }
 
     try {
@@ -149,6 +153,9 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     const camera = new Float64Array(CAM_LENGTH);
     const drawn = new Float64Array(CAM_LENGTH);
     let hasDrawn = false;
+    // Whether the canvas holds a picture. An opaque canvas without one is
+    // black, so until then it is see-through and the host's background shows.
+    let shown = false;
     let lost = false;
     let reiniting = false;
     let rafId = 0;
@@ -166,6 +173,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
     let input = null;
     let chrome = null;
     let observer = null;
+    let themeObserver = null;
     let ratioQuery = null;
     // Its matches follows the system.
     const reducedMotion = env.window.matchMedia?.('(prefers-reduced-motion: reduce)');
@@ -272,6 +280,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         // deadline, which it arms once per loss it hears of: it runs on.
         if (!lost) clearWake();
         lost = true;
+        hideCanvas();
         if (rafId !== 0) env.cancelRaf(rafId);
         rafId = 0;
         loader.reset();
@@ -321,6 +330,49 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         measured[2] = dpr;
         targetWidth = Math.max(1, Math.round(rect.width * dpr));
         targetHeight = Math.max(1, Math.round(rect.height * dpr));
+    }
+
+    function hideCanvas() {
+        shown = false;
+        // Not visibility, which would also stop the pointer events.
+        canvas.style.opacity = '0';
+    }
+
+    function draw() {
+        if (lost || !host) return;
+        if (canvas.width !== targetWidth) canvas.width = targetWidth;
+        if (canvas.height !== targetHeight) canvas.height = targetHeight;
+        drawer.draw(store, programs, camera, atlas, glyphs);
+        drawn.set(camera);
+        hasDrawn = true;
+        if (!shown) {
+            shown = true;
+            canvas.style.opacity = '';
+        }
+    }
+
+    // Reads the host's CSS background colour; whether it changed.
+    function readBackground() {
+        const packed = packCssColor(env.window.getComputedStyle(host).backgroundColor);
+        let changed = false;
+        for (let k = 0; k < 3; k++) {
+            const before = background[k];
+            background[k] = ((packed >> (8 * k)) & 0xff) / 255;
+            if (background[k] !== before) changed = true;
+        }
+        return changed;
+    }
+
+    // The theme and night classes sit on the page's elements around the
+    // chart, and change without a frame of the engine's.
+    function watchBackground() {
+        readBackground();
+        themeObserver = new env.MutationObserver(() => {
+            if (readBackground() && shown) draw();
+        });
+        for (let el = parent; el; el = el.parentElement) {
+            themeObserver.observe(el, { attributes: true, attributeFilter: ['class'] });
+        }
     }
 
     function report() {
@@ -402,7 +454,9 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             host.className = 'ona-gl-map leaflet-container leaflet-touch';
             canvas.className = 'ona-gl-canvas';
             host.append(canvas);
+            hideCanvas();
             parent.append(host);
+            watchBackground();
             chrome = createChrome(host, env.document, (dir) => net.ZoomButton(dir));
             input = attachInput(canvas, {
                 pointer: (type, id, x, y, dx, dy, t, buttons, kind) => net.Pointer(type, id, x, y, dx, dy, t, buttons, kind),
@@ -431,6 +485,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             reiniting = false;
             input?.detach();
             observer?.disconnect();
+            themeObserver?.disconnect();
             ratioQuery?.removeEventListener('change', onRatio);
             env.window.removeEventListener('online', onOnline);
             chrome?.destroy();
@@ -458,7 +513,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
             canvas.height = 0;
             canvas.remove();
             host?.remove();
-            parent = host = input = chrome = observer = ratioQuery = null;
+            parent = host = input = chrome = observer = themeObserver = ratioQuery = null;
             // Hand the GPU memory back now rather than at garbage collection.
             if (!lost) loseExtension?.loseContext();
         },
@@ -480,14 +535,7 @@ export function createGlRenderer(env, net, { allowSoftware = false } = {}) {
         removeBatch(handleId) { if (!lost) store.remove(handleId); },
         setDrawOrder(view) { if (!lost) store.setOrder(view); },
 
-        draw() {
-            if (lost || !host) return;
-            if (canvas.width !== targetWidth) canvas.width = targetWidth;
-            if (canvas.height !== targetHeight) canvas.height = targetHeight;
-            drawer.draw(store, programs, camera, atlas, glyphs);
-            drawn.set(camera);
-            hasDrawn = true;
-        },
+        draw,
 
         requestFrame,
         armWake(delayMs) {

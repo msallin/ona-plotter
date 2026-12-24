@@ -158,7 +158,7 @@ function drawRig() {
     pool.add(11, { width: 256, height: 256 });
     const store = createBatchStore(gl, programs, pool);
     const matrices = createSlotMatrices();
-    const drawer = createDrawer(gl, 24, pool, matrices, createTextureStore(gl, 4096));
+    const drawer = createDrawer(gl, 24, pool, matrices, createTextureStore(gl, 4096), new Float32Array(3));
     const tile = new Float32Array(QUAD_FLOATS);
     new Int32Array(tile.buffer)[0] = 11;
     store.upload(1, BATCH_QUADS, BASE_CHARTS, 1, 0, 0, byteView(tile));

@@ -8,7 +8,8 @@
 // reported), reinit, draw sizing from the unrounded CSS box, the atlas
 // (capped by the GPU, its canvas let go), colour resolution and unmount,
 // the created textures (the GPU's limit, forgotten with the context,
-// deleted on unmount) and a slot colour matrix that outlives a loss.
+// deleted on unmount), a slot colour matrix that outlives a loss, and the
+// opaque canvas (its background colour, hidden while it has no picture).
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glRenderer.test.mjs
 
 import { test, afterEach } from 'node:test';
@@ -45,6 +46,7 @@ class FakeElement {
             contains: (c) => classes.has(c),
         };
     }
+    get parentElement() { return this.parent; }
     getBoundingClientRect() { return { ...this.rect }; }
     append(...els) { for (const e of els) { e.parent = this; this.children.push(e); } }
     prepend(e) { e.parent = this; this.children.unshift(e); }
@@ -71,7 +73,9 @@ const NET_EXPORTS = [
 function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExtension = true } = {}) {
     const gl = createFakeGl({ width: 1600, height: 1200, ...glOptions });
     if (!loseExtension) gl.getExtension = () => null;
+    const page = new FakeElement('main');
     const parent = new FakeElement('div');
+    page.append(parent);
     const doc = new FakeElement('document');
     doc.visibilityState = 'visible';
     doc.documentElement = new FakeElement('html');
@@ -96,7 +100,9 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
     const reducedMotion = { matches: false };
     win.matchMedia = (query) => (query === '(prefers-reduced-motion: reduce)'
         ? reducedMotion : { addEventListener() {}, removeEventListener() {} });
-    win.getComputedStyle = () => ({ getPropertyValue: (name) => (name === '--map-own' ? ' #112233 ' : '') });
+    const theme = { background: 'rgb(221, 221, 221)' };
+    const classObservers = new Set();
+    win.getComputedStyle = () => ({ backgroundColor: theme.background, getPropertyValue: (name) => (name === '--map-own' ? ' #112233 ' : '') });
     const rafs = [];
     const timers = new Map();
     let nextTimer = 1;
@@ -127,6 +133,11 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
             return c;
         },
         ResizeObserver: class { constructor(cb) { observer = cb; } observe() {} disconnect() { observer = null; } },
+        MutationObserver: class {
+            constructor(cb) { this.cb = cb; this.targets = []; classObservers.add(this); }
+            observe(el, options) { if (options.attributeFilter.includes('class')) this.targets.push(el); }
+            disconnect() { classObservers.delete(this); }
+        },
         devicePixelRatio: () => 2,
         userAgent: 'test',
         platform: 'Linux x86_64',
@@ -139,6 +150,12 @@ function rig({ webgl = true, gl: glOptions = {}, allowSoftware = false, loseExte
         get canvas() { return canvasEl; },
         get host() { return renderer.element; },
         get observer() { return observer; },
+        /** The page's class changes the chart's background colour to `color`. */
+        setBackground(color) {
+            theme.background = color;
+            for (const o of [...classObservers]) if (o.targets.includes(page)) o.cb();
+        },
+        clears: () => gl.calls.filter((c) => c[0] === 'clearColor').map((c) => c.slice(1).map((v) => Math.round(v * 255))),
         setNow: (t) => { now = t; },
         runFrame(t) { const cb = rafs.at(-1); rafs[rafs.length - 1] = null; cb?.(t); },
         pendingFrames: () => rafs.filter(Boolean).length,
@@ -158,7 +175,8 @@ test('no WebGL2 context throws, so the factory falls back to Leaflet', () => {
     assert.throws(() => rig({ webgl: false }), /WebGL2 is not available/);
 });
 
-test('the context asks for premultiplied alpha, a depth buffer, no antialias and no software rasteriser', () => {
+test('the context asks for an opaque canvas, premultiplied alpha, a depth buffer, no antialias and no software rasteriser', () => {
+    assert.equal(CONTEXT_ATTRIBUTES.alpha, false);
     assert.equal(CONTEXT_ATTRIBUTES.premultipliedAlpha, true);
     assert.equal(CONTEXT_ATTRIBUTES.depth, true);
     assert.equal(CONTEXT_ATTRIBUTES.antialias, false);
@@ -845,4 +863,51 @@ test('a slot colour matrix outlives a context loss: the restored programs draw w
     assert.equal(d.uniforms.get('u_colorMatrix')[0], 0.5);
     assert.throws(() => r.renderer.uploadBatch(2, BATCH_LINES, 12, 1, 0, 0, byteView(new Float32Array(LINE_FLOATS))),
         /no scene slot 12/);
+});
+
+function drawnRig() {
+    const r = rig();
+    r.renderer.mount('map');
+    r.renderer.setCamera(0.5, 0.5, 256, 0, 1, 800, 600);
+    r.renderer.draw();
+    return r;
+}
+
+test('a draw clears to the background colour of the map element, opaque', () => {
+    assert.deepEqual(drawnRig().clears(), [[221, 221, 221, 255]]);
+});
+
+test('a class change on the page that changes the background redraws at once; another one does not', () => {
+    const r = drawnRig();
+    r.setBackground('rgb(42, 8, 8)');
+    assert.deepEqual(r.clears().slice(1), [[42, 8, 8, 255]]);
+    r.setBackground('rgb(42, 8, 8)');
+    assert.equal(r.clears().length, 2);
+    assert.equal(r.named('Frame').length, 0, 'without a frame of the engine');
+
+    r.renderer.unmount();
+    r.setBackground('rgb(1, 2, 3)');
+    assert.equal(r.clears().length, 2, 'not after unmount');
+});
+
+test('the canvas is see-through while it has no picture: before the first draw, and from a loss to the next draw', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    assert.equal(r.canvas.style.opacity, '0');
+    r.setBackground('rgb(9, 9, 9)');
+    assert.equal(r.clears().length, 0, 'nothing to redraw yet');
+    r.renderer.setCamera(0.5, 0.5, 256, 0, 1, 800, 600);
+    r.renderer.draw();
+    assert.equal(r.canvas.style.opacity, '');
+
+    globalThis.__onaMap.loseContext();
+    r.gl.flushEvents();
+    assert.equal(r.canvas.style.opacity, '0');
+    r.setBackground('rgb(42, 8, 8)');
+    globalThis.__onaMap.restoreContext();
+    r.gl.flushEvents();
+    assert.equal(r.canvas.style.opacity, '0', 'restored, not drawn');
+    r.renderer.draw();
+    assert.equal(r.canvas.style.opacity, '');
+    assert.deepEqual(r.clears(), [[9, 9, 9, 255], [42, 8, 8, 255]]);
 });
