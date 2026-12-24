@@ -5,13 +5,11 @@
 // this - "OpenPlotter icon isn't shown in the PWA installation").
 //
 // Uses Playwright (already a dev dep for UI tests) so no extra
-// install is needed - just `node scripts/generate-pwa-icons.mjs`.
+// install is needed - just `scripts/generate-pwa-icons.sh`.
 // The browser renders the SVG at the requested viewport size and
 // screenshots a transparent-bg PNG.
 //
-// Re-run after editing favicon.svg. Bump service-worker.js
-// CACHE_NAME so the new icons evict the cached PNG copies in
-// existing PWA installs.
+// Re-run after editing favicon.svg.
 
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
@@ -76,4 +74,4 @@ try {
 } finally {
     await browser.close();
 }
-console.log('Done. Bump service-worker.js CACHE_NAME if the icons changed.');
+console.log('Done.');

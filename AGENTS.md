@@ -374,9 +374,7 @@ token (`compact` or empty, published on the map's children;
 - **No history-flavoured comments.** Present-tense rationale only.
   No "was X / now Y", no "from PR #N", no "tech-debt pass dropped Z".
   Git blame carries history; comments carry the *why* of the
-  current shape. The version-history block in
-  `service-worker.js` is the one intentional exception (it IS the
-  SW changelog).
+  current shape.
 
 ## Testing
 
@@ -710,15 +708,13 @@ while the host still serves that build. A page restored from the
 back/forward cache keeps running its build, but while it was frozen
 `clients.matchAll()` did not list it, so its record and build cache may
 be gone and its later imports come from the active build; reaching that
-state takes leaving the app for another page and coming back with Back. `appsettings*.json` belongs to the deployment,
-not the build: network-first in its own cache. A Release publish stamps
-`CACHE_NAME` from the precached contents; Debug (`dotnet run`) caches
-nothing but chart tiles. Still bump the source `CACHE_NAME` in
-`OnaPlotter/wwwroot/service-worker.js` when the worker's behaviour
-changes: the version-history block there is the canonical changelog; add
-a one-line entry per bump. A Release publish empties `$(PublishDir)wwwroot`
-before copying the build, and the stamp still fails if an earlier
-publish's fingerprinted files turn up there.
+state takes leaving the app for another page and coming back with Back.
+`appsettings*.json` belongs to the deployment, not the build:
+network-first in its own cache. A Release publish stamps `CACHE_NAME` from
+the precached contents and the worker's own source, so it is never bumped
+by hand; Debug (`dotnet run`) caches nothing but chart tiles. A Release
+publish empties `$(PublishDir)wwwroot` before copying the build, and the
+stamp still fails if an earlier publish's fingerprinted files turn up there.
 
 **Resource payload shape.**
 `{ name, feature: { type, geometry, properties: {...} } }`. `properties`
@@ -1147,8 +1143,6 @@ Skip rounds with nothing to say.
 2. **Tests** at the right level (unit / component / fuzz / contract /
    smoke). 100% of the unit under change.
 3. **Sailor-persona check** for larger changes: cruiser + race crew.
-4. **If component shape changed**, bump `CACHE_NAME` in
-   `service-worker.js` with a one-line entry in the version block.
 
 ## Roadmap / known gaps
 

@@ -104,8 +104,8 @@
        service-worker.js and stamp its CACHE_NAME from the precached
        contents, so a new build invalidates the browser's installed SW
        cache and the new cache holds everything an offline boot loads.
-       Source carries an empty PUBLISHED_ASSETS and a hand-bumped
-       placeholder (const CACHE_NAME = 'ona-plotter-vNNN'); this target
+       Source carries an empty PUBLISHED_ASSETS and a placeholder
+       (const CACHE_NAME = 'ona-plotter-dev'); this target
        rewrites both in the publish output only, leaving the source
        clean. Depends on the minify and bundle steps so the list and
        the stamp see the bytes the helm actually downloads. The stamp
