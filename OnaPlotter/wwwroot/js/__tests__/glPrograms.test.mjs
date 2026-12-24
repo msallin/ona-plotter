@@ -1,5 +1,5 @@
 // Tests for gl/glPrograms.js, gl/glBuffers.js and gl/glTilePool.js with a
-// fake WebGL2 context: program setup (three programs, their instance
+// fake WebGL2 context: program setup (four programs, their instance
 // attributes at the record offsets, the samplers on their units, uniforms
 // only where declared), shader failures, batch uploads through one reused
 // staging array, page runs with the tile's layer written into the record,
@@ -14,7 +14,7 @@ import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
 import {
     createPrograms, programFor, BATCH_QUADS, BATCH_LINES, BATCH_TRIANGLES, QUAD_FLOATS, LINE_FLOATS, TRI_FLOATS,
     UNIT_ATLAS, UNIT_TILES, UNIT_GLYPHS, UNIT_TEXTURES, ATLAS_TEXTURE, GLYPH_TEXTURE,
-    BATCH_RADAR, RADAR_FLOATS, RADAR_MAX_PARTS,
+    BATCH_RADAR, RADAR_FLOATS, RADAR_MAX_PARTS, BATCH_INDEXED_TRIANGLES,
 } from '../gl/glPrograms.js';
 import { createBatchStore, splitRuns, readRadar, RUN_ATLAS, RUN_MISSING, STAGING_KEEP, STAGING_REVIEW } from '../gl/glBuffers.js';
 import { createTilePool, SLOT_PAGE } from '../gl/glTilePool.js';
@@ -24,6 +24,15 @@ function quadFloats(textures) {
     const i = new Int32Array(f.buffer);
     textures.forEach((t, k) => { i[k * QUAD_FLOATS] = t; });
     return f;
+}
+
+// A batch of indexed triangles: vertices [x, y, colour], then the indices.
+function indexed(vertices, indices) {
+    const f = new Float32Array(2 + vertices.length * TRI_FLOATS + Math.ceil(indices.length / 2));
+    new Int32Array(f.buffer).set([vertices.length, indices.length]);
+    vertices.forEach((v, k) => f.set(v, 2 + k * TRI_FLOATS));
+    new Uint16Array(f.buffer).set(indices, 2 * (2 + vertices.length * TRI_FLOATS));
+    return byteView(f);
 }
 
 const quads = (textures) => byteView(quadFloats(textures));
@@ -184,6 +193,28 @@ test('a batch keeps its VAO while its kind stays and rebuilds it when the kind c
     assert.notEqual(s.get(1).vao, vao);
     assert.equal(s.get(1).count, 6);
     assert.ok(gl.calls.some((c) => c[0] === 'deleteVertexArray' && c[1] === vao.id));
+});
+
+test('indexed triangles get a buffer for the vertices and one for the indices, both replaced and both freed', () => {
+    const { gl, store: s } = store();
+    const square = [[0, 0, 7], [1, 0, 7], [1, 1, 7], [0, 1, 7]];
+    s.upload(1, BATCH_INDEXED_TRIANGLES, 0, 1, 0, 0, indexed(square, [0, 1, 2, 0, 2, 3]));
+    const b = s.get(1);
+    const held = (buffer, Type) => Array.from(new Type(gl.state.buffers.get(buffer.id).buffer));
+    assert.deepEqual(held(b.buffer, Float32Array), square.flat());
+    assert.deepEqual(held(b.indices, Uint16Array), [0, 1, 2, 0, 2, 3]);
+    assert.equal(b.count, 6);
+    assert.equal(gl.state.indexBuffers.get(b.vao.id), b.indices);
+
+    // An odd count is padded in the block and not in the buffer.
+    const { vao, buffer, indices } = b;
+    s.upload(1, BATCH_INDEXED_TRIANGLES, 0, 1, 0, 0, indexed(square.slice(1), [2, 1, 0]));
+    assert.deepEqual(held(buffer, Float32Array), square.slice(1).flat());
+    assert.deepEqual(held(indices, Uint16Array), [2, 1, 0]);
+    assert.equal(b.vao, vao);
+
+    s.remove(1);
+    assert.deepEqual(gl.calls.filter((c) => c[0] === 'deleteBuffer').map((c) => c[1]), [buffer.id, indices.id]);
 });
 
 test('pointAt moves a quad batch to a run only when it is not there yet', () => {

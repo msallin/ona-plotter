@@ -14,7 +14,7 @@ import assert from 'node:assert/strict';
 import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
 import {
     createPrograms, BATCH_QUADS, BATCH_LINES, BATCH_TRIANGLES, QUAD_FLOATS, LINE_FLOATS, TRI_FLOATS,
-    BATCH_RADAR, RADAR_FLOATS,
+    BATCH_RADAR, RADAR_FLOATS, BATCH_INDEXED_TRIANGLES,
 } from '../gl/glPrograms.js';
 import { createBatchStore } from '../gl/glBuffers.js';
 import { createTilePool } from '../gl/glTilePool.js';
@@ -70,6 +70,27 @@ test('batches draw in the order C# sent, each with its own origin in the matrix'
     assert.equal(d[1].atlas, r.atlas);
     assert.equal(d[2].instances, 1);
     assert.equal(d[0].count, 3);
+});
+
+test('indexed triangles draw through their indices with the triangle program, the parts of a fill in one slice', () => {
+    const r = rig();
+    // Two vertices more than the triangle uses.
+    const block = new Float32Array(2 + 5 * TRI_FLOATS + 2);
+    new Int32Array(block.buffer).set([5, 3]);
+    new Uint16Array(block.buffer).set([4, 0, 2], 2 * (2 + 5 * TRI_FLOATS));
+    r.store.upload(1, BATCH_INDEXED_TRIANGLES, 0, 1, 0.5, 0.5, byteView(block));
+    r.store.upload(2, BATCH_INDEXED_TRIANGLES, 0, 1, 0.5, 0.5, byteView(block));
+    r.store.setOrder(memoryView(Int32Array.of(1, 2)));
+
+    assert.equal(r.draw(), 1);
+
+    const d = r.gl.draws;
+    assert.deepEqual(d.map((x) => [x.type, x.mode, x.count]), Array(2).fill(['elements', r.gl.TRIANGLES, 3]));
+    assert.deepEqual(d[0].indices, [4, 0, 2]);
+    assert.equal(d[0].program, r.programs.tri.program.id);
+    assert.ok(d[0].depthTest);
+    // Equally deep: with LESS the part drawn first stays.
+    assert.equal(r.depth(d[0]), r.depth(d[1]));
 });
 
 test('a moved batch draws the same records from its new origin', () => {

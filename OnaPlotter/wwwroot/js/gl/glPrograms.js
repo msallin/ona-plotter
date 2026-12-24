@@ -1,6 +1,6 @@
 // The engine's four WebGL2 programs and their record layouts. The layouts
 // are C#'s (Engine/Render/RecordLayouts.cs: QuadRecord, LineRecord,
-// TriangleVertex, RadarRecord); the offsets here must match them.
+// TriangleVertex, IndexedTriangles, RadarRecord); the offsets here must match them.
 //
 //   quad  textured quads, one 16-float record per instance: tiles (world
 //         sized, a layer of a tile texture array) and sprites (icons and
@@ -9,7 +9,8 @@
 //         pixels so text stays texel-exact);
 //   line  a capsule per 9-float segment record: round caps (so round
 //         joins), solid or dashed along the path, anti-aliased;
-//   tri   flat triangles, 3 floats per vertex;
+//   tri   flat triangles, 3 floats per vertex, as a plain list or with 16-bit
+//         indices (IndexedTriangles);
 //   radar one radar picture per batch (a 16-float record): a world square
 //         sampled in polar form, each spoke about the place it was sent
 //         from (its origins texture), the cell byte of (spoke, range cell)
@@ -47,6 +48,7 @@ export const BATCH_QUADS = 0;
 export const BATCH_LINES = 1;
 export const BATCH_TRIANGLES = 2;
 export const BATCH_RADAR = 3;
+export const BATCH_INDEXED_TRIANGLES = 4;
 
 export const QUAD_FLOATS = 16;
 export const QUAD_TEXTURE = 0;
@@ -55,6 +57,11 @@ export const ATLAS_TEXTURE = -1;
 export const GLYPH_TEXTURE = -2;
 export const LINE_FLOATS = 9;
 export const TRI_FLOATS = 3;
+
+// IndexedTriangles: two counts, the vertices, then the indices.
+export const INDEXED_VERTEX_COUNT = 0;
+export const INDEXED_INDEX_COUNT = 1;
+export const INDEXED_HEADER_FLOATS = 2;
 
 // RadarRecord: the square's corners, then the textures and the sampling.
 export const RADAR_FLOATS = 16;
@@ -444,7 +451,8 @@ export function programFor(programs, kind) {
     switch (kind) {
         case BATCH_QUADS: return programs.quad;
         case BATCH_LINES: return programs.line;
-        case BATCH_TRIANGLES: return programs.tri;
+        case BATCH_TRIANGLES:
+        case BATCH_INDEXED_TRIANGLES: return programs.tri;
         case BATCH_RADAR: return programs.radar;
         default: throw new Error(`gl: unknown batch kind ${kind}`);
     }

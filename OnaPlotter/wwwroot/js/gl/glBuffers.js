@@ -1,5 +1,6 @@
 // The GPU side of the scene: one vertex buffer and VAO per batch
-// handle (C#'s BatchHandle, the same int on both sides), the draw order,
+// handle (C#'s BatchHandle, the same int on both sides), with an index
+// buffer for indexed triangles, the draw order,
 // and for quad batches the runs of records that share a texture page (one
 // instanced draw per run).
 //
@@ -15,9 +16,9 @@
 // construction rather than by measurement.
 
 import {
-    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE, GLYPH_TEXTURE,
+    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE, GLYPH_TEXTURE,
     RADAR_LUT, RADAR_PART0, RADAR_SPOKES, RADAR_CELLS, RADAR_ROWS_PER_PART, RADAR_TRIM, RADAR_OPACITY, RADAR_ORIGINS,
-    RADAR_EXTENT, RADAR_MAX_PARTS, programFor,
+    RADAR_EXTENT, RADAR_MAX_PARTS, INDEXED_VERTEX_COUNT, INDEXED_INDEX_COUNT, INDEXED_HEADER_FLOATS, programFor,
 } from './glPrograms.js';
 import { SLOT_PAGE } from './glTilePool.js';
 import { SLOT_COUNT } from './glColorMatrix.js';
@@ -96,7 +97,7 @@ export function readRadar(batch, ints, floats, records) {
     r.extent = floats[RADAR_EXTENT];
 }
 
-/** Records (instances, or vertices for triangles) in `bytes` of a kind. */
+/** Records (instances, or vertices for a plain list of triangles) in `bytes` of a kind. */
 function recordCount(kind, bytes, programs) {
     return Math.floor(bytes / programFor(programs, kind).stride);
 }
@@ -155,9 +156,33 @@ export function createBatchStore(gl, programs, pool) {
             gl.vertexAttribDivisor(program.corner, 0);
         }
         bindInstanceAttributes(program, batch.buffer, 0, true);
+        // The VAO keeps its index buffer.
+        if (batch.kind === BATCH_INDEXED_TRIANGLES) gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.indices);
         gl.bindVertexArray(null);
         batch.vaoKind = batch.kind;
         batch.pointedAt = 0;
+    }
+
+    function uploadRecords(batch, bytes) {
+        batch.count = recordCount(batch.kind, bytes, programs);
+        if (batch.kind === BATCH_QUADS) splitRuns(batch, stagingInts, stagingFloats, batch.count, pool);
+        else batch.runCount = 0;
+        if (batch.kind === BATCH_RADAR) readRadar(batch, stagingInts, stagingFloats, batch.count);
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, staging, gl.DYNAMIC_DRAW, 0, bytes);
+    }
+
+    // The staged vertices and indices into a buffer each: WebGL keeps the two
+    // apart. No VAO is bound here, or it would take the index buffer.
+    function uploadIndexed(batch) {
+        const vertexBytes = stagingInts[INDEXED_VERTEX_COUNT] * programs.tri.stride;
+        const vertices = INDEXED_HEADER_FLOATS * 4;
+        batch.count = stagingInts[INDEXED_INDEX_COUNT];
+        gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
+        gl.bufferData(gl.ARRAY_BUFFER, staging, gl.DYNAMIC_DRAW, vertices, vertexBytes);
+        batch.indices ??= gl.createBuffer();
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, batch.indices);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, staging, gl.DYNAMIC_DRAW, vertices + vertexBytes, batch.count * 2);
     }
 
     return {
@@ -173,7 +198,7 @@ export function createBatchStore(gl, programs, pool) {
             let batch = batches.get(handle);
             if (!batch) {
                 batch = {
-                    kind, slot, group, ox, oy, buffer: gl.createBuffer(), vao: null, vaoKind: -1, pointedAt: 0,
+                    kind, slot, group, ox, oy, buffer: gl.createBuffer(), indices: null, vao: null, vaoKind: -1, pointedAt: 0,
                     count: 0, runs: new Int32Array(0), runCount: 0,
                 };
                 batches.set(handle, batch);
@@ -186,12 +211,8 @@ export function createBatchStore(gl, programs, pool) {
             batch.group = group;
             batch.ox = ox;
             batch.oy = oy;
-            batch.count = recordCount(kind, bytes, programs);
-            if (kind === BATCH_QUADS) splitRuns(batch, stagingInts, stagingFloats, batch.count, pool);
-            else batch.runCount = 0;
-            if (kind === BATCH_RADAR) readRadar(batch, stagingInts, stagingFloats, batch.count);
-            gl.bindBuffer(gl.ARRAY_BUFFER, batch.buffer);
-            gl.bufferData(gl.ARRAY_BUFFER, staging, gl.DYNAMIC_DRAW, 0, bytes);
+            if (kind === BATCH_INDEXED_TRIANGLES) uploadIndexed(batch);
+            else uploadRecords(batch, bytes);
             if (batch.vaoKind !== kind) buildVao(batch);
         },
 
@@ -207,6 +228,7 @@ export function createBatchStore(gl, programs, pool) {
             const batch = batches.get(handle);
             if (!batch) return;
             gl.deleteBuffer(batch.buffer);
+            if (batch.indices) gl.deleteBuffer(batch.indices);
             if (batch.vao) gl.deleteVertexArray(batch.vao);
             batches.delete(handle);
         },

@@ -24,7 +24,7 @@ public enum SceneSlot
     Measure = 11,
 }
 
-/// <summary>Primitive kind of a batch; each maps to one GPU program.</summary>
+/// <summary>Primitive kind of a batch; each is drawn by one GPU program.</summary>
 public enum BatchKind
 {
     /// <summary>Textured quads: tiles, icons, glyphs.</summary>
@@ -36,6 +36,12 @@ public enum BatchKind
     /// <summary>One radar picture: a square sampled in polar form from its
     /// cell textures through its colour table (<see cref="Render.RadarRecord"/>).</summary>
     RadarPolar,
+    /// <summary>Flat-coloured triangles that share their vertices through
+    /// 16-bit indices (<see cref="Render.IndexedTriangles"/>): fills of many
+    /// triangles, in half the memory. Several batches may be parts of one
+    /// fill: they share its coverage group, and the one made first lies on
+    /// top where they overlap.</summary>
+    IndexedTriangles,
 }
 
 /// <summary>
@@ -377,7 +383,7 @@ public sealed class SceneBuffers
 
     private static bool TakesCoverage(SceneSlot slot, BatchKind kind) => kind switch
     {
-        BatchKind.Lines or BatchKind.Triangles => true,
+        BatchKind.Lines or BatchKind.Triangles or BatchKind.IndexedTriangles => true,
         BatchKind.TexturedQuads => IsTileSlot(slot),
         // One picture per batch: nothing of it overlaps itself.
         BatchKind.RadarPolar => false,
@@ -414,9 +420,12 @@ public sealed class SceneBuffers
     /// <param name="order">Draw order within the slot (see
     /// <see cref="SceneBatch.Order"/>).</param>
     /// <exception cref="InvalidOperationException">The handle is not live.</exception>
+    /// <exception cref="ArgumentException">Not a whole batch of
+    /// <see cref="BatchKind.IndexedTriangles"/>.</exception>
     public bool Set(BatchHandle handle, WorldPoint origin, ReadOnlySpan<float> vertices, int order = 0)
     {
         var batch = Live(handle);
+        if (batch.Kind == BatchKind.IndexedTriangles) Render.IndexedTriangles.ThrowIfNotWhole(vertices);
         if (batch.InScene)
         {
             bool moved = batch.Origin != origin, reordered = batch.Order != order;

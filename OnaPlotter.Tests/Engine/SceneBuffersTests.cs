@@ -1,4 +1,5 @@
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Render;
 using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Engine;
@@ -69,6 +70,31 @@ public class SceneBuffersTests
     }
 
     [Test]
+    public async Task IndexedTriangles_AreOneBlockOfVerticesAndIndices_OrRefused()
+    {
+        var s = new SceneBuffers();
+        var fill = s.Create(SceneSlot.BaseCharts, BatchKind.IndexedTriangles);
+        float[] Block(int vertices, params ushort[] indices)
+        {
+            var block = new float[IndexedTriangles.Floats(vertices, indices.Length)];
+            IndexedTriangles.WriteCounts(block, vertices, indices.Length);
+            indices.CopyTo(IndexedTriangles.Indices(block));
+            return block;
+        }
+
+        await Assert.That(s.Set(fill, O, Block(4, 0, 1, 2))).IsTrue();
+        await Assert.That(s.Set(fill, O, Block(4, 0, 1, 2))).IsFalse();
+        // Another index alone is other data.
+        await Assert.That(s.Set(fill, O, Block(4, 0, 1, 3))).IsTrue();
+        await Assert.That(s.TakeChanges().Upserts.Length).IsEqualTo(1);
+        await Assert.That(s.Set(fill, O, Block(IndexedTriangles.MaxVertices, 0, 1, 65_534))).IsTrue();
+
+        await Assert.That(() => Block(IndexedTriangles.MaxVertices + 1)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => s.Set(fill, O, Block(4, 0, 1, 2)[..^1])).Throws<ArgumentException>();
+        await Assert.That(() => s.Set(fill, O, [])).Throws<ArgumentException>();
+    }
+
+    [Test]
     public async Task UnknownHandles_Throw()
     {
         // None, and numbers this scene never made.
@@ -100,6 +126,15 @@ public class SceneBuffersTests
         // A part of a sprite batch starts its own group if it draws lines.
         var spriteLine = s.Create(SceneSlot.Icons, BatchKind.Lines, coverageWith: sprites);
         await Assert.That(s[spriteLine].CoverageGroup).IsEqualTo(spriteLine.Value);
+
+        // The parts of one large fill draw in the order they were made in,
+        // with nothing between them.
+        var part = s.Create(SceneSlot.Regions, BatchKind.IndexedTriangles);
+        var other = s.Create(SceneSlot.Regions, BatchKind.IndexedTriangles);
+        var next = s.Create(SceneSlot.Regions, BatchKind.IndexedTriangles, coverageWith: part);
+        foreach (var h in new[] { next, other, part }) s.Set(h, O, new float[IndexedTriangles.HeaderFloats]);
+        await Assert.That(s[other].CoverageGroup).IsNotEqualTo(s[part].CoverageGroup);
+        await Assert.That(s.InDrawOrder().ToArray().Select(b => b.Handle)).IsEquivalentTo([part, next, other], CollectionOrdering.Matching);
     }
 
     [Test]

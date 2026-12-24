@@ -523,7 +523,10 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   Labels, EditHandles, Measure.
 - **Coverage groups** (`SceneBatch.CoverageGroup`): a group's pixels are
   painted once however its geometry overlaps (`glDraw.js`).
-  - Lines and fills are one group per path.
+  - Lines and fills are one group per path. Batches of
+    `IndexedTriangles` may be parts of one fill: they share its group
+    (`Create(slot, kind, coverageWith)`), and where they overlap the part
+    made first, and in it the first triangle, stays.
   - Quads in a tile slot are one group per tile layer, so an ancestor
     under its loaded children shows only through the gaps.
   - Other quads (sprites) have none, and they blend over each other.
@@ -570,7 +573,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 ### 4.5 Record layouts
 
 The vertex layout per `BatchKind` is in `Render/RecordLayouts.cs`
-(`QuadRecord`, `LineRecord`, `TriangleVertex`, `RadarRecord`), mirrored in
+(`QuadRecord`, `LineRecord`, `TriangleVertex`, `IndexedTriangles`,
+`RadarRecord`), mirrored in
 `glPrograms.js` and pinned by `RenderPartsTests` (every `BatchKind` has its
 `BATCH_*`). A `RadarPolar` batch holds exactly one `RadarRecord` (one radar
 picture; §10.5) and takes no coverage group. A tile quad names its texture by the
@@ -578,6 +582,13 @@ tile's request id, a sprite by `QuadRecord.AtlasTexture` (-1) and a label by
 `QuadRecord.GlyphTexture` (-2). Both
 atlases stay bound for the frame (units 0 and 2), so sprites and labels
 share one run.
+
+An `IndexedTriangles` batch is one block of floats: two counts, the vertices
+(`TriangleVertex`), then the 16-bit indices. The scene keeps, compares and
+uploads it like any other data, also after a restored context; the renderer
+puts vertices and indices in a buffer each. At most 65 535 vertices, one
+fewer than 16 bits name: WebGL2 reads the index 65 535 as a primitive
+restart. `Set` refuses a block that is not whole.
 
 **Texture units** (`glPrograms.js` `UNIT_*`, pinned by
 `GlInteropParityTests`):
