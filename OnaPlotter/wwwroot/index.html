@@ -208,21 +208,44 @@
         };
 
         // Settings page filter helper. Settings.razor calls this on every
-        // keystroke in the "Find a setting" input: scroll the first
-        // matching form-label into view and add a .settings-highlight
-        // class for a second. Empty query clears any existing highlight.
+        // keystroke in the "Find a setting" input: scrolls the best match
+        // into view and flashes it. Names win over the text below them;
+        // from three letters on, the text behind a "More" counts too
+        // ("mayara", "headingTrue") and is opened, and closed again when
+        // the query moves on to another setting.
+        let settingsOpened = null;
         window.onaSettingsFilter = function (query) {
-            const all = document.querySelectorAll('.form-label');
-            all.forEach(el => el.classList.remove('settings-highlight'));
+            const page = document.querySelector('.app-page');
+            if (!page) return;
+            page.querySelectorAll('.settings-highlight')
+                .forEach(el => el.classList.remove('settings-highlight'));
             const q = (query || '').trim().toLowerCase();
-            if (!q) return;
-            for (const label of all) {
-                if (label.textContent.toLowerCase().includes(q)) {
-                    label.classList.add('settings-highlight');
-                    label.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                    return;
+            const has = el => el.textContent.toLowerCase().includes(q);
+            const find = selector => [...page.querySelectorAll(selector)].find(has);
+
+            let hit = null, details = null;
+            if (q) {
+                const names = '.form-label, .form-check-label';
+                hit = [...page.querySelectorAll(names)]
+                    .find(el => el.textContent.trim().toLowerCase().startsWith(q)) ?? find(names);
+                if (!hit && q.length >= 3) {
+                    const text = find('.setting-hint') || (details = find('.setting-details'));
+                    hit = text?.closest('.setting-field').querySelector('.setting-name');
                 }
             }
+            const wanted = details?.closest('.setting-field').querySelector('.setting-more') ?? null;
+            const isOpen = more => more.getAttribute('aria-expanded') === 'true';
+            if (settingsOpened && settingsOpened !== wanted) {
+                if (settingsOpened.isConnected && isOpen(settingsOpened)) settingsOpened.click();
+                settingsOpened = null;
+            }
+            if (wanted && !isOpen(wanted)) {
+                wanted.click();
+                settingsOpened = wanted;
+            }
+            if (!hit) return;
+            hit.classList.add('settings-highlight');
+            hit.scrollIntoView({ behavior: 'smooth', block: 'center' });
         };
 
         // Tiny scroll-to-bottom helper used by the route-edit waypoint

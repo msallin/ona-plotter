@@ -1,0 +1,66 @@
+@* The live line under an alarm's switch on the Settings page: in the
+   danger colour when the alarm is on but can't sound. Follows live data
+   and the settings while the page is open. *@
+
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Alarms
+@using OnaPlotter.Services.Weather
+@using OnaPlotter.Utilities
+@implements IDisposable
+@inject IAppSettings AppSettings
+@inject ISignalkClient Client
+@inject WeatherForecastStore Weather
+@inject IAlarmManager Alarms
+@inject TimeProvider Time
+
+@if (_line is { } line)
+{
+    <small class="alarm-readiness @(line.Blocked ? "alarm-readiness-blocked" : "text-muted")"
+           data-alarm-readiness="@Rule.PersistedKey()">@line.Text</small>
+}
+
+@code {
+    [Parameter, EditorRequired] public AlarmRuleId Rule { get; set; }
+
+    private AlarmReadinessLine? _line;
+    private RenderThrottle? _throttle;
+
+    protected override void OnInitialized()
+    {
+        // Deltas arrive tens of times a second; the line needs no such pace.
+        _throttle = new RenderThrottle(TimeSpan.FromMilliseconds(500), RefreshAndRender, Time);
+        Client.OnDataChanged += HandleChange;
+        Client.OnConnectionChanged += HandleChange;
+        AppSettings.OnSettingsChanged += HandleChange;
+        Weather.Changed += HandleChange;
+    }
+
+    protected override void OnParametersSet() => Refresh();
+
+    public void Dispose()
+    {
+        _throttle?.Dispose();
+        Client.OnDataChanged -= HandleChange;
+        Client.OnConnectionChanged -= HandleChange;
+        AppSettings.OnSettingsChanged -= HandleChange;
+        Weather.Changed -= HandleChange;
+    }
+
+    private void HandleChange() => _throttle?.Request();
+
+    /// <summary>Renders only when the line actually changes.</summary>
+    private void RefreshAndRender() => _ = InvokeAsync(() =>
+    {
+        if (Refresh()) StateHasChanged();
+    });
+
+    private bool Refresh()
+    {
+        var now = Time.GetUtcNow().UtcDateTime;
+        bool waitingToRearm = Alarms.RearmStatuses(now).Any(s => s.Title == Rule.PersistedKey());
+        var line = AlarmReadiness.For(Rule, AppSettings, Client.Data, Weather, now, waitingToRearm);
+        bool changed = line != _line;
+        _line = line;
+        return changed;
+    }
+}

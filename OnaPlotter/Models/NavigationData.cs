@@ -76,12 +76,20 @@ public sealed class NavigationData
     /// SHALLOW rides through a sounder's short gaps on it, and a frozen
     /// sounder stops feeding it once lost (<see cref="IsDepthLost"/>).
     /// </summary>
-    public double? FreshGroundingDepth =>
-        DepthBelowKeel ?? Depth
-        ?? _instruments.LastKnown(InstrumentChannel.DepthBelowKeel)
-        ?? _instruments.LastKnown(InstrumentChannel.DepthBelowTransducer)
-        ?? DepthBelowSurface
-        ?? _instruments.LastKnown(InstrumentChannel.DepthBelowSurface);
+    public double? FreshGroundingDepth => GroundingDepth?.Meters;
+
+    /// <summary><see cref="FreshGroundingDepth"/> with where it is measured
+    /// from, so the helm can be told what SHALLOW compares.</summary>
+    public (double Meters, DepthReference From)? GroundingDepth =>
+        From(DepthBelowKeel, DepthReference.Keel)
+        ?? From(Depth, DepthReference.Transducer)
+        ?? From(_instruments.LastKnown(InstrumentChannel.DepthBelowKeel), DepthReference.Keel)
+        ?? From(_instruments.LastKnown(InstrumentChannel.DepthBelowTransducer), DepthReference.Transducer)
+        ?? From(DepthBelowSurface, DepthReference.Surface)
+        ?? From(_instruments.LastKnown(InstrumentChannel.DepthBelowSurface), DepthReference.Surface);
+
+    private static (double Meters, DepthReference From)? From(double? meters, DepthReference reference)
+        => meters is { } m ? (m, reference) : null;
 
     /// <summary>
     /// Every published depth channel is lost on its age

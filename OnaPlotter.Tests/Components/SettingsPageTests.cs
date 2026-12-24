@@ -9,6 +9,7 @@ using OnaPlotter.Services.Auth;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.Settings;
+using OnaPlotter.Services.Weather;
 using OnaPlotter.Tests.Bench;
 
 namespace OnaPlotter.Tests.Components;
@@ -30,6 +31,42 @@ public sealed class SettingsPageTests
 
         await toggle.ChangeAsync(new() { Value = false });
         await Assert.That(settings.NightMode).IsFalse();
+    }
+
+    // Without the override, "Night Mode at dusk" would undo the helm's choice.
+    [Test]
+    public async Task NightModeSwitch_CountsAsAManualChoice()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        ctx.Services.GetRequiredService<NavigationData>().ApplyString("environment.sun", "day");
+        var page = ctx.Render<Settings>();
+
+        await page.FindAll(".form-check")
+            .Single(row => row.QuerySelector("label")?.TextContent.Trim() == "Night Mode")
+            .QuerySelector("input")!.ChangeAsync(new() { Value = true });
+
+        await Assert.That(settings.LastManualNightOverrideSunCluster).IsEqualTo("day");
+    }
+
+    [Test]
+    public async Task MasterSwitch_TellsOneAlarmOffFromAllOff()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        ctx.Services.AddSingleton<IAlarmRule>(new ShallowAlarmRule());
+        ctx.Services.AddSingleton<IAlarmRule>(new WindShiftAlarmRule());
+        var page = ctx.Render<Settings>();
+        string Label() => page.Find("label[for=alarms-master-switch]").TextContent.Trim();
+        await Assert.That(Label()).EndsWith(": on");
+
+        await settings.SetAlarmRuleDisabledAsync(AlarmRuleId.WindShift.PersistedKey()!, disabled: true);
+        page.Render();
+        await Assert.That(Label()).EndsWith(": some are off");
+
+        await settings.SetAlarmRuleDisabledAsync(AlarmRuleId.Shallow.PersistedKey()!, disabled: true);
+        page.Render();
+        await Assert.That(Label()).EndsWith(": off");
     }
 
     [Test]
@@ -77,6 +114,7 @@ public sealed class SettingsPageTests
         s.AddSingleton<AtonStore>();
         s.AddSingleton<ServerNotificationStore>();
         s.AddSingleton<RadarStateStore>();
+        s.AddSingleton<WeatherForecastStore>();
         s.AddSingleton<SignalkClient>();
         s.AddSingleton<ISignalkClient>(sp => sp.GetRequiredService<SignalkClient>());
         s.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();

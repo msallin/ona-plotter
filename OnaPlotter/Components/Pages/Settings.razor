@@ -49,11 +49,10 @@
     </span>
 </div>
 
-@* Quick-jump filter. Matches against every form-label on the page;
-   first match gets a subtle highlight and scrolls into view. Page is
-   ~600 lines and growing - Ctrl-F works but scrolls past group
-   headings, and the helm screen doesn't always have a physical
-   keyboard. Clearing the input removes the highlight. *@
+@* Quick-jump filter over the names and texts of the settings, also the
+   text behind "More", which it opens: the first match scrolls into view
+   with a brief highlight. The helm screen doesn't always have a physical
+   keyboard for Ctrl-F. Clearing the input removes the highlight. *@
 @* max-width 1200 so iPad landscape + desktop actually use
    the available width; .col-sm-6 / .col-md-6 on individual cards then
    puts two settings cards side-by-side at >= 720 px instead of forcing
@@ -67,53 +66,26 @@
 
 <div class="row g-4" style="max-width: 1200px;">
 
-    @* === Display ===
-       Theme + Night Mode + Big screen + screen-power / keyboard
-       hints. First section so the helm can pick the global
-       look-and-feel before anything else. *@
-    <div class="col-12">
+    <div class="col-12 mt-3">
         <h5 class="page-section-header">Display</h5>
     </div>
 
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Theme</label>
-                <div class="btn-group w-100" role="group" aria-label="Theme">
-                    @foreach (var (val, label) in new[] { ("system", "System"), ("light", "Light"), ("dark", "Dark"), ("high-contrast", "High contrast") })
-                    {
-                        <input type="radio" class="btn-check" id="@($"theme-{val}")" name="theme"
-                               checked="@(AppSettings.Theme == val)"
-                               @onchange="() => OnThemeChanged(val)" />
-                        <label class="btn btn-outline-secondary btn-sm" for="@($"theme-{val}")">@label</label>
-                    }
-                </div>
-                <small class="text-muted d-block mt-1">System follows your device's dark/light preference.</small>
-            </div>
-        </div>
-    </div>
-
-    @* Night mode: a single binary toggle. Helms wanting a non-red
-       dark intermediate use Theme = "dark". Big screen mode is in its own card - it's an
-       independent zoom of the whole HUD, not a night-vision knob. *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" checked="@AppSettings.NightMode"
-                           @onchange="(e) => OnNightModeChanged(e)" />
-                    <label class="form-check-label">Night Mode</label>
-                </div>
-                <small class="text-muted">Red-shifted display for night vision. Overlays on any theme.</small>
-                <div class="form-check form-switch mt-2">
-                    <input class="form-check-input" type="checkbox"
-                           checked="@AppSettings.NightModeAuto"
-                           @onchange="OnNightAutoChanged" />
-                    <label class="form-check-label">Auto flip at dusk</label>
-                </div>
-                <small class="text-muted d-block mt-1">
-                    Reads <code>environment.sun</code> from a solar-position plugin (see Paths). A manual Night tap suppresses auto-flip until the next day / night transition.
-                </small>
+                <SettingField Name="Theme">
+                    <ChildContent>
+                        <div class="btn-group w-100" role="group" aria-label="Theme">
+                            @foreach (var (val, label) in new[] { ("system", "Same as device"), ("light", "Light"), ("dark", "Dark"), ("high-contrast", "High contrast") })
+                            {
+                                <input type="radio" class="btn-check" id="@($"theme-{val}")" name="theme"
+                                       checked="@(AppSettings.Theme == val)"
+                                       @onchange="() => OnThemeChanged(val)" />
+                                <label class="btn btn-outline-secondary btn-sm" for="@($"theme-{val}")">@label</label>
+                            }
+                        </div>
+                    </ChildContent>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -121,15 +93,34 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.BigType"
-                           @onchange="OnBigTypeChanged" />
-                    <span class="form-check-label">Big screen mode</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Scales corner HUDs, AIS icons + labels, CPA chips, alarm banners and touch targets up to read from 1-2 m away. For 21"+ helm screens; it turns on by itself the first time the app opens on a large touch screen. Phones already fit the standard size.
-                </small>
+                <SettingField Name="Night Mode">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" checked="@AppSettings.NightMode"
+                                   @onchange="(e) => OnNightModeChanged(e)" />
+                            <label class="form-check-label">Night Mode</label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Red screen to protect your night vision.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="Night Mode at dusk">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox"
+                                   checked="@AppSettings.NightModeAuto"
+                                   @onchange="OnNightAutoChanged" />
+                            <label class="form-check-label">Night Mode at dusk</label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Switches at dusk and dawn while the chart is open. Needs sun times from the server.
+                    </Hint>
+                    <More>
+                        Switching Night Mode yourself holds until the next dusk or dawn. Reads <code>environment.sun</code>, from a solar-position plugin.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -137,15 +128,22 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.KeepScreenAwake"
-                           @onchange="OnKeepScreenAwakeChanged" />
-                    <span class="form-check-label">Keep screen awake</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Holds a Screen Wake Lock so the tablet doesn't doze mid-watch. Turn off on battery without shore power. Quiet no-op on browsers without Wake Lock.
-                </small>
+                <SettingField Name="Big screen mode">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.BigType"
+                                   @onchange="OnBigTypeChanged" />
+                            <span class="form-check-label">Big screen mode</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        Larger text and buttons, to read from 1-2 m.
+                    </Hint>
+                    <More>
+                        Also scales AIS icons, labels and alarm banners. Turns on by itself the first time the app opens on a large touch screen.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -153,15 +151,39 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.ShowKeyboardHints"
-                           @onchange="OnShowKeyboardHintsChanged" />
-                    <span class="form-check-label">Show keyboard shortcut hints</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Adds "(L)" / "(D)" letters to map controls and enables <kbd>?</kbd> to open the shortcuts card. Touch users can leave off; useful with a keyboard.
-                </small>
+                <SettingField Name="Keep screen awake">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.KeepScreenAwake"
+                                   @onchange="OnKeepScreenAwakeChanged" />
+                            <span class="form-check-label">Keep screen awake</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        Uses more battery. Not every browser can do this.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
+                <SettingField Name="Keyboard shortcut hints">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.ShowKeyboardHints"
+                                   @onchange="OnShowKeyboardHintsChanged" />
+                            <span class="form-check-label">Show keyboard shortcut hints</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        For use with a keyboard. Press <kbd>?</kbd> on the map for the list.
+                    </Hint>
+                </SettingField>
                 @* Re-open the welcome card via map?welcome=1; the Map
                    page consumes the query and strips it on apply. *@
                 <button type="button" class="btn btn-link p-0 mt-2"
@@ -173,9 +195,6 @@
         </div>
     </div>
 
-    @* === Mode ===
-       Boat-class essentials. Just the two radio toggles - keep this
-       header tight so helms scanning the page can find them. *@
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Mode</h5>
     </div>
@@ -183,21 +202,24 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Sailing Mode</label>
-                <div class="btn-group w-100" role="group" aria-label="Sailing mode">
-                    @foreach (var (val, label, tip) in SailingModes)
-                    {
-                        <input type="radio" class="btn-check" name="sailing-mode"
-                               id="@($"mode-{val}")" autocomplete="off"
-                               checked="@(AppSettings.SailingMode == val)"
-                               @onchange="() => OnSailingModeChanged(val)" />
-                        <label class="btn btn-outline-secondary btn-sm" for="@($"mode-{val}")"
-                               title="@tip">@label</label>
-                    }
-                </div>
-                <small class="text-muted d-block mt-1">
-                    Cruise: depth / anchor / route emphasis. Race: laylines, optimal TWA, target speed. Mode picks defaults; individual toggles still work in either.
-                </small>
+                <SettingField Name="Sailing Mode">
+                    <ChildContent>
+                        <div class="btn-group w-100" role="group" aria-label="Sailing mode">
+                            @foreach (var (val, label, tip) in SailingModes)
+                            {
+                                <input type="radio" class="btn-check" name="sailing-mode"
+                                       id="@($"mode-{val}")" autocomplete="off"
+                                       checked="@(AppSettings.SailingMode == val)"
+                                       @onchange="() => OnSailingModeChanged(val)" />
+                                <label class="btn btn-outline-secondary btn-sm" for="@($"mode-{val}")"
+                                       title="@tip">@label</label>
+                            }
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Race adds the race timer and, with a polar loaded, target speed and best wind angle.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -205,34 +227,35 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Own vessel type</label>
-                <div class="btn-group w-100" role="group" aria-label="Own vessel type">
-                    <input type="radio" class="btn-check" name="own-vessel-type"
-                           id="vessel-power" autocomplete="off"
-                           checked="@(AppSettings.OwnVesselType == "power")"
-                           @onchange="@(() => OnOwnVesselTypeChanged("power"))" />
-                    <label class="btn btn-outline-secondary btn-sm" for="vessel-power"
-                           title="Power-driven vessel under way">Power</label>
+                <SettingField Name="Own vessel type">
+                    <ChildContent>
+                        <div class="btn-group w-100" role="group" aria-label="Own vessel type">
+                            <input type="radio" class="btn-check" name="own-vessel-type"
+                                   id="vessel-power" autocomplete="off"
+                                   checked="@(AppSettings.OwnVesselType == "power")"
+                                   @onchange="@(() => OnOwnVesselTypeChanged("power"))" />
+                            <label class="btn btn-outline-secondary btn-sm" for="vessel-power"
+                                   title="Power-driven vessel under way">Power</label>
 
-                    <input type="radio" class="btn-check" name="own-vessel-type"
-                           id="vessel-sail" autocomplete="off"
-                           checked="@(AppSettings.OwnVesselType == "sail")"
-                           @onchange="@(() => OnOwnVesselTypeChanged("sail"))" />
-                    <label class="btn btn-outline-secondary btn-sm" for="vessel-sail"
-                           title="Sailing vessel under way">Sail</label>
-                </div>
-                <small class="text-muted d-block mt-1">
-                    Drives COLREGS Rule 18 priority. Sail vs power resolves as power-gives-way; same-type encounters use Rule 13-15.
-                </small>
+                            <input type="radio" class="btn-check" name="own-vessel-type"
+                                   id="vessel-sail" autocomplete="off"
+                                   checked="@(AppSettings.OwnVesselType == "sail")"
+                                   @onchange="@(() => OnOwnVesselTypeChanged("sail"))" />
+                            <label class="btn btn-outline-secondary btn-sm" for="vessel-sail"
+                                   title="Sailing vessel under way">Sail</label>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Used to work out who gives way. Set Power when motoring, even with sails up.
+                    </Hint>
+                    <More>
+                        Sets your side of COLREGS Rule 18 (power gives way to sail). Two boats of the same type go by Rules 13-15.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* === HUD ===
-       Toggles that change which HUDs render on the Map page +
-       chart-detail level. Input bits (keep-screen-awake, keyboard
-       hints) sit in Display alongside the rest of the look-and-feel
-       knobs. *@
     <div class="col-12 mt-3">
         <h5 class="page-section-header">HUD</h5>
     </div>
@@ -240,15 +263,22 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.ShowAutopilotHud"
-                           @onchange="OnShowAutopilotHudChanged" />
-                    <span class="form-check-label">Show autopilot control HUD</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Adds the Autopilot card with Stby / Auto / Wind / Route + heading nudges. Off by default - the engage buttons are easy to tap by accident on touch.
-                </small>
+                <SettingField Name="Autopilot control HUD">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.ShowAutopilotHud"
+                                   @onchange="OnShowAutopilotHudChanged" />
+                            <span class="form-check-label">Show autopilot control HUD</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        Adds buttons that steer the boat. Easy to tap by accident.
+                    </Hint>
+                    <More>
+                        Stby, Auto, Wind, Route and heading nudges.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -256,15 +286,22 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.ShowRadarHud"
-                           @onchange="OnShowRadarHudChanged" />
-                    <span class="form-check-label">Show radar control HUD</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Adds the Radar card: status, range stepper, Standby / Transmit, and NO DATA / NO HDG when an open overlay can't paint. Auto-hidden when no radar plugin is detected.
-                </small>
+                <SettingField Name="Radar control HUD">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.ShowRadarHud"
+                                   @onchange="OnShowRadarHudChanged" />
+                            <span class="form-check-label">Show radar control HUD</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        Range, Standby and Transmit. Appears only when the server has a radar.
+                    </Hint>
+                    <More>
+                        NO DATA: the overlay is on but no picture arrives. NO HDG: no heading, so the picture can't be turned to the chart.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -272,15 +309,22 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.ShowWeatherHud"
-                           @onchange="OnShowWeatherHudChanged" />
-                    <span class="form-check-label">Show weather forecast card</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Adds the Weather card: wind, gusts, pressure trend and waves for the next hours from the server's weather provider plugin (e.g. @@signalk/open-meteo-provider). Auto-hidden when no provider is installed.
-                </small>
+                <SettingField Name="Weather forecast card">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.ShowWeatherHud"
+                                   @onchange="OnShowWeatherHudChanged" />
+                            <span class="form-check-label">Show weather forecast card</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        Wind, gusts, pressure and waves for the next hours. Appears only when the server has a weather source.
+                    </Hint>
+                    <More>
+                        Needs a weather provider plugin, e.g. <code>@@signalk/open-meteo-provider</code>.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -288,15 +332,22 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.TideVisible"
-                           @onchange="OnTideVisibleChanged" />
-                    <span class="form-check-label">Show tide</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Tide row on the depth HUD + Tide section on the Dashboard. Hide on non-tidal waters or when the SK server has no tide plugin.
-                </small>
+                <SettingField Name="Show tide">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.TideVisible"
+                                   @onchange="OnTideVisibleChanged" />
+                            <span class="form-check-label">Show tide</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        Tide with the depth and on the Dashboard.
+                    </Hint>
+                    <More>
+                        Needs a tide plugin on the server, e.g. signalk-tides.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -304,58 +355,69 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.ExpandAllHud"
-                           @onchange="OnExpandAllHudChanged" />
-                    <span class="form-check-label">Expand all HUD panels</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Keep every corner HUD expanded (DMS / wind extras / drift / leeway) instead of tap-to-expand. Best on wide helm screens. Combine with Big screen mode for a maximum-information read.
-                </small>
+                <SettingField Name="Expand all HUD panels">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.ExpandAllHud"
+                                   @onchange="OnExpandAllHudChanged" />
+                            <span class="form-check-label">Expand all HUD panels</span>
+                        </label>
+                    </Head>
+                    <Hint>
+                        Always shows every detail, without tapping.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* Chart upscale (overzoom). Lives in HUD because it changes
-       what the chart layer renders, not the global look. *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-check form-switch" style="margin:0;">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           checked="@AppSettings.ChartUpscaleEnabled"
-                           @onchange="OnChartUpscaleEnabledChanged" />
-                    <span class="form-check-label">Chart upscale (overzoom)</span>
-                </label>
-                <small class="text-muted d-block mt-1">
-                    Zoom past a chart's native max. Tiles get GPU-upscaled - pixelated but readable for close-quarters work. Above the cap, OSM fallback shows through (honest signal you've zoomed past real data).
-                </small>
-                <div class="mt-2 d-flex align-items-center gap-2"
-                     style="@(AppSettings.ChartUpscaleEnabled ? "" : "opacity:0.5;")">
-                    <label class="form-label mb-0" for="chart-upscale-levels">Levels:</label>
-                    <input id="chart-upscale-levels"
-                           type="number" class="form-control form-control-sm"
-                           style="width:5rem;"
-                           min="@OnaPlotter.Utilities.ChartUpscale.MinLevels"
-                           max="@OnaPlotter.Utilities.ChartUpscale.MaxLevels"
-                           step="1"
-                           disabled="@(!AppSettings.ChartUpscaleEnabled)"
-                           value="@AppSettings.ChartUpscaleLevels"
-                           @onchange="OnChartUpscaleLevelsChanged" />
-                    <small class="text-muted">
-                        @(AppSettings.ChartUpscaleLevels switch
-                        {
-                            0 => "0 = no upscale (decorator off)",
-                            1 => "1 = 2x upscale",
-                            2 => "2 = 4x upscale (recommended)",
-                            3 => "3 = 8x upscale (visibly pixelated)",
-                            4 => "4 = 16x upscale (mostly mush)",
-                            5 => "5 = 32x upscale (pilotage drill-down)",
-                            _ => ""
-                        })
-                    </small>
-                </div>
+                <SettingField Name="Zoom past chart detail">
+                    <Head>
+                        <label class="form-check form-switch" style="margin:0;">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   checked="@AppSettings.ChartUpscaleEnabled"
+                                   @onchange="OnChartUpscaleEnabledChanged" />
+                            <span class="form-check-label">Zoom past the chart's detail (upscale)</span>
+                        </label>
+                    </Head>
+                    <ChildContent>
+                        <div class="mt-2 d-flex align-items-center gap-2"
+                             style="@(AppSettings.ChartUpscaleEnabled ? "" : "opacity:0.5;")">
+                            <label class="form-label mb-0" for="chart-upscale-levels">Levels:</label>
+                            <input id="chart-upscale-levels"
+                                   type="number" class="form-control form-control-sm"
+                                   style="width:5rem;"
+                                   min="@OnaPlotter.Utilities.ChartUpscale.MinLevels"
+                                   max="@OnaPlotter.Utilities.ChartUpscale.MaxLevels"
+                                   step="1"
+                                   disabled="@(!AppSettings.ChartUpscaleEnabled)"
+                                   value="@AppSettings.ChartUpscaleLevels"
+                                   @onchange="OnChartUpscaleLevelsChanged" />
+                            <small class="text-muted">
+                                @(AppSettings.ChartUpscaleLevels switch
+                                {
+                                    0 => "0 = off",
+                                    1 => "1 = 2x",
+                                    2 => "2 = 4x (recommended)",
+                                    3 => "3 = 8x",
+                                    4 => "4 = 16x",
+                                    5 => "5 = 32x",
+                                    _ => ""
+                                })
+                            </small>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        The picture gets bigger and blurry. It shows no extra detail or depths.
+                    </Hint>
+                    <More>
+                        Each level doubles the size of the chart's own closest view. Beyond the last one, OpenStreetMap shows through.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -364,38 +426,38 @@
         <h5 class="page-section-header">Navigation</h5>
     </div>
 
-    @* Heading / COG path preference. Most servers publish one of
-       {true, magnetic} cleanly; some publish both but want the HUD
-       to read consistently against paper charts. This picker selects
-       which path wins; the other stays as a fallback so the HUD
-       never goes blank when the preferred source is missing. *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Heading source</label>
-                <div class="btn-group w-100" role="group" aria-label="Heading reference">
-                    <input type="radio" class="btn-check" id="hdg-true" name="hdg-ref"
-                           checked="@(!AppSettings.PreferMagneticHeading)"
-                           @onchange="() => OnHeadingPrefChanged(false)" />
-                    <label class="btn btn-outline-secondary btn-sm" for="hdg-true">True</label>
-                    <input type="radio" class="btn-check" id="hdg-mag" name="hdg-ref"
-                           checked="@AppSettings.PreferMagneticHeading"
-                           @onchange="() => OnHeadingPrefChanged(true)" />
-                    <label class="btn btn-outline-secondary btn-sm" for="hdg-mag">Magnetic</label>
-                </div>
-                <small class="text-muted d-block mt-1">
-                    <code>navigation.headingTrue</code> vs
-                    <code>navigation.headingMagnetic</code>. Falls back to the
-                    other path when the preferred one isn't published.
-                    <span class="d-block">
-                        Live: True =
-                        @(SignalkClient.Data.HeadingTrue is double ht
-                            ? (ht * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-"),
-                        Magnetic =
-                        @(SignalkClient.Data.HeadingMagnetic is double hm
-                            ? (hm * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-")
-                    </span>
-                </small>
+                <SettingField Name="Heading source">
+                    <ChildContent>
+                        <div class="btn-group w-100" role="group" aria-label="Heading reference">
+                            <input type="radio" class="btn-check" id="hdg-true" name="hdg-ref"
+                                   checked="@(!AppSettings.PreferMagneticHeading)"
+                                   @onchange="() => OnHeadingPrefChanged(false)" />
+                            <label class="btn btn-outline-secondary btn-sm" for="hdg-true">True</label>
+                            <input type="radio" class="btn-check" id="hdg-mag" name="hdg-ref"
+                                   checked="@AppSettings.PreferMagneticHeading"
+                                   @onchange="() => OnHeadingPrefChanged(true)" />
+                            <label class="btn btn-outline-secondary btn-sm" for="hdg-mag">Magnetic</label>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        If one is missing, the other is used.
+                        <span class="d-block">
+                            Live: True =
+                            @(SignalkClient.Data.HeadingTrue is double ht
+                                ? (ht * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-"),
+                            Magnetic =
+                            @(SignalkClient.Data.HeadingMagnetic is double hm
+                                ? (hm * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-")
+                        </span>
+                    </Hint>
+                    <More>
+                        <code>navigation.headingTrue</code><br />
+                        <code>navigation.headingMagnetic</code>
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -403,30 +465,32 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label" for="cog-readout-source">Course Over Ground source</label>
-                <select class="form-select form-select-sm" id="cog-readout-source"
-                        value="@AppSettings.CogReadoutSource"
-                        @onchange="OnCogReadoutSourceChanged">
-                    <option value="trueSmoothed">COG (True) - smoothed</option>
-                    <option value="trueRealtime">COG (True) - realtime</option>
-                    <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
-                    <option value="magneticRealtime">COG (Magnetic) - realtime</option>
-                </select>
-                <small class="text-muted d-block mt-1">
-                    Drives the HUD numerical COG readout.
-                    <em>Smoothed</em> = 30 s rolling mean weighted by motion
-                    (steady number to read while underway);
-                    <em>realtime</em> = raw <code>navigation.courseOverGround*</code>
-                    delta (immediate response, twitches in chop).
-                    <span class="d-block">
-                        Live: True =
-                        @(SignalkClient.Data.CourseOverGroundTrue is double ct
-                            ? (ct * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-"),
-                        Magnetic =
-                        @(SignalkClient.Data.CourseOverGroundMagnetic is double cm
-                            ? (cm * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-")
-                    </span>
-                </small>
+                <SettingField Name="Course over ground (COG) source" For="cog-readout-source">
+                    <ChildContent>
+                        <select class="form-select form-select-sm" id="cog-readout-source"
+                                value="@AppSettings.CogReadoutSource"
+                                @onchange="OnCogReadoutSourceChanged">
+                            <option value="trueSmoothed">COG (True) - smoothed</option>
+                            <option value="trueRealtime">COG (True) - realtime</option>
+                            <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
+                            <option value="magneticRealtime">COG (Magnetic) - realtime</option>
+                        </select>
+                    </ChildContent>
+                    <Hint>
+                        For the number on screen. Smoothed is steady but lags in a turn; realtime is immediate but jumpy.
+                        <span class="d-block">
+                            Live: True =
+                            @(SignalkClient.Data.CourseOverGroundTrue is double ct
+                                ? (ct * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-"),
+                            Magnetic =
+                            @(SignalkClient.Data.CourseOverGroundMagnetic is double cm
+                                ? (cm * 180.0 / System.Math.PI).ToString("F0") + "\u00B0" : "-")
+                        </span>
+                    </Hint>
+                    <More>
+                        Smoothed is a 30 s rolling mean weighted by motion. Reads <code>navigation.courseOverGroundTrue</code> and <code>navigation.courseOverGroundMagnetic</code>.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -434,25 +498,24 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label" for="own-cog-vector-source">Own COG vector source</label>
-                <select class="form-select form-select-sm" id="own-cog-vector-source"
-                        value="@AppSettings.OwnCogVectorSource"
-                        @onchange="OnOwnCogVectorSourceChanged">
-                    <option value="trueSmoothed">COG (True) - smoothed</option>
-                    <option value="trueRealtime">COG (True) - realtime</option>
-                    <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
-                    <option value="magneticRealtime">COG (Magnetic) - realtime</option>
-                </select>
-                <small class="text-muted d-block mt-1">
-                    Drives the on-map COG vector (the line extending forward
-                    from the boat icon) and course-up. Independent of the
-                    readout source so a helm doing close-quarter manoeuvres
-                    can pick a realtime variant for the chart vector while
-                    keeping the HUD readout smoothed. The chart is true north:
-                    a magnetic COG is drawn corrected by
-                    <code>navigation.magneticVariation</code>, and not drawn
-                    without it.
-                </small>
+                <SettingField Name="Own COG vector source" For="own-cog-vector-source">
+                    <ChildContent>
+                        <select class="form-select form-select-sm" id="own-cog-vector-source"
+                                value="@AppSettings.OwnCogVectorSource"
+                                @onchange="OnOwnCogVectorSourceChanged">
+                            <option value="trueSmoothed">COG (True) - smoothed</option>
+                            <option value="trueRealtime">COG (True) - realtime</option>
+                            <option value="magneticSmoothed">COG (Magnetic) - smoothed</option>
+                            <option value="magneticRealtime">COG (Magnetic) - realtime</option>
+                        </select>
+                    </ChildContent>
+                    <Hint>
+                        For the line ahead of your boat, and for course-up. Magnetic needs a variation, or no line is drawn.
+                    </Hint>
+                    <More>
+                        Separate from the COG number, so the line can react at once while the number stays steady. The chart is true north: a magnetic COG is corrected by <code>navigation.magneticVariation</code>.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -460,34 +523,28 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label" for="ship-orientation">Ship orientation source</label>
-                <select class="form-select form-select-sm" id="ship-orientation"
-                        value="@AppSettings.ShipOrientationSource"
-                        @onchange="OnShipOrientationSourceChanged">
-                    <option value="headingTrue">Heading (True)</option>
-                    <option value="headingMagnetic">Heading (Magnetic)</option>
-                    <option value="cogTrue">COG (True)</option>
-                    <option value="cogMagnetic">COG (Magnetic)</option>
-                </select>
-                <small class="text-muted d-block mt-1">
-                    Picks the field that drives the rotation of the boat icon
-                    on the chart. Heading is the on-boat sensor; COG is the
-                    ground track derived from GPS. Falls back through the
-                    other three fields when the picked source isn't published.
-                    The chart is true north: a magnetic field is drawn
-                    corrected by <code>navigation.magneticVariation</code>,
-                    and skipped without it. Head-up always turns by the true
-                    heading. Default <em>Heading (True)</em>.
-                </small>
+                <SettingField Name="Ship orientation source" For="ship-orientation">
+                    <ChildContent>
+                        <select class="form-select form-select-sm" id="ship-orientation"
+                                value="@AppSettings.ShipOrientationSource"
+                                @onchange="OnShipOrientationSourceChanged">
+                            <option value="headingTrue">Heading (True)</option>
+                            <option value="headingMagnetic">Heading (Magnetic)</option>
+                            <option value="cogTrue">COG (True)</option>
+                            <option value="cogMagnetic">COG (Magnetic)</option>
+                        </select>
+                    </ChildContent>
+                    <Hint>
+                        Which way the boat icon points. COG is where the boat moves, not where the bow points.
+                    </Hint>
+                    <More>
+                        Default: Heading (True). If the chosen source is missing, the other three are tried. Magnetic sources are corrected by <code>navigation.magneticVariation</code> and skipped without it. Head-up always turns by the true heading.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* === Map elements ===
-       Visual overlays on the chart that aren't HUD cards. Kept
-       apart from the alarm thresholds because mixing them confuses
-       the helm - vector lengths and radar rings aren't alarms, just
-       chart annotations. *@
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Map elements</h5>
     </div>
@@ -495,15 +552,20 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Own COG vector length</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="1" min="1" max="60"
-                           aria-label="Own-vessel COG vector look-ahead in minutes"
-                           value="@AppSettings.OwnCogVectorMinutes"
-                           @onchange="(e) => OnOwnCogVectorChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Length of your boat's predictor line. 5 for harbour, 20-30 for passages.</small>
+                <SettingField Name="Own COG vector length" For="own-cog-vector">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="own-cog-vector" type="number" class="form-control" step="1" min="1" max="60"
+                                   aria-label="Own-vessel COG vector look-ahead in minutes"
+                                   value="@AppSettings.OwnCogVectorMinutes"
+                                   @onchange="(e) => OnOwnCogVectorChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Where your boat will be after this time. 5 for harbour, 20-30 for passages.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -511,15 +573,20 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">AIS COG vector length</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="1" min="1" max="60"
-                           aria-label="AIS target COG vector look-ahead in minutes"
-                           value="@AppSettings.AisCogVectorMinutes"
-                           @onchange="(e) => OnAisCogVectorChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Length of AIS-target predictor lines. Shorten in busy harbours; lengthen offshore.</small>
+                <SettingField Name="AIS COG vector length" For="ais-cog-vector">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="ais-cog-vector" type="number" class="form-control" step="1" min="1" max="60"
+                                   aria-label="AIS target COG vector look-ahead in minutes"
+                                   value="@AppSettings.AisCogVectorMinutes"
+                                   @onchange="(e) => OnAisCogVectorChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        The same line for other boats.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -527,24 +594,32 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">AIS target staleness</label>
-                <div class="input-group mb-2">
-                    <span class="input-group-text">Fade after</span>
-                    <input type="number" class="form-control" step="1" min="1" max="240"
-                           aria-label="AIS inactive threshold in minutes"
-                           value="@AppSettings.AisInactiveMinutes"
-                           @onchange="(e) => OnAisInactiveChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <div class="input-group">
-                    <span class="input-group-text">Remove after</span>
-                    <input type="number" class="form-control" step="1" min="1" max="240"
-                           aria-label="AIS remove threshold in minutes"
-                           value="@AppSettings.AisRemoveMinutes"
-                           @onchange="(e) => OnAisRemoveChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Fade dims the marker and hides its name once AIS evidence (position/COG/SOG/static) stops arriving. Remove drops it from the chart entirely. Remove is held at or above Fade automatically.</small>
+                <SettingField Name="AIS targets that stop sending">
+                    <ChildContent>
+                        <div class="input-group mb-2">
+                            <span class="input-group-text">Fade after</span>
+                            <input type="number" class="form-control" step="1" min="1" max="240"
+                                   aria-label="AIS inactive threshold in minutes"
+                                   value="@AppSettings.AisInactiveMinutes"
+                                   @onchange="(e) => OnAisInactiveChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                        <div class="input-group">
+                            <span class="input-group-text">Remove after</span>
+                            <input type="number" class="form-control" step="1" min="1" max="240"
+                                   aria-label="AIS remove threshold in minutes"
+                                   value="@AppSettings.AisRemoveMinutes"
+                                   @onchange="(e) => OnAisRemoveChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        A boat removed from the chart may still be there.
+                    </Hint>
+                    <More>
+                        Counts from the last AIS message. A faded target also loses its name. Remove is never shorter than Fade.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -552,34 +627,38 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Distance rings</label>
-                <div class="form-check form-switch mb-2">
-                    <input type="checkbox" class="form-check-input" role="switch"
-                           id="distance-rings-enabled"
-                           checked="@AppSettings.DistanceRingsEnabled"
-                           @onchange="OnDistanceRingsEnabledChanged" />
-                    <label class="form-check-label" for="distance-rings-enabled">
-                        Draw concentric distance rings on own boat
-                    </label>
-                </div>
-                <div class="input-group mb-2">
-                    <span class="input-group-text">Spacing</span>
-                    <input type="number" class="form-control" step="0.1" min="0.05" max="50"
-                           aria-label="Distance ring spacing in nautical miles"
-                           value="@AppSettings.DistanceRingsBaseNm.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
-                           disabled="@(!AppSettings.DistanceRingsEnabled)"
-                           @onchange="(e) => OnDistanceRingsBaseNmChanged(e)" />
-                    <span class="input-group-text">nm</span>
-                </div>
-                <div class="input-group">
-                    <span class="input-group-text">Rings</span>
-                    <input type="number" class="form-control" step="1" min="1" max="8"
-                           aria-label="Number of distance rings"
-                           value="@AppSettings.DistanceRingsCount"
-                           disabled="@(!AppSettings.DistanceRingsEnabled)"
-                           @onchange="(e) => OnDistanceRingsCountChanged(e)" />
-                </div>
-                <small class="text-muted">Pure visual scaffolding; no alarm. Rings sit at spacing × 1, 2, ..., N (e.g. 0.5 nm × 4 = 0.5/1.0/1.5/2.0 nm).</small>
+                <SettingField Name="Distance rings">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input type="checkbox" class="form-check-input" role="switch"
+                                   id="distance-rings-enabled"
+                                   checked="@AppSettings.DistanceRingsEnabled"
+                                   @onchange="OnDistanceRingsEnabledChanged" />
+                            <label class="form-check-label" for="distance-rings-enabled">
+                                Distance rings around your boat
+                            </label>
+                        </div>
+                    </Head>
+                    <ChildContent>
+                        <div class="input-group mb-2">
+                            <span class="input-group-text">Spacing</span>
+                            <input type="number" class="form-control" step="0.1" min="0.05" max="50"
+                                   aria-label="Distance ring spacing in nautical miles"
+                                   value="@AppSettings.DistanceRingsBaseNm.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
+                                   disabled="@(!AppSettings.DistanceRingsEnabled)"
+                                   @onchange="(e) => OnDistanceRingsBaseNmChanged(e)" />
+                            <span class="input-group-text">nm</span>
+                        </div>
+                        <div class="input-group">
+                            <span class="input-group-text">Rings</span>
+                            <input type="number" class="form-control" step="1" min="1" max="8"
+                                   aria-label="Number of distance rings"
+                                   value="@AppSettings.DistanceRingsCount"
+                                   disabled="@(!AppSettings.DistanceRingsEnabled)"
+                                   @onchange="(e) => OnDistanceRingsCountChanged(e)" />
+                        </div>
+                    </ChildContent>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -587,92 +666,94 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Radar range rings</label>
-                <div class="form-check form-switch mb-2">
-                    <input type="checkbox" class="form-check-input" role="switch"
-                           id="radar-range-rings-enabled"
-                           checked="@AppSettings.RadarRangeRingsEnabled"
-                           @onchange="OnRadarRangeRingsEnabledChanged" />
-                    <label class="form-check-label" for="radar-range-rings-enabled">
-                        Show concentric rings while a radar overlay is active
-                    </label>
-                </div>
-                <div class="input-group">
-                    <span class="input-group-text">Rings</span>
-                    <input type="number" class="form-control" step="1" min="1" max="8"
-                           aria-label="Number of radar range rings"
-                           value="@AppSettings.RadarRangeRingsCount"
-                           disabled="@(!AppSettings.RadarRangeRingsEnabled)"
-                           @onchange="(e) => OnRadarRangeRingsCountChanged(e)" />
-                </div>
-                <small class="text-muted">Default 4 = quarter / half / three-quarter / full radar range.</small>
-                <hr />
-                <label class="form-label">Weak returns</label>
-                <div class="form-check form-switch mb-2">
-                    <input type="checkbox" class="form-check-input" role="switch"
-                           id="radar-clutter-filter"
-                           checked="@AppSettings.RadarClutterFilter"
-                           @onchange="OnRadarClutterFilterChanged" />
-                    <label class="form-check-label" for="radar-clutter-filter">
-                        Hide weak radar returns
-                    </label>
-                </div>
-                <small class="text-muted">
-                    Hides echoes below the medium-return level the radar's colour legend
-                    defines (sea clutter); a radar whose legend defines none shows every
-                    return regardless. Off (default) shows every return: weak ones are
-                    often small craft and buoys at range.
-                </small>
-                <hr />
-                <label class="form-label">Spoke bearing source</label>
-                <div class="form-check form-switch mb-2">
-                    <input type="checkbox" class="form-check-input" role="switch"
-                           id="radar-use-wire-bearing"
-                           checked="@AppSettings.RadarUseWireBearing"
-                           @onchange="OnRadarUseWireBearingChanged" />
-                    <label class="form-check-label" for="radar-use-wire-bearing">
-                        Prefer the radar's <code>bearing</code> field over own heading (advanced)
-                    </label>
-                </div>
-                <small class="text-muted">
-                    The overlay is north-up and needs a true heading
-                    (<code>navigation.headingTrue</code>, or <code>headingMagnetic</code> plus
-                    <code>magneticVariation</code>). Off (default): spoke direction is the radar's
-                    bow-relative angle plus that heading; the radar's <code>bearing</code> is used
-                    only while the plotter has none. On: the <code>bearing</code> wins. Mayara fills
-                    it from the radar's own heading input when one is wired, which may be magnetic,
-                    so leave this off unless that input is true. With neither a heading nor a
-                    bearing nothing is painted, a toast says so, and the radar card and the
-                    Layers radar row show NO HDG.
-                </small>
-                <hr />
-                <label class="form-label" for="radar-bearing-correction">Bearing trim</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" id="radar-bearing-correction"
-                           step="0.5" min="-180" max="180"
-                           aria-label="Radar bearing correction in degrees"
-                           value="@AppSettings.RadarBearingCorrectionDeg.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)"
-                           @onchange="OnRadarBearingCorrectionChanged" />
-                    <span class="input-group-text">°</span>
-                </div>
-                <small class="text-muted">
-                    Helm-side trim added to every spoke. The radar's own
-                    <code>bearingAlignment</code> is applied by the radar firmware to its
-                    azimuth output and already reaches us bow-relative-corrected, so set
-                    that one in your radar's UI (Mayara). Use this trim only for the
-                    residual hair-off after dialling the radar - tune visually against
-                    the chart until echoes line up. Leave at 0 when the radar's own
-                    alignment fully matches your chart.
-                </small>
+                <SettingField Name="Radar range rings">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input type="checkbox" class="form-check-input" role="switch"
+                                   id="radar-range-rings-enabled"
+                                   checked="@AppSettings.RadarRangeRingsEnabled"
+                                   @onchange="OnRadarRangeRingsEnabledChanged" />
+                            <label class="form-check-label" for="radar-range-rings-enabled">
+                                Radar range rings
+                            </label>
+                        </div>
+                    </Head>
+                    <ChildContent>
+                        <div class="input-group">
+                            <span class="input-group-text">Rings</span>
+                            <input type="number" class="form-control" step="1" min="1" max="8"
+                                   aria-label="Number of radar range rings"
+                                   value="@AppSettings.RadarRangeRingsCount"
+                                   disabled="@(!AppSettings.RadarRangeRingsEnabled)"
+                                   @onchange="(e) => OnRadarRangeRingsCountChanged(e)" />
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        4 rings = every quarter of the radar range.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="Hide weak radar returns">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input type="checkbox" class="form-check-input" role="switch"
+                                   id="radar-clutter-filter"
+                                   checked="@AppSettings.RadarClutterFilter"
+                                   @onchange="OnRadarClutterFilterChanged" />
+                            <label class="form-check-label" for="radar-clutter-filter">
+                                Hide weak radar returns
+                            </label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Can also hide small boats and buoys.
+                    </Hint>
+                    <More>
+                        Hides echoes below the medium level of the radar's colour legend (sea clutter). No effect on a radar whose legend has no such level.
+                    </More>
+                </SettingField>
+                <SettingField Name="Radar bearing source">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input type="checkbox" class="form-check-input" role="switch"
+                                   id="radar-use-wire-bearing"
+                                   checked="@AppSettings.RadarUseWireBearing"
+                                   @onchange="OnRadarUseWireBearingChanged" />
+                            <label class="form-check-label" for="radar-use-wire-bearing">
+                                Use the radar's own bearing (advanced)
+                            </label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Leave off unless the radar has its own true heading input.
+                    </Hint>
+                    <More>
+                        <p>The overlay needs a true heading: <code>navigation.headingTrue</code>, or <code>navigation.headingMagnetic</code> plus <code>navigation.magneticVariation</code>.</p>
+                        <p>Off: the picture is turned by that heading; the radar's <code>bearing</code> field is used only while there is none. On: <code>bearing</code> wins.</p>
+                        <p>Mayara fills <code>bearing</code> from the heading wired to the radar, which may be magnetic. With neither, no picture is drawn and the radar card shows NO HDG.</p>
+                    </More>
+                </SettingField>
+                <SettingField Name="Radar bearing trim" For="radar-bearing-correction">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input type="number" class="form-control" id="radar-bearing-correction"
+                                   step="0.5" min="-180" max="180"
+                                   aria-label="Radar bearing correction in degrees"
+                                   value="@AppSettings.RadarBearingCorrectionDeg.ToString("0.#", System.Globalization.CultureInfo.InvariantCulture)"
+                                   @onchange="OnRadarBearingCorrectionChanged" />
+                            <span class="input-group-text">°</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Normally 0. Set the radar's own alignment first; trim only what is left.
+                    </Hint>
+                    <More>
+                        Added to every radar bearing. Adjust until echoes line up with the chart. The radar's own alignment (<code>bearingAlignment</code>, in Mayara's settings) is already applied before the picture arrives.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* === Course ===
-       Waypoint approach + auto-advance live here, not in Alarms.
-       The APPROACH alarm itself has its own per-rule disable in
-       the Alarms section below; these settings shape how the
-       arrival event fires. *@
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Course</h5>
     </div>
@@ -680,39 +761,42 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           id="server-approach-switch"
-                           checked="@AppSettings.ServerSideApproachAlarms"
-                           @onchange="OnServerSideApproachAlarmsChanged" />
-                    <label class="form-check-label" for="server-approach-switch">
-                        Use server-side approach alarms
-                    </label>
-                </div>
-                <small class="text-muted d-block mb-2">
-                    Default ON. An APPROACH banner with sound comes up when the
-                    server's course provider reports the waypoint as reached
-                    (<code>arrivalCircleEntered</code> /
-                    <code>perpendicularPassed</code>), the same moment
-                    auto-advance uses. After an auto-advance it goes away by
-                    itself after about @((int)OnaPlotter.Services.Alarms.WaypointApproachAlarmRule.PassedHold.TotalSeconds) seconds. Off: this plotter
-                    compares the distance with the server's
-                    <code>navigation.course.arrivalCircle</code> itself, and
-                    shows no banner if the server doesn't publish it.
-                </small>
-
-                <div class="form-check form-switch mt-2">
-                    <input class="form-check-input" type="checkbox"
-                           id="auto-advance-switch"
-                           checked="@AppSettings.AutoAdvanceWaypoints"
-                           @onchange="(e) => OnAutoAdvanceChanged(e)" />
-                    <label class="form-check-label" for="auto-advance-switch">
-                        Auto-advance to next waypoint
-                    </label>
-                </div>
-                <small class="text-muted d-block">
-                    Jump to the next leg automatically when arrival fires. Off means tap "Next WP" on the alarm banner.
-                </small>
+                <SettingField Name="Server-side approach alarms">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="server-approach-switch"
+                                   checked="@AppSettings.ServerSideApproachAlarms"
+                                   @onchange="OnServerSideApproachAlarmsChanged" />
+                            <label class="form-check-label" for="server-approach-switch">
+                                Server decides when you arrive
+                            </label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Normally on. Off: this plotter compares the distance itself, with no alarm if the server sends no arrival circle.
+                    </Hint>
+                    <More>
+                        <p>On: APPROACH sounds when the server reports <code>arrivalCircleEntered</code> or <code>perpendicularPassed</code>, the same moment auto-advance uses. After an auto-advance the banner goes away after about @((int)OnaPlotter.Services.Alarms.WaypointApproachAlarmRule.PassedHold.TotalSeconds) seconds.</p>
+                        <p>Off: compares with <code>navigation.course.arrivalCircle</code>.</p>
+                    </More>
+                </SettingField>
+                <SettingField Name="Auto-advance to next waypoint">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox"
+                                   id="auto-advance-switch"
+                                   checked="@AppSettings.AutoAdvanceWaypoints"
+                                   @onchange="(e) => OnAutoAdvanceChanged(e)" />
+                            <label class="form-check-label" for="auto-advance-switch">
+                                Auto-advance to next waypoint
+                            </label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Off: tap "Next WP" on the alarm banner.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -720,82 +804,90 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label for="arrival-circle-input" class="form-label mb-1">
-                    Arrival circle (m)
-                </label>
-                <input type="number" class="form-control" id="arrival-circle-input"
-                       min="5" max="1000" step="5"
-                       value="@AppSettings.ArrivalCircleMeters.ToString("0", System.Globalization.CultureInfo.InvariantCulture)"
-                       @onchange="OnArrivalCircleChanged" />
-                <small class="text-muted d-block mt-2">
-                    Sent to the SignalK Course API on every Set-Destination /
-                    Activate-Route request as the <code>arrivalCircle</code>
-                    field. Server adopts it as the effective
-                    <code>navigation.course.arrivalCircle</code> for the active
-                    course; HUD ring + APPROACH alarm + auto-advance read it
-                    back from the SK delta so a peer plotter changing it mid-
-                    passage propagates here too. Range 5-1000 m; 50 m is the
-                    default (within sight of a casualty / mooring without
-                    triggering APPROACH on every nearby buoy).
-                </small>
+                <SettingField Name="Arrival circle" For="arrival-circle-input">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input type="number" class="form-control" id="arrival-circle-input"
+                                   min="5" max="1000" step="5"
+                                   value="@AppSettings.ArrivalCircleMeters.ToString("0", System.Globalization.CultureInfo.InvariantCulture)"
+                                   @onchange="OnArrivalCircleChanged" />
+                            <span class="input-group-text">m</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Counts as arrived within this distance. Applies from the next destination or route, on every plotter.
+                    </Hint>
+                    <More>
+                        Default 50 m, range 5-1000 m. Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* === Alarms ===
-       Per-rule cards; each carries its own enable toggle inline
-       so the helm can tune threshold + arm together without
-       jumping to a separate disable list. Master "All on/off"
-       at the top covers the panic-tap case. Server-side
-       notifications (SignalK plugins like depth, anchor, MOB)
-       are NOT affected by these toggles - those still surface
-       via the SERVER pass-through bridge. The Collision Alerts
-       plugin's alarms follow the CPA card's switch only
-       (AlarmRuleId.CollisionAlerts), never the master. *@
+    @* Each card carries its own switch, so threshold and arm sit together. *@
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Alarms</h5>
     </div>
 
-    @* Master switch + carve-out note. Per-rule disables on each
-       card below; this is the panic-tap. *@
+    @* Master switch. Server notifications ignore it; the Collision
+       Alerts plugin follows the CPA card (AlarmRuleId.CollisionAlerts). *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" role="switch"
-                           id="alarms-master-switch"
-                           checked="@AllAlarmsEnabled"
-                           @onchange="OnAllAlarmsToggleChanged" />
-                    <label class="form-check-label fw-bold" for="alarms-master-switch">
-                        @(AllAlarmsEnabled ? "All client alarms on" : "All client alarms off")
-                    </label>
-                </div>
-                <small class="text-muted d-block mt-1">
-                    Server-side SignalK notifications (depth plugin, MOB, anchor plugin, Collision Alerts, ...) keep firing regardless of this toggle.
-                </small>
+                <SettingField Name="All alarms from this plotter">
+                    <Head>
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch"
+                                   id="alarms-master-switch"
+                                   checked="@AllAlarmsEnabled"
+                                   @onchange="OnAllAlarmsToggleChanged" />
+                            <label class="form-check-label fw-bold" for="alarms-master-switch">
+                                All alarms from this plotter: @AlarmsOnText
+                            </label>
+                        </div>
+                    </Head>
+                    <Hint>
+                        Alarms from the server still sound.
+                    </Hint>
+                    <More>
+                        Those come from server plugins, for example depth, MOB, anchor and Collision Alerts.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* Per-alarm card pattern: each alarm-related card grows an
-       inline "Enabled" switch at the top so threshold + arm sit
-       together. Cards without a threshold (HAZARD, SART) just
-       carry the switch + a one-liner. *@
-
-    @* SHALLOW *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Shallow" />
-                <label class="form-label">Depth Alarm</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="0.5" min="0" max="50"
-                           aria-label="Depth alarm threshold in meters"
-                           value="@AppSettings.DepthAlarmThreshold"
-                           @onchange="(e) => OnDepthChanged(e)" />
-                    <span class="input-group-text">m</span>
-                </div>
-                <small class="text-muted">Alert when depth drops below this value.</small>
+                <SettingField Name="SHALLOW">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Shallow" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Shallow" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the water is too shallow.
+                    </Hint>
+                    <More>
+                        <p>Uses the depth below the keel; without it, below the depth sensor; without that, from the surface. The last two read more water than you have under the keel.</p>
+                        <p><code>environment.depth.belowKeel</code><br /><code>environment.depth.belowTransducer</code><br /><code>environment.depth.belowSurface</code></p>
+                        <p>After you dismiss it, it stays quiet until the depth has been clear for 5 minutes.</p>
+                    </More>
+                </SettingField>
+                <SettingField Name="Depth less than" For="depth-alarm">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="depth-alarm" type="number" class="form-control" step="0.5" min="0" max="50"
+                                   aria-label="Depth alarm threshold in meters"
+                                   value="@AppSettings.DepthAlarmThreshold"
+                                   @onchange="(e) => OnDepthChanged(e)" />
+                            <span class="input-group-text">m</span>
+                        </div>
+                    </ChildContent>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -809,350 +901,397 @@
         </div>
     </div>
 
-    @* APPROACH (settings live in Course above; just an enable + reminder here) *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Approach" />
-                <small class="text-muted d-block mt-1">
-                    Fires on waypoint arrival. Radius + auto-advance live in the
-                    <strong>Course</strong> section above.
-                </small>
+                <SettingField Name="APPROACH">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Approach" />
+                    </Head>
+                    <Hint>
+                        Sounds on arrival at a waypoint. The distance is set under Course.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* POSITION LOST *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.PositionLost" />
-                <small class="text-muted d-block mt-1">
-                    Fires when the GPS fix, or its SOG / COG, stops updating for 30 s while connected.
-                    CPA and hazard alarms pause until it returns.
-                </small>
+                <SettingField Name="POSITION LOST">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.PositionLost" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.PositionLost" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when GPS position, speed or course stops for 30 s. CPA and HAZARD can't warn until they are back.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* DEPTH LOST *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.DepthLost" />
-                <small class="text-muted d-block mt-1">
-                    Fires when the sounder stops updating for 30 s while SHALLOW is armed.
-                    SHALLOW can't warn until depth returns.
-                </small>
+                <SettingField Name="DEPTH LOST">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.DepthLost" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.DepthLost" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the depth stops for 30 s. SHALLOW can't warn until it is back.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* DEADMAN *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Deadman" />
-                <label class="form-label">Day timeout</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="1" min="0" max="120"
-                           aria-label="Deadman watch timer in minutes, 0 disables"
-                           value="@AppSettings.DeadmanTimeoutMinutes"
-                           @onchange="(e) => OnDeadmanTimeoutChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Alarm if no map interaction for this long. 0 = day-disabled. Escalates past 2x.</small>
-
-                <label class="form-label mt-2">Night timeout</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="1" min="0" max="120"
-                           aria-label="Night-mode deadman timer in minutes, 0 uses day value"
-                           value="@AppSettings.DeadmanNightMinutes"
-                           @onchange="(e) => OnDeadmanNightChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Used while Night Mode is on. 0 falls back to the day value.</small>
+                <SettingField Name="DEADMAN">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Deadman" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Deadman" />
+                    </ChildContent>
+                    <Hint>
+                        Watch alarm: sounds if nobody touches the app for the set time.
+                    </Hint>
+                    <More>
+                        More urgent after twice this time.
+                    </More>
+                </SettingField>
+                <SettingField Name="By day" For="deadman-day">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="deadman-day" type="number" class="form-control" step="1" min="0" max="120"
+                                   aria-label="Deadman watch timer in minutes, 0 disables"
+                                   value="@AppSettings.DeadmanTimeoutMinutes"
+                                   @onchange="(e) => OnDeadmanTimeoutChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        0 = off.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="In Night Mode" For="deadman-night">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="deadman-night" type="number" class="form-control" step="1" min="0" max="120"
+                                   aria-label="Night-mode deadman timer in minutes, 0 uses day value"
+                                   value="@AppSettings.DeadmanNightMinutes"
+                                   @onchange="(e) => OnDeadmanNightChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        0 = same as by day.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* WIND SHIFT *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.WindShift" />
-                <label class="form-label">Threshold</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="5" min="5" max="90"
-                           aria-label="Wind shift alarm threshold in degrees"
-                           value="@AppSettings.WindShiftAlarmThreshold"
-                           @onchange="(e) => OnWindShiftChanged(e)" />
-                    <span class="input-group-text">deg</span>
-                </div>
-                <small class="text-muted">Alert when TWD shifts more than this over the lookback window.</small>
-
-                <label class="form-label mt-2">Lookback</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="1" min="1" max="30"
-                           aria-label="Wind shift lookback window in minutes"
-                           value="@AppSettings.WindShiftLookbackMinutes"
-                           @onchange="(e) => OnWindShiftLookbackChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Shorter = responsive (racing); longer = smoothed (cruising).</small>
-
-                <label class="form-label mt-2">Min true wind speed</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="0.5" min="0" max="20"
-                           aria-label="Wind shift minimum true wind speed in knots"
-                           value="@AppSettings.WindShiftMinTrueWindSpeed"
-                           @onchange="(e) => OnWindShiftMinTwsChanged(e)" />
-                    <span class="input-group-text">kn</span>
-                </div>
-                <small class="text-muted">Suppress in light air where TWD is mostly sensor noise. 0 disables the gate.</small>
+                <SettingField Name="WIND SHIFT">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.WindShift" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.WindShift" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the true wind changes direction by more than the set angle.
+                    </Hint>
+                    <More>
+                        Compares the true wind direction now with the direction one period ago, once per period. A shift that swings back in between is not noticed.
+                    </More>
+                </SettingField>
+                <SettingField Name="Change of more than" For="wind-shift-angle">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="wind-shift-angle" type="number" class="form-control" step="5" min="5" max="90"
+                                   aria-label="Wind shift alarm threshold in degrees"
+                                   value="@AppSettings.WindShiftAlarmThreshold"
+                                   @onchange="(e) => OnWindShiftChanged(e)" />
+                            <span class="input-group-text">deg</span>
+                        </div>
+                    </ChildContent>
+                </SettingField>
+                <SettingField Name="Compared over" For="wind-shift-lookback">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="wind-shift-lookback" type="number" class="form-control" step="1" min="1" max="30"
+                                   aria-label="Wind shift lookback window in minutes"
+                                   value="@AppSettings.WindShiftLookbackMinutes"
+                                   @onchange="(e) => OnWindShiftLookbackChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Shorter reacts faster, longer is steadier.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="Minimum true wind" For="wind-shift-min">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="wind-shift-min" type="number" class="form-control" step="0.5" min="0" max="20"
+                                   aria-label="Wind shift minimum true wind speed in knots"
+                                   value="@AppSettings.WindShiftMinTrueWindSpeed"
+                                   @onchange="(e) => OnWindShiftMinTwsChanged(e)" />
+                            <span class="input-group-text">kn</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        No alarm in less wind than this. 0 = always on.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* WEATHER (just enable; the provider decides what is a warning) *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Weather" />
-                <small class="text-muted d-block mt-1">
-                    Shows the weather warnings the server's weather provider reports for the boat's position (signalk-openweather-provider; open-meteo reports none). Off stops the warnings requests.
-                </small>
+                <SettingField Name="WEATHER">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Weather" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Weather" />
+                    </ChildContent>
+                    <Hint>
+                        Weather warnings for your position.
+                    </Hint>
+                    <More>
+                        Needs a weather plugin that passes on warnings: signalk-openweather-provider does, open-meteo doesn't.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* SART (just enable; no helm-tunable threshold) *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Sart" />
-                <small class="text-muted d-block mt-1">
-                    Fires when a SART / MOB / EPIRB MMSI appears on AIS. No threshold to tune.
-                </small>
+                <SettingField Name="SART">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Sart" />
+                    </Head>
+                    <Hint>
+                        Sounds when an emergency beacon (SART, MOB, EPIRB) appears on AIS.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* HAZARD (just enable; trip is by point-in-polygon) *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.Hazard" />
-                <small class="text-muted d-block mt-1">
-                    Fires when own ship is inside a region marked as a hazard. Manage hazard regions in Resources.
-                </small>
+                <SettingField Name="HAZARD">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.Hazard" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.Hazard" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds inside an area you marked as a hazard. Doesn't know charted rocks.
+                    </Hint>
+                    <More>
+                        Mark and manage hazard areas under Resources.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* General: snooze duration applies to every alarm with a target *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Snooze duration</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="1" min="1" max="120"
-                           aria-label="Snooze duration in minutes"
-                           value="@AppSettings.SnoozeDurationMinutes"
-                           @onchange="(e) => OnSnoozeDurationChanged(e)" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">
-                    How long the "Snooze" button silences a target. Short (5 min) for harbours; long (30-60 min) for a distant freighter staying in range for hours.
-                </small>
+                <SettingField Name="Snooze duration" For="snooze-duration">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="snooze-duration" type="number" class="form-control" step="1" min="1" max="120"
+                                   aria-label="Snooze duration in minutes"
+                                   value="@AppSettings.SnoozeDurationMinutes"
+                                   @onchange="(e) => OnSnoozeDurationChanged(e)" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Silences one target for this long, even if it gets closer.
+                    </Hint>
+                    <More>
+                        Short in harbours, longer for a distant ship that stays in range for hours. Emergency beacons can't be snoozed.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* === Anchor ===
-       Two cards: the auto-radius formula (for the Drop / Set
-       panel's Auto chip) + the tide-aware alarm setup. The
-       ANCHOR DRAG and ANCHOR TIDE per-rule disable toggles
-       live ON these cards so the helm can arm / disarm next to
-       the related thresholds. *@
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Anchor</h5>
     </div>
 
-    @* ANCHOR DRAG: just an enable; the radius itself comes from
-       the plugin or the Drop/Set panel. *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorDrag" />
-                <small class="text-muted d-block mt-1">
-                    Fires when the boat drifts past the alarm radius set on the
-                    Drop / Set panel. Adjust the radius from the panel; the
-                    formula behind the <strong>Auto</strong> chip lives in
-                    "Auto anchor radius" below.
-                </small>
+                <SettingField Name="ANCHOR DRAG">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorDrag" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorDrag" />
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the boat leaves the circle you set when anchoring. No circle, no alarm.
+                    </Hint>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* ANCHOR NOT ARMED: anchor dropped without an alarm radius. *@
+    @* Anchor dropped without an alarm radius. *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorIncomplete" />
-                <label class="form-label" for="anchor-incomplete-minutes">Alarm after</label>
-                <div class="input-group">
-                    <input type="number" id="anchor-incomplete-minutes"
-                           class="form-control" step="1" min="1" max="60"
-                           aria-label="Minutes after dropping without a radius before the anchor-not-armed alarm"
-                           @bind:get="AnchorIncompleteMinutesText"
-                           @bind:set="OnAnchorIncompleteMinutesSetAsync" />
-                    <span class="input-group-text">min</span>
-                </div>
-                <small class="text-muted">Sounds when the anchor has been dropped this long without an alarm radius (the anchor plugin does no drag check until the radius is set). Keeps sounding until you set the radius or raise. Escalates at twice this window. Stays quiet while the anchor plugin's own Incomplete Anchor Alarm is showing (or was silenced or acknowledged), so one banner covers one problem.</small>
+                <SettingField Name="ANCHOR NOT ARMED">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorIncomplete" />
+                    </Head>
+                    <ChildContent>
+                        <div class="input-group">
+                            <span class="input-group-text">After</span>
+                            <input type="number" id="anchor-incomplete-minutes"
+                                   class="form-control" step="1" min="1" max="60"
+                                   aria-label="Minutes after dropping without a radius before the anchor-not-armed alarm"
+                                   @bind:get="AnchorIncompleteMinutesText"
+                                   @bind:set="OnAnchorIncompleteMinutesSetAsync" />
+                            <span class="input-group-text">min</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Sounds when the anchor is down this long with no circle set. Until then nothing checks for dragging.
+                    </Hint>
+                    <More>
+                        Sounds until you set the circle or raise the anchor, more urgently after twice this time. Stays quiet while the anchor plugin's own Incomplete Anchor Alarm shows, or after you silenced or acknowledged that one.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* ANCHOR TIDE: per-rule enable + safety margin + checklist *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorTide" />
-                <label class="form-label">Safety margin</label>
-                <div class="input-group">
-                    <input type="number" class="form-control" step="0.1" min="0" max="5"
-                           aria-label="Anchor tide safety margin in meters"
-                           value="@AppSettings.AnchorTideSafetyMargin"
-                           @onchange="(e) => OnAnchorTideMarginChanged(e)" />
-                    <span class="input-group-text">m</span>
-                </div>
-                <small class="text-muted">Warn when predicted LW clearance drops below this margin. Add more for soft mud / tender hulls.</small>
-                <label class="form-label mt-2" for="anchor-tide-horizon">Look-ahead</label>
-                <div class="input-group">
-                    <input type="number" id="anchor-tide-horizon"
-                           class="form-control" step="1" min="1" max="168"
-                           aria-label="Anchor tide look-ahead in hours"
-                           @bind:get="AnchorTideHorizonText"
-                           @bind:set="OnAnchorTideHorizonSetAsync" />
-                    <span class="input-group-text">h</span>
-                </div>
-                <small class="text-muted">Plan for the lowest low water within this window (default 24 h covers a night with two unequal lows). Needs the tide plugin's <code>tides</code> resource; without it only the next low is checked.</small>
-            </div>
-        </div>
-    </div>
-
-    @* Anchor Tide setup checklist + auto-radius formula card.
-       The formula lives here so the maths behind
-       the Auto chip on the Drop / Set panel is one tap from
-       the rest of the anchor settings. *@
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <label class="form-label">Anchor Tide Alarm setup</label>
-                <ul class="list-unstyled mb-0 anchor-tide-check" style="font-size:0.85rem;">
-                    <li>
-                        @{
-                            var skDraftOk = SignalkClient.Data.DraftFromSignalK is > 0;
-                        }
-                        <span class="@(skDraftOk ? "check-ok" : "check-bad")">
-                            @(skDraftOk ? "✓" : "✗")
-                        </span>
-                        Boat draft from SignalK
-                        @if (skDraftOk)
-                        { <span>(@SignalkClient.Data.DraftFromSignalK!.Value.ToString("F1") m)</span> }
-                        else
-                        { <span class="text-muted">&mdash; needs <code>design.draft</code> on vessel.json</span> }
-                    </li>
-                    <li>
-                        <span class="@(AppSettings.AnchorTideSafetyMargin > 0 ? "check-ok" : "check-bad")">
-                            @(AppSettings.AnchorTideSafetyMargin > 0 ? "✓" : "✗")
-                        </span>
-                        Safety margin &gt; 0 (currently @AppSettings.AnchorTideSafetyMargin.ToString("F1") m)
-                    </li>
-                    <li>
-                        @* ANCHOR-TIDE prefers belowKeel (clean math)
-                           and falls back to belowTransducer + draft.
-                           Either path is enough to satisfy this
-                           prerequisite, so check the same pair. *@
-                        @{
-                            var liveDepth = SignalkClient.Data.DepthBelowKeel
-                                            ?? SignalkClient.Data.Depth;
-                        }
-                        <span class="@(liveDepth is not null ? "check-ok" : "check-bad")">
-                            @(liveDepth is not null ? "✓" : "✗")
-                        </span>
-                        Live depth from SignalK
-                        @if (liveDepth is not null) { <span>(@liveDepth.Value.ToString("F1") m)</span> }
-                        else { <span class="text-muted">&mdash; needs a depth sounder feeding the bus</span> }
-                    </li>
-                    <li>
-                        <span class="@(SignalkClient.Data.TideHeightNow is not null ? "check-ok" : "check-bad")">
-                            @(SignalkClient.Data.TideHeightNow is not null ? "✓" : "✗")
-                        </span>
-                        Tide data
-                        @if (SignalkClient.Data.TideHeightNow is not null)
-                        {
-                            var tideData = SignalkClient.Data;
-                            var stationLabel = TidePrediction.StationLabel(tideData.TideStationName, tideData.TideStationDistance);
-                            <span>(@(stationLabel is null ? "" : stationLabel + " - ")@tideData.TideHeightNow!.Value.ToString("F1") m now)</span>
-                            @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
+                <SettingField Name="ANCHOR TIDE">
+                    <Head>
+                        <AlarmRuleEnableToggle Rule="AlarmRuleId.AnchorTide" />
+                    </Head>
+                    <ChildContent>
+                        <AlarmReadinessNote Rule="AlarmRuleId.AnchorTide" />
+                    </ChildContent>
+                    <Hint>
+                        Warns when low tide will leave too little water under the keel.
+                    </Hint>
+                    <More>
+                        <p>Needs tide data (signalk-tides or signalk-tides-api plugin) and a depth. A depth below the keel is enough by itself; a depth below the sensor also needs the boat's draft, <code>design.draft</code> in the server's vessel settings.</p>
+                    </More>
+                </SettingField>
+                <SettingField Name="Water under the keel at low tide" For="anchor-tide-margin">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input id="anchor-tide-margin" type="number" class="form-control" step="0.1" min="0" max="5"
+                                   aria-label="Anchor tide safety margin in meters"
+                                   value="@AppSettings.AnchorTideSafetyMargin"
+                                   @onchange="(e) => OnAnchorTideMarginChanged(e)" />
+                            <span class="input-group-text">m</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Add more for soft mud.
+                    </Hint>
+                </SettingField>
+                <SettingField Name="Look-ahead" For="anchor-tide-horizon">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input type="number" id="anchor-tide-horizon"
+                                   class="form-control" step="1" min="1" max="168"
+                                   aria-label="Anchor tide look-ahead in hours"
+                                   @bind:get="AnchorTideHorizonText"
+                                   @bind:set="OnAnchorTideHorizonSetAsync" />
+                            <span class="input-group-text">h</span>
+                        </div>
+                        <div class="anchor-tide-check small">
+                            @if (SignalkClient.Data.TideHeightNow is not null)
                             {
-                                <span class="tide-station-far d-block">
-                                    Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters) away: the prediction may differ from the tide here.
+                                var tideData = SignalkClient.Data;
+                                @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
+                                {
+                                    <span class="tide-station-far d-block">
+                                        Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters) away: the prediction may differ from the tide here.
+                                    </span>
+                                }
+                                <span class="text-muted d-block">
+                                    @(TideCoverageNow() switch
+                                    {
+                                        TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
+                                        TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
+                                        _ => "Next low only (no tides resource on the server)",
+                                    })
                                 </span>
                             }
-                            <span class="text-muted d-block">
-                                @(TideCoverageNow() switch
-                                {
-                                    TideCoverage.LookAhead => $"Lowest low over {AppSettings.AnchorTideHorizonHours:F0} h from the tides resource",
-                                    TideCoverage.NextLowForecastRejected => "Next low only (the tides resource doesn't match the published tide)",
-                                    _ => "Next low only (no tides resource on the server)",
-                                })
-                            </span>
-                        }
-                        else { <span class="text-muted">&mdash; install the signalk-tides plugin (or signalk-tides-api)</span> }
-                    </li>
-                </ul>
-                <small class="text-muted d-block mt-1">
-                    All four green to arm the tide-aware alarm. The plain
-                    manual anchor-drag alarm only needs a GPS fix.
-                </small>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Checks the low tides it knows of in this time. 24 h covers one night.
+                    </Hint>
+                    <More>
+                        A night can hold two unequal lows. Seeing past the next one needs the tide plugin's <code>tides</code> resource.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
 
-    @* Auto anchor radius: formula + tunable safety margin. Sits at
-       col-sm-6 so it pairs with the Tide Alarm setup card on the
-       same row at >= sm. The formula <pre> block uses pre-wrap so
-       it line-breaks gracefully when the card is half-width on
-       tablets / phones; on desktop it stays on one line. *@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <label class="form-label">Auto anchor radius</label>
-                <p class="mb-2" style="font-size:0.85rem;">
-                    Tap <strong>Auto</strong> on the anchor Set panel and the
-                    plotter computes the alarm radius as:
-                </p>
-                <pre style="background:rgba(255,255,255,0.04); padding:8px 10px; border-radius:4px; font-size:0.8rem; margin:0 0 10px 0; white-space:pre-wrap; word-break:break-word;">swing + tide drop + safety margin (round up to 5 m, floor 20 m)</pre>
-                <ul class="list-unstyled mb-2" style="font-size:0.8rem;">
-                    <li><strong>swing</strong> = furthest the boat reached from the pin since drop (peak), or live distance if no peak yet.</li>
-                    <li><strong>tide drop</strong> = <code>heightNow &minus;</code> the lowest predicted low water within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h; the next low only without the tides resource; 0 if rising / no tide).</li>
-                    <li><strong>safety margin</strong> = the value below.</li>
-                </ul>
-                <label class="form-label" for="anchor-auto-margin">Safety margin</label>
-                <div class="input-group">
-                    <input type="number" id="anchor-auto-margin"
-                           class="form-control" step="0.5" min="0" max="20"
-                           aria-label="Anchor auto radius safety margin in meters"
-                           value="@AppSettings.AnchorAutoRadiusSafetyMargin"
-                           @onchange="(e) => OnAnchorAutoRadiusMarginChanged(e)" />
-                    <span class="input-group-text">m</span>
-                </div>
-                <small class="text-muted">
-                    Default 5 m. Raise for soft mud or windy anchorages where the boat sails more than projected; lower if 5 m is wider than your typical swing arc.
-                </small>
+                <SettingField Name="Extra metres on the Auto circle" For="anchor-auto-margin">
+                    <ChildContent>
+                        <div class="input-group">
+                            <input type="number" id="anchor-auto-margin"
+                                   class="form-control" step="0.5" min="0" max="20"
+                                   aria-label="Anchor auto radius safety margin in meters"
+                                   value="@AppSettings.AnchorAutoRadiusSafetyMargin"
+                                   @onchange="(e) => OnAnchorAutoRadiusMarginChanged(e)" />
+                            <span class="input-group-text">m</span>
+                        </div>
+                    </ChildContent>
+                    <Hint>
+                        Added when you tap Auto on the anchor panel. Enter your chain length there, or tap Auto after the boat has swung.
+                    </Hint>
+                    <More>
+                        <p>Default 5 m; raise it in windy anchorages. Auto circle = swing + fall of tide + these metres, rounded up to 5 m and at least 20 m.</p>
+                        <ul class="mb-0 ps-3">
+                            <li>Swing: the furthest the boat has been from the anchor since the drop, or what the chain length allows if that is more.</li>
+                            <li>Fall of tide: from now to the lowest low tide within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h). 0 without tide data.</li>
+                        </ul>
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -1189,7 +1328,7 @@
                 else
                 {
                     <p class="text-muted" style="font-size:0.8rem;">
-                        Upload a CSV polar file. Format: first column = TWA (degrees), header row = TWS (knots), cells = target speed (knots).
+                        Your boat's target speeds, from a CSV file.
                     </p>
                 }
                 @* The <details> `open` attribute is boolean-present: any
@@ -1292,24 +1431,22 @@
         <div class="col-12">
             <div class="card">
                 <div class="card-body">
-                    <label class="form-check form-switch" style="margin:0;">
-                        <input class="form-check-input" type="checkbox" role="switch"
-                               checked="@AppSettings.StandaloneMode"
-                               @onchange="OnStandaloneModeChanged" />
-                        <span class="form-check-label">Standalone mode</span>
-                    </label>
-                    <small class="text-muted d-block mt-1 mb-2">
-                        Connect to a SignalK server on a different origin
-                        than this page (e.g. you opened OnaPlotter from a
-                        static-host URL or a tablet bookmark).
-                        <strong>Requires CORS on the SK server</strong> -
-                        add this page's origin
-                        (<code>@PageOriginForDisplay</code>) to
-                        <code>security.allowedCorsOrigins</code> in the
-                        SK server config or the login + WS handshake will
-                        fail. With Standalone mode off, OnaPlotter assumes
-                        same-origin (the bundled-webapp install).
-                    </small>
+                    <SettingField Name="Standalone mode">
+                        <Head>
+                            <label class="form-check form-switch" style="margin:0;">
+                                <input class="form-check-input" type="checkbox" role="switch"
+                                       checked="@AppSettings.StandaloneMode"
+                                       @onchange="OnStandaloneModeChanged" />
+                                <span class="form-check-label">Standalone mode</span>
+                            </label>
+                        </Head>
+                        <Hint>
+                            Only if this page isn't served by your Signal K server. Needs CORS on that server.
+                        </Hint>
+                        <More>
+                            Add this page's origin, <code>@PageOriginForDisplay</code>, to <code>security.allowedCorsOrigins</code> in the server's settings, or sign-in and live data fail.
+                        </More>
+                    </SettingField>
                     @if (AppSettings.StandaloneMode)
                     {
                         <div class="mt-2">
@@ -1437,12 +1574,9 @@
                                 </label>
                             </div>
                             <small class="text-muted d-block mt-2">
-                                <strong>Remember session</strong> stores just the JWT, valid until the
-                                server-configured expiry (typically days). <strong>Remember password</strong>
-                                also stores the password in plain text so the next session re-logs-in
-                                automatically when the JWT expires - convenient at the helm but readable
-                                by any script on this origin. Leave unchecked unless you understand the
-                                trade-off.
+                                <strong>Remember session</strong> keeps you signed in until the server ends
+                                the session, typically days. <strong>Remember password</strong> stores it
+                                unencrypted: anyone using this device can read it.
                             </small>
                         }
                     </div>
@@ -1456,10 +1590,7 @@
                     <a href="raw" class="stretched-link text-decoration-none">
                         <strong class="d-block">Data stream</strong>
                     </a>
-                    <small class="text-muted">
-                        Live SignalK delta viewer. Useful for debugging
-                        "why is this reading missing?"
-                    </small>
+                    <small class="text-muted">Everything the server sends, live.</small>
                 </div>
             </div>
         </div>
@@ -1484,11 +1615,7 @@
             <div class="card">
                 <div class="card-body">
                     <strong class="d-block">Send test log entry</strong>
-                    <small class="text-muted d-block mb-2">
-                        Posts a sample payload to the SK plugin's
-                        <code>/log</code>. Grep <code>[onaplotter]</code> in
-                        the server log to verify.
-                    </small>
+                    <small class="text-muted d-block mb-2">For support. Look for <code>[onaplotter]</code> in the server log.</small>
                     <button class="btn btn-sm btn-outline-secondary"
                             disabled="@testLogInFlight"
                             @onclick="SendTestLog">
@@ -1505,12 +1632,7 @@
             <div class="card">
                 <div class="card-body">
                     <strong class="d-block">Send test notification</strong>
-                    <small class="text-muted d-block mb-2">
-                        Raises a synthetic <em>warn</em> at
-                        <code>notifications.onaplotter.test</code>. Watch
-                        every plotter banner; Acknowledge clears
-                        everywhere. Auto-clears 60 s after last raise.
-                    </small>
+                    <small class="text-muted d-block mb-2">Shows a test warning on every plotter on board. Clears after 60 s.</small>
                     <button class="btn btn-sm btn-outline-secondary"
                             disabled="@testNotificationInFlight"
                             @onclick="SendTestNotification">
@@ -1799,8 +1921,8 @@
     private async Task OnSettingsFilterInput(ChangeEventArgs e)
     {
         settingsFilter = e.Value?.ToString() ?? "";
-        // Delegate the DOM walk to JS: enumerates all .form-label
-        // elements, finds the first whose text contains the query,
+        // Delegate the DOM walk to JS: finds the best match among the
+        // names and texts, opens its "More" if the match is in there,
         // scrolls it into view, and applies a transient highlight.
         // Keeps the C# side stateless (no per-card hide logic) so the
         // page doesn't churn through a big re-render on every keystroke.
@@ -1882,6 +2004,11 @@
     /// checkbox state. Computed each render so a per-rule toggle
     /// keeps the master in sync without a manual sync step.</summary>
     private bool AllAlarmsEnabled => AppSettings.DisabledAlarmRules.Count == 0;
+
+    private string AlarmsOnText =>
+        AllAlarmsEnabled ? "on"
+        : AlarmRuleIds.MasterSwitchOffKeys(Alarms.RegisteredRuleIds).All(AppSettings.DisabledAlarmRules.Contains) ? "off"
+        : "some are off";
 
     private async Task OnAllAlarmsToggleChanged(ChangeEventArgs e)
     {
@@ -2053,12 +2180,16 @@
 
     private static readonly (string val, string label, string tip)[] SailingModes =
     [
-        ("cruise", "Cruise", "Navigation emphasis: depth, anchor, route, AIS."),
-        ("race",   "Race",   "Performance emphasis: laylines, optimal TWA, target speed."),
+        ("cruise", "Cruise", "The standard chart and HUD."),
+        ("race",   "Race",   "Adds the race timer and, with a polar loaded, target speed and best wind angle."),
     ];
 
+    // Through NightToggle: a deliberate switch holds against "Night Mode at
+    // dusk" until the next dusk or dawn, as from the topbar.
     private Task OnNightModeChanged(ChangeEventArgs e)
-        => AppSettings.SetNightModeAsync(IsOn(e));
+        => IsOn(e) == AppSettings.NightMode
+            ? Task.CompletedTask
+            : NightToggle.ToggleAsync(AppSettings, SignalkClient.Data.SunState);
 
     private Task OnNightAutoChanged(ChangeEventArgs e)
         => AppSettings.SetNightModeAutoAsync(IsOn(e));

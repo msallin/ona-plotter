@@ -34,7 +34,7 @@ public enum AlarmRuleId
     /// Collision Alerts plugin. The Settings CPA switch arms or hides both
     /// this and <see cref="Cpa"/>: to the helm both are "the CPA alarm",
     /// from two sources that cover different targets. Its own persisted
-    /// key keeps the "All client alarms" master switch from hiding these
+    /// key keeps the "All alarms from this plotter" master switch from hiding these
     /// server alarms.</summary>
     CollisionAlerts,
     /// <summary>Server-sourced notification with no local rule
@@ -96,13 +96,13 @@ public static class AlarmRuleIds
     };
 
     /// <summary>True for alarm sources the server decides (not a rule
-    /// running on this plotter). The "All client alarms" master switch
-    /// leaves them alone.</summary>
+    /// running on this plotter). The "All alarms from this plotter" master
+    /// switch leaves them alone.</summary>
     public static bool IsServerSourced(this AlarmRuleId id)
         => id is AlarmRuleId.CollisionAlerts or AlarmRuleId.ServerNotification or AlarmRuleId.OtherServerCpa;
 
-    /// <summary>Keys the "All client alarms off" master switch writes for
-    /// the registered rules: every switchable rule running on this
+    /// <summary>Keys the "All alarms from this plotter" master switch
+    /// writes when switched off for the registered rules: every switchable rule running on this
     /// plotter, never a server-sourced one (the Collision Alerts plugin's
     /// alarms stay on), each key once.</summary>
     public static IReadOnlyList<string> MasterSwitchOffKeys(IEnumerable<AlarmRuleId> registered)

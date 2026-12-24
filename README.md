@@ -100,9 +100,8 @@ SignalK webapp on a Pi, or runs standalone from any browser.
 - **Tools**: laylines to active waypoint, persistent measurement
   ruler (multi-segment), N↑ / C↑ / H↑ orientation cycle, race timer,
   legend modal.
-- **Cruise / Race mode** preset (Settings) flips defaults and surfaces
-  a performance card - target boat speed from your polar, optimal TWA.
-  Mode picks defaults; every individual toggle still works in either.
+- **Cruise / Race mode** (Settings): Race adds the race timer and a
+  performance card - target boat speed from your polar, optimal TWA.
 
 ### Other pages
 

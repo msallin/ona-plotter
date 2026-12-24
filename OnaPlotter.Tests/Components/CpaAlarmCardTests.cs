@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Settings;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
+using OnaPlotter.Services.Weather;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -21,6 +22,9 @@ public class CpaAlarmCardTests
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<ICollisionAlertSource>(new FakeCollisionAlertSource());
         ctx.Services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
+        ctx.Services.AddSingleton<WeatherForecastStore>();
+        ctx.Services.AddSingleton(TimeProvider.System);
+        ctx.Services.AddSingleton<IAlarmManager>(AlarmManagerFactory.Create([], TimeProvider.System, settings));
         return (ctx.Render<CpaAlarmCard>(), settings);
     }
 
@@ -89,7 +93,7 @@ public class CpaAlarmCardTests
             .Because("below 0.1 nm the card speaks metres");
         await Assert.That(cut.Find(".cpa-summary .cpa-tier-warn").TextContent.Trim())
             .IsEqualTo("Warning within 100 m ahead in 5 min");
-        await Assert.That(cut.Find(".cpa-help").TextContent).Contains("more than 15 m off");
+        await Assert.That(cut.Find(".cpa-help").TextContent).Contains("pass within 15 m");
     }
 
     [Test]
@@ -117,9 +121,9 @@ public class CpaAlarmCardTests
         using var ctx = new BunitContext();
         var (cut, _) = Render(ctx);
         var help = cut.Find(".cpa-help").TextContent;
-        await Assert.That(help).Contains("Boats crossing ahead inside these limits alarm.");
-        await Assert.That(help).Contains("more than 50 m off");
-        await Assert.That(help).Contains("while you are at anchor");
+        await Assert.That(help).Contains("boats crossing ahead of you inside these limits");
+        await Assert.That(help).Contains("pass within 50 m");
+        await Assert.That(help).Contains("harbour limits").And.Contains("while you are stopped or at anchor");
     }
 
     [Test]

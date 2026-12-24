@@ -150,6 +150,34 @@ test('settings page persists the depth-alarm threshold across reload', async ({ 
     await assertBlazorErrorNotVisible();
 });
 
+test('find a setting: names first, then the text behind "More", which it opens', async ({ page }) => {
+    const { assertBlazorErrorNotVisible } = collectErrors(page);
+    await page.goto('settings');
+    await waitForMapReady(page);
+
+    const search = page.getByLabel('Find a setting');
+    const found = page.locator('.settings-highlight');
+    const open = page.locator('.setting-more[aria-expanded="true"]');
+
+    await search.fill('night');
+    await expect(found).toHaveText('Night Mode');
+    await expect(open).toHaveCount(0);
+
+    await search.fill('depth');
+    await expect(found).toHaveText('Depth less than');
+
+    // Only the closed text of this setting names the radar server.
+    await search.fill('mayara');
+    await expect(open).toHaveCount(1);
+    await expect(page.locator('.setting-field', { has: open })).toContainText('Mayara');
+
+    // Moving on closes what the search opened.
+    await search.fill('snooze');
+    await expect(found).toHaveText('Snooze duration');
+    await expect(open).toHaveCount(0);
+    await assertBlazorErrorNotVisible();
+});
+
 test('keyboard shortcut ? opens and Esc closes the shortcut overlay', async ({ page }) => {
     const { assertBlazorErrorNotVisible } = collectErrors(page);
 

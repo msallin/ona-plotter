@@ -4027,16 +4027,48 @@ html, body {
     .paths-row .paths-plugin { grid-area: plugin; font-size: 0.75rem; }
 }
 
-/* Anchor-tide checklist tick colours. Use the --sev-* tokens so the
-   night mode (and any future theme) can override a single variable
-   instead of multiple hard-coded hex. */
-.anchor-tide-check .check-ok { color: var(--sev-ok); font-weight: 600; }
-.anchor-tide-check .check-bad { color: var(--sev-danger); font-weight: 600; }
+/* One setting (SettingField.razor): name line, control, hint, details.
+   The name takes only its own width, so the space between it and "More"
+   is dead: a near miss toggles nothing. "More" is a full touch target
+   whose negative margins keep the name line at text height. */
+.setting-field + .setting-field { margin-top: 1rem; }
+.setting-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.setting-name { min-width: 0; }
+.setting-name > span.form-label { display: inline-block; }
+.setting-more {
+    flex: none;
+    min-width: 44px;
+    min-height: 44px;
+    margin: -13px -8px -7px 0;
+    padding: 0 8px;
+    border: 0;
+    background: none;
+    color: var(--sk-text-muted);
+    font-size: 0.85rem;
+    text-decoration: underline;
+    text-align: right;
+}
+.setting-hint { margin-top: 0.25rem; }
+.setting-details {
+    margin-top: 0.5rem;
+    padding-left: 0.75rem;
+    border-left: 2px solid var(--sk-text-muted);
+    color: var(--sk-text-muted);
+    font-size: 0.85rem;
+}
+.setting-details > :last-child { margin-bottom: 0; }
+.alarm-readiness { display: block; margin-bottom: 0.25rem; }
+.alarm-readiness-blocked { color: var(--sev-danger); font-weight: 600; }
 
 /* Settings filter highlight. Brief amber underline on the matched
    form-label so the user sees WHERE in the long page the match lies.
    Fades after a second so repeated filtering doesn't trail flashes. */
-.form-label.settings-highlight {
+.settings-highlight {
     animation: settings-flash 1.2s ease-out forwards;
     position: relative;
 }
@@ -11467,7 +11499,7 @@ div.rotation-fallback-chip { cursor: default; }
     .alarm-log-panel,
     .ctrl-more-menu,
     .confirm-dialog,
-    .form-label.settings-highlight {
+    .settings-highlight {
         animation: none !important;
     }
     /* Static stand-ins for alarm cues: a solid outline in the

@@ -10,76 +10,96 @@
 @implements IDisposable
 @inject IAppSettings AppSettings
 
-<AlarmRuleEnableToggle Rule="AlarmRuleId.Cpa" AlsoControls="AlarmRuleId.CollisionAlerts" />
-<label class="form-label">CPA alarm</label>
-<div class="btn-group w-100" role="group" aria-label="Sailing area">
-    @foreach (var (area, label) in Areas)
-    {
-        <input type="radio" class="btn-check" name="cpa-area" autocomplete="off"
-               id="@($"cpa-area-{area.ToString().ToLowerInvariant()}")"
-               checked="@(AppSettings.CpaSailingArea == area)"
-               @onchange="() => AppSettings.SetCpaSailingAreaAsync(area)" />
-        <label class="btn btn-outline-secondary btn-sm"
-               for="@($"cpa-area-{area.ToString().ToLowerInvariant()}")">@label</label>
-    }
-</div>
+<SettingField Name="CPA">
+    <Head>
+        <AlarmRuleEnableToggle Rule="AlarmRuleId.Cpa" AlsoControls="AlarmRuleId.CollisionAlerts" />
+    </Head>
+    <ChildContent>
+        <AlarmReadinessNote Rule="AlarmRuleId.Cpa" />
+        <div class="btn-group w-100" role="group" aria-label="Sailing area">
+            @foreach (var (area, label) in Areas)
+            {
+                <input type="radio" class="btn-check" name="cpa-area" autocomplete="off"
+                       id="@($"cpa-area-{area.ToString().ToLowerInvariant()}")"
+                       checked="@(AppSettings.CpaSailingArea == area)"
+                       @onchange="() => AppSettings.SetCpaSailingAreaAsync(area)" />
+                <label class="btn btn-outline-secondary btn-sm"
+                       for="@($"cpa-area-{area.ToString().ToLowerInvariant()}")">@label</label>
+            }
+        </div>
 
-@if (AppSettings.CpaSailingArea == CpaSailingArea.Custom)
-{
-    <div class="input-group mt-2 cpa-tier-alarm">
-        <span class="input-group-text">Alarm within</span>
-        <input type="number" class="form-control" step="0.01" min="0.01" max="5"
-               id="cpa-alarm-nm" aria-label="Alarm distance in nautical miles"
-               value="@Nm(AppSettings.CpaAlarmNm)"
-               @onchange="e => SetNumAsync(e, AppSettings.SetCpaAlarmNmAsync)" />
-        <span class="input-group-text">nm@(MetresHint(AppSettings.CpaAlarmNm)) ahead in</span>
-        <input type="number" class="form-control" step="1" min="1" max="120"
-               id="cpa-alarm-min" aria-label="Alarm time in minutes"
-               value="@Min(AppSettings.TcpaAlarmMin)"
-               @onchange="e => SetNumAsync(e, AppSettings.SetTcpaAlarmMinAsync)" />
-        <span class="input-group-text">min</span>
-    </div>
-    <div class="input-group mt-2 cpa-tier-warn">
-        <span class="input-group-text">Warning within</span>
-        <input type="number" class="form-control" step="0.01" min="0.01" max="10"
-               id="cpa-warn-nm" aria-label="Warning distance in nautical miles"
-               value="@Nm(AppSettings.CpaWarnNm)"
-               @onchange="e => SetNumAsync(e, AppSettings.SetCpaWarnNmAsync)" />
-        <span class="input-group-text">nm@(MetresHint(AppSettings.CpaWarnNm)) ahead in</span>
-        <input type="number" class="form-control" step="1" min="1" max="120"
-               id="cpa-warn-min" aria-label="Warning time in minutes"
-               value="@Min(AppSettings.TcpaWarnMin)"
-               @onchange="e => SetNumAsync(e, AppSettings.SetTcpaWarnMinAsync)" />
-        <span class="input-group-text">min</span>
-    </div>
-}
-else
-{
-    @* A preset reads as words; Custom (which starts from these numbers)
-       makes them editable. *@
-    <div class="mt-2 cpa-summary">
-        <div class="cpa-tier-alarm">Alarm within <strong>@Distance(AppSettings.CpaAlarmNm)</strong> ahead in <strong>@Min(AppSettings.TcpaAlarmMin) min</strong></div>
-        <div class="cpa-tier-warn">Warning within <strong>@Distance(AppSettings.CpaWarnNm)</strong> ahead in <strong>@Min(AppSettings.TcpaWarnMin) min</strong></div>
-    </div>
-}
-<small class="text-muted d-block mt-1 cpa-help">
-    Boats crossing ahead inside these limits alarm. Boats crossing behind you or passing
-    more than @PassingText off stay quiet. Harbour limits apply by themselves when both
-    boats are under 3 kn, to stopped and moored boats, and while you are at anchor.
-</small>
+        @if (AppSettings.CpaSailingArea == CpaSailingArea.Custom)
+        {
+            <div class="input-group mt-2 cpa-tier-alarm">
+                <span class="input-group-text">Alarm within</span>
+                <input type="number" class="form-control" step="0.01" min="0.01" max="5"
+                       id="cpa-alarm-nm" aria-label="Alarm distance in nautical miles"
+                       value="@Nm(AppSettings.CpaAlarmNm)"
+                       @onchange="e => SetNumAsync(e, AppSettings.SetCpaAlarmNmAsync)" />
+                <span class="input-group-text">nm@(MetresHint(AppSettings.CpaAlarmNm)) ahead in</span>
+                <input type="number" class="form-control" step="1" min="1" max="120"
+                       id="cpa-alarm-min" aria-label="Alarm time in minutes"
+                       value="@Min(AppSettings.TcpaAlarmMin)"
+                       @onchange="e => SetNumAsync(e, AppSettings.SetTcpaAlarmMinAsync)" />
+                <span class="input-group-text">min</span>
+            </div>
+            <div class="input-group mt-2 cpa-tier-warn">
+                <span class="input-group-text">Warning within</span>
+                <input type="number" class="form-control" step="0.01" min="0.01" max="10"
+                       id="cpa-warn-nm" aria-label="Warning distance in nautical miles"
+                       value="@Nm(AppSettings.CpaWarnNm)"
+                       @onchange="e => SetNumAsync(e, AppSettings.SetCpaWarnNmAsync)" />
+                <span class="input-group-text">nm@(MetresHint(AppSettings.CpaWarnNm)) ahead in</span>
+                <input type="number" class="form-control" step="1" min="1" max="120"
+                       id="cpa-warn-min" aria-label="Warning time in minutes"
+                       value="@Min(AppSettings.TcpaWarnMin)"
+                       @onchange="e => SetNumAsync(e, AppSettings.SetTcpaWarnMinAsync)" />
+                <span class="input-group-text">min</span>
+            </div>
+        }
+        else
+        {
+            @* A preset reads as words; Custom (which starts from these numbers)
+               makes them editable. *@
+            <div class="mt-2 cpa-summary">
+                <div class="cpa-tier-alarm">Alarm within <strong>@Distance(AppSettings.CpaAlarmNm)</strong> ahead in <strong>@Min(AppSettings.TcpaAlarmMin) min</strong></div>
+                <div class="cpa-tier-warn">Warning within <strong>@Distance(AppSettings.CpaWarnNm)</strong> ahead in <strong>@Min(AppSettings.TcpaWarnMin) min</strong></div>
+            </div>
+        }
+    </ChildContent>
+    <Hint>
+        <span class="cpa-help">Collision alarm for boats crossing ahead of you inside these limits. Under way, any
+        other boat alarms only if it will pass within @PassingText. Smaller harbour limits apply when both boats are
+        slow, and to most boats while you are stopped or at anchor.</span>
+    </Hint>
+    <More>
+        <p>CPA is the closest a boat will come to you, TCPA the time until then.</p>
+        <p>Harbour limits apply when both boats are under 3 kn, to stopped and moored boats, and while you are
+        stopped or at anchor. A boat making 6 kn or more towards you while you are stopped, and one that is not
+        under command or restricted, keeps the limits above.</p>
+        <p>While you overtake a slower boat, the alarm and warning distances shrink to harbour distances; the
+        times stay.</p>
+        <p>While you are stopped, a boat that will pass within 50 m alarms; one making 6 kn or more, within the
+        full alarm distance. At anchor, your anchor circle is the measure.</p>
+    </More>
+</SettingField>
 
-<div class="form-check form-switch mt-2">
-    <input class="form-check-input" type="checkbox" role="switch"
-           id="cpa-warn-audible"
-           checked="@AppSettings.CpaWarnAudible"
-           @onchange="e => AppSettings.SetCpaWarnAudibleAsync(e.Value is bool b && b)" />
-    <label class="form-check-label" for="cpa-warn-audible">Sound the warning (soft pulse)</label>
-</div>
-<small class="text-muted d-block cpa-warn-audible-note">
-    @(AppSettings.CpaWarnAudible
-        ? "On: the warning beeps every 3 s; the alarm keeps its klaxon."
-        : "Off: the warning shows in the banner and on the chart without sound.")
-</small>
+<SettingField Name="Sound the warning">
+    <Head>
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch"
+                   id="cpa-warn-audible"
+                   checked="@AppSettings.CpaWarnAudible"
+                   @onchange="e => AppSettings.SetCpaWarnAudibleAsync(e.Value is bool b && b)" />
+            <label class="form-check-label" for="cpa-warn-audible">Sound the warning (soft pulse)</label>
+        </div>
+    </Head>
+    <Hint>
+        <span class="cpa-warn-audible-note">@(AppSettings.CpaWarnAudible
+            ? "The warning beeps every 3 s; the alarm keeps its klaxon."
+            : "The warning shows without sound. The alarm still sounds.")</span>
+    </Hint>
+</SettingField>
 
 <CollisionAlertsSourceToggle />
 

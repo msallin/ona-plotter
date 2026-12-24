@@ -37,14 +37,16 @@ public sealed class DeadmanAlarmRule : IAlarmRule
     public string? GetPublishPath(AlarmInfo alarm) =>
         "notifications.helm.deadman";
 
+    /// <summary>The timeout in force: the night one while Night Mode is on
+    /// and it is set, else the day one. 0 or less is off.</summary>
+    public static double ActiveTimeoutMinutes(IAppSettings settings) =>
+        settings.NightMode && settings.DeadmanNightMinutes > 0
+            ? settings.DeadmanNightMinutes
+            : settings.DeadmanTimeoutMinutes;
+
     public AlarmInfo? Check(AlarmEvaluationContext ctx)
     {
-        // Night mode runs a tighter watch window if the user has set one
-        // (default 15 min). Sleeping watchkeepers in the cockpit want a
-        // shorter leash than the daytime 0-off default.
-        double minutes = ctx.Settings.NightMode && ctx.Settings.DeadmanNightMinutes > 0
-            ? ctx.Settings.DeadmanNightMinutes
-            : ctx.Settings.DeadmanTimeoutMinutes;
+        double minutes = ActiveTimeoutMinutes(ctx.Settings);
         if (minutes <= 0) return null;   // feature disabled
 
         var elapsed = ctx.Now - _tracker.LastInteractionUtc;

@@ -6,20 +6,20 @@
 @inject OnaPlotter.Services.Settings.IMapEngineSettings EngineSettings
 @inject NavigationManager Nav
 
-<label class="form-label" for="map-engine">Map engine</label>
-<select class="form-select form-select-sm" id="map-engine"
-        value="@MapEngine.ToStored(EngineSettings.MapEngine)"
-        @onchange="OnChanged">
-    @foreach (var kind in Kinds)
-    {
-        <option value="@MapEngine.ToStored(kind)">@MapEngine.DisplayName(kind)</option>
-    }
-</select>
-<small class="text-muted d-block mt-1">
-    Draws the chart and the History map. Changing it reloads the app.
-    If an engine fails to show the chart twice in a
-    row, the app goes back to Leaflet by itself.
-</small>
+<SettingField Name="Map engine" For="map-engine">
+    <ChildContent>
+        <select class="form-select form-select-sm" id="map-engine"
+                value="@MapEngine.ToStored(EngineSettings.MapEngine)"
+                @onchange="OnChanged">
+            @foreach (var kind in Kinds)
+            {
+                <option value="@MapEngine.ToStored(kind)">@MapEngine.DisplayName(kind)</option>
+            }
+        </select>
+    </ChildContent>
+    <Hint>Leave as it is unless the chart has problems. Changing it reloads the app.</Hint>
+    <More>Draws the chart and the History map. If an engine fails to show the chart twice in a row, the app goes back to Leaflet by itself.</More>
+</SettingField>
 
 @code {
     private static readonly MapEngineKind[] Kinds = Enum.GetValues<MapEngineKind>();

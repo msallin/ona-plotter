@@ -79,19 +79,18 @@
         CollisionAlertsPreset? preset = null)
     {
         if (!enabled)
-            return "Off: this plotter judges every boat with its own CPA settings. "
+            return "Off: this plotter judges every boat with its own settings. "
                  + "The plugin's alarms still show.";
         string line = presence switch
         {
             CollisionAlertsPresence.Active =>
-                "Plugin active: it raises the CPA alarm for the boats it reports, with its own "
-                + "distances and times. This plotter covers the rest with the settings above.",
+                "Plugin active: it uses its own distances and times for the boats it reports. "
+                + "This plotter covers the rest.",
             CollisionAlertsPresence.Quiet => QuietText(quiet),
             CollisionAlertsPresence.Stale =>
-                "Plugin found, but it reported no boat recently (no traffic in range, stopped, or "
-                + "no connection). This plotter raises CPA alarms itself until it does.",
+                "Plugin found, but it reported no boat lately. This plotter raises CPA alarms until it does.",
             CollisionAlertsPresence.Absent =>
-                "Plugin not found on the server. This plotter raises every CPA alarm itself.",
+                "Plugin not found. This plotter raises every CPA alarm itself.",
             _ => throw new ArgumentOutOfRangeException(nameof(presence), presence, null),
         };
         return presence != CollisionAlertsPresence.Absent && preset is { } p

@@ -1,0 +1,70 @@
+@* One setting on the Settings page: its name (or switch), the control, one
+   short visible hint, and the rest behind "More", which opens in place.
+
+   What goes where:
+   - Hint: nothing when the name says it all; else what the setting does,
+     and above all what it won't do or what the helm would get wrong. About
+     12 words a sentence, no software words. A warning is never put in More.
+   - More: definitions, defaults, Signal K path and plugin names.
+
+   "More" sits at the far end of the name line, away from the switch, so a
+   wet finger that misses it changes nothing. The closed text stays in the
+   DOM for the page's "Find a setting" box (onaSettingsFilter), which opens
+   it on a match. *@
+
+<div class="setting-field @Class">
+    <div class="setting-head">
+        <div class="setting-name">
+            @if (Head is not null)
+            {
+                @Head
+            }
+            else if (For is null)
+            {
+                <span class="form-label">@Name</span>
+            }
+            else
+            {
+                <label class="form-label" for="@For">@Name</label>
+            }
+        </div>
+        @if (More is not null)
+        {
+            <button type="button" class="setting-more" aria-label="@($"{Verb} about {Name}")"
+                    aria-expanded="@(_open ? "true" : "false")" aria-controls="@_moreId"
+                    @onclick="() => _open = !_open">@Verb</button>
+        }
+    </div>
+    @ChildContent
+    @if (Hint is not null)
+    {
+        <small class="text-muted d-block setting-hint">@Hint</small>
+    }
+    @if (More is not null)
+    {
+        <div id="@_moreId" class="setting-details" hidden="@(!_open)">@More</div>
+    }
+</div>
+
+@code {
+    /// <summary>What the setting is called; the label unless
+    /// <see cref="Head"/> replaces it.</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>Id of the control the name labels; none for a button
+    /// group, which carries its own aria-label.</summary>
+    [Parameter] public string? For { get; set; }
+
+    /// <summary>A switch with its own label, in place of the name.</summary>
+    [Parameter] public RenderFragment? Head { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Hint { get; set; }
+    [Parameter] public RenderFragment? More { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private readonly string _moreId = $"more-{Guid.NewGuid():N}";
+    private bool _open;
+
+    private string Verb => _open ? "Less" : "More";
+}
