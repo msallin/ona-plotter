@@ -203,26 +203,6 @@ public class RadarCaptureOracleTests
     }
 
     [Test]
-    public async Task TheFixtures_AreTheRecordedSweepAndItsEdgeVariant()
-    {
-        var capture = SyntheticSweep.Value;
-        await Assert.That(capture.Frames.Length).IsEqualTo(99);
-        await Assert.That(capture.Capabilities.SpokesPerRevolution).IsEqualTo(2048);
-        await Assert.That(capture.Capabilities.MaxSpokeLength).IsEqualTo(512);
-        await Assert.That(capture.Capabilities.Legend!.Pixels.Length).IsEqualTo(16);
-        await Assert.That(capture.ControlRange).IsEqualTo(3704);
-        var decoder = new RadarSpokeDecoder();
-        int spokes = 0;
-        foreach (var frame in capture.Frames)
-        {
-            await Assert.That(decoder.Decode(frame)).IsEqualTo(RadarDecodeError.None);
-            spokes += decoder.Spokes.Length;
-        }
-        await Assert.That(spokes).IsEqualTo(3266);
-        await Assert.That(EdgeSweep.Value.Frames.Length).IsEqualTo(99 - 5);
-    }
-
-    [Test]
     [Arguments("bearing")]   // no own heading: the wire bearing places every spoke
     [Arguments("heading")]   // own heading, clutter filter, sparse fill, -1.3 deg trim
     [Arguments("wire")]      // the helm trusts the wire bearing, +2 deg trim

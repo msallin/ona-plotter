@@ -47,24 +47,22 @@ public class SpeedColorTests
     }
 
     [Test]
-    public async Task Bucket_BelowFirstThreshold_ZeroBucket()
+    [Arguments(-1.0, 0)]      // negative (shouldn't happen but defensive)
+    [Arguments(0.0, 0)]       // exactly 0 -> bucket 0
+    [Arguments(0.5, 0)]       // below 1 -> bucket 0
+    [Arguments(1.0, 1)]       // exactly threshold -> bucket 1
+    [Arguments(1.5, 1)]
+    [Arguments(2.0, 2)]
+    [Arguments(2.9999, 2)]
+    [Arguments(3.0, 3)]
+    [Arguments(4.9999, 3)]
+    [Arguments(5.0, 4)]
+    [Arguments(7.9999, 4)]
+    [Arguments(8.0, 5)]       // top bucket
+    [Arguments(20.0, 5)]      // anything above the last threshold stays in top bucket
+    public async Task Bucket_IsTheHighestThresholdReached(double sogMs, int expected)
     {
-        // Buckets[0] = 0 so 0 m/s lands at bucket 0; -1 below all
-        // thresholds also lands at 0 (defensive, shouldn't occur).
-        await Assert.That(SpeedBuckets.Bucket(0)).IsEqualTo(0);
-        await Assert.That(SpeedBuckets.Bucket(-1)).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Bucket_HitsHighestThresholdAtOrBelow()
-    {
-        // Buckets [0, 1, 2, 3, 5, 8] - a sog of 4.5 picks index 3 (3<=4.5<5).
-        await Assert.That(SpeedBuckets.Bucket(0.5)).IsEqualTo(0);
-        await Assert.That(SpeedBuckets.Bucket(1.0)).IsEqualTo(1);
-        await Assert.That(SpeedBuckets.Bucket(2.5)).IsEqualTo(2);
-        await Assert.That(SpeedBuckets.Bucket(4.5)).IsEqualTo(3);
-        await Assert.That(SpeedBuckets.Bucket(5.0)).IsEqualTo(4);
-        await Assert.That(SpeedBuckets.Bucket(10.0)).IsEqualTo(5);
+        await Assert.That(SpeedBuckets.Bucket(sogMs)).IsEqualTo(expected);
     }
 
     // - BucketPalette -------------------------------------------
