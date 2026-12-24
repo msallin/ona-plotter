@@ -2197,11 +2197,9 @@
         CourseStopping: CourseStopping,
         ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal);
 
-    // One-time flag so we only push the own MMSI to JS once per
-    // session. Self context resolves asynchronously via the hello
-    // message; HandleDataChanged is the reliable cadence where
-    // OwnMmsi becomes non-null.
-    private bool _ownMmsiPushed;
+    // What the chart has of our identity. The MMSI comes with the
+    // server's hello, and may be another one after a server change.
+    private string? _lastPushedOwnMmsi;
     private string? _lastPushedOwnCallsign;
 
     /// <summary>
@@ -2278,11 +2276,11 @@
             // Push own MMSI to JS once the SignalK hello resolves it so
             // buildSelfPopupHtml can fetch the country flag from the
             // signalk-flags plugin (same endpoint as AIS markers).
-            if (!_ownMmsiPushed && SignalkClient.OwnMmsi is string mmsi && _aisJs is not null)
+            if (SignalkClient.OwnMmsi is string mmsi && mmsi != _lastPushedOwnMmsi && _aisJs is not null)
             {
                 await _aisJs.SetOwnMmsiAsync(mmsi);
                 // After the call: one that failed is made again next tick.
-                _ownMmsiPushed = true;
+                _lastPushedOwnMmsi = mmsi;
             }
             // Push own callsign once the SK feed has delivered it so
             // the ownship popup can show MMSI + callsign together.
