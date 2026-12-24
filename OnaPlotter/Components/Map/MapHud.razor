@@ -32,7 +32,7 @@
 {
     var stripDepth = Data.DepthBelowKeel ?? Data.Depth;
     var stripDepthFreshness = Data.DepthFreshness;
-    <div class="hud-panel hud-card hud-safety-strip" role="group" aria-label="Depth and speed over ground">
+    <div class="hud-card hud-safety-strip" role="group" aria-label="Depth and speed over ground">
         <div class="hud-safety-cell">
             <div class="hud-label">
                 Depth
@@ -64,7 +64,7 @@
 @if (ShowDefaultHud)
 {
 <div class="hud-stack hud-stack-tl">
-    <div class="hud-panel hud-card @(IsExpanded(CornerTopLeft) ? "hud-panel-expanded" : "")"
+    <div class="hud-card @(IsExpanded(CornerTopLeft) ? "hud-panel-expanded" : "")"
          role="button" tabindex="0"
          aria-expanded="@(IsExpanded(CornerTopLeft) ? "true" : "false")"
          aria-label="Speed, course, position - click for more detail"
@@ -127,7 +127,7 @@
 @if (ShowDefaultHud)
 {
 <div class="hud-stack hud-stack-tr">
-    <div class="hud-panel hud-card @(IsExpanded(CornerTopRight) ? "hud-panel-expanded" : "")"
+    <div class="hud-card @(IsExpanded(CornerTopRight) ? "hud-panel-expanded" : "")"
          role="button" tabindex="0"
          aria-expanded="@(IsExpanded(CornerTopRight) ? "true" : "false")"
          aria-label="Wind - click for more detail"
@@ -255,7 +255,7 @@
 @if (ShowDefaultHud)
 {
 <div class="hud-stack hud-stack-bl">
-    <div class="hud-panel hud-card @(IsExpanded(CornerBottomLeft) ? "hud-panel-expanded" : "")"
+    <div class="hud-card @(IsExpanded(CornerBottomLeft) ? "hud-panel-expanded" : "")"
          role="button" tabindex="0"
          aria-expanded="@(IsExpanded(CornerBottomLeft) ? "true" : "false")"
          aria-label="Depth and tide - click for more detail"
@@ -428,7 +428,7 @@
    polar -> card hidden; no wind -> hidden). *@
 @if (ShowRacePanel)
 {
-        <div class="hud-panel hud-card race-panel">
+        <div class="hud-card race-panel">
             <div class="hud-label">Race</div>
             @{
                 // Polar lookup uses smoothed TWA/TWS so the target
@@ -503,7 +503,7 @@
    and the compass needle in the same eye scan. *@
 @if (ShowAutopilotCard)
 {
-        <div class="hud-panel hud-card autopilot-panel @ApCardClass @(Editing ? "ap-compact" : "")">
+        <div class="hud-card autopilot-panel @ApCardClass @(Editing ? "ap-compact" : "")">
             <div class="hud-label">Autopilot</div>
             <div class="ap-state">@(Data.AutopilotStateReported?.ToUpperInvariant() ?? "--")</div>
             @StaleBadges.Autopilot(Data)
@@ -598,7 +598,7 @@
    autopilot card stays coherent). *@
 @if (ShowDefaultHud)
 {
-    <div class="hud-panel hud-card @(IsExpanded(CornerBottomRight) ? "hud-panel-expanded" : "")"
+    <div class="hud-card @(IsExpanded(CornerBottomRight) ? "hud-panel-expanded" : "")"
          role="button" tabindex="0"
          aria-expanded="@(IsExpanded(CornerBottomRight) ? "true" : "false")"
          aria-label="Heading compass - click for more detail"

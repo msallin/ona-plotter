@@ -32,7 +32,7 @@
     var radar = ResolveSelected();
 }
 
-<div class="hud-panel hud-card radar-hud-panel @(IsTransmitting(radar) ? "ap-engaged" : "")">
+<div class="hud-card radar-hud-panel @(IsTransmitting(radar) ? "ap-engaged" : "")">
     <div class="hud-card-title">
         <span class="hud-card-name">Radar</span>
         @if (RadarStreamChip.ForRadar(radar.Id, radar.Status, StreamStates) is { } chip)
