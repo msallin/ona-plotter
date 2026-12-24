@@ -10,7 +10,7 @@
 
 import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, centreOn, controllableStream, stubEmptyServer, waitForMapReady } from './helpers.js';
-import { startAt } from './glPixels.js';
+import { startAt } from './chartPixels.js';
 import { clickAt, darkChart } from './editScene.js';
 
 const ZOOM = 14;

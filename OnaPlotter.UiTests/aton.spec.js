@@ -2,7 +2,7 @@
 // AtoNs (docker/fake-data/scene.js ATONS), the chart draws each mark the
 // server reports where the server puts it, in its IALA colours, and never
 // shows #blazor-error-ui. The canvas has no per-mark DOM, so the spec reads
-// the pixels (glPixels.js): it centres the camera on the marks north up,
+// the pixels (chartPixels.js): it centres the camera on the marks north up,
 // hides the page's chrome over the canvas and looks where each AtoN projects.
 // The page gets nothing else to draw from the server and the names are off,
 // so nothing lies over a mark and nothing is drawn anywhere else. Then the
@@ -10,11 +10,11 @@
 // again, without a new snapshot.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test aton-gl.spec.js --project chromium
+//     npx playwright test aton.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
 import { blockBaseTiles, centreOn } from './helpers.js';
-import { drawnAround, onlyServerAtons, serverAtons, startAt, withoutChrome, withoutRadar } from './glPixels.js';
+import { drawnAround, onlyServerAtons, serverAtons, startAt, withoutChrome, withoutRadar } from './chartPixels.js';
 
 const ZOOM = 13;
 const EDGE = 16;

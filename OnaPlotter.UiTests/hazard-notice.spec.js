@@ -11,7 +11,7 @@ import { controllableStream, waitForMapReady } from './helpers.js';
 import { darkChart } from './editScene.js';
 import {
     colorsAt, MAP_ONLY, mix, near, serveResources, startAt, withoutRadar, withoutServerCourse, withoutVesselList,
-} from './glPixels.js';
+} from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
 const ZOOM = 15;

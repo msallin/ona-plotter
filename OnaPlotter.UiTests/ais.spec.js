@@ -18,14 +18,14 @@
 // circle).
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test ais-gl.spec.js --project chromium
+//     npx playwright test ais.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
 import {
     CANVAS_ONLY, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt, STREAM, relayStream,
     withoutAtonsAndSelf, withoutCpa, withoutRadar, withoutServerWaypoints, withoutWaypointValues,
-} from './glPixels.js';
+} from './chartPixels.js';
 
 const ZOOM = 12;
 // Targets this close to the canvas edge may be drawn half off it.

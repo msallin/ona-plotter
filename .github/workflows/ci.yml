@@ -223,8 +223,8 @@ jobs:
             anchor-incomplete route-popup route-wp-next
             first-fix measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
-            ais-gl aton-gl charts-gl popups-gl anchor-gl notes-regions-gl
-            history-gl context-loss-gl radar-gl radar-resume-gl night-overlays
+            ais aton charts popups anchor notes-regions
+            history context-loss radar radar-resume night-overlays
             fuzz
           CHROMIUM: hud-layout layout-matrix weather hung-tiles
           BROWSER: ${{ matrix.browser }}

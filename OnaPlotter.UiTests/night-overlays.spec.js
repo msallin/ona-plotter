@@ -7,7 +7,7 @@
 import { test, expect } from './fixtures.js';
 import { CORS_HEADERS, openChartWithoutServer } from './helpers.js';
 import { openLayersAt } from './editScene.js';
-import { MAP_ONLY, installPixelReader, solidPng } from './glPixels.js';
+import { MAP_ONLY, installPixelReader, solidPng } from './chartPixels.js';
 import { encodePng, TILE_SIZE } from './gridChart.js';
 
 // Every layer shows this colour, so by day the chart is one flat colour.

@@ -5,7 +5,7 @@
 
 import { expect } from './fixtures.js';
 import { CORS_HEADERS, screenPointOf, twoFrames, drawnCamera } from './helpers.js';
-import { drawnAround, solidPng, withoutChrome } from './glPixels.js';
+import { drawnAround, solidPng, withoutChrome } from './chartPixels.js';
 
 /** --map-measure, the colour of the ruler's points and lines. */
 const RULER_COLOR = '#e2e8f0';

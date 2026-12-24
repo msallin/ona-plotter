@@ -20,7 +20,7 @@ import {
     waitForMapReady, setCamera,
 } from './helpers.js';
 import { darkChart } from './editScene.js';
-import { MAP_ONLY, loseAndRestoreContext } from './glPixels.js';
+import { MAP_ONLY, loseAndRestoreContext } from './chartPixels.js';
 
 const FUZZ_SEED = parseInt(process.env.FUZZ_SEED ?? `${Date.now() & 0x7fffffff}`, 10);
 const FUZZ_CLICKS = parseInt(process.env.FUZZ_CLICKS || '0', 10);

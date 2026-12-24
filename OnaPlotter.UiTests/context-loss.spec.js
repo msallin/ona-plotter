@@ -11,7 +11,7 @@
 //   - a context that never comes back says so in the map area and offers
 //     Reload; the instruments go on.
 // The canvas has no per-feature DOM, so the spec reads the pixels
-// (glPixels.js) where the server and the spec put things.
+// (chartPixels.js) where the server and the spec put things.
 //
 // The built-in OSM chart is served one flat colour (the chart check is that
 // colour filling the canvas), OpenSeaMap is refused. The waypoints are this
@@ -21,14 +21,14 @@
 // second.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
-//     npx playwright test context-loss-gl.spec.js --project chromium
+//     npx playwright test context-loss.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
 import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera } from './helpers.js';
 import {
     CANVAS_ONLY, STREAM, drawnAround, freshTargets, loseAndRestoreContext, relayStream, serverAtons, serverVessels,
     solidPng, startAt, withoutRadar, withoutServerCourse,
-} from './glPixels.js';
+} from './chartPixels.js';
 import { expectActiveRoute, mockRoute, openChart } from './routeScene.js';
 
 const ZOOM = 14;
@@ -74,7 +74,7 @@ test.describe('context loss on the chart', () => {
         const tile = solidPng(CHART_RGB);
         await page.route(/tile\.openstreetmap\.org\//, (route) =>
             route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: tile }));
-        // No radar returns among the features read (glPixels.withoutRadar).
+        // No radar returns among the features read (chartPixels.withoutRadar).
         await withoutRadar(page);
         await page.route(/tiles\.openseamap\.org\//, (route) => route.abort());
         await withoutServerCourse(page);

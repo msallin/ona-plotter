@@ -9,7 +9,7 @@
 
 import { test, expect, chromiumOnly } from './fixtures.js';
 import { centreOn, controllableStream, screenPointOf, stubEmptyServer, waitForMapReady } from './helpers.js';
-import { startAt } from './glPixels.js';
+import { startAt } from './chartPixels.js';
 import {
     between, clickAt, cursorAt, darkChart, expectNoRuler, expectRuler, measureButton, mouseDrag, touchDrag, turnTo,
 } from './editScene.js';

@@ -1,6 +1,6 @@
 // Notes, regions and the new region's circle preview on the chart, with the
 // stream and the saved resources stubbed. The canvas has no per-feature DOM,
-// so the spec reads its pixels (glPixels.js): a region's fill is the empty
+// so the spec reads its pixels (chartPixels.js): a region's fill is the empty
 // chart seen through its colour, also over the antimeridian and never in a
 // concave region's notch; a hazard has its red edge and glyph; a note its
 // pin. A tap and the Layers panel's Focus open their popups, a hover the
@@ -8,14 +8,14 @@
 // All of them are back after a context loss. Chart tiles are refused, so
 // everything else is the empty chart.
 //
-//   BASE_URL=http://localhost:5282/ npx playwright test notes-regions-gl.spec.js --project chromium
+//   BASE_URL=http://localhost:5282/ npx playwright test notes-regions.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
 import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
 import {
     colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt, withoutChrome,
     withoutRadar, withoutServerCourse, withoutVesselList,
-} from './glPixels.js';
+} from './chartPixels.js';
 
 const BOAT = { latitude: 43.2, longitude: -7.6 };
 const ZOOM = 15;

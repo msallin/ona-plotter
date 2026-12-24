@@ -5,7 +5,7 @@
 
 import { expect, popup, POPUP } from './fixtures.js';
 import { centreOn, fulfillJson, screenPointOf, stubEmptyServer, waitForMapReady, blockBaseTiles } from './helpers.js';
-import { drawnAround, withoutChrome } from './glPixels.js';
+import { drawnAround, withoutChrome } from './chartPixels.js';
 
 /** The route, its waypoints about 5.6 km apart, running north. */
 export const ROUTE = {
