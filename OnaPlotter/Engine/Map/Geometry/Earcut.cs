@@ -83,6 +83,9 @@ public sealed class Earcut
     /// below 0 when it needed more.</summary>
     public long WorkLeft => _work;
 
+    /// <summary>What the last <see cref="Triangulate"/> gave.</summary>
+    public ReadOnlySpan<int> Triangles => _work < 0 ? [] : _triangles.AsSpan(0, _triangleCount);
+
     public Earcut() => _byLeftmost = CompareLeftmost;
 
     /// <summary>
@@ -113,7 +116,7 @@ public sealed class Earcut
             _invSize = size > 0 ? CurveCells / size : 0;
         }
         Clip(outer, filtered: false);
-        return _work < 0 ? [] : _triangles.AsSpan(0, _triangleCount);
+        return Triangles;
     }
 
     // A ring as a circular doubly linked list in the winding asked for.

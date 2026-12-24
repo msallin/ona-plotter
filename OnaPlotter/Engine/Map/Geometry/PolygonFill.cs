@@ -78,6 +78,13 @@ public sealed class PolygonFill
     public ReadOnlySpan<WorldPoint> Triangles =>
         TooTangled ? [] : UsedTrapezoids ? _trapezoids.Triangles : _triangles.AsSpan(0, _triangleCount);
 
+    /// <summary>The same triangles as indices into the polygon's points, when
+    /// ears filled it: a renderer that takes indices then needs each point
+    /// once. Empty when trapezoids did, whose corners need not be points of
+    /// the polygon. Valid as long as <see cref="Triangles"/>.</summary>
+    public ReadOnlySpan<int> Corners =>
+        TooTangled || UsedTrapezoids ? [] : _earcut.Triangles[.._triangleCount];
+
     /// <summary>
     /// Fills a polygon in one go: its <see cref="Triangles"/>.
     /// </summary>
