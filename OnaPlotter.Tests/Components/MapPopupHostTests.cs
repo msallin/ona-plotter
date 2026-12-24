@@ -112,7 +112,7 @@ public class MapPopupHostTests
             .IsEqualTo("http://sk:3000/signalk/v2/api/resources/flags/mmsi/211000001");
         await Assert.That(rig.Text(".ais-popup-subtitle")).IsEqualTo("MMSI 211000001 · Sailing");
         await Assert.That(box.QuerySelector(".ais-popup-cpa-danger")!.TextContent).IsEqualTo("0.42nm in 7min");
-        var rows = box.QuerySelectorAll(".ais-popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
+        var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[]
         {
             "CPA0.42nm in 7min", "SOG5.2 kn", "COG212°M", "HDG210°M", "Dist1.23 nm", "BRG45°M", "Last11:58 (2 min ago)",
@@ -133,7 +133,7 @@ public class MapPopupHostTests
         var box = rig.Show(new AisPopup(Vessel(v => v with { SogKn = null, RangeNm = null, BearingText = null, LastAisSeen = "" }),
             Identity(mmsi: null, name: null) with { Title = "Radar 3", Subtitle = null }, null));
 
-        var rows = box.QuerySelectorAll(".ais-popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
+        var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[] { "SOG-- kn", "COG212°M", "HDG210°M", "Dist-- nm", "BRG--°" }, CollectionOrdering.Matching);
         await Assert.That(box.QuerySelector(".ais-popup-buddy")).IsNull();
         await Assert.That(box.QuerySelector(".ais-popup-flag")).IsNull();
@@ -228,7 +228,7 @@ public class MapPopupHostTests
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("own-boat");
         await Assert.That(rig.Text(".ais-popup-title")).IsEqualTo("★ Own boat");
-        var rows = box.QuerySelectorAll(".ais-popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
+        var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[]
         {
             "Pos47.50000, -8.25000 (last fix, not live)", "SOG4.9 kn", "COG95°T", "HDG100°M", "MMSI230000000", "CallOH1234",
@@ -237,7 +237,7 @@ public class MapPopupHostTests
             .IsEqualTo("http://sk:3000/signalk/v2/api/resources/flags/mmsi/230000000");
 
         var bare = rig.Show(new OwnBoatPopup(new FramePos(1, 2, null, null, null, null, default), null, null, null), id: 8);
-        var bareRows = bare.QuerySelectorAll(".ais-popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
+        var bareRows = bare.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(bareRows).IsEquivalentTo(new[] { "Pos1.00000, 2.00000", "SOG-- kn", "COG--°", "HDG--°" }, CollectionOrdering.Matching);
     }
 
@@ -307,7 +307,7 @@ public class MapPopupHostTests
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("mob");
         await Assert.That(box.QuerySelector(".ona-popup-close-button")).IsNotNull();
         await Assert.That(rig.Text(".mob-popup-title")).IsEqualTo("MOB T+2m");
-        var rows = box.QuerySelectorAll(".mob-popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
+        var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[] { "Time11:57:55", "Lat47.50000°N", "Lon8.50000°W", "MMSI230000000" }, CollectionOrdering.Matching);
 
         rig.Cut.Find(".mob-popup-go-btn").Click();

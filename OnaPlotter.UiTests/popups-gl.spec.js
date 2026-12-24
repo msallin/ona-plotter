@@ -58,7 +58,7 @@ test.describe('Popups on the chart', () => {
             await expect.poll(async () => (name = (await nowAt()).name),
                 { message: 'the target has a name on the server', timeout: 90_000 }).toBeTruthy();
             await expect(ais.locator('.ais-popup-title')).toHaveText(name);
-            await expect(ais.locator('.ais-popup-table')).toContainText('SOG');
+            await expect(ais.locator('.popup-table')).toContainText('SOG');
             // Over its target: centred on it (unless the edge holds it), the
             // tip's point on it, once placed at the size it settled to (the
             // flag image comes in after the first render), the chart panned
