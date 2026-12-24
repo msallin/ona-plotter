@@ -10,23 +10,13 @@ public class BuddyListApiTests
         new(client, ApiTestHelpers.FixedBaseUrl(), NullLogger<BuddyListApi>.Instance);
 
     [Test]
-    public async Task GetAllAsync_404_ReturnsNull_And_NotAvailable()
+    [Arguments(HttpStatusCode.NotFound)] // without the plugin
+    [Arguments(HttpStatusCode.ServiceUnavailable)]
+    public async Task GetAllAsync_RefusedRequest_ReturnsNull(HttpStatusCode status)
     {
-        int calls = 0;
-        var client = ApiTestHelpers.MockClient(_ =>
-        {
-            calls++;
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
-        });
-        var api = NewApi(client);
+        var api = NewApi(ApiTestHelpers.MockClient(_ => new HttpResponseMessage(status)));
 
-        var result = await api.GetAllAsync();
-
-        await Assert.That(result).IsNull();
-        await Assert.That(await api.IsAvailableAsync()).IsFalse();
-        // Second IsAvailable call reuses cache - no second HTTP call.
-        await api.IsAvailableAsync();
-        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(await api.GetAllAsync()).IsNull();
     }
 
     [Test]
@@ -45,7 +35,6 @@ public class BuddyListApiTests
 
         await Assert.That(result).IsNotNull();
         await Assert.That(result!.Count).IsEqualTo(2);
-        await Assert.That(await api.IsAvailableAsync()).IsTrue();
 
         var morning = result.First(b => b.Name == "Morning Star");
         await Assert.That(morning.Mmsi).IsEqualTo("338246284");
@@ -72,7 +61,7 @@ public class BuddyListApiTests
     }
 
     [Test]
-    public async Task GetAllAsync_NetworkError_NotAvailable()
+    public async Task GetAllAsync_NetworkError_ReturnsNull()
     {
         var client = ApiTestHelpers.MockClient(_ => throw new HttpRequestException("DNS fail"));
         var api = NewApi(client);
@@ -80,31 +69,10 @@ public class BuddyListApiTests
         var result = await api.GetAllAsync();
 
         await Assert.That(result).IsNull();
-        await Assert.That(await api.IsAvailableAsync()).IsFalse();
     }
 
     [Test]
-    public async Task Invalidate_ResetsCache()
-    {
-        int calls = 0;
-        var client = ApiTestHelpers.MockClient(_ =>
-        {
-            calls++;
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
-        });
-        var api = NewApi(client);
-
-        await api.IsAvailableAsync();
-        await api.IsAvailableAsync();
-        await Assert.That(calls).IsEqualTo(1);
-
-        api.Invalidate();
-        await api.IsAvailableAsync();
-        await Assert.That(calls).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task AddAsync_200_ReturnsTrue_MarksAvailable()
+    public async Task AddAsync_200_Posts()
     {
         HttpRequestMessage? captured = null;
         var client = ApiTestHelpers.MockClient(req =>
@@ -117,13 +85,12 @@ public class BuddyListApiTests
         var r = await api.AddAsync("urn:mrn:imo:mmsi:1234", "Test Boat");
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(await api.IsAvailableAsync()).IsTrue();
         await Assert.That(captured!.Method).IsEqualTo(HttpMethod.Post);
         await Assert.That(captured.RequestUri!.PathAndQuery).IsEqualTo("/signalk/v2/api/resources/buddies");
     }
 
     [Test]
-    public async Task AddAsync_404_ReturnsFalse_MarksUnavailable()
+    public async Task AddAsync_404_SaysThatThePluginIsMissing()
     {
         var client = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(HttpStatusCode.NotFound));
         var api = NewApi(client);
@@ -131,7 +98,7 @@ public class BuddyListApiTests
         var r = await api.AddAsync("urn:...", "Name");
 
         await Assert.That(r.Success).IsFalse();
-        await Assert.That(await api.IsAvailableAsync()).IsFalse();
+        await Assert.That(r.Error).IsEqualTo("buddy-list plugin not installed");
     }
 
     [Test]
