@@ -406,7 +406,7 @@ change you made; CI runs all of them.
 ### Fast inner loop
 
 The whole C# suite takes about 45 s of processor time once built, some
-6 to 10 s on eight free cores; the JS suites take about 12 s of it. TUnit
+6 to 10 s on eight free cores; the JS suites take another 14 s. TUnit
 runs on Microsoft.Testing.Platform: the test project is an executable,
 and `dotnet test --project` passes TUnit's own options straight through.
 
