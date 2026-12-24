@@ -37,11 +37,15 @@ public class ServerNotificationStoreTests
     }
 
     [Test]
-    public async Task Apply_Normal_Clears()
+    [Arguments("notifications.foo", "msg", "normal", null)]
+    [Arguments("notifications.foo", null, null, null)]
+    [Arguments("notifications.environment.depth.belowKeel", "shallow", "nominal", "ok")]
+    public async Task Apply_AClearingState_RemovesTheEntry(
+        string path, string? armedMessage, string? state, string? message)
     {
         var s = new ServerNotificationStore();
-        s.Apply("notifications.foo", "alarm", "msg");
-        bool changed = s.Apply("notifications.foo", "normal", null);
+        s.Apply(path, "alarm", armedMessage);
+        bool changed = s.Apply(path, state, message);
 
         await Assert.That(changed).IsTrue();
         await Assert.That(s.Count).IsEqualTo(0);
@@ -56,17 +60,6 @@ public class ServerNotificationStoreTests
         s.Apply("notifications.foo", "alarm", "msg");
         s.Apply("notifications.foo", "cleared", null);
 
-        await Assert.That(s.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Apply_NullState_Clears()
-    {
-        var s = new ServerNotificationStore();
-        s.Apply("notifications.foo", "alarm", null);
-        bool changed = s.Apply("notifications.foo", null, null);
-
-        await Assert.That(changed).IsTrue();
         await Assert.That(s.Count).IsEqualTo(0);
     }
 
@@ -147,18 +140,6 @@ public class ServerNotificationStoreTests
         // A plugin emitting an out-of-spec state still rings the bell
         // rather than being silently dropped.
         await Assert.That(ServerNotificationStore.MapSeverity(state)).IsEqualTo(AlarmSeverity.Danger);
-    }
-
-    [Test]
-    public async Task Apply_NominalState_ClearsExistingEntry()
-    {
-        var s = new ServerNotificationStore();
-        s.Apply("notifications.environment.depth.belowKeel", "alarm", "shallow");
-
-        bool changed = s.Apply("notifications.environment.depth.belowKeel", "nominal", "ok");
-
-        await Assert.That(changed).IsTrue();
-        await Assert.That(s.Count).IsEqualTo(0);
     }
 
     [Test]

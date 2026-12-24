@@ -22,26 +22,19 @@ public class UpdateCheckerParseTests
     }
 
     [Test]
-    public async Task Compact_NoSpace_After_Colon()
+    [Arguments("hash:\"deadbeef\"", "deadbeef")]
+    [Arguments("hash:\t \"feedface\"", "feedface")]
+    public async Task Any_Whitespace_After_The_Colon_Is_Tolerated(string script, string hash)
     {
-        // Older / hand-edited variants might omit the space; the
-        // earlier regex used \s* so it was tolerant. Match that.
-        await Assert.That(UpdateChecker.TryParseHash("hash:\"deadbeef\""))
-            .IsEqualTo("deadbeef");
+        await Assert.That(UpdateChecker.TryParseHash(script)).IsEqualTo(hash);
     }
 
     [Test]
-    public async Task Multiple_Whitespace_Tolerated()
+    [Arguments("")]
+    [Arguments("hash: \"\"")] // "" as a hash would latch IsUpdateAvailable on every poll
+    public async Task No_Hash_Returns_Null(string script)
     {
-        // Tabs / newlines between key and value: still parses.
-        await Assert.That(UpdateChecker.TryParseHash("hash:\t \"feedface\""))
-            .IsEqualTo("feedface");
-    }
-
-    [Test]
-    public async Task Empty_String_Returns_Null()
-    {
-        await Assert.That(UpdateChecker.TryParseHash("")).IsNull();
+        await Assert.That(UpdateChecker.TryParseHash(script)).IsNull();
     }
 
     [Test]
@@ -65,15 +58,6 @@ public class UpdateCheckerParseTests
         await Assert.That(UpdateChecker.TryParseHash("hash:")).IsNull();
         await Assert.That(UpdateChecker.TryParseHash("hash: ")).IsNull();
         await Assert.That(UpdateChecker.TryParseHash("hash: \"unterminated")).IsNull();
-    }
-
-    [Test]
-    public async Task Empty_Quoted_Value_Returns_Null()
-    {
-        // hash: "" is not a valid build hash; treat as "no hash" so
-        // the caller's "?" / "unknown" guard fires correctly rather
-        // than latching IsUpdateAvailable on every poll.
-        await Assert.That(UpdateChecker.TryParseHash("hash: \"\"")).IsNull();
     }
 
     [Test]

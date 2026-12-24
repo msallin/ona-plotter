@@ -26,30 +26,18 @@ public class SignalkSelfContextSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_QuotedUrn_StripsQuotesAndCallsBack()
+    // the JSON string signalk-server sends
+    [Arguments("\"vessels.urn:mrn:imo:mmsi:261006533\"", "vessels.urn:mrn:imo:mmsi:261006533")]
+    // some installs send it without quotes
+    [Arguments("urn:mrn:imo:mmsi:261006533", "urn:mrn:imo:mmsi:261006533")]
+    public async Task SeedAsync_HandsOnTheUrn(string body, string urn)
     {
-        // Canonical signalk-server response: a JSON-encoded string. The
-        // surrounding double-quotes are part of JSON encoding and must
-        // be trimmed before the URN reaches SetSelfContext.
-        var (seeder, calls) = Build(HttpStatusCode.OK, "\"vessels.urn:mrn:imo:mmsi:261006533\"");
+        var (seeder, calls) = Build(HttpStatusCode.OK, body);
 
         await seeder.SeedAsync(CancellationToken.None);
 
         await Assert.That(calls).HasSingleItem();
-        await Assert.That(calls[0]).IsEqualTo("vessels.urn:mrn:imo:mmsi:261006533");
-    }
-
-    [Test]
-    public async Task SeedAsync_BareUrn_ForwardedAsIs()
-    {
-        // Some installs return the URN without a JSON wrapper. Trim()
-        // handles whitespace; .Trim('"') is a no-op on the bare form.
-        var (seeder, calls) = Build(HttpStatusCode.OK, "urn:mrn:imo:mmsi:261006533");
-
-        await seeder.SeedAsync(CancellationToken.None);
-
-        await Assert.That(calls).HasSingleItem();
-        await Assert.That(calls[0]).IsEqualTo("urn:mrn:imo:mmsi:261006533");
+        await Assert.That(calls[0]).IsEqualTo(urn);
     }
 
     [Test]
@@ -66,23 +54,11 @@ public class SignalkSelfContextSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_EmptyBody_DoesNotInvokeCallback()
+    [Arguments("")]
+    [Arguments("  \"\"  ")] // spaces and quotes only
+    public async Task SeedAsync_BlankBody_DoesNotInvokeCallback(string body)
     {
-        // Defensive: a 200 with an empty body shouldn't manufacture a
-        // bogus self URN. Trimmed string is empty so the callback is skipped.
-        var (seeder, calls) = Build(HttpStatusCode.OK, "");
-
-        await seeder.SeedAsync(CancellationToken.None);
-
-        await Assert.That(calls).IsEmpty();
-    }
-
-    [Test]
-    public async Task SeedAsync_WhitespaceOnlyBody_DoesNotInvokeCallback()
-    {
-        // Edge case: server replies with whitespace + quotes only. The
-        // trimmed result is empty; same outcome as the empty-body case.
-        var (seeder, calls) = Build(HttpStatusCode.OK, "  \"\"  ");
+        var (seeder, calls) = Build(HttpStatusCode.OK, body);
 
         await seeder.SeedAsync(CancellationToken.None);
 

@@ -95,9 +95,11 @@ public class AisVesselPresentationTests
     // - Label --------------------------------------------------------
 
     [Test]
-    public async Task Label_FreshNamedTarget_Declutters()
+    [Arguments("Aurora", 10, false)] // fresh
+    [Arguments("★ Friend", 900, true)] // a buddy keeps its label when stale
+    public async Task Label_NamedTarget_Declutters(string name, int ageSeconds, bool buddy)
     {
-        await Assert.That(AisVesselPresentation.Label("Aurora", 10, 300, false, false)).IsEqualTo(AisLabel.Declutter);
+        await Assert.That(AisVesselPresentation.Label(name, ageSeconds, 300, false, buddy)).IsEqualTo(AisLabel.Declutter);
     }
 
     [Test]
@@ -105,12 +107,6 @@ public class AisVesselPresentationTests
     {
         await Assert.That(AisVesselPresentation.Label("Aurora", 299.9, 300, false, false)).IsEqualTo(AisLabel.Declutter);
         await Assert.That(AisVesselPresentation.Label("Aurora", 300, 300, false, false)).IsEqualTo(AisLabel.Hidden);
-    }
-
-    [Test]
-    public async Task Label_BuddyIgnoresStaleness_ButDeclutters()
-    {
-        await Assert.That(AisVesselPresentation.Label("★ Friend", 900, 300, false, true)).IsEqualTo(AisLabel.Declutter);
     }
 
     [Test]

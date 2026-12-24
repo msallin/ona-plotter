@@ -26,18 +26,12 @@ public class ChartUpscaleTests
     }
 
     [Test]
-    public async Task ClampLevels_BelowFloor_ClampsToZero()
-    {
-        await Assert.That(ChartUpscale.ClampLevels(-1)).IsEqualTo(0);
-        await Assert.That(ChartUpscale.ClampLevels(-100)).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task ClampLevels_AboveCeiling_ClampsToMax()
-    {
-        await Assert.That(ChartUpscale.ClampLevels(6)).IsEqualTo(5);
-        await Assert.That(ChartUpscale.ClampLevels(99)).IsEqualTo(5);
-    }
+    [Arguments(-1, 0)]
+    [Arguments(-100, 0)]
+    [Arguments(6, 5)]
+    [Arguments(99, 5)]
+    public async Task ClampLevels_OutOfRange(int levels, int expected) =>
+        await Assert.That(ChartUpscale.ClampLevels(levels)).IsEqualTo(expected);
 
     [Test]
     public async Task ClampLevels_InRange_KeepsValue()

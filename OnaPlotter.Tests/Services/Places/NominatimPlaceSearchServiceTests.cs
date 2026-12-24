@@ -64,13 +64,15 @@ public class NominatimPlaceSearchServiceTests
     }
 
     [Test]
-    public async Task TryMapResult_Null_When_Lat_Unparseable()
+    [Arguments("not-a-number", "13.0", "X")]
+    [Arguments("0.0", "0.0", null)]
+    public async Task TryMapResult_WithoutAPositionOrAName_IsNull(string lat, string lon, string? name)
     {
         var row = new NominatimResult(
-            Lat: "not-a-number",
-            Lon: "13.0",
-            Name: "X",
-            DisplayName: "X",
+            Lat: lat,
+            Lon: lon,
+            Name: name,
+            DisplayName: name,
             Type: null,
             AddressType: null);
         await Assert.That(NominatimPlaceSearchService.TryMapResult(row)).IsNull();
@@ -92,16 +94,6 @@ public class NominatimPlaceSearchServiceTests
             DisplayName: "ImpossibleEast",
             Type: null, AddressType: null);
         await Assert.That(NominatimPlaceSearchService.TryMapResult(badLon)).IsNull();
-    }
-
-    [Test]
-    public async Task TryMapResult_Null_When_Both_Name_And_DisplayName_Empty()
-    {
-        var row = new NominatimResult(
-            Lat: "0.0", Lon: "0.0",
-            Name: null, DisplayName: null,
-            Type: null, AddressType: null);
-        await Assert.That(NominatimPlaceSearchService.TryMapResult(row)).IsNull();
     }
 
     [Test]

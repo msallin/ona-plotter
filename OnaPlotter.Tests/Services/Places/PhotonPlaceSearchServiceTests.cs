@@ -80,45 +80,22 @@ public class PhotonPlaceSearchServiceTests
     }
 
     [Test]
-    public async Task BuildDisplayLabel_Combines_Available_Pieces()
+    [Arguments("Fowl Cay", "Exuma", null, "Bahamas", "BS", "island", "Fowl Cay - Exuma, Bahamas")]
+    // the state stands in for a missing city
+    [Arguments("Berlin", null, "Berlin", "Germany", "DE", "city", "Berlin - Berlin, Germany")]
+    [Arguments("Greenland Sea", null, null, "International", null, "sea", "Greenland Sea - International")]
+    public async Task BuildDisplayLabel_JoinsWhatIsThere(
+        string name, string? city, string? state, string country, string? countryCode, string type, string expected)
     {
         var props = new PhotonProperties(
-            Name: "Fowl Cay",
-            City: "Exuma",
-            State: null,
-            Country: "Bahamas",
-            CountryCode: "BS",
-            Type: "island");
-        await Assert.That(PhotonPlaceSearchService.BuildDisplayLabel("Fowl Cay", props))
-            .IsEqualTo("Fowl Cay - Exuma, Bahamas");
-    }
-
-    [Test]
-    public async Task BuildDisplayLabel_Falls_Back_To_State_When_No_City()
-    {
-        var props = new PhotonProperties(
-            Name: "Berlin",
-            City: null,
-            State: "Berlin",
-            Country: "Germany",
-            CountryCode: "DE",
-            Type: "city");
-        await Assert.That(PhotonPlaceSearchService.BuildDisplayLabel("Berlin", props))
-            .IsEqualTo("Berlin - Berlin, Germany");
-    }
-
-    [Test]
-    public async Task BuildDisplayLabel_Country_Only_When_No_Locality()
-    {
-        var props = new PhotonProperties(
-            Name: "Greenland Sea",
-            City: null,
-            State: null,
-            Country: "International",
-            CountryCode: null,
-            Type: "sea");
-        await Assert.That(PhotonPlaceSearchService.BuildDisplayLabel("Greenland Sea", props))
-            .IsEqualTo("Greenland Sea - International");
+            Name: name,
+            City: city,
+            State: state,
+            Country: country,
+            CountryCode: countryCode,
+            Type: type);
+        await Assert.That(PhotonPlaceSearchService.BuildDisplayLabel(name, props))
+            .IsEqualTo(expected);
     }
 
     [Test]

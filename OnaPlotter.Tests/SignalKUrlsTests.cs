@@ -37,73 +37,21 @@ public class SignalKUrlsTests
         await Assert.That(uri.PathAndQuery).IsEqualTo("/signalk/v1/stream?subscribe=self");
     }
 
+    /// <summary>Without the clean-up "uuid/" and "uuid" would not compare equal, and a
+    /// jump to a waypoint would silently do nothing.</summary>
     [Test]
-    public async Task ExtractRouteId_FullPath()
+    [Arguments("/resources/routes/abc-123", "abc-123")]
+    [Arguments("/signalk/v2/api/resources/routes/uuid", "uuid")]
+    [Arguments("just-the-id", "just-the-id")]
+    [Arguments("/resources/routes/uuid/", "uuid")] // some servers end the href with a slash
+    [Arguments("/resources/routes/uuid?expand=metadata", "uuid")] // some plugins append a query
+    [Arguments("/resources/routes/uuid#wp-3", "uuid")]
+    [Arguments("/resources/routes/uuid/?a=1#frag?why=q", "uuid")] // a "?" inside the fragment starts no query
+    [Arguments("", "")]
+    public async Task ExtractRouteId(string href, string expected)
     {
-        var id = SignalKUrls.ExtractRouteId("/resources/routes/abc-123");
-        await Assert.That(id).IsEqualTo("abc-123");
-    }
-
-    [Test]
-    public async Task ExtractRouteId_SignalKPath()
-    {
-        var id = SignalKUrls.ExtractRouteId("/signalk/v2/api/resources/routes/uuid");
-        await Assert.That(id).IsEqualTo("uuid");
-    }
-
-    [Test]
-    public async Task ExtractRouteId_BareId_Unchanged()
-    {
-        var id = SignalKUrls.ExtractRouteId("just-the-id");
-        await Assert.That(id).IsEqualTo("just-the-id");
-    }
-
-    [Test]
-    public async Task ExtractRouteId_StripsTrailingSlash()
-    {
-        // Some SK servers emit a trailing slash on the resource href.
-        // Without canonicalisation, id-equality compares fail
-        // ("uuid" != "uuid/") so JumpToRouteWaypoint silently no-ops.
-        var id = SignalKUrls.ExtractRouteId("/resources/routes/uuid/");
-        await Assert.That(id).IsEqualTo("uuid");
-    }
-
-    [Test]
-    public async Task ExtractRouteId_StripsQueryString()
-    {
-        // Custom plugins occasionally append "?context=vessels.self"
-        // or "?expand=metadata"; the id is everything before the "?".
-        var id = SignalKUrls.ExtractRouteId("/resources/routes/uuid?expand=metadata");
-        await Assert.That(id).IsEqualTo("uuid");
-    }
-
-    [Test]
-    public async Task ExtractRouteId_StripsFragment()
-    {
-        // Fragments from a URL the helm pasted into a config file or
-        // the address bar shouldn't break id matching.
-        var id = SignalKUrls.ExtractRouteId("/resources/routes/uuid#wp-3");
-        await Assert.That(id).IsEqualTo("uuid");
-    }
-
-    [Test]
-    public async Task ExtractRouteId_StripsAllSuffixesCombined()
-    {
-        // Stress: fragment + query + trailing slash. Fragment takes
-        // precedence over query (URL grammar), so "?" inside the
-        // fragment must not be re-interpreted as a query.
-        var id = SignalKUrls.ExtractRouteId("/resources/routes/uuid/?a=1#frag?why=q");
-        await Assert.That(id).IsEqualTo("uuid");
-    }
-
-    [Test]
-    public async Task ExtractRouteId_EmptyString_Unchanged()
-    {
-        // Defensive: don't crash on an empty href (caller fed null /
-        // empty due to a stale state - the routing layer fails
-        // gracefully on a missing id).
-        var id = SignalKUrls.ExtractRouteId("");
-        await Assert.That(id).IsEqualTo("");
+        var id = SignalKUrls.ExtractRouteId(href);
+        await Assert.That(id).IsEqualTo(expected);
     }
 
     [Test]

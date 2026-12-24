@@ -63,19 +63,13 @@ public class ChartFilterTests
     }
 
     [Test]
-    public async Task Format_AtIdentity_ReturnsEmptyString()
+    [Arguments(100, 100, 100, "")] // no filter for the compositor to evaluate per repaint
+    [Arguments(130, 110, 95, "contrast(1.30) saturate(1.10) brightness(0.95)")]
+    // a bad stored value is clamped before it is written
+    [Arguments(-5, 9999, 9999, "contrast(0.50) saturate(2.00) brightness(1.50)")]
+    public async Task Format_WritesTheCssFilter(int contrast, int saturation, int brightness, string expected)
     {
-        // Identity short-circuits so the JS side clears style.filter
-        // entirely instead of parking an inert "contrast(1)..." string
-        // that the compositor still has to evaluate per repaint.
-        await Assert.That(ChartFilter.Format(100, 100, 100)).IsEqualTo("");
-    }
-
-    [Test]
-    public async Task Format_NonIdentity_EmitsCssShorthand()
-    {
-        await Assert.That(ChartFilter.Format(130, 110, 95))
-            .IsEqualTo("contrast(1.30) saturate(1.10) brightness(0.95)");
+        await Assert.That(ChartFilter.Format(contrast, saturation, brightness)).IsEqualTo(expected);
     }
 
     [Test]
@@ -85,17 +79,6 @@ public class ChartFilterTests
             .IsEqualTo("contrast(0.50) saturate(0.50) brightness(0.50)");
         await Assert.That(ChartFilter.Format(200, 200, 150))
             .IsEqualTo("contrast(2.00) saturate(2.00) brightness(1.50)");
-    }
-
-    [Test]
-    public async Task Format_OutOfRangeInputs_ClampedNotPropagated()
-    {
-        // A bad localStorage value or a JS-bridge bug must not produce
-        // "contrast(-3) saturate(50) brightness(0)" (browsers will
-        // accept some negatives and still render, but the result is
-        // unintelligible). Clamp first, then format.
-        await Assert.That(ChartFilter.Format(-5, 9999, 9999))
-            .IsEqualTo("contrast(0.50) saturate(2.00) brightness(1.50)");
     }
 
     [Test]

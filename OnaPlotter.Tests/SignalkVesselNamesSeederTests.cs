@@ -237,21 +237,11 @@ public class SignalkVesselNamesSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_NonObjectRoot_DoesNotPopulateAis()
+    [Arguments("[1,2,3]")]
+    [Arguments("{ this is not json")] // broken JSON must not stop the receive loop
+    public async Task SeedAsync_UnusableBody_LeavesAisEmpty(string body)
     {
-        // Defensive: a server returning an array shouldn't crash the
-        // walk; the seeder bails on non-object root.
-        var (seeder, ais) = Build(HttpStatusCode.OK, "[1,2,3]");
-        await seeder.SeedAsync(CancellationToken.None);
-        await Assert.That(ais.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task SeedAsync_MalformedJson_DoesNotThrow()
-    {
-        // JsonException must not surface from SeedAsync; ResourceHttp
-        // turns it into a failed result so the receive loop keeps going.
-        var (seeder, ais) = Build(HttpStatusCode.OK, "{ this is not json");
+        var (seeder, ais) = Build(HttpStatusCode.OK, body);
         await seeder.SeedAsync(CancellationToken.None);
         await Assert.That(ais.Count).IsEqualTo(0);
     }

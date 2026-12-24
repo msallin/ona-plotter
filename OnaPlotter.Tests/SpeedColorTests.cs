@@ -21,30 +21,13 @@ public class SpeedColorTests
     }
 
     [Test]
-    public async Task Rgb_AtMidpoint_GreenAnchor()
+    [Arguments(4.0, "rgb(34,197,94)")] // the seam between the two halves
+    [Arguments(8.0, "rgb(234,179,8)")] // the end of the ramp
+    [Arguments(20.0, "rgb(234,179,8)")] // clamped
+    public async Task Rgb_FromTheGreenAnchorToYellow(double knots, string expected)
     {
-        // ~3 knots = 1.543 m/s sits at t=0.5*8/8 - but the math uses
-        // kn/8 directly. 3 knots in m/s is 3 / 1.94384 = 1.5432... .
-        // At kn=4 (m/s = 4/1.94384), t = 4/8 = 0.5 -> the seam between
-        // the two interpolation halves -> exact green anchor (34,197,94).
-        var ms = 4.0 / Format.MsToKnots;
-        await Assert.That(SpeedColor.Rgb(ms)).IsEqualTo("rgb(34,197,94)");
-    }
-
-    [Test]
-    public async Task Rgb_FastSog_ClampsToYellow()
-    {
-        // 8+ knots -> t pinned at 1 -> yellow endpoint (234,179,8).
-        var ms = 8.0 / Format.MsToKnots;
-        await Assert.That(SpeedColor.Rgb(ms)).IsEqualTo("rgb(234,179,8)");
-    }
-
-    [Test]
-    public async Task Rgb_VeryFast_StillYellow()
-    {
-        // Beyond 8 knots, still clamped at yellow.
-        var ms = 20.0 / Format.MsToKnots;
-        await Assert.That(SpeedColor.Rgb(ms)).IsEqualTo("rgb(234,179,8)");
+        var ms = knots / Format.MsToKnots;
+        await Assert.That(SpeedColor.Rgb(ms)).IsEqualTo(expected);
     }
 
     [Test]

@@ -427,11 +427,12 @@ public class AisLabelCandidatesTests
     // --- chip placement (cpaChipCompact) -----------------------------------
 
     [Test]
-    public async Task ChipCompact_GoesCompactUnder70AndBackOver90()
-    {
-        await Assert.That(AisLabelCandidates.ChipCompact(69, false)).IsTrue();
-        await Assert.That(AisLabelCandidates.ChipCompact(91, true)).IsFalse();
-    }
+    [Arguments(0.0, false, true)]
+    [Arguments(69.0, false, true)]
+    [Arguments(91.0, true, false)]
+    [Arguments(1e6, true, false)]
+    public async Task ChipCompact_OutsideTheBand_TheLengthDecides(double px, bool wasCompact, bool compact) =>
+        await Assert.That(AisLabelCandidates.ChipCompact(px, wasCompact)).IsEqualTo(compact);
 
     [Test]
     [Arguments(70.0)]
@@ -451,13 +452,6 @@ public class AisLabelCandidatesTests
     {
         await Assert.That(AisLabelCandidates.ChipCompact(79, null)).IsTrue();
         await Assert.That(AisLabelCandidates.ChipCompact(81, null)).IsFalse();
-    }
-
-    [Test]
-    public async Task ChipCompact_DegenerateLengths()
-    {
-        await Assert.That(AisLabelCandidates.ChipCompact(0, false)).IsTrue();
-        await Assert.That(AisLabelCandidates.ChipCompact(1e6, true)).IsFalse();
     }
 
     /// <summary>A zoom at which the CPA points of <see cref="Threat"/>'s

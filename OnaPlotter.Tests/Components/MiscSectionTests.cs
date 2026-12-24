@@ -48,19 +48,13 @@ public class MiscSectionTests
     }
 
     [Test]
-    public async Task OpacityRow_HiddenWhen_WeatherDisabled()
+    [Arguments(false, 0)]
+    [Arguments(true, 1)]
+    public async Task OpacityRow_IsThereOnlyWithTheWeather(bool visible, int rows)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderExpanded(ctx, weatherVisible: false);
-        await Assert.That(cut.FindAll(".weather-opacity-row").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task OpacityRow_VisibleWhen_WeatherEnabled()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderExpanded(ctx, weatherVisible: true);
-        await Assert.That(cut.FindAll(".weather-opacity-row").Count).IsEqualTo(1);
+        var cut = RenderExpanded(ctx, weatherVisible: visible);
+        await Assert.That(cut.FindAll(".weather-opacity-row").Count).IsEqualTo(rows);
     }
 
     [Test]
@@ -119,60 +113,29 @@ public class MiscSectionTests
     // === clamp + parse ===
 
     [Test]
-    public async Task OnInput_BelowFloor_ClampsTo5()
+    [Arguments("0", 5)]
+    [Arguments("200", 95)]
+    [Arguments("42", 42)]
+    public async Task OnInput_PreviewsTheClampedPercent(string input, int percent)
     {
         using var ctx = new Bunit.BunitContext();
         int got = -1;
         var cut = RenderExpanded(ctx, weatherVisible: true,
             onPreview: v => got = v);
-        cut.Find(".weather-opacity-slider").Input("0");
-        await Assert.That(got).IsEqualTo(5);
+        cut.Find(".weather-opacity-slider").Input(input);
+        await Assert.That(got).IsEqualTo(percent);
     }
 
     [Test]
-    public async Task OnInput_AboveCeiling_ClampsTo95()
-    {
-        using var ctx = new Bunit.BunitContext();
-        int got = -1;
-        var cut = RenderExpanded(ctx, weatherVisible: true,
-            onPreview: v => got = v);
-        cut.Find(".weather-opacity-slider").Input("200");
-        await Assert.That(got).IsEqualTo(95);
-    }
-
-    [Test]
-    public async Task OnInput_NotANumber_NoCallback()
-    {
-        // TryParse returns false for "banana" -> early-return path.
-        // Without this guard a malformed touchscreen event would
-        // produce a NaN downstream of the slider.
-        using var ctx = new Bunit.BunitContext();
-        int previewCalls = 0;
-        var cut = RenderExpanded(ctx, weatherVisible: true,
-            onPreview: _ => previewCalls++);
-        cut.Find(".weather-opacity-slider").Input("banana");
-        await Assert.That(previewCalls).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task OnInput_EmptyString_NoCallback()
+    [Arguments("banana")]
+    [Arguments("")]
+    public async Task OnInput_NoNumber_NoCallback(string input)
     {
         using var ctx = new Bunit.BunitContext();
         int previewCalls = 0;
         var cut = RenderExpanded(ctx, weatherVisible: true,
             onPreview: _ => previewCalls++);
-        cut.Find(".weather-opacity-slider").Input("");
+        cut.Find(".weather-opacity-slider").Input(input);
         await Assert.That(previewCalls).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task OnInput_InRange_PassesThrough()
-    {
-        using var ctx = new Bunit.BunitContext();
-        int got = -1;
-        var cut = RenderExpanded(ctx, weatherVisible: true,
-            onPreview: v => got = v);
-        cut.Find(".weather-opacity-slider").Input("42");
-        await Assert.That(got).IsEqualTo(42);
     }
 }

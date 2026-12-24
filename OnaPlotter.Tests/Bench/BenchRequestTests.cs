@@ -40,17 +40,11 @@ public class BenchRequestTests
     }
 
     [Test]
-    public async Task Defaults_Are_Device_Unknown_And_Run_One()
+    [Arguments("?bench=loop", "unknown", 1)]
+    [Arguments("?bench=loop&device=helm-ipad&run=2", "helm-ipad", 2)]
+    public async Task Device_And_Run_Are_Read_Or_Defaulted(string query, string device, int run)
     {
-        await Assert.That(Parse("?bench=loop")).IsEqualTo(new BenchRequest(BenchRunMode.Loop, "unknown", 1));
-    }
-
-    [Test]
-    public async Task The_Helm_Ipad_Bookmark()
-    {
-        // Real use: the second of three loop runs on the helm iPad.
-        await Assert.That(Parse("?bench=loop&device=helm-ipad&run=2"))
-            .IsEqualTo(new BenchRequest(BenchRunMode.Loop, "helm-ipad", 2));
+        await Assert.That(Parse(query)).IsEqualTo(new BenchRequest(BenchRunMode.Loop, device, run));
     }
 
     [Test]

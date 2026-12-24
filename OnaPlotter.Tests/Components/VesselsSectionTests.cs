@@ -181,36 +181,21 @@ public class VesselsSectionTests
         await Assert.That(cut.Markup).DoesNotContain("B 6.2 m");
     }
 
+    /// <summary>AIS sends each dimension on its own; the letter says which one is
+    /// shown.</summary>
     [Test]
-    public async Task Dimensions_LoaOnly_Renders_LengthPrefixed_Chip()
+    [Arguments("Long Boat", 32.5, null, "L 32.5 m")]
+    [Arguments("Wide Boat", null, 6.2, "B 6.2 m")]
+    public async Task Dimensions_OnlyOneKnown_IsNamedInTheChip(string name, double? loa, double? beam, string chip)
     {
-        // LOA without beam: AIS Type 5 dim A + dim B were broadcast,
-        // dim C + dim D missing or zero. Render "L 32.5 m" so the
-        // helm understands which axis is shown rather than guessing.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<VesselsSection>(p => p
             .Add(x => x.Vessels, new[] {
-                V("c1", "Long Boat", distNm: 1.0, loa: 32.5, beam: null)
+                V("c1", name, distNm: 1.0, loa: loa, beam: beam)
             }));
         Expand(cut);
 
-        await Assert.That(cut.Markup).Contains("L 32.5 m");
-        await Assert.That(cut.Markup).DoesNotContain("×");
-    }
-
-    [Test]
-    public async Task Dimensions_BeamOnly_Renders_BeamPrefixed_Chip()
-    {
-        // Beam without LOA is rarer in practice but the schema permits
-        // it. Mirror the LOA-only branch so the row is symmetric.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<VesselsSection>(p => p
-            .Add(x => x.Vessels, new[] {
-                V("c1", "Wide Boat", distNm: 1.0, loa: null, beam: 6.2)
-            }));
-        Expand(cut);
-
-        await Assert.That(cut.Markup).Contains("B 6.2 m");
+        await Assert.That(cut.Markup).Contains(chip);
         await Assert.That(cut.Markup).DoesNotContain("×");
     }
 
