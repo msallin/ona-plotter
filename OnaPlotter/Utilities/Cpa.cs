@@ -15,25 +15,6 @@ public static class Cpa
     public const double StationaryMs = 0.26;
 
     /// <summary>
-    /// CPA result bundle.
-    /// <list type="bullet">
-    /// <item><description><b>CpaNm</b> - projected closest-approach
-    /// distance in nautical miles.</description></item>
-    /// <item><description><b>TcpaMin</b> - time to closest approach
-    /// in minutes (always positive when present; <see cref="Compute(in OwnSnapshot, double, double, double?, double?)"/>
-    /// returns null when CPA is in the past).</description></item>
-    /// <item><description><b>CurrentDistanceNm</b> - separation
-    /// between own and target RIGHT NOW, nautical miles. Free
-    /// byproduct of the equirectangular projection inside Compute, so
-    /// the consumers (CpaAlarmRule, AisLayerController.BuildSnapshot)
-    /// read it instead of each running GeoMath.HaversineMeters (on a
-    /// 200-vessel push at 3 Hz that would be ~1200 redundant
-    /// haversines/sec across both pipelines).</description></item>
-    /// </list>
-    /// </summary>
-    public readonly record struct Result(double CpaNm, double TcpaMin, double CurrentDistanceNm);
-
-    /// <summary>
     /// Pre-computed own-vessel state for the per-target loop in
     /// <see cref="CpaAlarmRule"/> / <see cref="OnaPlotter.Services.Map.AisLayerController"/>
     /// / Map.razor's CPA chip pass. The own-ship sin/cos of COG don't
@@ -43,7 +24,7 @@ public static class Cpa
     /// <para>Lat/Lon kept as separate fields rather than a tuple so
     /// the struct fits in two SSE registers; SOG is stored explicitly
     /// (rather than recovered from sqrt(Vx² + Vy²)) so the stationary
-    /// guard in <see cref="Compute(in OwnSnapshot, double, double, double?, double?)"/>
+    /// guard in <see cref="ComputePassage"/>
     /// is a single comparison.</para>
     /// </summary>
     public readonly record struct OwnSnapshot(
@@ -53,8 +34,7 @@ public static class Cpa
 
     /// <summary>
     /// Returns the precomputed own-ship state used by the per-target
-    /// <see cref="Compute(in OwnSnapshot, double, double, double?, double?)"/>
-    /// overload. Returns null when own-ship inputs are missing or
+    /// <see cref="ComputePassage"/>. Returns null when own-ship inputs are missing or
     /// non-finite - the caller should skip the per-target loop
     /// entirely in that case.
     /// </summary>
@@ -68,20 +48,6 @@ public static class Cpa
         double s = sogMs.Value;
         double c = cogRad.Value;
         return new OwnSnapshot(lat, lon, Math.Sin(c) * s, Math.Cos(c) * s, s);
-    }
-
-    /// <summary>
-    /// Per-target CPA call against a pre-computed own-ship snapshot: the
-    /// future half of <see cref="ComputePassage"/> (null once the closest
-    /// approach is in the past).
-    /// </summary>
-    public static Result? Compute(
-        in OwnSnapshot own, double lat2, double lon2,
-        double? cog2Rad, double? sog2Ms)
-    {
-        if (ComputePassage(own, lat2, lon2, cog2Rad, sog2Ms) is not { } p) return null;
-        if (p.TcpaMin < 0) return null; // CPA already happened.
-        return new Result(p.CpaNm, p.TcpaMin, p.CurrentDistanceNm);
     }
 
     /// <summary>
@@ -104,9 +70,9 @@ public static class Cpa
     /// projection, nautical miles.</param>
     /// <param name="TcpaMin">Minutes to the closest approach; negative once
     /// it has passed.</param>
-    /// <param name="CurrentDistanceNm">Separation now, nautical miles.</param>
-    /// <param name="RelativeSpeedMs">Speed of the target relative to own
-    /// ship, m/s.</param>
+    /// <param name="CurrentDistanceNm">Separation now, nautical miles: a free
+    /// byproduct of the projection, so no caller runs a haversine of its
+    /// own per target.</param>
     /// <param name="Bow">Where the target crosses own course line; null
     /// while own ship is stationary (it has no course line) or the target
     /// moves parallel to it (head-on, overtaking, abreast).</param>
@@ -116,7 +82,7 @@ public static class Cpa
     /// <param name="TargetNorthM">Target position north of own ship now, m.</param>
     public readonly record struct Passage(
         double CpaNm, double TcpaMin, double CurrentDistanceNm,
-        double RelativeSpeedMs, BowCrossing? Bow, bool OwnStationary,
+        BowCrossing? Bow, bool OwnStationary,
         double TargetEastM, double TargetNorthM);
 
     /// <summary>Below this relative speed (m/s) the target crosses own
@@ -216,26 +182,7 @@ public static class Cpa
         }
 
         return new Passage(cpa / Format.MetersPerNm, t / 60.0, currentSepM / Format.MetersPerNm,
-            Math.Sqrt(a), bow, ownStationary, rx, ry);
-    }
-
-    /// <summary>
-    /// Returns the closest point of approach, or null if the vessels are
-    /// diverging (CPA is in the past) or the inputs are insufficient.
-    /// Angles are in radians measured clockwise from true north.
-    /// <para>Single-call site convenience wrapper around
-    /// <see cref="PrecomputeOwn"/> + the OwnSnapshot overload.
-    /// Per-tick loops with N targets should call PrecomputeOwn ONCE
-    /// outside the loop and the OwnSnapshot overload N times - this
-    /// wrapper does the trig per call.</para>
-    /// </summary>
-    public static Result? Compute(
-        double lat1, double lon1, double? cog1Rad, double? sog1Ms,
-        double lat2, double lon2, double? cog2Rad, double? sog2Ms)
-    {
-        var own = PrecomputeOwn(lat1, lon1, cog1Rad, sog1Ms);
-        if (own is null) return null;
-        return Compute(own.Value, lat2, lon2, cog2Rad, sog2Ms);
+            bow, ownStationary, rx, ry);
     }
 
     /// <summary>

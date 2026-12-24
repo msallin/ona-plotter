@@ -81,21 +81,16 @@ public static class Directions
     }
 
     /// <summary>
-    /// A direction known in true north, as the helm reads it: magnetic
-    /// when <paramref name="preferMagnetic"/> and a variation is known,
-    /// true otherwise (a magnetic number without a variation would be a
-    /// guess). Null for null or non-finite input.
+    /// The reference the helm reads directions in, magnetic when
+    /// <paramref name="preferMagnetic"/> and a variation is known, true
+    /// otherwise (a magnetic number without a variation would be a guess),
+    /// and the offset it adds to a true direction (minus the variation for
+    /// magnetic, 0 for true).
     /// <code>
     /// 95° true, prefer magnetic, variation +10°  -> 85°M
     /// 95° true, prefer magnetic, no variation    -> 95°T
     /// </code>
-    /// </summary>
-    public static DirectionReading? Show(double? trueRad, bool preferMagnetic, double? variationRad) =>
-        ShownReference(preferMagnetic, variationRad).Show(trueRad);
-
-    /// <summary>
-    /// The reference <see cref="Show"/> uses and the offset it adds to a
-    /// true direction (minus the variation for magnetic, 0 for true). JS
+    /// JS
     /// labels drawn from geometry (measure tool, MOB line, AIS popup) get
     /// this from C# and only apply it.
     /// </summary>
