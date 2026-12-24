@@ -77,9 +77,15 @@ public class ActiveRouteWaypointHitTests
     public async Task WithoutAUsableRoute_ReturnsNull()
     {
         // The renderer draws nothing for a route of one point either.
-        double[][]?[] routes = [null, [], [[48.0, 7.8]], [null!, [48.0]]];
-        foreach (var route in routes)
-            await Assert.That(ActiveRouteWaypointHit.Resolve(route, null, 48.0, 7.8, Mpp)).IsNull();
+        (string Case, double[][]? Route)[] routes =
+        [
+            ("no route", null),
+            ("empty", []),
+            ("one point", [[48.0, 7.8]]),
+            ("malformed points only", [null!, [48.0]]),
+        ];
+        foreach (var (name, route) in routes)
+            await Assert.That(ActiveRouteWaypointHit.Resolve(route, null, 48.0, 7.8, Mpp)).IsNull().Because(name);
     }
 
     [Test]

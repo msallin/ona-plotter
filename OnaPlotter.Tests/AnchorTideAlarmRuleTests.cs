@@ -200,10 +200,6 @@ public class AnchorTideAlarmRuleTests
         await Assert.That(second).IsNotNull();
     }
 
-    // --- Missing-data prerequisites: each "no X, no alarm" branch ---
-
-    // --- Time-formatting branch: hours vs minutes-only display ---
-
     [Test]
     public async Task ExactlyAtMargin_StaysSilent()
     {

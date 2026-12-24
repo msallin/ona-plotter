@@ -146,19 +146,20 @@ public class MapFacadeCallTests
     public async Task An_Error_Of_The_Module_Is_Thrown_On()
     {
         // Only the page going away is quiet: a bug on the JS side must surface.
-        Func<IJSObjectReference, Task>[] calls =
+        (string Facade, Func<IJSObjectReference, Task> Call)[] calls =
         [
-            js => new MapAnchorJs(js).SetAnchorAsync(54.5, 11.2, 30, true),
-            js => new MapAisJs(js).SetHarborModeAsync(true),
-            js => new MapEditJs(js).StartRouteEditAsync(),
-            js => new MapRouteJs(js).ClearActiveRouteAsync(),
-            js => new MapOverlaysJs(js).ClearServerTrackAsync(),
-            js => new MapResourceJs(js).ClearNotesAsync(),
+            (nameof(MapAnchorJs), js => new MapAnchorJs(js).SetAnchorAsync(54.5, 11.2, 30, true)),
+            (nameof(MapAisJs), js => new MapAisJs(js).SetHarborModeAsync(true)),
+            (nameof(MapEditJs), js => new MapEditJs(js).StartRouteEditAsync()),
+            (nameof(MapRouteJs), js => new MapRouteJs(js).ClearActiveRouteAsync()),
+            (nameof(MapOverlaysJs), js => new MapOverlaysJs(js).ClearServerTrackAsync()),
+            (nameof(MapResourceJs), js => new MapResourceJs(js).ClearNotesAsync()),
         ];
 
-        foreach (var call in calls)
+        foreach (var (facade, call) in calls)
         {
-            await Assert.ThrowsAsync<JSException>(() => call(new RecordingJsRef { ThrowJsExceptionNext = true }));
+            await Assert.That(() => call(new RecordingJsRef { ThrowJsExceptionNext = true }))
+                .Throws<JSException>().Because(facade);
         }
     }
 
