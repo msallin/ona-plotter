@@ -28,8 +28,7 @@ export const test = base.extend({
     },
 
     /** Checks every test's page at its end. A test that provokes errors
-     * allows them (`pageErrors.allow`); one that loads several pages also
-     * checks in between, as a load takes the error bar away. */
+     * allows them (`pageErrors.allow`). */
     pageErrors: [async ({ page }, use) => {
         const pageErrors = watchPageErrors(page);
         await use(pageErrors);

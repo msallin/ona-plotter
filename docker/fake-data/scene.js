@@ -117,7 +117,7 @@ export function ownVesselDelta(cfg, tick, rng, timestamp) {
     const lat = cfg.centreLat + CIRCLE_RADIUS_DEG * Math.sin(theta);
     const lon = cfg.centreLon + CIRCLE_RADIUS_DEG * Math.cos(theta);
     // The heading is the tangent; theta runs from east through north.
-    const cog = 2 * Math.PI - theta % (2 * Math.PI);
+    const cog = wrapRadians(-theta);
     const depth = 8.0 + 4.0 * Math.sin(theta * 3) + (rng() - 0.5) * 0.3;
     const twd = Math.PI;                                 // southerly
     const tws = 7.5 + (rng() - 0.5) * 0.4;               // ~15 kn

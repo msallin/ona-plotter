@@ -216,7 +216,7 @@ test('ownVesselDelta: the course is the direction of travel, on every lap', () =
     const cfg = parseConfig({});
     const cosLat = Math.cos(cfg.centreLat * Math.PI / 180);
     const at = tick => ownVesselDelta(cfg, tick, mulberry32(1), TS);
-    for (let tick = 1; tick <= 1300; tick += 37) {
+    for (let tick = 0; tick <= 1300; tick += 25) {
         const cog = at(tick).updates[0].values.find(v => v.path === 'navigation.courseOverGroundTrue').value;
         const [from, to] = [position(at(tick - 0.5)), position(at(tick + 0.5))];
         const travel = Math.atan2((to.longitude - from.longitude) * cosLat, to.latitude - from.latitude);

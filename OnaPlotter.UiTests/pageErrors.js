@@ -16,7 +16,8 @@ export function watchPageErrors(page) {
     const isWebKit = page.context().browser().browserType().name() === 'webkit';
     const errors = [];
     // Blazor's crit: lines name the exception behind its error bar. CI
-    // records no trace, so the bar's failure message carries them.
+    // records no trace, so the bar's failure message carries them. They are
+    // errors too: a page load takes the bar away, but not them.
     const critErrors = [];
     const allowed = [];
     page.on('pageerror', (e) => {
@@ -45,6 +46,7 @@ export function watchPageErrors(page) {
         if (text.includes('crit:')) {
             // Capped, so a 5 KB stack trace doesn't dominate the failure log.
             critErrors.push(text.slice(0, 4000));
+            errors.push(`console.error: ${text.slice(0, 4000)}`);
             return;
         }
         // Filter expected noise.
@@ -58,7 +60,7 @@ export function watchPageErrors(page) {
         // (TrackApi returns null on non-2xx, SafeLoad surfaces a toast),
         // and the error-relay POST to the SignalK plugin's /log endpoint
         // 400s in dev / CI where the plugin isn't loaded - so these are
-        // not crashes the smoke test should care about.
+        // not crashes a test should fail on.
         //
         // Real-world cases we tolerate:
         //   - 404: webapp running at localhost:5282 without a SignalK
@@ -76,8 +78,8 @@ export function watchPageErrors(page) {
         // Transport-level noise: CORS preflight failure, refused
         // connection, generic ERR_FAILED. These fire when running
         // against a dev / CI environment where the SignalK server
-        // (and optional Mayara radar port) isn't reachable. Out of
-        // scope for a UI fuzz that hunts JS / Blazor bugs.
+        // (and optional Mayara radar port) isn't reachable: no bug of
+        // the app.
         if (text.includes('blocked by CORS policy')) return;
         if (text.includes('due to access control checks')) return;
         if (text.includes('net::ERR_FAILED')) return;
