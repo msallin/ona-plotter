@@ -19,11 +19,6 @@
 // reached the largest upload nothing here allocates per call. The staging
 // array is CPU memory (up to twice the largest upload).
 //
-// Drawing. A quad record names created texture `id` by the texture value
-// -2 - id (QuadRecord.CreatedTexture); its run binds it on UNIT_TEXTURES
-// and the quad shader samples it as RGBA (an R8 texture reads (r, 0, 0, 1):
-// it needs a program of its own, as the radar's).
-//
 // Context loss takes every texture: forgetAll() drops them without
 // deleting and the owners make them again after the restore (C#'s
 // GpuTexture sees the loss and re-creates on the restore's first frame).

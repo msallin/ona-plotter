@@ -37,9 +37,8 @@ public enum TextureFilter
 /// A lost context takes the texture with it (<see cref="IsResident"/>
 /// turns false on <see cref="IMapEngineHealth.ContextLost"/>); the restore's
 /// first frame finds it gone, re-creates it under the same
-/// <see cref="Id"/> and the owner re-uploads its data. Quad records that name
-/// it (<see cref="QuadTexture"/>) need no rewrite: the renderer looks the
-/// texture up when it draws.</para>
+/// <see cref="Id"/> and the owner re-uploads its data. Records that name
+/// it need no rewrite: the renderer looks the texture up when it draws.</para>
 /// <para><b>Lifetime.</b> Construct it after the host's <c>Mount</c>: before,
 /// and after the renderer is gone, the bridge answers no texture size.</para>
 /// <para><b>Size.</b> A side is at most the GPU's
@@ -93,10 +92,6 @@ public sealed class GpuTexture : IDisposable
 
     /// <summary>The number the renderer keys the texture by.</summary>
     public int Id { get; }
-
-    /// <summary>The <see cref="QuadRecord.Texture"/> value that draws this
-    /// texture on a quad.</summary>
-    public int QuadTexture => QuadRecord.CreatedTexture(Id);
 
     public int Width { get; }
 

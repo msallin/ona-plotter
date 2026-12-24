@@ -34,9 +34,7 @@
 //   u_cam     per frame, (sin bearing, cos bearing, CSS px per world unit, 0).
 // For a tile record the renderer replaces the texture id (slot 0) with
 // its layer in the page the run binds; a sprite's is -1 (the sprite
-// atlas) and a label's -2 (the label atlas), both bound for the frame; a
-// value of -3 or less names created texture -2 - value (glTextures.js),
-// which the run binds on UNIT_TEXTURES and the shader samples as RGBA.
+// atlas) and a label's -2 (the label atlas), both bound for the frame.
 //
 // Slot colour chain (glColorMatrix.js): every fragment shader includes
 // COLOR_MATRIX_GLSL and ends with `if (u_batch.w > 0.5) o_color =
@@ -55,13 +53,6 @@ export const QUAD_TEXTURE = 0;
 export const QUAD_COLOR = 15;
 export const ATLAS_TEXTURE = -1;
 export const GLYPH_TEXTURE = -2;
-/** The first quad texture value naming a created texture (QuadRecord.FirstCreatedTexture). */
-export const FIRST_CREATED_TEXTURE = -3;
-
-/** The created texture id a quad texture value names, or 0 for none. */
-export function createdTextureOf(value) {
-    return value <= FIRST_CREATED_TEXTURE ? -2 - value : 0;
-}
 export const LINE_FLOATS = 9;
 export const TRI_FLOATS = 3;
 
@@ -80,10 +71,9 @@ export const RADAR_MAX_PARTS = 4;
 
 // Texture units: the sprite atlas stays bound on 0 and the label atlas on
 // 2 for the frame; tile pages bind on 1, the unit left active while the
-// batches draw. Created textures (glTextures.js) upload on 3; a quad run
-// of one binds it on 3, and the radar program binds its colour table on 3,
-// its spoke origins on 4 and its cell parts on 5..8; either sets
-// UNIT_TILES active again before the next run.
+// batches draw. Created textures (glTextures.js) upload on 3; the
+// radar program binds its colour table on 3, its spoke origins on 4 and
+// its cell parts on 5..8, then sets UNIT_TILES active again.
 export const UNIT_ATLAS = 0;
 export const UNIT_TILES = 1;
 export const UNIT_GLYPHS = 2;
@@ -146,14 +136,12 @@ in vec4 v_color;
 flat in float v_layer;
 uniform sampler2D u_atlas;
 uniform sampler2D u_glyphs;
-uniform sampler2D u_texture;
 uniform sampler2DArray u_tiles;
 uniform vec4 u_batch;
 out vec4 o_color;
 ${COLOR_MATRIX_GLSL}
 void main() {
-    vec4 texel = v_layer < -2.5 ? texture(u_texture, v_uv)
-        : v_layer < -1.5 ? texture(u_glyphs, v_uv)
+    vec4 texel = v_layer < -1.5 ? texture(u_glyphs, v_uv)
         : v_layer < 0.0 ? texture(u_atlas, v_uv) : texture(u_tiles, vec3(v_uv, v_layer));
     o_color = texel * v_color;
     if (u_batch.w > 0.5) o_color = applySlotColor(o_color);
@@ -434,7 +422,6 @@ export function createPrograms(gl) {
     gl.useProgram(quad.program);
     gl.uniform1i(quad.uniforms.u_atlas, UNIT_ATLAS);
     gl.uniform1i(quad.uniforms.u_glyphs, UNIT_GLYPHS);
-    gl.uniform1i(quad.uniforms.u_texture, UNIT_TEXTURES);
     gl.uniform1i(quad.uniforms.u_tiles, UNIT_TILES);
     gl.useProgram(radar.program);
     gl.uniform1i(radar.uniforms.u_lut, UNIT_TEXTURES);

@@ -65,10 +65,6 @@ public class GpuTextureTests
         using var b = new GpuTexture(bridge, health, 1, 1, TextureFormat.R8, TextureFilter.Nearest);
         await Assert.That(a.Id).IsNotEqualTo(b.Id);
         await Assert.That(a.Id).IsGreaterThanOrEqualTo(1);
-        // A quad names it below the atlases' values: -2 - id.
-        await Assert.That(a.QuadTexture).IsEqualTo(-2 - a.Id);
-        await Assert.That(a.QuadTexture).IsLessThanOrEqualTo(QuadRecord.FirstCreatedTexture);
-        await Assert.That(() => QuadRecord.CreatedTexture(0)).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
