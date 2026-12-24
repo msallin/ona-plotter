@@ -322,7 +322,7 @@ public class RouteForecastServiceTests
 
         await rig.Tick();
 
-        await Assert.That(rig.Service.Legs.All(l => l.EtaUnknown && l.Point is not null)).IsTrue();
+        await Assert.That(rig.Service.Legs.All(l => l.EtaUtc is null && l.Point is not null)).IsTrue();
         await Assert.That(rig.Service.Legs[0].Label).StartsWith("ETA --");
     }
 

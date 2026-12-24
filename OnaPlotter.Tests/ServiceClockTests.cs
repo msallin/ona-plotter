@@ -51,7 +51,7 @@ public class ServiceClockTests
         var track = new TrackBuffer(clock);
         TrackPoint At(int minutesAgo, double depth) => new(
             TestClock.FixedUtcNow.AddMinutes(-minutesAgo), 0, 0, null, null, null,
-            null, null, null, null, depth, null);
+            null, null, null, depth, null);
         track.Add(At(20, 10));   // outside a 10-minute window
         track.Add(At(10, 8));
         track.Add(At(0, 6));

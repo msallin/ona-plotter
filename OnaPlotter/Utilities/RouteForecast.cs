@@ -23,7 +23,6 @@ public sealed record RouteLegForecast(
     double Longitude,
     DateTime? EtaUtc,
     WeatherPoint? Point,
-    bool EtaUnknown,
     bool BeyondForecast,
     string Label,
     string? ShortLabel = null);
@@ -220,7 +219,7 @@ public static class RouteForecast
                 beyond = point is null && points.Count > 0;
             }
             legs.Add(new RouteLegForecast(wp.Index, wp.Latitude, wp.Longitude, wp.EtaUtc, point,
-                EtaUnknown: wp.EtaUtc is null, BeyondForecast: beyond,
+                BeyondForecast: beyond,
                 Label: LabelFor(wp.EtaUtc, point, beyond, nowUtc, zone),
                 ShortLabel: ShortLabelFor(point)));
         }

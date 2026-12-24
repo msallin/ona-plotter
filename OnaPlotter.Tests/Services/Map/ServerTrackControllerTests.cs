@@ -58,14 +58,12 @@ public class ServerTrackControllerTests
                 Timestamp: DateTime.UtcNow.AddMinutes(-2),
                 Latitude: 54.5, Longitude: 11.2,
                 SpeedOverGround: 2.1, CourseOverGround: null, Heading: null,
-                WindAngleApparent: null, WindSpeedApparent: null,
-                WindAngleTrue: null, WindSpeedTrue: null),
+                WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null),
             new TrackPoint(
                 Timestamp: DateTime.UtcNow.AddMinutes(-1),
                 Latitude: 54.6, Longitude: 11.3,
                 SpeedOverGround: 2.4, CourseOverGround: null, Heading: null,
-                WindAngleApparent: null, WindSpeedApparent: null,
-                WindAngleTrue: null, WindSpeedTrue: null),
+                WindAngleApparent: null, WindSpeedApparent: null, WindSpeedTrue: null),
         ];
 
         public Task<TrackPoint[]?> GetServerTrackPointsAsync(
@@ -87,7 +85,7 @@ public class ServerTrackControllerTests
         /// their answer.</summary>
         public List<(string span, string resolution)> RecentCalls { get; } = [];
         public TrackPoint[]? Recent { get; set; } =
-            [new(DateTime.UtcNow, 54.7, 11.4, 2, null, null, null, null, null, null)];
+            [new(DateTime.UtcNow, 54.7, 11.4, 2, null, null, null, null, null)];
 
         /// <summary>Holds the answers from here on back.</summary>
         public TaskCompletionSource<TrackPoint[]?>? Pending { get; set; }
@@ -113,7 +111,7 @@ public class ServerTrackControllerTests
     }
 
     private TrackPoint At(TimeSpan ago, double lat) =>
-        new(_time.GetUtcNow().UtcDateTime - ago, lat, 8, 2, null, null, null, null, null, null);
+        new(_time.GetUtcNow().UtcDateTime - ago, lat, 8, 2, null, null, null, null, null);
 
     [Test]
     public async Task Toggle_On_Fetches_And_Pushes()

@@ -30,7 +30,6 @@ public sealed class TrackApi : ITrackApi
         OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue,
         OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue,
         OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue,
-        OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleTrueWater,
         OnaPlotter.Utilities.SkPaths.Environment.Depth.BelowTransducer,
     ];
 
@@ -143,7 +142,7 @@ public sealed class TrackApi : ITrackApi
         // means "this path was not in the response", and the parser
         // falls back to null for the corresponding TrackPoint field.
         int posIdx = -1, sogIdx = -1, cogIdx = -1, hdgIdx = -1,
-            twsIdx = -1, twaIdx = -1, depthIdx = -1,
+            twsIdx = -1, depthIdx = -1,
             awaIdx = -1, awsIdx = -1, twdIdx = -1;
         int colNum = 0;
         foreach (var v in values.EnumerateArray())
@@ -160,7 +159,6 @@ public sealed class TrackApi : ITrackApi
                     case OnaPlotter.Utilities.SkPaths.Navigation.CourseOverGroundTrue: cogIdx = colNum; break;
                     case OnaPlotter.Utilities.SkPaths.Navigation.HeadingTrue: hdgIdx = colNum; break;
                     case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedTrue: twsIdx = colNum; break;
-                    case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleTrueWater: twaIdx = colNum; break;
                     case OnaPlotter.Utilities.SkPaths.Environment.Wind.AngleApparent: awaIdx = colNum; break;
                     case OnaPlotter.Utilities.SkPaths.Environment.Wind.SpeedApparent: awsIdx = colNum; break;
                     case OnaPlotter.Utilities.SkPaths.Environment.Wind.DirectionTrue: twdIdx = colNum; break;
@@ -202,7 +200,6 @@ public sealed class TrackApi : ITrackApi
                 Heading: TryGetNumber(entry, hdgIdx),
                 WindAngleApparent: TryGetNumber(entry, awaIdx),
                 WindSpeedApparent: TryGetNumber(entry, awsIdx),
-                WindAngleTrue: TryGetNumber(entry, twaIdx),
                 WindSpeedTrue: TryGetNumber(entry, twsIdx),
                 Depth: TryGetNumber(entry, depthIdx),
                 WindDirectionTrue: TryGetNumber(entry, twdIdx)));

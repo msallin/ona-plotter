@@ -11,7 +11,7 @@ public class LiveTrailTests
 
     // A boat sailing north: the latitude is the second.
     private static TrackPoint At(int second) =>
-        new(TestClock.FixedUtcNow.AddSeconds(second), second, 8, 1, null, null, null, null, null, null);
+        new(TestClock.FixedUtcNow.AddSeconds(second), second, 8, 1, null, null, null, null, null);
 
     private static async Task Draws(int[] local, int? serverEnd, params double[][] lines)
     {
@@ -41,7 +41,7 @@ public class LiveTrailTests
     public Task Breaks_At_An_Outage() => Draws([5, 10, 40, 45], 4, [4, 5, 10], [40, 45]);
 
     private static TrackPoint At(TimeSpan before, double lat, double lon) =>
-        new(TestClock.FixedUtcNow - before, lat, lon, 1, null, null, null, null, null, null);
+        new(TestClock.FixedUtcNow - before, lat, lon, 1, null, null, null, null, null);
 
     [Test]
     public async Task The_Extent_Is_The_Way_Since_Shortly_Before_The_Track_Was_Shown()

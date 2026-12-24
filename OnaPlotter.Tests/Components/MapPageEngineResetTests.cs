@@ -55,8 +55,8 @@ public class MapPageEngineResetTests
         page.Settings.MarinePoiFuelEnabled = true;
         page.Track.Points =
         [
-            new(TestClock.FixedUtcNow, 47, 8, 1, null, null, null, null, null, null),
-            new(TestClock.FixedUtcNow, 47.1, 8, 1, null, null, null, null, null, null),
+            new(TestClock.FixedUtcNow, 47, 8, 1, null, null, null, null, null),
+            new(TestClock.FixedUtcNow, 47.1, 8, 1, null, null, null, null, null),
         ];
         await page.RenderAsync();
         await page.ReceiveAsync("vessels.urn:mrn:imo:mmsi:123456789", ("navigation.position", """{"latitude":47.01,"longitude":8}"""));

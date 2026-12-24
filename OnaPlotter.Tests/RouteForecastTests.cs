@@ -167,7 +167,7 @@ public class RouteForecastTests
 
         await Assert.That(legs[0].Point!.WindSpeedMs).IsEqualTo(9);
         await Assert.That(legs[1].Point!.WindSpeedMs).IsEqualTo(5);
-        await Assert.That(legs[1].EtaUnknown).IsTrue();
+        await Assert.That(legs[1].EtaUtc).IsNull();
         await Assert.That(legs[2].Point).IsNull();
         await Assert.That(legs[2].BeyondForecast).IsTrue();
         await Assert.That(legs[3].Point).IsNull();
@@ -189,7 +189,7 @@ public class RouteForecastTests
     [Test]
     public async Task NextWaypointLine()
     {
-        var withPoint = new RouteLegForecast(1, 54, 11, Now, new WeatherPoint(Now), false, false, "14:20 · 14 kn");
+        var withPoint = new RouteLegForecast(1, 54, 11, Now, new WeatherPoint(Now), false, "14:20 · 14 kn");
         await Assert.That(RouteForecast.NextWaypointLine(withPoint)).IsEqualTo("Next WP 14:20 · 14 kn");
         await Assert.That(RouteForecast.NextWaypointLine(withPoint with { Point = null })).IsNull();
         await Assert.That(RouteForecast.NextWaypointLine(null)).IsNull();

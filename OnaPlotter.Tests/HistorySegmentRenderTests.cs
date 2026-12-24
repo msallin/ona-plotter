@@ -17,7 +17,7 @@ public class HistorySegmentRenderTests
 
     private static TrackPoint Pt(TimeSpan offset, double lat, double lon,
         double? sog = null, double? tws = null)
-        => new(T0 + offset, lat, lon, sog, null, null, null, null, null, tws);
+        => new(T0 + offset, lat, lon, sog, null, null, null, null, tws);
 
     private static TrackSegment Seg(
         DateTime start, DateTime end, bool stationary,

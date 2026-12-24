@@ -237,11 +237,11 @@ public class NavigationAveragesTests
         {
             new OnaPlotter.Models.TrackPoint(
                 now - TimeSpan.FromMinutes(20), 47.4, 8.5, null, null, null,
-                null, WindSpeedApparent: 6.0, null, WindSpeedTrue: 5.0,
+                null, WindSpeedApparent: 6.0, WindSpeedTrue: 5.0,
                 null, WindDirectionTrue: 0.0),
             new OnaPlotter.Models.TrackPoint(
                 now - TimeSpan.FromMinutes(10), 47.4, 8.5, null, null, null,
-                null, WindSpeedApparent: 8.0, null, WindSpeedTrue: 7.0,
+                null, WindSpeedApparent: 8.0, WindSpeedTrue: 7.0,
                 null, WindDirectionTrue: Math.PI / 2),
         };
         var api = new StubTrackApi(points);
@@ -308,7 +308,7 @@ public class NavigationAveragesTests
         {
             new OnaPlotter.Models.TrackPoint(
                 now - TimeSpan.FromMinutes(5), 47.4, 8.5, null, null, null,
-                null, WindSpeedApparent: 4.0, null, WindSpeedTrue: null,
+                null, WindSpeedApparent: 4.0, WindSpeedTrue: null,
                 null, WindDirectionTrue: null),
         };
         var api = new StubTrackApi(points);
@@ -349,10 +349,10 @@ public class NavigationAveragesTests
         {
             new OnaPlotter.Models.TrackPoint(
                 nowAtSeed - TimeSpan.FromMinutes(30), 47.4, 8.5, null, null, null,
-                null, WindSpeedApparent: 4.0, null, null, null, null),
+                null, WindSpeedApparent: 4.0, null, null, null),
             new OnaPlotter.Models.TrackPoint(
                 nowAtSeed - TimeSpan.FromMinutes(15), 47.4, 8.5, null, null, null,
-                null, WindSpeedApparent: 5.0, null, null, null, null),
+                null, WindSpeedApparent: 5.0, null, null, null),
         };
         var api = new StubTrackApi(points);
 
@@ -384,7 +384,7 @@ public class NavigationAveragesTests
         {
             new OnaPlotter.Models.TrackPoint(
                 now - TimeSpan.FromMinutes(2), 47.4, 8.5, null, null, null,
-                null, WindSpeedApparent: 4.0, null, WindSpeedTrue: null,
+                null, WindSpeedApparent: 4.0, WindSpeedTrue: null,
                 null, null),
         };
         var api = new StubTrackApi(points);
