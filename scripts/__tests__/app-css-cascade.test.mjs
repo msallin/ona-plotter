@@ -112,6 +112,17 @@ test('app.css: every allowlisted pair still exists', () => {
     for (const later of COMPONENT_RULES.keys()) assert.ok(selectors.has(later), `stale allowlist entry: ${later}`);
 });
 
+test('app.css: a focused name input shows its accent border in every theme', () => {
+    // The input has no outline, so the border is the only sign of focus.
+    const rules = parseRules(readFileSync(APP_CSS, 'utf8'));
+    const focus = rules.find(r => r.selector === '.route-name-input:focus');
+    assert.ok(focus.decls.some(d => d.prop === 'border-color' && d.value === 'var(--sk-accent)'));
+    const beatsFocus = rules.filter(r => lastCompound(r.selector) === '.route-name-input'
+        && r.decls.some(d => propertiesOverlap(d.prop, 'border-color'))
+        && (compareSpecificity(specificity(r.selector), specificity(focus.selector)) || r.order - focus.order) > 0);
+    assert.deepEqual(beatsFocus.map(r => r.selector), []);
+});
+
 // --- the detector itself ----------------------------------------------
 
 const LOSING = `
