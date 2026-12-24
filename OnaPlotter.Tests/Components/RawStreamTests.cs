@@ -64,6 +64,21 @@ public sealed class RawStreamTests
     }
 
     [Test]
+    public async Task A_New_Row_Is_Scrolled_To_Until_The_Tail_Is_Let_Go()
+    {
+        await using var rig = Render();
+        await rig.SendAsync(Depth, "1");
+        var scrolls = rig.Context.JSInterop.Invocations["scrollElementToBottom"];
+        await Assert.That(scrolls.Select(s => s.Arguments[1])).IsEquivalentTo(new object?[] { "instant" });
+
+        await rig.Page.Find(".rawstream-toggle input").ChangeAsync(new() { Value = false });
+        await rig.SendAsync(Depth, "2");
+        await rig.SettleAsync();
+        await Assert.That(rig.Values()).IsEquivalentTo(["1", "2"]);
+        await Assert.That(rig.Context.JSInterop.Invocations["scrollElementToBottom"].Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task An_Opened_Row_Shows_Its_Value_Formatted_And_Stays_Open()
     {
         await using var rig = Render();

@@ -236,20 +236,28 @@
         };
 
         // Tiny scroll-to-bottom helper used by the route-edit waypoint
-        // list when the parent appends a new entry. Lives here (inline
-        // global) rather than in a JS module so the route-edit panel
-        // doesn't pay an import round-trip on every mount. Defensive
+        // list when the parent appends a new entry, and by the raw stream,
+        // which grows too fast to glide ('instant'). Lives here (inline
+        // global) rather than in a JS module so they
+        // don't pay an import round-trip on every mount. Defensive
         // against missing element or detached node so a stale call
         // doesn't throw out of Blazor's render path.
-        window.scrollElementToBottom = function (el) {
+        window.scrollElementToBottom = function (el, behavior = 'smooth') {
             try {
                 if (el && typeof el.scrollTo === 'function') {
-                    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+                    el.scrollTo({ top: el.scrollHeight, behavior });
                 } else if (el) {
                     el.scrollTop = el.scrollHeight;
                 }
             } catch (_) { /* element gone / unmounted; harmless. */ }
         };
+
+        // What ClientCapabilitiesService.cs decides on whether this is a
+        // slow client; 0 or "" where the browser hides it.
+        window.readNavigator = () => ({
+            hardwareConcurrency: navigator.hardwareConcurrency || 0,
+            userAgent: navigator.userAgent || '',
+        });
 
         // Layout tier of the map an element sits in, from the --map-tier
         // token app.css publishes on the map's children: "compact" on a
