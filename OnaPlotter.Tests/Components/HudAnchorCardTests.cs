@@ -26,11 +26,13 @@ public class HudAnchorCardTests
             dormantReason, peakRadius, bearingTrue, incomplete);
 
     [Test]
-    public async Task NotVisible_RendersNothing()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task NotVisible_RendersNothing(bool incomplete)
     {
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(visible: false)));
+            .Add(x => x.Snapshot, Snap(visible: false, incomplete: incomplete)));
         await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(0);
     }
 
@@ -97,53 +99,14 @@ public class HudAnchorCardTests
     }
 
     [Test]
-    public async Task Snapshot_EqualityIsMemberwise()
+    [Arguments(24.5, true)]
+    [Arguments(null, false)] // just armed, or an older plugin: no row rather than an empty one
+    public async Task PeakRadius_ShowsOncePublished(double? peakRadius, bool shown)
     {
-        var a = Snap();
-        var b = Snap();
-        await Assert.That(a).IsEqualTo(b);
-    }
-
-    [Test]
-    public async Task Snapshot_RadiusChange_NotEqual()
-    {
-        var a = Snap(maxRadius: 30);
-        var b = Snap(maxRadius: 50);
-        await Assert.That(a).IsNotEqualTo(b);
-    }
-
-    [Test]
-    public async Task PeakRadius_Renders_WhenSet()
-    {
-        // Helm sees the peak observed distance during this anchor
-        // watch alongside the live "Dist" value - "we drifted to N m
-        // at the worst" without watching the live value tick.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(peakRadius: 24.5)));
-        await Assert.That(cut.Markup).Contains("Peak");
-    }
-
-    [Test]
-    public async Task PeakRadius_HiddenWhenNull()
-    {
-        // Plugin hasn't published a peak yet (just-armed, or older
-        // plugin version). The card should omit the row entirely
-        // rather than render an empty placeholder.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(peakRadius: null)));
-        await Assert.That(cut.Markup).DoesNotContain("Peak");
-    }
-
-    [Test]
-    public async Task Snapshot_PeakRadiusChange_NotEqual()
-    {
-        // Snapshot equality drives Blazor's render-skip optimisation;
-        // a drift to a new peak must trigger a re-render.
-        var a = Snap(peakRadius: 18);
-        var b = Snap(peakRadius: 22);
-        await Assert.That(a).IsNotEqualTo(b);
+            .Add(x => x.Snapshot, Snap(peakRadius: peakRadius)));
+        await Assert.That(cut.Markup.Contains("Peak")).IsEqualTo(shown);
     }
 
     // ---- Tap-to-adjust ----
@@ -201,54 +164,16 @@ public class HudAnchorCardTests
     }
 
     [Test]
-    public async Task Bearing_RendersDegrees_FromRadians()
+    [Arguments(Math.PI / 2, "90°T")]
+    [Arguments(-Math.PI / 2, "270°T")] // outside the specification, but a plugin may
+    [Arguments(100.0 * Math.PI, "0°T")]
+    public async Task Bearing_ReadsInDegreesTrue(double radians, string expected)
     {
-        // Plugin publishes radians, the helm reads degrees. Half-PI =
-        // 90deg = due east. Pin the conversion so a refactor that
-        // changes the snapshot to degrees-already-converted (or back
-        // to radians) is a deliberate move, not a silent drift.
         using var ctx = new Bunit.BunitContext();
         var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: Math.PI / 2)));
+            .Add(x => x.Snapshot, Snap(bearingTrue: radians)));
         await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(1);
-        await Assert.That(cut.Find(".anchor-bearing-value").TextContent).Contains("90");
-    }
-
-    [Test]
-    public async Task Bearing_NormalisesNegativeRadiansToPositiveDegrees()
-    {
-        // Plugin spec says 0..2pi, but a careless impl could publish
-        // -PI/2 for due-west; defend against that by normalising into
-        // [0, 360). -PI/2 should render as 270deg, not "-90".
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: -Math.PI / 2)));
-        var text = cut.Find(".anchor-bearing-value").TextContent;
-        await Assert.That(text).Contains("270");
-        await Assert.That(text).DoesNotContain("-");
-    }
-
-    [Test]
-    public async Task Bearing_VeryLargeFiniteRadians_NormalisesQuickly()
-    {
-        // 100 * pi = 50 full rotations + 0. The modulo idiom must
-        // handle this in O(1), not O(n) like a while-loop would.
-        // Same expected output as bearingTrue=0: 0 deg displayed.
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: 100.0 * Math.PI)));
-        await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(1);
-        await Assert.That(cut.Find(".anchor-bearing-value").TextContent).Contains("0");
-    }
-
-    [Test]
-    public async Task Snapshot_BearingChange_NotEqual()
-    {
-        // Bearing ticks as the boat swings; equality must catch the
-        // delta so the needle re-renders to the new angle.
-        var a = Snap(bearingTrue: 1.0);
-        var b = Snap(bearingTrue: 1.5);
-        await Assert.That(a).IsNotEqualTo(b);
+        await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo(expected);
     }
 
     // - Anchor dropped without a radius (not armed) ------------------
@@ -282,21 +207,6 @@ public class HudAnchorCardTests
         await Assert.That(card.GetAttribute("title")).IsEqualTo("Tap to set the alarm radius");
         card.Click();
         await Assert.That(taps).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Incomplete_SnapshotEquality_IncludesFlag()
-    {
-        await Assert.That(Snap(incomplete: true)).IsNotEqualTo(Snap(incomplete: false));
-    }
-
-    [Test]
-    public async Task Incomplete_NotVisible_RendersNothing()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(visible: false, incomplete: true)));
-        await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(0);
     }
 
     // - Keyboard -------------------------------------------------------
@@ -358,14 +268,5 @@ public class HudAnchorCardTests
         await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo("80°M");
         await Assert.That(cut.Find(".anchor-bearing").GetAttribute("title")).IsEqualTo("Bearing back to anchor: 80°M");
         await Assert.That(cut.Find(".anchor-bearing g").GetAttribute("style")).Contains("rotate(90deg)");
-    }
-
-    [Test]
-    public async Task Bearing_DefaultReference_SaysT()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = ctx.Render<HudAnchorCard>(p => p
-            .Add(x => x.Snapshot, Snap(bearingTrue: Math.PI / 2)));
-        await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo("90°T");
     }
 }

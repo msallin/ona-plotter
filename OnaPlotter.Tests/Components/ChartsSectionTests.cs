@@ -104,7 +104,9 @@ public class ChartsSectionTests
     }
 
     [Test]
-    public async Task Up_Click_Fires_Reorder_With_Direction_Minus_One()
+    [Arguments(0, -1)] // up
+    [Arguments(1, 1)] // down
+    public async Task Reorder_Click_Fires_With_Its_Direction(int button, int direction)
     {
         using var ctx = new Bunit.BunitContext();
         (SignalkChart chart, int direction)? captured = null;
@@ -114,29 +116,11 @@ public class ChartsSectionTests
         var cut = RenderExpanded(ctx, charts, enabled, cb);
 
         var rowB = cut.FindAll(".chart-item")[1];
-        var btns = rowB.QuerySelectorAll(".chart-reorder-btn");
-        btns[0].Click();  // up arrow
+        rowB.QuerySelectorAll(".chart-reorder-btn")[button].Click();
 
         await Assert.That(captured).IsNotNull();
         await Assert.That(captured!.Value.chart.Identifier).IsEqualTo("b");
-        await Assert.That(captured.Value.direction).IsEqualTo(-1);
-    }
-
-    [Test]
-    public async Task Down_Click_Fires_Reorder_With_Direction_Plus_One()
-    {
-        using var ctx = new Bunit.BunitContext();
-        (SignalkChart chart, int direction)? captured = null;
-        var charts = new[] { Chart("a", "A"), Chart("b", "B"), Chart("c", "C") };
-        var enabled = new HashSet<string> { "a", "b", "c" };
-        var cb = EventCallback.Factory.Create<(SignalkChart, int)>(this, t => captured = t);
-        var cut = RenderExpanded(ctx, charts, enabled, cb);
-
-        var rowB = cut.FindAll(".chart-item")[1];
-        var btns = rowB.QuerySelectorAll(".chart-reorder-btn");
-        btns[1].Click();  // down arrow
-
-        await Assert.That(captured!.Value.direction).IsEqualTo(1);
+        await Assert.That(captured.Value.direction).IsEqualTo(direction);
     }
 
     [Test]

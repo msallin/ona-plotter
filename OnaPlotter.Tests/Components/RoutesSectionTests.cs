@@ -88,38 +88,22 @@ public class RoutesSectionTests
     }
 
     [Test]
-    public async Task GoButton_Fires_OnNavigate_WithTheSameRoute()
+    [Arguments(0, "navigate r1")]
+    [Arguments(1, "edit r1")]
+    public async Task ActionButtons_FireWithTheSameRoute(int button, string expected)
     {
         var (ctx, _) = Context();
         using var _ctx = ctx;
-        SignalkRoute? captured = null;
+        var fired = new List<string>();
         var cut = ctx.Render<RoutesSection>(p => p
             .Add(x => x.Routes, new[] { Route("r1", "R1") })
-            .Add(x => x.OnNavigate, EventCallback.Factory.Create<SignalkRoute>(
-                this, r => captured = r)));
+            .Add(x => x.OnNavigate, r => fired.Add($"navigate {r.Id}"))
+            .Add(x => x.OnEdit, r => fired.Add($"edit {r.Id}")));
+
         cut.Find(".section-toggle").Click();
+        cut.FindAll(".route-action-btn")[button].Click();
 
-        cut.FindAll(".route-action-btn")[0].Click();
-
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("r1");
-    }
-
-    [Test]
-    public async Task EditButton_Fires_OnEdit_WithTheSameRoute()
-    {
-        var (ctx, _) = Context();
-        using var _ctx = ctx;
-        SignalkRoute? captured = null;
-        var cut = ctx.Render<RoutesSection>(p => p
-            .Add(x => x.Routes, new[] { Route("r1", "R1") })
-            .Add(x => x.OnEdit, EventCallback.Factory.Create<SignalkRoute>(
-                this, r => captured = r)));
-        cut.Find(".section-toggle").Click();
-
-        cut.FindAll(".route-action-btn")[1].Click();
-        await Assert.That(captured).IsNotNull();
-        await Assert.That(captured!.Id).IsEqualTo("r1");
+        await Assert.That(fired).IsEquivalentTo(new[] { expected });
     }
 
     [Test]

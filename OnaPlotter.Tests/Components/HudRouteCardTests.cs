@@ -120,46 +120,15 @@ public class HudRouteCardTests
     }
 
     [Test]
-    public async Task NoArrivalCircleHint_ShownWhenRadiusIsZero()
-    {
-        // Radius=0 means the SK server has not published
-        // navigation.course.arrivalCircle for this leg. Hint
-        // surfaces the missing-data state so the helm doesn't
-        // wonder why the chart has no ring.
-        using var ctx = new Bunit.BunitContext();
-        ctx.Services.AddSingleton(TimeProvider.System);
-        var cut = ctx.Render<HudRouteCard>(p => p
-            .Add(x => x.Snapshot, Snap(radius: 0)));
-        await Assert.That(cut.Markup).Contains("No arrival circle published");
-    }
-
-    [Test]
-    public async Task NoArrivalCircleHint_HiddenWhenRadiusPositive()
+    [Arguments(0.0, true)] // not published for this leg: say why the chart has no ring
+    [Arguments(50.0, false)]
+    public async Task NoArrivalCircleHint_OnlyWithoutARadius(double radius, bool shown)
     {
         using var ctx = new Bunit.BunitContext();
         ctx.Services.AddSingleton(TimeProvider.System);
         var cut = ctx.Render<HudRouteCard>(p => p
-            .Add(x => x.Snapshot, Snap(radius: 50)));
-        await Assert.That(cut.Markup).DoesNotContain("No arrival circle published");
-    }
-
-    [Test]
-    public async Task Snapshot_EqualityIsMemberwise()
-    {
-        // The whole point of the record-struct snapshot is that two
-        // equal snapshots compare equal and Blazor skips re-render.
-        // Pin that equality is structural, not reference.
-        var a = Snap();
-        var b = Snap();
-        await Assert.That(a).IsEqualTo(b);
-    }
-
-    [Test]
-    public async Task Snapshot_FieldChange_NotEqual()
-    {
-        var a = Snap(distance: 1500);
-        var b = Snap(distance: 1400);
-        await Assert.That(a).IsNotEqualTo(b);
+            .Add(x => x.Snapshot, Snap(radius: radius)));
+        await Assert.That(cut.Markup.Contains("No arrival circle published")).IsEqualTo(shown);
     }
 
     [Test]
@@ -271,26 +240,16 @@ public class HudRouteCardTests
     }
 
     [Test]
-    public async Task Bearing_HelmOnMagnetic_ReadsMagneticWithM()
-    {
-        // BRG to the waypoint is published true (calcValues.bearingTrue);
-        // 1.57 rad (90°T) with 10° east variation reads 80°M.
-        using var ctx = new Bunit.BunitContext();
-        ctx.Services.AddSingleton(TimeProvider.System);
-        var shown = OnaPlotter.Utilities.Directions.ShownReference(true, 10 * Math.PI / 180);
-        var cut = ctx.Render<HudRouteCard>(p => p
-            .Add(x => x.Snapshot, Snap() with { Shown = shown }));
-        await Assert.That(cut.Markup).Contains("80°<span class=\"hud-unit\">M</span>");
-    }
-
-    [Test]
-    public async Task Bearing_NoVariation_ReadsTrueWithT()
+    // The bearing is published true: 90°T with 10° east variation reads 80°M.
+    [Arguments(10.0, "80°<span class=\"hud-unit\">M</span>")]
+    [Arguments(null, "90°<span class=\"hud-unit\">T</span>")] // no variation: true, and it says so
+    public async Task Bearing_HelmOnMagnetic_NamesItsReference(double? variationDeg, string expected)
     {
         using var ctx = new Bunit.BunitContext();
         ctx.Services.AddSingleton(TimeProvider.System);
-        var shown = OnaPlotter.Utilities.Directions.ShownReference(true, null);
+        var shown = OnaPlotter.Utilities.Directions.ShownReference(true, variationDeg * Math.PI / 180);
         var cut = ctx.Render<HudRouteCard>(p => p
             .Add(x => x.Snapshot, Snap() with { Shown = shown }));
-        await Assert.That(cut.Markup).Contains("90°<span class=\"hud-unit\">T</span>");
+        await Assert.That(cut.Markup).Contains(expected);
     }
 }

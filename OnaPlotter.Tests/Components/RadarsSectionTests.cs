@@ -78,23 +78,23 @@ public class RadarsSectionTests
     }
 
     [Test]
-    public async Task Range_Dropdown_Falls_Back_To_SupportedRanges_When_No_ValidValues()
+    [Arguments(false)] // an older or minimal provider leaves them out
+    [Arguments(true)] // or sends an empty list
+    public async Task Range_Dropdown_Without_ValidValues_Uses_SupportedRanges(bool emptyList)
     {
-        // Older / minimal providers may not ship validValues; in
-        // that case supportedRanges is the only signal of what the
-        // server will accept and we use it as-is.
         using var ctx = new Bunit.BunitContext();
         var caps = new Dictionary<string, RadarCapabilities?>
         {
             ["r1"] = new RadarCapabilities
             {
                 SupportedRanges = [500, 1000, 2000, 4000],
-                // Controls present but range entry has no validValues.
-                Controls = new() { ["range"] = new ControlDefinition() },
+                Controls = new()
+                {
+                    ["range"] = emptyList ? new ControlDefinition { ValidValues = [] } : new ControlDefinition(),
+                },
             },
         };
         var cut = RenderExpanded(ctx, [Radar("r1", 1000)], caps);
-
         await Assert.That(OptionValues(cut)).IsEquivalentTo([500, 1000, 2000, 4000]);
     }
 
@@ -176,30 +176,6 @@ public class RadarsSectionTests
         // so a regression that returns "0.0 nm" or "1234 m" is caught
         // (a predicate-based assertion would accept either).
         await Assert.That(labels).Contains("0.7 nm");
-    }
-
-    [Test]
-    public async Task Range_Dropdown_Falls_Through_To_SupportedRanges_When_ValidValues_Empty()
-    {
-        // An older / faulty server could ship validValues: [] instead
-        // of omitting the field. The pattern guard `{ Length: > 0 }`
-        // forces the fallthrough; pin it so a future refactor that
-        // drops the length check would pin the dropdown to an empty
-        // list with no signal.
-        using var ctx = new Bunit.BunitContext();
-        var caps = new Dictionary<string, RadarCapabilities?>
-        {
-            ["r1"] = new RadarCapabilities
-            {
-                SupportedRanges = [500, 1000, 2000],
-                Controls = new()
-                {
-                    ["range"] = new ControlDefinition { ValidValues = [] },
-                },
-            },
-        };
-        var cut = RenderExpanded(ctx, [Radar("r1", 1000)], caps);
-        await Assert.That(OptionValues(cut)).IsEquivalentTo([500, 1000, 2000]);
     }
 
     [Test]
