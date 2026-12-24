@@ -62,7 +62,8 @@ const loadsAnotherTile = (page) => page.evaluate(() => new Promise((resolve) => 
     img.src = '/signalk/chart-tiles/c/12/100/1.png';
 }));
 
-test('a page shown again loads its tiles past those that hang', async ({ page }) => {
+test('a page shown again loads its tiles past those that hang', async ({ page, pageErrors }) => {
+    pageErrors.allow(/status of 504 .*\/chart-tiles\//);
     await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     expect(await loadsAnotherTile(page)).toBe(true);
 });

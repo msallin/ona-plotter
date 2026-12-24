@@ -2,7 +2,7 @@
 // assert the Blazor error UI never shows and no page errors surface.
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, layoutWired, waitForMapReady, watchNetwork } from './helpers.js';
+import { layoutWired, waitForMapReady, watchNetwork } from './helpers.js';
 
 // Relative paths so they compose with BASE_URL's subpath
 // (e.g. https://openplotter.local/signalk-onaplotter/). Mirrors every
@@ -10,11 +10,10 @@ import { collectErrors, layoutWired, waitForMapReady, watchNetwork } from './hel
 // renamed, this list updates so the smoke test exercises it.
 const ROUTES = ['', 'map', 'sailsteer', 'wind', 'history', 'resources', 'paths', 'raw', 'settings'];
 
-test('every top-level page renders without crashing', async ({ page }) => {
+test('every top-level page renders without crashing', async ({ page, pageErrors }) => {
     // Nine routes, each waited out until its network is quiet; WebKit
     // needs more than the 60 s default.
     test.setTimeout(150_000);
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
 
     // Blazor's <NotFound> template (App.razor) renders this exact phrase
     // inside a [role=alert] paragraph for any path with no @page binding.
@@ -33,18 +32,13 @@ test('every top-level page renders without crashing', async ({ page }) => {
         // would also fail the imports under way.
         await layoutWired(page);
         await network.quiet();
-        await assertBlazorErrorNotVisible();
+        await pageErrors.expectNone(`on '${route || '/'}'`);
         expect(await notFound.count(),
             `route '${route || "/"}' has no matching @page binding`).toBe(0);
     }
-
-    if (errors.length > 0) {
-        throw new Error('Console errors during navigation:\n' + errors.join('\n'));
-    }
 });
 
-test('map control bar buttons all click without crashing', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
+test('map control bar buttons all click without crashing', async ({ page, pageErrors }) => {
 
     await page.goto('map');
     await waitForMapReady(page);
@@ -66,11 +60,7 @@ test('map control bar buttons all click without crashing', async ({ page }) => {
 
         await target.handle.click({ timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(200);
-        await assertBlazorErrorNotVisible();
+        await pageErrors.expectNone(`after '${target.label}'`);
     }
     expect(clicked.size).toBeGreaterThan(5);
-
-    if (errors.length > 0) {
-        throw new Error('Console errors clicking control bar:\n' + errors.join('\n'));
-    }
 });

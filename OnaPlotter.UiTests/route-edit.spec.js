@@ -87,7 +87,8 @@ test.describe('Editing on the chart', () => {
     /** What the server holds. */
     let stored;
 
-    test.beforeEach(async ({ page }) => {
+    test.beforeEach(async ({ page, pageErrors }) => {
+        pageErrors.allow(/status of 500 .*\/resources\/routes\//);
         puts = [];
         creates = [];
         refusals = 0;

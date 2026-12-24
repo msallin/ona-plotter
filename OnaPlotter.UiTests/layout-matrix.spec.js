@@ -15,7 +15,7 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test layout-matrix.spec.js
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork } from './helpers.js';
+import { expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
@@ -75,7 +75,6 @@ for (const vp of VIEWPORTS) {
         });
 
         test(`chart overlays fit (${vp.width}x${vp.height})`, async ({ page }) => {
-            const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
             // A weather provider and a position, so the bottom-right
             // weather card is on the chart with a real forecast summary.
             await page.clock.install();
@@ -84,7 +83,6 @@ for (const vp of VIEWPORTS) {
             await page.goto('map');
             await waitForMapReady(page);
             await expectWeather(page, 'kn');
-            await assertBlazorErrorNotVisible();
 
             const map = (await boxes(page, ['.map-container']))[0];
             expect(map, 'map container rendered').toBeTruthy();
@@ -116,10 +114,6 @@ for (const vp of VIEWPORTS) {
                 });
                 expect(small, 'touch targets under 44 px').toEqual([]);
             }
-
-            if (errors.length > 0) {
-                throw new Error('Console errors:\n' + errors.join('\n'));
-            }
         });
 
         if (vp.touch) {
@@ -145,7 +139,6 @@ for (const vp of VIEWPORTS) {
 test('leaving the chart mid-load never shows the error UI', async ({ page }) => {
     // Navigating away from /map before the chart has mounted must not
     // surface "Map container not found" in Blazor's error bar.
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
     const network = watchNetwork(page);
     await page.goto('map');
     await page.waitForFunction(() => window.Blazor?.navigateTo);
@@ -156,14 +149,12 @@ test('leaving the chart mid-load never shows the error UI', async ({ page }) => 
     // give its pending interop call a round trip before asserting.
     await layoutWired(page);
     await network.quiet();
-    await assertBlazorErrorNotVisible();
 });
 
 test.describe('phone navigation drawer', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
     test('opens from the menu button, closes on backdrop and on navigation', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await page.goto('map');
         await waitForMapReady(page);
         const menu = page.locator('.top-row .topbar-menu-btn');
@@ -189,6 +180,5 @@ test.describe('phone navigation drawer', () => {
         await page.locator('.sidebar .nav-link[href="settings"]').click();
         await expect(page.locator('h1', { hasText: 'Settings' })).toBeVisible();
         await expect(drawer).toBeHidden();
-        await assertBlazorErrorNotVisible();
     });
 });

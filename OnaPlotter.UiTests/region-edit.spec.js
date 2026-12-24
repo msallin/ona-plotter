@@ -60,7 +60,8 @@ test.describe('Region editing', () => {
     /** Sends values of the stream (helpers.js, controllableStream). */
     let send;
 
-    test.beforeEach(async ({ page }) => {
+    test.beforeEach(async ({ page, pageErrors }) => {
+        pageErrors.allow(/status of 50[03] .*\/resources\/regions/);
         writes = [];
         refuse = false;
         answering = async () => true;
@@ -305,7 +306,6 @@ test.describe('Region editing', () => {
         await page.locator('a[href="map"]').first().click();
         await waitForMapReady(page);
         await expect(alarm(page, 'Reef')).toBeVisible();
-        await expect(page.locator('#blazor-error-ui')).toBeHidden();
     });
 
     test('a region that was not read whole is refused before the drawing', async ({ page }) => {

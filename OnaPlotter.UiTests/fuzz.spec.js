@@ -16,7 +16,7 @@
 
 import { test, expect } from './fixtures.js';
 import {
-    CORS_HEADERS, SK_URL, collectErrors, dismissInitialOverlays, fulfillJson, scene, screenPointOf, seededRandom,
+    CORS_HEADERS, SK_URL, dismissInitialOverlays, fulfillJson, scene, screenPointOf, seededRandom,
     waitForMapReady, setCamera,
 } from './helpers.js';
 import { darkChart } from './editScene.js';
@@ -235,10 +235,9 @@ async function expectBoatDrawn(page, request) {
     }, { message: 'the own boat on the chart after the walk', timeout: 30_000 }).toBeGreaterThan(100);
 }
 
-test('a random walk over the chart page', async ({ page, request, browserName }) => {
+test('a random walk over the chart page', async ({ page, request, browserName, pageErrors }) => {
     test.setTimeout(SETUP_BUDGET_MS + FUZZ_CLICKS * PER_STEP_BUDGET_MS);
     console.log(`[${browserName}] FUZZ_SEED=${FUZZ_SEED} FUZZ_CLICKS=${FUZZ_CLICKS} SK_URL=${SK_URL}`);
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await darkChart(page);
     await keepWritesHere(page);
     await serveMarinePois(page);
@@ -260,8 +259,7 @@ test('a random walk over the chart page', async ({ page, request, browserName })
             // What stopped the step may be a dialog over the chart, which would stop the next ones too.
             if (did === null) log.push(`${i} uncover: ${await steps.uncover() ?? 'not done'}`);
             await page.waitForTimeout(Math.floor(rng() * SETTLE_MAX_MS));
-            await assertBlazorErrorNotVisible();
-            expect(errors, `console errors after step ${i}`).toEqual([]);
+            await pageErrors.expectNone(`after step ${i}`);
             // A popup's link leads off the chart.
             if (!new URL(page.url()).pathname.endsWith('/map')) {
                 log.push(`${i} left for ${page.url()}`);
@@ -279,7 +277,6 @@ test('a random walk over the chart page', async ({ page, request, browserName })
         await expect(page.locator('[data-ona-chart-unavailable]')).toHaveCount(0);
         await dismissInitialOverlays(page);
         await expectBoatDrawn(page, request);
-        expect(errors).toEqual([]);
     } catch (e) {
         console.log(`seed ${FUZZ_SEED}, last steps:\n${log.slice(-40).join('\n')}`);
         throw e;

@@ -6,7 +6,7 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test weather.spec.js
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, collectErrors, mockWeather, mockWeatherAbsent, stubSelfDelta, twoFrames, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, mockWeather, mockWeatherAbsent, stubSelfDelta, twoFrames, waitForMapReady } from './helpers.js';
 
 const POSITION = [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }];
 // The poller ticks every 10 s; the first forecast follows the first fix.
@@ -70,7 +70,6 @@ test.beforeEach(async ({ page }) => {
 });
 
 test('no provider plugin: no card, no Dashboard section, nothing but the probe', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     const unexpected = await mockWeatherAbsent(page);
     await stubSelfDelta(page, POSITION);
     await page.clock.install();
@@ -92,12 +91,9 @@ test('no provider plugin: no card, no Dashboard section, nothing but the probe',
     await waitForMapReady(page);
     await expect(page.locator('.dash-weather')).toHaveCount(0);
     expect(unexpected, 'weather requests besides _providers').toEqual([]);
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 test('provider: the HUD card shows the forecast and expands on a tap', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await mockWeather(page);
     await stubSelfDelta(page, POSITION);
 
@@ -117,12 +113,9 @@ test('provider: the HUD card shows the forecast and expands on a tap', async ({ 
 
     await card.click();
     await expect(card.locator('.wx-row')).toHaveCount(0);
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 test('provider: Forecast here opens the forecast for the tapped position', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await mockWeather(page);
     await stubSelfDelta(page, POSITION);
 
@@ -153,15 +146,12 @@ test('provider: Forecast here opens the forecast for the tapped position', async
     await expect(sheet.locator('.wx-row')).toHaveCount(8);
     await page.keyboard.press('Escape');
     await expect(sheet).toHaveCount(0);
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 test.describe('on a 360 px phone', () => {
     test.use({ viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true });
 
     test('Forecast here fits the chart; only the table scrolls', async ({ page }) => {
-        const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
         await mockWeather(page);
         await stubSelfDelta(page, POSITION);
 
@@ -184,8 +174,6 @@ test.describe('on a 360 px phone', () => {
         expect(title, 'title fits the sheet').toBe(true);
         const table = await sheet.locator('.wx-table').evaluate(el => [el.scrollWidth, el.clientWidth]);
         expect(table[0], 'table width fits the sheet').toBeLessThanOrEqual(table[1]);
-        await assertBlazorErrorNotVisible();
-        if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
     });
 });
 
@@ -193,7 +181,6 @@ test.describe('on a 375 px phone', () => {
     test.use({ viewport: { width: 375, height: 667 }, hasTouch: true, isMobile: true });
 
     test('the Dashboard forecast table fits without a sideways scroll', async ({ page }) => {
-        const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
         await mockWeather(page);
         await stubSelfDelta(page, POSITION);
 
@@ -209,13 +196,10 @@ test.describe('on a 375 px phone', () => {
         await expectArrowsBesideSpeeds(page.locator('.dash-weather'));
         const [scroll, client] = await table.evaluate(el => [el.scrollWidth, el.clientWidth]);
         expect(scroll, 'table width fits the page').toBeLessThanOrEqual(client);
-        await assertBlazorErrorNotVisible();
-        if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
     });
 });
 
 test('provider: the Dashboard lists the coming day 3-hourly', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await mockWeather(page);
     await stubSelfDelta(page, POSITION);
 
@@ -225,12 +209,9 @@ test('provider: the Dashboard lists the coming day 3-hourly', async ({ page }) =
     await expect(page.locator('.dash-weather .wx-row')).toHaveCount(8, FORECAST_WAIT);
     await expect(page.locator('.dash-weather .wx-footer')).toContainText('OpenMeteo');
     await expectArrowsBesideSpeeds(page.locator('.dash-weather'));
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 test('active warning: WEATHER banner, snoozed per warning', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await mockWeather(page, { provider: 'OpenWeather', warnings: [warning('Gale warning')] });
     await stubSelfDelta(page, POSITION);
 
@@ -245,12 +226,9 @@ test('active warning: WEATHER banner, snoozed per warning', async ({ page }) => 
     await banner.locator('.alarm-snooze', { hasText: 'Snooze' }).click();
     await expect(banner).toHaveCount(0);
     await expect(page.locator('.snooze-chip-label', { hasText: 'Gale warning' })).toBeVisible();
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 test('provider without warnings (open-meteo 400): no WEATHER banner', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await mockWeather(page);
     await stubSelfDelta(page, POSITION);
     await page.clock.install();
@@ -266,6 +244,4 @@ test('provider without warnings (open-meteo 400): no WEATHER banner', async ({ p
     await twoFrames(page);
 
     await expect(page.locator('.alarm-banner', { hasText: 'WEATHER' })).toHaveCount(0);
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });

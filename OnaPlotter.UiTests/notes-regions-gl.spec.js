@@ -11,7 +11,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test notes-regions-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, popup, POPUP, SHORT_RUN } from './fixtures.js';
-import { collectErrors, controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
+import { controllableStream, screenPointOf, tapUntilOpen, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
 import {
     colorsAt, drawnAround, loseAndRestoreContext, mix, near, pageAt, serveResources, startAt, withoutChrome,
     withoutRadar, withoutServerCourse, withoutVesselList,
@@ -53,13 +53,11 @@ const token = (page, variable) => page.evaluate((v) =>
     getComputedStyle(document.documentElement).getPropertyValue(v).trim(), variable);
 
 test.describe('Notes and regions on the chart', () => {
-    let errors;
     let canvas;
 
     test.beforeEach(async ({ page, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(120_000);
-        errors = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });
         await blockBaseTiles(page);
         await serveResources(page, {
@@ -75,12 +73,6 @@ test.describe('Notes and regions on the chart', () => {
         canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
         await expect(canvas).toBeVisible({ timeout: 30_000 });
         await centreOn(page, BOAT, ZOOM);
-    });
-
-    test.afterEach(async ({ page }) => {
-        if (!errors) return; // Skipped: this runs after a skipped beforeEach too.
-        await expect(page.locator('#blazor-error-ui')).toBeHidden();
-        expect(errors.errors).toEqual([]);
     });
 
     /** Waits until both regions, the hazard's edge and glyph and the note's

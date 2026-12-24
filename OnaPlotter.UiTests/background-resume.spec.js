@@ -22,7 +22,7 @@
 
 import net from 'node:net';
 import { test, expect } from './fixtures.js';
-import { collectErrors, emulateVisibility, fulfillJson, waitForMapReady, centreOn } from './helpers.js';
+import { emulateVisibility, fulfillJson, waitForMapReady, centreOn } from './helpers.js';
 import { installPixelReader, MAP_ONLY, pageAt, solidPng, startAt } from './glPixels.js';
 import { FETCH_TIMEOUT_MS } from '../OnaPlotter/wwwroot/js/gl/glTiles.js';
 import { expectActiveRoute, expectNoActiveRoute, mockRoute, openChart } from './routeScene.js';
@@ -110,16 +110,8 @@ async function openFlatChart(page) {
 const hide = (page) => page.evaluate(() => window.__setHidden(true));
 const show = (page) => page.evaluate(() => window.__setHidden(false));
 
-async function expectNoErrors({ errors, assertBlazorErrorNotVisible }, browserName) {
-    await assertBlazorErrorNotVisible();
-    // WebKit logs the links the app itself closes while they connect.
-    expect(errors.filter((e) => browserName !== 'webkit'
-        || !e.includes('WebSocket is closed before the connection is established'))).toEqual([]);
-}
-
-test('after a resume the link and the AIS targets are live again, and a live link is kept', async ({ page, browserName }) => {
+test('after a resume the link and the AIS targets are live again, and a live link is kept', async ({ page }) => {
     test.setTimeout(120_000);
-    const checks = collectErrors(page);
     // A link of before the sleep (the boot may open two, the second with
     // the login's token) carries nothing afterwards. Its network is silent,
     // not gone, so unless the app closes it, it would deliver again later.
@@ -172,13 +164,12 @@ test('after a resume the link and the AIS targets are live again, and a live lin
         await show(page);
         await page.waitForTimeout(4_000);
         expect(link, 'the live link kept').toBe(deadUpTo + 1);
-        await expectNoErrors(checks, browserName);
     } finally {
         for (const t of timers) clearInterval(t);
     }
 });
 
-test('a link whose server never answers the connect is closed when it is given up', async ({ page }) => {
+test('a link whose server never answers the connect is closed when it is given up', async ({ page, pageErrors }) => {
     // Playwright's own WebSocket routes always open, so the page's links go
     // to a server that takes the connection and says nothing.
     let links = 0;
@@ -191,6 +182,9 @@ test('a link whose server never answers the connect is closed when it is given u
         socket.on('close', () => open.delete(socket));
     });
     await new Promise((listening) => { server.listen(0, listening); });
+    const { port } = server.address();
+    // The browser logs the links this test breaks at its end.
+    pageErrors.allow(new RegExp(`'ws://localhost:${port}/' failed`));
     try {
         await emulateVisibility(page);
         await page.addInitScript((port) => {
@@ -199,7 +193,7 @@ test('a link whose server never answers the connect is closed when it is given u
                     super(String(url).includes('/signalk/v1/stream') ? `ws://localhost:${port}/` : url, protocols);
                 }
             };
-        }, server.address().port);
+        }, port);
         await page.goto('map');
         await waitForMapReady(page);
         await expect.poll(() => links, { ...BACK, message: 'a link that connects' }).toBeGreaterThan(0);
@@ -216,9 +210,8 @@ test('a link whose server never answers the connect is closed when it is given u
     }
 });
 
-test('after a resume the chart whose tiles failed or hung is drawn', async ({ page, browserName }) => {
+test('after a resume the chart whose tiles failed or hung is drawn', async ({ page }) => {
     test.setTimeout(180_000);
-    const checks = collectErrors(page);
     const server = await openFlatChart(page);
 
     // A view not loaded yet, asked for while its server is away. After a
@@ -256,11 +249,9 @@ test('after a resume the chart whose tiles failed or hung is drawn', async ({ pa
     expect(timeout, 'time left to see the resume').toBeGreaterThan(0);
     await expect.poll(() => bareChart(page, AWAY_TOO, 40),
         { timeout, intervals: [100], message: 'the chart that hung' }).toBeGreaterThan(BARE);
-    await expectNoErrors(checks, browserName);
 });
 
 test('a route activated during the sleep is drawn after a resume that replaced the link', async ({ page }) => {
-    const { assertBlazorErrorNotVisible } = collectErrors(page);
     await emulateVisibility(page);
     await mockRoute(page);
     let active = false;
@@ -278,5 +269,4 @@ test('a route activated during the sleep is drawn after a resume that replaced t
     // reads the course again.
     await page.evaluate(() => window.__setHidden(false));
     await expectActiveRoute(page);
-    await assertBlazorErrorNotVisible();
 });

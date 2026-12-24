@@ -24,7 +24,7 @@
 //     npx playwright test context-loss-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { CORS_HEADERS, collectErrors, waitForMapReady, centreOn, drawnCamera } from './helpers.js';
+import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera } from './helpers.js';
 import {
     CANVAS_ONLY, STREAM, drawnAround, freshTargets, loseAndRestoreContext, relayStream, serverAtons, serverVessels,
     solidPng, startAt, withoutRadar, withoutServerCourse,
@@ -56,7 +56,6 @@ test.describe('context loss on the chart', () => {
         // loses its routes, so the chart tiles, and that reads as a layer
         // that did not come back.
         test.setTimeout(600_000);
-        const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });
 
         const marks = await serverAtons(request);
@@ -248,28 +247,24 @@ test.describe('context loss on the chart', () => {
             for (let i = 0; i < 3; i++) await loseAndRestoreContext(page);
             await everyLayerDrawn('the burst: every layer back', 15_000);
             await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
-
-            await assertBlazorErrorNotVisible();
-            expect(errors).toEqual([]);
         } finally {
             for (const t of timers) clearInterval(t);
         }
     });
 
     test('the active route is back after a loss', async ({ page }) => {
-        const { assertBlazorErrorNotVisible } = collectErrors(page);
         await mockRoute(page);
         await openChart(page);
         await expectActiveRoute(page);
 
         await loseAndRestoreContext(page);
         await expectActiveRoute(page);
-        await assertBlazorErrorNotVisible();
     });
 
-    test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, browserName }) => {
+    test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, pageErrors, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(120_000);
+        pageErrors.allow(/the WebGL context did not come back/);
         // The renderer asks for a restore itself: it gets none.
         await page.addInitScript(() => {
             const getExtension = WebGL2RenderingContext.prototype.getExtension;
@@ -290,7 +285,6 @@ test.describe('context loss on the chart', () => {
         await expect(notice).toContainText('The chart stopped.', { timeout: 40_000 });
         await expect(notice.getByRole('button', { name: 'Reload' })).toBeVisible();
         await expect(page.locator('.hud-stack-tl .hud-card').first()).toBeVisible();
-        await expect(page.locator('#blazor-error-ui')).toBeHidden();
 
         // Back after all: the chart takes the place of the notice.
         await page.evaluate(() => window.__mend());

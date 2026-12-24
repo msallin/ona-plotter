@@ -9,7 +9,7 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
 
 import { test, expect } from './fixtures.js';
-import { collectErrors, controllableStream, stubSelfDelta, waitForMapReady } from './helpers.js';
+import { controllableStream, stubSelfDelta, waitForMapReady } from './helpers.js';
 
 const POSITION = { path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } };
 const PIN = { path: 'navigation.anchor.position', value: { latitude: 43.2001, longitude: -7.6 } };
@@ -33,7 +33,6 @@ async function coveredMenuItems(page) {
 }
 
 test('reload mid-gap: panel reopens, card and button say not armed, Close keeps the card', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await stubSelfDelta(page, HALF_ARMED);
 
@@ -62,13 +61,9 @@ test('reload mid-gap: panel reopens, card and button say not armed, Close keeps 
     // The card is the way back to step 2.
     await card.click();
     await expect(panel).toBeVisible();
-
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 test('phone: the More menu row reads Raise Anchor (not armed)', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 390, height: 844 });
     await stubSelfDelta(page, HALF_ARMED);
 
@@ -82,13 +77,9 @@ test('phone: the More menu row reads Raise Anchor (not armed)', async ({ page })
     await page.getByRole('button', { name: 'More', exact: true }).click();
     const row = page.locator('.ctrl-more-item.ctrl-more-warn');
     await expect(row).toContainText('Raise Anchor (not armed)');
-
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 test('data before the dropped position leaves the Set-radius panel open, and the radius can be set at once', async ({ page }) => {
-    const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     // A source's first reading is not live yet, so the depth starts here.
     const depthOf = value => ({ path: 'environment.depth.belowTransducer', value });
@@ -125,14 +116,10 @@ test('data before the dropped position leaves the Set-radius panel open, and the
     await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
     await expect(page.locator(PANEL)).toHaveCount(0);
     await expect(page.locator('.toast-message', { hasText: 'panel closed' })).toHaveCount(0);
-
-    await assertBlazorErrorNotVisible();
-    if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
 });
 
 for (const [width, height] of [[1280, 800], [390, 844], [1920, 1080]]) {
     test(`${width}x${height}: the bottom-bar menus open above the edit strip`, async ({ page }) => {
-        const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
         await page.setViewportSize({ width, height });
         await stubSelfDelta(page, HALF_ARMED);
 
@@ -163,8 +150,5 @@ for (const [width, height] of [[1280, 800], [390, 844], [1920, 1080]]) {
         await page.getByRole('button', { name: 'More', exact: true }).click();
         await expect(page.locator('.ctrl-more-menu')).toBeVisible();
         expect(await coveredMenuItems(page)).toEqual([]);
-
-        await assertBlazorErrorNotVisible();
-        if (errors.length) throw new Error('Console errors:\n' + errors.join('\n'));
     });
 }

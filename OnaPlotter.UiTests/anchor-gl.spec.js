@@ -13,7 +13,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test anchor-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, controllableStream, waitForMapReady, blockBaseTiles, centreOn, drawnCamera } from './helpers.js';
+import { controllableStream, waitForMapReady, blockBaseTiles, centreOn, drawnCamera } from './helpers.js';
 import {
     NO_ALARM_BANNERS, destination, drawnAround, pageAt, startAt, withoutChrome, withoutRadar, withoutServerWaypoints,
 } from './glPixels.js';
@@ -39,7 +39,6 @@ test.describe('The anchor watch on the chart', () => {
     test('drop, preview a radius, drag the pin on its handle and set: the chart and the server agree', async ({ page, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(90_000);
-        const errors = collectErrors(page);
         await page.setViewportSize({ width: 1280, height: 800 });
         await blockBaseTiles(page);
         await withoutRadar(page);
@@ -187,8 +186,5 @@ test.describe('The anchor watch on the chart', () => {
         await expect.poll(() => radius).toBe(larger);
         await expect.poll(() => showing(movedTo, preview, OK), { timeout: 10_000, message: 'the circle back at the server\'s radius' })
             .toBeGreaterThanOrEqual(5);
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 });

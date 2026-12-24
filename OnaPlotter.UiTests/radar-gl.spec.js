@@ -20,7 +20,7 @@
 // talking to it. Without RADAR=1 it skips.
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, serverGet, SK_URL, drawnCamera } from './helpers.js';
+import { serverGet, SK_URL, drawnCamera } from './helpers.js';
 import { destination, freshTargets, serverVessels } from './glPixels.js';
 import {
     CHIP, FEED, LOOK_TIMEOUT, OVERLAY_OPACITY, SCENE, SPOKES, STRONG_ECHO,
@@ -135,7 +135,6 @@ test.describe('radar on the chart', () => {
     });
 
     test('a 1011 and a lost link clear the picture and reopen in 3 s; a 1008 keeps it and reopens at once', async ({ page }) => {
-        const errors = collectErrors(page);
         const relay = await relaySpokes(page);
         const { sockets } = relay;
         await openChart(page);
@@ -197,13 +196,9 @@ test.describe('radar on the chart', () => {
         expect(sockets[3].openedAt - tLost).toBeLessThan(5_000);
         await expect(page.locator(CHIP)).toHaveText(/TRANSMIT/i, { timeout: LOOK_TIMEOUT });
         expect(await radarPixels(page, colours)).toBeLessThan(cleared + picture * 0.2);
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 
     test('the echoes sit on their charted spots and come back after a context loss', async ({ page }) => {
-        const errors = collectErrors(page);
         await openChart(page);
         const { target, mirror } = await clearTarget(page);
         // A full revolution paints the target.
@@ -217,9 +212,6 @@ test.describe('radar on the chart', () => {
         expect(await page.evaluate(() => window.__onaMap.restoreContext())).toBe(true);
         await expect.poll(async () => (await redAround(page, [target]))[0], { timeout: LOOK_TIMEOUT }).toBeGreaterThan(5);
         expect((await redAround(page, [mirror]))[0]).toBe(0);
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 
     test('head-up turns the picture with the chart: the target stays on its spot', async ({ page }) => {
@@ -267,8 +259,8 @@ test.describe('radar on the chart', () => {
             },
         });
 
-        test('a 401 on the upgrade shows NO DATA and retries in 3 s, with no error toast', async ({ page }) => {
-            const errors = collectErrors(page);
+        test('a 401 on the upgrade shows NO DATA and retries in 3 s, with no error toast', async ({ page, pageErrors }) => {
+            pageErrors.allow(/\/spokes\?token=bogus/);
             // The radar list names a same-origin spoke URL with a token the
             // server refuses (HTTP 401 on the upgrade); with no session token
             // the app adds none.
@@ -288,7 +280,6 @@ test.describe('radar on the chart', () => {
             expect(opened[1] - opened[0]).toBeGreaterThanOrEqual(2_700);
             expect(opened[1] - opened[0]).toBeLessThan(5_000);
             await expect(page.locator('.toast-item.toast-error')).toHaveCount(0);
-            await errors.assertBlazorErrorNotVisible();
         });
     });
 });

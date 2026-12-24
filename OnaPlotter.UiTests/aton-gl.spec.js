@@ -13,7 +13,7 @@
 //     npx playwright test aton-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
-import { collectErrors, blockBaseTiles, centreOn } from './helpers.js';
+import { blockBaseTiles, centreOn } from './helpers.js';
 import { drawnAround, onlyServerAtons, serverAtons, startAt, withoutChrome, withoutRadar } from './glPixels.js';
 
 const ZOOM = 13;
@@ -48,7 +48,6 @@ test.describe('AtoNs on the chart', () => {
         chromiumOnly(browserName, 'a picture scaled down from WebKit\'s two device pixels per CSS pixel blends a symbol\'s small fills');
         // The atons tier is subscribed at a 60 s period.
         test.setTimeout(180_000);
-        const errors = collectErrors(page);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.
         await blockBaseTiles(page);
@@ -108,8 +107,5 @@ test.describe('AtoNs on the chart', () => {
             { timeout: 10_000, message: 'pixels drawn with the AtoNs hidden' }).toBe(0));
         await toggle.check();
         await withoutChrome(page, () => expect.poll(wrong, { timeout: 10_000, message: 'every AtoN mark back' }).toEqual([]));
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 });

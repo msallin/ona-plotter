@@ -21,7 +21,7 @@
 //     npx playwright test ais-gl.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { collectErrors, waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
+import { waitForMapReady, blockBaseTiles, centreOn } from './helpers.js';
 import {
     CANVAS_ONLY, drawnAround, emptiestPoint, freshTargets, serverVessels, startAt, STREAM, relayStream,
     withoutAtonsAndSelf, withoutCpa, withoutRadar, withoutServerWaypoints, withoutWaypointValues,
@@ -76,7 +76,6 @@ test.describe('AIS on the chart', () => {
     test('draws a marker in its type colour at every AIS target the server reports', async ({ page, request, browserName }) => {
         chromiumOnly(browserName, SHORT_RUN);
         test.setTimeout(120_000);
-        const errors = collectErrors(page);
         // The built-in OSM and OpenSeaMap charts draw on the chart: their
         // tiles are refused, so the most common colour is the empty chart.
         await blockBaseTiles(page);
@@ -126,8 +125,5 @@ test.describe('AIS on the chart', () => {
         const far = await seenAt(page, canvas, empty);
         expect(far.inside).toBe(true);
         expect(far.drawn, `nothing drawn at (${far.px}, ${far.py})`).toBe(0);
-
-        await errors.assertBlazorErrorNotVisible();
-        expect(errors.errors).toEqual([]);
     });
 });

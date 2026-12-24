@@ -29,7 +29,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, collectErrors, expectWeather, mockActiveRoute, mockWeather } from './helpers.js';
+import { CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather } from './helpers.js';
 
 const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
 
@@ -232,7 +232,6 @@ for (const c of CASES) {
         });
 
         test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page }) => {
-            const { errors, assertBlazorErrorNotVisible } = collectErrors(page);
             await openMap(page, c);
             const compact = isCompact(c);
 
@@ -413,8 +412,6 @@ for (const c of CASES) {
             }
 
             await page.screenshot({ path: test.info().outputPath(`${c.name}.png`) });
-            await assertBlazorErrorNotVisible();
-            expect(errors, 'no client errors').toEqual([]);
         });
     });
 }
