@@ -184,7 +184,7 @@ public class HistoryMapLifecycleTests
         }
 
         await WaitUntilAsync(() => cut.FindAll(Notice).Count == 1);
-        await Assert.That(cut.Find(Notice).TextContent).Contains(drewFirst ? "stopped and could not restart" : "could not start");
+        await Assert.That(cut.Find(Notice).TextContent).Contains(drewFirst ? "The chart stopped" : "could not be loaded");
         // Nothing useful is under it: the only button reloads.
         await Assert.That(cut.FindAll(Notice + " button").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Reload"]);
         await WaitUntilAsync(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Table"));

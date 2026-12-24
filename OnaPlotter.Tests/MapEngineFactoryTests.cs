@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
+using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Services.Js;
@@ -53,28 +54,33 @@ public class MapEngineFactoryTests
     private static Task InitHistoryAsync(IHistoryMapJs map) =>
         map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryBaseLayer.Defaults, new NoCallbacks());
 
-    // The Map page's or the History page's map, started; whether it failed.
-    private static async Task<bool> FailsToStartAsync(Rig rig, bool history)
+    // The Map page's or the History page's map, started; why it failed.
+    private static async Task<MapEngineFailure?> FailureAtStartAsync(Rig rig, bool history)
     {
         if (history)
         {
             await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
             await InitHistoryAsync(map);
-            return map.Health.HasFailed;
+            return map.Health.Failure;
         }
         await using var surfaces = await rig.Factory.CreateAsync(MapLog);
         await surfaces.InitAsync(Init());
-        return surfaces.Health.HasFailed;
+        return surfaces.Health.Failure;
     }
 
     [Test]
-    [Arguments(false)]
-    [Arguments(true)]
-    public async Task A_Renderer_That_Does_Not_Load_Leaves_A_Map_That_Failed(bool history)
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    [Arguments(true, true)]
+    public async Task A_Renderer_That_Does_Not_Load_Leaves_A_Map_That_Says_Why(bool history, bool loaded)
     {
-        var rig = Make(_ => throw new InvalidOperationException("no WebGL2"));
+        Exception cause = new InvalidOperationException("no such module");
+        if (loaded) cause = new WebGlUnavailableException(new InvalidOperationException("no context"));
+        var rig = Make(_ => Task.FromException<IGlBridge>(cause));
 
-        await Assert.That(await FailsToStartAsync(rig, history)).IsTrue();
+        await Assert.That(await FailureAtStartAsync(rig, history))
+            .IsEqualTo(loaded ? MapEngineFailure.NoWebGl2 : MapEngineFailure.NotLoaded);
 
         await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Error)).IsEqualTo(1);
         await Assert.That(rig.Toasts.Shown).IsEmpty();
@@ -108,7 +114,7 @@ public class MapEngineFactoryTests
     {
         var rig = Make(_ => throw new JSDisconnectedException("gone"));
 
-        await Assert.That(() => FailsToStartAsync(rig, history)).Throws<JSDisconnectedException>();
+        await Assert.That(() => FailureAtStartAsync(rig, history)).Throws<JSDisconnectedException>();
         await Assert.That(rig.Log.Entries).IsEmpty();
     }
 
@@ -121,11 +127,11 @@ public class MapEngineFactoryTests
         var late = new TaskCompletionSource<IGlBridge>(TaskCreationOptions.RunContinuationsAsynchronously);
         var rig = Make(_ => late.Task, time);
 
-        var start = FailsToStartAsync(rig, history);
+        var start = FailureAtStartAsync(rig, history);
         time.Advance(MapEngineFactory.GlLoadTimeout - TimeSpan.FromMilliseconds(1));
         await Assert.That(start.IsCompleted).IsFalse();
         time.Advance(TimeSpan.FromMilliseconds(1));
-        await Assert.That(await start.WaitAsync(Bound)).IsTrue();
+        await Assert.That(await start.WaitAsync(Bound)).IsEqualTo(MapEngineFailure.NotLoaded);
 
         var bridge = new FakeGlBridge();
         late.SetResult(bridge);

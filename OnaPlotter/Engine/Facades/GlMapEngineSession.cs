@@ -63,21 +63,24 @@ public sealed class GlMapEngineSession : IMapEngineSession
     /// <param name="notify">Tells the helm of something the chart cannot
     /// show.</param>
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
+    /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
+    /// unused with one.</param>
     public GlMapEngineSession(IGlBridge? bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
-        Action<string> notify, double? gridPhaseMs = null)
-        : this(bridge, logger, radarHost, Wire, notify, gridPhaseMs)
+        Action<string> notify, double? gridPhaseMs = null, MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
+        : this(bridge, logger, radarHost, Wire, notify, gridPhaseMs, loadFailure)
     {
     }
 
     /// <param name="wire">Builds the layers (tests stand in their own).</param>
     internal GlMapEngineSession(IGlBridge? bridge, ILogger logger, SwitchableRadarOverlayHost radarHost,
-        Func<GlMapLayerContext, GlMapLayers> wire, Action<string> notify, double? gridPhaseMs = null)
+        Func<GlMapLayerContext, GlMapLayers> wire, Action<string> notify, double? gridPhaseMs = null,
+        MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
     {
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _wire = wire;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
-        _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs);
+        _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
         _radar = new GlRadarHost();
         Controls = new GlControls(_layers);
         Ais = new GlAis(_layers);
