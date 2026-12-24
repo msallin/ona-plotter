@@ -529,15 +529,17 @@ is C#. So this surface stays small.
 cd OnaPlotter.UiTests
 npm install && npm run install:deps     # one-time
 BASE_URL=http://localhost:5282 npm run test:smoke   # walks every route
-FUZZ_SEED=12345 npm run test:fuzz                   # 40 random clicks
+FUZZ_CLICKS=200 npm run test:fuzz                   # on demand: 200 random steps
 ```
 
 - `smoke.spec.js` walks every top-level route, exercises all map
   control buttons, opens/closes layers panel. Fails if
   `#blazor-error-ui` ever becomes visible or the page raises errors.
 - `fuzz.spec.js` is a seeded-PRNG walk over safe interactive selectors
-  (`.ctrl-btn`, `.chart-quick-chip`, `.vessel-row`, ...). Avoids
-  destructive actions (route edit, MOB).
+  (`.ctrl-btn`, `.chart-quick-chip`, `.vessel-row`, ...), gestures, edits
+  and a lost GPU context. On demand only, after a larger change: it skips
+  without `FUZZ_CLICKS`, and in CI unless the workflow is started by hand
+  (`gh workflow run CI --ref <branch>`).
 - Feature specs cover the rest; CI's list is in the `e2e` job of
   `.github/workflows/ci.yml`.
 - Specs select the chart through the `data-ona-*` DOM hooks
@@ -546,7 +548,8 @@ FUZZ_SEED=12345 npm run test:fuzz                   # 40 random clicks
   features are pixels, not elements, so a spec reads where one is from
   the test handle (`mapTestHandle.js`) and what it looks like from the
   canvas.
-- When fuzz finds a crash, reproduce with the logged `FUZZ_SEED`, fix
+- When fuzz finds a crash, reproduce with the logged `FUZZ_SEED` and the same
+  `FUZZ_CLICKS`, fix
   the C#/JS root cause, then add the specific sequence as a named
   smoke test (so it becomes a regression case rather than a
   fuzz-might-find-it-again case).
