@@ -25,10 +25,9 @@ public sealed record HudLiveInputs(
 /// GPS SOG jitter at rest) doesn't. Every value MapHud or its child cards
 /// read belongs in here, including the time-derived ones (depth
 /// freshness badge, tide countdown, ETA); a missing field is a HUD that
-/// silently stops updating. <see cref="StaleInstruments"/> carries the
-/// stale badges. A fix that isn't live keeps its (last) position, so
-/// <see cref="MotionPart.PositionStale"/> alone tells the HUD to strike it
-/// through; the mask lacks a fix not confirmed yet.
+/// silently stops updating. <see cref="StaleInstruments"/> carries most
+/// stale badges; it lacks a fix or heading not confirmed yet, so those have
+/// their own fields in <see cref="MotionPart"/>.
 /// </summary>
 public readonly record struct HudSnapshot(
     HudSnapshot.MotionPart Motion,
@@ -49,7 +48,7 @@ public readonly record struct HudSnapshot(
         // (Directions), so each change repaints.
         long CogTrue, long CogMagnetic, bool PreferMagneticCourse, long Variation,
         long Hdg, long HdgTrue, long HdgMagnetic, bool PreferMagneticHeading,
-        long LatMinutes, long LonMinutes, bool PositionStale);
+        long LatMinutes, long LonMinutes, bool PositionStale, bool HeadingStale);
 
     public readonly record struct WindPart(
         long Awa, long AwaMean, long Aws, long AwsMean,
@@ -63,7 +62,7 @@ public readonly record struct HudSnapshot(
 
     public readonly record struct CoursePart(
         bool Active, long NextDist, long NextBrg, long NextVmg, long NextTtg, long Xte,
-        string? RouteHref, string? RouteName, int? RoutePtIdx, int? RoutePtTotal,
+        string? RouteHref, string? RouteName, int? RoutePtIdx, int? RoutePtTotal, bool? RouteReverse,
         long RouteDistRem, long RouteTtg);
 
     public readonly record struct AnchorPart(
@@ -112,7 +111,7 @@ public readonly record struct HudSnapshot(
                 Q(data.Heading, 2), Q(data.HeadingTrue, 2), Q(data.HeadingMagnetic, 2),
                 data.PreferMagneticHeading,
                 Q(data.Latitude * 60, 3), Q(data.Longitude * 60, 3),
-                data.IsPositionStale),
+                data.IsPositionStale, data.IsHeadingStale),
             new WindPart(
                 Q(data.WindAngleApparent, 2), Q(avg.AwaMean30Sec, 2),
                 Q(data.WindSpeedApparent, 1), Q(avg.AwsMean1Min, 1),
@@ -137,7 +136,7 @@ public readonly record struct HudSnapshot(
                 data.ActiveRouteHref, data.ActiveRouteName,
                 // Route-level fields drive the "WP 3 of 7" chip and route-total
                 // row; without them a waypoint advance would lag.
-                data.ActiveRoutePointIndex, data.ActiveRoutePointTotal,
+                data.ActiveRoutePointIndex, data.ActiveRoutePointTotal, data.ActiveRouteReverse,
                 Q(data.ActiveRouteDistanceRemaining, 0), Q(data.ActiveRouteTimeToGo, 0)),
             new AnchorPart(
                 data.AnchorActive,

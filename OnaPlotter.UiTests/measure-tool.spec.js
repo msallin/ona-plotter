@@ -122,12 +122,14 @@ test.describe('Measure tool', () => {
         test('taps add points and a finger drags one', async ({ page, browserName }) => {
             chromiumOnly(browserName, 'the drag goes through the DevTools protocol');
             await measureButton(page).tap();
-            for (const p of [WEST, EAST]) {
-                const { x, y } = await screenPointOf(page, p);
+            const tapAt = async (position) => {
+                const { x, y } = await screenPointOf(page, position);
                 await page.touchscreen.tap(x, y);
-                // Leaflet zooms on two taps within 200 ms, however far apart.
-                await page.waitForTimeout(300);
-            }
+            };
+            await tapAt(WEST);
+            // Leaflet zooms on two taps within 200 ms, however far apart.
+            if (EXPECTED_ENGINE !== ENGINE.gl) await page.waitForTimeout(300);
+            await tapAt(EAST);
             await expectRuler(page, [WEST, EAST]);
 
             await touchDrag(page, EAST, SOUTH);
