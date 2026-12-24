@@ -83,12 +83,12 @@ internal static class ResourceHttp
     /// returned map to <c>Dictionary&lt;string, T&gt;</c>. Null on any
     /// failure (non-2xx, transport error, timeout, malformed body) so
     /// callers can early-return with an empty list. Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?)"/>'s.
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>'s.
     /// </summary>
     public static async Task<Dictionary<string, T>?> GetDictAsync<T>(
-        HttpClient http, string url, ILogger logger, CancellationToken ct = default)
+        HttpClient http, string url, ILogger logger, CancellationToken ct = default, TimeSpan? timeout = null)
     {
-        var result = await GetJsonAsync<Dictionary<string, T>>(http, url, logger, ct);
+        var result = await GetJsonAsync<Dictionary<string, T>>(http, url, logger, ct, timeout: timeout);
         return result.Success ? result.Value : null;
     }
 
@@ -102,7 +102,8 @@ internal static class ResourceHttp
     ///   <item>non-2xx: <c>Fail</c> carrying the server's error text
     ///   and <see cref="ApiResult{T}.StatusCode"/>; not logged, since
     ///   404 is how optional plugins say "not installed".</item>
-    ///   <item>transport failure, HttpClient timeout, malformed JSON:
+    ///   <item>transport failure, timeout (<paramref name="timeout"/>, else
+    ///   HttpClient's own), malformed JSON:
     ///   <c>Fail</c> without status code, logged as a warning.</item>
     ///   <item>caller-initiated cancellation: rethrown, so a deliberate
     ///   cancel surfaces as a cancel.</item>
@@ -114,16 +115,16 @@ internal static class ResourceHttp
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
         HttpClient http, string url, ILogger logger, CancellationToken ct = default,
-        JsonSerializerOptions? options = null)
+        JsonSerializerOptions? options = null, TimeSpan? timeout = null)
     {
         return GetCoreAsync(http, url, logger,
             static async (content, opts, token) =>
                 await content.ReadFromJsonAsync<T>(opts, token),
-            options ?? JsonOptions, ct);
+            options ?? JsonOptions, ct, timeout);
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>
     /// for bodies whose shape needs hand parsing (multi-shape payloads,
     /// positional history rows). <paramref name="parse"/> runs against
     /// the root element of a document that is disposed afterwards, so
@@ -132,7 +133,7 @@ internal static class ResourceHttp
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T> parse,
-        CancellationToken ct = default)
+        CancellationToken ct = default, TimeSpan? timeout = null)
     {
         return GetCoreAsync(http, url, logger,
             static async (content, parser, token) =>
@@ -141,11 +142,11 @@ internal static class ResourceHttp
                 using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: token);
                 return parser(doc.RootElement);
             },
-            parse, ct);
+            parse, ct, timeout);
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>
     /// for endpoints whose body is not reliably JSON (e.g.
     /// <c>/signalk/v1/api/self</c>, which some servers answer with a
     /// bare, unquoted URN). Returns the raw body text.
@@ -161,18 +162,20 @@ internal static class ResourceHttp
     private static async Task<ApiResult<T>> GetCoreAsync<T, TState>(
         HttpClient http, string url, ILogger logger,
         Func<HttpContent, TState, CancellationToken, Task<T?>> read, TState state,
-        CancellationToken ct)
+        CancellationToken ct, TimeSpan? timeout = null)
     {
+        using var limited = Limited(ct, timeout);
+        var token = limited.Token;
         try
         {
-            using var response = await http.GetAsync(url, ct);
+            using var response = await http.GetAsync(url, token);
             if (!response.IsSuccessStatusCode)
             {
                 int status = (int)response.StatusCode;
                 return ApiResult<T>.Fail(
-                    await ReadErrorAsync(response, ct) ?? $"HTTP {status}", status);
+                    await ReadErrorAsync(response, token) ?? $"HTTP {status}", status);
             }
-            var value = await read(response.Content, state, ct);
+            var value = await read(response.Content, state, token);
             return new ApiResult<T>(true, value);
         }
         catch (HttpRequestException ex)
@@ -185,21 +188,33 @@ internal static class ResourceHttp
             logger.LogWarning("GET {Url} returned a malformed body: {Message}", url, ex.Message);
             return ApiResult<T>.Fail("malformed response");
         }
-        // HttpClient's own timeout (no caller cancel) is a failure the
-        // UI can render; a caller cancel propagates.
+        // A timeout (no caller cancel) is a failure the UI can render; a
+        // caller cancel propagates.
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
             logger.LogWarning("GET {Url} timed out", url);
-            return ApiResult<T>.Fail("request timed out");
+            return ApiResult<T>.Fail(TimedOut(timeout));
         }
     }
+
+    // HttpClient's own timeout is far too long for some calls.
+    private static CancellationTokenSource Limited(CancellationToken ct, TimeSpan? timeout)
+    {
+        var limited = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        if (timeout is { } limit) limited.CancelAfter(limit);
+        return limited;
+    }
+
+    private static string TimedOut(TimeSpan? timeout) =>
+        timeout is { } limit ? $"request timed out after {(int)limit.TotalSeconds}s" : "request timed out";
 
     /// <summary>
     /// The write-side failure policy shared by DELETE / POST / PUT: a
     /// 2xx goes to <paramref name="onSuccess"/>; a non-2xx becomes a
     /// failure carrying the server's error text and status code (so
     /// retry loops can treat 404 as "already gone"); a transport failure
-    /// or HttpClient timeout becomes a failure without a status.
+    /// or timeout (<paramref name="timeout"/>, else HttpClient's own)
+    /// becomes a failure without a status.
     /// Caller-initiated cancellation rethrows so a deliberate cancel
     /// surfaces as a cancel; HttpClient's internal timeout (ct is never
     /// user-driven for fire-and-forget callers like AutoAdvanceAsync)
@@ -208,21 +223,23 @@ internal static class ResourceHttp
     /// </summary>
     private static async Task<TResult> SendCoreAsync<TResult>(
         Func<CancellationToken, Task<HttpResponseMessage>> send,
-        Func<HttpResponseMessage, Task<TResult>> onSuccess,
+        Func<HttpResponseMessage, CancellationToken, Task<TResult>> onSuccess,
         Func<string?, int?, TResult> fail,
-        CancellationToken ct)
+        CancellationToken ct, TimeSpan? timeout)
     {
+        using var limited = Limited(ct, timeout);
+        var token = limited.Token;
         try
         {
-            using var response = await send(ct);
-            if (response.IsSuccessStatusCode) return await onSuccess(response);
+            using var response = await send(token);
+            if (response.IsSuccessStatusCode) return await onSuccess(response, token);
             return fail(
-                await ReadErrorAsync(response, ct) ?? $"HTTP {(int)response.StatusCode}",
+                await ReadErrorAsync(response, token) ?? $"HTTP {(int)response.StatusCode}",
                 (int)response.StatusCode);
         }
         catch (HttpRequestException ex) { return fail(ex.Message, null); }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
-        { return fail("request timed out", null); }
+        { return fail(TimedOut(timeout), null); }
         catch (Exception ex) when (IsUnwritable(ex)) { return fail(Unwritable(ex), null); }
     }
 
@@ -242,8 +259,8 @@ internal static class ResourceHttp
     }
 
     private static Task<ApiResult> SendAsync(
-        Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken ct)
-        => SendCoreAsync(send, static _ => Task.FromResult(ApiResult.Ok), ApiResult.Fail, ct);
+        Func<CancellationToken, Task<HttpResponseMessage>> send, CancellationToken ct, TimeSpan? timeout = null)
+        => SendCoreAsync(send, static (_, _) => Task.FromResult(ApiResult.Ok), ApiResult.Fail, ct, timeout);
 
     /// <summary>
     /// DELETEs a specific resource by URL. Returns an
@@ -252,16 +269,16 @@ internal static class ResourceHttp
     /// <see cref="ApiResult.Ok"/>.
     /// </summary>
     public static Task<ApiResult> DeleteAsync(
-        HttpClient http, string url, CancellationToken ct = default)
-        => SendAsync(token => http.DeleteAsync(url, token), ct);
+        HttpClient http, string url, CancellationToken ct = default, TimeSpan? timeout = null)
+        => SendAsync(token => http.DeleteAsync(url, token), ct, timeout);
 
     /// <summary>
     /// POSTs a JSON body. <see cref="PostCreateAsync"/> is the variant
     /// that returns the id the server gave what it created.
     /// </summary>
     public static Task<ApiResult> PostAsync(
-        HttpClient http, string url, object body, CancellationToken ct = default)
-        => SendAsync(token => http.PostAsJsonAsync(url, body, token), ct);
+        HttpClient http, string url, object body, CancellationToken ct = default, TimeSpan? timeout = null)
+        => SendAsync(token => http.PostAsJsonAsync(url, body, token), ct, timeout);
 
     /// <summary>
     /// PUTs a JSON body. <paramref name="options"/> overrides the
@@ -278,7 +295,7 @@ internal static class ResourceHttp
     /// <summary>GETs one resource. <paramref name="read"/> makes it of the
     /// answer; null, or a <see cref="JsonException"/>, when it cannot be one.
     /// Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?)"/>'s.</summary>
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?)"/>'s.</summary>
     public static async Task<ApiResult<T>> GetResourceAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, CancellationToken ct) where T : class
     {
@@ -329,17 +346,17 @@ internal static class ResourceHttp
     /// do anything with.
     /// </summary>
     public static Task<ApiResult<string>> PostCreateAsync(
-        HttpClient http, string url, object body, CancellationToken ct = default)
+        HttpClient http, string url, object body, CancellationToken ct = default, TimeSpan? timeout = null)
         => SendCoreAsync(
             token => http.PostAsJsonAsync(url, body, token),
-            async response =>
+            async (response, token) =>
             {
-                var id = ParseCreatedId(await response.Content.ReadAsStringAsync(ct));
+                var id = ParseCreatedId(await response.Content.ReadAsStringAsync(token));
                 return string.IsNullOrEmpty(id)
                     ? ApiResult<string>.Fail("server accepted the create but returned no id")
                     : ApiResult<string>.Ok(id);
             },
-            ApiResult<string>.Fail, ct);
+            ApiResult<string>.Fail, ct, timeout);
 
     /// <summary>
     /// Extracts the server's error string from a non-2xx body. Two

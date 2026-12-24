@@ -416,6 +416,53 @@ public class ResourceHttpTests
         await Assert.That(async () => await Write(verb, http, cts.Token)).Throws<OperationCanceledException>();
     }
 
+    /// <summary>Answers only when the request is given up. The bounded
+    /// wait fails the test instead of hanging it.</summary>
+    private sealed class SilentHandler : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            await Task.Delay(Timeout.InfiniteTimeSpan, ct).WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        }
+    }
+
+    private static async Task<(bool Success, string? Error, int? Status)> Limited(string call, TimeSpan timeout, CancellationToken ct)
+    {
+        using var http = new HttpClient(new SilentHandler());
+        if (call is "DELETE" or "POST")
+        {
+            var r = call == "POST"
+                ? await ResourceHttp.PostAsync(http, Url, new { a = 1 }, ct, timeout)
+                : await ResourceHttp.DeleteAsync(http, Url, ct, timeout);
+            return (r.Success, r.Error, r.StatusCode);
+        }
+        var v = call switch
+        {
+            "create" => await ResourceHttp.PostCreateAsync(http, Url, new { a = 1 }, ct, timeout),
+            "parse" => await ResourceHttp.GetJsonAsync(http, Url, NullLogger.Instance, static e => e.GetRawText(), ct, timeout),
+            _ => await ResourceHttp.GetJsonAsync<string>(http, Url, NullLogger.Instance, ct, timeout: timeout),
+        };
+        return (v.Success, v.Error, v.StatusCode);
+    }
+
+    [Test]
+    [Arguments("DELETE")]
+    [Arguments("POST")]
+    [Arguments("create")]
+    [Arguments("GET")]
+    [Arguments("parse")]
+    public async Task A_Call_With_A_Timeout_Fails_When_It_Is_Over_And_Still_Obeys_The_Caller(string call)
+    {
+        var slow = await Limited(call, TimeSpan.FromMilliseconds(20), CancellationToken.None);
+
+        await Assert.That(slow.Success).IsFalse();
+        await Assert.That(slow.Error).StartsWith("request timed out after");
+        await Assert.That(slow.Status).IsNull();
+        await Assert.That(async () => await Limited(call, TimeSpan.FromMinutes(1), new CancellationToken(true)))
+            .Throws<OperationCanceledException>();
+    }
+
     // --- PostCreateAsync -------------------------------------------------
 
     [Test]
