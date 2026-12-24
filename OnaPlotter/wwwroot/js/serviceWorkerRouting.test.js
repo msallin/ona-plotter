@@ -39,7 +39,7 @@ describe('routeFor under the SignalK webapp subpath', () => {
     const r = (p, mode) => w.routeFor(p, w.scopePath, mode);
 
     it('sends every file of the webapp to the build cache', () => {
-        for (const p of ['js/visibility.js', 'css/app.css',
+        for (const p of ['js/deadman.js', 'css/app.css',
                          '_framework/dotnet.js', '_framework/blazor.webassembly.js',
                          '_framework/dotnet.native.l9w6gmu0b1.wasm', 'OnaPlotter.styles.css',
                          'js/gl/glInterop.js', 'js/glInterop.7HD2KQ1M.js', 'js/gl/glRenderer.js',

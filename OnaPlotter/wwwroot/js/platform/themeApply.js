@@ -89,7 +89,7 @@ export function observeSystemScheme(dotNetRef, method) {
     if (typeof window === 'undefined' || !window.matchMedia) return false;
     _schemeMql = window.matchMedia(DARK_SCHEME_QUERY);
     // A rejected upcall (the layout gone mid-teardown, a circuit drop) is
-    // noise, as in visibility.js and deadman.js: swallow it.
+    // noise, as in deadman.js: swallow it.
     _schemeListener = (e) => { dotNetRef.invokeMethodAsync(method, !!e.matches).catch(() => {}); };
     _schemeMql.addEventListener('change', _schemeListener);
     return !!_schemeMql.matches;

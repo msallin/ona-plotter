@@ -5,7 +5,7 @@ namespace OnaPlotter.Tests;
 
 public class ModuleImportsTests
 {
-    private const string Path = "./js/visibility.js";
+    private const string Path = "./js/deadman.js";
 
     [Test]
     public async Task A_Module_That_Failed_Is_Asked_For_Under_A_New_Url()
