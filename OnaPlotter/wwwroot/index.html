@@ -64,7 +64,7 @@
                 var html = document.documentElement;
                 html.setAttribute('data-bs-theme', bs);
                 html.classList.add('theme-' + safe);
-                // Same rule as themeApply.js::applyEffectiveLight; the
+                // Same rule as themeApply.js::setTheme; the
                 // light token block in app.css keys off this class.
                 if (bs === 'light') html.classList.add('theme-effective-light');
                 if (night) html.classList.add('night-mode-global');
