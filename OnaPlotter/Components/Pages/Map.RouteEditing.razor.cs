@@ -81,9 +81,9 @@ public partial class Map
             // drawing, and point at where they were before it. Only on the
             // chart: the course on the server stays as it is, and so does the
             // href the sync compares, or it would draw them again.
-            if (IsActiveRoute(edit.RouteId))
+            if (_routeJs is not null && IsActiveRoute(edit.RouteId))
             {
-                await _routeJs!.SetActiveOverlayHiddenAsync(true);
+                await _routeJs.SetActiveOverlayHiddenAsync(true);
                 if (!ReferenceEquals(_routeEdit, edit)) return;
             }
             if (coords.Length == 0) await _editJs!.StartRouteEditAsync();
@@ -134,8 +134,8 @@ public partial class Map
     }
 
     /// <summary>Ends the open route edit without a question: its drawing and
-    /// panel go, and the active route is drawn again, which this
-    /// does not wait for: another edit can start right away.</summary>
+    /// panel go, and the active route is drawn again, which this does not
+    /// wait for: another edit can start right away.</summary>
     private async Task EndRouteEditAsync()
     {
         if (_routeEdit is null) return;

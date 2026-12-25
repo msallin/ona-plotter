@@ -108,7 +108,7 @@ public class GlMapEngineSessionTests
     [Test]
     public async Task Reinit_Reaches_The_Live_Engine_Only()
     {
-        // The page's tile-stall reinit (MapEngineReset): the live engine
+        // The page's tile-stall reinit (MapEngineRestart): the live engine
         // drops and restores its context; before the start and after the
         // teardown nothing is asked of the renderer.
         var unstarted = new Rig(init: false);
