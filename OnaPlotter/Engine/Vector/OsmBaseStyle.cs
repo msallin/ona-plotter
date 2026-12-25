@@ -30,24 +30,29 @@ public static class OsmBaseStyle
         new("water", new("class", [], "brunnel", "tunnel"), 0, MaxZoom, StylePart.Fill, PaletteColor.Water, Outline: true),
         new("waterway", new("class", ["river", "canal"]), 8, MaxZoom, StylePart.Line, PaletteColor.Water, new(8, 1, MaxZoom, 2)),
         new("transportation", new("class", ["path"], "brunnel", "tunnel"), 12, MaxZoom, StylePart.Line,
-            PaletteColor.Path, new(12, 1, MaxZoom, 2), DashPx: 2, GapPx: 2),
+            PaletteColor.Path, new(12, 1, MaxZoom, 1), DashPx: 3, GapPx: 2),
         new("transportation", new("class", ["minor", "service", "track"], "brunnel", "tunnel"), 12, MaxZoom, StylePart.Line,
             PaletteColor.RoadMinor, new(12, 1, MaxZoom, 2)),
-        MajorRoad(8, new(8, 1, MaxZoom, 3.5f), "primary", "secondary", "tertiary"),
-        MajorRoad(5, new(5, 1.5f, MaxZoom, 5), "motorway", "trunk"),
+        MajorRoad(8, new(8, 0.5f, MaxZoom, 3), "primary", "secondary", "tertiary"),
+        MajorRoad(5, new(5, 0.75f, MaxZoom, 4), "motorway", "trunk"),
     ]);
 
     /// <summary>The colours on the page's light theme.</summary>
     public static StylePalette LightPalette { get; } = new(
         Land: Rgb(0xF2EFE9), Water: Rgb(0xAAD3DF), Wood: Rgb(0xC5DDB3), Grass: Rgb(0xDDE9C9), Ice: Rgb(0xF5FAFC),
         Sand: Rgb(0xF3E6BF), Wetland: Rgb(0xCFE2D6), BuiltUp: Rgb(0xE2DDD6), RoadMajor: Rgb(0xF6C77D),
-        RoadMajorCasing: Rgb(0xC98F3F), RoadMinor: Rgb(0xBDB6AC), Path: Rgb(0xA08C78));
+        RoadMajorCasing: Rgb(0xC98F3F), RoadMinor: Rgb(0xBDB6AC), Path: Rgb(0xB5A593));
+
+    /// <summary>The colours in night mode, whose filter dims them as it does
+    /// a chart of images. It takes most of the colour away, so the water is
+    /// darker than by day, for the shore to be seen.</summary>
+    public static StylePalette NightPalette { get; } = LightPalette with { Water = Rgb(0x6C9CB0) };
 
     /// <summary>The colours on its dark theme.</summary>
     public static StylePalette DarkPalette { get; } = new(
-        Land: Rgb(0x23272B), Water: Rgb(0x14293A), Wood: Rgb(0x24332A), Grass: Rgb(0x293229), Ice: Rgb(0x3A434A),
-        Sand: Rgb(0x3A3629), Wetland: Rgb(0x223431), BuiltUp: Rgb(0x30343A), RoadMajor: Rgb(0x8A6E42),
-        RoadMajorCasing: Rgb(0x4B3D27), RoadMinor: Rgb(0x4A5057), Path: Rgb(0x5C5348));
+        Land: Rgb(0x2D3237), Water: Rgb(0x11273A), Wood: Rgb(0x2B3D31), Grass: Rgb(0x343E34), Ice: Rgb(0x3A434A),
+        Sand: Rgb(0x443F30), Wetland: Rgb(0x28403C), BuiltUp: Rgb(0x3B4048), RoadMajor: Rgb(0x8A6E42),
+        RoadMajorCasing: Rgb(0x4B3D27), RoadMinor: Rgb(0x565D65), Path: Rgb(0x5C5348));
 
     private static StyleRule Cover(string layer, byte minZoom, PaletteColor color, params string[] classes) =>
         new(layer, new("class", classes), minZoom, MaxZoom, StylePart.Fill, color);

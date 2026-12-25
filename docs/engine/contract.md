@@ -1414,7 +1414,8 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   copies has batches for each. The tile's eviction, cancel or source removal
   destroys them.
 - **Colours** are the light or the dark palette of `OsmBaseStyle` by the
-  page's theme, times the layer's opacity, written into the records. A change
+  page's theme, or its night palette, bright because the night chain (§10.0)
+  dims it as it does images; times the layer's opacity, written into the records. A change
   exchanges them in the tiles drawn, in the others when they are drawn next.
   At an opacity below 1 a road shows the land under it.
 - **Rings** are priced (`ChartTileSource.RingTileBytes`) by the mean of the
