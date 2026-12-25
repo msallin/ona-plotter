@@ -84,7 +84,7 @@ draw (`SignalkChart.IsRenderable`: vector, style, S-57, WMS, ...) is
 refused on a tap or tick with a toast and changes no desired state; a
 saved one is skipped quietly and stays saved, so a later descriptor that
 can be drawn brings it back. The controller calls only the
-`IMapOverlaysJs` chart methods, one call in flight per id. The built-ins
+layers' `IChartLayers`, from one loop per id. The built-ins
 own `osm` / `openseamap`, and `osm-vector` while the vector base map is
 switched on in Settings (`ChartApi` drops server charts that claim a listed
 one's id). That map (`VectorBaseMap`, `BuiltInCharts.VectorBase`) is the only

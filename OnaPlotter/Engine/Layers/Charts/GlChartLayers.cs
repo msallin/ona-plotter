@@ -104,25 +104,25 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     /// layer). <paramref name="bounds"/> is <c>[west, south, east, north]</c>
     /// or null; <paramref name="opacity"/> is only the descriptor's start,
     /// which the stack ramp replaces at once.</summary>
-    public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
+    public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
         int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
     {
-        if (_disposed || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(tileUrl)) return Task.CompletedTask;
+        if (_disposed || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(tileUrl)) return;
         if (vectorStyle is not (null or OsmBaseStyle.Id))
         {
             _logger.LogWarning("[chart] {Id} is not drawn: there is no vector style {Style}", id, vectorStyle);
-            return Task.CompletedTask;
+            return;
         }
         bool vector = vectorStyle is not null;
         var want = new Descriptor(tileUrl, minZoom, maxZoom, vector ? VectorTiles.OverzoomLevels : Math.Max(0, upscaleLevels),
             BoundsOf(bounds), attribution ?? "", overlay, vector);
         if (_byId.TryGetValue(id, out var held))
         {
-            if (!held.Removing) return Task.CompletedTask;
+            if (!held.Removing) return;
             if (held.Descriptor.Overlay == overlay && held.Descriptor.Vector == vector)
             {
                 Rebuild(held, want);
-                return Task.CompletedTask;
+                return;
             }
             RemoveNow(held);
         }
@@ -134,26 +134,24 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
         _byId.Add(id, chart);
         _attribution.Add(want.Attribution);
         Restack();
-        return Task.CompletedTask;
     }
 
     /// <summary>Removes chart <paramref name="id"/> in the next frame,
     /// unless an add of it comes first.</summary>
-    public Task RemoveChartLayerAsync(string id)
+    public void RemoveChartLayer(string id)
     {
-        if (_disposed || id is null || !_byId.TryGetValue(id, out var chart) || chart.Removing) return Task.CompletedTask;
+        if (_disposed || id is null || !_byId.TryGetValue(id, out var chart) || chart.Removing) return;
         chart.Removing = true;
         _removals++;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>The draw order, bottom to top: each drawn id gets z
     /// 50 + its index; ids not drawn are skipped, and charts not named
     /// keep theirs.</summary>
-    public Task SetChartLayerOrderAsync(string[] orderedIds)
+    public void SetChartLayerOrder(string[] orderedIds)
     {
-        if (_disposed || orderedIds is null) return Task.CompletedTask;
+        if (_disposed || orderedIds is null) return;
         for (int i = 0; i < orderedIds.Length; i++)
         {
             if (orderedIds[i] is not { } id || !_byId.TryGetValue(id, out var chart)) continue;
@@ -163,19 +161,17 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
             _host.Tiles.SetOrder(chart.Batch, z);
         }
         Restack();
-        return Task.CompletedTask;
     }
 
     /// <summary>The chart filter, as <see cref="ChartFilter.Format"/> wrote
     /// it; empty is none.</summary>
-    public Task SetChartFilterAsync(string cssFilter)
+    public void SetChartFilter(string cssFilter)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         if (ChartFilter.TryParse(cssFilter, out int c, out int s, out int b)) _badFilter.Recover();
         else if (_badFilter.ShouldLog())
             _logger.LogWarning("[chart] the chart filter {Filter} is not one ChartFilter.Format writes; the charts are drawn unfiltered", cssFilter);
         _filters.SetFilter(c, s, b);
-        return Task.CompletedTask;
     }
 
     /// <summary>The <see cref="FramePhase.Layers"/> stage: night mode, the

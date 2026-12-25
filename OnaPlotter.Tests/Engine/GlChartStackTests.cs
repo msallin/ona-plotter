@@ -34,7 +34,7 @@ public class GlChartStackTests
             _ => { }, gridPhaseMs: 0);
         session.Start(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
-        var controller = new ChartLayerController(session.Overlays, settings, settings, TimeProvider.System,
+        var controller = new ChartLayerController(session, settings, settings, TimeProvider.System,
             NullLogger<ChartLayerController>.Instance, (_, _) => { }, (_, _) => { });
         SignalkChart[] listed = [Chart("a"), Chart("b")];
         await controller.RestoreAsync(listed);

@@ -1,8 +1,8 @@
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Signalk;
 using OnaPlotter.Utilities;
@@ -15,30 +15,22 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class ShipTrackTests
 {
-    private sealed class ChartJs : IMapOverlaysJs
+    private sealed class ChartTrack : ITrackLayer
     {
         /// <summary>The first latitude of the drawn trail; null while it is
         /// empty.</summary>
         public double? TrailFrom { get; private set; }
         public int TrailsDrawn { get; private set; }
 
-        public Task SetColoredTrackAsync(TrackPolylineRun[] runs)
+        public void SetColoredTrack(TrackPolylineRun[] runs)
         {
             TrailsDrawn++;
             TrailFrom = runs.Length == 0 ? null : Math.Round(runs[0].Coords[0][0], 6);
-            return Task.CompletedTask;
         }
 
-        public Task SetServerTrackAsync(double[][] coords, bool clipToBounds) => Task.CompletedTask;
-        public Task ClearServerTrackAsync() => Task.CompletedTask;
-        public Task SetServerTrackClipToBoundsAsync(bool enabled) => throw new NotSupportedException();
-        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => throw new NotSupportedException();
-        public Task RemoveChartLayerAsync(string id) => throw new NotSupportedException();
-        public Task SetChartLayerOrderAsync(string[] orderedIds) => throw new NotSupportedException();
-        public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => throw new NotSupportedException();
-        public Task SetWeatherOverlayOpacityAsync(double opacity) => throw new NotSupportedException();
-        public Task ClearWeatherOverlayAsync() => throw new NotSupportedException();
-        public Task SetChartFilterAsync(string cssFilter) => throw new NotSupportedException();
+        public void SetServerTrack(double[][] coords, bool clipToBounds) { }
+        public void ClearServerTrack() { }
+        public void SetServerTrackClipToBounds(bool enabled) => throw new NotSupportedException();
     }
 
     private sealed class HistoryApi : ITrackApi
@@ -62,15 +54,17 @@ public class ShipTrackTests
     private static readonly TimeSpan Sample = OwnTrackRecorder.SampleInterval;
 
     private readonly FakeTimeProvider _time = new(Start);
-    private readonly ChartJs _chart = new();
+    private readonly ChartTrack _chart = new();
     private readonly HistoryApi _history = new();
     private readonly TrackBuffer _local = new();
     private readonly MapFrameBuilder _frames = new();
 
+    private FakeMapLayers Map => new(MapLayers.Silent with { Track = _chart });
+
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
     private ShipTrack New(TimeSpan serverBehind = default) => new(
-        new ServerTrackController(_chart, _history, _time, _ => { }), _chart, _local, _frames, _time,
+        new ServerTrackController(Map, _history, _time, _ => { }), Map, _local, _frames, _time,
         serverUtc => Now - serverBehind - serverUtc);
 
     private static TrackPoint At(DateTime utc) =>
@@ -85,7 +79,7 @@ public class ShipTrackTests
         {
             _time.Advance(Sample);
             _local.Add(At(Now));
-            await track.TickAsync();
+            track.Tick();
         }
     }
 
@@ -200,7 +194,7 @@ public class ShipTrackTests
         _history.Gate = answer.Task;
 
         _time.Advance(ServerTrackController.MaxRefreshInterval);
-        await Assert.That(track.TickAsync().IsCompleted).IsTrue();
+        track.Tick();
         await Assert.That(_history.Fetches).IsEqualTo(2);
 
         int drawn = _chart.TrailsDrawn;

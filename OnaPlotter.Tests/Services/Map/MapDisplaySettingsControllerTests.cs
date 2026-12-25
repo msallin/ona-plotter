@@ -1,4 +1,5 @@
 using System.Globalization;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -20,7 +21,7 @@ public class MapDisplaySettingsControllerTests
     /// set, holds every call open until the test completes it;
     /// <see cref="FailNext"/> makes the next call fault, and
     /// <see cref="ThrowNext"/> makes it throw before returning a task.</summary>
-    private sealed class RecordingMapJs : IMapControlsJs, IMapAisJs, IMapOverlaysJs
+    private sealed class RecordingMapJs : IMapControlsJs, IMapAisJs, IChartLayers
     {
         public List<string> Calls { get; } = [];
         public TaskCompletionSource? Gate { get; set; }
@@ -54,7 +55,10 @@ public class MapDisplaySettingsControllerTests
         public Task SetAtonsVisibleAsync(bool visible) => Record($"atons:{visible}");
         public Task SetAisLabelsVisibleAsync(bool visible) => Record($"aisLabels:{visible}");
         public Task SetBigTypeAsync(bool enabled) => Record($"bigType:{enabled}");
-        public Task SetChartFilterAsync(string cssFilter) => Record($"chartFilter:{cssFilter}");
+        public void SetChartFilter(string cssFilter)
+        {
+            if (Record($"chartFilter:{cssFilter}") is { IsFaulted: true } failed) failed.GetAwaiter().GetResult();
+        }
 
         public Task SetSignalKBaseUrlAsync(string url) => throw new NotSupportedException();
         public Task SetMapOrientationAsync(string mode) => throw new NotSupportedException();
@@ -80,16 +84,9 @@ public class MapDisplaySettingsControllerTests
         public Task SetOwnCallsignAsync(string callsign) => throw new NotSupportedException();
         public Task SetHarborModeAsync(bool enabled) => throw new NotSupportedException();
         public Task<bool> FocusVesselAsync(string context) => throw new NotSupportedException();
-        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => throw new NotSupportedException();
-        public Task RemoveChartLayerAsync(string id) => throw new NotSupportedException();
-        public Task SetChartLayerOrderAsync(string[] orderedIds) => throw new NotSupportedException();
-        public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => throw new NotSupportedException();
-        public Task SetWeatherOverlayOpacityAsync(double opacity) => throw new NotSupportedException();
-        public Task ClearWeatherOverlayAsync() => throw new NotSupportedException();
-        public Task SetColoredTrackAsync(TrackPolylineRun[] runs) => throw new NotSupportedException();
-        public Task SetServerTrackAsync(double[][] coords, bool clipToBounds) => throw new NotSupportedException();
-        public Task SetServerTrackClipToBoundsAsync(bool enabled) => throw new NotSupportedException();
-        public Task ClearServerTrackAsync() => throw new NotSupportedException();
+        public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => throw new NotSupportedException();
+        public void RemoveChartLayer(string id) => throw new NotSupportedException();
+        public void SetChartLayerOrder(string[] orderedIds) => throw new NotSupportedException();
     }
 
     private static (MapDisplaySettingsController sut, FakeSettings settings, RecordingMapJs js) New() =>
@@ -100,7 +97,7 @@ public class MapDisplaySettingsControllerTests
     {
         var settings = new FakeSettings();
         var js = new RecordingMapJs();
-        return (new MapDisplaySettingsController(settings, js, js, js, logger), settings, js);
+        return (new MapDisplaySettingsController(settings, js, js, new FakeMapLayers(MapLayers.Silent with { Charts = js }), logger), settings, js);
     }
 
     private static string Filter(int contrast, int saturation, int brightness) =>
@@ -270,7 +267,7 @@ public class MapDisplaySettingsControllerTests
         await sut.PushAllAsync();
         js.Calls.Clear();
 
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         settings.ChartContrastPercent = 150;
         await sut.PushChangedAsync();
 
@@ -284,7 +281,7 @@ public class MapDisplaySettingsControllerTests
         // helm still holds the slider: the chart stays on the drag.
         var (sut, settings, js) = New();
         await sut.PushAllAsync();
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         js.Calls.Clear();
 
         settings.TideVisible = !settings.TideVisible;
@@ -298,7 +295,7 @@ public class MapDisplaySettingsControllerTests
     {
         var (sut, settings, js) = New();
         await sut.PushAllAsync();
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         js.Calls.Clear();
 
         settings.AtonsVisible = false;
@@ -314,8 +311,8 @@ public class MapDisplaySettingsControllerTests
         await sut.PushAllAsync();
         js.Calls.Clear();
 
-        await sut.PreviewChartFilterAsync(120, 100, 100);
-        await sut.PreviewChartFilterAsync(160, 100, 100);
+        sut.PreviewChartFilter(120, 100, 100);
+        sut.PreviewChartFilter(160, 100, 100);
         settings.ChartContrastPercent = 160;
         await sut.PushChangedAsync();
 
@@ -330,7 +327,7 @@ public class MapDisplaySettingsControllerTests
         // (the reset button pressed mid-drag, a clamp).
         var (sut, settings, js) = New();
         await sut.PushAllAsync();
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         js.Calls.Clear();
 
         settings.ChartSaturationPercent = 120;
@@ -346,7 +343,7 @@ public class MapDisplaySettingsControllerTests
         // nothing, a later filter change sends the filter.
         var (sut, settings, js) = New();
         await sut.PushAllAsync();
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         settings.ChartContrastPercent = 150;
         await sut.PushChangedAsync();
         js.Calls.Clear();
@@ -365,8 +362,8 @@ public class MapDisplaySettingsControllerTests
         // No commit fires; the last preview tick is the committed value.
         var (sut, settings, js) = New();
         await sut.PushAllAsync();
-        await sut.PreviewChartFilterAsync(150, 100, 100);
-        await sut.PreviewChartFilterAsync(100, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
+        sut.PreviewChartFilter(100, 100, 100);
         js.Calls.Clear();
 
         settings.TideVisible = !settings.TideVisible;
@@ -384,7 +381,7 @@ public class MapDisplaySettingsControllerTests
         // the chart keeps the filter it showed, and the release ends it.
         var (sut, settings, js) = New();
         await sut.PushAllAsync();
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         js.Calls.Clear();
 
         await sut.PushAllAsync();
@@ -402,7 +399,7 @@ public class MapDisplaySettingsControllerTests
     {
         var (sut, _, js) = New();
 
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         await sut.PushAllAsync();
 
         await Assert.That(js.Calls.Count).IsEqualTo(11);
@@ -455,7 +452,7 @@ public class MapDisplaySettingsControllerTests
         var (sut, settings, js) = New(logger);
         await sut.PushAllAsync();
         js.FailNext = true;
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
         js.Calls.Clear();
 
         settings.TideVisible = !settings.TideVisible;
@@ -473,7 +470,7 @@ public class MapDisplaySettingsControllerTests
         await sut.PushAllAsync();
         js.ThrowNext = true;
 
-        await sut.PreviewChartFilterAsync(150, 100, 100);
+        sut.PreviewChartFilter(150, 100, 100);
 
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
     }

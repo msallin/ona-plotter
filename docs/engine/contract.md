@@ -1721,8 +1721,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   that several features take, as night mode the charts and the track
   palette, forwards to each in turn); a
   surface that is one feature's alone (editing) is its
-  own contract. The marine POIs, the anchor watch, the routes, the waypoints and
-  the notes and regions have no facade: the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
+  own contract. The marine POIs, the anchor watch, the routes, the waypoints,
+  the notes and regions, the charts, the weather and the tracks have no facade: the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
   `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
@@ -1801,7 +1801,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `ChartNativeZoomCalibrator`).
   Zoom coercion, bounds (`[west, south, east,
   north]`) and the antimeridian are `ChartTileSource`'s. A new chart is at
-  z 50; `SetChartLayerOrderAsync` sets 50 + its rank (unknown ids skipped), ties
+  z 50; `SetChartLayerOrder` sets 50 + its rank (unknown ids skipped), ties
   in add order. Opacities are `ChartStack`'s, redone on every add, removal
   and reorder, as whole-layer tints. The active chart is the top base
   chart.
@@ -1835,7 +1835,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `TimeProvider` and staged like any frame, since RainViewer's URL names
   no time and the engine keeps its tiles. `Coverage` is
   the staged frame's progress.
-- **Filter and night.** `SetChartFilterAsync` takes `ChartFilter.Format`'s
+- **Filter and night.** `SetChartFilter` takes `ChartFilter.Format`'s
   string, read back by `ChartFilter.TryParse` (`TryParse(Format(x))` is
   `x` clamped); a string that does not parse is no filter, with one
   warning until a good one. Both are slot chains (§5.5).

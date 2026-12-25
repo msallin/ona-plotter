@@ -1,6 +1,6 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
@@ -17,15 +17,15 @@ namespace OnaPlotter.Services.Map;
 /// choice: the wanted set (persisted as
 /// <see cref="IChartSettings.EnabledChartIds"/>), the quick bar, and the
 /// latest chart list with its descriptors (the built-ins always own
-/// their reserved ids). Applied state is what JS has: one descriptor per
+/// their reserved ids). Applied state is what the chart has: one descriptor per
 /// drawn layer. Taps, restores, seeding and list changes only change
 /// desired state, persist it and kick the reconcile loop of the ids they
 /// touched. Each id has at most one loop; it re-reads desired state
-/// after every JS call and adds, removes or rebuilds until the layer
-/// matches, retrying a refused call on <see cref="RetrySchedule"/>.
-/// So no interleaving of taps and JS answers can save an outcome over a
-/// choice: settings are only ever written from desired state, and a JS
-/// failure never changes it.</para>
+/// after every call and every wait and adds, removes or rebuilds until the
+/// layer matches, retrying a refused call on <see cref="RetrySchedule"/>.
+/// So no interleaving of taps and retries can save an outcome over a
+/// choice: settings are only ever written from desired state, and a
+/// refusal never changes it.</para>
 ///
 /// <para>Rules that follow: a layer is drawn exactly when its chart is
 /// wanted, listed, has a tile URL and is a kind Ona draws
@@ -54,16 +54,15 @@ namespace OnaPlotter.Services.Map;
 /// off, unlisted or without tiles. Switching the raster one on switches the
 /// vector map off.</para>
 ///
-/// <para>Contract with JS: only the <see cref="IMapOverlaysJs"/> chart
-/// methods are called (add, remove, order), and each id has at most one
-/// add or remove in flight, because only its loop calls them.</para>
+/// <para>The chart takes a call at once or refuses it by throwing: a
+/// <see cref="Microsoft.JSInterop.JSException"/>.</para>
 ///
 /// <para>Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the chart engine has opened. The settings must be
 /// initialised before construction (<c>SettingsBootstrap</c> loads them
 /// before the first render): the constructor reads the wanted set and
-/// the quick bar. <see cref="MarkDisposed"/> goes with the JS wrapper's:
-/// loops stop and nothing is persisted after it.</para>
+/// the quick bar. After <see cref="MarkDisposed"/> loops stop and
+/// nothing is persisted.</para>
 ///
 /// <para>Threading: Blazor WASM is single-threaded; every continuation
 /// runs on the one WASM thread. Calls interleave at their awaits, which
@@ -75,7 +74,7 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public sealed class ChartLayerController
 {
-    /// <summary>Waits before retrying a JS call the browser refused;
+    /// <summary>Waits before retrying a call the chart refused;
     /// after the last one the loop gives up until the next kick (a tap,
     /// a list change) and says so.</summary>
     public static readonly IReadOnlyList<TimeSpan> RetrySchedule =
@@ -85,7 +84,7 @@ public sealed class ChartLayerController
         TimeSpan.FromSeconds(10),
     ];
 
-    private readonly IMapOverlaysJs _overlaysJs;
+    private readonly IMapLayerSource _map;
     private readonly IChartSettings _settings;
     private readonly IMapDisplaySettings _display;
     /// <summary>Failure and notice toasts raised within this window are
@@ -122,18 +121,15 @@ public sealed class ChartLayerController
     // The reconciler.
     private readonly Dictionary<string, Task> _loops = new(StringComparer.Ordinal);
     /// <summary>True while a call's synchronous part runs (kicking loops,
-    /// whose first JS answers can arrive at once): the order is pushed
+    /// which mostly finish at once): the order is pushed
     /// and toasts are shown once it ends, not per loop.</summary>
     private bool _inBatch;
-    /// <summary>Layers added so far, and how many of them JS had when it
-    /// last took an order push: a layer added since is on top (JS stacks
-    /// every new layer there) until the next push.</summary>
+    /// <summary>Layers added so far, and how many of them there were at the
+    /// last order push the chart took: a layer added since is on top (every
+    /// new layer lands there) until the next push.</summary>
     private int _addsSeen;
     private int _addsPushed;
-    private OrderPush? _pushInFlight;
     private OrderPush? _pushRefused;
-    private int _pushSeq;
-    private int _pushAccepted;
     private bool _pushFailing;
     private bool _pushRetryUsed;
     private bool _pushRetryPending;
@@ -189,16 +185,15 @@ public sealed class ChartLayerController
     public Action? OnChartOrderChanged { get; set; }
 
     /// <summary>Raised when <see cref="EnabledCharts"/> changes. Most layer
-    /// changes land after the call that set them off has returned (a
-    /// seeded add, a retry that succeeds, a slow JS answer), so the page
-    /// re-renders its chips on this rather than only after its own
-    /// calls. Raised once per loop that changed the set, when it settles;
+    /// changes can land after the call that set them off has returned (a
+    /// seeded add, a retry that succeeds), so the page re-renders
+    /// its chips on this rather than only after its own calls. Raised once per loop that changed the set, when it settles;
     /// a restore of several charts raises it once per chart, so the page
     /// throttles its renders.</summary>
     public Action? OnDrawnChanged { get; set; }
 
     public ChartLayerController(
-        IMapOverlaysJs overlaysJs,
+        IMapLayerSource map,
         IChartSettings settings,
         IMapDisplaySettings display,
         TimeProvider time,
@@ -206,7 +201,7 @@ public sealed class ChartLayerController
         Action<string, string> toastError,
         Action<string, string> toastInfo)
     {
-        _overlaysJs = overlaysJs ?? throw new ArgumentNullException(nameof(overlaysJs));
+        _map = map ?? throw new ArgumentNullException(nameof(map));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _display = display ?? throw new ArgumentNullException(nameof(display));
         _time = time ?? throw new ArgumentNullException(nameof(time));
@@ -219,8 +214,8 @@ public sealed class ChartLayerController
     }
 
     /// <summary>The owning page is gone: loops stop at their next step and
-    /// nothing is persisted (the JS wrapper answers every call silently by
-    /// then, so "drawn" no longer means anything).</summary>
+    /// nothing is persisted (the closed chart takes every call silently, so
+    /// "drawn" no longer means anything).</summary>
     public void MarkDisposed()
     {
         if (_disposed) return;
@@ -323,8 +318,8 @@ public sealed class ChartLayerController
     /// <summary>
     /// Toggles a chart on (<see cref="EnableAsync"/>, which refuses a chart
     /// Ona can't draw) or off. Off is the helm's explicit choice and the
-    /// way a chart leaves the wanted set; it is saved at once, whatever JS
-    /// then makes of the remove, and never refused.
+    /// way a chart leaves the wanted set; it is saved at once, whatever
+    /// the chart then makes of the remove, and never refused.
     /// </summary>
     public Task ToggleAsync(SignalkChart chart, bool enabled) =>
         enabled ? EnableAsync([chart]) : DisableAsync(chart);
@@ -501,8 +496,7 @@ public sealed class ChartLayerController
     // --- The reconciler ---
 
     /// <summary>Starts the loop of each id that has none. Called inside a
-    /// batch, so loops that finish at once (a JS call answering
-    /// synchronously) don't push the order one by one.</summary>
+    /// batch, so loops that finish at once don't push the order one by one.</summary>
     private void Kick(IEnumerable<string> ids)
     {
         foreach (var id in ids)
@@ -510,8 +504,8 @@ public sealed class ChartLayerController
             if (_disposed) return;
             if (!_loops.ContainsKey(id))
             {
-                // A loop whose JS answers synchronously is already done (and
-                // has unregistered itself) when this returns.
+                // A loop with nothing refused is already done (and has
+                // unregistered itself) when this returns.
                 var loop = ReconcileAsync(id);
                 if (!loop.IsCompleted) _loops[id] = loop;
             }
@@ -526,7 +520,7 @@ public sealed class ChartLayerController
     {
         foreach (var id in ids)
             if (_loops.TryGetValue(id, out var loop)) await loop;
-        await PushOrderIfQuietAsync();
+        PushOrderIfQuiet();
     }
 
     /// <summary>Completes once no loop is running (tests).</summary>
@@ -582,10 +576,10 @@ public sealed class ChartLayerController
     }
 
     /// <summary>
-    /// The one loop per id: adds, removes or rebuilds the layer (JS keys
+    /// The one loop per id: adds, removes or rebuilds the layer (the chart keys
     /// layers by id, so a rebuild removes first: a moment without the
     /// chart, never two layers) until it matches desired state, reading
-    /// that state again after every JS answer. A refused call is toasted
+    /// that state again after every call and wait. A refused call is toasted
     /// once and retried after each <see cref="RetrySchedule"/> wait,
     /// unless the helm meanwhile asked for what the layer already is.
     /// </summary>
@@ -612,13 +606,13 @@ public sealed class ChartLayerController
                     if (adding)
                     {
                         _names[id] = target!.Name;
-                        await AddLayerAsync(target);
+                        AddLayer(target);
                         _applied[id] = target;
                         _addsSeen++;
                     }
                     else
                     {
-                        await _overlaysJs.RemoveChartLayerAsync(id);
+                        _map.Layers.Charts.RemoveChartLayer(id);
                         _applied.Remove(id);
                     }
                     failures = 0;
@@ -627,7 +621,6 @@ public sealed class ChartLayerController
                 {
                     // A chart that cannot be added or removed must not bubble
                     // into Blazor's error UI and freeze the render pass.
-                    if (InLine(id)) break;
                     var name = target?.Name ?? _names.GetValueOrDefault(id, id);
                     if (failures == RetrySchedule.Count)
                     {
@@ -652,58 +645,46 @@ public sealed class ChartLayerController
         {
             _loops.Remove(id);
             // EnabledCharts follows the layer once the loop settles (in
-            // line, given up, or the page gone), not at each JS step: a
+            // line, given up, or the page gone), not at each step: a
             // rebuild's remove and add never show the chip as off.
             if (_applied.ContainsKey(id) ? _drawn.Add(id) : _drawn.Remove(id)) DrawnChanged();
         }
-        await PushOrderIfQuietAsync();
+        PushOrderIfQuiet();
     }
 
     /// <summary>
-    /// The one path the draw order takes to JS, once no loop is running:
-    /// pushed when a layer was added since the last push (JS stacks every
-    /// new layer on top: a chart re-enabled from the middle of the order,
+    /// The one path the draw order takes to the chart, once no loop is running:
+    /// pushed when a layer was added since the last push (every new
+    /// layer lands on top: a chart re-enabled from the middle of the order,
     /// the server's charts after the built-ins) or when the saved order
     /// now ranks the drawn charts differently (a reorder, or an order slot
-    /// saved only after the layer's add answered, storage being slower
-    /// than JS). The comparison is against what was pushed, so it holds
-    /// however the saves and the JS answers interleave.
+    /// saved only after the layer was added, storage being slow). The
+    /// comparison is against what was pushed, so it holds however the
+    /// saves and the retries interleave.
     /// </summary>
-    private async Task PushOrderIfQuietAsync() => await PushOrderIfQuietAsync(retry: false);
-
-    private async Task PushOrderIfQuietAsync(bool retry)
+    private void PushOrderIfQuiet(bool retry = false)
     {
         if (_loops.Count > 0 || _inBatch || _disposed) return;
         var stack = _settings.ChartOrder.Where(_applied.ContainsKey).ToList();
         int adds = _addsSeen;
         if (adds == _addsPushed && stack.SequenceEqual(_pushedStack.Where(_applied.ContainsKey))) return;
         string[] order = [.. _settings.ChartOrder];
-        // The same push is already on its way to JS, or was just refused
-        // and its retry is pending.
-        if (_pushInFlight is { } sent && sent.Same(order, adds)) return;
+        // The same push was just refused and its retry is pending.
         if (!retry && _pushRetryPending && _pushRefused is { } refused && refused.Same(order, adds)) return;
-        var push = new OrderPush(order, stack, adds, ++_pushSeq);
-        _pushInFlight = push;
         try
         {
-            await _overlaysJs.SetChartLayerOrderAsync(order);
-            // Only what JS took counts as pushed: after a refusal the next
-            // order save or settle tries again. Adds made during the push
-            // stay pending (they came after the stack JS got), and an older
-            // push answering after a newer one doesn't count.
-            if (push.Seq > _pushAccepted)
-            {
-                _pushAccepted = push.Seq;
-                _addsPushed = adds;
-                _pushedStack = stack;
-            }
+            _map.Layers.Charts.SetChartLayerOrder(order);
+            // Only what the chart took counts as pushed: after a refusal the
+            // next order save or settle tries again.
+            _addsPushed = adds;
+            _pushedStack = stack;
             _pushFailing = false;
             _pushRetryUsed = false;
             _pushRefused = null;
         }
         catch (Microsoft.JSInterop.JSException ex)
         {
-            _pushRefused = push;
+            _pushRefused = new OrderPush(order, adds);
             // One toast per run of refusals, batched with the rest, and one
             // retry after the first wait (the next save or settle tries
             // again too).
@@ -719,10 +700,6 @@ public sealed class ChartLayerController
                 _ = RetryPushAsync();
             }
         }
-        finally
-        {
-            if (ReferenceEquals(_pushInFlight, push)) _pushInFlight = null;
-        }
     }
 
     private async Task RetryPushAsync()
@@ -736,12 +713,12 @@ public sealed class ChartLayerController
             return;   // The page is gone.
         }
         _pushRetryPending = false;
-        await PushOrderIfQuietAsync(retry: true);
+        PushOrderIfQuiet(retry: true);
     }
 
-    /// <summary>An order push: the full order sent, the drawn charts it
-    /// ranks, and the adds JS had seen by then.</summary>
-    private sealed record OrderPush(string[] Order, List<string> Stack, int Adds, int Seq)
+    /// <summary>An order push: the full order sent and the layers added by
+    /// then.</summary>
+    private sealed record OrderPush(string[] Order, int Adds)
     {
         public bool Same(string[] order, int adds) => Adds == adds && Order.AsSpan().SequenceEqual(order);
     }
@@ -756,7 +733,7 @@ public sealed class ChartLayerController
 
     /// <summary>Queues a toast; a batch shows its own at its end, others
     /// wait <see cref="ToastWindow"/> so a burst (every chart refused by a
-    /// JS regression, retries waking together) is one toast per message
+    /// WebGL failure, retries waking together) is one toast per message
     /// naming every chart, not one per chart.</summary>
     private void Report(bool error, string name, string message)
     {
@@ -793,9 +770,9 @@ public sealed class ChartLayerController
         _toasts.Clear();
     }
 
-    /// <summary>Pushes one chart layer to JS; a JS refusal throws for the
-    /// loop to retry.</summary>
-    private async Task AddLayerAsync(SignalkChart chart)
+    /// <summary>Puts one layer on the chart; a refusal throws for the loop to
+    /// retry.</summary>
+    private void AddLayer(SignalkChart chart)
     {
         var tileUrl = chart.GetTileUrl()!;
         // The upscale levels (master flag * configured levels * the chart's
@@ -824,30 +801,29 @@ public sealed class ChartLayerController
         // chart.Opacity is only the initial value: ChartStack
         // sets the final opacity in the same call (base-chart
         // ramp, overlays always 1.0).
-        await _overlaysJs.AddChartLayerAsync(
+        _map.Layers.Charts.AddChartLayer(
             chart.Identifier, tileUrl, safeMin, safeMax,
             chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay,
             chart.HasVectorStyle ? OsmBaseStyle.Id : null);
     }
 
-    /// <summary>Saves the draw order and offers it to JS through
-    /// <see cref="PushOrderIfQuietAsync"/>, which pushes only if it changes
+    /// <summary>Saves the draw order and offers it to the chart through
+    /// <see cref="PushOrderIfQuiet"/>, which pushes only if it changes
     /// the drawn stack and no loop or batch is still running (they push
     /// when they end). Covers every save: a reorder, and order slots that
-    /// land after the layers' adds answered (seeding, slow storage).</summary>
+    /// land after the layers are added (seeding, slow storage).</summary>
     private async Task SaveOrderAsync(IEnumerable<string> order)
     {
         if (_disposed) return;
         await _settings.SetChartOrderAsync(order);
         OnChartOrderChanged?.Invoke();
-        await PushOrderIfQuietAsync();
+        PushOrderIfQuiet();
     }
 
     /// <summary>
     /// Moves a chart up (-1) or down (+1) in the draw stack. "Up" in
-    /// the UI means earlier in the displayed Charts list; the JS
-    /// side re-applies z-index from the new order so the visual
-    /// stack matches.
+    /// the UI means earlier in the displayed Charts list, drawn
+    /// further up.
     /// </summary>
     public async Task ReorderAsync(SignalkChart chart, int direction)
     {
@@ -875,8 +851,6 @@ public sealed class ChartLayerController
         if (swapWith < 0 || swapWith >= order.Count) return;
         (order[idx], order[swapWith]) = (order[swapWith], order[idx]);
 
-        // Pushed to JS on the one order path (once no loop is running), so
-        // z-index on each layer matches.
         await SaveOrderAsync(order);
     }
 

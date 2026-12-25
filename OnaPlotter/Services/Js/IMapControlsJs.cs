@@ -8,9 +8,8 @@ namespace OnaPlotter.Services.Js;
 /// (follow / orientation / night mode / SK base URL), the camera moves (pan,
 /// fit bounds, zoom to the boat), the keyboard-shortcut bridge, the per-tick
 /// frame channel, and the MOB pin. These are the calls a helm wires from a
-/// button or settings flip; they mutate global map state rather than draw a specific resource (those live on
-/// their layers) or a specific layer
-/// (<see cref="IMapOverlaysJs"/>).
+/// button or settings flip; they mutate global map state rather than draw a
+/// specific resource (those live on their layers).
 /// </summary>
 public interface IMapControlsJs
 {

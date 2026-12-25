@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Services.Map;
@@ -15,38 +15,16 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class ServerTrackControllerTests
 {
-    private sealed class FakeOverlaysJs : IMapOverlaysJs
+    private sealed class FakeTracks : ITrackLayer
     {
         public List<(double[][] coords, bool within)> ServerSets { get; } = [];
         public int Clears { get; private set; }
         public List<bool> ClipFlags { get; } = [];
 
-        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => Task.CompletedTask;
-        public Task RemoveChartLayerAsync(string id) => Task.CompletedTask;
-        public Task SetChartLayerOrderAsync(string[] orderedIds) => Task.CompletedTask;
-        public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => Task.CompletedTask;
-        public Task SetWeatherOverlayOpacityAsync(double opacity) => Task.CompletedTask;
-        public Task ClearWeatherOverlayAsync() => Task.CompletedTask;
-        public Task SetColoredTrackAsync(OnaPlotter.Utilities.TrackPolylineRun[] runs) => Task.CompletedTask;
-
-        public Task SetServerTrackAsync(double[][] coords, bool clipToBounds)
-        {
-            ServerSets.Add((coords, clipToBounds));
-            return Task.CompletedTask;
-        }
-
-        public Task SetServerTrackClipToBoundsAsync(bool enabled)
-        {
-            ClipFlags.Add(enabled);
-            return Task.CompletedTask;
-        }
-
-        public Task ClearServerTrackAsync()
-        {
-            Clears++;
-            return Task.CompletedTask;
-        }
-        public Task SetChartFilterAsync(string cssFilter) => Task.CompletedTask;
+        public void SetColoredTrack(OnaPlotter.Utilities.TrackPolylineRun[] runs) { }
+        public void SetServerTrack(double[][] coords, bool clipToBounds) => ServerSets.Add((coords, clipToBounds));
+        public void SetServerTrackClipToBounds(bool enabled) => ClipFlags.Add(enabled);
+        public void ClearServerTrack() => Clears++;
     }
 
     private sealed class FakeTrackApi : ITrackApi
@@ -93,13 +71,13 @@ public class ServerTrackControllerTests
 
     private readonly FakeTimeProvider _time = new(TestClock.FixedUtcNow);
 
-    private (ServerTrackController ctrl, FakeOverlaysJs js, FakeTrackApi api, List<string> infos)
+    private (ServerTrackController ctrl, FakeTracks js, FakeTrackApi api, List<string> infos)
         New()
     {
-        var js = new FakeOverlaysJs();
+        var js = new FakeTracks();
         var api = new FakeTrackApi();
         var infos = new List<string>();
-        var ctrl = new ServerTrackController(js, api, _time, msg => infos.Add(msg));
+        var ctrl = new ServerTrackController(new FakeMapLayers(MapLayers.Silent with { Track = js }), api, _time, msg => infos.Add(msg));
         return (ctrl, js, api, infos);
     }
 
@@ -386,7 +364,7 @@ public class ServerTrackControllerTests
         var (ctrl, js, api, _) = New();
         await ctrl.ToggleAsync(true);
 
-        await ctrl.SetWithinBoundsAsync(true);
+        ctrl.SetWithinBounds(true);
 
         await Assert.That(api.Calls.Count).IsEqualTo(1);     // initial only
         await Assert.That(js.ClipFlags).IsEquivalentTo([true]);
@@ -471,7 +449,7 @@ public class ServerTrackControllerTests
     private static readonly TimeSpan FineJoin = TimeSpan.FromMinutes(1) + OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap;
 
     /// <summary>A 4 h track whose coarse part ends 3 h ago.</summary>
-    private async Task<(ServerTrackController ctrl, FakeOverlaysJs js, FakeTrackApi api, List<string> infos)> NewCoarseAsync(bool fineEnd)
+    private async Task<(ServerTrackController ctrl, FakeTracks js, FakeTrackApi api, List<string> infos)> NewCoarseAsync(bool fineEnd)
     {
         var made = New();
         made.api.Result = [At(TimeSpan.FromHours(7), 1), At(TimeSpan.FromHours(3), 2)];

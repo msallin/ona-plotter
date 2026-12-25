@@ -12,7 +12,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// carries, the night palette in night mode):
 /// <list type="bullet">
 /// <item><b>The own trail</b>: seeded from the page's runs
-/// (<see cref="SetColoredTrackAsync"/>) and grown by one segment per emitted
+/// (<see cref="SetColoredTrack"/>) and grown by one segment per emitted
 /// frame track (<see cref="AppendFix"/>, from the own-ship layer), capped at
 /// <see cref="TrackRuns.SegmentCap"/> by dropping the oldest
 /// (<see cref="TrackRuns"/>). Its line records live in a ring numbered like
@@ -120,9 +120,9 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
 
     /// <summary>Replaces the trail with the page's runs; an empty seed clears
     /// it. A malformed seed leaves the trail empty and is logged.</summary>
-    public Task SetColoredTrackAsync(TrackPolylineRun[] runs)
+    public void SetColoredTrack(TrackPolylineRun[] runs)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         try
         {
             _runs.Seed(runs ?? []);
@@ -134,7 +134,6 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         }
         _trailReencode = true;
         TrailChanged();
-        return Task.CompletedTask;
     }
 
     /// <summary>
@@ -159,30 +158,27 @@ public sealed class OwnTrackLayer : ITrackLayer, IFrameStage, IDisposable
         }
     }
 
-    public Task SetServerTrackAsync(double[][] coords, bool clipToBounds)
+    public void SetServerTrack(double[][] coords, bool clipToBounds)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _serverCoords = coords is { Length: > 0 } ? coords : null;
         _clipToBounds = clipToBounds;
         ServerChanged();
-        return Task.CompletedTask;
     }
 
-    public Task SetServerTrackClipToBoundsAsync(bool enabled)
+    public void SetServerTrackClipToBounds(bool enabled)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _clipToBounds = enabled;
         ServerChanged();
-        return Task.CompletedTask;
     }
 
-    public Task ClearServerTrackAsync()
+    public void ClearServerTrack()
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _serverCoords = null;
         _clipToBounds = false;
         ServerChanged();
-        return Task.CompletedTask;
     }
 
     // --- Frame -------------------------------------------------------------------------------

@@ -1,4 +1,5 @@
 using Microsoft.JSInterop;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
@@ -21,7 +22,7 @@ namespace OnaPlotter.Services.Map;
 /// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAllAsync"/> once
 /// after the chart engine has opened. <see cref="PushChangedAsync"/>
 /// runs from the settings-changed fan-out,
-/// <see cref="PreviewChartFilterAsync"/> from the chart-filter slider drag. A
+/// <see cref="PreviewChartFilter"/> from the chart-filter slider drag. A
 /// JS failure is logged and forgets the snapshot, never thrown:
 /// the callers fire and forget, and a failed visibility push must not
 /// stop the page's init.</para>
@@ -33,7 +34,7 @@ public sealed class MapDisplaySettingsController(
     IMapDisplaySettings settings,
     IMapControlsJs controls,
     IMapAisJs ais,
-    IMapOverlaysJs overlays,
+    IMapLayerSource map,
     ILogger logger)
 {
     /// <summary>The values last sent to the renderer; null when unknown.</summary>
@@ -97,11 +98,10 @@ public sealed class MapDisplaySettingsController(
             // The chart draws its own labels, so CSS does not reach them.
             var bigType = !all && l.BigType == now.BigType ? Task.CompletedTask
                 : controls.SetBigTypeAsync(now.BigType);
-            var chartFilter = !all && l.ChartFilter == now.ChartFilter ? Task.CompletedTask
-                : SendChartFilterAsync(now.ChartFilter);
+            if (all || l.ChartFilter != now.ChartFilter) SendChartFilter(now.ChartFilter);
 
             return AwaitAsync(Task.WhenAll(cog, radarRings, distanceRings, wireBearing, clutter,
-                bearingCorrection, atons, aisLabels, bigType, chartFilter));
+                bearingCorrection, atons, aisLabels, bigType));
         }
         catch (JSException ex)
         {
@@ -116,7 +116,7 @@ public sealed class MapDisplaySettingsController(
     /// without the settings save. Recorded as pushed, so a release that
     /// commits the showing value sends nothing more, and an unrelated
     /// settings change during the drag keeps it on the chart.</summary>
-    public Task PreviewChartFilterAsync(int contrastPercent, int saturationPercent, int brightnessPercent)
+    public void PreviewChartFilter(int contrastPercent, int saturationPercent, int brightnessPercent)
     {
         var filter = (contrastPercent, saturationPercent, brightnessPercent);
         if (_pushed is { } pushed)
@@ -126,17 +126,16 @@ public sealed class MapDisplaySettingsController(
         }
         try
         {
-            return AwaitAsync(SendChartFilterAsync(filter));
+            SendChartFilter(filter);
         }
         catch (JSException ex)
         {
             Forget(ex);
-            return Task.CompletedTask;
         }
     }
 
-    private Task SendChartFilterAsync((int Contrast, int Saturation, int Brightness) filter) =>
-        overlays.SetChartFilterAsync(ChartFilter.Format(filter.Contrast, filter.Saturation, filter.Brightness));
+    private void SendChartFilter((int Contrast, int Saturation, int Brightness) filter) =>
+        map.Layers.Charts.SetChartFilter(ChartFilter.Format(filter.Contrast, filter.Saturation, filter.Brightness));
 
     private async Task AwaitAsync(Task sends)
     {

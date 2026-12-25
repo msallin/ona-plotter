@@ -51,7 +51,7 @@ public class GlWeatherLayerTests
     public async Task A_Frame_Draws_In_The_Weather_Slot_Native_To_Zoom_12_At_The_Clamped_Opacity()
     {
         var rig = new Rig(zoom: 15);
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.99);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.99);
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Batches[rig.Weather.Batch.Value].Slot).IsEqualTo(SceneSlot.WeatherTiles);
@@ -70,17 +70,17 @@ public class GlWeatherLayerTests
     public async Task The_Opacity_Slider_Retints_The_Layer_And_A_Bad_Value_Keeps_The_Last()
     {
         var rig = new Rig();
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
         rig.Bridge.Settle();
         int requests = rig.Bridge.Sources.Count;
 
-        await rig.Weather.SetWeatherOverlayOpacityAsync(0.01);
+        rig.Weather.SetWeatherOverlayOpacity(0.01);
         rig.Bridge.Settle();
         await Assert.That(rig.Tint).IsEqualTo(Rgba.White.WithOpacity(GlWeatherLayer.MinOpacity));
-        await rig.Weather.SetWeatherOverlayOpacityAsync(double.NaN);
+        rig.Weather.SetWeatherOverlayOpacity(double.NaN);
         await Assert.That(rig.Weather.Opacity).IsEqualTo(GlWeatherLayer.MinOpacity);
         // The same frame again changes only the opacity: nothing fetched.
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.7);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.7);
         rig.Bridge.Settle();
         await Assert.That(rig.Tint).IsEqualTo(Rgba.White.WithOpacity(0.7));
         await Assert.That(rig.Bridge.Sources.Count).IsEqualTo(requests);
@@ -91,11 +91,11 @@ public class GlWeatherLayerTests
     public async Task A_New_Frame_Is_Staged_Behind_The_Drawn_One_And_Swaps_Without_A_Blank()
     {
         var rig = new Rig();
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
         rig.Bridge.Settle();
         var batch = rig.Weather.Batch;
 
-        await rig.Weather.SetWeatherOverlayAsync(Frame2, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame2, 0.5);
         rig.Bridge.Frame();
 
         await Assert.That(rig.Drawn).IsTrue();
@@ -114,11 +114,11 @@ public class GlWeatherLayerTests
     public async Task A_Frame_With_Holes_Never_Takes_Over_And_The_Previous_One_Stays()
     {
         var rig = new Rig();
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
         rig.Bridge.Settle();
         var batch = rig.Weather.Batch;
 
-        await rig.Weather.SetWeatherOverlayAsync(Frame2, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame2, 0.5);
         rig.Bridge.Frame();
         // The link drops halfway: half the tiles load, the rest fail with
         // no answer (status 0, a hole; a 404 would be "no rain", in) every
@@ -149,7 +149,7 @@ public class GlWeatherLayerTests
         await Assert.That(rig.Drawn).IsTrue();
         await Assert.That(rig.Log.Entries.Count(e => e.Level == LogLevel.Information)).IsEqualTo(1);
         // The same frame asked for again is staged again.
-        await rig.Weather.SetWeatherOverlayAsync(Frame2, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame2, 0.5);
         await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
     }
 
@@ -157,11 +157,11 @@ public class GlWeatherLayerTests
     public async Task Clearing_Takes_The_Layer_And_Its_Credit_Off_And_An_Empty_Url_Clears()
     {
         var rig = new Rig();
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
         rig.Bridge.Settle();
         var batch = rig.Weather.Batch;
 
-        await rig.Weather.SetWeatherOverlayAsync("", 0.5);
+        rig.Weather.SetWeatherOverlay("", 0.5);
         rig.Bridge.Settle();
 
         await Assert.That(rig.Weather.Batch.IsNone).IsTrue();
@@ -169,10 +169,10 @@ public class GlWeatherLayerTests
         await Assert.That(rig.Bridge.Sources).IsEmpty();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
         await Assert.That(rig.Weather.Coverage).IsNull();
-        await rig.Weather.ClearWeatherOverlayAsync();
+        rig.Weather.ClearWeatherOverlay();
 
         // Back on: a new layer at the opacity kept.
-        await rig.Weather.SetWeatherOverlayAsync(Frame2, double.NaN);
+        rig.Weather.SetWeatherOverlay(Frame2, double.NaN);
         rig.Bridge.Settle();
         await Assert.That(rig.Tint).IsEqualTo(Rgba.White.WithOpacity(0.5));
     }
@@ -181,13 +181,13 @@ public class GlWeatherLayerTests
     public async Task A_Frame_That_Comes_While_One_Is_Staged_Waits_And_The_Newest_Goes_Next()
     {
         var rig = new Rig();
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
         rig.Bridge.Settle();
         var batch = rig.Weather.Batch;
 
-        await rig.Weather.SetWeatherOverlayAsync(Frame2, 0.5);
-        await rig.Weather.SetWeatherOverlayAsync("rain/2200/{z}/{x}/{y}", 0.5);
-        await rig.Weather.SetWeatherOverlayAsync(Frame3, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame2, 0.5);
+        rig.Weather.SetWeatherOverlay("rain/2200/{z}/{x}/{y}", 0.5);
+        rig.Weather.SetWeatherOverlay(Frame3, 0.5);
         // Only frame 2 is staged; the others are held.
         await Assert.That(rig.Bridge.Sources.Values.ToArray()).IsEquivalentTo([Frame1, Frame2]);
 
@@ -206,7 +206,7 @@ public class GlWeatherLayerTests
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(TestClock.FixedUtcNow);
         var rig = new Rig(clock: clock);
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.5);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
         rig.Bridge.Settle();
         var batch = rig.Weather.Batch;
         int source = rig.Host.Tiles.SourceOf(batch)!.Value;
@@ -223,7 +223,7 @@ public class GlWeatherLayerTests
         await Assert.That(rig.Bridge.Sources.Values.ToArray()).IsEquivalentTo([Frame1]);
 
         // Cleared: no more refreshes.
-        await rig.Weather.ClearWeatherOverlayAsync();
+        rig.Weather.ClearWeatherOverlay();
         clock.Advance(GlWeatherLayer.RefreshInterval * 2);
         await Assert.That(rig.Bridge.Sources).IsEmpty();
     }
@@ -232,8 +232,8 @@ public class GlWeatherLayerTests
     public async Task An_Empty_Url_Clears_Without_Reading_The_Opacity()
     {
         var rig = new Rig();
-        await rig.Weather.SetWeatherOverlayAsync(Frame1, 0.3);
-        await rig.Weather.SetWeatherOverlayAsync("", 0.9);
+        rig.Weather.SetWeatherOverlay(Frame1, 0.3);
+        rig.Weather.SetWeatherOverlay("", 0.9);
         await Assert.That(rig.Weather.Opacity).IsEqualTo(0.3);
     }
 }

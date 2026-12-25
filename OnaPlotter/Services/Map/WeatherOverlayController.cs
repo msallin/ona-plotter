@@ -1,4 +1,4 @@
-using OnaPlotter.Services.Js;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
@@ -12,8 +12,8 @@ namespace OnaPlotter.Services.Map;
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the chart engine has opened. Cleared via
-/// <see cref="ToggleAsync"/>(false) on user toggle or via the JS
-/// wrapper's MarkDisposed on page unload.
+/// <see cref="Toggle"/>(false) on user toggle; a closed chart
+/// draws nothing.
 /// </summary>
 public sealed class WeatherOverlayController
 {
@@ -25,7 +25,7 @@ public sealed class WeatherOverlayController
     private const string RainViewerTileUrl =
         "https://tilecache.rainviewer.com/v2/radar/nowcast/256/{z}/{x}/{y}/2/1_1.png";
 
-    private readonly IMapOverlaysJs _overlaysJs;
+    private readonly IMapLayerSource _map;
     private readonly IAppSettings _settings;
     private bool _visible;
 
@@ -33,24 +33,24 @@ public sealed class WeatherOverlayController
     /// Bound by the Layers panel to render the toggle state.</summary>
     public bool Visible => _visible;
 
-    public WeatherOverlayController(IMapOverlaysJs overlaysJs, IAppSettings settings)
+    public WeatherOverlayController(IMapLayerSource map, IAppSettings settings)
     {
-        _overlaysJs = overlaysJs ?? throw new ArgumentNullException(nameof(overlaysJs));
+        _map = map ?? throw new ArgumentNullException(nameof(map));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
     }
 
     /// <summary>Toggle the overlay on or off. Pushes the persisted
     /// opacity from <see cref="Settings.IMapDisplaySettings.WeatherOverlayOpacity"/>
     /// when enabling.</summary>
-    public async Task ToggleAsync(bool enabled)
+    public void Toggle(bool enabled)
     {
         if (enabled)
         {
-            await _overlaysJs.SetWeatherOverlayAsync(RainViewerTileUrl, _settings.WeatherOverlayOpacity);
+            _map.Layers.Weather.SetWeatherOverlay(RainViewerTileUrl, _settings.WeatherOverlayOpacity);
         }
         else
         {
-            await _overlaysJs.ClearWeatherOverlayAsync();
+            _map.Layers.Weather.ClearWeatherOverlay();
         }
         // Only now: a push that fails leaves the chart as it was.
         _visible = enabled;
@@ -64,10 +64,9 @@ public sealed class WeatherOverlayController
     /// Commit lands the final value via <see cref="CommitOpacityAsync"/>
     /// on slider release.
     /// </summary>
-    public Task PreviewOpacityAsync(int percent)
+    public void PreviewOpacity(int percent)
     {
-        if (!_visible) return Task.CompletedTask;
-        return _overlaysJs.SetWeatherOverlayOpacityAsync(WeatherOpacity.PercentToFraction(percent));
+        if (_visible) _map.Layers.Weather.SetWeatherOverlayOpacity(WeatherOpacity.PercentToFraction(percent));
     }
 
     /// <summary>Slider released: persist the final value via
