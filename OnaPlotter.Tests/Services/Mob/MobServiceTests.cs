@@ -1766,7 +1766,8 @@ public class MobServiceTests
                     Id: "recovered-id", State: "emergency", Message: "MOB",
                     Status: new NotificationStatusDto(false, false, false, true),
                     Position: null,
-                    CreatedAt: DateTime.UtcNow)),
+                    CreatedAt: DateTime.UtcNow,
+                    Location: "Aft deck")),
         };
 
         await f.Service.InitializeAsync();
@@ -1775,6 +1776,7 @@ public class MobServiceTests
         await Assert.That(entry).IsNotNull();
         await Assert.That(entry!.Latitude).IsEqualTo(47.5);
         await Assert.That(entry.Longitude).IsEqualTo(8.5);
+        await Assert.That(entry.Location).IsEqualTo("Aft deck");
     }
 
     [Test]

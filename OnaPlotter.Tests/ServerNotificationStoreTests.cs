@@ -100,6 +100,27 @@ public class ServerNotificationStoreTests
     }
 
     [Test]
+    [Arguments(null, "Engine Room", "Engine Room")]
+    [Arguments("Engine Room", " ER Port\n", "ER Port")]
+    [Arguments("Engine Room", "", null)]
+    [Arguments("Engine Room", " ", null)]
+    [Arguments("Engine Room", null, null)]
+    [Arguments("Engine Room", " Engine Room ", "Engine Room")]
+    [Arguments(null, " ", null)]
+    public async Task Apply_Follows_The_Location_Alone(string? before, string? sent, string? after)
+    {
+        var s = new ServerNotificationStore();
+        s.Apply("notifications.foo", "alarm", "msg", location: before);
+        int version = s.Version;
+
+        bool changed = s.Apply("notifications.foo", "alarm", "msg", location: sent);
+
+        await Assert.That(s.Active.Single().Location).IsEqualTo(after);
+        await Assert.That(changed).IsEqualTo(before != after);
+        await Assert.That(s.Version != version).IsEqualTo(changed);
+    }
+
+    [Test]
     [Arguments("emergency", AlarmSeverity.Danger)]
     [Arguments("alarm", AlarmSeverity.Danger)]
     [Arguments("warn", AlarmSeverity.Warn)]

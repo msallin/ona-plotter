@@ -107,4 +107,24 @@ public class MobNotificationDeserializationTest
         await Assert.That(dict["b"].Value!.Id).IsEqualTo("b");
         await Assert.That(dict["b"].Value!.CreatedAt).IsNull();
     }
+
+    [Test]
+    [Arguments("\"Aft deck\"", "Aft deck")]
+    [Arguments("7", null)]
+    [Arguments("true", null)]
+    [Arguments("null", null)]
+    [Arguments("""[ "Aft deck" ]""", null)]
+    [Arguments("""{ "en": "Aft deck" }""", null)]
+    public async Task Location_That_Is_No_Text_Does_Not_Cost_The_List(string location, string? expected)
+    {
+        var json = $$"""
+            { "a": { "path": "notifications.mob.a",
+                     "value": { "state": "emergency", "location": {{location}}, "id": "a", "message": "MOB" } } }
+            """;
+
+        var dict = JsonSerializer.Deserialize<Dictionary<string, ServerNotificationEnvelope>>(json, s_options);
+
+        await Assert.That(dict!["a"].Value).IsEqualTo(
+            new ServerNotificationDto("a", "emergency", "MOB", null, null, null, Location: expected));
+    }
 }

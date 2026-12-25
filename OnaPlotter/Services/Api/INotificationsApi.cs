@@ -102,7 +102,7 @@ public sealed record ServerNotificationEnvelope(
 /// <summary>
 /// Wire shape for a single notification entry in the list-active
 /// response. Mirrors the WS-delta value block (state / method /
-/// message / id / status / position / data / createdAt). Only the fields
+/// message / location / id / status / position / data / createdAt). Only the fields
 /// the MOB pipeline actually consumes are typed; extra fields the
 /// server may add stay un-bound.
 /// </summary>
@@ -117,7 +117,10 @@ public sealed record ServerNotificationDto(
     [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.SignalkTimestampJsonConverter))]
     DateTime? CreatedAt,
     // Whatever the publisher put there.
-    System.Text.Json.JsonElement? Data = null);
+    System.Text.Json.JsonElement? Data = null,
+    // For display only: one of another type costs the text, not the list.
+    [property: System.Text.Json.Serialization.JsonConverter(typeof(OnaPlotter.Utilities.LenientStringJsonConverter))]
+    string? Location = null);
 
 public sealed record NotificationStatusDto(
     bool Silenced,
