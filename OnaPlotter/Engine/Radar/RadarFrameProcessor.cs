@@ -59,6 +59,11 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
     /// <see cref="RadarSpokeMath.ComputeSpokeIndex"/>).</summary>
     public double? HeadingRad { get; set; }
 
+    /// <summary>The boat's true heading, in radians, that the last frame's
+    /// spokes were painted by while <see cref="HeadingRad"/> was unknown:
+    /// their bearing less their angle. Null when it painted none so.</summary>
+    public double? WireHeadingRad { get; private set; }
+
     /// <summary>The helm trusts the wire bearing over own heading.</summary>
     public bool UseWireBearing { get; set; }
 
@@ -91,6 +96,7 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
 
     public RadarFrameOutcome HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
     {
+        WireHeadingRad = null;
         var error = _decoder.Decode(frame);
         if (error != RadarDecodeError.None)
         {
@@ -136,6 +142,8 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
                 continue;
             }
             painted = true;
+            if (headingOffset is null && spoke.Bearing is uint bearing)
+                WireHeadingRad = ((long)bearing - spoke.Angle) * 2 * Math.PI / Image.Spokes;
         }
         if (!accepted) return RadarFrameOutcome.Refused;
         return painted ? RadarFrameOutcome.Painted : RadarFrameOutcome.Unplaced;

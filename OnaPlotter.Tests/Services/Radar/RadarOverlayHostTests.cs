@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Radar;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Radar;
 
 namespace OnaPlotter.Tests.Services.Radar;
@@ -32,6 +33,9 @@ public class RadarOverlayHostTests
         public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default)
         { Calls.Add($"range:{radarId}:{range}"); return Task.FromResult(RangeResult); }
 
+        public Task<bool> UpdateAntennaOffsetAsync(string radarId, RadarAntennaOffset offset, CancellationToken ct = default)
+        { Calls.Add($"offset:{radarId}:{offset.Forward}:{offset.Starboard}"); return Task.FromResult(RangeResult); }
+
         public void Raise(string radarId, RadarStreamState state) => SpokeStreamStateChanged?.Invoke(radarId, state);
     }
 
@@ -42,6 +46,7 @@ public class RadarOverlayHostTests
 
         await Assert.That(await sut.StartOverlayAsync(Cfg)).IsFalse();
         await Assert.That(await sut.UpdateRangeAsync("nav1", 3704)).IsFalse();
+        await Assert.That(await sut.UpdateAntennaOffsetAsync("nav1", new(3, 1))).IsFalse();
         await sut.StopOverlayAsync("nav1");
         await Assert.That(sut.Inner).IsNull();
     }
@@ -55,9 +60,10 @@ public class RadarOverlayHostTests
 
         await Assert.That(await sut.StartOverlayAsync(Cfg)).IsTrue();
         await Assert.That(await sut.UpdateRangeAsync("nav1", 3704)).IsFalse();
+        await Assert.That(await sut.UpdateAntennaOffsetAsync("nav1", new(3, 1))).IsFalse();
         await sut.StopOverlayAsync("nav1");
 
-        await Assert.That(inner.Calls).IsEquivalentTo(new[] { "start:nav1", "range:nav1:3704", "stop:nav1" });
+        await Assert.That(inner.Calls).IsEquivalentTo(new[] { "start:nav1", "range:nav1:3704", "offset:nav1:3:1", "stop:nav1" });
     }
 
     [Test]
@@ -187,5 +193,7 @@ public class RadarOverlayHostTests
             => throw new RadarOverlayException("boom");
         public Task StopOverlayAsync(string radarId, CancellationToken ct = default) => Task.CompletedTask;
         public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default) => Task.FromResult(false);
+        public Task<bool> UpdateAntennaOffsetAsync(string radarId, RadarAntennaOffset offset, CancellationToken ct = default)
+            => Task.FromResult(false);
     }
 }

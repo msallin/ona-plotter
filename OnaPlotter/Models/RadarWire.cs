@@ -11,6 +11,15 @@ namespace OnaPlotter.Models;
 /// </summary>
 public static class RadarWire
 {
+    /// <summary>Largest antenna offset from the GPS that is believed, in
+    /// metres either way: the limit mayara gives the controls.</summary>
+    public const double MaxAntennaOffsetMetres = 100;
+
+    /// <summary>An antenna offset control's value in metres; null when it is
+    /// not finite or past <see cref="MaxAntennaOffsetMetres"/>.</summary>
+    public static double? AntennaMetres(double metres) =>
+        Math.Abs(metres) <= MaxAntennaOffsetMetres ? metres : null;
+
     /// <summary>The range control's value in whole metres, sent as a
     /// JSON number or as a numeric string. Anything that isn't a
     /// positive, finite metre count fitting an int is null.

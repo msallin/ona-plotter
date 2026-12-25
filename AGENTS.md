@@ -605,7 +605,9 @@ Point OnaPlotter at it: edit `OnaPlotter/wwwroot/appsettings.json` ->
 ### Fake radar
 
 `FAKE_RADAR=1 scripts/dev-sk.sh up`
-(`FAKE_RADAR_POWER=transmit|standby|off` picks the power at start) serves a
+(`FAKE_RADAR_POWER=transmit|standby|off` picks the power at start,
+`FAKE_RADAR_ANTENNA=-30,10` mounts the synthetic radar 30 m aft and 10 m to
+starboard of the GPS) serves a
 radar on the Radar API 3.4 routes through the `docker/fake-radar`
 provider plugin: a synthetic sweep (two targets, a coastline north of
 the scene centre, clutter), or a replay of
@@ -879,43 +881,47 @@ Overzoom is per chart: `ChartLayerController` resolves the upscale levels
 them; the built-in OSM / OpenSeaMap opt out.
 
 **Radar overlay needs Radar API 3.4.0+.** `RadarOverlayManager` decides; the
-engine draws (the radar pipeline below). Status and range come from the v1
-stream (`radars.*.controls.power|range` -> `RadarControlDeltaHandler` ->
-`RadarStateStore`); mayara publishes a control only on change, so a radar
-counts as followed once any value for it arrived on the current connection,
-and `/state` is polled (every 10 s) only for radars the stream doesn't follow
-or whose status or range is still unknown; the same tick retries a failed
-overlay start. Each field carries the instant it was known; the newest wins.
-No overlay without a list `version` >= 3.4.0 (toast plus the Paths page title)
-or real capabilities. It opens by itself on transmit, stays up through
-warming, and opens one overlay per physical radar (`RadarGroup.KeyOf`: the
-lowest id of a dual-range pair; the helm can tick the other). Geometry: the
-`range` each spoke carries is authoritative for the picture and the rings; the
-control range is HUD / Layers text (and the picture's size before the first
-spoke). Heading: north-up needs a true heading
-(`NavigationData.HeadingTrueResolved`: true, else magnetic + variation, never
-COG or 0); per spoke the opt-in wire bearing, else angle + heading, else the
-wire bearing, else the spoke is not painted. The stream reports its
-`RadarStreamState` (`Connecting`, `Live`, `Stale`, `Closed`, `NoHeading`,
-`NoFix`, and `NoGpu`, a picture the GPU made no room for, shown as
+engine draws (the radar pipeline below). Status, range and antenna offset come
+from the v1 stream
+(`radars.*.controls.power|range|antennaForward|antennaStarboard` ->
+`RadarControlDeltaHandler` -> `RadarStateStore`); mayara publishes a control
+only on change, so a radar counts as followed once any value for it arrived on
+the current connection, and `/state` is polled (every 10 s) only for radars the
+stream doesn't follow or whose status or range is still unknown, or until it
+answered once; the same tick retries a failed overlay start. Each field carries
+the instant it was known; the newest wins. A value not confirmed for 30 s stops
+counting, except the antenna offset, which is how the radar is mounted. No
+overlay without a list `version` >= 3.4.0 (toast plus the Paths page title) or
+real capabilities. It opens by itself on transmit, stays up through warming,
+and opens one overlay per physical radar (`RadarGroup.KeyOf`: the lowest id of
+a dual-range pair; the helm can tick the other). Geometry: the `range` each
+spoke carries is authoritative for the picture and the rings; the control range
+is HUD / Layers text (and the picture's size before the first spoke). Heading:
+north-up needs a true heading (`NavigationData.HeadingTrueResolved`: true, else
+magnetic + variation, never COG or 0); per spoke the opt-in wire bearing, else
+angle + heading, else the wire bearing, else the spoke is not painted. The
+stream reports its `RadarStreamState` (`Connecting`, `Live`, `Stale`, `Closed`,
+`NoHeading`, `NoFix`, and `NoGpu`, a picture the GPU made no room for, shown as
 NO OVERLAY); 5 s without spokes or a socket close clears the picture. A socket
-that stays silent for 30 s (accepted, or stuck in its handshake) is replaced
-at once, never backed off; a socket the server closes backs off, except a 1008
+that stays silent for 30 s (accepted, or stuck in its handshake) is replaced at
+once, never backed off; a socket the server closes backs off, except a 1008
 after spokes arrived (signalk-server's binary stream manager: "Client cannot
 keep up with data rate", a link too slow for the radar's data rate), which
-keeps the picture and state and reopens after 500 ms; the 5 s rule still
-blanks it. An attached spoke socket is what keeps mayara's AutoStandby from
-standing a warming radar down. The NO DATA / NO HDG chips come from
-`RadarStreamChip` only, so the HUD card and Layers agree; one replaces the
-status chip (one pill per radar). Weak returns show unless the helm sets "Hide
-weak radar returns" (`radarClutterFilter.v1`). A heading silent for 10 s reads
-null (instrument freshness below), so a dead compass shows NO HDG; a stale own
-fix sends the radar no position, so it shows NO FIX. The picture is centred on
-own boat only: the `lat` / `lon` on the spokes is not used, since mayara fills
-it with a copy of the vessel's position that can lag or come from another
-source than the boat on the chart. An echo stays over the ground where its
-spoke found it while the boat moves on (`RadarSpokeOrigins`, true motion); the
-rings go with the boat.
+keeps the picture and state and reopens after 500 ms; the 5 s rule still blanks
+it. An attached spoke socket is what keeps mayara's AutoStandby from standing a
+warming radar down. The NO DATA / NO HDG chips come from `RadarStreamChip`
+only, so the HUD card and Layers agree; one replaces the status chip (one pill
+per radar). Weak returns show unless the helm sets "Hide weak radar returns"
+(`radarClutterFilter.v1`). A heading silent for 10 s reads null (instrument
+freshness below), so a dead compass shows NO HDG; a stale own fix sends the
+radar no position, so it shows NO FIX. The picture is centred on the antenna:
+own boat's fix plus the radar's `antennaForward` / `antennaStarboard` controls
+(metres from the GPS), turned by the true heading (without one, by the one in
+the spokes' bearings, else the last known). The `lat` / `lon` on the spokes is
+not used, since mayara fills it with the vessel's position plus that offset,
+and its position can lag or come from another source than the boat on the
+chart. An echo stays over the ground where its spoke found it while the boat
+moves on (`RadarSpokeOrigins`, true motion); the rings go with the antenna.
 
 **Instrument readings go stale per path.** Position, SOG, COG (true /
 magnetic), heading (true / magnetic), the five wind paths, current set /

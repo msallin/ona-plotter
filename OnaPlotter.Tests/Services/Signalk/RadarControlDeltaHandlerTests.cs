@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests.Services.Signalk;
 /// <summary>
 /// The radar control values the mayara plugin relays onto the Signal K
 /// stream: path parsing (radar ids may contain dots), the value shapes
-/// accepted for power and range, and what lands in the store.
+/// accepted for the controls read, and what lands in the store.
 /// </summary>
 public class RadarControlDeltaHandlerTests
 {
@@ -163,6 +163,39 @@ public class RadarControlDeltaHandlerTests
         h.Apply("radars.a.controls.range", 1852.0, observed);
 
         await Assert.That(store.Entries["a"]).IsEqualTo(new RadarLiveEntry("transmit", observed, 1852, observed));
+    }
+
+    // --- antenna offset ---------------------------------------------------
+
+    [Test]
+    public async Task AntennaOffset_StoresEachHalfWithItsOwnTime()
+    {
+        var (h, store) = NewHandler();
+        var observed = TestClock.FixedUtcNow.AddMinutes(-20);
+
+        await Assert.That(h.Apply("radars.a.controls.antennaForward", -3.2, observed)).IsTrue();
+        await Assert.That(h.Apply("radars.a.controls.antennaStarboard", Element("""{"value":1.5}"""))).IsTrue();
+        // An older value changes nothing.
+        h.Apply("radars.a.controls.antennaStarboard", 9.0, observed);
+
+        await Assert.That(store.Entries["a"]).IsEqualTo(RadarLiveEntry.Unknown with
+        {
+            AntennaForward = -3.2,
+            AntennaForwardUtc = observed,
+            AntennaStarboard = 1.5,
+            AntennaStarboardUtc = TestClock.FixedUtcNow,
+        });
+    }
+
+    [Test]
+    public async Task AntennaOffset_NoBelievableMetres_IsNotConsumed()
+    {
+        var (h, store) = NewHandler();
+
+        await Assert.That(h.Apply("radars.a.controls.antennaForward", 100.5)).IsFalse();
+        await Assert.That(h.Apply("radars.a.controls.antennaStarboard", "aft")).IsFalse();
+        await Assert.That(h.Apply("radars.a.controls.antennaStarboard", DeltaValue.Null)).IsFalse();
+        await Assert.That(store.Entries).IsEmpty();
     }
 
     // --- not ours ------------------------------------------------------------

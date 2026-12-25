@@ -188,6 +188,9 @@
         $"Radar API {RadarApiVersion.Minimum}+ REQUIRED (signalk-server with the mayara plugin)"
         + (unsupported ? $" - server reports {serverVersion ?? "no version"}, radar overlay off" : "");
 
+    private static string? AntennaValue(double? metres) =>
+        metres is double m ? m.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m" : null;
+
     /// <summary>One stream-fed radar field per radar, e.g.
     /// "nav0231A transmit, nav0231B standby"; null until the stream
     /// named any radar.</summary>
@@ -616,8 +619,9 @@
                     "<code>signalk-openweather-provider</code>",
                     GetValue: _ => WeatherWarningsValue(Weather)),
             ]),
-            // Radar: live status and range ride the v1 stream (the plugin
-            // relays mayara's controls onto it); REST lists the radars,
+            // Radar: live status, range and antenna offset ride the v1
+            // stream (the plugin relays mayara's controls onto it); REST
+            // lists the radars,
             // fills in for a radar the stream doesn't follow, and carries
             // the spoke socket and the control writes.
             new PathGroup(RadarGroupTitle(false, null),
@@ -633,6 +637,14 @@
                     RadarPlugin + " (relayed onto <code>/signalk/v1/stream</code>)",
                     GetValue: _ => RadarStreamValue(RadarState.Entries,
                         e => e.Range is int m ? m.ToString(System.Globalization.CultureInfo.InvariantCulture) + " m" : null)),
+                new("radars.*.controls.antennaForward",
+                    "Metres the radar antenna sits forward of the GPS (negative aft); the picture is centred on the antenna",
+                    RadarPlugin + " (radars that have the control)",
+                    GetValue: _ => RadarStreamValue(RadarState.Entries, e => AntennaValue(e.AntennaForward))),
+                new("radars.*.controls.antennaStarboard",
+                    "Metres the radar antenna sits to starboard of the GPS (negative port)",
+                    RadarPlugin + " (radars that have the control)",
+                    GetValue: _ => RadarStreamValue(RadarState.Entries, e => AntennaValue(e.AntennaStarboard))),
                 new("radars.*.targets.*",
                     "Radar ARPA targets beside AIS (a lost target is removed)",
                     RadarPlugin,
@@ -647,7 +659,7 @@
                     RadarServer,
                     IsLive: _ => true),
                 new("/signalk/v2/api/vessels/self/radars/{id}/state",
-                    "Status and range for a radar the stream doesn't follow (polled every 10 s)",
+                    "Status, range and antenna offset when the radar is listed, and every 10 s for a radar the stream doesn't follow",
                     RadarServer,
                     IsLive: _ => true),
                 new("/signalk/v2/api/vessels/self/radars/{id}/spokes",

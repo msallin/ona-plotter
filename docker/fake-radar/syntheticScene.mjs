@@ -10,7 +10,7 @@
 // Pure: every function is a function of its arguments and the seed. No
 // clock reads, no Math.random. radarProvider.mjs does the timing.
 
-const METRES_PER_DEG_LAT = 111_320;
+export const METRES_PER_DEG_LAT = 111_320;
 
 export const SPOKES_PER_REVOLUTION = 2048;
 export const MAX_SPOKE_LENGTH = 512;

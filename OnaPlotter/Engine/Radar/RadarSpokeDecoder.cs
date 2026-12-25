@@ -52,15 +52,16 @@ public enum RadarDecodeError
 ///       uint32 range = 3;            // metres to the last cell
 ///       optional uint64 time = 4;    // ms since epoch (skipped)
 ///       bytes data = 5;              // one legend index per cell
-///       optional double lat = 6;     // the server's own fix (skipped)
+///       optional double lat = 6;     // the antenna, from the server's own fix (skipped)
 ///       optional double lon = 7;     // (skipped)
 ///     }
 ///     repeated Spoke spokes = 2;
 ///   }
 /// </code>
-/// Mayara fills lat / lon with a copy of the vessel's position, which can lag
-/// or come from another source than the chart's own boat, so the picture is
-/// centred on the boat and they are not read. Unknown fields are skipped
+/// Mayara fills lat / lon with the vessel's position plus the antenna's offset
+/// from the GPS. That position can lag or come from another source than the
+/// chart's own boat, so they are not read: the picture is centred on the
+/// chart's boat plus the same offset, from the radar's controls. Unknown fields are skipped
 /// (forward compatible), absent optional fields read as null, a frame decodes
 /// whole or not at all. One spoke, bytes as hex:
 /// <code>

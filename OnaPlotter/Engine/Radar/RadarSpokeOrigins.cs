@@ -5,18 +5,18 @@ namespace OnaPlotter.Engine.Radar;
 /// <summary>
 /// Where the antenna was when each row of a <see cref="RadarPolarImage"/>
 /// was painted, relative to where it is now: the picture in true motion. A
-/// row painted now has its origin on the antenna; when the boat moves, the
+/// row painted now has its origin on the antenna; when that moves, the
 /// rows already painted stay over the ground, so their origins shift the
 /// other way (<see cref="Move"/>). A row not painted yet shifts with them:
 /// the shader finds a spoke through the origins of the rows beside it, so
-/// in a first sweep those may not say "on the boat".
+/// in a first sweep those may not say "on the antenna".
 /// <para>Offsets are in range cells, x east and y south, in steps of
 /// 1 / <see cref="StepsPerCell"/> cell, two numbers a row, biased by
 /// <see cref="Bias"/> into 16 bits. <see cref="Texels"/> is them as RGBA8
 /// texels, x low byte, x high, y low, y high, row r at texel
 /// (r mod <see cref="TextureWidth"/>, r / <see cref="TextureWidth"/>); the
 /// radar shader reads them back.</para>
-/// <para>Example: the boat moves 2 cells north, so every painted row's
+/// <para>Example: the antenna moves 2 cells north, so every painted row's
 /// origin is 2 cells further south, y + 32 steps.</para>
 /// </summary>
 public sealed class RadarSpokeOrigins

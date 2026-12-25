@@ -20,7 +20,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Radar;
 /// spoke transport on fake time: a radar overlay opens its socket, its
 /// spokes reach the GPU as R8 rows (straight from the picture, each frame
 /// only the rows that changed) under a premultiplied colour table, the
-/// picture sits on its square about the boat and turns with the
+/// picture sits on its square about the antenna and turns with the
 /// chart, NO FIX takes it off the chart, the stream's closes keep or clear
 /// it, a GPU under 8192 px splits an 8192-spoke picture, a context restore
 /// brings it back, and two radars draw side by side.
@@ -291,6 +291,211 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.States[^1]).IsEqualTo("r1 NoFix");
         await Assert.That(rig.Has(p.Picture)).IsFalse();
+    }
+
+    [Test]
+    [Arguments(0.0, 30, 10)]
+    [Arguments(90.0, -10, 30)]
+    [Arguments(180.0, -30, -10)]
+    [Arguments(270.0, 10, -30)]
+    public async Task The_Picture_Is_On_The_Antenna_Turned_With_The_Boat(double headingDeg, double north, double east)
+    {
+        // 30 m forward of the GPS and 10 m to starboard.
+        var rig = new Rig();
+        var p = await rig.Start();
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(30, 10));
+        rig.Layer.SetBoat(Lat, Lon, headingDeg * Math.PI / 180);
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await AssertCentre(rig, p, north, east);
+    }
+
+    [Test]
+    public async Task The_Antenna_Swings_With_The_Heading_Alone_And_Keeps_The_Last_One()
+    {
+        var rig = new Rig();
+        rig.Layer.SetBoat(Lat, Lon, 0);
+        await rig.Layer.StartOverlayAsync(new RadarOverlayStartConfig("r1", Url, Spokes, SpokeLength, Range, null, 0.75,
+            AntennaOffset: new(30, 0)));
+        rig.Socket.Open();
+        var p = rig.Picture;
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        await AssertCentre(rig, p, 30, 0);
+
+        // No spoke and no new fix: the heading alone asks for the frame.
+        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        rig.Bridge.Settle();
+        await AssertCentre(rig, p, 0, 30);
+
+        rig.Layer.SetBoat(Lat, Lon, null);
+        rig.Bridge.Settle();
+        await AssertCentre(rig, p, 0, 30);
+    }
+
+    [Test]
+    public async Task Without_An_Own_Heading_The_Spokes_Bearings_Turn_The_Antenna()
+    {
+        var rig = new Rig();
+        rig.Layer.SetBoat(Lat, Lon, null);
+        var p = await rig.Start(fix: false);
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(30, 0));
+        // Dead ahead, bearing a quarter turn: the boat heads east.
+        rig.Socket.Frame(RadarFrames.Encode(
+            new TestSpoke(0, Range, RadarFrames.Cells(SpokeLength, (100, 10)), Bearing: Spokes / 4)));
+        rig.Bridge.Settle();
+
+        await AssertCentre(rig, p, 0, 30);
+        // The echoes of the spokes that told are about the antenna too.
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + MetresEast(30), 1, 0))).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task A_Frame_That_Does_Not_Decode_Does_Not_Turn_The_Antenna_Back()
+    {
+        var rig = new Rig();
+        rig.Layer.SetBoat(Lat, Lon, null);
+        var p = await rig.Start(fix: false);
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(30, 0));
+        rig.Socket.Frame(RadarFrames.Encode(
+            new TestSpoke(0, Range, RadarFrames.Cells(SpokeLength, (100, 10)), Bearing: Spokes / 4)));
+        // The own heading is back: north. Then half a spoke arrives.
+        rig.Layer.SetBoat(Lat, Lon, 0);
+        rig.Socket.Frame(Spoke(0)[..20]);
+        rig.Bridge.Settle();
+
+        await AssertCentre(rig, p, 30, 0);
+    }
+
+    [Test]
+    public async Task A_Swing_Unseen_When_Zoomed_Out_Still_Puts_New_Echoes_In_Their_Place()
+    {
+        double forward = 4.0 * Range / Cells;
+        var rig = new Rig();
+        var p = await rig.Start();
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(forward, 0));
+        rig.Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 3, 0);
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        rig.Socket.Frame(Spoke(0, value: 12));
+        rig.Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 14, 0);
+        rig.Host.RequestFrame();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 1, 0))).IsEqualTo((byte)12);
+    }
+
+    [Test]
+    public async Task While_The_Antenna_Swings_The_Echoes_Stay_And_The_New_Ones_Are_About_Its_New_Place()
+    {
+        // Four cells forward of the GPS.
+        double forward = 4.0 * Range / Cells;
+        var rig = new Rig();
+        var p = await rig.Start();
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(forward, 0));
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        var north = EchoPlace(Lat + 4 * DegreesPerCell, Lon, 0, 1);
+        await Assert.That(rig.EchoAt(p, north)).IsEqualTo((byte)10);
+
+        // The boat turns east on the spot; dead ahead is east now.
+        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        rig.Socket.Frame(Spoke(0, value: 12));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.EchoAt(p, north)).IsEqualTo((byte)10);
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 1, 0))).IsEqualTo((byte)12);
+    }
+
+    [Test]
+    public async Task A_Corrected_Offset_Takes_The_Painted_Echoes_Along_Without_A_New_Spoke()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(0, 4.0 * Range / Cells));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 0, 1))).IsEqualTo((byte)10);
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon, 0, 1))).IsEqualTo((byte)0);
+    }
+
+    [Test]
+    public async Task A_Correction_Right_After_A_Swing_Does_Not_Drag_The_Echoes_Along_With_It()
+    {
+        double cell = (double)Range / Cells;
+        var rig = new Rig();
+        var p = await rig.Start();
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(8 * cell, 0));
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        // A quarter turn and a hair of a correction, before the same frame.
+        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(8.01 * cell, 0));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat + 8 * DegreesPerCell, Lon, 0, 1))).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task A_Correction_Right_After_A_Move_Does_Not_Drag_The_Echoes_Along_With_The_Boat()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        // Eight cells north and an offset of four east, before the same frame.
+        rig.Layer.SetBoat(Lat + 8 * DegreesPerCell, Lon, 0);
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(0, 4.0 * Range / Cells));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 0, 1))).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task A_Compass_That_Is_Never_Still_Re_Places_Nothing_Until_The_Swing_Shows()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(3, 0));
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        int labels = p.LabelVersion;
+
+        for (int k = 1; k <= 10; k++)
+        {
+            rig.Layer.SetBoat(Lat, Lon, k % 2 * 0.0005);
+            rig.Bridge.Settle();
+        }
+        await Assert.That(p.LabelVersion).IsEqualTo(labels);
+
+        // Steps as small, all one way: about 3 m, some half a pixel, by the end.
+        for (int k = 1; k <= 3142; k++)
+        {
+            rig.Layer.SetBoat(Lat, Lon, k * 0.0005);
+            if (k % 50 == 0) rig.Bridge.Settle();
+        }
+        rig.Bridge.Settle();
+        await Assert.That(p.LabelVersion).IsGreaterThan(labels);
+    }
+
+    private static double MetresEast(double metres) => metres / (111_320 * Math.Cos(Lat * Math.PI / 180));
+
+    // The picture's centre lies so many metres north and east of the fix.
+    private static async Task AssertCentre(Rig rig, RadarPicture p, double north, double east)
+    {
+        var want = Projection.ToWorld(Lat + north / 111_320, Lon + east / (111_320 * Math.Cos(Lat * Math.PI / 180)));
+        var origin = rig.Bridge.Batches[p.Picture.Value].Origin;
+        await Assert.That(origin.X).IsEqualTo(want.X).Within(1e-12);
+        await Assert.That(origin.Y).IsEqualTo(want.Y).Within(1e-12);
+        await Assert.That(rig.Bridge.Batches[p.Rings.Value].Origin).IsEqualTo(origin);
     }
 
     // --- True motion: an echo stays where it was when its spoke came in -------------------------

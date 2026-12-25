@@ -369,6 +369,18 @@ public class RadarApiTests
     }
 
     [Test]
+    [Arguments("""{ "antennaForward": { "value": -3.2 }, "antennaStarboard": { "value": 1 } }""", -3.2, 1.0)]
+    [Arguments("""{ "antennaForward": { "value": 100 }, "antennaStarboard": { "value": -100.1 } }""", 100.0, null)]
+    [Arguments("""{ "antennaForward": { "value": "x" }, "antennaStarboard": 4 }""", null, null)]
+    [Arguments("""{ "gain": { "value": 5 } }""", null, null)]
+    public async Task ParseState_ReadsTheAntennaOffset(string controls, double? forward, double? starboard)
+    {
+        using var body = System.Text.Json.JsonDocument.Parse($$"""{ "status": "transmit", "controls": {{controls}} }""");
+        await Assert.That(RadarApi.ParseState(body.RootElement))
+            .IsEqualTo(new RadarLiveState("transmit", null, forward, starboard));
+    }
+
+    [Test]
     public async Task GetState_FailureOrEmptyId_IsNull()
     {
         var (api, log) = NewApi(new());
@@ -517,12 +529,12 @@ public class RadarApiTests
     }
 
     [Test]
-    public async Task ApplyState_CopiesStatusAndRange()
+    public async Task ApplyState_CopiesTheLiveFields()
     {
         var radar = new RadarInfo { Id = "r" };
-        RadarApi.ApplyState(radar, new RadarLiveState("warming", 1852));
-        await Assert.That(radar.Status).IsEqualTo("warming");
-        await Assert.That(radar.Range).IsEqualTo(1852);
+        var state = new RadarLiveState("warming", 1852, -3.2, 1);
+        RadarApi.ApplyState(radar, state);
+        await Assert.That(radar.Live).IsEqualTo(state);
     }
 
     [Test]

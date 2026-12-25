@@ -8,11 +8,12 @@ namespace OnaPlotter.Services.Signalk;
 /// Routes the radar control values the mayara plugin relays onto the
 /// Signal K stream (<c>radars.&lt;id&gt;.controls.&lt;control&gt;</c>,
 /// context self) into <see cref="RadarStateStore"/>. Only
-/// <c>power</c> (-> status) and <c>range</c> (metres) are read; the
-/// HUD and the overlay auto-toggle need nothing else live.
-/// <para>Value shapes accepted for both: a JSON number (mayara's own
-/// shape), a numeric string, or an object carrying it under
-/// <c>value</c>.</para>
+/// <c>power</c> (-> status), <c>range</c>, <c>antennaForward</c> and
+/// <c>antennaStarboard</c> (metres) are read; the HUD and the overlay
+/// need nothing else live.
+/// <para>Value shapes accepted for all: an object carrying the value under
+/// <c>value</c> (mayara's own shape, <c>{"value": -3.2, "timestamp": ...}</c>),
+/// a JSON number, or a numeric string.</para>
 /// </summary>
 internal sealed class RadarControlDeltaHandler
 {
@@ -29,7 +30,7 @@ internal sealed class RadarControlDeltaHandler
     /// <summary>Applies one value observed at
     /// <paramref name="observedUtc"/> (the update's timestamp on the
     /// client clock; null = arrival time). True when the path is a radar
-    /// <c>power</c> or <c>range</c> control with a readable value;
+    /// control read here with a readable value;
     /// false for anything else (targets, other controls, junk), which
     /// the caller then routes elsewhere.</summary>
     public bool Apply(string path, DeltaValue value, DateTime? observedUtc = null)
@@ -47,6 +48,18 @@ internal sealed class RadarControlDeltaHandler
             if (TryReadNumber(value) is not double metres || RadarWire.RangeMetres(metres) is not int range)
                 return false;
             _store.ApplyRange(radarId.ToString(), range, observedUtc);
+            return true;
+        }
+        if (controlId.SequenceEqual("antennaForward"))
+        {
+            if (TryReadAntennaMetres(value) is not double metres) return false;
+            _store.ApplyAntennaForward(radarId.ToString(), metres, observedUtc);
+            return true;
+        }
+        if (controlId.SequenceEqual("antennaStarboard"))
+        {
+            if (TryReadAntennaMetres(value) is not double metres) return false;
+            _store.ApplyAntennaStarboard(radarId.ToString(), metres, observedUtc);
             return true;
         }
         return false;
@@ -74,6 +87,9 @@ internal sealed class RadarControlDeltaHandler
         controlId = path.AsSpan(controlStart);
         return true;
     }
+
+    private static double? TryReadAntennaMetres(DeltaValue value) =>
+        TryReadNumber(value) is double metres ? RadarWire.AntennaMetres(metres) : null;
 
     // 2 -> 2, "2" -> 2, {"value": 2} -> 2, {"value": "1852"} -> 1852,
     // anything else -> null.

@@ -82,6 +82,17 @@ public class RadarOverlayManagerTests
             Ranges.Add((radarId, range));
             return Task.FromResult(RangeResult);
         }
+
+        public List<(string id, RadarAntennaOffset offset)> Offsets { get; } = [];
+
+        /// <summary>What UpdateAntennaOffsetAsync reports.</summary>
+        public bool OffsetResult { get; set; } = true;
+
+        public Task<bool> UpdateAntennaOffsetAsync(string radarId, RadarAntennaOffset offset, CancellationToken ct = default)
+        {
+            Offsets.Add((radarId, offset));
+            return Task.FromResult(OffsetResult);
+        }
     }
 
     private sealed class FakeRadarApi : IRadarApi
@@ -320,6 +331,123 @@ public class RadarOverlayManagerTests
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "standby", range: 3704)));
 
         await Assert.That(host.Ranges).IsEmpty();
+    }
+
+    // --- antenna offset ----------------------------------------------
+
+    [Test]
+    public async Task The_Antenna_Offset_Of_The_State_Read_Starts_The_Overlay_And_A_Stream_Change_Is_Pushed_Once()
+    {
+        var r = NewRig();
+        var radar = Radar("nav1");
+        radar.AntennaForward = -3;
+        radar.AntennaStarboard = 1;
+        await r.Mgr.OnRadarListUpdatedAsync(List(radar));
+        await Assert.That(r.Host.Started[0].AntennaOffset).IsEqualTo(new RadarAntennaOffset(-3, 1));
+
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Store.ApplyAntennaForward("nav1", -4);
+        await Eventually.Is(() => r.Host.Offsets.Count == 1);
+        // Another field's change does not push it again.
+        r.Store.ApplyRange("nav1", 3704);
+        await Eventually.Is(() => r.Host.Ranges.Count == 1);
+
+        await Assert.That(r.Host.Offsets).IsEquivalentTo([("nav1", new RadarAntennaOffset(-4, 1))]);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task An_Outage_Neither_Halves_Nor_Forgets_The_Antenna_Offset()
+    {
+        var r = NewRig();
+        var radar = Radar("nav1");
+        radar.AntennaForward = 3;
+        radar.AntennaStarboard = 5;
+        await r.Mgr.OnRadarListUpdatedAsync(List(radar));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+
+        // The helm corrects one half, then the link goes: /state fails and
+        // nothing has confirmed the other half for minutes.
+        r.Time.Advance(TimeSpan.FromSeconds(5));
+        r.Store.ApplyAntennaForward("nav1", 4);
+        await Eventually.Is(() => r.Host.Offsets.Count == 1);
+        r.Store.ResetCoverage();
+        r.Time.Advance(RadarOverlayManager.StreamLiveWindow * 4);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null, range: null)));
+
+        await Assert.That(r.Host.Offsets).IsEquivalentTo([("nav1", new RadarAntennaOffset(4, 5))]);
+        // An overlay opened now has it all too.
+        r.Mgr.OnHostModuleReplaced();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        await Assert.That(r.Host.Started[^1].AntennaOffset).IsEqualTo(new RadarAntennaOffset(4, 5));
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task A_Covered_Radar_Is_Polled_Until_Its_State_Answered_Once()
+    {
+        // The list's /state read failed; the stream then brought status and
+        // range, but not the offset.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null, range: null)));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Store.ApplyPower("nav1", 2);
+        r.Store.ApplyRange("nav1", 1852);
+        await Eventually.Is(() => r.Mgr.Radars[0].Status == "transmit" && r.Mgr.Radars[0].Range == 1852);
+
+        r.Api.States["nav1"] = new RadarLiveState("transmit", 1852, -3, 1);
+        await PollTick(r, 1);
+        await Assert.That(r.Mgr.Radars[0].AntennaForward).IsEqualTo(-3);
+        await PollTick(r, 2);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(1);
+        await Assert.That(r.Api.GetAllCalls).IsEqualTo(0);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task A_List_Read_Whose_Only_News_Is_The_Antenna_Offset_Is_Pushed()
+    {
+        var (mgr, host, _) = NewManager();
+        await mgr.OnRadarListUpdatedAsync(List(Radar("r1")));
+        var moved = Radar("r1");
+        moved.AntennaForward = 2;
+        await mgr.OnRadarListUpdatedAsync(List(moved));
+
+        await Assert.That(host.Offsets).IsEquivalentTo([("r1", new RadarAntennaOffset(2, 0))]);
+    }
+
+    [Test]
+    public async Task A_Radar_Without_The_Antenna_Controls_Starts_On_The_Gps_And_Gets_No_Push()
+    {
+        var (mgr, host, _) = NewManager();
+        await mgr.OnRadarListUpdatedAsync(List(Radar("r1")));
+        await mgr.OnRadarListUpdatedAsync(List(Radar("r1", range: 3704)));
+
+        await Assert.That(host.Started[0].AntennaOffset).IsEqualTo(default(RadarAntennaOffset));
+        await Assert.That(host.Offsets).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_Antenna_Offset_Not_Taken_For_A_Covered_Radar_Is_Pushed_Again_By_The_Poll()
+    {
+        var r = NewRig();
+        r.Store.ApplyPower("nav1", 2);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Host.OffsetResult = false;
+        r.Store.ApplyAntennaStarboard("nav1", 2);
+        await Eventually.Is(() => r.Host.Offsets.Count == 1);
+        r.Host.OffsetResult = true;
+
+        await PollTick(r, 1);
+        await Assert.That(r.Host.Offsets.Count).IsEqualTo(2);
+        await PollTick(r, 2);
+        await Assert.That(r.Host.Offsets.Count).IsEqualTo(2);
+        page.Cancel();
     }
 
     // --- idempotency -------------------------------------------------
@@ -637,7 +765,7 @@ public class RadarOverlayManagerTests
     [Test]
     public async Task OnHostModuleReplaced_Resets_Range_Cache_So_Range_Repushed()
     {
-        // PushRangeUpdates skips ids whose range matches _lastRange;
+        // PushUpdatesAsync skips ids whose range matches _lastRange;
         // after a reset the new module knows no ranges, so the
         // diff cache must clear too or the first post-reset range
         // change would be suppressed.
@@ -1754,7 +1882,7 @@ public class RadarOverlayManagerTests
         // followed by it.
         var r = NewRig();
         r.Store.ApplyPower("nav1", 2);
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
 
@@ -1817,25 +1945,6 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task Covered_Radar_With_Both_Fields_From_The_Replay_Is_Not_Polled()
-    {
-        var r = NewRig();
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null, range: null)));
-        using var page = new CancellationTokenSource();
-        r.Mgr.Start(page.Token);
-        r.Store.ApplyPower("nav1", 2);
-        r.Store.ApplyRange("nav1", 1852);
-        await Eventually.Is(() => r.Mgr.Radars[0].Status == "transmit" && r.Mgr.Radars[0].Range == 1852);
-
-        for (int timer = 1; timer <= 3; timer++) await PollTick(r, timer);
-
-        await Assert.That(r.Api.StateCalls).IsEqualTo(0);
-        await Assert.That(r.Api.GetAllCalls).IsEqualTo(0);
-        await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
-        page.Cancel();
-    }
-
-    [Test]
     public async Task Replay_That_Restores_Coverage_Restores_Expired_Fields()
     {
         // The stream drops and /state keeps failing for longer than
@@ -1875,7 +1984,7 @@ public class RadarOverlayManagerTests
         var r = NewRig();
         r.Store.ApplyPower("nav1", 2);
         r.Api.CapsByRadar["nav1"] = null;
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
         await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
         r.Api.CapsByRadar.Remove("nav1");
         using var page = new CancellationTokenSource();

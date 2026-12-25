@@ -8,8 +8,8 @@ namespace OnaPlotter.Services.Api;
 /// shapes depending on implementation age (versioned envelope, dict
 /// keyed by radar id, plain array with <c>id</c> baked into each
 /// entry); we accept all of them. A 3.4.0 list entry only names the
-/// device, so <see cref="GetAllAsync"/> fills each radar's live status
-/// and range from <c>GET /radars/{id}/state</c>.
+/// device, so <see cref="GetAllAsync"/> fills each radar's live status,
+/// range and antenna offset from <c>GET /radars/{id}/state</c>.
 /// </summary>
 public sealed class RadarApi : IRadarApi
 {
@@ -76,7 +76,7 @@ public sealed class RadarApi : IRadarApi
     // status is left alone. The fetches run concurrently: a dual-range
     // radar lists two entries. A failed state fetch (404: no power
     // reading yet, 501: provider without state, a timeout) leaves that
-    // radar's status and range null; it never drops the radar from the
+    // radar's live fields null; it never drops the radar from the
     // list.
     private async Task FillLiveStateAsync(IReadOnlyList<RadarInfo> radars, CancellationToken ct)
     {
@@ -94,29 +94,40 @@ public sealed class RadarApi : IRadarApi
         return result.Success ? result.Value : null;
     }
 
-    // Internal for unit testing. Picks status and the range control's
-    // value out of a /state body by hand rather than binding every
-    // control to a DTO: only these two are read, and one control with
+    // Internal for unit testing. Picks status and the values of the range
+    // and antenna offset controls out of a /state body by hand rather than
+    // binding every control to a DTO: only these are read, and one control with
     // an unexpected field type must not cost the helm the radar's
     // status. A missing or mistyped field reads as null.
     //   Input:  { "id": "nav0231A", "timestamp": "...", "status": "transmit",
-    //             "controls": { "range": { "value": 1852 }, "gain": { ... } } }
-    //   Result: Status = "transmit", Range = 1852
+    //             "controls": { "range": { "value": 1852 }, "gain": { ... },
+    //                           "antennaForward": { "value": -3.2 } } }
+    //   Result: Status = "transmit", Range = 1852, AntennaForward = -3.2
     internal static RadarLiveState ParseState(JsonElement root)
     {
         if (root.ValueKind != JsonValueKind.Object) return new(null, null);
         string? status = root.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.String
             ? s.GetString()
             : null;
-        int? range = root.TryGetProperty("controls", out var controls)
-                     && controls.ValueKind == JsonValueKind.Object
-                     && controls.TryGetProperty("range", out var rangeControl)
-                     && rangeControl.ValueKind == JsonValueKind.Object
-                     && rangeControl.TryGetProperty("value", out var value)
-            ? RadarWire.ParseRangeMetres(value)
-            : null;
-        return new(status, range);
+        if (!root.TryGetProperty("controls", out var controls) || controls.ValueKind != JsonValueKind.Object)
+            return new(status, null);
+        return new(status,
+            ControlValueOf(controls, "range") is JsonElement range ? RadarWire.ParseRangeMetres(range) : null,
+            AntennaMetresOf(controls, "antennaForward"),
+            AntennaMetresOf(controls, "antennaStarboard"));
     }
+
+    private static JsonElement? ControlValueOf(JsonElement controls, string id) =>
+        controls.TryGetProperty(id, out var control)
+        && control.ValueKind == JsonValueKind.Object
+        && control.TryGetProperty("value", out var value)
+            ? value
+            : null;
+
+    private static double? AntennaMetresOf(JsonElement controls, string id) =>
+        ControlValueOf(controls, id) is { ValueKind: JsonValueKind.Number } value && value.TryGetDouble(out var metres)
+            ? RadarWire.AntennaMetres(metres)
+            : null;
 
     // Internal for unit testing. Copies the live fields onto the list
     // entry; a null state (fetch failed) changes nothing, and a state
@@ -126,6 +137,8 @@ public sealed class RadarApi : IRadarApi
         if (state is null) return;
         radar.Status = state.Status;
         radar.Range = state.Range ?? radar.Range;
+        radar.AntennaForward = state.AntennaForward;
+        radar.AntennaStarboard = state.AntennaStarboard;
     }
 
     // Internal for unit testing; production callers use GetAllAsync.

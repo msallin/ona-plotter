@@ -15,10 +15,10 @@ namespace OnaPlotter.Services.Radar;
 /// page is a thin wiring layer that injects this manager, starts it and
 /// forwards UI callbacks into it.
 /// <para><b>Where live state comes from.</b> The Signal K stream
-/// (<see cref="RadarStateStore"/>, fed by <c>radars.*.controls.power|range</c>)
+/// (<see cref="RadarStateStore"/>, fed by <c>radars.*.controls.power|range|antenna*</c>)
 /// is primary: a Transmit pressed on another display reaches the
 /// auto-toggle within the subscription period. <c>GET /radars</c> (with
-/// each radar's <c>/state</c>) seeds the list. Status and range each
+/// each radar's <c>/state</c>) seeds the list. Status, range and antenna offset each
 /// carry the instant they were known (a REST value: when its read
 /// started; a stream value: its Signal K timestamp), and the newest
 /// wins. A value nothing confirmed for <see cref="StreamLiveWindow"/>
@@ -113,11 +113,14 @@ public sealed class RadarOverlayManager
     private bool _radarsSeen;
 
     private List<RadarInfo> _radars = [];
-    // When each published radar's status and range were known.
+    // When each published radar's live fields were known.
     private readonly Dictionary<string, FieldTimes> _fieldTimes = new(StringComparer.Ordinal);
     // The store entry each radar last merged, so a stream pass merges
     // only the entries that changed since.
     private readonly Dictionary<string, RadarLiveEntry> _mergedEntries = new(StringComparer.Ordinal);
+    // Radars whose /state answered once. Until then the antenna offset may
+    // be missing with nothing to tell it from a radar that has none.
+    private readonly HashSet<string> _stateRead = new(StringComparer.Ordinal);
     // First list read that lacked a still-published radar.
     private readonly Dictionary<string, DateTime> _missingSince = new(StringComparer.Ordinal);
     private Dictionary<string, RadarCapabilities?> _capabilities = new(StringComparer.Ordinal);
@@ -125,7 +128,9 @@ public sealed class RadarOverlayManager
     private readonly Dictionary<string, Task<RadarCapabilities?>> _capsFetches = new(StringComparer.Ordinal);
     private HashSet<string> _enabled = new(StringComparer.Ordinal);
     private HashSet<string> _userDisabled = new(StringComparer.Ordinal);
+    // What the chart was last given for each open overlay.
     private readonly Dictionary<string, int> _lastRange = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, RadarAntennaOffset> _lastOffset = new(StringComparer.Ordinal);
     private Dictionary<string, RadarStreamState> _streamStates = new(StringComparer.Ordinal);
     // Radars whose failed overlay start already toasted in the current
     // failure episode.
@@ -335,6 +340,7 @@ public sealed class RadarOverlayManager
     {
         _enabled = new HashSet<string>(StringComparer.Ordinal);
         _lastRange.Clear();
+        _lastOffset.Clear();
         _streamStates = new Dictionary<string, RadarStreamState>(StringComparer.Ordinal);
     }
 
@@ -367,13 +373,13 @@ public sealed class RadarOverlayManager
             if (_radars.Count > 0) _radarsSeen = true;
             await PruneMissingAsync(ct);
             await ApplyAutoToggleAsync(ct);
-            await PushRangeUpdatesAsync(ct);
+            await PushUpdatesAsync(ct);
         }
         finally { _gate.Release(); }
         RaiseChangedSince(before);
     }
 
-    // The list read's radars with their status and range merged against
+    // The list read's radars with their live fields merged against
     // what is held and what the stream says, sorted by id so the layers
     // panel renders the radars in a stable order (servers return the dict
     // / array in no fixed order, and reordering the rows under the helm's
@@ -393,8 +399,11 @@ public sealed class RadarOverlayManager
         {
             if (string.IsNullOrEmpty(r.Id) || !listed.Add(r.Id)) continue;
             _missingSince.Remove(r.Id);
+            // A 3.4 list entry has its status from /state. One that embeds
+            // it is not read there: its offset comes with the stream only.
+            if (r.Status is not null) _stateRead.Add(r.Id);
             held.TryGetValue(r.Id, out var previous);
-            var merged = MergeLive(r, previous, new RestRead(r.Status, r.Range, fetchStart), now);
+            var merged = MergeLive(r, previous, new RestRead(r.Live, fetchStart), now);
             // An unchanged radar keeps its published entry, so a list read
             // that brought nothing new changes no view.
             next.Add(previous is not null && SameEntry(merged, previous) ? previous : merged);
@@ -415,12 +424,12 @@ public sealed class RadarOverlayManager
     }
 
     /// <summary>The entry to publish for <paramref name="radar"/>: its
-    /// status and range are, field by field, the newest of the value held
+    /// live fields are, one by one, the newest of the value held
     /// so far, the REST read's (when this pass read REST) and the stream's.
     /// A REST read that left a field unknown keeps the held value only
     /// while it is trusted; a stream value takes part only while trusted.
     /// Trusted: the stream covers the radar, or the value is younger than
-    /// <see cref="StreamLiveWindow"/>.</summary>
+    /// <see cref="StreamLiveWindow"/>; the antenna offset always.</summary>
     private RadarInfo MergeLive(RadarInfo radar, RadarInfo? held, RestRead? rest, DateTime now)
     {
         string id = radar.Id;
@@ -429,23 +438,30 @@ public sealed class RadarOverlayManager
         if (_store.Entries.TryGetValue(id, out var live)) _mergedEntries[id] = live;
 
         var status = Newest<string>(
-            held?.Status is string hs && times.StatusAt is DateTime hsAt ? new Timed<string>(hs, hsAt) : null,
-            rest is { Status: string rs } ? new Timed<string>(rs, rest.At) : null,
-            restRead: rest is not null,
-            live is { Status: string ls, StatusUtc: DateTime lsAt } ? new Timed<string>(ls, lsAt) : null,
-            covered, now);
+            Known(held?.Status, times.StatusAt), Known(rest?.State?.Status, rest?.At), restRead: rest is not null,
+            Known(live?.Status, live?.StatusUtc), covered, now);
         var range = Newest<int>(
-            held?.Range is int hr && times.RangeAt is DateTime hrAt ? new Timed<int>(hr, hrAt) : null,
-            rest is { Range: int rr } ? new Timed<int>(rr, rest.At) : null,
-            restRead: rest is not null,
-            live is { Range: int lr, RangeUtc: DateTime lrAt } ? new Timed<int>(lr, lrAt) : null,
-            covered, now);
+            Known(held?.Range, times.RangeAt), Known(rest?.State?.Range, rest?.At), restRead: rest is not null,
+            Known(live?.Range, live?.RangeUtc), covered, now);
+        // How the antenna is mounted does not go out of date: the offset is
+        // always trusted, so a failed read cannot put the picture on the GPS.
+        var forward = Newest<double>(
+            Known(held?.AntennaForward, times.ForwardAt), Known(rest?.State?.AntennaForward, rest?.At), restRead: rest is not null,
+            Known(live?.AntennaForward, live?.AntennaForwardUtc), covered: true, now);
+        var starboard = Newest<double>(
+            Known(held?.AntennaStarboard, times.StarboardAt), Known(rest?.State?.AntennaStarboard, rest?.At), restRead: rest is not null,
+            Known(live?.AntennaStarboard, live?.AntennaStarboardUtc), covered: true, now);
 
-        _fieldTimes[id] = new FieldTimes(status?.At, range?.At);
-        string? newStatus = status?.Value;
-        int? newRange = range?.Value;
-        return newStatus == radar.Status && newRange == radar.Range ? radar : radar.WithLive(newStatus, newRange);
+        _fieldTimes[id] = new FieldTimes(status?.At, range?.At, forward?.At, starboard?.At);
+        var merged = new RadarLiveState(status?.Value, range?.Value, forward?.Value, starboard?.Value);
+        return merged == radar.Live ? radar : radar.WithLive(merged);
     }
+
+    private static Timed<string>? Known(string? value, DateTime? at) =>
+        value is not null && at is DateTime t ? new Timed<string>(value, t) : null;
+
+    private static Timed<T>? Known<T>(T? value, DateTime? at) where T : struct =>
+        value is T v && at is DateTime t ? new Timed<T>(v, t) : null;
 
     // A stream value stamped at the very instant a REST read started (or
     // a held value was known) counts as the newer: it reports a change,
@@ -500,9 +516,11 @@ public sealed class RadarOverlayManager
         }
         RemoveUnknown(_capsFailedAt, known);
         RemoveUnknown(_lastRange, known);
+        RemoveUnknown(_lastOffset, known);
         RemoveUnknown(_fieldTimes, known);
         RemoveUnknown(_mergedEntries, known);
-        _failureToasted.RemoveWhere(id => !known.Contains(id));
+        _stateRead.IntersectWith(known);
+        _failureToasted.IntersectWith(known);
     }
 
     private static void RemoveUnknown<T>(Dictionary<string, T> map, HashSet<string> known)
@@ -554,7 +572,7 @@ public sealed class RadarOverlayManager
                 }
                 if (next is not null) _radars = next;
                 await ApplyAutoToggleAsync(ct);
-                await PushRangeUpdatesAsync(ct);
+                await PushUpdatesAsync(ct);
             }
             finally { _gate.Release(); }
         }
@@ -711,9 +729,11 @@ public sealed class RadarOverlayManager
         // unknown: a replay that named only one field (or a value
         // outside the power enum) covers it without telling the
         // auto-toggle whether it transmits, and a steady radar may not
-        // publish again for hours.
+        // publish again for hours. So is one whose /state never answered,
+        // for as long as it doesn't: mayara's answers, and nothing else tells
+        // that its antenna offset is missing.
         var toPoll = _radars
-            .Where(r => !_store.Covers(r.Id) || r.Status is null || r.Range is null)
+            .Where(r => !_store.Covers(r.Id) || r.Status is null || r.Range is null || !_stateRead.Contains(r.Id))
             .Select(r => r.Id)
             .ToArray();
         if (toPoll.Length > 0)
@@ -729,16 +749,27 @@ public sealed class RadarOverlayManager
     }
 
     // An overlay the auto-toggle wants open that isn't (its capability
-    // fetch failed, or the chart wasn't ready), or a range the
-    // chart didn't take. The second range of a dual-range radar also
+    // fetch failed, or the chart wasn't ready), or a range or antenna
+    // offset the chart didn't take. The second range of a dual-range radar also
     // counts while the first shows; retrying it costs no I/O.
     private bool HasPendingOverlayWork() =>
         _radars.Any(r =>
             (!_unsupportedServer
              && RadarOverlayAutoToggle.Decide(r.Status, _enabled.Contains(r.Id), _userDisabled.Contains(r.Id))
                 == RadarOverlayAction.Enable)
-            || (_enabled.Contains(r.Id) && r.Range is int range
-                && !(_lastRange.TryGetValue(r.Id, out var pushed) && pushed == range)));
+            || (_enabled.Contains(r.Id)
+                && ((r.Range is int range && IsNew(_lastRange, r.Id, range))
+                    || (OffsetOf(r) is { } offset && IsNew(_lastOffset, r.Id, offset)))));
+
+    private static bool IsNew<T>(Dictionary<string, T> pushed, string id, T value) =>
+        !(pushed.TryGetValue(id, out var last) && EqualityComparer<T>.Default.Equals(last, value));
+
+    // Null while the radar said neither (a brand without the controls, or
+    // not yet): the chart keeps what it has.
+    private static RadarAntennaOffset? OffsetOf(RadarInfo r) =>
+        r.AntennaForward is null && r.AntennaStarboard is null
+            ? null
+            : new RadarAntennaOffset(r.AntennaForward ?? 0, r.AntennaStarboard ?? 0);
 
     private async Task RetryOverlaysAsync(CancellationToken ct)
     {
@@ -748,7 +779,7 @@ public sealed class RadarOverlayManager
         try
         {
             await ApplyAutoToggleAsync(ct);
-            await PushRangeUpdatesAsync(ct);
+            await PushUpdatesAsync(ct);
         }
         finally { _gate.Release(); }
         RaiseChangedSince(before);
@@ -776,14 +807,15 @@ public sealed class RadarOverlayManager
             {
                 var current = _radars[i];
                 if (!byId.TryGetValue(current.Id, out var state)) continue;
-                var updated = MergeLive(current, current, new RestRead(state?.Status, state?.Range, fetchStart), now);
+                if (state is not null) _stateRead.Add(current.Id);
+                var updated = MergeLive(current, current, new RestRead(state, fetchStart), now);
                 if (ReferenceEquals(updated, current)) continue;
                 next ??= new List<RadarInfo>(_radars);
                 next[i] = updated;
             }
             if (next is not null) _radars = next;
             await ApplyAutoToggleAsync(ct);
-            await PushRangeUpdatesAsync(ct);
+            await PushUpdatesAsync(ct);
         }
         finally { _gate.Release(); }
         RaiseChangedSince(before);
@@ -830,6 +862,7 @@ public sealed class RadarOverlayManager
         int spokes = RadarOverlayLimits.ClampSpokesPerRevolution(caps.SpokesPerRevolution);
         int maxLen = RadarOverlayLimits.ClampSpokeLength(caps.MaxSpokeLength);
         int range = current.Range ?? RadarOverlayLimits.DefaultRangeMetres;
+        var offset = OffsetOf(current) ?? default;
 
         // Installation-time bearing alignment is NOT read from /controls
         // and threaded into the overlay: mayara sends bearingAlignment to
@@ -849,7 +882,8 @@ public sealed class RadarOverlayManager
             Opacity: OverlayOpacity,
             UseWireBearing: _settings.RadarUseWireBearing,
             HasSparseSpokes: caps.HasSparseSpokes,
-            ClutterFilter: _settings.RadarClutterFilter);
+            ClutterFilter: _settings.RadarClutterFilter,
+            AntennaOffset: offset);
 
         bool started;
         _startingId = id;
@@ -876,8 +910,9 @@ public sealed class RadarOverlayManager
             return false;
         }
         _enabled = new HashSet<string>(_enabled, StringComparer.Ordinal) { id };
-        // The chart already has this range from the start config.
+        // The chart already has these from the start config.
         _lastRange[id] = range;
+        _lastOffset[id] = offset;
         _failureToasted.Remove(id);
         return true;
     }
@@ -920,6 +955,7 @@ public sealed class RadarOverlayManager
         next.Remove(radarId);
         _enabled = next;
         _lastRange.Remove(radarId);
+        _lastOffset.Remove(radarId);
         ForgetStreamState(radarId);
     }
 
@@ -1079,17 +1115,18 @@ public sealed class RadarOverlayManager
     private static bool IsTransmitting(string? status) =>
         string.Equals(status, RadarStatus.Transmit, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Forward range changes for any active overlay. Skips
-    /// radars whose range is unchanged since the last push. A push the
+    /// <summary>Forward range and antenna offset changes for any active
+    /// overlay. Skips values unchanged since the last push. A push the
     /// chart didn't take is repeated on the next pass.</summary>
-    private async Task PushRangeUpdatesAsync(CancellationToken ct)
+    private async Task PushUpdatesAsync(CancellationToken ct)
     {
         foreach (var r in _radars)
         {
-            if (r.Range is not int range) continue;
             if (!_enabled.Contains(r.Id)) continue;
-            if (_lastRange.TryGetValue(r.Id, out var prev) && prev == range) continue;
-            if (await _host.UpdateRangeAsync(r.Id, range, ct)) _lastRange[r.Id] = range;
+            if (r.Range is int range && IsNew(_lastRange, r.Id, range)
+                && await _host.UpdateRangeAsync(r.Id, range, ct)) _lastRange[r.Id] = range;
+            if (OffsetOf(r) is { } offset && IsNew(_lastOffset, r.Id, offset)
+                && await _host.UpdateAntennaOffsetAsync(r.Id, offset, ct)) _lastOffset[r.Id] = offset;
         }
     }
 
@@ -1150,7 +1187,7 @@ public sealed class RadarOverlayManager
     private static bool SameEntry(RadarInfo a, RadarInfo b) =>
         a.Id == b.Id && a.Name == b.Name && a.Brand == b.Brand && a.Model == b.Model
         && a.RadarIpAddress == b.RadarIpAddress && a.SpokeDataUrl == b.SpokeDataUrl
-        && a.Status == b.Status && a.Range == b.Range
+        && a.Live == b.Live
         && a.SpokesPerRevolution == b.SpokesPerRevolution && a.MaxSpokeLength == b.MaxSpokeLength;
 
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
@@ -1165,13 +1202,13 @@ public sealed class RadarOverlayManager
         string? ServerVersion,
         bool Unsupported);
 
-    /// <summary>When a published radar's status and range were known.</summary>
-    private readonly record struct FieldTimes(DateTime? StatusAt, DateTime? RangeAt);
+    /// <summary>When a published radar's live fields were known.</summary>
+    private readonly record struct FieldTimes(DateTime? StatusAt, DateTime? RangeAt, DateTime? ForwardAt, DateTime? StarboardAt);
 
     /// <summary>A field value and the instant it was known.</summary>
     private readonly record struct Timed<T>(T Value, DateTime At);
 
-    /// <summary>What one REST read said about a radar (either field null
-    /// when unknown) and when the read started.</summary>
-    private sealed record RestRead(string? Status, int? Range, DateTime At);
+    /// <summary>What one REST read said about a radar (null when it
+    /// failed) and when the read started.</summary>
+    private sealed record RestRead(RadarLiveState? State, DateTime At);
 }

@@ -11,7 +11,7 @@ namespace OnaPlotter.Services.Signalk;
 /// shape needs interpretation (positions, course parents, anchor
 /// clears, course-provider notification flags) have an entry in
 /// <see cref="ExactPaths"/>. Two subtrees are forwarded to other
-/// handlers: <c>radars.*</c> (power / range controls into the radar
+/// handlers: <c>radars.*</c> (power, range and antenna controls into the radar
 /// state store, ARPA targets into the AIS store) and
 /// <c>notifications.*</c> (server alarms).
 /// <para>Lookup order per value:</para>

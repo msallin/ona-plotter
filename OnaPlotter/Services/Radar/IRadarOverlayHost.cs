@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Radar;
+using OnaPlotter.Models;
 
 namespace OnaPlotter.Services.Radar;
 
@@ -29,6 +30,10 @@ public interface IRadarOverlayHost
     /// manager pushes it again on its next pass. Never throws.</summary>
     Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default);
 
+    /// <summary>Push where the radar's antenna sits from the GPS to an
+    /// active overlay; delivery as <see cref="UpdateRangeAsync"/>.</summary>
+    Task<bool> UpdateAntennaOffsetAsync(string radarId, RadarAntennaOffset offset, CancellationToken ct = default);
+
     /// <summary>Raised when an overlay's spoke stream changes state:
     /// (radarId, state).</summary>
     event Action<string, RadarStreamState>? SpokeStreamStateChanged;
@@ -56,7 +61,10 @@ public sealed record RadarOverlayStartConfig(
     /// <summary>Helm setting "Hide weak radar returns": the overlay
     /// leaves normal returns below the legend's <c>mediumReturn</c>
     /// transparent.</summary>
-    bool ClutterFilter = false);
+    bool ClutterFilter = false,
+    /// <summary>Where the antenna sits from the GPS: the picture is centred
+    /// there, not on the own fix.</summary>
+    RadarAntennaOffset AntennaOffset = default);
 
 /// <summary>Surfaced to the manager when starting an overlay fails;
 /// the manager translates this to a user-visible toast.</summary>

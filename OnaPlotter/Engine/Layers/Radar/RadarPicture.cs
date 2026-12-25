@@ -2,6 +2,8 @@ using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Radar;
@@ -10,7 +12,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// One radar's overlay on the chart: its spoke stream
 /// (<see cref="RadarStreamStateMachine"/> over the layer's transport), its
 /// picture (<see cref="RadarPolarImage"/>, painted by
-/// <see cref="RadarFrameProcessor"/>), centred on the own boat's fix, and
+/// <see cref="RadarFrameProcessor"/>), centred on its antenna, and
 /// what it puts on the GPU: the cell textures
 /// (<see cref="RadarTextureSplit"/>), the colour table, the spokes' origins
 /// (<see cref="RadarSpokeOrigins"/>), the picture batch
@@ -22,9 +24,14 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// the rows they changed in the next frame's Layers stage
 /// (<see cref="Draw"/>), each run of dirty rows one upload straight from the
 /// picture's memory.</item>
-/// <item><b>True motion.</b> A spoke is painted about the fix it came in
-/// at and stays there over the ground while the boat moves on
-/// (<see cref="RadarSpokeOrigins"/>); the rings go with the boat.</item>
+/// <item><b>The antenna</b> is the own boat's fix plus the radar's
+/// <see cref="RadarAntennaOffset"/>, turned by the own true heading, else by
+/// the one the spokes' bearings carry, else by the last one known; on the fix
+/// until there was any. An offset learnt late or corrected takes the painted
+/// echoes along: they were misplaced, the boat did not move.</item>
+/// <item><b>True motion.</b> A spoke is painted about the antenna's place it
+/// came in at and stays there over the ground while the boat moves on
+/// (<see cref="RadarSpokeOrigins"/>); the rings go with the antenna.</item>
 /// <item><b>No fix.</b> A frame that painted while there is no live own fix
 /// answers <see cref="RadarFrameOutcome.Unanchored"/> (NoFix): the picture keeps
 /// painting off the chart and comes back placed with the next fix. What was
@@ -85,7 +92,11 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private int _originsVersion = -1;
     private bool _uploadWhole;
     private bool _placed;
-    // The last fix the picture followed the boat to, and whether it holds
+    private RadarAntennaOffset _antennaOffset;
+    private double? _antennaHeading;
+    // The last live fix, once there was one.
+    private (double Lat, double Lon)? _fix;
+    // Where the antenna was at the last fix, and whether the picture holds
     // echoes painted under a fix: they stay there while the fix is away.
     private double _latitude;
     private double _longitude;
@@ -104,24 +115,26 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private int _textsCount;
     private uint _textsRange;
 
-    public RadarPicture(GlRadarLayer layer, GlEngineHost host, string radarId, long labelKeyBase, Uri url, RadarPolarImage image,
-        int controlRange, float opacity, bool useWireBearing, bool paused, IRadarSpokeTransport transport, TimeProvider time,
-        ILogger logger)
+    public RadarPicture(GlRadarLayer layer, GlEngineHost host, RadarOverlayStartConfig cfg, long labelKeyBase, Uri url,
+        RadarPolarImage image, bool paused, IRadarSpokeTransport transport, TimeProvider time, ILogger logger)
     {
         _layer = layer;
         _host = host;
         _logger = logger;
-        RadarId = radarId;
+        RadarId = cfg.RadarId;
+        _antennaOffset = cfg.AntennaOffset;
+        _antennaHeading = layer.HeadingRad;
         LabelKeyBase = labelKeyBase;
+        float opacity = (float)cfg.Opacity;
         Opacity = float.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 0.75f;
-        _processor = new RadarFrameProcessor(radarId, image, controlRange, logger)
+        _processor = new RadarFrameProcessor(RadarId, image, cfg.Range, logger)
         {
-            UseWireBearing = useWireBearing,
+            UseWireBearing = cfg.UseWireBearing,
             HeadingRad = layer.HeadingRad,
         };
         Picture = host.Scene.Create(SceneSlot.RadarSweep, BatchKind.RadarPolar);
         Rings = host.Scene.Create(SceneSlot.Routes, BatchKind.Lines);
-        _stream = new RadarStreamStateMachine(radarId, url, image.Spokes, paused, transport, this, time, logger);
+        _stream = new RadarStreamStateMachine(RadarId, url, image.Spokes, paused, transport, this, time, logger);
         _stream.StateChanged += layer.RaiseState;
         _stream.PictureLost += ClearPicture;
         _stream.PictureKept += OnPictureKept;
@@ -185,7 +198,41 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     public void Connect() => _stream.Connect();
 
     /// <summary>Own true heading in radians, null when unknown; read per frame.</summary>
-    public void SetHeading(double? headingRad) => _processor.HeadingRad = headingRad;
+    public void SetHeading(double? headingRad)
+    {
+        _processor.HeadingRad = headingRad;
+        if (headingRad is double heading) TurnAntenna(heading);
+    }
+
+    /// <summary>Where the antenna sits from the GPS.</summary>
+    public void SetAntennaOffset(RadarAntennaOffset offset)
+    {
+        if (offset == _antennaOffset) return;
+        // A move or swing not followed yet is motion, not part of the
+        // correction.
+        FollowFix();
+        _antennaOffset = offset;
+        CorrectAntenna();
+    }
+
+    // The antenna swings about the GPS.
+    private void TurnAntenna(double heading)
+    {
+        bool first = _antennaHeading is null;
+        _antennaHeading = heading;
+        if (_antennaOffset == default) return;
+        if (first) CorrectAntenna();
+        else _host.RequestFrame();
+    }
+
+    // The antenna was elsewhere than taken for all along, so the echoes
+    // painted about it, kept relative to it, go with it.
+    private void CorrectAntenna()
+    {
+        if (_fix is not var (lat, lon)) return;
+        (_latitude, _longitude) = AntennaAt(lat, lon);
+        _host.RequestFrame();
+    }
 
     public void SetUseWireBearing(bool value) => _processor.UseWireBearing = value;
 
@@ -203,6 +250,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         // The echoes placed at the old fix do not mix with the ones to come.
         if (noFix && _holdsPlace) ClearPicture();
         var outcome = _processor.HandleFrame(frame, ref stats);
+        if (_processor.WireHeadingRad is double heading) TurnAntenna(heading);
         if (outcome == RadarFrameOutcome.Painted)
         {
             // No fix first: an unplaced picture is not drawn whatever the
@@ -252,7 +300,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private void OnContextRestored() => _doesNotFit = false;
 
     /// <summary>
-    /// The Layers stage: places the picture on the boat (or takes it off
+    /// The Layers stage: places the picture on its antenna (or takes it off
     /// the chart), uploads what changed since the last frame and writes the
     /// picture's record and its rings when what they show changed.
     /// </summary>
@@ -290,39 +338,66 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         WriteRings(lat, lon, camera.Scale, moved);
     }
 
-    // Moves the antenna to the live own fix, if there is one: what is
+    // Moves the antenna with the live own fix, if there is one: what is
     // painted stays over the ground behind it. False without one.
     private bool FollowFix()
     {
         if (_layer.BoatLatitude is not double lat || _layer.BoatLongitude is not double lon) return false;
-        if (_holdsPlace && (lat != _latitude || lon != _longitude))
+        bool sameFix = _fix == (lat, lon);
+        if (sameFix && _antennaOffset == default) return true;
+        bool first = _fix is null;
+        _fix = (lat, lon);
+        (lat, lon) = AntennaAt(lat, lon);
+        if (!first && (lat != _latitude || lon != _longitude))
         {
             var from = Projection.ToWorld(_latitude, _longitude);
             var to = Projection.ToWorld(lat, lon);
+            double x = WorldWrap.Continue(to.X, from.X) - from.X, y = to.Y - from.Y;
             var (nw, se) = SquareAbout(lat, lon, _processor.Range);
             double diameter = 2 * Image.CellsPerSpoke;
-            Image.MoveAntenna(Cells(WorldWrap.Continue(to.X, from.X) - from.X, se.X - nw.X),
-                Cells(to.Y - from.Y, se.Y - nw.Y));
-
-            // At a pole the projected square has no height.
-            double Cells(double travel, double side) => side > 0 ? travel / side * diameter : 0;
+            // A compass is never still: a swing nobody can see re-places
+            // nothing. It is measured from the place in use, so small ones
+            // add up; under half a cell, so the echoes painted meanwhile are
+            // in their place after a zoom in too.
+            double unseen = Math.Min(RadarRings.TolerancePx / _host.Camera.Scale, (se.X - nw.X) / diameter / 2);
+            if (sameFix && Math.Max(Math.Abs(x), Math.Abs(y)) <= unseen) return true;
+            if (_holdsPlace)
+            {
+                Image.MoveAntenna(Cells(x, se.X - nw.X, diameter), Cells(y, se.Y - nw.Y, diameter));
+            }
         }
         _latitude = lat;
         _longitude = lon;
         return true;
+
+        // At a pole the projected square has no height.
+        static double Cells(double travel, double side, double diameter) => side > 0 ? travel / side * diameter : 0;
     }
 
-    // A flat-earth square of side twice the range, its longitude step taken
-    // at the latitude clamped to the Mercator limit, projected.
+    // The antenna's place for a fix. Example: 10 m forward, heading east
+    // (pi/2) -> 10 m east of the fix; 10 m to starboard -> 10 m south of it.
+    private (double Lat, double Lon) AntennaAt(double lat, double lon)
+    {
+        if (_antennaOffset == default || _antennaHeading is not double heading) return (lat, lon);
+        var (sin, cos) = Math.SinCos(heading);
+        double north = _antennaOffset.Forward * cos - _antennaOffset.Starboard * sin;
+        double east = _antennaOffset.Forward * sin + _antennaOffset.Starboard * cos;
+        return (lat + north / MetresPerDegree, lon + east / MetresPerLongitudeDegree(lat));
+    }
+
+    // At the latitude clamped to the Mercator limit: none is 0 m.
+    private static double MetresPerLongitudeDegree(double lat) => MetresPerDegree
+        * Math.Cos(Math.Clamp(lat, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180);
+
+    // A flat-earth square of side twice the range, projected.
     private static (WorldPoint NorthWest, WorldPoint SouthEast) SquareAbout(double lat, double lon, uint range)
     {
         double dLat = range / MetresPerDegree;
-        double dLon = range / (MetresPerDegree
-            * Math.Cos(Math.Clamp(lat, -Projection.MaxLatitude, Projection.MaxLatitude) * Math.PI / 180));
+        double dLon = range / MetresPerLongitudeDegree(lat);
         return (Projection.ToWorld(lat + dLat, lon - dLon), Projection.ToWorld(lat - dLat, lon + dLon));
     }
 
-    // The square, relative to the boat and widened about its middle to
+    // The square, relative to the antenna and widened about its middle to
     // `extent` cells either way, so the spokes sent from behind fit.
     private void WriteRecord(double lat, double lon, WorldPoint at, uint range, int extent, int trim)
     {

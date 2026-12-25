@@ -16,7 +16,7 @@ namespace OnaPlotter.Services.Api;
 public interface IRadarApi
 {
     /// <summary>Lists every radar the server knows about, with live
-    /// status and range filled from each radar's <c>/state</c> when the
+    /// status, range and antenna offset filled from each radar's <c>/state</c> when the
     /// list entry doesn't carry them (null when that fetch fails), plus
     /// the Radar API version the server reports. Null when the list
     /// could not be read (transport failure, HTTP error, malformed
@@ -24,7 +24,7 @@ public interface IRadarApi
     /// a 404 (no Radar API on the server) is an empty list.</summary>
     Task<RadarList?> GetAllAsync(CancellationToken ct = default);
 
-    /// <summary>One radar's live status and range from
+    /// <summary>One radar's live status, range and antenna offset from
     /// <c>GET /radars/{id}/state</c>. Null when the fetch fails or takes
     /// longer than <see cref="RadarApi.StateCallTimeout"/>.</summary>
     Task<RadarLiveState?> GetStateAsync(string radarId, CancellationToken ct = default);
