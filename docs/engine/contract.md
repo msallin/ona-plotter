@@ -1809,10 +1809,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   place of the raster OpenStreetMap, which stays when the vector one cannot
   be added.
 - **One chart in the place of another.** `RemoveChartLayer(id, coveredBy)`
-  keeps the chart, with its opacity and credit, until the chart it names
-  shows a tile in the view and waits for no other there, or is gone too. So
-  a switch between the two base maps shows no gap, and a link without the
-  new one's tiles leaves the old one.
+  keeps the chart, with its opacity and credit, until the chart it names has
+  every tile of the view, or is gone too. So a switch between the two base
+  maps shows no gap: a 404 is a hole, through which the old one still shows.
+  The vector base map's server answers where it has no data with an empty
+  file, which counts as loaded, so that map takes over there too.
 - **Rebuilds without a blank.** A removal takes effect in the next frame's
   `Layers` stage; an add of the same id before then keeps the layer: the
   same descriptor changes nothing, new URLs or metadata stage the new

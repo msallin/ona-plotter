@@ -209,9 +209,10 @@ internal sealed class SwapCoordinator
         return visible == 0 ? 1 : (double)LoadedVisible(chart) / visible;
     }
 
-    /// <summary>The chart shows a tile in the view, and waits for no other
-    /// there.</summary>
-    public bool CoversView(ChartTiles chart) => LoadedVisible(chart) > 0 && Complete(chart);
+    /// <summary>Every tile of the chart in the view is loaded, and there is
+    /// one. A 404 is a hole; a file that came empty is not.</summary>
+    public bool CoversView(ChartTiles chart) =>
+        chart.Selection.Visible.Length is > 0 and var visible && LoadedVisible(chart) == visible;
 
     // Covers what the drawn chart shows, and is complete or past the
     // deadline.

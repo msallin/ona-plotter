@@ -537,9 +537,9 @@ public sealed class MapFrame
     /// </summary>
     public double? CoverageOf(int source) => ChartOf(source) is { } chart ? _swaps.Coverage(chart) : null;
 
-    /// <summary>Whether a chart shows a tile in the view and waits for no
-    /// other there: what is below it can go without a gap. Scans the visible
-    /// set.</summary>
+    /// <summary>Whether a chart has every tile of the view: what is below it
+    /// can go without a gap. Not one that shows nothing at this zoom. Scans
+    /// the visible set.</summary>
     public bool CoversView(int source) => ChartOf(source) is { } chart && _swaps.CoversView(chart);
 
     /// <summary>Whether the chart behind <paramref name="source"/> (any of
