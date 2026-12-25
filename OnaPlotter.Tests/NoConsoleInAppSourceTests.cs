@@ -7,7 +7,7 @@ namespace OnaPlotter.Tests;
 /// every line has a level. In Blazor WebAssembly a write to
 /// <c>Console.Error</c> also shows Blazor's "An unhandled error has
 /// occurred" bar over a page that may have handled the failure; see
-/// <see cref="OnaPlotter.Services.HandledErrorLogging"/>.
+/// <see cref="OnaPlotter.HandledErrorLogging"/>.
 /// Scans the C# and Razor sources under <c>OnaPlotter/</c> (build
 /// output excluded), with comments stripped so prose may name the API.
 /// </summary>

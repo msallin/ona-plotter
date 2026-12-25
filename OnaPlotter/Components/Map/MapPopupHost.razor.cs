@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using OnaPlotter.Components.Map.Popups;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Components.Map;
