@@ -52,8 +52,11 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **MOB** in one tap, and an alarm when an AIS SART, MOB or EPIRB beacon
   appears.
 - **Routes, waypoints, notes and regions**, stored as standard SignalK
-  resources so other SignalK apps see them too. GPX import and export,
-  with route point names and descriptions.
+  resources so other SignalK apps see them too. A waypoint's position can be
+  typed or pasted as decimal degrees, decimal minutes or seconds
+  (`47.6375, -3.5`, `47°38,25'N 3°30'W`, `N 47 38 15 W 3 30 0`); one that can
+  be read in two ways is refused, not guessed. GPX import and export, with
+  route point names and descriptions.
 - **Weather**: forecasts on the chart, the Dashboard and for any position
   ("Forecast here"), along the active route per waypoint, and weather
   warnings as alarms.
