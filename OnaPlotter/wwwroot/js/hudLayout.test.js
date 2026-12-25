@@ -704,6 +704,19 @@ describe('observeOverlays', () => {
         assert.deepEqual(changes.opts.attributeFilter, ['style', 'class']);
     });
 
+    it('counts the Layers panel, which a fit does not', () => {
+        const asked = [];
+        const { container, doc, sizes } = attached([]);
+        const all = container.querySelectorAll;
+        container.querySelectorAll = (sel) => { asked.push(sel); return all(sel); };
+        sizes.cb();
+        observers.frames.flush();
+        assert.match(asked[0], /> \.chart-panel/);
+        asked.length = 0;
+        measureOverlays('mapDiv', doc);
+        assert.doesNotMatch(asked[0], /chart-panel/);
+    });
+
     it('ends with the attachment', () => {
         const { told, sizes, changes, generation } = attached([card(0, 0, 10, 10)]);
         sizes.cb();

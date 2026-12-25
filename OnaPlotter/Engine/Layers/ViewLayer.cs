@@ -134,10 +134,10 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         (_openedAt, _openedZoom) = (_camera.Center, _camera.Zoom);
         _page = new PageCalls(page, logger);
         _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame);
-        _anchor = new FollowAnchor(_camera, _animator, () => _host.Gestures.IsIdle, host.RequestFrame);
+        time ??= TimeProvider.System;
+        _anchor = new FollowAnchor(_camera, _animator, () => _host.Gestures.IsIdle, host.RequestFrame, time);
         _keyboard = new KeyboardLayer(keyboard, _camera, _animator, _page, logger);
         _contextMenu = new ContextMenuLayer(host, _page, edits, overlay);
-        time ??= TimeProvider.System;
         _resume = new FollowResume(time, () => _host.Gestures.IsIdle && !_animator.IsMoving, ResumeFollow,
             () => _page.Post(static (p, resume) => p.SetFollowWaiting(resume.IsArmed), _resume!, "follow resume"));
         _reportTimer = time.CreateTimer(static s => ((ViewLayer)s!).OnReportDue(), this,
@@ -352,6 +352,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _page.Close();
         _reportTimer.Dispose();
         _resume.Dispose();
+        _anchor.Dispose();
         _camera.FollowDisengaged -= OnFollowDisengaged;
         _camera.BoundsChanged -= OnBoundsChanged;
         _host.Gesture -= OnGesture;

@@ -21,8 +21,15 @@ namespace OnaPlotter.Engine.Layers;
 /// <param name="animator">Its shifts.</param>
 /// <param name="mayMove">Whether no gesture runs.</param>
 /// <param name="requestFrame">Asks for an animation frame.</param>
-public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func<bool> mayMove, Action requestFrame)
+/// <param name="time">The clock of <see cref="HudSettles"/>.</param>
+public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func<bool> mayMove, Action requestFrame,
+    TimeProvider time) : IDisposable
 {
+    /// <summary>How long the HUD is still before the boat makes use of the
+    /// little room a card gave back: a readout that changes its width every few
+    /// seconds must not move it.</summary>
+    public static readonly TimeSpan HudSettles = TimeSpan.FromSeconds(10);
+
     /// <summary>How close to the boat a HUD box or the chart's edge may come
     /// before it hides it: half the boat's icon, CSS px.</summary>
     public const double BoatReachPx = 20;
@@ -31,6 +38,7 @@ public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func
     private readonly HudBoxes _hud = new();
     private Chart _placedFor;
     private bool _held;
+    private ITimer? _settle;
 
     /// <summary>The share of the free chart the boat is moved astern
     /// (<see cref="LookAhead.Fraction"/>).</summary>
@@ -45,6 +53,8 @@ public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func
     {
         ArgumentNullException.ThrowIfNull(boxes);
         _hud.Set(boxes);
+        _settle ??= time.CreateTimer(static s => ((FollowAnchor)s!).OnHudSettled(), this, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _settle.Change(_hud.CanSettle ? HudSettles : Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         Place();
     }
 
@@ -93,6 +103,14 @@ public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func
     public void PlaceFromHere()
     {
         _placedFor = ChartNow;
+        Place();
+    }
+
+    public void Dispose() => _settle?.Dispose();
+
+    private void OnHudSettled()
+    {
+        _hud.Settle();
         Place();
     }
 
