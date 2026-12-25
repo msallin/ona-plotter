@@ -276,7 +276,7 @@ public partial class Map
     /// <param name="coords">Its readable points, each <c>[lat, lon]</c>.</param>
     private bool HasPointsToEdit(SignalkRoute route, out double[][] coords)
     {
-        coords = ParseRouteCoords(route);
+        coords = OnaPlotter.Services.Map.RouteShape.ReadablePoints(route);
         if (coords.Length >= 2) return true;
         Toasts.Error($"Route '{RouteLabel(route)}' has no readable geometry; can't edit it");
         return false;
@@ -472,7 +472,7 @@ public partial class Map
             else if (isLate && asCopy && edit.KeptDraft is { } kept)
                 await KeepRouteDraftAsync(edit, kept, CancellationToken.None);
 
-            var points = ParseRouteCoords(route);
+            var points = OnaPlotter.Services.Map.RouteShape.ReadablePoints(route);
             Toasts.Success((isLate ? "The save that got no answer went through after all: route" : "Saved route")
                 + $" '{RouteLabel(route)}' ({points.Length} waypoints)"
                 + (_disposing && existingId is null ? "; switch it on in Layers" : ""));
