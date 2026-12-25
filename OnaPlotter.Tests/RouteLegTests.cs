@@ -104,9 +104,11 @@ public class RouteLegTests
         await On("b", 2, reverse: true).MoveLegAsync(data, Seen, to: 4);
         await Assert.That(data.ServerAutoAdvance).IsEqualTo(ServerAutoAdvance.Absent);
 
-        data = new NavigationData();
+        // No answer: what is held stays, from an earlier connection as well.
+        data.ApplyString("navigation.course.autoAdvance", "either");
+        data.EndConnection();
         var noAnswer = new Server(ApiResult<ActiveRoutePoint?>.Fail("timeout", 504));
         await noAnswer.MoveLegAsync(data, Seen, to: 4);
-        await Assert.That(data.ServerAutoAdvance).IsNull();
+        await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
     }
 }

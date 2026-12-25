@@ -1629,11 +1629,27 @@ public sealed class NavigationData
     /// course is cleared.</summary>
     public ServerAutoAdvance? ServerAutoAdvance => _serverAutoAdvance.Value;
 
-    /// <summary>Changes when the stream tells <see cref="ServerAutoAdvance"/>
-    /// or a connection ends. An answer to a question asked before that is
+    /// <summary>Changes when the stream tells <see cref="ServerAutoAdvance"/>,
+    /// the server agrees to a change or a connection ends. An answer to a question asked before that is
     /// older than what is held.</summary>
     public int ServerAutoAdvanceRevision => Volatile.Read(ref _serverAutoAdvanceRevision);
     private int _serverAutoAdvanceRevision;
+
+    /// <summary>Takes <see cref="ServerAutoAdvance"/> as this plotter just set
+    /// it on the server, unless the stream told another value meanwhile. A
+    /// question asked before is older from here on.</summary>
+    /// <param name="accepted">What the server agreed to.</param>
+    /// <param name="revisionBefore"><see cref="ServerAutoAdvanceRevision"/>
+    /// when it was sent.</param>
+    public void AcceptServerAutoAdvance(ServerAutoAdvance accepted, int revisionBefore)
+    {
+        lock (_lock)
+        {
+            if (_serverAutoAdvanceRevision != revisionBefore) return;
+            _serverAutoAdvance.Value = accepted;
+            _serverAutoAdvanceRevision++;
+        }
+    }
 
     /// <summary>Takes <see cref="ServerAutoAdvance"/> from a REST answer unless
     /// something newer is known.</summary>
