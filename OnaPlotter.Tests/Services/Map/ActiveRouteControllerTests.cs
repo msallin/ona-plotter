@@ -1654,8 +1654,8 @@ public class ActiveRouteControllerTests
         await sync.RedrawAsync();
 
         await Assert.That((api.FetchCount, js.ActiveRouteClears, missing)).IsEqualTo((fetches, clears + 1, readable ? 0 : 1));
-        // A redraw sends the new points; those
-        // that cannot be read are no plan to steer by.
+        // A redraw sends the new points; those that cannot be read are no
+        // plan to steer by.
         await Assert.That(js.ActiveRoutes.Count).IsEqualTo(readable ? draws + 1 : draws);
         if (readable) await Assert.That(js.ActiveRoutes[^1].coords).IsEquivalentTo(new double[][] { [48.00, 7.80], [48.05, 7.95] });
     }

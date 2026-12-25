@@ -147,9 +147,8 @@ public sealed class AisLayerController
     /// (position, rotation, colour role, CPA band), whether or not the
     /// renderer accepted the push: the relative-plot fallback that stands
     /// in for a chart engine that cannot draw must still follow the boats.
-    /// Empty before the first
-    /// push. Enumerate it synchronously: the next push refills the
-    /// dictionary it reads.
+    /// Empty before the first push. Enumerate it synchronously: the next
+    /// push refills the dictionary it reads.
     /// </summary>
     public LatestTargetsView LatestTargets => new(_latest, _latestBuiltAtUtc);
 
@@ -250,8 +249,9 @@ public sealed class AisLayerController
             bool accepted = await BuildAndSendAsync(ownship, nowUtc, full: _needsFull);
             if (!accepted && !_needsFull)
             {
-                // The renderer lost the base this delta applies to (map
-                // re-init); answer with a full snapshot straight away.
+                // The chart does not hold the base this delta applies to: it
+                // skipped a malformed entry of the last push. Answer with a
+                // full snapshot straight away.
                 accepted = await BuildAndSendAsync(ownship, nowUtc, full: true);
             }
             _needsFull = !accepted;

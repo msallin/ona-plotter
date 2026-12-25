@@ -10,8 +10,8 @@ namespace OnaPlotter.Tests;
 internal sealed record ChartCall(string Function, IReadOnlyList<object?> Arguments)
 {
     /// <summary>The call as text, its arguments as JSON, e.g.
-    /// <c>SetAnchor[60.1,24.9,40]</c>, to compare two runs with (a draw and
-    /// the reset that repeats it).</summary>
+    /// <c>SetAnchor[60.1,24.9,40]</c>, to tell whether a call
+    /// repeats an earlier one.</summary>
     public override string ToString() => Function + JsonSerializer.Serialize(Arguments);
 }
 

@@ -1529,15 +1529,15 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   closed. On `Recovered` both go and the chart shows again.
 
   See `MapEngineFactoryTests`, `GlMapLifetimeTests` and
-  `MapPageEngineResetTests`.
+  `MapPageEngineHealthTests`.
 
-### 9.1 The Map page while the context is lost (`MapEngineReset`, `Map.EngineReset.razor.cs`)
+### 9.1 The Map page while the context is lost (`MapEngineRestart`, `Map.EngineHealth.razor.cs`)
 
 - The page subscribes to `ContextLost`, `ContextRestored` and
   `TilesStalled` once the map is initialised (not when it was left during
   the init), and unsubscribes first thing on dispose.
 - **While lost:**
-  - `MapEngineReset.ContextLost` is true. The page shows
+  - `MapEngineRestart.ContextLost` is true. The page shows
     `RelativePlotFallback`, a sibling of `#mapDiv` inside `.map-viewport`,
     and `.map-container` carries `chart-engine-lost`.
   - Each data tick, after the chart's own pushes and in its own
@@ -1555,21 +1555,22 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   - The relative plot relays out on a resize in the next animation
     frame, never inside the observer.
 - **On restore:** `ContextLost` drops and the page re-renders the chart
-  back in the restore callback. It pushes nothing again: the engine draws
-  every layer from the state it holds in C# (§9), with what the page set or
-  removed while the context was lost. A loss cancels a drag in progress,
-  which puts its vertex back, and changes nothing else in an edit (§10.9).
+  back in the restore callback. The engine draws every layer from the state
+  it holds in C# (§9), with what the page set or removed while the context
+  was lost. A loss cancels a drag in progress, which puts its vertex back,
+  and changes nothing else in an edit (§10.9).
 
-  **Rule for a new layer:** it keeps what it draws in C#, takes its calls
-  while lost, and joins `ContextRestoreTests`, which fails for a
-  scene slot nothing was drawn in.
+  **Rule for a new layer:** it keeps what it draws in C# and takes its calls
+  while lost. Add it to `ContextRestoreTests.Layers` by hand: the test
+  notices a new scene slot that stays empty, but not a new layer in a slot
+  that others draw in.
 - **Reinit:** `IMapEngineSession.Reinit` (`MapSurfaces.Reinit`;
   `GlEngineHost.Reinit` on the live engine, `false` without one) drops the
   context and restores it, so the page goes through the loss and the
   restore above.
-  - On `TilesStalled` the page asks `MapEngineReset.RequestReinit`:
+  - On `TilesStalled` the page asks `MapEngineRestart.RequestReinit`:
     - `Offline` (no reinit) while the Signal K link is down;
-    - `CoolingDown` within `MapEngineReset.ReinitCooldown` (5 min) of the
+    - `CoolingDown` within `MapEngineRestart.ReinitCooldown` (5 min) of the
       last reinit;
     - deferred while an edit is in progress (`IEditSessionState`: a route
       or polygon edit, a measurement or an anchor move). After every page
@@ -1811,10 +1812,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Rebuilds without a blank.** A removal takes effect in the next frame's
   `Layers` stage; an add of the same id before then keeps the layer: the
   same descriptor changes nothing, new URLs or metadata stage the new
-  edition with `TileLayers.ReplaceUrl(batch, url, now, chart)`. At most one edition is
-  staged (a newer one replaces it, the drawn one asked again drops it),
-  so the drawn edition is always known (§8.4: label from the drawn
-  handle). The rebuilt layer keeps its place and z (ties paint in batch
+  edition with `TileLayers.ReplaceUrl(batch, url, now, chart)`. At most one
+  edition is staged (a newer one replaces it, the drawn one asked again
+  drops it), so the drawn edition is always known (§8.4: label from the
+  drawn handle). The rebuilt layer keeps its place and z (ties paint in batch
   order, so moving it in the ramp alone would split ramp from paint); the
   controller's order push after the rebuild settles it. A rebuild into
   the other slot is a removal and an add. A plain add of a drawn id is ignored
@@ -1941,8 +1942,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   another type) is skipped; of a duplicate id the later entry wins. A
   snapshot equal to what is drawn (the same array, or equal records),
   duplicates included, changes nothing, asks for no frame and allocates
-  nothing. Marks keep their arrival order (a removal closes the gap in place): a newer mark draws
-  over an older one, as the hit tie-break (the later key) picks it.
+  nothing. Marks keep their arrival order (a removal closes the gap in
+  place): a newer mark draws over an older one, as the hit tie-break (the
+  later key) picks it.
 - **Symbols.** A mark in new colours keeps its old sprite until the atlas
   has the new one, or while it has no room for it (`AtlasSprite`); one of
   another kind never shows the old kind's.

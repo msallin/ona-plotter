@@ -57,7 +57,7 @@ namespace OnaPlotter.Engine.Layers;
 /// clock (<see cref="TimeProvider"/>), never in the frame: a timer due when
 /// the shown value next steps updates the pin label and asks for a frame.</para>
 ///
-/// <para><b>Resets.</b> The pins are the layer's own state, so a lost and
+/// <para><b>A lost context.</b> The pins are the layer's own state, so a lost and
 /// restored context brings every one back (the scene re-uploads, the atlases
 /// rebuild and the pins are rewritten on their new versions), and a pin
 /// added or removed while the context is lost is drawn as it stands in the
