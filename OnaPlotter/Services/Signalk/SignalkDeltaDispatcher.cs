@@ -50,7 +50,8 @@ internal sealed class SignalkDeltaDispatcher
     private readonly RadarStateStore _radarState;
     private readonly ILogger _logger;
     private string _selfContext = "";
-    // MMSI of the last vessel that had one, also while none is known.
+    // The last MMSI told at this address, also while the vessel goes by
+    // another name.
     private string? _lastMmsi;
 
     /// <param name="onHelloWrong">The last hello doesn't tell the server's
@@ -161,24 +162,29 @@ internal sealed class SignalkDeltaDispatcher
     /// seed and retro-evicts that vessel from <see cref="AisStore"/>.
     /// Servers supply it as "vessels.urn:mrn:imo:mmsi:..." or bare
     /// "urn:mrn:imo:mmsi:..."; the prefixed form is stored so it
-    /// compares equal to delta contexts. Null or blank forgets the vessel,
-    /// which then may show as AIS traffic. What earlier connections told of
-    /// it (callsign, draft, variation, tide) goes with it; what the running
-    /// connection told stays, as the identity can come after the first values.
-    /// <para>The anchor watch goes only when two MMSIs prove another vessel.
-    /// One boat can be reached under two addresses, and its servers can name it
-    /// by a uuid or not at all: the watch then stays until the server says that
-    /// the anchor is up.</para>
+    /// compares equal to delta contexts; a blank one says nothing. With
+    /// another vessel goes what earlier connections told of the last one
+    /// (callsign, draft, variation, tide); what the running connection told
+    /// stays, as the identity can come after the first values.
+    /// <para>The anchor watch stays while the server only names the vessel in
+    /// another form (none, a uuid, an MMSI), and goes when two MMSIs prove
+    /// another one.</para>
     /// </summary>
+    /// <param name="raw">Null when the connection is to another address: the
+    /// vessel isn't known then, the last one may show as AIS traffic, and
+    /// nothing of the last server stays, its anchor watch included.</param>
     public void SetSelfContext(string? raw)
     {
-        if (string.IsNullOrWhiteSpace(raw))
+        if (raw is null)
         {
             _ais.Readmit(_selfContext);
             _selfContext = "";
+            _lastMmsi = null;
             _self.ForgetVessel();
+            _data.ForgetLastAnchor();
             return;
         }
+        if (string.IsNullOrWhiteSpace(raw)) return;
         var context = raw.StartsWith("vessels.", StringComparison.Ordinal)
             ? raw
             : "vessels." + raw;
@@ -186,7 +192,7 @@ internal sealed class SignalkDeltaDispatcher
         _selfContext = context;
         if (OwnMmsi is { } mmsi)
         {
-            if (_lastMmsi is not null && _lastMmsi != mmsi) _self.ForgetAnchor();
+            if (_lastMmsi is not null && _lastMmsi != mmsi) _data.ForgetLastAnchor();
             _lastMmsi = mmsi;
         }
         _logger.LogInformation("Self context: {Self}", _selfContext);

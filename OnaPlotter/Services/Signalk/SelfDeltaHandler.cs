@@ -107,19 +107,11 @@ internal sealed class SelfDeltaHandler
 
     /// <summary>Another vessel is own boat from here on, or it isn't known
     /// which one is: drops what an earlier connection told of the last one,
-    /// but the anchor (<see cref="ForgetAnchor"/>).</summary>
+    /// but the anchor (<see cref="NavigationData.ForgetLastAnchor"/>).</summary>
     public void ForgetVessel()
     {
         _ownCallsign.ForgetCarriedOver();
         _data.ForgetVessel();
-    }
-
-    /// <summary>Own boat is certainly another one: its anchor watch is not
-    /// the one an earlier connection told of.</summary>
-    public void ForgetAnchor()
-    {
-        if (_data.ForgetAnchorOfLastVessel())
-            _logger.LogWarning("Own boat is another vessel now: the anchor watch of the last one is dropped");
     }
 
     /// <summary>When the update being applied was observed; now when it
