@@ -131,8 +131,8 @@
                  ServerAlarmsPaused="CollisionPause.Paused"
                  MeasureActive="measureActive"
                  RouteEditMode="routeEditMode"
-                 RaceTimerActive="raceTimerActive"
-                 RaceTimerLabel="@FormatRaceTimer()"
+                 RaceTimerActive="_raceTimer.Active"
+                 RaceTimerLabel="@_raceTimer.Label"
                  LayersPanelOpen="chartPanelOpen"
                  LegendOpen="legendOpen"
                  ShowKeyboardHints="@Settings.ShowKeyboardHints"
@@ -146,7 +146,7 @@
                  OnToggleHarborMode="ToggleHarborMode"
                  OnToggleMeasure="ToggleMeasure"
                  OnStartRouteEdit="StartRouteEdit"
-                 OnToggleRaceTimer="ToggleRaceTimer"
+                 OnToggleRaceTimer="_raceTimer.Toggle"
                  SailingMode="@Settings.SailingMode"
                  OnToggleLayers="ToggleLayersPanel"
                  OnToggleLegend="() => legendOpen = !legendOpen"
@@ -625,7 +625,6 @@
 
 @code {
     // Timing constants. Implementation details; not user-configurable.
-    private const int RaceTimerTickMs = 1_000;
     /// <summary>Below this drift (m/s) the tidal current arrow is suppressed (~0.1 kn).</summary>
     private const double MinCurrentDriftMs = 0.05;
 
@@ -731,6 +730,7 @@
             ChartApi, SignalkClient, Settings, Time, ChartCatalogLogger);
         _ = _catalog.StartAsync();
         CreateAnchorFlow();
+        _raceTimer = new RaceTimer(Time, Refresh);
     }
 
     // OSM marine-POI overlay (Layers > Marine services). JS bridge +
@@ -817,11 +817,8 @@
     // code-behind; they all share the context-menu -> dialog ->
     // save shape and moving them out keeps this file focused on
     // map lifecycle and layout.
-    // Race timer.
-    private bool raceTimerActive;
     private bool shortcutsVisible;
-    private DateTime raceTimerTarget;
-    private System.Threading.Timer? raceTimer;
+    private RaceTimer _raceTimer = default!;
     // Weather overlay + server track state lives in their controllers
     // (_weather / _serverTrack); markup binds against their Visible /
     // Duration / WithinBounds properties.
@@ -1875,7 +1872,7 @@
 
     Task IMapShortcutHandler.ToggleRaceTimerAsync()
     {
-        ToggleRaceTimer();
+        _raceTimer.Toggle();
         return Task.CompletedTask;
     }
 
@@ -2329,14 +2326,6 @@
     [Inject] private OnaPlotter.Services.IMooredVesselTracker MooredVessels { get; set; } = default!;
     [Inject] private OnaPlotter.Services.Alarms.ICpaThreatEvaluator CpaEvaluator { get; set; } = default!;
 
-    // TimeProvider for hot-path UtcNow reads (harbor filter, ageSec
-    // staleness on AIS markers). The provider is the same one
-    // SignalkClient already takes; injecting here lets the harbor
-    // filter helper be tested deterministically. Only the two AIS-
-    // payload sites use it for now - the various pending / debounce
-    // timestamps elsewhere (course-stop, anchor-raise, race timer)
-    // are left on DateTime.UtcNow because they're behaviour-tested
-    // through Playwright, not C# unit tests.
     [Inject] private TimeProvider Time { get; set; } = default!;
 
     /// <summary>
@@ -2871,40 +2860,6 @@
         await Settings.SetAisLabelsVisibleAsync(enabled);
     }
 
-    // --- Race Timer ---
-
-    private void ToggleRaceTimer()
-    {
-        if (raceTimerActive)
-        {
-            // Stop timer.
-            raceTimerActive = false;
-            raceTimer?.Dispose();
-            raceTimer = null;
-        }
-        else
-        {
-            // Start 5-minute countdown.
-            raceTimerActive = true;
-            raceTimerTarget = DateTime.UtcNow.AddMinutes(5);
-            raceTimer = new System.Threading.Timer(_ => _ = RaceTimerTick(), null, 0, RaceTimerTickMs);
-        }
-    }
-
-    private async Task RaceTimerTick()
-    {
-        if (!raceTimerActive) return;
-        try { await InvokeAsync(StateHasChanged); }
-        catch (ObjectDisposedException) { }
-    }
-
-    private string FormatRaceTimer()
-    {
-        var remaining = raceTimerTarget - DateTime.UtcNow;
-        if (remaining.TotalSeconds <= 0) return "GO!";
-        return $"{(int)remaining.TotalMinutes}:{remaining.Seconds:D2}";
-    }
-
     /// <summary>
     /// Page-side hook for ChartLayerController.OnChartOrderChanged.
     /// Re-sorts <see cref="availableCharts"/> via the controller's
@@ -3419,7 +3374,7 @@
         // Cancel any in-flight Overpass debounce / fetch so a
         // straggler doesn't push markers to a chart that is gone.
         if (_marinePoi is not null) await _marinePoi.DisposeAsync();
-        if (raceTimer is not null) await raceTimer.DisposeAsync();
+        await _raceTimer.DisposeAsync();
         if (touchCoachmarkTimer is not null) await touchCoachmarkTimer.DisposeAsync();
         // The engine clears the page's overlays (active route, course
         // line, laylines, current arrow, weather), unhooks the keyboard
