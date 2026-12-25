@@ -57,6 +57,7 @@ public class ServerNotificationsAlarmRuleTests
     [Arguments("notifications.navigation.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
     [Arguments("notifications.navigation.perpendicularPassed", "APPROACH", "perpendicular passed")]
     [Arguments("notifications.navigation.routeComplete", "APPROACH", "route complete")]
+    [Arguments("notifications.nmea.alarm.navigational.20.8196", "NMEA 2000", "alarm navigational 20 8196")]
     // An unknown path: its last segment, and all of it in words.
     [Arguments("notifications.plugin.somePluginAlert.detail", "DETAIL", "plugin some plugin alert detail")]
     [Arguments("notifications.heartbeat", "HEARTBEAT", "heartbeat")]

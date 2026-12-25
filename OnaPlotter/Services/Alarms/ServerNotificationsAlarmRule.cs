@@ -414,6 +414,10 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             return ("WEATHER", "environment.weather.", null);
         if (tail.StartsWith("buddy.", StringComparison.Ordinal))
             return ("BUDDY", "buddy.", null);
+        // An NMEA 2000 alert's path ends in its number:
+        // notifications.nmea.alarm.navigational.20.8196
+        if (tail.StartsWith("nmea.", StringComparison.Ordinal))
+            return ("NMEA 2000", "nmea.", null);
 
         // Default: last path segment, uppercased. Reasonable banner
         // for any plugin we don't have a hard-coded mapping for.
