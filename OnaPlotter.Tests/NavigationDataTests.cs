@@ -33,6 +33,8 @@ public class NavigationDataTests
             ("navigation.course.calcValues.route.distance", 12345.6, n => n.ActiveRouteDistanceRemaining),
             ("navigation.course.calcValues.route.timeToGo", 7200.0, n => n.ActiveRouteTimeToGo),
         ];
+        // Names every path that fails, not only the first.
+        using var all = Assert.Multiple();
         foreach (var (path, value, property) in rows)
         {
             var nav = new NavigationData();

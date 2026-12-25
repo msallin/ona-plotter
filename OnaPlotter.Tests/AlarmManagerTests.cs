@@ -892,9 +892,9 @@ public class AlarmManagerTests
     public async Task Tti_OrdersImminentFirstWithinSeverity()
     {
         // The more imminent of two Danger alarms comes first, against
-        // the rule priority.
+        // the rule priority. TTI 0 is a danger that is already there.
         var far = new TtiStubRule("FAR", 10, AlarmSeverity.Danger, tti: 8);
-        var near = new TtiStubRule("NEAR", 999, AlarmSeverity.Danger, tti: 1);
+        var near = new TtiStubRule("NEAR", 999, AlarmSeverity.Danger, tti: 0);
 
         var (mgr, _, _) = NewMgrWith(far, near);
         mgr.Evaluate(Nav(), []);
