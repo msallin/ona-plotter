@@ -11,8 +11,7 @@ using OnaPlotter.Services.ServerNotifications;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins the marker batch + visibility toggle facade for waypoints,
-/// notes, and regions.
+/// Pins how waypoints, notes and regions are drawn, shown and hidden.
 /// </summary>
 public class MapResourceControllerTests
 {
@@ -53,21 +52,21 @@ public class MapResourceControllerTests
     [Test]
     public async Task RedrawRegion_WithoutAValidOutline_TakesItOffTheChart()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
 
         ctrl.RedrawRegion(Region("r1"));
         ctrl.RedrawRegion(new SignalkRegion { Id = "r2" });
 
-        await Assert.That(js.RegionRemoves).IsEquivalentTo(new[] { "r1", "r2" });
-        await Assert.That(js.Regions).IsEquivalentTo(new[] { "r1" });
+        await Assert.That(layers.RegionRemoves).IsEquivalentTo(new[] { "r1", "r2" });
+        await Assert.That(layers.Regions).IsEquivalentTo(new[] { "r1" });
     }
 
     [Test]
     public async Task DrawAll_Pushes_Each_Resource_Type()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
         var waypoints = new[]
         {
             new SignalkWaypoint { Id = "w1", Name = "WP1", Latitude = 47.0, Longitude = 8.0 },
@@ -83,17 +82,17 @@ public class MapResourceControllerTests
 
         ctrl.DrawAll(waypoints, notes, regions);
 
-        await Assert.That(js.Waypoints.Count).IsEqualTo(1);
-        await Assert.That(js.Notes.Count).IsEqualTo(1);
-        await Assert.That(js.Regions.Count).IsEqualTo(1);
+        await Assert.That(layers.Waypoints.Count).IsEqualTo(1);
+        await Assert.That(layers.Notes.Count).IsEqualTo(1);
+        await Assert.That(layers.Regions.Count).IsEqualTo(1);
     }
 
     [Test]
     public async Task DrawAll_Skips_Waypoints_Without_Position()
     {
         // Defensive: GetAllAsync usually filters but we re-check.
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
         var waypoints = new[]
         {
             new SignalkWaypoint { Id = "w1", Name = "no pos" },
@@ -102,15 +101,15 @@ public class MapResourceControllerTests
 
         ctrl.DrawAll(waypoints, [], []);
 
-        await Assert.That(js.Waypoints.Count).IsEqualTo(1);
-        await Assert.That(js.Waypoints[0].id).IsEqualTo("w2");
+        await Assert.That(layers.Waypoints.Count).IsEqualTo(1);
+        await Assert.That(layers.Waypoints[0].id).IsEqualTo("w2");
     }
 
     [Test]
     public async Task SetNotesVisible_True_Pushes_Markers()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
         var notes = new[]
         {
             new SignalkNote { Id = "n1", Title = "A", Position = new NotePosition { Latitude = 1, Longitude = 2 } },
@@ -119,27 +118,27 @@ public class MapResourceControllerTests
 
         ctrl.SetNotesVisible(true, notes);
 
-        await Assert.That(js.Notes.Count).IsEqualTo(2);
+        await Assert.That(layers.Notes.Count).IsEqualTo(2);
         await Assert.That(ctrl.NotesVisible).IsTrue();
     }
 
     [Test]
     public async Task SetNotesVisible_False_Calls_Clear()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
 
         ctrl.SetNotesVisible(false, []);
 
-        await Assert.That(js.NoteClears).IsEqualTo(1);
+        await Assert.That(layers.NoteClears).IsEqualTo(1);
         await Assert.That(ctrl.NotesVisible).IsFalse();
     }
 
     [Test]
     public async Task SetRegionsVisible_True_Pushes_Polygons()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
         var regions = new[]
         {
             Region("r1"),
@@ -148,19 +147,19 @@ public class MapResourceControllerTests
 
         ctrl.SetRegionsVisible(true, regions);
 
-        await Assert.That(js.Regions.Count).IsEqualTo(2);
+        await Assert.That(layers.Regions.Count).IsEqualTo(2);
         await Assert.That(ctrl.RegionsVisible).IsTrue();
     }
 
     [Test]
     public async Task SetRegionsVisible_False_Calls_Clear()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
 
         ctrl.SetRegionsVisible(false, []);
 
-        await Assert.That(js.RegionClears).IsEqualTo(1);
+        await Assert.That(layers.RegionClears).IsEqualTo(1);
         await Assert.That(ctrl.RegionsVisible).IsFalse();
     }
 
@@ -171,8 +170,8 @@ public class MapResourceControllerTests
     {
         // A rename of an active MOB waypoint must keep the pulsing MOB
         // icon: the redraw forwards isMob / isActive.
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
         var wp = new SignalkWaypoint
         {
             Id = "w1", Name = "MOB 12:00", Latitude = 54.0, Longitude = 10.0,
@@ -182,9 +181,9 @@ public class MapResourceControllerTests
 
         ctrl.RedrawWaypoint(wp);
 
-        await Assert.That(js.WaypointRemoves).IsEquivalentTo(new[] { "w1" });
-        await Assert.That(js.Waypoints.Count).IsEqualTo(1);
-        var added = js.Waypoints[0];
+        await Assert.That(layers.WaypointRemoves).IsEquivalentTo(new[] { "w1" });
+        await Assert.That(layers.Waypoints.Count).IsEqualTo(1);
+        var added = layers.Waypoints[0];
         await Assert.That(added.isMob).IsTrue();
         await Assert.That(added.isActive).IsTrue();
         await Assert.That(added.createdAtIso).IsEqualTo("2024-12-31T12:00:00.0000000Z");
@@ -193,21 +192,21 @@ public class MapResourceControllerTests
     [Test]
     public async Task RedrawWaypoint_WithoutPosition_DoesNothing()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
 
         ctrl.RedrawWaypoint(new SignalkWaypoint { Id = "w1" });
 
-        await Assert.That(js.WaypointRemoves.Count).IsEqualTo(0);
-        await Assert.That(js.Waypoints.Count).IsEqualTo(0);
+        await Assert.That(layers.WaypointRemoves.Count).IsEqualTo(0);
+        await Assert.That(layers.Waypoints.Count).IsEqualTo(0);
     }
 
     [Test]
     public async Task RedrawNote_HiddenLayer_IsSkipped()
     {
         // An edit while notes are hidden must not pop the marker back.
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
         ctrl.SetNotesVisible(false, []);
 
         ctrl.RedrawNote(new SignalkNote
@@ -215,22 +214,22 @@ public class MapResourceControllerTests
             Id = "n1", Title = "T", Position = new NotePosition { Latitude = 1, Longitude = 2 },
         });
 
-        await Assert.That(js.Notes.Count).IsEqualTo(0);
+        await Assert.That(layers.Notes.Count).IsEqualTo(0);
     }
 
     [Test]
     public async Task Drop_ForwardsToRemove()
     {
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
 
         ctrl.DropWaypoint("w1");
         ctrl.DropNote("n1");
         ctrl.DropRegion("r1");
 
-        await Assert.That(js.WaypointRemoves).IsEquivalentTo(new[] { "w1" });
-        await Assert.That(js.NoteRemoves).IsEquivalentTo(new[] { "n1" });
-        await Assert.That(js.RegionRemoves).IsEquivalentTo(new[] { "r1" });
+        await Assert.That(layers.WaypointRemoves).IsEquivalentTo(new[] { "w1" });
+        await Assert.That(layers.NoteRemoves).IsEquivalentTo(new[] { "n1" });
+        await Assert.That(layers.RegionRemoves).IsEquivalentTo(new[] { "r1" });
     }
 
     // --- MOB raise time --------------------------------------------
@@ -243,12 +242,12 @@ public class MapResourceControllerTests
     private static string Iso(DateTime utc) =>
         utc.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
 
-    private static MapResourceController NewController(FakeLayers js,
+    private static MapResourceController NewController(FakeLayers layers,
         TimeProvider? clock = null, ServerNotificationStore? notifications = null)
     {
         clock ??= new FakeTimeProvider(new DateTimeOffset(Now));
         return new MapResourceController(
-            new FakeMapLayers(MapLayers.Silent with { Waypoints = js, NotesRegions = js }),
+            new FakeMapLayers(MapLayers.Silent with { Waypoints = layers, NotesRegions = layers }),
             new MobRaiseTime(clock, notifications ?? new ServerNotificationStore(clock)));
     }
 
@@ -272,11 +271,11 @@ public class MapResourceControllerTests
                 "properties": { "isMob": true, "isActive": true, "mobAlarmId": "srv-1",
                                 "createdAt": "{{Iso(raisedUtc)}}" } } }
             """)!;
-        var js = new FakeLayers();
+        var layers = new FakeLayers();
 
-        NewController(js).DrawAll([ResourceNormalizer.Waypoint("wp1", wire)], [], []);
+        NewController(layers).DrawAll([ResourceNormalizer.Waypoint("wp1", wire)], [], []);
 
-        var pushed = DateTime.Parse(js.Waypoints.Single().createdAtIso!, null,
+        var pushed = DateTime.Parse(layers.Waypoints.Single().createdAtIso!, null,
             System.Globalization.DateTimeStyles.RoundtripKind);
         await Assert.That(pushed).IsEqualTo(raisedUtc);
         await Assert.That(Now - pushed).IsEqualTo(TimeSpan.FromMinutes(12));
@@ -286,8 +285,8 @@ public class MapResourceControllerTests
     public async Task ActiveMob_WithoutStamp_ShowsFirstSeen_ARedrawKeepsIt_PlainPinStaysBlank()
     {
         var clock = new FakeTimeProvider(new DateTimeOffset(Now));
-        var js = new FakeLayers();
-        var ctrl = NewController(js, clock);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers, clock);
         var mob = ActiveMob("m1", createdAt: null);
         var plain = new SignalkWaypoint { Id = "w1", Latitude = 43.0, Longitude = -7.0 };
         var cleared = new SignalkWaypoint { Id = "old", Latitude = 43.0, Longitude = -7.0, IsMob = true };
@@ -297,11 +296,11 @@ public class MapResourceControllerTests
         // A redraw (rename, alarm-id rewrite) must not restart the counter.
         ctrl.RedrawWaypoint(mob);
 
-        await Assert.That(js.Waypoints[0].createdAtIso).IsEqualTo(Iso(Now));
-        await Assert.That(js.Waypoints[3].createdAtIso).IsEqualTo(Iso(Now));
+        await Assert.That(layers.Waypoints[0].createdAtIso).IsEqualTo(Iso(Now));
+        await Assert.That(layers.Waypoints[3].createdAtIso).IsEqualTo(Iso(Now));
         // Only an active MOB gets a raise time; other pins show a dash.
-        await Assert.That(js.Waypoints[1].createdAtIso).IsNull();
-        await Assert.That(js.Waypoints[2].createdAtIso).IsNull();
+        await Assert.That(layers.Waypoints[1].createdAtIso).IsNull();
+        await Assert.That(layers.Waypoints[2].createdAtIso).IsNull();
     }
 
     [Test]
@@ -314,11 +313,11 @@ public class MapResourceControllerTests
         store.Apply("notifications.mob.srv-m1", "emergency", "Person Overboard!", id: "srv-m1",
             status: new NotificationStatus(false, false, false, true),
             createdAt: Now.AddMinutes(-4));
-        var js = new FakeLayers();
+        var layers = new FakeLayers();
 
-        NewController(js, clock, store).DrawAll([ActiveMob("m1", createdAt: null)], [], []);
+        NewController(layers, clock, store).DrawAll([ActiveMob("m1", createdAt: null)], [], []);
 
-        await Assert.That(js.Waypoints.Single().createdAtIso).IsEqualTo(Iso(Now.AddMinutes(-4)));
+        await Assert.That(layers.Waypoints.Single().createdAtIso).IsEqualTo(Iso(Now.AddMinutes(-4)));
     }
 
     [Test]
@@ -326,12 +325,12 @@ public class MapResourceControllerTests
     {
         // A raising client whose clock runs 10 minutes fast: believing
         // it would hold the counter at T+0s for 10 minutes.
-        var js = new FakeLayers();
-        var ctrl = NewController(js);
+        var layers = new FakeLayers();
+        var ctrl = NewController(layers);
 
         ctrl.DrawAll([ActiveMob("fast", Now.AddMinutes(10))], [], []);
 
-        await Assert.That(js.Waypoints.Single().createdAtIso).IsEqualTo(Iso(Now));
+        await Assert.That(layers.Waypoints.Single().createdAtIso).IsEqualTo(Iso(Now));
     }
 
     [Test]

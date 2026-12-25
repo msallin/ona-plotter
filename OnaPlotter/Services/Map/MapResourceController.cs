@@ -6,11 +6,10 @@ using OnaPlotter.Services.Mob;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// Owns the batch and toggle-visibility lifecycle for the user-placed
-/// resources rendered as map markers: waypoints, notes, and regions.
+/// Draws the user-placed resources (waypoints, notes and regions) and
+/// shows or hides each kind.
 /// The CRUD flows themselves stay on Map.razor.cs (they need the
-/// dialog state which belongs to the page); this controller is the
-/// "wire a list to the map and let the helm hide/show it" facade.
+/// dialog state which belongs to the page).
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the chart engine has opened.

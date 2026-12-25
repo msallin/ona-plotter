@@ -328,7 +328,7 @@
     // ---- Chart-display filter sliders ------------------------------
     // Forwarded to ChartsSection's "Display" group at the bottom of
     // the chart list. Same preview/commit pattern as the weather
-    // opacity row: preview pushes to JS for live feedback, commit
+    // opacity row: preview goes to the chart for live feedback, commit
     // persists to localStorage and broadcasts OnSettingsChanged.
     [Parameter] public int ChartContrastPercent { get; set; } = 100;
     [Parameter] public int ChartSaturationPercent { get; set; } = 100;

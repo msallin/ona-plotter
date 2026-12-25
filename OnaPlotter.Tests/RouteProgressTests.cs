@@ -35,7 +35,7 @@ public class RouteProgressTests
     {
         // No pointIndex AND no next-point lat/lon yet. Must return
         // null rather than defaulting to 0 - the caller skips the
-        // JS dispatch in that case so the route doesn't briefly
+        // push in that case so the route doesn't briefly
         // render as entirely undriven.
         var idx = RouteProgress.ResolveLegIndex(
             serverPointIndex: null,

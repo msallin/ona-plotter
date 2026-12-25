@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests;
 /// Map.razor.PushAisTargets delegates to. The filter's three
 /// guarantees are: position-required, harbor-on drops moored, and
 /// Cleanup runs once per call. All three are exercised here without
-/// touching JS interop or bUnit.
+/// bUnit.
 /// </summary>
 public class HarborAisFilterTests
 {

@@ -43,7 +43,7 @@ public sealed class AisStore
     private readonly ServerTime _serverTime;
 
     /// <summary>Monotonic per-Apply / per-mutation counter. AisLayerController
-    /// reads this at the start of each tick and skips the JS interop +
+    /// reads this at the start of each tick and skips the
     /// snapshot rebuild when the value hasn't advanced since the previous
     /// push AND the own-vessel geometry fed into CPA / COLREGS hasn't
     /// changed either. In a 200-vessel harbour at 3 s push cadence that

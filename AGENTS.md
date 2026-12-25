@@ -66,20 +66,20 @@ as `EnabledChartIds`, and the quick bar) plus the latest chart list;
 applied state is the descriptor of each drawn layer (`EnabledCharts` means
 "drawn now"). Taps, restores, seeding and list changes only change
 desired state, persist it and kick one loop per touched id, which
-re-reads desired state after every JS answer and adds, removes or
+re-reads desired state after every call and adds, removes or
 rebuilds the layer until a layer is drawn exactly when its chart is
 wanted, listed and has tiles (a dropped chart comes off with an info
 toast, its choice stays). A refused call is retried after 1, 3 and
 10 s, then given up with a toast until the next kick; toasts raised
 together are one per message naming every chart. The draw order
-reaches JS on one path, pushed once no loop runs whenever a layer was
+reaches the chart on one path, pushed once no loop runs whenever a layer was
 added or the saved order ranks the drawn charts differently from the
 last push. Settings are only written from
-desired state, never from a JS outcome, so no interleaving can save an
+desired state, never from a call's outcome, so no interleaving can save an
 outcome over a choice; `ChartLayerControllerFuzzTests` pins that.
 Switching on gives a chip and an order slot; only an explicit off
 (chip, Layers untick, or the Remove on a "saved, not drawn" Layers row,
-`SavedNotDrawn`) removes an id, whatever JS then does. A chart Ona can't
+`SavedNotDrawn`) removes an id, whatever the chart then does. A chart Ona can't
 draw (`SignalkChart.IsRenderable`: vector, style, S-57, WMS, ...) is
 refused on a tap or tick with a toast and changes no desired state; a
 saved one is skipped quietly and stays saved, so a later descriptor that
@@ -109,11 +109,11 @@ those five retries per connect edge. The schedule restarts on a connect
 edge and stops on a disconnect, and an older server answer never
 replaces a newer one.
 
-**Services/Map/*** controllers wrap JS interop and own diff-and-push state
+**Services/Map/*** controllers own diff-and-push state for the chart's layers
 (`AisLayerController`, `AtonLayerController`, `ActiveRouteController`,
 `ServerAnchorController`, `ServerTrackController`, `ChartLayerController`,
-...). Pages call into them; controllers decide when JS actually needs an
-update. Stops pages from spamming interop on every render.
+...). Pages call into them; controllers decide when the chart needs an
+update, so a page render does not redraw it.
 `ChartCatalog` owns the Map page's chart list (fetch, connect-edge
 re-fetch, bounded retry; the page binds to its `Changed`). Pure rules
 sit beside them: `AisVesselPresentation` (name fallbacks, colour roles,
@@ -205,8 +205,8 @@ contract is `docs/engine/contract.md`: reviews check code against it, and a
 contract change changes that page in the same commit.
 - *Layering.* The engine is a layer below the app: nothing in
   `OnaPlotter.Engine.*` references Services, Components, Models, ASP.NET
-  Core or JS interop, except `.Layers`, `.Facades` (the engine behind the
-  app's interfaces) and `.Interop` (the browser); `EngineLayeringTests`
+  Core or JS interop, except `.Layers`, `.Facades` (the maps the
+  pages open and call) and `.Interop` (the browser); `EngineLayeringTests`
   enforces it, with a reasoned allowlist that only shrinks.
   `GlBridge.cs` is browser-only and never referenced from tests, which
   drive `IGlBridge` fakes (`FakeGlBridge`).
@@ -671,12 +671,12 @@ yesterday's WASM with today's HTML.
   LayersPanel.
 - `Services/Api/*Api.cs` - one HTTP client per SignalK resource.
 - `Services/Alarms/*AlarmRule.cs` - rule-per-file, DI-registered.
-- `Services/Map/*` - diff-and-push `*Controller`s around JS interop.
+- `Services/Map/*` - diff-and-push `*Controller`s that draw on the chart's layers.
 - `Services/Signalk/*` - delta dispatcher, per-store handlers, REST seeders.
 - `Engine/*` - the C# map engine (contract: `docs/engine/contract.md`):
   camera, frame loop and gestures at its root, `Render`, `Tiles`, `Map`,
-  `Charts` and `Radar` below the app, `Layers/*` per feature, `Facades` behind the
-  app's map interfaces, `Interop` to the browser.
+  `Charts` and `Radar` below the app, `Layers/*` per feature, `Facades` for what the
+  pages open and call, `Interop` to the browser.
 - `Utilities/*.cs` - pure math (Cpa, CpaZones, CpaLimitSelector, Colregs,
   Format, AisPalette, GeoMath, RouteProgress).
 - `Models/*.cs` - value records (TrackPoint, TrackBbox, ...).

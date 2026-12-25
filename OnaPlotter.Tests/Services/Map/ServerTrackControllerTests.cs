@@ -7,7 +7,7 @@ using OnaPlotter.Services.Map;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins the server-track interop contract: fetch + push on enable
+/// Pins the server-track contract: fetch + push on enable
 /// or duration change, no re-fetch on within-bounds toggle, "all"
 /// maps to a 100-year ISO duration, empty / null result clears the
 /// drawn track + surfaces the "no history" hint but keeps the
@@ -71,14 +71,14 @@ public class ServerTrackControllerTests
 
     private readonly FakeTimeProvider _time = new(TestClock.FixedUtcNow);
 
-    private (ServerTrackController ctrl, FakeTracks js, FakeTrackApi api, List<string> infos)
+    private (ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, List<string> infos)
         New()
     {
-        var js = new FakeTracks();
+        var layer = new FakeTracks();
         var api = new FakeTrackApi();
         var infos = new List<string>();
-        var ctrl = new ServerTrackController(new FakeMapLayers(MapLayers.Silent with { Track = js }), api, _time, msg => infos.Add(msg));
-        return (ctrl, js, api, infos);
+        var ctrl = new ServerTrackController(new FakeMapLayers(MapLayers.Silent with { Track = layer }), api, _time, msg => infos.Add(msg));
+        return (ctrl, layer, api, infos);
     }
 
     /// <summary>The next refresh after the longest interval.</summary>
@@ -94,7 +94,7 @@ public class ServerTrackControllerTests
     [Test]
     public async Task Toggle_On_Fetches_And_Pushes()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
 
         await Assert.That(await ctrl.ToggleAsync(true)).IsTrue();
 
@@ -102,26 +102,26 @@ public class ServerTrackControllerTests
         await Assert.That(api.Calls[0].span).IsEqualTo("1d");
         await Assert.That(api.Calls[0].pathSet).IsEqualTo(TrackFetchPathSet.MapTrack)
             .Because("the chart draws the speed only, a richer set makes the answer bigger for nothing");
-        await Assert.That(js.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
         await Assert.That(ctrl.Visible).IsTrue();
     }
 
     [Test]
     public async Task Toggle_Off_Clears()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         await ctrl.ToggleAsync(true);
 
         await Assert.That(await ctrl.ToggleAsync(false)).IsTrue();
 
-        await Assert.That(js.Clears).IsEqualTo(1);
+        await Assert.That(layer.Clears).IsEqualTo(1);
         await Assert.That(ctrl.Visible).IsFalse();
     }
 
     [Test]
     public async Task Duration_Change_Refetches_When_Visible()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         await ctrl.ToggleAsync(true);
 
         await ctrl.SetDurationAsync("3d");
@@ -134,7 +134,7 @@ public class ServerTrackControllerTests
     [Test]
     public async Task Duration_Change_Skipped_When_Hidden()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
 
         await ctrl.SetDurationAsync("3d");
 
@@ -147,7 +147,7 @@ public class ServerTrackControllerTests
     {
         // Idempotency: if the helm picks the duration that's already
         // active, we don't re-fetch.
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         await ctrl.ToggleAsync(true);
 
         await ctrl.SetDurationAsync("1d");
@@ -160,7 +160,7 @@ public class ServerTrackControllerTests
     {
         // SignalK History API has no "everything" shape; controller
         // substitutes a span larger than any plausible cruise.
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
 
         await ctrl.SetDurationAsync("all");
         await ctrl.ToggleAsync(true);
@@ -174,13 +174,13 @@ public class ServerTrackControllerTests
     [Arguments(false)]
     public async Task A_First_Load_Without_Points_Tells_The_Helm_And_Keeps_The_Toggle_On(bool failed)
     {
-        var (ctrl, js, api, infos) = New();
+        var (ctrl, layer, api, infos) = New();
         api.Result = failed ? null : [];
 
         await Assert.That(await ctrl.ToggleAsync(true)).IsFalse();
 
         await Assert.That(ctrl.Visible).IsTrue();
-        await Assert.That(js.Clears).IsEqualTo(1);
+        await Assert.That(layer.Clears).IsEqualTo(1);
         await Assert.That(infos.Count).IsEqualTo(1);
         await Assert.That(infos[0]).Contains("No history points");
     }
@@ -199,13 +199,13 @@ public class ServerTrackControllerTests
     [Arguments(false)]
     public async Task A_Refresh_Without_Points_Keeps_The_Drawn_Track(bool failed)
     {
-        var (ctrl, js, api, infos) = New();
+        var (ctrl, layer, api, infos) = New();
         await ctrl.ToggleAsync(true);
         api.Result = failed ? null : [];
 
         await Assert.That(await RefreshAsync(ctrl)).IsFalse();
 
-        await Assert.That(js.Clears).IsEqualTo(0);
+        await Assert.That(layer.Clears).IsEqualTo(0);
         await Assert.That(infos).IsEmpty();
     }
 
@@ -224,14 +224,14 @@ public class ServerTrackControllerTests
     [Test]
     public async Task A_New_Window_Without_Points_Clears_The_Track_And_Says_So()
     {
-        var (ctrl, js, api, infos) = New();
+        var (ctrl, layer, api, infos) = New();
         await ctrl.ToggleAsync(true);
         api.Result = [];
 
         await ctrl.SetDurationAsync("1h");
         await ctrl.SetResolutionAsync("4h");
 
-        await Assert.That(js.Clears).IsEqualTo(2);
+        await Assert.That(layer.Clears).IsEqualTo(2);
         await Assert.That(infos.Count).IsEqualTo(2);
     }
 
@@ -287,12 +287,12 @@ public class ServerTrackControllerTests
         // colour runs from the C# palette. Pin the shape so a
         // regression back to [lat, lon] pairs (and the grey single-
         // line render) breaks this test.
-        var (ctrl, js, _, _) = New();
+        var (ctrl, layer, _, _) = New();
 
         await ctrl.ToggleAsync(true);
 
-        await Assert.That(js.ServerSets.Count).IsEqualTo(1);
-        var pushed = js.ServerSets[0].coords;
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
+        var pushed = layer.ServerSets[0].coords;
         await Assert.That(pushed.Length).IsEqualTo(2);
         await Assert.That(pushed[0].Length).IsEqualTo(3);
         // 2.1 and 2.4 m/s both land in bucket 2 (2 <= sog < 3).
@@ -361,13 +361,13 @@ public class ServerTrackControllerTests
     {
         // The chart holds the whole track and clips it itself, so the
         // toggle doesn't need a fresh HTTP.
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         await ctrl.ToggleAsync(true);
 
         ctrl.SetWithinBounds(true);
 
         await Assert.That(api.Calls.Count).IsEqualTo(1);     // initial only
-        await Assert.That(js.ClipFlags).IsEquivalentTo([true]);
+        await Assert.That(layer.ClipFlags).IsEquivalentTo([true]);
         await Assert.That(ctrl.WithinBounds).IsTrue();
     }
 
@@ -432,7 +432,7 @@ public class ServerTrackControllerTests
     [Test]
     public async Task The_End_Of_A_Coarse_Track_Is_Drawn_Fine()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         api.Result = [At(TimeSpan.FromHours(9), 1), At(TimeSpan.FromHours(5), 2), At(TimeSpan.FromHours(1), 3)];
         api.Recent = [At(TimeSpan.FromHours(2), 2.5), At(TimeSpan.FromMinutes(30), 4), At(TimeSpan.Zero, 5)];
         await ctrl.SetDurationAsync("all");
@@ -441,7 +441,7 @@ public class ServerTrackControllerTests
         await ctrl.ToggleAsync(true);
 
         await Assert.That(api.RecentCalls).IsEquivalentTo([("PT8H", "30s")]);
-        await Assert.That(js.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo(
+        await Assert.That(layer.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo(
             [1, 2, 2.5, 4, 5], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(5);
     }
@@ -449,7 +449,7 @@ public class ServerTrackControllerTests
     private static readonly TimeSpan FineJoin = TimeSpan.FromMinutes(1) + OnaPlotter.Services.Signalk.OwnTrackRecorder.MaxTrailGap;
 
     /// <summary>A 4 h track whose coarse part ends 3 h ago.</summary>
-    private async Task<(ServerTrackController ctrl, FakeTracks js, FakeTrackApi api, List<string> infos)> NewCoarseAsync(bool fineEnd)
+    private async Task<(ServerTrackController ctrl, FakeTracks layer, FakeTrackApi api, List<string> infos)> NewCoarseAsync(bool fineEnd)
     {
         var made = New();
         made.api.Result = [At(TimeSpan.FromHours(7), 1), At(TimeSpan.FromHours(3), 2)];
@@ -464,14 +464,14 @@ public class ServerTrackControllerTests
     [Arguments(false)]
     public async Task A_Refresh_Without_The_Fine_End_Is_A_Failed_One(bool failed)
     {
-        var (ctrl, js, api, infos) = await NewCoarseAsync(fineEnd: true);
+        var (ctrl, layer, api, infos) = await NewCoarseAsync(fineEnd: true);
         var end = ctrl.DrawnEnd;
         api.Recent = failed ? null : [];
 
         await Assert.That(await RefreshAsync(ctrl)).IsFalse();
 
-        await Assert.That(js.ServerSets.Count).IsEqualTo(1);
-        await Assert.That(js.Clears).IsEqualTo(0);
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(layer.Clears).IsEqualTo(0);
         await Assert.That(ctrl.DrawnEnd).IsEqualTo(end);
         await Assert.That(infos).IsEmpty();
         _time.Advance(ServerTrackController.MinRefreshInterval);
@@ -482,8 +482,8 @@ public class ServerTrackControllerTests
     [Test]
     public async Task A_Load_The_Helm_Asked_For_Draws_The_Coarse_Track_Alone_And_Soon_Tries_Again()
     {
-        var (ctrl, js, api, infos) = await NewCoarseAsync(fineEnd: false);
-        await Assert.That(js.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo([1.0, 2.0]);
+        var (ctrl, layer, api, infos) = await NewCoarseAsync(fineEnd: false);
+        await Assert.That(layer.ServerSets.Single().coords.Select(c => c[0])).IsEquivalentTo([1.0, 2.0]);
         await Assert.That(infos).IsEmpty();
         api.Recent = [At(TimeSpan.Zero, 3)];
 
@@ -497,12 +497,12 @@ public class ServerTrackControllerTests
     public async Task A_Coarse_Track_Alone_Is_Replaced_By_A_Newer_One()
     {
         // Otherwise its end falls ever further behind the live trail.
-        var (ctrl, js, api, _) = await NewCoarseAsync(fineEnd: false);
+        var (ctrl, layer, api, _) = await NewCoarseAsync(fineEnd: false);
         api.Result = [At(TimeSpan.FromHours(3), 2), At(TimeSpan.Zero, 4)];
 
         await Assert.That(await RefreshAsync(ctrl)).IsTrue();
 
-        await Assert.That(js.ServerSets.Count).IsEqualTo(2);
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(2);
         await Assert.That(ctrl.DrawnEnd!.Latitude).IsEqualTo(4);
     }
 
@@ -520,7 +520,7 @@ public class ServerTrackControllerTests
     [Test]
     public async Task A_Refresh_Draws_The_Coarse_Track_When_Nothing_Is_Drawn()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         api.Result = null;
         await ctrl.SetResolutionAsync("4h");
         await ctrl.ToggleAsync(true);
@@ -528,7 +528,7 @@ public class ServerTrackControllerTests
 
         await Assert.That(await RefreshAsync(ctrl)).IsTrue();
 
-        await Assert.That(js.ServerSets.Count).IsEqualTo(1);
+        await Assert.That(layer.ServerSets.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -595,7 +595,7 @@ public class ServerTrackControllerTests
     [Test]
     public async Task An_Answer_For_A_Window_The_Helm_Left_Is_Dropped()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         await ctrl.ToggleAsync(true);
         var slow = api.Pending = new();
         var refresh = RefreshAsync(ctrl);
@@ -606,13 +606,13 @@ public class ServerTrackControllerTests
         slow.SetResult([At(TimeSpan.FromMinutes(1), 1), At(TimeSpan.Zero, 2)]);
         await refresh;
 
-        await Assert.That(js.ServerSets[^1].coords[0][0]).IsEqualTo(7);
+        await Assert.That(layer.ServerSets[^1].coords[0][0]).IsEqualTo(7);
     }
 
     [Test]
     public async Task An_Answer_After_The_Layer_Went_Off_Draws_Nothing()
     {
-        var (ctrl, js, api, _) = New();
+        var (ctrl, layer, api, _) = New();
         api.Pending = new();
         var load = ctrl.ToggleAsync(true);
         await ctrl.ToggleAsync(false);
@@ -620,7 +620,7 @@ public class ServerTrackControllerTests
         api.Pending.SetResult(api.Result);
         await load;
 
-        await Assert.That(js.ServerSets).IsEmpty();
+        await Assert.That(layer.ServerSets).IsEmpty();
         await Assert.That(ctrl.DrawnEnd).IsNull();
     }
 }

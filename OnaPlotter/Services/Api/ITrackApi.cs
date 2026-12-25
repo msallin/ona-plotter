@@ -56,7 +56,7 @@ public interface ITrackApi
 public enum TrackFetchPathSet
 {
     /// <summary>Position + SOG only. Used by the Map's server-track
-    /// overlay (<c>ServerTrackController</c>) where the JS renderer
+    /// overlay (<c>ServerTrackController</c>) where the chart
     /// colours each segment by speed bucket. Cuts the request payload
     /// + the server response by ~4 columns per row on a busy harbour
     /// fetch and stops the parser from materialising fields the caller

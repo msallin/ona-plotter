@@ -9,7 +9,7 @@ namespace OnaPlotter.Tests.Services.Map;
 /// Pins the diff-and-watchdog logic of <see cref="ServerAnchorController"/>.
 /// Hand-rolled fakes for <see cref="IAnchorLayer"/> + the connection
 /// gate keep these tests free of bUnit and IJSRuntime; we drive the
-/// controller with NavigationData and inspect the captured interop
+/// controller with NavigationData and inspect the captured
 /// calls.
 /// </summary>
 public class ServerAnchorControllerTests
@@ -77,18 +77,18 @@ public class ServerAnchorControllerTests
             => (MovedLatLng);
     }
 
-    private static (ServerAnchorController sync, FakeAnchorLayer js, List<string> warnings, FakeTimeProvider time) NewSync(
+    private static (ServerAnchorController sync, FakeAnchorLayer layer, List<string> warnings, FakeTimeProvider time) NewSync(
         bool connected = true)
     {
-        var js = new FakeAnchorLayer();
+        var layer = new FakeAnchorLayer();
         var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         var warnings = new List<string>();
         var sync = new ServerAnchorController(
-            new FakeMapLayers(MapLayers.Silent with { Anchor = js }),
+            new FakeMapLayers(MapLayers.Silent with { Anchor = layer }),
             isSignalKConnected: () => connected,
             raiseTimeoutWarning: msg => warnings.Add(msg),
             time: time);
-        return (sync, js, warnings, time);
+        return (sync, layer, warnings, time);
     }
 
     private static NavigationData WithAnchor(double lat, double lon, double maxRadius)
@@ -103,13 +103,13 @@ public class ServerAnchorControllerTests
     public async Task First_Sync_With_Server_Anchor_Draws_It()
     {
         // Plugin reports an anchor; controller draws it on first tick.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 30);
 
         sync.Sync(data);
 
-        await Assert.That(js.Drops.Count).IsEqualTo(1);
-        await Assert.That(js.Drops[0]).IsEqualTo((54.5, 11.2, 30.0));
+        await Assert.That(layer.Drops.Count).IsEqualTo(1);
+        await Assert.That(layer.Drops[0]).IsEqualTo((54.5, 11.2, 30.0));
         await Assert.That(sync.ServerAnchorDrawn).IsTrue();
     }
 
@@ -121,26 +121,26 @@ public class ServerAnchorControllerTests
         // position; diffing only the radius would leave it at the old
         // spot, so the swing circle the helm watches would be in the
         // wrong place.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 30);
         sync.Sync(data);
 
         data.ApplyAnchorPosition(54.5010, 11.2010);
         sync.Sync(data);
 
-        await Assert.That(js.PositionSets).IsEquivalentTo([(54.5010, 11.2010)]);
-        await Assert.That(js.Drops.Count).IsEqualTo(1);
+        await Assert.That(layer.PositionSets).IsEquivalentTo([(54.5010, 11.2010)]);
+        await Assert.That(layer.Drops.Count).IsEqualTo(1);
     }
 
     [Test]
     public async Task Anchor_Position_Unchanged_Does_Not_Reposition()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 30);
         sync.Sync(data);
         sync.Sync(data);
 
-        await Assert.That(js.PositionSets.Count).IsEqualTo(0);
+        await Assert.That(layer.PositionSets.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -149,13 +149,13 @@ public class ServerAnchorControllerTests
         // signalk-anchoralarm-plugin doesn't always publish maxRadius
         // (older versions skip it); the controller falls back to 30 m
         // so the on-map ring isn't drawn at zero.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = new NavigationData();
         data.ApplyAnchorPosition(54.5, 11.2);   // no max radius
 
         sync.Sync(data);
 
-        await Assert.That(js.Drops[0].r).IsEqualTo(ServerAnchorController.PlaceholderRadiusMeters);
+        await Assert.That(layer.Drops[0].r).IsEqualTo(ServerAnchorController.PlaceholderRadiusMeters);
     }
 
     [Test]
@@ -164,50 +164,50 @@ public class ServerAnchorControllerTests
         // Page opened mid-gap: the first draw already carries the
         // "Radius not set" look (no green ring flash), and later ticks
         // push nothing more.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = new NavigationData();
         data.ApplyAnchorPosition(54.5, 11.2);
 
         sync.Sync(data);
         sync.Sync(data);
 
-        await Assert.That(js.DropIncompletes).IsEquivalentTo([true]);
-        await Assert.That(js.Incompletes).IsEmpty();
+        await Assert.That(layer.DropIncompletes).IsEquivalentTo([true]);
+        await Assert.That(layer.Incompletes).IsEmpty();
     }
 
     [Test]
     public async Task Armed_Anchor_Drawn_As_Armed()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
-        await Assert.That(js.DropIncompletes).IsEquivalentTo([false]);
-        await Assert.That(js.Incompletes).IsEmpty();
+        await Assert.That(layer.DropIncompletes).IsEquivalentTo([false]);
+        await Assert.That(layer.Incompletes).IsEmpty();
     }
 
     [Test]
     public async Task Radius_Cleared_On_Armed_Anchor_Pushes_Incomplete()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 30);
         sync.Sync(data);
         data.ClearAnchorRadius();
         sync.Sync(data);
-        await Assert.That(js.Incompletes).IsEquivalentTo([true]);
+        await Assert.That(layer.Incompletes).IsEquivalentTo([true]);
     }
 
     [Test]
     public async Task Radius_Arrival_Pushes_Radius_Then_Clears_Incomplete()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = new NavigationData();
         data.ApplyAnchorPosition(54.5, 11.2);
         sync.Sync(data);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         data.Apply("navigation.anchor.maxRadius", 45.0);
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:45,incomplete:False");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("radius:45,incomplete:False");
     }
 
     [Test]
@@ -215,29 +215,29 @@ public class ServerAnchorControllerTests
     {
         // A raise, then a fresh drop: the incomplete look must be pushed
         // again for the new pin.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = new NavigationData();
         data.ApplyAnchorPosition(54.5, 11.2);
         sync.Sync(data);
 
         sync.Sync(new NavigationData());
-        await Assert.That(js.Clears).IsEqualTo(1);
+        await Assert.That(layer.Clears).IsEqualTo(1);
 
         sync.Sync(data);
-        await Assert.That(js.DropIncompletes).IsEquivalentTo([true, true]);
+        await Assert.That(layer.DropIncompletes).IsEquivalentTo([true, true]);
     }
 
     [Test]
     public async Task Repeat_Sync_Same_Radius_Does_Not_Push_Again()
     {
         // Diff-by-state: once drawn, an unchanged delta is a no-op.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 30);
         sync.Sync(data);
         sync.Sync(data);
 
-        await Assert.That(js.Drops.Count).IsEqualTo(1);
-        await Assert.That(js.RadiusUpdates).IsEmpty();
+        await Assert.That(layer.Drops.Count).IsEqualTo(1);
+        await Assert.That(layer.RadiusUpdates).IsEmpty();
     }
 
     [Test]
@@ -245,11 +245,11 @@ public class ServerAnchorControllerTests
     {
         // Helm dials the radius up; controller forwards via the diff-only
         // radius update (cheap; doesn't re-create the marker).
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
         sync.Sync(WithAnchor(54.5, 11.2, 35));
 
-        await Assert.That(js.RadiusUpdates).IsEquivalentTo([35.0]);
+        await Assert.That(layer.RadiusUpdates).IsEquivalentTo([35.0]);
     }
 
     [Test]
@@ -257,11 +257,11 @@ public class ServerAnchorControllerTests
     {
         // GPS jitter makes the published radius fluctuate by mm; the
         // 0.1 m floor keeps that quiet.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
         sync.Sync(WithAnchor(54.5, 11.2, 30.05));
 
-        await Assert.That(js.RadiusUpdates).IsEmpty();
+        await Assert.That(layer.RadiusUpdates).IsEmpty();
     }
 
     [Test]
@@ -269,11 +269,11 @@ public class ServerAnchorControllerTests
     {
         // Anchor was up; helm raised it via the plugin / button. Next
         // tick has no anchor data; the ring goes away.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
         sync.Sync(new NavigationData());
 
-        await Assert.That(js.Clears).IsEqualTo(1);
+        await Assert.That(layer.Clears).IsEqualTo(1);
         await Assert.That(sync.ServerAnchorDrawn).IsFalse();
     }
 
@@ -282,11 +282,11 @@ public class ServerAnchorControllerTests
     {
         // Page reloads while there's no anchor; controller starts at
         // ServerAnchorDrawn=false. A no-anchor sync stays quiet.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
 
         sync.Sync(new NavigationData());
 
-        await Assert.That(js.Clears).IsEqualTo(0);
+        await Assert.That(layer.Clears).IsEqualTo(0);
         await Assert.That(sync.ServerAnchorDrawn).IsFalse();
     }
 
@@ -296,7 +296,7 @@ public class ServerAnchorControllerTests
         // Helm tapped raise; controller arms the watchdog. SK delta
         // doesn't clear the anchor within the 5 s window; controller
         // surfaces the warning and has the marker un-dimmed.
-        var (sync, js, warnings, time) = NewSync();
+        var (sync, layer, warnings, time) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
         sync.MarkRaisePending();
 
@@ -315,7 +315,7 @@ public class ServerAnchorControllerTests
     {
         // WebSocket is down; the timer re-arms each tick instead of
         // false-firing the moment we reconnect.
-        var (sync, js, warnings, time) = NewSync(connected: false);
+        var (sync, layer, warnings, time) = NewSync(connected: false);
         sync.Sync(WithAnchor(54.5, 11.2, 30));
         sync.MarkRaisePending();
 
@@ -331,7 +331,7 @@ public class ServerAnchorControllerTests
     {
         // Happy path: helm tapped raise; the SK delta clears the
         // anchor before the watchdog fires. Pending flag follows truth.
-        var (sync, js, warnings, time) = NewSync();
+        var (sync, layer, warnings, time) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 30));
         sync.MarkRaisePending();
         await Assert.That(sync.SettleRaise(new NavigationData())).IsFalse();      // server cleared anchor
@@ -370,10 +370,10 @@ public class ServerAnchorControllerTests
     {
         // Anchor dropped while the chart's surface throws (its map is gone): the
         // chart draws nothing, the anchor watch must still reach the plot.
-        var js = new ChartCallRecorder();
-        var sync = new ServerAnchorController(new FakeMapLayers(js.Around(MapLayers.Silent)), () => true, _ => { }, TimeProvider.System);
+        var layer = new ChartCallRecorder();
+        var sync = new ServerAnchorController(new FakeMapLayers(layer.Around(MapLayers.Silent)), () => true, _ => { }, TimeProvider.System);
         var data = WithAnchor(54.5, 11.2, 40);
-        js.Answers["SetAnchor"] = () => throw new InvalidOperationException("the chart is gone");
+        layer.Answers["SetAnchor"] = () => throw new InvalidOperationException("the chart is gone");
 
         await Assert.That(() => sync.Sync(data)).Throws<InvalidOperationException>();
 
@@ -395,12 +395,12 @@ public class ServerAnchorControllerTests
     [Test]
     public async Task Preview_On_A_Drawn_Anchor_Resizes_The_Ring_At_Once()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.Sync(WithAnchor(54.5, 11.2, 40));
 
         sync.PreviewRadius(75);
 
-        await Assert.That(js.RadiusUpdates).IsEquivalentTo([75.0]);
+        await Assert.That(layer.RadiusUpdates).IsEquivalentTo([75.0]);
     }
 
     [Test]
@@ -409,25 +409,25 @@ public class ServerAnchorControllerTests
         // The Set-radius panel's Auto preview can reach the page before
         // the throttled tick has drawn the just-dropped anchor. It is
         // held and shown once the anchor is on the chart.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.PreviewRadius(42);
-        await Assert.That(js.RadiusUpdates).IsEmpty();
+        await Assert.That(layer.RadiusUpdates).IsEmpty();
 
         sync.Sync(Incomplete(54.5, 11.2));
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"draw:{Placeholder}:True,radius:42");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo($"draw:{Placeholder}:True,radius:42");
     }
 
     [Test]
     public async Task Preview_Is_Shown_Once_Not_On_Every_Tick()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.PreviewRadius(42);
         var data = Incomplete(54.5, 11.2);
         sync.Sync(data);
         sync.Sync(data);
 
-        await Assert.That(js.RadiusUpdates).IsEquivalentTo([42.0]);
+        await Assert.That(layer.RadiusUpdates).IsEquivalentTo([42.0]);
     }
 
     [Test]
@@ -435,31 +435,31 @@ public class ServerAnchorControllerTests
     {
         // A preview belongs to the pin it was picked for: the next drop
         // must not show it.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.Sync(Incomplete(54.5, 11.2));
         sync.PreviewRadius(42);
         sync.Sync(new NavigationData());
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.Sync(Incomplete(54.6, 11.3));
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"draw:{Placeholder}:True");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo($"draw:{Placeholder}:True");
     }
 
     [Test]
     public async Task A_Preview_Picked_For_A_New_Anchor_Outlives_The_Old_Ones_Drawing()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.Sync(Incomplete(54.5, 11.2));
         sync.PreviewRadius(42);
         sync.FollowAnchorGone();
         sync.PreviewRadius(60);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.Sync(Incomplete(54.6, 11.3));
 
-        await Assert.That(js.Ordered.Last()).IsEqualTo("radius:60");
-        await Assert.That(js.Ordered).DoesNotContain("radius:42");
+        await Assert.That(layer.Ordered.Last()).IsEqualTo("radius:60");
+        await Assert.That(layer.Ordered).DoesNotContain("radius:42");
     }
 
     [Test]
@@ -469,21 +469,21 @@ public class ServerAnchorControllerTests
         // answered with the radius it already had). Nothing changed
         // server-side, so a plain diff would push nothing and leave the
         // 75 m preview on the chart while the server watches 40 m.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 40);
         sync.Sync(data);
         sync.PreviewRadius(75);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.EndPreview(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
 
         // Ended: a later redraw doesn't bring it back.
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.InvalidateDrawn();
         sync.Sync(data);
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
     }
 
     [Test]
@@ -491,44 +491,44 @@ public class ServerAnchorControllerTests
     {
         // No radius on the server: the amber preview ring goes and the
         // pin keeps the "Radius not set" look.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = Incomplete(54.5, 11.2);
         sync.Sync(data);
         sync.PreviewRadius(42);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.EndPreview(data);
 
-        await Assert.That(string.Join(",", js.Ordered))
+        await Assert.That(string.Join(",", layer.Ordered))
             .IsEqualTo($"position:54.5:11.2,radius:{Placeholder},incomplete:True");
     }
 
     [Test]
     public async Task End_Preview_Without_A_Preview_Pushes_Nothing()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 40);
         sync.Sync(data);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.EndPreview(data);
 
-        await Assert.That(js.Ordered).IsEmpty();
+        await Assert.That(layer.Ordered).IsEmpty();
     }
 
     [Test]
     public async Task End_Preview_Of_A_Never_Drawn_Anchor_Pushes_Nothing()
     {
         // Preview held for an anchor that never arrived; the panel closes.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.PreviewRadius(42);
 
         sync.EndPreview(new NavigationData());
-        await Assert.That(js.Ordered).IsEmpty();
+        await Assert.That(layer.Ordered).IsEmpty();
 
         // Ended: the anchor's first draw shows no preview.
         sync.Sync(Incomplete(54.5, 11.2));
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"draw:{Placeholder}:True");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo($"draw:{Placeholder}:True");
     }
 
     [Test]
@@ -537,30 +537,30 @@ public class ServerAnchorControllerTests
         // The helm dragged the pin and the move PUT went through, but
         // the server kept the old position. The pin must go back to
         // where the server watches, although no position changed.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 40);
         sync.Sync(data);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.InvalidateDrawn();
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("position:54.5:11.2,radius:40");
     }
 
     [Test]
     public async Task Invalidate_Redraws_Once()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 40);
         sync.Sync(data);
         sync.InvalidateDrawn();
         sync.Sync(data);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.Sync(data);
 
-        await Assert.That(js.Ordered).IsEmpty();
+        await Assert.That(layer.Ordered).IsEmpty();
     }
 
     [Test]
@@ -569,16 +569,16 @@ public class ServerAnchorControllerTests
         // Move committed, radius PUT failed: the panel stays open with
         // its pick. The redraw puts the server state back, then the
         // helm's preview over it.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = Incomplete(54.5, 11.2);
         sync.Sync(data);
         sync.PreviewRadius(42);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         sync.InvalidateDrawn();
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered))
+        await Assert.That(string.Join(",", layer.Ordered))
             .IsEqualTo($"position:54.5:11.2,radius:{Placeholder},incomplete:True,radius:42");
     }
 
@@ -587,7 +587,7 @@ public class ServerAnchorControllerTests
     {
         // Re-pushing "armed" would restyle the ring and undo the dimmed
         // look of a raise still waiting for the server.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 40);
         sync.Sync(data);
         sync.MarkRaisePending();
@@ -595,19 +595,19 @@ public class ServerAnchorControllerTests
         sync.InvalidateDrawn();
         sync.Sync(data);
 
-        await Assert.That(js.Incompletes).IsEmpty();
-        await Assert.That(js.Raisings).IsEmpty();
+        await Assert.That(layer.Incompletes).IsEmpty();
+        await Assert.That(layer.Raisings).IsEmpty();
     }
 
     [Test]
     public async Task Invalidate_Before_The_Anchor_Is_Drawn_Only_Draws_It()
     {
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         sync.InvalidateDrawn();
 
         sync.Sync(WithAnchor(54.5, 11.2, 40));
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("draw:40:False");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("draw:40:False");
     }
 
     [Test]
@@ -617,16 +617,16 @@ public class ServerAnchorControllerTests
         // the radius from 40 to 50 m. The panel stays open with 75 m
         // picked, so the ring keeps showing the 75 m its Set would send
         // (the page tells the helm about the change).
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 40);
         sync.Sync(data);
         sync.PreviewRadius(75);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         data.Apply("navigation.anchor.maxRadius", 50.0);
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:50,radius:75");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("radius:50,radius:75");
     }
 
     [Test]
@@ -635,16 +635,16 @@ public class ServerAnchorControllerTests
         // Re-dropped elsewhere (one delta, the radius goes): the pin is
         // "Radius not set" and no preview is drawn; the page closes the
         // panel.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = WithAnchor(54.5, 11.2, 40);
         sync.Sync(data);
         sync.PreviewRadius(75);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         data.ClearAnchorRadius();
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"radius:{Placeholder},incomplete:True");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo($"radius:{Placeholder},incomplete:True");
     }
 
     [Test]
@@ -653,16 +653,16 @@ public class ServerAnchorControllerTests
         // Another plotter arms the anchor while this one previews: the
         // ring shows what the server now watches, and the armed look is
         // pushed after the radius so no preview stays drawn as armed.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = Incomplete(54.5, 11.2);
         sync.Sync(data);
         sync.PreviewRadius(42);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         data.Apply("navigation.anchor.maxRadius", 50.0);
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:50,incomplete:False");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("radius:50,incomplete:False");
     }
 
     [Test]
@@ -671,16 +671,16 @@ public class ServerAnchorControllerTests
         // The preview ring is drawn over the 30 m placeholder. Armed
         // elsewhere at exactly 30 m: no radius changed, but the ring must
         // be put back to 30 m before it takes the armed look.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = Incomplete(54.5, 11.2);
         sync.Sync(data);
         sync.PreviewRadius(42);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         data.Apply("navigation.anchor.maxRadius", Placeholder);
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo($"radius:{Placeholder},incomplete:False");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo($"radius:{Placeholder},incomplete:False");
     }
 
     [Test]
@@ -689,19 +689,19 @@ public class ServerAnchorControllerTests
         // While our own panel can't close (a PUT in flight), the anchor
         // is armed elsewhere and then changed again: the stale preview
         // must not come back over the armed ring.
-        var (sync, js, _, _) = NewSync();
+        var (sync, layer, _, _) = NewSync();
         var data = Incomplete(54.5, 11.2);
         sync.Sync(data);
         sync.PreviewRadius(42);
         data.Apply("navigation.anchor.maxRadius", 50.0);
         sync.Sync(data);
 
-        js.Ordered.Clear();
+        layer.Ordered.Clear();
         data.Apply("navigation.anchor.maxRadius", 60.0);
         sync.Sync(data);
         sync.InvalidateDrawn();
         sync.Sync(data);
 
-        await Assert.That(string.Join(",", js.Ordered)).IsEqualTo("radius:60,position:54.5:11.2,radius:60");
+        await Assert.That(string.Join(",", layer.Ordered)).IsEqualTo("radius:60,position:54.5:11.2,radius:60");
     }
 }

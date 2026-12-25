@@ -24,7 +24,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
   `System.Runtime.InteropServices.JavaScript`. The exceptions are three
   namespaces whose job is to meet the app:
   - `.Layers`: layers that draw app data;
-  - `.Facades`: the engine behind the app's interfaces (`HistoryMap`,
+  - `.Facades`: the maps the pages open and call (`HistoryMap`,
     `MapSession` with its `MapLayers`, `MapLifetime`,
     `NoOpLayers`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
@@ -35,8 +35,8 @@ always the `t` from JS `performance.now()`, in milliseconds.
   is not seen. There is no exception list.
 - Data both sides share lives below both, in `OnaPlotter.Utilities`: the
   AIS payload DTOs (`AisUpdatePayload`, `AisVesselPayload`,
-  `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`), the one wire
-  shape the `AisLayerController` pushes and the engine draws.
+  `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`), the one shape
+  the `AisLayerController` pushes and the engine draws.
 - The engine's own types that the app uses live in the engine:
   `IMapEngineHealth`/`MapEngineHealth`, `RadarStreamState`,
   `RouteEditState`, the radar legend (`RadarLegend`, `LegendPixel`,
@@ -685,7 +685,7 @@ set 1 active again before the next batch.
   browser's text engine at the device pixel ratio. `MapLifetime.Start`
   makes one per engine, attaches it (`Attach(host)`: the Glyphs phase, no
   host edit, and `ContextRestored`), and releases
-  it after the facade's layers and before the host. The chart session
+  it after the session's layers and before the host. The chart session
   starts with `placesLabels: true`, so the atlas is the host's label
   metrics and a layer that labels only adds its source; the layers reach it
   as `MapLayerContext.Glyphs`. The History map places no labels (no
@@ -2348,7 +2348,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `TryAnchor` (its world point now, and whether its content changed since
   it was last asked for; false once it left, which closes the box; asked
   every frame, allocation-free), `Content` (a `MapPopup` or `MapTooltip`
-  record, `Services/Js/MapPopups.cs`), `GapPx`, `AutoPan`, `TapCloses` and
+  record, `Services/Map/MapPopups.cs`), `GapPx`, `AutoPan`, `TapCloses` and
   `AnchorIsPlaced` (§3.4).
   AIS popups are live (each push's payload, static and the server URL by
   reference) and close when the vessel leaves; a focused vessel is panned

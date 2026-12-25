@@ -20,7 +20,7 @@ public class TickFailureReporterTests
     [Test]
     public async Task FailingEveryTick_LogsAndToastsOnce()
     {
-        // A JS regression makes every 1 Hz tick throw: the chart stops
+        // A regression makes every 1 Hz tick throw: the chart stops
         // following the boat. The helm gets one toast, the server log
         // one handled error, not one per second.
         var (reporter, logger, toasts) = Create();

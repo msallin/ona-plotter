@@ -4,8 +4,8 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pins the AIS palette: the C# side is the source of truth for
-/// ship-type -> colour and ship-type -> glyph category. The JS
-/// side reads these off the push payload, so a regression here is
+/// ship-type -> colour and ship-type -> glyph category. The
+/// chart reads these off the push payload, so a regression here is
 /// immediately visible on the chart.
 /// </summary>
 public class AisPaletteTests

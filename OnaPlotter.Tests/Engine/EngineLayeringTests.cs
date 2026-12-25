@@ -10,7 +10,7 @@ namespace OnaPlotter.Tests.Engine;
 /// Core or JS interop (<c>Microsoft.JSInterop</c>, and the
 /// <c>[JSImport]</c>/<c>[JSExport]</c> namespace), except the three
 /// namespaces whose job is to meet the app: <c>.Layers</c> (layers drawing
-/// app data), <c>.Facades</c> (the engine behind the app's interfaces) and
+/// app data), <c>.Facades</c> (the maps the pages open and call) and
 /// <c>.Interop</c> (the browser).
 /// <para>A reference is any use the compiled code makes of a type: base
 /// types, interfaces, generic constraints, fields, properties, events,

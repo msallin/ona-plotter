@@ -3,8 +3,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>Pin the AIS marker fade ramp at every boundary age, for
-/// both the default and a helm-configured faded threshold. The JS
-/// renderer applies the string verbatim.</summary>
+/// both the default and a helm-configured faded threshold. The
+/// chart applies the value as it is.</summary>
 public class StalenessOpacityTests
 {
     [Test]

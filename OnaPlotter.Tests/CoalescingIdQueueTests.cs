@@ -192,7 +192,7 @@ public class CoalescingIdQueueTests
     }
 
     // Use case: the Map page holds its resource drains while its first-render
-    // bootstrap enumerates the same lists across JS-interop awaits.
+    // bootstrap enumerates the same lists across its awaits.
     [Test]
     public async Task StartGate_HoldsBatches_UntilItCompletes_ThenFoldsEverythingIntoOne()
     {
