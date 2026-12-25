@@ -528,11 +528,11 @@ public class MapPageAnchorTests
     }
 
     [Test]
-    public async Task A_Raise_Is_Sent_And_Answered_Though_The_Chart_Hangs()
+    public async Task A_Raise_Is_Sent_And_Answered_Though_The_Chart_Fails()
     {
         var (page, writes) = await PageAsync([], Boat, Pin, Radius("50"));
         await using var _ = page;
-        page.Hold("SetAnchorRaising");
+        page.Fail("SetAnchorRaising");
 
         await EndsAsync(await RaiseAsync(page));
 
@@ -1095,26 +1095,6 @@ public class MapPageAnchorTests
 
         await Assert.That(writes.Single()).Contains(Position);
         await Assert.That(Messages(page)).IsEquivalentTo([RaisedElsewhere]);
-    }
-
-    [Test]
-    public async Task An_Edit_Started_While_A_Panel_Closes_Keeps_The_Strip()
-    {
-        var (page, _) = await AdjustAsync([]);
-        await using var __ = page;
-        await DragAsync(page);
-        var closing = page.Hold(Handle);
-        await page.ReceiveAsync(Self, Radius("null"));
-        await page.Until(() => page.LastCall(Handle) is [false]);
-        await StartEditAsync(page);
-
-        await page.Cut.InvokeAsync(() => closing.SetResult());
-        await ReceiveAndHandleAsync(page);
-
-        await Assert.That(HasPanel(page)).IsFalse();
-        await EndEditAsync(page);
-        await page.ReceiveAsync(Self, Boat);
-        await page.Until(() => HasPanel(page, "Set alarm radius"));
     }
 
     [Test]

@@ -1,14 +1,14 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Anchor;
 
 /// <summary>
-/// The anchor watch on the chart (<see cref="IMapAnchorJs"/>): the pin, the alarm circle, the
+/// The anchor watch on the chart (<see cref="IAnchorLayer"/>): the pin, the alarm circle, the
 /// rode line from the boat, the swing trail, the "Radius not set" label and
 /// the move handle. How each looks in each state is <see cref="AnchorLook"/>;
 /// what draws them is <see cref="AnchorFigures"/> and <see cref="TrailLines"/>.
@@ -19,7 +19,7 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// the next frame's <see cref="FramePhase.Layers"/> stage; each call marks
 /// only the figures it changes. The look is always the state's, whatever
 /// sequence led there. A
-/// <see cref="SetAnchorAsync"/> starts a new watch: not raising, no preview, no move
+/// <see cref="SetAnchor"/> starts a new watch: not raising, no preview, no move
 /// mode, a new trail. An anchor without a usable radius (not finite, not
 /// above 0) is drawn unarmed: the incomplete look and label, never an
 /// armed pin without its circle.</para>
@@ -43,15 +43,15 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// the finger. A camera move during the drag (follow, a turn) keeps the
 /// anchor where it is on the chart until the pointer next moves, so a lost
 /// lift never lets the camera carry it off. The moved position the page reads
-/// (<see cref="GetAnchorMovedLatLngAsync"/>) is null until the helm drags,
+/// (<see cref="GetAnchorMovedLatLng"/>) is null until the helm drags,
 /// then the anchor as drawn; reading it ends a drag under way, so what the
 /// page commits is what stays drawn. A cancelled drag (blur, a lost context)
 /// keeps where it was dragged to. Leaving move mode ends a drag; a drag the
 /// page never read is not left on the chart: the anchor goes back where the
-/// page last placed it (<see cref="SetAnchorAsync"/>,
-/// <see cref="SetAnchorPositionAsync"/>), while one it read (and committed)
+/// page last placed it (<see cref="SetAnchor"/>,
+/// <see cref="SetAnchorPosition"/>), while one it read (and committed)
 /// stays until the page next places the anchor. A server move under an open
-/// move (<see cref="SetAnchorPositionAsync"/>) takes the handle along and
+/// move (<see cref="SetAnchorPosition"/>) takes the handle along and
 /// drops the drag.</para>
 ///
 /// <para><b>Resets.</b> Everything is the layer's state: a lost and
@@ -69,7 +69,7 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// fix or per drag move once the buffers have grown. Not thread safe: the
 /// frame, the page's calls and the fixes share the one WASM thread.</para>
 /// </summary>
-public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnPositionListener, IDisposable
+public sealed class AnchorLayer : IAnchorLayer, IFrameStage, ILabelSource, IOwnPositionListener, IDisposable
 {
     /// <summary>Draw order of the "Radius not set" label in
     /// <see cref="SceneSlot.Labels"/>.</summary>
@@ -194,15 +194,15 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
 
     private static bool IsRadius(double meters) => double.IsFinite(meters) && meters > 0;
 
-    // --- IMapAnchorJs -----------------------------------------------------------------------
+    // --- The page's calls -----------------------------------------------------------------------
 
     /// <summary>A new watch at the position with the radius, in the
     /// incomplete look when <paramref name="incomplete"/> (or without a
     /// usable radius). A position that is not finite clears the watch and
     /// draws none: no circle is better than one in the wrong place.</summary>
-    public Task SetAnchorAsync(double lat, double lon, double radiusMeters, bool incomplete)
+    public void SetAnchor(double lat, double lon, double radiusMeters, bool incomplete)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _host.TakeInput();
         Clear();
         if (double.IsFinite(lat) && double.IsFinite(lon))
@@ -221,35 +221,32 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
         if (!_set) _figures.RemoveAll();
         OfferLabel();
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
-    public Task ClearAnchorAsync()
+    public void ClearAnchor()
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _host.TakeInput();
         Clear();
         _figures.RemoveAll();
         OfferLabel();
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
-    public Task SetAnchorRaisingAsync(bool raising)
+    public void SetAnchorRaising(bool raising)
     {
-        if (_disposed || !_set || raising == _raising) return Task.CompletedTask;
+        if (_disposed || !_set || raising == _raising) return;
         _raising = raising;
         _pinDirty = _ringDirty = _lineDirty = true;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>The circle's radius; on an incomplete anchor a preview,
     /// which shows the amber circle. A radius that is not finite or not
     /// above 0 is ignored.</summary>
-    public Task UpdateAnchorRadiusAsync(double radiusMeters)
+    public void UpdateAnchorRadius(double radiusMeters)
     {
-        if (_disposed || !_set || !IsRadius(radiusMeters)) return Task.CompletedTask;
+        if (_disposed || !_set || !IsRadius(radiusMeters)) return;
         bool unarmed = Unarmed;
         _radiusMeters = radiusMeters;
         if (_incomplete) _previewing = true;
@@ -257,28 +254,26 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
         if (unarmed != Unarmed) ArmedChanged();
         Measure();
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>The incomplete look on or off; either ends a preview.</summary>
-    public Task SetAnchorIncompleteAsync(bool incomplete)
+    public void SetAnchorIncomplete(bool incomplete)
     {
-        if (_disposed || !_set) return Task.CompletedTask;
+        if (_disposed || !_set) return;
         _incomplete = incomplete;
         _previewing = false;
         _pinEdge = incomplete ? PinLook.Incomplete : PinLook.Armed;
         ArmedChanged();
         Measure();
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>Move mode: the handle on the pin. Off takes the handle away,
     /// ends a drag and puts a drag the page never read back where the page
     /// last placed the anchor. Idempotent.</summary>
-    public Task SetAnchorMoveModeAsync(bool enable)
+    public void SetAnchorMoveMode(bool enable)
     {
-        if (_disposed || !_set || enable == _moveMode) return Task.CompletedTask;
+        if (_disposed || !_set || enable == _moveMode) return;
         _host.TakeInput();
         _moveMode = enable;
         if (!enable)
@@ -290,7 +285,6 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
         }
         _handleDirty = true;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>Moves the watch without starting a new one (the trail
@@ -298,30 +292,29 @@ public sealed class AnchorLayer : IMapAnchorJs, IFrameStage, ILabelSource, IOwnP
     /// follows and the drag is dropped, so a Set sends no position until the
     /// helm drags again; a drag under way takes over again at its next move.
     /// Ignored without a watch or for a position that is not finite.</summary>
-    public Task SetAnchorPositionAsync(double lat, double lon)
+    public void SetAnchorPosition(double lat, double lon)
     {
-        if (_disposed || !_set || !double.IsFinite(lat) || !double.IsFinite(lon)) return Task.CompletedTask;
+        if (_disposed || !_set || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         _host.TakeInput();
         _placedLat = lat;
         _placedLon = lon;
         _dragged = false;
         _unread = false;
         MoveTo(lat, lon);
-        return Task.CompletedTask;
     }
 
     /// <summary>The anchor as dragged in this move mode; null outside it, or
     /// when nothing was dragged since the page last placed the anchor.
     /// Reading it ends a drag under way, so what the page commits stays
     /// drawn (a later press takes the handle again).</summary>
-    public Task<AnchorLatLng?> GetAnchorMovedLatLngAsync()
+    public AnchorLatLng? GetAnchorMovedLatLng()
     {
-        if (_disposed || !_set) return Task.FromResult<AnchorLatLng?>(null);
+        if (_disposed || !_set) return null;
         _host.TakeInput();
-        if (!_dragged) return Task.FromResult<AnchorLatLng?>(null);
+        if (!_dragged) return null;
         EndDrag();
         _unread = false;
-        return Task.FromResult<AnchorLatLng?>(new AnchorLatLng(_lat, _lon));
+        return new AnchorLatLng(_lat, _lon);
     }
 
     // --- The boat ---------------------------------------------------------------------------

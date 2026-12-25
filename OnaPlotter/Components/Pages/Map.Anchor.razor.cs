@@ -1,6 +1,6 @@
 using OnaPlotter.Components.Map;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -20,21 +20,21 @@ public partial class Map
         notify: ShowAnchorNotice, render: () => InvokeAsync(StateHasChanged),
         isOtherEditOpen: () => ShapeEditing);
 
-    private void AttachAnchor(IMapAnchorJs chart)
+    private void AttachAnchor(IMapLayerSource map)
     {
         _anchorSync = new ServerAnchorController(
-            chart,
+            map,
             isSignalKConnected: () => SignalkClient.IsConnected,
             raiseTimeoutWarning: msg => Toasts.Warning(msg),
             time: Time);
-        _anchor.Attach(chart, _anchorSync);
+        _anchor.Attach(map, _anchorSync);
     }
 
     private bool AnchorPanelOpen => _anchor.Panel is not null;
 
-    private void HandleAnchorDropChanged() => HandleOnRenderer(async () =>
+    private void HandleAnchorDropChanged() => HandleOnRenderer(() =>
     {
-        await _anchor.HandleDropChangedAsync();
+        _anchor.HandleDropChanged();
         StateHasChanged();
     });
 

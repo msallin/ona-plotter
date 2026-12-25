@@ -1720,9 +1720,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   that owns it (`MapLayers.cs`), with the surface's own signature (a call
   that several features take, as night mode the charts and the track
   palette, forwards to each in turn); a
-  surface that is one feature's alone (anchor, editing) is its
-  own contract. The page's marine POI controller calls its layer without a
-  facade, through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
+  surface that is one feature's alone (editing) is its
+  own contract. The marine POIs and the anchor watch have no facade: their
+  controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
   `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
@@ -2058,18 +2058,18 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ### 10.4 Anchor watch (`Engine/Layers/Anchor`)
 
-- **`AnchorLayer`** is the chart's `IMapAnchorJs` (its own line in `Wire`,
+- **`AnchorLayer`** is the chart's `IAnchorLayer` (its own line in `Wire`,
   made before the own ship, which feeds it as an `IOwnPositionListener`).
   The anchor alarms read `NavigationData`, whatever the chart draws.
-- **State, not commands.** The facade sets state (the anchor, its radius,
+- **State, not commands.** The page sets state (the anchor, its radius,
   incomplete, previewing, raising, move mode, the fixes); the look is a
   pure function of it (`AnchorLook`), written in the next Layers stage, and
-  each call marks only the figures it changes. `SetAnchorAsync` starts a
+  each call marks only the figures it changes. `SetAnchor` starts a
   new watch: not raising, no preview, no move
   mode, a new trail. A non-finite position clears the watch and draws
   none. An anchor without a usable radius (not finite, not above 0) is
   drawn unarmed (the incomplete look and label), and
-  `UpdateAnchorRadiusAsync` ignores such a radius. Arming during a raise
+  `UpdateAnchorRadius` ignores such a radius. Arming during a raise
   leaves the circle dimmed: the look follows the state.
 - **Drawing**, in `Routes` at 110..114 (above the own ship's lines, under
   every marker): the pin (radius 5, edge 3 when fresh, 2 once
@@ -2087,12 +2087,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   - **Armed**: `--map-anchor-ok`; the circle 2 px dashed 6 4, fill 0.06,
     `--map-anchor-drag` while the last fresh fix lies outside the radius
     drawn (great-circle distance; a preview radius counts, as the page
-    previews through the same `UpdateAnchorRadiusAsync`), decided whenever
+    previews through the same `UpdateAnchorRadius`), decided whenever
     the fix, the radius, the anchor or the armed state changes.
   - **Incomplete**: pin, line and trail amber `#f59e0b`; no circle, except
-    while a radius previews (`UpdateAnchorRadiusAsync` on an incomplete
+    while a radius previews (`UpdateAnchorRadius` on an incomplete
     anchor): amber 1.5 px dashed 2 8, fill 0.04. An unarmed anchor's
-    placeholder radius is never measured. `SetAnchorIncompleteAsync` ends a
+    placeholder radius is never measured. `SetAnchorIncomplete` ends a
     preview either way. "Radius not set" is a `Danger` label (the Danger
     prefix, the pin its protected symbol), 6 px above the pin (`Above`),
     drawn by a `PlacedLabelBatch` at 150: never hidden. It takes the
@@ -2125,15 +2125,15 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   arrived lets no follow or turn carry it off. The moved position is null
   until the helm drags, then the anchor as drawn (its longitude in
   [-180, 180)), and reading it
-  (`GetAnchorMovedLatLngAsync`) ends a drag under way, so what the page
+  (`GetAnchorMovedLatLng`) ends a drag under way, so what the page
   commits stays drawn. A cancelled drag keeps where it was dragged (a lost
   context included). Move mode off, a new watch or a clear end the drag
   and later moves are ignored. Move mode off puts a drag the page never
-  read back where the page last placed it (`SetAnchorAsync`,
-  `SetAnchorPositionAsync`), so an uncommitted drag is not left on the
+  read back where the page last placed it (`SetAnchor`,
+  `SetAnchorPosition`), so an uncommitted drag is not left on the
   chart; one it read (the commit) stays until the page next places the
   anchor.
-  `SetAnchorPositionAsync` moves the watch, keeps the trail, and in move
+  `SetAnchorPosition` moves the watch, keeps the trail, and in move
   mode takes the handle along and drops the drag: the
   moved position reads null until the helm drags again, so a Set never
   undoes a server move. Outside move mode nothing of the anchor is hit.

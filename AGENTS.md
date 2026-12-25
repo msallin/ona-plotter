@@ -228,7 +228,7 @@ contract change changes that page in the same commit.
   (`ChartUnavailable`) and goes on without a chart; nothing reloads by
   itself. `Recovered`, after frames really drawn, takes the notice away.
 - *Chart features.* Each `IMap*Js` surface is a facade
-  (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,Edit}.cs`)
+  (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Edit}.cs`)
   that forwards every call to the one feature contract owning it
   (`MapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
   anchor and editing are their `IMap*Js` surfaces). The
@@ -1054,9 +1054,9 @@ writes, and what a change from elsewhere does to an open panel. It and
 `AnchorDropFlow` alone write the anchor; `Map.Anchor.razor.cs` has the words and
 what the panel shows, `ServerAnchorController` the drawing. Panel uses pick-then-Set
 with on-map preview: chip taps fire `OnPreviewRadius` (visual only, held
-by `ServerAnchorController.PreviewRadiusAsync`, so a preview that beats
+by `ServerAnchorController.PreviewRadius`, so a preview that beats
 the anchor's first draw shows with it); Set fires `OnSetRadius` (the PUT).
-Set and every close end the preview with `EndPreviewAsync`, which redraws
+Set and every close end the preview with `EndPreview`, which redraws
 the server's anchor even when nothing changed: the diff state alone can't
 see a preview, and a server answering with the radius it already had
 would leave the preview drawn. A committed move calls `InvalidateDrawn`

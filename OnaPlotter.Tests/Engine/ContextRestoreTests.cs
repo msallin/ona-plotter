@@ -61,8 +61,8 @@ public class ContextRestoreTests
         });
         yield return ("own ship, course line, current, laylines", c => c.Frame(v));
         yield return ("distance rings", c => c.Session.Controls.SetDistanceRingsAsync(true, 0.05 * (1 + v), 3));
-        yield return ("anchor watch", c => c.Session.Anchor.SetAnchorAsync(Lat - 0.002 + d, Lon + 0.003, 80, false));
-        yield return ("anchor move handle", c => c.Session.Anchor.SetAnchorMoveModeAsync(true));
+        yield return ("anchor watch", async c => c.Session.Layers.Anchor.SetAnchor(Lat - 0.002 + d, Lon + 0.003, 80, false));
+        yield return ("anchor move handle", async c => c.Session.Layers.Anchor.SetAnchorMoveMode(true));
         yield return ("AIS", async c => await c.Session.Ais.UpdateAisTargetsAsync(AisPayloads.Full(1 + v,
             AisPayloads.Vessel(AisPayloads.B, Lat - 0.002, Lon + 0.001 + d, AisPayloads.Identity("Skadi")),
             AisPayloads.Threat(AisPayloads.Vessel(AisPayloads.A, Lat + 0.001 + d, Lon + 0.002, AisPayloads.Identity("Freya"),
@@ -268,7 +268,7 @@ public class ContextRestoreTests
             await s.Route.RemoveRouteAsync("saved");
             await s.Route.ClearActiveRouteAsync();
             await s.Controls.SetDistanceRingsAsync(false, 1, 3);
-            await s.Anchor.ClearAnchorAsync();
+            s.Layers.Anchor.ClearAnchor();
             await s.Ais.UpdateAisTargetsAsync(AisPayloads.Full(9));
             await s.Ais.SetAtonsAsync([]);
             s.Layers.MarinePoi.SetMarinePois([]);
