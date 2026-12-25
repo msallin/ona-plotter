@@ -2,16 +2,8 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
-/// <summary>
-/// Pin the chart-display CSS filter contract: clamp limits, the
-/// identity-shortcut, and the invariant-culture format string the JS
-/// side splices into <c>style.filter</c>. Helms tweak the sliders from
-/// the Layers panel; the values land in localStorage; this helper runs
-/// on every chart-add path. A regression here either disables the
-/// filter pipeline silently (identity-shortcut breaks) or hands the
-/// browser a malformed filter (locale comma, out-of-range value),
-/// either of which the helm reads as "the slider broke the chart".
-/// </summary>
+/// <summary>The ranges of the chart filter the helm tunes from the Layers
+/// panel: a bad stored value must not make the chart unreadable.</summary>
 public class ChartFilterTests
 {
     [Test]
@@ -49,120 +41,9 @@ public class ChartFilterTests
     }
 
     [Test]
-    public async Task IsIdentity_DefaultsTrue()
+    public async Task Clamped_Puts_Every_Channel_In_Its_Range()
     {
-        await Assert.That(ChartFilter.IsIdentity(100, 100, 100)).IsTrue();
-    }
-
-    [Test]
-    public async Task IsIdentity_AnyChannelOff_False()
-    {
-        await Assert.That(ChartFilter.IsIdentity(101, 100, 100)).IsFalse();
-        await Assert.That(ChartFilter.IsIdentity(100, 99, 100)).IsFalse();
-        await Assert.That(ChartFilter.IsIdentity(100, 100, 110)).IsFalse();
-    }
-
-    [Test]
-    [Arguments(100, 100, 100, "")] // no filter for the compositor to evaluate per repaint
-    [Arguments(130, 110, 95, "contrast(1.30) saturate(1.10) brightness(0.95)")]
-    // a bad stored value is clamped before it is written
-    [Arguments(-5, 9999, 9999, "contrast(0.50) saturate(2.00) brightness(1.50)")]
-    public async Task Format_WritesTheCssFilter(int contrast, int saturation, int brightness, string expected)
-    {
-        await Assert.That(ChartFilter.Format(contrast, saturation, brightness)).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task Format_BoundaryValues_RoundTrip()
-    {
-        await Assert.That(ChartFilter.Format(50, 50, 50))
-            .IsEqualTo("contrast(0.50) saturate(0.50) brightness(0.50)");
-        await Assert.That(ChartFilter.Format(200, 200, 150))
-            .IsEqualTo("contrast(2.00) saturate(2.00) brightness(1.50)");
-    }
-
-    [Test]
-    public async Task Format_GermanLocale_StillEmitsDotDecimal()
-    {
-        // A German-locale boot can flip "double".ToString() to use ',' as the
-        // decimal separator. CSS rejects "contrast(1,30)" and the
-        // entire filter falls off the chart. Force invariant culture
-        // by switching the thread + asserting the dot is still there.
-        var prev = System.Threading.Thread.CurrentThread.CurrentCulture;
-        try
-        {
-            System.Threading.Thread.CurrentThread.CurrentCulture =
-                System.Globalization.CultureInfo.GetCultureInfo("de-DE");
-            var s = ChartFilter.Format(130, 110, 95);
-            await Assert.That(s).Contains("1.30");
-            await Assert.That(s).DoesNotContain("1,30");
-        }
-        finally
-        {
-            System.Threading.Thread.CurrentThread.CurrentCulture = prev;
-        }
-    }
-
-    // --- TryParse ------------------------------------------------------------------------
-
-    [Test]
-    public async Task TryParse_Reads_Back_Every_Clamped_Value_Format_Writes()
-    {
-        // TryParse(Format(x)) == clamp(x), and Format of that is the same
-        // string again, over the whole slider range and past it.
-        for (int c = 40; c <= 210; c += 5)
-        {
-            for (int s = 40; s <= 210; s += 15)
-            {
-                for (int b = 40; b <= 160; b += 10)
-                {
-                    string css = ChartFilter.Format(c, s, b);
-                    bool ok = ChartFilter.TryParse(css, out int pc, out int ps, out int pb);
-                    if (!ok
-                        || pc != ChartFilter.ClampContrastSaturation(c)
-                        || ps != ChartFilter.ClampContrastSaturation(s)
-                        || pb != ChartFilter.ClampBrightness(b)
-                        || ChartFilter.Format(pc, ps, pb) != css)
-                    {
-                        Assert.Fail($"({c}, {s}, {b}) -> \"{css}\" -> {ok} ({pc}, {ps}, {pb})");
-                    }
-                }
-            }
-        }
-        await Assert.That(ChartFilter.TryParse("contrast(1.30) saturate(1.10) brightness(0.95)", out int c1, out int s1, out int b1)).IsTrue();
-        await Assert.That((c1, s1, b1)).IsEqualTo((130, 110, 95));
-    }
-
-    [Test]
-    [Arguments(null)]
-    [Arguments("")]
-    public async Task TryParse_Empty_Is_The_Identity(string? css)
-    {
-        await Assert.That(ChartFilter.TryParse(css, out int c, out int s, out int b)).IsTrue();
-        await Assert.That((c, s, b)).IsEqualTo((100, 100, 100));
-    }
-
-    [Test]
-    [Arguments("contrast(1,30) saturate(1.10) brightness(0.95)")]
-    [Arguments("saturate(1.10) contrast(1.30) brightness(0.95)")]
-    [Arguments("contrast(1.30) saturate(1.10)")]
-    [Arguments("contrast(1.30)  saturate(1.10) brightness(0.95)")]
-    [Arguments("contrast(1.30) saturate(1.10) brightness(0.95) ")]
-    [Arguments("contrast(-1.30) saturate(1.10) brightness(0.95)")]
-    [Arguments("contrast() saturate(1.10) brightness(0.95)")]
-    [Arguments("contrast(1e400) saturate(1.10) brightness(0.95)")]
-    [Arguments("brightness(0.35) sepia(1) hue-rotate(-30deg) saturate(3)")]
-    public async Task TryParse_Refuses_Anything_Format_Does_Not_Write_As_The_Identity(string css)
-    {
-        // A browser drops a filter it cannot read: the chart shows unfiltered.
-        await Assert.That(ChartFilter.TryParse(css, out int c, out int s, out int b)).IsFalse();
-        await Assert.That((c, s, b)).IsEqualTo((100, 100, 100));
-    }
-
-    [Test]
-    public async Task TryParse_Clamps_A_Value_Out_Of_Range_As_Format_Would()
-    {
-        await Assert.That(ChartFilter.TryParse("contrast(3.00) saturate(0.10) brightness(9.99)", out int c, out int s, out int b)).IsTrue();
-        await Assert.That((c, s, b)).IsEqualTo((200, 50, 150));
+        await Assert.That(new ChartFilter(130, 110, 95).Clamped()).IsEqualTo(new ChartFilter(130, 110, 95));
+        await Assert.That(new ChartFilter(-5, 9999, 9999).Clamped()).IsEqualTo(new ChartFilter(50, 200, 150));
     }
 }

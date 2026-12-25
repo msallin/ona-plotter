@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -56,11 +57,6 @@ public class ChartLayerControllerTests
         /// <summary>The tile URL of every add, in call order.</summary>
         public List<string> TileUrlCalls { get; } = [];
 
-        /// <summary>Records the most recent opacity arg. Built-in OSM
-        /// is 1.0 (basemap); OpenSeaMap is 0.8 (transparent overlay);
-        /// SK charts default 0.8.</summary>
-        public List<double> OpacityCalls { get; } = [];
-
         /// <summary>Records min / max zoom and bounds. Lets tests pin
         /// the controller's positive-int guard for hostile MaxZoom
         /// values and bounds forwarding.</summary>
@@ -70,8 +66,9 @@ public class ChartLayerControllerTests
         public List<bool> OverlayCalls { get; } = [];
         public List<string?> VectorStyleCalls { get; } = [];
 
-        public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
+        public void AddChartLayer(ChartSource source)
         {
+            string id = source.Id;
             SingleThreadedExecutor.RequireOneThread();
             AddAttempts++;
             Calls.Add("add:" + id);
@@ -79,15 +76,14 @@ public class ChartLayerControllerTests
             if (RefuseNextAddOf == id) { RefuseNextAddOf = null; throw new Microsoft.JSInterop.JSException("addLayer is undefined"); }
             if (FailAdds > 0) { FailAdds--; throw new Microsoft.JSInterop.JSException("addLayer is undefined"); }
             Added.Add(id);
-            UpscaleLevelsCalls.Add(upscaleLevels);
-            AttributionCalls.Add(attribution);
-            TileUrlCalls.Add(tileUrl);
-            OpacityCalls.Add(opacity);
-            MinZoomCalls.Add(minZoom);
-            MaxZoomCalls.Add(maxZoom);
-            BoundsCalls.Add(bounds);
-            OverlayCalls.Add(overlay);
-            VectorStyleCalls.Add(vectorStyle);
+            UpscaleLevelsCalls.Add(source.UpscaleLevels);
+            AttributionCalls.Add(source.Attribution);
+            TileUrlCalls.Add(source.TileUrl);
+            MinZoomCalls.Add(source.MinZoom);
+            MaxZoomCalls.Add(source.MaxZoom);
+            BoundsCalls.Add(source.Bounds);
+            OverlayCalls.Add(source.Overlay);
+            VectorStyleCalls.Add(source.VectorStyle);
         }
 
         public void RemoveChartLayer(string id)
@@ -108,7 +104,7 @@ public class ChartLayerControllerTests
             OrderPushes.Add(orderedIds);
         }
 
-        public void SetChartFilter(string cssFilter) =>
+        public void SetChartFilter(ChartFilter filter) =>
             throw new InvalidOperationException("the display settings push the filter, not ChartLayerController");
     }
 
@@ -382,18 +378,6 @@ public class ChartLayerControllerTests
         await Assert.That(js.Removed).IsEquivalentTo(["c1"]);
         await Assert.That(ctrl.EnabledCharts.Contains("c1")).IsFalse();
         await Assert.That(settings.EnabledChartIds.Contains("c1")).IsFalse();
-    }
-
-    [Test]
-    public async Task Toggle_On_PassesOpacityFromChart()
-    {
-        var (ctrl, js, _, _, _) = New();
-        var chart = Chart("c1");
-        chart.Opacity = 1.0;
-
-        await ctrl.ToggleAsync(chart, true);
-
-        await Assert.That(js.OpacityCalls[0]).IsEqualTo(1.0);
     }
 
     [Test]

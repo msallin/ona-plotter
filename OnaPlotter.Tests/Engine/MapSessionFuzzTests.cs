@@ -1,6 +1,7 @@
 using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Radar;
@@ -72,7 +73,7 @@ public class MapSessionFuzzTests
 
     private sealed record Feature(double Lat, double Lon, object? Content, Action<MapSession>? Push);
 
-    private sealed record Chart(string Url, int MaxZoom, double Opacity, bool Overlay);
+    private sealed record Chart(string Url, int MaxZoom, bool Overlay);
 
     /// <summary>The data the page holds: what a new session is given.</summary>
     private sealed class World
@@ -631,8 +632,8 @@ public class MapSessionFuzzTests
         }
 
         private static void AddChart(MapSession session, string id, Chart c) =>
-            session.Layers.Charts.AddChartLayer(id, c.Url, 0, c.MaxZoom, c.Opacity, null, 2, "chart " + c.Url, c.Overlay,
-                c.Url.EndsWith(".pbf", StringComparison.Ordinal) ? OnaPlotter.Engine.Vector.OsmBaseStyle.Id : null);
+            session.Layers.Charts.AddChartLayer(new ChartSource(id, c.Url, 0, c.MaxZoom, null, 2, "chart " + c.Url, c.Overlay,
+                c.Url.EndsWith(".pbf", StringComparison.Ordinal) ? OnaPlotter.Engine.Vector.OsmBaseStyle.Id : null));
 
         private void Charts()
         {
@@ -640,7 +641,7 @@ public class MapSessionFuzzTests
             int what = _rng.Next(8);
             if (what == 0)
             {
-                string filter = _rng.Next(3) == 0 ? "" : ChartFilter.Format(50 + _rng.Next(100), 50 + _rng.Next(100), 50 + _rng.Next(100));
+                var filter = _rng.Next(3) == 0 ? ChartFilter.None : new ChartFilter(50 + _rng.Next(100), 50 + _rng.Next(100), 50 + _rng.Next(100));
                 Set("filter", s => s.Layers.Charts.SetChartFilter(filter));
                 Did("chart filter " + filter, "filter");
                 _world.Settings["filter"](Session);
@@ -672,7 +673,7 @@ public class MapSessionFuzzTests
                 }
             }
             else _world.ChartOrder.Insert(_rng.Next(_world.ChartOrder.Count + 1), id);
-            var chart = new Chart("http://charts/" + id + "/" + _rng.Next(3) + "/{z}/{x}/{y}" + (id == "chart3" ? ".pbf" : ""), _rng.Next(10, 18), 0.3 + 0.7 * _rng.NextDouble(), _rng.Next(3) == 0);
+            var chart = new Chart("http://charts/" + id + "/" + _rng.Next(3) + "/{z}/{x}/{y}" + (id == "chart3" ? ".pbf" : ""), _rng.Next(10, 18), _rng.Next(3) == 0);
             if (id == "chart3" && seed % 2 == 0) chart = chart with { Url = SessionRig.DamagedTiles, MaxZoom = 14 };
             _world.Charts[id] = chart;
             Did(S($"add chart {id} {chart}"), id == "chart3" ? "vector chart" : null);

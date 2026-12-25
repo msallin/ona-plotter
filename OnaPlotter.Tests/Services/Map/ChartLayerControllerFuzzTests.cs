@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Settings;
@@ -90,12 +91,11 @@ public class ChartLayerControllerFuzzTests
             return rng.NextDouble() < FailRate;
         }
 
-        public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity,
-            double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
+        public void AddChartLayer(ChartSource source)
         {
-            if (tileUrl.EndsWith(".pbf", StringComparison.Ordinal) != vectorStyle is not null) UndrawableAdds++;
+            if (source.TileUrl.EndsWith(".pbf", StringComparison.Ordinal) != source.VectorStyle is not null) UndrawableAdds++;
             if (Refuses()) throw new Microsoft.JSInterop.JSException("add refused");
-            Layers.TryAdd(id, tileUrl);
+            Layers.TryAdd(source.Id, source.TileUrl);
             LastAddSeq = ++_seq;
         }
 
@@ -117,7 +117,7 @@ public class ChartLayerControllerFuzzTests
             LastPushSeq = ++_seq;
         }
 
-        public void SetChartFilter(string cssFilter) { }
+        public void SetChartFilter(ChartFilter filter) { }
     }
 
     /// <summary>Settings that take a value at once (as AppSettingsService

@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -70,11 +71,10 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetMarinePoisVisible(bool visible) { }
 
     // Charts, weather.
-    public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) { }
+    public void AddChartLayer(ChartSource source) { }
     public void RemoveChartLayer(string id) { }
     public void SetChartLayerOrder(string[] orderedIds) { }
-    public void SetChartFilter(string cssFilter) { }
+    public void SetChartFilter(ChartFilter filter) { }
     public void SetWeatherOverlay(string tileUrl, double opacity) { }
     public void SetWeatherOverlayOpacity(double opacity) { }
     public void ClearWeatherOverlay() { }

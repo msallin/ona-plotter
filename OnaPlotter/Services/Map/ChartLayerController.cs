@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Vector;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
@@ -798,13 +799,9 @@ public sealed class ChartLayerController
         // IsTrustedAttribution=true and pass through with their clickable
         // ODbL / CC-BY-SA links intact.
         string safeAttribution = AttributionSanitizer.Sanitize(chart.Attribution, chart.IsTrustedAttribution);
-        // chart.Opacity is only the initial value: ChartStack
-        // sets the final opacity in the same call (base-chart
-        // ramp, overlays always 1.0).
-        _map.Layers.Charts.AddChartLayer(
-            chart.Identifier, tileUrl, safeMin, safeMax,
-            chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay,
-            chart.HasVectorStyle ? OsmBaseStyle.Id : null);
+        _map.Layers.Charts.AddChartLayer(new ChartSource(chart.Identifier, tileUrl, safeMin, safeMax,
+            chart.Bounds, upscale, safeAttribution, chart.IsOverlay,
+            chart.HasVectorStyle ? OsmBaseStyle.Id : null));
     }
 
     /// <summary>Saves the draw order and offers it to the chart through

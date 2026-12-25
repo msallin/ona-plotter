@@ -59,12 +59,12 @@ public class GlChartLayersTests
 
         public void Add(string id, string url = Grid, bool overlay = false, int min = 1, int max = 18, double[]? bounds = null,
             string attribution = "", int upscale = 0) =>
-            Charts.AddChartLayer(id, url, min, max, 0.8, bounds, upscale, attribution, overlay);
+            Charts.AddChartLayer(new ChartSource(id, url, min, max, bounds, upscale, attribution, overlay));
 
         /// <summary>A chart of vector tiles, as the controller adds
         /// it.</summary>
         public void AddVector(string id, string url = Vector, bool overlay = false) =>
-            Charts.AddChartLayer(id, url, 0, 14, 1, null, 0, "credit", overlay, OsmBaseStyle.Id);
+            Charts.AddChartLayer(new ChartSource(id, url, 0, 14, null, 0, "credit", overlay, OsmBaseStyle.Id));
 
         /// <summary>What each batch drawn is of, bottom to top: the zoom of a
         /// vector tile's part, or the image layer's batch.</summary>
@@ -425,7 +425,7 @@ public class GlChartLayersTests
         rig.Settle();
         int draws = rig.Bridge.Draws;
 
-        rig.Charts.SetChartFilter(ChartFilter.Format(130, 110, 95));
+        rig.Charts.SetChartFilter(new ChartFilter(130, 110, 95));
         rig.Settle();
 
         var filter = Chain(c => c.Contrast(1.3).Saturate(1.1).Brightness(0.95));
@@ -453,7 +453,7 @@ public class GlChartLayersTests
 
         // Day, no filter: every slot back to the identity.
         rig.Host.Theme.SetNight(false);
-        rig.Charts.SetChartFilter("");
+        rig.Charts.SetChartFilter(ChartFilter.None);
         rig.Settle();
         foreach (var slot in SlotColorFilters.NightSlots.ToArray())
             await Assert.That(rig.Bridge.SlotMatrices[slot]).IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -463,33 +463,16 @@ public class GlChartLayersTests
     public async Task The_Same_Filter_Or_Mode_Again_Sends_Nothing()
     {
         var rig = new Rig();
-        rig.Charts.SetChartFilter(ChartFilter.Format(150, 150, 120));
+        rig.Charts.SetChartFilter(new ChartFilter(150, 150, 120));
         rig.Host.Theme.SetNight(true);
         rig.Settle();
         int sets = rig.Bridge.SlotMatrixSets;
-        string css = ChartFilter.Format(150, 150, 120);
 
-        rig.Charts.SetChartFilter(css);
+        rig.Charts.SetChartFilter(new ChartFilter(150, 150, 120));
         rig.Host.Theme.SetNight(true);
         rig.Settle();
 
         await Assert.That(rig.Bridge.SlotMatrixSets).IsEqualTo(sets);
-    }
-
-    [Test]
-    public async Task A_Filter_That_Does_Not_Parse_Is_No_Filter_With_One_Warning()
-    {
-        var rig = new Rig();
-        rig.Charts.SetChartFilter(ChartFilter.Format(130, 100, 100));
-        rig.Charts.SetChartFilter("contrast(1,30)");
-        rig.Charts.SetChartFilter("blur(2px)");
-
-        await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.BaseCharts]).IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(rig.Warnings).IsEqualTo(1);
-        // A good one ends the run; the next bad one warns again.
-        rig.Charts.SetChartFilter("");
-        rig.Charts.SetChartFilter("blur(2px)");
-        await Assert.That(rig.Warnings).IsEqualTo(2);
     }
 
     // --- Attribution ---------------------------------------------------------------------------
@@ -525,7 +508,7 @@ public class GlChartLayersTests
     public async Task The_Colour_Chains_Are_Not_Sent_Again_After_A_Lost_Context()
     {
         var rig = new Rig();
-        rig.Charts.SetChartFilter(ChartFilter.Format(130, 100, 100));
+        rig.Charts.SetChartFilter(new ChartFilter(130, 100, 100));
         rig.Host.Theme.SetNight(true);
         rig.Settle();
         int sets = rig.Bridge.SlotMatrixSets;
@@ -544,8 +527,8 @@ public class GlChartLayersTests
     public async Task Bad_Calls_Are_Ignored_And_Disposal_Takes_Every_Layer_Off()
     {
         var rig = new Rig();
-        rig.Charts.AddChartLayer(null!, Grid, 1, 18, 1, null, 0, "", false);
-        rig.Charts.AddChartLayer("x", null!, 1, 18, 1, null, 0, "", false);
+        rig.Charts.AddChartLayer(new ChartSource(null!, Grid, 1, 18, null, 0, "", false));
+        rig.Charts.AddChartLayer(new ChartSource("x", null!, 1, 18, null, 0, "", false));
         rig.Charts.RemoveChartLayer(null!);
         rig.Charts.RemoveChartLayer("never");
         rig.Charts.SetChartLayerOrder(null!);
@@ -783,7 +766,7 @@ public class GlChartLayersTests
     public async Task A_Style_Ona_Does_Not_Have_Draws_Nothing()
     {
         var rig = new Rig();
-        rig.Charts.AddChartLayer("enc", Vector, 0, 14, 1, null, 0, "", false, "s-57");
+        rig.Charts.AddChartLayer(new ChartSource("enc", Vector, 0, 14, null, 0, "", false, "s-57"));
         rig.Settle();
         await Assert.That(rig.Charts.Count).IsEqualTo(0);
         await Assert.That(rig.Warnings).IsEqualTo(1);

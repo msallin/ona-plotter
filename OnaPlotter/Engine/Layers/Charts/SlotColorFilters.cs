@@ -62,8 +62,7 @@ public sealed class SlotColorFilters
     public bool Night { get; private set; }
 
     /// <summary>The chart filter's percentages, clamped.</summary>
-    public (int Contrast, int Saturation, int Brightness) Filter { get; private set; } =
-        (ChartFilter.DefaultPercent, ChartFilter.DefaultPercent, ChartFilter.DefaultPercent);
+    public ChartFilter Filter { get; private set; } = ChartFilter.None;
 
     /// <summary>Takes night mode from the engine's
     /// <see cref="ChartTheme"/>.</summary>
@@ -79,13 +78,11 @@ public sealed class SlotColorFilters
         Apply();
     }
 
-    /// <summary>The chart filter's percentages (clamped as
-    /// <see cref="ChartFilter.Format"/> clamps them); the chart slots follow
-    /// at once.</summary>
-    public void SetFilter(int contrastPct, int saturationPct, int brightnessPct)
+    /// <summary>Takes the chart filter, clamped; the chart slots follow at
+    /// once.</summary>
+    public void SetFilter(ChartFilter filter)
     {
-        Filter = (ChartFilter.ClampContrastSaturation(contrastPct), ChartFilter.ClampContrastSaturation(saturationPct),
-            ChartFilter.ClampBrightness(brightnessPct));
+        Filter = filter.Clamped();
         Apply();
     }
 
