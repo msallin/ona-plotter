@@ -56,6 +56,7 @@ public sealed class MapStyleLayer : IMapStyleLayer
 
     private void Apply()
     {
-        foreach (var atlas in _atlases) atlas.SetLooks(LabelLooks.For(_theme.IsLight, _bigType));
+        var looks = LabelLooks.For(_theme.IsLight, _bigType);
+        foreach (var atlas in _atlases) atlas.SetLooks(looks);
     }
 }
