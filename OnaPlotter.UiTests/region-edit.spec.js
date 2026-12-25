@@ -10,7 +10,7 @@
 //     npx playwright test region-edit.spec.js
 
 import { test, expect, popup, POPUP } from './fixtures.js';
-import { centreOn, controllableStream, fulfillJson, stubEmptyServer, waitForMapReady } from './helpers.js';
+import { centreOn, controllableStream, fulfillJson, stubEmptyServer, tapUntilOpen, waitForMapReady } from './helpers.js';
 import { startAt } from './chartPixels.js';
 import {
     answerDialog, clickAt, darkChart, dialog, editBar, editPoints, mouseDrag, openLayersAt, toast,
@@ -99,9 +99,11 @@ test.describe('Region editing', () => {
         await expect(editPoints(page).nth(2)).not.toHaveText(before);
     }
 
-    /** Waits until a tap at `position` opens the region `name`. */
+    /** Waits until a tap at `position` opens the region `name`. The chart
+     *  draws a saved region a little after the edit has ended, and a tap before
+     *  that finds nothing. Not for during an edit: each tap adds a corner. */
     async function expectOnChart(page, name, position) {
-        await clickAt(page, position);
+        await tapUntilOpen(page, POPUP.region, () => position);
         await expect(page.locator(popup(POPUP.region))).toContainText(name);
     }
 
@@ -145,6 +147,7 @@ test.describe('Region editing', () => {
         await expect(alarm(page, 'Wreck')).toBeVisible();
         expect(writes.map(w => w.method)).toEqual(['PUT']);
         expect(writes[0].id).toMatch(UUID_V4);
+        await expect(editBar(page)).toHaveCount(0);
         await expectOnChart(page, 'Wreck', IN_DRAWN);
     });
 });
