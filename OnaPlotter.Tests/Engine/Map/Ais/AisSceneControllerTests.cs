@@ -28,41 +28,28 @@ public class AisSceneControllerTests
     private const string Ctx1 = "vessels.urn:mrn:imo:mmsi:211000001";
     private const string Ctx2 = "vessels.urn:mrn:imo:mmsi:211000002";
 
-    /// <summary>The GL facade's AIS half in miniature: the payload goes
-    /// to the scene, and the scene's answer goes back.</summary>
-    private sealed class SceneAisJs : IMapAisJs
-    {
-        public AisScene Scene { get; set; } = AisPayloads.NewScene();
-        public List<(AisUpdatePayload Update, AisUpdateResult Result)> Pushes { get; } = [];
-
-        public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
-        {
-            var result = Scene.Apply(update);
-            Pushes.Add((update, result));
-            return Task.FromResult(result == AisUpdateResult.Accepted);
-        }
-
-        public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
-        public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetAisLabelsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetOwnMmsiAsync(string mmsi) => Task.CompletedTask;
-        public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
-        public Task SetHarborModeAsync(bool enabled) => Task.CompletedTask;
-        public Task<bool> FocusVesselAsync(string context) => Task.FromResult(false);
-    }
-
     private sealed class Rig
     {
         public FakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
         public AisStore Store { get; }
-        public SceneAisJs Js { get; } = new();
+        public AisScene Scene { get; set; } = AisPayloads.NewScene();
+        public List<(AisUpdatePayload Update, AisUpdateResult Result)> Pushes { get; } = [];
         public AisLayerController Controller { get; }
 
         public Rig()
         {
             Store = new AisStore(Time);
             var tracker = new MooredVesselTracker();
-            Controller = new AisLayerController(Js, Store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
+            var chart = new FakeAisLayer
+            {
+                Answer = update =>
+                {
+                    var result = Scene.Apply(update);
+                    Pushes.Add((update, result));
+                    return result == AisUpdateResult.Accepted;
+                },
+            };
+            Controller = new AisLayerController(chart.Chart, Store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
                 FakeCollisionAlertSource.None, new ServerNotificationStore(), FakeSnoozeLedger.None, Time, NullLogger<AisLayerController>.Instance);
         }
 
@@ -74,7 +61,7 @@ public class AisSceneControllerTests
             if (name is not null) Store.Apply(context, "name", name);
         }
 
-        public Task PushAsync() => Controller.PushAsync(new NavigationData());
+        public void Push() => Controller.Push(new NavigationData());
     }
 
     [Test]
@@ -83,19 +70,19 @@ public class AisSceneControllerTests
         var rig = new Rig();
         rig.Fix(Ctx1, 54.0, 11.0, "Alma");
         rig.Fix(Ctx2, 54.1, 11.1, "Bodil");
-        await rig.PushAsync();
+        rig.Push();
 
-        var scene = rig.Js.Scene;
-        await Assert.That(rig.Js.Pushes[0].Update.IsFull).IsTrue();
+        var scene = rig.Scene;
+        await Assert.That(rig.Pushes[0].Update.IsFull).IsTrue();
         await Assert.That(scene.Count).IsEqualTo(2);
         await Assert.That(scene.Static(AisPayloads.SlotOf(scene, Ctx1)).DisplayName).IsEqualTo("Alma");
         var bodil = scene.Static(AisPayloads.SlotOf(scene, Ctx2));
 
         rig.Time.Advance(TimeSpan.FromSeconds(3));
         rig.Fix(Ctx1, 54.01, 11.0);
-        await rig.PushAsync();
+        rig.Push();
 
-        var (update, result) = rig.Js.Pushes[^1];
+        var (update, result) = rig.Pushes[^1];
         await Assert.That(update.IsFull).IsFalse();
         await Assert.That(result).IsEqualTo(AisUpdateResult.Accepted);
         await Assert.That(AisPayloads.PositionOf(scene, Ctx1)).IsEqualTo(Projection.ToWorld(54.01, 11.0));
@@ -118,14 +105,14 @@ public class AisSceneControllerTests
             double lat = 54.0 + i * 0.001;
             rig.Fix(Ctx1, lat, 11.0, i == 0 ? "Alma" : null);
             fixes.Add((rig.Time.GetUtcNow(), lat));
-            await rig.PushAsync();
+            rig.Push();
         }
 
-        await Assert.That(rig.Js.Pushes.Count(p => p.Update.IsFull)).IsEqualTo(1);
-        await Assert.That(rig.Js.Pushes.All(p => p.Result == AisUpdateResult.Accepted)).IsTrue();
+        await Assert.That(rig.Pushes.Count(p => p.Update.IsFull)).IsEqualTo(1);
+        await Assert.That(rig.Pushes.All(p => p.Result == AisUpdateResult.Accepted)).IsTrue();
         var cutoff = rig.Time.GetUtcNow() - TimeSpan.FromMinutes(5);
         var expected = fixes.Where(f => f.At >= cutoff).Select(f => Projection.ToWorld(f.Lat, 11.0)).ToArray();
-        var trail = rig.Js.Scene.Trail(AisPayloads.SlotOf(rig.Js.Scene, Ctx1));
+        var trail = rig.Scene.Trail(AisPayloads.SlotOf(rig.Scene, Ctx1));
         await Assert.That(AisPayloads.Points(trail)).IsEquivalentTo(expected, CollectionOrdering.Matching);
         await Assert.That(trail.First).IsEqualTo((long)(fixes.Count - expected.Length));
     }
@@ -136,16 +123,16 @@ public class AisSceneControllerTests
         var rig = new Rig();
         rig.Fix(Ctx1, 54.0, 11.0, "Alma");
         rig.Fix(Ctx2, 54.1, 11.1, "Bodil");
-        await rig.PushAsync();
-        rig.Js.Scene.TakeChanges();
+        rig.Push();
+        rig.Scene.TakeChanges();
 
         rig.Store.RemoveContext(Ctx2);
         rig.Time.Advance(TimeSpan.FromSeconds(3));
-        await rig.PushAsync();
+        rig.Push();
 
-        await Assert.That(rig.Js.Pushes[^1].Update.Removed).IsEquivalentTo([Ctx2], CollectionOrdering.Matching);
-        await Assert.That(AisPayloads.Contexts(rig.Js.Scene)).IsEquivalentTo([Ctx1], CollectionOrdering.Matching);
-        var (_, removed) = AisPayloads.Take(rig.Js.Scene);
+        await Assert.That(rig.Pushes[^1].Update.Removed).IsEquivalentTo([Ctx2], CollectionOrdering.Matching);
+        await Assert.That(AisPayloads.Contexts(rig.Scene)).IsEquivalentTo([Ctx1], CollectionOrdering.Matching);
+        var (_, removed) = AisPayloads.Take(rig.Scene);
         await Assert.That(removed.Select(r => r.Context)).IsEquivalentTo([Ctx2], CollectionOrdering.Matching);
     }
 
@@ -158,22 +145,22 @@ public class AisSceneControllerTests
         var rig = new Rig();
         rig.Fix(Ctx1, 54.0, 11.0, "Alma");
         rig.Fix(Ctx2, 54.1, 11.1, "Bodil");
-        await rig.PushAsync();
+        rig.Push();
         rig.Time.Advance(TimeSpan.FromSeconds(3));
         rig.Fix(Ctx1, 54.01, 11.0);
-        await rig.PushAsync();
-        var before = rig.Js.Scene;
+        rig.Push();
+        var before = rig.Scene;
 
-        rig.Js.Scene = AisPayloads.NewScene();
+        rig.Scene = AisPayloads.NewScene();
         rig.Time.Advance(TimeSpan.FromSeconds(3));
         rig.Fix(Ctx1, 54.02, 11.0);
-        int pushes = rig.Js.Pushes.Count;
-        await rig.PushAsync();
+        int pushes = rig.Pushes.Count;
+        rig.Push();
 
-        var answers = rig.Js.Pushes.Skip(pushes).ToArray();
+        var answers = rig.Pushes.Skip(pushes).ToArray();
         await Assert.That(answers.Select(a => (a.Update.IsFull, a.Result))).IsEquivalentTo(
             [(false, AisUpdateResult.StaleBase), (true, AisUpdateResult.Accepted)], CollectionOrdering.Matching);
-        var scene = rig.Js.Scene;
+        var scene = rig.Scene;
         await Assert.That(AisPayloads.Contexts(scene)).IsEquivalentTo([Ctx1, Ctx2], CollectionOrdering.Matching);
         await Assert.That(AisPayloads.PositionOf(scene, Ctx1)).IsEqualTo(Projection.ToWorld(54.02, 11.0));
         // The snapshot carries the whole trail the old scene had built up,
@@ -183,8 +170,8 @@ public class AisSceneControllerTests
 
         rig.Time.Advance(TimeSpan.FromSeconds(3));
         rig.Fix(Ctx2, 54.11, 11.1);
-        await rig.PushAsync();
-        await Assert.That(rig.Js.Pushes[^1].Update.IsFull).IsFalse();
-        await Assert.That(rig.Js.Pushes[^1].Result).IsEqualTo(AisUpdateResult.Accepted);
+        rig.Push();
+        await Assert.That(rig.Pushes[^1].Update.IsFull).IsFalse();
+        await Assert.That(rig.Pushes[^1].Result).IsEqualTo(AisUpdateResult.Accepted);
     }
 }

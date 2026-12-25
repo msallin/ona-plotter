@@ -44,23 +44,6 @@ public class CpaScenarioTests
         public string? NavState { get; set; }
     }
 
-    private sealed class ChartJs : IMapAisJs
-    {
-        public Dictionary<string, AisVesselPayload> Latest { get; } = new(StringComparer.Ordinal);
-        public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
-        {
-            foreach (var v in update.Vessels) Latest[v.Context] = v;
-            return Task.FromResult(true);
-        }
-        public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
-        public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetAisLabelsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetOwnMmsiAsync(string mmsi) => Task.CompletedTask;
-        public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
-        public Task SetHarborModeAsync(bool enabled) => Task.CompletedTask;
-        public Task<bool> FocusVesselAsync(string context) => Task.FromResult(false);
-    }
-
     private sealed class Rig
     {
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(TestClock.FixedUtcNow));
@@ -71,7 +54,7 @@ public class CpaScenarioTests
         public FakeCollisionAlertSource Source { get; } = new();
         public AlarmManager Manager { get; private set; }
         public AisLayerController Chart { get; private set; }
-        public ChartJs Js { get; } = new();
+        public Dictionary<string, AisVesselPayload> Latest { get; } = new(StringComparer.Ordinal);
         public List<Boat> Boats { get; } = [];
         /// <summary>Every change of the sounding alarm, as "Severity:target".</summary>
         public List<string> Sounded { get; } = [];
@@ -98,7 +81,15 @@ public class CpaScenarioTests
             var manager = AlarmManagerFactory.Create(
                 [TestCpaRule.Create(Source, tracker, evaluator)], Time, Settings, Kv);
             manager.OnAlarmChanged += a => { if (a is not null) Sounded.Add($"{a.Severity}:{a.TargetKey}"); };
-            var chart = new AisLayerController(Js, Ais, tracker, evaluator, Settings, Source,
+            var ais = new FakeAisLayer
+            {
+                Answer = update =>
+                {
+                    foreach (var v in update.Vessels) Latest[v.Context] = v;
+                    return true;
+                },
+            };
+            var chart = new AisLayerController(ais.Chart, Ais, tracker, evaluator, Settings, Source,
                 new ServerNotificationStore(Time), manager, Time, NullLogger<AisLayerController>.Instance);
             return (manager, chart);
         }
@@ -170,8 +161,8 @@ public class CpaScenarioTests
         /// <summary>The boat's chart chip after a push.</summary>
         public async Task<AisVesselPayload> Chip(Boat b)
         {
-            await Chart.PushAsync(Own);
-            return Js.Latest[b.Context];
+            Chart.Push(Own);
+            return Latest[b.Context];
         }
     }
 

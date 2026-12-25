@@ -1722,7 +1722,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   palette, forwards to each in turn); a
   surface that is one feature's alone (editing) is its
   own contract. The marine POIs, the anchor watch, the routes, the waypoints,
-  the notes and regions, the charts, the weather and the tracks have no facade: the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
+  the notes and regions, the charts, the weather, the tracks, the AIS targets and the
+  AtoNs have no facade: the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
   `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
@@ -1917,7 +1918,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   CPA-warning chip shows while the mouse hovers its segment or crosses,
   and from a tap on them until a tap elsewhere (`AisLabelView.OpenWarnChip`);
   a hover never shuts a chip a tap opened, and a target leaving the
-  warning band takes its chip. An alarm's chip always shows. `FocusVesselAsync` centres the camera
+  warning band takes its chip. An alarm's chip always shows. `FocusVessel` centres the camera
   and raises `VesselFocused`, which opens the vessel's popup (§10.6); the
   popup's flag image reads `SignalKBaseUrl`.
 - **Costs**: a push applies the payload; the Layers stage rewrites what
@@ -2334,7 +2335,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `MarkPopups.MarinePois`, `NotePopups`, `RegionPopups` (§10.8) and
   `RoutePopups` (§10.7). A layer with popups adds its source to
   that list; a source that opens popups by itself is an `IPopupOpener`:
-  `AisPopups` on `FocusVesselAsync`, `NotePopups`
+  `AisPopups` on `FocusVessel`, `NotePopups`
   on `OpenNotePopup`, `RegionPopups` on `FocusRegion`.
 - **Taps.** A `Tap` hit-tests (§7) and asks the sources in order; the first
   `IPopupFeature` opens its popup in place of the one shown. A tap on the

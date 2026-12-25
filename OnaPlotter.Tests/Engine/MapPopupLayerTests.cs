@@ -106,8 +106,7 @@ public class MapPopupLayerTests
         public async Task Calls() => await Popups.CallsRun;
 
         public void PushVessel(AisVesselPayload vessel, int seq = 1, int baseSeq = -1) =>
-            Ais.UpdateAisTargetsAsync(new AisUpdatePayload(seq, baseSeq, [vessel], []))
-                .GetAwaiter().GetResult();
+            Ais.UpdateAisTargets(new AisUpdatePayload(seq, baseSeq, [vessel], []));
 
         // A second popup layer on the session's engine, its boxes measured
         // and placed through a fake page (the session's own has no page).
@@ -150,7 +149,7 @@ public class MapPopupLayerTests
     public async Task A_Tap_On_An_Ais_Target_Opens_Its_Popup_A_Push_Refreshes_It_And_Its_Leaving_Closes_It()
     {
         var rig = new Rig();
-        await rig.Session.Controls.SetSignalKBaseUrlAsync("http://sk:3000");
+        rig.Session.Layers.Ais.SetSignalKBaseUrl("http://sk:3000");
         rig.PushVessel(Vessel());
         rig.Bridge.Settle();
 
@@ -178,7 +177,7 @@ public class MapPopupLayerTests
         await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
 
         // The vessel leaves: its popup closes.
-        await rig.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(3, -1, [], []));
+        rig.Ais.UpdateAisTargets(new AisUpdatePayload(3, -1, [], []));
         rig.Bridge.Settle();
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
@@ -289,12 +288,12 @@ public class MapPopupLayerTests
         rig.PushVessel(Vessel());
         rig.Bridge.Settle();
 
-        await Assert.That(await rig.Session.Ais.FocusVesselAsync(A)).IsTrue();
+        await Assert.That(rig.Session.Layers.Ais.FocusVessel(A)).IsTrue();
         rig.Bridge.Settle();
         await rig.Calls();
 
         await Assert.That(((AisPopup)rig.Page.Last.Content).Vessel.Context).IsEqualTo(A);
-        await Assert.That(await rig.Session.Ais.FocusVesselAsync("vessels.gone")).IsFalse();
+        await Assert.That(rig.Session.Layers.Ais.FocusVessel("vessels.gone")).IsFalse();
     }
 
     [Test]
@@ -307,7 +306,7 @@ public class MapPopupLayerTests
         rig.Run(3);
         await Assert.That(rig.View.Animator.IsMoving).IsTrue();
 
-        await rig.Session.Ais.FocusVesselAsync(A);
+        rig.Session.Layers.Ais.FocusVessel(A);
         rig.Bridge.Settle(200);
 
         var centre = Projection.ToLatLon(rig.Camera.Center);
@@ -319,8 +318,8 @@ public class MapPopupLayerTests
     public async Task A_Tap_On_The_Own_Boat_Opens_Its_Popup_From_The_Last_Fix()
     {
         var rig = new Rig();
-        await rig.Session.Ais.SetOwnMmsiAsync("230000000");
-        await rig.Session.Ais.SetOwnCallsignAsync("OH1234");
+        rig.Session.Layers.OwnShip.SetOwnMmsi("230000000");
+        rig.Session.Layers.OwnShip.SetOwnCallsign("OH1234");
         await rig.Session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(Lat, Lon, sog: 3.1));
         rig.Bridge.Settle();
 
@@ -338,7 +337,7 @@ public class MapPopupLayerTests
     public async Task A_Tap_On_An_Aton_Opens_Its_Popup_And_Hiding_The_Atons_Closes_It()
     {
         var rig = new Rig();
-        await rig.Atons.SetAtonsAsync([Aton()]);
+        rig.Atons.SetAtons([Aton()]);
         rig.Bridge.Settle();
 
         rig.Tap(rig.ScreenOf(Lat - 0.002, Lon + 0.002));
@@ -347,17 +346,17 @@ public class MapPopupLayerTests
         await Assert.That(((AtonPopup)content).Aton.Title).IsEqualTo("Kiel N");
 
         // A re-push with new text refreshes it; an equal one does not.
-        await rig.Atons.SetAtonsAsync([Aton(subtitle: "North cardinal, Q")]);
+        rig.Atons.SetAtons([Aton(subtitle: "North cardinal, Q")]);
         rig.Host.RequestFrame();
         rig.Bridge.Settle();
-        await rig.Atons.SetAtonsAsync([Aton(subtitle: "North cardinal, Q")]);
+        rig.Atons.SetAtons([Aton(subtitle: "North cardinal, Q")]);
         rig.Host.RequestFrame();
         rig.Bridge.Settle();
         await rig.Calls();
         await Assert.That(rig.Page.Shown.Count).IsEqualTo(2);
         await Assert.That(((AtonPopup)rig.Page.Last.Content).Aton.Subtitle).IsEqualTo("North cardinal, Q");
 
-        await rig.Atons.SetAtonsVisibleAsync(false);
+        rig.Atons.SetAtonsVisible(false);
         rig.Bridge.Settle();
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).IsEquivalentTo([id], CollectionOrdering.Matching);
@@ -385,7 +384,7 @@ public class MapPopupLayerTests
     public async Task Waypoints_Open_A_Waypoint_A_Cleared_Mob_Or_An_Active_Mob_Popup()
     {
         var rig = new Rig();
-        await rig.Session.Ais.SetOwnMmsiAsync("230000000");
+        rig.Session.Layers.OwnShip.SetOwnMmsi("230000000");
         rig.Waypoints.AddWaypointMarker("wp1", Lat + 0.003, Lon + 0.004, "Buoy", "2026-12-20T10:00:00Z", false, false);
         rig.Waypoints.AddWaypointMarker("mob1", Lat - 0.003, Lon - 0.004, "MOB", "2026-12-20T11:00:00Z", true, false);
         rig.Waypoints.AddWaypointMarker("mob2", Lat - 0.003, Lon + 0.004, "MOB", "2026-12-21T11:59:00Z", true, true);
@@ -409,7 +408,7 @@ public class MapPopupLayerTests
 
         // The own MMSI may come after the alarm.
         int id = rig.Page.Last.Id;
-        await rig.Session.Ais.SetOwnMmsiAsync("230000001");
+        rig.Session.Layers.OwnShip.SetOwnMmsi("230000001");
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Last.Id).IsEqualTo(id);
@@ -668,7 +667,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         rig.PushVessel(Vessel());
-        await rig.Atons.SetAtonsAsync([Aton()]);
+        rig.Atons.SetAtons([Aton()]);
         rig.Bridge.Settle();
         rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
         await rig.Calls();
@@ -899,7 +898,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         var (layer, page, frame) = rig.Placing();
-        await rig.Atons.SetAtonsAsync([Aton()]);
+        rig.Atons.SetAtons([Aton()]);
         rig.Bridge.Settle();
         rig.Tap(rig.ScreenOf(Lat - 0.002, Lon + 0.002));
         await layer.CallsRun;
@@ -1073,7 +1072,7 @@ public class MapPopupLayerTests
         frame.Sink!.OnHudBands(Bands(rig.Camera.ViewportWidth, 200, rig.Camera.ViewportHeight - 200 - 300));
 
         // Measured before the glide's first step, which is what breaks follow.
-        await rig.Ais.FocusVesselAsync(A);
+        rig.Ais.FocusVessel(A);
         await layer.CallsRun;
         frame.Sink.OnBoxSize(page.Last.Id, 200, 250);
         rig.Run(1);
@@ -1123,7 +1122,7 @@ public class MapPopupLayerTests
 
         // Measured while the chart still glides: the glide ends first, then
         // the pan along y puts the popup on its target.
-        await rig.Ais.FocusVesselAsync(A);
+        rig.Ais.FocusVessel(A);
         await layer.CallsRun;
         var target = Projection.ToWorld(Lat + 0.0005, Lon + 0.004);
         rig.View.Animator.PanTo(target);
@@ -1158,7 +1157,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         var (layer, page, frame) = rig.Placing();
-        await rig.Atons.SetAtonsAsync([Aton(lat: Lat, lon: -179.999)]);
+        rig.Atons.SetAtons([Aton(lat: Lat, lon: -179.999)]);
         // The camera just west of the date line, turned: the mark, east of
         // it, is on the next world copy.
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(Lat, 179.999), 15, 90), 0);

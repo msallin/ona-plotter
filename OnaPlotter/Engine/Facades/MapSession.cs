@@ -44,7 +44,7 @@ public sealed record MapInitRequest(
 /// at the page's view with the client's tile budget
 /// (<see cref="TileBudget.For"/>), and the host raises
 /// <see cref="IMapEngineHealth.FirstFrame"/> on its first draw. Every
-/// surface is a facade (<see cref="GlControls"/>, <see cref="GlAis"/>, ...)
+/// surface is a facade (<see cref="GlControls"/>, <see cref="GlEdit"/>)
 /// over the feature layers wired in <see cref="Wire"/>, one line per
 /// feature, and over <see cref="MapLayers.Silent"/> before the start and
 /// after the page left. The app's radar host draws on the radar layer while
@@ -111,12 +111,10 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
         _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
         Controls = new GlControls(_layers);
-        Ais = new GlAis(_layers);
         Edit = new GlEdit(_layers);
     }
 
     public IMapControlsJs Controls { get; }
-    public IMapAisJs Ais { get; }
     public IMapEditJs Edit { get; }
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;

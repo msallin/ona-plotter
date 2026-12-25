@@ -707,10 +707,10 @@ public class RelativePlotModelTests
 
     // --- AIS age -----------------------------------------------------------------------------
 
-    private static AisLayerController NewAisLayer(AisStore store, ChartCallRecorder js, TimeProvider time)
+    private static AisLayerController NewAisLayer(AisStore store, TimeProvider time)
     {
         var tracker = new MooredVesselTracker();
-        return new AisLayerController(js.Surface<IMapAisJs>(), store, tracker,
+        return new AisLayerController(new FakeAisLayer().Chart, store, tracker,
             new CpaThreatEvaluator(tracker), new FakeSettings(), FakeCollisionAlertSource.None,
             new ServerNotificationStore(), FakeSnoozeLedger.None, time, NullLogger<AisLayerController>.Instance);
     }
@@ -726,15 +726,13 @@ public class RelativePlotModelTests
     [Test]
     public async Task The_Ais_Age_Is_Named_Once_It_Passes_The_Threshold()
     {
-        // The pushes stopped (a push hanging on the dead renderer): the
+        // The pushes stopped (the page's timer gone): the
         // plot says how old its targets are.
         var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(new DateTimeOffset(Now));
         var store = new AisStore();
         var (lat, lon) = At(0, 300);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", lat, lon);
-        var js = new ChartCallRecorder();
-        js.Answers["UpdateAisTargets"] = () => Task.FromResult(true);
-        var ais = NewAisLayer(store, js, time);
+        var ais = NewAisLayer(store, time);
         var m = NewModel();
 
         m.Begin(Own(), "north", Now);
@@ -745,7 +743,7 @@ public class RelativePlotModelTests
 
         var nav = new NavigationData();
         nav.ApplyPosition(OwnLat, OwnLon);
-        await ais.PushAsync(nav);
+        ais.Push(nav);
         DateTime later = Now + RelativePlotModel.AisStaleAfter;
         m.Begin(Own(), "north", later);
         m.AddTargets(ais.LatestTargets);
@@ -891,12 +889,10 @@ public class RelativePlotModelTests
         }
         var (sartLat, sartLon) = At(33, 700);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:970000001", sartLat, sartLon, mmsi: "970000001");
-        var js = new ChartCallRecorder();
-        js.Answers["UpdateAisTargets"] = () => Task.FromResult(true);
-        var ais = NewAisLayer(store, js, time);
+        var ais = NewAisLayer(store, time);
         var nav = new NavigationData();
         nav.ApplyPosition(OwnLat, OwnLon);
-        await ais.PushAsync(nav);
+        ais.Push(nav);
 
         var (mobLat, mobLon) = At(45, 300);
         var waypoints = new List<SignalkWaypoint>

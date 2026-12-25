@@ -283,7 +283,7 @@ public class MapSessionFuzzTests
             {
                 // A push that builds on one this layer never saw.
                 Did("ais refused", "ais refused");
-                if (await Session.Ais.UpdateAisTargetsAsync(AisPayloads.Delta(_aisSeq + 5, _aisSeq + 4, [])))
+                if (Session.Layers.Ais.UpdateAisTargets(AisPayloads.Delta(_aisSeq + 5, _aisSeq + 4, [])))
                     Fail("a delta on an unknown base was taken");
                 // Which the page answers with a snapshot.
                 await PushAis(Session);
@@ -320,7 +320,7 @@ public class MapSessionFuzzTests
                 changed.Add(Whole(v));
             }
             Did(S($"ais delta {string.Join(' ', changed.Select(c => c.Context))} removed {string.Join(' ', removed)}"), "ais delta");
-            if (!await Session.Ais.UpdateAisTargetsAsync(AisPayloads.Delta(_aisSeq + 1, _aisSeq, [.. changed], [.. removed])))
+            if (!Session.Layers.Ais.UpdateAisTargets(AisPayloads.Delta(_aisSeq + 1, _aisSeq, [.. changed], [.. removed])))
                 Fail("the AIS layer refused a good delta: " + string.Join("; ", _rig.Log.Entries.TakeLast(2)));
             _aisSeq++;
         }
@@ -339,7 +339,7 @@ public class MapSessionFuzzTests
 
         private async Task PushAis(MapSession session)
         {
-            if (!await session.Ais.UpdateAisTargetsAsync(AisPayloads.Full(++_aisSeq, [.. _world.Vessels.Values.Select(Whole)])))
+            if (!session.Layers.Ais.UpdateAisTargets(AisPayloads.Full(++_aisSeq, [.. _world.Vessels.Values.Select(Whole)])))
                 Fail("the AIS layer refused a snapshot");
         }
 
@@ -362,7 +362,7 @@ public class MapSessionFuzzTests
                     "Aton " + id, "a mark", "MMSI", _rng.Next(3) == 0 ? null : "Buoy " + id);
             }
             Did(S($"atons {string.Join(' ', _world.Atons.Keys)}"), "aton");
-            await Session.Ais.SetAtonsAsync([.. _world.Atons.Values]);
+            Session.Layers.Aton.SetAtons([.. _world.Atons.Values]);
         }
 
         private async Task Pois()
@@ -701,11 +701,11 @@ public class MapSessionFuzzTests
                 2 => ("ship lines", s => s.Controls.SetShipLinesVisibleAsync(on)),
                 3 => ("distance rings", s => s.Controls.SetDistanceRingsAsync(on, 0.25 * n, n)),
                 4 => ("vectors", s => s.Controls.SetCogVectorMinutesAsync(3 * n, 2 * n)),
-                5 => ("ais labels", s => s.Ais.SetAisLabelsVisibleAsync(on)),
-                6 => ("harbor", s => s.Ais.SetHarborModeAsync(on)),
-                7 => ("atons visible", s => s.Ais.SetAtonsVisibleAsync(on)),
-                8 => ("pois visible", Later(s => s.Layers.MarinePoi.SetMarinePoisVisible(on))),
-                9 => ("mmsi", s => s.Ais.SetOwnMmsiAsync(on ? "211999999" : "")),
+                5 => ("ais labels", async s => s.Layers.Ais.SetAisLabelsVisible(on)),
+                6 => ("harbor", async s => s.Layers.Ais.SetHarborMode(on)),
+                7 => ("atons visible", async s => s.Layers.Aton.SetAtonsVisible(on)),
+                8 => ("pois visible", async s => s.Layers.MarinePoi.SetMarinePoisVisible(on)),
+                9 => ("mmsi", async s => s.Layers.OwnShip.SetOwnMmsi(on ? "211999999" : "")),
                 10 => ("clip", async s => s.Layers.Track.SetServerTrackClipToBounds(_world.Clip)),
                 11 => ("circle", async s => { if (on) s.Layers.NotesRegions.SetCirclePreview(_baseLat, _baseLon, 100 * n); else s.Layers.NotesRegions.ClearCirclePreview(); }),
                 _ => ("orientation", (Func<MapSession, Task>)(s => s.Controls.SetMapOrientationAsync(on ? "head-up" : "north-up"))),
@@ -784,7 +784,7 @@ public class MapSessionFuzzTests
             if (_rng.Next(8) == 0 && _world.Vessels.ContainsKey(what))
             {
                 Did("focus " + what);
-                if (!await Session.Ais.FocusVesselAsync(what) && !_lost) Fail("a held vessel was not focused");
+                if (!Session.Layers.Ais.FocusVessel(what) && !_lost) Fail("a held vessel was not focused");
                 return;
             }
             var b = _rig.Bridge;
@@ -888,7 +888,7 @@ public class MapSessionFuzzTests
             if (_world.ActiveRoute is { } active && _edit != "route") await active(s);
             foreach (var kind in (Dictionary<string, Feature>[])[_world.Waypoints, _world.Notes, _world.Regions])
                 foreach (var f in kind.Values) await f.Push!(s);
-            await s.Ais.SetAtonsAsync([.. _world.Atons.Values]);
+            s.Layers.Aton.SetAtons([.. _world.Atons.Values]);
             s.Layers.MarinePoi.SetMarinePois([.. _world.Pois.Values]);
             foreach (var call in _world.Anchor) await call(s);
             if (_world.ServerTrack is { } server) await server(s);

@@ -33,7 +33,6 @@ namespace OnaPlotter.Services.Map;
 public sealed class MapDisplaySettingsController(
     IMapDisplaySettings settings,
     IMapControlsJs controls,
-    IMapAisJs ais,
     IMapLayerSource map,
     ILogger logger)
 {
@@ -91,17 +90,15 @@ public sealed class MapDisplaySettingsController(
                 : controls.SetRadarClutterFilterAsync(now.RadarClutterFilter);
             var bearingCorrection = !all && l.RadarBearingCorrection.Equals(now.RadarBearingCorrection) ? Task.CompletedTask
                 : controls.SetRadarBearingCorrectionAsync(now.RadarBearingCorrection);
-            var atons = !all && l.AtonsVisible == now.AtonsVisible ? Task.CompletedTask
-                : ais.SetAtonsVisibleAsync(now.AtonsVisible);
-            var aisLabels = !all && l.AisLabelsVisible == now.AisLabelsVisible ? Task.CompletedTask
-                : ais.SetAisLabelsVisibleAsync(now.AisLabelsVisible);
+            if (all || l.AtonsVisible != now.AtonsVisible) map.Layers.Aton.SetAtonsVisible(now.AtonsVisible);
+            if (all || l.AisLabelsVisible != now.AisLabelsVisible) map.Layers.Ais.SetAisLabelsVisible(now.AisLabelsVisible);
             // The chart draws its own labels, so CSS does not reach them.
             var bigType = !all && l.BigType == now.BigType ? Task.CompletedTask
                 : controls.SetBigTypeAsync(now.BigType);
             if (all || l.ChartFilter != now.ChartFilter) SendChartFilter(now.ChartFilter);
 
             return AwaitAsync(Task.WhenAll(cog, radarRings, distanceRings, wireBearing, clutter,
-                bearingCorrection, atons, aisLabels, bigType));
+                bearingCorrection, bigType));
         }
         catch (JSException ex)
         {

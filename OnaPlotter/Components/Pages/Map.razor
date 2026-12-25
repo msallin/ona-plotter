@@ -698,10 +698,9 @@
     private OnaPlotter.Services.Map.SavedRoutesController? _savedRoutes;
     private OnaPlotter.Services.Map.ActiveRouteController? _activeRouteSync;
 
-    // AIS / AtoN payload builders + pushers. Page kicks PushAsync
+    // AIS / AtoN payload builders + pushers. Page kicks Push
     // off the 3 s timer / AtonStore event; controllers own the
     // snapshot build + diff pre-computation.
-    private OnaPlotter.Services.Js.IMapAisJs? _aisJs;
     private OnaPlotter.Services.Map.AisLayerController? _aisController;
     private OnaPlotter.Services.Map.AtonLayerController? _atonController;
 
@@ -1026,7 +1025,7 @@
 
     private async Task FocusVessel(string context)
     {
-        if (_aisJs is null || _controlsJs is null) return;
+        if (_map is not { } map || _controlsJs is null) return;
         chartPanelOpen = false;
         // Follow-boat mode re-centres on own boat on every position
         // update (roughly once per second), so the pan to the vessel was
@@ -1037,7 +1036,7 @@
         // Centre-on-boat button are the explicit way back.
         bool wasFollowing = follow;
         await DisableFollowAsync();
-        bool found = await _aisJs.FocusVesselAsync(context);
+        bool found = map.Layers.Ais.FocusVessel(context);
         if (!found)
         {
             // The chart couldn't find the marker - vessel aged
@@ -1248,15 +1247,14 @@
             OnRouteMissing = () => Toasts.Warning(
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
         };
-        _aisJs = map.Ais;
         _aisController = new OnaPlotter.Services.Map.AisLayerController(
-            _aisJs, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
-        _atonController = new OnaPlotter.Services.Map.AtonLayerController(_aisJs, Atons, AtonLayerLogger);
+            map, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
+        _atonController = new OnaPlotter.Services.Map.AtonLayerController(map, Atons, AtonLayerLogger);
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
         _weather = new OnaPlotter.Services.Map.WeatherOverlayController(map, Settings);
         _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
-            Settings, _controlsJs, _aisJs, map, Logger);
+            Settings, _controlsJs, map, Logger);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new OnaPlotter.Services.Map.ServerTrackController(
@@ -1310,7 +1308,7 @@
         // URLs (flag images) target the configured server rather than the
         // page origin. With the default same-origin setup this pushes "" and
         // existing relative URLs keep working.
-        await _controlsJs.SetSignalKBaseUrlAsync(SkBaseUrl.BaseUrl);
+        map.Layers.Ais.SetSignalKBaseUrl(SkBaseUrl.BaseUrl);
 
         // The ship track as the helm left it (default on). Not awaited:
         // the rest of the page's start (charts, routes) doesn't wait for
@@ -1432,12 +1430,7 @@
         await _controlsJs.SetFollowAsync(follow);
         await _controlsJs.SetMapOrientationAsync(mapOrientation);
         await _controlsJs.SetShipLinesVisibleAsync(Settings.ShipLinesVisible);
-        // Name labels only; a failure leaves them as they were.
-        try { await _aisJs.SetHarborModeAsync(Settings.HarborMode); }
-        catch (JSException ex) when (!_disposing)
-        {
-            Logger.LogHandledError("[interop] setHarborMode failed", ex);
-        }
+        map.Layers.Ais.SetHarborMode(Settings.HarborMode);
         // Every settings-driven renderer value (COG vectors, radar and
         // distance rings, radar bearing options, AtoN and AIS-label
         // visibility, big type, chart filter), so the chart shows the helm's
@@ -1485,7 +1478,7 @@
         // store changed. Their visibility went out with the display
         // settings above.
         Atons.OnAtonsUpdated += HandleAtonsUpdated;
-        _ = _atonController!.PushAsync();
+        _atonController!.Push();
 
         // Marine-POI overlay: push initial visibility (= "any category
         // enabled?") so the layer matches the helm's
@@ -1887,11 +1880,8 @@
 
             // For the own boat's popup. Either may become another one, or none:
             // the MMSI comes with the server's hello, the callsign as a delta.
-            if (_aisJs is not null)
-            {
-                await _aisJs.SetOwnMmsiAsync(SignalkClient.OwnMmsi ?? "");
-                await _aisJs.SetOwnCallsignAsync(SignalkClient.OwnCallsign ?? "");
-            }
+            _map.Layers.OwnShip.SetOwnMmsi(SignalkClient.OwnMmsi ?? "");
+            _map.Layers.OwnShip.SetOwnCallsign(SignalkClient.OwnCallsign ?? "");
 
             // A change comes back through HandleSettingsChanged. Must sit
             // after the mapInitialized guard: before it there is no chart
@@ -2052,8 +2042,8 @@
     private async Task PushAisAndAtonsAsync(
         OnaPlotter.Services.Map.AisLayerController ais, OnaPlotter.Services.Map.AtonLayerController? atons)
     {
-        await ais.PushAsync(Data);
-        if (atons is not null) await atons.PushIfDirtyAsync();
+        ais.Push(Data);
+        atons?.PushIfDirty();
         // The HUD's time-derived state (depth stale / dead badge, tide
         // countdown) changes with no delta arriving; this tick is what
         // shows a silent depth sensor as dead.
@@ -2164,7 +2154,7 @@
     // The AIS push at once: at the next 3 s tick the moored vessels would
     // follow the tap too late.
     private Task ToggleHarborMode() =>
-        HarborMode.SetAsync(!Settings.HarborMode, _aisJs, () => _ = PushAisTargets());
+        HarborMode.SetAsync(!Settings.HarborMode, _map, () => _ = PushAisTargets());
 
     /// <summary>Quiet chip: the helm confirmed resuming the paused
     /// plugin. Never throws; a failure is toasted by the service.</summary>

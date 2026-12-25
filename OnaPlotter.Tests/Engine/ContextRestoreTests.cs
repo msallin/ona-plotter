@@ -63,12 +63,12 @@ public class ContextRestoreTests
         yield return ("distance rings", c => c.Session.Controls.SetDistanceRingsAsync(true, 0.05 * (1 + v), 3));
         yield return ("anchor watch", async c => c.Session.Layers.Anchor.SetAnchor(Lat - 0.002 + d, Lon + 0.003, 80, false));
         yield return ("anchor move handle", async c => c.Session.Layers.Anchor.SetAnchorMoveMode(true));
-        yield return ("AIS", async c => await c.Session.Ais.UpdateAisTargetsAsync(AisPayloads.Full(1 + v,
+        yield return ("AIS", async c => c.Session.Layers.Ais.UpdateAisTargets(AisPayloads.Full(1 + v,
             AisPayloads.Vessel(AisPayloads.B, Lat - 0.002, Lon + 0.001 + d, AisPayloads.Identity("Skadi")),
             AisPayloads.Threat(AisPayloads.Vessel(AisPayloads.A, Lat + 0.001 + d, Lon + 0.002, AisPayloads.Identity("Freya"),
                 [Lat, Lon + 0.002, Lat + 0.001, Lon + 0.002]) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon + 0.002 },
                 AisCpaOverlay.Alarm, Lat + 0.002, Lon + 0.002, Lat + 0.002, Lon + 0.001))));
-        yield return ("AtoN", c => c.Session.Ais.SetAtonsAsync([new AtonPayload("aton", Lat + d, Lon + 0.004, "Cardinal", "North", false, "Aton", "a mark", "MMSI", "Buoy")]));
+        yield return ("AtoN", async c => c.Session.Layers.Aton.SetAtons([new AtonPayload("aton", Lat + d, Lon + 0.004, "Cardinal", "North", false, "Aton", "a mark", "MMSI", "Buoy")]));
         yield return ("POI", async c =>
         {
             c.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("poi", MarinePoiCategory.Marina, Lat + d, Lon - 0.005, "Marina", new Dictionary<string, string>())]);
@@ -97,8 +97,8 @@ public class ContextRestoreTests
         // Each takes the AIS names off, so one of them only at a time.
         yield return ("label visibility, harbour mode", async c =>
         {
-            await c.Session.Ais.SetAisLabelsVisibleAsync(v == 1);
-            await c.Session.Ais.SetHarborModeAsync(v == 0);
+            c.Session.Layers.Ais.SetAisLabelsVisible(v == 1);
+            c.Session.Layers.Ais.SetHarborMode(v == 0);
         });
         yield return ("follow", async c =>
         {
@@ -191,7 +191,7 @@ public class ContextRestoreTests
     public async Task A_Warning_Chip_A_Tap_Opened_Is_Open_After_It()
     {
         var chart = new Chart();
-        await chart.Session.Ais.UpdateAisTargetsAsync(AisPayloads.Full(1, AisPayloads.Threat(
+        chart.Session.Layers.Ais.UpdateAisTargets(AisPayloads.Full(1, AisPayloads.Threat(
             AisPayloads.Vessel(AisPayloads.C, Lat, Lon, AisPayloads.Identity("Freya")), AisCpaOverlay.Warn,
             Lat + 0.004, Lon + 0.01, Lat - 0.004, Lon + 0.01)));
         var shut = chart.Settled();
@@ -269,8 +269,8 @@ public class ContextRestoreTests
             s.Layers.Routes.ClearActiveRoute();
             await s.Controls.SetDistanceRingsAsync(false, 1, 3);
             s.Layers.Anchor.ClearAnchor();
-            await s.Ais.UpdateAisTargetsAsync(AisPayloads.Full(9));
-            await s.Ais.SetAtonsAsync([]);
+            s.Layers.Ais.UpdateAisTargets(AisPayloads.Full(9));
+            s.Layers.Aton.SetAtons([]);
             s.Layers.MarinePoi.SetMarinePois([]);
             s.Layers.Waypoints.RemoveWaypointMarker("wp");
             s.Layers.Waypoints.RemoveWaypointMarker("mob");
@@ -282,8 +282,8 @@ public class ContextRestoreTests
             await s.Controls.SetNightModeAsync(false);
             await s.Controls.SetBigTypeAsync(false);
             await s.Controls.SetShipLinesVisibleAsync(true);
-            await s.Ais.SetAisLabelsVisibleAsync(true);
-            await s.Ais.SetHarborModeAsync(false);
+            s.Layers.Ais.SetAisLabelsVisible(true);
+            s.Layers.Ais.SetHarborMode(false);
             await s.Controls.SetFollowAsync(false);
             await s.Controls.SetMapOrientationAsync("north");
             await s.Controls.PanToAsync(Lat, Lon);

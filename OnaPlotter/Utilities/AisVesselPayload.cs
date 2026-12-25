@@ -1,7 +1,7 @@
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// One AIS push to <see cref="OnaPlotter.Services.Js.IMapAisJs.UpdateAisTargetsAsync"/>. A full snapshot
+/// One AIS push to <see cref="OnaPlotter.Engine.Facades.IAisLayer.UpdateAisTargets"/>. A full snapshot
 /// (<see cref="BaseSeq"/> = -1) replaces the renderer's state; a delta
 /// carries only vessels whose rendered state changed since
 /// <see cref="BaseSeq"/>, plus the contexts that left the chart. The

@@ -12,9 +12,6 @@ public sealed class GlControls(MapLayerRoute layers) : IMapControlsJs
 {
     private MapLayers L => layers.Current;
 
-    public Task SetSignalKBaseUrlAsync(string url) =>
-        L.Ais.SetSignalKBaseUrlAsync(url);
-
     public Task SetMapOrientationAsync(string mode) =>
         L.View.SetMapOrientationAsync(mode);
 

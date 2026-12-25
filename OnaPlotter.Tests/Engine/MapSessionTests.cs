@@ -159,17 +159,17 @@ public class MapSessionTests
         var rig = new Rig();
         var layer = (OnaPlotter.Engine.Layers.Ais.GlAisLayer)((ChartNamesTap)rig.Session.Layers.Ais).Inner;
 
-        await Assert.That(await rig.Session.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(1, -1,
+        await Assert.That(rig.Session.Layers.Ais.UpdateAisTargets(new AisUpdatePayload(1, -1,
             [new AisVesselPayload { Context = "vessels.a", Lat = Lat, Lon = Lon, Static = new AisVesselStatic { Title = "A" } }], [])))
             .IsTrue();
         await Assert.That(layer.Scene.Count).IsEqualTo(1);
-        await Assert.That(await rig.Session.Ais.FocusVesselAsync("vessels.a")).IsTrue();
-        await rig.Session.Controls.SetSignalKBaseUrlAsync("http://sk:3000");
+        await Assert.That(rig.Session.Layers.Ais.FocusVessel("vessels.a")).IsTrue();
+        rig.Session.Layers.Ais.SetSignalKBaseUrl("http://sk:3000");
         await Assert.That(layer.SignalKBaseUrl).IsEqualTo("http://sk:3000");
 
         // Teardown takes the layer off the engine with the rest.
         rig.Session.Dispose();
-        await Assert.That(await layer.UpdateAisTargetsAsync(new AisUpdatePayload(2, -1, [], []))).IsFalse();
+        await Assert.That(layer.UpdateAisTargets(new AisUpdatePayload(2, -1, [], []))).IsFalse();
     }
 
     [Test]
@@ -179,8 +179,8 @@ public class MapSessionTests
         var atons = (OnaPlotter.Engine.Layers.Marks.AtonLayer)rig.Session.Layers.Aton;
         var pois = (OnaPlotter.Engine.Layers.Marks.MarinePoiLayer)rig.Session.Layers.MarinePoi;
 
-        await rig.Session.Ais.SetAtonsAsync([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null)]);
-        await rig.Session.Ais.SetAtonsVisibleAsync(false);
+        rig.Session.Layers.Aton.SetAtons([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null)]);
+        rig.Session.Layers.Aton.SetAtonsVisible(false);
         rig.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("n1", OnaPlotter.Models.MarinePoiCategory.Fuel, Lat, Lon,
             null, new Dictionary<string, string>())]);
         rig.Session.Layers.MarinePoi.SetMarinePoisVisible(true);
@@ -192,27 +192,27 @@ public class MapSessionTests
 
         // The AIS labels toggle and harbour mode hide their names too.
         await Assert.That(rig.Session.Layers.Ais).IsTypeOf<ChartNamesTap>();
-        await atons.SetAtonsVisibleAsync(true);
-        await rig.Session.Ais.SetAtonsAsync([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null, "A")]);
+        atons.SetAtonsVisible(true);
+        rig.Session.Layers.Aton.SetAtons([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null, "A")]);
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 14, 0), 0);
         rig.Bridge.Settle();
         OnaPlotter.Engine.Map.Labels.ILabelSource names = atons.Set;
         await Assert.That(names.LabelCandidates.Length).IsEqualTo(1);
-        await rig.Session.Ais.SetAisLabelsVisibleAsync(false);
+        rig.Session.Layers.Ais.SetAisLabelsVisible(false);
         rig.Bridge.Settle();
         await Assert.That(names.LabelCandidates.Length).IsEqualTo(0);
-        await rig.Session.Ais.SetAisLabelsVisibleAsync(true);
-        await rig.Session.Ais.SetHarborModeAsync(true);
+        rig.Session.Layers.Ais.SetAisLabelsVisible(true);
+        rig.Session.Layers.Ais.SetHarborMode(true);
         rig.Bridge.Settle();
         await Assert.That(names.LabelCandidates.Length).IsEqualTo(0);
-        await rig.Session.Ais.SetHarborModeAsync(false);
+        rig.Session.Layers.Ais.SetHarborMode(false);
         rig.Bridge.Settle();
         await Assert.That(names.LabelCandidates.Length).IsEqualTo(1);
         await Assert.That(((OnaPlotter.Engine.Map.Labels.ILabelSource)pois.Set).LabelCandidates.Length).IsEqualTo(0);
 
         // Teardown takes both off the engine with the rest.
         rig.Session.Dispose();
-        await atons.SetAtonsAsync([]);
+        atons.SetAtons([]);
         await Assert.That(atons.Set.Count).IsEqualTo(1);
     }
 
@@ -289,8 +289,8 @@ public class MapSessionTests
         var rig = new Rig(init: false);
 
         // An AIS push is taken, so the controller keeps sending deltas.
-        await Assert.That(await rig.Session.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(1, -1, [], []))).IsTrue();
-        await Assert.That(await rig.Session.Ais.FocusVesselAsync("urn:mrn:imo:mmsi:1")).IsFalse();
+        await Assert.That(rig.Session.Layers.Ais.UpdateAisTargets(new AisUpdatePayload(1, -1, [], []))).IsTrue();
+        await Assert.That(rig.Session.Layers.Ais.FocusVessel("urn:mrn:imo:mmsi:1")).IsFalse();
         await Assert.That(rig.Session.Layers.Anchor.GetAnchorMovedLatLng()).IsNull();
         await Assert.That(await rig.Session.Edit.GetEditRouteStateAsync()).IsNull();
         await Assert.That(await rig.Session.Edit.GetPolygonEditCoordsAsync()).IsNull();

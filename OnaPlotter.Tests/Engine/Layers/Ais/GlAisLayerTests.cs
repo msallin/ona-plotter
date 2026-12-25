@@ -57,7 +57,7 @@ public class GlAisLayerTests
         public GlAisLayer Layer => (GlAisLayer)((ChartNamesTap)Session.Layers.Ais).Inner;
         public override GlEngineHost Host => Session.Host!;
 
-        public bool Push(AisUpdatePayload update) => Layer.UpdateAisTargetsAsync(update).GetAwaiter().GetResult();
+        public bool Push(AisUpdatePayload update) => Layer.UpdateAisTargets(update);
 
         /// <summary>Runs frames whether asked for or not: an animated target
         /// never lets the engine rest, and the placer's passes need time.</summary>
@@ -474,8 +474,8 @@ public class GlAisLayerTests
         // vessel name; a SART's stays, and a nameless one reads as its
         // category.
         var rig = new Rig(zoom: 10);
-        await rig.Layer.SetHarborModeAsync(true);
-        await rig.Layer.SetAisLabelsVisibleAsync(false);
+        rig.Layer.SetHarborMode(true);
+        rig.Layer.SetAisLabelsVisible(false);
         rig.Push(Full(1,
             Target(A, Lat, Lon, "Liferaft 3", Identity("Liferaft 3", sart: "SART")) with { RotationRad = null, Label = AisLabel.Hidden },
             Target(B, Lat + 0.02, Lon, "", Identity("", sart: "MOB") with { DisplayName = null }) with { RotationRad = null },
@@ -514,8 +514,8 @@ public class GlAisLayerTests
         await Assert.That(texts.Count(t => t.StartsWith("Alarm\n", StringComparison.Ordinal))).IsEqualTo(1);
         await Assert.That(texts.Length).IsLessThan(201);
 
-        await rig.Layer.SetHarborModeAsync(true);
-        await rig.Layer.SetAisLabelsVisibleAsync(false);
+        rig.Layer.SetHarborMode(true);
+        rig.Layer.SetAisLabelsVisible(false);
         rig.Run();
         texts = rig.LabelTexts();
         await Assert.That(texts.Count(t => t.StartsWith("Alarm\n", StringComparison.Ordinal))).IsEqualTo(1);
@@ -672,29 +672,6 @@ public class GlAisLayerTests
             + " | " + string.Join(",", rig.LabelTexts());
     }
 
-    /// <summary>The GL facade's AIS half as the controller sees it: the
-    /// session's surface, recorded, and switchable to a new session.</summary>
-    private sealed class RecordingAis(IMapAisJs inner) : IMapAisJs
-    {
-        public IMapAisJs Inner { get; set; } = inner;
-        public List<(bool Full, bool Taken)> Pushes { get; } = [];
-
-        public async Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
-        {
-            bool taken = await Inner.UpdateAisTargetsAsync(update);
-            Pushes.Add((update.IsFull, taken));
-            return taken;
-        }
-
-        public Task SetAtonsAsync(AtonPayload[] atons) => Inner.SetAtonsAsync(atons);
-        public Task SetAtonsVisibleAsync(bool visible) => Inner.SetAtonsVisibleAsync(visible);
-        public Task SetAisLabelsVisibleAsync(bool visible) => Inner.SetAisLabelsVisibleAsync(visible);
-        public Task SetOwnMmsiAsync(string mmsi) => Inner.SetOwnMmsiAsync(mmsi);
-        public Task SetOwnCallsignAsync(string callsign) => Inner.SetOwnCallsignAsync(callsign);
-        public Task SetHarborModeAsync(bool enabled) => Inner.SetHarborModeAsync(enabled);
-        public Task<bool> FocusVesselAsync(string context) => Inner.FocusVesselAsync(context);
-    }
-
     [Test]
     public async Task The_Controllers_Pushes_Draw_And_Its_Snapshot_Answers_A_Refused_Delta()
     {
@@ -706,8 +683,18 @@ public class GlAisLayerTests
         var store = new OnaPlotter.Services.AisStore(time);
         var tracker = new MooredVesselTracker();
         var rig = new Rig();
-        var js = new RecordingAis(rig.Session.Ais);
-        var controller = new AisLayerController(js, store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
+        var pushes = new List<(bool Full, bool Taken)>();
+        var layer = rig.Session.Layers.Ais;
+        var chart = new FakeAisLayer
+        {
+            Answer = update =>
+            {
+                bool taken = layer.UpdateAisTargets(update);
+                pushes.Add((update.IsFull, taken));
+                return taken;
+            },
+        };
+        var controller = new AisLayerController(chart.Chart, store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
             FakeCollisionAlertSource.None, new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             FakeSnoozeLedger.None, time, NullLogger<AisLayerController>.Instance);
         void Fix(string context, double lat, double lon, string? name = null)
@@ -720,28 +707,28 @@ public class GlAisLayerTests
 
         Fix(A, Lat, Lon, "Alma");
         Fix(B, Lat + 0.004, Lon, "Bodil");
-        await controller.PushAsync(new OnaPlotter.Models.NavigationData());
+        controller.Push(new OnaPlotter.Models.NavigationData());
         for (int i = 1; i <= 3; i++)
         {
             time.Advance(TimeSpan.FromSeconds(3));
             Fix(A, Lat + 0.0005 * i, Lon);
-            await controller.PushAsync(new OnaPlotter.Models.NavigationData());
+            controller.Push(new OnaPlotter.Models.NavigationData());
         }
         rig.Run();
-        await Assert.That(js.Pushes.Select(p => p.Taken).All(t => t)).IsTrue();
+        await Assert.That(pushes.Select(p => p.Taken).All(t => t)).IsTrue();
         await Assert.That(rig.Quads(rig.Layer.Markers.Markers)).IsEqualTo(2);
         var trailBefore = AisPayloads.TrailOf(rig.Layer.Scene, A);
         await Assert.That(trailBefore.Length).IsEqualTo(4);
 
         var fresh = new Rig();
-        js.Inner = fresh.Session.Ais;
+        layer = fresh.Session.Layers.Ais;
         time.Advance(TimeSpan.FromSeconds(3));
         Fix(A, Lat + 0.002, Lon);
-        int before = js.Pushes.Count;
-        await controller.PushAsync(new OnaPlotter.Models.NavigationData());
+        int before = pushes.Count;
+        controller.Push(new OnaPlotter.Models.NavigationData());
         fresh.Run();
 
-        await Assert.That(js.Pushes.Skip(before).ToArray()).IsEquivalentTo([(false, false), (true, true)],
+        await Assert.That(pushes.Skip(before).ToArray()).IsEquivalentTo([(false, false), (true, true)],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(fresh.Quads(fresh.Layer.Markers.Markers)).IsEqualTo(2);
         await Assert.That(fresh.LabelTexts()).IsEquivalentTo(["Alma", "Bodil"], TUnit.Assertions.Enums.CollectionOrdering.Any);
@@ -753,7 +740,7 @@ public class GlAisLayerTests
     public async Task A_Malformed_Push_Is_Refused_Logged_Once_And_Never_Throws()
     {
         var rig = new Rig();
-        await Assert.That(await rig.Layer.UpdateAisTargetsAsync(null!)).IsFalse();
+        await Assert.That(rig.Layer.UpdateAisTargets(null!)).IsFalse();
         await Assert.That(rig.Push(new AisUpdatePayload(1, -1, null!, []))).IsFalse();
         await Assert.That(rig.Push(new AisUpdatePayload(2, -1, null!, []))).IsFalse();
         await Assert.That(rig.Log.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning)).IsEqualTo(1);
@@ -964,13 +951,13 @@ public class GlAisLayerTests
         var rig = new Rig();
         rig.Push(Full(1, Target(A, Lat + 0.01, Lon + 0.02)));
 
-        await Assert.That(await rig.Layer.FocusVesselAsync(A)).IsTrue();
+        await Assert.That(rig.Layer.FocusVessel(A)).IsTrue();
         rig.Bridge.Settle(200);
         var center = Projection.ToLatLon(rig.Host.Camera.Center);
         await Assert.That(center.Lat).IsEqualTo(Lat + 0.01).Within(1e-9);
         await Assert.That(center.Lon).IsEqualTo(Lon + 0.02).Within(1e-9);
-        await Assert.That(await rig.Layer.FocusVesselAsync(B)).IsFalse();
-        await Assert.That(await rig.Layer.FocusVesselAsync(null!)).IsFalse();
+        await Assert.That(rig.Layer.FocusVessel(B)).IsFalse();
+        await Assert.That(rig.Layer.FocusVessel(null!)).IsFalse();
     }
 
     // --- Engine events -------------------------------------------------------------------------
@@ -1112,7 +1099,7 @@ public class GlAisLayerTests
             double lat = Lat + 0.01 + 0.001 * (i / 10), lon = Lon - 0.02 + 0.004 * (i % 10);
             atons[i] = new AtonPayload($"atons.urn:mrn:imo:mmsi:99{i:D7}", lat, lon, "Cardinal", "North", false, $"Buoy {i}", null, null, $"Buoy {i}");
         }
-        await rig.Session.Layers.Aton.SetAtonsAsync(atons);
+        rig.Session.Layers.Aton.SetAtons(atons);
         rig.Run(40, 66);
         var names = rig.Session.Layers.Ais;
         var host = rig.Host;
@@ -1130,15 +1117,15 @@ public class GlAisLayerTests
             return (alarms, placed.Length - alarms);
         }
         var all = Placed();
-        await names.SetAisLabelsVisibleAsync(false);
+        names.SetAisLabelsVisible(false);
         Settle();
         var labelsOff = Placed();
-        await names.SetAisLabelsVisibleAsync(true);
+        names.SetAisLabelsVisible(true);
         Settle();
-        await names.SetHarborModeAsync(true);
+        names.SetHarborMode(true);
         Settle();
         var harbour = Placed();
-        await names.SetHarborModeAsync(false);
+        names.SetHarborMode(false);
         Settle();
         host.MoveCamera(static (cam, z) => cam.JumpTo(zoom: z), OnaPlotter.Engine.Map.Ais.AisLabelCandidates.MinLabelZoom - 0.5);
         Settle();

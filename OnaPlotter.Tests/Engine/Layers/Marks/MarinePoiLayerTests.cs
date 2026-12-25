@@ -112,7 +112,7 @@ public class MarinePoiLayerTests
         rig.Pois.SetMarinePois([Poi(rig, "n1", 400, 300, MarinePoiCategory.Fuel, "Fuel dock"), Poi(rig, "n2", 600, 500)]);
         // An AtoN whose name wants the same room.
         var (lat, lon) = rig.At(400, 300);
-        await rig.Atons.SetAtonsAsync([new AtonPayload("atons.a", lat, lon, "Lateral", "Port", false, "Red 5", null, null, "Red 5")]);
+        rig.Atons.SetAtons([new AtonPayload("atons.a", lat, lon, "Lateral", "Port", false, "Red 5", null, null, "Red 5")]);
         rig.Bridge.Settle();
 
         ILabelSource source = rig.Pois.Set;
@@ -140,7 +140,7 @@ public class MarinePoiLayerTests
 
         // An AtoN on the same spot is drawn above it and takes the tap.
         var (lat, lon) = rig.At(400, 300);
-        await rig.Atons.SetAtonsAsync([new AtonPayload("atons.a", lat, lon, "Special", "None", false, "S", null, null)]);
+        rig.Atons.SetAtons([new AtonPayload("atons.a", lat, lon, "Special", "None", false, "S", null, null)]);
         rig.Bridge.Settle();
         hit = rig.Host.HitTest(new ScreenPoint(405, 300), PointerKind.Touch);
         await Assert.That(rig.Atons.TryResolveHit(hit, out _)).IsTrue();

@@ -28,7 +28,7 @@ public class HarborModeFlowTests
         _flow = new HarborModeFlow(_settings, pause, _toasts, NullLogger<HarborModeFlow>.Instance);
     }
 
-    private Task SetAsync(bool on, IMapAisJs? chart) => _flow.SetAsync(on, chart, () => _applied++);
+    private Task SetAsync(bool on, Chart? chart) => _flow.SetAsync(on, chart?.Layer.Chart, () => _applied++);
 
     [Test]
     public async Task Without_A_Chart_The_Setting_And_The_Plugin_Follow()
@@ -66,23 +66,6 @@ public class HarborModeFlowTests
         await Assert.That(_toasts.Shown.Select(t => t.Message)).IsEquivalentTo([HarborModeFlow.ChartRefusedMessage]);
     }
 
-    [Test]
-    public async Task A_Late_Refusal_Of_An_Older_Switch_Does_Not_Leave_The_Alarms_Muted()
-    {
-        var chart = new Chart();
-        await SetAsync(true, chart);
-        var answer = chart.HoldNext();
-        var off = SetAsync(false, chart);
-        await SetAsync(true, chart);
-
-        answer.SetException(new JSException("chart broken"));
-        await off;
-
-        await Assert.That(_settings.HarborMode).IsFalse();
-        await Assert.That(_plugin.Paused.Last()).IsFalse();
-        await Assert.That(chart.Told.Last()).IsFalse();
-    }
-
     private sealed class PauseApi : ICollisionAlertsApi
     {
         public List<bool> Paused { get; } = [];
@@ -94,32 +77,19 @@ public class HarborModeFlowTests
         }
     }
 
-    /// <summary>A chart that refuses its first <paramref name="refuses"/>
-    /// Harbor switches.</summary>
-    private sealed class Chart(int refuses = 0) : IMapAisJs
+    /// <summary>A chart that refuses the first Harbor switches.</summary>
+    private sealed class Chart
     {
-        private TaskCompletionSource? _held;
-
         public List<bool> Told { get; } = [];
+        public FakeAisLayer Layer { get; }
 
-        /// <summary>The next switch waits for the returned answer.</summary>
-        public TaskCompletionSource HoldNext() => _held = new();
-
-        public Task SetHarborModeAsync(bool enabled)
+        public Chart(int refuses) => Layer = new FakeAisLayer
         {
-            Told.Add(enabled);
-            if (refuses-- > 0) return Task.FromException(new JSException("chart broken"));
-            var held = _held;
-            _held = null;
-            return held?.Task ?? Task.CompletedTask;
-        }
-
-        public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => Task.FromResult(true);
-        public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
-        public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetAisLabelsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetOwnMmsiAsync(string mmsi) => Task.CompletedTask;
-        public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
-        public Task<bool> FocusVesselAsync(string context) => Task.FromResult(false);
+            HarborSwitch = on =>
+            {
+                Told.Add(on);
+                if (refuses-- > 0) throw new InvalidOperationException("chart broken");
+            },
+        };
     }
 }
