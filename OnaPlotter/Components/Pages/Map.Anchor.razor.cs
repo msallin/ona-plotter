@@ -32,18 +32,11 @@ public partial class Map
 
     private bool AnchorPanelOpen => _anchor.Panel is not null;
 
-    private async void HandleAnchorDropChanged()
+    private void HandleAnchorDropChanged() => HandleOnRenderer(async () =>
     {
-        try
-        {
-            await InvokeAsync(async () =>
-            {
-                await _anchor.HandleDropChangedAsync();
-                StateHasChanged();
-            });
-        }
-        catch (ObjectDisposedException) { }
-    }
+        await _anchor.HandleDropChangedAsync();
+        StateHasChanged();
+    });
 
     private Task SetAnchorRadiusAsync(AnchorEditPanel.AnchorSetCommit commit) =>
         _anchor.SetRadiusAsync(commit.RadiusMeters, commit.FromAuto);
