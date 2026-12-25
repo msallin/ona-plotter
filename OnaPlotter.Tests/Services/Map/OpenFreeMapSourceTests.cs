@@ -21,7 +21,6 @@ public class OpenFreeMapSourceTests
         public int Saves { get; private set; }
         public Exception? Failure { get; init; }
 
-
         public Task SetVectorBaseTileUrlAsync(string value)
         {
             if (Failure is not null) return Task.FromException(Failure);

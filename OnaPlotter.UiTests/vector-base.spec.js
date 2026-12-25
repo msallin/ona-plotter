@@ -79,7 +79,7 @@ async function serveMaps(page) {
 }
 
 /** Saves the charts chosen, as a visit before would have. `oldSwitch` is that
- * of v0.14's Settings, on wherever the vector map was drawn; null for never
+ * of the Settings up to v0.15, on wherever the vector map was drawn; null for never
  * touched. */
 const choose = (page, charts, oldSwitch = 'true') => page.addInitScript(([setting, ids]) => {
     localStorage.setItem('ona.theme.v1', 'light');
@@ -225,7 +225,7 @@ test.describe('The vector base map', () => {
         await expectColors(page, BY_DAY);
     });
 
-    // What v0.14 saved without drawing the map; it drew it with both.
+    // What builds up to v0.15 saved without drawing the map; it drew it with both.
     for (const [oldSwitch, chosen] of [['false', true], [null, true], ['true', false]]) {
         test(`asks for nothing when not drawn before: the old switch ${oldSwitch}, ${chosen ? 'chosen' : 'not chosen'}`, async ({ page }) => {
             const served = await serveMaps(page);
