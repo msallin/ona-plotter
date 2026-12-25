@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Render;
@@ -660,7 +661,7 @@ internal sealed class FakeGlBridge : IGlBridge
             }
             else if (Pending.Count > 0) LoadAll();
             else if (Events is GlEngineHost { WakeDueMs: { } due } host
-                && due - Clock <= Math.Max(OnaPlotter.Engine.Map.LabelPlacer.DefaultMinPassInterval.TotalMilliseconds, AtlasRoomSchedule.MinRoomCompactionIntervalMs)
+                && due - Clock <= Math.Max(OnaPlotter.Engine.Map.Labels.LabelPlacer.DefaultMinPassInterval.TotalMilliseconds, AtlasRoomSchedule.MinRoomCompactionIntervalMs)
                 && host.NextStageWakeMs(Clock) == due) FireWake();
             else return frames;
         }

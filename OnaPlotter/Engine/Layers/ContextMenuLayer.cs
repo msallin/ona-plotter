@@ -1,6 +1,7 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Map;
 
-namespace OnaPlotter.Engine.Facades;
+namespace OnaPlotter.Engine.Layers;
 
 /// <summary>What the page puts over the chart (<c>js/gl/glPageOverlay.js</c>
 /// in the browser, a fake in the tests).</summary>

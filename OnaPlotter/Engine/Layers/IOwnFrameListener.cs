@@ -1,4 +1,3 @@
-using OnaPlotter.Engine.Facades;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers;

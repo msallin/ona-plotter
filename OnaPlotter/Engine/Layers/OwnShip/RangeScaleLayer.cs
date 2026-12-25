@@ -1,4 +1,3 @@
-using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map.Geometry;
 
 namespace OnaPlotter.Engine.Layers.OwnShip;

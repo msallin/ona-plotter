@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Marks;
+using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Engine.Map.Geometry;
