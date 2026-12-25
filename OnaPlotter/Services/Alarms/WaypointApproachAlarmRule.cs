@@ -18,6 +18,8 @@ namespace OnaPlotter.Services.Alarms;
 /// auto-advance on, here or on the server, a waypoint that the course moved on
 /// from before the distance was looked at counts as the server tells it.</item>
 /// </list>
+/// An arrival at the last waypoint of a route is told as such: the route does not go on, and
+/// an autopilot keeps steering to it.
 /// </summary>
 /// <remarks>
 /// Latching (<c>AutoClear = false</c>) because this is a one-shot
@@ -124,9 +126,9 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
         if (!data.HasActiveCourse) return null;
         // The rule may have been switched off, or the page asleep, since the
         // arrival. It still counts while the boat is at the waypoint.
-        bool there = (data.ArrivalCircleEntered == true || data.PerpendicularPassed == true)
-            && NavigationData.IsSameWaypoint((arrival.Latitude, arrival.Longitude),
-                (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
+        bool isNext = NavigationData.IsSameWaypoint((arrival.Latitude, arrival.Longitude),
+            (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
+        bool there = isNext && (data.ArrivalCircleEntered == true || data.PerpendicularPassed == true);
         if (!there && !IsNews(arrival, ctx.Now)) return null;
         // Some course providers send the arrival as a notification with a
         // banner of its own. One that has long stood, or was acknowledged, is
@@ -136,8 +138,13 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
             if (ServerNotificationsAlarmRule.DeriveRuleId(n.Path) == AlarmRuleId.Approach
                 && notifications.ShownSinceUtc(n.Path) >= arrival.AtUtc - PassedHold) return null;
         }
+        // By the index of the arrival where it is known: the server's move to
+        // the last leg can have come without its waypoint yet.
+        bool isFinal = isNext && (arrival.PointIndex ?? data.ActiveRoutePointIndex) is { } index
+            && index + 1 == data.ActiveRoutePointTotal;
+        string reached = isFinal ? "Final waypoint reached" : "Waypoint reached";
         return Alarm(arrival.Latitude, arrival.Longitude,
-            data.ActiveRouteName is { } route ? $"Waypoint reached on {route}" : "Waypoint reached");
+            data.ActiveRouteName is { } route ? $"{reached} on {route}" : reached);
     }
 
     /// <summary>The key is per waypoint: without it a multi-leg route

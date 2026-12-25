@@ -444,6 +444,45 @@ public class WaypointApproachAlarmRuleTests
         await Assert.That(s.Check()).IsNull();
     }
 
+    /// <summary>The same words whoever moves the route on, and once: the other
+    /// flag raises nothing further. After a connect the index can come after
+    /// the flag.</summary>
+    [Test]
+    [Arguments(null, true)]
+    [Arguments("either", true)]
+    [Arguments(null, false)]
+    public async Task TheLastWaypointOfARoute_IsToldAsTheFinalOne_Once(string? autoAdvance, bool indexFirst)
+    {
+        var s = new Server();
+        if (autoAdvance is not null) s.Nav.ApplyString("navigation.course.autoAdvance", autoAdvance);
+        s.Nav.ApplyString("navigation.course.activeRoute.name", "Passage");
+        s.Nav.Apply("navigation.course.activeRoute.pointTotal", 3);
+        if (!indexFirst) s.Nav.ApplyBool(Arrival, true);
+        s.Nav.Apply("navigation.course.activeRoute.pointIndex", 2);
+        s.Nav.ApplyBool(Arrival, true);
+
+        await Assert.That(s.Check()?.Message).IsEqualTo("Final waypoint reached on Passage");
+        s.Nav.ApplyBool(Perpendicular, true);
+        await Assert.That(s.Check()).IsNull();
+    }
+
+    /// <summary>The move to the last leg follows the arrival at once, its index
+    /// up to a second before its waypoint.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task TheWaypointBeforeTheLast_IsNotToldAsTheFinalOne(bool pointCame)
+    {
+        var s = new Server();
+        s.Nav.Apply("navigation.course.activeRoute.pointIndex", 1);
+        s.Nav.Apply("navigation.course.activeRoute.pointTotal", 3);
+        s.Nav.ApplyBool(Arrival, true);
+        s.Nav.Apply("navigation.course.activeRoute.pointIndex", 2);
+        if (pointCame) s.Nav.ApplyCourseNextPointPosition(47.5, 8.5);
+
+        await Assert.That(s.Check()?.Message).IsEqualTo("Waypoint reached");
+    }
+
     [Test]
     public async Task SwitchingToTheServersFlags_DoesNotAnnounceTheSameArrivalAgain()
     {
