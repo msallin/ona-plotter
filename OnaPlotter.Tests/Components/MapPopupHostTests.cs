@@ -321,7 +321,7 @@ public class MapPopupHostTests
     public async Task A_Saved_Routes_Popup_Activates_Then_Closes_And_Edits_After_Closing()
     {
         using var rig = new Rig();
-        rig.Control.OnClosed = id => rig.Page.Calls.Add($"closed {id}");
+        rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
         var box = rig.Show(new RoutePopup("abcdef123", null, 5, 12.345, false), id: 11);
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("route");
@@ -358,7 +358,7 @@ public class MapPopupHostTests
     public async Task The_Active_Routes_Popup_Deactivates_And_Deletes_After_Confirming()
     {
         using var rig = new Rig();
-        rig.Control.OnClosed = id => rig.Page.Calls.Add($"closed {id}");
+        rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, true));
 
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active");
@@ -393,7 +393,7 @@ public class MapPopupHostTests
     public async Task The_Region_Popup_Shows_Hazard_Area_Place_And_Creation_And_Edit_Closes_First()
     {
         using var rig = new Rig();
-        rig.Control.OnClosed = id => rig.Page.Calls.Add($"closed {id}");
+        rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
         var box = rig.Show(new RegionPopup("g1", "Shoal", null, true, 24_000, 47.4, 8.55, 250.4, 47.4, 8.55, 32,
             "2026-04-01T14:32:00Z"));
 
@@ -415,7 +415,7 @@ public class MapPopupHostTests
         await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled region)");
         polygon.QuerySelector(".resource-delete-btn")!.Click();
         rig.Cut.Find(".resource-delete-btn").Click();
-        await Assert.That(rig.Page.Calls[^1]).IsEqualTo("DeleteRegion g2");
+        await Assert.That(rig.Page.Calls.Last()).IsEqualTo("DeleteRegion g2");
     }
 
     // --- Marks ----------------------------------------------------------------------------------
