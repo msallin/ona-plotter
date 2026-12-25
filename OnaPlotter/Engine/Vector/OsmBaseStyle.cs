@@ -66,11 +66,12 @@ public static class OsmBaseStyle
         Wetland: Rgb(0x3D5943), BuiltUp: Rgb(0x5A5440), RoadMajor: Rgb(0x7A7260), RoadMinor: Rgb(0x5F5A49), Ferry: Rgb(0x5C7B8D));
 
     /// <summary>The colours in night mode, whose filter dims them as it does
-    /// a chart of images. It leaves hardly any colour and little contrast, so
-    /// these are far apart in brightness, for the shore to be seen.</summary>
+    /// a chart of images. It leaves brightness only, white at 1.6 times black
+    /// (WCAG contrast), so water, tidal flats, land and shore share that evenly,
+    /// from black up, for each to be told from the next.</summary>
     public static StylePalette NightPalette { get; } = new(
-        Land: Rgb(0xB9A474), Water: Rgb(0x27414F), Coast: Rgb(0xFFF4D6), Ice: Rgb(0xCFC8B2), Sand: Rgb(0xC4B284),
-        Wetland: Rgb(0x748066), BuiltUp: Rgb(0xA8946A), RoadMajor: Rgb(0x8E7C55), RoadMinor: Rgb(0xA09060), Ferry: Rgb(0x5E7D90));
+        Land: Rgb(0xDCC79A), Water: Rgb(0x0E1A20), Coast: Rgb(0xFFFFFF), Ice: Rgb(0xEAE4D0), Sand: Rgb(0xE6D4AC),
+        Wetland: Rgb(0x929276), BuiltUp: Rgb(0xC9B68B), RoadMajor: Rgb(0xAA966C), RoadMinor: Rgb(0xC0AC80), Ferry: Rgb(0x64808F));
 
     private static StyleRule Cover(string layer, byte minZoom, PaletteColor color, params string[] classes) =>
         new(layer, new("class", classes), minZoom, MaxZoom, StylePart.Fill, color);

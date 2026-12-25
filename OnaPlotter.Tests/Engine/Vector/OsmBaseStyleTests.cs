@@ -200,5 +200,8 @@ public class OsmBaseStyleTests
         var others = Enum.GetValues<PaletteColor>().Where(c => c is not (PaletteColor.Water or PaletteColor.Coast)).Select(c => Luminance(night[c])).ToList();
         await Assert.That(Luminance(night.Water)).IsLessThan(others.Min());
         await Assert.That(Luminance(night.Coast)).IsGreaterThan(others.Max());
+        // Ground that dries is told from both.
+        await Assert.That(Luminance(night.Wetland) / Luminance(night.Water)).IsGreaterThan(5);
+        await Assert.That(Luminance(night.Land) / Luminance(night.Wetland)).IsGreaterThan(1.5);
     }
 }
