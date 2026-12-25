@@ -643,11 +643,9 @@
         }
         catch (Exception ex)
         {
-            // Silent swallow would hide the failure; log so
-            // the browser console and the SignalK server log tell a
-            // developer what broke. The user sees an empty map rather
-            // than the Blazor error UI.
-            Logger.LogHandledError("[history] init failed", ex);
+            // The helm sees an empty map and a toast rather than the Blazor
+            // error UI. A page that has left has nothing to say.
+            if (!_disposed) Toasts.LogException(ex, "Show the history");
         }
     }
 
@@ -1138,14 +1136,14 @@
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
         {
-            // Two paths feed this: helm tap or 30 s timeout. The
-            // helm-tap path sets _userInitiatedCancel above; if that
-            // flag is false, the CancelAfter expired and we owe the
+            // Three paths feed this: a helm tap, the page leaving, or the
+            // 30 s timeout. The first two set a flag; with neither set
+            // the CancelAfter expired and we owe the
             // helm a toast explaining why the fetch dropped without
             // their tap. Either way, leave the previous map / segments
             // on screen - a half-applied fetch result wouldn't have
             // made it past the throwing await.
-            if (!_userInitiatedCancel)
+            if (!_userInitiatedCancel && !_disposed)
             {
                 Toasts.Error("History fetch timed out after 30 s. Try a coarser resolution or shorter window.");
             }
