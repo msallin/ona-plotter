@@ -263,11 +263,12 @@ publish: without that step you ship yesterday's WASM.
 
 ## Branching + commits
 
-`master` is the deploy branch and the only long-lived one. Commit to it
-directly, or push a topic branch to it fast-forward
-(`git push origin <branch>:master`). No integration branches.
+`master` is the deploy branch and the only long-lived one. Work on a topic branch
+and open a pull request against `master`; merge it once CI is green. No
+integration branches.
 
-Squash before push. Semantic subject: `feat(scope):`, `fix(scope):`,
+Pull requests are merged by rebase, so every commit lands as it is: squash fixups
+first. Semantic subject: `feat(scope):`, `fix(scope):`,
 `refactor(scope):`, `chore(scope):`. The helm is the user; quote them in the body
 when the change traces back to a verbatim request. Don't mention AI in the text;
 the `Co-Authored-By` trailer stays.
