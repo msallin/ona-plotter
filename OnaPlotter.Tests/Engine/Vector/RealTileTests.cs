@@ -73,7 +73,7 @@ public class RealTileTests
         await Assert.That(built.DroppedPolygons).IsEqualTo(0);
 
         var rng = new Random(8);
-        var parts = BuiltTile.Of(tile, 8, quantum: () => rng.Next(1, 20_000));
+        var parts = BuiltTile.Of(tile, 8, quantum: () => rng.Next(1, 10_000));
         await Assert.That(parts.Calls).IsGreaterThan(10);
         await Assert.That(parts.SameRecordsAs(built)).IsTrue();
     }

@@ -25,6 +25,9 @@ public sealed class MvtFeatureBuffer
     /// tables.</summary>
     public ReadOnlySpan<int> Tags => _tags.AsSpan(0, _tagCount);
 
+    /// <summary>Where the tile has the drawing commands of the points.</summary>
+    internal ByteRange Commands { get; set; }
+
     /// <summary>x, y pairs in tile units, x east and y south of the tile's
     /// north-west corner.</summary>
     public ReadOnlySpan<int> Points => _points.AsSpan(0, 2 * PointCount);
@@ -59,6 +62,7 @@ public sealed class MvtFeatureBuffer
         Type = MvtGeometryType.Unknown;
         HasId = WindingReliable = false;
         Id = 0;
+        Commands = default;
         _tagCount = PointCount = PartCount = 0;
     }
 

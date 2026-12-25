@@ -24,11 +24,22 @@ public static class MvtGeometry
     private const int MoveTo = 1, LineTo = 2, ClosePath = 7;
 
     /// <summary>Decodes feature <paramref name="feature"/> of layer
-    /// <paramref name="layer"/>: the first failure, with nothing decoded, or
-    /// None.</summary>
+    /// <paramref name="layer"/>, tags (<see cref="DecodeTags"/>) and points
+    /// (<see cref="DecodePoints"/>): the first failure, with nothing decoded,
+    /// or None.</summary>
     /// <param name="tile">The bytes <paramref name="index"/> was made
     /// from.</param>
     public static DecodeFailure Decode(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int feature,
+        MvtFeatureBuffer into)
+    {
+        var failure = DecodeTags(tile, index, layer, feature, into);
+        return failure != DecodeFailure.None ? failure : DecodePoints(tile, into);
+    }
+
+    /// <summary>Decodes the feature's type and tags and leaves its points, most
+    /// of the work, to <see cref="DecodePoints"/>, for a caller that wants
+    /// those of some features only.</summary>
+    public static DecodeFailure DecodeTags(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int feature,
         MvtFeatureBuffer into)
     {
         ArgumentNullException.ThrowIfNull(index);
@@ -36,6 +47,18 @@ public static class MvtGeometry
         into.Clear();
         into.WindingReliable = index.Layer(layer).Version >= 2;
         var failure = DecodeFeature(tile, index.Feature(layer, feature), index.Layer(layer), into);
+        if (failure != DecodeFailure.None) into.Clear();
+        return failure;
+    }
+
+    /// <summary>Decodes the points of the feature whose tags
+    /// <paramref name="into"/> has.</summary>
+    public static DecodeFailure DecodePoints(ReadOnlySpan<byte> tile, MvtFeatureBuffer into)
+    {
+        ArgumentNullException.ThrowIfNull(into);
+        // The commands of a type nothing knows mean nothing.
+        if (into.Type == MvtGeometryType.Unknown) return DecodeFailure.None;
+        var failure = ReadCommands(new WireReader(tile, into.Commands), into);
         if (failure != DecodeFailure.None) into.Clear();
         return failure;
     }
@@ -86,10 +109,8 @@ public static class MvtGeometry
         }
         if (reader.Failure != DecodeFailure.None) return reader.Failure;
         into.Type = type <= (ulong)MvtGeometryType.Polygon ? (MvtGeometryType)type : MvtGeometryType.Unknown;
-        var failure = ReadTags(new WireReader(tile, tags), layer, into);
-        // The commands of a type nothing knows mean nothing.
-        if (failure != DecodeFailure.None || into.Type == MvtGeometryType.Unknown) return failure;
-        return ReadCommands(new WireReader(tile, geometry), into);
+        into.Commands = geometry;
+        return ReadTags(new WireReader(tile, tags), layer, into);
     }
 
     private static DecodeFailure ReadTags(WireReader reader, in MvtLayer layer, MvtFeatureBuffer into)
