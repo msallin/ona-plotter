@@ -205,4 +205,81 @@ public class MapFrameBytesTests
         await Assert.That(r.Sink.Freed).IsEquivalentTo([requests[0].Id]);
         await Assert.That(r.Frame.TextureBytes).IsEqualTo(0);
     }
+
+    [Test]
+    public async Task A_Stale_Image_Is_Freed_Whatever_Its_Size()
+    {
+        var r = new Rig();
+        r.Frame.OnTileLoaded(999, 0, 0, 1, 1, r.Now);
+        await Assert.That(r.Sink.Freed).IsEquivalentTo([999]);
+    }
+
+    // --- Tiles taken back after a lost context ---------------------------------------------------
+
+    [Test]
+    public async Task Tiles_Taken_Back_After_A_Restore_Are_Drawn_Without_A_Request()
+    {
+        var r = new Rig();
+        var requests = r.Take();
+        foreach (var (id, _) in requests.Skip(2)) r.Frame.OnTileLoaded(id, 1000, r.Now);
+        r.Tick();
+        r.Frame.Invalidate();
+        var ids = new List<int>();
+        foreach (var (_, key) in requests.Skip(2))
+        {
+            await Assert.That(r.Frame.Restore(key, 1000, out int id)).IsTrue();
+            ids.Add(id);
+        }
+        // One had come and was not decoded yet; the first had not come.
+        await Assert.That(r.Frame.Restore(requests[1].Key, null, out int arrived)).IsTrue();
+        r.Sink.Clear();
+        r.Tick();
+
+        await Assert.That(ids.Append(arrived).Intersect(requests.Select(q => q.Id))).IsEmpty();
+        await Assert.That(r.Sink.Requests.Select(q => q.Key)).IsEquivalentTo([requests[0].Key]);
+        await Assert.That(r.Chart.Selection.Draw.Length).IsEqualTo(requests.Count - 2);
+        await Assert.That(r.Frame.TextureBytes).IsEqualTo(1000L * (requests.Count - 2));
+        r.Frame.OnTileLoaded(arrived, 1000, r.Now);
+        r.Tick();
+        await Assert.That(r.Chart.Selection.Draw.Length).IsEqualTo(requests.Count - 1);
+
+        r.Frame.RemoveChart(Osm);
+        await Assert.That(r.Sink.Freed).IsEquivalentTo(ids.Append(arrived));
+    }
+
+    [Test]
+    public async Task A_Tile_Taken_Back_Is_Not_Asked_For_By_An_Offline_Origin_Nor_By_A_Retry()
+    {
+        var r = new Rig();
+        r.Cam.SetViewport(2048, 1536, 1);
+        r.Tick();
+        var requests = r.Take();
+        foreach (var (id, _) in requests) r.Frame.OnTileFailed(id, 0, r.Now);
+        r.Tick();
+        await Assert.That(r.Frame.IsOffline(Osm)).IsTrue();
+        r.Frame.Invalidate();
+        foreach (var (_, key) in requests) r.Frame.Restore(key, 1000, out _);
+        for (int i = 0; i < 20; i++) r.Tick(60_000);
+        await Assert.That(r.Sink.Requests).IsEmpty();
+        await Assert.That(r.Frame.NextWakeMs).IsNull();
+        await Assert.That(r.Chart.Selection.Draw.Length).IsEqualTo(r.Chart.Selection.Visible.Length);
+    }
+
+    [Test]
+    public async Task Only_What_Fits_And_Has_A_Source_Is_Taken_Back_And_Only_After_A_Restore()
+    {
+        var r = new Rig();
+        var visible = r.Take()[0].Key;
+        await Assert.That(() => r.Frame.Restore(visible, 1000, out _)).Throws<InvalidOperationException>();
+        r.Frame.AddChart(Seamark, new ChartTileSource(1, 18, 0), 0, "images");
+        r.Frame.Invalidate();
+        await Assert.That(r.Frame.Restore(visible with { Source = OsmV2 }, 1000, out _)).IsFalse();
+        await Assert.That(r.Frame.Restore(visible with { Source = Seamark }, 1000, out _)).IsFalse();
+        await Assert.That(r.Frame.Restore(visible, Budget, out _)).IsTrue();
+        // Out of view, and nothing left for it.
+        await Assert.That(r.Frame.Restore(new TileKey(Osm, new TileId(8, 0, 0)), 1000, out _)).IsFalse();
+        await Assert.That(r.Frame.StateOf(visible)).IsEqualTo(TileState.Loaded);
+        r.Tick();
+        await Assert.That(() => r.Frame.Restore(visible, 1000, out _)).Throws<InvalidOperationException>();
+    }
 }

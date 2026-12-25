@@ -264,6 +264,9 @@ internal sealed class OriginLinks
         if (link.Offline) link.HeldInView.Add(key);
     }
 
+    /// <summary>A tile held in view is here after all (<see cref="MapFrame.Restore"/>).</summary>
+    public void ForgetHeld(int origin, TileKey key) => _links[origin].HeldInView.Remove(key);
+
     /// <summary>Forgets the held-in-view tiles that left the retained set,
     /// so they are new when they come back.</summary>
     /// <param name="notRetained">The frame's cached predicate (a delegate
