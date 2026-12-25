@@ -795,8 +795,8 @@ public class EditLayerTests
 
         public void Frame(bool stale = false, ShownReference north = default)
         {
-            Session.Controls.ApplyFrameAsync(new FramePayload(new FramePos(Lat, Lon, 0, null, null, 0, default, stale), null, null, false,
-                null, false, null, false, north, new FrameRotation(null, null))).GetAwaiter().GetResult();
+            Session.Controls.ApplyFrameAsync(new FramePayload(new FramePos(Lat, Lon, 0, null, null, 0, default, stale), null, null, null, null,
+                north, new FrameRotation(null, null))).GetAwaiter().GetResult();
             Run();
         }
 

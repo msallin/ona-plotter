@@ -49,7 +49,6 @@ public sealed class ViewFrameTap(ViewLayer view, IOwnShipLayer inner, Func<Frame
         return inner.ApplyFrameAsync(frame);
     }
 
-    public Task ClearLaylinesAsync() => inner.ClearLaylinesAsync();
     public Task SetShipLinesVisibleAsync(bool enabled) => inner.SetShipLinesVisibleAsync(enabled);
     public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => inner.SetDistanceRingsAsync(enabled, baseNm, count);
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => inner.SetCogVectorMinutesAsync(ownMinutes, aisMinutes);

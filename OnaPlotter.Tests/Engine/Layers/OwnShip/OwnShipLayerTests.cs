@@ -78,10 +78,10 @@ public class OwnShipLayerTests
     internal static Rgba ColorOf(float[] record, int slot) => Rgba.FromPacked(MemoryMarshal.Cast<float, int>(record)[slot]);
 
     internal static FramePayload Frame(double lat = Lat, double lon = Lon, double? icon = 0.5, double? cog = 0.5, double? sog = 3,
-        bool stale = false, FrameCourseLine? course = null, bool clearCourse = false, FrameCurrentArrow? current = null,
-        FrameLaylines? laylines = null, bool clearLaylines = false, double[]? track = null, bool fix = true) =>
+        bool stale = false, FrameCourseLine? course = null, FrameCurrentArrow? current = null,
+        FrameLaylines? laylines = null, double[]? track = null, bool fix = true) =>
         new(fix ? new FramePos(lat, lon, icon, cog, sog, icon, new FrameReadout("--°", "--°"), stale) : null, track, course,
-            clearCourse, current, ClearCurrent: current is null, laylines, clearLaylines, default, new FrameRotation(icon, cog));
+            current, laylines, default, new FrameRotation(icon, cog));
 
     // --- The boat ------------------------------------------------------------------------------
 
@@ -293,7 +293,7 @@ public class OwnShipLayerTests
     }
 
     [Test]
-    public async Task The_Course_Clears_On_Its_Frame_And_Not_Without_A_Fix_Or_While_The_Route_Is_Edited()
+    public async Task The_Course_Goes_With_The_Frames_And_Is_Not_Drawn_Without_A_Fix_Or_While_The_Route_Is_Edited()
     {
         var rig = new Rig();
         var course = new FrameCourseLine(Lat + 0.01, Lon, 100, false);
@@ -305,7 +305,7 @@ public class OwnShipLayerTests
         rig.Run();
         await IsAt(rig.LineEnd(rig.Layer.Lines.Course, 0), rig.ScreenOf(Lat + 0.01, Lon));
 
-        rig.Apply(Frame(clearCourse: true));
+        rig.Apply(Frame());
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsFalse();
         await Assert.That(rig.Has(rig.Layer.Destination.Batch)).IsFalse();
@@ -371,7 +371,7 @@ public class OwnShipLayerTests
     // --- Laylines and rings ------------------------------------------------------------------
 
     [Test]
-    public async Task Laylines_Run_From_The_Boat_And_The_Waypoint_Stay_Between_Pushes_And_Clear()
+    public async Task Laylines_Run_From_The_Boat_And_The_Waypoint_And_Go_With_The_Frames()
     {
         var rig = new Rig();
         var laylines = new FrameLaylines(Lat, Lon, 0, Math.PI / 4, Lat + 0.02, Lon);
@@ -391,21 +391,13 @@ public class OwnShipLayerTests
         await IsAt(rig.LineEnd(batch, 0), rig.ScreenOf(end.Lat, end.Lon), within: 0.05);
         await IsAt(rig.LineStart(batch, 2), rig.ScreenOf(Lat + 0.02, Lon));
 
-        // Between the throttled pushes the frame carries none: they stay.
-        rig.Apply(Frame(lat: Lat + 0.0001));
-        rig.Run();
-        await Assert.That(rig.Lines(batch)).IsEqualTo(4);
-
-        rig.Apply(Frame(clearLaylines: true));
+        rig.Apply(Frame());
         rig.Run();
         await Assert.That(rig.Has(batch)).IsFalse();
 
         rig.Apply(Frame(laylines: laylines with { WpLat = null, WpLon = null }));
         rig.Run();
         await Assert.That(rig.Lines(batch)).IsEqualTo(2);
-        await rig.Session.Controls.ClearLaylinesAsync();
-        rig.Run();
-        await Assert.That(rig.Has(batch)).IsFalse();
     }
 
     [Test]
@@ -708,6 +700,43 @@ public class OwnShipLayerTests
     }
 
     [Test]
+    [Arguments("course cleared", "course")]
+    [Arguments("laylines off", "laylines")]
+    [Arguments("wind lost", "laylines")]
+    [Arguments("current lost", "current")]
+    public async Task Through_The_Frame_Builder_A_Figure_Goes_With_What_It_Shows(string cause, string gone)
+    {
+        var rig = new Rig();
+        var boat = new FreshBoat();
+        rig.Apply(boat.Builder.Build(boat.Nav));
+        rig.Run();
+        await Assert.That(Drawn()).IsEquivalentTo(["vector", "course", "destination", "current", "laylines"]);
+
+        if (cause == "course cleared") boat.Nav.ClearCourse();
+        if (cause == "laylines off") boat.Builder.LaylinesVisible = false;
+        if (cause == "wind lost") boat.Age(InstrumentFreshness.WindStaleAfter);
+        if (cause == "current lost") boat.Age(InstrumentFreshness.CurrentStaleAfter);
+        boat.Fix();
+        if (cause != "wind lost") boat.Wind();
+        if (cause != "current lost") boat.Current();
+        rig.Apply(boat.Builder.Build(boat.Nav));
+        rig.Run();
+
+        string[] left = [.. new[] { "vector", "course", "destination", "current", "laylines" }
+            .Where(f => f != gone && !(gone == "course" && f == "destination"))];
+        await Assert.That(Drawn()).IsEquivalentTo(left);
+
+        string[] Drawn() => [.. new (string Name, bool On)[]
+        {
+            ("vector", rig.Has(rig.Layer.Lines.Vector)),
+            ("course", rig.Has(rig.Layer.Lines.Course)),
+            ("destination", rig.Has(rig.Layer.Destination.Batch)),
+            ("current", rig.Has(rig.Layer.Lines.Current)),
+            ("laylines", rig.Has(rig.Layer.Lines.Laylines)),
+        }.Where(f => f.On).Select(f => f.Name)];
+    }
+
+    [Test]
     public async Task A_Theme_Change_Recolours_The_Own_Ship()
     {
         var rig = new Rig();
@@ -757,16 +786,31 @@ public class OwnShipLayerTests
         public FreshBoat()
         {
             Nav = new NavigationData(Clock);
-            Builder = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1, TimeProvider = Clock, ArrivalRadiusMeters = 80 };
+            Builder = new MapFrameBuilder { LaylinesVisible = true, TimeProvider = Clock, ArrivalRadiusMeters = 80 };
+            Fix();
+            Wind();
+            Current();
+            Nav.ApplyCourseNextPointPosition(Lat + 0.01, Lon + 0.01);
+        }
+
+        public void Fix()
+        {
             Nav.ApplyPosition(Lat, Lon);
             Nav.Apply("navigation.speedOverGround", 3.0);
             Nav.Apply("navigation.courseOverGroundTrue", 0.8);
             Nav.Apply("navigation.headingTrue", 0.7);
+        }
+
+        public void Wind()
+        {
             Nav.Apply("environment.wind.directionTrue", 0.0);
             Nav.Apply("environment.wind.angleTrueWater", 0.7);
+        }
+
+        public void Current()
+        {
             Nav.Apply("environment.current.setTrue", 1.57);
             Nav.Apply("environment.current.drift", 0.5);
-            Nav.ApplyCourseNextPointPosition(Lat + 0.01, Lon + 0.01);
         }
 
         public void Age(TimeSpan by)

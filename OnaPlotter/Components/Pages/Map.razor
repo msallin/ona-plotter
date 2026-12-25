@@ -627,7 +627,6 @@
     // Timing constants. Implementation details; not user-configurable.
     private const int RouteStatsPollIntervalMs = 500;
     private const int RaceTimerTickMs = 1_000;
-    private const int LaylinePushEveryNFixes = 5;
     /// <summary>Below this drift (m/s) the tidal current arrow is suppressed (~0.1 kn).</summary>
     private const double MinCurrentDriftMs = 0.05;
 
@@ -784,14 +783,12 @@
         StateHasChanged();
     }
 
-    // Per-tick frame-building state (previous position, laylines
-    // throttle counter, course-line-drawn flag) lives in this builder
-    // so the decision tree in HandleDataChanged stays small and the
-    // logic is unit-testable without a JS runtime. See MapFrameBuilder.
+    // What a data tick puts on the chart, and where the trail goes on
+    // from, live in this builder so HandleDataChanged stays small and the
+    // logic is unit-testable without the page. See MapFrameBuilder.
     private OnaPlotter.Utilities.MapFrameBuilder? _frameBuilderInstance;
     private OnaPlotter.Utilities.MapFrameBuilder _frameBuilder => _frameBuilderInstance ??= new()
     {
-        LaylinePushEveryNFixes = LaylinePushEveryNFixes,
         MinCurrentDriftMs = MinCurrentDriftMs,
         TimeProvider = Time,
     };
@@ -1399,11 +1396,6 @@
                 var prevRoute = _routes.Find(id);
                 if (prevRoute is not null) await AddRouteToMap(prevRoute);
             },
-            // Per-tick frame-builder flag lives on the page; the
-            // controller signals here so the next frame redraws the
-            // course line from scratch instead of treating it as
-            // already drawn.
-            OnActiveOverlayCleared = () => _frameBuilder.CourseLineDrawn = false,
             OnRouteMissing = () => Toasts.Warning(
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
         };
@@ -2196,8 +2188,8 @@
             await CheckAutoNightAsync();
 
             // Build the per-tick frame via the extracted builder: one
-            // record for up to six overlays (position / track segment /
-            // course line / clear-course / current arrow / laylines).
+            // record for the position, track segment, course line,
+            // current arrow and laylines.
             // Laylines have their own Layers-panel toggle, separate
             // from the master ShipLines knob (which gates COG vector
             // + tidal current arrow only). Helms who motor never
@@ -2467,20 +2459,13 @@
             await _controlsJs.SetShipLinesVisibleAsync(enabled);
     }
 
-    /// <summary>Helm flipped the "Show laylines" toggle. Persist; the
-    /// per-tick frame already reads Settings.LaylinesVisible directly so no
-    /// extra push is needed - when the flag goes false the next frame carries
-    /// no laylines and the chart drops them on its own. We do call the
-    /// explicit clear here so the lines vanish on the same tick the helm
-    /// flipped the switch instead of "next time the boat moves" (idle moment,
-    /// no fix yet).</summary>
+    /// <summary>Helm flipped the "Show laylines" toggle. The frame carries
+    /// the laylines while the setting is on, so a data tick asked for here
+    /// draws them or takes them off at once, with or without new data.</summary>
     private async Task OnToggleLaylinesPersist(bool enabled)
     {
         await Settings.SetLaylinesVisibleAsync(enabled);
-        // Off then on between two frames: the next frame must draw them.
-        _frameBuilder.InvalidateLaylines();
-        if (!enabled && _controlsJs is not null)
-            await _controlsJs.ClearLaylinesAsync();
+        _dataThrottle.Request();
     }
 
     /// <summary>Helm flipped the unified "Ship track" toggle: the

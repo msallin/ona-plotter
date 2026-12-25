@@ -47,7 +47,6 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
 
     // Own ship.
     public Task ApplyFrameAsync(FramePayload frame) => Task.CompletedTask;
-    public Task ClearLaylinesAsync() => Task.CompletedTask;
     public Task SetShipLinesVisibleAsync(bool enabled) => Task.CompletedTask;
     public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Task.CompletedTask;
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Task.CompletedTask;

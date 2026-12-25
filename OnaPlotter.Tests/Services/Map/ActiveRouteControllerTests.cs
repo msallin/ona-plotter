@@ -150,7 +150,6 @@ public class ActiveRouteControllerTests
         public Task SetSignalKBaseUrlAsync(string url) => Task.CompletedTask;
         public Task SetMapOrientationAsync(string mode) => Task.CompletedTask;
         public Task SetFollowAsync(bool follow) => Task.CompletedTask;
-        public Task ClearLaylinesAsync() => Task.CompletedTask;
         public Task SetShipLinesVisibleAsync(bool enabled) => Task.CompletedTask;
         public Task SetRadarRangeRingsAsync(bool enabled, int count) => Task.CompletedTask;
         public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Task.CompletedTask;
@@ -1117,22 +1116,6 @@ public class ActiveRouteControllerTests
         await Assert.That(js.ActiveRoutes[^1].idx).IsEqualTo(2);
         await Assert.That(js.ActiveRoutes[^1].stopping).IsTrue();
         await Assert.That(js.StoppingFlags).IsEmpty();
-    }
-
-    [Test]
-    public async Task On_Active_Overlay_Cleared_Callback_Fires()
-    {
-        // Page wires this to the frame builder's CourseLineDrawn flag
-        // so the next frame draws a fresh course line. Verify the hook.
-        var (sync, js, api, _, _, _) = NewSync();
-        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-        bool called = false;
-        sync.OnActiveOverlayCleared = () => called = true;
-
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
-
-        await Assert.That(called).IsTrue();
     }
 
     [Test]

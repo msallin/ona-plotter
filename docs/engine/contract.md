@@ -2008,12 +2008,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     route's marker suppresses it (`SetCourseMarkerSuppressed`), and editing
     the route hides the course line (`SetCourseOverlayHidden`); the route
     layer (§10.7) calls both.
-  - **Clears**: the course on `ClearCourse` (a course frame
-    without a fix draws nothing and keeps the line), the current arrow on
-    `ClearCurrent`, the laylines on `ClearLaylines` or `ClearLaylinesAsync`;
-    a frame without a layline record keeps them (the builder throttles
-    them). The ship-lines toggle takes the vector and the current arrow off
-    at once and draws them again from the last frame when turned on.
+  - **Clears**: a course, current arrow or laylines the frame does not
+    carry are taken off. The ship-lines toggle takes the vector and the
+    current arrow off at once and draws them again from the last frame when
+    turned on.
   - **Labels** (an `ILabelSource`, drawn by a `PlacedLabelBatch` at 50):
     the boat is a protected `OwnShip` symbol, the Danger prefix; the
     vector label (`Vector` look, `OwnShip`) 6 px right of the tip; each

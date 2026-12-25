@@ -578,12 +578,11 @@ public class GlMapEngineSessionFuzzTests
             var frame = new FramePayload(
                 new FramePos(lat, lon, heading, heading, _rng.Next(10), heading, default, stale),
                 track,
-                _rng.Next(2) == 0 ? new FrameCourseLine(wpLat, wpLon, 50, _rng.Next(4) == 0) : null, false,
-                _rng.Next(3) == 0 ? new FrameCurrentArrow(lat, lon, 1, 1.5) : null, false,
-                _rng.Next(3) == 0 ? new FrameLaylines(lat, lon, 1, 0.7, wpLat, wpLon) : null, false,
+                _rng.Next(2) == 0 ? new FrameCourseLine(wpLat, wpLon, 50, _rng.Next(4) == 0) : null,
+                _rng.Next(3) == 0 ? new FrameCurrentArrow(lat, lon, 1, 1.5) : null,
+                _rng.Next(3) == 0 ? new FrameLaylines(lat, lon, 1, 0.7, wpLat, wpLon) : null,
                 default,
                 new FrameRotation(heading ?? 0, heading ?? 0, heading is null, stale));
-            frame = frame with { ClearCourse = frame.Course is null, ClearCurrent = frame.Current is null, ClearLaylines = frame.Laylines is null };
             _world.Frame = frame with { Track = null };
             Did(S($"fix {lat} {lon} stale {stale} course {frame.Course is not null} current {frame.Current is not null} laylines {frame.Laylines is not null} track {track is not null}"));
             await Session.Controls.ApplyFrameAsync(frame);
