@@ -66,17 +66,6 @@ public class MapHudTests
     }
 
     [Test]
-    public async Task TopLeft_Panel_Starts_Collapsed()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
-        var cut = Render(ctx, data);
-
-        // No corner should be expanded on initial render.
-        await Assert.That(cut.FindAll(".hud-panel-expanded").Count).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task Clicking_TopLeft_Flips_Expanded_Class()
     {
         using var ctx = new Bunit.BunitContext();
@@ -84,6 +73,7 @@ public class MapHudTests
         var cut = Render(ctx, data);
 
         var panel = cut.Find(".hud-stack-tl .hud-card");
+        await Assert.That(cut.FindAll(".hud-panel-expanded").Count).IsEqualTo(0);
         panel.Click();
 
         await Assert.That(panel.ClassList).Contains("hud-panel-expanded");
@@ -320,22 +310,13 @@ public class MapHudTests
 
     [Test]
     [Arguments(8.0)]
-    [Arguments(25.0)]
-    public async Task Depth_Deep_NoWarnGlyph(double depth)
+    [Arguments(null)]
+    public async Task Depth_DeepOrUnknown_NoWarnGlyph(double? depth)
     {
         using var ctx = new Bunit.BunitContext();
         var data = new NavigationData();
-        data.Apply("environment.depth.belowTransducer", depth);
+        if (depth is double metres) data.Apply("environment.depth.belowTransducer", metres);
         var cut = Render(ctx, data);
-
-        await Assert.That(cut.FindAll(".depth-warn-glyph").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Depth_Unknown_NoWarnGlyph()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, new NavigationData());
 
         await Assert.That(cut.FindAll(".depth-warn-glyph").Count).IsEqualTo(0);
     }
@@ -777,6 +758,8 @@ public class MapHudTests
 
         var cut = Render(ctx, data);
 
+        await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(1);
+        await Assert.That(cut.FindAll(".anchor-incomplete").Count).IsEqualTo(0);
         await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
     }
 
@@ -795,20 +778,6 @@ public class MapHudTests
         await Assert.That(cut.FindAll(".anchor-panel.anchor-incomplete").Count).IsEqualTo(1);
         await Assert.That(cut.Find(".anchor-incomplete-hint").TextContent).Contains("NOT active");
         await Assert.That(cut.FindAll(".anchor-info-row").Count).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task BuildAnchorSnapshot_ArmedCard_HasNoIncompleteVariant()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
-        data.ApplyAnchorPosition(0.0, 0.0);
-        data.Apply("navigation.anchor.maxRadius", 30.0);
-
-        var cut = Render(ctx, data);
-
-        await Assert.That(cut.FindAll(".anchor-panel").Count).IsEqualTo(1);
-        await Assert.That(cut.FindAll(".anchor-incomplete").Count).IsEqualTo(0);
     }
 
     [Test]
@@ -1033,16 +1002,6 @@ public class MapHudTests
     }
 
     [Test]
-    public async Task Editing_Off_ShowsNoStrip()
-    {
-        // Normal chart use: no strip next to the corner cards.
-        using var ctx = new Bunit.BunitContext();
-        var cut = Render(ctx, DataAtSog(2.5));
-
-        await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(0);
-    }
-
-    [Test]
     [Arguments(0.0)]
     [Arguments(2.5)]
     public async Task Editing_ShowsDepthAndSogStrip_AtRestAndUnderway(double sogMs)
@@ -1123,6 +1082,7 @@ public class MapHudTests
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, DataAtSog(2.5));
         cut.Find(".hud-stack-bl .hud-card").Click();
+        await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(0);
 
         cut.Render(p => p.Add(x => x.Editing, true));
         await Assert.That(cut.FindAll(".hud-safety-strip").Count).IsEqualTo(1);
@@ -1551,31 +1511,6 @@ public class MapHudTests
     }
 
     [Test]
-    public async Task NextWpForecast_ReachesTheRouteCard_InBigHud()
-    {
-        using var ctx = new Bunit.BunitContext();
-        ctx.Services.AddSingleton<IToastService, ToastService>();
-        ctx.Services.AddSingleton(TimeProvider.System);
-        ctx.Services.AddSingleton<INavigationAverages, StubNavigationAverages>();
-        var data = new NavigationData();
-        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
-        data.Apply("navigation.course.activeRoute.pointIndex", 1);
-        data.ApplyCourseNextPointPosition(54.6, 11.3);
-        var cut = ctx.Render<MapHud>(p => p
-            .Add(x => x.Data, data)
-            .Add(x => x.Autopilot, new FakeAutopilot())
-            .Add(x => x.BigType, true));
-
-        await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", false, 1, "Next WP 14:20 \u00b7 14 kn"));
-
-        cut.WaitForAssertion(() =>
-        {
-            if (cut.FindAll(".route-wx-row").Count != 1) throw new InvalidOperationException("row missing");
-        }, TimeSpan.FromSeconds(10));
-        await Assert.That(cut.Find(".route-wx-row").TextContent).IsEqualTo("Next WP 14:20 \u00b7 14 kn");
-    }
-
-    [Test]
     public async Task NextWpForecast_HiddenOnceTheLegAdvances_WithoutANewForecast()
     {
         using var ctx = new Bunit.BunitContext();
@@ -1591,7 +1526,7 @@ public class MapHudTests
             .Add(x => x.Autopilot, new FakeAutopilot())
             .Add(x => x.BigType, true));
         await cut.InvokeAsync(() => cut.Instance.SetNextWpForecast("/resources/routes/r1", false, 1, "Next WP 14:20"));
-        await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(1);
+        await Assert.That(cut.Find(".route-wx-row").TextContent).IsEqualTo("Next WP 14:20");
 
         // Leg advance; the replacement forecast fetch failed, so nothing new
         // was pushed.

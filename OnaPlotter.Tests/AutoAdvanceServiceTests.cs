@@ -119,29 +119,6 @@ public class AutoAdvanceServiceTests
     }
 
     [Test]
-    public async Task PerpendicularEdge_AdvancesByAbsolutePointIndex()
-    {
-        var f = NewFixture();
-        ActiveLeg(f.Data, index: 1, total: 5);
-        await Tick(f);                                   // flags false: nothing
-        f.Data.ApplyBool("navigation.course.calcValues.perpendicularPassed", true);
-        await Tick(f);
-
-        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=2"]);
-    }
-
-    [Test]
-    public async Task ArrivalCircleEdge_Advances()
-    {
-        var f = NewFixture();
-        ActiveLeg(f.Data);
-        f.Data.ApplyBool("navigation.course.calcValues.arrivalCircleEntered", true);
-        await Tick(f);
-
-        await Assert.That(f.Course.Calls.Count).IsEqualTo(1);
-    }
-
-    [Test]
     public async Task ALateCircleFlagOfTheWaypointBefore_MovesNothing_UntilTheBoatIsAtTheNext()
     {
         var f = await OnLeg3();
@@ -219,7 +196,7 @@ public class AutoAdvanceServiceTests
         f.Time.Advance(TimeSpan.FromSeconds(30));
         await Tick(f);
 
-        await Assert.That(f.Course.Calls.Count).IsEqualTo(1);
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=2"]);
     }
 
     [Test]
