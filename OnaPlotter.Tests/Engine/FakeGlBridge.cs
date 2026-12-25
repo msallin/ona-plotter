@@ -200,6 +200,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public void UploadBatch(int handle, BatchKind kind, SceneSlot slot, int coverageGroup, WorldPoint origin, ReadOnlySpan<byte> records)
     {
         if (ThrowOnUpload) throw new InvalidOperationException("upload failed");
+        if (IsLost) return;
         Batches[handle] = new Batch(kind, slot, coverageGroup, origin, MemoryMarshal.Cast<byte, float>(records).ToArray());
         Log.Add("upload " + handle.ToString(CultureInfo.InvariantCulture));
     }
@@ -208,6 +209,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public void MoveBatch(int handle, WorldPoint origin)
     {
         if (ThrowOnUpload) throw new InvalidOperationException("upload failed");
+        if (IsLost) return;
         Batches[handle] = Batches[handle] with { Origin = origin };
         Log.Add("move " + handle.ToString(CultureInfo.InvariantCulture));
     }
@@ -222,6 +224,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public void SetDrawOrder(ReadOnlySpan<int> handles)
     {
         if (ThrowOnDrawOrder) throw new InvalidOperationException("setDrawOrder failed");
+        if (IsLost) return;
         DrawOrder = handles.ToArray();
         ThrowIfAGroupIsSplit();
         Log.Add("order");
@@ -258,7 +261,7 @@ internal sealed class FakeGlBridge : IGlBridge
     {
         if (ThrowOnRequestFrame) throw new InvalidOperationException("requestFrame failed");
         FrameRequests++;
-        FrameRequested = true;
+        FrameRequested = !IsLost;
         Log.Add("requestFrame");
     }
 
@@ -291,6 +294,7 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public void RequestTiles(ReadOnlySpan<int> requests)
     {
+        if (IsLost) return;
         for (int i = 0; i < requests.Length; i += TileRequest.Stride)
             Pending[requests[i]] = (requests[i + 1], requests[i + 2], requests[i + 3], requests[i + 4]);
         Log.Add("request");
@@ -331,14 +335,14 @@ internal sealed class FakeGlBridge : IGlBridge
 
     /// <summary>What <see cref="MaxTextureSize"/> answers (the GPU's limit).</summary>
     public int MaxTextureSizePx { get; set; } = 4096;
-    /// <summary>The created textures the renderer holds, by id; a lost
-    /// context empties it, as the renderer forgets them.</summary>
+    /// <summary>The created textures the renderer holds, by id.</summary>
     public Dictionary<int, Texture> CreatedTextures { get; } = [];
     public List<int> FreedTextures { get; } = [];
     /// <summary>Textures made (creations that answered true).</summary>
     public int TexturesMade { get; private set; }
     /// <summary>Whether the context is lost (between a loss and a restore
-    /// this fake raised): <see cref="CreateTexture"/> makes nothing then.</summary>
+    /// this fake raised). As glRenderer.js, it then holds nothing the GPU
+    /// held (<see cref="ForgetGpu"/>) and takes nothing for it.</summary>
     public bool IsLost { get; private set; }
     /// <summary>Each slot's colour matrix; a slot never set is the identity.</summary>
     public Dictionary<SceneSlot, float[]> SlotMatrices { get; } = [];
@@ -437,6 +441,7 @@ internal sealed class FakeGlBridge : IGlBridge
         ReadOnlySpan<double> placements, int count, int atlasWidth, int atlasHeight, bool reset)
     {
         if (ThrowOnDrawLabels) throw new InvalidOperationException("draw labels failed");
+        if (IsLost) return;
         LabelDrawCalls++;
         LastDrawnTexts.Clear();
         if (reset)
@@ -477,6 +482,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut)
     {
         if (ThrowOnBuildAtlas) throw new InvalidOperationException("atlas failed");
+        if (IsLost) return false;
         int held = reset ? 0 : AtlasSprites.Length / SpriteSpec.Stride;
         int entries = sprites.Length / SpriteSpec.Stride;
         if (!reset && (held == 0 || held + entries > AtlasCapacity)) return false;
@@ -558,14 +564,27 @@ internal sealed class FakeGlBridge : IGlBridge
         if (!CanLoseContext) return false;
         if (RaisesContextEvents)
         {
-            // glRenderer.js forgets every created texture with the context.
             IsLost = true;
-            CreatedTextures.Clear();
-            // And drops the files it holds.
-            TileFiles.Clear();
+            ForgetGpu();
             Events?.OnContextLost(Clock);
         }
         return true;
+    }
+
+    // What glRenderer.js drops with the context; it keeps the tile sources
+    // and the slots' colour matrices, which are its own and not the GPU's.
+    private void ForgetGpu()
+    {
+        Batches.Clear();
+        DrawOrder = [];
+        Textures.Clear();
+        CreatedTextures.Clear();
+        AtlasSprites = [];
+        LabelTexture = default;
+        LabelSlots.Clear();
+        Pending.Clear();
+        TileFiles.Clear();
+        FrameRequested = false;
     }
 
     public bool RestoreContext()

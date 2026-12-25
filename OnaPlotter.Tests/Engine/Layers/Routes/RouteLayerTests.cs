@@ -941,7 +941,6 @@ public class RouteLayerTests
         await Assert.That(before).DoesNotContain("");
 
         rig.Bridge.LoseContext();
-        rig.Bridge.Batches.Clear();
         rig.Bridge.RestoreContext();
         rig.Run();
         await Assert.That(Snapshot(rig)).IsEquivalentTo(before, CollectionOrdering.Matching);

@@ -540,9 +540,6 @@ public class GlChartLayersTests
 
         // The renderer loses everything GPU-side: batches, tile textures, requests.
         rig.Bridge.LoseContext();
-        rig.Bridge.Batches.Clear();
-        rig.Bridge.Textures.Clear();
-        rig.Bridge.Pending.Clear();
         rig.Requests.Clear();
         rig.Bridge.RestoreContext();
         // The page's reset protocol: ChartLayerController.ResetAsync removes

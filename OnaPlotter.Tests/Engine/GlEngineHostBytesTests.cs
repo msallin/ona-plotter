@@ -111,7 +111,6 @@ public class GlEngineHostBytesTests
         var keys = ids.Select(rig.Pending).ToList();
         rig.Bridge.BringBytes(ids[0], [1, 2, 3]);
         rig.Bridge.LoseContext();
-        rig.Bridge.Pending.Clear();
         rig.Bridge.RestoreContext();
         rig.Bridge.Frame();
 

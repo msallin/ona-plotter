@@ -467,9 +467,6 @@ public class VectorTilesTests
     private static void LoseAndRestore(Rig rig)
     {
         rig.Bridge.LoseContext();
-        // The renderer drops its requests and buffers.
-        rig.Bridge.Pending.Clear();
-        rig.Bridge.Batches.Clear();
         rig.Bridge.RestoreContext();
     }
 
