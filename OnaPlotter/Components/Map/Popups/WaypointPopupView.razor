@@ -41,5 +41,5 @@
     [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
 
     // The hover tooltip's form, so the two agree.
-    private string Coords => Format.LatLonDms(Popup.Lat, Popup.Lon, ", ");
+    private string Coords => CoordinateText.Position(Popup.Lat, Popup.Lon, Host.PositionFormat);
 }

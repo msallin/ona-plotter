@@ -62,7 +62,7 @@
             {
                 case WaypointTooltip wp:
                     <div class="wp-tooltip-name">@(string.IsNullOrEmpty(wp.Name) ? PopupText.Prefix(wp.Id, 8) : wp.Name)</div>
-                    <div class="wp-tooltip-coords">@OnaPlotter.Utilities.Format.LatLonDms(wp.Lat, wp.Lon, ", ")</div>
+                    <div class="wp-tooltip-coords">@CoordinateText.Position(wp.Lat, wp.Lon, PositionFormat)</div>
                     break;
                 case RouteVertexTooltip vertex:
                     @vertex.Text

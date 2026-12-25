@@ -166,6 +166,10 @@ SetOwnCogVectorSourceAsync() => ownCogVectorSource.v1=trueSmoothed;
 SetOwnVesselTypeAsync(x) => ownVesselType.v1=sail;
 SetOwnVesselTypeAsync(headingMagnetic) => ownVesselType.v1=sail;
 SetOwnVesselTypeAsync() => ownVesselType.v1=sail;
+SetPositionFormatAsync(Ddm) => positionFormat.v1=ddm;
+SetPositionFormatAsync(Dd) => positionFormat.v1=dd;
+SetPositionFormatAsync(Dms) => positionFormat.v1=dms;
+SetPositionFormatAsync(99) => positionFormat.v1=ddm;
 SetPreferMagneticHeadingAsync(True) => preferMagneticHeading.v1=true;
 SetPreferMagneticHeadingAsync(False) => preferMagneticHeading.v1=false;
 SetQuickBarChartsAsync(a|b) => quickBarChartIds.v1=a

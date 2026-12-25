@@ -59,7 +59,7 @@
                         <span class="route-edit-wp-badge">@(idx + 1)</span>
                         @if (string.IsNullOrEmpty(label))
                         {
-                            <span class="route-edit-wp-coord">@Format.CoordDecimal(c)</span>
+                            <span class="route-edit-wp-coord">@CoordinateText.Position(c[0], c[1], PositionFormat)</span>
                         }
                         else
                         {
@@ -68,7 +68,7 @@
                                coordinate; title carries the full text when the
                                line is cut off. *@
                             <span class="route-edit-wp-text">
-                                <span class="route-edit-wp-coord">@Format.CoordDecimal(c)</span>
+                                <span class="route-edit-wp-coord">@CoordinateText.Position(c[0], c[1], PositionFormat)</span>
                                 <span class="route-edit-wp-label" title="@label">@label</span>
                             </span>
                         }
@@ -188,6 +188,10 @@
     [Parameter] public EventCallback<string> NameChanged { get; set; }
     [Parameter] public string Stats { get; set; } = "";
     [Parameter] public double[][]? Coords { get; set; }
+
+    /// <summary>How positions are written.</summary>
+    [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
+
     /// <summary>Per-waypoint text parallel to <see cref="Coords"/>: the
     /// point's name / description carried over from the route being
     /// edited (<c>RoutePointLabels</c>), null for points without one or

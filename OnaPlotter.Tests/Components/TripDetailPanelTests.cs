@@ -31,15 +31,15 @@ public sealed class TripDetailPanelTests
         var first = Points(47, 90);
         var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, Stay(first)).Add(c => c.Points, first));
         await Assert.That(FullBucket(cut)).IsEqualTo("E");
-        await Assert.That(cut.Markup).Contains(Format.LatLonDms(47.03, 8));
+        await Assert.That(cut.Markup).Contains(CoordinateText.Position(47.03, 8, CoordinateFormat.Ddm));
 
         cut.Render(p => p.Add(c => c.Segment, Stay(first)).Add(c => c.Points, first));
         await Assert.That(FullBucket(cut)).IsEqualTo("E");
-        await Assert.That(cut.Markup).Contains(Format.LatLonDms(47.03, 8));
+        await Assert.That(cut.Markup).Contains(CoordinateText.Position(47.03, 8, CoordinateFormat.Ddm));
 
         var second = Points(50, 180);
         cut.Render(p => p.Add(c => c.Segment, Stay(second)).Add(c => c.Points, second));
         await Assert.That(FullBucket(cut)).IsEqualTo("S");
-        await Assert.That(cut.Markup).Contains(Format.LatLonDms(50.03, 8));
+        await Assert.That(cut.Markup).Contains(CoordinateText.Position(50.03, 8, CoordinateFormat.Ddm));
     }
 }

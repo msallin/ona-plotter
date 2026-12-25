@@ -167,8 +167,10 @@
         m is double v ? v.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture) + " m" : null;
     private static string? Utc(DateTime? t) =>
         t is DateTime d ? d.ToUniversalTime().ToString("HH:mm'Z'") : null;
+    // In decimal degrees whatever the helm's format: this page is compared with
+    // the server's own data browser.
     private static string? LatLon(double? lat, double? lon) =>
-        lat is double la && lon is double lo ? $"{la:F5}, {lo:F5}" : null;
+        lat is null || lon is null ? null : CoordinateText.Position(lat, lon, CoordinateFormat.Dd);
 
     private const string TidesPlugins = "<code>signalk-tides</code> or <code>signalk-tides-api</code>";
     private const string RadarPlugin =
@@ -351,9 +353,7 @@
             [
                 new("navigation.anchor.position", "Anchor pin on chart, drag-alarm reference point",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+ (POST /plugins/anchoralarm/dropAnchor)",
-                    GetValue: d => d.AnchorActive
-                        ? $"{d.AnchorLatitude:F5}, {d.AnchorLongitude:F5}"
-                        : null),
+                    GetValue: d => d.AnchorActive ? LatLon(d.AnchorLatitude, d.AnchorLongitude) : null),
                 new("navigation.anchor.maxRadius", "Anchor-watch alarm circle size",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+ (PUT navigation.anchor.maxRadius)",
                     GetValue: d => AnchorMaxRadiusValue(d.AnchorIncomplete, d.AnchorMaxRadius),

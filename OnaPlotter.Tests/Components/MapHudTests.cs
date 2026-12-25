@@ -154,25 +154,6 @@ public class MapHudTests
     }
 
     [Test]
-    public async Task Expanded_TopLeft_Shows_DMS_Position_When_Fix_Available()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var data = new NavigationData();
-        data.ApplyPosition(47.3769, 8.5417); // Zurich-ish
-        var cut = Render(ctx, data);
-
-        cut.Find(".hud-stack-tl .hud-card").Click();
-
-        // DMS should show degree, minute, second glyphs and N/E hemisphere.
-        var extras = cut.Find(".hud-stack-tl .hud-extra").TextContent;
-        await Assert.That(extras).Contains("\u00B0");  // degree
-        await Assert.That(extras).Contains("\u2032");  // minute
-        await Assert.That(extras).Contains("\u2033");  // second
-        await Assert.That(extras).Contains("N");
-        await Assert.That(extras).Contains("E");
-    }
-
-    [Test]
     public async Task Expanded_TopRight_Shows_SignedAwa_And_Beaufort()
     {
         using var ctx = new Bunit.BunitContext();
@@ -460,11 +441,10 @@ public class MapHudTests
     }
 
     [Test]
-    public async Task StaleFix_StrikesTheDms_AndHidesTheBearingToTheAnchor()
+    public async Task StaleFix_HidesTheBearingToTheAnchor()
     {
-        // At anchor with the GPS dead: the DMS line is the last fix, not
-        // live, and a bearing back to the anchor from where the boat was
-        // would point the helm the wrong way.
+        // At anchor with the GPS dead: a bearing back to the anchor from where
+        // the boat was would point the helm the wrong way.
         using var ctx = new Bunit.BunitContext();
         var (data, time) = LiveBoat();
         data.ApplyAnchorPosition(54.001, 11.0);
@@ -476,9 +456,6 @@ public class MapHudTests
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
         data.Apply("navigation.anchor.currentRadius", 20.0);
         cut.Render();
-        cut.Find(".hud-stack-tl .hud-card").Click();
-        var dms = cut.FindAll(".hud-stack-tl .hud-extra-row").First(r => r.TextContent.Contains("DMS"));
-        await Assert.That(dms.QuerySelector(".hud-extra-v")!.ClassList).Contains("hud-value-dead");
         await Assert.That(cut.FindAll(".anchor-bearing").Count).IsEqualTo(0);
     }
 
@@ -493,7 +470,7 @@ public class MapHudTests
         var cut = Render(ctx, data, time);
         var avg = new NavigationAverages(time, data);
         HudSnapshot.AnchorPart Part() =>
-            HudSnapshot.From(data, avg, new HudLiveInputs(null, false, null, 0, false, null), TestClock.FixedUtcNow).Anchor;
+            HudSnapshot.From(data, avg, new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm), TestClock.FixedUtcNow).Anchor;
 
         void Age30(bool gps)
         {
@@ -539,6 +516,42 @@ public class MapHudTests
     }
 
     [Test]
+    public async Task The_Expanded_Card_Offers_The_Next_Position_Format_Without_Closing()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        var cut = Render(ctx, data, time);
+        int asked = 0;
+        cut.Render(p => p.Add(x => x.PositionFormat, CoordinateFormat.Dd).Add(x => x.OnNextPositionFormat, () => asked++));
+        await Assert.That(cut.Find(".hud-position").TextContent)
+            .IsEqualTo(CoordinateText.Position(data.Latitude, data.Longitude, CoordinateFormat.Dd));
+        cut.Find(".hud-stack-tl .hud-card").Click();
+
+        var button = cut.Find(".hud-position-format");
+        await Assert.That(button.GetAttribute("title")).IsEqualTo("Show positions as DDM");
+        button.Click();
+
+        await Assert.That(asked).IsEqualTo(1);
+        await Assert.That(cut.Find(".hud-stack-tl .hud-card").ClassList).Contains("hud-panel-expanded");
+    }
+
+    [Test]
+    public async Task A_Move_Repaints_The_Hud_Once_The_Format_Shows_It()
+    {
+        // 1.1 m north: a step of decimal degrees, none of decimal minutes.
+        var (data, time) = LiveBoat();
+        var avg = new NavigationAverages(time, data);
+        HudSnapshot Shown(CoordinateFormat format) => HudSnapshot.From(data, avg,
+            new HudLiveInputs(null, false, null, 0, false, null, format), TestClock.FixedUtcNow);
+        data.ApplyPosition(54.00001, 11);
+        var (dd, ddm) = (Shown(CoordinateFormat.Dd), Shown(CoordinateFormat.Ddm));
+        data.ApplyPosition(54.00002, 11);
+
+        await Assert.That(Shown(CoordinateFormat.Dd)).IsNotEqualTo(dd);
+        await Assert.That(Shown(CoordinateFormat.Ddm)).IsEqualTo(ddm);
+    }
+
+    [Test]
     public async Task WindDial_DrawsNoArrow_ForASpeedWithoutALiveAngle()
     {
         // TWS still comes, TWA was withdrawn: an arrow at 0 deg would show
@@ -556,7 +569,7 @@ public class MapHudTests
         // The last fix stays the same number; only the staleness in the
         // snapshot can tell the HUD to strike it through.
         var (data, time) = LiveBoat();
-        var live = new HudLiveInputs(null, false, null, 0, false, null);
+        var live = new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm);
         var avg = new NavigationAverages(time, data);
         var before = HudSnapshot.From(data, avg, live, TestClock.FixedUtcNow);
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
@@ -850,7 +863,8 @@ public class MapHudTests
 
     private static HudLiveInputs Live(double? heading = null) => new(
         LastHeading: heading is double h ? new DirectionReading(h, NorthReference.True) : null, AnchorDragging: false, DepthTrendMetersPerMinute: null,
-        WaypointArrivalRadiusMeters: 0, CourseStopping: false, ActiveRouteDistanceTotal: null);
+        WaypointArrivalRadiusMeters: 0, CourseStopping: false, ActiveRouteDistanceTotal: null,
+        PositionFormat: CoordinateFormat.Ddm);
 
     [Test]
     public async Task Refresh_SnapshotUnchanged_DoesNotRepaint()

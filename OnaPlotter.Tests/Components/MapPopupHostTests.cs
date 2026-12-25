@@ -230,14 +230,14 @@ public class MapPopupHostTests
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
         await Assert.That(rows).IsEquivalentTo(new[]
         {
-            "Pos47.50000, -8.25000 (last fix, not live)", "SOG4.9 kn", "COG95°T", "HDG100°M", "MMSI230000000", "CallOH1234",
+            "Pos47°30.000'N 008°15.000'W (last fix, not live)", "SOG4.9 kn", "COG95°T", "HDG100°M", "MMSI230000000", "CallOH1234",
         }, CollectionOrdering.Matching);
         await Assert.That(box.QuerySelector(".ais-popup-flag")!.GetAttribute("src"))
             .IsEqualTo("http://sk:3000/signalk/v2/api/resources/flags/mmsi/230000000");
 
         var bare = rig.Show(new OwnBoatPopup(new FramePos(1, 2, null, null, null, null, default), null, null, null), id: 8);
         var bareRows = bare.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
-        await Assert.That(bareRows).IsEquivalentTo(new[] { "Pos1.00000, 2.00000", "SOG-- kn", "COG--°", "HDG--°" }, CollectionOrdering.Matching);
+        await Assert.That(bareRows).IsEquivalentTo(new[] { "Pos01°00.000'N 002°00.000'E", "SOG-- kn", "COG--°", "HDG--°" }, CollectionOrdering.Matching);
     }
 
     // --- Waypoints and MOBs ---------------------------------------------------------------------
@@ -251,7 +251,7 @@ public class MapPopupHostTests
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("waypoint");
         await Assert.That(box.ClassList).Contains("resource-popup");
         await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("abcdef12");
-        await Assert.That(rig.Text(".note-popup-meta code")).IsEqualTo("47.50000°N, 8.50000°E");
+        await Assert.That(rig.Text(".note-popup-meta code")).IsEqualTo("47°30.000'N 008°30.000'E");
         await Assert.That(rig.Cut.Find(".note-popup-meta").TextContent).Contains("Sun 2026-12-20 09:05");
         rig.Cut.Find(".waypoint-go-btn").Click();
         rig.Cut.Find(".waypoint-edit-btn").Click();
@@ -307,7 +307,7 @@ public class MapPopupHostTests
         await Assert.That(box.QuerySelector(".ona-popup-close-button")).IsNotNull();
         await Assert.That(rig.Text(".mob-popup-title")).IsEqualTo("MOB T+2m");
         var rows = box.QuerySelectorAll(".popup-table tr").Select(r => r.TextContent.Trim()).ToArray();
-        await Assert.That(rows).IsEquivalentTo(new[] { "Time11:57:55", "Lat47.50000°N", "Lon8.50000°W", "MMSI230000000" }, CollectionOrdering.Matching);
+        await Assert.That(rows).IsEquivalentTo(new[] { "Time11:57:55", "Lat47°30.000'N", "Lon008°30.000'W", "MMSI230000000" }, CollectionOrdering.Matching);
 
         rig.Cut.Find(".mob-popup-go-btn").Click();
         rig.Cut.Find(".mob-popup-share-btn").Click();
@@ -402,7 +402,7 @@ public class MapPopupHostTests
         var meta = box.QuerySelectorAll(".region-popup-meta").Select(m => m.TextContent.Trim()).ToArray();
         await Assert.That(meta).IsEquivalentTo(new[]
         {
-            "⚠ Hazard area", "Area: 2.4 ha", "Coords: 47.40000, 8.55000  r 250 m", "Created: 2026-04-01 14:32 UTC",
+            "⚠ Hazard area", "Area: 2.4 ha", "Coords: 47°24.000'N 008°33.000'E, r 250 m", "Created: 2026-04-01 14:32 UTC",
         }, CollectionOrdering.Matching);
 
         rig.Cut.Find(".region-edit-btn").Click();
@@ -411,7 +411,7 @@ public class MapPopupHostTests
 
         var polygon = rig.Show(new RegionPopup("g2", null, "Keep out", false, 500.5, null, null, null, 47.4, 8.55, 5, null), 9);
         await Assert.That(polygon.QuerySelectorAll(".region-popup-meta").Select(m => m.TextContent.Trim()).ToArray())
-            .IsEquivalentTo(new[] { "Area: 501 m²", "Coords: 47.40000, 8.55000, 5 vertices" }, CollectionOrdering.Matching);
+            .IsEquivalentTo(new[] { "Area: 501 m²", "Coords: 47°24.000'N 008°33.000'E, 5 vertices" }, CollectionOrdering.Matching);
         await Assert.That(rig.Text(".resource-popup-title")).IsEqualTo("(untitled region)");
         polygon.QuerySelector(".resource-delete-btn")!.Click();
         rig.Cut.Find(".resource-delete-btn").Click();
@@ -474,7 +474,7 @@ public class MapPopupHostTests
         await Assert.That(tip.ClassList).Contains("bearing-tooltip");
         await Assert.That(tip.GetAttribute("role")).IsEqualTo("tooltip");
         await Assert.That(rig.Text(".wp-tooltip-name")).IsEqualTo("wp123456");
-        await Assert.That(rig.Text(".wp-tooltip-coords")).IsEqualTo("47.50000°N, 8.50000°E");
+        await Assert.That(rig.Text(".wp-tooltip-coords")).IsEqualTo("47°30.000'N 008°30.000'E");
         await Assert.That(rig.Cut.FindAll("[data-ona-popup]").Count).IsEqualTo(1);
 
         rig.Host.Hide(2);
@@ -641,7 +641,6 @@ public class MapPopupHostTests
         await Assert.That(PopupText.CreatedUtc("bad")).IsNull();
         await Assert.That(PopupText.FlagUrl(null, "2 3")).IsEqualTo("/signalk/v2/api/resources/flags/mmsi/2%203");
         await Assert.That(PopupText.OsmUrl("q1")).IsNull();
-        await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0)).IsNull();
-        await Assert.That(Format.LatLonDms(-1, -2, ", ")).IsEqualTo("1.00000°S, 2.00000°W");
+        await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0, CoordinateFormat.Ddm)).IsNull();
     }
 }

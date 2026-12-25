@@ -1,11 +1,12 @@
 using System.Globalization;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Map.Popups;
 
 /// <summary>
 /// The texts the chart popups print. Positions come from
-/// <see cref="Utilities.Format.LatLonDms"/>. Invariant culture throughout;
+/// <see cref="CoordinateText"/>. Invariant culture throughout;
 /// local times in the given zone.
 /// </summary>
 public static class PopupText
@@ -96,17 +97,18 @@ public static class PopupText
         return (sqm / 1_000_000).ToString("F2", CultureInfo.InvariantCulture) + " km²";
     }
 
-    /// <summary>A region's place: a circle's "47.40000, 8.55000 r 250 m",
-    /// else a polygon's centroid and vertex count "47.40000, 8.55000, 5
+    /// <summary>A region's place: a circle's "47°24.000'N 008°33.000'E, r 250 m",
+    /// else a polygon's centroid and vertex count "47°24.000'N 008°33.000'E, 5
     /// vertices"; null for neither.</summary>
     public static string? RegionCoords(double? centerLat, double? centerLon, double? radiusMeters,
-        double? centroidLat, double? centroidLon, int vertexCount)
+        double? centroidLat, double? centroidLon, int vertexCount, CoordinateFormat format)
     {
-        var c = CultureInfo.InvariantCulture;
         if (centerLat is double la && centerLon is double lo && radiusMeters is double r)
-            return string.Create(c, $"{la:F5}, {lo:F5}  r {Math.Round(r, MidpointRounding.AwayFromZero):0} m");
+            return CoordinateText.Position(la, lo, format)
+                + string.Create(CultureInfo.InvariantCulture, $", r {Math.Round(r, MidpointRounding.AwayFromZero):0} m");
         if (centroidLat is double cla && centroidLon is double clo)
-            return string.Create(c, $"{cla:F5}, {clo:F5}") + (vertexCount != 0 ? string.Create(c, $", {vertexCount} vertices") : "");
+            return CoordinateText.Position(cla, clo, format)
+                + (vertexCount != 0 ? string.Create(CultureInfo.InvariantCulture, $", {vertexCount} vertices") : "");
         return null;
     }
 

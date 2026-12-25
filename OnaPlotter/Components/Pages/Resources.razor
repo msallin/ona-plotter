@@ -188,7 +188,7 @@
                 {
                     <tr>
                         <td>@NameOrId(w.Name, w.Id)</td>
-                        <td>@FormatLatLon(w.Latitude, w.Longitude)</td>
+                        <td>@CoordinateText.Position(w.Latitude, w.Longitude, Settings.PositionFormat)</td>
                         <td class="text-end">
                             <div class="resource-actions" role="group" aria-label="Waypoint actions">
                                 <button class="btn btn-sm btn-outline-secondary"
@@ -226,7 +226,7 @@
                 {
                     <tr>
                         <td>@NameOrId(n.Title, n.Id)</td>
-                        <td>@FormatLatLon(n.Position?.Latitude, n.Position?.Longitude)</td>
+                        <td>@CoordinateText.Position(n.Position?.Latitude, n.Position?.Longitude, Settings.PositionFormat)</td>
                         <td class="text-muted resource-text-cell" title="@(n.Description ?? "")">
                             @(n.Description ?? "")
                         </td>
@@ -1046,9 +1046,6 @@
 
     private static string NameOrId(string? name, string id) =>
         string.IsNullOrWhiteSpace(name) ? id : name!;
-
-    private static string FormatLatLon(double? lat, double? lon) =>
-        lat is double la && lon is double lo ? $"{la:F5}, {lo:F5}" : "-";
 
     private static int CountRouteWaypoints(SignalkRoute r)
     {

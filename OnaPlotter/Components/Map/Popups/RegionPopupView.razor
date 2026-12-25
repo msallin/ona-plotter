@@ -5,7 +5,7 @@
 @{
     var area = Popup.AreaSqM is double sqm && sqm > 0 ? PopupText.Area(sqm) : null;
     var coords = PopupText.RegionCoords(Popup.CenterLat, Popup.CenterLon, Popup.RadiusMeters,
-        Popup.CentroidLat, Popup.CentroidLon, Popup.VertexCount);
+        Popup.CentroidLat, Popup.CentroidLon, Popup.VertexCount, Host.PositionFormat);
     var created = PopupText.CreatedUtc(Popup.CreatedAtIso);
 }
 <div class="resource-popup-inner @(Popup.IsHazard ? "region-popup-hazard-bg" : "")">

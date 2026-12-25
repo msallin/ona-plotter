@@ -49,7 +49,7 @@ public class WeatherHereSheetTests
         {
             if (cut.FindAll(".wx-row").Count != WeatherHereSheet.Rows) throw new InvalidOperationException("rows missing");
         }, TimeSpan.FromSeconds(10));
-        await Assert.That(cut.Find(".wx-card-title").TextContent).IsEqualTo("47.50000°N 8.25000°W");
+        await Assert.That(cut.Find(".wx-card-title").TextContent).IsEqualTo("47°30.000'N 008°15.000'W");
         await Assert.That(cut.Find(".wx-footer").TextContent).StartsWith("OpenMeteo");
         await Assert.That(api.ForecastCalls.Single()).IsEqualTo((47.5, -8.25, WeatherPoller.ForecastCount));
     }

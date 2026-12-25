@@ -291,6 +291,9 @@ public interface IWaypointLayer
     void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,
         bool isActive);
 
+    /// <summary>How an active MOB's label writes its position.</summary>
+    void SetPositionFormat(CoordinateFormat format);
+
     /// <summary>Takes a waypoint pin off.</summary>
     void RemoveWaypointMarker(string id);
 }

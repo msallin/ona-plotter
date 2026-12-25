@@ -225,11 +225,17 @@ public class WaypointLayerTests
         await Assert.That(rig.Source.DangerCount).IsEqualTo(1);
         var pin = candidates[0];
         var (lat, lon) = rig.At(400, 300);
-        await Assert.That(pin.Text).IsEqualTo("MOB 12:58:30 T+1m\n" + Format.LatLonDms(lat, lon));
+        await Assert.That(pin.Text).IsEqualTo("MOB 12:58:30 T+1m\n" + CoordinateText.Position(lat, lon, CoordinateFormat.Ddm));
         await Assert.That(pin.Priority).IsEqualTo(LabelPriority.Distress);
         await Assert.That(pin.SymbolSizePx).IsEqualTo(WaypointLayer.MobDiameterPx);
         await Assert.That(pin.OffsetXPx).IsEqualTo(WaypointLayer.PinOffsetPx);
         await Assert.That(candidates[1].Text).IsEqualTo("Buoy A");
+
+        // The helm changes the position format: on the pin at once.
+        rig.Layer.SetPositionFormat(CoordinateFormat.Dms);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Source.LabelCandidates[0].Text)
+            .IsEqualTo("MOB 12:58:30 T+1m\n" + CoordinateText.Position(lat, lon, CoordinateFormat.Dms));
     }
 
     [Test]

@@ -16,8 +16,8 @@
     <table class="popup-table">
         <tbody>
             <tr><td>Time</td><td>@raised.ToString("HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)</td></tr>
-            <tr><td>Lat</td><td>@Format.LatDms(Popup.Lat)</td></tr>
-            <tr><td>Lon</td><td>@Format.LonDms(Popup.Lon)</td></tr>
+            <tr><td>Lat</td><td>@CoordinateText.Lat(Popup.Lat, Host.PositionFormat)</td></tr>
+            <tr><td>Lon</td><td>@CoordinateText.Lon(Popup.Lon, Host.PositionFormat)</td></tr>
             @if (!string.IsNullOrEmpty(Popup.OwnMmsi))
             {
                 <tr><td>MMSI</td><td>@Popup.OwnMmsi</td></tr>

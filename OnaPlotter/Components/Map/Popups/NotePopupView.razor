@@ -10,7 +10,7 @@
         <div class="resource-popup-body">@PopupLines.Render(Popup.Description)</div>
     }
     <div class="note-popup-meta">
-        <div><span class="note-popup-meta-label">Coords:</span> <code>@Format.LatLonDms(Popup.Lat, Popup.Lon, ", ")</code></div>
+        <div><span class="note-popup-meta-label">Coords:</span> <code>@CoordinateText.Position(Popup.Lat, Popup.Lon, Host.PositionFormat)</code></div>
         <div><span class="note-popup-meta-label">Created:</span> @PopupText.CreatedLocal(Popup.CreatedAtIso, Time.LocalTimeZone)</div>
     </div>
     <div class="note-popup-actions">

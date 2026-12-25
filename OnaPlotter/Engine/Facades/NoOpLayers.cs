@@ -88,6 +88,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     // Waypoints, notes, regions.
     public void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,
         bool isActive) { }
+    public void SetPositionFormat(CoordinateFormat format) { }
     public void RemoveWaypointMarker(string id) { }
     public void AddNoteMarker(string id, double lat, double lon, string? title, string? description,
         string? createdAtIso) { }

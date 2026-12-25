@@ -1667,6 +1667,22 @@ h2 {
     max-width: 24ch;
 }
 
+/* The row that changes how positions are written: a button that looks like
+   the rows around it. */
+.hud-position-format {
+    width: 100%;
+    min-height: 32px;
+    align-items: center;
+    padding: 0;
+    background: none;
+    border: 0;
+    font: inherit;
+    cursor: pointer;
+}
+@media (pointer: coarse) {
+    .hud-position-format { min-height: 44px; }
+}
+
 /* === HUD stack containers ===
    Each corner is a flex column anchored to its corner. Cards become
    children - they stack with --hud-gap automatically and shift when
@@ -4896,7 +4912,7 @@ html, body {
     .hud-stack-bl .hud-card:not(.hud-panel-expanded) .hud-extra {
         display: none;
     }
-    .hud-stack-tl .hud-position {
+    .hud-stack-tl .hud-card:not(.hud-panel-expanded) .hud-position {
         display: none;
     }
 
@@ -8532,11 +8548,11 @@ div.rotation-fallback-chip { cursor: default; }
     color: var(--sk-text);
     /* Fit to content but cap so the panel doesn't drift wider than
        the HUD stack below. The full coordinate row
-       "47.5000° N, 11.5750° E" fits inside 250 px; a narrower fixed
-       width clips the longitude on east/west extremes and forces an
-       ellipsis even when there is room on screen. */
+       47°59'58.2"N 007°50'56.4"E, the longest format, fits inside
+       270 px; a narrower width cuts its end off even when there is room
+       on screen. */
     width: fit-content;
-    max-width: 250px;
+    max-width: 270px;
     /* Map-relative: from its top offset down to just above the edit
        bar (~72 px) and the control bar, so it never runs over them. */
     max-height: calc(100cqb - 130px - var(--panel-bottom) - 72px);

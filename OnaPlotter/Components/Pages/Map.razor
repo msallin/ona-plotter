@@ -95,7 +95,7 @@
             <ChartUnavailable Failure="chartFailure" Closable="true" />
         }
         @* The chart's popups and tooltips (MapPopupHost, contract §10.6). *@
-        <MapPopupHost @ref="_popups" Callbacks="this" />
+        <MapPopupHost @ref="_popups" Callbacks="this" PositionFormat="Settings.PositionFormat" />
     </div>
 
     @* Zoom buttons live in the app-level topbar (MainLayout.razor)
@@ -120,6 +120,8 @@
             OnSetRadarRange="(t) => SetRadarRangeAsync(t.radarId, t.rangeMeters)"
             ExpandAllHud="Settings.ExpandAllHud"
             BigType="Settings.BigType"
+            PositionFormat="Settings.PositionFormat"
+            OnNextPositionFormat="() => Settings.SetPositionFormatAsync(Settings.PositionFormat.Next())"
             TideVisible="Settings.TideVisible"
             CogReadoutSource="@Settings.CogReadoutSource"
             Polar="Polar"
@@ -188,6 +190,7 @@
     {
         <HoldsChart />
         <OnaPlotter.Components.Weather.WeatherHereSheet Latitude="here.Lat" Longitude="here.Lon"
+                                                        PositionFormat="Settings.PositionFormat"
                                                         OnDismiss="() => forecastHere = null" />
     }
 
@@ -308,6 +311,7 @@
                         NameChanged="v => routeEditName = v"
                         Stats="@routeEditStats"
                         Coords="routeEditCoords"
+                        PositionFormat="Settings.PositionFormat"
                         PointLabels="routeEditPointLabels"
                         Saving="@RouteSaves.InFlight"
                         IsSaveSlow="@RouteSaves.IsSlow"
@@ -328,6 +332,7 @@
                           NameChanged="v => polygonEditName = v"
                           Stats="@polygonEditStats"
                           Coords="polygonEditCoords"
+                          PositionFormat="Settings.PositionFormat"
                           IsHazard="@polygonEditIsHazard"
                           IsHazardChanged="v => polygonEditIsHazard = v"
                           Saving="@RegionSaves.InFlight"
@@ -1834,7 +1839,8 @@
         DepthTrendMetersPerMinute: depthTrendMpm,
         WaypointArrivalRadiusMeters: Data.CourseArrivalCircleMeters ?? 0.0,
         CourseStopping: CourseStopping,
-        ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal);
+        ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal,
+        PositionFormat: Settings.PositionFormat);
 
     /// <summary>
     /// Closes the seed-vs-subscribe race in <c>OnAfterRenderAsync</c>:
@@ -2378,7 +2384,7 @@
         double lat = contextMenuLat, lon = contextMenuLon;
         await Toasts.CommandAsync("Navigate",
             () => SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(lat, lon)),
-            success: $"Navigating to {lat:F4}, {lon:F4}");
+            success: $"Navigating to {CoordinateText.Position(lat, lon, Settings.PositionFormat)}");
     }
 
     /// <summary>Position of the open "Forecast here" sheet; null when closed.</summary>

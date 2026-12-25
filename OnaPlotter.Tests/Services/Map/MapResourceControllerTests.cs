@@ -7,6 +7,7 @@ using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -34,6 +35,7 @@ public class MapResourceControllerTests
             Waypoints.Add((id, createdAtIso, isMob, isActive));
         }
 
+        public void SetPositionFormat(CoordinateFormat format) { }
         public void RemoveWaypointMarker(string id) => WaypointRemoves.Add(id);
 
         public void AddNoteMarker(string id, double lat, double lon, string? title, string? description,

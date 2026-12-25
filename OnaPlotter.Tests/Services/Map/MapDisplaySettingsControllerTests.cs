@@ -46,6 +46,7 @@ public class MapDisplaySettingsControllerTests
             "SetAtonsVisible[true]",
             "SetAisLabelsVisible[true]",
             "SetBigType[false]",
+            "SetPositionFormat[0]",
             Filter(100, 100, 100),
         }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
@@ -58,7 +59,7 @@ public class MapDisplaySettingsControllerTests
 
         sut.PushChanged();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(12);
+        await Assert.That(chart.Calls.Count).IsEqualTo(13);
     }
 
     [Test]
@@ -83,6 +84,7 @@ public class MapDisplaySettingsControllerTests
     [Arguments("SetAtonsVisible[false]")]
     [Arguments("SetAisLabelsVisible[false]")]
     [Arguments("SetBigType[true]")]
+    [Arguments("SetPositionFormat[1]")]
     [Arguments("SetRadarUseWireBearing[false]")]
     [Arguments("SetRadarClutterFilter[false]")]
     [Arguments("SetRadarBearingCorrection[0]")]
@@ -106,6 +108,7 @@ public class MapDisplaySettingsControllerTests
             case "SetAtonsVisible": settings.AtonsVisible = false; break;
             case "SetAisLabelsVisible": settings.AisLabelsVisible = false; break;
             case "SetBigType": settings.BigType = true; break;
+            case "SetPositionFormat": settings.PositionFormat = CoordinateFormat.Dd; break;
             case "SetRadarUseWireBearing": settings.RadarUseWireBearing = false; break;
             case "SetRadarClutterFilter": settings.RadarClutterFilter = false; break;
             case "SetRadarBearingCorrection": settings.RadarBearingCorrectionDeg = 0; break;
@@ -184,7 +187,7 @@ public class MapDisplaySettingsControllerTests
 
         sut.PushAll();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(12);
+        await Assert.That(chart.Calls.Count).IsEqualTo(13);
     }
 
     [Test]
@@ -314,7 +317,7 @@ public class MapDisplaySettingsControllerTests
         chart.Calls.Clear();
 
         sut.PushAll();
-        await Assert.That(chart.Calls.Count).IsEqualTo(12);
+        await Assert.That(chart.Calls.Count).IsEqualTo(13);
         await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(150, 100, 100));
 
         chart.Calls.Clear();
@@ -331,7 +334,7 @@ public class MapDisplaySettingsControllerTests
         sut.PreviewChartFilter(150, 100, 100);
         sut.PushAll();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(13);
+        await Assert.That(chart.Calls.Count).IsEqualTo(14);
         await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(100, 100, 100));
     }
 

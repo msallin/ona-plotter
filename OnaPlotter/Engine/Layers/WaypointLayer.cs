@@ -147,6 +147,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     private readonly Dictionary<string, DateTimeOffset> _raisedAt = new(StringComparer.Ordinal);
     private long _lastKey;
 
+    private CoordinateFormat _positionFormat = CoordinateFormats.Default;
     private (double Lat, double Lon)? _boat;
     private WorldPoint? _boatWorld;
     private readonly char[] _text = new char[MobText.MaxBearingChars];
@@ -268,7 +269,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             var now = _clock.GetUtcNow();
             pin.RaisedAt = raised;
             pin.Clock = MobText.ClockOf(raised, _clock.LocalTimeZone);
-            pin.Position = Format.LatLonDms(lat, lon);
+            pin.Position = CoordinateText.Position(lat, lon, _positionFormat);
             pin.ShownSeconds = ShownSeconds(pin, now);
             pin.PinText = MobText.Pin(pin.Clock, pin.ShownSeconds, pin.Position);
             UpdateLineText(pin);
@@ -276,6 +277,24 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         else if (isMob) _raisedAt.Remove(id);
         List(pin);
         Changed();
+    }
+
+    /// <summary>Writes the active MOBs' positions in another format, those
+    /// drawn already too.</summary>
+    public void SetPositionFormat(CoordinateFormat format)
+    {
+        if (_disposed || format == _positionFormat) return;
+        _positionFormat = format;
+        var mobs = ActiveMobs;
+        if (mobs.Count == 0) return;
+        for (int i = 0; i < mobs.Count; i++)
+        {
+            var pin = mobs[i];
+            pin.Position = CoordinateText.Position(pin.Lat, pin.Lon, format);
+            pin.PinText = MobText.Pin(pin.Clock, pin.ShownSeconds, pin.Position);
+        }
+        _candidatesDirty = true;
+        _host.RequestFrame();
     }
 
     /// <summary>Takes the waypoint <paramref name="id"/> off the chart; an

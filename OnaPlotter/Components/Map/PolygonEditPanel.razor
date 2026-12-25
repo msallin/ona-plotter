@@ -26,7 +26,7 @@
                 var c = Coords[idx];
                 <li class="route-edit-wp-row">
                     <span class="route-edit-wp-badge">@(idx + 1)</span>
-                    <span class="route-edit-wp-coord">@Format.CoordDecimal(c)</span>
+                    <span class="route-edit-wp-coord">@CoordinateText.Position(c[0], c[1], PositionFormat)</span>
                     <button class="route-edit-wp-remove"
                             title="Remove vertex @(idx + 1)"
                             aria-label="Remove vertex @(idx + 1)"
@@ -83,6 +83,10 @@
     [Parameter] public EventCallback<string> NameChanged { get; set; }
     [Parameter] public string Stats { get; set; } = "";
     [Parameter] public double[][]? Coords { get; set; }
+
+    /// <summary>How positions are written.</summary>
+    [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
+
     /// <summary>When true, this region triggers the hazard alarm
     /// when own-ship is inside it. Defaults to false (decorative
     /// region) so an existing untagged region doesn't suddenly
