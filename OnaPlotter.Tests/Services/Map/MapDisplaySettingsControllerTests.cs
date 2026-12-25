@@ -37,6 +37,7 @@ public class MapDisplaySettingsControllerTests
         {
             "SetCogVectorMinutes[10]",
             "SetFollowLookAhead[0.25]",
+            $"{new ChartCall("SetFollowResume", [TimeSpan.Zero])}",
             "SetRadarRangeRings[true,4]",
             "SetDistanceRings[false,0.5,4]",
             "SetRadarUseWireBearing[false]",
@@ -57,7 +58,7 @@ public class MapDisplaySettingsControllerTests
 
         sut.PushChanged();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(11);
+        await Assert.That(chart.Calls.Count).IsEqualTo(12);
     }
 
     [Test]
@@ -88,6 +89,7 @@ public class MapDisplaySettingsControllerTests
     [Arguments("SetRadarRangeRings[false,0]")]
     [Arguments("SetCogVectorMinutes[0]")]
     [Arguments("SetFollowLookAhead[0]")]
+    [Arguments("SetFollowResume[\"00:00:00\"]")]
     public async Task The_First_Change_Reaches_The_Chart(string call)
     {
         var (sut, settings, chart) = New();
@@ -95,6 +97,7 @@ public class MapDisplaySettingsControllerTests
         settings.RadarClutterFilter = true;
         settings.RadarBearingCorrectionDeg = 5;
         settings.RadarRangeRingsCount = 0;
+        settings.FollowResumeSeconds = 30;
                 sut.PushAll();
         chart.Calls.Clear();
 
@@ -108,6 +111,7 @@ public class MapDisplaySettingsControllerTests
             case "SetRadarBearingCorrection": settings.RadarBearingCorrectionDeg = 0; break;
             case "SetRadarRangeRings": settings.RadarRangeRingsEnabled = false; break;
             case "SetCogVectorMinutes": settings.OwnCogVectorMinutes = 0; break;
+            case "SetFollowResume": settings.FollowResumeSeconds = 0; break;
             case "SetFollowLookAhead": settings.FollowLookAheadPercent = 0; break;
         }
         sut.PushChanged();
@@ -180,7 +184,7 @@ public class MapDisplaySettingsControllerTests
 
         sut.PushAll();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(11);
+        await Assert.That(chart.Calls.Count).IsEqualTo(12);
     }
 
     [Test]
@@ -310,7 +314,7 @@ public class MapDisplaySettingsControllerTests
         chart.Calls.Clear();
 
         sut.PushAll();
-        await Assert.That(chart.Calls.Count).IsEqualTo(11);
+        await Assert.That(chart.Calls.Count).IsEqualTo(12);
         await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(150, 100, 100));
 
         chart.Calls.Clear();
@@ -327,7 +331,7 @@ public class MapDisplaySettingsControllerTests
         sut.PreviewChartFilter(150, 100, 100);
         sut.PushAll();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(12);
+        await Assert.That(chart.Calls.Count).IsEqualTo(13);
         await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(100, 100, 100));
     }
 

@@ -882,6 +882,237 @@ public class ViewLayerTests
         await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
     }
 
+    // --- Resume -------------------------------------------------------------------------------
+
+    private static readonly TimeSpan Delay = TimeSpan.FromSeconds(20);
+
+    // Under way, course up, to be followed again 20 s after a pan.
+    private static Rig Resuming(double courseDeg = 90)
+    {
+        var r = UnderWay(courseDeg, OrientationMode.Course);
+        r.View.SetFollowResume(Delay);
+        return r;
+    }
+
+    private static async Task<string> FollowHeard(Rig r)
+    {
+        await r.Calls();
+        return string.Join(" ", r.Page.Follows);
+    }
+
+    [Test]
+    [Arguments("drag")]
+    [Arguments("arrow")]
+    public async Task After_A_Pan_The_Chart_Goes_Back_To_The_Boat_By_Itself(string how)
+    {
+        var r = Resuming();
+        await r.View.EnableKeyboardShortcutsAsync([]);
+        if (how == "drag") r.Drag(500, 300, 700, 250);
+        else r.Keys!.Press(KeyboardLayer.ArrowUp);
+        r.Bridge.Settle(200);
+        var panned = BoatAt(r);
+        await Assert.That(await FollowHeard(r)).IsEqualTo("False");
+        await Assert.That(string.Join(" ", r.Page.Waiting)).IsEqualTo("True");
+
+        r.Time.Advance(Delay - TimeSpan.FromSeconds(1));
+        await Assert.That(r.View.IsFollowing).IsFalse();
+        r.Time.Advance(TimeSpan.FromSeconds(1));
+
+        // It starts from where the boat is, and ends on the anchor.
+        await Assert.That(r.View.IsFollowing).IsTrue();
+        await Assert.That(BoatAt(r)).IsEqualTo(panned);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+        await Assert.That(await FollowHeard(r)).IsEqualTo("False True");
+        await Assert.That(string.Join(" ", r.Page.Waiting)).IsEqualTo("True False");
+    }
+
+    [Test]
+    public async Task A_Boat_Far_Off_Is_Shown_At_Once()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        r.Cam.JumpTo(Projection.ToWorld(Lat + 3, Lon));
+        r.Time.Advance(Delay);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+    }
+
+    [Test]
+    public async Task Without_A_Fix_The_Resumed_Follow_Waits_For_One()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        r.View.ApplyFrame(default);
+        var center = r.Cam.Center;
+        r.Time.Advance(Delay);
+        await Assert.That(r.Cam.Center).IsEqualTo(center);
+        r.Fix(courseDeg: 90, speedMps: 3);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+    }
+
+    [Test]
+    [Arguments("fit")]
+    [Arguments("search")]
+    [Arguments("pan to")]
+    public async Task What_The_Helm_Asked_To_See_Stays(string how)
+    {
+        void Show(Rig r)
+        {
+            switch (how)
+            {
+                case "fit": r.View.FitBounds(54.4, 10.2, 54.5, 10.3, default); break;
+                case "search": r.View.FlyToSearchResult(54.4, 10.2, 13); break;
+                // As the page shows a waypoint: it lets go of the boat first.
+                default: r.View.SetFollow(false); r.View.PanTo(54.33, 10.15); break;
+            }
+            r.Bridge.Settle(200);
+        }
+        // From a followed boat, and in place of a pan that would have resumed.
+        foreach (bool panned in new[] { false, true })
+        {
+            var r = Resuming();
+            if (panned) r.Drag(500, 300, 700, 250);
+            Show(r);
+            var center = r.Cam.Center;
+            r.Time.Advance(10 * Delay);
+            await Assert.That(r.View.IsFollowing).IsFalse();
+            await Assert.That(r.Cam.Center).IsEqualTo(center);
+        }
+    }
+
+    [Test]
+    [Arguments("tap")]
+    [Arguments("wheel")]
+    [Arguments("zoom button")]
+    [Arguments("another pan")]
+    [Arguments("right click")]
+    public async Task Each_Touch_Of_The_Chart_Starts_The_Wait_Anew(string how)
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        r.Time.Advance(Delay - TimeSpan.FromSeconds(1));
+        switch (how)
+        {
+            case "tap":
+                r.Pointer(PointerEventType.Down, 1, 300, 300);
+                r.Pointer(PointerEventType.Up, 1, 300, 300);
+                break;
+            case "wheel": r.Wheel(300, 300, -100); break;
+            case "zoom button": r.View.ZoomByLevels(zoomIn: true, 1); break;
+            case "another pan": r.Drag(500, 300, 520, 300); break;
+            default: r.Pointer(PointerEventType.Down, 2, 300, 300, PointerKind.Mouse, buttons: 2); break;
+        }
+        r.Bridge.Settle(200);
+        r.Time.Advance(Delay - TimeSpan.FromSeconds(1));
+        await Assert.That(r.View.IsFollowing).IsFalse();
+        r.Time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(r.View.IsFollowing).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Chart_That_Turns_With_The_Boat_Does_Not_Put_The_Resume_Off()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        for (int s = 1; s <= Delay.TotalSeconds; s++)
+        {
+            r.Time.Advance(TimeSpan.FromSeconds(1));
+            r.Fix(courseDeg: 90 + 15 * (s % 2), speedMps: 3);
+            r.Bridge.Settle(200);
+        }
+        await Assert.That(r.View.IsFollowing).IsTrue();
+    }
+
+    [Test]
+    public async Task No_Resume_While_A_Finger_Is_Down()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        r.Pointer(PointerEventType.Down, 1, 300, 300);
+        r.Bridge.Frame();
+        r.Time.Advance(3 * Delay);
+        await Assert.That(r.View.IsFollowing).IsFalse();
+        r.Pointer(PointerEventType.Up, 1, 300, 300);
+        r.Bridge.Settle(200);
+        r.Time.Advance(Delay);
+        await Assert.That(r.View.IsFollowing).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Helm_Switching_Follow_Ends_The_Wait()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        r.View.SetFollow(true);
+        r.View.SetFollow(false);
+        r.Bridge.Settle(200);
+        r.Time.Advance(2 * Delay);
+        await Assert.That(r.View.IsFollowing).IsFalse();
+        await Assert.That(await FollowHeard(r)).IsEqualTo("False");
+    }
+
+    // --- The chart holds still ------------------------------------------------------------------
+
+    [Test]
+    public async Task The_Chart_Does_Not_Move_By_Itself_While_The_Helm_Is_Busy()
+    {
+        var r = Resuming();
+        r.Drag(500, 300, 700, 250);
+        r.View.SetHelmBusy(true);
+        var center = r.Cam.Center;
+        r.Time.Advance(10 * Delay);
+        r.Bridge.Settle(200);
+        await Assert.That(r.Cam.Center).IsEqualTo(center);
+        r.View.SetHelmBusy(false);
+        r.Time.Advance(Delay - TimeSpan.FromSeconds(1));
+        await Assert.That(r.View.IsFollowing).IsFalse();
+        r.Time.Advance(TimeSpan.FromSeconds(1));
+        await Assert.That(r.View.IsFollowing).IsTrue();
+    }
+
+    [Test]
+    public async Task While_The_Helm_Is_Busy_A_Followed_Boat_Slides_Only_Out_From_Under_A_Card()
+    {
+        var r = UnderWay(90);
+        r.View.SetHudBoxes([W, H]);
+        // A tack, half way through when the helm starts to edit.
+        r.Fix(courseDeg: 0, speedMps: 3);
+        r.Frames(500);
+        r.View.SetHelmBusy(true);
+        var center = r.Cam.Center;
+        r.Bridge.Settle(200);
+        r.Fix(courseDeg: 0, speedMps: 3);
+        // The edit bar over the bottom, clear of the boat.
+        r.View.SetHudBoxes([W, H, 0, H - 80, W, H]);
+        r.Bridge.Settle(200);
+        await Assert.That(r.Cam.Center).IsEqualTo(center);
+
+        // A list over the left half, the boat under it.
+        r.View.SetHudBoxes([W, H, 0, 0, W / 2, H]);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((256.0, 192.0));
+        r.View.SetHudBoxes([W, H]);
+        r.View.SetHelmBusy(false);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+    }
+
+    [Test]
+    public async Task A_Boat_On_Its_Way_Back_Comes_Into_Sight_Though_The_Helm_Gets_Busy()
+    {
+        var r = Resuming();
+        r.Drag(100, 300, 900, 300);
+        r.Time.Advance(Delay);
+        r.Frames(100);
+        r.View.SetHelmBusy(true);
+        await Assert.That(BoatAt(r).X).IsGreaterThan(W / 2);
+
+        r.Fix(courseDeg: 90, speedMps: 3);
+        r.Bridge.Settle(200);
+
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+    }
+
     [Test]
     [Arguments(false)]
     [Arguments(true)]

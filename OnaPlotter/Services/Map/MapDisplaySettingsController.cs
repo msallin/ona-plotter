@@ -6,7 +6,7 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Pushes the display settings the chart renderer holds as state (COG
-/// vector length, follow look-ahead, radar and distance rings, radar bearing options, AtoN
+/// vector length, follow look-ahead and resume, radar and distance rings, radar bearing options, AtoN
 /// and AIS-label visibility, big type, chart CSS filter) and skips the ones that
 /// have not changed since the last push.
 ///
@@ -85,6 +85,8 @@ public sealed class MapDisplaySettingsController(
             () => layers.OwnShip.SetCogVectorMinutes(now.CogVectorMinutes));
         Set(l.FollowLookAheadPercent != now.FollowLookAheadPercent, "Set how far ahead the chart looks",
             () => layers.View.SetFollowLookAhead(now.FollowLookAheadPercent / 100.0));
+        Set(l.FollowResumeSeconds != now.FollowResumeSeconds, "Set when the chart follows the boat again",
+            () => layers.View.SetFollowResume(TimeSpan.FromSeconds(now.FollowResumeSeconds)));
         Set(l.RadarRangeRings != now.RadarRangeRings, "Set the radar range rings",
             () => layers.Radar.SetRadarRangeRings(now.RadarRangeRings.Enabled, now.RadarRangeRings.Count));
         Set(!l.DistanceRings.Equals(now.DistanceRings), "Set the distance rings",
@@ -147,6 +149,7 @@ public sealed class MapDisplaySettingsController(
     private readonly record struct Pushed(
         double CogVectorMinutes,
         int FollowLookAheadPercent,
+        int FollowResumeSeconds,
         (bool Enabled, int Count) RadarRangeRings,
         (bool Enabled, double BaseNm, int Count) DistanceRings,
         bool RadarUseWireBearing,
@@ -160,6 +163,7 @@ public sealed class MapDisplaySettingsController(
         public static Pushed Of(IMapDisplaySettings s) => new(
             s.OwnCogVectorMinutes,
             s.FollowLookAheadPercent,
+            s.FollowResumeSeconds,
             (s.RadarRangeRingsEnabled, s.RadarRangeRingsCount),
             (s.DistanceRingsEnabled, s.DistanceRingsBaseNm, s.DistanceRingsCount),
             s.RadarUseWireBearing,

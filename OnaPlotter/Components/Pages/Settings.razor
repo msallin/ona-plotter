@@ -1037,6 +1037,24 @@
                         How far the boat is moved back from the middle of the free chart. Below about 1 kn, or without a course, it stays in the middle.
                     </More>
                 </SettingField>
+                <SettingField Name="Follow again after a pan" For="follow-resume">
+                    <ChildContent>
+                        <select class="form-select form-select-sm" id="follow-resume"
+                                value="@AppSettings.FollowResumeSeconds"
+                                @onchange="OnFollowResumeChanged">
+                            @foreach (int seconds in FollowChoices.ResumeSeconds)
+                            {
+                                <option value="@seconds">@(seconds == 0 ? "Never" : seconds < 60 ? $"{seconds} s" : $"{seconds / 60} min")</option>
+                            }
+                        </select>
+                    </ChildContent>
+                    <Hint>
+                        Takes the chart back to the boat this long after your last touch.
+                    </Hint>
+                    <More>
+                        Only after you moved the chart by hand, not after a search or a look at a route. It waits while you edit, measure, read a popup or have a menu open. A dot on Free shows that it will come back.
+                    </More>
+                </SettingField>
             </div>
         </div>
     </div>
@@ -1978,6 +1996,9 @@
 
     private Task OnFollowLookAheadChanged(ChangeEventArgs e)
         => SetIntAsync(e, AppSettings.SetFollowLookAheadPercentAsync);
+
+    private Task OnFollowResumeChanged(ChangeEventArgs e)
+        => SetIntAsync(e, AppSettings.SetFollowResumeSecondsAsync);
 
     private Task OnShipOrientationSourceChanged(ChangeEventArgs e)
         => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync);

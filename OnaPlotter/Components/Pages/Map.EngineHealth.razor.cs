@@ -35,16 +35,18 @@ public partial class Map
     /// <c>chart-engine-lost</c>.</summary>
     private bool ChartEngineLost => _engineRestart is { ContextLost: true } || _mapReady.HasFailed;
 
-    /// <summary>An edit the helm has in progress: a route or polygon edit, a
-    /// measurement and, when <paramref name="anchorMove"/> counts too, an
-    /// anchor move. A reinit waits for all of them. The chart's context menu
+    /// <summary>A route or polygon edit or a measurement is in progress, or,
+    /// when <paramref name="anchorMove"/> counts too, an anchor move.</summary>
+    private bool IsEditing(bool anchorMove) =>
+        routeEditMode || polygonEditMode || measureActive || (anchorMove && _anchor.IsMoving);
+
+    /// <summary>An edit the helm has in progress (<see cref="IsEditing"/>). A reinit waits for all of them. The chart's context menu
     /// (<see cref="MapInitRequest.Edits"/>) stays shut only for the edits
     /// that own the chart's presses: the anchor's handle captures its own
     /// drag.</summary>
     private sealed class PageEdits(Map page, bool anchorMove) : IEditSessionState
     {
-        public bool IsActive => page.routeEditMode || page.polygonEditMode || page.measureActive
-            || (anchorMove && page._anchor.IsMoving);
+        public bool IsActive => page.IsEditing(anchorMove);
     }
 
     /// <summary>Follows the engine's health, once the map is up and the

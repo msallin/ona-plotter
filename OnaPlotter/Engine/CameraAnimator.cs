@@ -98,6 +98,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private WorldPoint _toCenter;
     private double _fromZoom;
     private double _toZoom;
+    private FollowBreak _by;
     private ScreenPoint _pivot;
     // The flight's path, fixed at its start: the larger viewport side, the
     // distance in start-zoom pixels, the curve's start and its length.
@@ -165,12 +166,14 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// <paramref name="offset"/> CSS px along the screen axes (the content
     /// moves the other way), over <paramref name="durationMs"/>; during a
     /// zoom, a fit or a fly it goes on to the zoom that move lands on, and jumps
-    /// when that is beyond <see cref="ZoomAnimationThreshold"/>.</summary>
-    public void PanBy(ScreenPoint offset, double durationMs = PanDurationMs)
+    /// when that is beyond <see cref="ZoomAnimationThreshold"/>.
+    /// <paramref name="by"/> says whose pan it is, for a follow it
+    /// breaks.</summary>
+    public void PanBy(ScreenPoint offset, FollowBreak by, double durationMs = PanDurationMs)
     {
         if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y) || (offset.X == 0 && offset.Y == 0)) return;
         var target = _camera.ScreenToWorld(_camera.ViewportCenter + offset);
-        MoveOrJump(target, TargetZoom, near: true, durationMs, durationMs);
+        MoveOrJump(target, TargetZoom, near: true, durationMs, durationMs, by);
     }
 
     /// <summary>
@@ -376,17 +379,19 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         CancelShift();
     }
 
-    private void MoveOrJump(WorldPoint target, double zoom, bool near, double panMs, double zoomMs)
+    private void MoveOrJump(WorldPoint target, double zoom, bool near, double panMs, double zoomMs,
+        FollowBreak by = FollowBreak.Program)
     {
-        if (!near || Math.Abs(zoom - _camera.Zoom) > ZoomAnimationThreshold) Jump(target, zoom);
-        else if (IsCameraZoom(zoom)) StartMove(Move.Pan, target, zoom, panMs);
-        else StartMove(Move.ZoomPan, target, zoom, zoomMs);
+        if (!near || Math.Abs(zoom - _camera.Zoom) > ZoomAnimationThreshold) Jump(target, zoom, by);
+        else if (IsCameraZoom(zoom)) StartMove(Move.Pan, target, zoom, panMs, by);
+        else StartMove(Move.ZoomPan, target, zoom, zoomMs, by);
     }
 
     private bool IsCameraZoom(double zoom) => Math.Abs(zoom - _camera.Zoom) < SameZoom;
 
-    private void StartMove(Move kind, WorldPoint target, double zoom, double durationMs)
+    private void StartMove(Move kind, WorldPoint target, double zoom, double durationMs, FollowBreak by = FollowBreak.Program)
     {
+        _by = by;
         // Before the coast stops: the settle after it may move the camera by
         // whole worlds, and the target with it.
         _toCenter = target;
@@ -403,11 +408,11 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _requestFrame();
     }
 
-    private void Jump(WorldPoint center, double zoom)
+    private void Jump(WorldPoint center, double zoom, FollowBreak by = FollowBreak.Program)
     {
         StopMoveQuietly();
         _gestures.CancelMotion();
-        _camera.MoveTo(center, zoom);
+        _camera.MoveTo(center, zoom, by);
         Settled();
     }
 
@@ -436,7 +441,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
             case Move.Pan:
             {
                 double e = Easing.OutPower(p, PanEasePower);
-                _camera.MoveTo(Lerp(_fromCenter, _toCenter, e), LandingZoom);
+                _camera.MoveTo(Lerp(_fromCenter, _toCenter, e), LandingZoom, _by);
                 break;
             }
             case Move.ZoomAbout:
@@ -445,7 +450,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
             case Move.ZoomPan:
             {
                 double z = _fromZoom + (_toZoom - _fromZoom) * Easing.Zoom(p);
-                _camera.MoveTo(ZoomPanCenter(z), z);
+                _camera.MoveTo(ZoomPanCenter(z), z, _by);
                 break;
             }
             case Move.Fly:
@@ -457,7 +462,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private void ApplyEnd()
     {
         if (_move == Move.ZoomAbout) _camera.ZoomAround(_pivot, _toZoom);
-        else _camera.MoveTo(_toCenter, LandingZoom);
+        else _camera.MoveTo(_toCenter, LandingZoom, _by);
     }
 
     // The centre at zoom z of the similarity from (from, z0) to (to, z1):
@@ -479,7 +484,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         double w = _flyW0 * (Math.Cosh(_flyR0) / Math.Cosh(a));
         double u = _flyW0 * (Math.Cosh(_flyR0) * Math.Tanh(a) - Math.Sinh(_flyR0)) / rho2;
         double z = _fromZoom + Math.Log2(_flyW0 / w);
-        _camera.MoveTo(Lerp(_fromCenter, _toCenter, u / _flyU1), z);
+        _camera.MoveTo(Lerp(_fromCenter, _toCenter, u / _flyU1), z, _by);
     }
 
     // Van Wijk and Nuij's r(i).

@@ -876,6 +876,52 @@ public class MapPopupLayerTests
     }
 
     [Test]
+    public async Task A_Mobs_Go_Ends_A_Wait_To_Follow_The_Boat_Again()
+    {
+        var rig = new Rig();
+        rig.Session.Layers.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(Lat, Lon));
+        rig.View.SetFollowResume(TimeSpan.FromHours(1));
+        rig.View.SetFollow(true);
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 300, 300);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 400, 300);
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 400, 300, buttons: 0);
+        rig.Bridge.Settle(200);
+        await rig.View.CallbacksRun;
+
+        rig.Page.Control!.ShowPosition(Lat + 0.01, Lon + 0.01, 15);
+        await rig.View.CallbacksRun;
+
+        await Assert.That(string.Join(" ", rig.PageCalls.Waiting)).IsEqualTo("True False");
+    }
+
+    [Test]
+    public async Task The_Boat_Does_Not_Slide_On_The_Chart_While_A_Popup_Is_Read()
+    {
+        var rig = new Rig();
+        void Sail(double course)
+        {
+            rig.Session.Layers.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(Lat, Lon, cog: course));
+            rig.Run(100);
+        }
+        rig.View.SetFollowLookAhead(0.25);
+        rig.View.SetFollow(true);
+        Sail(0);
+        rig.PushVessel(Vessel());
+        rig.Run();
+        rig.Tap(rig.ScreenOf(Lat + 0.002, Lon));
+        await rig.Calls();
+        await Assert.That(rig.Popups.PopupId).IsNotEqualTo(0);
+        var center = rig.Camera.Center;
+
+        Sail(Math.PI / 2);
+        await Assert.That(rig.Camera.Center).IsEqualTo(center);
+
+        rig.Page.Control!.Closed(rig.Popups.PopupId);
+        rig.Run(100);
+        await Assert.That(rig.Camera.FollowOffset.X).IsLessThan(-200);
+    }
+
+    [Test]
     public async Task Teardown_Lets_The_Host_Go_And_Taps_Open_Nothing_More()
     {
         var rig = new Rig();

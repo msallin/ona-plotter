@@ -39,6 +39,12 @@ public interface IMapDisplaySettings
     /// off. Default 25.</summary>
     int FollowLookAheadPercent { get; }
 
+    /// <summary>How long after a pan of the helm's own the chart follows the
+    /// boat again, seconds; one of
+    /// <see cref="OnaPlotter.Utilities.FollowChoices.ResumeSeconds"/>. Default 0,
+    /// never.</summary>
+    int FollowResumeSeconds { get; }
+
     /// <summary>Layline overlay visibility. Independent toggle from
     /// <see cref="ShipLinesVisible"/> - helms who motor never want
     /// laylines, helms who race want them visible without losing the
@@ -284,6 +290,7 @@ public interface IMapDisplaySettings
     Task SetShipOrientationSourceAsync(string value);
     Task SetFollowBoatAsync(bool value);
     Task SetFollowLookAheadPercentAsync(int value);
+    Task SetFollowResumeSecondsAsync(int value);
     Task SetLaylinesVisibleAsync(bool value);
     Task SetShipLinesVisibleAsync(bool value);
     Task SetServerTrackVisibleAsync(bool value);

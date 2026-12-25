@@ -29,6 +29,15 @@ public interface IViewLayer
     /// none (<see cref="LookAhead"/>).</summary>
     void SetFollowLookAhead(double fraction);
 
+    /// <summary>How long after a pan of the helm's own the chart follows the
+    /// boat again; zero for never (<see cref="Layers.FollowResume"/>).</summary>
+    void SetFollowResume(TimeSpan delay);
+
+    /// <summary>Whether the helm works on the chart (an edit, a measurement)
+    /// or has a menu or a dialog open: the chart does not move by itself
+    /// meanwhile, but for the boat it follows.</summary>
+    void SetHelmBusy(bool busy);
+
     /// <summary>Where the page's HUD lies over the chart
     /// (<see cref="HudLayout.Boxes"/>): a followed boat keeps clear of it
     /// (<see cref="HudBoxes"/>).</summary>

@@ -49,6 +49,9 @@ namespace OnaPlotter.Engine.Facades;
 /// <item><b>The page</b> closes a popup (<see cref="IMapPopupControl.Closed"/>)
 /// and moves the chart for a MOB's GO
 /// (<see cref="IMapPopupControl.ShowPosition"/>).</item>
+/// <item><b>The view</b> hears whether a popup shows
+/// (<see cref="ViewLayer.SetPopupOpen"/>), and moves nothing by itself
+/// meanwhile.</item>
 /// </list>
 /// </summary>
 public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSink, IDisposable
@@ -191,7 +194,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
         {
             // The replaced one goes by its own id: the page would keep it if
             // the new one closed before its turn.
-            Close(box);
+            if (box.Feature is not null) Post(box.Id, null);
             box.Id = ++_lastId;
             box.Width = box.Height = -1;
         }
@@ -200,6 +203,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
         box.Side = null;
         box.PanDue = !box.IsTooltip && box.Width >= 0;
         box.Feature = feature;
+        TellView();
         Post(box.Id, content);
         _host.RequestFrame();
     }
@@ -208,8 +212,12 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     {
         if (box.Feature is null) return;
         box.Feature = null;
+        TellView();
         Post(box.Id, null);
     }
+
+    // The chart stays where it is while the helm reads a popup.
+    private void TellView() => _view.SetPopupOpen(_popup.Feature is not null);
 
     private void Fail(Box box, Exception ex)
     {
@@ -270,7 +278,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
         var camera = _host.Camera;
         var pan = PopupPlacement.AutoPan(anchor, feature.GapPx, box.Width, box.Height, camera.ViewportWidth,
             camera.ViewportHeight, _hud);
-        if (pan != default) _view.Animator.PanBy(pan);
+        if (pan != default) _view.Animator.PanBy(pan, FollowBreak.Program);
     }
 
     // --- The page ----------------------------------------------------------------------------
@@ -295,7 +303,11 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
 
     public void Closed(int id)
     {
-        if (id == _popup.Id) _popup.Feature = null;
+        if (id == _popup.Id)
+        {
+            _popup.Feature = null;
+            TellView();
+        }
         else if (id == _tooltip.Id) _tooltip.Feature = null;
     }
 
@@ -303,7 +315,7 @@ public sealed class MapPopupLayer : IFrameStage, IMapPopupControl, IPopupSizeSin
     {
         if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         var target = WorldWrap.NearView(Projection.ToWorld(lat, lon), _host.Camera);
-        _view.Animator.SetView(target, Math.Max(_view.Animator.TargetZoom, minZoom));
+        _view.Show(target, Math.Max(_view.Animator.TargetZoom, minZoom));
     }
 
     // One pump after the frame starts every call posted since, in order.

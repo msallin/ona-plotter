@@ -182,6 +182,7 @@ public class ChartLayerControllerTests
         public string ShipOrientationSource => "headingTrue";
         public bool FollowBoat => true;
         public int FollowLookAheadPercent => 25;
+        public int FollowResumeSeconds => 0;
         public bool LaylinesVisible => false;
         public bool ShipLinesVisible => true;
         public bool LocalTrackVisible => true;
@@ -220,6 +221,7 @@ public class ChartLayerControllerTests
         public Task SetShipOrientationSourceAsync(string v) => Task.CompletedTask;
         public Task SetFollowBoatAsync(bool v) => Task.CompletedTask;
         public Task SetFollowLookAheadPercentAsync(int v) => Task.CompletedTask;
+        public Task SetFollowResumeSecondsAsync(int v) => Task.CompletedTask;
         public Task SetLaylinesVisibleAsync(bool v) => Task.CompletedTask;
         public Task SetShipLinesVisibleAsync(bool v) => Task.CompletedTask;
         public Task SetLocalTrackVisibleAsync(bool v) => Task.CompletedTask;

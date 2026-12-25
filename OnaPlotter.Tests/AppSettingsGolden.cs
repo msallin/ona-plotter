@@ -122,6 +122,9 @@ SetFollowBoatAsync(False) => followBoat.v1=false;
 SetFollowLookAheadPercentAsync(3) => followLookAheadPercent.v1=25;
 SetFollowLookAheadPercentAsync(-5) => followLookAheadPercent.v1=25;
 SetFollowLookAheadPercentAsync(99999) => followLookAheadPercent.v1=25;
+SetFollowResumeSecondsAsync(3) => followResumeSeconds.v1=0;
+SetFollowResumeSecondsAsync(-5) => followResumeSeconds.v1=0;
+SetFollowResumeSecondsAsync(99999) => followResumeSeconds.v1=0;
 SetHarborModeAsync(True) =>
 SetHarborModeAsync(False) =>
 SetKeepScreenAwakeAsync(True) => keepScreenAwake.v1=true;

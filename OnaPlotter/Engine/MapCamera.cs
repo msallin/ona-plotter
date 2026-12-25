@@ -54,6 +54,16 @@ public static class CameraExport
     public const int ViewportHeight = 6;
 }
 
+/// <summary>Who panned a followed chart off its target.</summary>
+public enum FollowBreak
+{
+    /// <summary>The helm: a drag, a fling, an arrow key.</summary>
+    Helm,
+    /// <summary>A move the app made to show something else: a fit, a search
+    /// result, a focus.</summary>
+    Program,
+}
+
 /// <summary>
 /// The chart camera: centre, fractional zoom, native rotation and
 /// follow mode, plus the world-to-screen and world-to-clip transforms
@@ -179,7 +189,7 @@ public sealed class MapCamera
 
     /// <summary>Raised when a pan breaks follow mode, so the page can turn
     /// its Follow toggle off.</summary>
-    public event Action? FollowDisengaged;
+    public event Action<FollowBreak>? FollowDisengaged;
 
     /// <summary>Raised when <see cref="Follow"/> takes over the centre from
     /// a camera that was not following, or is armed (<see cref="ArmFollow"/>).
@@ -351,7 +361,7 @@ public sealed class MapCamera
         var v = ScreenVectorToWorld(dx, dy);
         _center = ClampCenter(_center - v);
         Commit(before);
-        if (disengage) FollowDisengaged?.Invoke();
+        if (disengage) FollowDisengaged?.Invoke(FollowBreak.Helm);
     }
 
     /// <summary>
@@ -413,8 +423,9 @@ public sealed class MapCamera
     /// it breaks follow (<see cref="FollowDisengaged"/>). A move that leaves
     /// the follow target where it is (a zoom about the anchor) keeps follow.
     /// </summary>
+    /// <param name="by">Who a break is put down to.</param>
     /// <exception cref="ArgumentOutOfRangeException">A value is NaN or infinite.</exception>
-    public void MoveTo(WorldPoint center, double zoom)
+    public void MoveTo(WorldPoint center, double zoom, FollowBreak by = FollowBreak.Program)
     {
         if (!double.IsFinite(center.X) || !double.IsFinite(center.Y))
             throw new ArgumentOutOfRangeException(nameof(center), center, "centre must be finite");
@@ -432,7 +443,7 @@ public sealed class MapCamera
         }
         _center = c;
         Commit(before);
-        if (disengage) FollowDisengaged?.Invoke();
+        if (disengage) FollowDisengaged?.Invoke(by);
     }
 
     /// <summary>

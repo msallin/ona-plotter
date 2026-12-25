@@ -26,7 +26,7 @@ public class GestureRecognizerTests
                 if (e.Kind != GestureKind.Press) Events.Add(e);
             };
             Cam.BoundsChanged += _ => BoundsChanges++;
-            Cam.FollowDisengaged += () => Disengaged++;
+            Cam.FollowDisengaged += _ => Disengaged++;
         }
 
         public MapCamera Cam { get; }

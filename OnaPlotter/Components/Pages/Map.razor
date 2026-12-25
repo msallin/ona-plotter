@@ -130,6 +130,7 @@
             OnAdjustAnchor="_anchor.OpenRadiusPanel" />
 
     <MapControls Follow="follow"
+                 FollowWaiting="_followWaiting"
                  OrientationLabel="@MapOrientationLabel"
                  NightMode="nightMode"
                  AnchorActive="Data.AnchorActive"
@@ -646,6 +647,8 @@
     // Measures the page's HUD for app.css (js/hudLayout.js).
     private HudLayout? _hudLayout;
     private bool follow;
+    // Follow is off, and comes back by itself after a while.
+    private bool _followWaiting;
     private bool nightMode;
     /// <summary>True while at least one MOB notification is
     /// in the active set. Computed off the store, not a standalone
@@ -1151,6 +1154,8 @@
         MapChrome.Set(ShapeEditing || AnchorPanelOpen, AnchorDragging);
         // An edit ends with a render: a reinit it held runs now.
         PollDeferredReinit();
+        // So does a menu.
+        _map?.Layers.View.SetHelmBusy(IsHelmBusy);
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of awaits
@@ -2032,9 +2037,9 @@
         _map?.Layers.View.SetFollow(follow);
     }
 
-    /// <summary>The chart turned follow on or off itself (a pan broke it):
-    /// the page takes the value over and saves it. The chart already has
-    /// it.</summary>
+    /// <summary>The chart turned follow on or off itself (a pan broke it, or
+    /// it resumed): the page takes the value over and saves it. The chart
+    /// already has it.</summary>
     public async Task SetFollowFromMap(bool value)
     {
         if (follow == value) return;
@@ -2042,6 +2047,20 @@
         await Settings.SetFollowBoatAsync(value);
         await InvokeAsync(StateHasChanged);
     }
+
+    public Task SetFollowWaiting(bool value)
+    {
+        _followWaiting = value;
+        return InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>The helm works on the chart or picks from something over it,
+    /// so the chart is not to move by itself. The engine knows of its popups
+    /// itself.</summary>
+    private bool IsHelmBusy => IsEditing(anchorMove: true) || AnchorPanelOpen
+        || contextMenuVisible || moreMenuOpen || fabMenuOpen || chartPanelOpen
+        || _pinDraft is not null || regionDialogVisible
+        || forecastHere is not null || legendOpen || shortcutsVisible || colregsHelpOpen;
 
     private async Task CycleMapOrientation()
     {

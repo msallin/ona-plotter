@@ -23,6 +23,7 @@ public static class SettingKeys
     public const string ShipOrientationSource = "shipOrientationSource.v1";
     public const string FollowBoat = "followBoat.v1";
     public const string FollowLookAheadPercent = "followLookAheadPercent.v1";
+    public const string FollowResumeSeconds = "followResumeSeconds.v1";
     public const string LaylinesVisible = "laylinesVisible.v1";
     public const string ShipLinesVisible = "shipLinesVisible.v1";
     public const string ServerTrackVisible = "serverTrackVisible.v1";
