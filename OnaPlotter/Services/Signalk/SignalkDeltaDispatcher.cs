@@ -50,9 +50,10 @@ internal sealed class SignalkDeltaDispatcher
     private readonly RadarStateStore _radarState;
     private readonly ILogger _logger;
     private string _selfContext = "";
-    // The last MMSI told at this address, also while the vessel goes by
-    // another name.
+    // The last name of each kind told for this vessel at this address: it can
+    // go by the one or the other.
     private string? _lastMmsi;
+    private string? _lastUuid;
 
     /// <param name="onHelloWrong">The last hello doesn't tell the server's
     /// time (<see cref="ServerClockWatch"/>): it is needed anew.</param>
@@ -167,8 +168,8 @@ internal sealed class SignalkDeltaDispatcher
     /// (callsign, draft, variation, tide); what the running connection told
     /// stays, as the identity can come after the first values.
     /// <para>The anchor watch stays while the server only names the vessel in
-    /// another form (none, a uuid, an MMSI), and goes when two MMSIs prove
-    /// another one.</para>
+    /// another form (none, a uuid, an MMSI), and goes when two MMSIs or two
+    /// uuids prove another one.</para>
     /// </summary>
     /// <param name="raw">Null when the connection is to another address: the
     /// vessel isn't known then, the last one may show as AIS traffic, and
@@ -179,7 +180,7 @@ internal sealed class SignalkDeltaDispatcher
         {
             _ais.Readmit(_selfContext);
             _selfContext = "";
-            _lastMmsi = null;
+            _lastMmsi = _lastUuid = null;
             _self.ForgetVessel();
             _data.ForgetLastAnchor();
             return;
@@ -190,16 +191,29 @@ internal sealed class SignalkDeltaDispatcher
             : "vessels." + raw;
         if (_selfContext != "" && _selfContext != context) _self.ForgetVessel();
         _selfContext = context;
-        if (OwnMmsi is { } mmsi)
+        var (mmsi, uuid) = (OwnMmsi, UuidOf(context));
+        if (IsAnother(_lastMmsi, mmsi) || IsAnother(_lastUuid, uuid))
         {
-            if (_lastMmsi is not null && _lastMmsi != mmsi) _data.ForgetLastAnchor();
-            _lastMmsi = mmsi;
+            _data.ForgetLastAnchor();
+            _lastMmsi = _lastUuid = null;
         }
+        _lastMmsi = mmsi ?? _lastMmsi;
+        _lastUuid = uuid ?? _lastUuid;
         _logger.LogInformation("Self context: {Self}", _selfContext);
 
         // An AIS delta for this context may have arrived before we knew
         // who we are; remove own-boat from the AIS list and blocklist it.
         _ais.Evict(_selfContext);
+    }
+
+    private static bool IsAnother(string? last, string? now) => last is not null && now is not null && last != now;
+
+    // "vessels.urn:mrn:signalk:uuid:1a2b" -> "1a2b"; null for another name.
+    private static string? UuidOf(string context)
+    {
+        const string prefix = "signalk:uuid:";
+        int at = context.IndexOf(prefix, StringComparison.Ordinal);
+        return at < 0 ? null : context[(at + prefix.Length)..];
     }
 
     /// <summary>Own-boat data may arrive before the self context

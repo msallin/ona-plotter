@@ -940,8 +940,11 @@ public sealed class NavigationData
         bool isWatchOver;
         lock (_lock)
         {
-            isWatchOver = AnchorActive && _anchorPin.IsCarriedOver;
-            if (isWatchOver) ForgetAnchorDistances();
+            // Over too when the next boat's pin came first: the last radius
+            // made it look armed.
+            isWatchOver = AnchorActive
+                && (_anchorPin.IsCarriedOver || (AnchorMaxRadius is not null && _anchorMaxRadius.IsCarriedOver));
+            if (AnchorActive && _anchorPin.IsCarriedOver) ForgetAnchorDistances();
             _anchorPin.ForgetCarriedOver();
             _anchorMaxRadius.ForgetCarriedOver();
         }

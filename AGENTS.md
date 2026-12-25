@@ -1080,8 +1080,8 @@ The pin, radius and peak outlive a lost link. On a connection to another server
 address they go at once, as that may be another boat's, and `LastAnchorNotice`
 tells the helm when a watch was on; a server that has an anchor sends it with the
 subscription. At the same address they stay, also when the server only names the
-boat in another form (uuid, `vessels.self`, MMSI); two different MMSIs prove
-another boat and count as another address
+boat in another form (uuid, `vessels.self`, MMSI); two different MMSIs, or two
+different uuids, prove another boat and count as another address
 (`SignalkDeltaDispatcher.SetSelfContext`).
 `AnchorDropFlow` (app-wide) owns our own drop until its position is on the
 stream: one drop at a time, on any page. In between, "no anchor" doesn't

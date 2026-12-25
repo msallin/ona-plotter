@@ -218,7 +218,8 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Data.TideStationName).IsNull();
     }
 
-    private const string ByUuid = "urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d", Unnamed = "vessels.self";
+    private const string ByUuid = "urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d",
+        ByOtherUuid = "urn:mrn:signalk:uuid:6f1b2a90-0c3e-4d57-9a1c-2b7de0a45f13", Unnamed = "vessels.self";
 
     private static readonly (string, object?) AnchorPin =
         ("navigation.anchor.position", new { latitude = 54.1, longitude = 11.2 });
@@ -323,6 +324,54 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Data.DraftFromSignalK).IsEqualTo(2.3);
         await Watches(r, false);
         await Assert.That(toasts.Warnings).IsEquivalentTo([LastAnchorNotice.Text]);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Another_Boat_At_The_Same_Address_Is_Told_By_Its_Uuid(bool isPinFirst)
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(ByUuid);
+        var pin = ("navigation.anchor.position", (object?)new { latitude = 47.3, longitude = 8.5 });
+
+        if (isPinFirst) DispatchOwn(r, pin);
+        r.Dispatcher.SetSelfContext(ByOtherUuid);
+        if (!isPinFirst) DispatchOwn(r, pin);
+
+        await Assert.That(r.Data.AnchorLatitude).IsEqualTo(47.3);
+        await Assert.That(r.Data.AnchorIncomplete).IsTrue();
+        await Assert.That(r.Data.AnchorPeakRadius).IsNull();
+        await Assert.That(toasts.Warnings).IsEquivalentTo([LastAnchorNotice.Text]);
+    }
+
+    [Test]
+    public async Task A_Boat_By_Its_Uuid_And_Its_Mmsi_In_Turn_Is_One()
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(ByUuid);
+
+        foreach (string name in new[] { FirstBoat, ByUuid, Unnamed, FirstBoat })
+        {
+            r.Dispatcher.SetSelfContext(name);
+            await Watches(r, true);
+        }
+        await Assert.That(toasts.Shown).IsEmpty();
+    }
+
+    /// <summary>The names of the boat before the last say nothing about the
+    /// last one's.</summary>
+    [Test]
+    public async Task The_Next_Boat_Keeps_Its_Own_Anchor_When_Its_Other_Name_Comes()
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(ByUuid);
+        r.Dispatcher.SetSelfContext(FirstBoat);
+        r.Dispatcher.SetSelfContext(ByOtherUuid);
+        DispatchOwn(r, AnchorPin, ("navigation.anchor.maxRadius", 30), ("navigation.anchor.currentRadius", 12));
+        r.Dispatcher.ResetOnDisconnect();
+
+        r.Dispatcher.SetSelfContext(SecondBoat);
+
+        await Watches(r, true);
+        await Assert.That(toasts.Shown.Count).IsEqualTo(1);
     }
 
     [Test]
