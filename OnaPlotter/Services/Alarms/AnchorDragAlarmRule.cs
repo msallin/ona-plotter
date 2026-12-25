@@ -6,7 +6,8 @@ namespace OnaPlotter.Services.Alarms;
 /// anchor radius. The signalk-anchoralarm-plugin computes
 /// <c>navigation.anchor.currentRadius</c> from live position against the
 /// drop point; this rule raises the client-side alarm when current &gt;
-/// max. Audible Danger-tier alarm so a helmsman asleep below decks
+/// max, and measures from the own fix itself while the plugin is silent
+/// (<see cref="NavigationData.AnchorDistance"/>). Audible Danger-tier alarm so a helmsman asleep below decks
 /// hears it - the anchor HUD's red pill alone isn't enough.
 ///
 /// <para>Hysteresis: to avoid chattering when a gust momentarily nudges
@@ -18,10 +19,10 @@ namespace OnaPlotter.Services.Alarms;
 /// just adds a dead-band around it.</para>
 ///
 /// <para>When the server anchor isn't active (no drop point), the rule
-/// is dormant. Once currentRadius is silent for
-/// <see cref="InstrumentFreshness.LostAfter"/> the rule returns nothing:
-/// no new alarm, and the manager clears a banner that is up. The latch
-/// stays, so the alarm resumes with the next reading.</para>
+/// is dormant. So it is without a distance
+/// (<see cref="NavigationData.AnchorDistanceLastKnown"/>): no new alarm, and
+/// the manager clears a banner that is up. The latch stays, so the alarm
+/// resumes with the next one.</para>
 /// </summary>
 public sealed class AnchorDragAlarmRule : IAlarmRule
 {
@@ -58,14 +59,14 @@ public sealed class AnchorDragAlarmRule : IAlarmRule
         var data = ctx.Data;
         if (!data.AnchorActive) { _alarmed = false; return null; }
         // The last known distance rides through a short GPS gap; once it
-        // is lost (InstrumentFreshness.LostAfter) a frozen currentRadius
-        // raises nothing, as that could be a false positive, and the
-        // manager clears a banner that is up (AutoClear). POSITION LOST
-        // covers the GPS, the connection chip the server, and the HUD
-        // card drops its Dist value. _alarmed stays, so the alarm resumes
-        // without crossing the upper band again.
+        // is lost (InstrumentFreshness.LostAfter) a frozen one raises
+        // nothing, as that could be a false positive, and the manager
+        // clears a banner that is up (AutoClear). POSITION LOST takes over
+        // from a lost fix; a live one goes unmeasured only while the server
+        // hasn't sent the pin on this connection. _alarmed stays, so the
+        // alarm resumes without crossing the upper band again.
         if (data.AnchorMaxRadius is not double max
-            || data.AnchorCurrentRadiusLastKnown is not double cur)
+            || data.AnchorDistanceLastKnown is not double cur)
         {
             // Also the startup race: radius fields not here yet.
             return null;

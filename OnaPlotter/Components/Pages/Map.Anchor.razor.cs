@@ -147,13 +147,7 @@ public partial class Map
     private AnchorRadiusHeuristic.AutoParts? AutoRadiusParts() =>
         AnchorRadiusHeuristic.ComputeAutoParts(new AnchorRadiusHeuristic.AutoInputs(
             PeakRadius: Data.AnchorPeakRadius,
-            CurrentRadius: Data.AnchorCurrentRadius,
-            AnchorLat: Data.AnchorLatitude,
-            AnchorLon: Data.AnchorLongitude,
-            // A stale fix is where the boat was, not how far it lies from
-            // the anchor now: the heuristic goes without it.
-            OwnLat: Data.IsPositionStale ? null : Data.Latitude,
-            OwnLon: Data.IsPositionStale ? null : Data.Longitude,
+            CurrentRadius: Data.AnchorDistance,
             ChainLengthMeters: Settings.AnchorChainLengthMeters,
             DepthMeters: Data.Depth,
             TideHeightNow: Data.TideHeightNow,

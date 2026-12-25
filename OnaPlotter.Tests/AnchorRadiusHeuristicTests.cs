@@ -85,11 +85,9 @@ public class AnchorRadiusHeuristicTests
 
     private static AnchorRadiusHeuristic.AutoInputs Inputs(
         double? peak = null, double? current = null,
-        double? anchorLat = null, double? anchorLon = null,
-        double? ownLat = null, double? ownLon = null,
         double chain = 0, double? depth = null,
         double? tideNow = null, double? tideLow = null) =>
-        new(peak, current, anchorLat, anchorLon, ownLat, ownLon, chain, depth, tideNow, tideLow);
+        new(peak, current, chain, depth, tideNow, tideLow);
 
     [Test]
     public async Task AutoParts_NoSignal_ReturnsNull()
@@ -115,23 +113,6 @@ public class AnchorRadiusHeuristicTests
         var p = AnchorRadiusHeuristic.ComputeAutoParts(Inputs(peak: peak, current: 12))!.Value;
         await Assert.That(p.Source).IsEqualTo(AnchorRadiusHeuristic.SwingSource.Current);
         await Assert.That(p.SwingMeters).IsEqualTo(12.0);
-    }
-
-    [Test]
-    public async Task AutoParts_NoPluginRadii_UsesDistanceToPin()
-    {
-        var p = AnchorRadiusHeuristic.ComputeAutoParts(Inputs(
-            anchorLat: 47.0, anchorLon: 8.0, ownLat: 47.001, ownLon: 8.0))!.Value;
-        await Assert.That(p.Source).IsEqualTo(AnchorRadiusHeuristic.SwingSource.Distance);
-        await Assert.That(p.SwingMeters)
-            .IsCloseTo(GeoMath.HaversineMeters(47.0, 8.0, 47.001, 8.0), 1e-9);
-    }
-
-    [Test]
-    public async Task AutoParts_MissingOwnFix_ReturnsNull()
-    {
-        var parts = AnchorRadiusHeuristic.ComputeAutoParts(Inputs(anchorLat: 47.0, anchorLon: 8.0));
-        await Assert.That(parts.HasValue).IsFalse();
     }
 
     [Test]
@@ -214,7 +195,6 @@ public class AnchorRadiusHeuristicTests
     [Arguments(AnchorRadiusHeuristic.SwingSource.Peak, "swing")]
     [Arguments(AnchorRadiusHeuristic.SwingSource.Chain, "rode")]
     [Arguments(AnchorRadiusHeuristic.SwingSource.Current, "current")]
-    [Arguments(AnchorRadiusHeuristic.SwingSource.Distance, "current")]
     public async Task DescribeAuto_LabelFollowsSource(AnchorRadiusHeuristic.SwingSource source, string label)
     {
         await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(20, 0, source), 5))

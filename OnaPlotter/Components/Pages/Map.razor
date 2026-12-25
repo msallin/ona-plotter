@@ -1098,9 +1098,8 @@
     // v2.0.0+ is required; there is no manual fallback).
     // Anchor alarm: red when current radius exceeds max radius.
     private bool AnchorDragging => Data.AnchorActive
-        && Data.AnchorCurrentRadius is not null
         && Data.AnchorMaxRadius is not null
-        && Data.AnchorCurrentRadius > Data.AnchorMaxRadius;
+        && Data.AnchorDistance > Data.AnchorMaxRadius;
 
     // Depth trend over the last minute, in metres per minute.
     // Computed lazily from TrackBuffer; null when we don't have enough

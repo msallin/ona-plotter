@@ -93,8 +93,7 @@ else if (Snapshot.Visible)
                        Helm uses it to answer "how close did we get to
                        the alarm threshold?" without remembering the
                        highest live value they happened to glance at.
-                       Only shown once the plugin has pushed a
-                       currentRadius. *@
+                       Only shown once a distance was measured. *@
                     <div>
                         <div class="hud-label">Peak</div>
                         <div class="hud-value route-value">@peak.Magnitude@if (peak.Unit.Length > 0) {<span class="hud-unit">@peak.Unit</span>}</div>
