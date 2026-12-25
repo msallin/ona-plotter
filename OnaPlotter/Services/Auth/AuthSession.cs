@@ -62,7 +62,8 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
         if (_tokens.IsValid) return true;
 
         if (!_settings.RememberPassword) return false;
-        var password = _settings.StoredPasswordFor(_baseUrl.BaseUrl);
+        var server = _baseUrl.BaseUrl;
+        var password = _settings.StoredPasswordFor(server);
         if (string.IsNullOrEmpty(_settings.StoredUsername) || password.Length == 0)
         {
             return false;
@@ -71,6 +72,7 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
         try
         {
             var ok = await LoginInternalAsync(
+                server,
                 _settings.StoredUsername,
                 password,
                 rememberPassword: true,
@@ -97,17 +99,14 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
     /// server was changed before it answered.</summary>
     public Task<bool> LoginAsync(string username, string password,
         bool rememberPassword, CancellationToken ct = default) =>
-        LoginInternalAsync(username, password, rememberPassword,
+        LoginInternalAsync(_baseUrl.BaseUrl, username, password, rememberPassword,
             rememberSession: _settings.RememberSession, ct);
 
-    private async Task<bool> LoginInternalAsync(string username, string password,
+    private async Task<bool> LoginInternalAsync(string server, string username, string password,
         bool rememberPassword, bool rememberSession,
         CancellationToken ct)
     {
-        // The API reads the address before its first await, so this is the
-        // server the password goes to.
-        var server = _baseUrl.BaseUrl;
-        var result = await _api.LoginAsync(username, password, ct);
+        var result = await _api.LoginAsync(server, username, password, ct);
         if (result is null || string.IsNullOrEmpty(result.Token))
         {
             return false;

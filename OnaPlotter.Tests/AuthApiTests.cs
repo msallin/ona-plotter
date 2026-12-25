@@ -51,6 +51,16 @@ public class AuthApiTests
         await Assert.That(s.ShouldShowLoginWarning).IsTrue();
     }
 
+    // The password belongs to that server, whatever the current one is.
+    [Test]
+    public async Task Login_Goes_To_The_Server_The_Caller_Names()
+    {
+        Uri? asked = null;
+        await Api("", onRequest: req => asked = req.RequestUri).LoginAsync("http://boat.local:3000", "ona", "pwd");
+
+        await Assert.That(asked!.AbsoluteUri).IsEqualTo("http://boat.local:3000/signalk/v1/auth/login");
+    }
+
     [Test]
     public async Task LoginStatus_Probe_Bypasses_The_Browser_Http_Cache()
     {

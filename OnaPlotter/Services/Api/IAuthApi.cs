@@ -21,12 +21,14 @@ public interface IAuthApi
     /// treats null as "auth state unknown" and hides the banner.</summary>
     Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default);
 
-    /// <summary>POST to <c>/signalk/v1/auth/login</c> with the
-    /// supplied credentials. Returns the server's response on 200
+    /// <summary>POST to <c>/signalk/v1/auth/login</c> of
+    /// <paramref name="server"/> (an <see cref="ISignalKBaseUrl.BaseUrl"/>)
+    /// with the supplied credentials. The caller names the server, as it
+    /// holds the password of one: the address may change at any time. Returns the server's response on 200
     /// (carries the JWT + timeToLive). Any non-success
     /// (401 / 403 / 5xx / transport) returns null - the caller
     /// surfaces a helm-readable error.</summary>
-    Task<LoginResult?> LoginAsync(string username, string password,
+    Task<LoginResult?> LoginAsync(string server, string username, string password,
         CancellationToken ct = default);
 
     /// <summary>POST to <c>/signalk/v1/auth/logout</c>. Server

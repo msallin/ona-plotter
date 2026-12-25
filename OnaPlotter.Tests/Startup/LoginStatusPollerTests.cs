@@ -22,7 +22,7 @@ public class LoginStatusPollerTests
             return Gate is not null ? Gate.Task : Task.FromResult(Next);
         }
 
-        public Task<LoginResult?> LoginAsync(string username, string password, CancellationToken ct = default) =>
+        public Task<LoginResult?> LoginAsync(string server, string username, string password, CancellationToken ct = default) =>
             throw new NotSupportedException();
 
         public Task LogoutAsync(CancellationToken ct = default) => throw new NotSupportedException();
