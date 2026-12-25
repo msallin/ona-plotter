@@ -71,9 +71,13 @@ public class ChartLayerControllerTests
             VectorStyleCalls.Add(source.VectorStyle);
         }
 
-        public void RemoveChartLayer(string id)
+        /// <summary>The chart named to take over, of every remove.</summary>
+        public List<string?> CoveredByCalls { get; } = [];
+
+        public void RemoveChartLayer(string id, string? coveredBy = null)
         {
             Calls.Add("remove:" + id);
+            CoveredByCalls.Add(coveredBy);
             if (FailRemoves > 0) { FailRemoves--; throw new InvalidOperationException("no frame"); }
             Removed.Add(id);
         }
@@ -1919,6 +1923,51 @@ public class ChartLayerControllerTests
         await ctrl.ToggleAsync(VectorBase(), false);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a"]);
         await Assert.That(errors).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Raster_Base_Map_Stays_While_The_Vector_One_Fails()
+    {
+        var (ctrl, layers, settings, _, errors) = New(new ChartFakeSettings(enabled: ["osm"]));
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase()]);
+        layers.FailAdds = 1;
+
+        await ctrl.ToggleAsync(VectorBase(), true);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm"]);
+        await Assert.That(layers.Removed).IsEmpty();
+        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["OpenStreetMap vector"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "osm-vector"]);
+
+        // The next tap draws it, and the raster one gives way.
+        await ctrl.ToggleAsync(VectorBase(), true);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector"]);
+    }
+
+    [Test]
+    public async Task The_Raster_Base_Map_Is_Drawn_When_The_Vector_One_Fails_At_The_Start()
+    {
+        var (ctrl, layers, _, _, _) = New(new ChartFakeSettings(enabled: ["osm", "osm-vector"]));
+        layers.FailAdds = 1;
+
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase()]);
+
+        await Assert.That(layers.Calls).IsEquivalentTo(["add:osm-vector", "add:osm"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm"]);
+    }
+
+    [Test]
+    public async Task The_Base_Maps_Name_Each_Other_To_Take_Over()
+    {
+        // The chart then keeps the old one until the new one covers the view.
+        var (ctrl, layers, _, _, _) = New(new ChartFakeSettings(enabled: ["osm", "sk-a"]));
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(), Chart("sk-a")]);
+
+        await ctrl.ToggleAsync(VectorBase(), true);
+        await ctrl.ToggleAsync(VectorBase(), false);
+        await ctrl.ToggleAsync(Chart("sk-a"), false);
+
+        await Assert.That(layers.Removed).IsEquivalentTo(["osm", "osm-vector", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(layers.CoveredByCalls).IsEquivalentTo(["osm-vector", "osm", null], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]

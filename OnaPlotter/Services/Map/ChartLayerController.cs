@@ -54,10 +54,11 @@ namespace OnaPlotter.Services.Map;
 ///
 /// <para>One reference map: the vector base map and the built-in
 /// OpenStreetMap show the same, and the raster one would cover the other. So
-/// while the vector map is wanted and can be drawn it takes the raster one's
-/// place, whose choice stays saved and which comes back with the vector map
-/// off, unlisted or without tiles. Switching the raster one on switches the
-/// vector map off.</para>
+/// while the vector map is drawn it takes the raster one's place, whose
+/// choice stays saved and which comes back with the vector map off, unlisted,
+/// without tiles or failed. The one that leaves stays on the chart until the
+/// other covers the view. Switching the raster one on switches the vector
+/// map off.</para>
 ///
 /// <para>Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the chart engine has opened. The settings must be
@@ -254,7 +255,7 @@ public sealed class ChartLayerController
             }
             var touched = Want(drawable);
             if (touched.Contains(BuiltInCharts.OsmIdentifier) && !touched.Contains(BuiltInCharts.OsmVectorIdentifier)
-                && VectorBaseTakesOver && _wanted.Remove(BuiltInCharts.OsmVectorIdentifier))
+                && VectorBaseTarget is not null && _wanted.Remove(BuiltInCharts.OsmVectorIdentifier))
                 touched.Add(BuiltInCharts.OsmVectorIdentifier);
             Reconcile(touched);
         });
@@ -431,14 +432,33 @@ public sealed class ChartLayerController
     {
         foreach (var id in ids)
         {
-            Reconcile(id);
-            // Whether the one is drawn decides about the other.
-            if (id == BuiltInCharts.OsmVectorIdentifier) Reconcile(BuiltInCharts.OsmIdentifier);
+            if (OtherBase(id) is null)
+            {
+                Reconcile(id);
+                continue;
+            }
+            // Whether the vector one is drawn decides about the raster one.
+            Reconcile(BuiltInCharts.OsmVectorIdentifier);
+            Reconcile(BuiltInCharts.OsmIdentifier);
         }
     }
 
+    /// <summary>The base map that takes the place of base map
+    /// <paramref name="id"/>; null for any other chart.</summary>
+    private static string? OtherBase(string id) => id switch
+    {
+        BuiltInCharts.OsmIdentifier => BuiltInCharts.OsmVectorIdentifier,
+        BuiltInCharts.OsmVectorIdentifier => BuiltInCharts.OsmIdentifier,
+        _ => null,
+    };
+
+    /// <summary>The vector base map to draw; null for none.</summary>
+    private SignalkChart? VectorBaseTarget =>
+        Target(BuiltInCharts.OsmVectorIdentifier) is { HasVectorStyle: true } chart ? chart : null;
+
     /// <summary>The vector base map is drawn in the raster one's place.</summary>
-    private bool VectorBaseTakesOver => Target(BuiltInCharts.OsmVectorIdentifier) is { HasVectorStyle: true };
+    private bool VectorBaseTakesOver =>
+        VectorBaseTarget is not null && _applied.ContainsKey(BuiltInCharts.OsmVectorIdentifier);
 
     private SignalkChart? Target(string id) =>
         id == BuiltInCharts.OsmIdentifier && VectorBaseTakesOver ? null
@@ -502,7 +522,7 @@ public sealed class ChartLayerController
                 }
                 else
                 {
-                    _map.Layers.Charts.RemoveChartLayer(id);
+                    _map.Layers.Charts.RemoveChartLayer(id, coveredBy: OtherBase(id));
                     _applied.Remove(id);
                 }
             }

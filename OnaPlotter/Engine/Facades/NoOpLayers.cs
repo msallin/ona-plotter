@@ -73,7 +73,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
 
     // Charts, weather.
     public void AddChartLayer(ChartSource source) { }
-    public void RemoveChartLayer(string id) { }
+    public void RemoveChartLayer(string id, string? coveredBy = null) { }
     public void SetChartLayerOrder(string[] orderedIds) { }
     public void SetChartFilter(ChartFilter filter) { }
     public void SetWeatherOverlay(string tileUrl, double opacity) { }

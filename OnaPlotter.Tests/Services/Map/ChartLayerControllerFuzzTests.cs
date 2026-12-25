@@ -101,7 +101,7 @@ public class ChartLayerControllerFuzzTests
             LastAddSeq = ++_seq;
         }
 
-        public void RemoveChartLayer(string id)
+        public void RemoveChartLayer(string id, string? coveredBy = null)
         {
             LayerCall("remove failed");
             Layers.Remove(id);
@@ -160,7 +160,8 @@ public class ChartLayerControllerFuzzTests
 
     private static readonly SignalkChart VectorBase = BuiltInCharts.VectorBase("https://tiles.example/{z}/{x}/{y}.pbf");
 
-    /// <summary>The vector base map is drawn instead of the raster one.</summary>
+    /// <summary>The vector base map is to be drawn instead of the raster
+    /// one.</summary>
     private static bool VectorBaseTakesOver(List<SignalkChart> listed, HashSet<string> wanted) =>
         wanted.Contains(VectorBase.Identifier) && listed.Contains(VectorBase);
 
@@ -328,7 +329,7 @@ public class ChartLayerControllerFuzzTests
 
         // Each of those was told of by its chart's name, and a tap brings it
         // in line: on, or off for one that is still drawn.
-        var expected = Expected(listed, wanted);
+        var expected = Expected(listed, wanted, map);
         var outOfLine = allIds.Where(id => map.Layers.GetValueOrDefault(id) != expected.GetValueOrDefault(id)).ToList();
         async Task TapAsync(string id, bool on)
         {
@@ -349,7 +350,7 @@ public class ChartLayerControllerFuzzTests
             await TapAsync(drawnId, on: false);
             await TapAsync(drawnId, on: true);
         }
-        expected = Expected(listed, wanted);
+        expected = Expected(listed, wanted, map);
 
         await Assert.That(map.Layers).IsEquivalentTo(expected);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(expected.Keys);
@@ -390,13 +391,14 @@ public class ChartLayerControllerFuzzTests
 
     /// <summary>Layers the helm's choices call for: wanted, listed and a
     /// kind Ona draws, at the listed descriptor's URL (the built-in's for a
-    /// reserved id), and not the raster base map under the vector one.</summary>
-    private static Dictionary<string, string> Expected(List<SignalkChart> listed, HashSet<string> wanted) =>
+    /// reserved id), and not the raster base map while the vector one is
+    /// drawn in its place.</summary>
+    private static Dictionary<string, string> Expected(List<SignalkChart> listed, HashSet<string> wanted, ModelCharts map) =>
         listed
             .GroupBy(c => c.Identifier)
             .Select(g => g.First())
             .Where(c => wanted.Contains(c.Identifier) && c.IsRenderable)
-            .Where(c => c.Identifier != BuiltInCharts.OsmIdentifier || !VectorBaseTakesOver(listed, wanted))
+            .Where(c => c.Identifier != BuiltInCharts.OsmIdentifier || !VectorBaseTakesOver(listed, wanted) || !map.Layers.ContainsKey(VectorBase.Identifier))
             .ToDictionary(c => c.Identifier, c => (BuiltInCharts.All.FirstOrDefault(b => b.Identifier == c.Identifier) ?? c).GetTileUrl()!);
 
     /// <summary>The charts a toast names ("a, b and c").</summary>

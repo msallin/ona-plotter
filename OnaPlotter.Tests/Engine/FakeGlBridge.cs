@@ -703,21 +703,24 @@ internal sealed class FakeGlBridge : IGlBridge
     /// default.</summary>
     public Func<(int Source, int Z, int X, int Y), byte[]> TileFile { get; set; } = _ => [];
 
-    /// <summary>Answers every pending request as loaded: an image of 256 px,
-    /// or <see cref="TileFile"/>.</summary>
+    /// <summary>Answers every pending request as loaded.</summary>
     public void LoadAll()
     {
-        foreach (int id in Pending.Keys.ToArray())
+        foreach (int id in Pending.Keys.ToArray()) Load(id);
+    }
+
+    /// <summary>Answers a pending request as loaded: an image of 256 px, or
+    /// <see cref="TileFile"/>.</summary>
+    public void Load(int id)
+    {
+        if (SourceKinds.GetValueOrDefault(Pending[id].Source) == TileSourceKind.Bytes)
         {
-            if (SourceKinds.GetValueOrDefault(Pending[id].Source) == TileSourceKind.Bytes)
-            {
-                BringBytes(id, TileFile(Pending[id]));
-                continue;
-            }
-            Pending.Remove(id);
-            Textures.Add(id);
-            Events!.OnTileLoaded(id, 256, 256, Clock);
+            BringBytes(id, TileFile(Pending[id]));
+            return;
         }
+        Pending.Remove(id);
+        Textures.Add(id);
+        Events!.OnTileLoaded(id, 256, 256, Clock);
     }
 
     /// <summary>The file of a pending request of a source of data comes

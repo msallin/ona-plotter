@@ -218,8 +218,10 @@ public interface IChartLayers
     /// <summary>Adds a chart of tiles.</summary>
     void AddChartLayer(ChartSource source);
 
-    /// <summary>Remove a previously-added chart tile overlay.</summary>
-    void RemoveChartLayer(string id);
+    /// <summary>Removes a chart. With <paramref name="coveredBy"/>, the id of
+    /// the chart that takes its place (added before or after this call), it
+    /// stays drawn until that one covers the view.</summary>
+    void RemoveChartLayer(string id, string? coveredBy = null);
 
     /// <summary>Push the chart-stack draw order, the helm's order in the
     /// charts panel.</summary>

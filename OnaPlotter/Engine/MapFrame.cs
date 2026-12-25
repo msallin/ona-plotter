@@ -537,6 +537,11 @@ public sealed class MapFrame
     /// </summary>
     public double? CoverageOf(int source) => ChartOf(source) is { } chart ? _swaps.Coverage(chart) : null;
 
+    /// <summary>Whether a chart shows a tile in the view and waits for no
+    /// other there: what is below it can go without a gap. Scans the visible
+    /// set.</summary>
+    public bool CoversView(int source) => ChartOf(source) is { } chart && _swaps.CoversView(chart);
+
     /// <summary>Whether the chart behind <paramref name="source"/> (any of
     /// its handles) has a staged replacement that is stalled (see the class
     /// remarks). It can become true only at the deadline (a tick
