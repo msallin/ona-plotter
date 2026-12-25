@@ -87,6 +87,8 @@ The vector base map is the only vector chart Ona draws.
 - Where aboard an alarm comes from is `AlarmInfo.Place`, never part of `Message`:
   the message tells some alarms apart (`MobAlarm`, the anchor plugin's), and the
   place may change under a standing one.
+- An NMEA 2000 alert's path does not name its device: `NmeaAlerts` adds the
+  `$source` to the store key, so two devices are two alarms.
 - `AlarmEvaluationDriver` also runs on a timer, so rules work while the socket is
   down.
 - Dependencies are required, not optional; tests pass fakes.

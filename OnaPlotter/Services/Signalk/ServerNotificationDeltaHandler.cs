@@ -24,23 +24,36 @@ namespace OnaPlotter.Services.Signalk;
 /// <see cref="ClosestApproachPublishers.OtherPublisherKey"/>, so the two
 /// neither overwrite each other nor let Derived Data stand in for the
 /// plugin.</para>
+/// <para>An NMEA 2000 alert has a key per device
+/// (<see cref="NmeaAlerts"/>).</para>
 /// </summary>
 internal sealed class ServerNotificationDeltaHandler
 {
     private readonly ServerNotificationStore _store;
+    private readonly NmeaAlertRepeats _nmeaRepeats;
 
-    public ServerNotificationDeltaHandler(ServerNotificationStore store)
+    public ServerNotificationDeltaHandler(ServerNotificationStore store, TimeProvider time)
     {
         _store = store;
+        _nmeaRepeats = new NmeaAlertRepeats(time);
     }
 
     /// <summary>Applies one notification value published by
-    /// <paramref name="source"/> (the update's <c>$source</c>). Returns true
+    /// <paramref name="source"/> (the update's <c>$source</c>) at
+    /// <paramref name="stampedUtc"/> (its timestamp). Returns true
     /// when the store changed (caller fires OnDataChanged so AlarmManager
     /// re-evaluates promptly).</summary>
-    public bool Route(string path, DeltaValue rawValue, string? source)
+    public bool Route(string path, DeltaValue rawValue, string? source, DateTime? stampedUtc)
     {
         bool closestApproach = path.StartsWith(CollisionAlertData.NotificationPathPrefix, StringComparison.Ordinal);
+
+        bool isNmeaAlert = NmeaAlerts.Is(path);
+        string sourceKey = isNmeaAlert ? NmeaAlerts.KeyFor(path, source) : path;
+        if (isNmeaAlert)
+        {
+            if (IsCleared(rawValue)) return EndNmeaAlert(sourceKey, stampedUtc);
+            _nmeaRepeats.Stated(sourceKey, stampedUtc);
+        }
 
         // JSON null on the value: server cleared the notification. On the
         // plugin's prefix a null carries no payload to tell publishers
@@ -63,7 +76,7 @@ internal sealed class ServerNotificationDeltaHandler
         {
             string key = closestApproach && !ClosestApproachPublishers.IsCollisionAlerts(source)
                 ? ClosestApproachPublishers.OtherPublisherKey(path, source)
-                : path;
+                : sourceKey;
             return rawValue.TryGetBool(out var armed) && armed
                 ? _store.Apply(key, "alarm", null, source: source)
                 : _store.Clear(key, source: source);
@@ -155,7 +168,7 @@ internal sealed class ServerNotificationDeltaHandler
         // missing or malformed.
         CollisionAlertData? collision = null;
         string? targetRef = null;
-        string storeKey = path;
+        string storeKey = sourceKey;
         if (closestApproach)
         {
             bool hasData = el.TryGetProperty("data", out var dataEl);
@@ -188,6 +201,37 @@ internal sealed class ServerNotificationDeltaHandler
             collision, targetRef, source, ReadString(el, "location"));
     }
 
+    /// <summary>Whether the value states that there is no alarm: null, a
+    /// state such as "normal", or what is neither an object nor true.</summary>
+    private static bool IsCleared(DeltaValue value)
+    {
+        if (!value.IsObject) return !(value.TryGetBool(out var armed) && armed);
+        return value.TryGetElement(out var el)
+            && ReadString(el, "state") is { } state
+            && ServerNotificationStore.MapSeverity(state) is null;
+    }
+
+    /// <summary>Ends the alert at <paramref name="key"/>, and what is left of
+    /// the same device under its CAN name
+    /// (<see cref="NmeaAlerts.MayBeNameBehind"/>): one that fell silent with
+    /// it. An alert another device still repeats stays.</summary>
+    private bool EndNmeaAlert(string key, DateTime? endedUtc)
+    {
+        List<string>? over = null;
+        foreach (var n in _store.ActiveView)
+        {
+            if (n.Path == key || (NmeaAlerts.MayBeNameBehind(n.Path, key) && _nmeaRepeats.WasSilentAt(n.Path, endedUtc)))
+                (over ??= []).Add(n.Path);
+        }
+        if (over is null) return false;
+        foreach (var ended in over)
+        {
+            _store.Clear(ended);
+            _nmeaRepeats.Forget(ended);
+        }
+        return true;
+    }
+
     /// <summary>A Signal K target path from a string field:
     /// <c>"vessels.urn:mrn:imo:mmsi:211234567"</c> or
     /// <c>"targets.radar:r1-7"</c>; anything else (free text) is null.</summary>
@@ -202,7 +246,11 @@ internal sealed class ServerNotificationDeltaHandler
     /// can't see the server clear one, and a stale "ANCHOR DRAGGING"
     /// banner from before the drop would mislead; the server
     /// re-publishes the active set on reconnect.</summary>
-    public void Reset() => _store.Reset();
+    public void Reset()
+    {
+        _store.Reset();
+        _nmeaRepeats.Reset();
+    }
 
     private static string? ReadString(JsonElement obj, string name) =>
         obj.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String

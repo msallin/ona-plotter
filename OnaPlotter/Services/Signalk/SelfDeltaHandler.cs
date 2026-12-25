@@ -183,7 +183,7 @@ internal sealed class SelfDeltaHandler
         // are exact paths above and never reach the store.
         if (path.StartsWith("notifications.", StringComparison.Ordinal))
         {
-            return _notifications.Route(path, value, _source);
+            return _notifications.Route(path, value, _source, _serverUtc);
         }
 
         // Plain booleans (leg-advance fallbacks and similar). ApplyBool
