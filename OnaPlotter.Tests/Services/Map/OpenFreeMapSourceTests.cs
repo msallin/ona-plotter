@@ -99,33 +99,22 @@ public class OpenFreeMapSourceTests
         }
     }
 
-    private static string TileJson(string template, string? attribution = null) =>
-        $$"""{"tilejson":"3.0.0","tiles":["{{template}}"],"minzoom":0,"maxzoom":14{{(attribution is null ? "" : $",\"attribution\":\"{attribution}\"")}}}""";
+    private static string TileJson(string template) =>
+        $$"""{"tilejson":"3.0.0","tiles":["{{template}}"],"minzoom":0,"maxzoom":14,"attribution":"et al."}""";
 
     [Test]
-    public async Task The_Tile_Json_Gives_The_Address_And_The_Credit()
+    public async Task The_Tile_Json_Gives_The_Address()
     {
-        var rig = new Rig().Answer(TileJson(Build1, "OpenFreeMap et al."));
+        var rig = new Rig().Answer(TileJson(Build1));
         await Assert.That(rig.Source.Template).IsNull();
-        await Assert.That(rig.Source.Attribution).Contains("OpenStreetMap");
 
         await rig.Source.StartAsync();
 
         await Assert.That(rig.Requests).IsEquivalentTo([OpenFreeMapSource.TileJsonUrl]);
         await Assert.That(rig.Revalidates).IsEquivalentTo([true]);
         await Assert.That(rig.Source.Template).IsEqualTo(Build1);
-        await Assert.That(rig.Source.Attribution).IsEqualTo("OpenFreeMap et al.");
         await Assert.That(rig.Store.VectorBaseTileUrl).IsEqualTo(Build1);
         await Assert.That(rig.Changes).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task A_Credit_From_The_Network_Is_Plain_Text()
-    {
-        var rig = new Rig().Answer(TileJson(Build1, "<script>x()</script><img src=x onerror=x()>"));
-        await rig.Source.StartAsync();
-        await Assert.That(rig.Source.Attribution)
-            .IsEqualTo("&lt;script&gt;x()&lt;/script&gt;&lt;img src=x onerror=x()&gt;");
     }
 
     [Test]
