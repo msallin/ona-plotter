@@ -16,7 +16,7 @@ namespace OnaPlotter.Engine.Render;
 /// the camera is still.</para>
 ///
 /// <para><b>Memory.</b> A tile's records are in the scene and on the GPU; the
-/// frame's budget counts both. Its rings are planned with what the tiles in
+/// frame's budget counts both, but not the tile's names, some kilobytes. Its rings are planned with what the tiles in
 /// view take: tiles run from kilobytes to megabytes. Until a view is complete
 /// that is <see cref="HeaviestTileBytes"/>, so no ring is asked for on a
 /// guess.</para>
@@ -131,6 +131,7 @@ public sealed class VectorTiles
                 var tile = new VectorTileBatches(_scene, layer.Slot);
                 _tiles.Add(key, tile);
                 tile.Fill(key.Tile, decoder.Tile, layer.Order, decoder.Palette);
+                tile.Names = decoder.Names.ToArray();
             }
             else _logger.LogWarning("[gl] vector tile {Z}/{X}/{Y} is left out: {Failure}", key.Tile.Z, key.Tile.X, key.Tile.Y, decoder.Failure);
         }
@@ -170,6 +171,10 @@ public sealed class VectorTiles
             if (key.Source == source) tile.EndPass();
         PlanRings(layer);
     }
+
+    /// <summary>The names on a tile; none for one that is not
+    /// decoded.</summary>
+    internal ReadOnlySpan<TileName> NamesOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Names : [];
 
     // Prices the chart's rings by the tiles in view; a view at the same zoom
     // that is not complete yet keeps the price of the last. The new metadata

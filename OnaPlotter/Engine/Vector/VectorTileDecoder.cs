@@ -2,8 +2,9 @@ namespace OnaPlotter.Engine.Vector;
 
 /// <summary>
 /// Makes records of the tiles <see cref="VectorTileStore"/> says are next, one
-/// tile at a time and in small steps: it reads the file, then has
-/// <see cref="TileGeometryBuilder"/> build it. A tile that went back to the
+/// tile at a time and in small steps: it reads the file, has
+/// <see cref="TileGeometryBuilder"/> build it and <see cref="NameReader"/> read
+/// its names. A tile that went back to the
 /// queue meanwhile, or came anew, is started over. Not thread safe.
 /// </summary>
 public sealed class VectorTileDecoder
@@ -14,6 +15,9 @@ public sealed class VectorTileDecoder
 
     private readonly VectorTileStore _store;
     private readonly MvtTileIndex _index = new();
+    private readonly NameReader _names = new();
+    // The records are made and the names are being read.
+    private bool _built;
 
     public VectorTileDecoder(VectorTileStore store, VectorStyle style)
     {
@@ -25,6 +29,9 @@ public sealed class VectorTileDecoder
     /// <summary>The records of the tile <see cref="Step"/> finished, until its
     /// next call.</summary>
     public TileGeometryBuilder Tile { get; }
+
+    /// <summary>The names of that tile, as long.</summary>
+    public ReadOnlySpan<TileName> Names => _names.Names;
 
     /// <summary>The colours that tile has.</summary>
     public StylePalette Palette { get; private set; }
@@ -50,16 +57,20 @@ public sealed class VectorTileDecoder
         if (starts)
         {
             Palette = palette;
+            _built = false;
             Failure = MvtReader.Index(file, _index);
             if (Failure != DecodeFailure.None) return true;
             Tile.Start(_index, entry.Key.Tile.Z, palette);
         }
+        if (_built) return _names.Continue(file, _index, WorkPerStep);
         if (Tile.Continue(file, _index, WorkPerStep, allowLargePolygons: !cameraBusy))
         {
             Failure = Tile.Failure;
-            return true;
+            if (Failure != DecodeFailure.None) return true;
+            _built = true;
+            _names.Start(entry.Key.Tile);
         }
-        if (Tile.IsParked) _store.MarkParked(entry.Key);
+        else if (Tile.IsParked) _store.MarkParked(entry.Key);
         return false;
     }
 }

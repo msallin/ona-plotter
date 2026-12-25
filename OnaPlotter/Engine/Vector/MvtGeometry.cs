@@ -42,6 +42,66 @@ public static class MvtGeometry
         return failure;
     }
 
+    /// <summary>
+    /// Decodes the type of a feature, and of its tags a few, for a caller that
+    /// wants the names of places: those have a hundred translations each, and
+    /// most features have none. Its points are left to
+    /// <see cref="DecodePoints"/>.
+    /// </summary>
+    /// <param name="slotOfKey">For each key of the layer where its value goes in
+    /// <paramref name="values"/>, or 0 for a tag not wanted.</param>
+    /// <param name="values">Takes the places in the layer's value table, or -1
+    /// for a tag the feature does not have; what goes to 0 means nothing.</param>
+    /// <returns>False for a feature that does not read.</returns>
+    internal static bool DecodeSomeTags(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int feature,
+        ReadOnlySpan<byte> slotOfKey, Span<int> values, MvtFeatureBuffer into)
+    {
+        into.Clear();
+        values.Fill(-1);
+        ByteRange tags = default, geometry = default;
+        ulong type = 0;
+        var reader = new WireReader(tile, index.Feature(layer, feature));
+        while (reader.TryField(out int field, out var wire))
+        {
+            if (field == 2) reader.TryBytes(wire, out tags);
+            else if (field == 3) reader.TryVarint(wire, out type);
+            else if (field == 4) reader.TryBytes(wire, out geometry);
+            else reader.Skip(wire);
+        }
+        if (reader.Failure != DecodeFailure.None || type > (ulong)MvtGeometryType.Polygon) return false;
+        into.Type = (MvtGeometryType)type;
+        into.Commands = geometry;
+
+        // In place of WireReader, whose calls would be most of the work.
+        uint valueCount = (uint)index.Layer(layer).ValueCount;
+        uint number = 0;
+        int shift = 0, slot = -1;
+        foreach (byte b in tile.Slice(tags.Start, tags.Length))
+        {
+            number |= (uint)(b & 0x7F) << shift;
+            if (b >= 0x80)
+            {
+                // No table has as many entries.
+                if ((shift += 7) > 21) return false;
+                continue;
+            }
+            if (slot < 0)
+            {
+                if (number >= (uint)slotOfKey.Length) return false;
+                slot = slotOfKey[(int)number];
+            }
+            else
+            {
+                if (number >= valueCount) return false;
+                values[slot] = (int)number;
+                slot = -1;
+            }
+            number = 0;
+            shift = 0;
+        }
+        return slot < 0 && shift == 0;
+    }
+
     /// <summary>Decodes the points of the feature whose tags
     /// <paramref name="into"/> has: the first failure, with nothing decoded, or
     /// None.</summary>
