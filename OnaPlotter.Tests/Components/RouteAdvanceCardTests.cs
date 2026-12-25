@@ -1,6 +1,8 @@
+using System.Net;
 using AngleSharp.Html.Dom;
 using Bunit;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Components.Settings;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
@@ -45,13 +47,14 @@ public class RouteAdvanceCardTests
 
         /// <param name="told">What the server told; null while it has not, empty
         /// if it has no such setting.</param>
-        public Rig(string? told)
+        /// <param name="api">In place of <see cref="Api"/>.</param>
+        public Rig(string? told, ICourseApi? api = null)
         {
             Client.Connect();
             if (told is { Length: 0 }) Client.Data.SeedServerAutoAdvance(ServerAutoAdvance.Absent, Client.Data.ServerAutoAdvanceRevision);
             else if (told is not null) Client.Data.ApplyString(AutoAdvance, told);
             _ctx.Services.AddSingleton<ISignalkClient>(Client);
-            _ctx.Services.AddSingleton<ICourseApi>(Api);
+            _ctx.Services.AddSingleton(api ?? Api);
             _ctx.Services.AddSingleton<IAppSettings>(Settings);
             _ctx.Services.AddSingleton<IToastService>(Toasts);
             Card = _ctx.Render<RouteAdvanceCard>();
@@ -131,17 +134,26 @@ public class RouteAdvanceCardTests
         await Assert.That(rig.Toasts.Shown).IsEmpty();
     }
 
+    /// <summary>Down to the server's answer to a login that may not write, and
+    /// to none.</summary>
     [Test]
-    public async Task ARefusedChange_ShowsTheServersValueAgain_AndSaysWhy()
+    [Arguments(HttpStatusCode.Unauthorized)]
+    [Arguments(HttpStatusCode.Forbidden)]
+    public async Task ALoginThatMayNotWrite_SeesTheServersValueAgain_AndWhy(HttpStatusCode refusal)
     {
-        using var rig = new Rig("either");
-        var change = rig.Select.ChangeAsync(new() { Value = "off" });
-        rig.Api.Answer.SetResult(ApiResult.Fail(CourseApi.AutoAdvanceAccessError, 403));
-        await change;
+        var http = ApiTestHelpers.MockClient(_ => new HttpResponseMessage(refusal)
+        {
+            Content = new StringContent("""{"state":"FAILED","statusCode":403,"message":"Unauthorised"}"""),
+        });
+        using var rig = new Rig("either",
+            new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), new FakeSettings(), NullLogger<CourseApi>.Instance));
+
+        await rig.Select.ChangeAsync(new() { Value = "off" });
 
         await Assert.That((rig.Select.Value, rig.Select.IsDisabled)).IsEqualTo(("either", false));
         await Assert.That(rig.Toasts.Shown).IsEquivalentTo(
-            [(ToastLevel.Error, $"Route advance failed: {CourseApi.AutoAdvanceAccessError}")]);
+            [(ToastLevel.Error, "Route advance failed: it needs a login with write access on the server")]);
+        await Assert.That(rig.Client.Data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
     }
 
     [Test]

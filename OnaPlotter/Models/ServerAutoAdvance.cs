@@ -53,6 +53,10 @@ public sealed record ServerAutoAdvance
     /// a waypoint.</summary>
     public bool AdvancesRoutes => IsPresent && Mode != RouteAdvanceMode.Off;
 
+    /// <summary>The setting on a server that moves routes on by
+    /// <paramref name="mode"/>.</summary>
+    public static ServerAutoAdvance Of(RouteAdvanceMode mode) => Parse(WireName(mode));
+
     /// <summary>The setting by its value on the wire.</summary>
     public static ServerAutoAdvance Parse(string raw) => raw switch
     {

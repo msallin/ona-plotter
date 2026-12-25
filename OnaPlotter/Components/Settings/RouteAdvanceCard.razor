@@ -118,14 +118,11 @@ else
     /// then shows the server's value.</summary>
     private async Task ChangeAsync(string raw)
     {
-        var chosen = ServerAutoAdvance.Parse(raw);
-        if (chosen.Mode is not { } mode || _sending is not null) return;
-        int revision = Client.Data.ServerAutoAdvanceRevision;
+        if (ServerAutoAdvance.Parse(raw).Mode is not { } mode || _sending is not null) return;
         _sending = raw;
         try
         {
-            if (await Toasts.CommandAsync("Route advance", () => CourseApi.SetAutoAdvanceAsync(mode)))
-                Client.Data.SeedServerAutoAdvance(chosen, revision);
+            await Toasts.CommandAsync("Route advance", () => CourseApi.ChangeAutoAdvanceAsync(Client.Data, mode));
         }
         finally
         {
