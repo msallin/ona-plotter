@@ -112,6 +112,23 @@ public class SignalkDeltaDispatcherTests
     }
 
     [Test]
+    [Arguments(null, null)]                              // another server, vessel not known yet
+    [Arguments("urn:mrn:imo:mmsi:444444444", null)]      // another vessel
+    [Arguments("urn:mrn:imo:mmsi:333333333", "LA1234")]  // the same one again
+    public async Task The_Callsign_Goes_With_The_Vessel_It_Named(string? next, string? expected)
+    {
+        var r = NewRig();
+        // The callsign may come before the server says which vessel is own.
+        Dispatch(r, """{"context":"vessels.self","updates":[{"values":[{"path":"communication.callsignVhf","value":"LA1234"}]}]}""");
+        r.Dispatcher.SetSelfContext("urn:mrn:imo:mmsi:333333333");
+        await Assert.That(r.Dispatcher.OwnCallsign).IsEqualTo("LA1234");
+
+        r.Dispatcher.SetSelfContext(next);
+
+        await Assert.That(r.Dispatcher.OwnCallsign).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task AtonContext_RoutesToAtonStore_NotSelfOrAis()
     {
         var r = NewRig();

@@ -160,7 +160,8 @@ internal sealed class SignalkDeltaDispatcher
     /// Servers supply it as "vessels.urn:mrn:imo:mmsi:..." or bare
     /// "urn:mrn:imo:mmsi:..."; the prefixed form is stored so it
     /// compares equal to delta contexts. Null or blank forgets the vessel,
-    /// which then may show as AIS traffic.
+    /// which then may show as AIS traffic. The callsign goes with the vessel
+    /// it named; the first one to resolve keeps a callsign that came before it.
     /// </summary>
     public void SetSelfContext(string? raw)
     {
@@ -168,11 +169,14 @@ internal sealed class SignalkDeltaDispatcher
         {
             _ais.Readmit(_selfContext);
             _selfContext = "";
+            _self.ForgetVessel();
             return;
         }
-        _selfContext = raw.StartsWith("vessels.", StringComparison.Ordinal)
+        var context = raw.StartsWith("vessels.", StringComparison.Ordinal)
             ? raw
             : "vessels." + raw;
+        if (_selfContext != "" && _selfContext != context) _self.ForgetVessel();
+        _selfContext = context;
         _logger.LogInformation("Self context: {Self}", _selfContext);
 
         // An AIS delta for this context may have arrived before we knew
