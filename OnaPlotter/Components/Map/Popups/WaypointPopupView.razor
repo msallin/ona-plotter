@@ -19,7 +19,7 @@
                 @onclick="() => Host.Call(p => p.WaypointGoTo(Popup.Id), WhatGo)">Go</button>
         @if (!Popup.ClearedMob)
         {
-            <button class="waypoint-edit-btn map-btn" type="button" title="Edit name + description"
+            <button class="waypoint-edit-btn map-btn" type="button" title="Edit name, position and description"
                     @onclick="() => Host.Call(p => p.WaypointEdit(Popup.Id), WhatEdit)">Edit</button>
         }
         <button class="waypoint-share-btn map-btn" type="button" title="Share this waypoint via system share or copy to clipboard"

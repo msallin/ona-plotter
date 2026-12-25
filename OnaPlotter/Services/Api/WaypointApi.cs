@@ -32,6 +32,8 @@ public sealed class WaypointApi : IWaypointApi
             ? Task.FromResult(ApiResult<SignalkWaypoint>.Fail("waypoint id required"))
             : ResourceHttp.GetResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Waypoint(id)), _logger, json => Read(id, json), ct);
 
+    private const string NotOnTheChart = "its position is not on the chart";
+
     private static SignalkWaypoint? Read(string id, System.Text.Json.JsonElement value) =>
         ResourceNormalizer.Read<SignalkWaypoint>(value) is { } wp ? ResourceNormalizer.Waypoint(id, wp) : null;
 
@@ -42,35 +44,40 @@ public sealed class WaypointApi : IWaypointApi
             ? PutAsync(waypoint.Id, GeoJsonBuilder.FeatureBody(
                 waypoint.Name, GeoJsonBuilder.Point(waypoint.Latitude, waypoint.Longitude), waypoint.Description,
                 createdAt: _time.GetUtcNow().UtcDateTime), ct)
-            : Refused("its position is not on the chart");
+            : Refused(NotOnTheChart);
 
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Waypoint(id)), ct);
 
     public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint wp, string? name, string? description,
-        CancellationToken ct = default) =>
-        FlawOf(wp) is { } flaw ? Refused(flaw) : PutAsync(wp.Id, EditedBody(wp, name, description), ct);
+        (double Lat, double Lon)? position = null, CancellationToken ct = default) =>
+        FlawOf(wp, position) is { } flaw ? Refused(flaw) : PutAsync(wp.Id, EditedBody(wp, name, description, position), ct);
 
     public Task<ApiResult> UpdateMobAsync(SignalkWaypoint wp, string name, string? description,
         bool isActive, string? mobAlarmId, CancellationToken ct = default) =>
-        FlawOf(wp) is { } flaw
+        FlawOf(wp, null) is { } flaw
             ? Task.FromResult(ApiResult.Fail(flaw))
             : ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.Waypoint(wp.Id)),
-                EditedBody(wp, name, description, isMob: true, isActive, mobAlarmId), ct);
+                EditedBody(wp, name, description, null, isMob: true, isActive, mobAlarmId), ct);
 
-    private static string? FlawOf(SignalkWaypoint wp) =>
+    private static string? FlawOf(SignalkWaypoint wp, (double Lat, double Lon)? position) =>
         string.IsNullOrEmpty(wp.Id) ? "waypoint id required"
+        : position is { } p ? ChartPosition.IsValid(p.Lat, p.Lon) ? null : NotOnTheChart
         : wp.Latitude is null || wp.Longitude is null ? "waypoint position required"
         : null;
 
     // Over the stored waypoint, so the PUT keeps every field it does not write:
     // createdAt (an edit doesn't reset "first pinned"), a null MOB flag's stored
-    // value, and the geometry as stored (an elevation, a bbox), since an edit
-    // never moves the pin. Only a waypoint without a geometry gets the point.
+    // value, and unless the edit moves the pin the geometry as stored (an
+    // elevation, a bbox): those belong to the place it was at. A waypoint
+    // without a geometry gets the point too.
     private static object EditedBody(SignalkWaypoint wp, string? name, string? description,
-        bool? isMob = null, bool? isActive = null, string? mobAlarmId = null) =>
+        (double Lat, double Lon)? position, bool? isMob = null, bool? isActive = null, string? mobAlarmId = null) =>
         ResourceBodyMerge.Merge(wp, GeoJsonBuilder.WaypointEditBody(
-            name, wp.Feature?.Geometry is null ? GeoJsonBuilder.Point(wp.Latitude!.Value, wp.Longitude!.Value) : null,
+            name,
+            position is { } to ? GeoJsonBuilder.Point(to.Lat, to.Lon)
+                : wp.Feature?.Geometry is null ? GeoJsonBuilder.Point(wp.Latitude!.Value, wp.Longitude!.Value)
+                : null,
             description, isMob, isActive, mobAlarmId));
 
     private Task<ResourceWriteResult<SignalkWaypoint>> PutAsync(string id, object body, CancellationToken ct) =>

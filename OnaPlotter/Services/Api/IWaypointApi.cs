@@ -22,14 +22,15 @@ public interface IWaypointApi
     Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// Rewrites an existing waypoint in place: <paramref name="name"/> and
-    /// <paramref name="description"/> (empty clears it) replace the stored
-    /// ones, null leaves them alone. Every other field of
+    /// Rewrites an existing waypoint in place: <paramref name="name"/>,
+    /// <paramref name="description"/> (empty clears it) and
+    /// <paramref name="position"/> replace the stored ones, null leaves them
+    /// alone. Refused at a position that is not on the chart. Every other field of
     /// <paramref name="waypoint"/> as the server sent it is written back
     /// (Signal K's PUT replaces the whole resource).
     /// </summary>
     Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint waypoint, string? name, string? description,
-        CancellationToken ct = default);
+        (double Lat, double Lon)? position = null, CancellationToken ct = default);
 
     /// <summary>Rewrites a MOB waypoint in place, with whether the MOB is on;
     /// a null <paramref name="description"/> or <paramref name="mobAlarmId"/>

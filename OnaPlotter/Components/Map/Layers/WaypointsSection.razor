@@ -2,7 +2,7 @@
 @inject IConfirmationService Confirmations
 
 @* Server-stored waypoints. Each row has Go (set as active destination),
-   Edit (opens the same name+description dialog as Create), and Delete
+   Edit (opens the same dialog as Create), and Delete
    (with confirm). Filters by the shared LayerFilter so the panel's
    search input finds waypoints alongside charts and routes. *@
 
@@ -31,7 +31,7 @@
         {
             <button class="map-btn route-action-btn"
                     @onclick="() => OnEdit.InvokeAsync(wp)"
-                    title="Edit name + description">Edit</button>
+                    title="Edit name, position and description">Edit</button>
             <button class="map-btn route-action-btn route-action-danger"
                     @onclick="() => ConfirmDelete(wp)"
                     title="Delete waypoint">Delete</button>

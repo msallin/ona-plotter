@@ -21,9 +21,13 @@ public partial class Map
     private SaveGuard PinSaves => _pinSaves ??= NewSaveGuard(() =>
         "No answer to the save. It may have been saved; saving again writes over it");
 
-    private void CreateWaypointHere() => OpenPinDialog(PinDraft.New(isWaypoint: true, contextMenuLat, contextMenuLon));
+    // For the dialog to say where a position is from the boat.
+    private (double Lat, double Lon)? LiveFix =>
+        !Data.IsPositionStale && Data.Latitude is { } lat && Data.Longitude is { } lon ? (lat, lon) : null;
 
-    private void CreateNoteHere() => OpenPinDialog(PinDraft.New(isWaypoint: false, contextMenuLat, contextMenuLon));
+    private void CreateWaypointHere() => OpenPinDialog(PinDraft.NewWaypoint(contextMenuLat, contextMenuLon, Settings.PositionFormat));
+
+    private void CreateNoteHere() => OpenPinDialog(PinDraft.NewNote(contextMenuLat, contextMenuLon));
 
     private void OpenPinDialog(PinDraft draft)
     {
@@ -43,7 +47,7 @@ public partial class Map
             Toasts.Warning($"MOB waypoint '{wp.Name ?? wp.Id}' cannot be edited (correlation preserved)");
             return;
         }
-        OpenPinDialog(PinDraft.Of(wp));
+        OpenPinDialog(PinDraft.Of(wp, Settings.PositionFormat));
     }
 
     private void OpenNoteEditDialog(SignalkNote note) => OpenPinDialog(PinDraft.Of(note));
@@ -52,42 +56,42 @@ public partial class Map
 
     private Task SavePinAsync()
     {
-        if (_pinDraft is not { } draft) return Task.CompletedTask;
+        if (_pinDraft is not { IsComplete: true } draft) return Task.CompletedTask;
         return PinSaves.RunAsync(ct => draft.IsWaypoint
-            ? SavePinAsync(draft, (name, description) => draft.IsEdit
-                ? ResourceStore.UpdateWaypointAsync(draft.Id, name, description, ct)
+            ? SavePinAsync(draft, entered => draft.IsEdit
+                ? ResourceStore.UpdateWaypointAsync(draft.Id, entered.Name, entered.Description, entered.At, ct)
                 : ResourceStore.CreateWaypointAsync(
-                    new(draft.Id, name!, draft.At!.Value.Lat, draft.At.Value.Lon, description), ct), ct)
-            : SavePinAsync(draft, (name, description) => draft.IsEdit
-                ? ResourceStore.UpdateNoteAsync(draft.Id, name, description, ct)
+                    new(draft.Id, entered.Name!, entered.At!.Value.Lat, entered.At.Value.Lon, entered.Description), ct), ct)
+            : SavePinAsync(draft, entered => draft.IsEdit
+                ? ResourceStore.UpdateNoteAsync(draft.Id, entered.Name, entered.Description, ct)
                 : ResourceStore.CreateNoteAsync(
-                    new(draft.Id, name!, description!, draft.At!.Value.Lat, draft.At.Value.Lon), ct), ct));
+                    new(draft.Id, entered.Name!, entered.Description!, entered.At!.Value.Lat, entered.At.Value.Lon), ct), ct));
     }
 
     // Only a save that succeeded ends the dialog: after any other it is still
     // there with what the helm entered.
     private async Task SavePinAsync<T>(PinDraft draft,
-        Func<string?, string?, Task<ResourceWriteResult<T>>> write, CancellationToken ct) where T : class
+        Func<PinChanges, Task<ResourceWriteResult<T>>> write, CancellationToken ct) where T : class
     {
-        var shown = (draft.Name, draft.Description);
-        var (name, description) = draft.Entered($"{(draft.IsWaypoint ? "WPT" : "Note")} {Time.GetLocalNow():HH:mm}");
-        if (name is null && description is null)
+        var shown = (draft.Name, draft.Description, draft.At);
+        var entered = draft.Entered($"{(draft.IsWaypoint ? "WPT" : "Note")} {Time.GetLocalNow():HH:mm}");
+        if (entered.IsNone)
         {
             Toasts.Info($"Nothing was changed on the {draft.What}");
             CancelPinDialog();
             return;
         }
-        string label = name ?? draft.Name;
+        string label = entered.Name ?? draft.Name;
         ResourceWriteResult<T> r;
-        try { r = await write(name, description); }
+        try { r = await write(entered); }
         catch (Exception ex)
         {
-            draft.MayBeStored(name, description);
+            draft.MayBeStored(entered);
             if (ct.IsCancellationRequested) throw;
             Toasts.LogException(ex, $"Save {draft.What} '{label}'");
             return;
         }
-        if (r.Outcome is WriteOutcome.Stored or WriteOutcome.Unknown) draft.MayBeStored(name, description);
+        if (r.Outcome is WriteOutcome.Stored or WriteOutcome.Unknown) draft.MayBeStored(entered);
         if (!r.Success)
         {
             // The helm may have closed the dialog meanwhile.
@@ -102,7 +106,7 @@ public partial class Map
         // The helm may have closed the dialog meanwhile, and opened it anew.
         // Once the save was given up the dialog is the helm's again.
         if (ct.IsCancellationRequested || _pinDraft != draft) return;
-        if ((draft.Name, draft.Description) == shown) CancelPinDialog();
+        if ((draft.Name, draft.Description, draft.At) == shown) CancelPinDialog();
         else
         {
             // The next save writes it over this one, at the same id.

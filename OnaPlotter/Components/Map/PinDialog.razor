@@ -1,28 +1,91 @@
-@* The dialog for a new waypoint or note, and for an edit of one: the name and
-   an optional description. *@
+@* The dialog for a new waypoint or note, and for an edit of one: the name, an
+   optional description, and a waypoint's position, typed or pasted in any
+   notation. The line under the position says how it was understood. *@
+@inject ClipboardReader Clipboard
+@inject IToastService Toasts
 
 <div class="waypoint-dialog note-dialog">
     <div class="hud-label" style="margin-bottom:8px;">@Header</div>
     <input type="text" class="route-name-input" aria-label="@(Draft.IsWaypoint ? "Waypoint name" : "Note title")"
            placeholder="@(Draft.IsWaypoint ? "Name" : "Title")" @bind="Draft.Name" @bind:event="oninput" />
+    @if (Draft.Position is { } entry)
+    {
+        <div class="position-entry" role="group" aria-label="Position">
+            <div class="position-entry-tools">
+                <div class="btn-group" role="group" aria-label="Position format">
+                    @foreach (var format in CoordinateFormats.All)
+                    {
+                        <button type="button" class="map-btn @(entry.Format == format ? "active" : "")"
+                                aria-pressed="@(entry.Format == format ? "true" : "false")"
+                                @onclick="() => entry.SetFormat(format)">@format.Label()</button>
+                    }
+                </div>
+                @if (_canPaste)
+                {
+                    <button type="button" class="map-btn position-paste" title="Paste a whole position"
+                            @onclick="() => PasteAsync(entry)">Paste</button>
+                }
+            </div>
+            @* The text keyboard: the number pads of phones have no N, S, E, W,
+               no space and no minus. *@
+            @foreach (var axis in s_axes)
+            {
+                <label class="position-field">
+                    <span>@(axis == CoordinateAxis.Latitude ? "Latitude" : "Longitude")</span>
+                    <input type="text" @ref="_fields[(int)axis]" @attributes="s_fieldAttributes"
+                           class="route-name-input @(entry.IsInvalid(axis) ? "is-invalid" : "")"
+                           aria-invalid="@(entry.IsInvalid(axis) ? "true" : "false")"
+                           @bind:get="entry.Text(axis)" @bind:set="(string? text) => OnInput(entry, axis, text)"
+                           @bind:event="oninput" @onpaste="OnPaste" @onchange="entry.SplitPair" />
+                </label>
+            }
+            <div class="position-reading @(entry.Reason is null ? "" : "position-refused")" id="position-reading" role="status">
+                @(entry.Value is { } at ? PositionReading.Text(at, entry.Format, BoatPosition) : entry.Reason)
+            </div>
+        </div>
+    }
     <textarea class="route-name-input note-dialog-body"
               aria-label="@(Draft.IsWaypoint ? "Waypoint description" : "Note description")"
               placeholder="Description (optional)" rows="4"
               @bind="Draft.Description" @bind:event="oninput"></textarea>
     <div class="dialog-actions">
-        <button class="map-btn active" disabled="@Saving" @onclick="OnSave">@(Saving ? "Saving..." : "Save")</button>
+        <button class="map-btn active" disabled="@(Saving || !Draft.IsComplete)" title="@Draft.Position?.Reason"
+                @onclick="OnSave">@(Saving ? "Saving..." : "Save")</button>
         <button class="map-btn" @onclick="OnCancel">Cancel</button>
     </div>
 </div>
 
 @code {
+    private static readonly CoordinateAxis[] s_axes = [CoordinateAxis.Latitude, CoordinateAxis.Longitude];
+
+    private static readonly IReadOnlyDictionary<string, object> s_fieldAttributes = new Dictionary<string, object>
+    {
+        ["autocomplete"] = "off",
+        ["autocorrect"] = "off",
+        ["autocapitalize"] = "characters",
+        ["spellcheck"] = "false",
+        ["aria-describedby"] = "position-reading",
+    };
+
+    /// <summary>What is entered. A dialog is for one draft: give it the draft
+    /// as its key.</summary>
     [Parameter, EditorRequired] public PinDraft Draft { get; set; } = default!;
+
+    /// <summary>The boat's live fix, which the position is described from; null
+    /// without one.</summary>
+    [Parameter] public (double Lat, double Lon)? BoatPosition { get; set; }
 
     /// <summary>A save is under way.</summary>
     [Parameter] public bool Saving { get; set; }
 
     [Parameter] public EventCallback OnSave { get; set; }
     [Parameter] public EventCallback OnCancel { get; set; }
+
+    private readonly ElementReference[] _fields = new ElementReference[s_axes.Length];
+    private bool _canPaste;
+
+    // The next input event is that of a paste.
+    private bool _isPasting;
 
     private string Header => (Draft.IsWaypoint, Draft.IsEdit) switch
     {
@@ -31,4 +94,34 @@
         (false, false) => "Add Note",
         (false, true) => "Edit Note",
     };
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || Draft.Position is null) return;
+        foreach (var field in _fields) await Clipboard.ReplaceOnPasteAsync(field);
+        if (!await Clipboard.CanReadAsync()) return;
+        _canPaste = true;
+        StateHasChanged();
+    }
+
+    private void OnPaste() => _isPasting = true;
+
+    private void OnInput(PositionEntry entry, CoordinateAxis axis, string? text)
+    {
+        entry.Enter(axis, text);
+        // While typing, the halves are moved to their fields when the helm
+        // leaves the field, not under the fingers.
+        if (_isPasting) entry.SplitPair();
+        _isPasting = false;
+    }
+
+    private async Task PasteAsync(PositionEntry entry)
+    {
+        int asked = entry.Version;
+        string? text = await Clipboard.ReadAsync();
+        // The helm typed while the browser asked for permission.
+        if (entry.Version != asked) return;
+        if (text is null) Toasts.Warning("The browser did not allow reading the clipboard");
+        else entry.Paste(text);
+    }
 }

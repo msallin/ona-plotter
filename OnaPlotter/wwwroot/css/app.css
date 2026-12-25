@@ -8901,6 +8901,74 @@ div.rotation-fallback-chip { cursor: default; }
     margin-top: 8px;
 }
 
+/* A waypoint's position: format and Paste over the two fields, and under
+   them how the position was understood, which the helm checks before
+   saving. */
+.position-entry {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 10px 0;
+}
+.position-entry-tools {
+    display: flex;
+    justify-content: space-between;
+    gap: 6px;
+}
+.position-field {
+    display: grid;
+    grid-template-columns: 5.5em 1fr;
+    align-items: center;
+    font-size: 0.8rem;
+    color: var(--panel-text-muted);
+}
+.position-field .route-name-input {
+    font-variant-numeric: tabular-nums;
+}
+/* Thicker too: at night the focus ring is as red. */
+.waypoint-dialog .route-name-input.is-invalid {
+    border-color: var(--sev-danger);
+    box-shadow: 0 0 0 1px var(--sev-danger);
+}
+.position-reading {
+    /* Two lines, and no say in the dialog's width, so that nothing moves as
+       the text changes. */
+    min-height: 2.6em;
+    width: 0;
+    min-width: 100%;
+    font-size: 0.8rem;
+    line-height: 1.3;
+    font-variant-numeric: tabular-nums;
+    color: var(--panel-text);
+}
+.position-refused {
+    color: var(--sev-danger);
+    font-weight: 600;
+}
+@media (pointer: coarse) {
+    .position-entry .map-btn { min-width: 44px; min-height: 44px; }
+    .position-field .route-name-input { min-height: 44px; }
+}
+/* A landscape phone: the fields side by side and a low description, so that
+   the position and Save are on screen together. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .waypoint-dialog:has(.position-entry) {
+        width: 460px;
+        padding-block: 10px;
+    }
+    .position-entry {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        margin: 6px 0;
+    }
+    .position-entry-tools, .position-reading { grid-column: 1 / -1; }
+    .position-entry ~ .note-dialog-body {
+        height: 44px;
+        min-height: 44px;
+        margin-top: 0;
+    }
+}
+
 /* Note, waypoint and region popup: an accent matching the pin or the
    polygon stroke, so the popup reads as "from this". Title bold, body
    pre-wrapped (line breaks preserved), delete button visually quiet until
