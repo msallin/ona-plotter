@@ -338,7 +338,7 @@ public class MapCameraTests
     {
         var cam = new MapCamera(800, 600);
         int disengaged = 0;
-        cam.FollowDisengaged += () => disengaged++;
+        cam.FollowDisengaged += _ => disengaged++;
         cam.Follow(new WorldPoint(0.5, 0.5));
         cam.PanByScreen(10, 0);
         cam.PanByScreen(10, 0);
@@ -347,11 +347,30 @@ public class MapCameraTests
     }
 
     [Test]
+    public async Task A_Break_Names_The_Helm_For_A_Drag_And_The_Program_For_A_Move_Unless_Told()
+    {
+        var cam = new MapCamera(800, 600);
+        var breaks = new List<FollowBreak>();
+        cam.FollowDisengaged += breaks.Add;
+        foreach (var pan in new Action[]
+                 {
+                     () => cam.PanByScreen(10, 0),
+                     () => cam.MoveTo(new WorldPoint(0.6, 0.5), 3),
+                     () => cam.MoveTo(new WorldPoint(0.4, 0.5), 3, FollowBreak.Helm),
+                 })
+        {
+            cam.Follow(new WorldPoint(0.5, 0.5));
+            pan();
+        }
+        await Assert.That(string.Join(" ", breaks)).IsEqualTo("Helm Program Helm");
+    }
+
+    [Test]
     public async Task StopFollowing_DoesNotRaiseDisengagedOrMove()
     {
         var cam = new MapCamera(800, 600);
         int disengaged = 0;
-        cam.FollowDisengaged += () => disengaged++;
+        cam.FollowDisengaged += _ => disengaged++;
         cam.Follow(new WorldPoint(0.5, 0.5));
         var center = cam.Center;
         cam.StopFollowing();
@@ -767,7 +786,7 @@ public class MapCameraTests
     {
         var cam = new MapCamera(IpadW, IpadH);
         int disengaged = 0;
-        cam.FollowDisengaged += () => disengaged++;
+        cam.FollowDisengaged += _ => disengaged++;
         cam.JumpTo(zoom: 12);
         cam.Follow(new WorldPoint(0.5, 0.5));
 
@@ -785,7 +804,7 @@ public class MapCameraTests
     {
         var cam = new MapCamera(IpadW, IpadH);
         int disengaged = 0;
-        cam.FollowDisengaged += () => disengaged++;
+        cam.FollowDisengaged += _ => disengaged++;
         cam.JumpTo(new WorldPoint(0.5, 0.5), 12);
         cam.ArmFollow();
         await Assert.That(cam.IsFollowArmed).IsTrue();
@@ -817,7 +836,7 @@ public class MapCameraTests
     {
         var cam = new MapCamera(IpadW, IpadH);
         int disengaged = 0;
-        cam.FollowDisengaged += () => disengaged++;
+        cam.FollowDisengaged += _ => disengaged++;
         cam.JumpTo(zoom: 12);
         cam.Follow(new WorldPoint(0.5, 0.5));
 

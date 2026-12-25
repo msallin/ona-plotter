@@ -252,7 +252,7 @@ jobs:
             active-route-nav course-arrival osm-attribution
             reload-probe
             anchor-incomplete route-popup route-wp-next
-            first-fix measure-tool background-resume hazard-notice route-edit
+            first-fix follow measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
             ais aton charts popups anchor notes-regions
             history context-loss night-overlays

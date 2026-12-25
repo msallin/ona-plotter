@@ -552,10 +552,11 @@ public partial class Map
     /// </summary>
     private async Task DisableFollowAsync()
     {
+        // Also when it is off already: it may be waiting to come back.
+        _map?.Layers.View.SetFollow(false);
         if (!follow) return;
         follow = false;
         await Settings.SetFollowBoatAsync(false);
-        _map?.Layers.View.SetFollow(false);
     }
 
     private void ToggleRegionsVisible(bool visible)

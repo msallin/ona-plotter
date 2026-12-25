@@ -222,6 +222,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   stillness within 8 px. A pan breaks follow: a
   drag, a fling, an arrow key and an animated move of the centre
   (`MapCamera.MoveTo`). A zoom about the anchor keeps follow.
+  `FollowDisengaged` says whose pan it was (`FollowBreak`): the helm's (a
+  drag, a fling, an arrow key) or a program's (a fit, a search, a focus, a
+  popup's auto-pan).
 - There is no two-finger rotate: a pinch reads only the finger distance.
 - A secondary mouse button is `ContextClick`; other buttons are ignored.
   On macOS, `glInput.js` sends a Ctrl+click as the secondary button, as
@@ -320,7 +323,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     (`MapCamera.ArmFollow`), so a pan breaks it then too.
   - Switched on, with a fix or armed, it stops a coast and a move, and a
     finger still panning no longer coasts on what it did before.
-  - `SetFollowFromMap(false)` reaches the page when a pan breaks follow.
+  - `SetFollowFromMap` reaches the page when a pan breaks follow or it
+    resumes, with the follow there is by then.
   - A `PanTo` to where the boat already is, while following, does
     nothing. Zoom-to-boat zooms about the anchor and
     keeps follow.
@@ -346,6 +350,27 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     Where follow engages, on a chart of another size and once the HUD is
     measured on it the boat is put there at once, so turning the device never
     leaves it off the chart.
+- **Resume** (`FollowResume`, `SetFollowResume`; off until the helm picks a
+  delay).
+  - Only a pan of the helm's own arms it. It counts from the last touch: every
+    gesture but the moves of a drag, and every settle at another centre or
+    zoom, starts it anew. A turn alone does not.
+  - A move that shows something else ends it: a fit, a search, a MOB's GO, and
+    a focus, for which the page calls `SetFollow(false)` first. So does
+    `SetFollow` either way. "Centre on boat" (`PanTo`) only starts it anew.
+  - When it is due the boat is followed from where it is on the screen, and the
+    anchor shifts from there to its place. A boat more than a viewport away is
+    shown at once; without a fix follow is armed. While a gesture or a move
+    runs it waits once more.
+  - It is a `TimeProvider` timer, and ends with the page.
+    `SetFollowWaiting` tells the page while it is armed (the dot on Free).
+- **Hold.** While the helm edits, measures, moves the anchor, reads a popup
+  (`SetPopupOpen`, from `MapPopupLayer`) or has a menu, panel or dialog open
+  (`SetHelmBusy`, after each render of the page), nothing here moves the chart:
+  the resume stands still and starts anew after it, and the follow anchor stays
+  where it is, a shift under way included. Two things still do: follow keeps the
+  boat on its anchor as it sails, and a boat that would be hidden (a HUD box
+  within 20 px, or off the chart) shifts to its place, with no finger down.
 - **Commands.**
   - `PanTo` and `FitBounds` use `SetView`. A `PanTo` or an arrow-key pan
     during a zoom, a fit or a fly goes on to the zoom that move lands on,

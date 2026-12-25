@@ -110,6 +110,7 @@ public sealed class AppSettingsService : IAppSettings
         _shipOrientationSource,
         _followBoat,
         _followLookAheadPercent,
+        _followResumeSeconds,
         _laylinesVisible,
         _shipLinesVisible,
         _serverTrackVisible,
@@ -231,6 +232,9 @@ public sealed class AppSettingsService : IAppSettings
     public int FollowLookAheadPercent => _followLookAheadPercent.Value;
     private readonly Setting<int> _followLookAheadPercent = Setting.Whole(
         SettingKeys.FollowLookAheadPercent, FollowChoices.DefaultLookAheadPercent, normalize: FollowChoices.LookAhead);
+    public int FollowResumeSeconds => _followResumeSeconds.Value;
+    private readonly Setting<int> _followResumeSeconds = Setting.Whole(
+        SettingKeys.FollowResumeSeconds, 0, normalize: FollowChoices.Resume);
     public bool LaylinesVisible => _laylinesVisible.Value;
     private readonly Setting<bool> _laylinesVisible = Setting.Bool(SettingKeys.LaylinesVisible, false);
     /// <summary>Master gate for own-ship indicator lines on the chart
@@ -895,6 +899,7 @@ public sealed class AppSettingsService : IAppSettings
     // live.
     public Task SetFollowBoatAsync(bool value) => SetQuietAsync(_followBoat, value);
     public Task SetFollowLookAheadPercentAsync(int value) => SetAsync(_followLookAheadPercent, value);
+    public Task SetFollowResumeSecondsAsync(int value) => SetAsync(_followResumeSeconds, value);
 
     public Task SetLaylinesVisibleAsync(bool value) => SetQuietAsync(_laylinesVisible, value);
 

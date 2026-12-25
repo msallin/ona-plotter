@@ -32,6 +32,15 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
         return Task.CompletedTask;
     }
 
+    /// <summary>What the page heard of a follow that comes back.</summary>
+    public List<bool> Waiting { get; } = [];
+
+    public Task SetFollowWaiting(bool value)
+    {
+        Waiting.Add(value);
+        return Task.CompletedTask;
+    }
+
     public Task OnMapContextMenu(double lat, double lon, double px, double py, double mapHeight, double metersPerPixel)
     {
         Calls.Enqueue("menu");

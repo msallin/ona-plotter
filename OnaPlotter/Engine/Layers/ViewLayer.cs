@@ -23,7 +23,7 @@ namespace OnaPlotter.Engine.Layers;
 /// is within <see cref="FollowPanMinPx"/> of it already. A pan breaks follow
 /// (<see cref="MapCamera.FollowDisengaged"/>: a drag, a fling, an arrow key,
 /// an animated move of the centre) and the page hears it
-/// (<see cref="IMapPageCallbacks.SetFollowFromMap"/> false); pinch, wheel,
+/// (<see cref="IMapPageCallbacks.SetFollowFromMap"/>); pinch, wheel,
 /// double-tap and the zoom steps pivot on the anchor and keep it. A
 /// <c>PanTo</c> to where the boat already is, while following, is nothing to
 /// do (the page's "centre on boat").</para>
@@ -35,6 +35,17 @@ namespace OnaPlotter.Engine.Layers;
 /// across rather than jumping it; none starts under a finger. On a chart of
 /// another size, once the HUD is measured on it, and where follow engages, the
 /// boat is put there at once.</para>
+///
+/// <para><b>Resume</b> (<see cref="FollowResume"/>). When the helm chose a
+/// delay, a pan of the helm's own is followed by follow again, that long after
+/// the last touch: the boat goes from where it is on the chart to its anchor. A
+/// boat more than a chart away is shown at once. A move that shows something
+/// else (a fit, a search, a focus, a MOB's GO) ends the wait.</para>
+///
+/// <para><b>Hold.</b> While the helm edits, measures, reads a popup or has a
+/// menu open the chart does not move by itself: no resume, and the follow
+/// anchor stays, unless the boat would be hidden there (under the HUD, or off the
+/// chart).</para>
 ///
 /// <para><b>Orientation</b> (<see cref="ChartOrientation"/>): the frame's
 /// true up-angle, north up without one; a mode switch lands at once, a
@@ -86,6 +97,10 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// at every fix.</summary>
     public const double FollowReportFraction = 0.25;
 
+    /// <summary>How close to the boat a HUD box may come before it covers it:
+    /// half the boat's icon, CSS px.</summary>
+    public const double BoatReachPx = 20;
+
     /// <summary>The bounds report's debounce.</summary>
     public static readonly TimeSpan BoundsDebounce = TimeSpan.FromMilliseconds(300);
 
@@ -106,6 +121,11 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private ViewFrame _frame;
     // The chart the follow anchor was last placed for.
     private Chart _placedFor;
+    private readonly FollowResume _resume;
+    private bool _helmBusy;
+    private bool _popupOpen;
+    // The view at the last settle: a settle elsewhere is a move.
+    private (WorldPoint Center, double Zoom) _rested;
     private bool _disposed;
 
     /// <param name="host">The started engine.</param>
@@ -128,10 +148,14 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame);
         _keyboard = new KeyboardLayer(keyboard, _camera, _animator, _page, logger);
         _contextMenu = new ContextMenuLayer(host, _page, edits, overlay);
-        _reportTimer = (time ?? TimeProvider.System).CreateTimer(static s => ((ViewLayer)s!).OnReportDue(), this,
+        time ??= TimeProvider.System;
+        _resume = new FollowResume(time, () => _host.Gestures.IsIdle && !_animator.IsMoving, ResumeFollow,
+            () => _page.Post(static (p, resume) => p.SetFollowWaiting(resume.IsArmed), _resume!, "follow resume"));
+        _reportTimer = time.CreateTimer(static s => ((ViewLayer)s!).OnReportDue(), this,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _camera.FollowDisengaged += OnFollowDisengaged;
         _camera.BoundsChanged += OnBoundsChanged;
+        host.Gesture += OnGesture;
         host.CameraTaken += _animator.Release;
         host.IsCameraAnimated = () => _animator.IsMoving;
         host.AddStage(FramePhase.Input, _animator);
@@ -191,6 +215,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         if (_disposed) return;
         _follow = follow;
+        _resume.Cancel();
         if (follow)
         {
             // Without a fix yet, a pan in the meantime still breaks follow.
@@ -209,6 +234,24 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         if (_disposed) return;
         _lookAhead.Fraction = fraction;
         PlaceAnchor();
+    }
+
+    public void SetFollowResume(TimeSpan delay)
+    {
+        if (!_disposed) _resume.SetDelay(delay);
+    }
+
+    public void SetHelmBusy(bool busy)
+    {
+        _helmBusy = busy;
+        HoldChanged();
+    }
+
+    /// <summary>Whether a popup shows (<see cref="MapPopupLayer"/>).</summary>
+    internal void SetPopupOpen(bool open)
+    {
+        _popupOpen = open;
+        HoldChanged();
     }
 
     public void SetHudBoxes(double[] boxes)
@@ -261,6 +304,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         var target = Near(Projection.ToWorld(lat, lon));
+        _resume.Cancel();
         double z = zoom is { } given && double.IsFinite(given) ? given : Math.Max(_animator.TargetZoom, SearchMinZoom);
         _animator.FlyTo(target, z, SearchFlyMs);
         SetSearchPin(target);
@@ -322,8 +366,10 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _disposed = true;
         _page.Close();
         _reportTimer.Dispose();
+        _resume.Dispose();
         _camera.FollowDisengaged -= OnFollowDisengaged;
         _camera.BoundsChanged -= OnBoundsChanged;
+        _host.Gesture -= OnGesture;
         _host.CameraTaken -= _animator.Release;
         _host.IsCameraAnimated = null;
         _host.RemoveStage(FramePhase.Input, _animator);
@@ -353,6 +399,15 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         var min = new WorldPoint(a.X + shift, a.Y);
         var max = new WorldPoint(b.X + shift, b.Y);
         var (center, zoom) = CameraFit.Fit(_camera, min, max, FitPaddingPx, _camera.ZoomStep, _camera.BearingDeg, maxZoom, insets);
+        Show(center, zoom);
+    }
+
+    /// <summary>Shows a place the helm asked for: the chart then stays there,
+    /// also when it was to follow the boat again.</summary>
+    internal void Show(WorldPoint center, double zoom)
+    {
+        if (_disposed) return;
+        _resume.Cancel();
         _animator.SetView(center, zoom);
     }
 
@@ -384,9 +439,61 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
             _host.RequestFrame();
             return;
         }
-        if (!_host.Gestures.IsIdle) return;
+        if (!_host.Gestures.IsIdle || (_resume.IsHeld && !IsBoatHidden)) return;
         var to = AnchorOffset();
         if ((to - _animator.TargetFollowOffset).Length >= FollowPanMinPx) _animator.ShiftFollowTo(to);
+    }
+
+    // Under the HUD, or off the chart: a shift that a popup stopped half way
+    // may have come from there.
+    private bool IsBoatHidden
+    {
+        get
+        {
+            var at = _camera.ViewportCenter + _animator.TargetFollowOffset;
+            return at.X < BoatReachPx || at.X > _camera.ViewportWidth - BoatReachPx
+                || at.Y < BoatReachPx || at.Y > _camera.ViewportHeight - BoatReachPx
+                || _hud.Covers(at, BoatReachPx);
+        }
+    }
+
+    private void HoldChanged()
+    {
+        bool held = _helmBusy || _popupOpen;
+        if (_disposed || held == _resume.IsHeld) return;
+        _resume.Hold(held);
+        if (held) _animator.CancelShift();
+        else PlaceAnchor();
+    }
+
+    // The wait after a pan is over.
+    private void ResumeFollow()
+    {
+        if (_disposed) return;
+        _follow = true;
+        if (!_frame.HasFix) _camera.ArmFollow();
+        else
+        {
+            var boat = Near(Projection.ToWorld(_frame.Lat, _frame.Lon));
+            var from = _camera.WorldToScreen(boat) - _camera.ViewportCenter;
+            if (Math.Abs(from.X) <= _camera.ViewportWidth && Math.Abs(from.Y) <= _camera.ViewportHeight)
+            {
+                // Followed from where it is now, so nothing jumps.
+                _camera.SetFollowOffset(from);
+                _camera.Follow(boat);
+                _placedFor = ChartNow;
+                PlaceAnchor();
+            }
+            else FollowFix(force: true);
+        }
+        PostFollow();
+    }
+
+    // Every touch of the chart; a drag's moves in between are not needed: no
+    // resume while a finger is down.
+    private void OnGesture(GestureEvent e)
+    {
+        if (e.Kind != GestureKind.DragMove) _resume.Restart();
     }
 
     private void PlaceAnchorAtOnce()
@@ -420,18 +527,27 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     private WorldPoint Near(WorldPoint p) => new(Projection.UnwrapNear(p.X, _camera.Center.X), p.Y);
 
-    private void OnFollowDisengaged()
+    private void OnFollowDisengaged(FollowBreak by)
     {
         if (!_follow) return;
         _follow = false;
-        _page.Post(static (p, v) => p.SetFollowFromMap(v), false, "follow change");
+        PostFollow();
+        if (by == FollowBreak.Helm) _resume.Arm();
     }
+
+    // As it is when the page hears it: the helm may have switched it meanwhile.
+    private void PostFollow() =>
+        _page.Post(static (p, view) => p.SetFollowFromMap(view._follow), this, "follow change");
 
     // A settle: the report waits out the debounce, restarted by the next. A
     // resize settles too, and may leave the boat off the chart.
     private void OnBoundsChanged(GeoBounds _)
     {
         _reportTimer.Change(BoundsDebounce, Timeout.InfiniteTimeSpan);
+        // The end of a coast, an arrow key's pan, a zoom button: a turn alone
+        // is not the helm's.
+        if (_rested != (_camera.Center, _camera.Zoom)) _resume.Restart();
+        _rested = (_camera.Center, _camera.Zoom);
         PlaceAnchor();
     }
 

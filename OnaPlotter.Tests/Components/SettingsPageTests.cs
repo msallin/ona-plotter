@@ -62,6 +62,21 @@ public sealed class SettingsPageTests
         await Assert.That(settings.FollowLookAheadPercent).IsEqualTo(35);
     }
 
+    [Test]
+    public async Task FollowAgain_IsNeverUntilPicked()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var select = ctx.Render<Settings>().Find("#follow-resume");
+        await Assert.That(select.GetAttribute("value")).IsEqualTo("0");
+        await Assert.That(string.Join(", ", select.QuerySelectorAll("option").Select(o => o.TextContent)))
+            .IsEqualTo("Never, 10 s, 20 s, 30 s, 1 min, 2 min");
+
+        await select.ChangeAsync(new() { Value = "30" });
+
+        await Assert.That(settings.FollowResumeSeconds).IsEqualTo(30);
+    }
+
     // Without the override, "Night Mode at dusk" would undo the helm's choice.
     [Test]
     public async Task NightModeSwitch_CountsAsAManualChoice()

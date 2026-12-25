@@ -210,7 +210,8 @@
        into the More menu first. The compact bar therefore renders
        [More, Free/Follow, MOB, Layers] -- the controls that earn a
        permanent slot. *@
-    <button class="ctrl-btn @(Follow ? "active" : "")" @onclick="OnToggleFollow" title="Follow boat (F)">
+    <button class="ctrl-btn @(Follow ? "active" : "") @(FollowWaiting ? "ctrl-btn-waiting" : "")" @onclick="OnToggleFollow"
+            title="@(FollowWaiting ? "Follow boat (F). Comes back by itself." : "Follow boat (F)")">
         <span class="ctrl-ico">@((MarkupString)Icons.Follow)</span>
         <span class="ctrl-lbl">@(Follow ? "Follow" : "Free")@(ShowKeyboardHints ? " (F)" : "")</span>
     </button>
@@ -382,6 +383,10 @@
 
 @code {
     [Parameter] public bool Follow { get; set; }
+
+    /// <summary>The helm panned off the boat and the chart will follow it
+    /// again by itself: the Follow button shows a dot.</summary>
+    [Parameter] public bool FollowWaiting { get; set; }
     [Parameter] public string OrientationLabel { get; set; } = "N\u2191";
     [Parameter] public bool NightMode { get; set; }
     [Parameter] public bool AnchorActive { get; set; }
@@ -637,7 +642,7 @@
     /// callbacks are left out: they don't change what is drawn, and the
     /// latest delegate is used at click time regardless.</summary>
     private readonly record struct RenderState(
-        bool Follow, string OrientationLabel, bool NightMode, bool AnchorActive, bool AnchorIncomplete, bool AnchorDropping,
+        bool Follow, bool FollowWaiting, string OrientationLabel, bool NightMode, bool AnchorActive, bool AnchorIncomplete, bool AnchorDropping,
         bool MobActive, bool RouteNavigating, bool HarborMode, bool ServerAlarmsPaused, bool MeasureActive,
         bool RouteEditMode, bool RaceTimerActive, string RaceTimerLabel,
         bool LayersPanelOpen, bool LegendOpen, bool FabMenuOpen, string SailingMode,
@@ -647,7 +652,7 @@
     private RenderState? _renderedState;
 
     private RenderState CurrentRenderState() => new(
-        Follow, OrientationLabel, NightMode, AnchorActive, AnchorIncomplete, AnchorDropping,
+        Follow, FollowWaiting, OrientationLabel, NightMode, AnchorActive, AnchorIncomplete, AnchorDropping,
         MobActive, RouteNavigating, HarborMode, ServerAlarmsPaused, MeasureActive,
         RouteEditMode, RaceTimerActive, RaceTimerLabel,
         LayersPanelOpen, LegendOpen, FabMenuOpen, SailingMode,

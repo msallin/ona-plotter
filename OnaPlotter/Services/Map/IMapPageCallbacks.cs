@@ -16,9 +16,13 @@ public interface IMapPageCallbacks
     void OnMapBoundsChanged(double west, double south, double east, double north,
         double centerLat, double centerLon, double zoom);
 
-    /// <summary>The chart turned follow mode on or off itself (a pan broke
-    /// it).</summary>
+    /// <summary>The chart turned follow mode on or off itself: a pan broke
+    /// it, or it resumed.</summary>
     Task SetFollowFromMap(bool value);
+
+    /// <summary>Whether the chart will follow the boat again by itself, after
+    /// a pan (<c>FollowResume</c>).</summary>
+    Task SetFollowWaiting(bool value);
 
     /// <summary>A long-press or right-click on open chart: the point, where
     /// the menu goes in the map's CSS px (<c>ContextMenuPlacement</c>), the

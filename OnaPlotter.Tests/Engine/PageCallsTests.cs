@@ -21,6 +21,8 @@ public class PageCallsTests
         public void OnMapBoundsChanged(double west, double south, double east, double north, double centerLat,
             double centerLon, double zoom) => Add("bounds");
 
+        public Task SetFollowWaiting(bool value) => Task.CompletedTask;
+
         public Task SetFollowFromMap(bool value)
         {
             Add($"follow {value}");

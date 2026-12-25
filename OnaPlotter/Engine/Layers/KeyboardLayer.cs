@@ -88,10 +88,10 @@ public sealed class KeyboardLayer : IDisposable
         double w = _camera.ViewportWidth, h = _camera.ViewportHeight;
         switch (key)
         {
-            case ArrowUp: _animator.PanBy(new ScreenPoint(0, -h * frac), ArrowPanMs); return;
-            case ArrowDown: _animator.PanBy(new ScreenPoint(0, h * frac), ArrowPanMs); return;
-            case ArrowLeft: _animator.PanBy(new ScreenPoint(-w * frac, 0), ArrowPanMs); return;
-            case ArrowRight: _animator.PanBy(new ScreenPoint(w * frac, 0), ArrowPanMs); return;
+            case ArrowUp: _animator.PanBy(new ScreenPoint(0, -h * frac), FollowBreak.Helm, ArrowPanMs); return;
+            case ArrowDown: _animator.PanBy(new ScreenPoint(0, h * frac), FollowBreak.Helm, ArrowPanMs); return;
+            case ArrowLeft: _animator.PanBy(new ScreenPoint(-w * frac, 0), FollowBreak.Helm, ArrowPanMs); return;
+            case ArrowRight: _animator.PanBy(new ScreenPoint(w * frac, 0), FollowBreak.Helm, ArrowPanMs); return;
         }
         if (Array.IndexOf(_keys, key) < 0) return;
         _page.Post(static (p, k) => p.OnKeyShortcut(k), key, "key shortcut");

@@ -589,6 +589,20 @@ public class MapControlsTests
         await Assert.That(cut.FindAll(".ctrl-more-menu").Count).IsEqualTo(0);
     }
 
+    [Test]
+    public async Task A_Follow_That_Comes_Back_Shows_A_Dot_On_Free()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, p => p.Add(x => x.Follow, false));
+        await Assert.That(cut.FindAll(".ctrl-btn-waiting")).IsEmpty();
+
+        cut.Render(p => p.Add(x => x.FollowWaiting, true));
+
+        var button = cut.Find(".ctrl-btn-waiting");
+        await Assert.That(button.TextContent).Contains("Free");
+        await Assert.That(button.GetAttribute("title")!).Contains("Comes back by itself");
+    }
+
     // - ShouldRender ------------------------------------------------
 
     [Test]

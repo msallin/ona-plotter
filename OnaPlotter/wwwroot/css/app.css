@@ -6659,6 +6659,22 @@ html:fullscreen .chart-panel {
     box-shadow: 0 0 4px var(--sev-warn);
 }
 .ctrl-btn { position: relative; }  /* anchor for ::after */
+/* Dot on Free while the chart will follow the boat again by itself: calm, as
+   nothing is wrong. */
+.ctrl-btn-waiting::after {
+    content: "";
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--sk-accent);
+    animation: follow-waiting 2s ease-in-out infinite;
+}
+@keyframes follow-waiting {
+    50% { opacity: 0.25; }
+}
 
 /* Behind the Add and the More menu: a tap outside closes them. */
 .menu-backdrop {
@@ -10213,6 +10229,7 @@ div.rotation-fallback-chip { cursor: default; }
     .hud-threshold.threshold-active,
     .ctrl-btn-danger.active::after,
     .ctrl-btn-confirming::after,
+    .ctrl-btn-waiting::after,
     .anchor-alarm::after,
     .alarm-log-btn-active::after,
     .connection-status.stale .connection-dot,
