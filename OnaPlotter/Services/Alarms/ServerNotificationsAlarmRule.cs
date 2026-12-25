@@ -414,16 +414,29 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             return ("WEATHER", "environment.weather.", null);
         if (tail.StartsWith("buddy.", StringComparison.Ordinal))
             return ("BUDDY", "buddy.", null);
-        // An NMEA 2000 alert's path ends in its number:
-        // notifications.nmea.alarm.navigational.20.8196
         if (tail.StartsWith("nmea.", StringComparison.Ordinal))
-            return ("NMEA 2000", "nmea.", null);
+            return (NmeaAlertTitle(tail), "nmea.", null);
 
         // Default: last path segment, uppercased. Reasonable banner
         // for any plugin we don't have a hard-coded mapping for.
         var lastDot = tail.LastIndexOf('.');
         var leaf = lastDot >= 0 ? tail[(lastDot + 1)..] : tail;
         return (leaf.ToUpperInvariant(), "", null);
+    }
+
+    /// <summary>The category of an NMEA 2000 alert, as its path ends in a
+    /// number that tells the helm nothing.
+    /// <code>
+    /// nmea.alarm.technical.20.8196 -> TECHNICAL
+    /// nmea.alarm..20.8196          -> NMEA 2000 (the device gave none)
+    /// </code></summary>
+    private static string NmeaAlertTitle(ReadOnlySpan<char> tail)
+    {
+        Span<Range> parts = stackalloc Range[4];
+        var category = tail.Split(parts, '.') > 2 ? tail[parts[2]] : default;
+        bool isWord = !category.IsEmpty;
+        foreach (char c in category) isWord &= char.IsLetter(c);
+        return isWord ? category.ToString().ToUpperInvariant() : "NMEA 2000";
     }
 
     /// <summary>Turn a SignalK path tail into a helm-readable phrase.
