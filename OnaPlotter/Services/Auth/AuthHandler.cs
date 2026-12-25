@@ -1,17 +1,21 @@
 using System.Net;
 using System.Net.Http.Headers;
+using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Services.Auth;
 
 /// <summary>
 /// HTTP message handler that attaches <c>Authorization: Bearer &lt;jwt&gt;</c>
-/// to every outgoing request when <see cref="ITokenStore"/> has a
+/// to requests to the SignalK server when <see cref="ITokenStore"/> has a
 /// valid token. Inserted between the OnaPlotter HttpClient and the
 /// platform handler so all *Api clients (RouteApi, NotificationsApi,
 /// ChartApi, ...) inherit the auth attachment for free.
 ///
-/// <para>Skips attachment in three cases:</para>
+/// <para>Skips attachment in four cases:</para>
 /// <list type="bullet">
+///   <item>The request goes to another origin than
+///   <see cref="ISignalKBaseUrl.BaseUrl"/> (place search, marine services):
+///   the token is a login to the boat and nobody else's business.</item>
 ///   <item>No token (same-origin install relies on the browser
 ///   session cookie that signalk-server sets at login).</item>
 ///   <item>Token expired (the cached value would just 401; let the
@@ -21,8 +25,8 @@ namespace OnaPlotter.Services.Auth;
 ///   login request itself, where the body carries the credentials).</item>
 /// </list>
 ///
-/// <para>On a 401 response, clears the token, unless a valid one the
-/// request did not carry is held: a login that landed while the request
+/// <para>On a 401 response from the SignalK server, clears the token,
+/// unless a valid one the request did not carry is held: a login that landed while the request
 /// was out is not refused by its answer. The next render of the
 /// not-signed-in chip + auto-login attempt picks up from the cleared
 /// state. We deliberately do NOT silently re-login from inside the
@@ -35,15 +39,19 @@ namespace OnaPlotter.Services.Auth;
 public sealed class AuthHandler : DelegatingHandler
 {
     private readonly ITokenStore _tokens;
+    private readonly ISignalKBaseUrl _baseUrl;
 
-    public AuthHandler(ITokenStore tokens)
+    public AuthHandler(ITokenStore tokens, ISignalKBaseUrl baseUrl)
     {
         _tokens = tokens;
+        _baseUrl = baseUrl;
     }
 
     protected override async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request, CancellationToken cancellationToken)
     {
+        if (!IsToServer(request.RequestUri)) return await base.SendAsync(request, cancellationToken);
+
         if (request.Headers.Authorization is null && _tokens.IsValid)
         {
             // _tokens.Token is non-null when IsValid is true (see
@@ -70,4 +78,11 @@ public sealed class AuthHandler : DelegatingHandler
 
         return response;
     }
+
+    // Same scheme, host and port. Asked per request: the server can change in
+    // Settings.
+    private bool IsToServer(Uri? target) =>
+        target is { IsAbsoluteUri: true }
+        && Uri.TryCreate(_baseUrl.BaseUrl, UriKind.Absolute, out var server)
+        && Uri.Compare(target, server, UriComponents.SchemeAndServer, UriFormat.Unescaped, StringComparison.OrdinalIgnoreCase) == 0;
 }

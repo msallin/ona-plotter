@@ -41,15 +41,15 @@ builder.Services.AddSingleton<ITokenStore, TokenStore>();
 // budget; longer flows (TrackApi history pages, GPX import) pass an
 // explicit CancellationToken with their own deadline.
 //
-// Wrapped in AuthHandler so every outgoing REST call automatically
-// attaches Authorization: Bearer when a token is set. The platform-
-// default HttpClientHandler routes through the browser fetch API in
-// WASM (no separate WebAssemblyHttpHandler hookup needed - the runtime
-// substitutes it under the hood when HttpClientHandler is constructed
-// in a WASM context).
+// Wrapped in AuthHandler so every REST call to the SignalK server
+// automatically attaches Authorization: Bearer when a token is set; calls
+// to other hosts never carry it. The platform-default HttpClientHandler
+// routes through the browser fetch API in WASM (no separate
+// WebAssemblyHttpHandler hookup needed - the runtime substitutes it under
+// the hood when HttpClientHandler is constructed in a WASM context).
 builder.Services.AddSingleton(sp =>
 {
-    var auth = new AuthHandler(sp.GetRequiredService<ITokenStore>())
+    var auth = new AuthHandler(sp.GetRequiredService<ITokenStore>(), sp.GetRequiredService<ISignalKBaseUrl>())
     {
         InnerHandler = new HttpClientHandler(),
     };
