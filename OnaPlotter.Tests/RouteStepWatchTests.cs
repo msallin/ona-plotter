@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -30,6 +31,14 @@ public class RouteStepWatchTests
         public void Index(double index) => Nav.Apply(Course + "activeRoute.pointIndex", index);
         public void Point(double lat) => Nav.ApplyCourseNextPointPosition(lat, Lon);
         public void Distance(double metres) => Nav.Apply(Course + "calcValues.distance", metres);
+
+        /// <summary>Of one fix, in the order the course provider sends
+        /// them.</summary>
+        public void Figures(double metres, double beside)
+        {
+            Nav.Apply(Course + "calcValues.crossTrackError", beside);
+            Distance(metres);
+        }
         public void After(double seconds) => Time.Advance(TimeSpan.FromSeconds(seconds));
         public bool HasArrived => Nav.LastArrival is { Latitude: Lat, Longitude: Lon };
     }
@@ -56,29 +65,159 @@ public class RouteStepWatchTests
         await Assert.That(RouteStepWatch.IsAtWaypoint(distance, crossTrack, circle)).IsEqualTo(expected);
     }
 
-    /// <summary>The server sends each path on its own, up to a second apart,
-    /// the distance to the next waypoint before or after either half of the
-    /// step.</summary>
+    // What the server sends, a message per path:
+    //   d  the cross-track error and the distance to the waypoint left
+    //   D  those to the next waypoint
+    //   I  the index, P the position of the next point
+    // Live, a step is d I P D, whoever makes it, and an edit P alone: the
+    // Course API sends the index and then the point, and the course provider
+    // calculates once per fix. On a slow link the server keeps the newest value
+    // of each path, grouped by source: D I P or I P D, with d lost. The replay
+    // on subscribe and the course read are I P D. The other orders are not
+    // sent by a server that is known; they must do no harm.
+    private static readonly string[] StepOrders = [.. Permutations("dIPD")];
+
+    private static IEnumerable<string> Permutations(string parts) => parts.Length <= 1
+        ? [parts]
+        : parts.SelectMany((c, i) => Permutations(parts.Remove(i, 1)).Select(rest => c + rest));
+
+    /// <summary>The two waypoints 800 m apart, the boat somewhere near
+    /// them.</summary>
+    private sealed record Place(double FromLeft, double FromNext, double BesideLeft, double BesideNext, double BoatLat, double BoatLon);
+
+    private const double NearLat = Lat + 800 * DegreesPerMetre, DegreesPerMetre = 1 / 111_194.93;
+
+    private static Place At(double northOfLeft, double eastOfLeft, double besideLeft, double besideNext)
+    {
+        var (lat, lon) = (Lat + northOfLeft * DegreesPerMetre, Lon + eastOfLeft * DegreesPerMetre / Math.Cos(Lat * Math.PI / 180));
+        return new(GeoMath.HaversineMeters(lat, lon, Lat, Lon), GeoMath.HaversineMeters(lat, lon, NearLat, Lon),
+            besideLeft, besideNext, lat, lon);
+    }
+
+    /// <summary>Sends the parts 0.5 s apart.</summary>
+    private static void Send(Boat b, string order, Place at)
+    {
+        foreach (char part in order)
+        {
+            b.After(0.5);
+            switch (part)
+            {
+                case 'd': b.Figures(at.FromLeft, at.BesideLeft); break;
+                case 'D': b.Figures(at.FromNext, at.BesideNext); break;
+                case 'I': b.Index(2); break;
+                case 'P': b.Point(NearLat); break;
+            }
+        }
+    }
+
+    /// <summary>In the circle; and abeam of the waypoint, 400 m beside the leg,
+    /// which only the server's figures tell.</summary>
     [Test]
-    [Arguments("index point distance")]
-    [Arguments("point index distance")]
-    [Arguments("distance index point")]
-    [Arguments("distance point index")]
-    [Arguments("index distance point")]
-    [Arguments("point distance index")]
-    public async Task AStepAtTheWaypoint_IsAnArrival_InWhateverOrderItComes(string order)
+    [Arguments(-40, 0, 0)]
+    [Arguments(10, 400, 400)]
+    public async Task ARealArrival_IsToldOnce_InEveryOrder(double north, double east, double beside)
+    {
+        using var all = Assert.Multiple();
+        foreach (string order in StepOrders)
+        {
+            var b = new Boat();
+            var at = At(north, east, beside, besideNext: east);
+            b.Nav.ApplyPosition(at.BoatLat, at.BoatLon);
+            Send(b, order, at);
+            await Assert.That(b.HasArrived).IsTrue().Because(order);
+            await Assert.That(b.Nav.LastArrival?.PointIndex).IsEqualTo(1).Because(order);
+
+            var told = b.Nav.LastArrival;
+            Send(b, "D", at);
+            await Assert.That(b.Nav.LastArrival).IsSameReferenceAs(told).Because(order);
+        }
+    }
+
+    /// <summary>Of the figures to the waypoint left none came: the link was too
+    /// slow for them. The own position tells it.</summary>
+    [Test]
+    [Arguments("IPD")]
+    [Arguments("DIP")]
+    public async Task ARealArrival_IsToldWithoutTheLastDistance(string order)
     {
         var b = new Boat();
-        b.Distance(45);
-        foreach (string part in order.Split(' '))
-        {
-            b.After(0.9);
-            if (part == "index") b.Index(2);
-            else if (part == "point") b.Point(NextLat);
-            else b.Distance(5_000);
-        }
+        var at = At(-40, 0, 0, 0);
+        b.Nav.ApplyPosition(at.BoatLat, at.BoatLon);
+        Send(b, order, at);
 
         await Assert.That(b.HasArrived).IsTrue();
+    }
+
+    /// <summary>"Make WP 3 next" here or on another plotter, which the server
+    /// tells alike. The boat is between the two waypoints, and beside the leg
+    /// of the one left; the distance to the next is less than what it is beside
+    /// that leg.</summary>
+    [Test]
+    [Arguments(500, 0, 400)]
+    [Arguments(300, 0, 0)]
+    [Arguments(400, 0, 0)] // as far from the one as from the other
+    [Arguments(780, 0, 0)] // at the next one
+    public async Task AStepByHand_IsNoArrival_InAnyOrder(double north, double east, double beside)
+    {
+        using var all = Assert.Multiple();
+        foreach (string order in StepOrders)
+        {
+            var b = new Boat();
+            var at = At(north, east, beside, besideNext: 0);
+            b.Nav.ApplyPosition(at.BoatLat, at.BoatLon);
+            b.Figures(at.FromLeft, 0);
+            Send(b, order, at);
+            await Assert.That(b.Nav.LastArrival).IsNull().Because(order);
+        }
+    }
+
+    /// <summary>The waypoint is dragged to the boat, and the server steps on with
+    /// the next fix; or away from it, and the helm steps on.</summary>
+    [Test]
+    public async Task AStepRightAfterAnEdit_CountsFromTheWaypointAsEdited()
+    {
+        const double edited = Lat + 0.01;
+        using var all = Assert.Multiple();
+        // The edited waypoint's distance and the next one's, as d and D above.
+        foreach (string order in (string[])["dIPD", "IPD", "DIP", "IPdD", "IdPD"])
+        {
+            foreach (bool toTheBoat in (bool[])[true, false])
+            {
+                var b = new Boat();
+                b.Nav.ApplyPosition(toTheBoat ? edited : Lat + 0.02, Lon);
+                b.Distance(900);
+                b.After(0.5);
+                b.Point(edited);
+                foreach (char part in order)
+                {
+                    b.After(0.4);
+                    if (part == 'd') b.Figures(toTheBoat ? 5 : 1112, 0);
+                    else if (part == 'D') b.Figures(5_000, 0);
+                    else if (part == 'I') b.Index(2);
+                    else b.Point(NextLat);
+                }
+                await Assert.That(b.Nav.LastArrival?.Latitude).IsEqualTo(toTheBoat ? edited : null)
+                    .Because($"{order}, to the boat: {toTheBoat}");
+            }
+        }
+    }
+
+    /// <summary>Without a position of its own the plotter can't tell whose
+    /// distance comes within a step: rather one arrival too many than one missed.
+    /// After the index and then the point it is the next waypoint's.</summary>
+    [Test]
+    [Arguments("dIP", true)]
+    [Arguments("IdP", true)]
+    [Arguments("PdI", true)]
+    [Arguments("IPd", false)]
+    // Out of the server's order: the point may have been an edit.
+    [Arguments("PId", true)]
+    public async Task WithoutAnOwnPosition_ADistanceWithinTheStep_CountsForTheWaypointLeft(string order, bool told)
+    {
+        var b = new Boat();
+        Send(b, order, At(-40, 0, 0, 0));
+
+        await Assert.That(b.HasArrived).IsEqualTo(told);
     }
 
     /// <summary>A route started at its first waypoint: the server moves on with
@@ -93,18 +232,6 @@ public class RouteStepWatchTests
         b.Index(2);
 
         await Assert.That(b.HasArrived).IsTrue();
-    }
-
-    /// <summary>"Make WP 3 next" on another plotter.</summary>
-    [Test]
-    public async Task AStepFarFromTheWaypoint_IsNone()
-    {
-        var b = new Boat();
-        b.Distance(900);
-        b.Index(2);
-        b.Point(NextLat);
-
-        await Assert.That(b.Nav.LastArrival).IsNull();
     }
 
     [Test]
@@ -166,21 +293,6 @@ public class RouteStepWatchTests
     }
 
     [Test]
-    public async Task AWaypointMovedOnTheChart_IsNoStep_AndDoesNotHideTheNext()
-    {
-        var b = new Boat();
-        b.Distance(900);
-        b.Point(Lat + 0.01);
-        await Assert.That(b.Nav.LastArrival).IsNull();
-
-        b.After(60);
-        b.Distance(20);
-        b.Index(2);
-        b.Point(NextLat);
-        await Assert.That(b.Nav.LastArrival?.Latitude).IsEqualTo(Lat + 0.01);
-    }
-
-    [Test]
     public async Task EachStepOfARoute_IsAnArrivalOfItsOwn_OnlyWhereTheBoatWas()
     {
         var b = new Boat();
@@ -232,11 +344,7 @@ public class RouteStepWatchTests
 
         b.After(1);
         b.Nav.ApplyString(Course + "autoAdvance", "either");
-        if (sailedOn)
-        {
-            b.Nav.Apply(Course + "calcValues.crossTrackError", 400);
-            b.Distance(402);
-        }
+        if (sailedOn) b.Figures(402, 400);
         if (indexFirst) b.Index(2);
         b.Point(NextLat);
         if (!indexFirst) b.Index(2);

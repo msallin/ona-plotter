@@ -1,22 +1,34 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Models;
 
 /// <summary>
 /// Finds the arrival behind a waypoint that the server moved the route on
 /// from. A server that does so sends no arrival notification there: only the
-/// next leg, and until then the boat's distance to the waypoint.
-/// <para>An arrival is a step to the following waypoint of the same route, in
-/// the same direction, with the boat at the waypoint left. A step of the
-/// helm's from further away is none.</para>
-/// <para>The server sends the point index, the next point and the distance
-/// each on its own, in any order, up to a subscription period apart. So the
-/// step counts once both halves of the leg have changed, and the boat's place
-/// is the one before the first of them, remembered as a time: the distance to
-/// the next waypoint can come before either.</para>
+/// next leg, and until then the boat's distance to the waypoint. An arrival is
+/// a step to the following waypoint of the same route, in the same direction,
+/// with the boat at the waypoint left. A step of the helm's from further away
+/// is none.
+/// <para>Each course path comes as a message of its own, and none names its
+/// waypoint. Which one it belongs to:</para>
+/// <list type="bullet">
+/// <item>An index goes with the next point that follows it: the server sends
+/// the two in this order, whoever moves the route on, and an edited waypoint
+/// with the index unchanged. If none follows, it goes with the one that came
+/// just before.</item>
+/// <item>A distance belongs to the waypoint that the boat's own position is as
+/// far from. The server sends the last one of a leg before the step and the
+/// first of the next after it, but keeps only the newest value of each path for
+/// a slow link, which can then come before the step. Its cross-track error
+/// comes just before it, of the same fix.</item>
+/// </list>
+/// <para>Undecided without an own position: a distance that comes before the
+/// step is known to be complete. It then counts for either waypoint, as an arrival told
+/// too much is better than one missed.</para>
 /// </summary>
 internal sealed class RouteStepWatch
 {
-    /// <summary>The halves of one step come within this time. A change of one
-    /// half alone (a waypoint dragged elsewhere) is no step.</summary>
+    /// <summary>What belongs to one step comes within this time.</summary>
     private static readonly TimeSpan Together = TimeSpan.FromSeconds(3);
 
     /// <summary>For how long the boat having been at the waypoint counts:
@@ -24,38 +36,145 @@ internal sealed class RouteStepWatch
     /// step made while the link was down is no news.</summary>
     private static readonly TimeSpan Recent = TimeSpan.FromSeconds(10);
 
-    /// <summary>A leg of a route: which, and the waypoint at its end.</summary>
-    internal readonly record struct Leg(string? RouteHref, bool? Reverse, int? Index, double? Latitude, double? Longitude)
-    {
-        public bool IsKnown => RouteHref is not null && Index is not null && Latitude is not null && Longitude is not null;
+    /// <summary>How far, in metres, the server's distance may be off the own
+    /// one to the same waypoint: a fast boat between two fixes, two GPS
+    /// antennas.</summary>
+    private const double SameDistance = 50;
 
-        public bool HasSamePoint(in Leg other) =>
-            NavigationData.IsSameWaypoint((Latitude, Longitude), (other.Latitude, other.Longitude));
+    /// <summary>The same as a part of the distance: the server may calculate a
+    /// rhumb line.</summary>
+    private const double SameDistancePart = 0.01;
+
+    /// <summary>Where the boat is.</summary>
+    /// <param name="Latitude">Own position; null while there is no live
+    /// one.</param>
+    /// <param name="Longitude">As <paramref name="Latitude"/>.</param>
+    /// <param name="Circle">Radius of the arrival circle in metres; null
+    /// without one.</param>
+    /// <param name="Distance">The server's metres to a waypoint; null when there
+    /// is no new one.</param>
+    /// <param name="CrossTrack">The server's metres beside the leg, of the same
+    /// fix; null when not known.</param>
+    internal readonly record struct Sighting(double? Latitude, double? Longitude, double? Circle,
+        double? Distance = null, double? CrossTrack = null);
+
+    /// <summary>A waypoint reached, and its index in the route.</summary>
+    internal readonly record struct Reached(double Latitude, double Longitude, int Index);
+
+    private readonly record struct Waypoint(double Latitude, double Longitude, DateTime BoatThereUtc)
+    {
+        public Waypoint SeenFrom(in Sighting boat, DateTime nowUtc) =>
+            IsAt(this, boat) ? this with { BoatThereUtc = nowUtc } : this;
     }
 
-    private Leg _held;
+    /// <summary>The next point before the last one.</summary>
+    /// <param name="Point">The waypoint.</param>
+    /// <param name="IsTold">The arrival there is known already.</param>
+    /// <param name="Utc">When it was left.</param>
+    /// <param name="HasStep">Its index step came first, so no later one is
+    /// its own.</param>
+    private readonly record struct LeftPoint(Waypoint Point, bool IsTold, DateTime Utc, bool HasStep);
 
-    /// <summary>The leg before the step under way; null while none is.</summary>
-    private Leg? _left;
-    private DateTime _leftUtc;
+    /// <summary>The last change of the index.</summary>
+    /// <param name="From">Null when a route started.</param>
+    /// <param name="To">Null when the server no longer tells it.</param>
+    /// <param name="IsSameRoute">The same route in the same direction.</param>
+    /// <param name="Utc">When it came.</param>
+    /// <param name="HasPoint">Its next point came after it.</param>
+    private readonly record struct IndexStep(int? From, int? To, bool IsSameRoute, DateTime Utc, bool HasPoint);
 
-    /// <summary>The boat had arrived at the waypoint of <see cref="_left"/>,
-    /// and nobody has told yet.</summary>
-    private bool _hadArrived;
+    private (string? Href, bool? Reverse) _route;
+    private int? _index;
+    private Waypoint? _next;
+    private LeftPoint? _left;
+    private IndexStep? _step;
 
-    /// <summary>When the boat was last at the waypoint of the leg held.</summary>
-    private DateTime _atWaypointUtc = DateTime.MinValue;
-
-    /// <summary>Looks at the server's figures for the leg held.</summary>
-    /// <param name="distance">Metres to the waypoint.</param>
-    /// <param name="crossTrack">Metres beside the leg; null when not
-    /// known.</param>
-    /// <param name="circle">Radius of the arrival circle in metres; null
-    /// without one.</param>
-    /// <param name="nowUtc">Now.</param>
-    public void NoteDistance(double? distance, double? crossTrack, double? circle, DateTime nowUtc)
+    /// <summary>Takes a distance of the server's.</summary>
+    /// <returns>The waypoint whose arrival this completes, or null.</returns>
+    public Reached? NoteDistance(in Sighting boat, DateTime nowUtc)
     {
-        if (IsAtWaypoint(distance, crossTrack, circle)) _atWaypointUtc = nowUtc;
+        if (_next is { } next) _next = next.SeenFrom(boat, nowUtc);
+        // Without an own position, one that follows both halves in the order
+        // the server sends them is not to the point left.
+        if (_left is { } left && (boat.Latitude is not null || !left.HasStep))
+            _left = left with { Point = left.Point.SeenFrom(boat, nowUtc) };
+        return Complete(nowUtc);
+    }
+
+    /// <summary>Takes the index of the next point, after the route it counts
+    /// in.</summary>
+    /// <returns>The waypoint whose arrival this completes, or null.</returns>
+    public Reached? NoteIndex(string? routeHref, bool? reverse, int? index, DateTime nowUtc)
+    {
+        var route = (routeHref, reverse);
+        bool isSameRoute = route == _route && routeHref is not null;
+        if (isSameRoute && index == _index) return null;
+        // A route that starts after its next point was told awaits no other.
+        _step = new(_index, index, isSameRoute, nowUtc, HasPoint: _index is null && _next is not null);
+        _route = route;
+        _index = index;
+        if (_left is { HasStep: true }) _left = null;
+        return Complete(nowUtc);
+    }
+
+    /// <summary>Takes the position of the next point.</summary>
+    /// <param name="latitude">Degrees.</param>
+    /// <param name="longitude">Degrees.</param>
+    /// <param name="isTold">The arrival at the one held before is known
+    /// already.</param>
+    /// <param name="boat">Without a distance: those that came were of the
+    /// waypoint before.</param>
+    /// <param name="nowUtc">Now.</param>
+    /// <returns>The waypoint whose arrival this completes, or null.</returns>
+    public Reached? NotePoint(double latitude, double longitude, bool isTold, in Sighting boat, DateTime nowUtc)
+    {
+        if (_next is { } held
+            && NavigationData.IsSameWaypoint((held.Latitude, held.Longitude), (latitude, longitude))) return null;
+        bool hasStep = IsStepAhead(nowUtc);
+        _left = _next is { } left ? new(left.SeenFrom(boat, nowUtc), isTold, nowUtc, hasStep) : null;
+        // A step that has its point, or is long past, is not this one's.
+        _step = hasStep ? _step!.Value with { HasPoint = true } : null;
+        _next = new(latitude, longitude, DateTime.MinValue);
+        return Complete(nowUtc);
+    }
+
+    /// <summary>The route has ended.</summary>
+    public void Forget()
+    {
+        _route = default;
+        _index = null;
+        _next = null;
+        _left = null;
+        _step = null;
+    }
+
+    /// <summary>The index has changed and its next point has not come.</summary>
+    private bool IsStepAhead(DateTime nowUtc) =>
+        _step is { HasPoint: false } step && Within(Together, step.Utc, nowUtc);
+
+    /// <summary>The waypoint left, if the boat was there and the index has
+    /// stepped on from it. It is told once.</summary>
+    private Reached? Complete(DateTime nowUtc)
+    {
+        if (_step is not { IsSameRoute: true, From: { } from } step || step.To != from + 1
+            || !Within(Together, step.Utc, nowUtc)
+            || _left is not { IsTold: false } left || !Within(Together, left.Utc, nowUtc)
+            || !Within(Recent, left.Point.BoatThereUtc, nowUtc)) return null;
+        _left = null;
+        _step = null;
+        return new(left.Point.Latitude, left.Point.Longitude, from);
+    }
+
+    private static bool IsAt(in Waypoint point, in Sighting boat)
+    {
+        if (boat is { Latitude: { } lat, Longitude: { } lon })
+        {
+            double own = GeoMath.HaversineMeters(lat, lon, point.Latitude, point.Longitude);
+            if (!NavigationData.HasLeft(own, boat.Circle ?? 0)) return true;
+            if (boat.Distance is not { } told
+                || Math.Abs(told - own) > Math.Max(SameDistance, own * SameDistancePart)) return false;
+        }
+        return IsAtWaypoint(boat.Distance, boat.CrossTrack, boat.Circle);
     }
 
     /// <summary>Whether the boat is at the waypoint or, however far beside the
@@ -68,49 +187,6 @@ internal sealed class RouteStepWatch
         double beside = crossTrack ?? 0;
         double along = Math.Sqrt(Math.Max(0, d * d - beside * beside));
         return !NavigationData.HasLeft(along, circle ?? 0);
-    }
-
-    /// <summary>Takes the leg after its index or its waypoint was
-    /// applied.</summary>
-    /// <param name="leg">The leg as it is held now.</param>
-    /// <param name="isArrivalKnown">The arrival at the waypoint held before is
-    /// known already.</param>
-    /// <param name="nowUtc">Now.</param>
-    /// <param name="left">The leg whose waypoint the boat had reached.</param>
-    /// <returns>Whether this completes a step that is an arrival.</returns>
-    public bool IsArrivalBehind(in Leg leg, bool isArrivalKnown, DateTime nowUtc, out Leg left)
-    {
-        left = default;
-        var before = _held;
-        _held = leg;
-        if (leg.Index == before.Index && leg.HasSamePoint(before)) return false;
-        // A route that starts comes in halves as well.
-        if (!before.IsKnown)
-        {
-            _left = null;
-            return false;
-        }
-        if (_left is null || !Within(Together, _leftUtc, nowUtc))
-        {
-            _left = before;
-            _leftUtc = nowUtc;
-            _hadArrived = !isArrivalKnown && Within(Recent, _atWaypointUtc, nowUtc);
-        }
-        left = _left.Value;
-        if (leg.Index == left.Index || leg.HasSamePoint(left)) return false;
-        _left = null;
-        _atWaypointUtc = DateTime.MinValue;
-        return _hadArrived
-            && left.RouteHref == leg.RouteHref && left.Reverse == leg.Reverse
-            && leg.Index == left.Index + 1;
-    }
-
-    /// <summary>The route has ended.</summary>
-    public void Forget()
-    {
-        _held = default;
-        _left = null;
-        _atWaypointUtc = DateTime.MinValue;
     }
 
     /// <summary>False also after the clock was set back.</summary>
