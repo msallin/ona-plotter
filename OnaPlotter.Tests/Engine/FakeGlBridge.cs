@@ -148,6 +148,7 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool ThrowOnRestoreContext { get; set; }
     public bool ThrowOnResolveColor { get; set; }
     public bool ThrowOnRequestFrame { get; set; }
+    public bool ThrowOnAttribution { get; set; }
     /// <summary>When the armed wake is due, on <see cref="Clock"/>.</summary>
     public double? WakeDueAt { get; private set; }
 
@@ -547,6 +548,7 @@ internal sealed class FakeGlBridge : IGlBridge
 
     public void SetAttribution(string html)
     {
+        if (ThrowOnAttribution) throw new InvalidOperationException("setAttribution failed");
         Attribution = html;
         Log.Add("attribution");
     }

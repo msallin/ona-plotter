@@ -125,8 +125,17 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
             vector ? TileSourceKind.Bytes : TileSourceKind.Texture);
         _charts.Add(chart);
         _byId.Add(id, chart);
-        _attribution.Add(want.Attribution);
-        Restack();
+        try
+        {
+            _attribution.Add(want.Attribution);
+            Restack();
+        }
+        catch
+        {
+            // The caller takes a chart whose add threw for not drawn.
+            RemoveNow(chart);
+            throw;
+        }
     }
 
     /// <summary>Removes chart <paramref name="id"/> in the next frame,
@@ -151,8 +160,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
             if (orderedIds[i] is not { } id || !_byId.TryGetValue(id, out var chart)) continue;
             int z = ChartStack.DefaultZIndex + i;
             if (chart.Z == z) continue;
-            chart.Z = z;
             _host.Tiles.SetOrder(chart.Batch, z);
+            chart.Z = z;
         }
         Restack();
     }
@@ -205,19 +214,25 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
     }
 
     // The same slot: keep the layer, its place and z; stage what changed.
+    // One that throws leaves the chart to the removal, which the caller
+    // takes for done.
     private void Rebuild(Chart chart, Descriptor want)
     {
+        Stage(chart, want);
         chart.Removing = false;
         _removals--;
-        Stage(chart, want);
     }
 
     private void Stage(Chart chart, Descriptor want)
     {
         var had = chart.Descriptor;
         if (had == want) return;
+        if (!had.TilesEqual(want)) StageTiles(chart, want);
         SetDescriptor(chart, want);
-        if (had.TilesEqual(want)) return;
+    }
+
+    private void StageTiles(Chart chart, Descriptor want)
+    {
         // One edition staged at most: what the layer draws is then always
         // the edition before it.
         if (chart.Staged)
@@ -246,10 +261,10 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
     private void RemoveNow(Chart chart)
     {
         if (chart.Removing) _removals--;
-        _host.Tiles.Remove(chart.Batch);
         _charts.Remove(chart);
         _byId.Remove(chart.Id);
-        _attribution.Remove(chart.Descriptor.Attribution);
+        try { _host.Tiles.Remove(chart.Batch); }
+        finally { _attribution.Remove(chart.Descriptor.Attribution); }
     }
 
     // ChartStack over the held charts, in add order; only an opacity that
@@ -269,8 +284,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
         {
             var chart = _charts[i];
             if (chart.Opacity == _opacities[i]) continue;
+            _host.Tiles.SetOpacity(chart.Batch, _opacities[i]);
             chart.Opacity = _opacities[i];
-            _host.Tiles.SetOpacity(chart.Batch, chart.Opacity);
         }
     }
 
