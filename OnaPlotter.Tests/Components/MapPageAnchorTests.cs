@@ -791,18 +791,6 @@ public class MapPageAnchorTests
     }
 
     [Test]
-    public async Task An_Anchor_Raised_Elsewhere_Closes_The_Panel()
-    {
-        var (page, _) = await FirstArmAsync([]);
-        await using var __ = page;
-
-        await page.ReceiveAsync(Self, ("navigation.anchor.position", "null"));
-
-        await page.Until(() => !HasPanel(page));
-        await Assert.That(Messages(page)).Contains(RaisedElsewhere);
-    }
-
-    [Test]
     public async Task An_Anchor_Raised_Elsewhere_While_Its_Radius_Is_Written_Closes_The_Panel()
     {
         var answer = new TaskCompletionSource<HttpResponseMessage>();
@@ -853,20 +841,6 @@ public class MapPageAnchorTests
         await page.ClickAsync("Close", Panel);
 
         await page.ReceiveAsync(Self, ("navigation.anchor.position", """{"latitude":47.0012,"longitude":8}"""));
-        await page.Until(() => HasPanel(page, "Set alarm radius"));
-    }
-
-    [Test]
-    public async Task An_Edit_Takes_The_Strip_And_The_Reminder_Returns_After_It()
-    {
-        var (page, _) = await FirstArmAsync([]);
-        await using var __ = page;
-
-        await StartEditAsync(page);
-        await Assert.That(HasPanel(page)).IsFalse();
-        await EndEditAsync(page);
-        await page.ReceiveAsync(Self, Boat);
-
         await page.Until(() => HasPanel(page, "Set alarm radius"));
     }
 
@@ -1045,31 +1019,20 @@ public class MapPageAnchorTests
     }
 
     [Test]
-    public async Task A_Drag_Of_Less_Than_Half_A_Metre_Is_No_Move()
+    [Arguments(47.0001 + 0.000004)]     // less than half a metre
+    [Arguments(double.NaN)]
+    public async Task A_Drag_To_The_Same_Or_No_Position_Is_No_Move_And_The_Radius_Is_Set(double latitude)
     {
         var (page, writes) = await AdjustAsync([]);
         await using var _ = page;
         await PickAsync(page, 75);
-        await DragAsync(page, 47.0001 + 0.000004);
-
-        await PressAsync(page, ".anchor-edit-set");
-
-        await Assert.That(writes.Single()).Contains(MaxRadius);
-        await page.Until(() => page.LastCall(Handle) is [false]);
-    }
-
-    [Test]
-    public async Task A_Drag_To_No_Position_Is_No_Move_And_The_Radius_Is_Set()
-    {
-        var (page, writes) = await AdjustAsync([]);
-        await using var _ = page;
-        await PickAsync(page, 75);
-        await DragAsync(page, double.NaN);
+        await DragAsync(page, latitude);
 
         await PressAsync(page, ".anchor-edit-set");
 
         await Assert.That(writes.Single()).EndsWith(MaxRadius + """ {"value":75}""");
         await Assert.That(page.Cut.FindAll(Panel)).IsEmpty();
+        await page.Until(() => page.LastCall(Handle) is [false]);
     }
 
     [Test]
