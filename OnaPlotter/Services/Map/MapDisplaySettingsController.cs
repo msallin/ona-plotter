@@ -39,7 +39,7 @@ public sealed class MapDisplaySettingsController(
     /// any other change to the filter settings) ends the preview. A drag
     /// released where it started commits nothing, and leaves the chart
     /// on that same filter.</summary>
-    private (int Contrast, int Saturation, int Brightness)? _previewBase;
+    private ChartFilter? _previewBase;
 
     /// <summary>Send every value, whatever was sent before. A chart filter
     /// being previewed goes as previewed.</summary>
@@ -82,7 +82,7 @@ public sealed class MapDisplaySettingsController(
         if (all || l.AisLabelsVisible != now.AisLabelsVisible) layers.Ais.SetAisLabelsVisible(now.AisLabelsVisible);
         // The chart draws its own labels, so CSS does not reach them.
         if (all || l.BigType != now.BigType) layers.Style.SetBigType(now.BigType);
-        if (all || l.ChartFilter != now.ChartFilter) SendChartFilter(now.ChartFilter);
+        if (all || l.ChartFilter != now.ChartFilter) layers.Charts.SetChartFilter(now.ChartFilter);
         _pushed = now;
     }
 
@@ -92,15 +92,15 @@ public sealed class MapDisplaySettingsController(
     /// settings change during the drag keeps it on the chart.</summary>
     public void PreviewChartFilter(int contrastPercent, int saturationPercent, int brightnessPercent)
     {
-        var filter = (contrastPercent, saturationPercent, brightnessPercent);
-        SendChartFilter(filter);
+        var filter = new ChartFilter(contrastPercent, saturationPercent, brightnessPercent);
+        map.Layers.Charts.SetChartFilter(filter);
         if (_pushed is not { } pushed) return;
-        _previewBase ??= (settings.ChartContrastPercent, settings.ChartSaturationPercent, settings.ChartBrightnessPercent);
+        _previewBase ??= FilterOf(settings);
         _pushed = pushed with { ChartFilter = filter };
     }
 
-    private void SendChartFilter((int Contrast, int Saturation, int Brightness) filter) =>
-        map.Layers.Charts.SetChartFilter(ChartFilter.Format(filter.Contrast, filter.Saturation, filter.Brightness));
+    private static ChartFilter FilterOf(IMapDisplaySettings s) =>
+        new(s.ChartContrastPercent, s.ChartSaturationPercent, s.ChartBrightnessPercent);
 
     /// <summary>One push's worth of display settings, as sent.</summary>
     private readonly record struct Pushed(
@@ -113,7 +113,7 @@ public sealed class MapDisplaySettingsController(
         bool AtonsVisible,
         bool AisLabelsVisible,
         bool BigType,
-        (int Contrast, int Saturation, int Brightness) ChartFilter)
+        ChartFilter ChartFilter)
     {
         public static Pushed Of(IMapDisplaySettings s) => new(
             s.OwnCogVectorMinutes,
@@ -125,6 +125,6 @@ public sealed class MapDisplaySettingsController(
             s.AtonsVisible,
             s.AisLabelsVisible,
             s.BigType,
-            (s.ChartContrastPercent, s.ChartSaturationPercent, s.ChartBrightnessPercent));
+            FilterOf(s));
     }
 }

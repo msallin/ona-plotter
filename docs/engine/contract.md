@@ -1832,10 +1832,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `TimeProvider` and staged like any frame, since RainViewer's URL names
   no time and the engine keeps its tiles. `Coverage` is
   the staged frame's progress.
-- **Filter and night.** `SetChartFilter` takes `ChartFilter.Format`'s
-  string, read back by `ChartFilter.TryParse` (`TryParse(Format(x))` is
-  `x` clamped); a string that does not parse is no filter, with one
-  warning until a good one. Both are slot chains (§5.5).
+- **Filter and night.** The chart filter (`ChartFilter`, clamped to its
+  ranges) and night mode are slot chains (§5.5).
   The History map has the night chain too, on its base layers and
   charts (`SetNightModeAsync`), and no chart filter; its track and markers
   keep their colours. It has no wash, which on top of the night chain would be

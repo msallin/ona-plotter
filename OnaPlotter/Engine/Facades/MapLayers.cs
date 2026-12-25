@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services.Js;
@@ -214,29 +215,8 @@ public interface IMarinePoiLayer
 /// <summary>Chart tile layers, their order and filter.</summary>
 public interface IChartLayers
 {
-    /// <summary>Add a chart tile overlay. <paramref name="bounds"/> is
-    /// <c>[west, south, east, north]</c> or null when the chart spans
-    /// the whole world. <paramref name="upscaleLevels"/> drives the
-    /// chart-upscale decorator: <c>0</c> = no upscale (bare layer),
-    /// <c>1..3</c> = GPU-upscale tiles fetched at
-    /// <c>maxNativeZoom</c> up to <c>maxNativeZoom + upscaleLevels</c>.
-    /// Limits + clamping live on
-    /// <see cref="ChartUpscale"/>.
-    /// <para><paramref name="attribution"/> is the HTML credit the chart
-    /// shows in its bottom-right corner while the layer is on the map.
-    /// SK chart-server tiles ship empty ("" - the SK server doesn't
-    /// preach about the chart's source); the built-in OSM / OpenSeaMap
-    /// layers ship the ODbL / CC-BY-SA-required credit + link string.</para>
-    /// <para><paramref name="overlay"/> (<see cref="OnaPlotter.Models.SignalkChart.IsOverlay"/>)
-    /// draws the chart above the weather radar; base charts are drawn below
-    /// it.</para>
-    /// <para><paramref name="vectorStyle"/> names the style of a chart of
-    /// vector tiles (<see cref="OnaPlotter.Engine.Vector.OsmBaseStyle.Id"/>),
-    /// null for one of images. A vector chart is always drawn some zooms past
-    /// its last one, whatever <paramref name="upscaleLevels"/> says: it does not
-    /// blur.</para></summary>
-    void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null);
+    /// <summary>Adds a chart of tiles.</summary>
+    void AddChartLayer(ChartSource source);
 
     /// <summary>Remove a previously-added chart tile overlay.</summary>
     void RemoveChartLayer(string id);
@@ -245,14 +225,9 @@ public interface IChartLayers
     /// charts panel.</summary>
     void SetChartLayerOrder(string[] orderedIds);
 
-    /// <summary>Apply a CSS <c>filter</c> string (contrast / saturation /
-    /// brightness shorthand) to every chart layer. Pass an empty string to
-    /// clear the filter (identity case). The helper
-    /// <see cref="ChartFilter.Format"/> builds the
-    /// string with invariant-culture decimals so a German-locale boot can't
-    /// emit "contrast(1,30)" and lose the filter. A chart added later takes
-    /// the current value.</summary>
-    void SetChartFilter(string cssFilter);
+    /// <summary>Sets the contrast, saturation and brightness of every chart;
+    /// a chart added later takes them too.</summary>
+    void SetChartFilter(ChartFilter filter);
 }
 
 /// <summary>The weather radar tiles.</summary>

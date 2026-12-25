@@ -129,9 +129,9 @@ public sealed class SignalkChart
 
     /// <summary>
     /// Descriptor opacity (0..1): 0.8 by default, 1.0 for the built-in
-    /// OSM, 0.8 for OpenSeaMap (pinned in <c>BuiltInCharts</c>). On the
-    /// Map page it is only the layer's initial opacity: the chart stack
-    /// (<see cref="OnaPlotter.Engine.Charts.ChartStack"/>) then sets every layer's opacity, base
+    /// OSM, 0.8 for OpenSeaMap (pinned in <c>BuiltInCharts</c>). The
+    /// Map page ignores it: the chart stack
+    /// (<see cref="OnaPlotter.Engine.Charts.ChartStack"/>) sets every layer's opacity, base
     /// charts 1.0 alone or a 1.0 -> 0.45 ramp when stacked, overlay
     /// charts (<see cref="IsOverlay"/>) always 1.0 because they carry
     /// their own transparency. On the History page, SignalK charts use a

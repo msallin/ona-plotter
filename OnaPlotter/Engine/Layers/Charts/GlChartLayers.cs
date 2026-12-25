@@ -47,12 +47,8 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// nothing left to load; the host runs a frame for it) is cancelled with a
 /// warning and the drawn edition, and its credit, stay. An add of an id that
 /// is drawn, with no removal before it, is ignored.</item>
-/// <item><b>Filter and night.</b> The chart filter (the CSS string
-/// <see cref="ChartFilter.Format"/> builds, read back with
-/// <see cref="ChartFilter.TryParse"/>) and night mode are slot colour
-/// chains (<see cref="SlotColorFilters"/>); a string that does not parse is
-/// no filter, as a browser drops a filter it cannot read, with one
-/// warning.</item>
+/// <item><b>Filter and night.</b> The chart filter and night mode are slot
+/// colour chains (<see cref="SlotColorFilters"/>).</item>
 /// <item><b>Attribution.</b> Each chart's credit is on the map's
 /// attribution line while the chart is (<see cref="MapAttribution"/>).</item>
 /// </list>
@@ -77,7 +73,6 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     private double[] _opacities = new double[8];
     private int _removals;
     private bool _swapsPending;
-    private LogGate _badFilter = LogGate.UntilRecovered();
     private bool _disposed;
 
     /// <param name="host">The chart's engine.</param>
@@ -99,23 +94,21 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     /// <summary>Charts held, a pending removal included (tests).</summary>
     internal int Count => _charts.Count;
 
-    /// <summary>Adds chart <paramref name="id"/> (see the class remarks:
-    /// an add after a removal of the same id in the same run keeps the
-    /// layer). <paramref name="bounds"/> is <c>[west, south, east, north]</c>
-    /// or null; <paramref name="opacity"/> is only the descriptor's start,
-    /// which the stack ramp replaces at once.</summary>
-    public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
+    /// <summary>Adds a chart (see the class remarks: an add after a removal
+    /// of the same id in the same run keeps the layer).</summary>
+    public void AddChartLayer(ChartSource source)
     {
+        var (id, tileUrl, overlay) = (source.Id, source.TileUrl, source.Overlay);
         if (_disposed || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(tileUrl)) return;
-        if (vectorStyle is not (null or OsmBaseStyle.Id))
+        if (source.VectorStyle is not (null or OsmBaseStyle.Id))
         {
-            _logger.LogWarning("[chart] {Id} is not drawn: there is no vector style {Style}", id, vectorStyle);
+            _logger.LogWarning("[chart] {Id} is not drawn: there is no vector style {Style}", id, source.VectorStyle);
             return;
         }
-        bool vector = vectorStyle is not null;
-        var want = new Descriptor(tileUrl, minZoom, maxZoom, vector ? VectorTiles.OverzoomLevels : Math.Max(0, upscaleLevels),
-            BoundsOf(bounds), attribution ?? "", overlay, vector);
+        bool vector = source.VectorStyle is not null;
+        var want = new Descriptor(tileUrl, source.MinZoom, source.MaxZoom,
+            vector ? VectorTiles.OverzoomLevels : Math.Max(0, source.UpscaleLevels),
+            BoundsOf(source.Bounds), source.Attribution, overlay, vector);
         if (_byId.TryGetValue(id, out var held))
         {
             if (!held.Removing) return;
@@ -163,15 +156,9 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
         Restack();
     }
 
-    /// <summary>The chart filter, as <see cref="ChartFilter.Format"/> wrote
-    /// it; empty is none.</summary>
-    public void SetChartFilter(string cssFilter)
+    public void SetChartFilter(ChartFilter filter)
     {
-        if (_disposed) return;
-        if (ChartFilter.TryParse(cssFilter, out int c, out int s, out int b)) _badFilter.Recover();
-        else if (_badFilter.ShouldLog())
-            _logger.LogWarning("[chart] the chart filter {Filter} is not one ChartFilter.Format writes; the charts are drawn unfiltered", cssFilter);
-        _filters.SetFilter(c, s, b);
+        if (!_disposed) _filters.SetFilter(filter);
     }
 
     /// <summary>The <see cref="FramePhase.Layers"/> stage: night mode, the

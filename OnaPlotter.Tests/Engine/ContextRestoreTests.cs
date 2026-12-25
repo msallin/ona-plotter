@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Radar;
@@ -40,7 +41,7 @@ public class ContextRestoreTests
         yield return ("vector base map", c => c.AddChart("base", v, vector: true));
         yield return ("chart overlay", c => c.AddChart("seamarks", v, overlay: true));
         yield return ("weather", c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
-        yield return ("chart filter", c => c.Session.Layers.Charts.SetChartFilter(ChartFilter.Format(120 + v, 100, 100)));
+        yield return ("chart filter", c => c.Session.Layers.Charts.SetChartFilter(new ChartFilter(120 + v, 100, 100)));
         yield return ("radar", c => c.Radar(v));
         yield return ("radar range rings", c => c.RadarRings(3 + v));
         yield return ("region", c =>
@@ -230,8 +231,8 @@ public class ContextRestoreTests
         }
 
         public void AddChart(string id, int v, bool vector = false, bool overlay = false) =>
-            Session.Layers.Charts.AddChartLayer(id, $"http://charts/{id}{v}/{{z}}/{{x}}/{{y}}{(vector ? ".pbf" : "")}", 0, 16, 0.9, null, 2,
-                "© " + id, overlay, vector ? OsmBaseStyle.Id : null);
+            Session.Layers.Charts.AddChartLayer(new ChartSource(id, $"http://charts/{id}{v}/{{z}}/{{x}}/{{y}}{(vector ? ".pbf" : "")}", 0, 16, null, 2,
+                "© " + id, overlay, vector ? OsmBaseStyle.Id : null));
 
         public void Frame(int v)
         {
@@ -264,7 +265,7 @@ public class ContextRestoreTests
             var s = Session;
             foreach (string id in (string[])["a", "b", "base", "seamarks"]) s.Layers.Charts.RemoveChartLayer(id);
             s.Layers.Weather.ClearWeatherOverlay();
-            s.Layers.Charts.SetChartFilter("");
+            s.Layers.Charts.SetChartFilter(ChartFilter.None);
             _radar!.Dispose();
             s.Layers.NotesRegions.ClearRegions();
             s.Layers.NotesRegions.ClearCirclePreview();

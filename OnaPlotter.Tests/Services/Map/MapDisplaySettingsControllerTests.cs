@@ -22,7 +22,7 @@ public class MapDisplaySettingsControllerTests
     private static string[] Sent(ChartCallRecorder chart) => [.. chart.Calls.Select(c => c.ToString())];
 
     private static string Filter(int contrast, int saturation, int brightness) =>
-        new ChartCall("SetChartFilter", [ChartFilter.Format(contrast, saturation, brightness)]).ToString();
+        new ChartCall("SetChartFilter", [new ChartFilter(contrast, saturation, brightness)]).ToString();
 
     [Test]
     public async Task PushAll_SendsEveryValue_InOrder()

@@ -275,7 +275,7 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.WeatherOverlayOpacity,
         OnaPlotter.Utilities.WeatherOpacity.DefaultFraction,
         normalize: OnaPlotter.Utilities.WeatherOpacity.ClampFraction);
-    /// <summary>Chart-display CSS filter percentages - helm boosts /
+    /// <summary>Chart-display filter percentages - helm boosts /
     /// dampens contrast / saturation / brightness from the Layers panel
     /// to read washed-out raster charts. Defaults are identity (100 =
     /// no filter); see <see cref="OnaPlotter.Utilities.ChartFilter"/>
