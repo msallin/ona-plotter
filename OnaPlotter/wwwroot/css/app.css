@@ -8549,10 +8549,10 @@ div.rotation-fallback-chip { cursor: default; }
     /* Fit to content but cap so the panel doesn't drift wider than
        the HUD stack below. The full coordinate row
        47°59'58.2"N 007°50'56.4"E, the longest format, fits inside
-       270 px; a narrower width cuts its end off even when there is room
+       290 px; a narrower width cuts its end off even when there is room
        on screen. */
     width: fit-content;
-    max-width: 270px;
+    max-width: 290px;
     /* Map-relative: from its top offset down to just above the edit
        bar (~72 px) and the control bar, so it never runs over them. */
     max-height: calc(100cqb - 130px - var(--panel-bottom) - 72px);

@@ -131,6 +131,11 @@ test.describe('Region editing', () => {
     });
 
     test('a polygon drawn on the chart is a new region, on the chart and in the alarm', async ({ page }) => {
+        // Positions as degrees, minutes and seconds, the longest way to write one.
+        const speedCard = page.locator('.hud-stack-tl .hud-card');
+        await speedCard.click({ position: { x: 8, y: 8 } });
+        await page.getByTitle('Show positions as DMS').click();
+        await speedCard.click({ position: { x: 8, y: 8 } });
         await clickAt(page, IN_DRAWN, { button: 'right' });
         await page.locator('.ctx-menu-item', { hasText: 'Add Region' }).click();
         await page.locator('.region-mode-toggle button', { hasText: 'Polygon' }).click();
@@ -139,6 +144,8 @@ test.describe('Region editing', () => {
         for (const [i, corner] of DRAWN.entries()) {
             await clickAt(page, corner);
             await expect(editPoints(page)).toHaveCount(i + 1);
+            await expect(editPoints(page).nth(i)).toContainText('"N');
+            expect(await editPoints(page).nth(i).evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
         }
         await editBar(page).locator('input[type="checkbox"]').check();
         await editBar(page).locator('input[type="text"]').fill('Wreck');
