@@ -432,7 +432,9 @@ public class GlRadarLayerTests
     }
 
     [Test]
-    public async Task A_Correction_Right_After_A_Swing_Does_Not_Drag_The_Echoes_Along_With_It()
+    [Arguments(true)]
+    [Arguments(false)]    // the fix went before the swing
+    public async Task A_Correction_Right_After_A_Swing_Does_Not_Drag_The_Echoes_Along_With_It(bool fix)
     {
         double cell = (double)Range / Cells;
         var rig = new Rig();
@@ -442,7 +444,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
 
         // A quarter turn and a hair of a correction, before the same frame.
-        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        rig.Layer.SetBoat(fix ? Lat : null, fix ? Lon : null, Math.PI / 2);
         await rig.Layer.UpdateAntennaOffsetAsync("r1", new(8.01 * cell, 0));
         rig.Bridge.Settle();
 
@@ -463,6 +465,42 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
 
         await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 0, 1))).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task An_Offset_Learnt_Late_Is_Turned_By_The_Heading_The_Echoes_Were_Painted_At()
+    {
+        var rig = new Rig();
+        var p = await rig.Start();
+        // Placed heading north, then turned east before the echo.
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(4.0 * Range / Cells, 0));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 1, 0))).IsEqualTo((byte)10);
+    }
+
+    [Test]
+    public async Task A_Correction_After_A_Swing_Too_Small_To_See_Is_Turned_By_It()
+    {
+        // A metre off the GPS: a quarter turn stays under the tolerance.
+        var rig = new Rig();
+        var p = await rig.Start();
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(1, 0));
+        rig.Bridge.Settle();
+        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        rig.Socket.Frame(Spoke(0));
+        rig.Bridge.Settle();
+
+        await rig.Layer.UpdateAntennaOffsetAsync("r1", new(4.0 * Range / Cells, 0));
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.EchoAt(p, EchoPlace(Lat, Lon + 4 * LonPerCell, 1, 0))).IsEqualTo((byte)10);
     }
 
     [Test]

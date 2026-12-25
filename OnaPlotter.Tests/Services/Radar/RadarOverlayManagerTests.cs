@@ -409,6 +409,103 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    [Arguments(false)]
+    [Arguments(true)]    // a read was out when the stream was lost: it may be from before the change
+    public async Task After_An_Outage_The_State_Is_Asked_Again_For_An_Offset_Changed_Meanwhile(bool reading)
+    {
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        var answer = new TaskCompletionSource<RadarList?>();
+        r.Api.GetAll = () => answer.Task;
+        var refresh = reading ? r.Mgr.RefreshAsync() : Task.CompletedTask;
+        r.Store.ResetCoverage();
+        answer.SetResult(List(Radar("nav1")));
+        await refresh;
+        // Back, with power and range but no word of the offset.
+        r.Store.ApplyPower("nav1", 2);
+        r.Store.ApplyRange("nav1", 1852);
+
+        r.Api.States["nav1"] = new RadarLiveState("transmit", 1852, 7, 0);
+        await PollTick(r, 1);
+        await Assert.That(r.Host.Offsets).IsEquivalentTo([("nav1", new RadarAntennaOffset(7, 0))]);
+        await PollTick(r, 2);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(1);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task A_Radar_That_Takes_The_Id_Of_One_That_Is_Gone_Has_Nothing_Of_It()
+    {
+        var r = NewRig();
+        r.Store.ApplyAntennaForward("nav1", -3);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        r.Time.Advance(RadarOverlayManager.PruneAfter);
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        await Assert.That(r.Mgr.Radars).IsEmpty();
+
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await Assert.That(r.Host.Started.Select(s => s.AntennaOffset))
+            .IsEquivalentTo([new RadarAntennaOffset(-3, 0), default]);
+    }
+
+    [Test]
+    public async Task A_Polled_State_That_Was_Out_When_The_Stream_Was_Lost_Is_Asked_Again()
+    {
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        var answer = new TaskCompletionSource<RadarLiveState?>();
+        r.Api.GetState = _ => answer.Task;
+        await r.Time.AdvanceWhenArmedAsync(1, RadarOverlayManager.PollInterval);
+        await Eventually.Is(() => r.Api.StateCalls == 1);
+        r.Store.ResetCoverage();
+        r.Store.ApplyPower("nav1", 2);
+        answer.SetResult(new RadarLiveState("transmit", 1852, 3, 0));
+        await r.Time.WaitForTimersCreatedAsync(2);
+
+        r.Api.GetState = _ => Task.FromResult<RadarLiveState?>(new RadarLiveState("transmit", 1852, 7, 0));
+        await PollTick(r, 2);
+
+        await Assert.That(r.Mgr.Radars[0].AntennaForward).IsEqualTo(7);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task What_The_Stream_Says_Of_A_Radar_Not_Listed_Yet_Is_Kept()
+    {
+        // Replayed at connect with its old stamp, while the provider's list
+        // is still empty.
+        var r = NewRig();
+        r.Store.ApplyAntennaForward("nav1", -3, TestClock.FixedUtcNow.AddHours(-1));
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        await Assert.That(r.Host.Started[0].AntennaOffset).IsEqualTo(new RadarAntennaOffset(-3, 0));
+    }
+
+    [Test]
+    public async Task A_Radar_The_Stream_Names_After_The_List_That_Lacks_It_Keeps_Its_Values()
+    {
+        var r = NewRig();
+        r.Store.ApplyAntennaForward("nav1", -3);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        r.Time.Advance(TimeSpan.FromMinutes(1));
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+        r.Time.Advance(RadarOverlayManager.PruneAfter);
+        r.Store.ApplyPower("nav1", 2);
+        await r.Mgr.OnRadarListUpdatedAsync(List());
+
+        await Assert.That(r.Mgr.Radars).IsEmpty();
+        await Assert.That(r.Store.Entries["nav1"].AntennaForward).IsEqualTo(-3);
+    }
+
+    [Test]
     public async Task A_List_Read_Whose_Only_News_Is_The_Antenna_Offset_Is_Pushed()
     {
         var (mgr, host, _) = NewManager();

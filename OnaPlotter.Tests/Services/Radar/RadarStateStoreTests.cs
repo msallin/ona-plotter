@@ -33,6 +33,17 @@ public class RadarStateStoreTests
     }
 
     [Test]
+    public async Task AntennaOffset_CoversNoRadar()
+    {
+        // How it is mounted does not confirm that it transmits.
+        var (store, _) = NewStore();
+        store.ApplyAntennaForward("r1", -3);
+        store.ApplyAntennaStarboard("r1", 1);
+
+        await Assert.That(store.Covers("r1")).IsFalse();
+    }
+
+    [Test]
     public async Task Entries_ReplacedOnEveryWrite()
     {
         // A reader holding the previous dictionary (a render in flight)

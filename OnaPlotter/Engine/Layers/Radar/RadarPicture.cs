@@ -94,6 +94,8 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private bool _placed;
     private RadarAntennaOffset _antennaOffset;
     private double? _antennaHeading;
+    // The heading the antenna's place in use stands for.
+    private double? _placedHeading;
     // The last live fix, once there was one.
     private (double Lat, double Lon)? _fix;
     // Where the antenna was at the last fix, and whether the picture holds
@@ -209,9 +211,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     public void SetAntennaOffset(RadarAntennaOffset offset)
     {
         if (offset == _antennaOffset) return;
-        // A move or swing not followed yet is motion, not part of the
-        // correction.
-        FollowFix();
         _antennaOffset = offset;
         CorrectAntenna();
     }
@@ -234,11 +233,13 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     }
 
     // The antenna was elsewhere than taken for all along, so the echoes
-    // painted about it, kept relative to it, go with it.
+    // painted about it, kept relative to it, go with it. A move or swing not
+    // followed yet is no part of that: it is motion, for FollowFix.
     private void CorrectAntenna()
     {
         if (_fix is not var (lat, lon)) return;
-        (_latitude, _longitude) = AntennaAt(lat, lon);
+        _placedHeading ??= _antennaHeading;
+        (_latitude, _longitude) = AntennaAt(lat, lon, _placedHeading);
         _host.RequestFrame();
     }
 
@@ -351,10 +352,14 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     {
         if (_layer.BoatLatitude is not double lat || _layer.BoatLongitude is not double lon) return false;
         bool sameFix = _fix == (lat, lon);
-        if (sameFix && _antennaOffset == default) return true;
+        if (sameFix && _antennaOffset == default)
+        {
+            _placedHeading = _antennaHeading;
+            return true;
+        }
         bool first = _fix is null;
         _fix = (lat, lon);
-        (lat, lon) = AntennaAt(lat, lon);
+        (lat, lon) = AntennaAt(lat, lon, _antennaHeading);
         if (!first && (lat != _latitude || lon != _longitude))
         {
             var from = Projection.ToWorld(_latitude, _longitude);
@@ -367,7 +372,11 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
             // add up; under half a cell, so the echoes painted meanwhile are
             // in their place after a zoom in too.
             double unseen = Math.Min(RadarRings.TolerancePx / _host.Camera.Scale, (se.X - nw.X) / diameter / 2);
-            if (sameFix && Math.Max(Math.Abs(x), Math.Abs(y)) <= unseen) return true;
+            if (sameFix && Math.Max(Math.Abs(x), Math.Abs(y)) <= unseen)
+            {
+                _placedHeading = _antennaHeading;
+                return true;
+            }
             if (_holdsPlace)
             {
                 Image.MoveAntenna(Cells(x, se.X - nw.X, diameter), Cells(y, se.Y - nw.Y, diameter));
@@ -375,6 +384,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         }
         _latitude = lat;
         _longitude = lon;
+        _placedHeading = _antennaHeading;
         return true;
 
         // At a pole the projected square has no height.
@@ -383,9 +393,9 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
 
     // The antenna's place for a fix. Example: 10 m forward, heading east
     // (pi/2) -> 10 m east of the fix; 10 m to starboard -> 10 m south of it.
-    private (double Lat, double Lon) AntennaAt(double lat, double lon)
+    private (double Lat, double Lon) AntennaAt(double lat, double lon, double? headingRad)
     {
-        if (_antennaOffset == default || _antennaHeading is not double heading) return (lat, lon);
+        if (_antennaOffset == default || headingRad is not double heading) return (lat, lon);
         var (sin, cos) = Math.SinCos(heading);
         double north = _antennaOffset.Forward * cos - _antennaOffset.Starboard * sin;
         double east = _antennaOffset.Forward * sin + _antennaOffset.Starboard * cos;

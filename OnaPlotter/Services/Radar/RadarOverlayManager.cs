@@ -120,9 +120,10 @@ public sealed class RadarOverlayManager
     // The store entry each radar last merged, so a stream pass merges
     // only the entries that changed since.
     private readonly Dictionary<string, RadarLiveEntry> _mergedEntries = new(StringComparer.Ordinal);
-    // Radars whose /state answered once. Until then the antenna offset may
-    // be missing with nothing to tell it from a radar that has none.
-    private readonly HashSet<string> _stateRead = new(StringComparer.Ordinal);
+    // The stream's losses when the last /state read that answered was started.
+    // Until there is one since the last loss, the antenna offset may be missing or
+    // old with nothing to tell so.
+    private readonly Dictionary<string, int> _stateRead = new(StringComparer.Ordinal);
     // First list read that lacked a still-published radar.
     private readonly Dictionary<string, DateTime> _missingSince = new(StringComparer.Ordinal);
     private Dictionary<string, RadarCapabilities?> _capabilities = new(StringComparer.Ordinal);
@@ -253,8 +254,9 @@ public sealed class RadarOverlayManager
     {
         int seq = ++_listSeq;
         var fetchStart = UtcNow();
+        int losses = _store.Losses;
         var list = await _radarApi.GetAllAsync(ct);
-        await ApplyListAsync(list, seq, fetchStart, ct);
+        await ApplyListAsync(list, seq, fetchStart, losses, ct);
     }
 
     /// <summary>Switches a radar's power and reads the list at once and
@@ -302,7 +304,7 @@ public sealed class RadarOverlayManager
     /// into one pass so every path that learns the list behaves the
     /// same (tests).</summary>
     internal Task OnRadarListUpdatedAsync(RadarList? list, CancellationToken ct = default) =>
-        ApplyListAsync(list, ++_listSeq, UtcNow(), ct);
+        ApplyListAsync(list, ++_listSeq, UtcNow(), _store.Losses, ct);
 
     /// <summary>User-clicked the layer checkbox. Updates the sticky
     /// preference so the next auto-toggle pass respects the deliberate
@@ -352,7 +354,7 @@ public sealed class RadarOverlayManager
 
     // --- list / live-state application (gate held inside) --------------
 
-    private async Task ApplyListAsync(RadarList? list, int seq, DateTime fetchStart, CancellationToken ct)
+    private async Task ApplyListAsync(RadarList? list, int seq, DateTime fetchStart, int losses, CancellationToken ct)
     {
         var before = TakeView();
         if (list is not null) await PrefetchCapabilitiesAsync(list.Radars.Select(r => r.Id), joinRunning: false, ct);
@@ -375,7 +377,7 @@ public sealed class RadarOverlayManager
             _lastListFetchStart = fetchStart;
 
             await ApplyVersionAsync(list, ct);
-            _radars = MergeList(list, fetchStart, now);
+            _radars = MergeList(list, fetchStart, losses, now);
             if (_radars.Count > 0) _radarsSeen = true;
             await PruneMissingAsync(ct);
             await ApplyAutoToggleAsync(ct);
@@ -394,7 +396,7 @@ public sealed class RadarOverlayManager
     // least PruneAfter after the read that first missed it still lacks
     // it: the grace is measured between reads, so a pass held up by a
     // capability fetch doesn't shorten it.
-    private List<RadarInfo> MergeList(RadarList list, DateTime fetchStart, DateTime now)
+    private List<RadarInfo> MergeList(RadarList list, DateTime fetchStart, int losses, DateTime now)
     {
         var held = new Dictionary<string, RadarInfo>(StringComparer.Ordinal);
         foreach (var r in _radars) held.TryAdd(r.Id, r);
@@ -407,7 +409,7 @@ public sealed class RadarOverlayManager
             _missingSince.Remove(r.Id);
             // A 3.4 list entry has its status from /state. One that embeds
             // it is not read there: its offset comes with the stream only.
-            if (r.Status is not null) _stateRead.Add(r.Id);
+            if (r.Status is not null) _stateRead[r.Id] = losses;
             held.TryGetValue(r.Id, out var previous);
             var merged = MergeLive(r, previous, new RestRead(r.Live, fetchStart), now);
             // An unchanged radar keeps its published entry, so a list read
@@ -523,9 +525,16 @@ public sealed class RadarOverlayManager
         RemoveUnknown(_capsFailedAt, known);
         RemoveUnknown(_lastRange, known);
         RemoveUnknown(_lastOffset, known);
+        // Another radar may take the id later. Not when the stream has a value
+        // from after the list was read: then it is back. One that was never
+        // listed keeps its values too, it may be soon.
+        foreach (var id in _fieldTimes.Keys.Where(id => !known.Contains(id)))
+        {
+            if (_store.Entries.TryGetValue(id, out var entry) && !IsNewerThanLastList(entry)) _store.Forget(id);
+        }
         RemoveUnknown(_fieldTimes, known);
         RemoveUnknown(_mergedEntries, known);
-        _stateRead.IntersectWith(known);
+        RemoveUnknown(_stateRead, known);
         _failureToasted.IntersectWith(known);
     }
 
@@ -782,11 +791,12 @@ public sealed class RadarOverlayManager
         // unknown: a replay that named only one field (or a value
         // outside the power enum) covers it without telling the
         // auto-toggle whether it transmits, and a steady radar may not
-        // publish again for hours. So is one whose /state never answered,
-        // for as long as it doesn't: mayara's answers, and nothing else tells
-        // that its antenna offset is missing.
+        // publish again for hours. So is one whose /state has not
+        // answered since the stream was last lost, for as long as it doesn't:
+        // mayara's answers, and nothing else tells that its antenna offset is
+        // missing or changed meanwhile.
         var toPoll = _radars
-            .Where(r => !_store.Covers(r.Id) || r.Status is null || r.Range is null || !_stateRead.Contains(r.Id))
+            .Where(r => !_store.Covers(r.Id) || r.Status is null || r.Range is null || !StateReadSinceLoss(r.Id))
             .Select(r => r.Id)
             .ToArray();
         if (toPoll.Length > 0)
@@ -800,6 +810,9 @@ public sealed class RadarOverlayManager
         // left undone.
         if (HasPendingOverlayWork()) await RetryOverlaysAsync(ct);
     }
+
+    private bool StateReadSinceLoss(string id) =>
+        _stateRead.TryGetValue(id, out int losses) && losses == _store.Losses;
 
     // An overlay the auto-toggle wants open that isn't (its capability
     // fetch failed, or the chart wasn't ready), or a range or antenna
@@ -846,6 +859,7 @@ public sealed class RadarOverlayManager
     {
         var before = TakeView();
         var fetchStart = UtcNow();
+        int losses = _store.Losses;
         string server = _server;
         var states = await Task.WhenAll(ids.Select(async id => (Id: id, State: await _radarApi.GetStateAsync(id, ct))));
         await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
@@ -863,7 +877,7 @@ public sealed class RadarOverlayManager
             {
                 var current = _radars[i];
                 if (!byId.TryGetValue(current.Id, out var state)) continue;
-                if (state is not null) _stateRead.Add(current.Id);
+                if (state is not null) _stateRead[current.Id] = losses;
                 var updated = MergeLive(current, current, new RestRead(state, fetchStart), now);
                 if (ReferenceEquals(updated, current)) continue;
                 next ??= new List<RadarInfo>(_radars);

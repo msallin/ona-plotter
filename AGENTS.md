@@ -900,10 +900,11 @@ engine draws (the radar pipeline below). Status, range and antenna offset come
 from the v1 stream
 (`radars.*.controls.power|range|antennaForward|antennaStarboard` ->
 `RadarControlDeltaHandler` -> `RadarStateStore`); mayara publishes a control
-only on change, so a radar counts as followed once any value for it arrived on
-the current connection, and `/state` is polled (every 10 s) only for radars the
-stream doesn't follow or whose status or range is still unknown, or until it
-answered once; the same tick retries a failed overlay start. Each field carries
+only on change, so a radar counts as followed once a power or range value for it
+arrived on the current connection, and `/state` is polled (every 10 s) only for
+radars the stream doesn't follow or whose status or range is still unknown, or
+until it answered once since the stream was last lost; the same tick retries a
+failed overlay start. Each field carries
 the instant it was known; the newest wins. A value not confirmed for 30 s stops
 counting, except the antenna offset, which is how the radar is mounted. No
 overlay without a list `version` >= 3.4.0 (toast plus the Paths page title) or
