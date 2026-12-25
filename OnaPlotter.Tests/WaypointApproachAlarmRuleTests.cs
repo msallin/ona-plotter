@@ -467,7 +467,7 @@ public class WaypointApproachAlarmRuleTests
     }
 
     /// <summary>The move to the last leg follows the arrival at once, its index
-    /// up to a second before its waypoint.</summary>
+    /// before its waypoint.</summary>
     [Test]
     [Arguments(true)]
     [Arguments(false)]

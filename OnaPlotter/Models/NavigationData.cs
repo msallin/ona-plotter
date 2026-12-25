@@ -1169,7 +1169,6 @@ public sealed class NavigationData
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError:
                     CrossTrackError = value;
-                    NoteDistanceForRouteStep();
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ArrivalCircle:
                     // Server's per-leg arrival-circle radius in metres.
@@ -1228,7 +1227,7 @@ public sealed class NavigationData
                     int? pointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
                     if (ActiveRoutePointIndex is not null && ActiveRoutePointIndex != pointIndex) ClearRouteTotals();
                     ActiveRoutePointIndex = pointIndex;
-                    NoteArrivalBehind(isKnown: _toldAtNextPoint);
+                    NoteArrivalBehind(_routeSteps.NoteIndex(ActiveRouteHref, ActiveRouteReverse, pointIndex, UtcNow()));
                     _courseRevision++;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal:
@@ -1532,20 +1531,25 @@ public sealed class NavigationData
         _perpendicularMayRepeat = false;
     }
 
-    private void NoteDistanceForRouteStep() =>
-        _routeSteps.NoteDistance(CourseNextPointDistance, CrossTrackError, CourseArrivalCircleMeters, UtcNow());
+    /// <summary>The boat's place for <see cref="_routeSteps"/>.</summary>
+    private RouteStepWatch.Sighting OwnPlace() => _instruments.IsLive(InstrumentChannel.Position)
+        ? new(Latitude, Longitude, CourseArrivalCircleMeters)
+        : new(null, null, CourseArrivalCircleMeters);
 
-    /// <summary>Looks whether the server just moved the route on from a
-    /// waypoint the boat had reached. On a server that does not do so it was
-    /// the helm or a plotter, after a flag that told the arrival.</summary>
-    /// <param name="isKnown">The arrival there is known already.</param>
-    private void NoteArrivalBehind(bool isKnown)
+    private void NoteDistanceForRouteStep()
     {
-        var leg = new RouteStepWatch.Leg(ActiveRouteHref, ActiveRouteReverse, ActiveRoutePointIndex,
-            CourseNextPointLatitude, CourseNextPointLongitude);
-        if (!_routeSteps.IsArrivalBehind(leg, isKnown, UtcNow(), out var left)
-            || ServerAutoAdvance is not { AdvancesRoutes: true }) return;
-        LastArrival = new(left.Latitude!.Value, left.Longitude!.Value, UtcNow(), left.Index);
+        if (ServerAutoAdvance is { AdvancesRoutes: true })
+            NoteArrivalBehind(_routeSteps.NoteDistance(
+                OwnPlace() with { Distance = CourseNextPointDistance, CrossTrack = CrossTrackError }, UtcNow()));
+    }
+
+    /// <summary>The server moved the route on from a waypoint the boat had
+    /// reached. On a server that does not do so it was the helm or a plotter,
+    /// after a flag that told the arrival.</summary>
+    private void NoteArrivalBehind(RouteStepWatch.Reached? behind)
+    {
+        if (behind is not { } reached || ServerAutoAdvance is not { AdvancesRoutes: true }) return;
+        LastArrival = new(reached.Latitude, reached.Longitude, UtcNow(), reached.Index);
         _lastArrivalReach = CourseArrivalCircleMeters ?? 0;
         // The course is at another waypoint already.
         _leftLastArrival = true;
@@ -1579,7 +1583,7 @@ public sealed class NavigationData
                 _perpendicularMayRepeat = false;
             }
             _courseClearedUtc = null;
-            NoteArrivalBehind(isArrivalKnown);
+            NoteArrivalBehind(_routeSteps.NotePoint(latitude, longitude, isArrivalKnown, OwnPlace(), UtcNow()));
             if (_arrivalLacksWaypoint) NoteArrivalOnceKnown();
             _courseRevision++;
         }

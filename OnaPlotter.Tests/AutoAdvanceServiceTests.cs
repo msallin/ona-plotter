@@ -958,8 +958,9 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Alarms.ActiveAlarm).IsNull();
     }
 
-    /// <summary>The step comes in two halves, up to a second apart. The banner
-    /// goes by itself in either order, and never offers a move.</summary>
+    /// <summary>The step comes in two halves, which the page may look between.
+    /// The banner goes by itself in either order, and never offers a
+    /// move.</summary>
     [Test]
     [Arguments(true)]
     [Arguments(false)]

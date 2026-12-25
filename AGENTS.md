@@ -404,9 +404,9 @@ version, and ask `RouteAdvancePolicy`, never the raw setting. While the server h
 not told, the course question before a move does.
 
 Such a server sends no arrival at a waypoint it moves on from. `RouteStepWatch`
-finds it in the step to the next leg. The course paths come each on its own, in
-any order, up to a period apart: nothing may count on index, next point and
-distance being of one leg.
+finds it in the step to the next leg. Each course path is a message of its own and
+none names its waypoint: nothing may count on index, next point and distance being
+of one leg. Which belongs to which is written down there.
 
 **Radar needs Radar API 3.4.0+.**
 

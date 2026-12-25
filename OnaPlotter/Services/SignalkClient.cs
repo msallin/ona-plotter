@@ -145,11 +145,13 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // from the helm-configured fallback.
         Utilities.SkPaths.Navigation.Course.ArrivalCircle,
         Utilities.SkPaths.Navigation.Course.AutoAdvance,
+        // The replay on subscribe comes in this order. The cross-track error
+        // before the distance, as in the live stream (RouteStepWatch).
+        Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError,
         Utilities.SkPaths.Navigation.Course.CalcValues.Distance,
         Utilities.SkPaths.Navigation.Course.CalcValues.BearingTrue,
         Utilities.SkPaths.Navigation.Course.CalcValues.TimeToGo,
         Utilities.SkPaths.Navigation.Course.CalcValues.VelocityMadeGood,
-        Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError,
         Utilities.SkPaths.Navigation.Course.CalcValues.RouteDistance,
         Utilities.SkPaths.Navigation.Course.CalcValues.RouteTimeToGo,
         // Bare-boolean leg-advance fallbacks. The notification-shaped
