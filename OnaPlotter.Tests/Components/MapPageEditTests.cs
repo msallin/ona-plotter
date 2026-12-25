@@ -282,6 +282,39 @@ public class MapPageEditTests
     }
 
     [Test]
+    [Arguments(Harbour)]
+    [Arguments(Reef)]
+    public async Task No_Edit_Opens_On_A_Chart_That_Did_Not_Start_And_The_Helm_Is_Told_Why(string name)
+    {
+        await using var page = NewPage();
+        page.EngineGate = Task.FromException(new InvalidOperationException("no such module"));
+        await page.OpenAsync();
+        await page.Until(() => page.Cut.FindAll("[data-ona-chart-unavailable]").Count == 1);
+
+        await EditAsync(page, name);
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("The chart did not start"));
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    [Arguments(Harbour)]
+    [Arguments(Reef)]
+    public async Task A_Save_Without_A_Drawing_Says_That_Nothing_Was_Saved(string name)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        await NameAsync(page, "Changed");
+        page.LoseDrawing();
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains("The drawing could not be read, so nothing was saved");
+        await Assert.That(OpenName(page)).IsEqualTo("Changed");
+        await Assert.That(ServerOf(page, name).Writes).IsEqualTo(0);
+    }
+
+    [Test]
     [Arguments(Harbour, "The route is not on the server yet. Leave?", "Saved route 'Changed'")]
     [Arguments(Reef, "The region is still being saved. Leave?", "Updated region 'Changed'")]
     public async Task A_Save_Goes_On_When_The_Helm_Leaves_The_Chart(string name, string question, string saved)

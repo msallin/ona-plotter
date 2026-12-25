@@ -29,6 +29,12 @@ public partial class Map
 {
     private const string ChartNotReady = "The chart is not ready yet; try again in a moment";
 
+    private const string DrawingUnread = "The drawing could not be read, so nothing was saved";
+
+    // Without a first frame the helm has nothing to draw on. A chart that
+    // failed after one still takes and keeps what an edit draws.
+    private bool IsChartUnstarted => _engineHealth is { HasFailed: true, HasDrawnFirstFrame: false };
+
     /// <summary>A route or region is being drawn or edited (the HUD
     /// steps aside; the anchor panel is not shape editing).</summary>
     private bool ShapeEditing => routeEditMode || polygonEditMode;
@@ -55,15 +61,20 @@ public partial class Map
 
     /// <summary>Makes room for an edit to start: ends the one that is open,
     /// asking first when that loses something. False when the helm keeps it,
-    /// while it is being saved, before the chart is there, and once the page
-    /// is left: nothing would end an edit there. When it returns
-    /// true none is open, and none can have been started before the caller
-    /// goes on.</summary>
+    /// while it is being saved, before the chart is there or when it did not
+    /// start, and once the page is left: nothing would end an edit there. When
+    /// it returns true none is open, and none can have been started before the
+    /// caller goes on.</summary>
     private async Task<bool> EnterEditAsync()
     {
         if (_editJs is null)
         {
             Toasts.Error(ChartNotReady);
+            return false;
+        }
+        if (IsChartUnstarted)
+        {
+            Toasts.Error("The chart did not start, so nothing can be drawn on it. Reload the page to try again");
             return false;
         }
         // Either menu can be what the edit was started from, and would float

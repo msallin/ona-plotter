@@ -9,6 +9,7 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Layers;
+using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -249,6 +250,13 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>Reading where the anchor was dragged to fails.</summary>
     public void FailAnchorDrag() =>
         _recorder.Answers["GetAnchorMovedLatLng"] = () => Task.FromException<AnchorLatLng?>(new JSException("chart broke"));
+
+    /// <summary>The chart has no drawing for the page any more.</summary>
+    public void LoseDrawing()
+    {
+        _recorder.Answers["GetEditRouteState"] = () => Task.FromResult<RouteEditState?>(null);
+        _recorder.Answers["GetPolygonEditCoords"] = () => Task.FromResult<double[][]?>(null);
+    }
 
     /// <summary>Where the page reloaded the app to, oldest first.</summary>
     public IReadOnlyList<string> Reloads =>
