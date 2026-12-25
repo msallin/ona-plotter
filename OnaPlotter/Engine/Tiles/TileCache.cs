@@ -3,9 +3,11 @@ using System.Runtime.InteropServices;
 namespace OnaPlotter.Engine.Tiles;
 
 /// <summary>
-/// The GPU memory budget for tile textures and the shares derived from it.
+/// The memory budget for tiles and the shares derived from it.
 /// </summary>
-/// <param name="Bytes">GPU memory all tile sources' textures may take.</param>
+/// <param name="Bytes">What all sources' tiles may take: GPU memory for
+/// textures, both copies (the scene's and the GPU's) for tiles of
+/// records.</param>
 /// <param name="ActiveShare">Fraction of <paramref name="Bytes"/> the active
 /// (top base) chart may fill with tiles, so the other charts and weather keep room.</param>
 /// <param name="MaxRings">Upper bound on the off-screen tile rings per chart.</param>
@@ -70,15 +72,16 @@ public sealed record TileBudget(long Bytes, double ActiveShare, int MaxRings)
 }
 
 /// <summary>
-/// LRU bookkeeping of resident tile textures. The textures live on the GPU,
-/// in the renderer; this class decides which ones to free so the memory they
-/// take stays inside the <see cref="TileBudget"/>.
+/// LRU bookkeeping of resident tiles: textures on the GPU, in the renderer,
+/// and the records of tiles that are no images. This class decides which ones
+/// to free so the memory they take stays inside the <see cref="TileBudget"/>.
 ///
 /// <para><b>Pages.</b> The renderer keeps tiles as the layers of texture
 /// pages (<c>glTilePool.js</c>: about 16 MB each, one tile size per page)
 /// and gives a page back only when its last tile is freed. Each reply names
 /// the page a tile went to, so the cache knows what is really allocated
-/// (<see cref="AllocatedBytes"/>), partly empty pages included.</para>
+/// (<see cref="AllocatedBytes"/>), partly empty pages included. A tile that
+/// is no layer of one counts as a page of its own.</para>
 ///
 /// <para><b>Eviction.</b> Never a retained tile (the ones the current frame
 /// draws, prefetches or borrows as a fallback, see <see cref="Retain"/> and
@@ -154,12 +157,12 @@ internal sealed class TileCache
     /// null when no chart is active.</summary>
     public int? ActiveSource { get; set; }
 
-    /// <summary>Bytes of the resident tiles, <c>width x height x 4</c> each
-    /// (RGBA8 without mipmaps: tiles draw with linear filtering at 0.7x to
+    /// <summary>Bytes of the resident tiles, <c>width x height x 4</c> for a
+    /// texture (RGBA8 without mipmaps: tiles draw with linear filtering at 0.7x to
     /// 1.4x, where mipmaps buy nothing).</summary>
     public long TileBytes { get; private set; }
 
-    /// <summary>GPU memory of the pages the resident tiles sit on.</summary>
+    /// <summary>Memory of the pages the resident tiles sit on.</summary>
     public long AllocatedBytes { get; private set; }
 
     public int Count => _index.Count;
@@ -176,25 +179,35 @@ internal sealed class TileCache
     /// <summary>Tile bytes resident for one source.</summary>
     public long BytesOf(int source) => _sources.TryGetValue(source, out var group) ? group.Bytes : 0;
 
+    /// <summary>A tile texture the renderer just uploaded:
+    /// <see cref="Add(TileKey, long, int, int)"/> with its RGBA
+    /// bytes.</summary>
+    public ReadOnlySpan<TileKey> Add(TileKey key, int widthPx, int heightPx, int page, int pageLayers)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
+        return Add(key, (long)widthPx * heightPx * 4, page, pageLayers);
+    }
+
     /// <summary>
-    /// Records a tile texture the renderer just uploaded as most recently
+    /// Records a tile that just became resident as most recently
     /// used, then evicts. Returns the keys whose textures the renderer
     /// must free; never the tile just added unless it is not retained and
     /// is the only candidate left. Late uploads of a removed source never
     /// get here: <see cref="MapFrame"/> retired their request ids, so they
     /// are stale.
     /// </summary>
-    /// <param name="page">The texture page the tile is a layer of. Ids are
+    /// <param name="bytes">The memory it takes; 0 for one with nothing to
+    /// draw.</param>
+    /// <param name="page">The page the tile is a layer of. Ids are
     /// not reused while a tile of the page is resident.</param>
     /// <param name="pageLayers">Layers that page was allocated with.</param>
-    public ReadOnlySpan<TileKey> Add(TileKey key, int widthPx, int heightPx, int page, int pageLayers)
+    public ReadOnlySpan<TileKey> Add(TileKey key, long bytes, int page, int pageLayers)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
+        ArgumentOutOfRangeException.ThrowIfNegative(bytes);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pageLayers);
         _freed.Clear();
         if (_index.TryGetValue(key, out var existing)) RemoveNode(existing);
-        long bytes = (long)widthPx * heightPx * 4;
         var source = GroupOf(_sources, key.Source);
         source.Bytes += bytes;
         var pageGroup = GroupOf(_pages, page);

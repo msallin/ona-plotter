@@ -11,6 +11,7 @@ internal sealed class RecordingSink : IMapFrameSink
     public double[] LastExport { get; } = new double[CameraExport.Length];
     public List<int> Draws { get; } = [];
     public List<(int Source, string Template)> SourcesAdded { get; } = [];
+    public Dictionary<int, TileSourceKind> Kinds { get; } = [];
     public List<int> SourcesRemoved { get; } = [];
     /// <summary>Every request in the order sent.</summary>
     public List<(int Id, TileKey Key)> Requests { get; } = [];
@@ -23,7 +24,7 @@ internal sealed class RecordingSink : IMapFrameSink
     /// <summary>Every callback in order, by kind ("swapped", "cancel", ...).</summary>
     public List<string> Log { get; } = [];
 
-    public void SourceAdded(int source, string urlTemplate) { SourcesAdded.Add((source, urlTemplate)); Log.Add("added"); During?.Invoke(); }
+    public void SourceAdded(int source, string urlTemplate, TileSourceKind kind) { SourcesAdded.Add((source, urlTemplate)); Kinds[source] = kind; Log.Add("added"); During?.Invoke(); }
     public void SourceRemoved(int source) { SourcesRemoved.Add(source); Log.Add("removed"); During?.Invoke(); }
     public List<(int Old, int Next)> Swaps { get; } = [];
     public void SourceSwapped(int old, int next) { Swaps.Add((old, next)); Log.Add("swapped"); During?.Invoke(); }

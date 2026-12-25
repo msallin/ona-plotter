@@ -1159,20 +1159,23 @@ set 1 active again before the next batch.
   It delegates to `TileRetryPolicy`, `OriginLinks` and `SwapCoordinator`.
   `TileCache`, `TileRequestIds` and the calibrator are internal.
 - Host calls:
-  - `AddChart(source, chart, rings, urlTemplate, policy = SwapPolicy.Coverage)`
+  - `AddChart(source, chart, rings, urlTemplate, policy = SwapPolicy.Coverage,
+    kind = TileSourceKind.Texture)`
   - `RemoveChart(source)`
   - `ReplaceSource(current, next, urlTemplate, nowMs, chart?)`
   - `CancelReplacement(source)`
   - `SetActiveChart(source?)`
   - `OnTileLoaded(id, w, h, page, pageLayers, nowMs)`,
-    `OnTileFailed(id, httpStatus, nowMs)`
+    `OnTileFailed(id, httpStatus, nowMs)`; for a source of data also
+    `OnTileArrived(id, out key, nowMs)` and
+    `OnTileLoaded(id, bytes, nowMs)` (§8.5)
   - `Invalidate()`, `Tick(nowMs, cameraBusy)`, `OnNetworkOnline(nowMs)`.
     `cameraBusy` is true while a gesture runs (`!Gestures.IsIdle`) or an
     animated move (`GlEngineHost.IsCameraAnimated`, set by `ViewLayer`).
 - Read-only: `NextWakeMs`, `IsOffline(source)`, `GridPhaseMs`,
   `IsSwapPending`, `IsSwapStalled(source)`, `CoverageOf(source)`,
   `TextureBytes`, `InFlightTiles`, `IsOverBudget`, `SelectCount`,
-  `RetainCount`, `StateOf(key)`.
+  `RetainCount`, `StateOf(key)`, `IsVisible(key)`.
 - Construction: `new MapFrame(camera, budget, sink, gridPhaseMs = null)`.
   `gridPhaseMs` is the wake grid's offset, in [0, `RefreshMaxMs`). Null
   draws a random offset, so devices reloaded together don't hit a server
@@ -1189,8 +1192,9 @@ set 1 active again before the next batch.
 
 Nothing allocates per call. Spans are valid only during the call.
 
-- `SourceAdded(source, urlTemplate)`, once per source. The template uses
-  `{z}`, `{x}` and `{y}`.
+- `SourceAdded(source, urlTemplate, kind)`, once per source. The template
+  uses `{z}`, `{x}` and `{y}`; `kind` says what the renderer does with a tile
+  (§8.5).
 - `SourceRemoved(source)`: a real removal. JS drops the template, and the
   host destroys the layer's batch in the same frame. It is also sent for a
   dropped staged replacement.
@@ -1266,6 +1270,9 @@ Nothing allocates per call. Spans are valid only during the call.
   - Under Freshness it is asked again `RefreshBaseMs` (30 s) after the
     404, doubling up to `RefreshMaxMs` (480 s).
 - **A 404 on a ring tile** stays Pending.
+- **An unusable tile** (`TileReply.Unusable`: damaged, or too large) is
+  Failed, in the view as in the ring, and not asked again while retained. It
+  neither downshifts the chart nor counts towards offline.
 - **Any other status** (0, 5xx, 429, 403…) leaves the tile Pending. It is
   retried at 1, 2, 4, 8 and 16 s, then on the 30 s wake grid.
 - **Wake grid.** Every long wait is due at the next point strictly after
@@ -1347,6 +1354,23 @@ Nothing allocates per call. Spans are valid only during the call.
   - Check `IsOffline` before re-staging a stalled swap.
   - `CancelReplacement` keeps the drawn chart. `RemoveChart` removes the
     chain.
+
+### 8.5 Sources of data
+
+`TileSourceKind.Bytes`, for vector tiles; the kind is the source's and its
+replacements', and everything else of §8 holds for both kinds.
+
+- **In two steps.** `OnTileArrived` when a tile's file is here, `OnTileLoaded`
+  with the memory it takes once it is decoded, some frames later, or
+  `OnTileFailed` with `TileReply.Unusable`. In between the tile is in flight:
+  it may be cancelled, it holds the rings, and it is not asked for again.
+- **The link** hears from the file, not from the decoding: an arrival is the
+  origin's answer. What has arrived is neither dropped with the queue when the
+  origin goes offline nor asked anew on `OnNetworkOnline`, and its decoding
+  does not end an offline spell that began meanwhile.
+- **Budget.** Such a tile counts, in the same `TileBudget`, by the bytes of
+  its records in every copy, as a page of its own. One with nothing to draw
+  counts 0 and is loaded all the same.
 
 ## 9. Context loss
 
