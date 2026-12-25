@@ -6,7 +6,7 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Pushes the display settings the chart renderer holds as state (COG
-/// vector length, radar and distance rings, radar bearing options, AtoN
+/// vector length, follow look-ahead, radar and distance rings, radar bearing options, AtoN
 /// and AIS-label visibility, big type, chart CSS filter) and skips the ones that
 /// have not changed since the last push.
 ///
@@ -83,6 +83,8 @@ public sealed class MapDisplaySettingsController(
         }
         Set(!l.CogVectorMinutes.Equals(now.CogVectorMinutes), "Set the COG vector",
             () => layers.OwnShip.SetCogVectorMinutes(now.CogVectorMinutes));
+        Set(l.FollowLookAheadPercent != now.FollowLookAheadPercent, "Set how far ahead the chart looks",
+            () => layers.View.SetFollowLookAhead(now.FollowLookAheadPercent / 100.0));
         Set(l.RadarRangeRings != now.RadarRangeRings, "Set the radar range rings",
             () => layers.Radar.SetRadarRangeRings(now.RadarRangeRings.Enabled, now.RadarRangeRings.Count));
         Set(!l.DistanceRings.Equals(now.DistanceRings), "Set the distance rings",
@@ -144,6 +146,7 @@ public sealed class MapDisplaySettingsController(
     /// <summary>One push's worth of display settings, as sent.</summary>
     private readonly record struct Pushed(
         double CogVectorMinutes,
+        int FollowLookAheadPercent,
         (bool Enabled, int Count) RadarRangeRings,
         (bool Enabled, double BaseNm, int Count) DistanceRings,
         bool RadarUseWireBearing,
@@ -156,6 +159,7 @@ public sealed class MapDisplaySettingsController(
     {
         public static Pushed Of(IMapDisplaySettings s) => new(
             s.OwnCogVectorMinutes,
+            s.FollowLookAheadPercent,
             (s.RadarRangeRingsEnabled, s.RadarRangeRingsCount),
             (s.DistanceRingsEnabled, s.DistanceRingsBaseNm, s.DistanceRingsCount),
             s.RadarUseWireBearing,

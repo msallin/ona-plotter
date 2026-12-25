@@ -47,6 +47,21 @@ public sealed class SettingsPageTests
         await Assert.That(page.FindAll("#auto-advance-switch")).IsEmpty();
     }
 
+    [Test]
+    public async Task LookAhead_OffersItsSteps_AndTakesTheHelmsPick()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var select = ctx.Render<Settings>().Find("#follow-look-ahead");
+        await Assert.That(select.GetAttribute("value")).IsEqualTo("25");
+        await Assert.That(string.Join(" ", select.QuerySelectorAll("option").Select(o => o.GetAttribute("value"))))
+            .IsEqualTo("0 15 25 35");
+
+        await select.ChangeAsync(new() { Value = "35" });
+
+        await Assert.That(settings.FollowLookAheadPercent).IsEqualTo(35);
+    }
+
     // Without the override, "Night Mode at dusk" would undo the helm's choice.
     [Test]
     public async Task NightModeSwitch_CountsAsAManualChoice()

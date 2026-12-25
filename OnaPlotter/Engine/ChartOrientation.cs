@@ -66,15 +66,24 @@ public sealed class ChartOrientation
     /// <summary>The bearing <paramref name="mode"/> puts up for
     /// <paramref name="angles"/>, degrees in [0, 360): 0 for north up and for
     /// a mode whose true angle is missing (or not finite).</summary>
-    public static double UpBearingDeg(OrientationMode mode, in UpAngles angles)
+    public static double UpBearingDeg(OrientationMode mode, in UpAngles angles) =>
+        UpRad(mode, angles) is { } r ? MapCamera.NormalizeBearing(r * GeoMath.RadToDeg) : 0;
+
+    /// <summary>Whether <paramref name="mode"/> turns the chart for
+    /// <paramref name="angles"/>: course up or head up with its true
+    /// angle.</summary>
+    public static bool Turns(OrientationMode mode, in UpAngles angles) => UpRad(mode, angles) is not null;
+
+    // The mode's angle; null for north up and for one missing or not finite.
+    private static double? UpRad(OrientationMode mode, in UpAngles angles)
     {
         double? rad = mode switch
         {
             OrientationMode.Course => angles.CourseUpRad,
             OrientationMode.Head => angles.HeadUpRad,
-            _ => 0,
+            _ => null,
         };
-        return rad is { } r && double.IsFinite(r) ? MapCamera.NormalizeBearing(r * GeoMath.RadToDeg) : 0;
+        return rad is { } r && double.IsFinite(r) ? rad : null;
     }
 
     /// <summary>Changes the mode; the next <see cref="Update"/> applies its

@@ -4,12 +4,15 @@ namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// What the view reads from the page's per-tick frame: the own position
-/// (when there is a fix) for follow, and the true up-angles for course-up
-/// and head-up.
+/// (when there is a fix) for follow, the true up-angles for course-up and
+/// head-up, and the speed: with the course, the up-angle of course-up, it
+/// says where the boat is heading (<see cref="LookAhead"/>).
 /// </summary>
 /// <param name="HasFix">Whether <see cref="Lat"/> and <see cref="Lon"/> are a
 /// position.</param>
-public readonly record struct ViewFrame(bool HasFix, double Lat, double Lon, UpAngles Up)
+/// <param name="SpeedMps">The speed over ground; null while the fix is stale
+/// or without one.</param>
+public readonly record struct ViewFrame(bool HasFix, double Lat, double Lon, UpAngles Up, double? SpeedMps = null)
 {
     /// <summary>
     /// The view's part of <paramref name="frame"/>. The up-angles are the
@@ -23,6 +26,6 @@ public readonly record struct ViewFrame(bool HasFix, double Lat, double Lon, UpA
     public static ViewFrame From(FramePayload frame)
     {
         var up = new UpAngles(frame.Rotation.HeadUpRad, frame.Rotation.CourseUpRad);
-        return frame.Pos is { } p ? new ViewFrame(true, p.Lat, p.Lon, up) : new ViewFrame(false, 0, 0, up);
+        return frame.Pos is { } p ? new ViewFrame(true, p.Lat, p.Lon, up, p.SogMs) : new ViewFrame(false, 0, 0, up);
     }
 }

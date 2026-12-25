@@ -109,6 +109,7 @@ public sealed class AppSettingsService : IAppSettings
         _mapOrientation,
         _shipOrientationSource,
         _followBoat,
+        _followLookAheadPercent,
         _laylinesVisible,
         _shipLinesVisible,
         _serverTrackVisible,
@@ -227,6 +228,9 @@ public sealed class AppSettingsService : IAppSettings
         normalize: v => OnaPlotter.Utilities.ShipOrientationResolver.ToSetting(OnaPlotter.Utilities.ShipOrientationResolver.Parse(v)));
     public bool FollowBoat => _followBoat.Value;
     private readonly Setting<bool> _followBoat = Setting.Bool(SettingKeys.FollowBoat, true);
+    public int FollowLookAheadPercent => _followLookAheadPercent.Value;
+    private readonly Setting<int> _followLookAheadPercent = Setting.Whole(
+        SettingKeys.FollowLookAheadPercent, FollowChoices.DefaultLookAheadPercent, normalize: FollowChoices.LookAhead);
     public bool LaylinesVisible => _laylinesVisible.Value;
     private readonly Setting<bool> _laylinesVisible = Setting.Bool(SettingKeys.LaylinesVisible, false);
     /// <summary>Master gate for own-ship indicator lines on the chart
@@ -890,6 +894,7 @@ public sealed class AppSettingsService : IAppSettings
     // itself when the helm flips it, and no other subscriber reads them
     // live.
     public Task SetFollowBoatAsync(bool value) => SetQuietAsync(_followBoat, value);
+    public Task SetFollowLookAheadPercentAsync(int value) => SetAsync(_followLookAheadPercent, value);
 
     public Task SetLaylinesVisibleAsync(bool value) => SetQuietAsync(_laylinesVisible, value);
 

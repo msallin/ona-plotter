@@ -531,6 +531,52 @@ public class CameraAnimatorTests
     }
 
     [Test]
+    public async Task The_Follow_Anchor_Shifts_With_The_Boat_And_Settles_Once()
+    {
+        var r = new Rig();
+        var boat = r.Cam.Center;
+        r.Cam.Follow(boat);
+        var to = new ScreenPoint(-200, 100);
+
+        r.A.ShiftFollowTo(to);
+        r.Frame();
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(default(ScreenPoint));
+        for (int i = 0; i < 20; i++) r.Frame();
+        await Assert.That(r.Cam.FollowOffset.Length).IsBetween(1, to.Length - 1);
+        await Assert.That(r.A.TargetFollowOffset).IsEqualTo(to);
+        r.RunToRest();
+
+        await Assert.That(r.Cam.FollowOffset).IsEqualTo(to);
+        await Assert.That(Px(r.Cam.WorldToScreen(boat), r.Cam.ViewportCenter + to)).IsLessThan(1e-6);
+        await Assert.That((r.Settles, r.Disengaged)).IsEqualTo((1, 0));
+    }
+
+    [Test]
+    [Arguments("press")]
+    [Arguments("cancel")]
+    [Arguments("pan")]
+    public async Task A_Shift_Ends_Where_It_Is(string how)
+    {
+        var r = new Rig();
+        r.Cam.Follow(r.Cam.Center);
+        r.A.ShiftFollowTo(new ScreenPoint(-200, 100));
+        for (int i = 0; i < 20; i++) r.Frame();
+
+        switch (how)
+        {
+            case "press": r.Press(1, 300, 300); break;
+            case "cancel": r.A.CancelShift(); break;
+            default: r.Cam.PanByScreen(30, 0); break;
+        }
+        var center = r.Cam.Center;
+        for (int i = 0; i < 100; i++) r.Frame();
+
+        await Assert.That(r.Cam.Center).IsEqualTo(center);
+        await Assert.That(r.A.IsActive).IsFalse();
+        await Assert.That(r.A.TargetFollowOffset).IsEqualTo(r.Cam.FollowOffset);
+    }
+
+    [Test]
     public async Task A_Zoom_Of_Many_Levels_About_A_Point_Jumps_And_Keeps_The_Point()
     {
         var r = new Rig();

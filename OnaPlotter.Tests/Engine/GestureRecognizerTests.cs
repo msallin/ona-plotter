@@ -126,7 +126,8 @@ public class GestureRecognizerTests
     {
         var r = new Rig();
         var boat = r.Cam.Center;
-        r.Cam.Follow(boat, -0.1);
+        r.Cam.SetFollowOffset(new ScreenPoint(0, -60));
+        r.Cam.Follow(boat);
         r.Down(1, 100, 700, 0);
         r.Up(1, 100, 700, 50);
         r.Down(1, 100, 700, 150);
@@ -464,7 +465,8 @@ public class GestureRecognizerTests
     {
         var r = new Rig(bearing: 75);
         var boat = r.Cam.Center;
-        r.Cam.Follow(boat, 0.15); // course-up, boat below centre
+        r.Cam.SetFollowOffset(new ScreenPoint(0, 90)); // course-up, boat below centre
+        r.Cam.Follow(boat);
         Pinch(r, new ScreenPoint(200, 150), 40, 160, 0, shift: new ScreenPoint(90, 60));
         await Assert.That(r.Cam.Zoom).IsEqualTo(12.0).Within(1e-9);
         await Assert.That(r.Cam.IsFollowing).IsTrue();
@@ -608,7 +610,8 @@ public class GestureRecognizerTests
     {
         var r = new Rig();
         var boat = r.Cam.Center;
-        r.Cam.Follow(boat, -0.1);
+        r.Cam.SetFollowOffset(new ScreenPoint(0, -60));
+        r.Cam.Follow(boat);
         r.Wheel(50, 50, -100, 0);
         r.G.Tick(40);
         await Assert.That(r.Cam.Zoom).IsEqualTo(11.0);

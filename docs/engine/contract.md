@@ -215,8 +215,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 ### 3.2 Zoom and follow
 
 - Pinch, wheel, double-tap, the zoom buttons and turns pivot on the follow
-  anchor: the viewport centre plus `FollowOffsetFraction` × height
-  (default -0.1, clamped to ±0.45).
+  anchor: the viewport centre plus `FollowOffset`, CSS px along the screen
+  axes (`SetFollowOffset`). The camera takes any offset and keeps it through a
+  resize; where the boat goes is the view's to say (§3.3c, the follow anchor).
 - Touch slop is 8 px and mouse slop 3 px. A long-press is 700 ms of
   stillness within 8 px. A pan breaks follow: a
   drag, a fling, an arrow key and an animated move of the centre
@@ -282,10 +283,14 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 - A change of zoom under 1e-6 is a pan that lands on the new zoom, so a
   held arrow key does not stall on what is left of a zoom. A pan that keeps
   its zoom leaves the zoom to a pinch under it.
-- The move and the turn are two channels. A `Press`, an
+- The move, the turn and the shift are three channels. A `Press`, an
   `InteractionStart` or follow engaging stops the move, not the turn. A
   move that ends or stops settles the camera once the gestures are idle, and
   so does the end of an eased turn; a turn that snaps does not.
+- The shift (`ShiftFollowTo`) takes the follow anchor to a new offset over
+  1000 ms (CSS `ease-in-out`), and the boat with it, without breaking follow.
+  A `Press` or an `InteractionStart` stops it where it is; so does the end of
+  follow. It settles as a move does.
 - A program that places the camera itself (`GlEngineHost.CameraTaken`:
   `MoveCamera`, a step of the test handle's `setCamera`) stops the move and
   settles the camera itself; a `setCamera` step, which sets the bearing, stops
@@ -299,7 +304,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 
 - **Frame input.** The own-ship layer hands the view the page's frame
   before it draws it (`IOwnFrameListener`): the fix for follow, and `UpAngles` (true heading,
-  true course) for orientation. The engine never derives an angle.
+  true course) for orientation; the course and the speed for the look-ahead.
+  The engine never derives an angle.
   `ViewFrame.From` is the one place that maps the frame: the frame's
   `FrameRotation` (head-up the true heading, course-up the own COG
   vector's true angle, none while the fix is stale).
@@ -318,6 +324,22 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - A `PanTo` to where the boat already is, while following, does
     nothing. Zoom-to-boat zooms about the anchor and
     keeps follow.
+- **The follow anchor** (`LookAhead`).
+  - More chart lies ahead of the boat than astern: the boat is moved astern
+    from the middle by the helm's fraction (`SetFollowLookAhead`, 25 % by
+    default, 0 for none) of the height, across the screen of the width.
+  - On a chart turned to its course or heading, ahead is straight up: a yawing
+    bow never moves the boat sideways. On a north-up chart, also one that is
+    north up for want of an angle, ahead is the course, and the boat is placed
+    anew once the course is more than 30° off the one it was placed for.
+  - Without a live course the boat goes to the middle, and below 1 kn, until
+    1.5 kn.
+  - It keeps 48 px from the edges.
+  - The anchor is worked out with the page's frames, on a mode switch and on a
+    settle, never per drawn frame. A new place is a shift (§3.3b), and none
+    starts while a gesture runs: the next frame of the page makes up for it.
+    Where follow engages and on a chart of another size the boat is put there
+    at once, so turning the device never leaves it off the chart.
 - **Commands.**
   - `PanTo` and `FitBounds` use `SetView`. A `PanTo` or an arrow-key pan
     during a zoom, a fit or a fly goes on to the zoom that move lands on,

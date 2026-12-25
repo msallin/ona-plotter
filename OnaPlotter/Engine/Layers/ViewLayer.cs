@@ -28,6 +28,13 @@ namespace OnaPlotter.Engine.Layers;
 /// <c>PanTo</c> to where the boat already is, while following, is nothing to
 /// do (the page's "centre on boat").</para>
 ///
+/// <para><b>The follow anchor</b> (<see cref="LookAhead"/>): more chart ahead
+/// of the boat than astern. A new place is a shift of a second
+/// (<see cref="CameraAnimator.ShiftFollowTo"/>), so a tack slides the boat
+/// across rather than jumping it; none starts under a finger. On a chart of
+/// another size, and where follow engages, the boat is put there at
+/// once.</para>
+///
 /// <para><b>Orientation</b> (<see cref="ChartOrientation"/>): the frame's
 /// true up-angle, north up without one; a mode switch lands at once, a
 /// frame's angle moves the chart from 1°; turns go the short way, eased from
@@ -88,12 +95,15 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private readonly KeyboardLayer _keyboard;
     private readonly ContextMenuLayer _contextMenu;
     private readonly ChartOrientation _orientation = new();
+    private readonly LookAhead _lookAhead = new();
     private readonly ITimer _reportTimer;
     private readonly WorldPoint _openedAt;
     private readonly double _openedZoom;
     private WorldPoint _reportedCenter;
     private bool _follow;
     private ViewFrame _frame;
+    // The chart's size the follow anchor was last placed for.
+    private (double Width, double Height) _placedFor;
     private bool _disposed;
 
     /// <param name="host">The started engine.</param>
@@ -159,6 +169,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         if (_disposed) return;
         bool fix = frame.HasFix && double.IsFinite(frame.Lat) && double.IsFinite(frame.Lon);
         _frame = fix ? frame : frame with { HasFix = false };
+        UpdateLookAhead();
         if (fix && _follow) FollowFix(force: false);
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
     }
@@ -169,6 +180,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         bool turnedBefore = _orientation.Mode != OrientationMode.North;
         _orientation.SetMode(mode);
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
+        UpdateLookAhead();
         // The kind of bounds changed (the viewport's or every bearing's).
         if (turnedBefore != (_orientation.Mode != OrientationMode.North)) ReportBounds();
     }
@@ -188,6 +200,13 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
             _camera.StopFollowing();
             _host.RequestFrame();
         }
+    }
+
+    public void SetFollowLookAhead(double fraction)
+    {
+        if (_disposed) return;
+        _lookAhead.Fraction = fraction;
+        PlaceAnchor();
     }
 
     public void PanTo(double lat, double lon)
@@ -330,12 +349,46 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private void FollowFix(bool force)
     {
         var target = Near(Projection.ToWorld(_frame.Lat, _frame.Lon));
-        if (!force && _camera.IsFollowing && IsOnAnchor(target)) return;
+        if (!_camera.IsFollowing) PlaceAnchorAtOnce();
+        else if (!force && IsOnAnchor(target)) return;
         _camera.Follow(target);
         _host.RequestFrame();
         // At once: a debounce would be restarted by every fix.
         if (MovedSinceReport >= Math.Min(_camera.ViewportWidth, _camera.ViewportHeight) * FollowReportFraction) ReportBounds();
     }
+
+    private void UpdateLookAhead()
+    {
+        _lookAhead.Update(_frame.Up.CourseUpRad, _frame.SpeedMps, ChartOrientation.Turns(_orientation.Mode, _frame.Up));
+        PlaceAnchor();
+    }
+
+    // Takes the boat to where the look-ahead wants it; asked again with every
+    // frame of the page, so what a finger held up is made up for.
+    private void PlaceAnchor()
+    {
+        if (!_camera.IsFollowing) return;
+        if (_placedFor != ChartSize)
+        {
+            PlaceAnchorAtOnce();
+            _host.RequestFrame();
+            return;
+        }
+        if (!_host.Gestures.IsIdle) return;
+        var to = AnchorOffset();
+        if ((to - _animator.TargetFollowOffset).Length >= FollowPanMinPx) _animator.ShiftFollowTo(to);
+    }
+
+    private void PlaceAnchorAtOnce()
+    {
+        _animator.CancelShift();
+        _camera.SetFollowOffset(AnchorOffset());
+        _placedFor = ChartSize;
+    }
+
+    private (double Width, double Height) ChartSize => (_camera.ViewportWidth, _camera.ViewportHeight);
+
+    private ScreenPoint AnchorOffset() => _lookAhead.Place(_camera.ViewportWidth, _camera.ViewportHeight, default);
 
     // How far the centre is from the one last reported, CSS px.
     private double MovedSinceReport => (_camera.WorldToScreen(Near(_reportedCenter)) - _camera.ViewportCenter).Length;
@@ -359,8 +412,13 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _page.Post(static (p, v) => p.SetFollowFromMap(v), false, "follow change");
     }
 
-    // A settle: the report waits out the debounce, restarted by the next.
-    private void OnBoundsChanged(GeoBounds _) => _reportTimer.Change(BoundsDebounce, Timeout.InfiniteTimeSpan);
+    // A settle: the report waits out the debounce, restarted by the next. A
+    // resize settles too, and may leave the boat off the chart.
+    private void OnBoundsChanged(GeoBounds _)
+    {
+        _reportTimer.Change(BoundsDebounce, Timeout.InfiniteTimeSpan);
+        PlaceAnchor();
+    }
 
     private readonly record struct BoundsReport(GeoBounds Bounds, double Lat, double Lon, double Zoom);
 }

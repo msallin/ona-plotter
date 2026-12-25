@@ -1019,6 +1019,31 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
+                <SettingField Name="Look ahead" For="follow-look-ahead">
+                    <ChildContent>
+                        <select class="form-select form-select-sm" id="follow-look-ahead"
+                                value="@AppSettings.FollowLookAheadPercent"
+                                @onchange="OnFollowLookAheadChanged">
+                            @foreach (int percent in FollowChoices.LookAheadPercents)
+                            {
+                                <option value="@percent">@(percent == 0 ? "Off, boat in the middle" : $"{percent} %")</option>
+                            }
+                        </select>
+                    </ChildContent>
+                    <Hint>
+                        While the chart follows the boat, shows more of what is ahead than astern.
+                    </Hint>
+                    <More>
+                        How far the boat is moved back from the middle of the free chart. Below about 1 kn, or without a course, it stays in the middle.
+                    </More>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
                 <SettingField Name="Own COG vector length" For="own-cog-vector">
                     <ChildContent>
                         <div class="input-group">
@@ -1950,6 +1975,9 @@
 
     private Task OnOwnCogVectorSourceChanged(ChangeEventArgs e)
         => SetTextAsync(e, AppSettings.SetOwnCogVectorSourceAsync);
+
+    private Task OnFollowLookAheadChanged(ChangeEventArgs e)
+        => SetIntAsync(e, AppSettings.SetFollowLookAheadPercentAsync);
 
     private Task OnShipOrientationSourceChanged(ChangeEventArgs e)
         => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync);

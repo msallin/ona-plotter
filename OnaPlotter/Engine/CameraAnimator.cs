@@ -12,15 +12,17 @@ namespace OnaPlotter.Engine;
 /// it was asked for (a page call has no frame time), so its first frame
 /// shows its start.</para>
 ///
-/// <para><b>Two channels.</b> The move (pan, zoom, fit, fly) and the turn
-/// (orientation) run side by side: a turn does not stop a pan, and a new move
+/// <para><b>Three channels.</b> The move (pan, zoom, fit, fly), the turn
+/// (orientation) and the shift (the follow anchor) run side by side: a turn
+/// does not stop a pan, and a new move
 /// replaces the move only. A press or any camera gesture
 /// (<see cref="GestureKind.Press"/>,
 /// <see cref="GestureKind.InteractionStart"/>) stops the move where it is,
 /// and so does follow engaging (<see cref="MapCamera.FollowEngaged"/>); the
-/// turn goes on. When a move ends or stops, the camera settles
+/// turn goes on. A press stops the shift too, so nothing slides under a
+/// finger. When a move ends or stops, the camera settles
 /// (<see cref="MapCamera.Settle"/>, the bounds report) once the gestures are
-/// idle, and at the end of an eased turn. A program placing the camera itself
+/// idle, and at the end of an eased turn or a shift. A program placing the camera itself
 /// stops the move, and the turn when it sets the bearing
 /// (<see cref="Release"/>).</para>
 ///
@@ -40,6 +42,10 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
 
     /// <summary>How long the chart takes to turn to a new bearing.</summary>
     public const double TurnDurationMs = 500;
+
+    /// <summary>How long the follow anchor takes to its new place: slow
+    /// enough that the eye stays with the boat.</summary>
+    public const double ShiftDurationMs = 1000;
 
     /// <summary>A turn of less than this from the last target snaps rather
     /// than eases:
@@ -107,6 +113,11 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     // The bearing of the last turn asked for, for the smooth-turn threshold.
     private double? _lastTurnTarget;
 
+    // The follow anchor's shift; no target while none runs.
+    private ScreenPoint? _shiftTo;
+    private ScreenPoint _shiftFrom;
+    private double _shiftStartT = double.NaN;
+
     private bool _settlePending;
     // The frame time of the last Run.
     private double _lastT = double.NaN;
@@ -131,7 +142,11 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// <summary>A turn is running.</summary>
     internal bool IsTurning => _turning;
 
-    public bool IsActive => IsMoving || _turning;
+    /// <summary>The follow offset a running shift goes to, else the
+    /// camera's.</summary>
+    public ScreenPoint TargetFollowOffset => _shiftTo ?? _camera.FollowOffset;
+
+    public bool IsActive => IsMoving || _turning || _shiftTo is not null;
 
     /// <summary>The zoom the running move lands on, else the camera's: a zoom
     /// button pressed again during a zoom steps on from where the first press
@@ -279,6 +294,29 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _requestFrame();
     }
 
+    /// <summary>
+    /// Moves the follow anchor to <paramref name="offset"/>
+    /// (<see cref="MapCamera.FollowOffset"/>), eased over
+    /// <see cref="ShiftDurationMs"/>; the boat goes along and follow stays
+    /// on. A shift ends where it is when follow does.
+    /// </summary>
+    public void ShiftFollowTo(ScreenPoint offset)
+    {
+        if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y)) return;
+        _shiftFrom = _camera.FollowOffset;
+        _shiftTo = offset;
+        _shiftStartT = double.NaN;
+        _requestFrame();
+    }
+
+    /// <summary>Stops the shift where it is.</summary>
+    public void CancelShift()
+    {
+        if (_shiftTo is null) return;
+        _shiftTo = null;
+        Settled();
+    }
+
     /// <summary>Stops the move where it is; the camera settles once the
     /// gestures are idle. The turn goes on.</summary>
     public void CancelMove()
@@ -309,6 +347,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         _lastT = t;
         if (_move != Move.None) StepMove(t);
         if (_turning) StepTurn(t);
+        if (_shiftTo is { } to) StepShift(t, to);
         if (IsActive) _requestFrame();
         else if (_settlePending && _gestures.IsIdle)
         {
@@ -332,7 +371,9 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
 
     private void OnGesture(GestureEvent e)
     {
-        if (e.Kind is GestureKind.Press or GestureKind.InteractionStart) CancelMove();
+        if (e.Kind is not (GestureKind.Press or GestureKind.InteractionStart)) return;
+        CancelMove();
+        CancelShift();
     }
 
     private void MoveOrJump(WorldPoint target, double zoom, bool near, double panMs, double zoomMs)
@@ -462,6 +503,22 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
         }
         if (p <= 0) return;
         _camera.SetBearing(_fromBearing + _turnDelta * Easing.EaseOut(p));
+    }
+
+    private void StepShift(double t, ScreenPoint to)
+    {
+        if (double.IsNaN(_shiftStartT)) _shiftStartT = t;
+        double p = _camera.IsFollowing ? (t - _shiftStartT) / ShiftDurationMs : 1;
+        if (p >= 1)
+        {
+            if (_camera.IsFollowing) _camera.SetFollowOffset(to);
+            _shiftTo = null;
+            _settlePending = true;
+            return;
+        }
+        if (p <= 0) return;
+        double e = Easing.EaseInOut(p);
+        _camera.SetFollowOffset(new ScreenPoint(_shiftFrom.X + (to.X - _shiftFrom.X) * e, _shiftFrom.Y + (to.Y - _shiftFrom.Y) * e));
     }
 
     private static WorldPoint Lerp(WorldPoint a, WorldPoint b, double k) =>

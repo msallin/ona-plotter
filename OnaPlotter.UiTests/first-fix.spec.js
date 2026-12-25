@@ -52,7 +52,8 @@ test('the first fix shows the boat, on a course-up chart that follows it', async
 
     await expect.poll(() => zoom(page), { timeout: 15_000 }).toBe(BOAT_ZOOM);
     await expect.poll(async () => (await drawnCamera(page)).bearing, { timeout: 15_000 }).toBeCloseTo(90, 0);
-    // The anchor is ahead of the boat, which now is to the east.
+    // The boat is below the middle: more chart lies ahead, to the east.
+    await expect.poll(async () => (await drawnCamera(page)).longitude - BOAT.longitude).toBeGreaterThan(0.005);
     const { latitude, longitude } = await drawnCamera(page);
     expect(Math.abs(latitude - BOAT.latitude)).toBeLessThan(0.005);
     expect(Math.abs(longitude - BOAT.longitude)).toBeLessThan(0.03);

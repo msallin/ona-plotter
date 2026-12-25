@@ -71,9 +71,11 @@ public class ViewLayerTests
             for (double end = Bridge.Clock + ms; Bridge.Clock < end && Bridge.FrameRequested;) Bridge.Frame();
         }
 
-        /// <summary>A fix at the given place, with these up-angles.</summary>
-        public void Fix(double lat = Lat, double lon = Lon, double? headDeg = null, double? courseDeg = null) =>
-            View.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(Rad(headDeg), Rad(courseDeg))));
+        /// <summary>A fix at the given place, with these up-angles and this
+        /// speed.</summary>
+        public void Fix(double lat = Lat, double lon = Lon, double? headDeg = null, double? courseDeg = null,
+            double? speedMps = null) =>
+            View.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(Rad(headDeg), Rad(courseDeg)), speedMps));
 
         public void Drag(double x0, double y0, double x1, double y1, int id = 1)
         {
@@ -711,7 +713,6 @@ public class ViewLayerTests
 
         r.Fix(54.33, 10.14);
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.33, 10.14)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
-        await Assert.That(r.Cam.FollowOffsetFraction).IsEqualTo(MapCamera.DefaultFollowOffsetFraction);
         long v = r.Cam.Version;
         // About a pixel at zoom 12 (38 m per px at this latitude): skipped.
         r.Fix(54.33 + 0.000005, 10.14);
@@ -745,17 +746,113 @@ public class ViewLayerTests
             await r.Calls();
         }
 
-        // Follow shows the boat a tenth of the view above the centre, so the
-        // chart is three tenths from where it opened at the fourth step.
-        await Sail(1, 4);
+        await Sail(1, 3);
         int reports = r.Page.Bounds.Count;
-        await Sail(5, 6);
+        await Sail(4, 5);
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports);
-        await Sail(7, 7);
+        await Sail(6, 6);
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 1);
         await Assert.That(r.Page.Bounds[^1].Lat).IsEqualTo(Projection.ToLatLon(r.Cam.Center).Lat).Within(1e-9);
-        await Sail(8, 13);
+        await Sail(7, 12);
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 3);
+    }
+
+    // --- The follow anchor --------------------------------------------------------------------
+
+    // Following at 3 m/s with a quarter of look-ahead: 256 px across, 192 down.
+    private static Rig UnderWay(double courseDeg, OrientationMode mode = OrientationMode.North)
+    {
+        var r = new Rig();
+        r.View.SetFollowLookAhead(0.25);
+        r.View.SetMapOrientation(mode);
+        r.View.SetFollow(true);
+        r.Fix(headDeg: 20, courseDeg: courseDeg, speedMps: 3);
+        r.Bridge.Settle(200);
+        return r;
+    }
+
+    // Where the boat is, from the middle of the chart, to the pixel.
+    private static (double X, double Y) BoatAt(Rig r)
+    {
+        var p = r.Cam.WorldToScreen(Boat) - r.Cam.ViewportCenter;
+        return (Math.Round(p.X) + 0.0, Math.Round(p.Y) + 0.0);
+    }
+
+    [Test]
+    [Arguments(OrientationMode.North, -256, 0)]
+    [Arguments(OrientationMode.Course, 0, 192)]
+    [Arguments(OrientationMode.Head, 0, 192)]
+    public async Task A_Followed_Boat_Under_Way_Sees_Further_Ahead(OrientationMode mode, double x, double y)
+        => await Assert.That(BoatAt(UnderWay(90, mode))).IsEqualTo((x, y));
+
+    [Test]
+    public async Task A_Tack_Slides_The_Boat_Across_Without_A_Jump_And_Follow_Stays()
+    {
+        var r = UnderWay(90);
+        r.Fix(courseDeg: 0, speedMps: 3);
+        await Assert.That(BoatAt(r)).IsEqualTo((-256.0, 0.0));
+        double furthest = 0;
+        while (r.Bridge.FrameRequested)
+        {
+            var before = r.Cam.WorldToScreen(Boat);
+            r.Bridge.Frame();
+            furthest = Math.Max(furthest, Px(before, r.Cam.WorldToScreen(Boat)));
+        }
+        await r.Calls();
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+        await Assert.That(furthest).IsLessThan(12.0);
+        await Assert.That(r.Page.Follows).IsEmpty();
+    }
+
+    [Test]
+    public async Task Without_A_Course_The_Boat_Goes_To_The_Middle_As_The_Chart_Goes_North_Up()
+    {
+        var r = UnderWay(90, OrientationMode.Course);
+        r.Fix(speedMps: 3);
+        r.Bridge.Settle(200);
+        await Assert.That(r.Cam.BearingDeg).IsEqualTo(0.0).Within(1e-9);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 0.0));
+    }
+
+    [Test]
+    public async Task A_Mode_Switch_Moves_The_Boat_For_The_New_Way_Up()
+    {
+        var r = UnderWay(90);
+        r.View.SetMapOrientation(OrientationMode.Course);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
+        r.View.SetMapOrientation(OrientationMode.North);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((-256.0, 0.0));
+    }
+
+    [Test]
+    public async Task Turning_The_Device_Keeps_The_Boat_On_The_Chart()
+    {
+        var r = UnderWay(90);
+        r.Host.OnResize(300, 700, 2);
+        // At once, before the page sends another frame.
+        await Assert.That(BoatAt(r)).IsEqualTo((-75.0, 0.0));
+    }
+
+    [Test]
+    public async Task Nothing_Slides_Under_A_Finger_And_The_Slide_Is_Made_Up_For_After_It()
+    {
+        var r = UnderWay(90);
+        r.Fix(courseDeg: 0, speedMps: 3);
+        r.Frames(400);
+        r.Pointer(PointerEventType.Down, 1, 500, 300);
+        r.Bridge.Frame();
+        var held = r.Cam.Center;
+        r.Fix(courseDeg: 0, speedMps: 3);
+        r.Frames(300);
+        await Assert.That(r.Cam.Center).IsEqualTo(held);
+
+        r.Pointer(PointerEventType.Up, 1, 500, 300);
+        r.Bridge.Settle(200);
+        r.Fix(courseDeg: 0, speedMps: 3);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 192.0));
     }
 
     [Test]
@@ -896,7 +993,7 @@ public class ViewLayerTests
 
         var view = ViewFrame.From(frame);
 
-        await Assert.That(view).IsEqualTo(new ViewFrame(true, 54.3, 10.1, new UpAngles(0.25, 0.2)));
+        await Assert.That(view).IsEqualTo(new ViewFrame(true, 54.3, 10.1, new UpAngles(0.25, 0.2), 3));
         await Assert.That(ViewFrame.From(default).HasFix).IsFalse();
     }
 
