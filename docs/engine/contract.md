@@ -1841,7 +1841,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Filter and night.** The chart filter (`ChartFilter`, clamped to its
   ranges) and night mode are slot chains (§5.5).
   The History map has the night chain too, on its base layers and
-  charts (`SetNightModeAsync`), and no chart filter; its track and markers
+  charts (`SetNightMode`), and no chart filter; its track and markers
   keep their colours. It has no wash, which on top of the night chain would be
   twice as dark.
 - **Attribution** (`MapAttribution`): a credit shows
@@ -2611,7 +2611,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
   page's colours and of night mode on a chart: `RefreshPalette` (after
   a theme flip) and `SetNightMode` of `IMapStyleLayer`, and
-  `SetNightModeAsync` of `HistoryMap`, tell it, and it
+  `SetNightMode` of `HistoryMap`, tell it, and it
   tells nobody but the host and the label looks. It counts its changes
   (`Version`) and reads each CSS colour from the page once per version,
   whoever asks (`Color`). `ThemeColors`, which most layers use, compares

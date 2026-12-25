@@ -50,16 +50,16 @@ public class MapEngineFactoryTests
 
     private static Func<ILogger, Task<IGlBridge>> Gl(IGlBridge bridge) => _ => Task.FromResult(bridge);
 
-    private static Task InitHistoryAsync(IHistoryMap map) =>
-        map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryBaseLayer.Defaults, new NoCallbacks());
+    private static void InitHistory(IHistoryMap map) =>
+        map.Init("historyMapDiv", 54.3, 10.1, 13, HistoryBaseLayer.Defaults, new NoCallbacks());
 
     // The Map page's or the History page's map, started; why it failed.
     private static async Task<MapEngineFailure?> FailureAtStartAsync(Rig rig, bool history)
     {
         if (history)
         {
-            await using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
-            await InitHistoryAsync(map);
+            using var map = await rig.Factory.CreateHistoryMapAsync(MapLog);
+            InitHistory(map);
             return map.Health.Failure;
         }
         using var surfaces = await rig.Factory.CreateAsync(MapLog);
@@ -181,14 +181,14 @@ public class MapEngineFactoryTests
             firstImport.SetResult(first);
             stale = await leaving.WaitAsync(Bound);
         }
-        await InitHistoryAsync(stale);
-        await InitHistoryAsync(map);
+        InitHistory(stale);
+        InitHistory(map);
         second.Frame();
         second.FailAll(503);
         second.Frame(0);
         await Assert.That(second.WakeDelayMs).IsNotNull();
 
-        await stale.DisposeAsync();
+        stale.Dispose();
 
         // The new map keeps the export target, its wake and its frames.
         await Assert.That(router.Target).IsSameReferenceAs(((HistoryMap)map).Host);
@@ -202,7 +202,7 @@ public class MapEngineFactoryTests
         second.Frame();
         await Assert.That(second.Draws).IsGreaterThan(draws);
         await Assert.That(map.Health.HasDrawnFirstFrame).IsTrue();
-        await map.DisposeAsync();
+        map.Dispose();
     }
 
     [Test]
