@@ -35,9 +35,12 @@ public class MapPageResourcesTests
 
     private static async Task OpenAsync(MapPageFixture page, string section)
     {
-        if (page.Cut.FindAll(".chart-panel").Count == 0) await page.ClickAsync("Layers panel");
-        var header = page.Cut.FindAll(".section-toggle").Single(h => h.TextContent.Contains(section));
-        if (header.GetAttribute("aria-expanded") == "false") await header.ClickAsync(new());
+        if (await page.Cut.InvokeAsync(() => page.Cut.FindAll(".chart-panel").Count == 0)) await page.ClickAsync("Layers panel");
+        await page.Cut.InvokeAsync(() =>
+        {
+            var header = page.Cut.FindAll(".section-toggle").Single(h => h.TextContent.Contains(section));
+            return header.GetAttribute("aria-expanded") == "false" ? header.ClickAsync(new()) : Task.CompletedTask;
+        });
     }
 
     private static List<string> Rows(MapPageFixture page, params string[] of) =>
@@ -51,7 +54,7 @@ public class MapPageResourcesTests
         await page.RenderAsync();
         await page.Cut.InvokeAsync(() => Pan(page));
         await OpenAsync(page, "Routes");
-        await Assert.That(Rows(page, "Harbour", "Ocean")).IsEquivalentTo(["Harbour"]);
+        await Assert.That(await page.Cut.InvokeAsync(() => Rows(page, "Harbour", "Ocean"))).IsEquivalentTo(["Harbour"]);
 
         await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "near", RouteJson("Marina", 8.0)));
         await page.Until(() => Rows(page, "Harbour", "Marina") is ["Marina"]);
@@ -73,7 +76,7 @@ public class MapPageResourcesTests
         await page.RenderAsync();
         await page.Cut.InvokeAsync(() => Pan(page));
         await OpenAsync(page, "Routes");
-        await Assert.That(Rows(page, "Harbour", "Ocean")).IsEquivalentTo(["Harbour"]);
+        await Assert.That(await page.Cut.InvokeAsync(() => Rows(page, "Harbour", "Ocean"))).IsEquivalentTo(["Harbour"]);
 
         // While it is closed, the chart moves on and a route changes.
         await page.ClickAsync("Layers panel");
@@ -84,7 +87,7 @@ public class MapPageResourcesTests
         });
         await OpenAsync(page, "Routes");
 
-        await Assert.That(Rows(page, "Harbour", "Ocean", "Atoll")).IsEquivalentTo(["Atoll"]);
+        await Assert.That(await page.Cut.InvokeAsync(() => Rows(page, "Harbour", "Ocean", "Atoll"))).IsEquivalentTo(["Atoll"]);
     }
 
     [Test]
@@ -98,9 +101,9 @@ public class MapPageResourcesTests
         await OpenAsync(page, "Charts");
         // Both are drawn, so the first can move down.
         await page.Until(() => page.Cut.FindAll("button[title='Move down in list']").FirstOrDefault()?.HasAttribute("disabled") == false);
-        var before = Rows(page, "Chart A", "Chart B");
+        var before = await page.Cut.InvokeAsync(() => Rows(page, "Chart A", "Chart B"));
 
-        await page.Cut.Find($"button[aria-label='Move {before[0]} down']").ClickAsync(new());
+        await page.ClickElementAsync($"button[aria-label='Move {before[0]} down']");
 
         await page.Until(() => Rows(page, "Chart A", "Chart B").SequenceEqual([before[1], before[0]]));
     }
