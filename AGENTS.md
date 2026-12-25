@@ -384,8 +384,9 @@ change you made; CI runs all of them.
 
 ### Fast inner loop
 
-The whole C# suite takes about 45 s of processor time once built, some
-6 to 10 s on eight free cores; the JS suites take another 14 s. TUnit
+Once built, the whole C# suite takes 6 to 14 s on eight cores (longer when
+other work fills them), the JS suites 2 to 3 s and lint 2 s. The browser
+suites take minutes: run the specs your change touches (section 6). TUnit
 runs on Microsoft.Testing.Platform: the test project is an executable,
 and `dotnet test --project` passes TUnit's own options straight through.
 
@@ -530,8 +531,17 @@ is C#. So this surface stays small.
 cd OnaPlotter.UiTests
 npm install && npm run install:deps     # one-time
 BASE_URL=http://localhost:5282 npm run test:smoke   # walks every route
+BASE_URL=http://localhost:5282 npx playwright test route-edit pin-edit --project=chromium
 FUZZ_CLICKS=200 npm run test:fuzz                   # on demand: 200 random steps
 ```
+
+Playwright runs several spec files side by side, one per two cores. On eight
+cores CI's Chromium list takes about 4 minutes that way, against 11 one at a
+time. Give WebKit `--project=webkit --workers=1` (without `--project` both
+browsers run): one page keeps about three cores busy, so four at once save
+little (7 minutes against 9), and two tests timed out on a loaded machine.
+CI passes `--workers=1` for both: on its runners Chromium draws WebGL on the
+CPU too.
 
 - `smoke.spec.js` walks every top-level route, exercises all map
   control buttons, opens/closes layers panel.
