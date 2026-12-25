@@ -1531,7 +1531,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   See `MapEngineFactoryTests`, `GlMapLifetimeTests` and
   `MapPageEngineResetTests`.
 
-### 9.1 The Map page's reset (`MapEngineReset`, `Map.EngineReset.razor.cs`)
+### 9.1 The Map page while the context is lost (`MapEngineReset`, `Map.EngineReset.razor.cs`)
 
 - The page subscribes to `ContextLost`, `ContextRestored` and
   `TilesStalled` once the map is initialised (not when it was left during
@@ -1543,7 +1543,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   - Each data tick, after the chart's own pushes and in its own
     try/catch, builds the page's one `RelativePlotModel` in this order:
     1. `Begin`, with the own ship from the frame's rotation and the
-       recorded orientation;
+       page's orientation;
     2. `AddTargets(AisLayerController.LatestTargets)`;
     3. `RelativePlotMobs.AddTo`;
     4. `SetLeg(frame.Course)`;
@@ -1554,75 +1554,19 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
     itself builds the plot from the last frame's rotation and course.
   - The relative plot relays out on a resize in the next animation
     frame, never inside the observer.
-- **On restore:**
-  - `ContextLost` drops and the page re-renders the chart back in the
-    restore callback. The re-push runs after a yield, outside the engine's
-    callback, in `MapEngineReset.Order` (`MapEngineResetTests` pins it):
-    1. `Distress`: the active MOB pins
-       (`MapResourceController.ResetActiveMobsAsync`, remove-then-add);
-    2. `Ais`: a full snapshot (`AisLayerController.ResetAsync`), with the
-       distress beacons;
-    3. `ControlState`: `MapControlStateReplay`, the global state no
-       setting holds;
-    4. `DisplaySettings`: `MapDisplaySettingsController.PushAllAsync`,
-       every display setting as Settings has it now, whatever was sent
-       before the loss;
-    5. `OwnShip`: the frame caches are forgotten
-       (`MapFrameBuilder.InvalidateRenderer`, the last sent frame), and a
-       frame is sent now;
-    6. `Routes`: the enabled saved routes, except the one the active
-       overlay draws (`ActiveRouteController.SuppressesSavedRoute`, the
-       rule `ToggleRoute` uses too), then the edit's hide of the active
-       overlay, then `ActiveRouteController.ResetAsync`;
-    7. `Resources`: `MapResourceController.ResetRestAsync`, then the
-       region dialog's circle preview;
-    8. `Marks`: AtoNs and marine POIs;
-    9. `Overlays`: the weather and the server track;
-    10. `Charts`: `ChartLayerController.ResetAsync`. It comes last because
-        it settles only once every chart loop is back in line.
-  - Each step is idempotent, and does nothing while its controller does
-    not exist yet. A step that throws is logged once until it next
-    succeeds, and the next step still runs.
-  - The steps' rules are `MapPageResetSteps` (`MapPageResetStepsTests`):
-    which controllers each step reaches, the order inside a step, and
-    the conditions (an active route's edit, the circle preview). The page answers its `IMapResetPage`, one
-    controller call per member, and a page that is not live (going, map
-    not up) runs nothing.
-  - A restore during a reset runs `Distress` at once, beside the running
-    step, and the pass starts again from `Distress` at its next step
-    boundary. A loss during a reset stops the pass at the next boundary;
-    its restore runs a new one.
-- **What a reset must not start over.** The engine's layers keep their own
-  state through a context loss (§9, §10.0 to §10.5), a reinit included, so
-  every step lands on the records the layers hold and changes nothing,
-  except the MOB pin, which is removed and added again (its raise time
-  kept):
-  - the AIS and mark snapshots are equal (§10.1, §10.2);
-  - a chart's remove-and-add redraws nothing (§10.0);
-  - the weather is the same URL;
-  - the setters of the replay and the display settings take the same
-    values, a chart filter being previewed included;
-  - the own-ship frame and the server track re-seed the same records
-    (§10.3);
-  - the resource and route adds skip ids already held.
+- **On restore:** `ContextLost` drops and the page re-renders the chart
+  back in the restore callback. It pushes nothing again: the engine draws
+  every layer from the state it holds in C# (§9), with what the page set or
+  removed while the context was lost. A loss cancels a drag in progress,
+  which puts its vertex back, and changes nothing else in an edit (§10.9).
 
-  **Rule for a new step or layer:** a re-push that would start a layer's
-  state over gets no step. So the page does not re-push:
-  - the anchor watch, whose layer keeps the swing trail, a radius preview
-    and the move mode (§10.4);
-  - the radar, whose layer keeps its streams and its picture in C# and
-    uploads it whole in the restore's first frame (§10.5;
-    `GlRadarLayerTests`);
-  - the local trail, where a seed replaces the trail drawn.
-- **What only the engine holds.** The page does not re-push:
-  - the search pin (`ViewLayer` holds it, `SearchPinLayer` draws it);
-  - an edit's geometry (route, polygon or measure points): `EditLayer`'s
-    sessions hold it (§10.9). A loss cancels a drag in progress, which puts
-    its vertex back, and changes nothing else;
-  - a dragged anchor position (`AnchorLayer`, §10.4).
+  **Rule for a new layer:** it keeps what it draws in C#, takes its calls
+  while lost, and joins `ContextRestoreTests`, which fails for a
+  scene slot nothing was drawn in.
 - **Reinit:** `IMapEngineSession.Reinit` (`MapSurfaces.Reinit`;
   `GlEngineHost.Reinit` on the live engine, `false` without one) drops the
-  context and restores it, so the reset above runs on its restore.
+  context and restores it, so the page goes through the loss and the
+  restore above.
   - On `TilesStalled` the page asks `MapEngineReset.RequestReinit`:
     - `Offline` (no reinit) while the Signal K link is down;
     - `CoolingDown` within `MapEngineReset.ReinitCooldown` (5 min) of the
@@ -1805,9 +1749,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   hide flag.
 - **Gating.** Before the start, after a start that failed and after
   `MarkDisposed` the facades reach `GlMapLayers.Silent`.
-- **Control state.** The facades are pure forwarders: `MapSurfaces` wraps
-  the engine's controls and AIS surface in `StateRecordingControls` and
-  `StateRecordingAis`, which record what a reset re-pushes.
+- **State.** The facades are pure forwarders: what the page sets is kept by
+  the layer that draws it.
 - **Radar** is on the chart (§10.5). The session attaches its radar
   layer to the app's `RadarOverlayHost` while the engine runs.
 - **Chrome.** The chart page sets no zoom-button state, so `glChrome.js`
@@ -1867,9 +1810,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   place of the raster OpenStreetMap, never both.
 - **Rebuilds without a blank.** A removal takes effect in the next frame's
   `Layers` stage; an add of the same id before then keeps the layer: the
-  same descriptor changes nothing (a reset's remove-and-add redraws
-  nothing), new URLs or metadata stage the new edition with
-  `TileLayers.ReplaceUrl(batch, url, now, chart)`. At most one edition is
+  same descriptor changes nothing, new URLs or metadata stage the new
+  edition with `TileLayers.ReplaceUrl(batch, url, now, chart)`. At most one edition is
   staged (a newer one replaces it, the drawn one asked again drops it),
   so the drawn edition is always known (§8.4: label from the drawn
   handle). The rebuilt layer keeps its place and z (ties paint in batch
@@ -1903,10 +1845,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   while a layer holds it, the credits joined by ", " in first-added order
   (a credit back on keeps its place), sent only when the line changes
   (`Replace` swaps a layer's credit with one send).
-- **Resets.** The layers are the engine's state: a lost context
-  re-requests every tile and re-uploads every batch (§9), the chains are
-  the renderer's, and the controller's `ResetAsync` re-adds keep every
-  layer (`GlChartResetTests`).
+- **A lost context.** The layers are the engine's state: the restore
+  re-requests every tile and re-uploads every batch (§9), and the chains
+  are the renderer's.
 - **Costs.** The frame stages cost a check each while nothing is pending;
   steady and panning frames with charts, weather, filter and night
   allocate nothing.
@@ -1998,10 +1939,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   (position, sprite and name each only when they differ), removed when
   missing. An entry without an id or a finite position (or, for POIs, of
   another type) is skipped; of a duplicate id the later entry wins. A
-  snapshot equal to what is drawn (the same array, or equal records: both
-  controllers' `ResetAsync` re-pushes), duplicates included, changes
-  nothing, asks for no frame and allocates nothing. Marks keep their
-  arrival order (a removal closes the gap in place): a newer mark draws
+  snapshot equal to what is drawn (the same array, or equal records),
+  duplicates included, changes nothing, asks for no frame and allocates
+  nothing. Marks keep their arrival order (a removal closes the gap in place): a newer mark draws
   over an older one, as the hit tie-break (the later key) picks it.
 - **Symbols.** A mark in new colours keeps its old sprite until the atlas
   has the new one, or while it has no room for it (`AtlasSprite`); one of
@@ -2108,9 +2048,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     leaves the clip, checked when the camera rests (`BoundsChanged`) or
     moves while no gesture and no camera animation runs (a follow pan
     counts; the view's `CameraAnimator` is the track's `Animator`).
-- **Resets**: all of it is the layers' state, so a context restore
-  re-uploads it, and the page's re-push (`InvalidateRenderer`, then
-  frames; the track seeds again) lands on the same records.
+- **A lost context**: all of it is the layers' state, so the restore
+  re-uploads it.
 - **Costs**: a steady 1 Hz fix (boat, vector, course, current, laylines,
   rings, a trail at its cap taking a segment), a pulse frame and an idle or
   panning frame allocate nothing; a vector label whose text changes
@@ -2200,11 +2139,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **World copies**: the anchor takes `WorldWrap.NearView`; the pin, circle,
   line and handle are relative to it, the boat end and the trail continuing
   from it, so a pan writes nothing and a copy change re-sets the origins.
-- **Resets**: all of it is the layer's state, so a context restore
+- **A lost context**: all of it is the layer's state, so the restore
   re-uploads the watch, a preview circle and a dragged anchor as they were
   (the rebuilt atlas rewrites the pin and the handle), and a call while
-  lost is drawn after the restore. The chart needs no re-push from the
-  page; one would start a new watch (a new trail, no move mode).
+  lost is drawn after the restore.
 - **Costs**: idle, panning and copy-change frames, 1 Hz fixes (with a
   trail at its cap sampling and trimming), raise toggles and drag moves
   (armed and incomplete) allocate nothing. See `AnchorLayerTests` and
@@ -2561,9 +2499,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   the atlas has the new ones, or while it has no room for them
   but still for the old (`AtlasSprite`, which the anchor, the waypoints, the
   MOBs, the marks of §10.2 and the search pin use too).
-- **Resets.** Everything drawn is the layer's state: a context restore
-  uploads it again, and the page's re-push of the same routes writes
-  nothing and asks for no frame.
+- **A lost context.** Everything drawn is the layer's state: the restore
+  uploads it again.
 - **Costs.** An idle, panning or hovering frame and a re-push of the same
   routes allocate nothing, by design. A change of one saved route rewrites
   the saved routes' two batches.

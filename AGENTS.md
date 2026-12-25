@@ -83,10 +83,7 @@ Switching on gives a chip and an order slot; only an explicit off
 draw (`SignalkChart.IsRenderable`: vector, style, S-57, WMS, ...) is
 refused on a tap or tick with a toast and changes no desired state; a
 saved one is skipped quietly and stays saved, so a later descriptor that
-can be drawn brings it back. `ResetAsync` is the engine-reset hook: every
-applied descriptor counts as not applied and the loops draw the desired
-state again (a call out at the reset removes before it adds, and retry
-waits end at once on a fresh schedule). The controller calls only the
+can be drawn brings it back. The controller calls only the
 `IMapOverlaysJs` chart methods, one call in flight per id. The built-ins
 own `osm` / `openseamap`, and `osm-vector` while the vector base map is
 switched on in Settings (`ChartApi` drops server charts that claim a listed
@@ -234,10 +231,8 @@ contract change changes that page in the same commit.
   that forwards every call to the one feature contract owning it
   (`GlMapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
   anchor, editing and marine POI are their `IMap*Js` surfaces). The
-  `MapControlState` (what the page set and no setting holds) is recorded
-  around the engine by
-  `StateRecordingControls` / `StateRecordingAis` (`MapSurfaces`), so the
-  facades are pure forwarders. Before the engine starts and after the
+  facades are pure forwarders: the layer keeps the state, so a lost context
+  needs nothing from the page. Before the engine starts and after the
   page leaves they reach `GlMapLayers.Silent` (`NoOpLayers`, which do
   nothing). A feature implements its contract and is one line in
   `GlMapEngineSession.Wire` (over `GlMapLayerContext`,
@@ -492,8 +487,8 @@ Add when the function under test has algebraic invariants
 case set wouldn't catch. Seed the PRNG so failures reproduce.
 `ChartLayerControllerFuzzTests` and `MobServiceFuzzTests` run 200 seeds
 locally and 600 in CI (`ONA_FUZZ_SEEDS`), the chart one each count twice:
-plain, and hostile (a chart flipping between vector and raster, engine
-resets, answers that land or are refused late). Tests that drive
+plain, and hostile (a chart flipping between vector and raster, answers
+that land or are refused late). Tests that drive
 single-threaded app code through interleavings (the chart controller)
 run on `SingleThreadedExecutor`
 (`[TestExecutor<SingleThreadedExecutor>]`), one logical thread as in the
