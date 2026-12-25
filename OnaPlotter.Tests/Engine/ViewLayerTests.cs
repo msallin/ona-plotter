@@ -890,7 +890,7 @@ public class ViewLayerTests
     {
         // The angles the chart turns by, not the frame's icon or
         // radar heading: course-up gets the own COG vector's true angle.
-        var frame = new FramePayload(new FramePos(54.3, 10.1, 0.1, 0.2, 3, 0.3, default), null, null, false, null, false, null, false,
+        var frame = new FramePayload(new FramePos(54.3, 10.1, 0.1, 0.2, 3, 0.3, default), null, null, null, null,
             default, new FrameRotation(0.25, 0.2));
 
         var view = ViewFrame.From(frame);
@@ -904,7 +904,7 @@ public class ViewLayerTests
     {
         // GPS gone, compass live: the bow stays up; the frame builder gives
         // course-up no angle from a stale fix, so the chart shows north up.
-        var noFix = new FramePayload(null, null, null, false, null, false, null, false, default, new FrameRotation(0.4, null));
+        var noFix = new FramePayload(null, null, null, null, null, default, new FrameRotation(0.4, null));
 
         var view = ViewFrame.From(noFix);
 
@@ -1185,8 +1185,7 @@ public class ViewLayerTests
         var tap = new ViewFrameTap(r.View, inner);
         await r.View.SetFollowAsync(true);
 
-        await tap.ApplyFrameAsync(new FramePayload(new FramePos(54.4, 10.2, null, null, null, null, default), null, null, false, null, false, null, false, default, default));
-        await tap.ClearLaylinesAsync();
+        await tap.ApplyFrameAsync(new FramePayload(new FramePos(54.4, 10.2, null, null, null, null, default), null, null, null, null, default, default));
         await tap.SetShipLinesVisibleAsync(true);
         await tap.SetDistanceRingsAsync(true, 0.5, 3);
         await tap.SetCogVectorMinutesAsync(6, 12);
@@ -1196,7 +1195,7 @@ public class ViewLayerTests
 
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.4, 10.2)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(inner.Calls).IsEquivalentTo([
-            "frame", "clear laylines", "lines True", "rings True 0.5 3", "cog 6 12",
+            "frame", "lines True", "rings True 0.5 3", "cog 6 12",
             "clear course", "mmsi 230000000", "callsign OH1234",
         ], CollectionOrdering.Matching);
     }
@@ -1212,7 +1211,6 @@ public class ViewLayerTests
         }
 
         public Task ApplyFrameAsync(FramePayload frame) => Note($"frame");
-        public Task ClearLaylinesAsync() => Note($"clear laylines");
         public Task SetShipLinesVisibleAsync(bool enabled) => Note($"lines {enabled}");
         public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Note($"rings {enabled} {baseNm} {count}");
         public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Note($"cog {ownMinutes} {aisMinutes}");

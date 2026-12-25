@@ -233,9 +233,9 @@ public class ContextRestoreTests
             double lat = Lat + 0.0005 * v;
             return Session.Controls.ApplyFrameAsync(new FramePayload(
                 new FramePos(lat, Lon, 1, 1, 6, 1, default, false), null,
-                new FrameCourseLine(lat + 0.002, Lon - 0.002, 50, false), false,
-                new FrameCurrentArrow(lat, Lon, 1, 1.5), false,
-                new FrameLaylines(lat, Lon, 1, 0.7, Lat + 0.002, Lon - 0.002), false,
+                new FrameCourseLine(lat + 0.002, Lon - 0.002, 50, false),
+                new FrameCurrentArrow(lat, Lon, 1, 1.5),
+                new FrameLaylines(lat, Lon, 1, 0.7, Lat + 0.002, Lon - 0.002),
                 default, new FrameRotation(1, 2, false, false)));
         }
 

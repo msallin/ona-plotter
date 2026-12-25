@@ -393,7 +393,7 @@ public class GlMapEngineSessionTests
         await rig.Session.Controls.SetMapOrientationAsync("head");
         await rig.Session.Controls.ApplyFrameAsync(
             new OnaPlotter.Utilities.FramePayload(
-                new OnaPlotter.Utilities.FramePos(60.16, 24.96, null, null, null, Math.PI / 2, default), null, null, false, null, false, null, false, default,
+                new OnaPlotter.Utilities.FramePos(60.16, 24.96, null, null, null, Math.PI / 2, default), null, null, null, null, default,
                 new OnaPlotter.Utilities.FrameRotation(Math.PI / 2, null)));
         rig.Bridge.Settle(200);
 

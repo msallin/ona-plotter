@@ -22,7 +22,7 @@ public class MapFrameBuilderFreshnessTests
             Nav = new NavigationData(Clock);
             Builder = new MapFrameBuilder
             {
-                LaylinesVisible = true, LaylinePushEveryNFixes = 1, TimeProvider = Clock,
+                LaylinesVisible = true, TimeProvider = Clock,
             };
         }
 
@@ -59,9 +59,7 @@ public class MapFrameBuilderFreshnessTests
         await Assert.That(f.Rotation.HeadingStale).IsFalse();
         await Assert.That(f.Course).IsNotNull();
         await Assert.That(f.Current).IsNotNull();
-        await Assert.That(f.ClearCurrent).IsFalse();
         await Assert.That(f.Laylines).IsNotNull();
-        await Assert.That(f.ClearLaylines).IsFalse();
     }
 
     [Test]
@@ -97,11 +95,8 @@ public class MapFrameBuilderFreshnessTests
         await Assert.That(stale.Pos!.Value.SogMs).IsNull();
         await Assert.That(stale.Track).IsNull();
         await Assert.That(stale.Course).IsNull();
-        await Assert.That(stale.ClearCourse).IsTrue();
         await Assert.That(stale.Current).IsNull();
-        await Assert.That(stale.ClearCurrent).IsTrue();
         await Assert.That(stale.Laylines).IsNull();
-        await Assert.That(stale.ClearLaylines).IsTrue();
 
         // The next fix brings it all back on the next frame.
         b.Nav.ApplyPosition(54.001, 11.0);
@@ -128,13 +123,11 @@ public class MapFrameBuilderFreshnessTests
         b.Nav.RefreshFreshness();
         var f = b.Builder.Build(b.Nav);
         await Assert.That(f.Laylines).IsNull();
-        await Assert.That(f.ClearLaylines).IsTrue();
 
         b.Nav.Apply("environment.wind.directionTrue", 0.1);
         b.Nav.Apply("environment.wind.angleTrueWater", 0.7);
         var back = b.Builder.Build(b.Nav);
         await Assert.That(back.Laylines).IsNotNull();
-        await Assert.That(back.ClearLaylines).IsFalse();
     }
 
     [Test]
@@ -149,7 +142,6 @@ public class MapFrameBuilderFreshnessTests
         b.Nav.RefreshFreshness();
         var f = b.Builder.Build(b.Nav);
         await Assert.That(f.Current).IsNull();
-        await Assert.That(f.ClearCurrent).IsTrue();
 
         b.Nav.Apply("environment.current.drift", 0.5);
         b.Nav.Apply("environment.current.setTrue", 1.57);
@@ -165,19 +157,6 @@ public class MapFrameBuilderFreshnessTests
         b.Nav.Apply("environment.current.drift", b.Builder.MinCurrentDriftMs);
         var f = b.Builder.Build(b.Nav);
         await Assert.That(f.Current).IsNull();
-        await Assert.That(f.ClearCurrent).IsTrue();
-    }
-
-    [Test]
-    public async Task LaylinesBetweenPushes_StayDrawn()
-    {
-        var b = new Boat();
-        b.AllLive();
-        var throttled = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 3 };
-        await Assert.That(throttled.Build(b.Nav).Laylines).IsNotNull();   // first frame draws at once
-        var between = throttled.Build(b.Nav);
-        await Assert.That(between.Laylines).IsNull();
-        await Assert.That(between.ClearLaylines).IsFalse();
     }
 
     [Test]
@@ -239,10 +218,9 @@ public class MapFrameBuilderFreshnessTests
         b.Nav.RefreshFreshness();
         var f = b.Builder.Build(b.Nav);
         await Assert.That(f.Laylines).IsNull();
-        await Assert.That(f.ClearLaylines).IsTrue();
 
         // A boat that never publishes TWA: the close-hauled default.
-        var noTwa = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1 };
+        var noTwa = new MapFrameBuilder { LaylinesVisible = true };
         var nav = new NavigationData();
         nav.ApplyPosition(54.0, 11.0);
         nav.Apply("environment.wind.directionTrue", 0.0);

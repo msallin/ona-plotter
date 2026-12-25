@@ -32,11 +32,8 @@ public class MapFrameBuilderTests
         await Assert.That(frame.Pos).IsNull();
         await Assert.That(frame.Track).IsNull();
         await Assert.That(frame.Course).IsNull();
-        await Assert.That(frame.ClearCourse).IsFalse();
         await Assert.That(frame.Current).IsNull();
-        await Assert.That(frame.ClearCurrent).IsTrue();
         await Assert.That(frame.Laylines).IsNull();
-        await Assert.That(frame.ClearLaylines).IsTrue();
     }
 
     // - Own-boat angles: geometry true, readout in the helm's reference --
@@ -248,8 +245,6 @@ public class MapFrameBuilderTests
         await Assert.That(frame.Course).IsNotNull();
         await Assert.That(frame.Course!.Value.WpLat).IsEqualTo(47.6);
         await Assert.That(frame.Course!.Value.WpLon).IsEqualTo(8.7);
-        await Assert.That(frame.ClearCourse).IsFalse();
-        await Assert.That(b.CourseLineDrawn).IsTrue();
     }
 
     [Test]
@@ -270,25 +265,15 @@ public class MapFrameBuilderTests
     }
 
     [Test]
-    public async Task CourseLine_Cleared_On_Transition_To_NoCourse()
+    public async Task CourseLine_Leaves_The_Frame_With_The_Course()
     {
-        // Course-line-drawn latches so a teardown produces a single
-        // clear-course frame, not a sequence of them.
         var b = new MapFrameBuilder();
-        var withCourse = NavAt(47.4, 8.5);
-        withCourse.ApplyCourseNextPointPosition(47.6, 8.7);
-        b.Build(withCourse);
-        await Assert.That(b.CourseLineDrawn).IsTrue();
+        var nav = NavAt(47.4, 8.5);
+        nav.ApplyCourseNextPointPosition(47.6, 8.7);
+        await Assert.That(b.Build(nav).Course).IsNotNull();
 
-        var noCourse = NavAt(47.4, 8.5);
-        var clearFrame = b.Build(noCourse);
-        await Assert.That(clearFrame.ClearCourse).IsTrue();
-        await Assert.That(clearFrame.Course).IsNull();
-        await Assert.That(b.CourseLineDrawn).IsFalse();
-
-        // Subsequent tick with still-no-course should NOT re-emit clear.
-        var nextFrame = b.Build(noCourse);
-        await Assert.That(nextFrame.ClearCourse).IsFalse();
+        nav.ClearCourse();
+        await Assert.That(b.Build(nav).Course).IsNull();
     }
 
     [Test]
@@ -300,7 +285,6 @@ public class MapFrameBuilderTests
         nav.Apply("environment.current.drift", 0.04);           // below cutoff
         var frame = b.Build(nav);
         await Assert.That(frame.Current).IsNull();
-        await Assert.That(frame.ClearCurrent).IsTrue();
     }
 
     [Test]
@@ -314,27 +298,6 @@ public class MapFrameBuilderTests
         await Assert.That(frame.Current).IsNotNull();
         await Assert.That(frame.Current!.Value.SetRad).IsEqualTo(1.57);
         await Assert.That(frame.Current!.Value.DriftMs).IsEqualTo(0.5);
-        await Assert.That(frame.ClearCurrent).IsFalse();
-    }
-
-    [Test]
-    public async Task Current_Arrow_Cleared_When_Drift_Falls_To_Cutoff()
-    {
-        // Slack water: the tide eases from 1 kn to the cutoff. The arrow
-        // drawn on the ebb must go, not linger as a current that no
-        // longer runs. Every frame without an arrow says so, so a frame
-        // the page skips or resends still leaves the chart clear.
-        var b = new MapFrameBuilder { MinCurrentDriftMs = 0.05 };
-        var nav = NavAt(47.4, 8.5);
-        nav.Apply("environment.current.setTrue", 1.57);
-        nav.Apply("environment.current.drift", 0.5);
-        await Assert.That(b.Build(nav).ClearCurrent).IsFalse();
-
-        nav.Apply("environment.current.drift", 0.05);           // at cutoff
-        var slack = b.Build(nav);
-        await Assert.That(slack.Current).IsNull();
-        await Assert.That(slack.ClearCurrent).IsTrue();
-        await Assert.That(b.Build(nav).ClearCurrent).IsTrue();
     }
 
     [Test]
@@ -343,122 +306,20 @@ public class MapFrameBuilderTests
         var b = new MapFrameBuilder { LaylinesVisible = false };
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);
-        for (int i = 0; i < 10; i++)
-        {
-            var f = b.Build(nav);
-            await Assert.That(f.Laylines).IsNull();
-            await Assert.That(f.ClearLaylines).IsTrue();
-        }
-    }
-
-    [Test]
-    public async Task Laylines_Throttled_Every_Nth_Fix()
-    {
-        // Default throttle: every 5th fix after the first, which pushes.
-        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 5 };
-        var nav = NavAt(47.4, 8.5);
-        nav.Apply("environment.wind.directionTrue", 3.14);
-        await Assert.That(b.Build(nav).Laylines).IsNotNull();
-        for (int round = 0; round < 2; round++)
-        {
-            for (int i = 1; i <= 4; i++)
-            {
-                var f = b.Build(nav);
-                await Assert.That(f.Laylines).IsNull();
-                // Between pushes the drawn laylines stay.
-                await Assert.That(f.ClearLaylines).IsFalse();
-            }
-            await Assert.That(b.Build(nav).Laylines).IsNotNull();
-        }
-    }
-
-    [Test]
-    public async Task Laylines_Pushed_On_The_First_Fix_After_Toggled_On()
-    {
-        // The helm ticks "Show laylines" mid-race: they appear on the
-        // next fix, not five fixes later.
-        var b = new MapFrameBuilder { LaylinesVisible = false, LaylinePushEveryNFixes = 5 };
-        var nav = NavAt(47.4, 8.5);
-        nav.Apply("environment.wind.directionTrue", 3.14);
-        b.Build(nav);
-        b.Build(nav);
-
-        b.LaylinesVisible = true;
-        await Assert.That(b.Build(nav).Laylines).IsNotNull();
         await Assert.That(b.Build(nav).Laylines).IsNull();
     }
 
     [Test]
-    public async Task Laylines_ToggledOffAndOn_BetweenTwoFrames_PushedAtOnce()
+    public async Task Laylines_Start_At_The_Boat_In_Every_Frame()
     {
-        // The helm flicks laylines off and on again between two fixes: no
-        // frame ever saw them hidden, but the renderer dropped them on
-        // the off. The toggle invalidates the renderer state, so the next
-        // frame pushes them.
-        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 5 };
+        var b = new MapFrameBuilder { LaylinesVisible = true };
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);
-        await Assert.That(b.Build(nav).Laylines).IsNotNull();
-
-        b.InvalidateLaylines();
-        b.InvalidateLaylines();
-
-        var next = b.Build(nav);
-        await Assert.That(next.Laylines).IsNotNull();
-        await Assert.That(b.LaylinesSkip).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task InvalidateLaylines_Keeps_The_ClearCourse_Owed()
-    {
-        // Navigate Here course drawn, the helm toggles laylines, then the
-        // course ends: the clear-course frame is still emitted.
-        var b = new MapFrameBuilder { LaylinesVisible = true };
-        var withCourse = NavAt(47.4, 8.5);
-        withCourse.ApplyCourseNextPointPosition(47.6, 8.7);
-        b.Build(withCourse);
-
-        b.InvalidateLaylines();
-
-        await Assert.That(b.CourseLineDrawn).IsTrue();
-        await Assert.That(b.Build(NavAt(47.4, 8.5)).ClearCourse).IsTrue();
-    }
-
-    [Test]
-    public async Task Laylines_Pushed_On_The_First_Fix_Once_Wind_Is_Known_Again()
-    {
-        // Laylines drawn, two frames in, then a snapshot without a true
-        // wind direction clears them; the next one with wind redraws at
-        // once.
-        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 5 };
-        var withWind = NavAt(47.4, 8.5);
-        withWind.Apply("environment.wind.directionTrue", 3.14);
-        await Assert.That(b.Build(withWind).Laylines).IsNotNull();
-        await Assert.That(b.Build(withWind).Laylines).IsNull();
-
-        await Assert.That(b.Build(NavAt(47.4, 8.5)).ClearLaylines).IsTrue();
-
-        var back = b.Build(withWind);
-        await Assert.That(back.Laylines).IsNotNull();
-        await Assert.That(back.ClearLaylines).IsFalse();
-    }
-
-    [Test]
-    public async Task Laylines_Cleared_When_True_Wind_Direction_Unknown()
-    {
-        // Beating to windward with laylines shown, then a snapshot without
-        // a true wind direction: the laylines drawn from the last known
-        // wind must go, not keep pointing the helm at stale tacks.
-        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1 };
-        var withWind = NavAt(47.4, 8.5);
-        withWind.Apply("environment.wind.directionTrue", 3.14);
-        var drawn = b.Build(withWind);
-        await Assert.That(drawn.Laylines).IsNotNull();
-        await Assert.That(drawn.ClearLaylines).IsFalse();
-
-        var noWind = b.Build(NavAt(47.4, 8.5));
-        await Assert.That(noWind.Laylines).IsNull();
-        await Assert.That(noWind.ClearLaylines).IsTrue();
+        for (int i = 0; i < 3; i++)
+        {
+            nav.ApplyPosition(47.4 + 0.001 * i, 8.5);
+            await Assert.That(b.Build(nav).Laylines!.Value.Lat).IsEqualTo(47.4 + 0.001 * i);
+        }
     }
 
     [Test]
@@ -467,7 +328,7 @@ public class MapFrameBuilderTests
         // With active course, WP coords pass through so the chart can draw
         // layline intercepts with the destination. Without, WP coords
         // are null and the chart draws bare laylines from own-boat outward.
-        var b = new MapFrameBuilder { LaylinesVisible = true, LaylinePushEveryNFixes = 1 };
+        var b = new MapFrameBuilder { LaylinesVisible = true };
         var nav = NavAt(47.4, 8.5);
         nav.Apply("environment.wind.directionTrue", 3.14);
         nav.Apply("environment.wind.angleTrueWater", 0.8);

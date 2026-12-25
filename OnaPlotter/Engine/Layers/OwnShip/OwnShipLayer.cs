@@ -32,13 +32,10 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// vector; no course, current or laylines; true angles only), and this layer
 /// draws exactly that: it never reads an angle the frame did not resolve. A
 /// stale fix keeps the faded boat and draws nothing else from it: no distance
-/// rings, no MOB line, no own CPA projection. A frame without a figure leaves
-/// it as drawn, or clears it, by the figure's own rule: the course line
-/// clears on <see cref="FramePayload.ClearCourse"/>, the current arrow on
-/// <see cref="FramePayload.ClearCurrent"/>, the laylines on
-/// <see cref="FramePayload.ClearLaylines"/>; otherwise they stay as drawn. A
-/// step of the frame that throws (a non-finite value) is logged once until it
-/// succeeds again and does not stop the others.</para>
+/// rings, no MOB line, no own CPA projection. The course line, the current
+/// arrow or the laylines a frame does not carry are taken off. A step of the
+/// frame that throws (a non-finite value) is logged once until it succeeds
+/// again and does not stop the others.</para>
 ///
 /// <para><b>Frame.</b> A page frame computes the figures (<see cref="CogVector"/>,
 /// <see cref="CurrentArrow"/>, <see cref="CourseLineGeometry"/>,
@@ -207,15 +204,6 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         return Task.CompletedTask;
     }
 
-    public Task ClearLaylinesAsync()
-    {
-        if (_disposed || !_laylines.IsDrawn) return Task.CompletedTask;
-        _laylines.Clear();
-        _laylinesDirty = true;
-        _host.RequestFrame();
-        return Task.CompletedTask;
-    }
-
     /// <summary>The ship-lines toggle: the COG vector (with its tip and
     /// label) and the current arrow. Off takes them off at once; on draws them
     /// again from the last frame.</summary>
@@ -317,9 +305,9 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
             {
                 case PosStep: ApplyPosition(frame.Pos); break;
                 case TrackStep: ApplyTrack(frame.Track); break;
-                case CourseStep: ApplyCourse(frame); break;
-                case CurrentStep: ApplyCurrent(frame); break;
-                default: ApplyLaylines(frame); break;
+                case CourseStep: ApplyCourse(frame.Course); break;
+                case CurrentStep: ApplyCurrent(frame.Current); break;
+                default: ApplyLaylines(frame.Laylines); break;
             }
             _stepGates[step].Recover();
             return true;
@@ -364,9 +352,9 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _track.AppendFix(track[0], track[1], track[2], track[3], track[4]);
     }
 
-    private void ApplyCourse(in FramePayload frame)
+    private void ApplyCourse(FrameCourseLine? frame)
     {
-        if (frame.Course is { } course)
+        if (frame is { } course)
         {
             // Not while the active route is edited: its overlay is hidden.
             if (_overlayHidden) return;
@@ -379,17 +367,17 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
                 _courseDirty = _markerDirty = true;
             }
         }
-        else if (frame.ClearCourse) ClearCourse();
+        else ClearCourse();
     }
 
-    private void ApplyCurrent(in FramePayload frame)
+    private void ApplyCurrent(FrameCurrentArrow? frame)
     {
-        if (frame.Current is { } current)
+        if (frame is { } current)
         {
             _currentRecord = current;
             if (_shipLines) SetCurrent(current);
         }
-        else if (frame.ClearCurrent)
+        else
         {
             _currentRecord = null;
             if (!_current.IsVisible) return;
@@ -398,13 +386,13 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         }
     }
 
-    private void ApplyLaylines(in FramePayload frame)
+    private void ApplyLaylines(FrameLaylines? frame)
     {
-        if (frame.Laylines is { } laylines)
+        if (frame is { } laylines)
         {
             if (_laylines.Update(At(laylines.Lat, laylines.Lon), laylines) != LaylineChanges.None) _laylinesDirty = true;
         }
-        else if (frame.ClearLaylines && _laylines.IsDrawn)
+        else if (_laylines.IsDrawn)
         {
             _laylines.Clear();
             _laylinesDirty = true;

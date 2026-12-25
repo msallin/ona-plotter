@@ -59,7 +59,6 @@ public class MapDisplaySettingsControllerTests
         public Task SetSignalKBaseUrlAsync(string url) => throw new NotSupportedException();
         public Task SetMapOrientationAsync(string mode) => throw new NotSupportedException();
         public Task SetFollowAsync(bool follow) => throw new NotSupportedException();
-        public Task ClearLaylinesAsync() => throw new NotSupportedException();
         public Task SetShipLinesVisibleAsync(bool enabled) => throw new NotSupportedException();
         public Task SetNightModeAsync(bool enabled) => throw new NotSupportedException();
         public Task SetGuardZoneAsync(double radiusNm, double lookaheadMin, double outerRingMultiplier) => throw new NotSupportedException();

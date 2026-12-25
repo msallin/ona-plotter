@@ -6,10 +6,9 @@ namespace OnaPlotter.Services.Js;
 /// <summary>
 /// The chart's "imperative map state" surface. Covers the global map flags
 /// (follow / orientation / night mode / SK base URL), the camera moves (pan,
-/// fit bounds, zoom to the boat), the keyboard-shortcut bridge, the laylines
-/// + guard zone push, the per-tick frame channel, and the MOB pin. These are
-/// the calls a helm wires from a button or settings flip; they mutate global
-/// map state rather than draw a specific resource (those live on
+/// fit bounds, zoom to the boat), the keyboard-shortcut bridge, the per-tick
+/// frame channel, and the MOB pin. These are the calls a helm wires from a
+/// button or settings flip; they mutate global map state rather than draw a specific resource (those live on
 /// <see cref="IMapResourceJs"/>) or a specific layer
 /// (<see cref="IMapOverlaysJs"/>).
 /// </summary>
@@ -29,13 +28,8 @@ public interface IMapControlsJs
     /// update re-centres the chart on own boat.</summary>
     Task SetFollowAsync(bool follow);
 
-    /// <summary>Drop the laylines polylines (close-hauled tack projections).
-    /// Every frame carries them while they are enabled, so there is no call
-    /// to set them here - only the explicit clear on toggle-off.</summary>
-    Task ClearLaylinesAsync();
-
     /// <summary>Master gate for own-ship informational lines (COG
-    /// vector + tip + label, tidal current arrow, laylines). Set
+    /// vector + tip + label, tidal current arrow). Set
     /// false to declutter the chart; the chart tears the existing
     /// lines down immediately so the helm sees the change without
     /// waiting for the next frame.</summary>

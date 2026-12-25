@@ -201,13 +201,6 @@ public sealed class ActiveRouteController
     /// Null in tests that don't care.</summary>
     public Func<string, Task>? OnRestoreSuppressedRoute { get; set; }
 
-    /// <summary>Optional callback fired when the active overlay is
-    /// cleared (route deactivated, switched, or forced refresh). The
-    /// page uses it to clear the per-tick frame builder's
-    /// <c>CourseLineDrawn</c> flag so the next frame redraws the
-    /// course line from scratch.</summary>
-    public Action? OnActiveOverlayCleared { get; set; }
-
     /// <summary>Optional callback fired once when the active route turns out
     /// not to be on the server (deleted while followed) or to have points
     /// that cannot be read: it is no longer drawn, though its course goes
@@ -376,7 +369,6 @@ public sealed class ActiveRouteController
             _clearDue = true;
             throw;
         }
-        OnActiveOverlayCleared?.Invoke();
     }
 
     /// <summary>

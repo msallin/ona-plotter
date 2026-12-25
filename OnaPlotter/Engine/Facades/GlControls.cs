@@ -21,8 +21,6 @@ public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
     public Task SetFollowAsync(bool follow) =>
         L.View.SetFollowAsync(follow);
 
-    public Task ClearLaylinesAsync() => L.OwnShip.ClearLaylinesAsync();
-
     public Task SetShipLinesVisibleAsync(bool enabled) =>
         L.OwnShip.SetShipLinesVisibleAsync(enabled);
 

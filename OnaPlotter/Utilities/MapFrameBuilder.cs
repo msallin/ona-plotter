@@ -6,21 +6,14 @@ namespace OnaPlotter.Utilities;
 /// Builds the per-tick frame payload for
 /// <see cref="OnaPlotter.Services.Js.IMapControlsJs.ApplyFrameAsync"/>.
 /// Lives outside Map.razor's <c>HandleDataChanged</c> so the decision tree
-/// (position present, course cleared this tick, current-arrow cutoff,
-/// layline throttle) is unit-testable without the page.
+/// (which figures belong on the chart now) is unit-testable without the
+/// page.
 /// <para>
-/// State is encapsulated instead of passed around because several
-/// fields are inter-tick:
-///   <list type="bullet">
-///     <item><c>PrevLat</c> / <c>PrevLon</c> feed the track-segment
-///           shape - each emitted segment is from last-tick to this-
-///           tick position.</item>
-///     <item><c>CourseLineDrawn</c> latches so a route teardown emits
-///           a single clear-course frame rather than spamming them.</item>
-///     <item><c>LaylinesSkip</c> counts ticks toward the next push,
-///           matching the "every Nth fix" throttle; the first frame
-///           that can draw laylines again pushes at once.</item>
-///   </list>
+/// A figure that does not belong on the chart is null in the frame, and the
+/// chart takes it off. Only the trail runs across ticks: each segment is
+/// from the last emitted position (<see cref="PrevLat"/> /
+/// <see cref="PrevLon"/>) to this tick's, at most one per
+/// <see cref="TrackEmitIntervalMs"/>.
 /// </para>
 /// <para>
 /// Map.razor holds one instance per page lifetime; <c>Dispose()</c>
@@ -32,10 +25,6 @@ public sealed class MapFrameBuilder
     // Below this drift (m/s) the tidal current arrow is suppressed
     // (~0.1 kn).
     public double MinCurrentDriftMs { get; init; } = 0.05;
-
-    // Throttle: only include laylines in every Nth frame. They move
-    // slowly, so every 5th fix is enough on a weak client.
-    public int LaylinePushEveryNFixes { get; init; } = 5;
 
     /// <summary>TWA the laylines assume on a boat that never publishes
     /// one: a typical close-hauled angle.</summary>
@@ -74,12 +63,9 @@ public sealed class MapFrameBuilder
     // both halves of the unified toggle go dark together).
     public bool SuppressLocalTrack { get; set; }
 
-    // Previous own-boat position; null before first fix. Build()
-    // maintains these between calls; callers can also seed PrevLat /
-    // PrevLon from the server-side track snapshot on page init, or
-    // reset CourseLineDrawn when the active route href changes outside
-    // the per-tick pipeline (SyncActiveRouteAsync). Public setters
-    // are the cleanest fit for the handful of external-write sites.
+    // Where the last emitted track segment ended; null before the first
+    // fix and after an outage. Build() maintains these between calls;
+    // callers can also seed them from the server-side track snapshot.
     public double? PrevLat { get; set; }
     public double? PrevLon { get; set; }
 
@@ -98,27 +84,11 @@ public sealed class MapFrameBuilder
         PrevLon = last.Longitude;
         return true;
     }
-    public bool CourseLineDrawn { get; set; }
-    public int LaylinesSkip { get; private set; }
-    // True while laylines can be drawn and a frame has pushed them; a
-    // frame that can't draw them clears it, so the next one that can
-    // pushes at once instead of on the Nth fix.
-    private bool _laylinesDrawn;
+
     /// <summary>UTC ticks of the last emitted track segment. 0 means
     /// no segment has been emitted yet. Internal-set so tests can
     /// pin the gate; production callers don't touch this.</summary>
     public long LastTrackEmitTicks { get; set; }
-
-    /// <summary>
-    /// Forgets that laylines were pushed: the renderer dropped them (laylines
-    /// toggle), so the next frame that can draw them pushes at once. The
-    /// course line is untouched, so its clear is still owed.
-    /// </summary>
-    public void InvalidateLaylines()
-    {
-        _laylinesDrawn = false;
-        LaylinesSkip = 0;
-    }
 
     /// <summary>Clock seam for the track-emit gate. Defaults to
     /// <see cref="TimeProvider.System"/> so callers don't have to
@@ -128,9 +98,9 @@ public sealed class MapFrameBuilder
 
     /// <summary>
     /// Emits a frame payload reflecting the current NavigationData
-    /// snapshot. Also advances the builder's internal state (PrevLat/
-    /// Lon, LaylinesSkip, CourseLineDrawn) so the next call continues
-    /// the inter-tick chain correctly.
+    /// snapshot. Also advances <see cref="PrevLat"/> /
+    /// <see cref="PrevLon"/> so the next track segment continues the
+    /// trail.
     ///
     /// <para>The chart is true north (Web Mercator), and so is AIS. Every
     /// angle that draws or turns something (own-boat icon, COG vector,
@@ -221,9 +191,7 @@ public sealed class MapFrameBuilder
             PrevLon = bLon;
         }
 
-        // Course line (boat -> WP + arrival ring). Clear-flag fires on
-        // the tick that transitions from "active course" to "no course";
-        // after that nothing until course reappears.
+        // Course line (boat -> WP + arrival ring).
         //
         // No XTE perpendicular tick is drawn on the chart: a bar from
         // the boat to the side of the active leg, in the same colour
@@ -232,7 +200,6 @@ public sealed class MapFrameBuilder
         // classifier (Xte.Classify), the alarm rule and the HUD pill
         // carry XTE instead.
         FrameCourseLine? course = null;
-        bool clearCourse = false;
         var wpLat = data.CourseNextPointLatitude;
         var wpLon = data.CourseNextPointLongitude;
         if (wpLat is not null && wpLon is not null && fix)
@@ -240,18 +207,10 @@ public sealed class MapFrameBuilder
             course = new FrameCourseLine(
                 wpLat.Value, wpLon.Value,
                 ArrivalRadiusMeters, CourseStopping);
-            CourseLineDrawn = true;
-        }
-        else if (CourseLineDrawn)
-        {
-            clearCourse = true;
-            CourseLineDrawn = false;
         }
 
         // Tidal current arrow. Gated on drift cutoff so a resting
         // boat in a river doesn't draw a random 0.01 kn indicator.
-        // Every frame decides the arrow, so a frame without one clears
-        // whatever an earlier frame drew (a stale set / drift included).
         FrameCurrentArrow? current = null;
         if (fix && data.CurrentSet is double set && data.CurrentDrift is double drift
             && drift > MinCurrentDriftMs)
@@ -259,36 +218,21 @@ public sealed class MapFrameBuilder
             current = new FrameCurrentArrow(bLat!.Value, bLon!.Value, set, drift);
         }
 
-        // Laylines throttled to every Nth fix. Skip counter persists
-        // across Build calls; resets on push. The first frame that can
-        // draw them (toggled on, wind known again) pushes at once. A frame
-        // between pushes carries none and leaves the drawn ones; a frame
-        // that can't draw them (hidden, true wind direction or angle not
-        // live, no fresh fix) clears them, so the helm never steers by
+        // No laylines while they are hidden or without a fresh fix and a
+        // live true wind direction and angle, so the helm never steers by
         // laylines from wind that isn't known. A boat that never published
         // TWA gets the 45 deg default; one whose TWA went stale gets none.
         FrameLaylines? laylines = null;
-        bool clearLaylines = true;
         double? twaLive = data.WindAngleTrue;
         bool twaUsable = twaLive is not null || !data.HasReading(InstrumentChannel.WindAngleTrue);
         if (LaylinesVisible && fix && twaUsable && data.WindDirectionTrue is double twd)
         {
-            clearLaylines = false;
-            if (!_laylinesDrawn || ++LaylinesSkip >= LaylinePushEveryNFixes)
-            {
-                LaylinesSkip = 0;
-                _laylinesDrawn = true;
-                double twa = twaLive is double t ? Math.Abs(t) : DefaultTwaRad;
-                laylines = new FrameLaylines(
-                    bLat!.Value, bLon!.Value,
-                    twd, twa,
-                    data.HasActiveCourse ? data.CourseNextPointLatitude : null,
-                    data.HasActiveCourse ? data.CourseNextPointLongitude : null);
-            }
-        }
-        else
-        {
-            _laylinesDrawn = false;
+            double twa = twaLive is double t ? Math.Abs(t) : DefaultTwaRad;
+            laylines = new FrameLaylines(
+                bLat!.Value, bLon!.Value,
+                twd, twa,
+                data.HasActiveCourse ? data.CourseNextPointLatitude : null,
+                data.HasActiveCourse ? data.CourseNextPointLongitude : null);
         }
 
         // Built with or without a fix: head-up needs only a heading. A
@@ -300,16 +244,14 @@ public sealed class MapFrameBuilder
             HeadingStale: data.IsHeadingStale,
             PositionStale: positionStale);
 
-        return new FramePayload(pos, track, course, clearCourse,
-            current, ClearCurrent: current is null,
-            laylines, clearLaylines,
-            data.ShownReference, rotation);
+        return new FramePayload(pos, track, course, current, laylines, data.ShownReference, rotation);
     }
 }
 
 /// <summary>
 /// One frame of the own ship and what is drawn from it
 /// (<see cref="OnaPlotter.Services.Js.IMapControlsJs.ApplyFrameAsync"/>).
+/// A null course, current or laylines is not on the chart.
 /// Record-struct so tests get structural equality for free.
 /// </summary>
 /// <param name="Rotation">What course-up / head-up turn by, sent with
@@ -321,19 +263,8 @@ public readonly record struct FramePayload(
     FramePos? Pos,
     double[]? Track,
     FrameCourseLine? Course,
-    bool ClearCourse,
     FrameCurrentArrow? Current,
-    /// <summary>True when no current arrow belongs on the chart (no
-    /// set / drift or a stale one, drift at or below the cutoff, no fresh
-    /// fix): the one drawn earlier goes.</summary>
-    bool ClearCurrent,
-    /// <summary>Null on a frame that draws none; between throttled
-    /// pushes the drawn laylines stay.</summary>
     FrameLaylines? Laylines,
-    /// <summary>True when no laylines belong on the chart (hidden, no
-    /// true wind direction or a stale one, no fresh fix): the drawn ones
-    /// go.</summary>
-    bool ClearLaylines,
     ShownReference BearingRef,
     FrameRotation Rotation);
 

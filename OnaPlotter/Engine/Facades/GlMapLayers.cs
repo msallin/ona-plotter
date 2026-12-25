@@ -38,7 +38,6 @@ public interface IViewLayer
 public interface IOwnShipLayer
 {
     Task ApplyFrameAsync(FramePayload frame);
-    Task ClearLaylinesAsync();
     Task SetShipLinesVisibleAsync(bool enabled);
     Task SetDistanceRingsAsync(bool enabled, double baseNm, int count);
     Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes);

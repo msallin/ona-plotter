@@ -1,6 +1,7 @@
 using System.Reflection;
 using Bunit;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -36,6 +37,30 @@ public class MapPageLayersPanelTests
         ("Ship track", nameof(FakeSettings.ServerTrackVisible)),
         // Shown while the track is.
         ("Within current view", nameof(FakeSettings.ServerTrackWithinBounds)));
+
+    // On a boat that sends nothing new, too.
+    [Test]
+    public async Task Laylines_Are_Drawn_And_Taken_Off_With_Their_Row()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.ToggleLayerAsync("Own ship", "Show laylines", false);
+        await page.ReceiveAsync("vessels.self",
+            ("navigation.position", """{"latitude":48,"longitude":7.85}"""),
+            ("environment.wind.directionTrue", "0.5"));
+        await page.Until(() => Frame(page).Pos is not null);
+        await Assert.That(Frame(page).Laylines).IsNull();
+
+        await page.ToggleLayerAsync("Own ship", "Show laylines", true);
+        page.PassDataTick();
+        await page.Until(() => Frame(page).Laylines is not null);
+
+        await page.ToggleLayerAsync("Own ship", "Show laylines", false);
+        page.PassDataTick();
+        await page.Until(() => Frame(page).Laylines is null);
+    }
+
+    private static FramePayload Frame(MapPageFixture page) =>
+        (FramePayload?)page.LastCall("ApplyFrame")?[0] ?? default;
 
     [Test]
     public Task Huds() => FlipAsync("HUDs",
