@@ -27,7 +27,15 @@ const cacheNameOf = (w) => w.constant('CACHE_NAME');
 
 /** A host that serves `build` (a label) for every in-scope file. */
 const urlOf = (request) => (typeof request === 'string' ? request : request.url);
-const host = (build) => async (request) => new Response(`${build}:${new URL(urlOf(request)).pathname}`);
+const host = (build) => async (request) => new Response(bodyOf(build, new URL(urlOf(request)).pathname));
+/** What it answers: the page boots the app and the configuration is an
+ *  object, as the worker checks; every other body names build and path. */
+function bodyOf(build, pathname) {
+    if (pathname.endsWith('/')) return `${build}:${pathname} <script src="_framework/blazor.webassembly.js"></script>`;
+    if (pathname.endsWith('/appsettings.json')) return `{"host":"${build}"}`;
+    return `${build}:${pathname}`;
+}
+const PAGE = '/signalk-onaplotter/';
 
 /** A published worker whose install of `build` has completed. */
 async function installed(build = 'N', options = {}) {
@@ -151,14 +159,14 @@ describe('install', () => {
         const name = cacheNameOf(w);
         for (const p of ['', 'css/app.css', 'css/bootstrap/bootstrap.min.css', 'fonts/InterVariable.woff2',
                          'OnaPlotter.styles.css', ...PUBLISHED]) {
-            assert.equal(await w.caches.text(name, `${SUB}${p}`), `N:/signalk-onaplotter/${p}`, p);
+            assert.equal(await w.caches.text(name, `${SUB}${p}`), bodyOf('N', PAGE + p), p);
         }
     });
 
     it('keeps the configuration in its own cache, not the build\'s', async () => {
         const w = await installed();
         assert.equal(await w.caches.text('ona-plotter-config-v1', `${SUB}appsettings.json`),
-            'N:/signalk-onaplotter/appsettings.json');
+            '{"host":"N"}');
         assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}appsettings.json`), undefined);
     });
 
@@ -241,15 +249,66 @@ describe('install', () => {
         // A name that may stand for other bytes by now is asked for again.
         assert.ok(again.includes('_framework/dotnet.js'));
         for (const p of ['', ...PUBLISHED]) {
-            assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${p}`), `N:/signalk-onaplotter/${p}`, p);
+            assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${p}`), bodyOf('N', PAGE + p), p);
         }
         assert.equal(await w.caches.has(PARTIAL), false);
     });
 
-    it('keeps no sign-in page in place of a file', async () => {
-        const w = await interrupted(() => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }));
+    const signIn = (type = 'text/html; charset=utf-8') => new Response('<!DOCTYPE html><title>Marina Wi-Fi</title>',
+        { headers: { 'content-type': type } });
+    const redirected = (response) => Object.defineProperty(response, 'redirected', { value: true });
+
+    it('fails on a network\'s sign-in page in place of any file, and installs once the host answers', async () => {
+        // Installed as dotnet.js or the page, it would keep the build from
+        // booting, offline too, until the helm clears the site's data.
+        const everywhere = [...PUBLISHED, '', 'OnaPlotter.styles.css', 'manifest.json', 'icon-192.png', 'appsettings.json'];
+        for (const p of everywhere) {
+            // A page and a configuration are told by what they hold, a
+            // file by the answer's type and by having come directly.
+            const isText = p === '' || p === 'appsettings.json';
+            for (const answer of [signIn, isText ? () => signIn('text/plain') : () => redirected(new Response('x'))]) {
+                const browser = newBrowser();
+                await browser.caches.seed('ona-plotter-previous', { [SUB]: 'previous index' });
+                await browser.caches.seed('ona-plotter-config-v1', { [`${SUB}appsettings.json`]: '{"previous":1}' });
+                const w = loadWorker(SUB, {
+                    publishedAssets: PUBLISHED, browser,
+                    fetch: async (request) => (request.url === `${SUB}${p}` ? answer() : host('N')(request)),
+                });
+                await assert.rejects(dispatch(w, 'install'), undefined, p);
+                assert.equal(await w.caches.has(cacheNameOf(w)), false, p);
+                assert.equal(await w.caches.text('ona-plotter-previous', SUB), 'previous index');
+                assert.equal(await w.caches.text('ona-plotter-config-v1', `${SUB}appsettings.json`), '{"previous":1}');
+
+                w.fetchImpl = host('N');
+                await dispatch(w, 'install');
+                assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}_framework/dotnet.js`), bodyOf('N', `${PAGE}_framework/dotnet.js`));
+                if (p !== 'appsettings.json') assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${p}`), bodyOf('N', PAGE + p), p);
+            }
+        }
+    });
+
+    it('fetches a file again that an older build holds as a sign-in page', async () => {
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: host('N1') });
+        (await w.caches.open('ona-plotter-older')).entries.set(`${SUB}${RUNTIME}`, signIn());
         await dispatch(w, 'install');
-        assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${APP}`), `N:/signalk-onaplotter/${APP}`);
+        assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${RUNTIME}`), bodyOf('N1', PAGE + RUNTIME));
+    });
+
+    it('takes a configuration with comments, as .NET does', async () => {
+        const text = '\uFEFF// staging\n/* the boat\'s\n server */ { "SignalK": { "ServerUrl": "auto", } }';
+        const w = loadWorker(SUB, {
+            publishedAssets: PUBLISHED,
+            fetch: async (request) => (request.url.endsWith('appsettings.json') ? new Response(text) : host('N')(request)),
+        });
+        await dispatch(w, 'install');
+        assert.equal(await w.caches.has(cacheNameOf(w)), true);
+    });
+
+    it('knows the app\'s own page and configuration', async () => {
+        const w = loadWorker(SUB);
+        const file = (rel) => new Response(readFileSync(fileURLToPath(new URL(`../${rel}`, import.meta.url)), 'utf8'));
+        assert.equal(await w.constant('isAppPage')(file('index.html')), true);
+        assert.equal(await w.constant('isConfig')(file('appsettings.json')), true);
     });
 
     it('drops what an interrupted install of another build left, and serves none of it', async () => {
@@ -307,18 +366,18 @@ describe('serving a published build', () => {
         w.fetchCalls.length = 0;
         for (const p of ['_framework/dotnet.js', '_framework/blazor.webassembly.js', 'js/gl/glInterop.js']) {
             const res = await fetchEvent(w, p);
-            assert.equal(await res.text(), `N:/signalk-onaplotter/${p}`, p);
+            assert.equal(await res.text(), bodyOf('N', PAGE + p), p);
         }
-        assert.equal(await (await fetchEvent(w, 'map', { mode: 'navigate' })).text(), 'N:/signalk-onaplotter/');
+        assert.equal(await (await fetchEvent(w, 'map', { mode: 'navigate' })).text(), bodyOf('N', PAGE));
         assert.deepEqual(w.fetchCalls, []);
     });
 
     it('still boots the installed build offline after an interrupted update', async () => {
         const w = await installed('N');
         w.fetchImpl = () => Promise.reject(new TypeError('offline'));
-        assert.equal(await (await fetchEvent(w, 'map', { mode: 'navigate' })).text(), 'N:/signalk-onaplotter/');
+        assert.equal(await (await fetchEvent(w, 'map', { mode: 'navigate' })).text(), bodyOf('N', PAGE));
         for (const p of PUBLISHED) {
-            assert.equal(await (await fetchEvent(w, p)).text(), `N:/signalk-onaplotter/${p}`, p);
+            assert.equal(await (await fetchEvent(w, p)).text(), bodyOf('N', PAGE + p), p);
         }
     });
 
@@ -358,10 +417,18 @@ describe('serving a published build', () => {
             '{"SignalK":{"ServerUrl":"auto"}}');
     });
 
+    it('answers the configuration from its cache in place of a sign-in page, which it does not keep', async () => {
+        const w = await installed('N');
+        for (const fetch of [async () => new Response('<html>Sign in</html>'), () => Promise.reject(new TypeError('offline'))]) {
+            w.fetchImpl = fetch;
+            assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N"}');
+        }
+    });
+
     it('answers the configuration from its cache offline', async () => {
         const w = await installed('N');
         w.fetchImpl = () => Promise.reject(new TypeError('offline'));
-        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), 'N:/signalk-onaplotter/appsettings.json');
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N"}');
     });
 
     it('stops asking a dead host for a while after one failure', async () => {
@@ -386,7 +453,7 @@ describe('serving a published build', () => {
         const pending = fetchEvent(w, 'appsettings.json');
         await new Promise((resolve) => setImmediate(resolve));
         w.fireTimers();
-        assert.equal(await (await pending).text(), 'N:/signalk-onaplotter/appsettings.json');
+        assert.equal(await (await pending).text(), '{"host":"N"}');
     });
 
     it('keeps a plugin-served chart tile for offline use', async () => {
@@ -488,7 +555,7 @@ describe('updates', () => {
         const n1 = await waiting(browser, 'n1');
         closeWindow(browser, 'tab1');
         later(browser, 61_000);
-        assert.equal(await openWindow(n, 'tab2'), 'n:/signalk-onaplotter/', 'the reload still runs N');
+        assert.equal(await openWindow(n, 'tab2'), bodyOf('n', PAGE), 'the reload still runs N');
         assert.equal(await has(n, 'n'), true);
         assert.equal(await has(n, 'n1'), true);
 
@@ -502,7 +569,7 @@ describe('updates', () => {
 
         // ...and boots offline.
         n1.fetchImpl = () => Promise.reject(new TypeError('offline'));
-        assert.equal(await openWindow(n1, 'tab3'), 'n1:/signalk-onaplotter/');
+        assert.equal(await openWindow(n1, 'tab3'), bodyOf('n1', PAGE));
         for (const p of PUBLISHED) {
             // N+1's own copy (a fingerprinted file copied over from N).
             const own = await n1.caches.text('ona-plotter-n1', `${SUB}${p}`);
@@ -543,7 +610,7 @@ describe('updates', () => {
         assert.equal(await has(n1, 'n'), true, 'kept while old-tab runs it');
         const old = await fetchEvent(n1, 'js/gl/glInterop.js', { clientId: 'old-tab' });
         assert.equal(await old.text(), 'n:/signalk-onaplotter/js/gl/glInterop.js');
-        assert.equal(await openWindow(n1, 'new-tab'), 'n1:/signalk-onaplotter/');
+        assert.equal(await openWindow(n1, 'new-tab'), bodyOf('n1', PAGE));
         const fresh = await fetchEvent(n1, 'js/gl/glInterop.js', { clientId: 'new-tab' });
         assert.equal(await fresh.text(), 'n1:/signalk-onaplotter/js/gl/glInterop.js');
         assert.deepEqual((await meta(n1)).windows.map(([id, rec]) => [id, rec.build]),
@@ -729,19 +796,19 @@ describe('responses the worker stores and passes on', () => {
         assert.equal(await w.caches.text(cacheNameOf(w), runtime), 'N1:/signalk-onaplotter/_framework/dotnet.native.l9w6gmu0b1.wasm');
     });
 
-    it('stores a redirected response as a plain one, which a navigation can use', async () => {
+    it('stores a redirected page as a plain one, which a navigation can use', async () => {
         const w = loadWorker(SUB, {
             publishedAssets: PUBLISHED,
             fetch: async (request) => {
-                const response = new Response(`N:${new URL(request.url).pathname}`);
-                Object.defineProperty(response, 'redirected', { value: true });
+                const response = await host('N')(request);
+                if (request.url === SUB) Object.defineProperty(response, 'redirected', { value: true });
                 return response;
             },
         });
         await dispatch(w, 'install');
         const stored = (await w.caches.open(cacheNameOf(w))).entries.get(SUB);
         assert.equal(stored.redirected, false);
-        assert.equal(await stored.clone().text(), 'N:/signalk-onaplotter/');
+        assert.equal(await stored.clone().text(), bodyOf('N', PAGE));
     });
 
     it('passes a navigation the build cannot answer to the host unchanged', async () => {

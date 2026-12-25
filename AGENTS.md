@@ -727,6 +727,9 @@ loaded). Only caches of builds that activated are ever
 pruned, so the active worker never deletes a waiting build's cache;
 an install that fails keeps the fingerprinted files it got in a cache of
 their own (`PARTIAL_CACHE_NAME`), so the next try fetches only the rest;
+it takes no network's sign-in page for a file (a redirect, HTML, a page that
+does not boot the app, a configuration that is no object), so a host must
+serve the app's files without redirects;
 an install takes its build off that list until it activates again (a
 rollback), unrecorded `ona-plotter-*` caches go on `activate` with no newer
 worker pending, and a page load re-precaches an evicted build once, only
