@@ -306,13 +306,15 @@ public class AisLayerControllerTests
     // must not empty the chart for the rest of the session.
 
     [Test]
-    public async Task BuildSnapshot_Skips_Vessel_With_NaN_Position_DoesNotPoisonOthers()
+    [Arguments(double.NaN, 1.0)]
+    [Arguments(47.5, double.PositiveInfinity)]
+    public async Task BuildSnapshot_Skips_A_Vessel_With_A_Number_That_Is_None_And_Keeps_The_Others(
+        double latitude, double sog)
     {
         // AisStore.GetVessels filters null lat/lon, but a NaN slipping
         // through (manually-crafted delta, future schema migration)
-        // would reach JSInterop, which throws "Cannot serialize NaN
-        // to JSON" and dumps the entire snapshot. The per-vessel
-        // finite gate skips the offender and keeps the rest.
+        // would dump the entire snapshot. The per-vessel finite gate
+        // skips the offender and keeps the rest.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Real");
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, name: "BadOne");
@@ -321,34 +323,14 @@ public class AisLayerControllerTests
         // GetVessels; we mutate it to simulate a NaN that slipped past
         // the nullable filter.
         var bad = store.GetVessels().First(v => v.Context.EndsWith("222"));
-        bad.Latitude = double.NaN;
+        bad.Latitude = latitude;
+        bad.SpeedOverGround = sog;
 
         var js = new FakeAisJs();
         var svc = NewService(store, js);
         await svc.PushAsync(new NavigationData());
 
         // Only the good vessel survives.
-        await Assert.That(js.V(0).Length).IsEqualTo(1);
-        await Assert.That(js.V(0)[0].Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
-    }
-
-    [Test]
-    public async Task BuildSnapshot_Skips_Vessel_With_Infinity_Sog()
-    {
-        // Same defensive shape on SOG. NaN/Infinity in COG/SOG would
-        // flow into Cpa.ComputePassage (which guards) but ALSO into the
-        // anonymous-payload write that JSInterop serialises - which
-        // doesn't.
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Real");
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, name: "BadSog");
-        var bad = store.GetVessels().First(v => v.Context.EndsWith("222"));
-        bad.SpeedOverGround = double.PositiveInfinity;
-
-        var js = new FakeAisJs();
-        var svc = NewService(store, js);
-        await svc.PushAsync(new NavigationData());
-
         await Assert.That(js.V(0).Length).IsEqualTo(1);
         await Assert.That(js.V(0)[0].Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
     }
@@ -411,31 +393,6 @@ public class AisLayerControllerTests
     // writing the right wire-string into the JS-bound payload.
 
     [Test]
-    public async Task BuildSnapshot_AlarmTier_GeometryProducesAlarmWireString()
-    {
-        // Target ~0.3 nm north of own boat, head-on closing at 5 m/s
-        // each. Projected CPA ~ 0 nm; with default CpaAlarmNm = 0.1
-        // and TcpaAlarmMin = 30, classification lands in the alarm
-        // tier.
-        const double ownLat = 47.0, ownLon = 8.0;
-        // 0.3 nm = 555.6 m. dLat = 555.6 / 111320 = 0.00499 deg.
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI);
-
-        var nav = new NavigationData();
-        nav.ApplyPosition(ownLat, ownLon);
-        nav.Apply("navigation.courseOverGroundTrue", 0.0);   // due north
-        nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisJs();
-        var svc = NewService(store, js);
-
-        await svc.PushAsync(nav);
-
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("alarm");
-    }
-
-    [Test]
     public async Task BuildSnapshot_UsesTrueOwnCourse_WhenHelmPrefersMagnetic()
     {
         // AIS COG is true; own COG must be true too. A 20 deg magnetic
@@ -478,55 +435,6 @@ public class AisLayerControllerTests
         nav.Apply("navigation.speedOverGround", 5.0);
         var js = new FakeAisJs();
         var svc = NewService(store, js, time: new FakeTime(now));
-
-        await svc.PushAsync(nav);
-
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("none");
-    }
-
-    [Test]
-    public async Task BuildSnapshot_WarnTier_GeometryProducesWarnWireString()
-    {
-        // A crosser that passes 700 m ahead of the bow: outside the alarm
-        // tier (0.25 nm), inside the warning tier (0.5 nm).
-        const double ownLat = 47.0, ownLon = 8.0;
-        var store = new AisStore();
-        SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 700);
-
-        var nav = new NavigationData();
-        nav.ApplyPosition(ownLat, ownLon);
-        nav.Apply("navigation.courseOverGroundTrue", 0.0);
-        nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisJs();
-        var svc = NewService(store, js);
-
-        await svc.PushAsync(nav);
-
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("warn");
-    }
-
-    [Test]
-    public async Task BuildSnapshot_NonClosingVessel_ProducesNoneWireString()
-    {
-        // Parallel-course vessel at the same speed never closes.
-        // Cpa.ComputePassage returns null for parallel-same-velocity pairs,
-        // which surfaces as Threat.None on the wire. Pin so the
-        // chart stays quiet on convoy formations.
-        const double ownLat = 47.0, ownLon = 8.0;
-        var store = new AisStore();
-        // Target 1 nm east, going due north at the same speed as own
-        // -> they cruise abreast and never approach each other.
-        double metresPerDegLon = 111_320.0 * Math.Cos(ownLat * Math.PI / 180.0);
-        double dLon = (1.0 * 1852.0) / metresPerDegLon;
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat, ownLon + dLon, sog: 5.0, cog: 0.0);
-
-        var nav = new NavigationData();
-        nav.ApplyPosition(ownLat, ownLon);
-        nav.Apply("navigation.courseOverGroundTrue", 0.0);
-        nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisJs();
-        var svc = NewService(store, js);
 
         await svc.PushAsync(nav);
 
@@ -585,33 +493,6 @@ public class AisLayerControllerTests
         await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("none");
         await Assert.That(js.V(0)[0].ColregsLabel).IsNull();
         await Assert.That(js.V(0)[0].ColregsRole).IsNull();
-    }
-
-    [Test]
-    public async Task BuildSnapshot_ThreatVessel_PopulatesColregsLabels()
-    {
-        // The complementary pin: a vessel in the alarm tier gets
-        // COLREGS labels populated. This exercises the lazy-COLREGS
-        // path AND the head-on geometry classifier.
-        const double ownLat = 47.0, ownLon = 8.0;
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
-            ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI);
-
-        var nav = new NavigationData();
-        nav.ApplyPosition(ownLat, ownLon);
-        nav.Apply("navigation.courseOverGroundTrue", 0.0);
-        nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisJs();
-        var svc = NewService(store, js);
-
-        await svc.PushAsync(nav);
-
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("alarm");
-        await Assert.That(js.V(0)[0].ColregsLabel).IsNotNull();
-        // Role can legitimately be null for indeterminate categories;
-        // we just pin that the label landed (the head-on case maps
-        // to "Head-on" - both vessels give way).
     }
 
     // --- chips follow the Collision Alerts plugin ----------------------
@@ -1261,6 +1142,7 @@ public class AisLayerControllerTests
         await NewService(store, js).PushAsync(OwnAt(ownLat, ownLon));
 
         var v = js.V(0)[0];
+        await Assert.That(v.CpaThreat).IsEqualTo("alarm");
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Danger);
         await Assert.That(v.VectorTone).IsEqualTo(AisTone.Ship)
@@ -1271,6 +1153,7 @@ public class AisLayerControllerTests
         await Assert.That(v.OwnCpaPointLat).IsNotNull();
         await Assert.That(v.CpaNm).IsNotNull();
         await Assert.That(v.TcpaMin!.Value).IsGreaterThanOrEqualTo(0);
+        await Assert.That(v.ColregsLabel).IsNotNull();
         await Assert.That(v.ColregsGiveWay).IsTrue()
             .Because("head-on: both vessels give way");
         await Assert.That(v.RangeNm!.Value).IsEqualTo(0.3).Within(0.01);
@@ -1343,6 +1226,8 @@ public class AisLayerControllerTests
     [Test]
     public async Task WarnTarget_AmberOverlay_NoPulse()
     {
+        // A crosser that passes 700 m ahead of the bow: outside the alarm
+        // tier (0.25 nm), inside the warning tier (0.5 nm).
         const double ownLat = 47.0, ownLon = 8.0;
         var store = new AisStore();
         SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 700);
@@ -1350,6 +1235,7 @@ public class AisLayerControllerTests
         await NewService(store, js).PushAsync(OwnAt(ownLat, ownLon));
 
         var v = js.V(0)[0];
+        await Assert.That(v.CpaThreat).IsEqualTo("warn");
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Warn);
         await Assert.That(v.Pulse).IsFalse();
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Ship);

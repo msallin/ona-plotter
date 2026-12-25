@@ -299,19 +299,6 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
-    public async Task Force_Refresh_Refetches_Geometry()
-    {
-        // In-place edit of the active route: href hasn't changed but
-        // geometry has. force=true bypasses the gate.
-        var (sync, js, api, _, _, _) = NewSync();
-        api.CoordsByHref["/resources/routes/r1"] = [[54.5, 11.2], [54.6, 11.3]];
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), [], force: true);
-
-        await Assert.That(api.FetchCount).IsEqualTo(2);
-    }
-
-    [Test]
     public async Task Force_Refresh_Fetch_Fails_Keeps_Overlay_And_Retries_Later()
     {
         // Another client changed only the point descriptions, so the page
@@ -1170,47 +1157,34 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
-    public async Task GeometryFetch_Timeout_Does_Not_Propagate()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Geometry_Fetch_That_Throws_Does_Not_Propagate(bool timeout)
     {
         // Pins runtime stability: a slow / unreachable SK
-        // server (HttpClient 8 s timeout -> TaskCanceledException)
+        // server (HttpClient 8 s timeout -> TaskCanceledException;
+        // connection refused, DNS failure -> HttpRequestException)
         // must NOT propagate out of SyncAsync, because HandleDataChanged
         // is async-void and an unhandled exception there terminates
         // the WASM runtime ("Assert failed: .NET runtime already exited
         // with 1"). A raw `await _routeApi.GetGeometryAsync(href)`
         // with no try/catch is enough to trigger it.
         var (sync, _, api, _, _, _) = NewSync();
-        api.ThrowOnFetch = () => new TaskCanceledException("net_http_request_timedout, 8");
+        api.ThrowOnFetch = () => timeout
+            ? new TaskCanceledException("net_http_request_timedout, 8")
+            : new HttpRequestException("Connection refused");
         var data = new NavigationData();
         data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r-slow");
         data.ApplyCourseNextPointPosition(54.5, 11.2);
         data.Apply("navigation.course.activeRoute.pointIndex", 0);
 
         // Must complete without throwing - the catch-and-log inside
-        // SyncAsync swallows the timeout. A future regression that
+        // SyncAsync swallows it. A future regression that
         // removes the try/catch would surface here as TUnit reporting
         // an unhandled task exception.
         await sync.SyncAsync(data, new HashSet<string>(), []);
 
         // The fetch was attempted (so we're testing the right path).
-        await Assert.That(api.FetchCount).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task GeometryFetch_HttpRequestException_Does_Not_Propagate()
-    {
-        // Sibling case: connection refused / DNS failure raises
-        // HttpRequestException rather than TaskCanceledException.
-        // Same swallow-and-recover policy.
-        var (sync, _, api, _, _, _) = NewSync();
-        api.ThrowOnFetch = () => new HttpRequestException("Connection refused");
-        var data = new NavigationData();
-        data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r-down");
-        data.ApplyCourseNextPointPosition(54.5, 11.2);
-        data.Apply("navigation.course.activeRoute.pointIndex", 0);
-
-        await sync.SyncAsync(data, new HashSet<string>(), []);
-
         await Assert.That(api.FetchCount).IsEqualTo(1);
     }
 
