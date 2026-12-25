@@ -365,6 +365,30 @@ public class ChartLayersTests
     }
 
     [Test]
+    public async Task A_Chart_The_Others_Cannot_Be_Ranked_For_Leaves_Them_As_They_Were()
+    {
+        var rig = new Rig();
+        foreach (string id in new[] { "a", "b", "c" }) rig.Add(id, id + "/{z}/{x}/{y}");
+        rig.Settle();
+        double[] Opacities() => [.. new[] { "a", "b", "c" }.Select(id => rig.Host.Tiles.Find(rig.Chart(id))!.Opacity)];
+        double[] before = Opacities();
+        // With the credit on the line the first new opacity fails, and so
+        // does taking the chart back.
+        rig.Bridge.AfterAttribution = () =>
+        {
+            while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+            rig.Bridge.ThrowOnRequestFrame = rig.Bridge.ThrowOnAttribution = true;
+        };
+
+        var thrown = Assert.Throws<InvalidOperationException>(() => rig.Add("d", "d/{z}/{x}/{y}", attribution: "© D"));
+
+        await Assert.That(thrown.Message).IsEqualTo("requestFrame failed");
+        await Assert.That(rig.Charts.Count).IsEqualTo(3);
+        await Assert.That(rig.Host.Tiles.Count).IsEqualTo(3);
+        await Assert.That(Opacities()).IsEquivalentTo(before, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task A_Rebuild_That_Throws_Takes_The_Chart_Off_And_It_Can_Be_Added_Again()
     {
         var rig = new Rig();
