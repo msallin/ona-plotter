@@ -697,12 +697,12 @@ public sealed class AisLayerController
             // SART beacons and buddies keep full opacity: life-safety
             // transmitters drop out briefly and still matter, and the
             // "where's my friend" workflow tolerates lateness.
-            Opacity = beacon || v.IsBuddy ? null : StalenessOpacity.Compute(ageSec, tick.InactiveSeconds),
+            Opacity = beacon || v.IsBuddy ? 1 : StalenessOpacity.Compute(ageSec, tick.InactiveSeconds),
             Label = AisVesselPresentation.Label(
                 displayName, ageSec, tick.InactiveSeconds, beacon, v.IsBuddy),
             VectorEndLat = vec?.Lat,
             VectorEndLon = vec?.Lon,
-            CpaThreat = ThreatToWireString(threat.Threat),
+            CpaThreat = threat.Threat,
             CpaOverlay = overlay,
             CpaNm = closing ? AisVesselPresentation.Round(threat.CpaNm, 2) : null,
             TcpaMin = closing ? AisVesselPresentation.Round(threat.TcpaMin, 0) : null,
@@ -730,26 +730,4 @@ public sealed class AisLayerController
             LastAisSeenTicks = v.LastAisSeen.Ticks,
         };
     }
-
-    /// <summary>Wire string for the threat band. Pinned in
-    /// <c>AisLayerControllerTests</c>; <c>AisCpaBand</c> reads it.</summary>
-    internal static string ThreatToWireString(Cpa.Threat t) => t switch
-    {
-        Cpa.Threat.Alarm => "alarm",
-        Cpa.Threat.Warn => "warn",
-        Cpa.Threat.None => "none",
-        _ => throw new ArgumentOutOfRangeException(nameof(t), t, null),
-    };
-
-    /// <summary>Reads back a band this controller wrote with
-    /// <see cref="ThreatToWireString"/> (a consumer of
-    /// <see cref="LatestTargets"/> takes the chip's band as it stands,
-    /// never classifying again). Throws for any other text.</summary>
-    internal static Cpa.Threat ThreatFromWireString(string wire) => wire switch
-    {
-        "alarm" => Cpa.Threat.Alarm,
-        "warn" => Cpa.Threat.Warn,
-        "none" => Cpa.Threat.None,
-        _ => throw new ArgumentOutOfRangeException(nameof(wire), wire, null),
-    };
 }

@@ -240,7 +240,7 @@ public class AisSceneFuzzTests
             1 => v with { Context = null! },
             2 => v with { MarkerTone = (AisTone)42 },
             3 => v with { CpaOverlay = (AisCpaOverlay)9 },
-            4 => v with { CpaThreat = "imminent" },
+            4 => v with { CpaThreat = (Cpa.Threat)7 },
             5 => v with { Lat = double.NaN },
             6 => v with { Lon = double.NegativeInfinity },
             _ => v with { Trail = null, TrailAppend = [54, double.NaN] },
@@ -251,8 +251,8 @@ public class AisSceneFuzzTests
     /// (given a context): written out, not shared with the scene.</summary>
     private static bool Unusable(AisVesselPayload v)
     {
-        if (!Enum.IsDefined(v.MarkerTone) || !Enum.IsDefined(v.VectorTone) || !Enum.IsDefined(v.CpaOverlay)) return true;
-        if (v.CpaThreat is not ("none" or "warn" or "alarm")) return true;
+        if (!Enum.IsDefined(v.MarkerTone) || !Enum.IsDefined(v.VectorTone) || !Enum.IsDefined(v.CpaOverlay)
+            || !Enum.IsDefined(v.CpaThreat)) return true;
         if (!double.IsFinite(v.Lat) || !double.IsFinite(v.Lon)) return true;
         var trail = v.Trail ?? v.TrailAppend;
         return trail is not null && trail.Take(trail.Length / 2 * 2).Any(x => !double.IsFinite(x));
@@ -277,14 +277,13 @@ public class AisSceneFuzzTests
             MarkerTone = (AisTone)rng.Next(4),
             VectorTone = (AisTone)rng.Next(4),
             Pulse = rng.NextDouble() < 0.2,
-            Opacity = rng.NextDouble() < 0.5 ? null : odd ? "1.5"
-                : (rng.Next(25, 101) / 100.0).ToString("F2", CultureInfo.InvariantCulture),
+            Opacity = rng.NextDouble() < 0.5 ? 1 : odd ? 1.5 : rng.Next(25, 101) / 100.0,
             Label = rng.NextDouble() < 0.7 ? AisLabel.Declutter : AisLabel.Hidden,
             VectorEndLat = rng.NextDouble() < 0.6 ? lat + 0.01 : null,
             VectorEndLon = rng.NextDouble() < 0.6 ? (odd ? double.NaN : lon + 0.01) : null,
             // The band is the controller's and need not match the overlay
             // (a plugin alarm without an own fix has none).
-            CpaThreat = rng.Next(3) switch { 0 => "none", 1 => "warn", _ => "alarm" },
+            CpaThreat = (Cpa.Threat)rng.Next(3),
             CpaOverlay = overlay,
             SogKn = rng.Next(0, 3),
         };
@@ -418,15 +417,14 @@ public class AisSceneFuzzTests
                 bool vector = Usable(p.VectorEndLat, p.VectorEndLon);
                 bool cpa = p.CpaOverlay != AisCpaOverlay.None && Usable(p.CpaPointLat, p.CpaPointLon);
                 bool own = cpa && Usable(p.OwnCpaPointLat, p.OwnCpaPointLon);
-                float opacity = p.Opacity is null ? 1f : float.Parse(p.Opacity, CultureInfo.InvariantCulture);
                 state[context] = new VesselState(
                     Projection.ToWorld(p.Lat, p.Lon),
                     p.RotationRad is double r && double.IsFinite(r) ? r : double.NaN,
                     p.MarkerTone, p.VectorTone, p.Pulse,
-                    opacity is >= 0f and <= 1f ? opacity : 1f,
+                    p.Opacity is >= 0 and <= 1 ? (float)p.Opacity : 1f,
                     p.Label,
                     vector, vector ? Projection.ToWorld(p.VectorEndLat!.Value, p.VectorEndLon!.Value) : default,
-                    p.CpaThreat switch { "warn" => AisCpaBand.Warn, "alarm" => AisCpaBand.Alarm, _ => AisCpaBand.None },
+                    p.CpaThreat,
                     cpa ? p.CpaOverlay : AisCpaOverlay.None,
                     cpa ? Projection.ToWorld(p.CpaPointLat!.Value, p.CpaPointLon!.Value) : default,
                     own, own ? Projection.ToWorld(p.OwnCpaPointLat!.Value, p.OwnCpaPointLon!.Value) : default,
@@ -452,7 +450,7 @@ public class AisSceneFuzzTests
     /// <summary>Everything the scene holds for one vessel.</summary>
     private sealed record VesselState(
         WorldPoint Position, double Rotation, AisTone MarkerTone, AisTone VectorTone, bool Pulse, float Opacity,
-        AisLabel Label, bool HasVector, WorldPoint VectorEnd, AisCpaBand Band, AisCpaOverlay Overlay, WorldPoint CpaPoint,
+        AisLabel Label, bool HasVector, WorldPoint VectorEnd, Cpa.Threat Band, AisCpaOverlay Overlay, WorldPoint CpaPoint,
         bool HasOwnCpaPoint, WorldPoint OwnCpaPoint, AisVesselStatic Static, AisVesselPayload Payload,
         long TrailFirst, WorldPoint[] Trail);
 

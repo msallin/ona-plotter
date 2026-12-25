@@ -149,11 +149,11 @@ public class CpaScenarioTests
             Manager.Evaluate(Own, Ais.GetVessels());
         }
 
-        /// <summary>The boat's banner: "alarm", "warn" or "none".</summary>
-        public string Banner(Boat b)
+        /// <summary>The boat's banner: its band as the chart names it.</summary>
+        public Cpa.Threat Banner(Boat b)
         {
             var a = Manager.AllActiveAlarms.FirstOrDefault(x => x.TargetKey == b.Context);
-            return a is null ? "none" : a.Severity == AlarmSeverity.Danger ? "alarm" : "warn";
+            return a is null ? Cpa.Threat.None : a.Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Cpa.Threat.Warn;
         }
 
         public AlarmInfo? Alarm(Boat b) => Manager.AllActiveAlarms.FirstOrDefault(x => x.TargetKey == b.Context);
@@ -181,10 +181,10 @@ public class CpaScenarioTests
         var r = new Rig();
         var b = Crosser(r, 200, 240);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(r.Alarm(b)!.Audible).IsTrue();
         var chip = await r.Chip(b);
-        await Assert.That(chip.CpaThreat).IsEqualTo("alarm");
+        await Assert.That(chip.CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(chip.Pulse).IsTrue();
     }
 
@@ -194,10 +194,10 @@ public class CpaScenarioTests
         var r = new Rig();
         var b = Crosser(r, 600, 480);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(r.Alarm(b)!.Audible).IsFalse();
         await Assert.That(r.Sounded).IsEmpty();
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("warn");
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
@@ -219,9 +219,9 @@ public class CpaScenarioTests
         for (int t = 0; t <= 240; t += 10)
         {
             r.At(t);
-            await Assert.That(r.Banner(b)).IsEqualTo("none").Because($"t={t}s");
+            await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None).Because($"t={t}s");
         }
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("none");
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -233,7 +233,7 @@ public class CpaScenarioTests
         for (int t = 0; t <= 200; t += 10)
         {
             r.At(t);
-            await Assert.That(r.Banner(b)).IsEqualTo("none").Because($"t={t}s");
+            await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None).Because($"t={t}s");
         }
     }
 
@@ -246,7 +246,7 @@ public class CpaScenarioTests
         var r = new Rig();
         var b = r.Boat("HEADON", 12 * Kn * 300, 30, 180, 6);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -257,7 +257,7 @@ public class CpaScenarioTests
         for (int t = 0; t <= 320; t += 20)
         {
             coastal.At(t);
-            await Assert.That(coastal.Banner(c)).IsEqualTo("none").Because($"t={t}s");
+            await Assert.That(coastal.Banner(c)).IsEqualTo(Cpa.Threat.None).Because($"t={t}s");
         }
 
         // Offshore passing distance 100 m: 15 min out it warns.
@@ -265,7 +265,7 @@ public class CpaScenarioTests
         offshore.Settings.CpaSailingArea = CpaSailingArea.Offshore;
         var o = offshore.Boat("HEADON", 12 * Kn * 900, 80, 180, 6);
         offshore.At(0);
-        await Assert.That(offshore.Banner(o)).IsEqualTo("warn");
+        await Assert.That(offshore.Banner(o)).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
@@ -281,11 +281,11 @@ public class CpaScenarioTests
         var r = new Rig();
         var b = r.Boat(name, closingKn * Kn * seconds, east, 0, boatKn);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         r.At(stillWarnAt);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         r.At(alarmAt);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -299,7 +299,7 @@ public class CpaScenarioTests
         for (int t = 0; t <= lastSecond; t += step)
         {
             r.At(t);
-            await Assert.That(r.Banner(b)).IsEqualTo("none").Because($"t={t}s");
+            await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None).Because($"t={t}s");
         }
     }
 
@@ -310,8 +310,8 @@ public class CpaScenarioTests
         var b = r.Boat("PARALLEL", 0, 80, 0, 6);
         r.At(0);
         r.At(10);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("none");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     // --- stopped and moored targets -------------------------------------------
@@ -326,7 +326,7 @@ public class CpaScenarioTests
         for (int t = 0; t <= 160; t += 10)
         {
             r.At(t);
-            await Assert.That(r.Banner(b)).IsNotEqualTo("alarm").Because($"t={t}s");
+            await Assert.That(r.Banner(b)).IsNotEqualTo(Cpa.Threat.Alarm).Because($"t={t}s");
         }
         await Assert.That(r.Sounded).IsEmpty();
     }
@@ -338,7 +338,7 @@ public class CpaScenarioTests
         var b = r.Boat("BERTH", 30, 0, 0, 0);
         b.NavState = "moored";
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -350,7 +350,7 @@ public class CpaScenarioTests
         var b = r.Boat("BERTH", north, east, 0, 0);
         b.NavState = "moored";
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(r.Sounded).IsEmpty();
     }
 
@@ -363,12 +363,12 @@ public class CpaScenarioTests
         var n = nuc.Boat("NUC", 800, 0, 90, 0.3);
         n.NavState = "not under command";
         nuc.At(0);
-        await Assert.That(nuc.Banner(n)).IsEqualTo("alarm");
+        await Assert.That(nuc.Banner(n)).IsEqualTo(Cpa.Threat.Alarm);
 
         var plain = new Rig();
         var p = plain.Boat("DRIFTER", 800, 0, 90, 0.3);
         plain.At(0);
-        await Assert.That(plain.Banner(p)).IsEqualTo("warn");
+        await Assert.That(plain.Banner(p)).IsEqualTo(Cpa.Threat.Warn);
     }
 
     // --- at anchor ----------------------------------------------------------
@@ -380,7 +380,7 @@ public class CpaScenarioTests
         r.Anchor(60);
         var b = r.Boat("PASSER", -2 * Kn * 90, 55, 0, 2);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -392,7 +392,7 @@ public class CpaScenarioTests
         for (int t = 0; t <= 170; t += 10)
         {
             r.At(t);
-            await Assert.That(r.Banner(b)).IsEqualTo("none").Because($"t={t}s");
+            await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None).Because($"t={t}s");
         }
     }
 
@@ -405,12 +405,12 @@ public class CpaScenarioTests
         r.Anchor(60);
         var b = r.Boat("FERRY", -8 * Kn * 780, 300, 0, 8);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("none")
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None)
             .Because("13 min out: beyond the warning time");
         for (int t = 90; t <= 800; t += 20)
         {
             r.At(t);
-            await Assert.That(r.Banner(b)).IsEqualTo("warn").Because($"t={t}s");
+            await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn).Because($"t={t}s");
         }
         await Assert.That(r.Sounded).IsEmpty();
     }
@@ -425,16 +425,16 @@ public class CpaScenarioTests
         var r = new Rig(ownKn: 0.1);
         var b = r.Boat("DINGHY", 10, 62.5, 270, 0.5 / Kn);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         b.Reports = false;
         r.At(10);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn")
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn)
             .Because("dead reckoned inside, reported outside: no klaxon on a guess");
         r.At(20);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         b.Reports = true;
         r.At(30);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -445,7 +445,7 @@ public class CpaScenarioTests
         r.At(0);
         b.Reports = false;
         r.At(45);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     // --- hysteresis -----------------------------------------------------------
@@ -463,12 +463,12 @@ public class CpaScenarioTests
         {
             b.North += (wander[i] - (i == 0 ? 0.24 : wander[i - 1])) * 1852;
             r.At(2 * (i + 1));
-            await Assert.That(r.Banner(b)).IsEqualTo("alarm").Because($"{wander[i]} nm");
+            await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm).Because($"{wander[i]} nm");
         }
         await Assert.That(r.Sounded).IsEquivalentTo(new[] { $"Danger:{b.Context}" });
         b.North += (0.31 - 0.29) * 1852;
         r.At(8);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
@@ -480,10 +480,10 @@ public class CpaScenarioTests
         for (int t = 0; t <= 88; t += 4)
         {
             r.At(t);
-            await Assert.That(r.Banner(b)).IsEqualTo("alarm").Because($"t={t}s");
+            await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm).Because($"t={t}s");
         }
         r.At(92);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
         await Assert.That(r.Sounded).IsEquivalentTo(new[] { $"Danger:{b.Context}" });
     }
 
@@ -495,13 +495,13 @@ public class CpaScenarioTests
         var r = new Rig();
         var b = Crosser(r, 100, 120);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
         b.North -= 200;
         r.At(2);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
         b.North += 200;
         r.At(4);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(r.Sounded).IsEquivalentTo(new[] { $"Danger:{b.Context}" });
     }
 
@@ -515,8 +515,8 @@ public class CpaScenarioTests
         var r = new Rig(ownKn: 0.3);
         var b = r.Boat("RIB", -4 * Kn * 110, 30, 0, 4);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -530,7 +530,7 @@ public class CpaScenarioTests
         var r = new Rig(ownKn: 0.3);
         var b = r.Boat(name, closingKn * Kn * seconds, east, 0, boatKn);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     // --- per-tier passing on harbour / cut limits -------------------------------
@@ -548,7 +548,7 @@ public class CpaScenarioTests
         r.Settings.CpaSailingArea = area;
         var b = r.Boat("SLOWER", 3 * Kn * 240, offM, 0, 3);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(r.Sounded).IsEmpty();
     }
 
@@ -561,15 +561,15 @@ public class CpaScenarioTests
         // also be released on the coastal limits.
         var r = new Rig(ownKn: 2.5);
         var b = r.Boat("DAYSAILER", 5.4 * Kn * 200, 30, 180, 2.9);
-        var seen = new List<string>();
+        var seen = new List<Cpa.Threat>();
         for (int t = 0; t <= 200; t += 5)
         {
             r.At(t);
             seen.Add(r.Banner(b));
         }
-        await Assert.That(seen).DoesNotContain("none");
-        await Assert.That(seen[0]).IsEqualTo("alarm");
-        await Assert.That(seen.Take(30).Distinct().ToArray()).IsEquivalentTo(new[] { "alarm" })
+        await Assert.That(seen).DoesNotContain(Cpa.Threat.None);
+        await Assert.That(seen[0]).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(seen.Take(30).Distinct().ToArray()).IsEquivalentTo(new[] { Cpa.Threat.Alarm })
             .Because("held across the switch to harbour limits at 30 s");
         await Assert.That(r.Sounded).IsEquivalentTo(new[] { $"Danger:{b.Context}" });
     }
@@ -582,10 +582,10 @@ public class CpaScenarioTests
         var r = new Rig(ownKn: 3.2);
         var b = Crosser(r, 100, 150, kn: 3.2, ownKn: 3.2);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
         b.Kn = 2.9;
         r.At(2);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     // --- anchor alarm armed while under way --------------------------------------
@@ -599,7 +599,7 @@ public class CpaScenarioTests
         r.Anchor(60);
         var b = Crosser(r, 100, 120, ownKn: 5);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     // --- targets without COG -------------------------------------------------------
@@ -611,8 +611,8 @@ public class CpaScenarioTests
         var b = r.Boat("HULL", 300, 0, 0, 0);
         b.SendsCog = false;
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -622,7 +622,7 @@ public class CpaScenarioTests
         var b = r.Boat("NOCOG", 300, 0, 180, 6);
         b.SendsCog = false;
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
     }
 
     // --- banner text ---------------------------------------------------------------
@@ -647,8 +647,8 @@ public class CpaScenarioTests
         r.Settings.DisabledAlarmRulesSet.Add("CPA");
         var b = r.Boat("HEADON", 12 * Kn * 300, 20, 180, 6);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("none");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -657,11 +657,11 @@ public class CpaScenarioTests
         var r = new Rig();
         var b = r.Boat("HEADON", 12 * Kn * 600, 20, 180, 6);
         r.At(0);
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("warn");
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.Warn);
         r.OwnReports = false;
         r.At(31);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("none")
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.None)
             .Because("own position is 31 s old: no local judgement on where the boat was");
     }
 
@@ -675,26 +675,26 @@ public class CpaScenarioTests
         r.At(0);
         await r.Manager.SnoozeAsync(r.Alarm(b)!);
         r.At(2);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
         var chip = await r.Chip(b);
-        await Assert.That(chip.CpaThreat).IsEqualTo("warn");
+        await Assert.That(chip.CpaThreat).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(chip.Pulse).IsFalse();
         await Assert.That(chip.Snoozable).IsFalse();
         await Assert.That(chip.SnoozedUntil).IsNotNull();
 
         await r.Reload();
         r.At(4);
-        await Assert.That(r.Banner(b)).IsEqualTo("none").Because("the snooze is persisted");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None).Because("the snooze is persisted");
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.Warn);
 
         // The snooze (10 min) outlasts this encounter: put the boat 5 min
         // ahead again just after the expiry.
         const int expired = 10 * 60 + 1;
         b.North = 6 * Kn * expired + 12 * Kn * 300 + 6 * Kn * (expired - 4);
         r.At(expired);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
         var refired = await r.Chip(b);
-        await Assert.That(refired.CpaThreat).IsEqualTo("alarm");
+        await Assert.That(refired.CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(refired.Snoozable).IsTrue();
     }
 
@@ -705,13 +705,13 @@ public class CpaScenarioTests
         var b = r.Boat("HEADON", 12 * Kn * 300, 20, 180, 6);
         r.Source.Covered.Add(b.Context);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.Warn);
 
         // Handed back: the local rule raises at once.
         r.Source.Covered.Clear();
         r.At(2);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -721,8 +721,8 @@ public class CpaScenarioTests
         r.Settings.HarborMode = true;
         var b = r.Boat("HEADON", 12 * Kn * 300, 20, 180, 6);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
-        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo("none");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
+        await Assert.That((await r.Chip(b)).CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -733,11 +733,11 @@ public class CpaScenarioTests
         var r = new Rig();
         var b = Crosser(r, 300, 400);
         r.At(0);
-        await Assert.That(r.Banner(b)).IsEqualTo("warn");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Warn);
         await r.Manager.DismissAsync(r.Alarm(b)!);
         r.At(2);
-        await Assert.That(r.Banner(b)).IsEqualTo("none");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.None);
         r.At(60);
-        await Assert.That(r.Banner(b)).IsEqualTo("alarm");
+        await Assert.That(r.Banner(b)).IsEqualTo(Cpa.Threat.Alarm);
     }
 }

@@ -203,7 +203,7 @@ public class GlAisLayerTests
     {
         var rig = new Rig();
         rig.Push(Full(1, Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.01,
-            ownLat: Lat - 0.004, ownLon: Lon + 0.01) with { Opacity = "0.55", Pulse = false }));
+            ownLat: Lat - 0.004, ownLon: Lon + 0.01) with { Opacity = 0.55, Pulse = false }));
         rig.Run();
 
         await Assert.That(Alpha(Rig.Quad(rig.Records(rig.Layer.Markers.Markers), 0))).IsEqualTo(140);

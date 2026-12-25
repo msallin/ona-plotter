@@ -248,7 +248,7 @@ public class MapSessionFuzzTests
                 MarkerTone = (AisTone)_rng.Next(4),
                 VectorTone = (AisTone)_rng.Next(4),
                 Label = (AisLabel)_rng.Next(3),
-                Opacity = _rng.Next(3) == 0 ? "0.55" : "1",
+                Opacity = _rng.Next(3) == 0 ? 0.55 : 1,
                 SogKn = _rng.Next(20),
             };
             if (_rng.Next(2) == 0) v = v with { VectorEndLat = lat + 0.003, VectorEndLon = lon };

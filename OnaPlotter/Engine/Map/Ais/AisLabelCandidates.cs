@@ -250,7 +250,7 @@ public sealed class AisLabelCandidates : ILabelSource
                 }
             }
 
-            bool alarmBand = band == AisCpaBand.Alarm;
+            bool alarmBand = band == Cpa.Threat.Alarm;
             string? text = NameText(identity, beacon ? _beaconText[slot] : null, labels[slot] != AisLabel.Hidden);
             float symbol = AisSymbols.SymbolPx(identity, beacon, pulses[slot]);
             if (text is not null && (names || beacon || labels[slot] == AisLabel.Always || (alarmBand && !chip)))
@@ -407,12 +407,12 @@ public sealed class AisLabelCandidates : ILabelSource
         n++;
     }
 
-    private static LabelPriority NamePriority(bool beacon, AisCpaBand band) =>
+    private static LabelPriority NamePriority(bool beacon, Cpa.Threat band) =>
         beacon ? LabelPriority.Distress : band switch
         {
-            AisCpaBand.Alarm => LabelPriority.Danger,
-            AisCpaBand.Warn => LabelPriority.Warn,
-            AisCpaBand.None => LabelPriority.NamedVessel,
+            Cpa.Threat.Alarm => LabelPriority.Danger,
+            Cpa.Threat.Warn => LabelPriority.Warn,
+            Cpa.Threat.None => LabelPriority.NamedVessel,
             _ => throw new ArgumentOutOfRangeException(nameof(band), band, null),
         };
 

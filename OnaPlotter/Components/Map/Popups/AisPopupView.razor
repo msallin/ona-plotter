@@ -28,7 +28,7 @@
         <tbody>
             @if (v.CpaNm is double cpa && v.TcpaMin is double tcpa)
             {
-                <tr><td>CPA</td><td class="@(v.CpaThreat == "alarm" ? "ais-popup-cpa-danger" : "ais-popup-cpa")"><strong>@PopupText.Fixed(cpa, 2)</strong>nm in <strong>@PopupText.Fixed(tcpa, 0)</strong>min</td></tr>
+                <tr><td>CPA</td><td class="@(v.CpaThreat == Cpa.Threat.Alarm ? "ais-popup-cpa-danger" : "ais-popup-cpa")"><strong>@PopupText.Fixed(cpa, 2)</strong>nm in <strong>@PopupText.Fixed(tcpa, 0)</strong>min</td></tr>
             }
             @if (!string.IsNullOrEmpty(v.ColregsLabel))
             {

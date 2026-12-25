@@ -291,7 +291,7 @@ public class AisSceneTests
         {
             RotationRad = 2.5,
             VectorTone = AisTone.Buddy,
-            Opacity = "0.55",
+            Opacity = 0.55,
             Label = AisLabel.Hidden,
             VectorEndLat = 54.4,
             VectorEndLon = 10.3,
@@ -309,7 +309,7 @@ public class AisSceneTests
         await Assert.That(scene.Labels[s]).IsEqualTo(AisLabel.Hidden);
         await Assert.That(scene.HasVector[s]).IsTrue();
         await Assert.That(scene.VectorEnds[s]).IsEqualTo(Projection.ToWorld(54.4, 10.3));
-        await Assert.That(scene.CpaBands[s]).IsEqualTo(AisCpaBand.Alarm);
+        await Assert.That(scene.CpaBands[s]).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(scene.CpaOverlays[s]).IsEqualTo(AisCpaOverlay.Alarm);
         await Assert.That(scene.CpaPoints[s]).IsEqualTo(Projection.ToWorld(54.31, 10.21));
         await Assert.That(scene.HasOwnCpaPoint[s]).IsTrue();
@@ -319,13 +319,12 @@ public class AisSceneTests
     [Test]
     public async Task AbsentOptionalFields_MapToTheirNeutralValues()
     {
-        // No rotation (SART beacon) -> NaN; no opacity (fresh) -> 1; a
+        // No rotation (SART beacon) -> NaN; a
         // vector needs both ends; the own CPA point needs both; CPA points
         // mean nothing without an overlay.
         var v = Vessel(A, identity: Identity()) with
         {
             RotationRad = null,
-            Opacity = null,
             VectorEndLat = 54.4,
             VectorEndLon = null,
             CpaPointLat = 54.1,
@@ -338,21 +337,11 @@ public class AisSceneTests
         await Assert.That(scene.HasVector[a]).IsFalse();
         await Assert.That(scene.CpaOverlays[a]).IsEqualTo(AisCpaOverlay.None);
         await Assert.That(scene.CpaPoints[a]).IsEqualTo(default(WorldPoint));
-        await Assert.That(scene.CpaBands[a]).IsEqualTo(AisCpaBand.None);
+        await Assert.That(scene.CpaBands[a]).IsEqualTo(Cpa.Threat.None);
         int b = SlotOf(scene, B);
-        await Assert.That(scene.CpaBands[b]).IsEqualTo(AisCpaBand.Warn);
+        await Assert.That(scene.CpaBands[b]).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(scene.CpaOverlays[b]).IsEqualTo(AisCpaOverlay.Warn);
         await Assert.That(scene.HasOwnCpaPoint[b]).IsFalse();
-    }
-
-    [Test]
-    [Arguments("none", AisCpaBand.None)]
-    [Arguments("warn", AisCpaBand.Warn)]
-    [Arguments("alarm", AisCpaBand.Alarm)]
-    public async Task CpaBand_ParsesTheWireText(string text, AisCpaBand expected)
-    {
-        var scene = Holding(1, Vessel(A, identity: Identity()) with { CpaThreat = text });
-        await Assert.That(scene.CpaBands[SlotOf(scene, A)]).IsEqualTo(expected);
     }
 
     [Test]
@@ -362,28 +351,25 @@ public class AisSceneTests
         // raised, but there is no CPA point to draw an overlay from.
         var scene = Holding(1, Vessel(A, identity: Identity()) with
         {
-            CpaThreat = "alarm",
+            CpaThreat = Cpa.Threat.Alarm,
             MarkerTone = AisTone.Danger,
             Pulse = true,
         });
         int s = SlotOf(scene, A);
-        await Assert.That(scene.CpaBands[s]).IsEqualTo(AisCpaBand.Alarm);
+        await Assert.That(scene.CpaBands[s]).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(scene.CpaOverlays[s]).IsEqualTo(AisCpaOverlay.None);
     }
 
     [Test]
-    [Arguments("0.00", 0f)]
-    [Arguments("0.25", 0.25f)]
-    [Arguments("1.00", 1f)]
-    [Arguments("1", 1f)]
-    [Arguments("half", 1f)]
-    [Arguments("1.5", 1f)]
-    [Arguments("-0.1", 1f)]
-    [Arguments("NaN", 1f)]
-    [Arguments("", 1f)]
-    public async Task Opacity_ParsesTheWireText_AndDrawsOpaqueOtherwise(string text, float expected)
+    [Arguments(0.0, 0f)]
+    [Arguments(0.25, 0.25f)]
+    [Arguments(1.0, 1f)]
+    [Arguments(1.5, 1f)]
+    [Arguments(-0.1, 1f)]
+    [Arguments(double.NaN, 1f)]
+    public async Task An_Opacity_Outside_0_To_1_Draws_Opaque(double opacity, float expected)
     {
-        var scene = Holding(1, Vessel(A, identity: Identity()) with { Opacity = text });
+        var scene = Holding(1, Vessel(A, identity: Identity()) with { Opacity = opacity });
         await Assert.That(scene.Opacities[SlotOf(scene, A)]).IsEqualTo(expected);
     }
 
@@ -406,6 +392,7 @@ public class AisSceneTests
         {
             await Assert.That(AisScene.IsDefined((AisTone)i)).IsEqualTo(Enum.IsDefined((AisTone)i));
             await Assert.That(AisScene.IsDefined((AisCpaOverlay)i)).IsEqualTo(Enum.IsDefined((AisCpaOverlay)i));
+            await Assert.That(AisScene.IsDefined((Cpa.Threat)i)).IsEqualTo(Enum.IsDefined((Cpa.Threat)i));
         }
         await Assert.That(Enum.GetValues<AisTone>().Max(t => (int)t)).IsLessThan(10);
         await Assert.That(Enum.GetValues<AisCpaOverlay>().Max(o => (int)o)).IsLessThan(10);
@@ -421,8 +408,7 @@ public class AisSceneTests
         yield return () => ok with { MarkerTone = (AisTone)99 };
         yield return () => ok with { VectorTone = (AisTone)(-1) };
         yield return () => ok with { CpaOverlay = (AisCpaOverlay)7 };
-        yield return () => ok with { CpaThreat = "severe" };
-        yield return () => ok with { CpaThreat = null! };
+        yield return () => ok with { CpaThreat = (Cpa.Threat)3 };
         yield return () => ok with { Trail = [54, double.NaN] };
         yield return () => ok with { TrailAppend = [double.NegativeInfinity, 11] };
         yield return () => ok with { Context = null! };
@@ -583,7 +569,7 @@ public class AisSceneTests
         yield return () => (ok with { RotationRad = double.NaN }, (s, i) => double.IsNaN(s.Rotations[i]));
         yield return () => (ok with { RotationRad = double.PositiveInfinity }, (s, i) => double.IsNaN(s.Rotations[i]));
         yield return () => (ok with { VectorEndLat = 54, VectorEndLon = double.NaN }, (s, i) => !s.HasVector[i]);
-        yield return () => (threat with { CpaPointLat = null }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.None && s.CpaBands[i] == AisCpaBand.Alarm);
+        yield return () => (threat with { CpaPointLat = null }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.None && s.CpaBands[i] == Cpa.Threat.Alarm);
         yield return () => (threat with { CpaPointLon = double.NaN }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.None && s.CpaPoints[i] == default);
         yield return () => (threat with { OwnCpaPointLat = double.NaN }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.Alarm && !s.HasOwnCpaPoint[i]);
         // Missing figures leave the overlay; the chip then shows the title.
@@ -776,7 +762,7 @@ public class AisSceneTests
         yield return () => (v with { MarkerTone = AisTone.Danger }, AisSceneChange.Appearance | P);
         yield return () => (v with { VectorTone = AisTone.Radar }, AisSceneChange.Appearance | P);
         yield return () => (v with { Pulse = true }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Opacity = "0.40" }, AisSceneChange.Appearance | P);
+        yield return () => (v with { Opacity = 0.4 }, AisSceneChange.Appearance | P);
         yield return () => (v with { Label = AisLabel.Hidden }, AisSceneChange.Label | P);
         yield return () => (v with { Static = Identity() with { ShipColor = "#ff0000" } }, AisSceneChange.Appearance | P);
         yield return () => (v with { Static = Identity(sart: "MOB") }, AisSceneChange.Appearance | P);
@@ -787,7 +773,7 @@ public class AisSceneTests
         yield return () => (v with { Static = Identity(title: "Freya (V7A)") }, AisSceneChange.Cpa | P);
         yield return () => (v with { Static = Identity() with { Subtitle = "MMSI 211000001" } }, P);
         yield return () => (Threat(v, AisCpaOverlay.Warn), AisSceneChange.Cpa | P);
-        yield return () => (v with { CpaThreat = "alarm" }, AisSceneChange.Cpa | P);
+        yield return () => (v with { CpaThreat = Cpa.Threat.Alarm }, AisSceneChange.Cpa | P);
         // Figures without an overlay show nowhere.
         yield return () => (v with { CpaNm = 0.5 }, P);
         yield return () => (v with { TcpaMin = 4 }, P);
@@ -905,7 +891,7 @@ public class AisSceneTests
     // --- a busy harbour ------------------------------------------------------
 
     /// <summary>The 200-target harbour: most targets
-    /// fading (an opacity string), one in ten in a CPA band with both CPA
+    /// fading (an opacity below 1), one in ten in a CPA band with both CPA
     /// points and steady figures, so the overlay, the chip text cache and
     /// the opacity parse all run.</summary>
     private static AisVesselPayload Harbour(int i, int step, AisVesselStatic? identity = null)
@@ -913,7 +899,7 @@ public class AisSceneTests
         double lat = 50 + i * 0.01 + step * 1e-5, lon = 11 + step * 1e-5;
         var v = Vessel($"vessels.urn:mrn:imo:mmsi:{211000000 + i}", lat: lat, lon: lon, identity: identity) with
         {
-            Opacity = i % 3 == 0 ? null : "0.55",
+            Opacity = i % 3 == 0 ? 1 : 0.55,
             VectorEndLat = lat + 0.01,
             VectorEndLon = lon,
         };

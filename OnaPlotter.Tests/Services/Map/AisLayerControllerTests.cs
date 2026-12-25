@@ -218,7 +218,7 @@ public class AisLayerControllerTests
         await Assert.That(entry.Static!.DisplayName).IsEqualTo("Test Boat");
         await Assert.That(entry.Static.Title).IsEqualTo("Test Boat");
         await Assert.That(entry.Static.Radar).IsFalse();
-        await Assert.That(entry.CpaThreat).IsEqualTo("none");
+        await Assert.That(entry.CpaThreat).IsEqualTo(Cpa.Threat.None);
         await Assert.That(entry.MarkerTone).IsEqualTo(AisTone.Ship);
         await Assert.That(entry.Label).IsEqualTo(AisLabel.Declutter);
     }
@@ -248,8 +248,8 @@ public class AisLayerControllerTests
         NewService(store, js).Push(nav);
 
         var byCtx = js.V(0).ToDictionary(v => v.Context, v => v.CpaThreat);
-        await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:111"]).IsEqualTo("alarm");
-        await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:222"]).IsEqualTo("none");
+        await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:111"]).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:222"]).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -387,7 +387,7 @@ public class AisLayerControllerTests
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("alarm");
+        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -413,7 +413,7 @@ public class AisLayerControllerTests
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("none");
+        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -437,7 +437,7 @@ public class AisLayerControllerTests
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("none");
+        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -465,7 +465,7 @@ public class AisLayerControllerTests
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("none");
+        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
         await Assert.That(js.V(0)[0].ColregsLabel).IsNull();
         await Assert.That(js.V(0)[0].ColregsRole).IsNull();
     }
@@ -501,7 +501,7 @@ public class AisLayerControllerTests
         return (store, nav);
     }
 
-    private static async Task<string> PushPluginScene(bool headOn, string? pluginState,
+    private static async Task<Cpa.Threat> PushPluginScene(bool headOn, string? pluginState,
         bool covered = false, bool acknowledged = false, FakeSettings? settings = null)
     {
         var (store, nav) = PluginScene(headOn);
@@ -520,13 +520,13 @@ public class AisLayerControllerTests
     [Test]
     public async Task PluginAlarm_PaintsRed_EvenWithoutLocalThreat()
     {
-        await Assert.That(await PushPluginScene(headOn: false, "alarm", covered: true)).IsEqualTo("alarm");
+        await Assert.That(await PushPluginScene(headOn: false, "alarm", covered: true)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
     public async Task PluginWarning_PaintsAwareness()
     {
-        await Assert.That(await PushPluginScene(headOn: false, "warn", covered: true)).IsEqualTo("warn");
+        await Assert.That(await PushPluginScene(headOn: false, "warn", covered: true)).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
@@ -534,13 +534,13 @@ public class AisLayerControllerTests
     {
         // The plugin judges this boat and only warns; the local rule
         // stays silent, so the chip must not show red.
-        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: true)).IsEqualTo("warn");
+        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: true)).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
     public async Task Covered_NoNotification_CapsLocalAlarmAtAwareness()
     {
-        await Assert.That(await PushPluginScene(headOn: true, null, covered: true)).IsEqualTo("warn");
+        await Assert.That(await PushPluginScene(headOn: true, null, covered: true)).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
@@ -548,8 +548,8 @@ public class AisLayerControllerTests
     {
         // Paused or quiet plugin, or a warning from a plugin this plotter
         // isn't sure about: the local rule raises its own alarm, red chip.
-        await Assert.That(await PushPluginScene(headOn: true, null, covered: false)).IsEqualTo("alarm");
-        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: false)).IsEqualTo("alarm");
+        await Assert.That(await PushPluginScene(headOn: true, null, covered: false)).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(await PushPluginScene(headOn: true, "warn", covered: false)).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     // --- chip and banner read one evaluator -------------------------------
@@ -572,7 +572,7 @@ public class AisLayerControllerTests
         var svc = NewServiceWith(store, js, settings, tracker, time, null, null, null, evaluator);
         var nav = OwnAt(ownLat, ownLon);
         var mismatches = new List<string>();
-        var banners = new List<string>();
+        var banners = new List<Cpa.Threat>();
         double[] aheadNm = [0.24, 0.27, 0.24, 0.29, 0.31, 0.24];
         for (int i = 0; i < aheadNm.Length; i++)
         {
@@ -581,14 +581,14 @@ public class AisLayerControllerTests
             SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadNm[i] * 1852);
             var alarms = rule.CheckMany(new AlarmEvaluationContext(nav, store.GetVessels(), settings, now, _ => false)).ToList();
             svc.Push(nav);
-            string banner = alarms.Count == 0 ? "none" : alarms[0].Severity == AlarmSeverity.Danger ? "alarm" : "warn";
+            Cpa.Threat banner = alarms.Count == 0 ? Cpa.Threat.None : alarms[0].Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Cpa.Threat.Warn;
             // Deltas carry only changed vessels: the newest one sent.
-            string chip = js.Updates.SelectMany(u => u.Vessels).Last().CpaThreat;
+            Cpa.Threat chip = js.Updates.SelectMany(u => u.Vessels).Last().CpaThreat;
             banners.Add(banner);
             if (banner != chip) mismatches.Add($"{aheadNm[i]} nm: banner {banner}, chip {chip}");
         }
         await Assert.That(mismatches).IsEmpty();
-        await Assert.That(string.Join(",", banners)).IsEqualTo("alarm,alarm,alarm,alarm,warn,alarm")
+        await Assert.That(string.Join(",", banners)).IsEqualTo("Alarm,Alarm,Alarm,Alarm,Warn,Alarm")
             .Because("held through 0.27 / 0.29 nm, released past 0.30 nm");
     }
 
@@ -607,7 +607,7 @@ public class AisLayerControllerTests
         NewService(store, js, snoozes: snoozes).Push(nav);
 
         var v = js.V(0)[0];
-        await Assert.That(v.CpaThreat).IsEqualTo("warn");
+        await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(v.Pulse).IsFalse();
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Ship);
         await Assert.That(v.Snoozable).IsFalse()
@@ -626,7 +626,7 @@ public class AisLayerControllerTests
         var js = new FakeAisLayer();
         NewService(store, js, notifications: notifications, snoozes: snoozes).Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo("warn");
+        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
@@ -655,7 +655,7 @@ public class AisLayerControllerTests
         svc.Push(nav);
 
         await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1)[0].CpaThreat).IsEqualTo("alarm");
+        await Assert.That(js.V(1)[0].CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(js.V(1)[0].Snoozable).IsTrue();
     }
 
@@ -663,14 +663,14 @@ public class AisLayerControllerTests
     public async Task HarborMode_LocalThreatPaintsNothing()
     {
         await Assert.That(await PushPluginScene(headOn: true, null,
-            settings: new FakeSettings { HarborMode = true })).IsEqualTo("none");
+            settings: new FakeSettings { HarborMode = true })).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
     public async Task HarborMode_PluginAlarmStillPaints()
     {
         await Assert.That(await PushPluginScene(headOn: false, "alarm", covered: true,
-            settings: new FakeSettings { HarborMode = true })).IsEqualTo("alarm");
+            settings: new FakeSettings { HarborMode = true })).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -686,10 +686,10 @@ public class AisLayerControllerTests
     public async Task AcknowledgedPluginAlarm_DoesNotPaint()
     {
         // Hidden by an acknowledge: the banner shows nothing for it.
-        await Assert.That(await PushPluginScene(headOn: false, "alarm", acknowledged: true)).IsEqualTo("none");
+        await Assert.That(await PushPluginScene(headOn: false, "alarm", acknowledged: true)).IsEqualTo(Cpa.Threat.None);
     }
 
-    private static async Task<string> PushDerivedDataScene(string state, FakeSettings? settings = null, bool acknowledged = false)
+    private static async Task<Cpa.Threat> PushDerivedDataScene(string state, FakeSettings? settings = null, bool acknowledged = false)
     {
         var (store, nav) = PluginScene(headOn: false);
         var notifications = new ServerNotificationStore();
@@ -703,9 +703,9 @@ public class AisLayerControllerTests
     }
 
     [Test]
-    [Arguments("alarm", "alarm")]
-    [Arguments("warn", "warn")]
-    public async Task DerivedDataAlarm_PaintsLikeTheBanner(string state, string chip)
+    [Arguments("alarm", Cpa.Threat.Alarm)]
+    [Arguments("warn", Cpa.Threat.Warn)]
+    public async Task DerivedDataAlarm_PaintsLikeTheBanner(string state, Cpa.Threat chip)
     {
         // SK Derived Data's alarm shows in the banner as CPA; the chip
         // follows it, as for the plugin's.
@@ -718,8 +718,8 @@ public class AisLayerControllerTests
         // The CPA switch hides the plugin's alarms, not Derived Data's.
         var settings = new FakeSettings();
         settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
-        await Assert.That(await PushDerivedDataScene("alarm", settings)).IsEqualTo("alarm");
-        await Assert.That(await PushDerivedDataScene("alarm", acknowledged: true)).IsEqualTo("none");
+        await Assert.That(await PushDerivedDataScene("alarm", settings)).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(await PushDerivedDataScene("alarm", acknowledged: true)).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -727,7 +727,7 @@ public class AisLayerControllerTests
     {
         var settings = new FakeSettings();
         settings.DisabledAlarmRulesSet.Add(AlarmRuleId.CollisionAlerts.PersistedKey()!);
-        await Assert.That(await PushPluginScene(headOn: false, "alarm", settings: settings)).IsEqualTo("none");
+        await Assert.That(await PushPluginScene(headOn: false, "alarm", settings: settings)).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -747,7 +747,7 @@ public class AisLayerControllerTests
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0).Single(v => v.Context == "radar.nav1.17").CpaThreat).IsEqualTo("alarm");
+        await Assert.That(js.V(0).Single(v => v.Context == "radar.nav1.17").CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -765,7 +765,7 @@ public class AisLayerControllerTests
         svc.Push(nav);
 
         await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo("alarm");
+        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -805,14 +805,14 @@ public class AisLayerControllerTests
         var js = new FakeAisLayer();
         var svc = NewService(store, js, source: source);
         svc.Push(nav);
-        await Assert.That(js.V(0).Single().CpaThreat).IsEqualTo("warn");
+        await Assert.That(js.V(0).Single().CpaThreat).IsEqualTo(Cpa.Threat.Warn);
 
         source.Covered.Clear();
         source.Quiet = CollisionAlertsQuiet.Paused;
         svc.Push(nav);
 
         await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo("alarm");
+        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -828,20 +828,6 @@ public class AisLayerControllerTests
     public async Task CombineWithPlugin_Table(Cpa.Threat local, AlarmSeverity? plugin, bool covered, Cpa.Threat expected)
     {
         await Assert.That(AisLayerController.CombineWithPlugin(local, plugin, covered)).IsEqualTo(expected);
-    }
-
-    [Test]
-    public async Task ThreatToWireString_ContractIsStable()
-    {
-        // The chart classifies its CPA overlay by these strings and draws
-        // none for one it does not know, so a rename loses the overlay
-        // without an error.
-        await Assert.That(AisLayerController.ThreatToWireString(
-            OnaPlotter.Utilities.Cpa.Threat.Alarm)).IsEqualTo("alarm");
-        await Assert.That(AisLayerController.ThreatToWireString(
-            OnaPlotter.Utilities.Cpa.Threat.Warn)).IsEqualTo("warn");
-        await Assert.That(AisLayerController.ThreatToWireString(
-            OnaPlotter.Utilities.Cpa.Threat.None)).IsEqualTo("none");
     }
 
     [Test]
@@ -889,16 +875,16 @@ public class AisLayerControllerTests
         var js = new FakeAisLayer();
         var svc = NewService(store, js, settings, time: new FakeTime(now));
         svc.Push(new NavigationData());
-        await Assert.That(js.V(0)[0].Opacity).IsEqualTo("0.80");
+        await Assert.That(js.V(0)[0].Opacity).IsEqualTo(0.8);
 
         settings.AisInactiveMinutes = 1;
         var js2 = new FakeAisLayer();
         NewService(store, js2, settings, time: new FakeTime(now)).Push(new NavigationData());
-        await Assert.That(js2.V(0)[0].Opacity).IsEqualTo("0.25");
+        await Assert.That(js2.V(0)[0].Opacity).IsEqualTo(0.25);
     }
 
     [Test]
-    public async Task Opacity_NullForFreshTargets()
+    public async Task Fresh_Targets_Are_Opaque()
     {
         // AisStore prunes against the wall clock, so stay near it.
         var now = DateTime.UtcNow;
@@ -907,7 +893,7 @@ public class AisLayerControllerTests
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddSeconds(-5));
         var js = new FakeAisLayer();
         NewService(store, js, time: new FakeTime(now)).Push(new NavigationData());
-        await Assert.That(js.V(0)[0].Opacity).IsNull();
+        await Assert.That(js.V(0)[0].Opacity).IsEqualTo(1);
     }
 
     // --- Wire protocol: full snapshot, then versioned deltas ----------
@@ -969,11 +955,11 @@ public class AisLayerControllerTests
         svc.Push(new NavigationData());
         time.Advance(TimeSpan.FromSeconds(17));
         svc.Push(new NavigationData());
-        await Assert.That(js.Updates.Select(u => u.V0().Opacity!)).IsEquivalentTo(["0.85"]);
+        await Assert.That(js.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85]);
 
         time.Advance(TimeSpan.FromSeconds(17));
         svc.Push(new NavigationData());
-        await Assert.That(js.Updates.Select(u => u.V0().Opacity!)).IsEquivalentTo(["0.85", "0.80"]);
+        await Assert.That(js.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85, 0.8]);
     }
 
     [Test]
@@ -1070,7 +1056,7 @@ public class AisLayerControllerTests
         NewService(store, js).Push(OwnAt(ownLat, ownLon));
 
         var v = js.V(0)[0];
-        await Assert.That(v.CpaThreat).IsEqualTo("alarm");
+        await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Danger);
         await Assert.That(v.VectorTone).IsEqualTo(AisTone.Ship)
@@ -1163,7 +1149,7 @@ public class AisLayerControllerTests
         NewService(store, js).Push(OwnAt(ownLat, ownLon));
 
         var v = js.V(0)[0];
-        await Assert.That(v.CpaThreat).IsEqualTo("warn");
+        await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Warn);
         await Assert.That(v.Pulse).IsFalse();
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Ship);
@@ -1202,9 +1188,9 @@ public class AisLayerControllerTests
         var ghost = js.V(0).First(v => v.Context.EndsWith("111"));
         var buddy = js.V(0).First(v => v.Context.EndsWith("222"));
         await Assert.That(ghost.Label).IsEqualTo(AisLabel.Hidden);
-        await Assert.That(ghost.Opacity).IsEqualTo("0.25");
+        await Assert.That(ghost.Opacity).IsEqualTo(0.25);
         await Assert.That(buddy.Label).IsEqualTo(AisLabel.Declutter);
-        await Assert.That(buddy.Opacity).IsNull();
+        await Assert.That(buddy.Opacity).IsEqualTo(1);
     }
 
     [Test]
@@ -1275,18 +1261,9 @@ public class AisLayerControllerTests
 
     // --- LatestTargets ----------------------------------------------------
 
-    [Test]
-    public async Task ThreatFromWireString_Reads_Back_Every_Band_And_Nothing_Else()
+    private static (string Context, Cpa.Threat Band, bool Beacon)[] Latest(AisLayerController svc)
     {
-        foreach (var t in Enum.GetValues<Cpa.Threat>())
-            await Assert.That(AisLayerController.ThreatFromWireString(AisLayerController.ThreatToWireString(t))).IsEqualTo(t);
-        await Assert.That(() => AisLayerController.ThreatFromWireString("Alarm")).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => AisLayerController.ThreatFromWireString("")).Throws<ArgumentOutOfRangeException>();
-    }
-
-    private static (string Context, string Band, bool Beacon)[] Latest(AisLayerController svc)
-    {
-        var list = new List<(string, string, bool)>();
+        var list = new List<(string, Cpa.Threat, bool)>();
         foreach (var t in svc.LatestTargets) list.Add((t.Payload.Context, t.Payload.CpaThreat, t.Static.SartCategory is not null));
         return [.. list.OrderBy(x => x.Item1)];
     }
@@ -1305,7 +1282,7 @@ public class AisLayerControllerTests
         var svc = NewService(store, js, time: time);
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(0);
         svc.Push(OwnAt(ownLat, ownLon));
-        await Assert.That(Latest(svc)).IsEquivalentTo([("vessels.urn:mrn:imo:mmsi:111", "none", false)]);
+        await Assert.That(Latest(svc)).IsEquivalentTo([("vessels.urn:mrn:imo:mmsi:111", Cpa.Threat.None, false)]);
 
         // Refused from now on.
         js.Refusals = 10;
@@ -1316,9 +1293,9 @@ public class AisLayerControllerTests
 
         await Assert.That(Latest(svc)).IsEquivalentTo(
         [
-            ("vessels.urn:mrn:imo:mmsi:111", "none", false),
-            ("vessels.urn:mrn:imo:mmsi:222", "alarm", false),
-            ("vessels.urn:mrn:imo:mmsi:972000001", "none", true),
+            ("vessels.urn:mrn:imo:mmsi:111", Cpa.Threat.None, false),
+            ("vessels.urn:mrn:imo:mmsi:222", Cpa.Threat.Alarm, false),
+            ("vessels.urn:mrn:imo:mmsi:972000001", Cpa.Threat.None, true),
         ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 

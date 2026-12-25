@@ -50,7 +50,7 @@ public class RelativePlotModelTests
         GeoMath.DestPoint(lat, lon, Rad(bearingDeg), meters);
 
     private static AisVesselPayload Payload(string context, double bearingDeg, double meters,
-        string band = "none", AisTone tone = AisTone.Ship, double? rotationDeg = null, string? opacity = null)
+        Cpa.Threat band = Cpa.Threat.None, AisTone tone = AisTone.Ship, double? rotationDeg = null, double opacity = 1)
     {
         var (lat, lon) = At(bearingDeg, meters);
         return new AisVesselPayload
@@ -262,7 +262,7 @@ public class RelativePlotModelTests
         // the text list must still say a MOB is active.
         var m = NewModel();
         m.Begin(null, OrientationMode.North, Now);
-        m.AddTarget(Payload("t", 0, 100, "alarm"), Vessel);
+        m.AddTarget(Payload("t", 0, 100, Cpa.Threat.Alarm), Vessel);
         m.AddTarget(Payload("b", 0, 100), Beacon());
         m.AddMob(54.31, 10.91, Now.AddMinutes(-3));
         m.SetLeg(new FrameCourseLine(54.4, 11.0, 50, false));
@@ -313,7 +313,7 @@ public class RelativePlotModelTests
     [Arguments(40.0, 48.0)]
     public async Task The_Range_Grows_To_Keep_An_Alarm_Target_Inside_The_Rim(double targetNm, double rangeNm)
     {
-        var m = Build(p => p.AddTarget(Payload("t", 45, targetNm * Nm, "alarm"), Vessel));
+        var m = Build(p => p.AddTarget(Payload("t", 45, targetNm * Nm, Cpa.Threat.Alarm), Vessel));
 
         await Assert.That(m.Range.RangeNm).IsEqualTo(rangeNm);
         await Assert.That(m.Targets[0].Pinned).IsFalse();
@@ -371,7 +371,7 @@ public class RelativePlotModelTests
         RelativePlotRange RangeWithTargetAt(double nm)
         {
             m.Begin(Own(), OrientationMode.North, Now);
-            m.AddTarget(Payload("t", 0, nm * Nm, "alarm"), Vessel);
+            m.AddTarget(Payload("t", 0, nm * Nm, Cpa.Threat.Alarm), Vessel);
             m.End();
             return m.Range;
         }
@@ -391,7 +391,7 @@ public class RelativePlotModelTests
     {
         var m = Build(p =>
         {
-            p.AddTarget(Payload("far-alarm", 30, 80 * Nm, "alarm"), Vessel);
+            p.AddTarget(Payload("far-alarm", 30, 80 * Nm, Cpa.Threat.Alarm), Vessel);
             p.AddTarget(Payload("far-ship", 100, 60 * Nm), Vessel);
             p.AddTarget(Payload("near", 100, 1 * Nm), Vessel);
         });
@@ -412,7 +412,7 @@ public class RelativePlotModelTests
         var m = Build(p =>
         {
             p.AddTarget(Payload("ship", 0, 2 * Nm), Vessel);
-            p.AddTarget(Payload("warn", 0, 2 * Nm, "warn"), Vessel);
+            p.AddTarget(Payload("warn", 0, 2 * Nm, Cpa.Threat.Warn), Vessel);
         });
 
         // The warning target sets a 3 nm scale, which shows both.
@@ -431,10 +431,10 @@ public class RelativePlotModelTests
         var m = Build(p =>
         {
             p.AddTarget(Payload("ship-near", 0, 200), Vessel);
-            p.AddTarget(Payload("warn-far", 0, 900, "warn"), Vessel);
-            p.AddTarget(Payload("alarm-far", 0, 1000, "alarm", AisTone.Danger), Vessel);
-            p.AddTarget(Payload("warn-near", 0, 300, "warn"), Vessel);
-            p.AddTarget(Payload("alarm-near", 0, 400, "alarm", AisTone.Danger), Vessel);
+            p.AddTarget(Payload("warn-far", 0, 900, Cpa.Threat.Warn), Vessel);
+            p.AddTarget(Payload("alarm-far", 0, 1000, Cpa.Threat.Alarm, AisTone.Danger), Vessel);
+            p.AddTarget(Payload("warn-near", 0, 300, Cpa.Threat.Warn), Vessel);
+            p.AddTarget(Payload("alarm-near", 0, 400, Cpa.Threat.Alarm, AisTone.Danger), Vessel);
             p.AddTarget(Payload("ship-b", 0, 500), Vessel);
             p.AddTarget(Payload("ship-a", 0, 500), Vessel);
         });
@@ -452,7 +452,7 @@ public class RelativePlotModelTests
         var m = Build(p =>
         {
             for (int i = 0; i < 400; i++) p.AddTarget(Payload($"moored-{i:D3}", i, 100 + i), Vessel);
-            for (int i = 0; i < 3; i++) p.AddTarget(Payload($"alarm-{i}", 120 * i, 0.9 * Nm, "alarm"), Vessel);
+            for (int i = 0; i < 3; i++) p.AddTarget(Payload($"alarm-{i}", 120 * i, 0.9 * Nm, Cpa.Threat.Alarm), Vessel);
             var (lat, lon) = At(300, 150);
             p.AddMob(lat, lon, Now.AddMinutes(-1));
         });
@@ -472,7 +472,7 @@ public class RelativePlotModelTests
         void Update(int warnTargets)
         {
             m.Begin(Own(), OrientationMode.North, Now);
-            for (int i = 0; i < warnTargets; i++) m.AddTarget(Payload($"w{i:D3}", i, 300 + i, "warn"), Vessel);
+            for (int i = 0; i < warnTargets; i++) m.AddTarget(Payload($"w{i:D3}", i, 300 + i, Cpa.Threat.Warn), Vessel);
             m.End();
         }
 
@@ -502,7 +502,7 @@ public class RelativePlotModelTests
         // harbour full of boats, one beacon far beyond the largest scale.
         var m = Build(p =>
         {
-            for (int i = 0; i < 400; i++) p.AddTarget(Payload($"t{i:D3}", i, 100 + i, "warn"), Vessel);
+            for (int i = 0; i < 400; i++) p.AddTarget(Payload($"t{i:D3}", i, 100 + i, Cpa.Threat.Warn), Vessel);
             p.AddTarget(Payload("sart", 10, 0.4 * Nm), Beacon("SART"));
             p.AddTarget(Payload("aismob", 200, 0.2 * Nm), Beacon("MOB"));
             p.AddTarget(Payload("epirb", 300, 90 * Nm), Beacon("EPIRB"));
@@ -551,7 +551,7 @@ public class RelativePlotModelTests
         // scale; the plot is also full of targets and a beacon.
         var m = Build(p =>
         {
-            for (int i = 0; i < 300; i++) p.AddTarget(Payload($"t{i}", i, 0.3 * Nm, i % 2 == 0 ? "warn" : "none"), Vessel);
+            for (int i = 0; i < 300; i++) p.AddTarget(Payload($"t{i}", i, 0.3 * Nm, i % 2 == 0 ? Cpa.Threat.Warn : Cpa.Threat.None), Vessel);
             p.AddTarget(Payload("sart", 10, 0.4 * Nm), Beacon("SART"));
             var (nearLat, nearLon) = At(90, 300);
             p.AddMob(nearLat, nearLon, Now.AddMinutes(-2));
@@ -634,52 +634,27 @@ public class RelativePlotModelTests
     // --- band, tone, fade -------------------------------------------------------------
 
     [Test]
-    [Arguments("alarm", Cpa.Threat.Alarm)]
-    [Arguments("warn", Cpa.Threat.Warn)]
-    [Arguments("none", Cpa.Threat.None)]
-    public async Task The_Band_Is_The_Chips_As_Written(string wire, Cpa.Threat band)
+    [Arguments(Cpa.Threat.Alarm)]
+    [Arguments(Cpa.Threat.Warn)]
+    [Arguments(Cpa.Threat.None)]
+    public async Task The_Band_Is_The_Chips(Cpa.Threat band)
     {
         // A danger-toned target the chip shows only as a warning (a snoozed
         // alarm) stays a warning here: nothing is classified again.
-        var m = Build(p => p.AddTarget(Payload("t", 0, 300, wire, AisTone.Danger), Vessel));
+        var m = Build(p => p.AddTarget(Payload("t", 0, 300, band, AisTone.Danger), Vessel));
 
         await Assert.That(m.Targets[0].Band).IsEqualTo(band);
         await Assert.That(m.Targets[0].Tone).IsEqualTo(AisTone.Danger);
     }
 
     [Test]
-    public async Task A_Band_Text_The_Controller_Never_Writes_Throws()
-    {
-        var m = NewModel();
-        m.Begin(Own(), OrientationMode.North, Now);
-
-        await Assert.That(() => m.AddTarget(Payload("t", 0, 300, "ALARM"), Vessel)).Throws<ArgumentOutOfRangeException>();
-    }
-
-    [Test]
-    [Arguments(null, 1.0)]
-    [Arguments("0.25", 0.25)]
-    [Arguments("0.87", 0.87)]
-    [Arguments("1.00", 1.0)]
-    [Arguments("garbage", 1.0)]
-    [Arguments("1.5", 1.0)]
-    public async Task A_Target_Carries_The_Chart_Markers_Staleness_Fade(string? opacity, double expected)
-    {
-        // Same rule as the chart: StalenessOpacity's text, verbatim; a
-        // target not heard from for minutes dims on the plot as there.
-        var m = Build(p => p.AddTarget(Payload("t", 0, 300, opacity: opacity), Vessel));
-
-        await Assert.That(m.Targets[0].Opacity).IsEqualTo(expected);
-        await Assert.That(m.Packed[RelativePlotLayout.HeaderLength + 4]).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task The_Fade_Is_StalenessOpacity_s_Own_Output()
     {
-        string? faded = StalenessOpacity.Compute(StalenessOpacity.StaleSeconds + 1);
+        double faded = StalenessOpacity.Compute(StalenessOpacity.StaleSeconds + 1);
         var m = Build(p => p.AddTarget(Payload("t", 0, 300, opacity: faded), Vessel));
 
         await Assert.That(m.Targets[0].Opacity).IsEqualTo(StalenessOpacity.StaleOpacity);
+        await Assert.That(m.Packed[RelativePlotLayout.HeaderLength + 4]).IsEqualTo(StalenessOpacity.StaleOpacity);
     }
 
     [Test]
@@ -790,7 +765,7 @@ public class RelativePlotModelTests
         var (wpLat, wpLon) = At(0, 600);
         var m = Build(p =>
         {
-            p.AddTarget(Payload("buddy", 90, 500, "warn", AisTone.Buddy, rotationDeg: 180, opacity: "0.50"), Vessel);
+            p.AddTarget(Payload("buddy", 90, 500, Cpa.Threat.Warn, AisTone.Buddy, rotationDeg: 180, opacity: 0.5), Vessel);
             p.AddTarget(Payload("radar", 180, 500, tone: AisTone.Radar), Vessel);
             p.AddTarget(Payload("beacon", 0, 60 * Nm), Beacon("SART"));
             p.SetLeg(new FrameCourseLine(wpLat, wpLon, 50, false));
