@@ -160,113 +160,39 @@ public class MapDisplaySettingsControllerTests
     // 0-tuple): a snapshot seeded from type defaults would swallow it.
 
     [Test]
-    public async Task FirstUntickOfAtons_ReachesTheChart()
-    {
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
-        settings.AtonsVisible = false;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "atons:False" });
-    }
-
-    [Test]
-    public async Task FirstUntickOfAisLabels_ReachesTheChart()
-    {
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
-        settings.AisLabelsVisible = false;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "aisLabels:False" });
-    }
-
-    [Test]
-    public async Task BigTypeSwitchedOn_ReachesTheChart()
-    {
-        // A chart that draws its own labels has no page CSS to follow.
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
-        settings.BigType = true;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "bigType:True" });
-    }
-
-    [Test]
-    public async Task FirstUntickOfWireBearing_ReachesTheChart()
+    [Arguments("atons:False")]
+    [Arguments("aisLabels:False")]
+    [Arguments("bigType:True")]
+    [Arguments("wireBearing:False")]
+    [Arguments("clutter:False")]
+    [Arguments("bearingCorrection:0")]
+    [Arguments("radarRings:False,0")]
+    [Arguments("cog:0,0")]
+    public async Task The_First_Change_Reaches_The_Chart(string call)
     {
         var (sut, settings, js) = New();
         settings.RadarUseWireBearing = true;
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
-        settings.RadarUseWireBearing = false;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "wireBearing:False" });
-    }
-
-    [Test]
-    public async Task FirstUntickOfClutterFilter_ReachesTheChart()
-    {
-        var (sut, settings, js) = New();
         settings.RadarClutterFilter = true;
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
-        settings.RadarClutterFilter = false;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "clutter:False" });
-    }
-
-    [Test]
-    public async Task BearingCorrectionBackToZero_ReachesTheChart()
-    {
-        var (sut, settings, js) = New();
         settings.RadarBearingCorrectionDeg = 5;
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
-        settings.RadarBearingCorrectionDeg = 0;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "bearingCorrection:0" });
-    }
-
-    [Test]
-    public async Task RadarRingsOffWithZeroCount_ReachesTheChart()
-    {
-        var (sut, settings, js) = New();
         settings.RadarRangeRingsCount = 0;
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
-        settings.RadarRangeRingsEnabled = false;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "radarRings:False,0" });
-    }
-
-    [Test]
-    public async Task CogVectorsToZero_ReachesTheChart()
-    {
-        var (sut, settings, js) = New();
         settings.OwnCogVectorMinutes = 0;
         await sut.PushAllAsync();
         js.Calls.Clear();
 
-        settings.AisCogVectorMinutes = 0;
+        switch (call.Split(':')[0])
+        {
+            case "atons": settings.AtonsVisible = false; break;
+            case "aisLabels": settings.AisLabelsVisible = false; break;
+            case "bigType": settings.BigType = true; break;
+            case "wireBearing": settings.RadarUseWireBearing = false; break;
+            case "clutter": settings.RadarClutterFilter = false; break;
+            case "bearingCorrection": settings.RadarBearingCorrectionDeg = 0; break;
+            case "radarRings": settings.RadarRangeRingsEnabled = false; break;
+            case "cog": settings.AisCogVectorMinutes = 0; break;
+        }
         await sut.PushChangedAsync();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "cog:0,0" });
+        await Assert.That(js.Calls).IsEquivalentTo(new[] { call });
     }
 
     [Test]

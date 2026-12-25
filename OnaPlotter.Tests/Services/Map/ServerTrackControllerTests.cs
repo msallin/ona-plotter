@@ -118,29 +118,14 @@ public class ServerTrackControllerTests
     {
         var (ctrl, js, api, _) = New();
 
-        await ctrl.ToggleAsync(true);
+        await Assert.That(await ctrl.ToggleAsync(true)).IsTrue();
 
         await Assert.That(api.Calls.Count).IsEqualTo(1);
         await Assert.That(api.Calls[0].span).IsEqualTo("1d");
+        await Assert.That(api.Calls[0].pathSet).IsEqualTo(TrackFetchPathSet.MapTrack)
+            .Because("the chart draws the speed only, a richer set makes the answer bigger for nothing");
         await Assert.That(js.ServerSets.Count).IsEqualTo(1);
         await Assert.That(ctrl.Visible).IsTrue();
-    }
-
-    [Test]
-    public async Task ServerTrack_RequestsOnly_MapTrack_PathSet()
-    {
-        // Map's server-track overlay colours by speed bucket and
-        // ignores COG / heading / wind / depth. Pin that the
-        // controller asks for the trimmed shape so a future
-        // regression that swaps in TrackFetchPathSet.Rich for "let's
-        // be safe" fattens the request URL + parser cost for no
-        // benefit.
-        var (ctrl, _, api, _) = New();
-
-        await ctrl.ToggleAsync(true);
-
-        await Assert.That(api.Calls.Count).IsEqualTo(1);
-        await Assert.That(api.Calls[0].pathSet).IsEqualTo(TrackFetchPathSet.MapTrack);
     }
 
     [Test]
@@ -149,7 +134,7 @@ public class ServerTrackControllerTests
         var (ctrl, js, api, _) = New();
         await ctrl.ToggleAsync(true);
 
-        await ctrl.ToggleAsync(false);
+        await Assert.That(await ctrl.ToggleAsync(false)).IsTrue();
 
         await Assert.That(js.Clears).IsEqualTo(1);
         await Assert.That(ctrl.Visible).IsFalse();
@@ -205,78 +190,21 @@ public class ServerTrackControllerTests
         await Assert.That(api.Calls[0].span).IsEqualTo("P36500D");
     }
 
+    /// <summary>The checkbox does not flip back behind the helm's back.</summary>
     [Test]
-    public async Task Empty_Result_Surfaces_Info_And_Keeps_Toggle_On()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_First_Load_Without_Points_Tells_The_Helm_And_Keeps_The_Toggle_On(bool failed)
     {
-        // Helm enabled the layer for a span with no history. The
-        // controller clears the drawn track (no points to draw) and
-        // surfaces the "no history" hint, but Visible STAYS TRUE so
-        // the Layers-panel checkbox doesn't flip back off behind the
-        // helm's back. Auto-disabling reads as "the app decided I
-        // didn't want this layer" and forces a re-check just to try
-        // a different duration / resolution.
         var (ctrl, js, api, infos) = New();
-        api.Result = [];
+        api.Result = failed ? null : [];
 
-        await ctrl.ToggleAsync(true);
+        await Assert.That(await ctrl.ToggleAsync(true)).IsFalse();
 
-        await Assert.That(ctrl.Visible).IsTrue()
-            .Because("empty result must NOT flip the toggle off");
+        await Assert.That(ctrl.Visible).IsTrue();
         await Assert.That(js.Clears).IsEqualTo(1);
         await Assert.That(infos.Count).IsEqualTo(1);
         await Assert.That(infos[0]).Contains("No history points");
-    }
-
-    [Test]
-    public async Task Null_Result_From_Transport_Failure_Keeps_Toggle_On()
-    {
-        // TrackApi returns null on HttpRequestException / non-2xx /
-        // parse failure. Same treatment as the empty case: surface
-        // the hint, clear the polyline, but keep Visible = true so
-        // the helm's intent is preserved.
-        var (ctrl, js, api, infos) = New();
-        api.Result = null;
-
-        await ctrl.ToggleAsync(true);
-
-        await Assert.That(ctrl.Visible).IsTrue()
-            .Because("transport failure must NOT flip the toggle off");
-        await Assert.That(js.Clears).IsEqualTo(1);
-        await Assert.That(infos.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task ToggleAsync_True_Returns_True_When_Server_Has_Points()
-    {
-        var (ctrl, _, _, _) = New();
-        bool got = await ctrl.ToggleAsync(true);
-        await Assert.That(got).IsTrue();
-    }
-
-    [Test]
-    public async Task ToggleAsync_True_Returns_False_When_Server_Empty()
-    {
-        var (ctrl, _, api, _) = New();
-        api.Result = [];
-        bool got = await ctrl.ToggleAsync(true);
-        await Assert.That(got).IsFalse();
-    }
-
-    [Test]
-    public async Task ToggleAsync_True_Returns_False_When_Server_Transport_Failed()
-    {
-        var (ctrl, _, api, _) = New();
-        api.Result = null;
-        bool got = await ctrl.ToggleAsync(true);
-        await Assert.That(got).IsFalse();
-    }
-
-    [Test]
-    public async Task ToggleAsync_False_Returns_True()
-    {
-        var (ctrl, _, _, _) = New();
-        bool got = await ctrl.ToggleAsync(false);
-        await Assert.That(got).IsTrue();
     }
 
     [Test]
@@ -289,16 +217,6 @@ public class ServerTrackControllerTests
     }
 
     [Test]
-    public async Task RefreshAsync_Returns_False_When_Visible_But_Empty()
-    {
-        var (ctrl, _, api, _) = New();
-        await ctrl.ToggleAsync(true);
-        api.Result = [];
-        bool got = await RefreshAsync(ctrl);
-        await Assert.That(got).IsFalse();
-    }
-
-    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task A_Refresh_Without_Points_Keeps_The_Drawn_Track(bool failed)
@@ -307,7 +225,7 @@ public class ServerTrackControllerTests
         await ctrl.ToggleAsync(true);
         api.Result = failed ? null : [];
 
-        await RefreshAsync(ctrl);
+        await Assert.That(await RefreshAsync(ctrl)).IsFalse();
 
         await Assert.That(js.Clears).IsEqualTo(0);
         await Assert.That(infos).IsEmpty();
