@@ -1711,7 +1711,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   arrival at a waypoint among them waits until they are through, or their
   link was replaced. Then, and for the first arrival after any connect or
   resume, `AutoAdvanceService` asks the server for its course and moves the
-  route only if that is still on the leg of the arrival. It does not ask
+  route only if that is still on the leg of the arrival, and the server
+  does not move routes on by itself (`RouteAdvancePolicy`). It does not ask
   before the data was live for 3 s: after another plotter's advance the
   server resets its flags only with the next position. Otherwise it tells
   the helm to check the next waypoint, unless the server resets the arrival

@@ -1,7 +1,7 @@
 // The boat reaches a waypoint of the active route: a banner with sound, by
-// default, and auto-advance moves the route on. The banner outlasts the
-// move, which is quicker than the helm can read it. The banner's "Next WP",
-// without auto-advance, is in MainLayoutMapTopbarTests.
+// default, and auto-advance, here or on the server, moves the route on. The
+// banner outlasts the move, which is quicker than the helm can read it. The
+// banner's "Next WP", without auto-advance, is in MainLayoutMapTopbarTests.
 //
 // No SignalK server: the course, its flags and the pointIndex PUT are
 // mocked (routeScene.js).
@@ -61,4 +61,21 @@ test('a waypoint reached shows a banner with sound, and the route moves on', asy
     await page.clock.fastForward(5_000);
     await expect(banner(page)).toHaveCount(0, { timeout: 15_000 });
     expect(pointIndexPuts).toEqual([{ value: 1 }]);
+});
+
+test('a server that moves the route on by itself is left to it, and the waypoint is told', async ({ page }) => {
+    await page.clock.install();
+    const { pointIndexPuts, send, moveOn } = await mockRoute(page, { autoAdvance: 'either' });
+    await openChart(page);
+
+    send(near(1));
+    moveOn();
+    send([{ path: 'navigation.course.calcValues.distance', value: 5_600 }]);
+
+    await expect(banner(page)).toContainText(`Waypoint reached on ${ROUTE.name}`);
+    await expect(banner(page).getByText('Next WP')).toHaveCount(0);
+    await page.clock.fastForward(12_000);
+    await expect(banner(page)).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.locator('.toast-item', { hasText: 'Next waypoint' })).toHaveCount(0);
+    expect(pointIndexPuts).toEqual([]);
 });

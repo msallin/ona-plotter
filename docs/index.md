@@ -62,6 +62,8 @@ and enter your SignalK server's URL. Two requirements on the server side:
   hazardous regions, position lost, deadman, waypoint approach and weather
   warnings, stacked by severity and time-to-event, merged with server-side
   SignalK notifications.
+- **Auto-advance** to the next waypoint of a route: by the server where it has
+  the setting, for every plotter aboard, else by OnaPlotter.
 - **Night modes** (soft, amber, red) and a Cruise/Race preset, with a race
   timer and polar performance.
 

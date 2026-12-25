@@ -397,6 +397,17 @@ nothing else.
 `AutoAdvanceService` and `RouteLegMoves.MoveLegAsync` ask the server which leg it
 is on before they move it.
 
+**Only one moves a route on.** Two that do can skip a waypoint. A server with
+`navigation.course.autoAdvance` does it alone, also with a mode Ona doesn't know;
+Ona's switch counts only on a server without it. Never decide by the server's
+version, and ask `RouteAdvancePolicy`, never the raw setting. While the server has
+not told, the course question before a move does.
+
+Such a server sends no arrival at a waypoint it moves on from. `RouteStepWatch`
+finds it in the step to the next leg. The course paths come each on its own, in
+any order, up to a period apart: nothing may count on index, next point and
+distance being of one leg.
+
 **Radar needs Radar API 3.4.0+.**
 
 - `RadarOverlayManager` decides, the engine draws. Status and range come from the
