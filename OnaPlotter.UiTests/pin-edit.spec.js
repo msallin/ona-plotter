@@ -18,6 +18,8 @@ const BOAT = at(48.0, 7.85);
 test.describe('Waypoints, notes and circles', () => {
     /** The resources on the server, by type and id. */
     let stored;
+    /** Sends values of the own boat. */
+    let send;
 
     test.beforeEach(async ({ page }) => {
         stored = { waypoints: {}, regions: {}, notes: {} };
@@ -35,7 +37,7 @@ test.describe('Waypoints, notes and circles', () => {
             all[id] = route.request().postDataJSON();
             return fulfillJson(route, 200, id);
         });
-        await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
+        send = await controllableStream(page, [{ path: 'navigation.position', value: BOAT }]);
         await startAt(page, BOAT, ZOOM);
     });
 
@@ -113,6 +115,15 @@ test.describe('Waypoints, notes and circles', () => {
         // The same position again: the text the browser put there goes too.
         await paste(page, dialog.getByLabel('Latitude'), '47.6375, -3.5');
         await expect(dialog.getByLabel('Latitude')).toHaveValue('47°38.250\'N');
+    });
+
+    test('the distance from the boat follows the boat while the dialog is open', async ({ page }) => {
+        const dialog = await createWaypoint(page);
+        await dialog.getByLabel('Latitude').fill('48 0.6 N');
+        await dialog.getByLabel('Longitude').fill('7 51 E');
+        await expect(dialog.locator('.position-reading')).toContainText('0.60 nm N of the boat');
+        await send([{ path: 'navigation.position', value: at(48.02, 7.85) }]);
+        await expect(dialog.locator('.position-reading')).toContainText('0.60 nm S of the boat');
     });
 
     test('a position that cannot be read says why and is not saved', async ({ page }) => {
