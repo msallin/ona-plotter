@@ -72,7 +72,10 @@ public interface IGlBridge
 
     void ClearWake();
 
-    void AddSource(int source, string urlTemplate);
+    /// <summary>A tile source and what its tiles are: images it uploads
+    /// (<see cref="IGlRendererEvents.OnTileLoaded"/>) or data it hands over
+    /// (<see cref="IGlRendererEvents.OnTileBytesReady"/>).</summary>
+    void AddSource(int source, string urlTemplate, Tiles.TileSourceKind kind);
 
     void RemoveSource(int source);
 
@@ -82,6 +85,14 @@ public interface IGlBridge
     void CancelTiles(ReadOnlySpan<int> ids);
 
     void FreeTiles(ReadOnlySpan<int> ids);
+
+    /// <summary>Copies the file of tile <paramref name="id"/>
+    /// (<see cref="IGlRendererEvents.OnTileBytesReady"/>) into
+    /// <paramref name="into"/>, which has exactly its length, and lets the
+    /// renderer's go. With a span of another length the file goes too, but
+    /// nothing is copied. False when nothing was, also for a tile it does not
+    /// hold.</summary>
+    bool TakeTileBytes(int id, Span<byte> into);
 
     /// <summary>Rasterises the sprites (<see cref="Render.SpriteSpec.Stride"/>
     /// doubles each) into the sprite atlas texture and writes
@@ -266,7 +277,16 @@ public interface IGlRendererEvents
     /// (what <see cref="Tiles.TileCache"/> counts).</summary>
     void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs);
 
+    /// <summary>A tile did not load: the HTTP status, 0 for a network
+    /// failure, or <see cref="Tiles.TileReply.Unusable"/> for data over
+    /// <see cref="Vector.DecodeLimits.MaxBytes"/>.</summary>
     void OnTileFailed(int id, int httpStatus, double nowMs);
+
+    /// <summary>The file of a <see cref="Tiles.TileSourceKind.Bytes"/>
+    /// source's tile is here, <paramref name="length"/> bytes of it. The
+    /// renderer holds it until <see cref="IGlBridge.TakeTileBytes"/>, or until
+    /// the tile is cancelled or the context lost.</summary>
+    void OnTileBytesReady(int id, int length, double nowMs);
 
     void OnContextLost(double nowMs);
 

@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -161,6 +162,18 @@ public class GlInteropParityTests
         var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js");
 
         await Assert.That(JsConst(js, "MAX_FETCHES")).IsEqualTo(MapFrame.FetchesPerOrigin);
+    }
+
+    [Test]
+    public async Task Tiles_Of_Data_Are_Told_By_The_Same_Numbers_In_Both()
+    {
+        var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glTiles.js");
+
+        await Assert.That(JsConst(js, "SOURCE_TEXTURE")).IsEqualTo((int)TileSourceKind.Texture);
+        await Assert.That(JsConst(js, "SOURCE_BYTES")).IsEqualTo((int)TileSourceKind.Bytes);
+        await Assert.That(Enum.GetValues<TileSourceKind>().Length).IsEqualTo(Regex.Matches(js, @"export const SOURCE_\w+ =").Count);
+        await Assert.That(JsConst(js, "MAX_TILE_BYTES")).IsEqualTo(DecodeLimits.MaxBytes);
+        await Assert.That(JsConst(js, "TILE_UNUSABLE")).IsEqualTo(TileReply.Unusable);
     }
 
     [Test]

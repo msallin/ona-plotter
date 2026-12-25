@@ -4,6 +4,7 @@ using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine;
@@ -161,6 +162,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private bool _restoreAttempted;
     private bool _pageHidden;
     private readonly CameraExporter _cameraExport;
+    // Keys of vector tiles the store let go.
+    private readonly List<TileKey> _forgotten = [];
     // MapFrame.SwapOutcomes as last seen, and whether the frame running saw it change.
     private long _swapOutcomesSeen;
     private bool _swapFrame;
@@ -193,6 +196,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Frame = new MapFrame(Camera, budget, this, gridPhaseMs);
         _cameraExport = new CameraExporter(Camera);
         Tiles = new TileLayers(Frame, Scene, Camera, budget, RequestFrame);
+        Vectors = new VectorTileStore(Frame.IsVisible);
         if (labelMetrics is not null) Labels = new LabelPlacer(Camera, labelMetrics, labelBudgetClock);
         Gestures.Recognized += OnRecognized;
         Camera.BoundsChanged += OnBoundsChanged;
@@ -207,6 +211,11 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public MapFrame Frame { get; }
 
     public TileLayers Tiles { get; }
+
+    /// <summary>The tiles of <see cref="TileSourceKind.Bytes"/> sources,
+    /// from their arrival on; the host takes them in and drops those the frame
+    /// cancels or frees.</summary>
+    public VectorTileStore Vectors { get; }
 
     public SpriteAtlas Atlas { get; } = new();
 
@@ -863,9 +872,41 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     public void OnTileFailed(int id, int httpStatus, double nowMs)
     {
         if (_lost || _disposed) return;
+        // From the renderer it means one thing. Once per tile: it is not
+        // asked for again.
+        if (httpStatus == TileReply.Unusable) _logger.LogWarning("[gl] a tile of data over {MaxBytes} bytes is left out", DecodeLimits.MaxBytes);
         Frame.OnTileFailed(id, httpStatus, nowMs);
         _progressMs = Math.Max(_progressMs, nowMs);
         RequestFrame();
+    }
+
+    public void OnTileBytesReady(int id, int length, double nowMs)
+    {
+        if (_lost || _disposed) return;
+        if (!Frame.OnTileArrived(id, out var key, nowMs))
+        {
+            // Nobody wants it: the renderer lets it go.
+            _bridge.TakeTileBytes(id, []);
+            return;
+        }
+        byte[] bytes = Vectors.Rent(length);
+        bool taken = false;
+        try { taken = _bridge.TakeTileBytes(id, bytes.AsSpan(0, length)); }
+        finally
+        {
+            // Asked for again after a while, or it would be in flight for ever.
+            if (!taken)
+            {
+                Vectors.Return(bytes);
+                Frame.OnTileFailed(id, 0, nowMs);
+            }
+            _progressMs = Math.Max(_progressMs, nowMs);
+            RequestFrame();
+        }
+        if (!taken) return;
+        // The frame asked for it, so whatever the store has of it is out of date.
+        Vectors.Free(key);
+        Vectors.Enqueue(key, id, bytes, length);
     }
 
     public void OnNetworkOnline(double nowMs)
@@ -979,6 +1020,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Atlas.Invalidate();
         Scene.MarkAllDirty();
         Frame.Invalidate();
+        // The frame asks for its tiles again under new ids.
+        Vectors.ForgetIds();
+        Vectors.FreeUnclaimed(_forgotten);
+        _forgotten.Clear();
         _cameraExport.Invalidate();
         Camera.ReportBounds();
         Redraw();
@@ -1030,7 +1075,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _health.RaiseFailed(MapEngineFailure.Stopped);
     }
 
-    void IMapFrameSink.SourceAdded(int source, string urlTemplate, TileSourceKind kind) => _bridge.AddSource(source, urlTemplate);
+    void IMapFrameSink.SourceAdded(int source, string urlTemplate, TileSourceKind kind) => _bridge.AddSource(source, urlTemplate, kind);
 
     void IMapFrameSink.SourceRemoved(int source)
     {
@@ -1046,9 +1091,24 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     void IMapFrameSink.RequestTiles(ReadOnlySpan<int> requests) => _bridge.RequestTiles(requests);
 
-    void IMapFrameSink.CancelTiles(ReadOnlySpan<int> ids) => _bridge.CancelTiles(ids);
+    void IMapFrameSink.CancelTiles(ReadOnlySpan<int> ids)
+    {
+        ForgetVectors(ids);
+        _bridge.CancelTiles(ids);
+    }
 
-    void IMapFrameSink.FreeTiles(ReadOnlySpan<int> ids) => _bridge.FreeTiles(ids);
+    void IMapFrameSink.FreeTiles(ReadOnlySpan<int> ids)
+    {
+        ForgetVectors(ids);
+        _bridge.FreeTiles(ids);
+    }
+
+    // Of tiles from any source; the store knows its own.
+    private void ForgetVectors(ReadOnlySpan<int> ids)
+    {
+        if (Vectors.Count == 0) return;
+        foreach (int id in ids) Vectors.Cancel(id);
+    }
 
     void IMapFrameSink.DrawChanged(ChartTiles chart) => Tiles.OnDrawChanged(chart);
 

@@ -96,11 +96,12 @@ export function draw(id) { live(id)?.draw(); }
 export function requestFrame(id) { live(id)?.requestFrame(); }
 export function armWake(id, delayMs) { live(id)?.armWake(delayMs); }
 export function clearWake(id) { live(id)?.clearWake(); }
-export function addSource(id, source, template) { live(id)?.addSource(source, template); }
+export function addSource(id, source, template, kind) { live(id)?.addSource(source, template, kind); }
 export function removeSource(id, source) { live(id)?.removeSource(source); }
 export function requestTiles(id, view) { live(id)?.requestTiles(view); }
 export function cancelTiles(id, view) { live(id)?.cancelTiles(view); }
 export function freeTiles(id, view) { live(id)?.freeTiles(view); }
+export function takeTileBytes(id, tile, out) { return live(id)?.takeTileBytes(tile, out) ?? false; }
 
 export function buildSprites(id, dpr, reset, sprites, out) { return live(id)?.buildSprites(dpr, reset, sprites, out) ?? false; }
 export function maxAtlasSize(id) { return live(id)?.maxAtlasSize() ?? 0; }

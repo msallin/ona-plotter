@@ -19,6 +19,7 @@ import {
 } from '../gl/glRenderer.js';
 import { BATCH_LINES, LINE_FLOATS, UNIT_GLYPHS } from '../gl/glPrograms.js';
 import { SHAPE_CIRCLE } from '../gl/glAtlas.js';
+import { SOURCE_BYTES } from '../gl/glTiles.js';
 
 class FakeElement {
     constructor(tag) {
@@ -64,7 +65,7 @@ function fake2d() {
 
 const NET_EXPORTS = [
     'Frame', 'Wake', 'NetworkOnline', 'RendererFailed', 'CameraStep', 'CameraEnd', 'CameraPanBy', 'CameraJump',
-    'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ZoomButton', 'TileLoaded', 'TileFailed', 'ContextLost', 'ContextRestored',
+    'Pointer', 'PointerLeave', 'CancelInput', 'Resize', 'ZoomButton', 'TileLoaded', 'TileFailed', 'TileBytesReady', 'ContextLost', 'ContextRestored',
 ];
 
 function rig({ webgl = true, gl: glOptions = {}, loseExtension = true } = {}) {
@@ -514,6 +515,27 @@ test('a loaded tile goes into the pool under its request id, by the next frame a
     assert.ok(r.renderer.pool.slot(41) >= 0);
     r.renderer.freeTiles(memoryView(Int32Array.of(41)));
     assert.equal(r.renderer.pool.slot(41), -1);
+});
+
+test('a tile of data goes to C# at once and into no pool; a lost context drops one not yet taken', async () => {
+    const r = tileRig();
+    r.env.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => Uint8Array.of(7, 8).buffer });
+    const renderer = createGlRenderer(r.env, r.net);
+    renderer.addSource(2, 'https://v/{z}/{x}/{y}.pbf', SOURCE_BYTES);
+    const request = async (id) => {
+        renderer.requestTiles(memoryView(Int32Array.of(id, 2, 9, 0, 0)));
+        await new Promise((done) => setImmediate(done));
+    };
+    await request(41);
+    assert.deepEqual(r.named('TileBytesReady'), [['TileBytesReady', 41, 2, 1000]]);
+    const into = new Uint8Array(2);
+    assert.equal(renderer.takeTileBytes(41, memoryView(into)), true);
+    assert.deepEqual(Array.from(into), [7, 8]);
+    assert.equal(renderer.pool.slot(41), -1);
+
+    await request(42);
+    renderer.canvas.fire('webglcontextlost');
+    assert.equal(renderer.takeTileBytes(42, memoryView(into)), false);
 });
 
 test('a still chart gets frames until every decoded tile is uploaded, and none after', async () => {

@@ -1360,6 +1360,13 @@ Nothing allocates per call. Spans are valid only during the call.
 `TileSourceKind.Bytes`, for vector tiles; the kind is the source's and its
 replacements', and everything else of §8 holds for both kinds.
 
+- **Hand-over.** `glTiles.js` fetches such a tile as any other, holds the
+  file and tells its length (`TileBytesReady`). The host rents a pooled buffer
+  from `Vectors` (`VectorTileStore`), has the file copied into it
+  (`TakeTileBytes`, a span the renderer fills) and queues it for decoding. A
+  file over `DecodeLimits.MaxBytes` (8 MB) is dropped by the renderer, which
+  replies `TileReply.Unusable`. A cancel, a free and a lost context let go
+  what the renderer and the store have of the tile.
 - **In two steps.** `OnTileArrived` when a tile's file is here, `OnTileLoaded`
   with the memory it takes once it is decoded, some frames later, or
   `OnTileFailed` with `TileReply.Unusable`. In between the tile is in flight:
