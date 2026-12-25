@@ -600,6 +600,59 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
     }
 
+    /// <summary>The server had not told on connect; the answer to the course
+    /// question does.</summary>
+    [Test]
+    [Arguments("either")]
+    [Arguments("off")]
+    [Arguments("a mode of a later server")]
+    public async Task AServerThatHasTheSetting_IsLeftToMoveTheRouteOn(string setting)
+    {
+        var f = await OnLeg3();
+        await Assert.That(f.Data.ServerAutoAdvance).IsNull();
+        f.Course.AutoAdvance = ServerAutoAdvance.Parse(setting);
+        await Flag(f, Arrival, true);
+        await Assert.That(f.Data.ServerAutoAdvance?.Raw).IsEqualTo(setting);
+
+        // Known now, it is not asked again: neither while the flag stays nor
+        // at the next arrival.
+        f.Time.Advance(AutoAdvanceService.Cooldown);
+        await Tick(f);
+        await Flag(f, Arrival, false);
+        await Flag(f, Perpendicular, true);
+        await Assert.That(f.Course.Asked).IsEqualTo(1);
+        await Assert.That(f.Course.Calls).IsEmpty();
+        await Assert.That(f.Toasts.Active).IsEmpty();
+    }
+
+    /// <summary>The server is updated, or replaced by an older one, while the
+    /// app runs.</summary>
+    [Test]
+    public async Task AServerThatNoLongerHasTheSetting_LeavesTheRouteToThisPlotterAgain()
+    {
+        var f = await OnLeg3();
+        f.Data.ApplyString("navigation.course.autoAdvance", "either");
+        await Flag(f, Arrival, true);
+        await Assert.That(f.Course.Asked).IsEqualTo(0);
+
+        f.Data.SeedServerAutoAdvance(ServerAutoAdvance.Absent, f.Data.ServerAutoAdvanceRevision);
+        await Tick(f);
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    [Test]
+    public async Task AServerThatStartsToMoveRoutesOnWhileItIsAsked_IsLeftToIt()
+    {
+        var (f, advance) = await Asking();
+        f.Data.ApplyString("navigation.course.autoAdvance", "either");
+        // The answer is older: it still says that there is no such setting.
+        f.Course.Gate!.SetResult();
+        await advance;
+
+        await Assert.That(f.Data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
+        await Assert.That(f.Course.Calls).IsEmpty();
+    }
+
     [Test]
     public async Task TheSecondFlagWhileTheServerIsAsked_DelaysNoWarning()
     {
@@ -902,6 +955,54 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Alarms.ActiveAlarm).IsNull();
         Evaluate(f, 5);
         await Assert.That(f.Alarms.ActiveAlarm).IsNull();
+    }
+
+    /// <summary>The step comes in two halves, up to a second apart. The banner
+    /// goes by itself in either order, and never offers a move.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AWaypointTheServerMovesOnFrom_IsAnnounced_AndItsBannerGoesByItself(bool pointFirst)
+    {
+        var f = await OnLeg3WithTheRealRule();
+        f.Data.ApplyString("navigation.course.autoAdvance", "either");
+        f.Data.Apply("navigation.course.calcValues.distance", 20);
+        await Tick(f);
+
+        if (pointFirst) f.Data.ApplyCourseNextPointPosition(51.0, 8.0);
+        else f.Data.Apply("navigation.course.activeRoute.pointIndex", 4);
+        await Tick(f);
+        Evaluate(f, 1);
+        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
+        if (pointFirst) f.Data.Apply("navigation.course.activeRoute.pointIndex", 4);
+        else f.Data.ApplyCourseNextPointPosition(51.0, 8.0);
+        await Tick(f);
+        Evaluate(f, 1);
+
+        await Assert.That(f.Alarms.AllActiveAlarms.Select(a => a.TargetKey!))
+            .IsEquivalentTo([WaypointApproachAlarmRule.TargetKeyOf(50.0, 8.0)]);
+        await Assert.That(f.Service.CanMoveOn(f.Alarms.ActiveAlarm!)).IsFalse();
+        await Assert.That(f.Course.Calls).IsEmpty();
+        await Assert.That(f.Toasts.Active).IsEmpty();
+        f.Time.Advance(WaypointApproachAlarmRule.PassedHold);
+        await Assert.That(f.Alarms.ActiveAlarm).IsNull();
+    }
+
+    /// <summary>The server has the setting, and it is off: the helm moves on by
+    /// hand, whatever this plotter's own switch says.</summary>
+    [Test]
+    public async Task WithTheServersSettingOff_TheHelmMovesOnFromTheBanner()
+    {
+        var f = await OnLeg3WithTheRealRule();
+        f.Data.ApplyString("navigation.course.autoAdvance", "off");
+        await Flag(f, Arrival, true);
+        Evaluate(f, 1);
+        await Assert.That(f.Course.Calls).IsEmpty();
+        var banner = f.Alarms.ActiveAlarm!;
+        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
+
+        await f.Service.NextWaypointAsync(banner);
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
     }
 
     [Test]

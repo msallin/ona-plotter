@@ -414,6 +414,36 @@ public class WaypointApproachAlarmRuleTests
         await Assert.That(s.Check()).IsNull();
     }
 
+    /// <summary>The server moves the route on: its step tells the arrival, and
+    /// this plotter's own switch does not count.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task AWaypointTheServerMovedOnFrom_IsAnnouncedOnce(bool serverDecides)
+    {
+        var s = new Server { Settings = { ServerSideApproachAlarms = serverDecides, AutoAdvanceWaypoints = false } };
+        s.Nav.ApplyString("navigation.course.autoAdvance", "either");
+        s.Nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
+        s.Nav.ApplyString("navigation.course.activeRoute.name", "Passage");
+        s.Nav.Apply("navigation.course.activeRoute.pointIndex", 1);
+        s.Nav.Apply("navigation.course.calcValues.distance", 60);
+        await Assert.That(s.Check()).IsNull();
+
+        s.Nav.Apply("navigation.course.activeRoute.pointIndex", 2);
+        s.Nav.ApplyCourseNextPointPosition(47.5, 8.5);
+
+        // Without a circle the margin is 50 m.
+        await Assert.That(s.Check()).IsNull();
+        s.Nav.Apply("navigation.course.calcValues.distance", 40);
+        s.Nav.Apply("navigation.course.activeRoute.pointIndex", 3);
+        s.Nav.ApplyCourseNextPointPosition(47.6, 8.5);
+
+        var alarm = s.Check();
+        await Assert.That(alarm?.TargetKey).IsEqualTo(WaypointApproachAlarmRule.TargetKeyOf(47.5, 8.5));
+        await Assert.That(alarm!.Message).IsEqualTo("Waypoint reached on Passage");
+        await Assert.That(s.Check()).IsNull();
+    }
+
     [Test]
     public async Task SwitchingToTheServersFlags_DoesNotAnnounceTheSameArrivalAgain()
     {

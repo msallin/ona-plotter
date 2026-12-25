@@ -10,12 +10,13 @@ namespace OnaPlotter.Services.Alarms;
 /// <item>With <c>ServerSideApproachAlarms</c> (the default) the server
 /// decides: <see cref="NavigationData.LastArrival"/>, from the course
 /// provider's <c>arrivalCircleEntered</c> / <c>perpendicularPassed</c>, the
-/// flags auto-advance goes by.</item>
+/// flags auto-advance goes by, or from its step to the next leg if it moves
+/// the route on by itself.</item>
 /// <item>Without it, this plotter compares the distance with the server's
 /// arrival circle. Coming back after clearly leaving the circle
 /// (<see cref="NavigationData.HasLeft"/>) is a new arrival. With
-/// auto-advance on, a waypoint that the course moved on from before the
-/// distance was looked at counts by the server's flags.</item>
+/// auto-advance on, here or on the server, a waypoint that the course moved on
+/// from before the distance was looked at counts as the server tells it.</item>
 /// </list>
 /// </summary>
 /// <remarks>
@@ -82,7 +83,7 @@ public sealed class WaypointApproachAlarmRule(ServerNotificationStore notificati
             && !NavigationData.IsSameWaypoint((arrival.Latitude, arrival.Longitude), (wpLat, wpLon)))
         {
             _passedArrival = arrival;
-            if (ctx.Settings.AutoAdvanceWaypoints
+            if (RouteAdvancePolicy.Of(ctx.Data, ctx.Settings) != RouteAdvancer.None
                 && !NavigationData.IsSameWaypoint(_alarmedFor, (arrival.Latitude, arrival.Longitude))
                 && CheckServers(arrival, ctx) is { } passed) return passed;
         }

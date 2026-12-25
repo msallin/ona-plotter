@@ -744,7 +744,10 @@ public sealed class NavigationData
     /// <para>The flags don't name their leg. One that is still true from the
     /// leg before counts once the boat is inside the next waypoint's circle.
     /// If the server never resets them and publishes no circle, or the boat
-    /// passes outside it, that arrival is missed.</para></summary>
+    /// passes outside it, that arrival is missed.</para>
+    /// <para>A server that moves the route on by itself sends the flags only at
+    /// the last waypoint. At the others its step to the next leg is the
+    /// arrival (<see cref="RouteStepWatch"/>).</para></summary>
     public CourseArrival? LastArrival { get; private set; }
 
     /// <summary>The waypoint of <see cref="LastArrival"/> can be reached
@@ -773,6 +776,8 @@ public sealed class NavigationData
     /// <summary>The server reported an arrival before its waypoint was
     /// known.</summary>
     private bool _arrivalLacksWaypoint;
+
+    private readonly RouteStepWatch _routeSteps = new();
 
     /// <summary>Server-published arrival-circle radius (metres) for the
     /// CURRENT leg. Sourced from <c>navigation.course.arrivalCircle</c>
@@ -1143,6 +1148,7 @@ public sealed class NavigationData
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
                     CourseNextPointDistance = value;
+                    NoteDistanceForRouteStep();
                     NoteLeavingLastArrival();
                     NoteArrivalInsideNextCircle();
                     break;
@@ -1157,6 +1163,7 @@ public sealed class NavigationData
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.CrossTrackError:
                     CrossTrackError = value;
+                    NoteDistanceForRouteStep();
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ArrivalCircle:
                     // Server's per-leg arrival-circle radius in metres.
@@ -1215,6 +1222,7 @@ public sealed class NavigationData
                     int? pointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
                     if (ActiveRoutePointIndex is not null && ActiveRoutePointIndex != pointIndex) ClearRouteTotals();
                     ActiveRoutePointIndex = pointIndex;
+                    NoteArrivalBehind(isKnown: IsLastArrivalHeld());
                     _courseRevision++;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal:
@@ -1517,6 +1525,29 @@ public sealed class NavigationData
         _perpendicularMayRepeat = false;
     }
 
+    /// <summary><see cref="LastArrival"/> is the one the boat is at.</summary>
+    private bool IsLastArrivalHeld() => !_leftLastArrival && IsLastArrivalNextPoint();
+
+    private void NoteDistanceForRouteStep() =>
+        _routeSteps.NoteDistance(CourseNextPointDistance, CrossTrackError, CourseArrivalCircleMeters, UtcNow());
+
+    /// <summary>Looks whether the server just moved the route on from a
+    /// waypoint the boat had reached. On a server that does not do so it was
+    /// the helm or a plotter, after a flag that told the arrival.</summary>
+    /// <param name="isKnown">The arrival there is known already.</param>
+    private void NoteArrivalBehind(bool isKnown)
+    {
+        var leg = new RouteStepWatch.Leg(ActiveRouteHref, ActiveRouteReverse, ActiveRoutePointIndex,
+            CourseNextPointLatitude, CourseNextPointLongitude);
+        if (!_routeSteps.IsArrivalBehind(leg, isKnown, UtcNow(), out var left)
+            || ServerAutoAdvance is not { AdvancesRoutes: true }) return;
+        LastArrival = new(left.Latitude!.Value, left.Longitude!.Value, UtcNow());
+        _lastArrivalReach = CourseArrivalCircleMeters ?? 0;
+        // The course is at another waypoint already.
+        _leftLastArrival = true;
+        _perpendicularMayRepeat = false;
+    }
+
     /// <summary>Forgets the route's totals: they are of the route, direction
     /// or leg before.</summary>
     private void ClearRouteTotals()
@@ -1529,6 +1560,7 @@ public sealed class NavigationData
     {
         lock (_lock)
         {
+            bool isArrivalKnown = IsLastArrivalHeld();
             if (HasActiveCourse
                 && !IsSameWaypoint((CourseNextPointLatitude, CourseNextPointLongitude), (latitude, longitude)))
                 ClearCalculatedToNextPoint();
@@ -1541,6 +1573,7 @@ public sealed class NavigationData
                 _perpendicularMayRepeat = false;
             }
             _courseClearedUtc = null;
+            NoteArrivalBehind(isArrivalKnown);
             if (_arrivalLacksWaypoint) NoteArrivalOnceKnown();
             _courseRevision++;
         }
@@ -1574,6 +1607,7 @@ public sealed class NavigationData
             ActiveRoutePointIndex = null;
             ActiveRoutePointTotal = null;
             ActiveRouteReverse = null;
+            _routeSteps.Forget();
             _perpendicularMayRepeat = (PerpendicularPassed ?? _perpendicularMayRepeat) || !_leftLastArrival;
             PerpendicularPassed = null;
             ArrivalCircleEntered = null;
@@ -1630,6 +1664,7 @@ public sealed class NavigationData
             ActiveRoutePointIndex = null;
             ActiveRoutePointTotal = null;
             ActiveRouteReverse = null;
+            _routeSteps.Forget();
             ClearRouteTotals();
             _courseRevision++;
             return had;
