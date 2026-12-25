@@ -21,7 +21,7 @@ public class MvtGeometryTests
         var index = new MvtTileIndex();
         var failure = MvtReader.Index(tile, index);
         if (failure != DecodeFailure.None) throw new InvalidOperationException($"{failure}");
-        return MvtGeometry.Decode(tile, index, 0, feature, into);
+        return MvtDecoding.Decode(tile, index, 0, feature, into);
     }
 
     private static MvtFeatureBuffer Decoded(Action<MvtLayerWriter> write, uint version = 2, int feature = 0)
@@ -52,12 +52,12 @@ public class MvtGeometryTests
         MvtReader.Index(tile, index);
         var feature = new MvtFeatureBuffer();
 
-        MvtGeometry.Decode(tile, index, 0, 0, feature);
+        MvtDecoding.Decode(tile, index, 0, 0, feature);
         await Assert.That(feature.HasId).IsFalse();
         await Assert.That(string.Join(",", feature.Tags.ToArray())).IsEqualTo("0,0,1,1");
         await Assert.That(index.ValueEquals(tile, 0, feature.Tags[3], "tunnel")).IsTrue();
 
-        MvtGeometry.Decode(tile, index, 0, 1, feature);
+        MvtDecoding.Decode(tile, index, 0, 1, feature);
         await Assert.That(feature.HasId).IsTrue();
         await Assert.That(feature.Id).IsEqualTo(ulong.MaxValue);
         await Assert.That(string.Join(",", feature.Tags.ToArray())).IsEqualTo("0,2");

@@ -55,7 +55,7 @@ public class MvtReaderFuzzTests
             for (int v = 0; v < at.ValueCount; v++) index.ValueEquals(tile, layer, v, "tunnel");
             for (int f = 0; f < at.FeatureCount; f++)
             {
-                failure = MvtGeometry.Decode(tile, index, layer, f, feature);
+                failure = MvtDecoding.Decode(tile, index, layer, f, feature);
                 reached.Add(failure);
                 if (isSound && failure != DecodeFailure.None) return $"a sound feature: {failure}";
                 if (feature.Tags.Length % 2 != 0) return "odd tags";

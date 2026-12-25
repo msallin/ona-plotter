@@ -23,22 +23,13 @@ public static class MvtGeometry
 {
     private const int MoveTo = 1, LineTo = 2, ClosePath = 7;
 
-    /// <summary>Decodes feature <paramref name="feature"/> of layer
-    /// <paramref name="layer"/>, tags (<see cref="DecodeTags"/>) and points
-    /// (<see cref="DecodePoints"/>): the first failure, with nothing decoded,
-    /// or None.</summary>
+    /// <summary>Decodes the type and the tags of feature
+    /// <paramref name="feature"/> of layer <paramref name="layer"/>: the first
+    /// failure, with nothing decoded, or None. Its points, most of the work,
+    /// are left to <see cref="DecodePoints"/>, for a caller that wants those of
+    /// some features only.</summary>
     /// <param name="tile">The bytes <paramref name="index"/> was made
     /// from.</param>
-    public static DecodeFailure Decode(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int feature,
-        MvtFeatureBuffer into)
-    {
-        var failure = DecodeTags(tile, index, layer, feature, into);
-        return failure != DecodeFailure.None ? failure : DecodePoints(tile, into);
-    }
-
-    /// <summary>Decodes the feature's type and tags and leaves its points, most
-    /// of the work, to <see cref="DecodePoints"/>, for a caller that wants
-    /// those of some features only.</summary>
     public static DecodeFailure DecodeTags(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int feature,
         MvtFeatureBuffer into)
     {
@@ -52,7 +43,8 @@ public static class MvtGeometry
     }
 
     /// <summary>Decodes the points of the feature whose tags
-    /// <paramref name="into"/> has.</summary>
+    /// <paramref name="into"/> has: the first failure, with nothing decoded, or
+    /// None.</summary>
     public static DecodeFailure DecodePoints(ReadOnlySpan<byte> tile, MvtFeatureBuffer into)
     {
         ArgumentNullException.ThrowIfNull(into);

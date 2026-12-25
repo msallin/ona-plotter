@@ -13,9 +13,9 @@ public enum StylePart : byte
 
 /// <summary>A colour a style names; <see cref="StylePalette"/> has its
 /// value.</summary>
-// A new colour also needs its place in StylePalette and in both palettes of
+// A new colour also needs its place in StylePalette and in every palette of
 // OsmBaseStyle. The colours of a palette all differ: tiles are painted anew by
-// exchanging one palette's for the other's.
+// exchanging one palette's for another's.
 public enum PaletteColor : byte
 {
     Land, Water, Coast, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMinor, Ferry,
