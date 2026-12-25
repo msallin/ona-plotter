@@ -48,6 +48,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
     private readonly ILogger _logger;
     private readonly RadarOverlayHost _radarHost;
     private readonly Action<string> _notify;
+    private readonly Action? _refreshVectorAddress;
     private readonly GlMapLayerRoute _layers = new();
     private readonly Func<GlMapLayerContext, GlMapLayers> _wire;
     private GlMapLayers? _wired;
@@ -62,17 +63,22 @@ public sealed class GlMapEngineSession : IMapEngineSession
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
     /// unused with one.</param>
+    /// <param name="refreshVectorAddress">Told when the vector tiles' address
+    /// may be out of date: the network came back, or many tiles are
+    /// missing.</param>
     public GlMapEngineSession(IGlBridge? bridge, ILogger logger, RadarOverlayHost radarHost,
-        Action<string> notify, double? gridPhaseMs = null, MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
-        : this(bridge, logger, radarHost, Wire, notify, gridPhaseMs, loadFailure)
+        Action<string> notify, double? gridPhaseMs = null, MapEngineFailure loadFailure = MapEngineFailure.NotLoaded,
+        Action? refreshVectorAddress = null)
+        : this(bridge, logger, radarHost, Wire, notify, gridPhaseMs, loadFailure, refreshVectorAddress)
     {
     }
 
     /// <param name="wire">Builds the layers (tests stand in their own).</param>
     internal GlMapEngineSession(IGlBridge? bridge, ILogger logger, RadarOverlayHost radarHost,
         Func<GlMapLayerContext, GlMapLayers> wire, Action<string> notify, double? gridPhaseMs = null,
-        MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
+        MapEngineFailure loadFailure = MapEngineFailure.NotLoaded, Action? refreshVectorAddress = null)
     {
+        _refreshVectorAddress = refreshVectorAddress;
         _notify = notify ?? throw new ArgumentNullException(nameof(notify));
         _wire = wire;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -125,6 +131,8 @@ public sealed class GlMapEngineSession : IMapEngineSession
             host =>
             {
                 host.Camera.ZoomStep = ZoomStep;
+                host.NetworkOnline += _refreshVectorAddress;
+                host.VectorTiles.AddressDoubted += _refreshVectorAddress;
                 host.Camera.JumpTo(Projection.ToWorld(request.Lat, request.Lon), request.Zoom, 0);
                 var context = new GlMapLayerContext(host, request.ElementId, _logger, _life.Glyphs!,
                     request.Callbacks, request.Edits, request.Popups, _notify);

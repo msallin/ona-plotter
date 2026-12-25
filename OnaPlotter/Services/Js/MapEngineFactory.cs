@@ -34,6 +34,7 @@ public sealed class MapEngineFactory
     private readonly IClientCapabilities? _clientCaps;
     private readonly Func<ILogger, Task<IGlBridge>> _loadGl;
     private readonly TimeProvider _time;
+    private readonly OpenFreeMapSource? _vectorAddress;
 
     /// <param name="clientCaps">Sizes the History map's texture budget;
     /// absent reads as a fast client.</param>
@@ -41,10 +42,12 @@ public sealed class MapEngineFactory
     /// pass a fake); defaults to the browser's.</param>
     /// <param name="time">The clock of <see cref="GlLoadTimeout"/>; the
     /// system's when null.</param>
+    /// <param name="vectorAddress">Where the vector base map's tile address
+    /// comes from; the chart asks it to look again.</param>
     public MapEngineFactory(IToastService toasts, ILogger<MapEngineFactory> logger, NavigationManager nav,
         RadarOverlayHost radarHost, MapSurfacesHolder holder,
         IClientCapabilities? clientCaps = null, Func<ILogger, Task<IGlBridge>>? loadGl = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null, OpenFreeMapSource? vectorAddress = null)
     {
         _toasts = toasts;
         _logger = logger;
@@ -54,6 +57,7 @@ public sealed class MapEngineFactory
         _clientCaps = clientCaps;
         _loadGl = loadGl ?? LoadBrowserGlAsync;
         _time = time ?? TimeProvider.System;
+        _vectorAddress = vectorAddress;
     }
 
     /// <summary>Wraps each Map page session before its surfaces are built;
@@ -68,7 +72,7 @@ public sealed class MapEngineFactory
     {
         var (bridge, failure) = await TryLoadGlAsync(mapLogger);
         IMapEngineSession session = new GlMapEngineSession(bridge, mapLogger, _radarHost, _toasts.Warning,
-            loadFailure: failure);
+            loadFailure: failure, refreshVectorAddress: _vectorAddress is { } address ? address.Refresh : null);
         return new MapSurfaces(Decorate?.Invoke(session) ?? session, new MapControlState(), _holder.Withdraw);
     }
 

@@ -646,4 +646,28 @@ public class GlMapEngineSessionTests
         await session.TeardownAsync();
         await Assert.That((first.Disposed, second.Disposed)).IsEqualTo((1, 1));
     }
+
+    [Test]
+    public async Task The_Vector_Tiles_Address_Is_Looked_Up_Again_When_The_Network_Is_Back_Or_Tiles_Are_Missing()
+    {
+        int refreshes = 0;
+        var bridge = new FakeGlBridge { Width = 2400, Height = 1600 };
+        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(), new RadarOverlayHost(), _ => { },
+            gridPhaseMs: 0, refreshVectorAddress: () => refreshes++);
+        await session.InitAsync(Request());
+        bridge.Settle();
+        bridge.Events!.OnNetworkOnline(bridge.Clock);
+        await Assert.That(refreshes).IsEqualTo(1);
+
+        // A chart of images says nothing about that address.
+        await session.Overlays.AddChartLayerAsync("raster", "r/{z}/{x}/{y}", 1, 18, 1, null, 0, "", false);
+        bridge.Frame();
+        bridge.FailAll(404);
+        await Assert.That(refreshes).IsEqualTo(1);
+        await session.Overlays.AddChartLayerAsync("base", "v/{z}/{x}/{y}.pbf", 0, 14, 1, null, 0, "", false, "osm-base");
+        bridge.Frame();
+        bridge.FailAll(404);
+        await Assert.That(refreshes).IsEqualTo(2);
+        await session.TeardownAsync();
+    }
 }
