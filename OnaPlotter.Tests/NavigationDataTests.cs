@@ -6,21 +6,47 @@ namespace OnaPlotter.Tests;
 public class NavigationDataTests
 {
     [Test]
-    [Arguments("navigation.speedOverGround", 3.5)]
-    [Arguments("navigation.courseOverGroundTrue", 1.2)]
-    [Arguments("navigation.headingTrue", 0.78)]
-    [Arguments("environment.depth.belowTransducer", 12.4)]
-    [Arguments("environment.wind.angleApparent", -0.5)]
-    [Arguments("environment.wind.speedApparent", 7.2)]
-    public async Task Apply_RecognizedPath_ReturnsTrue(string path, double value)
+    public async Task Apply_ANumber_SetsThePropertyOfItsPath()
     {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(value);
-        await Assert.That(nav.Apply(path, je)).IsTrue();
+        (string Path, double Value, Func<NavigationData, double?> Property)[] rows =
+        [
+            ("navigation.speedOverGround", 5.14, n => n.SpeedOverGround),
+            ("navigation.courseOverGroundTrue", 1.2, n => n.CourseOverGroundTrue),
+            ("navigation.headingTrue", 0.78, n => n.HeadingTrue),
+            ("environment.depth.belowTransducer", 12.4, n => n.Depth),
+            ("environment.wind.angleApparent", -0.5, n => n.WindAngleApparent),
+            ("environment.wind.speedApparent", 7.2, n => n.WindSpeedApparent),
+            ("environment.current.setTrue", 1.57, n => n.CurrentSet),
+            ("environment.current.drift", 0.5, n => n.CurrentDrift),
+            ("environment.tide.heightNow", 1.8, n => n.TideHeightNow),
+            ("environment.tide.heightHigh", 3.2, n => n.TideHeightHigh),
+            ("environment.tide.heightLow", 0.4, n => n.TideHeightLow),
+            ("navigation.anchor.maxRadius", 25.0, n => n.AnchorMaxRadius),
+            ("navigation.anchor.currentRadius", 18.3, n => n.AnchorCurrentRadius),
+            ("navigation.anchor.currentRadius", 12.5, n => n.AnchorPeakRadius),
+            ("navigation.course.arrivalCircle", 75.0, n => n.CourseArrivalCircleMeters),
+            ("navigation.course.calcValues.distance", 5000.0, n => n.CourseNextPointDistance),
+            ("navigation.course.calcValues.bearingTrue", 1.57, n => n.CourseNextPointBearing),
+            ("navigation.course.calcValues.timeToGo", 3600.0, n => n.CourseNextPointTimeToGo),
+            ("navigation.course.calcValues.velocityMadeGood", 3.45, n => n.CourseNextPointVmg),
+            ("navigation.course.calcValues.crossTrackError", -25.5, n => n.CrossTrackError),
+            ("navigation.course.calcValues.route.distance", 12345.6, n => n.ActiveRouteDistanceRemaining),
+            ("navigation.course.calcValues.route.timeToGo", 7200.0, n => n.ActiveRouteTimeToGo),
+        ];
+        foreach (var (path, value, property) in rows)
+        {
+            var nav = new NavigationData();
+            await Assert.That(property(nav)).IsNull().Because(path);
+            await Assert.That(nav.Apply(path, JsonSerializer.SerializeToElement(value))).IsTrue().Because(path);
+            await Assert.That(property(nav)).IsEqualTo(value).Because(path);
+        }
     }
 
     [Test]
     [Arguments("some.unknown.path")]
+    // The v1 course names are not handled.
+    [Arguments("navigation.courseGreatCircle.nextPoint.distance")]
+    [Arguments("navigation.courseRhumbline.activeRoute.distanceRemaining")]
     // Neither the Course API nor the course provider plugin publishes it.
     [Arguments("navigation.course.calcValues.velocityMadeGoodToCourse")]
     public async Task Apply_UnknownPath_ReturnsFalse(string path)
@@ -55,19 +81,9 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task HeadingTrueResolved_MagneticPlusVariation_IsCorrected()
-    {
-        // Fluxgate compass plus a GPS that publishes variation (2° E):
-        // true = magnetic + variation.
-        var nav = new NavigationData();
-        nav.Apply("navigation.headingMagnetic", JsonSerializer.SerializeToElement(1.0));
-        nav.Apply("navigation.magneticVariation", JsonSerializer.SerializeToElement(0.035));
-        await Assert.That(nav.HeadingTrueResolved!.Value).IsEqualTo(1.035).Within(1e-12);
-    }
-
-    [Test]
     [Arguments(6.2, 0.2, 0.2 + 6.2 - 2 * Math.PI)]   // past north: wraps into 0..2π
     [Arguments(0.05, -0.1, 2 * Math.PI - 0.05)]      // westerly variation below north
+    [Arguments(1.0, 0.035, 1.035)]
     [Arguments(3.0, 0.0, 3.0)]                       // zero variation
     [Arguments(0.0, -1e-17, 0.0)]                    // shifted remainder rounds to 2π: north
     public async Task HeadingTrueResolved_CorrectedHeading_WrapsInto0To2Pi(
@@ -190,15 +206,6 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task HeadingTrueResolved_NullWhenNeitherPublished()
-    {
-        // No heading at all: null tells the radar overlay it has no
-        // true heading rather than locking it to a guess.
-        var nav = new NavigationData();
-        await Assert.That(nav.HeadingTrueResolved).IsNull();
-    }
-
-    [Test]
     [Arguments("design.draft.current", 1.85)] // the draft as loaded
     [Arguments("design.draft.maximum", 2.10)] // some servers publish only the maximum
     public async Task Apply_DesignDraft_SetsDraftFromSignalK(string path, double draft)
@@ -225,15 +232,6 @@ public class NavigationDataTests
         nav2.Apply("design.draft.current", JsonSerializer.SerializeToElement(1.85));
         nav2.Apply("design.draft.maximum", JsonSerializer.SerializeToElement(2.10));
         await Assert.That(nav2.DraftFromSignalK).IsEqualTo(1.85);
-    }
-
-    [Test]
-    public async Task Apply_SpeedOverGround_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(5.14);
-        nav.Apply("navigation.speedOverGround", je);
-        await Assert.That(nav.SpeedOverGround).IsEqualTo(5.14);
     }
 
     [Test]
@@ -270,13 +268,6 @@ public class NavigationDataTests
     }
 
     // --- Anchor properties ---
-
-    [Test]
-    public async Task AnchorActive_FalseByDefault()
-    {
-        var nav = new NavigationData();
-        await Assert.That(nav.AnchorActive).IsFalse();
-    }
 
     [Test]
     public async Task ApplyAnchorPosition_SetsAnchorActiveTrue()
@@ -340,32 +331,6 @@ public class NavigationDataTests
         // Peak resets too - the next anchor drop must not greet the
         // helm with yesterday's worst-case distance.
         await Assert.That(nav.AnchorPeakRadius).IsNull();
-    }
-
-    [Test]
-    public async Task Apply_AnchorMaxRadius_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(25.0);
-        await Assert.That(nav.Apply("navigation.anchor.maxRadius", je)).IsTrue();
-        await Assert.That(nav.AnchorMaxRadius).IsEqualTo(25.0);
-    }
-
-    [Test]
-    public async Task Apply_AnchorCurrentRadius_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(18.3);
-        await Assert.That(nav.Apply("navigation.anchor.currentRadius", je)).IsTrue();
-        await Assert.That(nav.AnchorCurrentRadius).IsEqualTo(18.3);
-    }
-
-    [Test]
-    public async Task Apply_AnchorCurrentRadius_TracksPeakOnFirstWrite()
-    {
-        var nav = new NavigationData();
-        nav.Apply("navigation.anchor.currentRadius", JsonSerializer.SerializeToElement(12.5));
-        await Assert.That(nav.AnchorPeakRadius).IsEqualTo(12.5);
     }
 
     [Test]
@@ -439,29 +404,14 @@ public class NavigationDataTests
     // --- Course properties ---
 
     [Test]
-    public async Task HasActiveCourse_FalseByDefault()
-    {
-        var nav = new NavigationData();
-        await Assert.That(nav.HasActiveCourse).IsFalse();
-    }
-
-    [Test]
     public async Task ApplyCourseNextPointPosition_SetsActiveCourseTrue()
     {
         var nav = new NavigationData();
+        await Assert.That(nav.HasActiveCourse).IsFalse();
         nav.ApplyCourseNextPointPosition(48.0, 9.0);
         await Assert.That(nav.HasActiveCourse).IsTrue();
         await Assert.That(nav.CourseNextPointLatitude).IsEqualTo(48.0);
         await Assert.That(nav.CourseNextPointLongitude).IsEqualTo(9.0);
-    }
-
-    [Test]
-    public async Task Apply_CourseDistance_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(5000.0);
-        await Assert.That(nav.Apply("navigation.course.calcValues.distance", je)).IsTrue();
-        await Assert.That(nav.CourseNextPointDistance).IsEqualTo(5000.0);
     }
 
     [Test]
@@ -485,108 +435,11 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task Apply_ArrivalCircle_SetsProperty()
-    {
-        // navigation.course.arrivalCircle (server-published per-leg
-        // arrival radius in metres). Drives the chart ring + APPROACH
-        // alarm threshold so they agree with arrivalCircleEntered.
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(75.0);
-        await Assert.That(nav.Apply("navigation.course.arrivalCircle", je)).IsTrue();
-        await Assert.That(nav.CourseArrivalCircleMeters).IsEqualTo(75.0);
-    }
-
-    [Test]
-    public async Task ClearCourse_NullsArrivalCircle()
-    {
-        // Route-clear must drop the cached radius so a later route
-        // activation that doesn't carry arrivalCircle (minimal SK
-        // server) doesn't inherit the old leg's value.
-        var nav = new NavigationData();
-        nav.Apply("navigation.course.arrivalCircle",
-            JsonSerializer.SerializeToElement(75.0));
-        await Assert.That(nav.CourseArrivalCircleMeters).IsEqualTo(75.0);
-
-        nav.ClearCourse();
-
-        await Assert.That(nav.CourseArrivalCircleMeters).IsNull();
-    }
-
-    [Test]
-    public async Task Apply_CourseBearing_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(1.57);
-        await Assert.That(nav.Apply("navigation.course.calcValues.bearingTrue", je)).IsTrue();
-        await Assert.That(nav.CourseNextPointBearing).IsEqualTo(1.57);
-    }
-
-    [Test]
-    public async Task Apply_CourseVmg_SetsProperty_FromVelocityMadeGood()
-    {
-        // course-provider-plugin publishes velocityMadeGood (null when
-        // VMG isn't meaningful on a motor leg).
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(3.45);
-        await Assert.That(nav.Apply("navigation.course.calcValues.velocityMadeGood", je)).IsTrue();
-        await Assert.That(nav.CourseNextPointVmg).IsEqualTo(3.45);
-    }
-
-    [Test]
-    public async Task Apply_RouteDistanceRemaining_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(12345.6);
-        await Assert.That(nav.Apply("navigation.course.calcValues.route.distance", je)).IsTrue();
-        await Assert.That(nav.ActiveRouteDistanceRemaining).IsEqualTo(12345.6);
-    }
-
-    [Test]
     public async Task ApplyString_ActiveRouteHref_SetsProperty()
     {
         var nav = new NavigationData();
         await Assert.That(nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/abc")).IsTrue();
         await Assert.That(nav.ActiveRouteHref).IsEqualTo("/resources/routes/abc");
-    }
-
-    [Test]
-    public async Task Apply_CourseTimeToGo_SetsProperty()
-    {
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(3600.0);
-        await Assert.That(nav.Apply("navigation.course.calcValues.timeToGo", je)).IsTrue();
-        await Assert.That(nav.CourseNextPointTimeToGo).IsEqualTo(3600.0);
-    }
-
-    [Test]
-    public async Task ApplyString_LegacyV1Paths_AreRejected()
-    {
-        // The v1 courseGreatCircle / courseRhumbline names are not
-        // handled. ApplyString
-        // must return false so a server still emitting them doesn't
-        // silently set ActiveRouteHref.
-        var nav = new NavigationData();
-        await Assert.That(nav.ApplyString("navigation.courseGreatCircle.activeRoute.href", "x")).IsFalse();
-        await Assert.That(nav.ApplyString("navigation.courseRhumbline.activeRoute.href", "x")).IsFalse();
-        await Assert.That(nav.ApplyString("navigation.courseGreatCircle.activeRoute.name", "x")).IsFalse();
-    }
-
-    [Test]
-    public async Task Apply_LegacyV1Paths_AreRejected()
-    {
-        // Matching pin for Apply(): number-valued v1 course paths
-        // match no case.
-        var nav = new NavigationData();
-        var je = JsonSerializer.SerializeToElement(1.0);
-        await Assert.That(nav.Apply("navigation.courseGreatCircle.nextPoint.distance", je)).IsFalse();
-        await Assert.That(nav.Apply("navigation.courseRhumbline.activeRoute.distanceRemaining", je)).IsFalse();
-    }
-
-    [Test]
-    public async Task ApplyString_UnknownPath_ReturnsFalse()
-    {
-        var nav = new NavigationData();
-        await Assert.That(nav.ApplyString("some.unknown", "value")).IsFalse();
     }
 
     // --- Timestamp ---
@@ -601,19 +454,6 @@ public class NavigationDataTests
     }
 
     // --- Tide (from signalk-tides-api / mxtide / similar) ---
-
-    [Test]
-    public async Task Apply_TideHeights_SetsProperties()
-    {
-        var nav = new NavigationData();
-        nav.Apply("environment.tide.heightNow", JsonSerializer.SerializeToElement(1.8));
-        nav.Apply("environment.tide.heightHigh", JsonSerializer.SerializeToElement(3.2));
-        nav.Apply("environment.tide.heightLow", JsonSerializer.SerializeToElement(0.4));
-
-        await Assert.That(nav.TideHeightNow).IsEqualTo(1.8);
-        await Assert.That(nav.TideHeightHigh).IsEqualTo(3.2);
-        await Assert.That(nav.TideHeightLow).IsEqualTo(0.4);
-    }
 
     [Test]
     public async Task ApplyString_TideTimes_ParsedAsUtc()
@@ -655,16 +495,6 @@ public class NavigationDataTests
     // --- Previous course point + HasPreviousPoint ---
 
     [Test]
-    public async Task HasPreviousPoint_FalseByDefault()
-    {
-        // Boundary: a fresh model must report no previous point so the
-        // route renderer doesn't try to draw a passed-leg segment from
-        // garbage state on first paint.
-        var nav = new NavigationData();
-        await Assert.That(nav.HasPreviousPoint).IsFalse();
-    }
-
-    [Test]
     public async Task ApplyCoursePreviousPointPosition_SetsHasPreviousPointTrue()
     {
         // The course-provider plugin publishes the previous waypoint
@@ -673,24 +503,11 @@ public class NavigationDataTests
         // this pair the line would either be missing or drawn from the
         // boat (wrong - that's the boat-to-WP heading, not the leg).
         var nav = new NavigationData();
+        await Assert.That(nav.HasPreviousPoint).IsFalse();
         nav.ApplyCoursePreviousPointPosition(47.0, 8.5);
         await Assert.That(nav.HasPreviousPoint).IsTrue();
         await Assert.That(nav.CoursePreviousPointLatitude).IsEqualTo(47.0);
         await Assert.That(nav.CoursePreviousPointLongitude).IsEqualTo(8.5);
-    }
-
-    [Test]
-    public async Task ClearCourse_ClearsPreviousPoint()
-    {
-        // After a route deactivation, every course-related field has to
-        // reset together. A leftover previous point would render an
-        // active-leg artifact when no route is active.
-        var nav = new NavigationData();
-        nav.ApplyCoursePreviousPointPosition(47.0, 8.5);
-        nav.ClearCourse();
-        await Assert.That(nav.HasPreviousPoint).IsFalse();
-        await Assert.That(nav.CoursePreviousPointLatitude).IsNull();
-        await Assert.That(nav.CoursePreviousPointLongitude).IsNull();
     }
 
     // --- Autopilot, rudder, current ---
@@ -733,29 +550,6 @@ public class NavigationDataTests
         var nav = new NavigationData();
         nav.Apply("steering.autopilot.rudderAngle", -0.12);
         await Assert.That(nav.RudderAngle).IsEqualTo(-0.12);
-    }
-
-    [Test]
-    public async Task Apply_CurrentSetAndDrift_SetsProperties()
-    {
-        // Tidal current data drives leeway / set arrows on the chart.
-        // Both fields must round-trip independently.
-        var nav = new NavigationData();
-        nav.Apply("environment.current.setTrue", 1.57);   // east
-        nav.Apply("environment.current.drift", 0.5);      // m/s
-        await Assert.That(nav.CurrentSet).IsEqualTo(1.57);
-        await Assert.That(nav.CurrentDrift).IsEqualTo(0.5);
-    }
-
-    [Test]
-    public async Task Apply_CrossTrackError_SetsProperty()
-    {
-        // XTE drives the route deviation chip; pin the path so a SignalK
-        // schema rename (calcValues vs courseGreatCircle vs ...) shows up
-        // here as a failure rather than a silent dashboard regression.
-        var nav = new NavigationData();
-        nav.Apply("navigation.course.calcValues.crossTrackError", -25.5);
-        await Assert.That(nav.CrossTrackError).IsEqualTo(-25.5);
     }
 
     [Test]
@@ -829,15 +623,6 @@ public class NavigationDataTests
         await Assert.That(nav.ActiveRouteTimeToGo is not null).IsEqualTo(kept);
     }
 
-    [Test]
-    public async Task Apply_RouteTimeToGo_SetsProperty()
-    {
-        // Per-route ETA chip on the HUD. Distinct from CourseNextPointTimeToGo.
-        var nav = new NavigationData();
-        nav.Apply("navigation.course.calcValues.route.timeToGo", 7200.0);
-        await Assert.That(nav.ActiveRouteTimeToGo).IsEqualTo(7200.0);
-    }
-
     // --- ApplyBool: arrival circle / perpendicular passed flags ---
 
     [Test]
@@ -858,24 +643,24 @@ public class NavigationDataTests
     }
 
     [Test]
+    [Arguments("some.unknown")]
+    // The v1 course names are not handled: a server that still sends them
+    // sets no active route.
+    [Arguments("navigation.courseGreatCircle.activeRoute.href")]
+    [Arguments("navigation.courseRhumbline.activeRoute.href")]
+    [Arguments("navigation.courseGreatCircle.activeRoute.name")]
+    public async Task ApplyString_UnknownPath_ReturnsFalse(string path)
+    {
+        var nav = new NavigationData();
+        await Assert.That(nav.ApplyString(path, "x")).IsFalse();
+        await Assert.That(nav.ActiveRouteHref).IsNull();
+    }
+
+    [Test]
     public async Task ApplyBool_UnknownPath_ReturnsFalse()
     {
         var nav = new NavigationData();
         await Assert.That(nav.ApplyBool("some.unknown.bool.path", true)).IsFalse();
-    }
-
-    [Test]
-    public async Task ClearCourse_ResetsPerpendicularAndArrivalFlags()
-    {
-        // Stale auto-advance flags surviving across route changes would
-        // cause a one-tick spurious advance the moment a new route
-        // activates. Pin the reset.
-        var nav = new NavigationData();
-        nav.ApplyBool("navigation.course.calcValues.perpendicularPassed", true);
-        nav.ApplyBool("navigation.course.calcValues.arrivalCircleEntered", true);
-        nav.ClearCourse();
-        await Assert.That(nav.PerpendicularPassed).IsNull();
-        await Assert.That(nav.ArrivalCircleEntered).IsNull();
     }
 
     // --- ApplyString: solar state ---
@@ -952,14 +737,16 @@ public class NavigationDataTests
     }
 
     [Test]
-    public async Task ClearCourse_WipesRouteProgressFieldsToo()
+    public async Task ClearCourse_LeavesNothingOfTheRoute()
     {
-        // The new route-total + WP-progress fields (pointIndex etc.)
-        // must null out on ClearCourse too - otherwise after Stop
-        // Navigation the HUD would still show "WP 3 of 7" for a few
-        // ticks until the server stopped publishing.
+        // What stays would show "WP 3 of 7" after Stop, draw a leg of no
+        // route, or advance the next route at once.
         var nav = new NavigationData();
         nav.ApplyCourseNextPointPosition(47.0, 8.0);
+        nav.ApplyCoursePreviousPointPosition(47.0, 8.5);
+        nav.Apply("navigation.course.arrivalCircle", 75.0);
+        nav.ApplyBool("navigation.course.calcValues.perpendicularPassed", true);
+        nav.ApplyBool("navigation.course.calcValues.arrivalCircleEntered", true);
         nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/abc");
         nav.Apply("navigation.course.activeRoute.pointIndex", 2.0);
         nav.Apply("navigation.course.activeRoute.pointTotal", 7.0);
@@ -968,6 +755,12 @@ public class NavigationDataTests
 
         nav.ClearCourse();
 
+        await Assert.That(nav.HasPreviousPoint).IsFalse();
+        await Assert.That(nav.CoursePreviousPointLatitude).IsNull();
+        await Assert.That(nav.CoursePreviousPointLongitude).IsNull();
+        await Assert.That(nav.CourseArrivalCircleMeters).IsNull();
+        await Assert.That(nav.PerpendicularPassed).IsNull();
+        await Assert.That(nav.ArrivalCircleEntered).IsNull();
         await Assert.That(nav.ActiveRoutePointIndex).IsNull();
         await Assert.That(nav.ActiveRoutePointTotal).IsNull();
         await Assert.That(nav.ActiveRouteDistanceRemaining).IsNull();

@@ -312,10 +312,11 @@ public class ResourceImporterTests
         """;
 
     [Test]
-    public async Task ParseGpx_DecimalCommaLatLon_ImportsRoute()
+    [Arguments(".")]
+    [Arguments(",")] // PredictWind Offshore on a de-CH device: lat="32,23809"
+    public async Task ParseGpx_DecimalDotOrComma_ImportsRoute(string separator)
     {
-        // PredictWind Offshore on a de-CH device: lat="32,23809".
-        var result = ResourceImporter.ParseGpx(PredictWindGpx(","));
+        var result = ResourceImporter.ParseGpx(PredictWindGpx(separator));
 
         await Assert.That(result.Routes.Count).IsEqualTo(1);
         var r = result.Routes[0];
@@ -323,18 +324,6 @@ public class ResourceImporterTests
         await Assert.That(r.CoordsLatLon.Length).IsEqualTo(3);
         await Assert.That(r.CoordsLatLon[0]).IsEquivalentTo(new[] { 32.23809, -80.63417 });
         await Assert.That(r.CoordsLatLon[2]).IsEquivalentTo(new[] { 32.35501, -80.19955 });
-    }
-
-    [Test]
-    public async Task ParseGpx_DecimalCommaAndDot_GiveTheSameRoute()
-    {
-        var comma = ResourceImporter.ParseGpx(PredictWindGpx(","));
-        var dot = ResourceImporter.ParseGpx(PredictWindGpx("."));
-
-        await Assert.That(comma.Routes.Count).IsEqualTo(1);
-        await Assert.That(dot.Routes.Count).IsEqualTo(1);
-        for (int i = 0; i < 3; i++)
-            await Assert.That(comma.Routes[0].CoordsLatLon[i]).IsEquivalentTo(dot.Routes[0].CoordsLatLon[i]);
     }
 
     [Test]
