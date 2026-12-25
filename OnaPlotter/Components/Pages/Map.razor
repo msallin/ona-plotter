@@ -2454,7 +2454,7 @@
         var leg = RouteLeg.Of(Data);
         if (leg.Index + step is not int to || to < 0
             || Data.ActiveRoutePointTotal is not int total || to >= total) return;
-        await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(leg, to));
+        await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(Data, leg, to));
     }
 
     /// <summary>

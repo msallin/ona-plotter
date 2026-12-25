@@ -39,7 +39,7 @@ public class RouteLegTests
     {
         var server = On("a", serverIndex, reverse: true);
 
-        var r = await server.MoveLegAsync(Seen with { Index = seenIndex }, to: 4);
+        var r = await server.MoveLegAsync(new NavigationData(), Seen with { Index = seenIndex }, to: 4);
 
         await Assert.That(server.Sent).IsEquivalentTo([4]);
         await Assert.That(r.Error).IsEqualTo("rejected");
@@ -50,7 +50,7 @@ public class RouteLegTests
     {
         var server = On("a", 4, reverse: true);
 
-        await Assert.That((await server.MoveLegAsync(Seen, to: 4)).Success).IsTrue();
+        await Assert.That((await server.MoveLegAsync(new NavigationData(), Seen, to: 4)).Success).IsTrue();
         await Assert.That(server.Sent).IsEmpty();
     }
 
@@ -63,7 +63,7 @@ public class RouteLegTests
     {
         var server = On(route, index, reverse);
 
-        var r = await server.MoveLegAsync(Seen, to: 4);
+        var r = await server.MoveLegAsync(new NavigationData(), Seen, to: 4);
 
         await Assert.That(r.Error).IsEqualTo(RouteLegMoves.CourseChanged);
         await Assert.That(server.Sent).IsEmpty();
@@ -74,7 +74,7 @@ public class RouteLegTests
     {
         var server = On("a", null, reverse: true);
 
-        var r = await server.MoveLegAsync(Seen, to: 4);
+        var r = await server.MoveLegAsync(new NavigationData(), Seen, to: 4);
 
         await Assert.That(r.Error).IsEqualTo(RouteLegMoves.LegUnknown);
         await Assert.That(server.Sent).IsEmpty();
@@ -89,10 +89,24 @@ public class RouteLegTests
             ? ApiResult<ActiveRoutePoint?>.Ok(null)
             : ApiResult<ActiveRoutePoint?>.Fail("timeout", 504));
 
-        var r = await server.MoveLegAsync(Seen, to: 4);
+        var r = await server.MoveLegAsync(new NavigationData(), Seen, to: 4);
 
         await Assert.That(r.Success).IsFalse();
         await Assert.That(r.StatusCode).IsEqualTo(answered ? null : 504);
         await Assert.That(server.Sent).IsEmpty();
+    }
+
+    /// <summary>Also when the move is refused.</summary>
+    [Test]
+    public async Task TheAnswer_TellsWhetherTheServerMovesRoutesOn()
+    {
+        var data = new NavigationData();
+        await On("b", 2, reverse: true).MoveLegAsync(data, Seen, to: 4);
+        await Assert.That(data.ServerAutoAdvance).IsEqualTo(ServerAutoAdvance.Absent);
+
+        data = new NavigationData();
+        var noAnswer = new Server(ApiResult<ActiveRoutePoint?>.Fail("timeout", 504));
+        await noAnswer.MoveLegAsync(data, Seen, to: 4);
+        await Assert.That(data.ServerAutoAdvance).IsNull();
     }
 }

@@ -432,19 +432,18 @@ public sealed class AutoAdvanceService : IDisposable
     {
         ApiResult<ServerCourse> r;
         var liveSince = _liveSince;
-        int advanceRevision = _signalk.Data.ServerAutoAdvanceRevision;
         _asking = true;
         try
         {
-            r = await _course.GetCourseAsync();
+            r = await _course.AskAsync(_signalk.Data);
         }
         finally
         {
             _asking = false;
             LookAgainSoon();
         }
-        if (r.Success) _signalk.Data.SeedServerAutoAdvance(r.Value!.AutoAdvance, advanceRevision);
-        // As while it is off: on again, a flag that is true is an edge.
+        // The answer can tell that the server does it. As while it is off: on
+        // again, a flag that is true is an edge.
         if (!MovesRouteOn)
         {
             _prevPerp = _prevArr = false;
@@ -560,7 +559,7 @@ public sealed class AutoAdvanceService : IDisposable
         try
         {
             string? passed = NextPointKey();
-            var r = await _course.MoveLegAsync(leg, index + 1);
+            var r = await _course.MoveLegAsync(_signalk.Data, leg, index + 1);
             if (!r.Success)
             {
                 _toasts.Error($"Next waypoint failed: {r.Error ?? "server rejected"}");
