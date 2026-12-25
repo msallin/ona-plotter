@@ -35,6 +35,7 @@ public sealed class AisStore
     private static readonly TimeSpan PruneInterval = TimeSpan.FromMinutes(2);
 
     private AisVessel[]? _cachedSnapshot;
+    private AisVessel[] _alarmTargets = [];
     private DateTime _lastPruneTime;
     private readonly TimeProvider _time;
     private readonly ILogger<AisStore>? _logger;
@@ -229,16 +230,37 @@ public sealed class AisStore
         int max = _vessels.Count;
         var buf = new AisVessel[max];
         int n = 0;
+        // Cached values a reconnect replays can be of a beacon long silent,
+        // and the prune sweep runs only every PruneInterval. One that may
+        // still send counts: a server clock that is off must not silence it.
+        var cutoff = now - RemoveWindow();
+        List<AisVessel>? unlocatedBeacons = null;
         foreach (var kv in _vessels)
         {
             if (n >= buf.Length) break;
             var v = kv.Value;
             if (v.Latitude is not null && v.Longitude is not null)
                 buf[n++] = v;
+            else if (v.IsDistressBeacon && v.LatestPossibleAisUtc >= cutoff)
+                (unlocatedBeacons ??= []).Add(v);
         }
         _cachedSnapshot = (n == max) ? buf : buf.AsSpan(0, n).ToArray();
+        _alarmTargets = unlocatedBeacons is null ? _cachedSnapshot : [.. _cachedSnapshot, .. unlocatedBeacons];
         _snapshotVersion = currentVersion;
         return _cachedSnapshot;
+    }
+
+    /// <summary>
+    /// <see cref="GetVessels"/> and, behind them, the distress beacons heard
+    /// within the remove window that have sent no position. A device just
+    /// switched on sends for minutes before its first GPS fix, and that it
+    /// sends is the alarm. For the alarm rules only: what draws or measures
+    /// a target needs its position.
+    /// </summary>
+    public AisVessel[] GetAlarmTargets()
+    {
+        GetVessels();
+        return _alarmTargets;
     }
 
     public int Count => _vessels.Count;

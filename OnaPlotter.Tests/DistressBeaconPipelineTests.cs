@@ -58,6 +58,9 @@ public class DistressBeaconPipelineTests
             Client.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
             _manager = AlarmManagerFactory.Create(
                 [new AisSartAlarmRule(), TestCpaRule.Create(FakeCollisionAlertSource.None)], Time, _settings);
+            // Evaluates every second, as in the app.
+            _ = new AlarmEvaluationDriver(_manager, Client, Ais, new ServerNotificationStore(Time), Time,
+                NullLogger<AlarmEvaluationDriver>.Instance);
             var tracker = new MooredVesselTracker();
             _chart = new AisLayerController(_layer.Chart, Ais, tracker, new CpaThreatEvaluator(tracker), _settings,
                 FakeCollisionAlertSource.None, new ServerNotificationStore(Time), FakeSnoozeLedger.None, Time,
@@ -75,14 +78,24 @@ public class DistressBeaconPipelineTests
                   {"path":"","value":{"mmsi":"{{context[(context.LastIndexOf(':') + 1)..]}}"} }]}]}
                 """);
 
+        /// <summary>The same report from a device without a GPS fix: the
+        /// position, course and speed are not available.</summary>
+        public void HearsWithoutFix(string context, string state = "ais-sart") =>
+            Client.ProcessMessage($$"""
+                {"context":"{{context}}","updates":[{"timestamp":"{{Time.GetUtcNow():yyyy-MM-ddTHH:mm:ss.fffZ}}","values":[
+                  {"path":"","value":{"mmsi":"{{context[(context.LastIndexOf(':') + 1)..]}}"} },
+                  {"path":"navigation.speedOverGround","value":null},
+                  {"path":"navigation.courseOverGroundTrue","value":null},
+                  {"path":"navigation.state","value":"{{state}}"}]}]}
+                """);
+
         /// <summary>Own ship at 47.0 N, heading north at 5 m/s.</summary>
         public IReadOnlyList<AlarmInfo> Alarms()
         {
-            Time.Advance(TimeSpan.FromSeconds(2));
             Client.Data.ApplyPosition(47.0, 8.5);
             Client.Data.Apply("navigation.courseOverGroundTrue", 0.0);
             Client.Data.Apply("navigation.speedOverGround", 5.0);
-            _manager.Evaluate(Client.Data, Ais.GetVessels());
+            Time.Advance(TimeSpan.FromSeconds(2));
             return _manager.AllActiveAlarms;
         }
 
@@ -189,6 +202,119 @@ public class DistressBeaconPipelineTests
 
         await Assert.That(rig.Ais.Count).IsEqualTo(1);
         await Assert.That(rig.Alarms()).IsEmpty();
+        await Assert.That(rig.Alarms()).IsEmpty();
+    }
+
+    // --- No GPS fix yet --------------------------------------------------
+
+    [Test]
+    [Arguments(Vessels, "970611234", "SART")]
+    [Arguments(Vessels, "972611234", "MOB")]
+    [Arguments(Sar, "972611234", "MOB")]
+    [Arguments(Sar, "974611234", "EPIRB")]
+    public async Task ABeaconWithoutAFix_RaisesTheAlarmAtOnce_AndKeepsItWhenTheFixComes(
+        string root, string mmsi, string category)
+    {
+        var rig = new Rig();
+        rig.HearsWithoutFix(root + mmsi);
+
+        var alarm = rig.Alarms().Single();
+        await Assert.That(alarm.Title).IsEqualTo(category);
+        await Assert.That(alarm.Message).IsEqualTo($"{mmsi}, no position yet");
+        await Assert.That(rig.Drawn()).IsEmpty();
+
+        rig.Hears(root + mmsi, latitude: 47.5);
+
+        var located = rig.Alarms().Single();
+        await Assert.That(located.TargetKey).IsEqualTo(alarm.TargetKey);
+        await Assert.That(located.Message).Contains("nm");
+        await Assert.That(rig.Drawn().Length).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task ABeaconWithoutAFix_ThatFallsSilent_ClearsItsAlarm()
+    {
+        var rig = new Rig();
+        rig.HearsWithoutFix(Sar + "972611234");
+        await Assert.That(rig.Alarms().Count).IsEqualTo(1);
+
+        rig.Time.Advance(TimeSpan.FromMinutes(AisStore.DefaultRemoveMinutes + 1));
+        // The manager clears an alarm that stays away.
+        rig.Alarms();
+
+        await Assert.That(rig.Alarms()).IsEmpty();
+        await Assert.That(rig.Ais.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task ABeaconWithoutAFix_DoesNotHideTheNearestOneThatHasIt()
+    {
+        var rig = new Rig();
+        rig.HearsWithoutFix(Sar + "972611234");
+        rig.Hears(Sar + "970611234", latitude: 47.5);
+
+        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("SART");
+    }
+
+    [Test]
+    [Arguments(Vessels + "211234567")]
+    [Arguments(Sar + "111232001")]
+    public async Task AShipOrAircraftWithoutAFix_IsNoAlarmTarget(string context)
+    {
+        var rig = new Rig();
+        rig.HearsWithoutFix(context, state: "motoring");
+
+        await Assert.That(rig.Ais.GetAlarmTargets()).IsEmpty();
+        await Assert.That(rig.Alarms()).IsEmpty();
+    }
+
+    [Test]
+    public async Task ABeaconWithoutAFix_FromTheServersCacheLongAgo_RaisesNoAlarm()
+    {
+        // A reconnect replays what the server heard before; the prune sweep
+        // may not run for another two minutes.
+        var rig = new Rig();
+        rig.Alarms();
+        rig.Client.ProcessMessage("""
+            {"context":"sar.urn:mrn:imo:mmsi:972611234","updates":[{"timestamp":"2025-01-01T11:00:00Z","values":[
+              {"path":"navigation.state","value":"ais-sart"}]}]}
+            """);
+
+        await Assert.That(rig.Alarms()).IsEmpty();
+    }
+
+    [Test]
+    public async Task ABeaconWithoutAFix_RaisesTheAlarmAtOnce_WhenTheServersClockWentAhead()
+    {
+        // A Pi without a clock of its own gets the time after its hello.
+        var rig = new Rig();
+        rig.Ais.ObserveServerTime(TestClock.FixedUtcNow);
+        rig.Client.ProcessMessage("""
+            {"context":"sar.urn:mrn:imo:mmsi:972611234","updates":[{"timestamp":"2025-01-01T13:00:00Z","values":[
+              {"path":"","value":{"mmsi":"972611234"} },{"path":"navigation.state","value":"ais-sart"}]}]}
+            """);
+
+        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("MOB");
+    }
+
+    [Test]
+    public async Task ABeaconWithoutAFix_JustHeard_InTheSarSnapshot_RaisesTheAlarm()
+    {
+        var rig = new Rig();
+        await SeedAsync(rig, "{}", """
+            {"urn:mrn:imo:mmsi:972611234":{"mmsi":{"value":"972611234","timestamp":"2025-01-01T11:59:30Z"} } }
+            """);
+
+        await Assert.That(rig.Alarms().Single().Message).IsEqualTo("972611234, no position yet");
+    }
+
+    [Test]
+    public async Task ABeaconWithoutAFix_InTheSarSnapshotWithoutATime_RaisesNoAlarm()
+    {
+        // Nothing tells whether it still sends; the stream does.
+        var rig = new Rig();
+        await SeedAsync(rig, "{}", """{"urn:mrn:imo:mmsi:972611234":{"mmsi":"972611234"} }""");
+
         await Assert.That(rig.Alarms()).IsEmpty();
     }
 

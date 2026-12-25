@@ -104,7 +104,9 @@ public interface IAlarmRule
 /// the rule implementations pure - no captured state, trivially testable.
 /// </summary>
 /// <param name="Data">Own-vessel navigation snapshot.</param>
-/// <param name="Vessels">AIS snapshot at evaluation time.</param>
+/// <param name="Vessels">AIS snapshot at evaluation time
+/// (<see cref="AisStore.GetAlarmTargets"/>): a distress beacon may have no
+/// position yet, every other target has one.</param>
 /// <param name="Settings">User-configurable thresholds.</param>
 /// <param name="Now">UTC clock used for time-based logic (snooze, lookback).</param>
 /// <param name="IsSnoozed">Predicate: given a target key (AIS context),

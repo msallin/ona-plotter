@@ -52,7 +52,7 @@ public sealed class AlarmEvaluationDriver : IDisposable
         _logger = logger;
         // Cached delegate: the manager invokes it only when an evaluation
         // is actually due.
-        _vessels = ais.GetVessels;
+        _vessels = ais.GetAlarmTargets;
         _signalk.OnDataChanged += Evaluate;
         _notifications.OnPathChanged += HandleNotificationPathChanged;
         _timer = time.CreateTimer(_ => Evaluate(), null, TickInterval, TickInterval);

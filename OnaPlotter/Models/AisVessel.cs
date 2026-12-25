@@ -108,6 +108,11 @@ public sealed class AisVessel
     /// <summary>The server's timestamp of the newest AIS evidence.</summary>
     internal long LastSeenServerTicks => _lastSeen.ServerTicks;
 
+    /// <summary>The latest its AIS evidence can be from. Later than
+    /// <see cref="LastAisSeen"/> when the server's clock tells no age;
+    /// MinValue when all there is came without a time out of a cache.</summary>
+    internal DateTime LatestPossibleAisUtc => _undatedUtc > _lastSeen.Utc ? _undatedUtc : _lastSeen.Utc;
+
     /// <summary>What a vessel without AIS evidence of known age is aged by:
     /// the latest that evidence can be from, or else when it was
     /// added.</summary>
