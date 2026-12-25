@@ -196,8 +196,8 @@ public sealed class ActiveRouteController
 
     /// <summary>Optional callback to redraw a previously-suppressed
     /// regular route polyline when the active route changes. Invoked
-    /// with the suppressed route id; the page side calls
-    /// <c>AddRouteToMap(route)</c> if the id is currently enabled.
+    /// with the suppressed route id; it is only
+    /// called for a route that is switched on.
     /// Null in tests that don't care.</summary>
     public Func<string, Task>? OnRestoreSuppressedRoute { get; set; }
 

@@ -473,11 +473,9 @@ public partial class Map
         string label = _routes.Find(id)?.Name ?? id;
         // Off the server it leaves the chart by itself, but it is not known
         // there whether for good, so only here the switch is forgotten.
-        bool wasEnabled = enabledRoutes.Contains(id);
+        bool wasEnabled = EnabledRoutes.Contains(id);
         bool isGone = await Toasts.DeleteAsync("route", label, () => ResourceStore.DeleteRouteAsync(id));
-        if (!isGone || !wasEnabled) return;
-        enabledRoutes.Remove(id);
-        await Settings.SetEnabledRoutesAsync(enabledRoutes);
+        if (isGone && wasEnabled && _savedRoutes is not null) await _savedRoutes.ForgetAsync(id);
     }
 
     /// <summary>
@@ -527,7 +525,7 @@ public partial class Map
         // Force an immediate route draw instead of waiting for
         // the next delta tick to notice the href change.
         if (_activeRouteSync is null) return;
-        try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items); }
+        try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items); }
         catch (Exception ex) { Toasts.LogException(ex, "Start route"); }
     }
 

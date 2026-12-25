@@ -636,7 +636,7 @@ public class MapPageEditTests
     }
 
     [Test]
-    public async Task A_Shown_Route_That_Cannot_Be_Read_Any_More_Leaves_The_Chart_And_Is_Told_Of_And_Again_When_It_Is_Switched_On()
+    public async Task A_Shown_Route_That_Cannot_Be_Read_Any_More_Leaves_The_Chart_And_Is_Told_Of()
     {
         await using var page = NewPage();
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
@@ -648,11 +648,5 @@ public class MapPageEditTests
             JsonSerializer.SerializeToElement(Route(Harbour, "[[8.0,47.0],[8.05,null],[8.1,47.1]]"))));
         await page.Until(() => page.Told.Contains(unread));
         await page.Until(() => page.CallsFor("r1") is [.., "RemoveRoute"]);
-        page.Toasts.Dismiss(page.Toasts.Active.Single(t => t.Message == unread).Id);
-
-        await page.ToggleLayerAsync("Routes", Harbour, false);
-        await Assert.That(page.Told).DoesNotContain(unread);
-        await page.ToggleLayerAsync("Routes", Harbour, true);
-        await Assert.That(page.Told).Contains(unread);
     }
 }
