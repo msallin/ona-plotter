@@ -128,6 +128,7 @@ builder.Services.AddSingleton<IRegionStore>(
     sp => sp.GetRequiredService<ResourceStore>());
 builder.Services.AddSingleton<RegionFlawNotices>();
 builder.Services.AddSingleton<UnusableResourceNotices>();
+builder.Services.AddSingleton<LastAnchorNotice>();
 builder.Services.AddSingleton<IAlarmRule, HazardousRegionAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, WindShiftAlarmRule>();
 builder.Services.AddSingleton<IAlarmRule, WaypointApproachAlarmRule>();

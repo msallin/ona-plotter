@@ -101,11 +101,11 @@ public class SignalkDeltaDispatcherTests
     }
 
     [Test]
-    public async Task SetSelfContext_Blank_ResetsIdentity()
+    public async Task SetSelfContext_Null_ResetsIdentity()
     {
         var r = NewRig();
         r.Dispatcher.SetSelfContext("urn:mrn:imo:mmsi:333333333");
-        r.Dispatcher.SetSelfContext("  ");
+        r.Dispatcher.SetSelfContext(null);
 
         await Assert.That(r.Dispatcher.OwnMmsi).IsNull();
         await Assert.That(r.Dispatcher.IsSelfContext("vessels.urn:mrn:imo:mmsi:333333333")).IsFalse();
@@ -205,39 +205,125 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Data.AnchorPeakRadius).IsNull();
     }
 
-    /// <summary>Two boats whose servers have the same name, "signalk.local".</summary>
-    [Test]
-    public async Task Another_Boat_At_The_Same_Address_Is_Told_By_Its_Name()
+    private const string ByUuid = "urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d", Unnamed = "vessels.self";
+
+    private static readonly (string, object?) AnchorPin =
+        ("navigation.anchor.position", new { latitude = 54.1, longitude = 11.2 });
+
+    private static async Task Watches(Rig r, bool isOn) =>
+        await Assert.That((r.Data.AnchorLatitude, r.Data.AnchorMaxRadius, r.Data.AnchorPeakRadius))
+            .IsEqualTo(isOn ? (54.1, 30.0, 12.0) : (null, null, null));
+
+    /// <summary>The link of a boat anchored with 30 m and a peak of 12 m is
+    /// gone.</summary>
+    private static (Rig, FakeToastService) NewRigAfterAnAnchoredBoat(string self)
     {
-        var r = NewRigAfterTheFirstBoat();
+        var r = NewRig();
+        var toasts = new FakeToastService();
+        _ = new LastAnchorNotice(r.Data, toasts, NullLogger<LastAnchorNotice>.Instance);
+        DispatchHello(r, self);
+        DispatchOwn(r, AnchorPin, ("navigation.anchor.maxRadius", 30), ("navigation.anchor.currentRadius", 12));
+        r.Dispatcher.ResetOnDisconnect();
+        return (r, toasts);
+    }
 
-        DispatchOwn(r, ("design.draft.maximum", 2.3));
-        r.Dispatcher.SetSelfContext(SecondBoat);
+    /// <summary>Whatever the servers call their boats: the same name can be
+    /// left on two of them, and one without an anchor never says so.</summary>
+    [Test]
+    [Arguments(FirstBoat, SecondBoat)]
+    [Arguments(FirstBoat, FirstBoat)]
+    [Arguments(FirstBoat, ByUuid)]
+    [Arguments(FirstBoat, Unnamed)]
+    [Arguments(ByUuid, FirstBoat)]
+    [Arguments(Unnamed, FirstBoat)]
+    public async Task At_Another_Address_The_Last_Anchor_Watch_Is_Gone_And_The_Helm_Is_Told(string last, string next)
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(last);
 
-        await Assert.That(r.Data.DraftFromSignalK).IsEqualTo(2.3);
-        await Assert.That(r.Data.AnchorActive).IsFalse();
+        r.Dispatcher.SetSelfContext(null);
+        await Watches(r, false);
+        await Assert.That(toasts.Warnings).IsEquivalentTo([LastAnchorNotice.Text]);
+
+        // And back: that server sends the anchor again, if it is still down.
+        DispatchHello(r, next);
+        r.Dispatcher.ResetOnDisconnect();
+        r.Dispatcher.SetSelfContext(null);
+        DispatchHello(r, last);
+        await Watches(r, false);
+        await Assert.That(toasts.Shown.Count).IsEqualTo(1);
     }
 
     [Test]
-    [Arguments(false, FirstBoat)]                                    // an ordinary reconnect
-    [Arguments(true, FirstBoat)]                                     // the same boat under another address
-    [Arguments(true, "vessels.self")]                                // whose server does not name it
-    [Arguments(true, "urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d")] // or by a uuid
-    public async Task The_Anchor_Watch_Stays_On_The_Same_Boat(bool isOtherAddress, string self)
+    public async Task An_Anchor_Without_A_Radius_Is_Not_Armed_With_That_Of_The_Last_Server()
     {
-        var r = NewRigAfterTheFirstBoat();
-        async Task IsOn() => await Assert.That((r.Data.AnchorLatitude, r.Data.AnchorMaxRadius, r.Data.AnchorPeakRadius))
-            .IsEqualTo((54.1, 30.0, 12.0));
+        var (r, _) = NewRigAfterAnAnchoredBoat(FirstBoat);
 
-        await IsOn();
-        if (isOtherAddress) r.Dispatcher.SetSelfContext(null);
-        await IsOn();
-        DispatchHello(r, self);
-        await IsOn();
-        r.Dispatcher.SetSelfContext(self);
-        await IsOn();
-        DispatchOwn(r, ("navigation.anchor.position", new { latitude = 54.1, longitude = 11.2 }));
-        await IsOn();
+        r.Dispatcher.SetSelfContext(null);
+        DispatchHello(r, ByUuid);
+        DispatchOwn(r, AnchorPin);
+
+        await Assert.That(r.Data.AnchorIncomplete).IsTrue();
+        await Assert.That(r.Data.AnchorPeakRadius).IsNull();
+    }
+
+    /// <summary>One server can name its boat by nothing, a uuid or an MMSI, as
+    /// it is configured.</summary>
+    [Test]
+    [Arguments(FirstBoat, FirstBoat)]
+    [Arguments(FirstBoat, ByUuid)]
+    [Arguments(FirstBoat, Unnamed)]
+    [Arguments(FirstBoat, "")]
+    [Arguments(ByUuid, FirstBoat)]
+    [Arguments(Unnamed, FirstBoat)]
+    public async Task At_The_Same_Address_The_Anchor_Watch_Has_No_Gap(string last, string next)
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(last);
+
+        await Watches(r, true);
+        DispatchHello(r, next);
+        await Watches(r, true);
+        r.Dispatcher.SetSelfContext(next);
+        await Watches(r, true);
+        DispatchOwn(r, AnchorPin);
+        await Watches(r, true);
+        r.Dispatcher.ResetOnDisconnect();
+        r.Dispatcher.SetSelfContext(last);
+        await Watches(r, true);
+        await Assert.That(toasts.Shown).IsEmpty();
+    }
+
+    /// <summary>Two boats whose servers have the same address,
+    /// "signalk.local".</summary>
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Another_Boat_At_The_Same_Address_Is_Told_By_Its_Mmsi(bool isUuidBetween)
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(FirstBoat);
+
+        if (isUuidBetween) r.Dispatcher.SetSelfContext(ByUuid);
+        await Watches(r, true);
+        DispatchOwn(r, ("design.draft.maximum", 2.3));
+        r.Dispatcher.SetSelfContext(SecondBoat);
+        r.Dispatcher.SetSelfContext(SecondBoat);
+
+        await Assert.That(r.Data.DraftFromSignalK).IsEqualTo(2.3);
+        await Watches(r, false);
+        await Assert.That(toasts.Warnings).IsEquivalentTo([LastAnchorNotice.Text]);
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Without_An_Anchor_Watch_The_Helm_Is_Told_Nothing(bool isOtherAddress)
+    {
+        var (r, toasts) = NewRigAfterAnAnchoredBoat(FirstBoat);
+        DispatchOwn(r, ("navigation.anchor.position", null));
+        r.Dispatcher.ResetOnDisconnect();
+
+        r.Dispatcher.SetSelfContext(isOtherAddress ? null : SecondBoat);
+
+        await Assert.That(toasts.Shown).IsEmpty();
     }
 
     [Test]

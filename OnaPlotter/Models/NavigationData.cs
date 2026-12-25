@@ -899,7 +899,7 @@ public sealed class NavigationData
     private readonly VesselValue<(double Lat, double Lon)?> _anchorPin = new();
     private readonly VesselValue<double?> _anchorMaxRadius = new();
 
-    // Without the anchor, which has a rule of its own (ForgetAnchorOfLastVessel).
+    // Without the anchor, which has a rule of its own (ForgetLastAnchor).
     private IVesselValue[] VesselValues =>
     [
         _magneticVariation, _draftCurrent, _draftMaximum, _tideHeightNow, _tideHeightHigh, _tideHeightLow,
@@ -923,7 +923,7 @@ public sealed class NavigationData
     /// earlier connection. The server sends its own on connect; what is
     /// missing reads as unknown, never as the last boat's. Instrument readings
     /// age out by themselves. The anchor stays, as this may be the same boat
-    /// under another address: <see cref="ForgetAnchorOfLastVessel"/>.</summary>
+    /// by another name: <see cref="ForgetLastAnchor"/>.</summary>
     public void ForgetVessel()
     {
         lock (_lock)
@@ -932,19 +932,24 @@ public sealed class NavigationData
         }
     }
 
-    /// <summary>Own boat is certainly another one: drops the anchor watch of an
-    /// earlier connection. Returns true when there was one.</summary>
-    public bool ForgetAnchorOfLastVessel()
+    /// <summary>The server is another one, or own boat certainly is: drops the
+    /// anchor watch of an earlier connection, and tells of it
+    /// (<see cref="LastAnchorForgotten"/>).</summary>
+    public void ForgetLastAnchor()
     {
+        bool isWatchOver;
         lock (_lock)
         {
-            bool isWatchOver = AnchorActive && _anchorPin.IsCarriedOver;
+            isWatchOver = AnchorActive && _anchorPin.IsCarriedOver;
             if (isWatchOver) ForgetAnchorDistances();
             _anchorPin.ForgetCarriedOver();
             _anchorMaxRadius.ForgetCarriedOver();
-            return isWatchOver;
         }
+        if (isWatchOver) LastAnchorForgotten?.Invoke();
     }
+
+    /// <summary>The anchor watch of the last server is gone without a raise.</summary>
+    public event Action? LastAnchorForgotten;
 
     /// <summary>The server has no longer a draft of this kind; the other kind
     /// still counts.</summary>

@@ -24,8 +24,9 @@ namespace OnaPlotter.Services.Startup;
 /// <item><c>AlarmPublisher</c> (publishes local alarms to the server),
 /// <c>AlarmEvaluationDriver</c> (data-driven and 1 Hz alarm evaluation),
 /// <c>AutoAdvanceService</c>, <c>INavigationAverages</c>,
-/// <c>RegionFlawNotices</c> (hazard areas that cannot be read) and
-/// <c>UnusableResourceNotices</c> (the same of other resources) subscribe in
+/// <c>RegionFlawNotices</c> (hazard areas that cannot be read),
+/// <c>UnusableResourceNotices</c> (the same of other resources) and
+/// <c>LastAnchorNotice</c> (an anchor watch lost with its server) subscribe in
 /// their constructors and nothing else injects them, so they are
 /// resolved here. Resolving at <c>StartAsync</c> rather than by
 /// constructor injection keeps them from being built before
@@ -54,6 +55,7 @@ public sealed class SafetyBootstrap : IHostedService
                 services.GetRequiredService<AnchorIncompleteTracker>();
                 services.GetRequiredService<RegionFlawNotices>();
                 services.GetRequiredService<UnusableResourceNotices>();
+                services.GetRequiredService<LastAnchorNotice>();
             },
             logger)
     {

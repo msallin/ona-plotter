@@ -362,9 +362,9 @@ public class SignalkClientResumeTests
     }
 
     [Test]
-    [Arguments("", 1.4)]
-    [Arguments("/other", null)]
-    public async Task The_Draft_Is_Of_The_Server_And_The_Anchor_Watch_Rides_Through(string path, double? draft)
+    [Arguments("", 1.4, true)]
+    [Arguments("/other", null, false)]
+    public async Task The_Draft_And_The_Anchor_Watch_Are_Of_The_Server(string path, double? draft, bool isKept)
     {
         await using var server = StreamServer.Started();
         await using var rig = await Rig.OnLinkAsync(server);
@@ -373,8 +373,14 @@ public class SignalkClientResumeTests
             {"context":"vessels.self","updates":[{"values":[{"path":"design.draft.maximum","value":1.4},
             {"path":"navigation.anchor.position","value":{"latitude":54.1,"longitude":11.2}},{"path":"navigation.anchor.maxRadius","value":30}]}]}
             """.ReplaceLineEndings(""));
-        bool isWatchKept = true;
-        void Look() => isWatchKept &= rig.Client.Data is { AnchorActive: true, AnchorMaxRadius: 30 };
+        // Without a gap on the same one, and never on another.
+        var watches = new List<bool>();
+        bool isKeptOffline = true;
+        void Look()
+        {
+            if (rig.Client.IsConnected) watches.Add(rig.Client.Data is { AnchorActive: true, AnchorMaxRadius: 30 });
+            else isKeptOffline &= rig.Client.Data is { AnchorActive: true, AnchorMaxRadius: 30 };
+        }
         rig.Client.OnConnectionChanged += Look;
         rig.Client.OnDataChanged += Look;
 
@@ -384,7 +390,8 @@ public class SignalkClientResumeTests
         await rig.HearsAsync(server, 2, """{"name":"b","version":"2.0.0","self":"vessels.urn:mrn:imo:mmsi:244000001"}""");
 
         await Assert.That(rig.Client.Data.DraftFromSignalK).IsEqualTo(draft);
-        await Assert.That(isWatchKept).IsTrue();
+        await Assert.That(isKeptOffline).IsTrue();
+        await Assert.That(watches.Distinct().ToList()).IsEquivalentTo([isKept]);
     }
 
     [Test]
