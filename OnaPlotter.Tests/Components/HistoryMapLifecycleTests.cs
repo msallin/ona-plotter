@@ -101,6 +101,59 @@ public class HistoryMapLifecycleTests
             => Task.FromResult<TrackPoint[]?>(null);
     }
 
+    /// <summary>A server whose answer the test gives.</summary>
+    private sealed class PendingTrackApi : ITrackApi
+    {
+        public TaskCompletionSource<TrackPoint[]?> Answer { get; } = new();
+        public CancellationToken Token { get; private set; }
+
+        public Task<TrackPoint[]?> GetServerTrackPointsAsync(DateTimeOffset? from, DateTimeOffset? to, string? timespan,
+            string resolution = "30s", TrackFetchPathSet pathSet = TrackFetchPathSet.Rich,
+            CancellationToken ct = default)
+        {
+            Token = ct;
+            return Answer.Task;
+        }
+    }
+
+    [Test]
+    public async Task A_Start_That_Fails_Tells_The_Helm()
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        ctx.Render<History>();
+        await Eventually.Is(() => api.Token.CanBeCanceled);
+        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
+
+        api.Answer.SetException(new InvalidOperationException("no track"));
+
+        await Eventually.Is(() => toasts.Shown.Count > 0);
+        await Assert.That(toasts.Shown.Single().Message).Contains("Show the history failed");
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Page_That_Has_Left_Says_Nothing_About_Its_Start(bool cancelled)
+    {
+        var api = new PendingTrackApi();
+        await using var ctx = NewContext(Loaded(new FakeGlBridge()), api, new FakeChartApi());
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => api.Token.CanBeCanceled);
+        var toasts = (FakeToastService)ctx.Services.GetRequiredService<IToastService>();
+        await ctx.DisposeComponentsAsync();
+        await Assert.That(api.Token.IsCancellationRequested).IsTrue();
+
+        // The answer is taken up on the renderer, before the call returns.
+        await ctx.Renderer.Dispatcher.InvokeAsync(() =>
+        {
+            if (cancelled) api.Answer.SetCanceled(api.Token);
+            else api.Answer.SetException(new InvalidOperationException("no track"));
+        });
+
+        await Assert.That(toasts.Shown).IsEmpty();
+    }
+
     [Test]
     public async Task The_Map_Element_Reads_Ready_Once_The_Map_Drew_And_The_Trip_Load_Ended()
     {
