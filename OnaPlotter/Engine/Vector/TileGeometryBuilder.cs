@@ -344,7 +344,9 @@ public sealed class TileGeometryBuilder
             // More rings do not make one that is too large smaller.
             if (outside || _pointCount > most) continue;
             read += ring.Length / 2;
-            if (measures) Measure(ring, isHole: _around > 0);
+            // Without roles a hole counts as area too: too wide a line, not one
+            // too thin for lakes that lie apart.
+            if (measures) Measure(ring, isHole: ofRoles && _around > 0);
             thinnedAway |= !AddRing(ring);
             outside = ofRoles && _ringCount == 0;
         }
@@ -447,7 +449,7 @@ public sealed class TileGeometryBuilder
             var rule = _style.Rules[piece.Rule];
             // Where two polygons meet, triangles leave gaps of a pixel here and
             // there: a line in their own colour closes them.
-            var (color, width) = piece.IsShared || IsAlongCut(piece.From, piece.To) ? (rule.Color, SeamPx) : (rule.Outline!.Color, piece.WidthPx);
+            var (color, width) = piece.IsShared || rule.Outline!.HasCuts && IsAlongCut(piece.From, piece.To) ? (rule.Color, SeamPx) : (rule.Outline.Color, piece.WidthPx);
             WorldPoint a = _scale.ToWorld(piece.From), b = _scale.ToWorld(piece.To);
             LineRecord.Write(_ruleLines[piece.Rule].Append(LineRecord.Floats), (float)a.X, (float)a.Y, (float)b.X, (float)b.Y, 0, width, 0, 0, _palette[color]);
             _recordBytes += LineBytes;

@@ -33,7 +33,7 @@ public static class OsmBaseStyle
         Cover("landuse", 9, PaletteColor.BuiltUp, "residential", "commercial", "industrial", "retail"),
         // The sea's shore is the clearest line of the map; other waters have a
         // thinner one where they are narrow.
-        Water(new(PaletteColor.Coast, Shore), "ocean"),
+        Water(new(PaletteColor.Coast, Shore, HasCuts: true), "ocean"),
         // The sea reaches to the high water line, so what dries lies in it: tidal
         // flats in the green of marshes, sandbanks and rocks as pale as beaches.
         // A lake or a river lies over the marsh around it.

@@ -71,7 +71,8 @@ public class TileGeometryBuilderTests
         await Assert.That(fills).IsEquivalentTo([Palette.Land, Palette.Water, Palette.Sand, Palette.Wetland, Palette.BuiltUp,
             Palette.Ice, Palette.Land], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // The jetty, motorway, primary, minor, ferry, the pier's outline, river, the lake's shore.
-        await Assert.That(string.Join(" ", built.LineSegments.Select(s => s.Width))).IsEqualTo("1.5 1.5 1.25 1 1 1.25 1.25 1.25 1.25 1.5 1.5 1.5 1.5 1.5");
+        await Assert.That(built.LineSegments.Select(s => s.Width)).IsEquivalentTo(
+            [1.5f, 1.5f, 1.25f, 1, 1, 1.25f, 1.25f, 1.25f, 1.25f, 1.5f, 1.5f, 1.5f, 1.5f, 1.5f], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(built.LineSegments[3].Color).IsEqualTo(Palette.RoadMinor);
         await Assert.That(built.LineSegments[4].Color).IsEqualTo(Palette.Ferry);
         await Assert.That(built.LineSegments[9].Color).IsEqualTo(Palette.Water);
@@ -181,6 +182,23 @@ public class TileGeometryBuilderTests
         await Assert.That(north.Count).IsEqualTo(2);
         await Assert.That(north.All(s => s.Color == (isSlit ? Palette.Water : Palette.Coast))).IsTrue();
         await Assert.That(built.LineSegments.Count(s => s.Color == Palette.Coast)).IsEqualTo(isSlit ? 2 : 4);
+    }
+
+    [Test]
+    public async Task A_Lake_That_Ends_Where_The_Sea_Is_Cut_Has_Its_Whole_Shore()
+    {
+        var built = BuiltTile.Of(Tile("water", l => l.Polygon([Rect(2048, 1000, 3000, 3000)], ("class", "lake"))), 6);
+        await Assert.That(built.LineSegments.Count).IsEqualTo(4);
+        await Assert.That(built.LineSegments.All(s => s.Color == Palette.Coast)).IsTrue();
+    }
+
+    [Test]
+    public async Task Lakes_Whose_Rings_Tell_No_Roles_Have_The_Shore_Of_Lakes()
+    {
+        // A version 1 layer: one of the two could be a hole by its winding.
+        var built = BuiltTile.Of(new MvtWriter()
+            .Layer("water", l => l.Polygon([Rect(100, 100, 1000, 1000), Rect(2000, 100, 2900, 1000)], ("class", "lake")), version: 1).ToArray(), 14);
+        await Assert.That(built.LineSegments.Select(s => s.Width).Distinct()).IsEquivalentTo([1.5f]);
     }
 
     [Test]

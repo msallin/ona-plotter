@@ -84,7 +84,9 @@ public readonly record struct StyleMatch(string Key, string[] AnyOf, params Styl
 /// has a line as much thinner, down to <see cref="LeastShare"/>, so the two
 /// sides of a ditch do not run into one bold line. 0 for the same line around
 /// every area.</param>
-public sealed record StyleOutline(PaletteColor Color, WidthStops Width, float FullAtPx = 0)
+/// <param name="HasCuts">Its areas are pieces of one that was cut up when the
+/// tiles were made: a line along such a cut is none.</param>
+public sealed record StyleOutline(PaletteColor Color, WidthStops Width, float FullAtPx = 0, bool HasCuts = false)
 {
     /// <summary>The least share of the width a narrow area has.</summary>
     public const float LeastShare = 0.35f;
