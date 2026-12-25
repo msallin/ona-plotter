@@ -8,7 +8,7 @@ using OnaPlotter.Engine.Layers.Routes;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;

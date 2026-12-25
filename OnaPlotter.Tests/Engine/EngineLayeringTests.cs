@@ -56,7 +56,7 @@ public class EngineLayeringTests
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.Map.TickFailureReporter).FullName);
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.ToastService).FullName);
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.IToastService).FullName);
-        await Assert.That(refs).Contains(typeof(OnaPlotter.Services.Js.MapEngineFactory).FullName);
+        await Assert.That(refs).Contains(typeof(OnaPlotter.Services.Map.MapEngineFactory).FullName);
     }
 
     private static bool IsForbidden(string name) =>
@@ -251,7 +251,7 @@ file sealed class ProbeAttribute(Type type) : Attribute
 [Probe(typeof(OnaPlotter.Services.ToastService))]
 file sealed class ScanProbe<T> where T : OnaPlotter.Services.IToastService
 {
-    public string Probe(Microsoft.Extensions.Logging.ILogger logger, [Probe(typeof(OnaPlotter.Services.Js.MapEngineFactory))] int x)
+    public string Probe(Microsoft.Extensions.Logging.ILogger logger, [Probe(typeof(OnaPlotter.Services.Map.MapEngineFactory))] int x)
     {
         Func<string> late = () => typeof(OnaPlotter.Services.Map.TickFailureReporter).Name + x;
         OnaPlotter.HandledErrorLogging.LogHandledError(logger, "probe");

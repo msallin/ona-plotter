@@ -3,7 +3,6 @@ using OnaPlotter.Engine.Layers.Ais;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Map;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 

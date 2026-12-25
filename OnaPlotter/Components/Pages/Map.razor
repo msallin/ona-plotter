@@ -4,7 +4,6 @@
 @page "/map"
 @using OnaPlotter.Services
 @using OnaPlotter.Services.Api
-@using OnaPlotter.Services.Map
 @using OnaPlotter.Models
 @using OnaPlotter.Components.Map
 @using Microsoft.JSInterop
@@ -41,7 +40,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
-@inject OnaPlotter.Services.Js.MapEngineFactory MapEngines
+@inject OnaPlotter.Services.Map.MapEngineFactory MapEngines
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject OnaPlotter.Services.Pois.IMarinePoiService MarinePois
 @inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
@@ -630,7 +629,7 @@
 
     // The live map of this mount (MapEngineFactory); null until created.
     private OnaPlotter.Engine.Facades.MapSession? _map;
-    private readonly OnaPlotter.Services.Js.MapReadyHook _mapReady = new();
+    private readonly OnaPlotter.Services.Map.MapReadyHook _mapReady = new();
     // The page's element the map engine draws in.
     private const string MapElementId = "mapDiv";
     // Measures the page's HUD for app.css (js/hudLayout.js).

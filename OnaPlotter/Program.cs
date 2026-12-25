@@ -222,7 +222,7 @@ builder.Services.AddSingleton<IRadarOverlayHost>(
 builder.Services.AddScoped<OnaPlotter.Services.Map.MapSessionHolder>();
 builder.Services.AddScoped<OnaPlotter.Services.Map.IMapSessionHolder>(
     sp => sp.GetRequiredService<OnaPlotter.Services.Map.MapSessionHolder>());
-builder.Services.AddScoped<OnaPlotter.Services.Js.MapEngineFactory>();
+builder.Services.AddScoped<OnaPlotter.Services.Map.MapEngineFactory>();
 builder.Services.AddSingleton<RadarOverlayManager>();
 // Optional: detects sbender9/signalk-buddylist-plugin at runtime.
 builder.Services.AddSingleton<IBuddyListApi, BuddyListApi>();

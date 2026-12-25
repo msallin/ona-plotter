@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests;
 

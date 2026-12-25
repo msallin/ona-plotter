@@ -4,7 +4,6 @@ using Bunit;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 

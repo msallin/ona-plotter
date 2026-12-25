@@ -17,7 +17,6 @@ using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Auth;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Places;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;

@@ -3,10 +3,9 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 
-namespace OnaPlotter.Services.Js;
+namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Creates the chart engine of the Map page (<see cref="CreateAsync"/>)

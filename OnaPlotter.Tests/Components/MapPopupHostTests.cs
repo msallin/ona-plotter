@@ -5,7 +5,6 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Components.Map.Popups;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine;
 using OnaPlotter.Utilities;

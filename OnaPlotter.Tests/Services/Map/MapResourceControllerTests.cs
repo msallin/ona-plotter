@@ -4,7 +4,6 @@ using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Mob;
 using OnaPlotter.Services.ServerNotifications;

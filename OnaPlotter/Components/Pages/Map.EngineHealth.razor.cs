@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 

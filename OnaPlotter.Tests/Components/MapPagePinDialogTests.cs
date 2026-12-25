@@ -3,7 +3,7 @@ using System.Text.Json.Nodes;
 using Bunit;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Components;
 
