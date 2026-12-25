@@ -204,6 +204,14 @@ public class VectorTilesTests
         rig.Bridge.Settle();
         await Assert.That(Colors(rig)).IsEquivalentTo(CoastIn(OsmBaseStyle.LightPalette));
 
+        // The night filter dims it from there.
+        rig.Bridge.LightTheme = false;
+        rig.Host.Theme.SetNight(true);
+        rig.Bridge.Settle();
+        await Assert.That(Colors(rig)).IsEquivalentTo(CoastIn(OsmBaseStyle.NightPalette));
+        rig.Bridge.LightTheme = true;
+        rig.Host.Theme.SetNight(false);
+
         rig.Host.Tiles.SetOpacity(rig.Layer, 0.45);
         rig.Bridge.Settle();
         var faint = CoastIn(OsmBaseStyle.LightPalette.WithOpacity(0.45));

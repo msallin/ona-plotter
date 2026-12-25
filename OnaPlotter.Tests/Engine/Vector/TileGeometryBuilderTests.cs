@@ -72,15 +72,15 @@ public class TileGeometryBuilderTests
         await Assert.That(fills).IsEquivalentTo([Palette.Water, Palette.BuiltUp, Palette.Wetland, Palette.Sand, Palette.Wood,
             Palette.Grass, Palette.Ice, Palette.Land], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // Motorway, primary, minor, path, river, the lake's shore.
-        await Assert.That(string.Join(" ", built.LineSegments.Select(s => s.Width))).IsEqualTo("5 3.5 2 2 2 1 1 1 1");
+        await Assert.That(string.Join(" ", built.LineSegments.Select(s => s.Width))).IsEqualTo("4 3 2 1 2 1 1 1 1");
         await Assert.That(built.LineSegments[2].Color).IsEqualTo(Palette.RoadMinor);
         await Assert.That(built.LineSegments[3].Color).IsEqualTo(Palette.Path);
     }
 
     [Test]
-    [Arguments(8, 1f)]
-    [Arguments(11, 2.25f)]
-    [Arguments(14, 3.5f)]
+    [Arguments(8, 0.5f)]
+    [Arguments(11, 1.75f)]
+    [Arguments(14, 3f)]
     public async Task A_Major_Road_Has_Its_Width_At_The_Zoom_And_A_Wider_Casing(int zoom, float width)
     {
         var built = BuiltTile.Of(Tile("transportation", l => l.Line([[1024, 1024, 2048, 1024, 2048, 3072]], ("class", "primary"))), zoom);
@@ -95,7 +95,7 @@ public class TileGeometryBuilderTests
     public async Task A_Path_Is_Dashed_And_Has_No_Casing()
     {
         var built = BuiltTile.Of(Tile("transportation", l => l.Line([[0, 0, 100, 100]], ("class", "path"))), 12);
-        await Assert.That(built.LineSegments.Single() is { Width: 1, Dash: 2, Gap: 2 }).IsTrue();
+        await Assert.That(built.LineSegments.Single() is { Width: 1, Dash: 3, Gap: 2 }).IsTrue();
         await Assert.That(built.CasingSegments).IsEmpty();
     }
 

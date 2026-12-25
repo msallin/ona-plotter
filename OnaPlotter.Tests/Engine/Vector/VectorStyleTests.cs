@@ -46,7 +46,7 @@ public class VectorStyleTests
     {
         // Tiles are painted anew by exchanging one palette's colours for the
         // other's.
-        foreach (var palette in (StylePalette[])[OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.LightPalette.WithOpacity(0)])
+        foreach (var palette in (StylePalette[])[OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.NightPalette, OsmBaseStyle.LightPalette.WithOpacity(0)])
         {
             var colors = new int[StylePalette.Count];
             palette.CopyPacked(colors);

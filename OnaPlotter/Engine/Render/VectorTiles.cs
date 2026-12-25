@@ -155,7 +155,8 @@ public sealed class VectorTiles
     private static long HeldBytes(long recordBytes) => 2 * recordBytes;
 
     private StylePalette PaletteOf(TileLayer layer) =>
-        (_theme.IsLight ? OsmBaseStyle.LightPalette : OsmBaseStyle.DarkPalette).WithOpacity(layer.Opacity);
+        (_theme.IsNight ? OsmBaseStyle.NightPalette : _theme.IsLight ? OsmBaseStyle.LightPalette : OsmBaseStyle.DarkPalette)
+        .WithOpacity(layer.Opacity);
 
     /// <summary>Draws the layer's selection in its opacity, order and the
     /// page's theme, and hides its other tiles.</summary>
