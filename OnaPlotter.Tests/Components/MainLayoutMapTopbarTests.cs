@@ -255,7 +255,7 @@ public class MainLayoutMapTopbarTests
         await Assert.That(rig.Cut.Find(".alarm-body").TextContent).Contains($"BILGE {text}");
         await Assert.That(rig.Cut.Find(".alarm-log-active .alarm-log-msg").TextContent.Trim()).IsEqualTo(text);
         await Assert.That(rig.Cut.FindAll(".alarm-place").Select(p => p.TextContent).Distinct())
-            .IsEquivalentTo(location is null ? Array.Empty<string>() : [location]);
+            .IsEquivalentTo(location is null ? Array.Empty<string>() : [$"· {location}"]);
 
         await rig.Cut.InvokeAsync(() => rig.Alarms.DismissAsync(rig.Alarms.ActiveAlarms.Single()));
         await Assert.That(rig.Cut.Find(".alarm-log-recent .alarm-log-msg").TextContent.Trim()).IsEqualTo(text);
@@ -277,7 +277,7 @@ public class MainLayoutMapTopbarTests
 
         var rows = rig.Cut.FindAll(".alarm-log-recent .alarm-log-item").Select(row =>
             row.QuerySelector(".alarm-place")!.TextContent + " " + row.QuerySelector(".alarm-log-count")?.TextContent);
-        await Assert.That(string.Join(", ", rows)).IsEqualTo("Engine Room x2, ER Port ");
+        await Assert.That(string.Join(", ", rows)).IsEqualTo("· Engine Room x2, · ER Port ");
     }
 
     [Test]
