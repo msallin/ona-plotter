@@ -16,7 +16,20 @@ public class RadarStateStoreTests
     private static (RadarStateStore store, FakeTimeProvider time) NewStore()
     {
         var time = new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
-        return (new RadarStateStore(time), time);
+        return (new RadarStateStore(time, new FakeBaseUrl()), time);
+    }
+
+    [Test]
+    public async Task AnotherServer_ForgetsEveryRadar()
+    {
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var store = new RadarStateStore(new FakeTimeProvider(new DateTimeOffset(T0)), baseUrl);
+        store.ApplyAntennaForward("r1", -3);
+
+        baseUrl.BaseUrl = "http://other.local:3000";
+
+        await Assert.That(store.Entries).IsEmpty();
+        await Assert.That(store.Covers("r1")).IsFalse();
     }
 
     [Test]

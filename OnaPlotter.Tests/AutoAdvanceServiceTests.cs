@@ -87,7 +87,7 @@ public class AutoAdvanceServiceTests
             settings: settings,
             serverNotifs: notifications,
             atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(time, new FakeBaseUrl()),
             time: time);
         var course = new FakeCourseApi { Data = signalk.Data };
         var rule = new ApproachRule();

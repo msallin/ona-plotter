@@ -46,7 +46,7 @@ public class SailSteerTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
             time: TimeProvider.System);
         ctx.Services.AddSingleton(client);
         ctx.Services.AddSingleton<IPolarService>(new NoPolar());

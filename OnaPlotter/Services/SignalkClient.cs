@@ -782,6 +782,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
                 while (ws.State == WebSocketState.Open && !ct.IsCancellationRequested)
                 {
                     var result = await ws.ReceiveAsync(buffer, watchdog.Token);
+                    // The address or token changed while this was on its way:
+                    // it is the old server's.
+                    if (Volatile.Read(ref _reconnectRequested)) break;
                     watchdog.Heard();
 
                     if (result.MessageType == WebSocketMessageType.Close)

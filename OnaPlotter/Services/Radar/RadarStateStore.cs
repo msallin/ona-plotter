@@ -1,4 +1,5 @@
 using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Services.Radar;
 
@@ -46,13 +47,17 @@ public sealed class RadarStateStore
     private Dictionary<string, RadarLiveEntry> _entries = new(StringComparer.Ordinal);
     private readonly HashSet<string> _covered = new(StringComparer.Ordinal);
 
-    public RadarStateStore(TimeProvider time)
+    /// <param name="baseUrl">The server the values are of. Watched for the
+    /// store's lifetime, the app's: the address can change before anything
+    /// reads them.</param>
+    public RadarStateStore(TimeProvider time, ISignalKBaseUrl baseUrl)
     {
         _time = time;
+        baseUrl.OnBaseUrlChanged += Clear;
     }
 
-    /// <summary>Live state per radar id. Entries are never pruned: a
-    /// radar that disappears keeps a few bytes here until reload.</summary>
+    /// <summary>Live state per radar id. Entries are not pruned: a
+    /// radar that disappears keeps a few bytes here until another server.</summary>
     public IReadOnlyDictionary<string, RadarLiveEntry> Entries => _entries;
 
     /// <summary>Raised when one of a radar's fields changes, or the same
@@ -72,6 +77,13 @@ public sealed class RadarStateStore
     /// <summary>The stream connection dropped: no radar is covered until
     /// the next connection replays its values.</summary>
     public void ResetCoverage() => _covered.Clear();
+
+    // Another server has other radars, also where the ids are the same.
+    private void Clear()
+    {
+        _covered.Clear();
+        _entries = new Dictionary<string, RadarLiveEntry>(StringComparer.Ordinal);
+    }
 
     /// <summary>Records a raw <c>power</c> value observed at
     /// <paramref name="observedUtc"/> (client clock; null = now). A value

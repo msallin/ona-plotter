@@ -38,7 +38,7 @@ public sealed class RawStreamTests
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var client = new SignalkClient(ApiTestHelpers.FixedBaseUrl(), NullLoggerFactory.Instance,
             new NavigationData(), new TrackBuffer(), new AisStore(), new HttpClient(), new FakeSettings(),
-            new ServerNotificationStore(), new AtonStore(), new RadarStateStore(time), time);
+            new ServerNotificationStore(), new AtonStore(), new RadarStateStore(time, new FakeBaseUrl()), time);
         client.MarkConnectionOpened();
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;

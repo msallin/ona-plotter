@@ -27,7 +27,7 @@ public class SignalkClientAtonTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: atons,
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
             time: TimeProvider.System);
         c.SetSelfContext("vessels.urn:mrn:imo:mmsi:261006533");
         return (c, atons, ais);

@@ -58,7 +58,7 @@ public class HistoryMapLifecycleTests
         var baseUrl = new FakeBaseUrl();
         var signalk = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(), new TrackBuffer(),
             new AisStore(), new HttpClient(), settings, new ServerNotificationStore(), new AtonStore(),
-            new RadarStateStore(time), time);
+            new RadarStateStore(time, new FakeBaseUrl()), time);
 
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton(trackApi);
