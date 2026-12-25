@@ -36,12 +36,18 @@ internal sealed class PolygonOutlines
     // Of real coasts a band has some 100 edges at most.
     private const int Bands = 512;
 
-    // Real tiles have some 100 000 edges in bands. One of far more is damaged or
-    // made to do harm, and everything in it is outline.
-    private const int MaxBandEdges = 1_000_000;
+    // What comparing may cost before the rest of the tile is all outline: places
+    // in bands and squares written, then edges looked at. Real tiles take a
+    // fifth of it at most. One that takes more is damaged or made to do harm,
+    // and would hold up what else the page does.
+    private const int MaxPlaces = 1_000_000;
+    private const int MaxLooks = 10_000_000;
 
     // The squares of _owners along a tile's side: 2 px of 512 each.
     private const int Squares = 256;
+
+    // In tile units, past what a computed point can be off.
+    private const double Rounding = 1e-6;
 
     // In a tile's side: a long edge is looked at every 2 px of 512.
     private const int CellsPerTile = 256;
@@ -66,22 +72,33 @@ internal sealed class PolygonOutlines
     private int _ringCount;
     private int _polygonCount;
 
+    // What Next does: the edges are counted, then sorted, before the first
+    // piece.
+    private enum Phase : byte { Count, Place, Take }
+    private Phase _phase;
+
     // The edges by band: those of band b are _bandEdges[_bandStarts[b].._bandStarts[b + 1]].
     private readonly int[] _bandStarts = new int[Bands + 1];
     private BandEdge[] _bandEdges = [];
+    // Where the next edge of each band goes; while they are counted, how many
+    // the band before has.
+    private readonly int[] _bandNext = new int[Bands + 1];
     // For each square of the tile whose edges pass it: the polygon's, Nobody's
     // or those of Several.
     private int[] _owners = [];
     private const int Nobody = -1, Several = -2;
 
     private bool _compares;
+    private int _places;
+    private int _looks;
     private double _bandsPerUnit;
     private double _reach;
     private double _squaresPerUnit;
     private double _cellsPerUnit;
 
-    // What comes next: the ring, its edge, the cell of that, where along the
-    // edge (0 to 1) the piece starts, and whether it is shared.
+    // What comes next: the ring and its edge. Of that, once its first cell is
+    // looked at, the next cell to look at, where along the edge (0 to 1) the
+    // piece starts, and whether it is shared.
     private int _ring;
     private int _edge;
     private int _cell;
@@ -158,69 +175,96 @@ internal sealed class PolygonOutlines
         return area > 0;
     }
 
-    /// <summary>Every polygon is here: sorts their edges, for
-    /// <see cref="Next"/>.</summary>
+    /// <summary>Every polygon is here: gets ready for <see cref="Next"/>, which
+    /// does the work.</summary>
     /// <param name="extent">The tile's side.</param>
     /// <param name="reach">Borders this near each other are one.</param>
-    /// <returns>The work it took, about one per edge.</returns>
-    public int Start(int extent, double reach)
+    public void Start(int extent, double reach)
     {
-        _ring = _edge = _cell = 0;
+        _ring = _edge = _cell = _places = _looks = 0;
         _reach = reach;
         _cellsPerUnit = (double)CellsPerTile / extent;
         _bandsPerUnit = (double)Bands / extent;
         _squaresPerUnit = (double)Squares / extent;
         _compares = _polygonCount > 1;
-        if (!_compares) return 1;
-
+        _phase = _compares ? Phase.Count : Phase.Take;
+        if (!_compares) return;
         Buffers.EnsureCapacityDiscarding(ref _owners, Squares * Squares);
         _owners.AsSpan().Fill(Nobody);
-        // Counts each band's edges one place on, sums them up to where the
-        // bands start, and fills them in from there.
-        Span<int> next = stackalloc int[Bands + 1];
-        next.Clear();
-        foreach (var ring in _rings.AsSpan(0, _ringCount))
-        {
-            for (int e = ring.First; e < ring.Last; e++)
-            {
-                Claim(e, ring.Polygon);
-                var (from, to) = BandsOf(e);
-                for (int b = from; b <= to; b++) next[b + 1]++;
-            }
-        }
-        for (int b = 0; b < Bands; b++) next[b + 1] += next[b];
-        next.CopyTo(_bandStarts);
-        if (_bandStarts[Bands] > MaxBandEdges)
-        {
-            _compares = false;
-            return 1 + _pointCount;
-        }
-        Buffers.EnsureCapacityDiscarding(ref _bandEdges, _bandStarts[Bands]);
-        foreach (var ring in _rings.AsSpan(0, _ringCount))
-        {
-            for (int e = ring.First; e < ring.Last; e++)
-            {
-                var (from, to) = BandsOf(e);
-                if (from > to) continue;
-                WorldPoint p0 = _points[e], p1 = _points[e + 1];
-                var edge = new BandEdge((float)p0.X, (float)p0.Y, (float)p1.X, (float)p1.Y, ring.Polygon);
-                for (int b = from; b <= to; b++) _bandEdges[next[b]++] = edge;
-            }
-        }
-        return 1 + 2 * _pointCount;
+        Array.Clear(_bandNext);
     }
 
-    // Marks the squares an edge may pass.
-    private void Claim(int edge, int polygon)
+    // Counts the edges of each band and claims their squares, and in a second
+    // round writes them to their bands. False when the work ran out before.
+    private bool Prepare(ref long workLeft)
     {
-        var (left, top, right, bottom) = SquaresBetween(_points[edge], _points[edge + 1]);
+        while (_phase != Phase.Take)
+        {
+            for (; _ring < _ringCount; _ring++, _edge = 0)
+            {
+                ref readonly var ring = ref _rings[_ring];
+                for (; ring.First + _edge < ring.Last; _edge++)
+                {
+                    if (workLeft <= 0) return false;
+                    int places = _phase == Phase.Count ? Count(ring.First + _edge, ring.Polygon) : Place(ring.First + _edge, ring.Polygon);
+                    workLeft -= 1 + places;
+                    if (_phase == Phase.Place || (_places += places) <= MaxPlaces) continue;
+                    _compares = false;
+                    _ring = _edge = 0;
+                    _phase = Phase.Take;
+                    return true;
+                }
+            }
+            _ring = _edge = 0;
+            if (_phase == Phase.Count)
+            {
+                for (int b = 0; b < Bands; b++) _bandNext[b + 1] += _bandNext[b];
+                _bandNext.CopyTo(_bandStarts, 0);
+                Buffers.EnsureCapacityDiscarding(ref _bandEdges, _bandStarts[Bands]);
+            }
+            _phase++;
+        }
+        return true;
+    }
+
+    // Both return the places they wrote to.
+    private int Count(int edge, int polygon)
+    {
+        var (from, to) = BandsOf(edge);
+        for (int b = from; b <= to; b++) _bandNext[b + 1]++;
+        return to - from + 1 + Claim(_points[edge], _points[edge + 1], polygon);
+    }
+
+    private int Place(int edge, int polygon)
+    {
+        var (from, to) = BandsOf(edge);
+        if (from > to) return 0;
+        WorldPoint p0 = _points[edge], p1 = _points[edge + 1];
+        var placed = new BandEdge((float)p0.X, (float)p0.Y, (float)p1.X, (float)p1.Y, polygon);
+        for (int b = from; b <= to; b++) _bandEdges[_bandNext[b]++] = placed;
+        return to - from + 1;
+    }
+
+    // Marks the squares an edge passes, row by row; how many.
+    private int Claim(WorldPoint p, WorldPoint q, int polygon)
+    {
+        if (p.Y > q.Y) (p, q) = (q, p);
+        int top = SquareOf(p.Y), bottom = SquareOf(q.Y), squares = 0;
+        double slope = top == bottom ? 0 : (q.X - p.X) / (q.Y - p.Y);
+        double x = p.X;
         for (int y = top; y <= bottom; y++)
         {
+            // Where it leaves the row.
+            double next = y == bottom ? q.X : p.X + ((y + 1) / _squaresPerUnit - p.Y) * slope;
+            int left = SquareOf(Math.Min(x, next) - Rounding), right = SquareOf(Math.Max(x, next) + Rounding);
             foreach (ref int owner in _owners.AsSpan(y * Squares + left, right - left + 1))
             {
                 if (owner != polygon) owner = owner == Nobody ? polygon : Several;
             }
+            squares += right - left + 1;
+            x = next;
         }
+        return squares;
     }
 
     private (int Left, int Top, int Right, int Bottom) SquaresBetween(WorldPoint a, WorldPoint b) =>
@@ -240,20 +284,21 @@ internal sealed class PolygonOutlines
 
     /// <summary>The next piece of an edge. False when there is none left
     /// (<see cref="IsDone"/>), or <paramref name="workLeft"/>, lowered by
-    /// about one per edge looked at, ran out.</summary>
+    /// about one per edge looked at, ran out: what comes does not depend on
+    /// where it did.</summary>
     public bool Next(ref long workLeft, out OutlinePiece piece)
     {
-        if (_ring == _ringCount || workLeft <= 0)
-        {
-            piece = default;
-            return false;
-        }
+        piece = default;
+        if (_phase != Phase.Take && !Prepare(ref workLeft)) return false;
+        if (_ring == _ringCount || workLeft <= 0) return false;
         workLeft--;
         ref readonly var ring = ref _rings[_ring];
         WorldPoint from = _points[ring.First + _edge], to = _points[ring.First + _edge + 1];
         // Nothing to compare with, or no telling which side is outside.
         if (!_compares || ring.Outside == Side.Unknown)
         {
+            // Of an edge begun before, the rest.
+            if (_cell > 0) from = At(from, to.X - from.X, to.Y - from.Y, _start);
             piece = new OutlinePiece(from, to, ring.Rule, ring.WidthPx, IsShared: false);
             NextEdge(ring);
             return true;
@@ -264,31 +309,45 @@ internal sealed class PolygonOutlines
         // Beside the edge, on its outside.
         WorldPoint origin = new(from.X + dy * scale, from.Y - dx * scale);
         int cells = Math.Max(1, (int)(length * _cellsPerUnit));
-        if (_cell == 0)
+        // At least one cell a call, however little work is left.
+        bool looked = _cell == 0;
+        if (looked)
         {
             _start = 0;
             if (_edge == 0) _lastPoint = new(double.NaN, 0);
             _isShared = IsBeyondShared(ring, At(origin, dx, dy, 0.5 / cells), ref workLeft);
+            _cell = 1;
         }
-        bool isShared = _isShared;
-        int cell = _cell + 1;
-        while (cell < cells && IsBeyondShared(ring, At(origin, dx, dy, (cell + 0.5) / cells), ref workLeft) == isShared) cell++;
+        for (; _cell < cells; _cell++)
+        {
+            if (_looks > MaxLooks)
+            {
+                // The rest of the edge is outline, and all that comes after it.
+                _compares = false;
+                return Next(ref workLeft, out piece);
+            }
+            if (looked && workLeft <= 0) return false;
+            looked = true;
+            if (IsBeyondShared(ring, At(origin, dx, dy, (_cell + 0.5) / cells), ref workLeft) != _isShared) break;
+        }
+        bool ends = _cell < cells;
         double end = 1;
-        if (cell < cells)
+        if (ends)
         {
             // It ends between the middles of two cells.
-            double before = (cell - 0.5) / cells, after = (cell + 0.5) / cells;
+            double before = (_cell - 0.5) / cells, after = (_cell + 0.5) / cells;
             for (int i = 0; i < Halvings; i++)
             {
                 double middle = (before + after) / 2;
-                if (IsBeyondShared(ring, At(origin, dx, dy, middle), ref workLeft) == isShared) before = middle;
+                if (IsBeyondShared(ring, At(origin, dx, dy, middle), ref workLeft) == _isShared) before = middle;
                 else after = middle;
             }
             end = (before + after) / 2;
         }
-        piece = new OutlinePiece(_start == 0 ? from : At(from, dx, dy, _start), end == 1 ? to : At(from, dx, dy, end), ring.Rule, ring.WidthPx, isShared);
-        if (cell < cells) (_cell, _start, _isShared) = (cell, end, !isShared);
+        piece = new OutlinePiece(_start == 0 ? from : At(from, dx, dy, _start), ends ? At(from, dx, dy, end) : to, ring.Rule, ring.WidthPx, _isShared);
+        if (ends) (_cell, _start, _isShared) = (_cell + 1, end, !_isShared);
         else NextEdge(ring);
+        _compares = _looks <= MaxLooks;
         return true;
     }
 
@@ -331,6 +390,7 @@ internal sealed class PolygonOutlines
         int band = BandOf(p.Y);
         var edges = _bandEdges.AsSpan(_bandStarts[band].._bandStarts[band + 1]);
         workLeft -= edges.Length;
+        _looks += edges.Length;
         int counted = polygon;
         bool isOdd = false;
         foreach (ref readonly var e in edges)

@@ -289,7 +289,8 @@ public sealed class TileGeometryBuilder
             // Two polygons with a border in common are thinned each on its
             // own, so their edges may lie this far apart.
             _step = Step.Outline;
-            return _outlines.Start(_extent, _minDistance);
+            _outlines.Start(_extent, _minDistance);
+            return 1;
         }
         // The points only of what is drawn: most tiles have more of woods and
         // paths than of anything else.
