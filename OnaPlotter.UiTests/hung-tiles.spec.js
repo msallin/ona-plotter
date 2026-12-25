@@ -12,6 +12,11 @@ const read = (name) => readFileSync(new URL(`../OnaPlotter/wwwroot/${name}`, imp
 // Installed like a published build: its page comes from the worker's cache.
 const WORKER = read('service-worker.js').replace('const PUBLISHED_ASSETS = [];', "const PUBLISHED_ASSETS = ['app.js'];");
 const PAGE_SCRIPT = read('index.html').match(/<script>(?:(?!<\/script>)[\s\S])*serviceWorker\.register[\s\S]*?<\/script>/)[0];
+/** Type and body of a file as a host of the app sends it. The worker installs
+ *  nothing else (service-worker.js, fetchGood): the page boots the app, the
+ *  config is JSON, and no other file is HTML. */
+const fileOf = (url) => url === '/' ? ['text/html', `<!doctype html><title>chart</title>${PAGE_SCRIPT}<!-- _framework/blazor.webassembly.js -->`]
+    : ['application/octet-stream', url === '/appsettings.json' ? '{}' : ''];
 /** Chromium's connections to one server. */
 const CONNECTIONS = 6;
 
@@ -32,7 +37,7 @@ test.beforeEach(async ({ page }) => {
         }
         const [type, body] = request.url === '/service-worker.js' ? ['text/javascript', WORKER]
             : request.url.startsWith('/signalk/') ? ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>']
-            : ['text/html', `<!doctype html><title>chart</title>${PAGE_SCRIPT}`];
+            : fileOf(request.url);
         response.setHeader('content-type', type);
         response.end(body);
     });
