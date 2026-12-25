@@ -11,10 +11,16 @@ namespace OnaPlotter.Services;
 /// <para>
 /// The SignalK course-provider plugin publishes
 /// <c>perpendicularPassed</c> / <c>arrivalCircleEntered</c> on every
-/// active leg. On the false -> true edge of either (and with
-/// <see cref="Settings.INavPreferences.AutoAdvanceWaypoints"/> on) the service moves
+/// active leg. On the false -> true edge of either (and where
+/// <see cref="RouteAdvancePolicy"/> leaves it to this plotter) the service moves
 /// the route to the next point so the boat flows through the route
 /// without a tap per waypoint, like a commercial chartplotter.
+/// </para>
+/// <para>
+/// A server can move routes on by itself; this service then moves nothing.
+/// Until the server has told, an arrival is acted on only after the course
+/// question, whose answer tells it: two that move a route on can skip a
+/// waypoint.
 /// </para>
 /// <para>
 /// Edge-triggered: a server re-publishing <c>true</c> for the same leg is
@@ -91,6 +97,9 @@ public sealed class AutoAdvanceService : IDisposable
     private bool _prevPerp;
     private bool _prevArr;
     private (double? Lat, double? Lon) _nextPoint;
+
+    /// <summary>The arrival last looked at for the banners.</summary>
+    private CourseArrival? _seenArrival;
 
     /// <summary>Runs once the banner of a passed waypoint has been held long
     /// enough, see <see cref="HeldKey"/>.</summary>
@@ -201,7 +210,16 @@ public sealed class AutoAdvanceService : IDisposable
     {
         var data = _signalk.Data;
         (double? Lat, double? Lon) next = (data.CourseNextPointLatitude, data.CourseNextPointLongitude);
-        if (next == _nextPoint) return;
+        // The server's step to the next leg can come in two halves: the
+        // arrival is then known only after the waypoint has changed.
+        var arrival = data.LastArrival;
+        bool isBehind = data.HasActiveCourse && arrival is not null && arrival != _seenArrival
+            && !NavigationData.IsSameWaypoint((arrival.Latitude, arrival.Longitude), next);
+        if (next == _nextPoint && !isBehind)
+        {
+            _seenArrival = arrival;
+            return;
+        }
         if (CourseMayComeBack())
         {
             if (_signalk.IsConnected) LookAgainSoon();
@@ -209,7 +227,8 @@ public sealed class AutoAdvanceService : IDisposable
         }
         bool same = NavigationData.IsSameWaypoint(next, _nextPoint);
         _nextPoint = next;
-        if (!same) ClearUnlessHeld();
+        _seenArrival = arrival;
+        if (!same || isBehind) ClearUnlessHeld();
     }
 
     /// <summary>The replay after a connect can clear a course for a moment
@@ -325,7 +344,7 @@ public sealed class AutoAdvanceService : IDisposable
         _lastCourse = course;
         bool settling = Within(LiveSettle, _liveSince, now);
 
-        bool watching = _settings.AutoAdvanceWaypoints && data.HasActiveCourse;
+        bool watching = MovesRouteOn && data.HasActiveCourse;
         bool perp = watching && data.PerpendicularPassed == true;
         bool arr = watching && data.IsInsideNextCircle;
         bool flagged = _prevPerp || _prevArr;
@@ -396,6 +415,8 @@ public sealed class AutoAdvanceService : IDisposable
         return Task.CompletedTask;
     }
 
+    private bool MovesRouteOn => RouteAdvancePolicy.Of(_signalk.Data, _settings) == RouteAdvancer.ThisPlotter;
+
     /// <summary>What waits for time to pass must not depend on the next
     /// delta, which a quiet server may send much later.</summary>
     private void LookAgainSoon() => _lookAgain.Change(LookInterval, Timeout.InfiniteTimeSpan);
@@ -404,13 +425,14 @@ public sealed class AutoAdvanceService : IDisposable
     /// <paramref name="arrival"/>: the helm, or another plotter, may just
     /// have moved it and the data not tell yet. False when nothing is to be
     /// moved: the leg was left, the flags of a doubtful arrival were reset,
-    /// auto-advance was switched off, the server did not say (except about an
+    /// this plotter is not, or no longer, the one to move it, the server did not say (except about an
     /// arrival at the last waypoint that is beyond doubt), or a sleep or a new
     /// link came between, after which the arrival is asked about again.</summary>
     private async Task<bool> ConfirmCourseAsync(Arrival arrival)
     {
         ApiResult<ServerCourse> r;
         var liveSince = _liveSince;
+        int advanceRevision = _signalk.Data.ServerAutoAdvanceRevision;
         _asking = true;
         try
         {
@@ -421,8 +443,9 @@ public sealed class AutoAdvanceService : IDisposable
             _asking = false;
             LookAgainSoon();
         }
+        if (r.Success) _signalk.Data.SeedServerAutoAdvance(r.Value!.AutoAdvance, advanceRevision);
         // As while it is off: on again, a flag that is true is an edge.
-        if (!_settings.AutoAdvanceWaypoints)
+        if (!MovesRouteOn)
         {
             _prevPerp = _prevArr = false;
             return false;
