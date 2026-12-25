@@ -7,8 +7,7 @@ namespace OnaPlotter.Engine.Facades;
 /// <summary>
 /// <see cref="IMapAisJs"/> on the engine: AIS calls go to the AIS layer, AtoN
 /// calls to the AtoN layer and the own boat's identity to the own-ship
-/// layer (<see cref="GlMapLayers"/>). A pure forwarder: the state is
-/// recorded around every engine (<see cref="StateRecordingAis"/>).
+/// layer (<see cref="GlMapLayers"/>). A pure forwarder.
 /// </summary>
 public sealed class GlAis(GlMapLayerRoute layers) : IMapAisJs
 {

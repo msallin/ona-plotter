@@ -676,7 +676,7 @@ public sealed class RelativePlotModel
 
     private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
 
-    /// <summary>Map orientation text as <see cref="MapControlState.Orientation"/> holds it.
+    /// <summary>Map orientation text as the settings hold it.
     /// <code>"course" -> Course, "head" -> Head, "north" / null / other -> North</code></summary>
     internal static RelativePlotOrientation ParseOrientation(string? orientation) => orientation switch
     {

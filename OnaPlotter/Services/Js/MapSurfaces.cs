@@ -50,7 +50,7 @@ public interface IMapEngineSession
     Task InitAsync(MapInitRequest request);
 
     /// <summary>Rebuild every GPU resource from the engine's own state
-    /// (the reset for a tile stall): the engine drops its context and
+    /// (for a tile stall): the engine drops its context and
     /// restores it, raising <see cref="IMapEngineHealth.ContextLost"/> and
     /// <see cref="IMapEngineHealth.ContextRestored"/> as for a real loss.
     /// False, with nothing done, for an engine that isn't running.</summary>
@@ -68,8 +68,8 @@ public interface IMapEngineSession
 
 /// <summary>
 /// The live map of one Map page mount: one implementation of every
-/// <c>IMap*Js</c> surface, the engine's health signals and test hooks, the
-/// control-state record, and the teardown.
+/// <c>IMap*Js</c> surface, the engine's health signals and test hooks, and
+/// the teardown.
 /// <para>Teardown runs in two steps, matching the page's dispose order:
 /// <see cref="MarkDisposed"/> first (in-flight calls parked between
 /// awaits become no-ops while the page stops its timers), then
@@ -79,25 +79,18 @@ public interface IMapEngineSession
 public sealed class MapSurfaces : IAsyncDisposable
 {
     private readonly IMapEngineSession _session;
-    private readonly StateRecordingControls _controls;
-    private readonly StateRecordingAis _ais;
     private readonly Action<MapSurfaces>? _onRetired;
     private bool _markedDisposed;
     private bool _tornDown;
 
-    public MapSurfaces(IMapEngineSession session, MapControlState controlState,
-        Action<MapSurfaces>? onRetired = null)
+    public MapSurfaces(IMapEngineSession session, Action<MapSurfaces>? onRetired = null)
     {
         _session = session ?? throw new ArgumentNullException(nameof(session));
-        ArgumentNullException.ThrowIfNull(controlState);
-        ControlState = controlState;
-        _controls = new StateRecordingControls(session.Controls, controlState);
-        _ais = new StateRecordingAis(session.Ais, controlState);
         _onRetired = onRetired;
     }
 
-    public IMapControlsJs Controls => _controls;
-    public IMapAisJs Ais => _ais;
+    public IMapControlsJs Controls => _session.Controls;
+    public IMapAisJs Ais => _session.Ais;
     public IMapOverlaysJs Overlays => _session.Overlays;
     public IMapResourceJs Resources => _session.Resources;
     public IMapRouteJs Route => _session.Route;
@@ -106,12 +99,6 @@ public sealed class MapSurfaces : IAsyncDisposable
     public IMapEditJs Edit => _session.Edit;
     public IMapEngineHealth Health => _session.Health;
     public IMapTestApi TestApi => _session.TestApi;
-
-    /// <summary>The state recorded by <see cref="Controls"/> and
-    /// <see cref="Ais"/> (<see cref="StateRecordingControls"/>,
-    /// <see cref="StateRecordingAis"/>, around the engine's own); replayed
-    /// after an engine reset.</summary>
-    public MapControlState ControlState { get; }
 
     public bool IsDisposed => _markedDisposed;
 

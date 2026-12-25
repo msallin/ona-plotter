@@ -580,8 +580,7 @@ public class GlRadarLayerTests
         int lutId = p.Lut!.Id, partId = p.Parts[0].Id;
         int states = rig.States.Count;
 
-        // No page re-push (contract §9.1 skips the radar on a restore): the
-        // layer alone brings the picture back.
+        // The layer brings the picture back itself.
         rig.Bridge.LoseContext();
         // Spokes while lost still paint the C# picture.
         rig.Socket.Frame(Spoke(9));

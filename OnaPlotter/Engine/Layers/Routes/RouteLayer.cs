@@ -15,8 +15,8 @@ namespace OnaPlotter.Engine.Layers.Routes;
 /// and the next waypoint's label.
 ///
 /// <para><b>State.</b> Everything drawn is the layer's own, so a context
-/// restore re-uploads it, and the page's re-push after a reset (the same
-/// routes, the same active route and labels) finds it as it is. While the
+/// restore re-uploads it, and a push of what is drawn already changes
+/// nothing. While the
 /// active route is drawn the course line's own destination marker is off
 /// (<see cref="OwnShipLayer.SetCourseMarkerSuppressed"/>); while it is being
 /// edited (<see cref="SetActiveOverlayHiddenAsync"/>) neither it nor the

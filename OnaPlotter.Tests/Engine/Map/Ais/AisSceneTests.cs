@@ -11,8 +11,8 @@ namespace OnaPlotter.Tests.Engine.Map.Ais;
 
 /// <summary>
 /// <see cref="AisScene"/> replaying recorded update sequences: snapshot,
-/// delta, trail append and trim, removal, refusal, and the full snapshot
-/// that follows a renderer reset; which pushes and trail updates are
+/// delta, trail append and trim, removal, refusal, and a full snapshot in
+/// place of what is held; which pushes and trail updates are
 /// accepted, the field mapping and the change log a layer consumes.
 /// </summary>
 public class AisSceneTests
@@ -194,11 +194,10 @@ public class AisSceneTests
     }
 
     [Test]
-    public async Task FullSnapshotAfterReset_ReplacesTheWholePicture()
+    public async Task FullSnapshot_ReplacesTheWholePicture()
     {
-        // F4 reset: the controller's ResetAsync makes the next push a full
-        // snapshot with a new seq; the scene holds deltas up to seq 5 and
-        // ends up with exactly the snapshot (trails restarted at 0, the
+        // The scene holds deltas up to seq 5 and ends up with exactly the
+        // snapshot (trails restarted at 0, the
         // dropped vessel gone, deltas on the new seq accepted).
         var scene = Holding(1,
             Vessel(A, identity: Identity(), trail: Wire((54, 11), (54.1, 11))),
@@ -209,14 +208,14 @@ public class AisSceneTests
         Accept(scene, Delta(5, 4, [], C));
         await Assert.That(scene.Trail(SlotOf(scene, A)).First).IsEqualTo(1L);
 
-        Accept(scene, Full(6, Vessel(A, lat: 54.4, identity: Identity("Reset"), trail: Wire((54.3, 11), (54.4, 11)))));
+        Accept(scene, Full(6, Vessel(A, lat: 54.4, identity: Identity("Renamed"), trail: Wire((54.3, 11), (54.4, 11)))));
 
         await Assert.That(scene.HeldSeq).IsEqualTo(6);
         await Assert.That(Contexts(scene)).IsEquivalentTo([A], CollectionOrdering.Matching);
         var trail = scene.Trail(SlotOf(scene, A));
         await Assert.That(trail.First).IsEqualTo(0L);
         await Assert.That(Points(trail)).IsEquivalentTo(World((54.3, 11), (54.4, 11)), CollectionOrdering.Matching);
-        await Assert.That(scene.Static(SlotOf(scene, A)).Name).IsEqualTo("Reset");
+        await Assert.That(scene.Static(SlotOf(scene, A)).Name).IsEqualTo("Renamed");
         await Assert.That(scene.Apply(Delta(7, 6, [Vessel(A, lat: 54.5)]))).IsEqualTo(AisUpdateResult.Accepted);
     }
 

@@ -482,7 +482,7 @@ public class EditSessionFuzzTests
 
         private void Load()
         {
-            // Half the time the region being edited, as after a map reset.
+            // Half the time the region being edited.
             double[][] rows = Rng.Next(2) == 0 ? _region.ToCoords()
                 : [.. Enumerable.Range(0, Rng.Next(6)).Select(_ => Position()).Select(p => new[] { p.Lat, p.Lon })];
             if (rows.Length > 0 && Rng.Next(4) == 0)

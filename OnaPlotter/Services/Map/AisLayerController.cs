@@ -87,19 +87,12 @@ public sealed class AisLayerController
 
     private int _seq;
     /// <summary>True until the renderer has accepted a full snapshot, and
-    /// again after any failed or refused push or a reset.</summary>
+    /// again after any failed or refused push.</summary>
     private bool _needsFull = true;
     /// <summary>A push is awaiting the renderer. A timer tick that lands
     /// meanwhile is skipped: a second delta built on the same base would
     /// be refused and force a full resend.</summary>
     private bool _inFlight;
-    /// <summary>Bumped by <see cref="ResetAsync"/>. A push the renderer
-    /// answered after a reset was answered by the renderer that lost its
-    /// state, so its acceptance proves nothing.</summary>
-    private int _resetGeneration;
-    /// <summary>The push in flight, or the last one; what a reset during
-    /// a push awaits.</summary>
-    private Task _pushTask = Task.CompletedTask;
 
     /// <summary>Inputs of the last successful push; when all are unchanged
     /// and <see cref="MaxSkipInterval"/> hasn't elapsed the tick is a
@@ -152,9 +145,9 @@ public sealed class AisLayerController
     /// <summary>
     /// Every target of the latest build, as the chart chip shows it
     /// (position, rotation, colour role, CPA band), whether or not the
-    /// renderer accepted the push: a chart engine that lost its GPU
-    /// context refuses pushes, and the relative-plot fallback that stands
-    /// in for it must still follow the boats. Empty before the first
+    /// renderer accepted the push: the relative-plot fallback that stands
+    /// in for a chart engine that cannot draw must still follow the boats.
+    /// Empty before the first
     /// push. Enumerate it synchronously: the next push refills the
     /// dictionary it reads.
     /// </summary>
@@ -204,27 +197,13 @@ public sealed class AisLayerController
     /// render pass; the next tick resends a full snapshot. A tick that
     /// lands while a push is in flight is skipped.
     /// </summary>
-    public Task PushAsync(NavigationData ownship)
+    public async Task PushAsync(NavigationData ownship)
     {
-        if (ownship is null || _inFlight) return Task.CompletedTask;
-        // PushLoopAsync marks the push in flight before its first await.
-        _pushTask = PushLoopAsync(ownship);
-        return _pushTask;
-    }
-
-    private async Task PushLoopAsync(NavigationData ownship)
-    {
+        if (ownship is null || _inFlight) return;
         _inFlight = true;
         try
         {
-            int generation;
-            do
-            {
-                generation = _resetGeneration;
-                await PushOnceAsync(ownship, generation);
-                // A reset that landed while the renderer was answering is
-                // served here, at once, instead of on the next tick.
-            } while (generation != _resetGeneration);
+            await PushOnceAsync(ownship);
         }
         finally
         {
@@ -232,25 +211,7 @@ public sealed class AisLayerController
         }
     }
 
-    /// <summary>
-    /// The renderer lost what it drew (GPU context loss, engine
-    /// re-initialisation): sends a full snapshot
-    /// (<see cref="AisUpdatePayload.FullSnapshot"/> as its base) of every
-    /// target, its CPA band as the chart chip shows it. The returned task
-    /// completes once the snapshot was answered. A push already in flight
-    /// finishes first, its answer counting for nothing, and sends the
-    /// snapshot from its own <see cref="NavigationData"/> (the page's one
-    /// instance) before its task, which this returns, completes.
-    /// Idempotent: each call sends a full snapshot of the same state.
-    /// </summary>
-    public Task ResetAsync(NavigationData ownship)
-    {
-        _needsFull = true;
-        _resetGeneration++;
-        return _inFlight ? _pushTask : PushAsync(ownship);
-    }
-
-    private async Task PushOnceAsync(NavigationData ownship, int generation)
+    private async Task PushOnceAsync(NavigationData ownship)
     {
         int storeVersion = _aisStore.Version;
         bool harbor = _settings.HarborMode;
@@ -287,20 +248,11 @@ public sealed class AisLayerController
         try
         {
             bool accepted = await BuildAndSendAsync(ownship, nowUtc, full: _needsFull);
-            // A reset during the await set _needsFull, so a refused delta is
-            // never retried at the renderer the reset replaced.
             if (!accepted && !_needsFull)
             {
                 // The renderer lost the base this delta applies to (map
                 // re-init); answer with a full snapshot straight away.
                 accepted = await BuildAndSendAsync(ownship, nowUtc, full: true);
-            }
-            if (generation != _resetGeneration)
-            {
-                // Answered by the renderer the reset replaced: PushAsync
-                // sends the full snapshot next.
-                _needsFull = true;
-                return;
             }
             _needsFull = !accepted;
             if (!accepted) return;

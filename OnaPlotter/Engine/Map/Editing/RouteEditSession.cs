@@ -54,7 +54,7 @@ public sealed class RouteEditSession : IEditSession
     private VertexDrag _drag;
 
     /// <summary>True from the start of the edit until it is stopped. The
-    /// Map page defers a map engine reset while an edit is active.</summary>
+    /// Map page defers a map engine reinit while an edit is active.</summary>
     public bool IsActive { get; private set; }
 
     /// <summary>Bumped by every change a renderer draws: the vertices,

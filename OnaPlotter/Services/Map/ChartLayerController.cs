@@ -54,10 +54,6 @@ namespace OnaPlotter.Services.Map;
 /// off, unlisted or without tiles. Switching the raster one on switches the
 /// vector map off.</para>
 ///
-/// <para>Engine reset: <see cref="ResetAsync"/> is the hook for a map
-/// engine that lost every layer (a WebGL context loss); applied state is
-/// dropped and the loops draw the desired state again.</para>
-///
 /// <para>Contract with JS: only the <see cref="IMapOverlaysJs"/> chart
 /// methods are called (add, remove, order), and each id has at most one
 /// add or remove in flight, because only its loop calls them.</para>
@@ -102,10 +98,6 @@ public sealed class ChartLayerController
     private readonly Action<string, string> _toastInfo;        // (chart names, message)
     private readonly CancellationTokenSource _disposeCts = new();
     private readonly CancellationToken _disposedToken;
-    /// <summary>Ends every retry wait at once: cancelled (and replaced) by
-    /// an engine reset, so a loop waiting out a refusal from the engine
-    /// that went tries the new one now; linked to the page's lifetime.</summary>
-    private CancellationTokenSource _retryWaitCts;
 
     // Desired state.
     private readonly HashSet<string> _wanted = new(StringComparer.Ordinal);
@@ -126,14 +118,6 @@ public sealed class ChartLayerController
     /// <summary>What each chart was called at its last add, for a toast
     /// about a layer that is neither applied nor listed any more.</summary>
     private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
-    /// <summary>Ids whose layer JS may or may not hold: their loop was
-    /// running when the engine reset, so a call it had out may have landed
-    /// on either side of it. The loop removes the layer (a no-op in JS when
-    /// there is none) before it adds again.</summary>
-    private readonly HashSet<string> _unknown = new(StringComparer.Ordinal);
-    /// <summary>Bumps on every <see cref="ResetAsync"/>, so a loop knows a
-    /// JS answer it awaited predates the reset.</summary>
-    private int _resetEpoch;
 
     // The reconciler.
     private readonly Dictionary<string, Task> _loops = new(StringComparer.Ordinal);
@@ -230,7 +214,6 @@ public sealed class ChartLayerController
         _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
         _toastInfo = toastInfo ?? throw new ArgumentNullException(nameof(toastInfo));
         _disposedToken = _disposeCts.Token;
-        _retryWaitCts = CancellationTokenSource.CreateLinkedTokenSource(_disposedToken);
         _wanted.UnionWith(_settings.EnabledChartIds);
         _quickBar.UnionWith(_settings.QuickBarChartIds);
     }
@@ -267,10 +250,6 @@ public sealed class ChartLayerController
         var touched = new List<string>(nextOrder);
         touched.AddRange(_listedOrder.Where(id => !next.ContainsKey(id)));
         touched.AddRange(_applied.Keys.Where(id => !next.ContainsKey(id) && !_listed.ContainsKey(id)).Order(StringComparer.Ordinal));
-        // An id an engine reset left unknown whose loop gave up: JS may
-        // still hold a layer for it, so its loop runs again.
-        foreach (var id in _unknown)
-            if (!touched.Contains(id)) touched.Add(id);
         InBatch(() =>
         {
             // A drawn chart the server stops offering comes off the map
@@ -421,43 +400,6 @@ public sealed class ChartLayerController
         return ForgetAsync(id);
     }
 
-    /// <summary>
-    /// The map engine lost every layer (a WebGL context loss, a new engine
-    /// session): every applied descriptor counts as not applied and the
-    /// loops draw the desired state again, then push the order. Desired
-    /// state and settings are untouched, and nothing is drawn that wasn't
-    /// wanted. Idempotent. Completes once the touched layers are in line
-    /// (or their loops gave up).
-    /// </summary>
-    public Task ResetAsync()
-    {
-        if (_disposed) return Task.CompletedTask;
-        _resetEpoch++;
-        // A running loop can't tell which side of the reset its call out
-        // landed on; one waiting to retry holds nothing either way, and
-        // pays one remove.
-        _unknown.UnionWith(_loops.Keys);
-        var affected = new HashSet<string>(_applied.Keys, StringComparer.Ordinal);
-        affected.UnionWith(_wanted);
-        affected.UnionWith(_unknown);
-        _applied.Clear();
-        // JS holds no draw order now; every re-add counts as an add, which
-        // pushes it again. A refusal run of the engine that went says
-        // nothing about the new one.
-        _pushFailing = false;
-        _pushRetryUsed = false;
-        // Retry waits end now and start the new engine on a fresh schedule.
-        var waits = _retryWaitCts;
-        _retryWaitCts = CancellationTokenSource.CreateLinkedTokenSource(_disposedToken);
-        waits.Cancel();
-        waits.Dispose();
-        var touched = _listedOrder.Where(affected.Contains)
-            .Concat(affected.Where(id => !_listed.ContainsKey(id)).Order(StringComparer.Ordinal))
-            .ToList();
-        InBatch(() => Kick(touched));
-        return SettleAsync(touched);
-    }
-
     private Task DisableAsync(SignalkChart chart) => ForgetAsync(chart.Identifier);
 
     private Task ForgetAsync(string id)
@@ -605,7 +547,6 @@ public sealed class ChartLayerController
 
     private bool InLine(string id)
     {
-        if (_unknown.Contains(id)) return false;
         var target = Target(id);
         _applied.TryGetValue(id, out var applied);
         return target is null ? applied is null : applied is not null && ChartListMerge.SameChart(applied, target);
@@ -664,39 +605,22 @@ public sealed class ChartLayerController
                 // flips; each flip is a new list or a tap, so that is bounded
                 // by what the server and the helm do.
                 if (failures > 0 && !SameTarget(target, failedFor)) failures = 0;
-                bool unknown = _unknown.Contains(id);
-                bool adding = !unknown && !_applied.ContainsKey(id);
+                bool adding = !_applied.ContainsKey(id);
                 string verb = adding ? "enable" : target is null ? "disable" : "update";
-                int epoch = _resetEpoch;
                 try
                 {
                     if (adding)
                     {
                         _names[id] = target!.Name;
                         await AddLayerAsync(target);
-                        // An answer from before an engine reset says nothing
-                        // about the layer now: the id is unknown since.
-                        if (epoch == _resetEpoch)
-                        {
-                            _applied[id] = target;
-                            _addsSeen++;
-                        }
+                        _applied[id] = target;
+                        _addsSeen++;
                     }
                     else
                     {
                         await _overlaysJs.RemoveChartLayerAsync(id);
-                        if (epoch == _resetEpoch)
-                        {
-                            _applied.Remove(id);
-                            if (unknown) _unknown.Remove(id);
-                        }
+                        _applied.Remove(id);
                     }
-                    failures = 0;
-                }
-                catch (Microsoft.JSInterop.JSException) when (epoch != _resetEpoch)
-                {
-                    // Refused by the engine the reset replaced: try the new
-                    // one at once, on a fresh schedule.
                     failures = 0;
                 }
                 catch (Microsoft.JSInterop.JSException ex)
@@ -716,17 +640,7 @@ public sealed class ChartLayerController
                     }
                     if (failures == 0) Report(error: true, name, $"could not {verb} ({ex.Message})");
                     failedFor = target;
-                    try
-                    {
-                        await Task.Delay(RetrySchedule[failures++], _time, _retryWaitCts.Token);
-                    }
-                    catch (OperationCanceledException) when (!_disposedToken.IsCancellationRequested)
-                    {
-                        // An engine reset ended the wait.
-                    }
-                    // A refusal before a reset says nothing about the new
-                    // engine: its schedule starts afresh.
-                    if (epoch != _resetEpoch) failures = 0;
+                    await Task.Delay(RetrySchedule[failures++], _time, _disposedToken);
                 }
             }
         }

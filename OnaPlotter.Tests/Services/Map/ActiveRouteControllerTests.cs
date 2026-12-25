@@ -1,5 +1,4 @@
 using Microsoft.Extensions.Time.Testing;
-using System.Net.Http;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
@@ -1580,7 +1579,7 @@ public class ActiveRouteControllerTests
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)).IsNull();
     }
 
-    // --- ResetAsync ------------------------------------------------------
+    // --- RedrawAsync -----------------------------------------------------
 
     private static (ActiveRouteController Sync, ChartCallRecorder Js, FakeRouteApi Api,
         System.Runtime.CompilerServices.StrongBox<bool> StopPending) NewRecordingSync()
@@ -1600,13 +1599,12 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
-    public async Task Reset_Re_Draws_The_Active_Route_On_Its_Leg_With_Labels_And_Stopping_Dim()
+    public async Task Redraw_Draws_The_Active_Route_On_Its_Leg_With_Labels_And_Stopping_Dim()
     {
         // Under way on leg 2 of a saved route with the forecast labels on;
-        // the helm just tapped Stop and the server hasn't confirmed. After
-        // the reset the chart shows the same: range chip hidden, the saved
-        // polyline still not doubled, the overlay on leg 2, the labels and
-        // the "stopping" dim. No geometry is fetched.
+        // the helm edits the route, taps Stop and ends the edit before the
+        // server has confirmed: the overlay comes back on leg 2 with its
+        // labels and the "stopping" dim. No geometry is fetched.
         var (sync, js, api, stopPending) = NewRecordingSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         var enabled = new HashSet<string> { "r1" };
@@ -1616,37 +1614,15 @@ public class ActiveRouteControllerTests
         string drawnRoute = js.Calls.Single(c => c.Function == "SetActiveRoute").ToString();
         string drawnLabels = js.Calls.Single(c => c.Function == "SetActiveRouteWaypointLabels").ToString();
 
-        var first = await js.CallsOf(sync.ResetAsync);
-        var second = await js.CallsOf(sync.ResetAsync);
+        var redrawn = await js.CallsOf(sync.RedrawAsync);
 
         // The stopping dim rides on the redraw itself.
         string stoppingRoute = drawnRoute.Replace(",false]", ",true]", StringComparison.Ordinal);
         await Assert.That(stoppingRoute).IsNotEqualTo(drawnRoute);
-        await Assert.That(first).IsEquivalentTo(
-            ["SetRangeScaleHidden[true]", "RemoveRoute[\"r1\"]", stoppingRoute, drawnLabels],
+        await Assert.That(redrawn).IsEquivalentTo([stoppingRoute, drawnLabels],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(drawnRoute).Contains(",2,\"r1\",\"Test Route\",");
-        await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(api.FetchCount).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task A_Failed_Reset_Has_The_Next_Tick_Remove_The_Saved_Line_Again()
-    {
-        var (sync, js, api, _, _, _) = NewSync();
-        api.CoordsByHref["/resources/routes/r1"] = PressRoute;
-        var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82);
-        var enabled = new HashSet<string> { "r1" };
-        await sync.SyncAsync(data, enabled, []);
-        js.RemoveGate = FailedCall();
-        await Assert.That(sync.ResetAsync).Throws<InvalidOperationException>();
-        js.RemoveGate = null;
-        int removals = js.Removed.Count, draws = js.ActiveRoutes.Count;
-
-        await sync.SyncAsync(data, enabled, []);
-        await sync.SyncAsync(data, enabled, []);
-
-        await Assert.That((js.Removed.Count, js.ActiveRoutes.Count)).IsEqualTo((removals + 1, draws + 1));
     }
 
     /// <summary>Route r1 as the resource store has it, its points in GeoJSON
@@ -1675,10 +1651,10 @@ public class ActiveRouteControllerTests
 
         await sync.SyncAsync(data, new HashSet<string>(), [], changed: changed);
         int draws = js.ActiveRoutes.Count;
-        await sync.ResetAsync();
+        await sync.RedrawAsync();
 
         await Assert.That((api.FetchCount, js.ActiveRouteClears, missing)).IsEqualTo((fetches, clears + 1, readable ? 0 : 1));
-        // The renderer that dropped the first draw gets the new points; those
+        // A redraw sends the new points; those
         // that cannot be read are no plan to steer by.
         await Assert.That(js.ActiveRoutes.Count).IsEqualTo(readable ? draws + 1 : draws);
         if (readable) await Assert.That(js.ActiveRoutes[^1].coords).IsEquivalentTo(new double[][] { [48.00, 7.80], [48.05, 7.95] });
@@ -1749,7 +1725,7 @@ public class ActiveRouteControllerTests
         // No answer to the next question does not bring it back either.
         time.Advance(TimeSpan.FromSeconds(30));
         await sync.SyncAsync(data, new HashSet<string>(), []);
-        await sync.ResetAsync();
+        await sync.RedrawAsync();
         await Assert.That((js.ActiveRoutes.Count, told)).IsEqualTo((draws, 1));
 
         // The store has it again: another plotter put it back.
@@ -1800,19 +1776,17 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
-    [Arguments("chip")]
-    [Arguments("draw")]
-    public async Task A_Failed_Reset_Has_The_Next_Tick_Send_The_Labels_Again(string failing)
+    public async Task A_Failed_Redraw_Has_The_Next_Tick_Send_The_Labels_Again()
     {
-        var (sync, js, api, controls, _, _) = NewSync();
+        var (sync, js, api, _, _, _) = NewSync();
         const string href = "/resources/routes/r1";
         api.CoordsByHref[href] = PressRoute;
         var data = ActiveRoute(href, 48.01, 7.82, pointIndex: 1);
         await sync.SyncAsync(data, new HashSet<string>(), []);
         await sync.SetWaypointForecastAsync(href, false, [Leg(2, "12 kn", PressRoute)]);
-        if (failing == "chip") controls.Gate = FailedCall(); else js.DrawGate = FailedCall();
-        await Assert.That(sync.ResetAsync).Throws<InvalidOperationException>();
-        controls.Gate = js.DrawGate = null;
+        js.DrawGate = FailedCall();
+        await Assert.That(sync.RedrawAsync).Throws<InvalidOperationException>();
+        js.DrawGate = null;
         api.ThrowOnFetch = () => new HttpRequestException("down");
         int pushes = js.Labels.Count;
 
@@ -1823,14 +1797,14 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
-    public async Task A_Failed_Reset_Has_The_Next_Tick_Draw()
+    public async Task A_Failed_Redraw_Has_The_Next_Tick_Draw()
     {
         var (sync, js, api, _, _, _) = NewSync();
         api.CoordsByHref["/resources/routes/r1"] = PressRoute;
         var data = ActiveRoute("/resources/routes/r1", 48.01, 7.82);
         await sync.SyncAsync(data, new HashSet<string>(), []);
         js.DrawGate = FailedCall();
-        await Assert.That(sync.ResetAsync).Throws<InvalidOperationException>();
+        await Assert.That(sync.RedrawAsync).Throws<InvalidOperationException>();
         js.DrawGate = null;
         int draws = js.ActiveRoutes.Count;
 
@@ -1841,52 +1815,11 @@ public class ActiveRouteControllerTests
     }
 
     [Test]
-    public async Task Reset_Without_A_Route_Only_Restores_The_Range_Chip()
-    {
-        var (sync, js, api, _) = NewRecordingSync();
-        await Assert.That(await js.CallsOf(sync.ResetAsync)).IsEmpty();
-
-        // Activated while not shown in Layers, then deactivated: the overlay
-        // is gone and the chip back. The reset must not remove the saved
-        // polyline the helm may have switched on since.
-        api.CoordsByHref["/resources/routes/r1"] = R1;
-        await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
-        await sync.SyncAsync(new NavigationData(), new HashSet<string>(), []);
-
-        await Assert.That(await js.CallsOf(sync.ResetAsync)).IsEquivalentTo(["SetRangeScaleHidden[false]"]);
-        // The page's rule for drawing the saved polyline agrees.
-        await Assert.That(sync.ActiveRouteRegularSuppressed).IsNull();
-        await Assert.That(sync.SuppressesSavedRoute("r1")).IsFalse();
-    }
-
-    [Test]
-    public async Task Reset_While_The_Geometry_Is_Being_Fetched_Still_Keeps_The_Saved_Polyline_Off()
-    {
-        // Context lost right after the helm activated a route shown in
-        // Layers, its geometry still on the way: the page re-adds its saved
-        // routes, so the reset removes this one again; once the geometry
-        // lands, only the active overlay strokes the route.
-        var (sync, js, api, _) = NewRecordingSync();
-        api.CoordsByHref["/resources/routes/r1"] = R1;
-        api.Gate = new TaskCompletionSource();
-        var enabled = new HashSet<string> { "r1" };
-        var activating = sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), enabled, []);
-
-        var wire = await js.CallsOf(sync.ResetAsync);
-        api.Gate.SetResult();
-        await activating;
-
-        await Assert.That(wire).IsEquivalentTo(["SetRangeScaleHidden[true]", "RemoveRoute[\"r1\"]"],
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(js.Count("SetActiveRoute")).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Labels_Pushed_Before_The_Overlay_Was_Drawn_Reach_The_New_Renderer()
+    public async Task Labels_Pushed_Before_The_Overlay_Was_Drawn_Are_Sent_With_The_First_Draw_After_A_Redraw()
     {
         // The forecast landed while no leg was known yet, so the labels went
-        // out with no overlay drawn. The renderer that held them is gone:
-        // the first draw after the reset must send them again.
+        // out with no overlay drawn; an edit of the route has made the chart
+        // drop them since. The first draw after it sends them again.
         var (sync, js, api, _) = NewRecordingSync();
         api.CoordsByHref["/resources/routes/r1"] = R1;
         var noLeg = new NavigationData();
@@ -1895,7 +1828,7 @@ public class ActiveRouteControllerTests
         await sync.SetWaypointForecastAsync("/resources/routes/r1", false, [Leg(1, "14:20")]);
         await Assert.That(js.Count("SetActiveRouteWaypointLabels")).IsEqualTo(1);
 
-        await sync.ResetAsync();
+        await sync.RedrawAsync();
         js.Calls.Clear();
         await sync.SyncAsync(ActiveRoute("/resources/routes/r1", 54.6, 11.3, pointIndex: 1), new HashSet<string>(), []);
 

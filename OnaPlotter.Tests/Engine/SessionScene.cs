@@ -73,7 +73,7 @@ internal static class SessionScene
         foreach (var (slot, matrix) in bridge.SlotMatrices.Where(m => !m.Value.AsSpan().SequenceEqual(NoFilter)))
             Add(items, $"filter {slot} {string.Join(' ', matrix)}", default);
         foreach (string url in bridge.Sources.Values) Add(items, "source " + url, default);
-        // In the order the charts came, which a reset does not repeat.
+        // One by one: their order is the order the charts first came in.
         foreach (string credit in (bridge.Attribution ?? "").Split(", ")) Add(items, "attribution " + credit, default);
         return items;
     }

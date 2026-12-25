@@ -486,8 +486,8 @@ public sealed class MapCamera
     }
 
     /// <summary>Raises <see cref="BoundsChanged"/> now with the current
-    /// bounds, changed or not, and counts as a settle: after an engine reset
-    /// the bounds-filtered layers rebuild from nothing and need the bounds
+    /// bounds, changed or not, and counts as a settle: after a restored
+    /// context the bounds-filtered layers rebuild from nothing and need the bounds
     /// at once, not at the next interaction's end. Does not re-base the
     /// world copy (<see cref="Settle"/> does that).</summary>
     public void ReportBounds()

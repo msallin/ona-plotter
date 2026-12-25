@@ -21,15 +21,15 @@ namespace OnaPlotter.Tests.Engine;
 /// under a random mix of what the page and the renderer do to it: AIS, AtoN,
 /// POI, region, route, note, waypoint, anchor, own-ship and radar pushes,
 /// charts, one of them of vector tiles sound and damaged, and their filter, the layer switches, edits, taps, resizes to
-/// nothing and back, device pixel ratios, a hidden page, a lost context and a
-/// page reset. Invariants:
+/// nothing and back, device pixel ratios, a hidden page and a lost
+/// context. Invariants:
 /// <list type="bullet">
 /// <item>nothing throws and nothing is logged as an error;</item>
 /// <item>the camera stays finite and in its zoom range;</item>
 /// <item>the settled engine asks for no frame;</item>
 /// <item>an open popup shows a feature that is there, as it is now;</item>
 /// <item>the settled scene and the labels offered equal those of a new
-/// session given the same final data, with or without a page reset;</item>
+/// session given the same final data;</item>
 /// <item>teardown leaves no batch, texture or tile source.</item>
 /// </list>
 /// Left out of the scene comparison, because the past decides them: the
@@ -52,7 +52,7 @@ public class GlMapEngineSessionFuzzTests
 
         string counts = reached.ToString();
         foreach (string what in (string[])["ais delta", "ais refused", "aton", "region", "route", "active route", "anchor", "radar",
-            "chart swap", "vector chart", "vector drawn", "filter", "zero size", "dpr", "hidden", "context", "reset", "edit", "compared", "popup", "popup gone",
+            "chart swap", "vector chart", "vector drawn", "filter", "zero size", "dpr", "hidden", "context", "edit", "compared", "popup", "popup gone",
             "MobPopup", "AisPopup", "RegionPopup", "RoutePopup", "NotePopup", "AtonPopup", "MarinePoiPopup", "WaypointPopup",
             "OwnBoatPopup"])
             await Assert.That(reached[what]).IsGreaterThan(0).Because(what + " in " + counts);
@@ -144,11 +144,6 @@ public class GlMapEngineSessionFuzzTests
                     if (_failure is null && _rng.Next(30) == 0) await Compare();
                 }
                 if (_failure is null) await Compare();
-                if (_failure is null && _rng.Next(2) == 0)
-                {
-                    await Reset();
-                    if (_failure is null) await Compare();
-                }
                 if (_failure is null) await Teardown();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
@@ -216,10 +211,9 @@ public class GlMapEngineSessionFuzzTests
                 Did("context restored");
                 _lost = false;
                 _rig.Bridge.RestoreContext();
-                if (_rng.Next(2) == 0) await Reset();
                 return;
             }
-            switch (_rng.Next(30))
+            switch (_rng.Next(29))
             {
                 case 0 or 1 or 2: await AisPush(); break;
                 case 3: await Atons(); break;
@@ -239,11 +233,7 @@ public class GlMapEngineSessionFuzzTests
                 case 24: Camera(); break;
                 case 25 or 26: await Tap(); break;
                 case 27: await Edit(); break;
-                case 28: await Radar(); break;
-                default:
-                    Did("reset");
-                    await Reset();
-                    break;
+                default: await Radar(); break;
             }
         }
 
@@ -874,22 +864,12 @@ public class GlMapEngineSessionFuzzTests
             _transport.Last.Frame(RadarFrames.Encode(spokes));
         }
 
-        // --- The page's reset ---------------------------------------------------------------------
+        // --- A new session's data -----------------------------------------------------------------
 
-        private async Task Reset()
+        // Everything the page holds.
+        private async Task Push(GlMapEngineSession s)
         {
-            reached.Add("reset");
-            await Push(Session, isReset: true);
-        }
-
-        // Everything the page holds, in MapEngineReset.Order.
-        private async Task Push(GlMapEngineSession s, bool isReset)
-        {
-            foreach (var (id, mob) in _world.Mobs)
-            {
-                if (isReset) await s.Resources.RemoveWaypointMarkerAsync(id);
-                await mob.Push!(s);
-            }
+            foreach (var mob in _world.Mobs.Values) await mob.Push!(s);
             await PushAis(s);
             foreach (var setting in _world.Settings.Values) await setting(s);
             if (_world.Track.Count > 0) await PushTrack(s);
@@ -978,7 +958,7 @@ public class GlMapEngineSessionFuzzTests
             var other = new SessionRig(_rig.Host.Camera, _rig.Bridge, _baseLat, _baseLon, 12);
             // Its sequence numbers are its own.
             int seq = _aisSeq;
-            await Push(other.Session, isReset: false);
+            await Push(other.Session);
             _aisSeq = seq;
             if (!Settle(other)) return;
             other.Host.MoveCamera(static (cam, l) => cam.JumpTo(l.Center, l.Zoom, l.BearingDeg), _rig.Host.Camera);

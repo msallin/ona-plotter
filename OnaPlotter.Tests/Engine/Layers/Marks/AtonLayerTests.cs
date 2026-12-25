@@ -18,7 +18,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Marks;
 /// <summary>
 /// <see cref="AtonLayer"/> through <see cref="FakeGlBridge"/>: the aids to
 /// navigation on the chart. Every catalog kind has its symbol, a snapshot is
-/// diffed by id (an equal one, a reset's re-push, costs nothing), hiding
+/// diffed by id (an equal one costs nothing), hiding
 /// keeps the set, a danger mark's name ranks first but never pushes an alarm
 /// label aside, and a tap names the AtoN.
 /// </summary>
@@ -193,7 +193,7 @@ public class AtonLayerTests
     }
 
     [Test]
-    public async Task A_Reset_Re_Push_Of_What_Is_Drawn_Changes_Nothing()
+    public async Task A_Push_Of_What_Is_Drawn_Changes_Nothing()
     {
         var rig = new MarkRig();
         var first = new AtonPayload[200];
@@ -201,14 +201,13 @@ public class AtonLayerTests
         await rig.Atons.SetAtonsAsync(first);
         rig.Bridge.Settle();
 
-        // AtonLayerController.ResetAsync builds a new snapshot of equal
-        // records; MarinePoiController's re-pushes the same array.
+        // AtonLayerController sends every AtoN again when one changes.
         var again = first.Select(a => a with { }).ToArray();
         rig.Bridge.ClearLog();
         await rig.Atons.SetAtonsAsync(again);
         await rig.Atons.SetAtonsAsync(first);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        // The re-push names the new records: a popup reads the latest.
+        // The set holds the new records: a popup reads the latest.
         var hit = rig.Host.HitTest(rig.Host.Camera.WorldToScreen(Projection.ToWorld(first[0].Lat, first[0].Lon)), PointerKind.Touch);
         await Assert.That(rig.Atons.TryResolveHit(hit, out var aton)).IsTrue();
         await Assert.That(ReferenceEquals(aton, first[0])).IsTrue();
@@ -233,10 +232,8 @@ public class AtonLayerTests
     }
 
     [Test]
-    public async Task A_New_Engine_Draws_The_Controllers_Push_After_Its_Reset()
+    public async Task The_Controllers_Push_Is_Drawn()
     {
-        // The page's reset path: a new engine, then the controller's
-        // ResetAsync re-push of the store.
         var store = new AtonStore();
         var rig = new MarkRig();
         var (lat, lon) = rig.At(400, 300);
@@ -246,7 +243,7 @@ public class AtonLayerTests
         store.Apply("atons.urn:mrn:imo:mmsi:992000001", "name", DeltaValue.FromString("Wreck"));
         var controller = new AtonLayerController(new GlAisAtons(rig.Atons), store, NullLogger<AtonLayerController>.Instance);
 
-        await controller.ResetAsync();
+        await controller.PushAsync();
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadPoints(rig.Atons.Set.Batch).Single(), 400, 300);

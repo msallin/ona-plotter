@@ -58,9 +58,7 @@ namespace OnaPlotter.Engine.Layers.Anchor;
 /// restored context re-uploads the scene and the rebuilt atlas rewrites the
 /// pin and the handle, so the watch, a preview circle and a dragged anchor
 /// come back as they were, and a call while the context is lost is drawn in
-/// the first frame after it. It needs no re-push from the page
-/// after a restore; one would start a new watch (a new trail, no move
-/// mode).</para>
+/// the first frame after it.</para>
 ///
 /// <para><b>Costs.</b> A fix rewrites the line, and the trail's newest
 /// record when it changed; an unchanged fix costs a timestamp compare (and

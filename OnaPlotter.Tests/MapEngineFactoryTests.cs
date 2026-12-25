@@ -6,7 +6,6 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Services.Js;
-using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine;
 
@@ -102,7 +101,6 @@ public class MapEngineFactoryTests
         await surfaces.MarinePoi.SetMarinePoisVisibleAsync(false);
         await surfaces.Edit.StopRouteEditAsync();
 
-        await Assert.That(surfaces.ControlState.HarborMode).IsTrue();
         await Assert.That(surfaces.Reinit()).IsFalse();
     }
 

@@ -180,27 +180,4 @@ public class AtonLayerControllerTests
 
         await Assert.That(js.AtonPushes.Count).IsEqualTo(1);
     }
-
-    [Test]
-    public async Task Reset_Re_Pushes_The_Drawn_Snapshot_Although_Nothing_Changed()
-    {
-        // The store is unchanged since the last push, so a plain push is a
-        // no-op; after the renderer lost its marks the reset must resend
-        // them, and every reset sends the same.
-        var store = new AtonStore();
-        SeedAton(store, "atons.urn:mrn:imo:mmsi:111", 47.0, 8.0);
-        SeedAton(store, "atons.urn:mrn:imo:mmsi:222", 47.1, 8.1);
-        var js = new ChartCallRecorder();
-        var svc = new AtonLayerController(js.Surface<IMapAisJs>(), store, NullLogger<AtonLayerController>.Instance);
-        var drawn = await js.CallsOf(svc.PushAsync);
-        await Assert.That(await js.CallsOf(svc.PushAsync)).IsEmpty();
-
-        var first = await js.CallsOf(svc.ResetAsync);
-        var second = await js.CallsOf(svc.ResetAsync);
-
-        await Assert.That(first).IsEquivalentTo(drawn, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(second).IsEquivalentTo(drawn, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // Back to the diff: the next unchanged push sends nothing.
-        await Assert.That(await js.CallsOf(svc.PushAsync)).IsEmpty();
-    }
 }

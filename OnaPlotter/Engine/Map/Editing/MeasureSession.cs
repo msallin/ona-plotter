@@ -62,7 +62,7 @@ public sealed class MeasureSession : IEditSession
     private VertexDrag _drag;
 
     /// <summary>True while the tool is on, with or without points. The
-    /// Map page defers a map engine reset while it is.</summary>
+    /// Map page defers a map engine reinit while it is.</summary>
     public bool IsActive { get; private set; }
 
     /// <summary>Bumped by every change a renderer draws: the points, the

@@ -73,7 +73,7 @@ public sealed class MapEngineFactory
         var (bridge, failure) = await TryLoadGlAsync(mapLogger);
         IMapEngineSession session = new GlMapEngineSession(bridge, mapLogger, _radarHost, _toasts.Warning,
             loadFailure: failure, refreshVectorAddress: _vectorAddress is { } address ? address.Refresh : null);
-        return new MapSurfaces(Decorate?.Invoke(session) ?? session, new MapControlState(), _holder.Withdraw);
+        return new MapSurfaces(Decorate?.Invoke(session) ?? session, _holder.Withdraw);
     }
 
     /// <summary>Make <paramref name="surfaces"/> the map the topbar acts

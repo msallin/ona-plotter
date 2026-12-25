@@ -222,8 +222,7 @@ public sealed class GlMapEngineSession : IMapEngineSession
     }
 
     /// <summary><see cref="GlEngineHost.Reinit"/> on the live engine: the
-    /// context is dropped and restored, so the restore path (and the page's
-    /// reset on <see cref="IMapEngineHealth.ContextRestored"/>) runs. False
+    /// context is dropped and restored, so the restore path runs. False
     /// before the start, after a failed start or teardown, and while the
     /// context is lost.</summary>
     public bool Reinit() => _life.Live?.Reinit() ?? false;

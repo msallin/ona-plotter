@@ -19,8 +19,7 @@ namespace OnaPlotter.Services.Map;
 /// value.</para>
 ///
 /// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAllAsync"/> once
-/// after the chart engine has opened, and the engine reset once its context
-/// is back (<see cref="MapEngineReset"/>). <see cref="PushChangedAsync"/>
+/// after the chart engine has opened. <see cref="PushChangedAsync"/>
 /// runs from the settings-changed fan-out,
 /// <see cref="PreviewChartFilterAsync"/> from the chart-filter slider drag. A
 /// JS failure is logged and forgets the snapshot, never thrown:

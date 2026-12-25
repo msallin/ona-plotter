@@ -26,8 +26,7 @@ namespace OnaPlotter.Services.Map;
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c> once the
 /// chart engine has opened. Disposal is implicit via the wrapper's
-/// MarkDisposed. <see cref="ResetAsync"/> re-pushes the drawn track after the
-/// chart engine lost its state.
+/// MarkDisposed.
 /// </summary>
 public sealed class ServerTrackController
 {
@@ -81,13 +80,10 @@ public sealed class ServerTrackController
     // start on, until a load that starts after it.
     private TimeSpan _holeWait = TimeSpan.MaxValue;
 
-    /// <param name="Triples">The coordinates pushed, as the same array the
-    /// renderer was handed: a reset re-pushes them without a re-fetch (which
-    /// could fail offline and clear the track).</param>
     /// <param name="End">The last point.</param>
     /// <param name="EndStep">The time between two points where the track
     /// ends.</param>
-    private sealed record DrawnTrack(double[][] Triples, TrackPoint End, TimeSpan EndStep);
+    private sealed record DrawnTrack(TrackPoint End, TimeSpan EndStep);
 
     /// <summary>Whether the server-track layer is currently on the
     /// map. Bound by the Layers panel.</summary>
@@ -152,14 +148,6 @@ public sealed class ServerTrackController
         await ClearAsync();
         return true;
     }
-
-    /// <summary>The renderer lost what it drew: re-pushes the drawn track
-    /// with the current clip flag, when the layer is on and holds points.
-    /// No fetch and no allocation. Idempotent.</summary>
-    public Task ResetAsync() =>
-        _visible && _drawn is { } drawn
-            ? _overlaysJs.SetServerTrackAsync(drawn.Triples, _withinBounds)
-            : Task.CompletedTask;
 
     /// <summary>Helm changed the duration dropdown; re-fetch when the
     /// layer is currently visible. Returns as
@@ -267,7 +255,7 @@ public sealed class ServerTrackController
                           SpeedBuckets.Bucket(points[i].SpeedOverGround)];
         }
         if (complete) _refreshAfter = Shorter(Longer(step, MinRefreshInterval), MaxRefreshInterval);
-        _drawn = new(triples, points[^1], endStep);
+        _drawn = new(points[^1], endStep);
         await _overlaysJs.SetServerTrackAsync(triples, _withinBounds);
         return true;
     }

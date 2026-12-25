@@ -4,7 +4,6 @@ using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Ais;
-using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services;
@@ -24,7 +23,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Ais;
 /// trails, COG vectors, CPA overlays and the animated alarm ring and
 /// beacons; labels go through the placer, Distress and Danger ones through
 /// every gate; a stale target fades with its name; hits name the vessel; and
-/// the seq/baseSeq acceptance holds across a reset.
+/// a new layer refuses a delta until a full snapshot.
 /// </summary>
 public class GlAisLayerTests
 {
@@ -655,13 +654,13 @@ public class GlAisLayerTests
         rig.Run();
         var held = Picture(rig);
 
-        // A reset (the map re-initialised): the new layer holds nothing, so
+        // A new layer holds nothing, so
         // it refuses the delta, and the full snapshot draws the same picture.
-        var reset = new Rig();
-        await Assert.That(reset.Push(Delta(8, 7, [Vessel(A, Lat + 0.001, Lon)]))).IsFalse();
-        await Assert.That(reset.Push(Full(8, Target(A, Lat + 0.001, Lon, trail: Wire((Lat, Lon), (Lat + 0.0005, Lon), (Lat + 0.001, Lon)))))).IsTrue();
-        reset.Run();
-        await Assert.That(Picture(reset)).IsEqualTo(held);
+        var fresh = new Rig();
+        await Assert.That(fresh.Push(Delta(8, 7, [Vessel(A, Lat + 0.001, Lon)]))).IsFalse();
+        await Assert.That(fresh.Push(Full(8, Target(A, Lat + 0.001, Lon, trail: Wire((Lat, Lon), (Lat + 0.0005, Lon), (Lat + 0.001, Lon)))))).IsTrue();
+        fresh.Run();
+        await Assert.That(Picture(fresh)).IsEqualTo(held);
     }
 
     // What the layer draws, as text: every batch's records.
@@ -675,7 +674,7 @@ public class GlAisLayerTests
     }
 
     /// <summary>The GL facade's AIS half as the controller sees it: the
-    /// session's surface, recorded, and switchable to a new session (a reset).</summary>
+    /// session's surface, recorded, and switchable to a new session.</summary>
     private sealed class RecordingAis(IMapAisJs inner) : IMapAisJs
     {
         public IMapAisJs Inner { get; set; } = inner;
@@ -698,7 +697,7 @@ public class GlAisLayerTests
     }
 
     [Test]
-    public async Task The_Controllers_Pushes_Draw_And_After_A_Reset_Its_Snapshot_Answer_Draws_Again()
+    public async Task The_Controllers_Pushes_Draw_And_Its_Snapshot_Answers_A_Refused_Delta()
     {
         // The real AisLayerController over the GL session: snapshot, then
         // deltas; a new session refuses the next delta and the controller
@@ -735,20 +734,20 @@ public class GlAisLayerTests
         var trailBefore = AisPayloads.TrailOf(rig.Layer.Scene, A);
         await Assert.That(trailBefore.Length).IsEqualTo(4);
 
-        var reset = new Rig();
-        js.Inner = reset.Session.Ais;
+        var fresh = new Rig();
+        js.Inner = fresh.Session.Ais;
         time.Advance(TimeSpan.FromSeconds(3));
         Fix(A, Lat + 0.002, Lon);
         int before = js.Pushes.Count;
         await controller.PushAsync(new OnaPlotter.Models.NavigationData());
-        reset.Run();
+        fresh.Run();
 
         await Assert.That(js.Pushes.Skip(before).ToArray()).IsEquivalentTo([(false, false), (true, true)],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(reset.Quads(reset.Layer.Markers.Markers)).IsEqualTo(2);
-        await Assert.That(reset.LabelTexts()).IsEquivalentTo(["Alma", "Bodil"], TUnit.Assertions.Enums.CollectionOrdering.Any);
-        reset.Layer.Trails.StreamOf(reset.SlotOf(A))!.TryGetChunk(0, out var chunk);
-        await Assert.That(reset.Lines(chunk)).IsEqualTo(trailBefore.Length);
+        await Assert.That(fresh.Quads(fresh.Layer.Markers.Markers)).IsEqualTo(2);
+        await Assert.That(fresh.LabelTexts()).IsEquivalentTo(["Alma", "Bodil"], TUnit.Assertions.Enums.CollectionOrdering.Any);
+        fresh.Layer.Trails.StreamOf(fresh.SlotOf(A))!.TryGetChunk(0, out var chunk);
+        await Assert.That(fresh.Lines(chunk)).IsEqualTo(trailBefore.Length);
     }
 
     [Test]

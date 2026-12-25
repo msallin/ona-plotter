@@ -2,15 +2,12 @@ using System.Text.Json;
 using Bunit;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
-using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
 /// What the Map page does when its chart engine loses the GPU context, stops
-/// getting tiles or fails: what it draws again, what the helm is told, and
+/// getting tiles or fails: what it shows instead, what the helm is told, and
 /// that an open edit and the instruments go on.
 /// </summary>
 public class MapPageEngineResetTests
@@ -38,40 +35,6 @@ public class MapPageEngineResetTests
     }
 
     private static List<string> Messages(MapPageFixture page) => [.. page.Toasts.Active.Select(t => t.Message)];
-
-    // Everything the page can put on the chart, one of each.
-    private static async Task<MapPageFixture> FullPageAsync()
-    {
-        var page = new MapPageFixture();
-        page.Routes.Routes.AddRange([Route("saved"), Route("active")]);
-        page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
-        page.Waypoints.Waypoints.Add(new() { Id = "m1", Name = "MOB", Latitude = 47, Longitude = 8, IsMob = true, IsMobActive = true });
-        page.Notes.Notes.Add(new() { Id = "n1", Title = "Reef", Position = new() { Latitude = 47, Longitude = 8 } });
-        page.Regions.Regions.Add(new() { Id = "g1", Name = "Ground", OuterRings = [[[47, 8], [47.1, 8], [47.1, 8.1], [47, 8]]] });
-        page.Charts.Add(new() { Identifier = "c1", Name = "Chart", Type = "tilelayer", Format = "png", TilemapUrl = "/t/{z}/{x}/{y}" });
-        page.Settings.EnabledChartIds = new HashSet<string> { "c1" };
-        page.Settings.EnabledRouteIds = new HashSet<string> { "saved" };
-        page.Settings.ServerTrackVisible = true;
-        page.Settings.MarinePoiFuelEnabled = true;
-        page.Track.Points =
-        [
-            new(TestClock.FixedUtcNow, 47, 8, 1, null, null, null, null, null),
-            new(TestClock.FixedUtcNow, 47.1, 8, 1, null, null, null, null, null),
-        ];
-        await page.RenderAsync();
-        await page.ReceiveAsync("vessels.urn:mrn:imo:mmsi:123456789", ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
-        await page.ReceiveAsync("atons.urn:mrn:imo:mmsi:992111234", ("navigation.position", """{"latitude":47.01,"longitude":8}"""));
-        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
-            ("navigation.course.activeRoute", """{"href":"/resources/routes/active","pointIndex":0,"pointTotal":3,"reverse":false}"""));
-        await page.ToggleLayerAsync("Misc", "Rain radar", true);
-        // All of it is on the chart, the AIS targets with their next push.
-        await page.Until(() =>
-        {
-            page.Time.Advance(TimeSpan.FromSeconds(1));
-            return new[] { "SetActiveRoute", "SetWeatherOverlay", "UpdateAisTargets" }.All(page.Calls.ContainsKey);
-        });
-        return page;
-    }
 
     // Ways an edit is opened and ended without a save.
     private static async Task OpenEditAsync(MapPageFixture page, string edit)
@@ -118,38 +81,6 @@ public class MapPageEngineResetTests
     {
         page.Bridge.Events!.OnRendererFailed(page.Bridge.Clock);
         await page.Cut.InvokeAsync(() => { });
-    }
-
-    [Test]
-    public async Task A_Restored_Context_Draws_Everything_On_The_Chart_Once_More()
-    {
-        await using var page = await FullPageAsync();
-        var drawn = new Dictionary<string, int>
-        {
-            ["AddWaypointMarker"] = 2, ["AddNoteMarker"] = 1, ["AddRegion"] = 1, ["UpdateRoute"] = 1, ["SetActiveRoute"] = 1,
-            ["UpdateAisTargets"] = 1, ["SetAtons"] = 1, ["ApplyFrame"] = 1, ["SetServerTrack"] = 1, ["AddChartLayer"] = 1,
-            ["SetMarinePoisVisible"] = 1, ["SetWeatherOverlay"] = 1,
-            // The display settings.
-            ["SetFollow"] = 1, ["SetMapOrientation"] = 1, ["SetShipLinesVisible"] = 1, ["SetHarborMode"] = 1,
-            ["SetCogVectorMinutes"] = 1, ["SetRadarRangeRings"] = 1, ["SetDistanceRings"] = 1, ["SetRadarUseWireBearing"] = 1,
-            ["SetRadarClutterFilter"] = 1, ["SetRadarBearingCorrection"] = 1, ["SetAtonsVisible"] = 1, ["SetAisLabelsVisible"] = 1,
-            ["SetChartFilter"] = 1,
-        };
-        var before = await page.Cut.InvokeAsync(() => page.Calls);
-
-        page.Health.RaiseContextLost();
-        page.Health.RaiseContextRestored();
-        page.PassDataTick();
-
-        Dictionary<string, int> now = [];
-        int Again(string call) => now.GetValueOrDefault(call) - before.GetValueOrDefault(call);
-        await page.Until(() =>
-        {
-            now = page.Calls;
-            return Again("ApplyFrame") > 0 && Again("SetChartLayerOrder") > 0;
-        });
-        await Assert.That(drawn.Keys.ToDictionary(k => k, Again)).IsEquivalentTo(drawn);
-        await Assert.That(Messages(page)).IsEmpty();
     }
 
     [Test]

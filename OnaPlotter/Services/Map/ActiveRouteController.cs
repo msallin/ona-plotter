@@ -25,7 +25,7 @@ namespace OnaPlotter.Services.Map;
 ///
 /// Lifecycle: the page constructs it once the chart engine has opened,
 /// forwards <see cref="SyncAsync"/> from <c>HandleDataChanged</c>, and
-/// <see cref="ResetAsync"/> when the chart engine lost its state.
+/// calls <see cref="RedrawAsync"/> when an edit of the active route ends.
 /// Disposal is implicit - the wrapped <see cref="IMapRouteJs"/> is
 /// marked disposed by the page, after which interop becomes a silent
 /// no-op.
@@ -116,11 +116,11 @@ public sealed class ActiveRouteController
     private IReadOnlyList<RouteLegForecast> _forecastLegs = [];
     // What the chart holds; null after the route was cleared there.
     private RouteWaypointLabel?[]? _pushedLabels;
-    // A label push or a reset failed: the layer may hold other labels than
+    // A label push or a redraw failed: the layer may hold other labels than
     // _pushedLabels.
     private bool _labelsUnsure;
-    // The arguments of the last SetActiveRouteAsync, kept so a reset can
-    // re-draw the overlay as it stands; references and values the call
+    // The arguments of the last SetActiveRouteAsync, kept so RedrawAsync
+    // draws the overlay as it stands; references and values the call
     // already had, so keeping them allocates nothing. _drawnCoords is null
     // while no overlay is drawn.
     private double[][]? _drawnCoords;
@@ -129,8 +129,6 @@ public sealed class ActiveRouteController
     private string _drawnRouteName = string.Empty;
     private double _drawnTotalNm;
     private bool _drawnReverse;
-    // Last value pushed to SetRangeScaleHiddenAsync; null before the first.
-    private bool? _rangeScaleHidden;
     // Id of the route active as of the last route change SyncAsync handled;
     // null while none is.
     private string? _activeRouteId;
@@ -382,43 +380,18 @@ public sealed class ActiveRouteController
     }
 
     /// <summary>
-    /// The renderer lost what it drew: re-pushes everything this
-    /// controller put on the chart, from what it retained of each push
-    /// (no fetch, no allocation):
-    /// <list type="bullet">
-    /// <item><description>the range-scale chip's hidden flag;</description></item>
-    /// <item><description>while a route is active: the removal of its saved
-    /// polyline (<see cref="ActiveRouteRegularSuppressed"/>), so it is not
-    /// stroked twice once the overlay is drawn; run this after the page has
-    /// re-added its saved routes;</description></item>
-    /// <item><description>while the overlay is drawn: the overlay on its
-    /// next-waypoint index, its waypoint labels and, while a Stop
-    /// Navigation is pending, its "stopping" dim. While it is not (geometry
+    /// Draws the overlay again as it stands: while the helm edits the active
+    /// route the page hides its overlay and the chart drops what is drawn, so
+    /// the page calls this once the edit has ended and the overlay shows
+    /// again. Sends the overlay on its next-waypoint index, dimmed while a
+    /// Stop Navigation is pending, and its waypoint labels, from what the
+    /// last draw left here (no fetch). Without a drawn overlay (geometry
     /// being fetched, no leg known yet) the labels are forgotten, so the
-    /// draw that follows sends them to the new renderer.</description></item>
-    /// </list>
-    /// The course line rides on the page's next frame. While the helm edits
-    /// the active route the page hides its overlay; it must hide it again
-    /// <b>before</b> this call (the renderer drops a draw while hidden, and
-    /// a fresh renderer starts shown). When that edit ends it calls this
-    /// too: what was drawn meanwhile did not reach the chart. Idempotent;
-    /// when it throws, the next sync makes up for it.
+    /// draw that follows sends them. When it throws, the next sync makes up
+    /// for it.
     /// </summary>
-    public async Task ResetAsync()
+    public async Task RedrawAsync()
     {
-        try
-        {
-            if (_rangeScaleHidden is bool hidden) await _controlsJs.SetRangeScaleHiddenAsync(hidden);
-            // Only the route active now: during a change the suppressed id can
-            // still be the former one, whose saved polyline is to show again.
-            if (_activeRouteRegularSuppressed is { } suppressed && SuppressesSavedRoute(suppressed))
-                await _routeJs.RemoveRouteAsync(suppressed);
-        }
-        catch
-        {
-            _resyncDue = _labelsUnsure = true;
-            throw;
-        }
         if (_drawnCoords is not { } coords)
         {
             _pushedLabels = null;
@@ -556,7 +529,6 @@ public sealed class ActiveRouteController
         // Hide the bottom-centre range-scale chip while a route
         // is active; the route HUD card occupies the same vertical
         // slot. Restored when the route deactivates.
-        _rangeScaleHidden = active;
         await _controlsJs.SetRangeScaleHiddenAsync(active);
         if (change != _change) return false;
 

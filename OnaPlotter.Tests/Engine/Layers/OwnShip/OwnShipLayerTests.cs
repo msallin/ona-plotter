@@ -10,7 +10,6 @@ using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
@@ -25,7 +24,7 @@ namespace OnaPlotter.Tests.Engine.Layers.OwnShip;
 /// line with its arrival ring, stop dim and destination marker, the laylines
 /// and the distance rings; the fix reaching the MOB line; correct while the
 /// chart is turned and across the antimeridian; and a context
-/// restore and the page's re-push landing on the same picture.
+/// restore drawing the same picture.
 /// </summary>
 public class OwnShipLayerTests
 {
@@ -582,7 +581,7 @@ public class OwnShipLayerTests
         await Assert.That(rig.Bridge.Log.Any(e => e.StartsWith("upload", StringComparison.Ordinal))).IsFalse();
     }
 
-    // --- Resets and colours ------------------------------------------------------------------
+    // --- Restore and colours -----------------------------------------------------------------
 
     // Every own-ship and track batch: its handle, origin and records' bits.
     private static string[] Snapshot(Rig rig)
@@ -598,7 +597,7 @@ public class OwnShipLayerTests
     }
 
     [Test]
-    public async Task A_Restored_Context_And_The_Pages_Re_Push_Land_On_The_Same_Picture()
+    public async Task A_Restored_Context_Draws_The_Same_Picture()
     {
         var rig = new Rig();
         var boat = new FreshBoat();
@@ -623,19 +622,6 @@ public class OwnShipLayerTests
             await Assert.That(rig.Bridge.Log).Contains("upload " + batch.Value);
         await Assert.That(Snapshot(rig)).IsEquivalentTo(before, CollectionOrdering.Matching);
         await Assert.That(rig.Placed.Any(p => p.Look == LabelLook.Vector && !p.IsPending)).IsTrue();
-
-        // The page's re-push after an engine reset: the builder forgets what
-        // it sent and the next frames carry everything again.
-        boat.Builder.InvalidateRenderer();
-        await rig.Session.Overlays.SetColoredTrackAsync(runs);
-        await rig.Session.Overlays.SetServerTrackAsync(server, false);
-        rig.Apply(boat.Builder.Build(boat.Nav));
-        rig.Run();
-        var after = Snapshot(rig);
-        // The re-seeded trail is numbered on from the last, so its chunks are
-        // new batches: compare them by content, everything else exactly.
-        await Assert.That(after.Take(6)).IsEquivalentTo(before.Take(6), CollectionOrdering.Matching);
-        await Assert.That(after.Skip(6).Select(s => s[s.IndexOf('@')..])).IsEquivalentTo(before.Skip(6).Select(s => s[s.IndexOf('@')..]));
     }
 
     [Test]
