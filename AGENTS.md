@@ -118,8 +118,9 @@ update. Stops pages from spamming interop on every render.
 re-fetch, bounded retry; the page binds to its `Changed`). Pure rules
 sit beside them: `AisVesselPresentation` (name fallbacks, colour roles,
 label visibility), `VesselListBuilder` (Layers-panel list, the CPA
-band from the same `CpaThreatEvaluator` as `CpaAlarmRule` and the chart)
-and `ChartListMerge` (which fetched chart list is kept: never the
+band from the same `CpaThreatEvaluator` as `CpaAlarmRule` and the chart),
+`LayerLists` (the Layers-panel filter), `RouteShape` (a route's points and
+bounds) and `ChartListMerge` (which fetched chart list is kept: never the
 built-ins alone over the server's charts).
 
 **AIS delta protocol.** `AisLayerController` pushes `AisUpdatePayload`
@@ -576,7 +577,7 @@ CPU too.
 Coverage report: `dotnet run --project OnaPlotter.Tests - --coverage`
 produces a `.coverage` file; merge with `dotnet-coverage merge ... -f
 cobertura` and run `reportgenerator`. Don't chase the overall line rate
-(Map.razor is a ~5000-line view plus ~2000 lines of partial
+(Map.razor is a ~3000-line view plus ~2000 lines of partial
 code-behind); target controllers and stateful sub-components instead.
 
 ## SignalK setup for manual testing
