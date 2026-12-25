@@ -113,14 +113,12 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         Controls = new GlControls(_layers);
         Ais = new GlAis(_layers);
         Overlays = new GlOverlays(_layers);
-        Resources = new GlResources(_layers);
         Edit = new GlEdit(_layers);
     }
 
     public IMapControlsJs Controls { get; }
     public IMapAisJs Ais { get; }
     public IMapOverlaysJs Overlays { get; }
-    public IMapResourceJs Resources { get; }
     public IMapEditJs Edit { get; }
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;

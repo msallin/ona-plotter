@@ -45,11 +45,11 @@ public class ContextRestoreTests
         yield return ("radar range rings", c => c.RadarRings(3 + v));
         yield return ("region", async c =>
         {
-            await c.Session.Resources.RemoveRegionAsync("region");
-            await c.Session.Resources.AddRegionAsync("region", [[[Lat + d, Lon], [Lat + 0.003, Lon], [Lat, Lon + 0.004]]],
+            c.Session.Layers.NotesRegions.RemoveRegion("region");
+            c.Session.Layers.NotesRegions.AddRegion("region", [[[Lat + d, Lon], [Lat + 0.003, Lon], [Lat, Lon + 0.004]]],
                 "Reef", null, true, 1000, null, null, null, null);
         });
-        yield return ("circle preview", c => c.Session.Resources.SetCirclePreviewAsync(Lat, Lon - 0.004, 100 + v));
+        yield return ("circle preview", async c => c.Session.Layers.NotesRegions.SetCirclePreview(Lat, Lon - 0.004, 100 + v));
         yield return ("local track", c => c.Session.Overlays.SetColoredTrackAsync(
             [new TrackPolylineRun { Bucket = 1, Coords = [[Lat - 0.004, Lon + d], [Lat - 0.002, Lon], [Lat, Lon]] }]));
         yield return ("server track", c => c.Session.Overlays.SetServerTrackAsync([[Lat - 0.004, Lon - 0.003 + d, 1], [Lat, Lon - 0.003, 2]], false));
@@ -74,13 +74,13 @@ public class ContextRestoreTests
             c.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("poi", MarinePoiCategory.Marina, Lat + d, Lon - 0.005, "Marina", new Dictionary<string, string>())]);
             c.Session.Layers.MarinePoi.SetMarinePoisVisible(true);
         });
-        yield return ("waypoint", c => c.Session.Resources.AddWaypointMarkerAsync("wp", Lat - 0.001 + d, Lon - 0.004, "Wp", null, false, false));
+        yield return ("waypoint", async c => c.Session.Layers.Waypoints.AddWaypointMarker("wp", Lat - 0.001 + d, Lon - 0.004, "Wp", null, false, false));
         // Raised in the far future: a constant 0:00 on the pin.
-        yield return ("MOB", c => c.Session.Resources.AddWaypointMarkerAsync("mob", Lat - 0.003 + d, Lon - 0.004, "MOB", "2999-01-01T00:00:00Z", true, true));
+        yield return ("MOB", async c => c.Session.Layers.Waypoints.AddWaypointMarker("mob", Lat - 0.003 + d, Lon - 0.004, "MOB", "2999-01-01T00:00:00Z", true, true));
         yield return ("note", async c =>
         {
-            await c.Session.Resources.RemoveNoteMarkerAsync("note");
-            await c.Session.Resources.AddNoteMarkerAsync("note", Lat - 0.003 + d, Lon - 0.001, "Note", "text", null);
+            c.Session.Layers.NotesRegions.RemoveNoteMarker("note");
+            c.Session.Layers.NotesRegions.AddNoteMarker("note", Lat - 0.003 + d, Lon - 0.001, "Note", "text", null);
         });
         yield return ("search pin", c => c.Session.Controls.FlyToSearchResultAsync(Lat, Lon + 0.001 + d, null));
         yield return ("route edit", c => c.Session.Edit.LoadRouteForEditAsync([[Lat - 0.001 + d, Lon], [Lat - 0.002, Lon + 0.002]]));
@@ -261,8 +261,8 @@ public class ContextRestoreTests
             await s.Overlays.ClearWeatherOverlayAsync();
             await s.Overlays.SetChartFilterAsync("");
             _radar!.Dispose();
-            await s.Resources.ClearRegionsAsync();
-            await s.Resources.ClearCirclePreviewAsync();
+            s.Layers.NotesRegions.ClearRegions();
+            s.Layers.NotesRegions.ClearCirclePreview();
             await s.Overlays.SetColoredTrackAsync([]);
             await s.Overlays.ClearServerTrackAsync();
             s.Layers.Routes.RemoveRoute("saved");
@@ -272,9 +272,9 @@ public class ContextRestoreTests
             await s.Ais.UpdateAisTargetsAsync(AisPayloads.Full(9));
             await s.Ais.SetAtonsAsync([]);
             s.Layers.MarinePoi.SetMarinePois([]);
-            await s.Resources.RemoveWaypointMarkerAsync("wp");
-            await s.Resources.RemoveWaypointMarkerAsync("mob");
-            await s.Resources.ClearNotesAsync();
+            s.Layers.Waypoints.RemoveWaypointMarker("wp");
+            s.Layers.Waypoints.RemoveWaypointMarker("mob");
+            s.Layers.NotesRegions.ClearNotes();
             await s.Controls.ClearSearchPinAsync();
             await s.Edit.StopRouteEditAsync();
             await s.Edit.StopPolygonEditAsync();

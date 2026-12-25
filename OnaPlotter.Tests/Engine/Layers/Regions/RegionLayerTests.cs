@@ -665,7 +665,7 @@ public class RegionLayerTests
         }
 
         rig.Add("r", rig.Box(300, 200, 200, 100), hazard: true);
-        await rig.Layer.AddNoteMarkerAsync("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
+        rig.Layer.AddNoteMarker("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
         await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         await FailsOnceThenSettles(on => rig.Bridge.ThrowOnUpload = on);
         var (fill, edge) = rig.Regions.Batches("r");
@@ -674,7 +674,7 @@ public class RegionLayerTests
         await Assert.That(rig.Has(rig.Layer.SearchPin.Batch)).IsTrue();
 
         rig.Regions.Remove("r");
-        await rig.Layer.RemoveNoteMarkerAsync("n");
+        rig.Layer.RemoveNoteMarker("n");
         await FailsOnceThenSettles(on => rig.Bridge.ThrowOnRemove = on);
         foreach (var batch in region) await Assert.That(rig.Has(batch)).IsFalse();
     }
@@ -684,8 +684,8 @@ public class RegionLayerTests
     {
         var rig = new AnnotationRig(reducedMotion: true);
         rig.Add("a", rig.Box(300, 200, 200, 100), hazard: true);
-        await rig.Layer.AddNoteMarkerAsync("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
-        await rig.Layer.SetCirclePreviewAsync(AnnotationRig.Lat, AnnotationRig.Lon, 100);
+        rig.Layer.AddNoteMarker("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
+        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 100);
         await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Bridge.Settle();
         rig.Bridge.LoseContext();
@@ -714,16 +714,16 @@ public class RegionLayerTests
     {
         var rig = new AnnotationRig();
         rig.Add("a", rig.Box(300, 200, 200, 100), hazard: true);
-        await rig.Layer.AddNoteMarkerAsync("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
-        await rig.Layer.SetCirclePreviewAsync(AnnotationRig.Lat, AnnotationRig.Lon, 100);
+        rig.Layer.AddNoteMarker("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
+        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 100);
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Batches.Count).IsGreaterThan(4);
 
         rig.Layer.Dispose();
         rig.Layer.Dispose();
         rig.Add("b", rig.Box(300, 200, 200, 100));
-        await rig.Layer.AddNoteMarkerAsync("m", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
-        await rig.Layer.SetCirclePreviewAsync(AnnotationRig.Lat, AnnotationRig.Lon, 100);
+        rig.Layer.AddNoteMarker("m", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
+        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 100);
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.Batches.Values.Where(b => b.Slot is SceneSlot.Regions or SceneSlot.Icons)).IsEmpty();

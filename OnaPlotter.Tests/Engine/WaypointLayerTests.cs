@@ -49,11 +49,11 @@ public class WaypointLayerTests
 
         public (double Lat, double Lon) At(double x, double y) => Projection.ToLatLon(Host.Camera.ScreenToWorld(new ScreenPoint(x, y)));
 
-        public Task Add(string id, double x, double y, string? name = null, bool mob = false, bool active = false,
+        public void Add(string id, double x, double y, string? name = null, bool mob = false, bool active = false,
             string? raisedAt = null)
         {
             var (lat, lon) = At(x, y);
-            return Layer.AddWaypointMarkerAsync(id, lat, lon, name, raisedAt, mob, active);
+            Layer.AddWaypointMarker(id, lat, lon, name, raisedAt, mob, active);
         }
 
         public PlacedLabel[] Placed => PlacedFor(Layer);
@@ -67,7 +67,7 @@ public class WaypointLayerTests
     public async Task A_Waypoint_Is_A_Disc_With_Its_Name_To_The_Right()
     {
         var rig = new Rig();
-        await rig.Add("w1", 300, 200, "Buoy A");
+        rig.Add("w1", 300, 200, "Buoy A");
 
         // A name is a lower label: the next budgeted pass places it.
         rig.Bridge.Settle();
@@ -88,7 +88,7 @@ public class WaypointLayerTests
     public async Task A_Waypoint_Without_A_Name_Has_No_Label()
     {
         var rig = new Rig();
-        await rig.Add("w1", 300, 200);
+        rig.Add("w1", 300, 200);
 
         rig.Bridge.Settle();
 
@@ -101,11 +101,11 @@ public class WaypointLayerTests
     public async Task Adding_A_Drawn_Id_Redraws_It_And_Removing_Takes_It_Off()
     {
         var rig = new Rig();
-        await rig.Add("w1", 300, 200, "Buoy A");
-        await rig.Add("w2", 100, 100, "Buoy C");
+        rig.Add("w1", 300, 200, "Buoy A");
+        rig.Add("w2", 100, 100, "Buoy C");
         rig.Bridge.Settle();
 
-        await rig.Add("w1", 600, 500, "Buoy B");
+        rig.Add("w1", 600, 500, "Buoy B");
         rig.Bridge.Settle();
         await Assert.That(rig.Layer.Count).IsEqualTo(2);
         var at = rig.QuadPoints(rig.Layer.Batches.Waypoints);
@@ -113,9 +113,9 @@ public class WaypointLayerTests
         await Assert.That(at.Any(p => Math.Abs(p.X - 600) < 1e-3 && Math.Abs(p.Y - 500) < 1e-3)).IsTrue();
         await Assert.That(rig.Placed.Select(p => p.Text)).Contains("Buoy B");
 
-        await rig.Layer.RemoveWaypointMarkerAsync("w1");
-        await rig.Layer.RemoveWaypointMarkerAsync("w2");
-        await rig.Layer.RemoveWaypointMarkerAsync("never drawn");
+        rig.Layer.RemoveWaypointMarker("w1");
+        rig.Layer.RemoveWaypointMarker("w2");
+        rig.Layer.RemoveWaypointMarker("never drawn");
         rig.Bridge.Settle();
         await Assert.That(rig.Layer.Count).IsEqualTo(0);
         await Assert.That(rig.Has(rig.Layer.Batches.Waypoints)).IsFalse();
@@ -123,15 +123,13 @@ public class WaypointLayerTests
     }
 
     [Test]
-    [Arguments(null, 10.0)]
-    [Arguments(54.0, null)]
     [Arguments(double.NaN, 10.0)]
     [Arguments(54.0, double.PositiveInfinity)]
-    public async Task A_Waypoint_Without_A_Finite_Position_Is_Not_Drawn(double? lat, double? lon)
+    public async Task A_Waypoint_Without_A_Finite_Position_Is_Not_Drawn(double lat, double lon)
     {
         var rig = new Rig();
 
-        await rig.Layer.AddWaypointMarkerAsync("w1", lat, lon, "Nowhere", null, isMob: false, isActive: false);
+        rig.Layer.AddWaypointMarker("w1", lat, lon, "Nowhere", null, isMob: false, isActive: false);
 
         await Assert.That(rig.Layer.Count).IsEqualTo(0);
     }
@@ -143,7 +141,7 @@ public class WaypointLayerTests
         // of it: drawn beside the camera, not a world away.
         var rig = new Rig();
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(Lat, 179.999), 16, 0), 0);
-        await rig.Layer.AddWaypointMarkerAsync("w1", Lat, -179.999, "Dateline", null, false, false);
+        rig.Layer.AddWaypointMarker("w1", Lat, -179.999, "Dateline", null, false, false);
         rig.Bridge.Frame();
         var at = rig.QuadPoints(rig.Layer.Batches.Waypoints).Single();
         await Assert.That(at.X).IsGreaterThan(512.0).And.IsLessThan(1024.0);
@@ -163,9 +161,9 @@ public class WaypointLayerTests
         // the chart's highest zoom: it lands within half a pixel.
         var rig = new Rig(zoom: ChartUpscale.MapMaxZoom);
         var near = Projection.ToLatLon(rig.Host.Camera.Center);
-        await rig.Layer.AddWaypointMarkerAsync("near", near.Lat, near.Lon, null, null, false, false);
+        rig.Layer.AddWaypointMarker("near", near.Lat, near.Lon, null, null, false, false);
         var far = Projection.ToLatLon(rig.Host.Camera.Center + new WorldPoint(0.1, 0.02));
-        await rig.Layer.AddWaypointMarkerAsync("far", far.Lat, far.Lon, null, null, false, false);
+        rig.Layer.AddWaypointMarker("far", far.Lat, far.Lon, null, null, false, false);
         rig.Bridge.Frame();
 
         rig.Host.MoveCamera(static (cam, p) => cam.JumpTo(p), Projection.ToWorld(far.Lat, far.Lon));
@@ -180,7 +178,7 @@ public class WaypointLayerTests
     public async Task Waypoints_At_Rest_Ask_For_No_Frames()
     {
         var rig = new Rig();
-        for (int i = 0; i < 20; i++) await rig.Add("w" + i, 40 + i * 45, 300, "Mark " + i);
+        for (int i = 0; i < 20; i++) rig.Add("w" + i, 40 + i * 45, 300, "Mark " + i);
         rig.Bridge.Settle();
 
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -199,7 +197,7 @@ public class WaypointLayerTests
         rig.Bridge.Pointer(PointerEventType.Move, 1, 560, 400, atMs: 8);
 
         var (lat, lon) = rig.At(400, 300);
-        await rig.Layer.AddWaypointMarkerAsync("mob", lat, lon, "MOB: 13:00:00", null, isMob: true, isActive: true);
+        rig.Layer.AddWaypointMarker("mob", lat, lon, "MOB: 13:00:00", null, isMob: true, isActive: true);
         rig.Bridge.Frame();
 
         // Where the pan has moved it to in that frame.
@@ -219,8 +217,8 @@ public class WaypointLayerTests
     public async Task An_Active_Mobs_Labels_Are_The_Distress_Prefix_And_Name_The_Time_And_Place()
     {
         var rig = new Rig();
-        await rig.Add("w1", 200, 200, "Buoy A");
-        await rig.Add("mob", 400, 300, "MOB: 13:00:00", mob: true, active: true, raisedAt: "2026-12-21T11:58:30Z");
+        rig.Add("w1", 200, 200, "Buoy A");
+        rig.Add("mob", 400, 300, "MOB: 13:00:00", mob: true, active: true, raisedAt: "2026-12-21T11:58:30Z");
         rig.Bridge.Frame();
 
         var candidates = rig.Source.LabelCandidates.ToArray();
@@ -238,8 +236,8 @@ public class WaypointLayerTests
     public async Task Two_Active_Mobs_Each_Have_Their_Disc_Ping_Circle_Line_And_Labels()
     {
         var rig = new Rig();
-        await rig.Add("mob1", 300, 300, mob: true, active: true);
-        await rig.Add("mob2", 700, 300, mob: true, active: true);
+        rig.Add("mob1", 300, 300, mob: true, active: true);
+        rig.Add("mob2", 700, 300, mob: true, active: true);
         var (lat, lon) = rig.At(500, 600);
         rig.Layer.SetBoatPosition(lat, lon);
         rig.Bridge.Frame();
@@ -256,7 +254,7 @@ public class WaypointLayerTests
     public async Task The_Elapsed_Time_Steps_On_A_Utc_Timer_Not_In_The_Frame()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
         await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+0s\n");
         long version = rig.Source.LabelVersion;
@@ -285,7 +283,7 @@ public class WaypointLayerTests
     public async Task A_Mob_Raised_Months_Ahead_Of_This_Devices_Clock_Is_Drawn_And_Its_Time_Runs()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true, raisedAt: "2027-03-21T12:00:00Z");
+        rig.Add("mob", 400, 300, mob: true, active: true, raisedAt: "2027-03-21T12:00:00Z");
         rig.Bridge.Frame();
         await IsAt(rig.QuadPoints(rig.Layer.Batches.Mobs).Single(), 400, 300);
         await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+0s\n");
@@ -299,18 +297,18 @@ public class WaypointLayerTests
     public async Task A_Mob_Without_A_Raise_Time_Keeps_The_One_It_Had_Through_The_Pages_Re_Push()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Clock.Advance(TimeSpan.FromMinutes(5));
 
         // RedrawWaypointAsync: remove, then add.
-        await rig.Layer.RemoveWaypointMarkerAsync("mob");
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Layer.RemoveWaypointMarker("mob");
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
         await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:00:00 T+5m\n");
 
         // Cleared, then raised again: a new MOB, from now.
-        await rig.Add("mob", 400, 300, mob: true, active: false);
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: false);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
         await Assert.That(rig.Source.LabelCandidates[0].Text).StartsWith("MOB 13:05:00 T+0s\n");
     }
@@ -319,7 +317,7 @@ public class WaypointLayerTests
     public async Task An_Active_Mob_Has_Its_Alarm_Circle_And_With_A_Fix_The_Line_From_The_Boat()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
         var overlay = rig.Layer.Overlay;
 
@@ -362,7 +360,7 @@ public class WaypointLayerTests
     {
         var rig = new Rig();
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(Lat, 180), 16, 0), 0);
-        await rig.Layer.AddWaypointMarkerAsync("mob", Lat, 179.999, null, null, true, true);
+        rig.Layer.AddWaypointMarker("mob", Lat, 179.999, null, null, true, true);
         rig.Layer.SetBoatPosition(Lat, -179.999);
         rig.Bridge.Frame();
 
@@ -380,8 +378,8 @@ public class WaypointLayerTests
     public async Task A_Cleared_Mob_Is_A_Red_Disc_Over_The_Icons_Without_Ping_Or_Overlays()
     {
         var rig = new Rig();
-        await rig.Add("mob", 300, 300, "MOB: 13:00:00", mob: true, active: false);
-        await rig.Add("w1", 600, 300, "Buoy A");
+        rig.Add("mob", 300, 300, "MOB: 13:00:00", mob: true, active: false);
+        rig.Add("w1", 600, 300, "Buoy A");
 
         rig.Bridge.Settle();
 
@@ -400,7 +398,7 @@ public class WaypointLayerTests
     public async Task The_Ping_Is_One_Quad_Rewritten_Per_Frame_While_It_Can_Be_Seen()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame(stepMs: 100);
 
         for (int i = 0; i < 5; i++)
@@ -426,7 +424,7 @@ public class WaypointLayerTests
         await Assert.That(rig.Bridge.WakeDelayMs).IsEqualTo(GlEngineHost.PulseIntervalMs);
 
         // The MOB cleared: the ping goes and the loop comes to rest.
-        await rig.Add("mob", 400, 300, mob: true, active: false);
+        rig.Add("mob", 400, 300, mob: true, active: false);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsFalse();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -436,13 +434,13 @@ public class WaypointLayerTests
     public async Task Under_Reduced_Motion_A_Mob_Has_No_Ping_And_The_Loop_Rests()
     {
         var rig = new Rig();
-        await rig.Add("first", 300, 300, mob: true, active: true);
+        rig.Add("first", 300, 300, mob: true, active: true);
         rig.Bridge.Frame();
         await Assert.That(rig.Has(rig.Layer.Overlay.Pulses)).IsTrue();
 
         // The setting is read again with each alarm.
         rig.Bridge.ReducedMotion = true;
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Settle();
 
         await Assert.That(rig.QuadPoints(rig.Layer.Batches.Mobs).Count()).IsEqualTo(2);
@@ -455,7 +453,7 @@ public class WaypointLayerTests
     public async Task The_Ping_Does_Not_Run_While_The_Chart_Is_Hidden_Or_Its_Sprite_Is_Missing()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
         rig.Host.OnResize(0, 0, 1);
         rig.Bridge.Settle();
@@ -463,7 +461,7 @@ public class WaypointLayerTests
 
         // An atlas with room for the discs but not the ping: no loop.
         var full = new Rig(atlasCapacity: 2);
-        await full.Add("mob", 400, 300, mob: true, active: true);
+        full.Add("mob", 400, 300, mob: true, active: true);
         full.Bridge.Settle();
         await Assert.That(full.Has(full.Layer.Batches.Mobs)).IsTrue();
         await Assert.That(full.Has(full.Layer.Overlay.Pulses)).IsFalse();
@@ -473,8 +471,8 @@ public class WaypointLayerTests
     public async Task A_Mob_Label_Is_Never_Hidden_By_The_Names_Around_It()
     {
         var rig = new Rig();
-        for (int i = 0; i < 30; i++) await rig.Add("w" + i, 420 + (i % 6) * 40, 260 + (i / 6) * 20, "Mark " + i);
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        for (int i = 0; i < 30; i++) rig.Add("w" + i, 420 + (i % 6) * 40, 260 + (i / 6) * 20, "Mark " + i);
+        rig.Add("mob", 400, 300, mob: true, active: true);
 
         rig.Bridge.Frame();
         for (int i = 0; i < 30; i++) rig.Bridge.WakeFrame();
@@ -497,7 +495,7 @@ public class WaypointLayerTests
     public async Task A_Mob_Label_Moved_Into_View_Draws_A_Leader_To_The_Mob()
     {
         var rig = new Rig();
-        await rig.Add("mob", 1020, 300, mob: true, active: true);
+        rig.Add("mob", 1020, 300, mob: true, active: true);
 
         rig.Bridge.Frame();
 
@@ -514,7 +512,7 @@ public class WaypointLayerTests
     public async Task A_Theme_Change_Redraws_The_Pins_In_The_New_Colours()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
 
         var night = new Rgba(255, 74, 74, 255);
@@ -537,7 +535,7 @@ public class WaypointLayerTests
     public async Task A_Theme_The_Atlas_Has_No_Room_For_Leaves_The_Mob_In_The_Old_One()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
         var disc = rig.Records(rig.Layer.Batches.Mobs).ToArray();
 
@@ -556,8 +554,8 @@ public class WaypointLayerTests
     public async Task A_Tap_Within_Reach_Of_A_Mob_And_A_Waypoint_Picks_The_Mob()
     {
         var rig = new Rig();
-        await rig.Add("mob", 500, 400, mob: true, active: true);
-        await rig.Add("w1", 514, 400, "Buoy A");
+        rig.Add("mob", 500, 400, mob: true, active: true);
+        rig.Add("w1", 514, 400, "Buoy A");
         rig.Bridge.Frame();
 
         // On the waypoint's drawn disc, still within the MOB's 44 px target.
@@ -579,8 +577,8 @@ public class WaypointLayerTests
     public async Task A_Tap_On_A_Cleared_Mob_Over_A_Waypoint_Picks_The_Cleared_Mob()
     {
         var rig = new Rig();
-        await rig.Add("old", 500, 400, mob: true, active: false);
-        await rig.Add("w1", 506, 400);
+        rig.Add("old", 500, 400, mob: true, active: false);
+        rig.Add("w1", 506, 400);
         rig.Bridge.Frame();
 
         // On both drawn discs: the one drawn on top.
@@ -595,12 +593,12 @@ public class WaypointLayerTests
     public async Task A_Restored_Context_Brings_Every_Pin_Back_And_Draws_A_Mob_Raised_While_It_Was_Lost()
     {
         var rig = new Rig();
-        await rig.Add("w1", 200, 200, "Buoy A");
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("w1", 200, 200, "Buoy A");
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
 
         rig.Bridge.LoseContext();
-        await rig.Add("mob2", 600, 300, mob: true, active: true);
+        rig.Add("mob2", 600, 300, mob: true, active: true);
         rig.Bridge.ClearLog();
         rig.Bridge.RestoreContext();
         rig.Bridge.Frame();
@@ -616,12 +614,12 @@ public class WaypointLayerTests
     public async Task A_Mob_Removed_And_Added_Between_Two_Frames_Is_Drawn_In_The_Next()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
         long before = rig.Placed.Single().Key;
 
-        await rig.Layer.RemoveWaypointMarkerAsync("mob");
-        await rig.Add("mob", 410, 300, mob: true, active: true);
+        rig.Layer.RemoveWaypointMarker("mob");
+        rig.Add("mob", 410, 300, mob: true, active: true);
         rig.Bridge.Frame();
 
         await IsAt(rig.QuadPoints(rig.Layer.Batches.Mobs).Single(), 410, 300);
@@ -634,7 +632,7 @@ public class WaypointLayerTests
     public async Task Disposing_Takes_The_Layer_Off_The_Engine()
     {
         var rig = new Rig();
-        await rig.Add("mob", 400, 300, mob: true, active: true);
+        rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
 
         rig.Layer.Dispose();
@@ -646,7 +644,7 @@ public class WaypointLayerTests
         await Assert.That(rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Touch).IsHit).IsFalse();
         // A call parked across the teardown changes nothing.
         int count = rig.Layer.Count;
-        await rig.Add("w1", 200, 200);
+        rig.Add("w1", 200, 200);
         await Assert.That(rig.Layer.Count).IsEqualTo(count);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }

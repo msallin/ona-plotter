@@ -4,7 +4,7 @@ namespace OnaPlotter.Engine.Layers.Regions;
 
 /// <summary>
 /// Reads a region's rings ([lat, lon] corners, as
-/// <see cref="Facades.INotesRegionsLayer.AddRegionAsync"/> hands them) into
+/// <see cref="Facades.INotesRegionsLayer.AddRegion"/> hands them) into
 /// world points the chart draws, fills and hits alike: unwrapped, the first
 /// point in the world 0..1, and closed, the last point the first again,
 /// whether or not the ring repeated it.

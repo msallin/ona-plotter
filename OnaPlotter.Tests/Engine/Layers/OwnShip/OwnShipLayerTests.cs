@@ -483,7 +483,7 @@ public class OwnShipLayerTests
     {
         var rig = new Rig();
         var mobs = (WaypointLayer)rig.Session.Layers.Waypoints;
-        await mobs.AddWaypointMarkerAsync("mob", Lat + 0.003, Lon, "MOB", null, isMob: true, isActive: true);
+        mobs.AddWaypointMarker("mob", Lat + 0.003, Lon, "MOB", null, isMob: true, isActive: true);
         rig.Run();
         await Assert.That(rig.Has(mobs.Overlay.Lines)).IsFalse();
 
@@ -626,7 +626,7 @@ public class OwnShipLayerTests
     {
         var rig = new Rig();
         var mobs = (WaypointLayer)rig.Session.Layers.Waypoints;
-        await mobs.AddWaypointMarkerAsync("mob", Lat + 0.003, Lon, "MOB", null, isMob: true, isActive: true);
+        mobs.AddWaypointMarker("mob", Lat + 0.003, Lon, "MOB", null, isMob: true, isActive: true);
         await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 2);
         rig.Apply(Frame());
         rig.Run();

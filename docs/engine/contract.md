@@ -1721,8 +1721,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   that several features take, as night mode the charts and the track
   palette, forwards to each in turn); a
   surface that is one feature's alone (editing) is its
-  own contract. The marine POIs, the anchor watch and the routes have no facade:
-  the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
+  own contract. The marine POIs, the anchor watch, the routes, the waypoints and
+  the notes and regions have no facade: the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
   `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
@@ -2335,7 +2335,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `RoutePopups` (§10.7). A layer with popups adds its source to
   that list; a source that opens popups by itself is an `IPopupOpener`:
   `AisPopups` on `FocusVesselAsync`, `NotePopups`
-  on `OpenNotePopupAsync`, `RegionPopups` on `FocusRegionAsync`.
+  on `OpenNotePopup`, `RegionPopups` on `FocusRegion`.
 - **Taps.** A `Tap` hit-tests (§7) and asks the sources in order; the first
   `IPopupFeature` opens its popup in place of the one shown. A tap on the
   shown feature closes it (`TapCloses`); on

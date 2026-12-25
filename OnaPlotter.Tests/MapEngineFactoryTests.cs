@@ -96,7 +96,7 @@ public class MapEngineFactoryTests
         await surfaces.Controls.PanToAsync(1, 2);
         await surfaces.Ais.SetHarborModeAsync(true);
         await surfaces.Overlays.ClearServerTrackAsync();
-        await surfaces.Resources.ClearNotesAsync();
+        surfaces.Layers.NotesRegions.ClearNotes();
         surfaces.Layers.OwnShip.ClearCourseLine();
         surfaces.Layers.Anchor.ClearAnchor();
         surfaces.Layers.MarinePoi.SetMarinePoisVisible(false);

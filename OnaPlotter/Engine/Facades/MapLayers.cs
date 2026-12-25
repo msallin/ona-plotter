@@ -111,26 +111,79 @@ public interface IWeatherLayer
 /// <summary>Waypoint pins, MOB pins included.</summary>
 public interface IWaypointLayer
 {
-    Task AddWaypointMarkerAsync(string id, double? lat, double? lon, string? name, string? createdAtIso, bool isMob,
+    /// <summary>Draws a waypoint pin, or replaces the one drawn under this
+    /// id. One without a finite position is not drawn.</summary>
+    /// <param name="id">The waypoint's id.</param>
+    /// <param name="lat">Latitude, degrees.</param>
+    /// <param name="lon">Longitude, degrees.</param>
+    /// <param name="name">Its name, if it has one.</param>
+    /// <param name="createdAtIso">The popup's "Created" line; null shows a
+    /// dash. An active MOB counts its elapsed time from it.</param>
+    /// <param name="isMob">Draws the red Man-Overboard pin instead of the
+    /// regular one.</param>
+    /// <param name="isActive">Whether a MOB pin pulses; a cleared one stays
+    /// red and still.</param>
+    void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,
         bool isActive);
-    Task RemoveWaypointMarkerAsync(string id);
+
+    /// <summary>Takes a waypoint pin off.</summary>
+    void RemoveWaypointMarker(string id);
 }
 
 /// <summary>Notes, region polygons and the new-region circle preview: one
 /// owner.</summary>
 public interface INotesRegionsLayer
 {
-    Task AddNoteMarkerAsync(string id, double lat, double lon, string? title, string? description, string? createdAtIso);
-    Task RemoveNoteMarkerAsync(string id);
-    Task ClearNotesAsync();
-    Task OpenNotePopupAsync(string id);
-    Task AddRegionAsync(string id, IReadOnlyList<double[][]> rings, string? title, string? description, bool isHazard,
+    /// <summary>Draws a note marker. <paramref name="createdAtIso"/> is the
+    /// popup's "Created" line; null shows a dash.</summary>
+    void AddNoteMarker(string id, double lat, double lon, string? title, string? description, string? createdAtIso);
+
+    /// <summary>Takes a note marker off.</summary>
+    void RemoveNoteMarker(string id);
+
+    /// <summary>Takes every note marker off, for the helm hides
+    /// them.</summary>
+    void ClearNotes();
+
+    /// <summary>Opens the popup of a note.</summary>
+    void OpenNotePopup(string id);
+
+    /// <summary>Draws a region.</summary>
+    /// <param name="id">The region's id.</param>
+    /// <param name="rings">Its outer rings, <c>[lat, lon]</c> points
+    /// each.</param>
+    /// <param name="title">Its name, if it has one.</param>
+    /// <param name="description">Its description, if it has one.</param>
+    /// <param name="isHazard">Draws the red stroke and the warning glyph at
+    /// the centroid.</param>
+    /// <param name="areaSqM">The area the popup shows.</param>
+    /// <param name="centerLat">With <paramref name="centerLon"/> and
+    /// <paramref name="radiusMeters"/> for a region made as a circle, which
+    /// the popup describes by centre and radius.</param>
+    /// <param name="centerLon">See <paramref name="centerLat"/>.</param>
+    /// <param name="radiusMeters">See <paramref name="centerLat"/>.</param>
+    /// <param name="createdAtIso">The popup's "Created" line; null shows a
+    /// dash.</param>
+    void AddRegion(string id, IReadOnlyList<double[][]> rings, string? title, string? description, bool isHazard,
         double areaSqM, double? centerLat, double? centerLon, double? radiusMeters, string? createdAtIso);
-    Task RemoveRegionAsync(string id);
-    Task ClearRegionsAsync();
-    Task FocusRegionAsync(string id, double[][] firstRing, FitInsets insets);
-    Task SetCirclePreviewAsync(double lat, double lon, double radiusMeters);
-    Task ClearCirclePreviewAsync();
+
+    /// <summary>Takes a region off.</summary>
+    void RemoveRegion(string id);
+
+    /// <summary>Takes every region off, for the helm hides them.</summary>
+    void ClearRegions();
+
+    /// <summary>Fits the first ring of a drawn region into the part of the
+    /// chart <paramref name="insets"/> leaves (<see cref="HudLayout.FreeAreaAsync"/>)
+    /// and opens its popup.</summary>
+    void FocusRegion(string id, FitInsets insets);
+
+    /// <summary>Draws or moves the circle of the new-region dialog while the
+    /// helm sets the radius.</summary>
+    void SetCirclePreview(double lat, double lon, double radiusMeters);
+
+    /// <summary>Takes the circle preview off.</summary>
+    void ClearCirclePreview();
 }
 
 /// <summary>Saved routes and the active route.</summary>

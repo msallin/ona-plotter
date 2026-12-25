@@ -6,7 +6,7 @@ namespace OnaPlotter.Services.Js;
 /// The chart's "additional render layers" surface: chart tile overlays,
 /// weather radar, the speed-coloured own-track polyline, and the server-side
 /// track history. These are the layers that ride on top of the base map but
-/// are NOT user-placed objects (those live on <see cref="IMapResourceJs"/>)
+/// are NOT user-placed objects (those live on their layers)
 /// and NOT the active-course / route polylines.
 /// </summary>
 public interface IMapOverlaysJs

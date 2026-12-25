@@ -392,15 +392,15 @@ public class MapSessionFuzzTests
                 Did("remove waypoint " + id);
                 _world.Mobs.Remove(id);
                 _world.Waypoints.Remove(id);
-                await Session.Resources.RemoveWaypointMarkerAsync(id);
+                Session.Layers.Waypoints.RemoveWaypointMarker(id);
                 return;
             }
             var (lat, lon) = At();
             bool mob = _rng.Next(4) == 0, active = ReferenceEquals(kinds, _world.Mobs);
             string name = "Wp " + id + _rng.Next(3);
             // Raised in the far future: a constant 0:00 on the pin.
-            Func<MapSession, Task> push = s =>
-                s.Resources.AddWaypointMarkerAsync(id, lat, lon, name, "2999-01-01T00:00:00Z", mob || active, active);
+            Func<MapSession, Task> push = async s =>
+                s.Layers.Waypoints.AddWaypointMarker(id, lat, lon, name, "2999-01-01T00:00:00Z", mob || active, active);
             other.Remove(id);
             kinds[id] = new Feature(lat, lon, name, push);
             Did(S($"waypoint {id} at {lat} {lon} mob {mob} active {active}"));
@@ -414,24 +414,24 @@ public class MapSessionFuzzTests
             {
                 Did("clear notes");
                 _world.Notes.Clear();
-                await Session.Resources.ClearNotesAsync();
+                Session.Layers.NotesRegions.ClearNotes();
             }
             else if (_rng.Next(3) == 0)
             {
                 Did("remove note " + id);
                 _world.Notes.Remove(id);
-                await Session.Resources.RemoveNoteMarkerAsync(id);
+                Session.Layers.NotesRegions.RemoveNoteMarker(id);
             }
             else
             {
                 var (lat, lon) = At();
                 string title = "Note " + _rng.Next(100);
-                Func<MapSession, Task> push = s => s.Resources.AddNoteMarkerAsync(id, lat, lon, title, "text", null);
+                Func<MapSession, Task> push = async s => s.Layers.NotesRegions.AddNoteMarker(id, lat, lon, title, "text", null);
                 Did(S($"note {id} at {lat} {lon}"));
-                if (_world.Notes.ContainsKey(id)) await Session.Resources.RemoveNoteMarkerAsync(id);
+                if (_world.Notes.ContainsKey(id)) Session.Layers.NotesRegions.RemoveNoteMarker(id);
                 _world.Notes[id] = new Feature(lat, lon, title, push);
                 await push(Session);
-                if (_rng.Next(3) == 0) await Session.Resources.OpenNotePopupAsync(id);
+                if (_rng.Next(3) == 0) Session.Layers.NotesRegions.OpenNotePopup(id);
             }
         }
 
@@ -442,13 +442,13 @@ public class MapSessionFuzzTests
             {
                 Did("clear regions");
                 _world.Regions.Clear();
-                await Session.Resources.ClearRegionsAsync();
+                Session.Layers.NotesRegions.ClearRegions();
                 return;
             }
             if (_world.Regions.Remove(id))
             {
                 Did("remove region " + id);
-                await Session.Resources.RemoveRegionAsync(id);
+                Session.Layers.NotesRegions.RemoveRegion(id);
                 if (_rng.Next(2) == 0) return;
             }
             var (lat, lon) = At();
@@ -466,7 +466,7 @@ public class MapSessionFuzzTests
             bool hazard = _rng.Next(2) == 0;
             string title = "Region " + _rng.Next(100);
             double? radius = _rng.Next(4) == 0 ? 200 : null;
-            Func<MapSession, Task> push = s => s.Resources.AddRegionAsync(id, rings, title, null, hazard, 1000,
+            Func<MapSession, Task> push = async s => s.Layers.NotesRegions.AddRegion(id, rings, title, null, hazard, 1000,
                 radius is null ? null : lat, radius is null ? null : lon, radius, null);
             // Between the rings.
             _world.Regions[id] = new Feature((2 * lat + 3 * ring[0][0]) / 5, Wrap(lon + 0.6 * Near(ring[0][1] - lon)), title, push);
@@ -704,7 +704,7 @@ public class MapSessionFuzzTests
                 8 => ("pois visible", Later(s => s.Layers.MarinePoi.SetMarinePoisVisible(on))),
                 9 => ("mmsi", s => s.Ais.SetOwnMmsiAsync(on ? "211999999" : "")),
                 10 => ("clip", s => s.Overlays.SetServerTrackClipToBoundsAsync(_world.Clip)),
-                11 => ("circle", s => on ? s.Resources.SetCirclePreviewAsync(_baseLat, _baseLon, 100 * n) : s.Resources.ClearCirclePreviewAsync()),
+                11 => ("circle", async s => { if (on) s.Layers.NotesRegions.SetCirclePreview(_baseLat, _baseLon, 100 * n); else s.Layers.NotesRegions.ClearCirclePreview(); }),
                 _ => ("orientation", (Func<MapSession, Task>)(s => s.Controls.SetMapOrientationAsync(on ? "head-up" : "north-up"))),
             };
             Did(S($"{key} {on} {n}"));

@@ -245,7 +245,7 @@ public class ResourceDataFuzzTests
 
         protected override async Task Check()
         {
-            var controller = new MapResourceController(Session.Resources,
+            var controller = new MapResourceController(Session,
                 new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)));
             // Twice: the second answer finds the chart with the first on it.
             for (int round = 0; round < 2 && !HasFailed; round++)
@@ -265,8 +265,8 @@ public class ResourceDataFuzzTests
                     continue;
                 }
                 var regions = await Api(body).GetAllAsync();
-                await controller.SetRegionsVisibleAsync(false, regions);
-                await controller.SetRegionsVisibleAsync(true, regions);
+                controller.SetRegionsVisible(false, regions);
+                controller.SetRegionsVisible(true, regions);
                 Settle();
                 Compare(regions, expected);
                 foreach (var e in expected.Values)
@@ -679,10 +679,10 @@ public class ResourceDataFuzzTests
             }
             var waypoints = await new WaypointApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
                 NullLogger<WaypointApi>.Instance).GetAllAsync();
-            var controller = new MapResourceController(Session.Resources,
+            var controller = new MapResourceController(Session,
                 new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)));
-            for (int i = 0; i < 5; i++) await controller.DropWaypointAsync("w" + i);
-            await controller.DrawAllAsync(waypoints, [], []);
+            for (int i = 0; i < 5; i++) controller.DropWaypoint("w" + i);
+            controller.DrawAll(waypoints, [], []);
             Settle();
             var layer = (WaypointLayer)Session.Layers.Waypoints;
             if (layer.Count != expected.Values.Count(e => e is not null))
@@ -695,7 +695,7 @@ public class ResourceDataFuzzTests
                 if (layer.TryResolveHit(TapAt(p), out _)) Reached.Add("waypoint hit");
                 else Fail($"waypoint {id} is not where it was given");
             }
-            for (int i = 0; i < 5; i++) await controller.DropWaypointAsync("w" + i);
+            for (int i = 0; i < 5; i++) controller.DropWaypoint("w" + i);
         }
 
         private async Task Notes()
@@ -716,9 +716,9 @@ public class ResourceDataFuzzTests
             }
             var notes = await new NoteApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
                 NullLogger<NoteApi>.Instance).GetAllAsync();
-            var controller = new MapResourceController(Session.Resources,
+            var controller = new MapResourceController(Session,
                 new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)));
-            await controller.SetNotesVisibleAsync(true, notes);
+            controller.SetNotesVisible(true, notes);
             Settle();
             var layer = ((NotesRegionsLayer)Session.Layers.NotesRegions).Notes;
             if (layer.Set.Count != expected.Values.Count(e => e is not null))
@@ -730,7 +730,7 @@ public class ResourceDataFuzzTests
                 if (layer.TryResolveHit(TapAt(p), out _)) Reached.Add("note hit");
                 else Fail($"note {id} is not where it was given");
             }
-            await controller.SetNotesVisibleAsync(false, notes);
+            controller.SetNotesVisible(false, notes);
             Settle();
         }
 

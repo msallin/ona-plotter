@@ -8,10 +8,10 @@ namespace OnaPlotter.Services.Map;
 /// itself, also of 90 in a row; those fold into one batch
 /// (<see cref="CoalescingIdQueue"/>). One failing id is reported and does not
 /// stop the rest of its batch.
-/// <para>A batch of changes and one of removals can run into each other while
-/// the chart is at a call. The store as it is now always wins: a removal asks
-/// it before the chart call and a change after it, and what the store
-/// takes over later comes with a batch of its own.</para></summary>
+/// <para>A batch of removals can run while one of changes awaits a drawing.
+/// The store as it is now always wins: a removal asks it before the chart call
+/// and a change after it, and what the store takes over later comes with a
+/// batch of its own.</para></summary>
 /// <param name="what">The type as a failure names it, e.g. "waypoint".</param>
 /// <param name="getId">Id of a resource.</param>
 /// <param name="lookup">What the store has under an id by now.</param>
@@ -26,7 +26,7 @@ public sealed class ResourceMirror<T>(
     Func<T, string> getId,
     Func<string, T?> lookup,
     Func<T, Task> redraw,
-    Func<string, Task> drop,
+    Action<string> drop,
     Func<IReadOnlyCollection<string>, Task> applied,
     Action<Exception, string> report,
     Task startAfter) where T : class
@@ -74,7 +74,7 @@ public sealed class ResourceMirror<T>(
             try { await redraw(item); }
             catch (Exception ex) { report(ex, $"Apply {what} change {id}"); }
             // Deleted meanwhile: its removal may have come before the drawing.
-            if (lookup(id) is null) await DropAsync(id);
+            if (lookup(id) is null) Drop(id);
         }
         await applied([]);
     }
@@ -87,22 +87,13 @@ public sealed class ResourceMirror<T>(
         if (_stopped) return;
         var gone = new HashSet<string>(ids.Where(id => lookup(id) is null), StringComparer.Ordinal);
         _items.RemoveAll(item => gone.Contains(getId(item)));
-        foreach (var id in gone.ToArray())
-        {
-            // Created again while an earlier one was taken off the chart.
-            if (lookup(id) is not null)
-            {
-                gone.Remove(id);
-                continue;
-            }
-            await DropAsync(id);
-        }
+        foreach (var id in gone) Drop(id);
         if (gone.Count > 0) await applied(gone);
     }
 
-    private async Task DropAsync(string id)
+    private void Drop(string id)
     {
-        try { await drop(id); }
+        try { drop(id); }
         catch (Exception ex) { report(ex, $"Drop {what} {id}"); }
     }
 }

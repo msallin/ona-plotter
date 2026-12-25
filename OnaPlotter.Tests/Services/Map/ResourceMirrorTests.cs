@@ -13,31 +13,37 @@ public class ResourceMirrorTests
     private readonly List<string> _reports = [];
     private readonly List<string> _gone = [];
     private int _batches;
+    private readonly TaskCompletionSource _appliedOne = new();
     private readonly TaskCompletionSource _start = new();
     private readonly ResourceMirror<Item> _mirror;
     /// <summary>Ids the chart neither draws nor drops.</summary>
     private readonly HashSet<string> _refused = [];
 
     public ResourceMirrorTests() => _mirror = new("buoy", i => i.Id, _store.GetValueOrDefault,
-        redraw: i => OnChart(i.Id, $"draw {i.Id} {i.Name}"),
+        redraw: i =>
+        {
+            string what = $"draw {i.Id} {i.Name}";
+            OnChart(i.Id, what);
+            return _then.GetValueOrDefault(what) ?? Task.CompletedTask;
+        },
         drop: id => OnChart(id, $"drop {id}"),
         applied: gone =>
         {
             _batches++;
             _gone.AddRange(gone);
+            _appliedOne.TrySetResult();
             return Task.CompletedTask;
         },
         report: (_, action) => _reports.Add(action),
         startAfter: _start.Task);
 
-    /// <summary>What happens while the chart is still at a call.</summary>
-    private readonly Dictionary<string, Func<Task>> _then = [];
+    /// <summary>What a drawing waits for.</summary>
+    private readonly Dictionary<string, Task> _then = [];
 
-    private Task OnChart(string id, string what)
+    private void OnChart(string id, string what)
     {
-        if (_refused.Contains(id)) return Task.FromException(new InvalidOperationException("refused"));
+        if (_refused.Contains(id)) throw new InvalidOperationException("refused");
         _chart.Add(what);
-        return _then.GetValueOrDefault(what)?.Invoke() ?? Task.CompletedTask;
     }
 
     private void Store(params Item[] items)
@@ -95,30 +101,12 @@ public class ResourceMirrorTests
     }
 
     [Test]
-    public async Task An_Id_Created_Again_While_Its_Removal_Batch_Runs_Stays()
-    {
-        Load(new("a", "A"), new("b", "B"));
-        _store.Clear();
-        _then["drop a"] = () =>
-        {
-            Store(new Item("b", "B2"));
-            return _mirror.ApplyChangedAsync(["b"]);
-        };
-
-        await _mirror.ApplyRemovedAsync(["a", "b"]);
-
-        await Assert.That(Names).IsEqualTo("B2");
-        await Assert.That(_chart).IsEquivalentTo(["drop a", "draw b B2"], CollectionOrdering.Matching);
-        await Assert.That(_gone).IsEquivalentTo(["a"]);
-    }
-
-    [Test]
     public async Task An_Id_Deleted_While_It_Is_Redrawn_Is_Off_The_Chart_After_It()
     {
         Load(new("a", "A"), new("b", "B"));
         Store(new("a", "A2"), new("b", "B2"));
         var drawing = new TaskCompletionSource();
-        _then["draw a A2"] = () => drawing.Task;
+        _then["draw a A2"] = drawing.Task;
 
         var changes = _mirror.ApplyChangedAsync(["a", "b"]);
         _store.Remove("a");
@@ -172,13 +160,12 @@ public class ResourceMirrorTests
         Load(new("a", "A"), new("b", "B"));
         _start.SetResult();
         _store.Remove("a");
-        var dropped = new TaskCompletionSource();
-        _then["drop a"] = () => { dropped.SetResult(); return Task.CompletedTask; };
 
         _mirror.Removed("a");
-        await dropped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await _appliedOne.Task.WaitAsync(TimeSpan.FromSeconds(5));
 
         await Assert.That(Names).IsEqualTo("B");
+        await Assert.That(_chart).IsEquivalentTo(["drop a"]);
     }
 
     [Test, TestExecutor<SingleThreadedExecutor>]
