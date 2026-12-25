@@ -10,7 +10,8 @@ namespace OnaPlotter.Services.Signalk;
 /// Routes self-context <c>notifications.*</c> deltas into the
 /// <see cref="ServerNotificationStore"/>. The SignalK value is one of:
 /// <list type="bullet">
-/// <item>Object: <c>{ "state": "alarm"|"warn"|..., "method": [...], "message": "..." }</c> (armed)</item>
+/// <item>Object: <c>{ "state": "alarm"|"warn"|..., "method": [...], "message": "...",
+/// "location": "Engine Room" }</c> (armed)</item>
 /// <item>JSON null OR object with state="normal" (cleared)</item>
 /// </list>
 /// Unknown shapes (numbers, strings, arrays) fail safe to a clear - no
@@ -184,7 +185,7 @@ internal sealed class ServerNotificationDeltaHandler
         // null payload.
         state ??= "alarm";
         return _store.Apply(storeKey, state, message, id, status, lat, lon, createdAt, methodIncludesSound,
-            collision, targetRef, source);
+            collision, targetRef, source, ReadString(el, "location"));
     }
 
     /// <summary>A Signal K target path from a string field:

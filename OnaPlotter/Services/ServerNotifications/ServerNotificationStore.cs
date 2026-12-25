@@ -237,12 +237,15 @@ public sealed class ServerNotificationStore
     /// <para>MOBs of several devices at one path are entries of their own
     /// (<see cref="MobPath.ForRaiser"/>): each arms, is refused and ends
     /// alone.</para>
+    /// <para><paramref name="location"/> as the server sent it. A blank one
+    /// is none, and an update without one removes it.</para>
     /// </summary>
     public bool Apply(string path, string? state, string? message,
         string? id = null, NotificationStatus? status = null,
         double? latitude = null, double? longitude = null,
         DateTime? createdAt = null, bool? methodIncludesSound = null,
-        CollisionAlertData? collision = null, string? targetRef = null, string? source = null)
+        CollisionAlertData? collision = null, string? targetRef = null, string? source = null,
+        string? location = null)
     {
         var severity = MapSeverity(state);
         bool isMob = MobPath.Is(path);
@@ -298,7 +301,8 @@ public sealed class ServerNotificationStore
         // actually uses.
         var notif = new ServerNotification(
             path, state!, message, severity.Value, id, status, latitude, longitude, createdAt,
-            methodIncludesSound, collision, targetRef, acknowledgedAt, source);
+            methodIncludesSound, collision, targetRef, acknowledgedAt, source,
+            string.IsNullOrWhiteSpace(location) ? null : location.Trim());
         if (existing is not null && existing == notif)
         {
             // Idempotent: same exact notification re-applied. No state

@@ -141,6 +141,22 @@ public class MobServiceFaultTests
     }
 
     [Test]
+    public async Task Where_Aboard_A_Mob_Was_Raised_Shows_From_The_List_And_After_A_Reload_Without_A_Link()
+    {
+        using var boat = Online();
+        var tail = boat.RaiseElsewhere("B", location: "Aft deck");
+        boat.LoseStream();
+        boat.Reload();
+        await boat.Startup;
+        await Assert.That(boat.ShownAt(tail)!.Location).IsEqualTo("Aft deck");
+
+        boat.Drop();
+        boat.Reload();
+        await boat.Startup;
+        await Assert.That(boat.ShownAt(tail)!.Location).IsEqualTo("Aft deck");
+    }
+
+    [Test]
     public async Task Server_Is_Asked_Again_For_Its_Mobs_After_A_Short_Drop()
     {
         using var boat = new MobBoat { HoldRequests = true };

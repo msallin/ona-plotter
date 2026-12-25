@@ -72,6 +72,9 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// plugin's id, or "notificationsApi" for one raised through the server's
 /// Notifications API. Null when the server sent none and for entries
 /// raised on this plotter.</param>
+/// <param name="Location">Where aboard it comes from, for display ("Engine
+/// Room"), not a geographic position. Trimmed; null when the server gives
+/// none. Never part of what tells one notification from another.</param>
 public sealed record ServerNotification(
     string Path,
     string State,
@@ -86,7 +89,8 @@ public sealed record ServerNotification(
     CollisionAlertData? Collision = null,
     string? TargetRef = null,
     AlarmSeverity? AcknowledgedAtSeverity = null,
-    string? Source = null)
+    string? Source = null,
+    string? Location = null)
 {
     /// <summary>True while the notification is acknowledged at its
     /// current severity or above: consumers show nothing for it. An

@@ -1038,7 +1038,7 @@ public sealed class MobService : IMobService, IDisposable
             if (_store.Contains(_store.KeyFor(path, raiser)) || IsOver(name) || KeysOf(path, raiser).Any(IsOver)) continue;
             _store.Apply(path, mob.State ?? "emergency", mob.Message, raiser.Id,
                 new NotificationStatus(false, false, false, true),
-                mob.Latitude, mob.Longitude, mob.CreatedAt, source: raiser.Source);
+                mob.Latitude, mob.Longitude, mob.CreatedAt, source: raiser.Source, location: mob.Location);
         }
 
         PersistPending();
@@ -1114,7 +1114,8 @@ public sealed class MobService : IMobService, IDisposable
                 lat = null;
                 lon = null;
             }
-            _store.Apply(env.Path, dto.State, dto.Message, alarmId, status, lat, lon, dto.CreatedAt);
+            _store.Apply(env.Path, dto.State, dto.Message, alarmId, status, lat, lon, dto.CreatedAt,
+                location: dto.Location);
         }
         if (answered) _listedEpoch = epoch;
         else if (_wasConnected) _ = RetryListAsync();
@@ -1245,7 +1246,7 @@ public sealed class MobService : IMobService, IDisposable
         {
             _store.Apply(MobPath.ServerPathOf(path), entry.State, entry.Message,
                 entry.Id, entry.Status, lat, lon, entry.CreatedAt,
-                entry.MethodIncludesSound, entry.Collision, entry.TargetRef, entry.Source);
+                entry.MethodIncludesSound, entry.Collision, entry.TargetRef, entry.Source, entry.Location);
             return;
         }
         // The server has it: a POST that still waits for its answer or its
@@ -1741,7 +1742,7 @@ public sealed class MobService : IMobService, IDisposable
     private void PersistKnownMobs() => Save(KnownStorageKey, _store.Active
         .Where(n => MobPath.Is(n.Path)
             && !_pending.ContainsKey(MobPath.KeyOf(n.Path)))
-        .Select(n => new KnownMob(MobPath.KeyOf(n.Path), n.Message, n.Latitude, n.Longitude, n.CreatedAt, n.Id, n.State, n.Source)),
+        .Select(n => new KnownMob(MobPath.KeyOf(n.Path), n.Message, n.Latitude, n.Longitude, n.CreatedAt, n.Id, n.State, n.Source, n.Location)),
         OnaPlotter.Services.Json.OnaJsonContext.Default.KnownMobArray);
 
     private void Save<T>(string key, IEnumerable<T> records, JsonTypeInfo<T[]> type)
@@ -2040,4 +2041,5 @@ public sealed record KnownMob(
     DateTime? CreatedAt,
     string? AlarmId = null,
     string? State = null,
-    string? Source = null);
+    string? Source = null,
+    string? Location = null);

@@ -316,6 +316,30 @@ public class SignalkClientNotificationTests
     }
 
     [Test]
+    [Arguments(@"""Engine Room""", "Engine Room")]
+    [Arguments("7", null)]
+    [Arguments("null", null)]
+    public async Task ServerNotification_Location_IsReadWhenItIsText(string location, string? expected)
+    {
+        var (c, store) = NewClientWithStore();
+
+        // An NMEA 2000 alert as n2k-signalk sends it.
+        c.ProcessMessage($$"""
+            {
+              "context": "vessels.urn:mrn:imo:mmsi:261006533",
+              "updates": [{
+                "timestamp": "2026-04-22T22:00:00.000Z",
+                "values": [{ "path": "notifications.nmea.alarm.navigational.20.8196", "value":
+                  { "state": "alarm", "method": ["visual", "sound"], "message": "Highwater", "location": {{location}} } }]
+              }]
+            }
+            """);
+
+        await Assert.That(store.Active.Single().Message).IsEqualTo("Highwater");
+        await Assert.That(store.Active.Single().Location).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task ServerNotification_NormalState_ClearsExisting()
     {
         var (c, store) = NewClientWithStore();

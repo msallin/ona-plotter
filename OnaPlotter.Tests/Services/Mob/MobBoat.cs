@@ -41,8 +41,9 @@ internal sealed class MobBoat : IDisposable
     /// <param name="Context">The vessel it was raised for.</param>
     /// <param name="Data">Where the plotter that raised it says it
     /// is.</param>
+    /// <param name="Location">Where aboard it was raised.</param>
     private sealed record Alarm(string Id, string Tail, string Source, string? Context, string Message, DateTimeOffset? RaisedAt,
-        NotificationPositionDto? Data, DateTimeOffset? ClearedAt)
+        NotificationPositionDto? Data, DateTimeOffset? ClearedAt, string? Location = null)
     {
         public string State => ClearedAt is null ? "emergency" : "normal";
         public bool IsPlugins => RaisedAt is null;
@@ -166,10 +167,10 @@ internal sealed class MobBoat : IDisposable
 
     /// <summary>Another plotter raises a MOB, at a path of its own unless
     /// told where. Returns the tail of its path.</summary>
-    public string RaiseElsewhere(string message, string? tail = null)
+    public string RaiseElsewhere(string message, string? tail = null, string? location = null)
     {
         var id = NextId();
-        return ServerRaise(message, id, tail ?? (MobEndpointOnly ? id : NextId()), Api, Clock.GetUtcNow());
+        return ServerRaise(message, id, tail ?? (MobEndpointOnly ? id : NextId()), Api, Clock.GetUtcNow(), location: location);
     }
 
     /// <summary>Stands for the tail of the path
@@ -221,11 +222,11 @@ internal sealed class MobBoat : IDisposable
     private string NextId() => $"00000000-0000-4000-8000-{++_nextServerId:D12}";
 
     private string ServerRaise(string message, string id, string tail, string source, DateTimeOffset? raisedAt,
-        NotificationPositionDto? data = null)
+        NotificationPositionDto? data = null, string? location = null)
     {
         _raisedAt[tail] = message;
         if (LastAt(tail) is { } last && last.ClearedAt is not null && last.Message == message) _raisedAfterClear.Add(message);
-        State(new Alarm(id, tail, source, ListedContext, message, raisedAt, data, null));
+        State(new Alarm(id, tail, source, ListedContext, message, raisedAt, data, null, location));
         return tail;
     }
 
@@ -266,7 +267,7 @@ internal sealed class MobBoat : IDisposable
         _stream.Enqueue(() => store.Apply(MobPath.Of(alarm.Tail), alarm.State, alarm.Message, alarm.Id,
             new NotificationStatus(false, false, false, true),
             (alarm.Data ?? alarm.Position)?.Latitude, (alarm.Data ?? alarm.Position)?.Longitude,
-            alarm.RaisedAt?.UtcDateTime, methodIncludesSound: true, source: alarm.Source));
+            alarm.RaisedAt?.UtcDateTime, methodIncludesSound: true, source: alarm.Source, location: alarm.Location));
     }
 
     /// <summary>The server sends the last word of every source once more, as
@@ -482,7 +483,8 @@ internal sealed class MobBoat : IDisposable
                 new NotificationStatusDto(false, false, false, true),
                 a.Value.Position, a.Value.RaisedAt?.UtcDateTime,
                 a.Value.Data is { } at ? JsonSerializer.SerializeToElement(
-                    new { position = new { latitude = at.Latitude, longitude = at.Longitude } }) : null)));
+                    new { position = new { latitude = at.Latitude, longitude = at.Longitude } }) : null,
+                a.Value.Location)));
     }
 
     private sealed class Waypoints(MobBoat boat) : IWaypointApi
