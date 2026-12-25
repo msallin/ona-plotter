@@ -1,11 +1,12 @@
 @* What an alarm says, for the banner and the alarm log: its message, then
-   where aboard it comes from. The separator is an expression, as Blazor
-   drops bare spaces beside a code block. *@
+   where aboard it comes from. The separator is the place's, so that both go
+   to the next line together. The space is an expression, as Blazor drops a
+   bare one beside a code block. *@
 @using OnaPlotter.Models
 @Alarm.Message
 @if (Alarm.Place is { } place)
 {
-    @(" · ")<span class="alarm-place">@place</span>
+    @(" ")<span class="alarm-place">· @place</span>
 }
 
 @code {
