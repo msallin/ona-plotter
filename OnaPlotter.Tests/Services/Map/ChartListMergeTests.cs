@@ -152,6 +152,20 @@ public class ChartListMergeTests
     };
 
     [Test]
+    public async Task Apply_A_Built_In_Just_Listed_Takes_The_Place_Of_A_Server_Chart_With_Its_Id()
+    {
+        // A server's own "osm-vector" is listed while the vector base map is
+        // off. The panel's rows are keyed by the id.
+        var fetched = new List<SignalkChart>([.. BuiltInCharts.All, BuiltInCharts.VectorBase("https://t.example/{z}/{x}/{y}.pbf")]);
+
+        var held = ChartListMerge.Apply(WithServer("osm-vector", "sk-a"), fetched);
+
+        await Assert.That(held.Select(c => c.Identifier)).IsEquivalentTo(["osm", "openseamap", "osm-vector", "sk-a"],
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(held[2].HasVectorStyle).IsTrue();
+    }
+
+    [Test]
     public async Task Apply_Equal_Copy_Keeps_The_Current_List()
     {
         var current = WithServerFull();

@@ -21,7 +21,9 @@ public static class ChartListMerge
     /// <summary>
     /// The list to hold once a fetch answered <paramref name="fetched"/>.
     /// A built-ins-only answer never takes the server's charts away: they
-    /// stay, after the answer's built-ins. Returns <paramref name="current"/>
+    /// stay, after the answer's built-ins, but for one with the id of a
+    /// built-in that is listed now (the vector base map, just switched on):
+    /// an id is listed once. Returns <paramref name="current"/>
     /// itself when nothing changes: the same charts in the same order (every
     /// field equal, see <see cref="SameChart"/>). Otherwise a changed name,
     /// tile URL, zoom range or bounds is never dropped.
@@ -30,7 +32,7 @@ public static class ChartListMerge
         IReadOnlyList<SignalkChart> current, IReadOnlyList<SignalkChart> fetched)
     {
         if (!HoldsServerCharts(fetched) && HoldsServerCharts(current))
-            fetched = [.. fetched, .. current.Where(c => !BuiltInCharts.IsBuiltIn(c))];
+            fetched = [.. fetched, .. current.Where(c => !BuiltInCharts.IsBuiltIn(c) && !fetched.Any(f => f.Identifier == c.Identifier))];
         return current.SequenceEqual(fetched, ChartComparer.Instance) ? current : fetched;
     }
 
