@@ -581,9 +581,9 @@ public sealed class SceneBuffers
     }
 
     /// <summary>Marks every batch in the scene for upload again, a hidden one
-    /// for when it is shown (the GPU
-    /// context was restored and holds nothing). Removals still to be
-    /// reported stay: freeing a handle the GPU does not hold is a no-op.</summary>
+    /// for when it is shown (the GPU context was restored and holds nothing).
+    /// Removals still to be reported stay: freeing a handle the GPU does not
+    /// hold is a no-op.</summary>
     public void MarkAllDirty()
     {
         foreach (var b in _dirty) b.DirtyIndex = -1;

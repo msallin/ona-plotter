@@ -35,9 +35,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// whose descriptor changed by removing it and adding it again in one run. A
 /// removal takes effect in the next frame's <see cref="FramePhase.Layers"/>
 /// stage, so an add of the same id before then keeps the layer: the same
-/// descriptor keeps its tiles, new tile URLs or metadata stage the new edition behind the drawn
-/// one (<see cref="TileLayers.ReplaceUrl"/>), which keeps drawing until the
-/// new one covers it. At most one edition is staged: a newer one replaces it,
+/// descriptor keeps its tiles, new tile URLs or metadata stage the new
+/// edition behind the drawn one (<see cref="TileLayers.ReplaceUrl"/>), which
+/// keeps drawing until the new one covers it. At most one edition is staged: a newer one replaces it,
 /// and asking for the drawn one again drops it, so what is drawn is always
 /// known. The layer keeps its place and z: the engine paints ties in batch
 /// order, so moving it in the ramp alone would ramp it as the top chart while

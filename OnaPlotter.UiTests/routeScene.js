@@ -45,10 +45,10 @@ const RESOURCE = {
 /**
  * Serves the route, active and heading for waypoint `next`, counted from 1
  * (its first by default), or only saved and enabled on the chart
- * (`active: false`). The own boat has no fix, so nothing
- * pulls the view; `values` (path/value pairs) are the first delta the stream
- * sends. A pointIndex PUT ("Make WP N next") moves the course as on a
- * server, which tells of it over the stream. The rest of the server is empty
+ * (`active: false`). The own boat has no fix, so nothing pulls the view;
+ * `values` (path/value pairs) are the first delta the stream sends. A
+ * pointIndex PUT ("Make WP N next") moves the course as on a server, which
+ * tells of it over the stream. The rest of the server is empty
  * (`stubEmptyServer`), and chart tiles are refused. A more specific
  * `page.route` registered after this wins.
  * Returns the bodies of the pointIndex PUTs, in order, and `send`, a further
@@ -142,8 +142,9 @@ function legPixels(page, color = LEG_COLOR) {
     return withoutChrome(page, () => drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null, legs, null, 6, 0));
 }
 
-/** Waits until every leg of the active route is drawn at full strength,
- * in the day's colour unless told another. The view must show them (`viewRoute`). */
+/** Waits until every leg of the active route is drawn at full strength, in
+ * the day's colour unless told another. The view must show them
+ * (`viewRoute`). */
 export async function expectActiveRoute(page, color) {
     await expect.poll(async () => Math.min(...(await legPixels(page, color)).map(s => s.colored)),
         { timeout: 15_000, message: 'the active route on the chart' }).toBeGreaterThanOrEqual(LEG_PIXELS);
