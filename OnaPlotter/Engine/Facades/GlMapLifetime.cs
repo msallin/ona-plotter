@@ -2,7 +2,6 @@ using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Engine.Facades;
 
@@ -64,15 +63,10 @@ public sealed class GlMapLifetime
         _tag = tag ?? throw new ArgumentNullException(nameof(tag));
         _gridPhaseMs = gridPhaseMs;
         _visibility = visibility ?? BrowserPage.Visibility(logger);
-        TestApi = new GlTestApi(bridge, _health);
     }
 
     /// <summary>Raised by the engine.</summary>
     public IMapEngineHealth Health => _health;
-
-    /// <summary>The context-loss hooks (tests); each completes when
-    /// the engine has reported the loss or the restore.</summary>
-    public IMapTestApi TestApi { get; }
 
     /// <summary>The engine once it started, null before and after a failed
     /// start (tests, and the facade's frame stages).</summary>

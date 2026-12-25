@@ -611,20 +611,6 @@ public class GlHistoryMapTests
         await Assert.That(async () => await rig.Map.InitAsync("x", 1, 2, 3, [], rig.Page)).Throws<InvalidOperationException>();
     }
 
-    [Test]
-    public async Task The_Test_Api_Drops_And_Restores_The_Context()
-    {
-        var rig = new Rig();
-
-        await rig.Map.TestApi.LoseContextAsync();
-        await Assert.That(rig.Host.IsContextLost).IsTrue();
-        await rig.Map.TestApi.RestoreContextAsync();
-
-        await Assert.That(rig.Bridge.ContextLosses).IsEqualTo(1);
-        await Assert.That(rig.Bridge.ContextRestores).IsEqualTo(1);
-        await Assert.That(rig.Host.IsContextLost).IsFalse();
-    }
-
     // --- History-specific view rules ---------------------------------------------------------
 
     [Test]
@@ -754,24 +740,6 @@ public class GlHistoryMapTests
     }
 
     [Test]
-    public async Task The_Test_Api_Completes_At_Once_Without_The_Extension_And_After_A_Timeout_Without_An_Answer()
-    {
-        var bridge = new FakeGlBridge { CanLoseContext = false };
-        var health = new MapEngineHealth();
-        await new GlTestApi(bridge, health).LoseContextAsync();
-        await Assert.That(bridge.ContextLosses).IsEqualTo(1);
-
-        bridge.CanLoseContext = true;
-        bridge.RaisesContextEvents = false;
-        var time = new FakeTimeProvider();
-        var restoring = new GlTestApi(bridge, health, TimeSpan.FromMilliseconds(50), time).RestoreContextAsync();
-        time.Advance(TimeSpan.FromMilliseconds(49));
-        await Assert.That(restoring.IsCompleted).IsFalse();
-        time.Advance(TimeSpan.FromMilliseconds(1));
-        await restoring.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    [Test]
     public async Task A_Track_Starts_In_The_World_Copy_On_Screen_When_Zoomed_Out_And_Turned()
     {
         // A wide, turned, zoomed-out view: the copy of the first fix
@@ -793,21 +761,6 @@ public class GlHistoryMapTests
         await Assert.That(OnaPlotter.Engine.Map.Geometry.WorldWrap.Near(first, cam.Center.X).X).IsEqualTo(first.X).Within(1e-12);
         await Assert.That(min.X).IsEqualTo(first.X + 1).Within(1e-12);
         await Assert.That(max.X - min.X).IsEqualTo(1.0 / 360).Within(1e-12);
-    }
-
-    [Test]
-    public async Task The_Test_Api_Restore_Completes_When_The_Restore_Fails()
-    {
-        var bridge = new FakeGlBridge { RaisesContextEvents = false };
-        var health = new MapEngineHealth();
-        var api = new GlTestApi(bridge, health, TimeSpan.FromSeconds(30));
-
-        var restore = api.RestoreContextAsync();
-        await Assert.That(restore.IsCompleted).IsFalse();
-        health.RaiseFailed(MapEngineFailure.Stopped);
-
-        await restore.WaitAsync(TimeSpan.FromSeconds(10));
-        await Assert.That(restore.IsCompletedSuccessfully).IsTrue();
     }
 
     // --- Failures ---------------------------------------------------------------------------

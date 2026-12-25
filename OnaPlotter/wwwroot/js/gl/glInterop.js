@@ -132,6 +132,5 @@ export function placeTooltip(id, x, y) { live(id)?.placeTooltip(x, y); }
 export function setInteractive(id, value) { live(id)?.setInteractive(value); }
 export function setAttribution(id, html) { live(id)?.setAttribution(html); }
 export function setZoomButtons(id, canIn, canOut) { live(id)?.setZoomButtons(canIn, canOut); }
-export function loseContext(id) { return live(id)?.loseContext() ?? false; }
 export function restoreContext(id) { return live(id)?.restoreContext() ?? false; }
 export function reinit(id) { return live(id)?.reinit() ?? false; }

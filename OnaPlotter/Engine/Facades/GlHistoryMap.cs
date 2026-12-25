@@ -111,7 +111,6 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
 
     /// <summary>The context-loss hooks for this map (tests); each
     /// completes when the engine has reported the loss or the restore.</summary>
-    public IMapTestApi TestApi => _life.TestApi;
 
     /// <summary>The engine, once <see cref="InitAsync"/> ran (tests).</summary>
     internal GlEngineHost? Host => _life.Host;

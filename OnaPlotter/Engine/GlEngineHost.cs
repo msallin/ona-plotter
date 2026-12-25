@@ -978,8 +978,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// (no <c>WEBGL_lose_context</c>) and nothing happened. No-op while lost.
     /// <para>The Map page calls it on <see cref="IMapEngineHealth.TilesStalled"/>
     /// (through <c>MapSession.Reinit</c>; <c>MapEngineRestart</c> checks
-    /// the link, the cooldown and edits in progress); the test API reaches
-    /// the same restore path through <see cref="IGlBridge.LoseContext"/>.</para>
+    /// the link, the cooldown and edits in progress).</para>
     /// </summary>
     public bool Reinit() => _mounted && !_lost && !_disposed && _bridge.Reinit();
 

@@ -26,7 +26,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
   - `.Layers`: layers that draw app data;
   - `.Facades`: the engine behind the app's interfaces (`GlHistoryMap`,
     `MapSession` with its `MapLayers`, `GlMapLifetime`,
-    `NoOpLayers`, `GlTestApi`);
+    `NoOpLayers`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
 - `EngineLayeringTests` enforces this by reflection over every signature,
   generic constraint, attribute (with its `typeof` arguments), local and
