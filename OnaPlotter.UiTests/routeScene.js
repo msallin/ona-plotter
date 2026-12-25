@@ -21,10 +21,11 @@ export const ROUTE = {
 /** The popup of a saved or the active route. */
 export const ROUTE_POPUP = popup(POPUP.route);
 
-// --map-bearing, the colour of the active route's legs ahead, and how far
-// off it a leg may be on a channel: it is drawn at 0.8 over the empty
-// chart, and a dimmed one (0.3) is further off.
+// --map-bearing, the colour of the active route's legs ahead, by day and in
+// night mode, and how far off it a leg may be on a channel: it is drawn at
+// 0.8 over the empty chart, and a dimmed one (0.3) is further off.
 const LEG_COLOR = '#06b6d4';
+export const LEG_COLOR_NIGHT = '#ff9a6b';
 const LEG_TOLERANCE = 60;
 // The pixels a leg must show round its middle, at full strength or dimmed.
 const LEG_PIXELS = 5;
@@ -129,22 +130,22 @@ async function legAt(page, n) {
 }
 
 /** Of the canvas's pixels round the middle of each leg, how many are drawn
- * (`drawn`) and how many are the active route's own colour at full strength
+ * (`drawn`) and how many are the active route's own `color` at full strength
  * (`colored`), with the page's chrome hidden. No leg may be passed yet. */
-function legPixels(page) {
+function legPixels(page, color = LEG_COLOR) {
     const legs = ROUTE.points.slice(1).map((b, i) => ({
         latitude: (ROUTE.points[i].latitude + b.latitude) / 2,
         longitude: (ROUTE.points[i].longitude + b.longitude) / 2,
-        color: LEG_COLOR,
+        color,
         tolerance: LEG_TOLERANCE,
     }));
     return withoutChrome(page, () => drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null, legs, null, 6, 0));
 }
 
-/** Waits until every leg of the active route is drawn at full strength.
- * The view must show them (`viewRoute`). */
-export async function expectActiveRoute(page) {
-    await expect.poll(async () => Math.min(...(await legPixels(page)).map(s => s.colored)),
+/** Waits until every leg of the active route is drawn at full strength,
+ * in the day's colour unless told another. The view must show them (`viewRoute`). */
+export async function expectActiveRoute(page, color) {
+    await expect.poll(async () => Math.min(...(await legPixels(page, color)).map(s => s.colored)),
         { timeout: 15_000, message: 'the active route on the chart' }).toBeGreaterThanOrEqual(LEG_PIXELS);
 }
 
