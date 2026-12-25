@@ -195,9 +195,9 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     public Task ApplyFrameAsync(FramePayload frame)
     {
         if (_disposed) return Task.CompletedTask;
-        bool fix = Step(PosStep, frame) && frame.Pos is not null;
+        Step(PosStep, frame);
         Step(TrackStep, frame);
-        if (fix || frame.Course is null) Step(CourseStep, frame);
+        Step(CourseStep, frame);
         Step(CurrentStep, frame);
         Step(LaylinesStep, frame);
         _host.RequestFrame();
@@ -295,9 +295,9 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     // --- Frame steps -------------------------------------------------------------------------
 
-    // Runs one step of the frame; false when it threw (logged once until it
-    // succeeds again).
-    private bool Step(int step, in FramePayload frame)
+    // Runs one step of the frame; one that throws is logged once until it
+    // succeeds again, and the other steps go on.
+    private void Step(int step, in FramePayload frame)
     {
         try
         {
@@ -310,14 +310,12 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
                 default: ApplyLaylines(frame.Laylines); break;
             }
             _stepGates[step].Recover();
-            return true;
         }
         catch (Exception ex)
         {
             if (_stepGates[step].ShouldLog())
                 _logger.LogWarning(ex, "[map] own ship: the frame's {Step} failed (repeats are not logged until it succeeds again)",
                     StepNames[step]);
-            return false;
         }
     }
 

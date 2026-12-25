@@ -293,16 +293,13 @@ public class OwnShipLayerTests
     }
 
     [Test]
-    public async Task The_Course_Goes_With_The_Frames_And_Is_Not_Drawn_Without_A_Fix_Or_While_The_Route_Is_Edited()
+    public async Task The_Course_Goes_With_The_Frames_And_Is_Not_Drawn_While_The_Route_Is_Edited()
     {
         var rig = new Rig();
         var course = new FrameCourseLine(Lat + 0.01, Lon, 100, false);
         rig.Apply(Frame(course: course));
         rig.Run();
 
-        // A course with no fix is not drawn from; the line stays as it was.
-        rig.Apply(Frame(fix: false, course: course with { WpLat = Lat + 0.02 }));
-        rig.Run();
         await IsAt(rig.LineEnd(rig.Layer.Lines.Course, 0), rig.ScreenOf(Lat + 0.01, Lon));
 
         rig.Apply(Frame());
