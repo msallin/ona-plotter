@@ -15,8 +15,8 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// <para><b>Snapshots.</b> <see cref="Replace"/> diffs by id: a new id is
 /// added, a known one takes the entry (its position, sprite and name each
 /// change only when they differ), and an id missing from the snapshot leaves.
-/// A snapshot equal to what is drawn, the same array again or a new one (a
-/// reset's re-push), changes nothing and allocates nothing, duplicate ids
+/// A snapshot equal to what is drawn, the same array again or a new one,
+/// changes nothing and allocates nothing, duplicate ids
 /// included. Entries the reader refuses (no id, no finite position) are
 /// skipped. A later entry with an id already in the snapshot wins and takes
 /// the mark's place in the order of a new snapshot's marks. The marks keep

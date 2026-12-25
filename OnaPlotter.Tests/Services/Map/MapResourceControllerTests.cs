@@ -35,7 +35,6 @@ public class MapResourceControllerTests
         /// <summary>Runs after every Add*Async: stands in for a store drain
         /// that lands in the interop await and mutates the caller's list.</summary>
         public Action? AfterAdd { get; set; }
-        public Action? AfterWaypointRemove { get; set; }
 
         public Task AddWaypointMarkerAsync(string id, double? lat, double? lon, string? name,
             string? createdAtIso, bool isMob, bool isActive)
@@ -48,7 +47,6 @@ public class MapResourceControllerTests
         public Task RemoveWaypointMarkerAsync(string id)
         {
             WaypointRemoves.Add(id);
-            AfterWaypointRemove?.Invoke();
             return Task.CompletedTask;
         }
 
@@ -421,22 +419,6 @@ public class MapResourceControllerTests
         await Assert.That(js.Regions).IsEmpty();
     }
 
-    [Test]
-    public async Task A_Mob_Deleted_While_The_Chart_Is_Reset_Stays_Off_It()
-    {
-        var js = new FakeResourceJs();
-        var ctrl = NewController(js);
-        js.AfterWaypointRemove = () =>
-        {
-            js.AfterWaypointRemove = null;
-            ctrl.DropWaypointAsync("m1");
-        };
-
-        await ctrl.ResetActiveMobsAsync([ActiveMob("m1", Now), ActiveMob("m2", Now)]);
-
-        await Assert.That(js.Waypoints.Select(w => w.id)).IsEquivalentTo(["m2"]);
-    }
-
     // --- MOB raise time --------------------------------------------
     //
     // An active MOB pin's time is what its pin label and popup print as "MOB
@@ -561,88 +543,5 @@ public class MapResourceControllerTests
         }
 
         await Assert.That(redraws).IsEmpty();
-    }
-
-    [Test]
-    public async Task Reset_Re_Draws_Every_Resource_With_The_Active_Mob_First()
-    {
-        // A person in the water while the GL context is lost: their MOB
-        // pin is the first marker the restored chart gets, then the other
-        // waypoints (a cleared MOB among them), notes and regions; a
-        // second reset sends the same.
-        var js = new ChartCallRecorder();
-        var created = new DateTime(2026, 7, 1, 14, 32, 7, DateTimeKind.Utc);
-        var clock = new FakeTimeProvider(new DateTimeOffset(created.AddMinutes(3)));
-        var ctrl = new MapResourceController(js.Surface<IMapResourceJs>(),
-            new MobRaiseTime(clock, new ServerNotificationStore(clock)));
-        SignalkWaypoint[] waypoints =
-        [
-            new() { Id = "w1", Name = "Harbour", Latitude = 47.0, Longitude = 8.0 },
-            new() { Id = "old", Name = "MOB: 09:12:00", Latitude = 47.1, Longitude = 8.1, IsMob = true },
-            new() { Id = "mob", Name = "MOB: 14:32:07", Latitude = 47.2, Longitude = 8.2, IsMob = true, IsMobActive = true, CreatedAt = created },
-            new() { Id = "nopos", Name = "No fix" },
-        ];
-        SignalkNote[] notes = [new() { Id = "n1", Title = "Fuel", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
-        var rocks = Region("r1");
-        (rocks.Name, rocks.IsHazard) = ("Rocks", true);
-        SignalkRegion[] regions = [rocks];
-
-        var first = await js.CallsOf(() => Reset(ctrl, waypoints, notes, regions));
-        var second = await js.CallsOf(() => Reset(ctrl, waypoints, notes, regions));
-
-        await Assert.That(first.Select(w => w[..w.IndexOf('[')])).IsEquivalentTo(
-            ["RemoveWaypointMarker", "AddWaypointMarker", "AddWaypointMarker", "AddWaypointMarker", "AddNoteMarker", "AddRegion"],
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // Remove-then-add: drawn even by a layer that still holds the id.
-        await Assert.That(first[0]).IsEqualTo("RemoveWaypointMarker[\"mob\"]");
-        await Assert.That(first[1]).IsEqualTo(
-            "AddWaypointMarker[\"mob\",47.2,8.2,\"MOB: 14:32:07\",\"2026-07-01T14:32:07.0000000Z\",true,true]");
-        await Assert.That(first[2]).StartsWith("AddWaypointMarker[\"w1\"");
-        await Assert.That(first[3]).StartsWith("AddWaypointMarker[\"old\"");
-        await Assert.That(second).IsEquivalentTo(first, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // The same markers a first draw sends, in a safety-first order.
-        await Assert.That(first.Skip(1).Order()).IsEquivalentTo(
-            (await js.CallsOf(() => ctrl.DrawAllAsync(waypoints, notes, regions))).Order(),
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Reset_Leaves_Hidden_Notes_And_Regions_Hidden()
-    {
-        var js = new ChartCallRecorder();
-        var ctrl = NewController(js.Surface<IMapResourceJs>());
-        SignalkNote[] notes = [new() { Id = "n1", Position = new NotePosition { Latitude = 47.5, Longitude = 8.5 } }];
-        SignalkRegion[] regions = [Region("r1")];
-        SignalkWaypoint[] waypoints = [new() { Id = "w1", Latitude = 47.0, Longitude = 8.0 }];
-        await ctrl.SetNotesVisibleAsync(false, notes);
-        await ctrl.SetRegionsVisibleAsync(false, regions);
-
-        var wire = await js.CallsOf(() => Reset(ctrl, waypoints, notes, regions));
-
-        await Assert.That(wire.Length).IsEqualTo(1);
-        await Assert.That(wire[0]).StartsWith("AddWaypointMarker[\"w1\"");
-    }
-
-    [Test]
-    public async Task Reset_Walks_A_Snapshot_Of_The_Live_Lists()
-    {
-        // Same use case as DrawAll: a store delta upserts into the page's
-        // list while the reset awaits interop.
-        var js = new FakeResourceJs();
-        var ctrl = NewController(js);
-        var waypoints = Waypoints(3);
-        js.AfterAdd = () => waypoints.Add(new SignalkWaypoint { Id = "late", Latitude = 1, Longitude = 1 });
-
-        await ctrl.ResetRestAsync(waypoints, NoteList(1), RegionList(1));
-
-        await Assert.That(js.Waypoints.Select(w => w.id)).IsEquivalentTo(["w0", "w1", "w2"]);
-    }
-
-    // Both steps of the page's reset, in its order.
-    private static async Task Reset(MapResourceController ctrl, IEnumerable<SignalkWaypoint> waypoints,
-        IEnumerable<SignalkNote> notes, IEnumerable<SignalkRegion> regions)
-    {
-        await ctrl.ResetActiveMobsAsync(waypoints);
-        await ctrl.ResetRestAsync(waypoints, notes, regions);
     }
 }

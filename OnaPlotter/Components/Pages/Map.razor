@@ -1465,9 +1465,6 @@
         mapInitialized = true;
         // Context loss and restore, tile stalls: Map.EngineReset.razor.cs.
         AttachEngineReset(surfaces);
-        // A fresh renderer holds nothing: every overlay is sent anew.
-        _frameBuilder.InvalidateRenderer();
-        _lastSentFrame = null;
 
         // Tell the chart where the SignalK server lives so its origin-bound
         // URLs (flag images) target the configured server rather than the

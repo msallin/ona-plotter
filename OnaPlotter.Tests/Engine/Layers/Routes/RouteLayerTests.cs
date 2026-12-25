@@ -2,17 +2,13 @@ using System.Runtime.InteropServices;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Layers.Radar;
 using OnaPlotter.Engine.Layers.Routes;
 using OnaPlotter.Engine.Map;
-using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
-using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
-using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
@@ -929,7 +925,7 @@ public class RouteLayerTests
             .Select(b => string.Join(",", rig.Records(b)))];
 
     [Test]
-    public async Task A_Context_Loss_And_The_Pages_Re_Push_Leave_It_As_It_Was()
+    public async Task A_Restored_Context_Draws_It_As_It_Was_And_An_Equal_Push_Uploads_Nothing()
     {
         var rig = new Rig();
         var path = rig.Path((100, 400), (300, 400), (500, 400), (700, 400));

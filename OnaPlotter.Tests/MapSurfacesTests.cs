@@ -1,7 +1,6 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Js;
-using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine;
 
@@ -20,7 +19,7 @@ public class MapSurfacesTests
         var session = new GlMapEngineSession(bridge, new RecordingLogger<MapSurfacesTests>(),
             new RadarOverlayHost(), _ => { });
         var holder = new MapSurfacesHolder();
-        var surfaces = new MapSurfaces(session, new MapControlState(), holder.Withdraw);
+        var surfaces = new MapSurfaces(session, holder.Withdraw);
         holder.Publish(surfaces);
         await surfaces.InitAsync(TestMapInit.At(60.1, 24.9));
         bridge.Settle();
@@ -74,7 +73,7 @@ public class MapSurfacesTests
 
     [Test]
     public async Task Constructor_Rejects_A_Missing_Engine() =>
-        await Assert.That(() => new MapSurfaces(null!, new MapControlState())).Throws<ArgumentNullException>();
+        await Assert.That(() => new MapSurfaces(null!)).Throws<ArgumentNullException>();
 
     [Test]
     public async Task Health_FirstFrame_Fires_Once()

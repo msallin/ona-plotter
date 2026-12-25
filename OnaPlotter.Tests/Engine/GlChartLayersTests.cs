@@ -302,8 +302,7 @@ public class GlChartLayersTests
     [Test]
     public async Task A_Remove_And_Add_Of_The_Same_Chart_Keeps_The_Layer_As_It_Is()
     {
-        // The controller's reset re-push, or a rebuild that changed nothing
-        // the chart draws: no blank, no fetch.
+        // A rebuild that changed nothing the chart draws: no blank, no fetch.
         var rig = new Rig();
         await rig.Add("a", attribution: "© A");
         rig.Settle();
@@ -542,13 +541,6 @@ public class GlChartLayersTests
         rig.Bridge.LoseContext();
         rig.Requests.Clear();
         rig.Bridge.RestoreContext();
-        // The page's reset protocol: ChartLayerController.ResetAsync removes
-        // the ids it cannot vouch for and adds every wanted chart again.
-        await rig.Charts.RemoveChartLayerAsync("a");
-        await rig.Add("a", attribution: "© A");
-        await rig.Add("b", "b/{z}/{x}/{y}");
-        await rig.Add("seamarks", Overlay, overlay: true);
-        await rig.Charts.SetChartLayerOrderAsync(["b", "a"]);
         rig.Settle();
 
         // Every layer is drawn again, from fresh requests, in the same order.

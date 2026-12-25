@@ -35,8 +35,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// whose descriptor changed by removing it and adding it again in one run. A
 /// removal takes effect in the next frame's <see cref="FramePhase.Layers"/>
 /// stage, so an add of the same id before then keeps the layer: the same
-/// descriptor keeps its tiles (an engine reset's remove-and-add fetches
-/// nothing), new tile URLs or metadata stage the new edition behind the drawn
+/// descriptor keeps its tiles, new tile URLs or metadata stage the new edition behind the drawn
 /// one (<see cref="TileLayers.ReplaceUrl"/>), which keeps drawing until the
 /// new one covers it. At most one edition is staged: a newer one replaces it,
 /// and asking for the drawn one again drops it, so what is drawn is always
@@ -60,8 +59,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <para><b>Resets.</b> The layers are the engine's state: a lost and
 /// restored context re-requests every chart's tiles and re-uploads every
 /// batch (<see cref="MapFrame.Invalidate"/>, contract §9), and the slot
-/// chains are the renderer's, so nothing is pushed again; the controller's
-/// <c>ResetAsync</c> re-adds every chart, which keeps each layer drawn.</para>
+/// chains are the renderer's, so nothing is pushed again.</para>
 /// <para><b>Costs.</b> The calls run when the helm or the chart list
 /// changes something; the frame stage costs two checks when nothing is
 /// pending and allocates nothing. Not thread safe; the page's calls and

@@ -16,8 +16,9 @@ namespace OnaPlotter.Tests.Services.Map;
 /// helm tracks the choices; at quiescence the controller must agree with
 /// it. A second run adds a chart whose descriptor flips between a vector
 /// and a raster one (taps on it refused, its saved id kept), the vector base
-/// map coming and going in the raster one's place, and engine
-/// resets that drop every layer. Every run checks that JS never gets a
+/// map coming and going in the raster one's place, JS calls that take effect
+/// or are refused only when their answer lands, and saved charts removed from
+/// their row. Every run checks that JS never gets a
 /// chart Ona can't draw and never has two calls out for one id. Seeded: a
 /// failure reproduces by its seed.
 /// </summary>
@@ -46,13 +47,6 @@ public class ChartLayerControllerFuzzTests
     /// as raster on odd ones (a provider fixing its metadata, and breaking
     /// it again). Named as a sea map, so first-run seeding meets it too.</summary>
     private const string FlippingId = "sk-v";
-
-    /// <summary>What a run adds to the plain interleavings.</summary>
-    private sealed record RunOptions(bool Flipping, bool Resets)
-    {
-        public static readonly RunOptions Plain = new(false, false);
-        public static readonly RunOptions Hostile = new(true, true);
-    }
 
     /// <summary>Answers the test holds back until it releases them,
     /// shared by JS and storage so their order interleaves.</summary>
@@ -105,9 +99,8 @@ public class ChartLayerControllerFuzzTests
         private int _seq;
 
         /// <summary>The hostile run's generator: when set, a held answer
-        /// may take effect only when it lands (after a reset that is the
-        /// new engine taking it) or be refused when it lands (the engine
-        /// that went refusing it). Null keeps the plain run's behaviour.</summary>
+        /// may take effect only when it lands, or be refused when it lands.
+        /// Null keeps the plain run's behaviour.</summary>
         public Random? Hostile { get; set; }
 
         private Task Answer(string id, Action effect, string what)
@@ -162,13 +155,6 @@ public class ChartLayerControllerFuzzTests
         }
 
         public Task RemoveChartLayerAsync(string id) => Answer(id, () => Layers.Remove(id), "remove");
-
-        /// <summary>The engine lost its state: no layers, no order.</summary>
-        public void Lose()
-        {
-            Layers.Clear();
-            LastPush = [];
-        }
 
         /// <summary>True from a refused order push until one is taken: the
         /// stack may lag the saved order meanwhile.</summary>
@@ -256,28 +242,27 @@ public class ChartLayerControllerFuzzTests
     private static string[] Some(Random rng, IEnumerable<string> ids) =>
         [.. ids.Where(_ => rng.NextDouble() < 0.5)];
 
-    private sealed record RunResult(int GaveUp, int Refused, int Resets);
+    private sealed record RunResult(int GaveUp, int Refused);
 
     /// <summary>One run. Every fourth seed refuses most JS calls, so the
     /// retries run out and give-ups occur; every odd seed has slow
     /// storage; every third seed is a first run: nothing saved, and the
     /// defaults seeded once the first list's restore has finished, as on
     /// the Map page, so nothing else pushes the order for the seed.
-    /// <paramref name="options"/> adds the flipping chart and engine
-    /// resets; the resets draw from their own generator, so the plain
-    /// run's stream (and its pinned seeds) stays as it is.</summary>
-    private static async Task<RunResult> RunAsync(int seed, RunOptions options)
+    /// <paramref name="hostile"/> adds what the second run has (class
+    /// summary), drawn from its own generator, so the plain run's stream
+    /// (and its pinned seeds) stays as it is.</summary>
+    private static async Task<RunResult> RunAsync(int seed, bool hostile)
     {
-        string[] serverIds = options.Flipping ? [.. ServerIds, FlippingId] : ServerIds;
-        string[] allIds = [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, .. serverIds, .. options.Flipping ? [VectorBase.Identifier] : (string[])[]];
-        var resets = new Random(seed ^ 0x5EED);
-        int resetCount = 0;
+        string[] serverIds = hostile ? [.. ServerIds, FlippingId] : ServerIds;
+        string[] allIds = [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, .. serverIds, .. hostile ? [VectorBase.Identifier] : (string[])[]];
+        var hostileRng = new Random(seed ^ 0x5EED);
         var rng = new Random(seed);
         var latency = new Latency(rng) { StorageHoldRate = seed % 2 == 1 ? 0.8 : 0.35 };
         var js = new ModelJs(rng, latency)
         {
             FailRate = seed % 4 == 0 ? 0.7 : 0.2,
-            Hostile = options.Resets ? resets : null,
+            Hostile = hostile ? hostileRng : null,
         };
         var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
         var errors = new List<(string Name, string Message)>();
@@ -312,7 +297,7 @@ public class ChartLayerControllerFuzzTests
             }
             // A chart source that publishes its own "osm" now and then.
             if (rng.NextDouble() < 0.15) listed.Add(ServerChart(BuiltInCharts.OsmIdentifier, 99));
-            if (options.Flipping && resets.NextDouble() < 0.6) listed.Add(VectorBase);
+            if (hostile && hostileRng.NextDouble() < 0.6) listed.Add(VectorBase);
             Deliver(listed);
         }
 
@@ -351,21 +336,13 @@ public class ChartLayerControllerFuzzTests
             double pick = rng.NextDouble();
             var chart = listed[rng.Next(listed.Count)];
             var id = chart.Identifier;
-            if (options.Resets && resets.NextDouble() < 0.03 && ctrl.SavedNotDrawn is { Count: > 0 } rows)
+            if (hostile && hostileRng.NextDouble() < 0.03 && ctrl.SavedNotDrawn is { Count: > 0 } rows)
             {
                 // The helm removes a "saved, not drawn" row.
-                var row = rows[resets.Next(rows.Count)];
+                var row = rows[hostileRng.Next(rows.Count)];
                 wanted.Remove(row.Id);
                 quickBar.Remove(row.Id);
                 calls.Add(ctrl.RemoveSavedAsync(row.Id));
-            }
-            if (options.Resets && resets.NextDouble() < 0.04)
-            {
-                // The engine loses every layer and the page resets the
-                // controller, whatever is in flight.
-                js.Lose();
-                calls.Add(ctrl.ResetAsync());
-                resetCount++;
             }
             if (pick < 0.2)
             {
@@ -468,7 +445,7 @@ public class ChartLayerControllerFuzzTests
         // Every refusal named the chart Ona can't draw.
         foreach (var error in errors.Where(e => e.Message == "vector charts are not supported yet"))
             await Assert.That(error.Name).IsEqualTo(NameOf(FlippingId));
-        return new RunResult(gaveUp, errors.Count(e => e.Message == "vector charts are not supported yet"), resetCount);
+        return new RunResult(gaveUp, errors.Count(e => e.Message == "vector charts are not supported yet"));
     }
 
     /// <summary>The last order push came after the last add and ranks the
@@ -511,12 +488,12 @@ public class ChartLayerControllerFuzzTests
 
     [Test]
     [MethodDataSource(nameof(Seeds))]
-    public async Task Controller_Converges_To_The_Helms_Choices(int seed) => await RunAsync(seed, RunOptions.Plain);
+    public async Task Controller_Converges_To_The_Helms_Choices(int seed) => await RunAsync(seed, hostile: false);
 
     [Test]
     [MethodDataSource(nameof(HostileSeeds))]
-    public async Task Controller_Converges_With_Refused_Charts_And_Engine_Resets(int seed) =>
-        await RunAsync(seed, RunOptions.Hostile);
+    public async Task Controller_Converges_With_Refused_Charts_And_Late_Refusals(int seed) =>
+        await RunAsync(seed, hostile: true);
 
     [Test]
     public async Task The_Harsh_Seeds_Do_Exercise_Give_Ups()
@@ -525,26 +502,19 @@ public class ChartLayerControllerFuzzTests
         // above would never run.
         int gaveUp = 0;
         foreach (var seed in Seeds().Where(s => s % 4 == 0))
-            gaveUp += (await RunAsync(seed, RunOptions.Plain)).GaveUp;
+            gaveUp += (await RunAsync(seed, hostile: false)).GaveUp;
 
         await Assert.That(gaveUp).IsGreaterThan(0);
     }
 
     [Test]
-    public async Task The_Hostile_Seeds_Do_Refuse_Charts_And_Reset_The_Engine()
+    public async Task The_Hostile_Seeds_Do_Refuse_Charts()
     {
-        // Without refusals and resets the hostile run checks nothing the
-        // plain run doesn't.
-        int refused = 0, resets = 0;
+        int refused = 0;
         foreach (var seed in HostileSeeds().Take(50))
-        {
-            var run = await RunAsync(seed, RunOptions.Hostile);
-            refused += run.Refused;
-            resets += run.Resets;
-        }
+            refused += (await RunAsync(seed, hostile: true)).Refused;
 
         await Assert.That(refused).IsGreaterThan(0);
-        await Assert.That(resets).IsGreaterThan(0);
     }
 
     public static IEnumerable<int> Seeds() => Enumerable.Range(0x0C4A_0000, Runs);

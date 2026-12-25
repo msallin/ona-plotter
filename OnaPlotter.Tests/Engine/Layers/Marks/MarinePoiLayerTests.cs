@@ -1,9 +1,6 @@
-using System.Text.Json;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Marks;
-using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
-using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using static OnaPlotter.Tests.Engine.ScreenAssert;
@@ -14,7 +11,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Marks;
 /// <see cref="MarinePoiLayer"/> through <see cref="FakeGlBridge"/>: the OSM
 /// marine points of interest on the chart. Hidden until a category is on,
 /// every category has its symbol in its own box centred on the POI, the
-/// controller's re-push of the same array costs nothing, names are the lowest
+/// same array pushed again costs nothing, names are the lowest
 /// labels, and a tap names the POI.
 /// </summary>
 public class MarinePoiLayerTests
@@ -76,10 +73,8 @@ public class MarinePoiLayerTests
     }
 
     [Test]
-    public async Task The_Controllers_Re_Push_Of_The_Same_Array_Asks_For_No_Frame()
+    public async Task The_Same_Array_Pushed_Again_Asks_For_No_Frame()
     {
-        // MarinePoiController.ResetAsync re-pushes the visibility flag and
-        // the array it last handed over.
         var rig = new MarkRig();
         var pois = new MarinePoiPayload[300];
         for (int i = 0; i < pois.Length; i++)

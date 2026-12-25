@@ -30,8 +30,8 @@ namespace OnaPlotter.Tests.Engine.Editing;
 /// delta from it:
 /// <see cref="Drag_MovesOnlyTheDraggedVertexAndKeepsTheGhost"/>.</item>
 /// <item>Stop clears the ring: <see cref="Lifecycle_InactiveUntilStartedAndAfterStop"/>.</item>
-/// <item><c>ToCoords</c> returns the open ring, which also
-/// restores the edit after a reset: <see cref="ToCoords_RoundTripsThroughLoad"/>.</item>
+/// <item><c>ToCoords</c> returns the open ring, as
+/// <c>Load</c> takes it: <see cref="ToCoords_RoundTripsThroughLoad"/>.</item>
 /// </list>
 /// The vertex count and area text stay on the page (it derives them from
 /// the coordinates through <c>PolygonGeometry</c>). Also: edits ignored while
@@ -129,7 +129,6 @@ public class PolygonEditSessionTests
     [Test]
     public async Task ToCoords_RoundTripsThroughLoad()
     {
-        // Read before an engine reset, loaded after it.
         var s = Loaded(5);
         s.Remove(2);
         var restored = new PolygonEditSession();

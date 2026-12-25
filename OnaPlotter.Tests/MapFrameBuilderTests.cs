@@ -425,22 +425,6 @@ public class MapFrameBuilderTests
     }
 
     [Test]
-    public async Task InvalidateRenderer_Owes_No_ClearCourse()
-    {
-        // The renderer restarted with nothing drawn: a course that ends
-        // afterwards needs no clear-course frame.
-        var b = new MapFrameBuilder();
-        var withCourse = NavAt(47.4, 8.5);
-        withCourse.ApplyCourseNextPointPosition(47.6, 8.7);
-        b.Build(withCourse);
-
-        b.InvalidateRenderer();
-
-        await Assert.That(b.CourseLineDrawn).IsFalse();
-        await Assert.That(b.Build(NavAt(47.4, 8.5)).ClearCourse).IsFalse();
-    }
-
-    [Test]
     public async Task Laylines_Pushed_On_The_First_Fix_Once_Wind_Is_Known_Again()
     {
         // Laylines drawn, two frames in, then a snapshot without a true

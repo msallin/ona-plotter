@@ -5,7 +5,6 @@ using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Pois;
-using OnaPlotter.Services.Settings;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -406,48 +405,5 @@ public class MarinePoiControllerTests
             LastToken = ct;
             return Answer;
         }
-    }
-
-    [Test]
-    public async Task Reset_Re_Pushes_The_Drawn_Markers_And_Visibility_As_Last_Handed_Over()
-    {
-        // Marinas showing when the context is lost: the same marker array
-        // and the master flag go back, with no cache query or fetch.
-        // Zoom 8 stays below the fetch gate so no background fetch runs.
-        var kv = new InMemoryKv();
-        var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
-        var service = new RecordingService();
-        var settings = new FakeSettings { MarinePoiMarinaEnabled = true };
-        var js = new ChartCallRecorder();
-        var controller = new MarinePoiController(service, cache, js.Surface<IMapMarinePoiJs>(), settings,
-            NullLogger<MarinePoiController>.Instance, new FakeTimeProvider());
-        await cache.MergeAsync([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)]);
-        await controller.InitAsync();
-        await controller.OnBoundsChangedAsync(-75, 40, -74, 41, 8);
-        var drawnPois = js.Calls.Last(c => c.Function == "SetMarinePois").Arguments[0];
-        await cache.MergeAsync([Poi("n2", 40.6, -74.6, MarinePoiCategory.Marina)]);
-
-        js.Calls.Clear();
-        await controller.ResetAsync();
-        var first = js.Calls.ToArray();
-        var second = await js.CallsOf(controller.ResetAsync);
-
-        await Assert.That(first.Select(c => c.Function)).IsEquivalentTo(["SetMarinePoisVisible", "SetMarinePois"],
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That((bool)first[0].Arguments[0]!).IsTrue();
-        await Assert.That(ReferenceEquals(first[1].Arguments[0], drawnPois)).IsTrue();
-        await Assert.That(second).IsEquivalentTo(first.Select(c => c.ToString()),
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(service.FetchCallCount).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task Reset_Before_Anything_Was_Pushed_Sends_Nothing()
-    {
-        var ctx = NewContext();
-        await ctx.Controller.ResetAsync();
-
-        await Assert.That(ctx.Js.PushedSets).IsEmpty();
-        await Assert.That(ctx.Js.VisibilityCalls).IsEmpty();
     }
 }

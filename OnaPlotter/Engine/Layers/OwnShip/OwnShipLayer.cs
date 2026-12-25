@@ -61,9 +61,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// head-up draw alike; labels stay upright.</para>
 ///
 /// <para><b>Resets.</b> Everything drawn is the layer's own state: a context
-/// restore re-uploads it and the atlases rebuild, and the page's re-push
-/// after an engine reset (<see cref="MapFrameBuilder.InvalidateRenderer"/>,
-/// then frames) lands on the same state. The colours follow the theme
+/// restore re-uploads it and the atlases rebuild. The colours follow the theme
 /// (<see cref="OwnShipColors"/>).</para>
 ///
 /// <para>A steady 1 Hz frame and every frame allocate nothing; a vector

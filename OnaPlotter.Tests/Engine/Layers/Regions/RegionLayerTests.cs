@@ -1,6 +1,5 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Regions;
-using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Render;
 
 namespace OnaPlotter.Tests.Engine.Layers.Regions;
@@ -124,7 +123,7 @@ public class RegionLayerTests
                 rig.Regions.Add(ids[i], rings[i], titles[i], "D", i % 5 == 0, i, null, null, null, null);
         }
 
-        // The reset's re-push: every region shows already.
+        // Every region shows already.
         rig.Bridge.ClearLog();
         AddAll();
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();

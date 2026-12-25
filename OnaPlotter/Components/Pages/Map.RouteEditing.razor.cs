@@ -83,7 +83,7 @@ public partial class Map
             // href the sync compares, or it would draw them again.
             if (IsActiveRoute(edit.RouteId))
             {
-                await SetActiveOverlayHiddenAsync(true);
+                await _routeJs!.SetActiveOverlayHiddenAsync(true);
                 if (!ReferenceEquals(_routeEdit, edit)) return;
             }
             if (coords.Length == 0) await _editJs!.StartRouteEditAsync();
@@ -154,9 +154,9 @@ public partial class Map
         // Another edit can have started meanwhile, and keep it hidden. Before
         // the redraw: while it is hidden, the chart ignores the active route
         // it is given.
-        if (!IsActiveRoute(_routeEdit?.RouteId))
+        if (_routeJs is not null && !IsActiveRoute(_routeEdit?.RouteId))
         {
-            try { await SetActiveOverlayHiddenAsync(false); }
+            try { await _routeJs.SetActiveOverlayHiddenAsync(false); }
             catch (JSException ex) { Toasts.LogException(ex, "Show the active route again"); }
         }
         _ = RedrawActiveRouteAsync();
@@ -171,7 +171,7 @@ public partial class Map
         if (_activeRouteSync is null || Data.ActiveRouteHref is null) return;
         try
         {
-            if (_resourceBootstrapDone.Task.IsCompleted) await _activeRouteSync.ResetAsync();
+            if (_resourceBootstrapDone.Task.IsCompleted) await _activeRouteSync.RedrawAsync();
             else await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items, force: true);
         }
         catch (JSDisconnectedException) { }

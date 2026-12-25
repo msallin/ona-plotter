@@ -1093,7 +1093,7 @@ public class AisLayerControllerTests
     [Test]
     public async Task RefusedDelta_IsAnsweredWithFullSnapshot()
     {
-        // The renderer lost the base of the delta (map re-init): it
+        // The renderer does not hold the base of the delta: it
         // refuses and the service resends everything in the same tick.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
@@ -1363,161 +1363,6 @@ public class AisLayerControllerTests
         await Assert.That(v.ColregsGiveWay).IsTrue();
     }
 
-    // --- ResetAsync ------------------------------------------------------
-
-    /// <summary>The AIS updates the chart was sent, in order.</summary>
-    private static AisUpdatePayload[] AisPushes(ChartCallRecorder js) =>
-        js.Calls.Where(c => c.Function == "UpdateAisTargets").Select(c => (AisUpdatePayload)c.Arguments[0]!).ToArray();
-
-    [Test]
-    public async Task Reset_Sends_A_Full_Snapshot_Of_Every_Target_With_Its_Band_And_Trail()
-    {
-        // A GL context loss in a crossing situation: the renderer comes
-        // back empty and the next push must carry every target in full,
-        // the crosser still in the alarm band, not a delta it can't apply.
-        var store = new AisStore();
-        double ownLat = 47.0, ownLon = 8.0;
-        SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 50);
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.2, 8.2, name: "Far");
-        var js = new ChartCallRecorder();
-        js.Answers["UpdateAisTargets"] = () => Task.FromResult(true);
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var svc = NewService(store, js.Surface<IMapAisJs>(), time: time);
-        await svc.PushAsync(OwnAt(ownLat, ownLon));
-        time.Advance(TimeSpan.FromSeconds(10));
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.21, 8.21, name: "Far");
-        await svc.PushAsync(OwnAt(ownLat, ownLon));
-        await Assert.That(AisPushes(js).Last().IsFull).IsFalse();
-        js.Calls.Clear();
-
-        await svc.ResetAsync(OwnAt(ownLat, ownLon));
-        await svc.ResetAsync(OwnAt(ownLat, ownLon));
-
-        var resets = AisPushes(js);
-        await Assert.That(resets.Length).IsEqualTo(2);
-        foreach (var u in resets)
-        {
-            await Assert.That(u.BaseSeq).IsEqualTo(AisUpdatePayload.FullSnapshot);
-            await Assert.That(u.Removed).IsEmpty();
-            await Assert.That(u.Vessels.Select(v => v.Context).Order())
-                .IsEquivalentTo(["vessels.urn:mrn:imo:mmsi:111", "vessels.urn:mrn:imo:mmsi:222"],
-                    TUnit.Assertions.Enums.CollectionOrdering.Matching);
-            await Assert.That(u.Vessels.All(v => v.Static is not null && v.Trail is not null)).IsTrue();
-            var crosser = u.Vessels.Single(v => v.Context.EndsWith(":111"));
-            await Assert.That(crosser.CpaThreat).IsEqualTo("alarm");
-            await Assert.That(crosser.MarkerTone).IsEqualTo(AisTone.Danger);
-        }
-        // Idempotent: the second reset sends the same picture, one seq on.
-        await Assert.That(resets[1].Seq).IsEqualTo(resets[0].Seq + 1);
-        await Assert.That(resets[1].Vessels.OrderBy(v => v.Context).Select(Describe))
-            .IsEquivalentTo(resets[0].Vessels.OrderBy(v => v.Context).Select(Describe),
-                TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // The trail survived the reset: the far target's two fixes.
-        await Assert.That(resets[0].Vessels.Single(v => v.Context.EndsWith(":222")).Trail!.Length).IsEqualTo(4);
-    }
-
-    /// <summary>The drawn state of one target, trail included, as text
-    /// (record equality would compare the arrays by reference).</summary>
-    private static string Describe(AisVesselPayload v) =>
-        $"{(v with { Static = null, Trail = null })} {v.Static} {string.Join(",", v.Trail ?? [])}";
-
-    [Test]
-    public async Task Reset_After_The_Snapshot_Returns_To_Deltas()
-    {
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new FakeAisJs();
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var svc = NewService(store, js, time: time);
-        await svc.PushAsync(new NavigationData());
-
-        await svc.ResetAsync(new NavigationData());
-        time.Advance(TimeSpan.FromSeconds(10));
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
-        await svc.PushAsync(new NavigationData());
-
-        await Assert.That(js.Updates[1].IsFull).IsTrue();
-        await Assert.That(js.Updates[2].IsFull).IsFalse();
-        await Assert.That(js.Updates[2].BaseSeq).IsEqualTo(js.Updates[1].Seq);
-    }
-
-    [Test]
-    public async Task Reset_During_A_Push_Completes_Once_The_Snapshot_Is_Answered()
-    {
-        // The push in flight was answered by the renderer that lost its
-        // state: its "accepted" proves nothing, and the full snapshot
-        // follows at once rather than on the next 3 s tick. Awaiting the
-        // reset waits for that snapshot.
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new GatedAisJs();
-        var svc = NewService(store, js);
-        var first = svc.PushAsync(new NavigationData());
-
-        var reset = svc.ResetAsync(new NavigationData());
-        await Assert.That(reset.IsCompleted).IsFalse();
-        await Assert.That(js.Calls).IsEqualTo(1);
-        js.Gate.SetResult(true);
-        await reset;
-
-        await Assert.That(first.IsCompleted).IsTrue();
-        await Assert.That(js.Calls).IsEqualTo(2);
-        await Assert.That(js.Updates[0].IsFull).IsTrue();
-        await Assert.That(js.Updates[1].IsFull).IsTrue();
-        await Assert.That(js.Updates[1].Seq).IsEqualTo(js.Updates[0].Seq + 1);
-    }
-
-    [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task A_Delta_In_Flight_At_A_Reset_Is_Followed_By_One_Full_Snapshot(bool deltaAccepted)
-    {
-        // Under way, a delta is out when the context is lost. Whatever the
-        // old renderer answers, exactly one more call follows, a full
-        // snapshot: no full retry of the delta to the renderer that is
-        // gone, and no trust in its acceptance.
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new GatedAisJs { PassThrough = true };
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var svc = NewService(store, js, time: time);
-        await svc.PushAsync(new NavigationData());
-        js.PassThrough = false;
-        time.Advance(TimeSpan.FromSeconds(10));
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
-        var delta = svc.PushAsync(new NavigationData());
-
-        var reset = svc.ResetAsync(new NavigationData());
-        js.Gate.SetResult(deltaAccepted);
-        await reset;
-        await delta;
-
-        await Assert.That(js.Calls).IsEqualTo(3);
-        await Assert.That(js.Updates[1].IsFull).IsFalse();
-        await Assert.That(js.Updates[2].IsFull).IsTrue();
-        await Assert.That(js.Updates[2].Seq).IsEqualTo(js.Updates[1].Seq + (deltaAccepted ? 1 : 0));
-    }
-
-    [Test]
-    public async Task A_Push_That_Throws_During_A_Reset_Is_Followed_By_The_Snapshot()
-    {
-        var store = new AisStore();
-        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new GatedAisJs();
-        var svc = NewService(store, js);
-        var first = svc.PushAsync(new NavigationData());
-
-        var reset = svc.ResetAsync(new NavigationData());
-        js.Gate.SetException(new Microsoft.JSInterop.JSException("map gone"));
-        await reset;
-        await first;
-
-        // The snapshot went out (and failed the same way: the next tick
-        // sends a full snapshot again).
-        await Assert.That(js.Calls).IsEqualTo(2);
-        await Assert.That(js.Updates[1].IsFull).IsTrue();
-    }
-
     // --- LatestTargets ----------------------------------------------------
 
     [Test]
@@ -1539,9 +1384,9 @@ public class AisLayerControllerTests
     [Test]
     public async Task LatestTargets_Follow_Every_Build_Even_One_The_Renderer_Refused()
     {
-        // With its GPU context gone the chart refuses pushes; the
-        // relative plot reads the targets from here and must still see the
-        // crosser close in and the AIS-MOB beacon appear.
+        // The relative plot reads the targets from here and must see the
+        // crosser close in and the AIS-MOB beacon appear, whatever the
+        // chart answers.
         var store = new AisStore();
         double ownLat = 47.0, ownLon = 8.0;
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.2, 8.2, name: "Far");
@@ -1552,7 +1397,7 @@ public class AisLayerControllerTests
         await svc.PushAsync(OwnAt(ownLat, ownLon));
         await Assert.That(Latest(svc)).IsEquivalentTo([("vessels.urn:mrn:imo:mmsi:111", "none", false)]);
 
-        // Refused from now on: the old context answers nothing useful.
+        // Refused from now on.
         for (int i = 0; i < 10; i++) js.Answers.Enqueue(false);
         time.Advance(TimeSpan.FromSeconds(10));
         SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:222", ownLat, ownLon, aheadM: 50);
@@ -1613,14 +1458,10 @@ internal sealed class GatedAisJs : IMapAisJs
 {
     public TaskCompletionSource<bool> Gate { get; } = new();
     public int Calls;
-    public List<AisUpdatePayload> Updates { get; } = [];
-    /// <summary>Answer "accepted" at once instead of waiting on the gate.</summary>
-    public bool PassThrough { get; set; }
     public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
     {
         Calls++;
-        Updates.Add(update);
-        return PassThrough ? Task.FromResult(true) : Gate.Task;
+        return Gate.Task;
     }
     public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
     public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;

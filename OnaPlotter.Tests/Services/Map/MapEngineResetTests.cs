@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine;
@@ -6,265 +5,52 @@ using OnaPlotter.Tests.Engine;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// Pins <see cref="MapEngineReset"/>, the Map page's engine reset: the
-/// order the page's slices are re-pushed in after a context restore
-/// (distress first, the control state before the other controllers, the
-/// charts last), that a burst of restores coalesces and re-pushes the MOB
-/// at once even while a long step runs, that a failing step never keeps the
-/// later ones back, and that a reinit waits for an edit to end, needs the
-/// link and keeps a cooldown, while a real loss never waits.
+/// <see cref="MapEngineReset"/>: the lost flag from a context loss to its
+/// restore, and that a reinit waits for an edit to end, needs the link and
+/// keeps a cooldown.
 /// </summary>
-[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class MapEngineResetTests
 {
-    private sealed class Steps : IMapEngineResetSteps
-    {
-        public List<MapEngineResetStep> Ran { get; } = [];
-        /// <summary>Holds this step open until the test completes it.</summary>
-        public (MapEngineResetStep Step, TaskCompletionSource Gate)? Hold { get; set; }
-        public HashSet<MapEngineResetStep> Throwing { get; } = [];
-        public Action<MapEngineResetStep>? OnRun { get; set; }
-
-        public Task RunAsync(MapEngineResetStep step)
-        {
-            Ran.Add(step);
-            OnRun?.Invoke(step);
-            if (Throwing.Contains(step)) throw new InvalidOperationException("simulated step failure");
-            if (Hold is { } h && h.Step == step)
-            {
-                Hold = null;
-                return h.Gate.Task;
-            }
-            return Task.CompletedTask;
-        }
-    }
-
     private sealed class Harness
     {
-        public Steps Steps { get; } = new();
         public FakeEditSession Edits { get; } = new();
         public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
         public int Reinits { get; private set; }
         public bool CanReinit { get; set; } = true;
         public bool LinkUp { get; set; } = true;
-        public RecordingLogger<MapEngineReset> Log { get; } = new();
         public MapEngineReset Reset { get; }
 
-        public Harness() => Reset = new MapEngineReset(Steps, Edits, () => { Reinits++; return CanReinit; },
-            () => LinkUp, Time, Log);
-    }
-
-    private static readonly MapEngineResetStep[] Expected =
-    [
-        MapEngineResetStep.Distress,
-        MapEngineResetStep.Ais,
-        MapEngineResetStep.ControlState,
-        MapEngineResetStep.DisplaySettings,
-        MapEngineResetStep.OwnShip,
-        MapEngineResetStep.Routes,
-        MapEngineResetStep.Resources,
-        MapEngineResetStep.Marks,
-        MapEngineResetStep.Overlays,
-        MapEngineResetStep.Charts,
-    ];
-
-    private static IEnumerable<MapEngineResetStep> Until(MapEngineResetStep last) =>
-        Expected.TakeWhile(s => s != last).Append(last);
-
-    [Test]
-    public async Task Order_Is_Distress_Then_Ais_ControlState_Before_The_Rest_Charts_Last()
-    {
-        await Assert.That(MapEngineReset.Order.ToArray()).IsEquivalentTo(Expected,
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // Every step is in the order once.
-        await Assert.That(MapEngineReset.Order.Length).IsEqualTo(Enum.GetValues<MapEngineResetStep>().Length);
+        public Harness() => Reset = new MapEngineReset(Edits, () => { Reinits++; return CanReinit; }, () => LinkUp, Time);
     }
 
     [Test]
-    public async Task Restore_Runs_Every_Step_In_Order()
+    public async Task The_Context_Is_Lost_Until_It_Is_Restored()
     {
         var h = new Harness();
+        await Assert.That(h.Reset.ContextLost).IsFalse();
+
         h.Reset.OnContextLost();
         await Assert.That(h.Reset.ContextLost).IsTrue();
-        await Assert.That(h.Steps.Ran).IsEmpty();
 
-        await h.Reset.OnContextRestoredAsync();
-
+        h.Reset.OnContextRestored();
         await Assert.That(h.Reset.ContextLost).IsFalse();
-        await Assert.That(h.Steps.Ran).IsEquivalentTo(Expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
-    public async Task Restore_Hides_The_Fallback_Before_Its_First_Await_And_Pushes_After_A_Yield()
-    {
-        // The page renders the chart back in the restore callback, before
-        // any push; the re-push runs outside that callback.
-        var h = new Harness();
-        h.Reset.OnContextLost();
-
-        var run = h.Reset.OnContextRestoredAsync();
-        bool lostAfterCall = h.Reset.ContextLost;
-        int ranInCall = h.Steps.Ran.Count;
-        await run;
-
-        await Assert.That(lostAfterCall).IsFalse();
-        await Assert.That(ranInCall).IsEqualTo(0);
-        await Assert.That(h.Steps.Ran.Count).IsEqualTo(Expected.Length);
-    }
-
-    [Test]
-    public async Task A_Failing_Step_Is_Logged_Once_And_The_Rest_Still_Run()
+    public async Task Nothing_Happens_Once_Disposed()
     {
         var h = new Harness();
-        h.Steps.Throwing.Add(MapEngineResetStep.ControlState);
-
-        await h.Reset.RunAsync();
-        await h.Reset.RunAsync();
-
-        await Assert.That(h.Steps.Ran.Count).IsEqualTo(2 * Expected.Length);
-        await Assert.That(h.Log.Entries.Count).IsEqualTo(1);
-        await Assert.That(h.Log.Entries[0].Level).IsEqualTo(LogLevel.Warning);
-        await Assert.That(h.Log.Entries[0].Message).Contains("ControlState");
-
-        // Recovered, then failing again: logged again.
-        h.Steps.Throwing.Clear();
-        await h.Reset.RunAsync();
-        h.Steps.Throwing.Add(MapEngineResetStep.ControlState);
-        await h.Reset.RunAsync();
-        await Assert.That(h.Log.Entries.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task A_Distress_Step_That_Fails_Does_Not_Stop_The_AIS_Picture()
-    {
-        var h = new Harness();
-        h.Steps.Throwing.Add(MapEngineResetStep.Distress);
-
-        await h.Reset.RunAsync();
-
-        await Assert.That(h.Steps.Ran[1]).IsEqualTo(MapEngineResetStep.Ais);
-        await Assert.That(h.Steps.Ran[^1]).IsEqualTo(MapEngineResetStep.Charts);
-    }
-
-    [Test]
-    public async Task A_Restore_During_A_Long_Step_Re_Pushes_The_MOB_At_Once_Then_Starts_Over()
-    {
-        // The charts' reset settles only once every chart loop is in line
-        // (retries included): a second restore must not wait for it.
-        var h = new Harness();
-        var gate = new TaskCompletionSource();
-        h.Steps.Hold = (MapEngineResetStep.Charts, gate);
-
-        var first = h.Reset.RunAsync();
-        await Assert.That(first.IsCompleted).IsFalse();
-        h.Reset.OnContextLost();
-        var second = h.Reset.OnContextRestoredAsync();
-
-        // Distress ran at once, the charts step still out.
-        await Eventually.Is(() => h.Steps.Ran.Count == Expected.Length + 1);
-        await Assert.That(h.Steps.Ran[^1]).IsEqualTo(MapEngineResetStep.Distress);
-        await Assert.That(gate.Task.IsCompleted).IsFalse();
-        await Assert.That(h.Reset.IsRunning).IsTrue();
-
-        gate.SetResult();
-        await first;
-        await second;
-
-        // The first pass, the MOB at once, then the whole order again.
-        var expected = Expected.Append(MapEngineResetStep.Distress).Concat(Expected).ToArray();
-        await Assert.That(h.Steps.Ran).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(h.Reset.IsRunning).IsFalse();
-    }
-
-    [Test]
-    public async Task A_Restore_During_A_Reset_Starts_Over_From_Distress_At_The_Next_Step()
-    {
-        var h = new Harness();
-        var gate = new TaskCompletionSource();
-        h.Steps.Hold = (MapEngineResetStep.Routes, gate);
-
-        var first = h.Reset.OnContextRestoredAsync();
-        await Eventually.Is(() => h.Steps.Ran.Contains(MapEngineResetStep.Routes));
-        h.Reset.OnContextLost();
-        var second = h.Reset.OnContextRestoredAsync();
-        await Eventually.Is(() => h.Steps.Ran.Count(s => s == MapEngineResetStep.Distress) == 2);
-
-        gate.SetResult();
-        await first;
-        await second;
-
-        // Through the routes, the MOB at once, then the whole order again.
-        var expected = Until(MapEngineResetStep.Routes)
-            .Append(MapEngineResetStep.Distress).Concat(Expected).ToArray();
-        await Assert.That(h.Steps.Ran).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task A_Loss_During_A_Reset_Stops_The_Pass_Until_The_Restore()
-    {
-        var h = new Harness();
-        var gate = new TaskCompletionSource();
-        h.Steps.Hold = (MapEngineResetStep.Routes, gate);
-        var run = h.Reset.RunAsync();
-
-        h.Reset.OnContextLost();
-        gate.SetResult();
-        await run;
-
-        // Nothing more is pushed to the engine that went.
-        await Assert.That(h.Steps.Ran).IsEquivalentTo(Until(MapEngineResetStep.Routes),
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await h.Reset.OnContextRestoredAsync();
-        await Assert.That(h.Steps.Ran.Skip(Until(MapEngineResetStep.Routes).Count())).IsEquivalentTo(Expected,
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Ten_Restores_In_A_Burst_Each_Re_Push_The_MOB_And_End_In_One_Full_Pass()
-    {
-        var h = new Harness();
-        var gate = new TaskCompletionSource();
-        h.Steps.Hold = (MapEngineResetStep.Ais, gate);
-        var run = h.Reset.RunAsync();
-        for (int i = 0; i < 9; i++) _ = h.Reset.RunAsync();
-
-        gate.SetResult();
-        await run;
-
-        // The first pass up to its held AIS step, the MOB once per later
-        // restore, then one whole pass.
-        var expected = Until(MapEngineResetStep.Ais)
-            .Concat(Enumerable.Repeat(MapEngineResetStep.Distress, 9)).Concat(Expected).ToArray();
-        await Assert.That(h.Steps.Ran).IsEquivalentTo(expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task A_Reset_After_One_Completed_Synchronously_Runs_Again()
-    {
-        var h = new Harness();
-        await h.Reset.RunAsync();
-        await h.Reset.RunAsync();
-
-        await Assert.That(h.Steps.Ran.Count).IsEqualTo(2 * Expected.Length);
-    }
-
-    [Test]
-    public async Task Dispose_Stops_A_Running_Reset_At_The_Next_Step_And_Every_Later_One()
-    {
-        var h = new Harness();
-        var gate = new TaskCompletionSource();
-        h.Steps.Hold = (MapEngineResetStep.Ais, gate);
-        var run = h.Reset.RunAsync();
+        h.Edits.IsActive = true;
+        h.Reset.RequestReinit();
 
         h.Reset.Dispose();
-        gate.SetResult();
-        await run;
-        await h.Reset.OnContextRestoredAsync();
         h.Reset.OnContextLost();
+        h.Edits.IsActive = false;
 
-        await Assert.That(h.Steps.Ran[^1]).IsEqualTo(MapEngineResetStep.Ais);
         await Assert.That(h.Reset.ContextLost).IsFalse();
+        await Assert.That(h.Reset.PollDeferred()).IsNull();
         await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Ignored);
+        await Assert.That(h.Reinits).IsEqualTo(0);
     }
 
     [Test]
@@ -299,16 +85,15 @@ public class MapEngineResetTests
     }
 
     [Test]
-    public async Task A_Real_Loss_During_An_Edit_Is_Reset_At_Once_And_Drops_The_Deferred_Reinit()
+    public async Task A_Real_Loss_During_An_Edit_Drops_The_Deferred_Reinit()
     {
         var h = new Harness();
         h.Edits.IsActive = true;
         h.Reset.RequestReinit();
 
         h.Reset.OnContextLost();
-        await h.Reset.OnContextRestoredAsync();
+        h.Reset.OnContextRestored();
 
-        await Assert.That(h.Steps.Ran).IsEquivalentTo(Expected, TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(h.Reset.ReinitPending).IsFalse();
         h.Edits.IsActive = false;
         await Assert.That(h.Reset.PollDeferred()).IsNull();

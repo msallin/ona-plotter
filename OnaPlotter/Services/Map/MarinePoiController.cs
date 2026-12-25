@@ -29,8 +29,7 @@ public sealed record MarinePoiPayload(
 /// <c>OnMapBoundsChanged</c> and
 /// <see cref="OnSettingsChangedAsync"/> from the
 /// <see cref="IAppSettings.OnSettingsChanged"/> fan-out. <see cref="DisposeAsync"/>
-/// runs on page tear-down; <see cref="ResetAsync"/> when the chart engine
-/// lost its state.</para>
+/// runs on page tear-down.</para>
 ///
 /// <para><b>Render model</b>. Cache is the source of truth for what's
 /// drawn. On every viewport change:</para>
@@ -111,13 +110,6 @@ public sealed class MarinePoiController : IAsyncDisposable
     // gets no margin for TooTallKept.
     private double _tooTall = double.PositiveInfinity;
     private long _tooTallAt;
-
-    // What the renderer was last handed: the marker array (the same
-    // instance, so retaining it allocates nothing) and the master
-    // visibility flag. A reset re-pushes exactly these. Null until the
-    // first push of each.
-    private MarinePoiPayload[]? _drawnPois;
-    private bool? _drawnVisible;
 
     public MarinePoiController(
         IMarinePoiService service,
@@ -233,7 +225,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         var current = SnapshotFlags();
         if (current.Equals(_cachedFlags)) return;
         _cachedFlags = current;
-        await PushVisibleAsync(AnyCategoryEnabled);
+        await _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
         await RenderFromCacheAsync();
         ScheduleFetch();
     }
@@ -248,31 +240,7 @@ public sealed class MarinePoiController : IAsyncDisposable
     public Task InitAsync()
     {
         _cachedFlags = SnapshotFlags();
-        return PushVisibleAsync(AnyCategoryEnabled);
-    }
-
-    /// <summary>
-    /// The renderer lost what it drew: re-pushes the visibility flag and
-    /// the marker array last handed to it, so the helm sees the same
-    /// markers at once without a cache query or a fetch. Nothing is
-    /// pushed for what was never pushed. Idempotent; allocates nothing.
-    /// </summary>
-    public async Task ResetAsync()
-    {
-        if (_drawnVisible is bool visible) await _js.SetMarinePoisVisibleAsync(visible);
-        if (_drawnPois is { } pois) await _js.SetMarinePoisAsync(pois);
-    }
-
-    private Task PushVisibleAsync(bool visible)
-    {
-        _drawnVisible = visible;
-        return _js.SetMarinePoisVisibleAsync(visible);
-    }
-
-    private Task PushPoisAsync(MarinePoiPayload[] pois)
-    {
-        _drawnPois = pois;
-        return _js.SetMarinePoisAsync(pois);
+        return _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
     }
 
     /// <summary>Cancel any in-flight debounce / HTTP and tear down.</summary>
@@ -293,11 +261,11 @@ public sealed class MarinePoiController : IAsyncDisposable
         {
             // Nothing to show - push an empty list so any leftover
             // markers from a previous category-set drop off.
-            await PushPoisAsync([]);
+            await _js.SetMarinePoisAsync([]);
             return;
         }
         var pois = await _cache.QueryAsync(_south, _west, _north, _east, enabled);
-        await PushPoisAsync(ToPayloads(pois));
+        await _js.SetMarinePoisAsync(ToPayloads(pois));
     }
 
     /// <summary>

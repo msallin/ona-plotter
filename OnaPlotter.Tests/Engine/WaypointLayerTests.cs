@@ -1,15 +1,10 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
-using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
-using OnaPlotter.Services.Map;
-using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.ScreenAssert;
@@ -21,8 +16,8 @@ namespace OnaPlotter.Tests.Engine;
 /// and MOB pins on the chart. A MOB raised mid-pan is drawn in the next
 /// frame with its Distress labels, its ping is one quad rewritten per frame
 /// that rests off screen, a tap within reach of a MOB
-/// and a waypoint picks the MOB, and a context loss or the page's re-push
-/// brings every pin back, one raised while the context was lost included.
+/// and a waypoint picks the MOB, and a restored context brings every pin
+/// back, one raised while it was lost included.
 /// </summary>
 public class WaypointLayerTests
 {
@@ -594,7 +589,7 @@ public class WaypointLayerTests
         await Assert.That(rig.Layer.IdOf(hit)).IsEqualTo("old");
     }
 
-    // --- Resets --------------------------------------------------------------------------------
+    // --- Restore -------------------------------------------------------------------------------
 
     [Test]
     public async Task A_Restored_Context_Brings_Every_Pin_Back_And_Draws_A_Mob_Raised_While_It_Was_Lost()
@@ -634,50 +629,6 @@ public class WaypointLayerTests
         await Assert.That(pin.Key).IsNotEqualTo(before);
         await Assert.That(pin.IsPending).IsFalse();
     }
-
-    [Test]
-    public async Task The_Pages_Re_Push_Draws_The_Mob_Again_Through_The_Facade()
-    {
-        // MapResourceController.ResetAsync: active MOBs remove-then-add
-        // first, the rest added again, through the session's facades.
-        var bridge = new FakeGlBridge();
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<WaypointLayerTests>(), new RadarOverlayHost(),
-            _ => { }, gridPhaseMs: 0);
-        await session.InitAsync(TestMapInit.At(Lat, Lon, 14));
-        var layer = (WaypointLayer)session.Layers.Waypoints;
-        var controller = new MapResourceController(session.Resources,
-            new OnaPlotter.Services.Mob.MobRaiseTime(TimeProvider.System,
-                new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(TimeProvider.System)));
-        var mob = Waypoint("mob", Lat + 0.001, isMob: true);
-        var mark = Waypoint("w1", Lat - 0.001, isMob: false);
-        await controller.DrawAllAsync([mob, mark], [], []);
-        bridge.Frame();
-        var placer = session.Host!.Labels!;
-        long before = placer.Placed.ToArray().Single(p => p.Priority == LabelPriority.Distress).Key;
-
-        await controller.ResetActiveMobsAsync([mob, mark]);
-        await controller.ResetRestAsync([mob, mark], [], []);
-        bridge.Frame();
-
-        await Assert.That(layer.Count).IsEqualTo(2);
-        await Assert.That(bridge.Batches[layer.Batches.Mobs.Value].Records.Length).IsEqualTo(QuadRecord.Floats);
-        await Assert.That(bridge.Batches[layer.Batches.Waypoints.Value].Records.Length).IsEqualTo(QuadRecord.Floats);
-        var distress = placer.Placed.ToArray().Single(p => p.Priority == LabelPriority.Distress);
-        await Assert.That(distress.Key).IsNotEqualTo(before);
-        await Assert.That(distress.IsPending).IsFalse();
-        await session.TeardownAsync();
-    }
-
-    private static SignalkWaypoint Waypoint(string id, double lat, bool isMob) => new()
-    {
-        Id = id,
-        Name = id,
-        Latitude = lat,
-        Longitude = Lon,
-        IsMob = isMob,
-        IsMobActive = isMob,
-        CreatedAt = Now.UtcDateTime,
-    };
 
     [Test]
     public async Task Disposing_Takes_The_Layer_Off_The_Engine()

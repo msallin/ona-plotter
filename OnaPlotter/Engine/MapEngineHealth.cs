@@ -27,7 +27,8 @@ public interface IMapEngineHealth
     /// <see cref="ContextRestored"/>.</summary>
     event Action? ContextLost;
 
-    /// <summary>A lost context is back; every layer must be re-pushed.</summary>
+    /// <summary>A lost context is back, and the engine draws every layer
+    /// again from its own state.</summary>
     event Action? ContextRestored;
 
     /// <summary>Tiles are pending but none has completed for the stall

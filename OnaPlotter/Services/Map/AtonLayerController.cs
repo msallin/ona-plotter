@@ -33,8 +33,7 @@ public sealed record AtonPayload(
 /// once per AIS tick, so a burst becomes one push.</para>
 ///
 /// Lifecycle: instantiated by Map.razor once the chart's surfaces
-/// exist; <see cref="PushAsync"/> once after init;
-/// <see cref="ResetAsync"/> when the chart engine lost its state.
+/// exist; <see cref="PushAsync"/> once after init.
 /// </summary>
 public sealed class AtonLayerController
 {
@@ -57,20 +56,6 @@ public sealed class AtonLayerController
 
     /// <summary>Pushes when something changed since the last push.</summary>
     public Task PushIfDirtyAsync() => _dirty ? PushAsync() : Task.CompletedTask;
-
-    /// <summary>
-    /// The renderer lost what it drew: pushes the current snapshot even
-    /// though the store version is the one already pushed. The store is
-    /// the record of what is drawn, so nothing extra is retained; the
-    /// snapshot is the only allocation. Idempotent. The layer's visibility
-    /// flag is the page's (<see cref="IMapAisJs.SetAtonsVisibleAsync"/>
-    /// from Settings) and is re-pushed by the page.
-    /// </summary>
-    public Task ResetAsync()
-    {
-        _lastPushedVersion = -1;
-        return PushAsync();
-    }
 
     /// <summary>
     /// Builds and pushes the current snapshot, unless the store version is
