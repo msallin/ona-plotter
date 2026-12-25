@@ -119,14 +119,24 @@ test('an antenna off the GPS: its controls and the place the spokes come from', 
     assert.ok(Math.abs(from.east + 30) < 0.01 && Math.abs(from.north + 10) < 0.01, JSON.stringify(from));
 });
 
+test('without a true heading, magnetic plus variation turns spokes and antenna', () => {
+    const h = harness({ heading: null, magnetic: { heading: Math.PI / 2 - 0.1, variation: 0.1 }, antenna: { forward: 20, starboard: 0 } });
+    h.radar.start();
+    h.advance(FRAME_INTERVAL_MS);
+    const spoke = decodeRadarMessage(h.frames[0]).spokes[0];
+    assert.equal(spoke.bearing - spoke.angle, SPOKES_PER_REVOLUTION / 4);
+    assert.ok(Math.abs(toLocalMetres(CENTRE, { latitude: spoke.lat, longitude: spoke.lon }).east - 20) < 0.01);
+});
+
 // --- provider + pump ----------------------------------------------------
 
-function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, longitude: -7.6 }, log = undefined, power = undefined, antenna = undefined } = {}) {
+function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, longitude: -7.6 }, log = undefined, power = undefined, antenna = undefined, magnetic = undefined } = {}) {
     let now = 1000;
     const frames = [];
     const deltas = [];
     let interval = null;
-    const self = { 'navigation.position': position && { value: position }, 'navigation.headingTrue': heading === null ? undefined : { value: heading } };
+    const self = { 'navigation.position': position && { value: position }, 'navigation.headingTrue': heading === null ? undefined : { value: heading },
+        'navigation.headingMagnetic': magnetic && { value: magnetic.heading }, 'navigation.magneticVariation': magnetic && { value: magnetic.variation } };
     const radar = createFakeRadar(
         { radarId: 'fake0', seed: 42, power, antenna, centre: CENTRE, capturePath: capture ? '/c.spokes' : null },
         {

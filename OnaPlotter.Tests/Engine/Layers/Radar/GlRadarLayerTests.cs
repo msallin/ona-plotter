@@ -389,21 +389,27 @@ public class GlRadarLayerTests
     }
 
     [Test]
-    public async Task While_The_Antenna_Swings_The_Echoes_Stay_And_The_New_Ones_Are_About_Its_New_Place()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task While_The_Antenna_Swings_The_Echoes_Stay_And_The_New_Ones_Are_About_Its_New_Place(bool ownHeading)
     {
+        // By the own heading, whatever the bearings say, or without one by theirs.
+        byte[] Ahead(byte value, uint heading) => RadarFrames.Encode(
+            new TestSpoke(0, Range, RadarFrames.Cells(SpokeLength, (100, value)), Bearing: ownHeading ? Spokes / 2 : heading));
         // Four cells forward of the GPS.
         double forward = 4.0 * Range / Cells;
         var rig = new Rig();
         var p = await rig.Start();
+        if (!ownHeading) rig.Layer.SetBoat(Lat, Lon, null);
         await rig.Layer.UpdateAntennaOffsetAsync("r1", new(forward, 0));
-        rig.Socket.Frame(Spoke(0));
+        rig.Socket.Frame(Ahead(10, 0));
         rig.Bridge.Settle();
         var north = EchoPlace(Lat + 4 * DegreesPerCell, Lon, 0, 1);
         await Assert.That(rig.EchoAt(p, north)).IsEqualTo((byte)10);
 
         // The boat turns east on the spot; dead ahead is east now.
-        rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
-        rig.Socket.Frame(Spoke(0, value: 12));
+        if (ownHeading) rig.Layer.SetBoat(Lat, Lon, Math.PI / 2);
+        rig.Socket.Frame(Ahead(12, Spokes / 4));
         rig.Bridge.Settle();
 
         await Assert.That(rig.EchoAt(p, north)).IsEqualTo((byte)10);
