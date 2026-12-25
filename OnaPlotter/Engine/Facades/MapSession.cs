@@ -56,9 +56,9 @@ public sealed record MapInitRequest(
 /// <see cref="IMapEngineHealth.Failed"/>, and every call after that or after
 /// <see cref="MarkDisposed"/> is a silent no-op.</para>
 /// <para>Teardown runs in two steps, matching the page's dispose order:
-/// <see cref="MarkDisposed"/> first (calls parked between awaits become
-/// no-ops while the page stops its timers), then <see cref="Dispose"/> (the
-/// engine is released). <see cref="Dispose"/> alone does both.</para>
+/// <see cref="MarkDisposed"/> first (every call is a no-op while the page
+/// stops its timers), then <see cref="Dispose"/> (the engine is released).
+/// <see cref="Dispose"/> alone does both.</para>
 /// </summary>
 public sealed class MapSession : IMapLayerSource, IDisposable
 {
