@@ -50,6 +50,8 @@ internal sealed class SignalkDeltaDispatcher
     private readonly RadarStateStore _radarState;
     private readonly ILogger _logger;
     private string _selfContext = "";
+    // MMSI of the last vessel that had one, also while none is known.
+    private string? _lastMmsi;
 
     /// <param name="onHelloWrong">The last hello doesn't tell the server's
     /// time (<see cref="ServerClockWatch"/>): it is needed anew.</param>
@@ -160,8 +162,13 @@ internal sealed class SignalkDeltaDispatcher
     /// Servers supply it as "vessels.urn:mrn:imo:mmsi:..." or bare
     /// "urn:mrn:imo:mmsi:..."; the prefixed form is stored so it
     /// compares equal to delta contexts. Null or blank forgets the vessel,
-    /// which then may show as AIS traffic. The callsign goes with the vessel
-    /// it named; the first one to resolve keeps a callsign that came before it.
+    /// which then may show as AIS traffic. What earlier connections told of
+    /// it (callsign, draft, variation, tide) goes with it; what the running
+    /// connection told stays, as the identity can come after the first values.
+    /// <para>The anchor watch goes only when two MMSIs prove another vessel.
+    /// One boat can be reached under two addresses, and its servers can name it
+    /// by a uuid or not at all: the watch then stays until the server says that
+    /// the anchor is up.</para>
     /// </summary>
     public void SetSelfContext(string? raw)
     {
@@ -177,6 +184,11 @@ internal sealed class SignalkDeltaDispatcher
             : "vessels." + raw;
         if (_selfContext != "" && _selfContext != context) _self.ForgetVessel();
         _selfContext = context;
+        if (OwnMmsi is { } mmsi)
+        {
+            if (_lastMmsi is not null && _lastMmsi != mmsi) _self.ForgetAnchor();
+            _lastMmsi = mmsi;
+        }
         _logger.LogInformation("Self context: {Self}", _selfContext);
 
         // An AIS delta for this context may have arrived before we knew
@@ -205,6 +217,7 @@ internal sealed class SignalkDeltaDispatcher
     /// or stands in for the local CPA rule, while offline.</summary>
     public void ResetOnDisconnect()
     {
+        _self.EndConnection();
         _notifications.Reset();
         _atons.Reset();
         _ais.ClearServerCollisionData();

@@ -362,6 +362,32 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    [Arguments("", 1.4)]
+    [Arguments("/other", null)]
+    public async Task The_Draft_Is_Of_The_Server_And_The_Anchor_Watch_Rides_Through(string path, double? draft)
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        rig.Client.SetSelfContext("vessels.urn:mrn:imo:mmsi:244000001");
+        await rig.HearsAsync(server, 1, """
+            {"context":"vessels.self","updates":[{"values":[{"path":"design.draft.maximum","value":1.4},
+            {"path":"navigation.anchor.position","value":{"latitude":54.1,"longitude":11.2}},{"path":"navigation.anchor.maxRadius","value":30}]}]}
+            """.ReplaceLineEndings(""));
+        bool isWatchKept = true;
+        void Look() => isWatchKept &= rig.Client.Data is { AnchorActive: true, AnchorMaxRadius: 30 };
+        rig.Client.OnConnectionChanged += Look;
+        rig.Client.OnDataChanged += Look;
+
+        server.ChangeBaseUrl(path);
+        await rig.BacksOffAsync(FirstBackoff);
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, 2, """{"name":"b","version":"2.0.0","self":"vessels.urn:mrn:imo:mmsi:244000001"}""");
+
+        await Assert.That(rig.Client.Data.DraftFromSignalK).IsEqualTo(draft);
+        await Assert.That(isWatchKept).IsTrue();
+    }
+
+    [Test]
     public async Task A_Link_Made_Again_Is_Of_Another_Attempt()
     {
         await using var server = StreamServer.Started();

@@ -123,9 +123,135 @@ public class SignalkDeltaDispatcherTests
         r.Dispatcher.SetSelfContext("urn:mrn:imo:mmsi:333333333");
         await Assert.That(r.Dispatcher.OwnCallsign).IsEqualTo("LA1234");
 
+        r.Dispatcher.ResetOnDisconnect();
         r.Dispatcher.SetSelfContext(next);
 
         await Assert.That(r.Dispatcher.OwnCallsign).IsEqualTo(expected);
+    }
+
+    private const string FirstBoat = "urn:mrn:imo:mmsi:333333333", SecondBoat = "urn:mrn:imo:mmsi:444444444";
+
+    private static void DispatchOwn(Rig r, params (string Path, object? Value)[] values) =>
+        Dispatch(r, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            context = "vessels.self",
+            updates = new[] { new { values = values.Select(v => new { path = v.Path, value = v.Value }) } },
+        }));
+
+    private static void DispatchHello(Rig r, string self) =>
+        Dispatch(r, $$"""{"name":"s","version":"2.13.0","self":"{{self}}"}""");
+
+    /// <summary>The first boat on its server, anchored with a radius of 30 m
+    /// and a peak of 12 m, up to the moment its link is gone.</summary>
+    private static Rig NewRigAfterTheFirstBoat()
+    {
+        var r = NewRig();
+        DispatchHello(r, FirstBoat);
+        DispatchOwn(r,
+            ("design.draft.current", 1.2), ("design.draft.maximum", 1.4), ("navigation.magneticVariation", 0.05),
+            ("environment.tide.heightNow", 1.0), ("environment.tide.heightHigh", 2.0), ("environment.tide.heightLow", 0.5),
+            ("environment.tide.timeHigh", "2025-01-01T15:00:00Z"), ("environment.tide.timeLow", "2025-01-01T21:00:00Z"),
+            ("environment.tide.stationName", "Kiel"), ("environment.sun", "night"),
+            ("navigation.anchor.position", new { latitude = 54.1, longitude = 11.2 }),
+            ("navigation.anchor.maxRadius", 30), ("navigation.anchor.currentRadius", 12));
+        r.Data.ApplyTideForecast(new TideForecast("MLLW", "Kiel", []));
+        r.Dispatcher.ResetOnDisconnect();
+        return r;
+    }
+
+    [Test]
+    public async Task On_Another_Server_Nothing_Of_The_Last_Boat_Is_Left()
+    {
+        var r = NewRigAfterTheFirstBoat();
+
+        r.Dispatcher.SetSelfContext(null);
+        DispatchHello(r, SecondBoat);
+
+        await Assert.That(r.Data.DraftFromSignalK).IsNull();
+        await Assert.That(r.Data.MagneticVariation).IsNull();
+        await Assert.That((r.Data.TideHeightNow, r.Data.TideHeightHigh, r.Data.TideHeightLow)).IsEqualTo((null, null, null));
+        await Assert.That((r.Data.TideTimeHigh, r.Data.TideTimeLow)).IsEqualTo((null, null));
+        await Assert.That(r.Data.TideStationName).IsNull();
+        await Assert.That(r.Data.TideForecast).IsNull();
+        await Assert.That(r.Data.SunState).IsNull();
+        await Assert.That(r.Data.AnchorActive).IsFalse();
+        await Assert.That(r.Data.AnchorMaxRadius).IsNull();
+        await Assert.That(r.Data.AnchorPeakRadius).IsNull();
+    }
+
+    /// <summary>The new boat publishes only a maximum draft, and its values
+    /// can come before the server says whose they are.</summary>
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task What_The_New_Boat_Sent_Stays_Whenever_Its_Name_Comes(bool helloFirst)
+    {
+        var r = NewRigAfterTheFirstBoat();
+
+        r.Dispatcher.SetSelfContext(null);
+        if (helloFirst) DispatchHello(r, SecondBoat);
+        DispatchOwn(r, ("communication.callsignVhf", "LB5678"), ("design.draft.maximum", 2.3),
+            ("environment.tide.heightNow", 0.7), ("navigation.magneticVariation", -0.1),
+            ("navigation.anchor.position", new { latitude = 47.3, longitude = 8.5 }), ("navigation.anchor.maxRadius", 25));
+        if (!helloFirst) DispatchHello(r, SecondBoat);
+        // The REST answer names it once more.
+        r.Dispatcher.SetSelfContext(SecondBoat);
+
+        await Assert.That(r.Dispatcher.OwnCallsign).IsEqualTo("LB5678");
+        await Assert.That(r.Data.DraftFromSignalK).IsEqualTo(2.3);
+        await Assert.That(r.Data.TideHeightNow).IsEqualTo(0.7);
+        await Assert.That(r.Data.MagneticVariation).IsEqualTo(-0.1);
+        await Assert.That((r.Data.AnchorLatitude, r.Data.AnchorMaxRadius)).IsEqualTo((47.3, 25.0));
+        await Assert.That(r.Data.AnchorPeakRadius).IsNull();
+    }
+
+    /// <summary>Two boats whose servers have the same name, "signalk.local".</summary>
+    [Test]
+    public async Task Another_Boat_At_The_Same_Address_Is_Told_By_Its_Name()
+    {
+        var r = NewRigAfterTheFirstBoat();
+
+        DispatchOwn(r, ("design.draft.maximum", 2.3));
+        r.Dispatcher.SetSelfContext(SecondBoat);
+
+        await Assert.That(r.Data.DraftFromSignalK).IsEqualTo(2.3);
+        await Assert.That(r.Data.AnchorActive).IsFalse();
+    }
+
+    [Test]
+    [Arguments(false, FirstBoat)]                                    // an ordinary reconnect
+    [Arguments(true, FirstBoat)]                                     // the same boat under another address
+    [Arguments(true, "vessels.self")]                                // whose server does not name it
+    [Arguments(true, "urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d")] // or by a uuid
+    public async Task The_Anchor_Watch_Stays_On_The_Same_Boat(bool isOtherAddress, string self)
+    {
+        var r = NewRigAfterTheFirstBoat();
+        async Task IsOn() => await Assert.That((r.Data.AnchorLatitude, r.Data.AnchorMaxRadius, r.Data.AnchorPeakRadius))
+            .IsEqualTo((54.1, 30.0, 12.0));
+
+        await IsOn();
+        if (isOtherAddress) r.Dispatcher.SetSelfContext(null);
+        await IsOn();
+        DispatchHello(r, self);
+        await IsOn();
+        r.Dispatcher.SetSelfContext(self);
+        await IsOn();
+        DispatchOwn(r, ("navigation.anchor.position", new { latitude = 54.1, longitude = 11.2 }));
+        await IsOn();
+    }
+
+    [Test]
+    public async Task A_Reconnect_To_The_Same_Boat_Keeps_What_Is_Known_Of_It()
+    {
+        var r = NewRigAfterTheFirstBoat();
+
+        DispatchHello(r, FirstBoat);
+        r.Dispatcher.SetSelfContext(FirstBoat);
+
+        await Assert.That(r.Data.DraftFromSignalK).IsEqualTo(1.2);
+        await Assert.That(r.Data.MagneticVariation).IsEqualTo(0.05);
+        await Assert.That(r.Data.TideStationName).IsEqualTo("Kiel");
+        await Assert.That(r.Data.SunState).IsEqualTo("night");
     }
 
     [Test]

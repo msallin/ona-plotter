@@ -508,7 +508,7 @@ public sealed class NavigationData
     /// <summary>Raw <c>navigation.magneticVariation</c> (radians, east
     /// positive, so true = magnetic + variation). Null when the server
     /// doesn't publish it.</summary>
-    public double? MagneticVariation { get; private set; }
+    public double? MagneticVariation => _magneticVariation.Value;
 
     /// <summary>True-north course over ground in radians (0..2π) for
     /// anything drawn against true north from the live course: the
@@ -581,9 +581,9 @@ public sealed class NavigationData
     public DateTime? LastReceivedUtc { get; private set; }
 
     // Anchor alarm data (from signalk-anchoralarm-plugin)
-    public double? AnchorLatitude { get; private set; }
-    public double? AnchorLongitude { get; private set; }
-    public double? AnchorMaxRadius { get; private set; }
+    public double? AnchorLatitude => _anchorPin.Value?.Lat;
+    public double? AnchorLongitude => _anchorPin.Value?.Lon;
+    public double? AnchorMaxRadius => _anchorMaxRadius.Value;
     /// <summary>The largest <see cref="AnchorCurrentRadius"/> observed
     /// since the anchor was dropped this session. Helm reads it as
     /// "we drifted to X m at peak; the alarm threshold is Y m" without
@@ -593,7 +593,7 @@ public sealed class NavigationData
     /// currentRadius.</summary>
     public double? AnchorPeakRadius { get; private set; }
 
-    public bool AnchorActive => AnchorLatitude is not null && AnchorLongitude is not null;
+    public bool AnchorActive => _anchorPin.Value is not null;
 
     /// <summary>Anchor dropped but not armed: the plugin's v2 two-step
     /// flow has a pin (<c>navigation.anchor.position</c>) but no
@@ -853,12 +853,12 @@ public sealed class NavigationData
     // Tide height + next high/low (published by plugins like mxtide /
     // signalk-tides-api). Heights are metres above chart datum; times
     // are UTC. All optional - silent if no plugin is installed.
-    public double? TideHeightNow { get; private set; }
-    public double? TideHeightHigh { get; private set; }
-    public double? TideHeightLow { get; private set; }
-    public DateTime? TideTimeHigh { get; private set; }
-    public DateTime? TideTimeLow { get; private set; }
-    public string? TideStationName { get; private set; }
+    public double? TideHeightNow => _tideHeightNow.Value;
+    public double? TideHeightHigh => _tideHeightHigh.Value;
+    public double? TideHeightLow => _tideHeightLow.Value;
+    public DateTime? TideTimeHigh => _tideTimeHigh.Value;
+    public DateTime? TideTimeLow => _tideTimeLow.Value;
+    public string? TideStationName => _tideStationName.Value;
     /// <summary>Metres from the vessel to the tide station
     /// (<c>environment.tide.stationDistance</c>, signalk-tides only when
     /// it picked the station by position). Null when not published or
@@ -867,14 +867,14 @@ public sealed class NavigationData
     /// <summary>Coming tide extremes from the <c>tides</c> resource,
     /// fetched by <c>SignalkTideForecastSeeder</c>. Null when no plugin
     /// serves the resource; consumers then use the next low above.</summary>
-    public TideForecast? TideForecast { get; private set; }
+    public TideForecast? TideForecast => _tideForecast.Value;
 
     /// <summary>Solar state from SignalK's <c>environment.sun</c> string
     /// path. Typical values from signalk-solar / sun plugins: "day",
     /// "dawn", "dusk", "night". Drives auto-night mode directly - the
     /// plugin knows about civil / nautical / astronomical twilight so
     /// we don't reimplement those cutoffs here.</summary>
-    public string? SunState { get; private set; }
+    public string? SunState => _sunState.Value;
 
     /// <summary>Boat draft in metres, sourced from SignalK's
     /// <c>design.draft.current</c> (preferred) or <c>design.draft.maximum</c>
@@ -883,12 +883,88 @@ public sealed class NavigationData
     /// Settings page's manual override applies instead. Consumers
     /// should use <c>DraftFromSignalK</c> directly; stays dormant when null
     /// so a well-configured SK seat wins, but manual still works.</summary>
-    public double? DraftFromSignalK { get; private set; }
+    public double? DraftFromSignalK => _draftCurrent.Value ?? _draftMaximum.Value;
+
+    private readonly VesselValue<double?> _magneticVariation = new();
+    private readonly VesselValue<double?> _draftCurrent = new();
+    private readonly VesselValue<double?> _draftMaximum = new();
+    private readonly VesselValue<double?> _tideHeightNow = new();
+    private readonly VesselValue<double?> _tideHeightHigh = new();
+    private readonly VesselValue<double?> _tideHeightLow = new();
+    private readonly VesselValue<DateTime?> _tideTimeHigh = new();
+    private readonly VesselValue<DateTime?> _tideTimeLow = new();
+    private readonly VesselValue<string?> _tideStationName = new();
+    private readonly VesselValue<TideForecast?> _tideForecast = new();
+    private readonly VesselValue<string?> _sunState = new();
+    private readonly VesselValue<(double Lat, double Lon)?> _anchorPin = new();
+    private readonly VesselValue<double?> _anchorMaxRadius = new();
+
+    // Without the anchor, which has a rule of its own (ForgetAnchorOfLastVessel).
+    private IVesselValue[] VesselValues =>
+    [
+        _magneticVariation, _draftCurrent, _draftMaximum, _tideHeightNow, _tideHeightHigh, _tideHeightLow,
+        _tideTimeHigh, _tideTimeLow, _tideStationName, _tideForecast, _sunState,
+    ];
+
+    /// <summary>The connection ended: what is here may be another vessel's
+    /// than what comes on the next one (<see cref="ForgetVessel"/>).</summary>
+    public void EndConnection()
+    {
+        lock (_lock)
+        {
+            foreach (var value in VesselValues) value.CarryOver();
+            _anchorPin.CarryOver();
+            _anchorMaxRadius.CarryOver();
+        }
+    }
+
+    /// <summary>Another vessel is own boat from here on, or it isn't known
+    /// which one is: drops the draft, variation, tide and sun state of an
+    /// earlier connection. The server sends its own on connect; what is
+    /// missing reads as unknown, never as the last boat's. Instrument readings
+    /// age out by themselves. The anchor stays, as this may be the same boat
+    /// under another address: <see cref="ForgetAnchorOfLastVessel"/>.</summary>
+    public void ForgetVessel()
+    {
+        lock (_lock)
+        {
+            foreach (var value in VesselValues) value.ForgetCarriedOver();
+        }
+    }
+
+    /// <summary>Own boat is certainly another one: drops the anchor watch of an
+    /// earlier connection. Returns true when there was one.</summary>
+    public bool ForgetAnchorOfLastVessel()
+    {
+        lock (_lock)
+        {
+            bool isWatchOver = AnchorActive && _anchorPin.IsCarriedOver;
+            if (isWatchOver) ForgetAnchorDistances();
+            _anchorPin.ForgetCarriedOver();
+            _anchorMaxRadius.ForgetCarriedOver();
+            return isWatchOver;
+        }
+    }
+
+    /// <summary>The server has no longer a draft of this kind; the other kind
+    /// still counts.</summary>
+    private bool WithdrawDraft(string path)
+    {
+        var draft = path switch
+        {
+            "design.draft.current" => _draftCurrent,
+            "design.draft.maximum" => _draftMaximum,
+            _ => null,
+        };
+        if (draft is null) return false;
+        lock (_lock) draft.Value = null;
+        return true;
+    }
 
     /// <summary>
     /// Applies a single SignalK path/value pair to the navigation state.
     /// Returns true if the value was recognized and applied. A null on an
-    /// <see cref="InstrumentChannel"/> path withdraws it
+    /// <see cref="InstrumentChannel"/> path or a draft withdraws it
     /// (<see cref="Withdraw"/>).
     /// </summary>
     /// <param name="sourceTicks">Ticks of the Signal K update's
@@ -900,7 +976,7 @@ public sealed class NavigationData
     public bool Apply(string path, DeltaValue rawValue, long sourceTicks = 0, string? source = null)
     {
         if (!rawValue.TryGetNumber(out var number))
-            return rawValue.IsNull && Withdraw(path, source);
+            return rawValue.IsNull && (WithdrawDraft(path) || Withdraw(path, source));
         double? value = number;
 
         lock (_lock)
@@ -989,21 +1065,16 @@ public sealed class NavigationData
                         }
                         return false;
                     }
-                    MagneticVariation = value;
+                    _magneticVariation.Value = value;
                     break;
                 case "design.draft.current":
-                    // Current is the "as-loaded" draft figure; we prefer
-                    // it over maximum when both are published.
-                    DraftFromSignalK = value;
+                    _draftCurrent.Value = value;
                     break;
                 case "design.draft.maximum":
-                    // Only overwrite if we haven't seen .current yet.
-                    // Most servers publish one or the other; a few
-                    // publish both and .current is the live reading.
-                    DraftFromSignalK ??= value;
+                    _draftMaximum.Value = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.MaxRadius:
-                    AnchorMaxRadius = value;
+                    _anchorMaxRadius.Value = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius:
                     // Track the peak observed distance so the helm can
@@ -1058,13 +1129,13 @@ public sealed class NavigationData
                     Read(InstrumentChannel.AutopilotRudderAngle, number, sourceTicks, source);
                     break;
                 case "environment.tide.heightNow":
-                    TideHeightNow = value;
+                    _tideHeightNow.Value = value;
                     break;
                 case "environment.tide.heightHigh":
-                    TideHeightHigh = value;
+                    _tideHeightHigh.Value = value;
                     break;
                 case "environment.tide.heightLow":
-                    TideHeightLow = value;
+                    _tideHeightLow.Value = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Environment.Tide.StationDistance:
                     if (!double.IsFinite(value.Value) || value.Value < 0) return false;
@@ -1162,13 +1233,8 @@ public sealed class NavigationData
                 && (Math.Abs(prevLat - latitude) > 1e-7
                     || Math.Abs(prevLon - longitude) > 1e-7)
                 && OnaPlotter.Utilities.GeoMath.HaversineMeters(prevLat, prevLon, latitude, longitude) > ReDropResetMetres;
-            AnchorLatitude = latitude;
-            AnchorLongitude = longitude;
-            if (isReDrop)
-            {
-                AnchorPeakRadius = null;
-                _instruments.Forget(InstrumentChannel.AnchorCurrentRadius);
-            }
+            _anchorPin.Value = (latitude, longitude);
+            if (isReDrop) ForgetAnchorDistances();
         }
     }
 
@@ -1227,7 +1293,7 @@ public sealed class NavigationData
         lock (_lock)
         {
             if (Equals(TideForecast, forecast)) return false;
-            TideForecast = forecast;
+            _tideForecast.Value = forecast;
             return true;
         }
     }
@@ -1240,7 +1306,7 @@ public sealed class NavigationData
     {
         lock (_lock)
         {
-            AnchorMaxRadius = null;
+            _anchorMaxRadius.Value = null;
         }
     }
 
@@ -1248,15 +1314,17 @@ public sealed class NavigationData
     {
         lock (_lock)
         {
-            AnchorLatitude = null;
-            AnchorLongitude = null;
-            AnchorMaxRadius = null;
-            _instruments.Forget(InstrumentChannel.AnchorCurrentRadius);
-            // Peak resets so the next anchor drop starts from zero -
-            // helm doesn't want yesterday's peak greeting them on
-            // tonight's arrival.
-            AnchorPeakRadius = null;
+            _anchorPin.Value = null;
+            _anchorMaxRadius.Value = null;
+            ForgetAnchorDistances();
         }
+    }
+
+    // How far the boat got from one anchor says nothing about the next.
+    private void ForgetAnchorDistances()
+    {
+        AnchorPeakRadius = null;
+        _instruments.Forget(InstrumentChannel.AnchorCurrentRadius);
     }
 
     // JSON round-trip + per-plugin recomputation can drift a few µ-deg
@@ -1569,20 +1637,20 @@ public sealed class NavigationData
                         _autopilotState = value;
                     break;
                 case "environment.tide.timeHigh":
-                    TideTimeHigh = ParseUtc(value);
+                    _tideTimeHigh.Value = ParseUtc(value);
                     break;
                 case "environment.tide.timeLow":
-                    TideTimeLow = ParseUtc(value);
+                    _tideTimeLow.Value = ParseUtc(value);
                     break;
                 case "environment.tide.stationName":
-                    TideStationName = value;
+                    _tideStationName.Value = value;
                     break;
                 case "environment.sun":
                     // Published by some solar plugins as a plain string
                     // ("day" / "dawn" / "dusk" / "night"). Normalised to
                     // lower-case so downstream comparisons don't trip on
                     // case drift between plugins.
-                    SunState = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+                    _sunState.Value = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
                     break;
                 default:
                     return false;
