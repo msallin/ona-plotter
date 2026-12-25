@@ -24,8 +24,8 @@ always the `t` from JS `performance.now()`, in milliseconds.
   `System.Runtime.InteropServices.JavaScript`. The exceptions are three
   namespaces whose job is to meet the app:
   - `.Layers`: layers that draw app data;
-  - `.Facades`: the engine behind the app's interfaces (`GlHistoryMap`,
-    `MapSession` with its `MapLayers`, `GlMapLifetime`,
+  - `.Facades`: the engine behind the app's interfaces (`HistoryMap`,
+    `MapSession` with its `MapLayers`, `MapLifetime`,
     `NoOpLayers`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
 - `EngineLayeringTests` enforces this by reflection over every signature,
@@ -312,7 +312,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     (`MapCamera.ArmFollow`), so a pan breaks it then too.
   - Switched on, with a fix or armed, it stops a coast and a move, and a
     finger still panning no longer coasts on what it did before.
-  - `SetFollowFromJs(false)` reaches the page when a pan breaks follow.
+  - `SetFollowFromMap(false)` reaches the page when a pan breaks follow.
   - A `PanTo` to where the boat already is, while following, does
     nothing. Zoom-to-boat zooms about the anchor and
     keeps follow.
@@ -682,14 +682,14 @@ set 1 active again before the next batch.
 
 - **`GlyphAtlas`** is the label texture and the placer's `ILabelMetrics`.
   It holds one entry per distinct (text, `LabelLook`), drawn by the
-  browser's text engine at the device pixel ratio. `GlMapLifetime.Start`
+  browser's text engine at the device pixel ratio. `MapLifetime.Start`
   makes one per engine, attaches it (`Attach(host)`: the Glyphs phase, no
   host edit, and `ContextRestored`), and releases
   it after the facade's layers and before the host. The chart session
   starts with `placesLabels: true`, so the atlas is the host's label
   metrics and a layer that labels only adds its source; the layers reach it
   as `MapLayerContext.Glyphs`. The History map places no labels (no
-  placer). See `MapSessionTests` and `GlHistoryMapTests`.
+  placer). See `MapSessionTests` and `HistoryMapTests`.
 - **Per frame.** When the source set or a `LabelVersion` changed, it reads
   the placer's sources (and the sources added to it directly, which it
   rasterises without placing): the Danger prefixes' Distress candidates,
@@ -804,7 +804,7 @@ set 1 active again before the next batch.
   each alone and together; so do the labels toggle, harbour mode and the
   name zoom over 200 targets and 100 AtoNs, over AtoNs alone, every label
   going, and a camera change with a leader drawn. What each draws is in
-  `LabelFlipTests`, `GlAisLayerTests`, `AtonLayerTests` and
+  `LabelFlipTests`, `AisLayerTests`, `AtonLayerTests` and
   `PlacedLabelBatchTests`.
 - **Stale room at the largest size.**
   - Every label with no free room looks through the whole list of stale
@@ -1082,7 +1082,7 @@ set 1 active again before the next batch.
 - With label metrics, the host owns the placer (`GlEngineHost.Labels`).
   Without them, the map has no labels and `AddLabelSource` throws.
 
-### 6.3 AIS labels (`GlAisLayer`)
+### 6.3 AIS labels (`AisLayer`)
 
 - The AIS layer's source is `AisLabelCandidates`, rebuilt in its Layers
   stage (so the atlas measures new texts in the same frame): for the
@@ -1094,7 +1094,7 @@ set 1 active again before the next batch.
   bullseye on the same answer (`AisLabelCandidates.IsBeacon`) and draws
   the category the classification gives, or a bullseye without text.
 - Its Labels stage draws what the placer placed through a
-  `PlacedLabelBatch` at `GlAisLayer.LabelOrder` (under an active MOB's
+  `PlacedLabelBatch` at `AisLayer.LabelOrder` (under an active MOB's
   `WaypointLayer.MobOrder`). As its `IPlacedLabelStyle`, a name or symbol
   label is drawn from its marker as written this frame (so it never lags
   a moving target by a placement pass) and a name fades with the marker
@@ -1455,7 +1455,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   restore request (`IGlBridge.RestoreContext`) and a new deadline; still
   lost then, the engine raises `Failed`. A restore before a deadline
   disarms it (`GlEngineHostTests`).
-- **The page hidden** (`GlEngineHost.SetPageHidden`, which `GlMapLifetime`
+- **The page hidden** (`GlEngineHost.SetPageHidden`, which `MapLifetime`
   drives from `IPageVisibility` for the chart and History alike). A
   background tab runs no frames, and a sleeping tablet freezes the page and
   may hold the restore back until it wakes, so hidden time counts for
@@ -1472,7 +1472,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
     as on `online` (§8.3), so tiles the sleep cut off are requested in the
     first frame.
 
-  See `GlEngineHostTests` and `GlMapLifetimeTests`. The page's own part of
+  See `GlEngineHostTests` and `MapLifetimeTests`. The page's own part of
   a resume is §9.2.
 - **On restore**, in this order:
   1. `SpriteAtlas.Invalidate()`;
@@ -1510,13 +1510,13 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   `CreateHistoryMapAsync` for History) imports the renderer and creates its
   GPU context within `GlLoadTimeout` (12 s). It never throws for a browser
   without WebGL2, an import that fails or a hang: the map is then created
-  without a renderer (`GlMapLifetime` with a null bridge), so its surfaces
+  without a renderer (`MapLifetime` with a null bridge), so its surfaces
   take every call and draw nothing, and its start raises `Failed`. A late
   load is let go, and an import that failed or timed out is tried again by
   the next map. A context rendered in software is accepted: a slow chart
   beats none.
 - **On `Failed`**, at the start (no renderer, a start that throws in
-  `GlMapLifetime.Start`) or later (`MaxFailedFrames`, `OnRendererFailed`,
+  `MapLifetime.Start`) or later (`MaxFailedFrames`, `OnRendererFailed`,
   the restore deadline), the page shows `ChartUnavailable` in the map's
   area: what is wrong and what to do, by `Failure` (check the connection;
   update the browser or turn on hardware acceleration; wait, reload or
@@ -1528,7 +1528,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   the relative plot stands in beneath the message (§9.1), which can be
   closed. On `Recovered` both go and the chart shows again.
 
-  See `MapEngineFactoryTests`, `GlMapLifetimeTests` and
+  See `MapEngineFactoryTests`, `MapLifetimeTests` and
   `MapPageEngineHealthTests`.
 
 ### 9.1 The Map page while the context is lost (`MapEngineRestart`, `Map.EngineHealth.razor.cs`)
@@ -1780,13 +1780,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   the edit tools' drawing: Labels stages; the theme colours of §10.8: Input
   stages); steady frames and 1 Hz fixes allocate
   nothing. See `MapSessionTests`,
-  `GlAisLayerTests`, `ViewLayerTests`, `OwnShipLayerTests`,
+  `AisLayerTests`, `ViewLayerTests`, `OwnShipLayerTests`,
   `RangeScaleLayerTests`, `AnchorLayerTests`, `RegionLayerTests` and
   `NotesAndPinsTests`.
 
 ### 10.0 Charts, weather, filter and night (`Engine/Layers/Charts`)
 
-- **Wiring.** `GlChartLayers` is `Charts` and `GlWeatherLayer` is
+- **Wiring.** `ChartLayers` is `Charts` and `WeatherLayer` is
   `Weather`, two lines in `Wire` over one `MapAttribution`. They drive
   `TileLayers`; `ChartLayerController` is unchanged and calls only the
   chart methods.
@@ -1851,7 +1851,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ### 10.1 AIS (`Engine/Layers/Ais`)
 
-- `GlAisLayer` is the chart's `IAisLayer` (one line in `Wire`). A push
+- `AisLayer` is the chart's `IAisLayer` (one line in `Wire`). A push
   goes to an `AisScene` (seq/baseSeq acceptance: a full
   snapshot always applies, a delta only on the sequence held) and answers
   whether it was taken; a refusal (a stale base, an unknown vessel, a
@@ -1878,7 +1878,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     2 7 at 0.5) and closest-approach segments (1.6 px at 0.85), red for an
     alarm, amber for a warning, at order 1; the label leaders at order 2.
     The own boat's projection to its CPA point starts at the own fix
-    (`GlAisLayer.SetBoatPosition`, an `IOwnPositionListener` the own-ship
+    (`AisLayer.SetBoatPosition`, an `IOwnPositionListener` the own-ship
     layer feeds; none from a stale fix); a new fix rewrites the lines alone
     (not the markers), only while an overlay has an own CPA point, and
     allocates nothing.
@@ -1918,7 +1918,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Costs**: a push applies the payload; the Layers stage rewrites what
   changed. 200 targets at 1 Hz (every one moving, its trail taking a fix
   and dropping one, every trail crossing a chunk boundary, alarm rings
-  pulsing) allocate nothing per update or frame. See `GlAisLayerTests`.
+  pulsing) allocate nothing per update or frame. See `AisLayerTests`.
 
 ### 10.2 AtoNs and marine POIs (`Engine/Layers/Marks`)
 
@@ -2015,7 +2015,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     bearing label, the AIS own CPA projection go) and the distance rings and
     their labels go, until a fresh fix.
   - **Listeners**: each fresh fix goes to every `IOwnPositionListener`
-    (`WaypointLayer`, `GlAisLayer`, `AnchorLayer`) and the frame's track
+    (`WaypointLayer`, `AisLayer`, `AnchorLayer`) and the frame's track
     segment to the trail.
   - **World copies**: the boat takes `WorldWrap.NearView`, and every
     figure (all continuous with the boat) moves with it by the same whole
@@ -2145,7 +2145,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ### 10.5 Radar (`Engine/Layers/Radar`)
 
-- **Wiring.** `GlRadarLayer` is the chart's `IRadarLayer` (the helm's
+- **Wiring.** `RadarLayer` is the chart's `IRadarLayer` (the helm's
   radar settings) and its `IRadarOverlayHost`
   (`IRadarLayer.Overlays`). The app's one `RadarOverlayHost`, which
   `RadarOverlayManager` drives for the app's life, forwards to it: the
@@ -2298,11 +2298,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   colour is on the canvas within 1 px, every canvas pixel's colour is a
   cell under that pixel, and 80 % of the lit pixels over the replay (65 %
   in every frame lighting 200 or more) are the very same colour.
-  `GlRadarLayerTests` samples the uploaded textures with the record's
+  `RadarLayerTests` samples the uploaded textures with the record's
   values, as the shader does (one part and four), against the picture.
 - **Costs.** A spoke frame with its upload, a steady frame, and a fix
   underway with a spoke frame each frame allocate nothing.
-- See `GlRadarLayerTests`, `RadarCanvasOracleTests`, `glDraw.test.mjs`,
+- See `RadarLayerTests`, `RadarCanvasOracleTests`, `glDraw.test.mjs`,
   `glPrograms.test.mjs`, `glVisibility.test.mjs` and `radar.spec.js`
   (the fake radar on the chart, through the real shader: a 1008 close
   keeps the picture and reopens after 500 ms, a 1011 and a lost link clear
@@ -2605,7 +2605,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
   page's colours and of night mode on a chart: `RefreshPalette` (after
   a theme flip) and `SetNightMode` of `IMapStyleLayer`, and
-  `SetNightModeAsync` of `GlHistoryMap`, tell it, and it
+  `SetNightModeAsync` of `HistoryMap`, tell it, and it
   tells nobody but the host and the label looks. It counts its changes
   (`Version`) and reads each CSS colour from the page once per version,
   whoever asks (`Color`). `ThemeColors`, which most layers use, compares
@@ -2873,4 +2873,4 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   and in review; no test asserts allocated bytes or wall-clock time.
 - No test sleeps or polls the wall clock. Tests drive frame time as plain
   numbers and async time with `FakeTimeProvider`, and they await what the
-  code dispatched (`GlHistoryMap.CallbacksRun`).
+  code dispatched (`HistoryMap.CallbacksRun`).

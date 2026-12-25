@@ -35,7 +35,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// The pictures draw in a Layers stage, the labels in a Labels stage. A
 /// steady frame and a spoke frame allocate nothing.
 /// </summary>
-public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListener, ILabelSource, IFrameStage, IDisposable
+public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListener, ILabelSource, IFrameStage, IDisposable
 {
     /// <summary>The rings' colour.</summary>
     public const string RingToken = "var(--map-radar-ring, #94a3b8)";
@@ -70,7 +70,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameList
     /// watchdog); null for the system clock.</param>
     /// <param name="visibility">The page's visibility; null for a page that
     /// is always visible.</param>
-    public GlRadarLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, IRadarSpokeTransport? transport = null,
+    public RadarLayer(GlEngineHost host, GlyphAtlas glyphs, ILogger logger, IRadarSpokeTransport? transport = null,
         TimeProvider? time = null, IPageVisibility? visibility = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -320,7 +320,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameList
         _labels.Write(_origin.Value);
     }
 
-    private sealed class LabelsStage(GlRadarLayer layer) : IFrameStage
+    private sealed class LabelsStage(RadarLayer layer) : IFrameStage
     {
         public void Run(double t) => layer.WriteLabels();
     }

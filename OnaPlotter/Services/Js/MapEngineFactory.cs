@@ -85,10 +85,10 @@ public sealed class MapEngineFactory
 
     /// <summary>Create the History page's map.</summary>
     /// <param name="pageLogger">The History page's logger.</param>
-    public async Task<IHistoryMapJs> CreateHistoryMapAsync(ILogger pageLogger)
+    public async Task<IHistoryMap> CreateHistoryMapAsync(ILogger pageLogger)
     {
         var (bridge, failure) = await TryLoadGlAsync(pageLogger);
-        return new GlHistoryMap(bridge, TileBudget.For(_clientCaps?.IsSlowClient ?? false), pageLogger,
+        return new HistoryMap(bridge, TileBudget.For(_clientCaps?.IsSlowClient ?? false), pageLogger,
             loadFailure: failure);
     }
 

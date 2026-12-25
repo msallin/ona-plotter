@@ -11,10 +11,10 @@ namespace OnaPlotter.Tests.Engine;
 /// <summary>
 /// The chart page's charts end to end: <see cref="ChartLayerController"/>
 /// (the app's reconciler) driving <see cref="MapSession"/>'s overlays
-/// surface, which reaches <see cref="GlChartLayers"/> through the wiring.
+/// surface, which reaches <see cref="ChartLayers"/> through the wiring.
 /// </summary>
 [TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
-public class GlChartStackTests
+public class ChartStackTests
 {
     private static SignalkChart Chart(string id, string? type = null) => new()
     {
@@ -30,7 +30,7 @@ public class GlChartStackTests
     public async Task Charts_Toggled_Through_The_Controller_Stack_In_Order()
     {
         var bridge = new FakeGlBridge();
-        var session = new MapSession(bridge, new RecordingLogger<GlChartStackTests>(), new RadarOverlayHost(),
+        var session = new MapSession(bridge, new RecordingLogger<ChartStackTests>(), new RadarOverlayHost(),
             _ => { }, gridPhaseMs: 0);
         session.Start(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
@@ -40,7 +40,7 @@ public class GlChartStackTests
         await controller.RestoreAsync(listed);
         await controller.EnableAsync(listed);
         bridge.Settle();
-        var charts = (GlChartLayers)session.Layers.Charts;
+        var charts = (ChartLayers)session.Layers.Charts;
 
         await Assert.That(charts.Count).IsEqualTo(2);
         await Assert.That(session.Host!.Tiles.Find(charts.BatchOf("a"))!.Opacity + session.Host.Tiles.Find(charts.BatchOf("b"))!.Opacity)

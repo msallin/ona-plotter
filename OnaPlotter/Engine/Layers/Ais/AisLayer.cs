@@ -61,7 +61,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// <see cref="VesselFocused"/>. Every per-frame and per-push path allocates
 /// nothing in steady state.</para>
 /// </summary>
-public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, IPlacedLabelStyle, IOwnPositionListener, IDisposable
+public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, IPlacedLabelStyle, IOwnPositionListener, IDisposable
 {
     /// <summary>Draw order of the labels in <see cref="SceneSlot.Labels"/>
     /// (under an active MOB) and of the leaders in
@@ -117,7 +117,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
     /// clock when null.</param>
     /// <param name="marks">The marks whose names the labels toggle and harbour
     /// mode hide with the vessels'.</param>
-    public GlAisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger, TimeProvider? time = null,
+    public AisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger, TimeProvider? time = null,
         IReadOnlyList<IMarkNames>? marks = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
@@ -455,7 +455,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
         _colors.Dispose();
     }
 
-    private sealed class LabelsStage(GlAisLayer layer) : IFrameStage
+    private sealed class LabelsStage(AisLayer layer) : IFrameStage
     {
         public void Run(double t) => layer.RunLabels();
     }

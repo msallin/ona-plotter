@@ -14,13 +14,13 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="GlHistoryMap"/> through <see cref="FakeGlBridge"/>: every call
+/// <see cref="HistoryMap"/> through <see cref="FakeGlBridge"/>: every call
 /// the page makes: the segments with their styles and paint order, the hover
 /// tooltip with the depth at the nearest fix, the tap that opens a trip,
 /// fitting, the viewport callback after settled moves, markers, chart layers,
 /// re-basing and dispose.
 /// </summary>
-public class GlHistoryMapTests
+public class HistoryMapTests
 {
     private const double Lat = 54.36, Lon = 10.16;
 
@@ -55,16 +55,16 @@ public class GlHistoryMapTests
     {
         public Rig()
         {
-            Map = new GlHistoryMap(Bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
+            Map = new HistoryMap(Bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
                 Log);
             Map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, Page).GetAwaiter().GetResult();
             Bridge.Frame();
         }
 
         public FakeGlBridge Bridge { get; } = new();
-        public RecordingLogger<GlHistoryMapTests> Log { get; } = new();
+        public RecordingLogger<HistoryMapTests> Log { get; } = new();
         public Page Page { get; } = new();
-        public GlHistoryMap Map { get; }
+        public HistoryMap Map { get; }
         public GlEngineHost Host => Map.Host!;
 
         /// <summary>The page callbacks dispatched so far have run.</summary>
@@ -111,7 +111,7 @@ public class GlHistoryMapTests
     public async Task The_Zoom_Buttons_Come_With_The_Map_Before_Its_First_Frame()
     {
         var bridge = new FakeGlBridge();
-        var map = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>());
+        var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
 
         await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
 
@@ -242,8 +242,8 @@ public class GlHistoryMapTests
         foreach (var (lat, lon) in new[] { (Lat, Lon), (Lat + 0.005, Lon + 0.02), (Lat, Lon + 0.03) })
         {
             var p = rig.Screen(lat, lon);
-            await Assert.That(p.X).IsBetween(GlHistoryMap.FitPaddingPx, cam.ViewportWidth - GlHistoryMap.FitPaddingPx);
-            await Assert.That(p.Y).IsBetween(GlHistoryMap.FitPaddingPx, cam.ViewportHeight - GlHistoryMap.FitPaddingPx);
+            await Assert.That(p.X).IsBetween(HistoryMap.FitPaddingPx, cam.ViewportWidth - HistoryMap.FitPaddingPx);
+            await Assert.That(p.Y).IsBetween(HistoryMap.FitPaddingPx, cam.ViewportHeight - HistoryMap.FitPaddingPx);
         }
         await rig.CallbacksRun();
         await Assert.That(rig.Page.Count("viewport")).IsEqualTo(1);
@@ -317,7 +317,7 @@ public class GlHistoryMapTests
         rig.Bridge.Pointer(PointerEventType.Move, 1, p.X + 3, p.Y - 3, PointerKind.Mouse, buttons: 0);
         rig.Bridge.Frame();
 
-        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(GlHistoryMap.BoatTooltip);
+        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.BoatTooltip);
     }
 
     [Test]
@@ -338,7 +338,7 @@ public class GlHistoryMapTests
         rig.Bridge.Pointer(PointerEventType.Down, 4, p.X + 22, p.Y);
         rig.Bridge.Pointer(PointerEventType.Up, 4, p.X + 22, p.Y, buttons: 0, atMs: 80);
         rig.Bridge.Frame(400);
-        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(GlHistoryMap.BoatTooltip);
+        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.BoatTooltip);
     }
 
     [Test]
@@ -359,7 +359,7 @@ public class GlHistoryMapTests
         rig.Bridge.Pointer(PointerEventType.Up, 4, marker.X + 15, marker.Y, buttons: 0, atMs: 80);
         rig.Bridge.Frame(400);
         await rig.CallbacksRun();
-        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(GlHistoryMap.PlaybackTooltip);
+        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.PlaybackTooltip);
         await Assert.That(rig.Page.Count("trip")).IsEqualTo(0);
 
         rig.Bridge.Pointer(PointerEventType.Down, 4, marker.X + 30, marker.Y);
@@ -542,7 +542,7 @@ public class GlHistoryMapTests
         var expected = rig.Host.Camera.VisibleBounds();
 
         await Assert.That(b).IsEquivalentTo(new[] { expected.South, expected.West, expected.North, expected.East }, CollectionOrdering.Matching);
-        var before = new GlHistoryMap(new FakeGlBridge(), TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>());
+        var before = new HistoryMap(new FakeGlBridge(), TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
         await Assert.That(await before.GetViewportBoundsAsync()).IsNull();
     }
 
@@ -702,9 +702,9 @@ public class GlHistoryMapTests
     [Test]
     public async Task Every_Page_Call_Survives_A_Renderer_That_Throws_And_Logs_It()
     {
-        var logger = new RecordingLogger<GlHistoryMapTests>();
+        var logger = new RecordingLogger<HistoryMapTests>();
         var bridge = new FakeGlBridge();
-        var map = new GlHistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), logger);
+        var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), logger);
         await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
         bridge.Settle();
         bridge.ThrowOnResolveColor = true;
@@ -729,7 +729,7 @@ public class GlHistoryMapTests
     public async Task A_Map_Whose_Mount_Fails_Reports_Failed_And_Lets_The_Renderer_Go()
     {
         var bridge = new FakeGlBridge { ThrowOnMount = true };
-        var map = new GlHistoryMap(bridge, TileBudget.For(false), new RecordingLogger<GlHistoryMapTests>());
+        var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
 
         await map.InitAsync("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
         await map.DisposeAsync();
@@ -765,7 +765,7 @@ public class GlHistoryMapTests
 
     // --- Failures ---------------------------------------------------------------------------
 
-    private static string[] Errors(RecordingLogger<GlHistoryMapTests> log) =>
+    private static string[] Errors(RecordingLogger<HistoryMapTests> log) =>
         [.. log.Entries.Where(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Error).Select(e => e.Message)];
 
     [Test]
@@ -812,7 +812,7 @@ public class GlHistoryMapTests
         var at = rig.Screen(Lat, Lon + 0.01);
         rig.Bridge.Pointer(PointerEventType.Move, 1, at.X, at.Y, PointerKind.Mouse, buttons: 0);
         rig.Bridge.Frame();
-        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(GlHistoryMap.PlaybackTooltip);
+        await Assert.That(rig.Bridge.Tooltip).IsEqualTo(HistoryMap.PlaybackTooltip);
         await Assert.That(Errors(rig.Log).Length).IsEqualTo(2);
     }
 

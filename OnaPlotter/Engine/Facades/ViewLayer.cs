@@ -24,7 +24,7 @@ namespace OnaPlotter.Engine.Facades;
 /// is within <see cref="FollowPanMinPx"/> of it already. A pan breaks follow
 /// (<see cref="MapCamera.FollowDisengaged"/>: a drag, a fling, an arrow key,
 /// an animated move of the centre) and the page hears it
-/// (<see cref="IMapPageCallbacks.SetFollowFromJs"/> false); pinch, wheel,
+/// (<see cref="IMapPageCallbacks.SetFollowFromMap"/> false); pinch, wheel,
 /// double-tap and the zoom steps pivot on the anchor and keep it. A
 /// <c>PanTo</c> to where the boat already is, while following, is nothing to
 /// do (the page's "centre on boat").</para>
@@ -357,7 +357,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         if (!_follow) return;
         _follow = false;
-        _page.Post(static (p, v) => p.SetFollowFromJs(v), false, "follow change");
+        _page.Post(static (p, v) => p.SetFollowFromMap(v), false, "follow change");
     }
 
     // A settle: the report waits out the debounce, restarted by the next.

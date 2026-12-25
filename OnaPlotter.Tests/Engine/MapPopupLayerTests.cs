@@ -73,7 +73,7 @@ public class MapPopupLayerTests
         public override GlEngineHost Host => Session.Host!;
         public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
         public ViewLayer View => (ViewLayer)Session.Layers.View;
-        public GlAisLayer Ais => (GlAisLayer)Session.Layers.Ais;
+        public AisLayer Ais => (AisLayer)Session.Layers.Ais;
         public AtonLayer Atons => (AtonLayer)Session.Layers.Aton;
         public MarinePoiLayer Pois => (MarinePoiLayer)Session.Layers.MarinePoi;
         public WaypointLayer Waypoints => (WaypointLayer)Session.Layers.Waypoints;

@@ -21,7 +21,7 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
         Bounds.Add((west, south, east, north, centerLat, centerLon, zoom));
     }
 
-    public Task SetFollowFromJs(bool value)
+    public Task SetFollowFromMap(bool value)
     {
         Calls.Add($"follow {value}");
         Follows.Add(value);

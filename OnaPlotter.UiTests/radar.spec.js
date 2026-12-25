@@ -9,7 +9,7 @@
 //     picture (NO DATA) and reopen 3 s later;
 //   - a 401 on the upgrade (a bad token; the real server refuses it) shows
 //     NO DATA and retries 3 s later, never an error-toast loop.
-// The waits to the millisecond: GlRadarLayerTests.
+// The waits to the millisecond: RadarLayerTests.
 // It also reads the real shader's picture: the synthetic scene's target
 // is red where the chart says it is (and not at its mirror image), north-up
 // and head-up, stays there while the boat moves on, and comes back after a
@@ -221,7 +221,7 @@ test.describe('radar on the chart', () => {
         expect((await redAround(page, [mirror]))[0]).toBe(0);
 
         // A lost context draws nothing; the restore brings the picture back
-        // (its upload from C#, before new spokes: GlRadarLayerTests).
+        // (its upload from C#, before new spokes: RadarLayerTests).
         expect(await page.evaluate(() => window.__onaMap.loseContext())).toBe(true);
         await expect.poll(async () => (await redAround(page, [target]))[0], { timeout: LOOK_TIMEOUT }).toBe(0);
         expect(await page.evaluate(() => window.__onaMap.restoreContext())).toBe(true);

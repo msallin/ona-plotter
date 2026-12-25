@@ -27,7 +27,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// are taken and refused, the range agrees, every picture cell holds
 /// the model's byte, and the rows reported as changed bring a copy up to the
 /// picture.</item>
-/// <item>Through <see cref="GlRadarLayer"/> and its socket, with the boat,
+/// <item>Through <see cref="RadarLayer"/> and its socket, with the boat,
 /// the chart, the stream and the GPU context changing as well: nothing
 /// throws or logs an error, what is drawn is finite, and the GPU holds the
 /// picture's cells.</item>
@@ -592,7 +592,7 @@ public class RadarFrameFuzzTests
         private readonly FakeTransport _transport = new();
         private readonly FakeTimeProvider _time = new(TestClock.FixedUtcNow);
         private readonly GlEngineHost _host;
-        private readonly GlRadarLayer _layer;
+        private readonly RadarLayer _layer;
         private FakeConnection? _open;
         private bool _paused;
         private string? _failure;
@@ -612,7 +612,7 @@ public class RadarFrameFuzzTests
             glyphs.Attach(_host);
             _host.Mount("map");
             _host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 14, 0);
-            _layer = new GlRadarLayer(_host, glyphs, _log, _transport, _time);
+            _layer = new RadarLayer(_host, glyphs, _log, _transport, _time);
         }
 
         public async Task<string?> Run()

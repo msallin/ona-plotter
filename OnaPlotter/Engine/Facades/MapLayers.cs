@@ -570,7 +570,7 @@ public interface IEditLayer
 /// teardown to the session, so a layer's wiring line is the whole of its
 /// wiring.
 /// <code>View = context.Own(new ViewLayer(context.Host)),</code>
-/// The atlas itself belongs to the engine's <see cref="GlMapLifetime"/>,
+/// The atlas itself belongs to the engine's <see cref="MapLifetime"/>,
 /// which releases it after the layers. <see cref="Page"/>,
 /// <see cref="Edits"/> and <see cref="Popups"/> are the page's callbacks,
 /// its edit in progress and its popup host, as in

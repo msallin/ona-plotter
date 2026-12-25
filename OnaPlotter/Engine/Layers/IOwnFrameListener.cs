@@ -9,7 +9,7 @@ namespace OnaPlotter.Engine.Layers;
 /// listeners, in their order, before it draws the boat: the ruler's north
 /// (<see cref="Editing.EditLayer"/>), the view's follow and orientation
 /// (<see cref="ViewLayer"/>) and the radar's boat
-/// (<see cref="Radar.GlRadarLayer"/>). What needs only the own fix is an
+/// (<see cref="Radar.RadarLayer"/>). What needs only the own fix is an
 /// <see cref="IOwnPositionListener"/>.
 /// </summary>
 public interface IOwnFrameListener

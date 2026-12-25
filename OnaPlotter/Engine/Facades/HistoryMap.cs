@@ -11,7 +11,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
-/// <see cref="IHistoryMapJs"/> on the engine: the History page's map drawn by
+/// <see cref="IHistoryMap"/> on the engine: the History page's map drawn by
 /// <see cref="GlEngineHost"/>: base layers and chart layers (in paint order, each at its own
 /// opacity), the trip segments with hover tooltips (depth at the nearest
 /// fix) and click-to-open, the boat and playback markers, fit to all or
@@ -36,7 +36,7 @@ namespace OnaPlotter.Engine.Facades;
 /// <para>Every page-facing call is an entry point: a renderer failure is
 /// logged and the call returns, so nothing reaches Blazor's error UI.</para>
 /// </summary>
-public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
+public sealed class HistoryMap : IHistoryMap, IFrameStage
 {
     /// <summary>The margin a fitted trip or segment keeps on every
     /// side.</summary>
@@ -68,7 +68,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         public int Order;
     }
 
-    private readonly GlMapLifetime _life;
+    private readonly MapLifetime _life;
     private readonly TileBudget _budget;
     private readonly ILogger _logger;
     private readonly HistoryTrackLayer _track = new();
@@ -97,10 +97,10 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
     /// <param name="gridPhaseMs">The tile frame's wake-grid phase (tests).</param>
     /// <param name="loadFailure">Why there is no <paramref name="bridge"/>;
     /// unused with one.</param>
-    public GlHistoryMap(IGlBridge? bridge, TileBudget budget, ILogger logger, double? gridPhaseMs = null,
+    public HistoryMap(IGlBridge? bridge, TileBudget budget, ILogger logger, double? gridPhaseMs = null,
         MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
     {
-        _life = new GlMapLifetime(bridge, logger, "[history]", gridPhaseMs, loadFailure: loadFailure);
+        _life = new MapLifetime(bridge, logger, "[history]", gridPhaseMs, loadFailure: loadFailure);
         _budget = budget ?? throw new ArgumentNullException(nameof(budget));
         _logger = logger;
         _markerHits = new MarkerHits(this);
@@ -232,7 +232,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
         if (Live() is not { } host || _charts.ContainsKey(id)) return Task.CompletedTask;
         try
         {
-            _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, GlChartLayers.BoundsOf(bounds), SceneSlot.BaseCharts,
+            _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, ChartLayers.BoundsOf(bounds), SceneSlot.BaseCharts,
                 ChartOrderBase + _chartCount++, opacity);
         }
         catch (Exception ex) { Logged(nameof(AddChartLayerAsync), ex); }
@@ -443,7 +443,7 @@ public sealed class GlHistoryMap : IHistoryMapJs, IFrameStage
 
     // The boat and playback markers: round, so each is a dot of its drawn
     // diameter (the radius and half the stroke).
-    private sealed class MarkerHits(GlHistoryMap map) : IHitSource
+    private sealed class MarkerHits(HistoryMap map) : IHitSource
     {
         void IHitSource.Test(HitTester tester)
         {

@@ -35,7 +35,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// while no frame is staged and allocates nothing. Not thread safe; the
 /// page's calls, the timer and the frame share the one WASM thread.</para>
 /// </summary>
-public sealed class GlWeatherLayer : IWeatherLayer, IFrameStage, IDisposable
+public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IDisposable
 {
     /// <summary>RainViewer's native zoom (<c>maxNativeZoom</c>).</summary>
     public const int MaxNativeZoom = 12;
@@ -68,12 +68,12 @@ public sealed class GlWeatherLayer : IWeatherLayer, IFrameStage, IDisposable
     private bool _disposed;
 
     /// <param name="clock">The clock of the refresh timer (the system's when null).</param>
-    public GlWeatherLayer(GlEngineHost host, MapAttribution attribution, ILogger logger, TimeProvider? clock = null)
+    public WeatherLayer(GlEngineHost host, MapAttribution attribution, ILogger logger, TimeProvider? clock = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _refresh = (clock ?? TimeProvider.System).CreateTimer(static layer => ((GlWeatherLayer)layer!).Refresh(), this,
+        _refresh = (clock ?? TimeProvider.System).CreateTimer(static layer => ((WeatherLayer)layer!).Refresh(), this,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         host.AddStage(FramePhase.Layers, this);
     }

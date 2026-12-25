@@ -8,13 +8,13 @@ using OnaPlotter.Engine.Tiles;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="GlWeatherLayer"/> through the engine host and
+/// <see cref="WeatherLayer"/> through the engine host and
 /// <see cref="FakeGlBridge"/>: RainViewer's zooms, the helm's opacity as a
 /// clamped whole-layer tint, a new frame staged behind the drawn one without
 /// a blank, a frame with holes that never takes over (the previous one
 /// stays), and the credit while it shows.
 /// </summary>
-public class GlWeatherLayerTests
+public class WeatherLayerTests
 {
     private const string Frame1 = "rain/1000/{z}/{x}/{y}";
     private const string Frame2 = "rain/1600/{z}/{x}/{y}";
@@ -22,9 +22,9 @@ public class GlWeatherLayerTests
     private sealed class Rig
     {
         public FakeGlBridge Bridge { get; } = new();
-        public RecordingLogger<GlWeatherLayerTests> Log { get; } = new();
+        public RecordingLogger<WeatherLayerTests> Log { get; } = new();
         public GlEngineHost Host { get; }
-        public GlWeatherLayer Weather { get; }
+        public WeatherLayer Weather { get; }
 
         public Rig(double zoom = 8, TimeProvider? clock = null)
         {
@@ -32,7 +32,7 @@ public class GlWeatherLayerTests
                 Log, 0, 22, gridPhaseMs: 0);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(54.3, 10.1), zoom, 0);
-            Weather = new GlWeatherLayer(Host, new MapAttribution(Bridge), Log, clock);
+            Weather = new WeatherLayer(Host, new MapAttribution(Bridge), Log, clock);
             Bridge.Settle();
         }
 
@@ -57,13 +57,13 @@ public class GlWeatherLayerTests
         await Assert.That(rig.Bridge.Batches[rig.Weather.Batch.Value].Slot).IsEqualTo(SceneSlot.WeatherTiles);
         var tiles = rig.Host.Tiles.Find(rig.Weather.Batch)!;
         await Assert.That(tiles.Tiles.Policy).IsEqualTo(SwapPolicy.Freshness);
-        await Assert.That(tiles.Tiles.Chart.MaxNativeZoom).IsEqualTo(GlWeatherLayer.MaxNativeZoom);
-        await Assert.That(tiles.Tiles.Chart.MaxZoom).IsEqualTo(GlWeatherLayer.MaxZoom);
+        await Assert.That(tiles.Tiles.Chart.MaxNativeZoom).IsEqualTo(WeatherLayer.MaxNativeZoom);
+        await Assert.That(tiles.Tiles.Chart.MaxZoom).IsEqualTo(WeatherLayer.MaxZoom);
         // Zoom 15 is drawn from zoom 12 tiles, stretched.
         await Assert.That(rig.Drawn).IsTrue();
         await Assert.That(rig.Bridge.Batches[rig.Weather.Batch.Value].Records[QuadRecord.W]).IsEqualTo((float)(1.0 / (1 << 12)));
-        await Assert.That(rig.Tint).IsEqualTo(Rgba.White.WithOpacity(GlWeatherLayer.MaxOpacity));
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo(GlWeatherLayer.Attribution);
+        await Assert.That(rig.Tint).IsEqualTo(Rgba.White.WithOpacity(WeatherLayer.MaxOpacity));
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(WeatherLayer.Attribution);
     }
 
     [Test]
@@ -76,9 +76,9 @@ public class GlWeatherLayerTests
 
         rig.Weather.SetWeatherOverlayOpacity(0.01);
         rig.Bridge.Settle();
-        await Assert.That(rig.Tint).IsEqualTo(Rgba.White.WithOpacity(GlWeatherLayer.MinOpacity));
+        await Assert.That(rig.Tint).IsEqualTo(Rgba.White.WithOpacity(WeatherLayer.MinOpacity));
         rig.Weather.SetWeatherOverlayOpacity(double.NaN);
-        await Assert.That(rig.Weather.Opacity).IsEqualTo(GlWeatherLayer.MinOpacity);
+        await Assert.That(rig.Weather.Opacity).IsEqualTo(WeatherLayer.MinOpacity);
         // The same frame again changes only the opacity: nothing fetched.
         rig.Weather.SetWeatherOverlay(Frame1, 0.7);
         rig.Bridge.Settle();
@@ -211,7 +211,7 @@ public class GlWeatherLayerTests
         var batch = rig.Weather.Batch;
         int source = rig.Host.Tiles.SourceOf(batch)!.Value;
 
-        clock.Advance(GlWeatherLayer.RefreshInterval - TimeSpan.FromSeconds(1));
+        clock.Advance(WeatherLayer.RefreshInterval - TimeSpan.FromSeconds(1));
         await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsFalse();
         clock.Advance(TimeSpan.FromSeconds(1));
 
@@ -224,7 +224,7 @@ public class GlWeatherLayerTests
 
         // Cleared: no more refreshes.
         rig.Weather.ClearWeatherOverlay();
-        clock.Advance(GlWeatherLayer.RefreshInterval * 2);
+        clock.Advance(WeatherLayer.RefreshInterval * 2);
         await Assert.That(rig.Bridge.Sources).IsEmpty();
     }
 

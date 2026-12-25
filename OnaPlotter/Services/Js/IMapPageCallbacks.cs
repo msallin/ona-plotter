@@ -18,7 +18,7 @@ public interface IMapPageCallbacks
 
     /// <summary>The chart turned follow mode on or off itself (a pan broke
     /// it).</summary>
-    Task SetFollowFromJs(bool value);
+    Task SetFollowFromMap(bool value);
 
     /// <summary>A long-press or right-click on open chart: the point, where
     /// the menu goes in the map's CSS px (<c>ContextMenuPlacement</c>), the

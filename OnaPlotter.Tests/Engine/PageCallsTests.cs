@@ -21,7 +21,7 @@ public class PageCallsTests
         public void OnMapBoundsChanged(double west, double south, double east, double north, double centerLat,
             double centerLon, double zoom) => Add("bounds");
 
-        public Task SetFollowFromJs(bool value)
+        public Task SetFollowFromMap(bool value)
         {
             Add($"follow {value}");
             if (value) throw new InvalidOperationException("the page threw");
@@ -85,7 +85,7 @@ public class PageCallsTests
         var calls = new PageCalls(page, log);
 
         calls.Post(static (p, k) => p.OnKeyShortcut(k), "m", "key");
-        calls.Post(static (p, v) => p.SetFollowFromJs(v), false, "follow");
+        calls.Post(static (p, v) => p.SetFollowFromMap(v), false, "follow");
         for (int i = 0; i < 20; i++)
             calls.Post(static (p, _) => p.OnMapContextMenu(0, 0, 0, 0, 0, 0), 0, "menu");
 
@@ -108,7 +108,7 @@ public class PageCallsTests
         var log = new RecordingLogger<PageCallsTests>();
         var calls = new PageCalls(page, log);
 
-        calls.Post(static (p, v) => p.SetFollowFromJs(v), true, "follow");
+        calls.Post(static (p, v) => p.SetFollowFromMap(v), true, "follow");
         await calls.Run;
         // Closed before the posted call's turn, as within one frame.
         var before = SynchronizationContext.Current;
@@ -141,7 +141,7 @@ public class PageCallsTests
         foreach (Exception gone in new Exception[]
             { new ObjectDisposedException("page"), new Microsoft.JSInterop.JSDisconnectedException("gone"), new OperationCanceledException() })
             calls.Post(static (_, ex) => Task.FromException(ex), gone, "key");
-        calls.Post(static (p, v) => p.SetFollowFromJs(v), false, "follow");
+        calls.Post(static (p, v) => p.SetFollowFromMap(v), false, "follow");
         await calls.Run;
 
         await Assert.That(page.Started).IsEquivalentTo(["follow False"]);

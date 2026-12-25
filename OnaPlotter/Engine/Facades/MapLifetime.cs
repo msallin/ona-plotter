@@ -7,7 +7,7 @@ namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// What every map of the engine shares, whichever page it draws
-/// (<see cref="GlHistoryMap"/>, <see cref="MapSession"/>): its
+/// (<see cref="HistoryMap"/>, <see cref="MapSession"/>): its
 /// renderer, the health it publishes, the context-loss test hooks, the label
 /// atlas of a map that places labels (<see cref="Glyphs"/>), and the
 /// engine's life.
@@ -26,7 +26,7 @@ namespace OnaPlotter.Engine.Facades;
 /// </list>
 /// <para>Never throws for a page that is going away.</para>
 /// </summary>
-public sealed class GlMapLifetime
+public sealed class MapLifetime
 {
     private readonly IGlBridge? _bridge;
     private readonly ILogger _logger;
@@ -53,7 +53,7 @@ public sealed class GlMapLifetime
     /// browser's (<see cref="BrowserPage.Visibility"/>).</param>
     /// <param name="loadFailure">Why there is no
     /// <paramref name="bridge"/>; unused with one.</param>
-    public GlMapLifetime(IGlBridge? bridge, ILogger logger, string tag,
+    public MapLifetime(IGlBridge? bridge, ILogger logger, string tag,
         double? gridPhaseMs = null, IPageVisibility? visibility = null,
         MapEngineFailure loadFailure = MapEngineFailure.NotLoaded)
     {

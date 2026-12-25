@@ -423,7 +423,7 @@
 
 @code {
     // The map and its module; disposed with the page.
-    private IHistoryMapJs? _map;
+    private IHistoryMap? _map;
     private readonly MapReadyHook _mapReady = new();
     // Rich points (lat/lon + timestamp + sog/cog/wind) drive both the
     // playback scrub (marker moves through this list, indices stable)
@@ -554,7 +554,7 @@
         if (_map is not null && Settings.NightMode != _mapNight) _ = TellNightModeAsync(_map);
     }
 
-    private Task TellNightModeAsync(IHistoryMapJs map)
+    private Task TellNightModeAsync(IHistoryMap map)
     {
         _mapNight = Settings.NightMode;
         return map.SetNightModeAsync(_mapNight);

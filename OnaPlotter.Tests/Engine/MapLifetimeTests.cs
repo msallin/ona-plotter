@@ -6,19 +6,19 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// What <see cref="GlMapLifetime"/> does for both GL pages alike and
+/// What <see cref="MapLifetime"/> does for both GL pages alike and
 /// neither facade's tests show: the engine follows the page's visibility
 /// from its start to its release. The rest of the life is pinned through
 /// the facades (<see cref="MapSessionTests"/>, the History map's).
 /// </summary>
-public class GlMapLifetimeTests
+public class MapLifetimeTests
 {
     [Test]
     public async Task The_Engine_Follows_The_Page_From_Its_Start_To_Its_Release()
     {
         var bridge = new FakeGlBridge();
         var page = new FakePageVisibility();
-        var life = new GlMapLifetime(bridge, new RecordingLogger<GlMapLifetimeTests>(), "[test]", gridPhaseMs: 0, visibility: page);
+        var life = new MapLifetime(bridge, new RecordingLogger<MapLifetimeTests>(), "[test]", gridPhaseMs: 0, visibility: page);
         await Assert.That(page.OnHidden).IsNull();
         var host = life.Start("map", new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), 0, 20, static _ => { })!;
         bridge.Settle();
@@ -44,8 +44,8 @@ public class GlMapLifetimeTests
     {
         var bridge = new FakeGlBridge { ThrowOnUnmount = true };
         var page = new FakePageVisibility { ThrowOnStop = true };
-        var log = new RecordingLogger<GlMapLifetimeTests>();
-        var life = new GlMapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: page);
+        var log = new RecordingLogger<MapLifetimeTests>();
+        var life = new MapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: page);
         life.Start("map", Budget, 0, 20, static _ => { });
         bridge.Settle();
 
@@ -64,8 +64,8 @@ public class GlMapLifetimeTests
     public async Task Leaving_Before_The_Start_Survives_A_Renderer_That_Does_Not_Unmount()
     {
         var bridge = new FakeGlBridge { ThrowOnUnmount = true };
-        var log = new RecordingLogger<GlMapLifetimeTests>();
-        var life = new GlMapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
+        var log = new RecordingLogger<MapLifetimeTests>();
+        var life = new MapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
 
         life.Dispose();
 
@@ -76,8 +76,8 @@ public class GlMapLifetimeTests
     public async Task A_Failed_Start_Is_Reported_Although_The_Renderer_Does_Not_Unmount()
     {
         var bridge = new FakeGlBridge { ThrowOnUnmount = true };
-        var log = new RecordingLogger<GlMapLifetimeTests>();
-        var life = new GlMapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
+        var log = new RecordingLogger<MapLifetimeTests>();
+        var life = new MapLifetime(bridge, log, "[test]", gridPhaseMs: 0, visibility: new FakePageVisibility());
 
         var host = life.Start("map", Budget, 0, 20, static _ => throw new InvalidOperationException("no layers"));
 

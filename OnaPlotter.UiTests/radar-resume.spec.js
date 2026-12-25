@@ -7,7 +7,7 @@
 //     returns with the spokes.
 // The spoke stream carries nothing while the spec holds it, so what shows
 // then is the old picture. The exact ages, and a page away for longer, are for
-// the unit tests (RadarStreamStateMachineTests, GlRadarLayerTests).
+// the unit tests (RadarStreamStateMachineTests, RadarLayerTests).
 //
 // The page's visibility is emulated (document.hidden and the event).
 //
