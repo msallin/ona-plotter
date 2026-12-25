@@ -39,7 +39,7 @@
 // data-ona-* hooks (OnaPlotter.UiTests/README.md): data-ona-map once
 // the canvas, the input handlers and the chrome are attached.
 
-import { createPrograms, UNIT_ATLAS, UNIT_GLYPHS } from './glPrograms.js';
+import { createPrograms, GLYPH_TEXTURE, MAP_NAME_TEXTURE, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES } from './glPrograms.js';
 import { createBatchStore } from './glBuffers.js';
 import { createDrawer, MIN_DEPTH_BITS } from './glDraw.js';
 import { createTilePool } from './glTilePool.js';
@@ -147,7 +147,9 @@ export function createGlRenderer(env, net) {
     let atlas = null;
     // The sprite atlas texture's { width, height, end } (rasterizeSprites).
     let sheet = null;
-    let glyphs = null;
+    // The label atlases' textures, by what the records call them.
+    const LABEL_UNITS = { [GLYPH_TEXTURE]: UNIT_GLYPHS, [MAP_NAME_TEXTURE]: UNIT_MAP_NAMES };
+    const labelTextures = { [GLYPH_TEXTURE]: null, [MAP_NAME_TEXTURE]: null };
     let parent = null;
     let host = null;
     let input = null;
@@ -218,6 +220,10 @@ export function createGlRenderer(env, net) {
         return texture;
     }
 
+    function forgetLabelTextures() {
+        labelTextures[GLYPH_TEXTURE] = labelTextures[MAP_NAME_TEXTURE] = null;
+    }
+
     // Uploads a canvas into the bound 2D texture at (x, y), premultiplied.
     function uploadCanvas(canvas, x, y) {
         gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
@@ -262,7 +268,7 @@ export function createGlRenderer(env, net) {
         store.forgetAll();
         atlas = null;
         sheet = null;
-        glyphs = null;
+        forgetLabelTextures();
         net.ContextLost(env.now());
         if (reiniting) {
             reiniting = false;
@@ -311,7 +317,7 @@ export function createGlRenderer(env, net) {
         if (lost || !host) return;
         if (canvas.width !== targetWidth) canvas.width = targetWidth;
         if (canvas.height !== targetHeight) canvas.height = targetHeight;
-        drawer.draw(store, programs, camera, atlas, glyphs);
+        drawer.draw(store, programs, camera, atlas, labelTextures[GLYPH_TEXTURE], labelTextures[MAP_NAME_TEXTURE]);
         drawn.set(camera);
         hasDrawn = true;
         if (!shown) {
@@ -463,11 +469,11 @@ export function createGlRenderer(env, net) {
                 pool.destroy();
                 textures.destroy();
                 if (atlas) gl.deleteTexture(atlas);
-                if (glyphs) gl.deleteTexture(glyphs);
+                for (const texture of Object.values(labelTextures)) if (texture) gl.deleteTexture(texture);
             }
             atlas = null;
             sheet = null;
-            glyphs = null;
+            forgetLabelTextures();
             // Let the drawing buffer go also when the context is lost (no
             // extension call can reach a lost context); the canvas is
             // garbage once dropped.
@@ -578,21 +584,22 @@ export function createGlRenderer(env, net) {
         },
 
         /**
-         * Labels into the label atlas (GlyphAtlas.cs decides where). reset:
+         * Labels into the label atlas `id` (GLYPH_TEXTURE or
+         * MAP_NAME_TEXTURE; GlyphAtlas.cs decides where). reset:
          * a new texture of width x height, clear (0 x 0: none), and every
          * placement drawn into one canvas, uploaded once. Otherwise each
          * placement is drawn into a canvas the size of its slot (the box and
          * its clear padding) and uploaded there alone.
          */
-        drawLabels(dpr, family, looksView, texts, placementView, count, width, height, reset) {
+        drawLabels(id, dpr, family, looksView, texts, placementView, count, width, height, reset) {
             if (lost) return;
             const looks = looksView.slice();
             const placements = placementView.slice();
             if (reset) {
-                if (glyphs) gl.deleteTexture(glyphs);
-                glyphs = null;
+                if (labelTextures[id]) gl.deleteTexture(labelTextures[id]);
+                labelTextures[id] = null;
                 if (!(width > 0 && height > 0)) return;
-                glyphs = createAtlasTexture(UNIT_GLYPHS);
+                labelTextures[id] = createAtlasTexture(LABEL_UNITS[id]);
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
                 const canvas = rasterizeLabels(env.createCanvas, dpr, family, looks, texts, placements, count);
                 if (canvas) {
@@ -601,9 +608,9 @@ export function createGlRenderer(env, net) {
                 }
                 return;
             }
-            if (!glyphs || count === 0) return;
-            gl.activeTexture(gl.TEXTURE0 + UNIT_GLYPHS);
-            gl.bindTexture(gl.TEXTURE_2D, glyphs);
+            if (!labelTextures[id] || count === 0) return;
+            gl.activeTexture(gl.TEXTURE0 + LABEL_UNITS[id]);
+            gl.bindTexture(gl.TEXTURE_2D, labelTextures[id]);
             const slot = env.createCanvas(1, 1);
             const ctx = slot.getContext('2d');
             for (let i = 0; i < count; i++) {

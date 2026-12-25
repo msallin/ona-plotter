@@ -56,7 +56,7 @@ export function createFakeGl({
     const draws = [];
     const queued = [];
     const state = {
-        program: null, unit: 0, units: Array.from({ length: 8 }, () => new Map()), vao: null,
+        program: null, unit: 0, units: Array.from({ length: 16 }, () => new Map()), vao: null,
         vaos: new Map(), depthTest: false, depthMask: true, blend: false, premultiply: false, alignment: 4,
         error: 0, outOfMemory: false,
         buffers: new Map(), boundBuffer: null, indexBuffers: new Map(), lost: false, programs: new Map(), depthClears: 0,

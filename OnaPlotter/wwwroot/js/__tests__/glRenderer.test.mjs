@@ -17,7 +17,7 @@ import { createFakeGl, memoryView, byteView } from './fakeWebGl2.mjs';
 import {
     createGlRenderer, packCssColor, CONTEXT_ATTRIBUTES, atlasMaxSize, ATLAS_MAX_SIZE,
 } from '../gl/glRenderer.js';
-import { BATCH_LINES, LINE_FLOATS, UNIT_GLYPHS } from '../gl/glPrograms.js';
+import { BATCH_LINES, GLYPH_TEXTURE, LINE_FLOATS, MAP_NAME_TEXTURE, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES } from '../gl/glPrograms.js';
 import { SHAPE_CIRCLE } from '../gl/glAtlas.js';
 import { SOURCE_BYTES } from '../gl/glTiles.js';
 
@@ -563,9 +563,9 @@ const CIRCLE = Float64Array.of(SHAPE_CIRCLE, 14, 2, -1, -1, 0, 0);
 
 // The look table of LabelLooks.Dark: the Name pill, then the two chips.
 const LOOKS = Float64Array.of(
-    11, 400, 11, 400, 1.5, 6, 2, 0, 4, -1, -1, 0,
-    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1,
-    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1);
+    11, 400, 11, 400, 1.5, 6, 2, 0, 4, -1, -1, 0, 0, 0, 0,
+    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1, 0, 0, 0,
+    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1, 0, 0, 0);
 
 test('labels are measured in device px, padding and border included, the chip title on line 1', () => {
     const r = rig();
@@ -585,8 +585,8 @@ test('texts past the count (C#\'s reused array holds nulls there) are not read',
     const out = new Float64Array(2);
 
     r.renderer.measureLabels(1, 'x', memoryView(LOOKS), ['Ona', null, null], memoryView(Float64Array.of(0, 0, 0)), 1, memoryView(out));
-    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona', null, null], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
-    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Tern', null], memoryView(Float64Array.of(0, 33, 1, 36, 21)), 1, 512, 256, false);
+    r.renderer.drawLabels(GLYPH_TEXTURE, 1, 'x', memoryView(LOOKS), ['Ona', null, null], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
+    r.renderer.drawLabels(GLYPH_TEXTURE, 1, 'x', memoryView(LOOKS), ['Tern', null], memoryView(Float64Array.of(0, 33, 1, 36, 21)), 1, 512, 256, false);
 
     assert.deepEqual(Array.from(out), [30, 21]);
     assert.equal(r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length, 2);
@@ -597,7 +597,7 @@ test('a label atlas reset makes a clear texture of the size asked and uploads ev
     r.renderer.mount('map');
     const placements = Float64Array.of(0, 1, 1, 30, 21, 1, 33, 1, 72, 73);
 
-    r.renderer.drawLabels(2, 'x', memoryView(LOOKS), ['Ona', 'Freya\n0.12nm'], memoryView(placements), 2, 2048, 256, true);
+    r.renderer.drawLabels(GLYPH_TEXTURE, 2, 'x', memoryView(LOOKS), ['Ona', 'Freya\n0.12nm'], memoryView(placements), 2, 2048, 256, true);
 
     const create = r.gl.calls.filter((c) => c[0] === 'texImage2D');
     assert.equal(create.length, 1);
@@ -613,10 +613,10 @@ test('a label atlas reset makes a clear texture of the size asked and uploads ev
 test('one new label is drawn into its own slot and uploaded alone', () => {
     const r = rig();
     r.renderer.mount('map');
-    r.renderer.drawLabels(2, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 2048, 256, true);
+    r.renderer.drawLabels(GLYPH_TEXTURE, 2, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 2048, 256, true);
     const before = r.gl.calls.length;
 
-    r.renderer.drawLabels(2, 'x', memoryView(LOOKS), ['Tern'], memoryView(Float64Array.of(0, 33, 1, 36, 21)), 1, 2048, 256, false);
+    r.renderer.drawLabels(GLYPH_TEXTURE, 2, 'x', memoryView(LOOKS), ['Tern'], memoryView(Float64Array.of(0, 33, 1, 36, 21)), 1, 2048, 256, false);
 
     const calls = r.gl.calls.slice(before);
     assert.equal(calls.filter((c) => c[0] === 'texImage2D').length, 0, 'no new texture');
@@ -631,7 +631,7 @@ test('one new label is drawn into its own slot and uploaded alone', () => {
 test('the label texture is freed by a 0 x 0 reset, dropped with the context and deleted on unmount', async () => {
     const r = rig();
     r.renderer.mount('map');
-    const draw = (count, w, h, reset) => r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'],
+    const draw = (count, w, h, reset) => r.renderer.drawLabels(GLYPH_TEXTURE, 1, 'x', memoryView(LOOKS), ['Ona'],
         memoryView(Float64Array.of(0, 1, 1, 30, 21)), count, w, h, reset);
     draw(1, 512, 256, true);
 
@@ -674,18 +674,36 @@ test('the label atlas keeps within the GPU\'s largest texture', () => {
     assert.equal(rig().renderer.maxAtlasSize(), ATLAS_MAX_SIZE);
 });
 
-test('a draw binds the sprite atlas and the label atlas on their units', () => {
+test('a draw binds the sprite atlas and both label atlases on their units', () => {
     const r = rig();
     r.renderer.mount('map');
     r.renderer.buildSprites(1, true, memoryView(CIRCLE), memoryView(new Float64Array(6)));
-    r.renderer.drawLabels(1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
-    const before = r.gl.calls.length;
+    for (const atlas of [GLYPH_TEXTURE, MAP_NAME_TEXTURE]) {
+        r.renderer.drawLabels(atlas, 1, 'x', memoryView(LOOKS), ['Ona'], memoryView(Float64Array.of(0, 1, 1, 30, 21)), 1, 512, 256, true);
+    }
 
     r.renderer.draw();
 
-    const binds = r.gl.calls.slice(before).filter((c) => c[0] === 'bindTexture' && c[2] !== null);
-    assert.equal(binds.length, 2);
-    assert.notEqual(binds[0][2], binds[1][2]);
+    const bound = [UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES].map((unit) => r.gl.state.units[unit].get(r.gl.TEXTURE_2D));
+    assert.equal(new Set(bound).size, 3);
+    assert.ok(bound.every((texture) => texture));
+});
+
+test('a reset of one label atlas leaves the texture of the other', () => {
+    const r = rig();
+    r.renderer.mount('map');
+    const draw = (atlas, count, reset) => r.renderer.drawLabels(atlas, 1, 'x', memoryView(LOOKS), ['Ona'],
+        memoryView(Float64Array.of(0, 1, 1, 30, 21)), count, count * 512, count * 256, reset);
+    draw(GLYPH_TEXTURE, 1, true);
+    draw(MAP_NAME_TEXTURE, 1, true);
+    draw(GLYPH_TEXTURE, 0, true);
+    const uploads = () => r.gl.calls.filter((c) => c[0] === 'texSubImage2D').length;
+    const before = uploads();
+
+    draw(GLYPH_TEXTURE, 1, false);
+    assert.equal(uploads(), before, 'no texture to draw into');
+    draw(MAP_NAME_TEXTURE, 1, false);
+    assert.equal(uploads(), before + 1);
 });
 
 test('unmount while the context is lost still lets the drawing buffer go', () => {

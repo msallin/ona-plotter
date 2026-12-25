@@ -210,6 +210,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             : RebuildOrder(a, b);
 
     private readonly IGlBridge _bridge;
+    private readonly int _texture;
+    private readonly int _newPerFrame;
     private readonly ILogger _logger;
     private readonly Action _onContextRestored;
     private readonly Dictionary<GlyphKey, Entry> _index = [];
@@ -268,8 +270,18 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// <param name="bridge">The renderer that rasterises and holds the texture.</param>
     /// <param name="logger">Where a full atlas is reported.</param>
     /// <param name="looks">The looks; <see cref="LabelLooks.Dark"/> when null.</param>
-    public GlyphAtlas(IGlBridge bridge, ILogger logger, LabelLooks? looks = null)
+    /// <param name="texture">The texture it fills, as the records name it:
+    /// <see cref="QuadRecord.GlyphTexture"/>, the atlas of the placer's labels,
+    /// or <see cref="QuadRecord.MapNameTexture"/>, which has only the sources
+    /// added to it (<see cref="AddSource"/>).</param>
+    /// <param name="newPerFrame">So many labels at most are added to the
+    /// texture in one frame; the rest, by priority, in the next ones. Only for
+    /// labels that may come late.</param>
+    public GlyphAtlas(IGlBridge bridge, ILogger logger, LabelLooks? looks = null, int texture = QuadRecord.GlyphTexture,
+        int newPerFrame = int.MaxValue)
     {
+        _texture = texture;
+        _newPerFrame = newPerFrame;
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _looks = looks ?? LabelLooks.Dark;
@@ -397,7 +409,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// <summary>An empty pill of <paramref name="look"/> (its fill and
     /// border, no text), <see cref="EmptyPillWidthPx"/> wide and one label of
     /// the look high, for a pending label with no texture of its own; empty
-    /// while the atlas holds none.</summary>
+    /// while the atlas holds none, and for the looks of the map's names
+    /// (<see cref="LabelLookSet.FirstOfMap"/>).</summary>
     public AtlasRect EmptyPill(LabelLook look) =>
         (uint)look < (uint)_pills.Length && _pills[(int)look] is { Resident: true } p ? p.Rect : default;
 
@@ -465,7 +478,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
 
     // --- Reading the sources ---------------------------------------------------------
 
-    private LabelPlacer? Placer => _host?.Labels;
+    private LabelPlacer? Placer => _texture == QuadRecord.GlyphTexture ? _host?.Labels : null;
 
     private bool IsPlacerSource(ILabelSource source)
     {
@@ -524,9 +537,8 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         _lastSequence = 0;
         int n = SourceCount;
         bool any = false;
-        for (int i = 0; i < n && !any; i++) any = SourceAt(i).LabelCandidates.Length > 0;
-        if (any)
-            for (int look = 0; look < LabelLooks.Count; look++) Visit(PillText((LabelLook)look), (LabelLook)look, LabelPriority.Distress, pill: true);
+        for (int i = 0; i < n && !any && _texture == QuadRecord.GlyphTexture; i++) any = SourceAt(i).LabelCandidates.Length > 0;
+        for (var look = LabelLook.Name; any && (int)look < LabelLookSet.FirstOfMap; look++) Visit(PillText(look), look, LabelPriority.Distress, pill: true);
         for (int i = 0; i < n; i++) VisitPrefix(SourceAt(i), LabelPriority.Distress);
         for (int i = 0; i < n; i++) VisitPrefix(SourceAt(i), LabelPriority.Danger);
         for (int i = 0; i < n; i++)
@@ -685,6 +697,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     {
         _work.Sort(RebuildOrder);
         Measure(_work, ref _batchTexts);
+        PutOff();
         int placed = 0;
         // Grows while it runs: Take queues the label that lost its slot.
         for (int i = 0; i < _work.Count; i++)
@@ -709,10 +722,19 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         return placed;
     }
 
+    // Leaves what is too much for one frame to the next, which reads it again.
+    private void PutOff()
+    {
+        if (_work.Count <= _newPerFrame) return;
+        for (int i = _newPerFrame; i < _work.Count; i++) _work[i].Queued = false;
+        _work.RemoveRange(_newPerFrame, _work.Count - _newPerFrame);
+        _retryScan = true;
+    }
+
     // Draws what AddWork placed, in one call.
     private void DrawAdded(int placed)
     {
-        _bridge.DrawLabels(_dpr, _looks.FontFamily, _lookTable, _batchTexts,
+        _bridge.DrawLabels(_texture, _dpr, _looks.FontFamily, _lookTable, _batchTexts,
             _placements.AsSpan(0, placed * PlacementStride), placed, _width, _height, reset: false);
         // Sizes move only when something is placed: a live label that lost
         // its slot was placed over.
@@ -1005,7 +1027,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         MetricsVersion++;
         if (_order.Count == 0)
         {
-            if (_textureHeld) _bridge.DrawLabels(_dpr, _looks.FontFamily, _lookTable, _batchTexts, default, 0, 0, 0, reset: true);
+            if (_textureHeld) _bridge.DrawLabels(_texture, _dpr, _looks.FontFamily, _lookTable, _batchTexts, default, 0, 0, 0, reset: true);
             _textureHeld = false;
             _width = _height = 0;
             _shelves.Reset(0, 0);
@@ -1048,7 +1070,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             if (_entries[i].Resident) WritePlacement(_rebuildTexts, placed++, _entries[i]);
         try
         {
-            _bridge.DrawLabels(_dpr, _looks.FontFamily, _lookTable, _rebuildTexts,
+            _bridge.DrawLabels(_texture, _dpr, _looks.FontFamily, _lookTable, _rebuildTexts,
                 _placements.AsSpan(0, placed * PlacementStride), placed, _width, _height, reset: true);
         }
         finally

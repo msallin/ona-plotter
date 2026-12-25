@@ -42,11 +42,13 @@ function fakeCanvasFactory() {
 // LabelLooks.Dark's table: the Name pill, the danger chip, the warn chip.
 const NAME = 0;
 const DANGER = 1;
+const WATER = 3;
 const RED = (0xef | (0x44 << 8) | (0x44 << 16) | (255 << 24)) | 0;
 const LOOKS = Float64Array.of(
-    11, 400, 11, 400, 1.5, 6, 2, 0, 4, 0x1912_0f | (255 << 24), -1, 0,
-    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, RED,
-    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1);
+    11, 400, 11, 400, 1.5, 6, 2, 0, 4, 0x1912_0f | (255 << 24), -1, 0, 0, 0, 0,
+    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, RED, 0, 0, 0,
+    11, 500, 11.5, 700, 1.25, 8, 3, 1, 4, -1, -1, -1, 0, 0, 0,
+    11, 400, 11, 400, 1.2, 1, 0, 0, 0, 0, -1, 0, 1.5, RED, 1);
 
 test('packing places the tallest first, left to right, with padding', () => {
     const p = packShelves(Float64Array.of(10, 10, 4, 20), 64);
@@ -241,7 +243,7 @@ test('a chip\'s first line is its bold 11.5 px title, the rest the 11 px body', 
     assert.equal(lineHeight(LOOKS, DANGER, 0), 14.375);
     assert.equal(lineHeight(LOOKS, DANGER, 1), 13.75);
     assert.equal(lineHeight(LOOKS, NAME, 0), 16.5);
-    assert.equal(LOOK_STRIDE, 12);
+    assert.equal(LOOK_STRIDE, 15);
 });
 
 test('a label measures as its widest line plus padding and border, at the ratio, in whole device px', () => {
@@ -289,6 +291,26 @@ test('a chip draws its fill, a red border inside the box, and each line centred,
     // The border is stroked on a path inset by half its width.
     const moves = ops.filter((o) => o[0] === 'moveTo');
     assert.deepEqual(moves.at(-1), ['moveTo', 11 + 7, 21]);
+});
+
+test('a name of the map is italic, its halo stroked under the letters and counted in its box', () => {
+    const f = fakeCanvasFactory();
+    const ctx = f.create(100, 100).getContext('2d');
+    const out = new Float64Array(2);
+
+    measureLabel(ctx, 2, 'x', LOOKS, WATER, 'Elbe', out, 0);
+    // 4 x 11 = 44 wide + 2 x (1 + 1.5) x 2 = 54; (13.2 + 3) x 2 = 32.4 -> 33.
+    assert.deepEqual(Array.from(out), [54, 33]);
+
+    ctx.ops.length = 0;
+    drawLabel(ctx, 2, 'x', LOOKS, WATER, 'Elbe', 0, 0, 54, 33);
+    const ops = ctx.ops;
+    assert.ok(ops.some((o) => o[0] === 'set' && o[1] === 'font' && o[2] === 'italic 400 22px x'));
+    const texts = ops.filter((o) => o[0] === 'strokeText' || o[0] === 'fillText');
+    assert.deepEqual(texts.map((o) => o[0]), ['strokeText', 'fillText']);
+    assert.deepEqual(texts[0].slice(1), texts[1].slice(1));
+    assert.ok(ops.some((o) => o[0] === 'set' && o[1] === 'lineWidth' && o[2] === 6));
+    assert.ok(ops.some((o) => o[0] === 'set' && o[1] === 'strokeStyle' && o[2] === cssRgba(RED)));
 });
 
 test('a pill has no border and an empty line draws no text', () => {

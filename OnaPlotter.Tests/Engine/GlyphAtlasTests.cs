@@ -91,7 +91,7 @@ public class GlyphAtlasTests
     // they stay as crowded as sized (still too small for every name), and
     // the next look cannot quietly starve them.
     private static int CrowdedAtlasPx(int threeLooksPx, int perLookPx = 32) =>
-        threeLooksPx + perLookPx * (LabelLooks.Count - 3);
+        threeLooksPx + perLookPx * (LabelLookSet.FirstOfMap - 3);
 
     private static string Chip(string name, int tick) =>
         string.Create(CultureInfo.InvariantCulture, $"{name}\n{0.5 - tick % 40 * 0.01:F2}nm  T -{9 + tick % 13}′");
@@ -152,7 +152,7 @@ public class GlyphAtlasTests
         // The pills (one per look) for a pending label, nothing else: the
         // one-line looks' are empty, the chips' two empty lines.
         await Assert.That(rig.Bridge.MeasuredTexts).IsEquivalentTo(["", "\n", "\n", "", "", "", "", "", "", "", ""], CollectionOrdering.Matching);
-        await Assert.That(rig.Glyphs.ResidentCount).IsEqualTo(LabelLooks.Count);
+        await Assert.That(rig.Glyphs.ResidentCount).IsEqualTo(LabelLookSet.FirstOfMap);
         // A pill is not a label: an empty text measures as nothing.
         await Assert.That(rig.Glyphs.TryMeasure("", LabelLook.Name, out _, out _)).IsFalse();
         await Assert.That(rig.Glyphs.TryGetRect("\n", LabelLook.CpaWarn, out _)).IsFalse();
@@ -187,7 +187,7 @@ public class GlyphAtlasTests
         int rasterised = rig.Bridge.LabelsRasterised;
         await Assert.That(resets).IsEqualTo(1);
         await Assert.That(uploads).IsEqualTo(1);
-        await Assert.That(rasterised).IsEqualTo(200 + LabelLooks.Count);
+        await Assert.That(rasterised).IsEqualTo(200 + LabelLookSet.FirstOfMap);
         long version = rig.Glyphs.Version;
         rig.Bridge.ClearLog();
         rig.Bridge.MeasuredTexts.Clear();
@@ -273,7 +273,7 @@ public class GlyphAtlasTests
 
         // The pills first (Distress, so a pending label always has one),
         // then the SART, then the chip, then the rest in source order.
-        await Assert.That(rig.Bridge.MeasuredTexts.Skip(LabelLooks.Count)).IsEquivalentTo(
+        await Assert.That(rig.Bridge.MeasuredTexts.Skip(LabelLookSet.FirstOfMap)).IsEquivalentTo(
             ["SART 970123456", "Freya\n0.10nm  T -4′", "Tern", "Marina"], CollectionOrdering.Matching);
     }
 
@@ -309,7 +309,7 @@ public class GlyphAtlasTests
             rig.Bridge.Frame();
 
             await Assert.That(rig.Bridge.LabelResets).IsEqualTo(resets + 1);
-            var measured = rig.Bridge.MeasuredTexts.Skip(LabelLooks.Count).Take(8).ToArray();
+            var measured = rig.Bridge.MeasuredTexts.Skip(LabelLookSet.FirstOfMap).Take(8).ToArray();
             await Assert.That(measured).IsEquivalentTo(
                 distress.Select(c => c.Text).Concat(danger.Select(c => c.Text)), CollectionOrdering.Matching);
             foreach (var c in danger.Concat(distress))
@@ -662,7 +662,7 @@ public class GlyphAtlasTests
         rig.Host.AddLabelSource(source);
         rig.Settle();
 
-        await Assert.That(rig.Bridge.MeasuredTexts.Skip(LabelLooks.Count)).IsEquivalentTo(["Tern"], CollectionOrdering.Matching);
+        await Assert.That(rig.Bridge.MeasuredTexts.Skip(LabelLookSet.FirstOfMap)).IsEquivalentTo(["Tern"], CollectionOrdering.Matching);
         await Assert.That(rig.Glyphs.LeftOutCount).IsEqualTo(0);
     }
 
@@ -869,12 +869,17 @@ public class GlyphAtlasTests
         await Assert.That(route[..9]).IsEquivalentTo(new double[] { 11, 600, 11, 600, 1.5, 6, 2, 0, 4 }, CollectionOrdering.Matching);
         await Assert.That(Rgba.FromPacked((int)route[9]))
             .IsEqualTo(Rgba.FromPacked(bridge.ResolveColor("var(--map-bearing, #06b6d4)")).WithOpacity(0.92));
+        var water = table.AsSpan((int)LabelLook.WaterName * LabelLooks.Stride, LabelLooks.Stride).ToArray();
+        await Assert.That((water[0], water[12], water[14])).IsEqualTo((11d, 1.5, 1d));
+        await Assert.That(Rgba.FromPacked((int)water[13])).IsEqualTo(Rgba.FromPacked(bridge.ResolveColor(LabelLooks.Dark.WaterNameStyle.Halo)));
+        await Assert.That((route[12], route[14])).IsEqualTo((0d, 0d));
         await Assert.That(bridge.Log).Contains("color var(--sev-warn, #f59e0b)");
         await Assert.That(bridge.Log).Contains("color #fecaca");
         await Assert.That(() => LabelLooks.Dark.Of((LabelLook)LabelLookSet.Count)).Throws<ArgumentOutOfRangeException>();
         await Assert.That(() => new LabelLooks(" ", LabelLooks.Dark.NameStyle, LabelLooks.Dark.CpaDangerStyle, LabelLooks.Dark.CpaWarnStyle,
             LabelLooks.Dark.VectorStyle, LabelLooks.Dark.RangeRingStyle, LabelLooks.Dark.RadarRingStyle, LabelLooks.Dark.RadarRingActiveStyle,
-            LabelLooks.Dark.RouteWaypointStyle, LabelLooks.Dark.EditNumberStyle, LabelLooks.Dark.MeasureStyle, LabelLooks.Dark.RouteLegStyle))
+            LabelLooks.Dark.RouteWaypointStyle, LabelLooks.Dark.EditNumberStyle, LabelLooks.Dark.MeasureStyle, LabelLooks.Dark.RouteLegStyle,
+            LabelLooks.Dark.MapCityStyle, LabelLooks.Dark.MapNameStyle, LabelLooks.Dark.WaterNameStyle))
             .Throws<ArgumentException>();
     }
 

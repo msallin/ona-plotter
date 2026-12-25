@@ -195,14 +195,16 @@ public class GlInteropParityTests
     public async Task The_Texture_Units_Are_Distinct_And_Created_Textures_Come_After_The_Atlases_And_Tiles()
     {
         // Contract §4.5: 0 sprite atlas, 1 tile pages, 2 label atlas, 3 up
-        // created textures.
+        // created textures, the radar's table, origins and parts at most, then
+        // the atlas of the map's names.
         var js = RepoFiles.Read("OnaPlotter", "wwwroot", "js", "gl", "glPrograms.js");
-        int[] units = [JsConst(js, "UNIT_ATLAS"), JsConst(js, "UNIT_TILES"), JsConst(js, "UNIT_GLYPHS"), JsConst(js, "UNIT_TEXTURES")];
+        int[] units = [JsConst(js, "UNIT_ATLAS"), JsConst(js, "UNIT_TILES"), JsConst(js, "UNIT_GLYPHS"), JsConst(js, "UNIT_TEXTURES"), JsConst(js, "UNIT_MAP_NAMES")];
 
-        await Assert.That(units).IsEquivalentTo([0, 1, 2, 3], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(units).IsEquivalentTo([0, 1, 2, 3, 3 + 2 + RadarRecord.MaxParts], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // The quad texture values both sides read the same way.
         await Assert.That(JsConst(js, "ATLAS_TEXTURE")).IsEqualTo(QuadRecord.AtlasTexture);
         await Assert.That(JsConst(js, "GLYPH_TEXTURE")).IsEqualTo(QuadRecord.GlyphTexture);
+        await Assert.That(JsConst(js, "MAP_NAME_TEXTURE")).IsEqualTo(QuadRecord.MapNameTexture);
     }
 
     [Test]

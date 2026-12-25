@@ -11,24 +11,29 @@ namespace OnaPlotter.Engine.Map.Labels;
 /// </summary>
 public enum LabelPriority : byte
 {
+    /// <summary>A lesser name of the map itself: a bay, a village.</summary>
+    Place = 0,
+    /// <summary>A name of the map a sailor finds the way by: a city, an
+    /// island, a marina.</summary>
+    PlaceMajor = 1,
     /// <summary>A point of interest: harbours, marinas, fuel.</summary>
-    Poi = 0,
+    Poi = 2,
     /// <summary>A vessel's name with nothing pressing about it.</summary>
-    NamedVessel = 1,
+    NamedVessel = 3,
     /// <summary>An aid to navigation.</summary>
-    Aton = 2,
+    Aton = 4,
     /// <summary>The own ship.</summary>
-    OwnShip = 3,
+    OwnShip = 5,
     /// <summary>A target the helm is warned about (a CPA warning).</summary>
-    Warn = 4,
+    Warn = 6,
     /// <summary>A target the helm must see: a CPA alarm. Always placed,
     /// even over other labels.</summary>
-    Danger = 5,
+    Danger = 7,
     /// <summary>Someone in the water or a vessel calling for help: a SART,
     /// an AIS MOB or EPIRB beacon, an active MOB. Placed before every
     /// Danger label, so in a crowd of alarms a new MOB still gets the
     /// first clear place; never dropped.</summary>
-    Distress = 6,
+    Distress = 8,
 }
 
 /// <summary>
@@ -91,13 +96,27 @@ public enum LabelLook : byte
     /// <summary>The length of a leg of the route being edited: 10.5 px on a
     /// small bordered panel.</summary>
     RouteLeg = 10,
+    /// <summary>A city of the map itself: larger than
+    /// <see cref="MapName"/>.</summary>
+    MapCity = 11,
+    /// <summary>Another name on the map's land: no box, dark ink in a light
+    /// halo.</summary>
+    MapName = 12,
+    /// <summary>A name on the map's water: italic, in the ink of the
+    /// water.</summary>
+    WaterName = 13,
 }
 
 /// <summary>The set of <see cref="LabelLook"/> values: a look is valid when
 /// below <see cref="Count"/>. Adding a look moves it here, in one place.</summary>
 public static class LabelLookSet
 {
-    public const int Count = (int)LabelLook.RouteLeg + 1;
+    public const int Count = (int)LabelLook.WaterName + 1;
+
+    /// <summary>The first ones are of labels on the chart; those from here on
+    /// only the names of the map itself have, which are left out where they
+    /// cannot be drawn and need no stand-in.</summary>
+    public const int FirstOfMap = (int)LabelLook.MapCity;
 }
 
 /// <summary>

@@ -122,6 +122,13 @@ internal sealed class FakeGlBridge : IGlBridge
     public List<(string Text, int Look, int X, int Y, int W, int H)> LabelSlots { get; } = [];
     /// <summary>The texts drawn by the last draw call, in its order.</summary>
     public List<string> LastDrawnTexts { get; } = [];
+    /// <summary>The size of the texture of the map's names, an atlas of its own;
+    /// (0, 0) for none.</summary>
+    public (int Width, int Height) MapNameTexture { get; private set; }
+    /// <summary>What that texture holds, as <see cref="LabelSlots"/>.</summary>
+    public List<(string Text, int Look, int X, int Y, int W, int H)> MapNameSlots { get; } = [];
+    /// <summary>How many entries each draw call into it had.</summary>
+    public List<int> MapNameDraws { get; } = [];
     public bool ThrowOnMeasureLabels { get; set; }
     public bool ThrowOnDrawLabels { get; set; }
     public Dictionary<string, int> Colors { get; } = [];
@@ -435,52 +442,56 @@ internal sealed class FakeGlBridge : IGlBridge
                 else longest = Math.Max(longest, ++run);
             }
             double height = Math.Max(look[0], look[2]) * look[4] + (lines - 1) * look[0] * look[4];
-            sizesOut[2 * i] = Math.Ceiling((longest * LabelCharPx + 2 * (look[5] + look[7])) * devicePixelRatio);
-            sizesOut[2 * i + 1] = Math.Ceiling((height + 2 * (look[6] + look[7])) * devicePixelRatio);
+            sizesOut[2 * i] = Math.Ceiling((longest * LabelCharPx + 2 * (look[5] + look[7] + look[12])) * devicePixelRatio);
+            sizesOut[2 * i + 1] = Math.Ceiling((height + 2 * (look[6] + look[7] + look[12])) * devicePixelRatio);
         }
         Log.Add("measureLabels");
     }
 
-    public void DrawLabels(double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
+    public void DrawLabels(int atlas, double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
         ReadOnlySpan<double> placements, int count, int atlasWidth, int atlasHeight, bool reset)
     {
         if (ThrowOnDrawLabels) throw new InvalidOperationException("draw labels failed");
         if (IsLost) return;
-        LabelDrawCalls++;
-        LastDrawnTexts.Clear();
+        bool names = atlas == QuadRecord.MapNameTexture;
+        if (!names && atlas != QuadRecord.GlyphTexture) throw new ArgumentOutOfRangeException(nameof(atlas), atlas, "no label atlas");
+        var slots = names ? MapNameSlots : LabelSlots;
         if (reset)
         {
-            LabelResets++;
-            LabelTexture = (atlasWidth, atlasHeight);
-            LabelSlots.Clear();
-            if (count > 0) LabelUploads++;
+            slots.Clear();
+            if (names) MapNameTexture = (atlasWidth, atlasHeight);
+            else LabelTexture = (atlasWidth, atlasHeight);
         }
-        else
-        {
-            if (LabelTexture.Width == 0) throw new InvalidOperationException("a label drawn into no texture");
-            LabelUploads += count;
-        }
-        LabelsRasterised += count;
+        var texture = names ? MapNameTexture : LabelTexture;
+        if (!reset && texture.Width == 0) throw new InvalidOperationException("a label drawn into no texture");
+        var drawn = new List<string>();
         for (int i = 0; i < count; i++)
         {
             var p = placements.Slice(i * GlyphAtlas.PlacementStride, GlyphAtlas.PlacementStride);
             int x = (int)p[1], y = (int)p[2], w = (int)p[3], h = (int)p[4];
             // glRenderer.js uploads the slot with its padding: it must lie in the texture.
             if (x - GlyphAtlas.PaddingPx < 0 || y - GlyphAtlas.PaddingPx < 0
-                || x + w + GlyphAtlas.PaddingPx > LabelTexture.Width || y + h + GlyphAtlas.PaddingPx > LabelTexture.Height)
-                throw new InvalidOperationException($"label '{texts[i]}' at {x},{y} {w}x{h} is outside the {LabelTexture} texture");
-            DrawSlot(texts[i], (int)p[0], x, y, w, h);
+                || x + w + GlyphAtlas.PaddingPx > texture.Width || y + h + GlyphAtlas.PaddingPx > texture.Height)
+                throw new InvalidOperationException($"label '{texts[i]}' at {x},{y} {w}x{h} is outside the {texture} texture");
+            // A slot drawn over replaces what was there.
+            slots.RemoveAll(s => s.X < x + w + GlyphAtlas.PaddingPx && x < s.X + s.W + GlyphAtlas.PaddingPx
+                && s.Y < y + h + GlyphAtlas.PaddingPx && y < s.Y + s.H + GlyphAtlas.PaddingPx);
+            slots.Add((texts[i], (int)p[0], x, y, w, h));
+            drawn.Add(texts[i]);
         }
+        if (names)
+        {
+            MapNameDraws.Add(count);
+            Log.Add(reset ? "drawNames reset" : "drawNames");
+            return;
+        }
+        LabelDrawCalls++;
+        if (reset) LabelResets++;
+        LabelUploads += reset ? Math.Min(count, 1) : count;
+        LabelsRasterised += count;
+        LastDrawnTexts.Clear();
+        LastDrawnTexts.AddRange(drawn);
         Log.Add(reset ? "drawLabels reset" : "drawLabels");
-    }
-
-    private void DrawSlot(string text, int look, int x, int y, int w, int h)
-    {
-        LastDrawnTexts.Add(text);
-        // A slot drawn over replaces what was there.
-        LabelSlots.RemoveAll(s => s.X < x + w + GlyphAtlas.PaddingPx && x < s.X + s.W + GlyphAtlas.PaddingPx
-            && s.Y < y + h + GlyphAtlas.PaddingPx && y < s.Y + s.H + GlyphAtlas.PaddingPx);
-        LabelSlots.Add((text, look, x, y, w, h));
     }
 
     public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut)
@@ -586,8 +597,9 @@ internal sealed class FakeGlBridge : IGlBridge
         Textures.Clear();
         CreatedTextures.Clear();
         AtlasSprites = [];
-        LabelTexture = default;
+        LabelTexture = MapNameTexture = default;
         LabelSlots.Clear();
+        MapNameSlots.Clear();
         Pending.Clear();
         TileFiles.Clear();
         FrameRequested = false;

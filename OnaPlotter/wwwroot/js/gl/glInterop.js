@@ -110,8 +110,8 @@ export function measureLabels(id, dpr, family, looks, texts, lookOf, count, out)
     live(id)?.measureLabels(dpr, family, looks, texts, lookOf, count, out);
 }
 
-export function drawLabels(id, dpr, family, looks, texts, placements, count, width, height, reset) {
-    live(id)?.drawLabels(dpr, family, looks, texts, placements, count, width, height, reset);
+export function drawLabels(id, atlas, dpr, family, looks, texts, placements, count, width, height, reset) {
+    live(id)?.drawLabels(atlas, dpr, family, looks, texts, placements, count, width, height, reset);
 }
 
 export function maxTextureSize(id) { return live(id)?.maxTextureSize() ?? 0; }

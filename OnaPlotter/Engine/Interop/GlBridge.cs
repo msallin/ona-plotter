@@ -147,9 +147,9 @@ internal sealed partial class GlBridge : IGlBridge
         ReadOnlySpan<double> lookOf, int count, Span<double> sizesOut) =>
         MeasureLabelsJs(_renderer, devicePixelRatio, fontFamily, Writable(looks), texts, Writable(lookOf), count, sizesOut);
 
-    public void DrawLabels(double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
+    public void DrawLabels(int atlas, double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
         ReadOnlySpan<double> placements, int count, int atlasWidth, int atlasHeight, bool reset) =>
-        DrawLabelsJs(_renderer, devicePixelRatio, fontFamily, Writable(looks), texts, Writable(placements), count,
+        DrawLabelsJs(_renderer, atlas, devicePixelRatio, fontFamily, Writable(looks), texts, Writable(placements), count,
             atlasWidth, atlasHeight, reset);
 
     public int MaxTextureSize() => MaxTextureSizeJs(_renderer);
@@ -270,7 +270,7 @@ internal sealed partial class GlBridge : IGlBridge
         [JSMarshalAs<JSType.MemoryView>] Span<double> sizesOut);
 
     [JSImport("drawLabels", ModuleName)]
-    private static partial void DrawLabelsJs(int renderer, double devicePixelRatio, string fontFamily,
+    private static partial void DrawLabelsJs(int renderer, int atlas, double devicePixelRatio, string fontFamily,
         [JSMarshalAs<JSType.MemoryView>] Span<double> looks,
         [JSMarshalAs<JSType.Array<JSType.String>>] string[] texts,
         [JSMarshalAs<JSType.MemoryView>] Span<double> placements, int count, int atlasWidth, int atlasHeight, bool reset);
