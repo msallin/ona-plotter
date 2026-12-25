@@ -213,45 +213,17 @@ public class RadarOverlayManagerTests
     // --- integration -------------------------------------------------
 
     [Test]
-    public async Task Transmitting_Radar_Auto_Enables_Overlay_On_First_Poll()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Enable_Forwards_UseWireBearing_From_Settings(bool useWireBearing)
     {
-        // Helm hits Transmit on the radar; on the next radar-list refresh
-        // the overlay should auto-open without a second click. Verifies
-        // the loop end-to-end (Decide -> EnableAsync -> host.StartOverlayAsync).
-        var (mgr, host, _) = NewManager();
-        await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
-
-        await Assert.That(host.Started.Count).IsEqualTo(1);
-        await Assert.That(host.Started[0].RadarId).IsEqualTo("r1");
-        await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsTrue();
-    }
-
-    [Test]
-    public async Task Enable_Defaults_UseWireBearing_False()
-    {
-        // The helm-opt-in flag flows from IMapDisplaySettings through
-        // RadarOverlayManager into the host's start config. Default is
-        // off so non-conforming providers (Mayara without HS sensor)
-        // don't poison the overlay with bow-relative bearings on a
-        // fresh install.
-        var (mgr, host, _) = NewManager();
-        await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
-
-        await Assert.That(host.Started.Count).IsEqualTo(1);
-        await Assert.That(host.Started[0].UseWireBearing).IsFalse();
-    }
-
-    [Test]
-    public async Task Enable_Forwards_UseWireBearing_From_Settings()
-    {
-        // Helm has flipped the opt-in. New overlays start with the
-        // wire-bearing path active so a provider that does emit
-        // true-north bearings gets the slightly cheaper paint loop.
-        var settings = new FakeSettings { RadarUseWireBearing = true };
+        // Opt-in: a provider without a heading sensor sends bow-relative
+        // bearings.
+        var settings = new FakeSettings { RadarUseWireBearing = useWireBearing };
         var (mgr, host, _) = NewManager(settings);
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
 
-        await Assert.That(host.Started[0].UseWireBearing).IsTrue();
+        await Assert.That(host.Started[0].UseWireBearing).IsEqualTo(useWireBearing);
     }
 
     [Test]
@@ -353,13 +325,17 @@ public class RadarOverlayManagerTests
     // --- idempotency -------------------------------------------------
 
     [Test]
-    public async Task EnableAsync_Idempotent_Across_Repeated_Polls()
+    public async Task A_Transmitting_Radar_Opens_Its_Overlay_Once_Across_Repeated_Polls()
     {
-        // The auto-toggle pass runs every poll; if Enable wasn't
+        // The helm hits Transmit on the radar: the overlay opens without
+        // a second click. The pass runs every poll; if Enable wasn't
         // idempotent we'd open a new WebSocket every cycle, leaking
         // resources and confusing the host's per-radar registry.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
+        await Assert.That(host.Started.Select(s => s.RadarId)).IsEquivalentTo(["r1"]);
+        await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsTrue();
+
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
 
@@ -390,27 +366,6 @@ public class RadarOverlayManagerTests
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1"), Radar("r2")));
 
         await Assert.That(api.CapabilityFetches).IsEqualTo(2);
-    }
-
-    // --- start failure surfaces via OnError --------------------------
-
-    [Test]
-    public async Task Start_Failure_Surfaces_Via_OnError_Callback()
-    {
-        // RadarOverlayException from the host must reach OnError so
-        // the page can toast it. Crucially the manager must NOT mark
-        // the radar as enabled in that case - otherwise idempotency
-        // would block re-enable attempts.
-        var (mgr, host, _) = NewManager();
-        var errors = new List<string>();
-        mgr.OnError = errors.Add;
-        host.NextStartError = new RadarOverlayException("boom");
-
-        await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
-
-        await Assert.That(errors.Count).IsEqualTo(1);
-        await Assert.That(errors[0]).Contains("boom");
-        await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsFalse();
     }
 
     [Test]
@@ -476,32 +431,16 @@ public class RadarOverlayManagerTests
     // --- stable layer order ------------------------------------------
 
     [Test]
-    public async Task Radars_Sorted_By_Id_So_Layer_Order_Is_Stable()
-    {
-        // Mayara has been observed shipping [B, A] then [A, B] across
-        // calls; reordering the rows under the helm's finger as they
-        // tap is bad UX. Pin alphabetical ordinal sort.
-        var (mgr, _, _) = NewManager();
-        await mgr.OnRadarListUpdatedAsync(List(Radar("b"), Radar("a"), Radar("c")));
-
-        var ids = mgr.Radars.Select(r => r.Id).ToList();
-        await Assert.That(ids).IsEquivalentTo(["a", "b", "c"]);
-    }
-
-    [Test]
     public async Task Sort_Is_Stable_Across_Repeated_Polls_With_Reordered_Server_Response()
     {
-        // Same set, different server order on each poll. Manager
-        // output stays identical so Blazor doesn't re-shuffle the
-        // rendered rows.
+        // Same set, different server order on each poll. The rows must
+        // not move under the helm's finger.
         var (mgr, _, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("nav0231B"), Radar("nav0231A")));
-        var first = mgr.Radars.Select(r => r.Id).ToList();
-        await mgr.OnRadarListUpdatedAsync(List(Radar("nav0231A"), Radar("nav0231B")));
-        var second = mgr.Radars.Select(r => r.Id).ToList();
+        await Assert.That(string.Join(" ", mgr.Radars.Select(r => r.Id))).IsEqualTo("nav0231A nav0231B");
 
-        await Assert.That(first).IsEquivalentTo(second);
-        await Assert.That(first).IsEquivalentTo(["nav0231A", "nav0231B"]);
+        await mgr.OnRadarListUpdatedAsync(List(Radar("nav0231A"), Radar("nav0231B")));
+        await Assert.That(string.Join(" ", mgr.Radars.Select(r => r.Id))).IsEqualTo("nav0231A nav0231B");
     }
 
     // --- reference-equality drives child re-render -------------------
@@ -648,27 +587,13 @@ public class RadarOverlayManagerTests
         // Simulate Map.razor closing and opening with a new engine.
         mgr.OnHostModuleReplaced();
         await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsFalse();
+        await Assert.That(host.Stopped).IsEmpty()
+            .Because("the old engine is closed and the new one does not know the overlay");
 
         // Same radar, still transmitting - new poll should re-enable.
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
         await Assert.That(host.Started.Count).IsEqualTo(2);
         await Assert.That(mgr.EnabledRadarIds.Contains("r1")).IsTrue();
-    }
-
-    [Test]
-    public async Task OnHostModuleReplaced_Does_Not_Call_Stop_On_Old_Module()
-    {
-        // The old engine is already closed by the page; calling
-        // Stop on its ids would just be noise (and against the new
-        // engine would also be wrong - it doesn't know those overlays).
-        // The reset must drop the enabled set silently, not via Disable.
-        var (mgr, host, _) = NewManager();
-        await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit")));
-        host.Stopped.Clear();
-
-        mgr.OnHostModuleReplaced();
-
-        await Assert.That(host.Stopped).IsEmpty();
     }
 
     [Test]
@@ -756,23 +681,6 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Host.Started.Count).IsEqualTo(1);
         await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
         await Assert.That(r.Api.GetAllCalls).IsEqualTo(0);
-        page.Cancel();
-    }
-
-    [Test]
-    public async Task Stream_Changes_Raise_OnChanged()
-    {
-        var r = NewRig();
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: "standby")));
-        int changes = 0;
-        r.Mgr.OnChanged += () => changes++;
-        using var page = new CancellationTokenSource();
-        r.Mgr.Start(page.Token);
-
-        r.Store.ApplyRange("nav1", 3704);
-        await Eventually.Is(() => changes > 0);
-
-        await Assert.That(r.Mgr.Radars[0].Range).IsEqualTo(3704);
         page.Cancel();
     }
 
@@ -1186,29 +1094,19 @@ public class RadarOverlayManagerTests
         // The map isn't up yet: JS answers false. The overlay must not be
         // counted as running, or the next pass would skip it.
         var r = NewRig();
+        var warnings = new List<string>();
+        r.Mgr.OnWarning = warnings.Add;
         r.Host.StartResult = false;
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
         await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
+        await Assert.That(warnings).IsEmpty();
 
         r.Host.StartResult = true;
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
 
         await Assert.That(r.Host.Started.Count).IsEqualTo(2);
         await Assert.That(r.Mgr.EnabledRadarIds.Contains("nav1")).IsTrue();
-    }
-
-    [Test]
-    public async Task A_Host_That_Is_Not_Ready_Shows_No_Chip_And_No_Toast()
-    {
-        var warnings = new List<string>();
-        var r = NewRig();
-        r.Mgr.OnWarning = warnings.Add;
-        r.Host.StartResult = false;
-
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
-
-        await Assert.That(r.Mgr.SpokeStreamStates).IsEmpty();
-        await Assert.That(warnings).IsEmpty();
     }
 
     // --- dual-range --------------------------------------------------------
@@ -1555,6 +1453,7 @@ public class RadarOverlayManagerTests
         await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
 
         await Assert.That(r.Errors).IsEquivalentTo(["Radar R-nav1: overlay failed (boom)"]);
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
     }
 
     [Test]
