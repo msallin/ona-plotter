@@ -40,6 +40,9 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Charts**: raster charts from your SignalK server, overzoomed past
   their native max zoom; OpenStreetMap as a raster or a vector base map;
   OpenSeaMap seamarks and rain radar.
+- **Follow mode** with more chart ahead of the boat than astern, clear of
+  the cards at every screen size, and back to the boat by itself after a
+  pan if you want (*Settings*, *Map elements*).
 - **AIS** with COG vectors, trails and CPA/TCPA collision alarms with
   COLREGS crossing classification, on their own or with the server's
   Collision Alerts plugin. See [collision detection](collision-detection.md)
