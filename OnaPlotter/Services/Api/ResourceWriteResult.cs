@@ -28,7 +28,9 @@ public enum WriteOutcome
 /// <summary>The result of a write of a resource.</summary>
 /// <param name="Outcome">What became of it.</param>
 /// <param name="Value">The resource as the server has it now, or may have it
-/// (<see cref="WriteOutcome.Unknown"/>); null for the others.</param>
+/// (<see cref="WriteOutcome.Unknown"/>), or what another client made of it where
+/// the write tells (<see cref="WriteOutcome.Changed"/>); null for the
+/// others.</param>
 /// <param name="Error">Why it was not stored, for the helm.</param>
 public sealed record ResourceWriteResult<T>(WriteOutcome Outcome, T? Value = null, string? Error = null)
     where T : class
@@ -41,7 +43,7 @@ public sealed record ResourceWriteResult<T>(WriteOutcome Outcome, T? Value = nul
 
     public static ResourceWriteResult<T> Refused(string error) => new(WriteOutcome.Refused, Error: error);
 
-    public static ResourceWriteResult<T> Changed(string error) => new(WriteOutcome.Changed, Error: error);
+    public static ResourceWriteResult<T> Changed(string error, T? now = null) => new(WriteOutcome.Changed, now, error);
 
     /// <summary>For a request with <paramref name="sent"/> that failed with
     /// <paramref name="status"/>, null without an answer

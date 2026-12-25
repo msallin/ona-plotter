@@ -50,8 +50,17 @@ public sealed class WaypointApi : IWaypointApi
         ResourceHttp.DeleteAsync(_http, _baseUrl.Combine(SignalKUrls.Waypoint(id)), ct);
 
     public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint wp, string? name, string? description,
-        (double Lat, double Lon)? position = null, CancellationToken ct = default) =>
-        FlawOf(wp, position) is { } flaw ? Refused(flaw) : PutAsync(wp.Id, EditedBody(wp, name, description, position), ct);
+        WaypointMove? move = null, CancellationToken ct = default)
+    {
+        if (FlawOf(wp, move) is { } flaw) return Refused(flaw);
+        if (move is not null)
+        {
+            (double, double)? now = wp.Latitude is { } lat && wp.Longitude is { } lon ? (lat, lon) : null;
+            if (now != (move.Latitude, move.Longitude) && !move.From.Contains(now))
+                return Task.FromResult(ResourceWriteResult<SignalkWaypoint>.Changed("another plotter moved it", wp));
+        }
+        return PutAsync(wp.Id, EditedBody(wp, name, description, move), ct);
+    }
 
     public Task<ApiResult> UpdateMobAsync(SignalkWaypoint wp, string name, string? description,
         bool isActive, string? mobAlarmId, CancellationToken ct = default) =>
@@ -60,9 +69,9 @@ public sealed class WaypointApi : IWaypointApi
             : ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.Waypoint(wp.Id)),
                 EditedBody(wp, name, description, null, isMob: true, isActive, mobAlarmId), ct);
 
-    private static string? FlawOf(SignalkWaypoint wp, (double Lat, double Lon)? position) =>
+    private static string? FlawOf(SignalkWaypoint wp, WaypointMove? move) =>
         string.IsNullOrEmpty(wp.Id) ? "waypoint id required"
-        : position is { } p ? ChartPosition.IsValid(p.Lat, p.Lon) ? null : NotOnTheChart
+        : move is not null ? ChartPosition.IsValid(move.Latitude, move.Longitude) ? null : NotOnTheChart
         : wp.Latitude is null || wp.Longitude is null ? "waypoint position required"
         : null;
 
@@ -72,10 +81,10 @@ public sealed class WaypointApi : IWaypointApi
     // elevation, a bbox): those belong to the place it was at. A waypoint
     // without a geometry gets the point too.
     private static object EditedBody(SignalkWaypoint wp, string? name, string? description,
-        (double Lat, double Lon)? position, bool? isMob = null, bool? isActive = null, string? mobAlarmId = null) =>
+        WaypointMove? move, bool? isMob = null, bool? isActive = null, string? mobAlarmId = null) =>
         ResourceBodyMerge.Merge(wp, GeoJsonBuilder.WaypointEditBody(
             name,
-            position is { } to ? GeoJsonBuilder.Point(to.Lat, to.Lon)
+            move is not null ? GeoJsonBuilder.Point(move.Latitude, move.Longitude)
                 : wp.Feature?.Geometry is null ? GeoJsonBuilder.Point(wp.Latitude!.Value, wp.Longitude!.Value)
                 : null,
             description, isMob, isActive, mobAlarmId));

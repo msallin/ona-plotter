@@ -87,7 +87,7 @@ internal sealed class FakeWaypointApi : IWaypointApi
     public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)
         => Task.FromResult(ApiResult.Ok);
     public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint waypoint, string? name, string? description,
-        (double Lat, double Lon)? position = null, CancellationToken ct = default)
+        WaypointMove? move = null, CancellationToken ct = default)
         => Task.FromResult(ResourceWriteResult<SignalkWaypoint>.Stored(waypoint));
     public Task<ApiResult> UpdateMobAsync(SignalkWaypoint waypoint, string name, string? description,
         bool isActive, string? mobAlarmId, CancellationToken ct = default)

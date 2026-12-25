@@ -89,7 +89,7 @@ public class PinWriteTests
               "geometry": { "type": "Point", "coordinates": [8.5, 47.4, 12] }, "properties": { "skIcon": "buoy" } } }
             """);
 
-        await boat.Store.UpdateWaypointAsync(Id, null, null, (47.123456789, -3.5));
+        await boat.Store.UpdateWaypointAsync(Id, null, null, new(47.123456789, -3.5, [(47.4, 8.5)]));
 
         var expected = JsonNode.Parse("""
             { "name": "Buoy", "description": "Green", "createdAt": "2026-05-17T11:42:13Z", "feature": { "type": "Feature",
@@ -99,8 +99,25 @@ public class PinWriteTests
         var shown = boat.Store.GetWaypoint(Id)!;
         await Assert.That((shown.Latitude, shown.Longitude)).IsEqualTo((47.123456789, -3.5));
 
-        var refused = await boat.Store.UpdateWaypointAsync(Id, null, null, (90.1, -3.5));
+        var refused = await boat.Store.UpdateWaypointAsync(Id, null, null, new(90.1, -3.5, [(47.123456789, -3.5)]));
         await Assert.That((refused.Outcome, boat.Writes)).IsEqualTo((WriteOutcome.Refused, 1));
+    }
+
+    [Test]
+    public async Task AWaypointThatAnotherClientMoved_IsNotMovedFromWhereItWas()
+    {
+        await using var boat = await Boat.LoadedAsync("waypoints", StoredWaypoint);
+        boat.Server[Id]["feature"]!["geometry"]!["coordinates"] = new JsonArray(8.6, 47.4);
+
+        var r = await boat.Store.UpdateWaypointAsync(Id, "Mark", null, new(47.5, 8.5, [(47.4, 8.5)]));
+
+        await Assert.That((r.Outcome, r.Value!.Longitude, boat.Writes, boat.Text("name")))
+            .IsEqualTo((WriteOutcome.Changed, 8.6, 0, "Buoy"));
+
+        // Also when only its position was taken away.
+        boat.Server[Id]["feature"]!.AsObject().Remove("geometry");
+        r = await boat.Store.UpdateWaypointAsync(Id, null, null, new(47.5, 8.5, [(47.4, 8.5)]));
+        await Assert.That(boat.Writes).IsEqualTo(0);
     }
 
     [Test]

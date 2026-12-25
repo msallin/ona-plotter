@@ -249,6 +249,55 @@ public class MapPagePinDialogTests
     }
 
     [Test]
+    [Arguments("Latitude", "10 N", "[8.123456789,10]")]
+    [Arguments("Latitude", "10 N, 20 E", "[20,10]")]
+    public async Task A_Waypoint_Moved_On_Another_Plotter_Is_Moved_Only_After_The_Helm_Was_Told(string axis, string text, string sent)
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        server.Server["w1"]!["feature"]!["geometry"]!["coordinates"] = new JsonArray(9, 47.5);
+        await EnterAsync(page, "Waypoint name", "Pier");
+        await TypeAsync(page, axis, text);
+
+        await page.ClickAsync("Save", Dialog);
+        await Assert.That(server.Writes).IsEqualTo(0);
+        await Assert.That(page.Told).Contains(m =>
+            m.Contains("another plotter moved it to 47°30.000'N 009°00.000'E. Save again to move it to 10°00.000'N"));
+
+        await page.ClickAsync("Save", Dialog);
+        await Assert.That(server.Sent.Single().Body["feature"]!["geometry"]!["coordinates"]!.ToJsonString()).IsEqualTo(sent);
+        await Assert.That(page.Cut.FindAll(Dialog)).IsEmpty();
+    }
+
+    [Test]
+    public async Task A_New_Name_Leaves_A_Position_From_Another_Plotter()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        server.Server["w1"]!["feature"]!["geometry"]!["coordinates"] = new JsonArray(9, 47.5);
+        await EnterAsync(page, "Waypoint name", "Pier");
+        await page.ClickAsync("Save", Dialog);
+        await Assert.That(server.Sent.Single().Body["feature"]!["geometry"]!["coordinates"]!.ToJsonString()).IsEqualTo("[9,47.5]");
+    }
+
+    [Test]
+    public async Task A_Move_Whose_Answer_Was_Lost_Is_Not_Taken_For_Another_Plotters()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        await TypeAsync(page, "Latitude", "10 N");
+        server.BeforeAnswer = () => throw new HttpRequestException("connection lost");
+        await page.ClickAsync("Save", Dialog);
+        server.BeforeAnswer = null;
+
+        await TypeAsync(page, "Latitude", "11 N");
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That(server.Server["w1"]!["feature"]!["geometry"]!["coordinates"]!.ToJsonString()).IsEqualTo("[8.123456789,11]");
+        await Assert.That(page.Cut.FindAll(Dialog)).IsEmpty();
+    }
+
+    [Test]
     public async Task A_New_Name_Leaves_The_Position_To_The_Last_Digit_Also_After_Looking_At_Every_Format()
     {
         var (page, server) = await EditDockAsync();

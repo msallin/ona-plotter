@@ -251,13 +251,14 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
 
     /// <summary>Writes a new name, description and position, null for what is
     /// left alone, over the waypoint as the server has it now and puts the
-    /// result in the cache. Refused for a MOB waypoint.</summary>
+    /// result in the cache. Refused for a MOB waypoint, and for one that is not
+    /// where the move starts from (<see cref="WriteOutcome.Changed"/>).</summary>
     public Task<ResourceWriteResult<SignalkWaypoint>> UpdateWaypointAsync(
-        string id, string? name, string? description, (double Lat, double Lon)? position = null,
+        string id, string? name, string? description, WaypointMove? move = null,
         CancellationToken ct = default) =>
         _waypointWrites.UpdateAsync(id, stored => stored.IsMob
             ? Task.FromResult(ResourceWriteResult<SignalkWaypoint>.Refused("it is a MOB waypoint (correlation preserved)"))
-            : _waypointsApi.UpdateAsync(stored, name, description, position, ct), ct);
+            : _waypointsApi.UpdateAsync(stored, name, description, move, ct), ct);
 
     /// <summary>Deletes a waypoint on the server, then from the cache. Also a
     /// MOB one: whether that may go is up to the page.</summary>

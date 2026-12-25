@@ -24,13 +24,15 @@ public interface IWaypointApi
     /// <summary>
     /// Rewrites an existing waypoint in place: <paramref name="name"/>,
     /// <paramref name="description"/> (empty clears it) and
-    /// <paramref name="position"/> replace the stored ones, null leaves them
-    /// alone. Refused at a position that is not on the chart. Every other field of
+    /// <paramref name="move"/> replace the stored ones, null leaves them
+    /// alone. Refused at a position that is not on the chart.
+    /// <see cref="WriteOutcome.Changed"/>, with the waypoint as it is now, when
+    /// it is not where the move starts from. Every other field of
     /// <paramref name="waypoint"/> as the server sent it is written back
     /// (Signal K's PUT replaces the whole resource).
     /// </summary>
     Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(SignalkWaypoint waypoint, string? name, string? description,
-        (double Lat, double Lon)? position = null, CancellationToken ct = default);
+        WaypointMove? move = null, CancellationToken ct = default);
 
     /// <summary>Rewrites a MOB waypoint in place, with whether the MOB is on;
     /// a null <paramref name="description"/> or <paramref name="mobAlarmId"/>
@@ -55,6 +57,15 @@ public interface IWaypointApi
         string? description, bool? isMob, bool? isActive, string? mobAlarmId,
         DateTime? createdAt, CancellationToken ct = default);
 }
+
+/// <summary>Moves a waypoint.</summary>
+/// <param name="Latitude">Degrees.</param>
+/// <param name="Longitude">Degrees.</param>
+/// <param name="From">Where the helm knows it to be, null for nowhere. More than
+/// one after a save without an answer: it may be at the place that sent, too.
+/// At any other place another client put it there, which the move must not undo
+/// unseen.</param>
+public sealed record WaypointMove(double Latitude, double Longitude, IReadOnlyList<(double Lat, double Lon)?> From);
 
 /// <summary>A waypoint to create.</summary>
 /// <param name="Id">Its id on the server: <see cref="ResourceId.New"/>.</param>

@@ -2,6 +2,7 @@ using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
 
@@ -55,7 +56,7 @@ public partial class Map
         if (_pinDraft is not { IsComplete: true } draft) return Task.CompletedTask;
         return PinSaves.RunAsync(ct => draft.IsWaypoint
             ? SavePinAsync(draft, entered => draft.IsEdit
-                ? ResourceStore.UpdateWaypointAsync(draft.Id, entered.Name, entered.Description, entered.At, ct)
+                ? ResourceStore.UpdateWaypointAsync(draft.Id, entered.Name, entered.Description, draft.MoveTo(entered), ct)
                 : ResourceStore.CreateWaypointAsync(
                     new(draft.Id, entered.Name!, entered.At!.Value.Lat, entered.At.Value.Lon, entered.Description), ct), ct)
             : SavePinAsync(draft, entered => draft.IsEdit
@@ -91,9 +92,12 @@ public partial class Map
         if (!r.Success)
         {
             // The helm may have closed the dialog meanwhile.
-            string next = r.Outcome == WriteOutcome.Gone && _pinDraft == draft && draft.TryMakeNew()
-                ? $". Save again to store it as a new {draft.What}"
-                : "";
+            string next = _pinDraft != draft ? "" : r.Outcome switch
+            {
+                WriteOutcome.Gone when draft.TryMakeNew() => $". Save again to store it as a new {draft.What}",
+                WriteOutcome.Changed when r.Value is SignalkWaypoint now => WasMoved(draft, now),
+                _ => "",
+            };
             Toasts.Error($"Save {draft.What} '{label}' failed: {r.Error}{next}");
             return;
         }
@@ -109,5 +113,14 @@ public partial class Map
             if (draft.Name == shown.Name) draft.Name = label;
             Toasts.Warning(ChangedWhileSaving(draft.What));
         }
+    }
+
+    // Tells where another client put it and where the next save moves it, for
+    // the dialog shows the place from before.
+    private string WasMoved(PinDraft draft, SignalkWaypoint now)
+    {
+        draft.WasMoved(now.Latitude is { } lat && now.Longitude is { } lon ? (lat, lon) : null);
+        string At(double? latitude, double? longitude) => CoordinateText.Position(latitude, longitude, Settings.PositionFormat);
+        return $" to {At(now.Latitude, now.Longitude)}. Save again to move it to {At(draft.At?.Lat, draft.At?.Lon)}, or cancel";
     }
 }
