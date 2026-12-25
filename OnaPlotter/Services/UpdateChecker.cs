@@ -61,6 +61,12 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     /// new-bundle prompt, so we don't take it back.</summary>
     public bool IsUpdateAvailable { get; private set; }
 
+    /// <summary>The build the host has now when it is another than the running
+    /// one, else null: what the service worker is to fetch. Unlike
+    /// <see cref="IsUpdateAvailable"/> not sticky: a host that answers with the
+    /// running build has nothing to fetch.</summary>
+    public string? HostBuild => IsUpdateAvailable && LatestHash != _embeddedHash ? LatestHash : null;
+
     /// <summary>Fires whenever <see cref="IsUpdateAvailable"/> or
     /// <see cref="LatestHash"/> changes. UI components subscribe to
     /// re-render the chip.</summary>
