@@ -128,7 +128,7 @@ public class RangeScaleLayerTests
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls).IsEmpty();
 
-        await rig.View.SetRangeScaleHiddenAsync(true);
+        rig.View.SetRangeScaleHidden(true);
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls).IsEquivalentTo(new[] { "hidden True" });
 

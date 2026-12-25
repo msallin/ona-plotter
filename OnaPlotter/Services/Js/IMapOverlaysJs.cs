@@ -7,8 +7,7 @@ namespace OnaPlotter.Services.Js;
 /// weather radar, the speed-coloured own-track polyline, and the server-side
 /// track history. These are the layers that ride on top of the base map but
 /// are NOT user-placed objects (those live on <see cref="IMapResourceJs"/>)
-/// and NOT the active-course / route polylines (those live on
-/// <see cref="IMapRouteJs"/>).
+/// and NOT the active-course / route polylines.
 /// </summary>
 public interface IMapOverlaysJs
 {

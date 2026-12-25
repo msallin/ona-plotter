@@ -695,7 +695,6 @@
     // ActiveRouteController so the page stays a wiring layer. Page accesses
     // a few read-only views (ActiveRouteDistanceTotal
     // / ActiveRouteRegularSuppressed) for HUD bindings.
-    private OnaPlotter.Services.Js.IMapRouteJs? _routeJs;
     private OnaPlotter.Services.Map.SavedRoutesController? _savedRoutes;
     private OnaPlotter.Services.Map.ActiveRouteController? _activeRouteSync;
 
@@ -1083,17 +1082,17 @@
         Refresh();
     }
 
-    private void HandleRouteForecastChanged() => HandleOnRenderer(PushRouteForecastAsync);
+    private void HandleRouteForecastChanged() => HandleOnRenderer(PushRouteForecast);
 
     /// <summary>Hands the route forecast to the chart's waypoint labels
     /// (while the helm has them on) and to the HUD route card's next-WP
     /// row, with the route and waypoint it belongs to so the card shows
     /// it only while that is the leg being sailed.</summary>
-    private async Task PushRouteForecastAsync()
+    private void PushRouteForecast()
     {
         if (!mapInitialized || _activeRouteSync is null) return;
         bool labels = Settings.RouteForecastLabels;
-        await _activeRouteSync.SetWaypointForecastAsync(
+        _activeRouteSync.SetWaypointForecast(
             labels ? RouteForecasts.Href : null,
             RouteForecasts.Reverse,
             labels ? RouteForecasts.Legs : []);
@@ -1104,7 +1103,7 @@
     private async Task ToggleRouteForecastLabels(bool enabled)
     {
         await Settings.SetRouteForecastLabelsAsync(enabled);
-        await PushRouteForecastAsync();
+        PushRouteForecast();
     }
 
     // Anchor state: server-driven only (signalk-anchoralarm-plugin
@@ -1136,9 +1135,9 @@
     // Dimmed from the tap until the stop ended, the request included.
     private bool CourseStopping => StopFlow.StopInProgress;
 
-    private void HandleStopChanged() => HandleOnRenderer(async () =>
+    private void HandleStopChanged() => HandleOnRenderer(() =>
     {
-        if (_stopDim is not null) await _stopDim.SyncAsync();
+        _stopDim?.Sync();
         StateHasChanged();
         // The course line's dim rides on the frame: ask for one now
         // rather than at the next delta.
@@ -1221,25 +1220,19 @@
         // session, which the page marks disposed in
         // DisposeAsync.
         AttachAnchor(map);
-        _routeJs = map.Route;
         // A stop started before the chart opened (another page) dims at once.
-        _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, _routeJs);
+        _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, map);
         StopFlow.Changed += HandleStopChanged;
-        await _stopDim.SyncAsync();
-        // _controlsJs hoisted above _activeRouteSync because the
-        // route sync uses it (SetRangeScaleHiddenAsync) to hide the
-        // bottom-centre range scale while the route HUD card sits
-        // in that slot. Other wrappers stay in their current order.
+        _stopDim.Sync();
         _controlsJs = map.Controls;
         _savedRoutes = new OnaPlotter.Services.Map.SavedRoutesController(
-            _routeJs,
+            map,
             Settings,
             isDrawnAsActive: id => _activeRouteSync?.SuppressesSavedRoute(id) == true,
             onUnreadable: route => Toasts.Warning(
                 $"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read."));
         _activeRouteSync = new OnaPlotter.Services.Map.ActiveRouteController(
-            _routeJs,
-            _controlsJs,
+            map,
             RouteApi,
             isCourseStopping: () => CourseStopping,
             time: Time,
@@ -1248,10 +1241,10 @@
             // When the active route changes, restore the previously-
             // suppressed regular polyline if it's still enabled. The
             // page has the routes, so the controller calls back through here.
-            OnRestoreSuppressedRoute = async id =>
+            OnRestoreSuppressedRoute = id =>
             {
                 var prevRoute = _routes.Find(id);
-                if (prevRoute is not null) await _savedRoutes!.DrawAsync(prevRoute);
+                if (prevRoute is not null) _savedRoutes!.Draw(prevRoute);
             },
             OnRouteMissing = () => Toasts.Warning(
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
@@ -1427,13 +1420,8 @@
 
         await Task.Yield();
 
-        // Looked up per id instead of walking the list: the route
-        // queue drains between these awaits and upserts into that list,
-        // which would fault an enumerator; the lookup also takes the
-        // latest geometry and skips a route deleted meanwhile.
-        foreach (var routeId in EnabledRoutes.ToArray())
-            if (_routes.Find(routeId) is { } route && _savedRoutes is not null)
-                await _savedRoutes.DrawAsync(route);
+        foreach (var routeId in EnabledRoutes)
+            if (_routes.Find(routeId) is { } route) _savedRoutes.Draw(route);
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
@@ -1473,7 +1461,7 @@
         AnchorDrop.Changed += HandleAnchorDropChanged;
         CollisionPause.Changed += Refresh;
         RouteForecasts.Changed += HandleRouteForecastChanged;
-        await PushRouteForecastAsync();
+        PushRouteForecast();
 
         // ResourceStore subscriptions (per-id delta + REST reconcile)
         // moved up to fire BEFORE we read the snapshot from the
@@ -1996,7 +1984,7 @@
                 await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items);
             // The drawn route's stop dim, kept in line every tick (pushes
             // only a change) so no missed Changed can leave it wrong.
-            if (_stopDim is not null) await _stopDim.SyncAsync();
+            _stopDim?.Sync();
             // The relative plot while the chart has no context; after the
             // chart's own pushes so nothing here can hold them back.
             TickEngineHealth(frame.Rotation, frame.Course);
@@ -2662,13 +2650,14 @@
 
         // After the overlay: a push that fails must not keep the change from
         // the line the helm steers by.
-        if (_savedRoutes is not null) await _savedRoutes.DrawAsync(route);
+        _savedRoutes?.Draw(route);
     }
 
     private Task DropRouteAsync(string id)
     {
         _activeRouteSync?.KeepChanged(id, null);
-        return _savedRoutes?.DropAsync(id) ?? Task.CompletedTask;
+        _savedRoutes?.Drop(id);
+        return Task.CompletedTask;
     }
 
     private async Task ShowRoutesAsync(IReadOnlyCollection<string> gone)

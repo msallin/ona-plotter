@@ -630,8 +630,8 @@ public class ResourceDataFuzzTests
             {
                 // As the page draws them.
                 if (routes.FirstOrDefault(r => r.Id == id) is { } route && RouteGeometry.Of(route) is { Success: true, Value.Coords: { } coords })
-                    await Session.Route.UpdateRouteAsync(id, route.Name, coords, RouteProgress.TotalDistanceMeters(coords) / 1852, null);
-                else await Session.Route.RemoveRouteAsync(id);
+                    Session.Layers.Routes.UpdateRoute(id, route.Name, coords, RouteProgress.TotalDistanceMeters(coords) / 1852, null);
+                else Session.Layers.Routes.RemoveRoute(id);
             }
             Settle();
             var saved = ((RouteLayer)Session.Layers.Routes).Saved;

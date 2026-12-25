@@ -19,7 +19,7 @@ namespace OnaPlotter.Engine.Layers.Routes;
 /// nothing. While the
 /// active route is drawn the course line's own destination marker is off
 /// (<see cref="OwnShipLayer.SetCourseMarkerSuppressed"/>); while it is being
-/// edited (<see cref="SetActiveOverlayHiddenAsync"/>) neither it nor the
+/// edited (<see cref="SetActiveOverlayHidden"/>) neither it nor the
 /// course line shows, and a push meanwhile is dropped: the page draws it
 /// again after lifting that.</para>
 ///
@@ -159,37 +159,35 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
 
     /// <summary>Draws a saved route, or draws the one held under the id anew:
     /// an open popup stays and shows it as it is now.</summary>
-    public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels)
+    public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels)
     {
-        if (_disposed || string.IsNullOrEmpty(id)) return Task.CompletedTask;
+        if (_disposed || string.IsNullOrEmpty(id)) return;
         var shape = _saved.Put(id, name, coords, totalNm, pointLabels, out bool described);
         if (shape != RouteShapeResult.Invalid) _undrawable.Remove(id);
         else if (_undrawable.Add(id)) ReportInvalid(SavedRoute, id, name);
         if (shape != RouteShapeResult.Unchanged) _savedDirty = true;
         // A frame also refreshes the open popup and tooltip.
         if (_savedDirty || described) _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
-    public Task RemoveRouteAsync(string id)
+    public void RemoveRoute(string id)
     {
-        if (_disposed || string.IsNullOrEmpty(id)) return Task.CompletedTask;
+        if (_disposed || string.IsNullOrEmpty(id)) return;
         _undrawable.Remove(id);
-        if (!_saved.Remove(id)) return Task.CompletedTask;
+        if (!_saved.Remove(id)) return;
         _savedDirty = true;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     // --- IRouteLayer: the active route -------------------------------------------------------
 
-    public Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping)
+    public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         if (_overlayHidden)
         {
             _logger.LogWarning("[map] the active route is not drawn: its overlay is hidden for an edit");
-            return Task.CompletedTask;
+            return;
         }
         var change = _active.Set(coords, wpIndex, routeId, routeName, totalNm, stopping);
         ReportActive(routeId ?? "", routeName, (change & ActiveRoute.Change.Invalid) != 0);
@@ -197,51 +195,46 @@ public sealed class RouteLayer : IRouteLayer, ILabelSource, IPlacedLabelStyle, I
         if ((change & (ActiveRoute.Change.Drawing | ActiveRoute.Change.Next)) != 0) ActiveChanged();
         // An open popup says it.
         else if ((change & ActiveRoute.Change.Text) != 0) _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>Takes the active route off the chart, its waypoint labels
     /// with it.</summary>
-    public Task ClearActiveRouteAsync()
+    public void ClearActiveRoute()
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _labels = [];
         _activeUndrawn = null;
         if (_active.Remove()) ActiveChanged();
-        return Task.CompletedTask;
     }
 
     /// <summary>What each waypoint is and its forecast; they stay across
-    /// redraws of the route, until <see cref="ClearActiveRouteAsync"/>.</summary>
-    public Task SetActiveRouteWaypointLabelsAsync(RouteWaypointLabel?[] labels)
+    /// redraws of the route, until <see cref="ClearActiveRoute"/>.</summary>
+    public void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         labels ??= [];
-        if (labels.AsSpan().SequenceEqual(_labels)) return Task.CompletedTask;
+        if (labels.AsSpan().SequenceEqual(_labels)) return;
         _labels = labels;
         _labelDirty = true;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>Takes the active route and the course line off the chart
     /// while the route is edited, and keeps them off; lifting it draws
     /// neither, the page's next pushes do.</summary>
-    public Task SetActiveOverlayHiddenAsync(bool hidden)
+    public void SetActiveOverlayHidden(bool hidden)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _overlayHidden = hidden;
         _ownShip.SetCourseOverlayHidden(hidden);
         if (hidden && _active.Remove()) ActiveChanged();
-        return Task.CompletedTask;
     }
 
-    public Task SetActiveRouteStoppingAsync(bool stopping)
+    public void SetActiveRouteStopping(bool stopping)
     {
-        if (_disposed || !_active.SetStopping(stopping)) return Task.CompletedTask;
+        if (_disposed || !_active.SetStopping(stopping)) return;
         _activeDirty = true;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     private void ActiveChanged()

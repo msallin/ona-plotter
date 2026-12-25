@@ -408,7 +408,7 @@ public class MapSessionTests
         await Assert.That((at - cam.FollowAnchor).Length).IsLessThan(0.01);
         // The range scale is wired too: the page's hide flag asks for the
         // frame that applies it.
-        await rig.Session.Controls.SetRangeScaleHiddenAsync(true);
+        rig.Session.Layers.View.SetRangeScaleHidden(true);
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame();
 

@@ -259,12 +259,11 @@ public sealed class ViewLayer : IViewLayer, IDisposable
 
     /// <summary>Hides or shows the range-scale chip; the range scale
     /// (<c>RangeScaleLayer</c>) applies it in the next frame.</summary>
-    public Task SetRangeScaleHiddenAsync(bool hidden)
+    public void SetRangeScaleHidden(bool hidden)
     {
-        if (_disposed || hidden == RangeScaleHidden) return Task.CompletedTask;
+        if (_disposed || hidden == RangeScaleHidden) return;
         RangeScaleHidden = hidden;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     // The debounce ran out.

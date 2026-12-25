@@ -53,11 +53,11 @@ public class ContextRestoreTests
         yield return ("local track", c => c.Session.Overlays.SetColoredTrackAsync(
             [new TrackPolylineRun { Bucket = 1, Coords = [[Lat - 0.004, Lon + d], [Lat - 0.002, Lon], [Lat, Lon]] }]));
         yield return ("server track", c => c.Session.Overlays.SetServerTrackAsync([[Lat - 0.004, Lon - 0.003 + d, 1], [Lat, Lon - 0.003, 2]], false));
-        yield return ("saved route", c => c.Session.Route.UpdateRouteAsync("saved", "Saved", [[Lat + d, Lon + 0.005], [Lat + 0.003, Lon + 0.006]], 3));
+        yield return ("saved route", async c => c.Session.Layers.Routes.UpdateRoute("saved", "Saved", [[Lat + d, Lon + 0.005], [Lat + 0.003, Lon + 0.006]], 3, null));
         yield return ("active route", async c =>
         {
-            await c.Session.Route.SetActiveRouteAsync([[Lat, Lon], [Lat + 0.002 + d, Lon - 0.002], [Lat + 0.004, Lon - 0.004]], 1, "active", "Active", 4, false);
-            await c.Session.Route.SetActiveRouteWaypointLabelsAsync([null, new RouteWaypointLabel("full", "eta " + v), null]);
+            c.Session.Layers.Routes.SetActiveRoute([[Lat, Lon], [Lat + 0.002 + d, Lon - 0.002], [Lat + 0.004, Lon - 0.004]], 1, "active", "Active", 4, false);
+            c.Session.Layers.Routes.SetActiveRouteWaypointLabels([null, new RouteWaypointLabel("full", "eta " + v), null]);
         });
         yield return ("own ship, course line, current, laylines", c => c.Frame(v));
         yield return ("distance rings", c => c.Session.Controls.SetDistanceRingsAsync(true, 0.05 * (1 + v), 3));
@@ -265,8 +265,8 @@ public class ContextRestoreTests
             await s.Resources.ClearCirclePreviewAsync();
             await s.Overlays.SetColoredTrackAsync([]);
             await s.Overlays.ClearServerTrackAsync();
-            await s.Route.RemoveRouteAsync("saved");
-            await s.Route.ClearActiveRouteAsync();
+            s.Layers.Routes.RemoveRoute("saved");
+            s.Layers.Routes.ClearActiveRoute();
             await s.Controls.SetDistanceRingsAsync(false, 1, 3);
             s.Layers.Anchor.ClearAnchor();
             await s.Ais.UpdateAisTargetsAsync(AisPayloads.Full(9));

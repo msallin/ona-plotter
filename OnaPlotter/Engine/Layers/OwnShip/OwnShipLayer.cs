@@ -247,12 +247,11 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         return Task.CompletedTask;
     }
 
-    public Task ClearCourseLineAsync()
+    public void ClearCourseLine()
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         ClearCourse();
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     public Task SetOwnMmsiAsync(string mmsi)

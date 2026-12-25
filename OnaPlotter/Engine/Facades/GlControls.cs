@@ -64,5 +64,4 @@ public sealed class GlControls(MapLayerRoute layers) : IMapControlsJs
 
     public Task ApplyFrameAsync(FramePayload frame) => L.OwnShip.ApplyFrameAsync(frame);
     public Task<double[]?> GetMapCenterAsync() => L.View.GetMapCenterAsync();
-    public Task SetRangeScaleHiddenAsync(bool hidden) => L.View.SetRangeScaleHiddenAsync(hidden);
 }

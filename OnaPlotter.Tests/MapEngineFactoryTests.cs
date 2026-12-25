@@ -97,7 +97,7 @@ public class MapEngineFactoryTests
         await surfaces.Ais.SetHarborModeAsync(true);
         await surfaces.Overlays.ClearServerTrackAsync();
         await surfaces.Resources.ClearNotesAsync();
-        await surfaces.Route.ClearCourseLineAsync();
+        surfaces.Layers.OwnShip.ClearCourseLine();
         surfaces.Layers.Anchor.ClearAnchor();
         surfaces.Layers.MarinePoi.SetMarinePoisVisible(false);
         await surfaces.Edit.StopRouteEditAsync();
@@ -224,7 +224,7 @@ public class MapEngineFactoryTests
         using var surfaces = await rig.Factory.CreateAsync(MapLog);
         surfaces.Start(Init());
 
-        await surfaces.Route.UpdateRouteAsync("a", "Harbour run", [[60.1, 24.9], [91, 24.9]], 1, null);
+        surfaces.Layers.Routes.UpdateRoute("a", "Harbour run", [[60.1, 24.9], [91, 24.9]], 1, null);
 
         await Assert.That(rig.Toasts.Shown.Single().Message)
             .IsEqualTo("The saved route Harbour run is not shown: a waypoint is missing or has no valid position");

@@ -411,7 +411,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   200 px at the centre's latitude) and fades 700 ms after the camera rests
   (`MapCamera.BoundsChanged`; a programmatic move rests before its first
   frame and still fades). A pan does not show it.
-  `SetRangeScaleHiddenAsync` asks for a frame, in which the chip takes
+  `SetRangeScaleHidden` asks for a frame, in which the chip takes
   `.ona-range-scale-hidden`. Only a changed reading crosses to JS; zoom
   frames allocate nothing. Each mount answers an
   id that every later call names, so a chart torn down after the next one
@@ -1721,8 +1721,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   that several features take, as night mode the charts and the track
   palette, forwards to each in turn); a
   surface that is one feature's alone (editing) is its
-  own contract. The marine POIs and the anchor watch have no facade: their
-  controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
+  own contract. The marine POIs, the anchor watch and the routes have no facade:
+  the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
   `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
@@ -2455,7 +2455,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   projected into one continuous world line (`RouteShape`), and drawn in the
   world copy on screen (§3.4).
 - **Saved routes** (`Routes`): the line 2.5 px at 0.8 and a dot per vertex,
-  in `--ann-route`. `UpdateRouteAsync` draws a route, or replaces
+  in `--ann-route`. `UpdateRoute` draws a route, or replaces
   the one held under its id. They are drawn in the order added.
 - **Active route** (`Routes` at 10..12, over the saved ones, under the own
   ship's lines), in `--map-bearing`: the legs passed 2 px dotted 2 6 at
@@ -2464,7 +2464,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `DestinationMarker` (`Icons` at 850) instead of a dot. A pending Stop
   Navigation puts lines and dots at 0.3 and leaves the marker.
 - **The course line.** While an active route is drawn the course line's own
-  marker is off. `SetActiveOverlayHiddenAsync(true)` (an edit of the active
+  marker is off. `SetActiveOverlayHidden(true)` (an edit of the active
   route) takes the route and the course line off, and a push meanwhile is
   dropped and logged; lifting it draws nothing until the page's next push.
 - **Label.** `LabelLook.RouteWaypoint`, an `OwnShip`
@@ -2472,7 +2472,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   tip, drawn at 60: `WP 2 · <point> · <short forecast>`. The point is cut
   to min(160 px, 30 % of the chart's width) at 6 px a character; a compact
   chart (719 px wide or less, or 440 px high or less) leaves the forecast
-  out. The labels stay across redraws and go with `ClearActiveRouteAsync`.
+  out. The labels stay across redraws and go with `ClearActiveRoute`.
   Reaching a waypoint takes its label off in the same frame; the next one's
   comes with the placer's next pass, at most 200 ms later, as it does when
   the route goes to another world copy or the camera is re-based

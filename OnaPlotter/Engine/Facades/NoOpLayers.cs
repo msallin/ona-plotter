@@ -39,7 +39,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task ClearSearchPinAsync() => Task.CompletedTask;
     public Task EnableKeyboardShortcutsAsync(string[] keys) => Task.CompletedTask;
     public Task<double[]?> GetMapCenterAsync() => NoCenter;
-    public Task SetRangeScaleHiddenAsync(bool hidden) => Task.CompletedTask;
+    public void SetRangeScaleHidden(bool hidden) { }
 
     // Style
     public Task SetBigTypeAsync(bool enabled) => Task.CompletedTask;
@@ -51,7 +51,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task SetShipLinesVisibleAsync(bool enabled) => Task.CompletedTask;
     public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Task.CompletedTask;
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Task.CompletedTask;
-    public Task ClearCourseLineAsync() => Task.CompletedTask;
+    public void ClearCourseLine() { }
     public Task SetOwnMmsiAsync(string mmsi) => Task.CompletedTask;
     public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
 
@@ -104,13 +104,13 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task ClearCirclePreviewAsync() => Task.CompletedTask;
 
     // Routes.
-    public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels) => Task.CompletedTask;
-    public Task RemoveRouteAsync(string id) => Task.CompletedTask;
-    public Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) => Task.CompletedTask;
-    public Task ClearActiveRouteAsync() => Task.CompletedTask;
-    public Task SetActiveRouteWaypointLabelsAsync(RouteWaypointLabel?[] labels) => Task.CompletedTask;
-    public Task SetActiveOverlayHiddenAsync(bool hidden) => Task.CompletedTask;
-    public Task SetActiveRouteStoppingAsync(bool stopping) => Task.CompletedTask;
+    public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels) { }
+    public void RemoveRoute(string id) { }
+    public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) { }
+    public void ClearActiveRoute() { }
+    public void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels) { }
+    public void SetActiveOverlayHidden(bool hidden) { }
+    public void SetActiveRouteStopping(bool stopping) { }
 
     // Anchor.
     public void SetAnchor(double lat, double lon, double radiusMeters, bool incomplete) { }

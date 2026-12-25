@@ -29,7 +29,9 @@ public interface IViewLayer
     Task ClearSearchPinAsync();
     Task EnableKeyboardShortcutsAsync(string[] keys);
     Task<double[]?> GetMapCenterAsync();
-    Task SetRangeScaleHiddenAsync(bool hidden);
+    /// <summary>Hides the bottom-centre range scale while the route card
+    /// sits in that slot.</summary>
+    void SetRangeScaleHidden(bool hidden);
 }
 
 /// <summary>The own boat and its lines: the per-tick frame (position,
@@ -41,7 +43,9 @@ public interface IOwnShipLayer
     Task SetShipLinesVisibleAsync(bool enabled);
     Task SetDistanceRingsAsync(bool enabled, double baseNm, int count);
     Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes);
-    Task ClearCourseLineAsync();
+    /// <summary>Clears the next-leg course line (the bearing / XTE tick to
+    /// the next waypoint), which <see cref="ApplyFrameAsync"/> draws.</summary>
+    void ClearCourseLine();
     Task SetOwnMmsiAsync(string mmsi);
     Task SetOwnCallsignAsync(string callsign);
 }
@@ -132,13 +136,54 @@ public interface INotesRegionsLayer
 /// <summary>Saved routes and the active route.</summary>
 public interface IRouteLayer
 {
-    Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels);
-    Task RemoveRouteAsync(string id);
-    Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping);
-    Task ClearActiveRouteAsync();
-    Task SetActiveRouteWaypointLabelsAsync(RouteWaypointLabel?[] labels);
-    Task SetActiveOverlayHiddenAsync(bool hidden);
-    Task SetActiveRouteStoppingAsync(bool stopping);
+    /// <summary>Draws a saved route as a polyline, or changes the one drawn
+    /// under this id: an open popup stays open and shows the route as it is
+    /// now, and the waypoint dots are rebuilt.</summary>
+    /// <param name="id">The route's id.</param>
+    /// <param name="name">Its name, if it has one.</param>
+    /// <param name="coords">Its points, <c>[lat, lon]</c> each.</param>
+    /// <param name="totalNm">Its length for the popup's "<c>N WP · X.X
+    /// nm</c>" line, worked out here
+    /// (<c>RouteProgress.TotalDistanceMeters</c>).</param>
+    /// <param name="pointLabels">Parallel to <paramref name="coords"/>: the
+    /// text in each waypoint dot's tooltip next to the route name and number
+    /// (see <c>RoutePointLabels</c>); null when no point has one.</param>
+    void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels);
+
+    /// <summary>Remove a previously-added saved-route polyline.</summary>
+    void RemoveRoute(string id);
+
+    /// <summary>Render the active course overlay - the leg polyline +
+    /// next-WP marker. <paramref name="wpIndex"/> is the
+    /// 0-based index of the leg currently being navigated; the chart
+    /// dims earlier legs as "passed". <paramref name="totalNm"/> is the
+    /// route length shown in the tap-the-line popup. <paramref name="stopping"/>
+    /// draws it dimmed for a pending Stop Navigation.</summary>
+    void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm,
+        bool stopping);
+
+    /// <summary>Clear the active course overlay (used on
+    /// deactivation, edit-end, page dispose). Drops the waypoint
+    /// forecast labels too.</summary>
+    void ClearActiveRoute();
+
+    /// <summary>Forecast text per waypoint of the active route, indexed
+    /// like its coordinates (null for none), appended to the waypoint
+    /// tooltips: the full text on hover, the short one on the next
+    /// waypoint's always-visible label. Kept across redraws of the same
+    /// route.</summary>
+    void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels);
+
+    /// <summary>Hide / show the active-route overlay without dropping
+    /// state. Used during in-place route edit so the edit polyline
+    /// doesn't double-draw with the active overlay.</summary>
+    void SetActiveOverlayHidden(bool hidden);
+
+    /// <summary>Dim the drawn active route while a Stop Navigation
+    /// request is in flight; restored by passing <c>false</c> when the
+    /// SK delta confirms (or the watchdog times out). The course line's
+    /// dim rides on the frame (<c>FrameCourseLine.Stopping</c>).</summary>
+    void SetActiveRouteStopping(bool stopping);
 }
 
 /// <summary>The anchor watch: pin, watch circle, swing trail and the move handle.</summary>

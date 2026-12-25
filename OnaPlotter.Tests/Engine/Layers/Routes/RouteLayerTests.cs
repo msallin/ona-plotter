@@ -76,19 +76,19 @@ public class RouteLayerTests
 
         public void Add(string id, double[][] coords, string? name = "Harbour run", double nm = 4.2, string?[]? points = null)
         {
-            Session.Route.UpdateRouteAsync(id, name, coords, nm, points).GetAwaiter().GetResult();
+            Session.Layers.Routes.UpdateRoute(id, name, coords, nm, points);
             Run();
         }
 
         public void Activate(double[][] coords, int next = 1, string id = "r1", string name = "Passage", double nm = 12.3, bool stopping = false)
         {
-            Session.Route.SetActiveRouteAsync(coords, next, id, name, nm, stopping).GetAwaiter().GetResult();
+            Session.Layers.Routes.SetActiveRoute(coords, next, id, name, nm, stopping);
             Run();
         }
 
         public void Labels(params RouteWaypointLabel?[] labels)
         {
-            Session.Route.SetActiveRouteWaypointLabelsAsync(labels).GetAwaiter().GetResult();
+            Session.Layers.Routes.SetActiveRouteWaypointLabels(labels);
             Run();
         }
 
@@ -166,18 +166,18 @@ public class RouteLayerTests
         rig.Add("a", rig.Path((200, 400), (500, 400)));
         rig.Add("b", rig.Path((200, 600), (500, 600)));
 
-        await rig.Session.Route.UpdateRouteAsync("a", "New", rig.Path((300, 300), (400, 300)), 1, null);
+        rig.Session.Layers.Routes.UpdateRoute("a", "New", rig.Path((300, 300), (400, 300)), 1, null);
         rig.Run();
         await Assert.That(rig.Lines(rig.Saved.Lines)).IsEqualTo(2);
         await IsAt(rig.LineStart(rig.Saved.Lines), 300, 300);
 
-        await rig.Session.Route.RemoveRouteAsync("a");
-        await rig.Session.Route.RemoveRouteAsync("gone");
+        rig.Session.Layers.Routes.RemoveRoute("a");
+        rig.Session.Layers.Routes.RemoveRoute("gone");
         rig.Run();
         await Assert.That(rig.Lines(rig.Saved.Lines)).IsEqualTo(1);
         await IsAt(rig.LineStart(rig.Saved.Lines), 200, 600);
 
-        await rig.Session.Route.RemoveRouteAsync("b");
+        rig.Session.Layers.Routes.RemoveRoute("b");
         rig.Run();
         await Assert.That(rig.Has(rig.Saved.Lines)).IsFalse();
         await Assert.That(rig.Has(rig.Saved.Dots)).IsFalse();
@@ -195,7 +195,7 @@ public class RouteLayerTests
         rig.Activate(Three(rig));
         double[][] bad = [rig.At(200, 400), [lat, lon], rig.At(800, 400)];
 
-        await rig.Session.Route.UpdateRouteAsync("a", "A", bad, 1, null);
+        rig.Session.Layers.Routes.UpdateRoute("a", "A", bad, 1, null);
         rig.Activate(bad);
 
         await Assert.That(rig.Has(rig.Saved.Lines)).IsFalse();
@@ -232,10 +232,10 @@ public class RouteLayerTests
 
         // Drawn, or taken off: the next bad one is news.
         rig.Add("a", Three(rig));
-        await rig.Session.Route.UpdateRouteAsync("a", "Harbour run", bad, 1, null);
-        await rig.Session.Route.RemoveRouteAsync("b");
+        rig.Session.Layers.Routes.UpdateRoute("a", "Harbour run", bad, 1, null);
+        rig.Session.Layers.Routes.RemoveRoute("b");
         rig.Add("b", bad, name: null);
-        await rig.Session.Route.ClearActiveRouteAsync();
+        rig.Session.Layers.Routes.ClearActiveRoute();
         rig.Activate(bad, id: "", name: "");
         await Assert.That(rig.Notices.Count).IsEqualTo(6);
 
@@ -251,7 +251,7 @@ public class RouteLayerTests
     {
         var rig = new Rig();
         foreach (var (id, y) in new[] { ("a", 200), ("b", 300), ("c", 400) }) rig.Add(id, rig.Path((200, y), (500, y)));
-        await rig.Session.Route.RemoveRouteAsync("a");
+        rig.Session.Layers.Routes.RemoveRoute("a");
         rig.Add("d", rig.Path((200, 500), (500, 500)));
 
         for (int i = 0; i < 3; i++) await IsAt(rig.LineStart(rig.Saved.Lines, i), 200, 300 + 100 * i);
@@ -263,7 +263,7 @@ public class RouteLayerTests
         var rig = new Rig();
         rig.Add("a", [[60.1], [60.2, 24.9]]);
         rig.Activate([[60.1, 24.9], null!]);
-        await rig.Session.Route.UpdateRouteAsync("b", null, null!, 0, null);
+        rig.Session.Layers.Routes.UpdateRoute("b", null, null!, 0, null);
         rig.Activate([rig.At(1, 1)]);
         rig.Activate([]);
         rig.Activate([], next: 0, id: "r2");
@@ -335,14 +335,14 @@ public class RouteLayerTests
         var rig = new Rig();
         rig.Activate(rig.Path((100, 400), (300, 400), (500, 400), (700, 400)), next: 2);
 
-        await rig.Session.Route.SetActiveRouteStoppingAsync(true);
+        rig.Session.Layers.Routes.SetActiveRouteStopping(true);
         rig.Run();
         foreach (var batch in new[] { rig.Active.Passed, rig.Active.Planned })
             await Assert.That(ColorOf(rig.Line(batch), LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.3));
         for (int i = 0; i < 3; i++)
             await Assert.That(ColorOf(rig.Quad(rig.Active.Dots, i), QuadRecord.Color)).IsEqualTo(Rgba.White.WithOpacity(0.3));
 
-        await rig.Session.Route.SetActiveRouteStoppingAsync(false);
+        rig.Session.Layers.Routes.SetActiveRouteStopping(false);
         rig.Run();
         await Assert.That(ColorOf(rig.Line(rig.Active.Planned), LineRecord.Color)).IsEqualTo(Bearing.WithOpacity(0.8));
 
@@ -366,7 +366,7 @@ public class RouteLayerTests
         await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsFalse();
         await Assert.That(rig.Has(rig.Active.Marker)).IsTrue();
 
-        await rig.Session.Route.ClearActiveRouteAsync();
+        rig.Session.Layers.Routes.ClearActiveRoute();
         await rig.Session.Controls.ApplyFrameAsync(frame);
         rig.Run();
         await Assert.That(rig.Has(rig.Active.Marker)).IsFalse();
@@ -380,7 +380,7 @@ public class RouteLayerTests
     {
         var rig = new Rig();
         rig.Activate(Three(rig));
-        await rig.Session.Route.SetActiveOverlayHiddenAsync(true);
+        rig.Session.Layers.Routes.SetActiveOverlayHidden(true);
         rig.Run();
         await Assert.That(rig.Active.IsDrawn).IsFalse();
 
@@ -388,7 +388,7 @@ public class RouteLayerTests
         await Assert.That(rig.Has(rig.Active.Planned)).IsFalse();
         await Assert.That(rig.Warnings.Single()).Contains("hidden for an edit");
 
-        await rig.Session.Route.SetActiveOverlayHiddenAsync(false);
+        rig.Session.Layers.Routes.SetActiveOverlayHidden(false);
         rig.Run();
         await Assert.That(rig.Has(rig.Active.Planned)).IsFalse();
         rig.Activate(Three(rig));
@@ -402,7 +402,7 @@ public class RouteLayerTests
         rig.Activate(Three(rig));
         long key = rig.Placed.Single().Key;
 
-        await rig.Session.Route.SetActiveRouteAsync(Three(rig), 1, "r1", "Passage", 12.3, false);
+        rig.Session.Layers.Routes.SetActiveRoute(Three(rig), 1, "r1", "Passage", 12.3, false);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
         rig.Activate(Three(rig), next: 2);
@@ -418,12 +418,12 @@ public class RouteLayerTests
         rig.Activate(Three(rig));
         long key = rig.Placed.Single().Key;
 
-        await rig.Session.Route.ClearActiveRouteAsync();
+        rig.Session.Layers.Routes.ClearActiveRoute();
         rig.Activate(Three(rig));
         await IsAt(rig.QuadAt(rig.Active.Marker), 500, 400);
         await Assert.That(rig.Placed.Single().Key).IsEqualTo(key);
 
-        await rig.Session.Route.ClearActiveRouteAsync();
+        rig.Session.Layers.Routes.ClearActiveRoute();
         rig.Activate(Three(rig), id: "r2");
         await Assert.That(rig.Placed.Single().Key).IsNotEqualTo(key);
     }
@@ -438,16 +438,16 @@ public class RouteLayerTests
         rig.Run(60);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
-        var route = rig.Session.Route;
-        await route.UpdateRouteAsync("a", "Harbour run", Three(rig), 4.2, ["Quay", null, null]);
-        await route.RemoveRouteAsync("gone");
-        await route.SetActiveRouteAsync(Three(rig), 1, "r1", "Passage", 12.3, false);
-        await route.SetActiveRouteWaypointLabelsAsync([null, new("f", "s", "Buoy A")]);
-        await route.SetActiveRouteStoppingAsync(false);
+        var route = rig.Session.Layers.Routes;
+        route.UpdateRoute("a", "Harbour run", Three(rig), 4.2, ["Quay", null, null]);
+        route.RemoveRoute("gone");
+        route.SetActiveRoute(Three(rig), 1, "r1", "Passage", 12.3, false);
+        route.SetActiveRouteWaypointLabels([null, new("f", "s", "Buoy A")]);
+        route.SetActiveRouteStopping(false);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
         // Another name alone is one: an open popup says it.
-        await route.UpdateRouteAsync("a", "Renamed", Three(rig), 4.2, ["Quay", null, null]);
+        route.UpdateRoute("a", "Renamed", Three(rig), 4.2, ["Quay", null, null]);
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
     }
 
@@ -473,7 +473,7 @@ public class RouteLayerTests
         await Assert.That(rig.LabelText).IsEqualTo("WP 1");
         rig.Activate(Three(rig));
         await Assert.That(rig.LabelText).IsEqualTo("WP 2 · Buoy A · 14 kn g20");
-        await rig.Session.Route.ClearActiveRouteAsync();
+        rig.Session.Layers.Routes.ClearActiveRoute();
         rig.Activate(Three(rig));
         await Assert.That(rig.LabelText).IsEqualTo("WP 2");
     }
@@ -499,14 +499,14 @@ public class RouteLayerTests
         await Assert.That(rig.ShowsLabel).IsTrue();
 
         await Heads(2);
-        await rig.Session.Route.ClearActiveRouteAsync();
+        rig.Session.Layers.Routes.ClearActiveRoute();
         rig.Bridge.StrayFrame();
         await Assert.That(rig.Placed.Length).IsEqualTo(1);
         await Assert.That(rig.ShowsLabel).IsFalse();
 
         async Task Heads(int next)
         {
-            await rig.Session.Route.SetActiveRouteAsync(Three(rig), next, "r1", "Passage", 12.3, false);
+            rig.Session.Layers.Routes.SetActiveRoute(Three(rig), next, "r1", "Passage", 12.3, false);
             rig.Bridge.StrayFrame();
         }
     }
@@ -678,11 +678,11 @@ public class RouteLayerTests
         rig.Tap(650, 415);
         await Assert.That(rig.Page.Last.Content).IsEqualTo(new RoutePopup("a", "Harbour run", 3, 4.2, false));
         int id = rig.Page.Last.Id;
-        await rig.Session.Route.UpdateRouteAsync("a", "Renamed", Three(rig), 4.2, null);
+        rig.Session.Layers.Routes.UpdateRoute("a", "Renamed", Three(rig), 4.2, null);
         rig.Run();
         await Assert.That(rig.Page.Last).IsEqualTo((id, (MapAnchored)new RoutePopup("a", "Renamed", 3, 4.2, false)));
 
-        await rig.Session.Route.RemoveRouteAsync("a");
+        rig.Session.Layers.Routes.RemoveRoute("a");
         rig.Run();
         await Assert.That(rig.Popups.PopupId).IsEqualTo(0);
 
@@ -853,14 +853,14 @@ public class RouteLayerTests
         // The next world round; given from the other side; both.
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(cam.Center.X + 1, cam.Center.Y), cam.Zoom), 0);
         await Hit();
-        await Push(-195);
+        Push(-195);
         await Hit();
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(new WorldPoint(cam.Center.X + 2, cam.Center.Y), cam.Zoom), 0);
-        await Push(165);
+        Push(165);
         await Hit();
 
         async Task Hit() => await Assert.That(rig.Layer.TryResolveWaypoint(rig.Host.HitTest(centre, PointerKind.Mouse), out int i) ? i : -1).IsEqualTo(1);
-        Task Push(double lon) => rig.Session.Route.SetActiveRouteAsync([[0, lon], [0, lon + 5], [0, lon + 10]], 1, "r1", "Passage", 12.3, false);
+        void Push(double lon) => rig.Session.Layers.Routes.SetActiveRoute([[0, lon], [0, lon + 5], [0, lon + 10]], 1, "r1", "Passage", 12.3, false);
     }
 
     [Test]
@@ -872,7 +872,7 @@ public class RouteLayerTests
         rig.Add("a", path);
         await Tip(rig.LineEnd(rig.Saved.Lines, 2), PopupGaps.TooltipRight);
 
-        await rig.Session.Route.RemoveRouteAsync("a");
+        rig.Session.Layers.Routes.RemoveRoute("a");
         rig.Hover(10, 10);
         rig.Activate(path, next: 0);
         await Tip(rig.LineEnd(rig.Active.Planned, 2), RoutePopups.WaypointTooltipGapPx);
@@ -1007,14 +1007,14 @@ public class RouteLayerTests
         layer.Dispose();
         layer.Dispose();
         rig.Run();
-        await layer.UpdateRouteAsync("b", "B", Three(rig), 1, null);
-        await layer.RemoveRouteAsync("a");
-        await layer.SetActiveRouteAsync(Three(rig), 1, "r", "R", 1, false);
-        await layer.SetActiveRouteWaypointLabelsAsync([]);
-        await layer.SetActiveRouteStoppingAsync(true);
-        await layer.SetActiveOverlayHiddenAsync(true);
+        layer.UpdateRoute("b", "B", Three(rig), 1, null);
+        layer.RemoveRoute("a");
+        layer.SetActiveRoute(Three(rig), 1, "r", "R", 1, false);
+        layer.SetActiveRouteWaypointLabels([]);
+        layer.SetActiveRouteStopping(true);
+        layer.SetActiveOverlayHidden(true);
         rig.Host.Theme.Refresh();
-        await layer.ClearActiveRouteAsync();
+        layer.ClearActiveRoute();
         rig.Run();
 
         foreach (var batch in new[] { rig.Saved.Lines, rig.Saved.Dots, rig.Active.Passed, rig.Active.Planned, rig.Active.Dots, rig.Active.Marker })
