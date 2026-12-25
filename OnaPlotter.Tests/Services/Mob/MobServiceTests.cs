@@ -200,46 +200,17 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_With_Null_Message_Uses_Default_Banner_Copy()
+    [Arguments(null)]
+    [Arguments("   ")]
+    public async Task RaiseAsync_Without_A_Message_Uses_Default_Banner_Copy(string? message)
     {
-        // Covers the null half of the default-message branch.
         using var f = NewFixture();
         f.Api.SuspendRaise = true;
 
-        var localId = await f.Service.RaiseAsync(null, 47.5, 8.5);
+        var localId = await f.Service.RaiseAsync(message, 47.5, 8.5);
 
         var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
         await Assert.That(entry.Message).IsEqualTo(MobService.DefaultRaiseMessage);
-    }
-
-    [Test]
-    public async Task RaiseAsync_With_Whitespace_Message_Falls_Back_To_Default()
-    {
-        // Covers the IsNullOrWhiteSpace half of the
-        // default-message branch.
-        using var f = NewFixture();
-        f.Api.SuspendRaise = true;
-
-        var localId = await f.Service.RaiseAsync("   ", 47.5, 8.5);
-
-        var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
-        await Assert.That(entry.Message).IsEqualTo(MobService.DefaultRaiseMessage);
-    }
-
-    [Test]
-    public async Task RaiseAsync_With_Null_Position_Stores_Entry_Without_Coords()
-    {
-        // The SK MOB notification value's position block
-        // is allowed to be null (no GPS at trigger time). Pin that
-        // the service handles it without throwing.
-        using var f = NewFixture();
-        f.Api.SuspendRaise = true;
-
-        var localId = await f.Service.RaiseAsync("MOB", latitude: null, longitude: null);
-
-        var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
-        await Assert.That(entry.Latitude).IsNull();
-        await Assert.That(entry.Longitude).IsNull();
     }
 
     [Test]
@@ -334,8 +305,9 @@ public class MobServiceTests
         // raise the alarm (banner + audio) - the chart marker has no
         // coords to draw against and that's acceptable. The waypoint
         // is similarly skipped: a SK waypoint requires lat/lon, so a
-        // null-coord raise stays notification-only.
-        var (f, waypoints) = NewFixtureWithWaypoints();
+        // null-coord raise stays notification-only, and nothing is seeded
+        // that would draw a marker at (0, 0).
+        var (f, waypoints, reader) = NewFixtureWithWaypointsAndReader();
         using (f)
         {
             f.Api.SuspendRaise = true;
@@ -345,53 +317,12 @@ public class MobServiceTests
             // RaiseAsync decides synchronously whether to start the
             // waypoint create, so there is no continuation to wait for.
             await Assert.That(waypoints.CreateCalls.Count).IsEqualTo(0);
+            await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
+            await Assert.That(reader.AppliedLocal.Count).IsEqualTo(0);
             // Notification side still landed - alarm pipeline armed.
             var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
             await Assert.That(entry.Latitude).IsNull();
-        }
-    }
-
-    [Test]
-    public async Task RaiseAsync_With_5Arg_Ctor_Stores_Notification_Without_Throw()
-    {
-        // 5-arg ctor compat (no waypoint API): callers / test ctors
-        // that omit it must not regress when the
-        // optional waypoint dep is absent. Notification side must
-        // still operate normally - the test name reflects what's
-        // observable here (5-arg ctor + notification storage),
-        // not the no-call-recorded contract that needs a fake
-        // waypoint API to assert (covered by RaiseAsync_With_Waypoint_Api_Creates_Mob_Waypoint
-        // for the inverse).
-        using var f = NewFixture();
-        f.Api.SuspendRaise = true;
-
-        var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
-
-        var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
-        await Assert.That(entry.Latitude).IsEqualTo(47.5);
-    }
-
-    [Test]
-    public async Task RaiseAsync_Notification_Side_Survives_Waypoint_Create_Failure()
-    {
-        // Best-effort waypoint contract: a waypoint POST failure
-        // (offline, server reject, schema drift) must NOT abort the
-        // alarm pipeline. Helm-critical guarantee: the audible alarm
-        // and banner ALWAYS fire even when the resource API is down.
-        var (f, waypoints) = NewFixtureWithWaypoints();
-        using (f)
-        {
-            waypoints.NextCreateResult = ApiResult.Fail("simulated network error");
-            f.Api.SuspendRaise = true;
-
-            var localId = await f.Service.RaiseAsync("MOB", 47.5, 8.5);
-            await WaitForWaypointCreateAsync(waypoints, target: 1);
-
-            // Notification synthetic landed in the store regardless
-            // of the failed waypoint POST.
-            var entry = f.Store.Active.First(n => n.Path == MobPathPrefix + localId);
-            await Assert.That(entry.Latitude).IsEqualTo(47.5);
-            await Assert.That(entry.State).IsEqualTo("emergency");
+            await Assert.That(entry.Longitude).IsNull();
         }
     }
 
@@ -413,9 +344,13 @@ public class MobServiceTests
         waypoints.NextCreateResult = ApiResult.Fail("server 500");
         api.SuspendRaise = true;
 
-        await svc.RaiseAsync("MOB", 47.5, 8.5);
+        var localId = await svc.RaiseAsync("MOB", 47.5, 8.5);
         await WaitForWaypointCreateAsync(waypoints, target: 1);
         await Eventually.Is(() => toastService.Warnings.Count > 0, "waypoint-failure toast");
+
+        // The banner and the audible alarm do not hang on the pin.
+        var entry = store.Active.First(n => n.Path == MobPathPrefix + localId);
+        await Assert.That(entry.State).IsEqualTo("emergency");
 
         // The retry-loop wording reflects the new offline-resilient
         // behaviour: the create is queued for retry rather than
@@ -526,29 +461,6 @@ public class MobServiceTests
     }
 
     [Test]
-    public async Task RaiseAsync_Without_Position_Does_Not_Seed_Resource_Cache()
-    {
-        // Mirror of RaiseAsync_Without_Position_Skips_Waypoint_Create:
-        // when no GPS fix is available there's nothing to render, so
-        // the optimistic seed must also short-circuit (a waypoint
-        // without lat/lon would render as a marker at (0, 0) on the
-        // chart). The alarm side still fires - tested elsewhere.
-        var (f, waypoints, reader) = NewFixtureWithWaypointsAndReader();
-        using (f)
-        {
-            f.Api.SuspendRaise = true;
-
-            await f.Service.RaiseAsync("MOB", latitude: null, longitude: null);
-
-            // RaiseAsync decides synchronously whether to start the
-            // waypoint create (and its cache seed), so there is no
-            // continuation to wait for.
-            await Assert.That(reader.AppliedLocal.Count).IsEqualTo(0);
-            await Assert.That(waypoints.PutCalls.Count).IsEqualTo(0);
-        }
-    }
-
-    [Test]
     public async Task ClearAsync_Offline_Applies_Local_Waypoint_Deactivate_Before_Server_Catches_Up()
     {
         // Helm-flagged scenario (companion of the offline-raise fix):
@@ -631,7 +543,7 @@ public class MobServiceTests
         // Storage key was wiped on the final drop.
         var storedAfter = await f.Kv.GetAsync("mob.pendingClear.v1");
         await Assert.That(storedAfter).IsNull();
-        await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(3);
+        await Assert.That(f.Api.ClearCalls).IsEquivalentTo(["bar", "bar", "bar"]);
     }
 
     [Test]
@@ -2047,42 +1959,6 @@ public class MobServiceTests
         var clearLoop = f.Service.GetClearLoopForTest("bar");
         if (clearLoop is not null) await clearLoop;
         await Assert.That(f.Api.ClearCalls).Contains("bar");
-    }
-
-    [Test]
-    public async Task ClearAsync_Retries_DELETE_When_First_Attempt_Fails()
-    {
-        // The clear is local-first: even when the DELETE fails on the
-        // first try, ClearAsync returns true (the helm's local clear
-        // has already taken effect) and a PendingClear retry loop
-        // keeps trying. This is the inverse of the raise side's
-        // resilience and the reason offline clears propagate to the
-        // server once the link returns.
-        //
-        // FailClearCount=1 makes the first attempt fail; the second
-        // succeeds. The retry loop's first attempt is immediate (no
-        // backoff) and the second attempt comes after a 1s backoff
-        // tick which the FakeTimeProvider advances inline.
-        using var f = NewFixture();
-        f.Api.FailClearCount = 1;
-        f.Store.Apply("notifications.mob.bar", "emergency", "MOB",
-            id: "bar",
-            status: new NotificationStatus(false, false, false, true));
-
-        await f.Service.ClearAsync("bar");
-
-        // First attempt fires immediately and fails, then the loop
-        // arms its 1s backoff (timer 1). Step past it; the retry
-        // succeeds and retires the pending-clear entry.
-        var loop = f.Service.GetClearLoopForTest("bar");
-        await Assert.That(loop).IsNotNull();
-        await f.Clock.AdvanceWhenArmedAsync(1, TimeSpan.FromSeconds(1));
-        await loop!.WaitAsync(LoopSafetyTimeout);
-
-        await Assert.That(f.Service.GetPendingClearForTest("bar")).IsNull();
-        // Both calls hit the server-side DELETE - the loop retried.
-        await Assert.That(f.Api.ClearCalls.Count).IsEqualTo(2);
-        await Assert.That(f.Api.ClearCalls.All(c => c == "bar")).IsTrue();
     }
 
     [Test]
