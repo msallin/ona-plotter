@@ -98,6 +98,36 @@ public sealed class SettingsPageTests
             .IsEqualTo(("magneticSmoothed", "trueRealtime", "cogMagnetic"));
     }
 
+    [Test]
+    public async Task ANewServerAddress_ShowsTheSignIn_WithoutTheOldPassword()
+    {
+        const string server = "http://boat.local:3000";
+        await using var ctx = new BunitContext();
+        AddServices(ctx);
+        // Registered anew: here the address follows the settings.
+        ctx.Services.AddSingleton<ISignalKBaseUrl>(
+            sp => SignalKBaseUrlTests.OnPage("http://static.example/", sp.GetRequiredService<IAppSettings>()));
+        var settings = ctx.Services.GetRequiredService<IAppSettings>();
+        await settings.SetStandaloneModeAsync(true);
+        await settings.SetStandaloneServerUrlAsync(server);
+        await settings.SetStoredUsernameAsync("ona");
+        await settings.SetRememberPasswordAsync(true);
+        await settings.SetStoredPasswordAsync(server, "pwd");
+        var tokens = ctx.Services.GetRequiredService<ITokenStore>();
+        await tokens.SetAsync(server, "jwt", DateTime.UtcNow.AddHours(1), persist: false);
+        var page = ctx.Render<Settings>();
+        await page.FindAll("button").Single(b => b.TextContent.Contains("Advanced")).ClickAsync(new());
+        await Assert.That(page.Markup).Contains("Signed in as");
+
+        var address = page.Find("#standaloneUrlInput");
+        await address.InputAsync(new() { Value = "http://other.local:3000" });
+        await address.BlurAsync(new());
+
+        await Assert.That(page.Markup).DoesNotContain("Signed in as");
+        await Assert.That(page.Find("#standaloneUsernameInput").GetAttribute("value")).IsEqualTo("ona");
+        await Assert.That(page.Find("#standalonePasswordInput").GetAttribute("value") ?? "").IsEqualTo("");
+    }
+
     private static AppSettingsService AddServices(BunitContext ctx)
     {
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;

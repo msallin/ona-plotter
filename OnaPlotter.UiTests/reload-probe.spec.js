@@ -11,6 +11,11 @@ const read = (name) => readFileSync(new URL(`../OnaPlotter/wwwroot/${name}`, imp
 // Installed like a published build: its page comes from the worker's cache.
 const WORKER = read('service-worker.js').replace('const PUBLISHED_ASSETS = [];', "const PUBLISHED_ASSETS = ['app.js'];");
 const PAGE_SCRIPT = read('index.html').match(/<script>(?:(?!<\/script>)[\s\S])*serviceWorker\.register[\s\S]*?<\/script>/)[0];
+/** Type and body of a file as a host of the app sends it. The worker installs
+ *  nothing else (service-worker.js, fetchGood): the page boots the app, the
+ *  config is JSON, and no other file is HTML. */
+const fileOf = (url) => url === '/' ? ['text/html', `<!doctype html><title>chart</title>${PAGE_SCRIPT}<!-- _framework/blazor.webassembly.js -->`]
+    : ['application/octet-stream', url === '/appsettings.json' ? '{}' : ''];
 
 let server;
 let isDown;
@@ -28,8 +33,9 @@ test.beforeEach(async () => {
         if (isDown) return void request.socket.destroy();
         const isWorker = request.url === '/service-worker.js';
         if (isWorker && !hasWorker) return void response.writeHead(404).end();
-        response.setHeader('content-type', isWorker ? 'text/javascript' : 'text/html');
-        response.end(isWorker ? WORKER : `<!doctype html><title>chart</title>${PAGE_SCRIPT}`);
+        const [type, body] = isWorker ? ['text/javascript', WORKER] : fileOf(request.url);
+        response.setHeader('content-type', type);
+        response.end(body);
     });
     await new Promise((listening) => { server.listen(0, listening); });
 });

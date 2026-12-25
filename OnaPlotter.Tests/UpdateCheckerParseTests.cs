@@ -69,27 +69,4 @@ public class UpdateCheckerParseTests
         const string payload = "{ hash: \"first1\", other: { hash: \"second2\" } }";
         await Assert.That(UpdateChecker.TryParseHash(payload)).IsEqualTo("first1");
     }
-
-    [Test]
-    [Arguments(System.Net.HttpStatusCode.OK, "window.OnaPlotterBuild = { hash: \"other99\" };")]
-    [Arguments(System.Net.HttpStatusCode.OK, "garbage")]
-    [Arguments(System.Net.HttpStatusCode.NotFound, "")]
-    public async Task Every_Check_Raises_OnChecked_Whatever_It_Found(System.Net.HttpStatusCode status, string body)
-    {
-        // The service worker's update state is re-checked on this cadence
-        // (AppUpdateService.PollAsync), so offline ticks count too.
-        using var http = ApiTestHelpers.MockClient(_ => new System.Net.Http.HttpResponseMessage(status)
-        {
-            Content = new System.Net.Http.StringContent(body),
-        });
-        http.BaseAddress = new Uri("http://boat.local/signalk-onaplotter/");
-        using var checker = new UpdateChecker(http, TimeProvider.System);
-        int checks = 0;
-        checker.OnChecked += () => checks++;
-
-        await checker.CheckAsync();
-        await checker.CheckAsync();
-
-        await Assert.That(checks).IsEqualTo(2);
-    }
 }

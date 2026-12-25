@@ -66,6 +66,7 @@ public class StartupWiringTests
         services.AddLogging();
         services.AddSingleton(new HttpClient());
         services.AddSingleton<TimeProvider>(new FakeTimeProvider());
+        services.AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new FakeNav("http://localhost/"));
         services.AddSingleton<UpdateChecker>();
         services.AddOnaStartup();
         // Test doubles replace the production forwarders (last wins).

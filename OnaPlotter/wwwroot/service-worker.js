@@ -59,9 +59,15 @@ const APP_SHELL = [
 ];
 // The deployment's configuration, which staging and the Docker host
 // rewrite per deployment without a new build. It is not part of any
-// build: fetched network-first and kept in a cache of its own.
-const CONFIG_CACHE_NAME = 'ona-plotter-config-v1';
+// build: fetched network-first and kept in a cache of its own. v2: the workers
+// up to 0.13.1 store a network's sign-in page in v1, also while this one waits
+// to take over.
+const CONFIG_CACHE_NAME = 'ona-plotter-config-v2';
 const CONFIG_URLS = [new URL('appsettings.json', SCOPE).toString()];
+// The fingerprinted files an install that failed had fetched, for the next
+// try: on a link that drops every few minutes the download still gets to its
+// end. No window is ever served from it.
+const PARTIAL_CACHE_NAME = 'ona-plotter-partial-v1';
 // What the workers of this registration know about the build caches,
 // persisted in one record that every worker reads fresh (two workers, the
 // active and a waiting one, share it):
@@ -76,7 +82,7 @@ const META_CACHE_NAME = 'ona-plotter-meta-v1';
 const META_PATH = '__builds__';
 const META_KEY = new URL(META_PATH, SCOPE).toString();
 // Caches that outlive a build; every other cache is some build's.
-const SHARED_CACHES = new Set([TILE_CACHE_NAME, CONFIG_CACHE_NAME, META_CACHE_NAME]);
+const SHARED_CACHES = new Set([TILE_CACHE_NAME, CONFIG_CACHE_NAME, META_CACHE_NAME, PARTIAL_CACHE_NAME]);
 // clients.matchAll() does not list a window until its document has
 // loaded, so a window recorded at navigation is kept this long before its
 // absence from the list counts as closed.
@@ -118,50 +124,81 @@ async function reportInstallFailure(err) {
  *  stored as a plain response with the same status, headers and body. */
 const storable = (response) => (response.redirected ? new Response(response.body, response) : response);
 
+// What the app's page holds and no sign-in page does: the script that boots it.
+const PAGE_MARK = '_framework/blazor.webassembly.js';
+// The start of a configuration file: an object, after comments, which .NET
+// allows (a line ends with \n, \r\n or \r):
+//   '{ "SignalK": ...', '// staging\n{ ...'  -> match
+//   '<!DOCTYPE html>...', ''                  -> no match
+const CONFIG_START = /^\s*(?:(?:\/\/[^\r\n]*[\r\n]|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*\{/;
+
+/** Whether the host answered with the app's file. A network's sign-in page
+ *  comes as a redirect or as HTML with status 200; no way of hosting the app
+ *  redirects its files, and none of them is HTML but the page. */
+const isAppFile = (response) => response.ok && !response.redirected
+    && !/^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+const isAppPage = async (response) => response.ok && (await response.clone().text()).includes(PAGE_MARK);
+const isConfig = async (response) => response.ok && CONFIG_START.test(await response.clone().text());
+
 /** Fills CACHE_NAME with APP_SHELL and the config cache with
  *  CONFIG_URLS. A fingerprinted file's bytes are fixed by its name, so
- *  an older build's good copy (ok, not redirected) is copied over instead
- *  of fetched: a deploy downloads what changed (the app assembly, the
- *  bundle) rather than the whole runtime from the boat's server again.
+ *  a good copy (isAppFile) of an older build or of a try before
+ *  (PARTIAL_CACHE_NAME) is copied over instead of fetched: a deploy
+ *  downloads what changed (the app assembly, the bundle) rather than the
+ *  whole runtime from the boat's server again.
  *  Everything else is fetched past the HTTP cache's heuristics
- *  (REVALIDATE); nothing is written until every fetch succeeded. Any
- *  failure (a 404, a dropped link, QuotaExceededError) deletes the
+ *  (REVALIDATE); CACHE_NAME is not written until every fetch succeeded. Any
+ *  failure (a 404, a dropped link, a sign-in page, QuotaExceededError) deletes the
  *  partial CACHE_NAME and rejects, so the previous worker and its
- *  complete cache stay in charge and the next navigation retries. A cache
- *  that existed before (a rollback to a build an open window still runs)
- *  is that window's and stays. */
+ *  complete cache stay in charge and a later check or navigation retries. A
+ *  cache that existed before (a rollback to a build an open window still
+ *  runs) is that window's and stays. */
 async function precacheBuild() {
     const existed = await caches.has(CACHE_NAME);
     try {
+        const partial = await caches.open(PARTIAL_CACHE_NAME);
+        const shell = new Set(APP_SHELL);
+        for (const { url } of await partial.keys()) if (!shell.has(url)) await partial.delete(url);
         const copies = [];
-        const toFetch = [];
-        await Promise.all(APP_SHELL.map(async (url) => {
-            if (isFingerprinted(new URL(url).pathname.slice(SCOPE_PATH.length))) {
-                const cached = await caches.match(url);
-                if (cached?.ok && !cached.redirected) return copies.push([url, cached]);
-            }
-            toFetch.push(url);
+        const fingerprinted = APP_SHELL.filter((url) => isFingerprinted(new URL(url).pathname.slice(SCOPE_PATH.length)));
+        const tries = await Promise.allSettled(fingerprinted.map(async (url) => {
+            const held = await caches.match(url);
+            if (held && isAppFile(held)) return copies.push([url, held]);
+            // A body that breaks off is not stored.
+            await partial.put(url, await fetchGood(url, isAppFile));
+            return copies.push([url, await partial.match(url)]);
         }));
-        const fetched = await fetchAllOk(toFetch);
-        const config = await fetchAllOk(CONFIG_URLS);
+        // Only now that the others have ended, for what they got is kept.
+        const failed = tries.find((t) => t.status === 'rejected');
+        if (failed) throw failed.reason;
+        // After those, as a try that fails keeps none of these.
+        const fetched = await Promise.all(APP_SHELL.filter((url) => !fingerprinted.includes(url))
+            .map(async (url) => [url, await fetchGood(url, url === SCOPE ? isAppPage : isAppFile)]));
+        const config = await Promise.all(CONFIG_URLS.map(async (url) => [url, await fetchGood(url, isConfig)]));
         const cache = await caches.open(CACHE_NAME);
-        for (const [url, response] of [...copies, ...fetched]) await cache.put(url, storable(response));
+        // First what may still be on its way, while the partial cache is whole.
+        for (const [url, response] of fetched) await cache.put(url, storable(response));
+        for (const [url, response] of copies) {
+            await cache.put(url, response);
+            // One by one: the device need not hold the build twice.
+            await partial.delete(url);
+        }
         const configCache = await caches.open(CONFIG_CACHE_NAME);
         for (const [url, response] of config) await configCache.put(url, storable(response));
+        await caches.delete(PARTIAL_CACHE_NAME);
     } catch (err) {
         if (!existed) await caches.delete(CACHE_NAME);
+        if (err?.name === 'QuotaExceededError') await caches.delete(PARTIAL_CACHE_NAME);
         throw err;
     }
 }
 
-/** [url, response] for every url, fetched with REVALIDATE; rejects
- *  unless every response is ok. */
-async function fetchAllOk(urls) {
-    return Promise.all(urls.map(async (url) => {
-        const response = await fetch(revalidating(url));
-        if (!response.ok) throw new TypeError(`precache: ${response.status} for ${url}`);
-        return [url, response];
-    }));
+/** The host's answer for url, fetched with REVALIDATE; throws unless it
+ *  passes isGood (isAppFile, isAppPage or isConfig). */
+async function fetchGood(url, isGood) {
+    const response = await fetch(revalidating(url));
+    if (!await isGood(response)) throw new TypeError(`precache: ${response.status} for ${url}, or not the app's file`);
+    return response;
 }
 
 // A navigation that finds this worker's build cache gone (the browser
@@ -678,11 +715,13 @@ async function serveDocument(request) {
 }
 
 /** Network-first for the deployment's configuration, so an online boot
- *  reads what the host serves now; the config cache answers offline. */
+ *  reads what the host serves now; the config cache answers offline and in
+ *  place of a network's sign-in page. */
 async function configNetworkFirst(request) {
     try {
         const response = await fetchFromHost(request, CONFIG_TIMEOUT_MS);
         if (response.ok) {
+            if (!await isConfig(response)) throw new TypeError('not a configuration');
             try {
                 const cache = await caches.open(CONFIG_CACHE_NAME);
                 await cache.put(request, response.clone());

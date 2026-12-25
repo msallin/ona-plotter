@@ -27,7 +27,7 @@
 
     private string FailureTitle => StorageFull
         ? "The new version did not fit in the browser's storage; the app keeps running the installed one. Free space (or clear old site data); it is retried at the next launch."
-        : "The new version could not be downloaded completely; the app keeps running the installed one and retries on the next check.";
+        : "The new version could not be downloaded completely; the app keeps running the installed one and tries again later.";
 
     private string Label => Persistence switch
     {

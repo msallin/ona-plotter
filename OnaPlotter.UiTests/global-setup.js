@@ -3,7 +3,8 @@
 //     dismissed, as Map.FirstRun stores them, so no overlay appears
 //     late and swallows clicks on a slow runner;
 //   - when SK_USER and SK_PASSWORD are set, a SignalK session in the
-//     localStorage keys TokenStore writes after a "Remember me" login.
+//     localStorage key TokenStore writes after a "Remember me" login. It
+//     counts for the server at SK_URL only: the address the app itself uses.
 //     Without it a server with security on answers every write the
 //     tests trigger (MOB, waypoint moves, notifications) with 401.
 //     SK_URL defaults to http://localhost:3000 (scripts/dev-sk.sh).
@@ -32,10 +33,12 @@ async function loginEntries() {
     const { token } = await response.json();
     if (!token) throw new Error(`SignalK login at ${skUrl} returned no token`);
     const expiresAt = new Date(Date.now() + TOKEN_LIFETIME_MS).toISOString();
-    return [
-        { name: 'ona.auth.token.v1', value: token },
-        { name: 'ona.auth.expiresAt.v1', value: expiresAt },
-    ];
+    // The server as the app writes it: always with its port.
+    const { protocol, hostname, port } = new URL(skUrl);
+    const server = `${protocol}//${hostname}:${port || (protocol === 'https:' ? 443 : 80)}`;
+    // The app ignores it when its server is another one: a run without a login.
+    console.log(`Tests are logged in as ${user} at ${server}`);
+    return [{ name: 'ona.auth.login.v2', value: `${server} ${expiresAt} ${token}` }];
 }
 
 export default async function globalSetup(config) {

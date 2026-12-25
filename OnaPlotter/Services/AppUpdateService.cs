@@ -48,7 +48,7 @@ public sealed class AppUpdateService : IAsyncDisposable
     /// <summary>Why the last install of a new build failed, as the worker
     /// reported it ("QuotaExceededError" when storage is full, otherwise
     /// a download error); null when none failed or a later install
-    /// succeeded. A download error is retried on the next update check,
+    /// succeeded. A download error is retried by later update checks,
     /// storage full at the next launch.</summary>
     public string? InstallFailure { get; private set; }
 
@@ -114,9 +114,11 @@ public sealed class AppUpdateService : IAsyncDisposable
 
     /// <summary>One update check, on every <see cref="UpdateChecker"/>
     /// tick: reports a build that started waiting, and while the host has
-    /// a new build and none is waiting, asks the browser to fetch the new
-    /// worker again, so a failed or interrupted install is retried.</summary>
-    public async Task PollAsync(bool hostHasNewBuild) => await _module.InvokeVoidQuietAsync("poll", hostHasNewBuild);
+    /// a new build (<paramref name="newBuild"/>, its hash; null for none) and
+    /// none is waiting, asks the browser to fetch the new worker. A failed or
+    /// interrupted install is retried so too, ever more rarely, as each try
+    /// downloads again.</summary>
+    public async Task PollAsync(string? newBuild) => await _module.InvokeVoidQuietAsync("poll", newBuild);
 
     /// <summary>Lets the waiting build take over and reloads this page into
     /// it. False when no build is waiting (or the module is missing), so

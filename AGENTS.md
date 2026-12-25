@@ -718,13 +718,20 @@ the helm to tap the topbar "Update ready" chip (`UpdateChip`,
 `AppUpdateService`, `js/platform/swUpdate.js`), which reloads that window
 only. Each `UpdateChecker` tick re-checks for a waiting worker and, while
 the host has a new build and none waits, asks the browser to fetch it
-again (a failed install is retried, after "storage full" only at the next
-launch; the Settings build stamp shows the last failure). Never reload
+again. A failed install is retried after 5 minutes, then ever more rarely (at
+most 4 hours apart) as each try costs a download, at once when the host gets
+yet another build, and after "storage full" only at the next launch; the
+Settings build stamp shows the last failure. Never reload
 unattended at the helm. Each window is served from the build it
 loaded (the worker records it per window; a window recorded under a
 minute ago counts as open, since `clients.matchAll()` lists it only once
 loaded). Only caches of builds that activated are ever
 pruned, so the active worker never deletes a waiting build's cache;
+an install that fails keeps the fingerprinted files it got in a cache of
+their own (`PARTIAL_CACHE_NAME`), so the next try fetches only the rest;
+it takes no network's sign-in page for a file (a redirect, HTML, a page that
+does not boot the app, a configuration that is no object), so a host must
+serve the app's files without redirects;
 an install takes its build off that list until it activates again (a
 rollback), unrecorded `ona-plotter-*` caches go on `activate` with no newer
 worker pending, and a page load re-precaches an evicted build once, only
@@ -739,6 +746,14 @@ the precached contents and the worker's own source, so it is never bumped
 by hand; Debug (`dotnet run`) caches nothing but chart tiles. A Release
 publish empties `$(PublishDir)wwwroot` before copying the build, and the
 stamp still fails if an earlier publish's fingerprinted files turn up there.
+
+**A login belongs to the server that gave it.** The helm can point the app
+at another server (Settings, another tab, the deployment's configuration), so
+`ITokenStore` and the stored password keep the `ISignalKBaseUrl.BaseUrl` they
+came from, and hand themselves out for that address only
+(`Token`, `StoredPasswordFor(server)`). Nothing has to be cleared on a change,
+and the order in which `OnBaseUrlChanged` reaches its subscribers does not
+matter. Store a new credential the same way, never without its server.
 
 **Resource payload shape.**
 `{ name, feature: { type, geometry, properties: {...} } }`. `properties`

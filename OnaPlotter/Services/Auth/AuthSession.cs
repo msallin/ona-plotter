@@ -20,21 +20,26 @@ namespace OnaPlotter.Services.Auth;
 /// own and means a future change to "what counts as a credential"
 /// (PIN, certificate, etc.) lands here without touching the JWT
 /// store.</para>
+///
+/// <para>Token and password are stored with the server they were given to,
+/// and read back for that server only.</para>
 /// </summary>
 public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
 {
     private readonly IAuthApi _api;
     private readonly ITokenStore _tokens;
     private readonly IServerSettings _settings;
+    private readonly ISignalKBaseUrl _baseUrl;
     private readonly TimeProvider _time;
     private readonly ILogger<AuthSession> _logger;
 
     public AuthSession(IAuthApi api, ITokenStore tokens, IServerSettings settings,
-        TimeProvider time, ILogger<AuthSession> logger)
+        ISignalKBaseUrl baseUrl, TimeProvider time, ILogger<AuthSession> logger)
     {
         _api = api;
         _tokens = tokens;
         _settings = settings;
+        _baseUrl = baseUrl;
         _time = time;
         _logger = logger;
     }
@@ -43,7 +48,7 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
     /// have been loaded. Three branches:</summary>
     /// <list type="bullet">
     ///   <item>Token already valid: keep it, return true.</item>
-    ///   <item>No valid token but we have stored creds AND
+    ///   <item>No valid token but we have this server's creds stored AND
     ///   "Remember password" is on: silently re-login.</item>
     ///   <item>No valid token and no creds (or password persistence
     ///   off): return false. The Settings login dialog or the helm's
@@ -57,8 +62,9 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
         if (_tokens.IsValid) return true;
 
         if (!_settings.RememberPassword) return false;
-        if (string.IsNullOrEmpty(_settings.StoredUsername)
-            || string.IsNullOrEmpty(_settings.StoredPassword))
+        var server = _baseUrl.BaseUrl;
+        var password = _settings.StoredPasswordFor(server);
+        if (string.IsNullOrEmpty(_settings.StoredUsername) || password.Length == 0)
         {
             return false;
         }
@@ -66,8 +72,9 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
         try
         {
             var ok = await LoginInternalAsync(
+                server,
                 _settings.StoredUsername,
-                _settings.StoredPassword,
+                password,
                 rememberPassword: true,
                 rememberSession: _settings.RememberSession,
                 ct);
@@ -88,32 +95,36 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
     /// field round-trips on the next visit. Password persistence
     /// honours <paramref name="rememberPassword"/> (matches the
     /// "Remember password" checkbox in the dialog). Returns true on
-    /// 200 from the SK login endpoint, false otherwise.</summary>
+    /// 200 from the SK login endpoint, false otherwise, also when the
+    /// server was changed before it answered.</summary>
     public Task<bool> LoginAsync(string username, string password,
         bool rememberPassword, CancellationToken ct = default) =>
-        LoginInternalAsync(username, password, rememberPassword,
+        LoginInternalAsync(_baseUrl.BaseUrl, username, password, rememberPassword,
             rememberSession: _settings.RememberSession, ct);
 
-    private async Task<bool> LoginInternalAsync(string username, string password,
+    private async Task<bool> LoginInternalAsync(string server, string username, string password,
         bool rememberPassword, bool rememberSession,
         CancellationToken ct)
     {
-        var result = await _api.LoginAsync(username, password, ct);
+        var result = await _api.LoginAsync(server, username, password, ct);
         if (result is null || string.IsNullOrEmpty(result.Token))
         {
             return false;
         }
+        // The helm went on to another server: this login is of no use there,
+        // and one made there meanwhile stays.
+        if (server != _baseUrl.BaseUrl) return false;
 
         var ttlSeconds = result.TimeToLive ?? DefaultJwtTtlSeconds;
         var expiresAt = _time.GetUtcNow().UtcDateTime
             + TimeSpan.FromSeconds(Math.Max(MinJwtTtlSeconds, ttlSeconds));
 
-        await _tokens.SetAsync(result.Token, expiresAt, persist: rememberSession, ct);
+        await _tokens.SetAsync(server, result.Token, expiresAt, persist: rememberSession, ct);
         await _settings.SetStoredUsernameAsync(username);
         if (rememberPassword)
         {
             await _settings.SetRememberPasswordAsync(true);
-            await _settings.SetStoredPasswordAsync(password);
+            await _settings.SetStoredPasswordAsync(server, password);
         }
         else
         {
@@ -121,7 +132,6 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
             // leave a stale value behind when the helm signs in
             // again with the checkbox unchecked.
             await _settings.SetRememberPasswordAsync(false);
-            await _settings.SetStoredPasswordAsync("");
         }
         return true;
     }
@@ -130,7 +140,7 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
     ///   <list type="number">
     ///     <item>Clear the token store first (so an error mid-flow
     ///     can't leave us with a token + no credentials).</item>
-    ///     <item>Wipe the persisted password if any (the username
+    ///     <item>Wipe the persisted password, whichever server's (the username
     ///     stays - it's not a credential).</item>
     ///     <item>Best-effort POST to <c>/signalk/v1/auth/logout</c>
     ///     so the server invalidates its session record. Failure
@@ -141,10 +151,7 @@ public sealed class AuthSession : OnaPlotter.Services.Startup.IAutoLogin
     public async Task LogoutAsync(CancellationToken ct = default)
     {
         await _tokens.ClearAsync(ct);
-        if (!string.IsNullOrEmpty(_settings.StoredPassword))
-        {
-            await _settings.SetStoredPasswordAsync("");
-        }
+        await _settings.ClearStoredPasswordAsync();
         await _api.LogoutAsync(ct);
     }
 

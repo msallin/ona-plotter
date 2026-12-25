@@ -1,5 +1,5 @@
-using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Configuration;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 
 namespace OnaPlotter.Tests;
@@ -22,10 +22,10 @@ public class SignalKBaseUrlTests
     /// Minimal NavigationManager stub. NavigationManager is abstract with
     /// protected Initialize; call it via a derived class.
     /// </summary>
-    private sealed class FakeNav : NavigationManager
-    {
-        public FakeNav(string baseUri, string uri) => Initialize(baseUri, uri);
-    }
+    /// <summary>The resolver of a page at <paramref name="page"/>, without a
+    /// configured server.</summary>
+    internal static SignalKBaseUrl OnPage(string page, IAppSettings settings) =>
+        new(Config("auto"), new FakeNav(page), settings);
 
     [Test]
     [Arguments("https://boat.local:3000/anything", "http://ignored.local/", "http://ignored.local/page", "https://boat.local:3000")]

@@ -16,6 +16,9 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class AuthSessionTests
 {
+    private const string Server = "http://boat.local:3000";
+    private const string OtherServer = "http://other.local:3000";
+
     [Test]
     public async Task LoginAsync_Stores_Token_And_Username_Always()
     {
@@ -26,10 +29,12 @@ public class AuthSessionTests
 
         await Assert.That(ok).IsTrue();
         await Assert.That(store.Token).IsEqualTo("jwt");
+        await Assert.That(store.LastSetServer).IsEqualTo(Server);
+        await Assert.That(api.LastServer).IsEqualTo(Server);
         await Assert.That(settings.StoredUsername).IsEqualTo("ona");
         // rememberPassword=false: password NOT persisted, RememberPassword
         // explicitly cleared (so a previous opt-in doesn't leak forward).
-        await Assert.That(settings.StoredPassword).IsEqualTo("");
+        await Assert.That(settings.StoredPassword).IsNull();
         await Assert.That(settings.RememberPassword).IsFalse();
     }
 
@@ -42,7 +47,7 @@ public class AuthSessionTests
         await session.LoginAsync("ona", "pwd", rememberPassword: true);
 
         await Assert.That(settings.RememberPassword).IsTrue();
-        await Assert.That(settings.StoredPassword).IsEqualTo("pwd");
+        await Assert.That(settings.StoredPassword).IsEqualTo((Server, "pwd"));
     }
 
     [Test]
@@ -58,7 +63,7 @@ public class AuthSessionTests
         // Settings UNCHANGED on failure - we don't want a typo-and-fail
         // attempt to persist a bad password.
         await Assert.That(settings.StoredUsername).IsEqualTo("");
-        await Assert.That(settings.StoredPassword).IsEqualTo("");
+        await Assert.That(settings.StoredPassword).IsNull();
     }
 
     [Test]
@@ -110,7 +115,7 @@ public class AuthSessionTests
         var (session, settings, store, api) = Build();
         settings.RememberPassword = true;
         settings.StoredUsername = "ona";
-        settings.StoredPassword = "pwd";
+        settings.StoredPassword = (Server, "pwd");
         api.NextLogin = new LoginResult { Token = "jwt-fresh", TimeToLive = 3600 };
 
         var ok = await session.TryAutoLoginAsync();
@@ -118,8 +123,41 @@ public class AuthSessionTests
         await Assert.That(ok).IsTrue();
         await Assert.That(store.Token).IsEqualTo("jwt-fresh");
         await Assert.That(api.LoginCallCount).IsEqualTo(1);
+        await Assert.That(api.LastServer).IsEqualTo(Server);
         await Assert.That(api.LastUsername).IsEqualTo("ona");
         await Assert.That(api.LastPassword).IsEqualTo("pwd");
+    }
+
+    // The server was changed while the app was closed, or in another tab.
+    [Test]
+    public async Task TryAutoLoginAsync_Keeps_The_Password_From_Another_Server()
+    {
+        var (session, settings, _, api) = Build();
+        settings.RememberPassword = true;
+        settings.StoredUsername = "ona";
+        settings.StoredPassword = (OtherServer, "pwd");
+        api.NextLogin = new LoginResult { Token = "jwt", TimeToLive = 3600 };
+
+        await Assert.That(await session.TryAutoLoginAsync()).IsFalse();
+        await Assert.That(api.LoginCallCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task An_Answer_After_A_Change_Of_Server_Leaves_The_New_Ones_Login_Alone()
+    {
+        var baseUrl = new FakeBaseUrl(Server);
+        var (session, settings, store, api) = Build(baseUrl);
+        api.LoginGate = new TaskCompletionSource<LoginResult?>();
+        var late = session.LoginAsync("ona", "pwd", rememberPassword: true);
+
+        baseUrl.BaseUrl = OtherServer;
+        store.SeedToken("others-jwt", validForHours: 1);
+        api.LoginGate.SetResult(new LoginResult { Token = "late-jwt", TimeToLive = 3600 });
+
+        await Assert.That(await late).IsFalse();
+        await Assert.That(store.Token).IsEqualTo("others-jwt");
+        await Assert.That(settings.StoredPassword).IsNull();
+        await Assert.That(settings.StoredUsername).IsEqualTo("");
     }
 
     [Test]
@@ -129,12 +167,12 @@ public class AuthSessionTests
         store.SeedToken("jwt", validForHours: 1);
         settings.StoredUsername = "ona";
         settings.RememberPassword = true;
-        settings.StoredPassword = "pwd";
+        settings.StoredPassword = (Server, "pwd");
 
         await session.LogoutAsync();
 
         await Assert.That(store.Token).IsNull();
-        await Assert.That(settings.StoredPassword).IsEqualTo("");
+        await Assert.That(settings.StoredPassword).IsNull();
         // Username stays - it's not a credential. Helm doesn't have to
         // re-type it on next sign-in.
         await Assert.That(settings.StoredUsername).IsEqualTo("ona");
@@ -158,33 +196,37 @@ public class AuthSessionTests
         await Assert.That(store.IsValid).IsTrue();
     }
 
-    private static (AuthSession session, FakeSettings settings, RecordingTokenStore store, FakeAuthApi api) Build()
+    private static (AuthSession session, FakeSettings settings, RecordingTokenStore store, FakeAuthApi api) Build(
+        FakeBaseUrl? baseUrl = null)
     {
         var settings = new FakeSettings();
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
         var store = new RecordingTokenStore(time);
         var api = new FakeAuthApi();
-        var session = new AuthSession(api, store, settings, time, NullLogger<AuthSession>.Instance);
+        var session = new AuthSession(api, store, settings, baseUrl ?? new FakeBaseUrl(Server), time, NullLogger<AuthSession>.Instance);
         return (session, settings, store, api);
     }
 
     private sealed class FakeAuthApi : IAuthApi
     {
         public LoginResult? NextLogin { get; set; }
+        public TaskCompletionSource<LoginResult?>? LoginGate { get; set; }
         public int LoginCallCount { get; private set; }
         public int LogoutCallCount { get; private set; }
+        public string? LastServer { get; private set; }
         public string? LastUsername { get; private set; }
         public string? LastPassword { get; private set; }
 
         public Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default)
             => Task.FromResult<LoginStatus?>(null);
 
-        public Task<LoginResult?> LoginAsync(string username, string password, CancellationToken ct = default)
+        public Task<LoginResult?> LoginAsync(string server, string username, string password, CancellationToken ct = default)
         {
             LoginCallCount++;
+            LastServer = server;
             LastUsername = username;
             LastPassword = password;
-            return Task.FromResult(NextLogin);
+            return LoginGate?.Task ?? Task.FromResult(NextLogin);
         }
 
         public Task LogoutAsync(CancellationToken ct = default)
@@ -208,6 +250,7 @@ public class AuthSessionTests
             && ExpiresAtUtc is not null
             && ExpiresAtUtc.Value - _time.GetUtcNow().UtcDateTime > TimeSpan.FromSeconds(30);
         public bool LastSetPersist { get; private set; }
+        public string? LastSetServer { get; private set; }
         public event Action? OnTokenChanged;
 
         public void SeedToken(string token, double validForHours)
@@ -216,11 +259,12 @@ public class AuthSessionTests
             ExpiresAtUtc = _time.GetUtcNow().UtcDateTime.AddHours(validForHours);
         }
 
-        public Task SetAsync(string token, DateTime expiresAtUtc, bool persist, CancellationToken ct = default)
+        public Task SetAsync(string server, string token, DateTime expiresAtUtc, bool persist, CancellationToken ct = default)
         {
             Token = token;
             ExpiresAtUtc = expiresAtUtc;
             LastSetPersist = persist;
+            LastSetServer = server;
             OnTokenChanged?.Invoke();
             return Task.CompletedTask;
         }

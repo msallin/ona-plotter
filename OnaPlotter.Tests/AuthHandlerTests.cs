@@ -13,7 +13,7 @@ public class AuthHandlerTests
     {
         var (handler, captured) = BuildHandler(
             tokenSetup: (store, time) => store.SetAsync(
-                "jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1),
+                Server, "jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1),
                 persist: false));
 
         using var client = new HttpClient(handler);
@@ -48,7 +48,7 @@ public class AuthHandlerTests
         // stale token they thought was working.
         var (handler, captured) = BuildHandler(
             tokenSetup: (store, time) => store.SetAsync(
-                "jwt-aging", time.GetUtcNow().UtcDateTime.AddSeconds(10),
+                Server, "jwt-aging", time.GetUtcNow().UtcDateTime.AddSeconds(10),
                 persist: false));
 
         using var client = new HttpClient(handler);
@@ -66,7 +66,7 @@ public class AuthHandlerTests
         // exchange flow), we leave it alone.
         var (handler, captured) = BuildHandler(
             tokenSetup: (store, time) => store.SetAsync(
-                "jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1),
+                Server, "jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1),
                 persist: false));
 
         using var client = new HttpClient(handler);
@@ -83,8 +83,8 @@ public class AuthHandlerTests
     {
         var kv = new InMemoryKv();
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store = new TokenStore(kv, time);
-        await store.SetAsync("jwt-stale",
+        var store = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        await store.SetAsync(Server, "jwt-stale",
             time.GetUtcNow().UtcDateTime.AddHours(1), persist: true);
 
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
@@ -98,7 +98,7 @@ public class AuthHandlerTests
         // the next request goes anonymous (no doomed retry behind the
         // helm's back).
         await Assert.That(store.Token).IsNull();
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsNull();
+        await Assert.That(kv.Values).IsEmpty();
     }
 
     // A login lands while a request is out, sent without a token (null) or
@@ -111,11 +111,11 @@ public class AuthHandlerTests
         var kv = new InMemoryKv();
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
         var expires = time.GetUtcNow().UtcDateTime.AddHours(1);
-        var store = new TokenStore(kv, time);
-        if (sentWith is not null) await store.SetAsync(sentWith, expires, persist: true);
+        var store = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        if (sentWith is not null) await store.SetAsync(Server, sentWith, expires, persist: true);
         var inner = new CapturingHandler(_ =>
         {
-            store.SetAsync("jwt-new", expires, persist: true).GetAwaiter().GetResult();
+            store.SetAsync(Server, "jwt-new", expires, persist: true).GetAwaiter().GetResult();
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         });
 
@@ -124,7 +124,7 @@ public class AuthHandlerTests
 
         await Assert.That(inner.LastRequest!.Headers.Authorization?.Parameter).IsEqualTo(sentWith);
         await Assert.That(store.Token).IsEqualTo("jwt-new");
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsEqualTo("jwt-new");
+        await Assert.That(kv.Values.Values.Single()).EndsWith(" jwt-new");
     }
 
     // An expired token is not sent, so the 401 is an anonymous request's.
@@ -132,8 +132,8 @@ public class AuthHandlerTests
     public async Task A_401_Clears_An_Expired_Token()
     {
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store = new TokenStore(new InMemoryKv(), time);
-        await store.SetAsync("jwt-old", time.GetUtcNow().UtcDateTime.AddHours(1), persist: true);
+        var store = new TokenStore(new InMemoryKv(), new FakeBaseUrl(Server), time);
+        await store.SetAsync(Server, "jwt-old", time.GetUtcNow().UtcDateTime.AddHours(1), persist: true);
         time.Advance(TimeSpan.FromHours(2));
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
@@ -153,8 +153,8 @@ public class AuthHandlerTests
     public async Task Another_Origin_Never_Gets_The_Token_And_Cannot_Log_Out(string url)
     {
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store = new TokenStore(new InMemoryKv(), time);
-        await store.SetAsync("jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
+        var store = new TokenStore(new InMemoryKv(), new FakeBaseUrl(Server), time);
+        await store.SetAsync(Server, "jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
         using var client = new HttpClient(new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = inner });
@@ -165,19 +165,21 @@ public class AuthHandlerTests
     }
 
     [Test]
-    public async Task A_Server_Changed_In_Settings_Is_No_Longer_Sent_The_Token()
+    public async Task After_A_Change_Of_Server_Neither_The_Old_Nor_The_New_One_Is_Sent_The_Token()
     {
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store = new TokenStore(new InMemoryKv(), time);
-        await store.SetAsync("jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
-        var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         var server = new FakeBaseUrl(Server);
+        var store = new TokenStore(new InMemoryKv(), server, time);
+        await store.SetAsync(Server, "jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
+        var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         using var client = new HttpClient(new AuthHandler(store, server) { InnerHandler = inner });
         await client.GetAsync("http://t.local:3000/api");
         await Assert.That(inner.LastRequest!.Headers.Authorization).IsNotNull();
 
         server.BaseUrl = "http://other.local:3000";
         await client.GetAsync("http://t.local:3000/api");
+        await Assert.That(inner.LastRequest!.Headers.Authorization).IsNull();
+        await client.GetAsync("http://other.local:3000/api");
         await Assert.That(inner.LastRequest!.Headers.Authorization).IsNull();
     }
 
@@ -187,8 +189,8 @@ public class AuthHandlerTests
     public async Task The_Server_Is_Known_However_Its_Address_Is_Written(string server, string url)
     {
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store = new TokenStore(new InMemoryKv(), time);
-        await store.SetAsync("jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
+        var store = new TokenStore(new InMemoryKv(), new FakeBaseUrl(server), time);
+        await store.SetAsync(server, "jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
 
         using var client = new HttpClient(new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(server)) { InnerHandler = inner });
@@ -202,8 +204,8 @@ public class AuthHandlerTests
     {
         var kv = new InMemoryKv();
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store = new TokenStore(kv, time);
-        await store.SetAsync("jwt-good",
+        var store = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        await store.SetAsync(Server, "jwt-good",
             time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
 
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
@@ -219,7 +221,7 @@ public class AuthHandlerTests
         Func<TokenStore, FakeTimeProvider, Task>? tokenSetup)
     {
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store = new TokenStore(new InMemoryKv(), time);
+        var store = new TokenStore(new InMemoryKv(), new FakeBaseUrl(Server), time);
         if (tokenSetup is not null) tokenSetup(store, time).GetAwaiter().GetResult();
         var captured = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
         var handler = new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = captured };

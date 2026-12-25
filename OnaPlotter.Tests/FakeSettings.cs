@@ -276,7 +276,9 @@ internal sealed class FakeSettings : IAppSettings
     public bool RememberSession { get; set; } = true;
     public bool RememberPassword { get; set; }
     public string StoredUsername { get; set; } = "";
-    public string StoredPassword { get; set; } = "";
+    public (string Server, string Password)? StoredPassword { get; set; }
+    public string StoredPasswordFor(string server) =>
+        StoredPassword is { } stored && stored.Server == server ? stored.Password : "";
     public Task SetRememberSessionAsync(bool v) { RememberSession = v; return Task.CompletedTask; }
     public Task SetRememberPasswordAsync(bool v)
     {
@@ -285,9 +287,10 @@ internal sealed class FakeSettings : IAppSettings
         // password too. Tests for AuthSession.LogoutAsync rely on
         // this so the in-memory fake matches the real persistence
         // contract.
-        if (!v) StoredPassword = "";
+        if (!v) StoredPassword = null;
         return Task.CompletedTask;
     }
     public Task SetStoredUsernameAsync(string v) { StoredUsername = v ?? ""; return Task.CompletedTask; }
-    public Task SetStoredPasswordAsync(string v) { StoredPassword = v ?? ""; return Task.CompletedTask; }
+    public Task SetStoredPasswordAsync(string server, string password) { StoredPassword = (server, password); return Task.CompletedTask; }
+    public Task ClearStoredPasswordAsync() { StoredPassword = null; return Task.CompletedTask; }
 }

@@ -156,7 +156,7 @@ public class RadarOverlayManagerTests
             OnTokenChanged?.Invoke();
         }
 
-        public Task SetAsync(string t, DateTime expiresAtUtc, bool persist, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetAsync(string server, string t, DateTime expiresAtUtc, bool persist, CancellationToken ct = default) => Task.CompletedTask;
         public Task ClearAsync(CancellationToken ct = default) => Task.CompletedTask;
         public Task LoadAsync(CancellationToken ct = default) => Task.CompletedTask;
     }
@@ -192,13 +192,13 @@ public class RadarOverlayManagerTests
         public List<string> Errors { get; } = [];
     }
 
-    private static Rig NewRig(FakeSettings? settings = null, ITokenStore? tokens = null)
+    private static Rig NewRig(FakeSettings? settings = null, ITokenStore? tokens = null, FakeBaseUrl? baseUrl = null)
     {
         var time = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var host = new FakeHost();
         var api = new FakeRadarApi();
         var store = new RadarStateStore(time);
-        var mgr = new RadarOverlayManager(api, host, new FakeBaseUrl("https://test.local:443"), settings ?? new FakeSettings(),
+        var mgr = new RadarOverlayManager(api, host, baseUrl ?? new FakeBaseUrl("https://test.local:443"), settings ?? new FakeSettings(),
             store, time, NullLogger<RadarOverlayManager>.Instance, tokens);
         var rig = new Rig { Mgr = mgr, Host = host, Api = api, Store = store, Time = time };
         mgr.OnError = rig.Errors.Add;
@@ -2142,6 +2142,71 @@ public class RadarOverlayManagerTests
 
         page.Cancel();
         await Assert.That(tokens.HasSubscribers).IsFalse();
+    }
+
+    // On the Settings page (no map follows) and with a map open.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task Another_Server_Starts_Without_The_Old_Ones_Radars(bool following)
+    {
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var r = NewRig(baseUrl: baseUrl);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        using var page = new CancellationTokenSource();
+        if (following) r.Mgr.Start(page.Token);
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("halo")));
+
+        baseUrl.BaseUrl = "http://other.local:3000";
+        await Eventually.Is(() => following ? r.Host.Started.Count == 2 : r.Mgr.Radars.Count == 0);
+
+        await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
+        await Assert.That(r.Mgr.Capabilities.ContainsKey("nav1")).IsFalse();
+        if (!following) await r.Mgr.RefreshAsync();
+        await Assert.That(r.Host.Started.Select(s => s.RadarId)).IsEquivalentTo(["nav1", "halo"]);
+        await Assert.That(r.Host.Started[1].SpokeDataUrl).StartsWith("ws://other.local:3000/");
+        page.Cancel();
+    }
+
+    // The login of the old server ends with the address, which reopens the
+    // overlays: not those of the old radars, on the new server.
+    [Test]
+    public async Task A_Login_That_Ends_With_Its_Server_Opens_No_Old_Radar_On_The_New_One()
+    {
+        const string server = "http://boat.local:3000";
+        var baseUrl = new FakeBaseUrl(server);
+        var tokens = new TokenStore(new InMemoryKv(), baseUrl, TestClock.New());
+        await tokens.SetAsync(server, "jwt", TestClock.FixedUtcNow.AddHours(1), persist: false);
+        var r = NewRig(tokens: tokens, baseUrl: baseUrl);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("halo")));
+
+        baseUrl.BaseUrl = "http://other.local:3000";
+        await Eventually.Is(() => r.Mgr.EnabledRadarIds.Contains("halo"));
+
+        await Assert.That(r.Host.Started.Select(s => (s.RadarId, new Uri(s.SpokeDataUrl).Host)))
+            .IsEquivalentTo([("nav1", "boat.local"), ("halo", "other.local")]);
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task What_The_Last_Server_Answers_Late_Is_Not_The_New_Ones()
+    {
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var r = NewRig(baseUrl: baseUrl);
+        var gate = new TaskCompletionSource();
+        r.Api.CapsGate = gate.Task;
+        var late = r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+
+        baseUrl.BaseUrl = "http://other.local:3000";
+        gate.SetResult();
+        await late;
+
+        await Assert.That(r.Mgr.Radars).IsEmpty();
+        await Assert.That(r.Mgr.Capabilities).IsEmpty();
+        await Assert.That(r.Host.Started).IsEmpty();
     }
 
     [Test]

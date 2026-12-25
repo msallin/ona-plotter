@@ -87,7 +87,7 @@ public class KeyValueStoreMigrationTests
             .ToList();
 
         await Assert.That(current.Count).IsGreaterThan(80);
-        await Assert.That(current.Where(k => !k.EndsWith(".v1", StringComparison.Ordinal))).IsEmpty();
+        await Assert.That(current.Where(k => !System.Text.RegularExpressions.Regex.IsMatch(k, @"\.v[1-9]\d*$"))).IsEmpty();
         await Assert.That(current.Distinct().Count()).IsEqualTo(current.Count);
     }
 

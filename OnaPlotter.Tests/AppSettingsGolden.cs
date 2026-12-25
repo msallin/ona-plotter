@@ -7,6 +7,7 @@ internal static class AppSettingsGolden
 {
     public const string Text = """
 ClearManualNightOverrideAsync() =>
+ClearStoredPasswordAsync() =>
 MarkChartsSeededAsync() => chartsSeeded.v1=true;
 MarkManualNightToggleAsync(x) => lastManualNightOverrideSunCluster.v1=;
 MarkManualNightToggleAsync(headingMagnetic) => lastManualNightOverrideSunCluster.v1=;
@@ -222,9 +223,6 @@ SetStandaloneModeAsync(False) => standaloneMode.v1=false;
 SetStandaloneServerUrlAsync(x) => standaloneServerUrl.v1=;
 SetStandaloneServerUrlAsync(headingMagnetic) => standaloneServerUrl.v1=;
 SetStandaloneServerUrlAsync() => standaloneServerUrl.v1=;
-SetStoredPasswordAsync(x) => standalonePassword.v1=x;
-SetStoredPasswordAsync(headingMagnetic) => standalonePassword.v1=headingMagnetic;
-SetStoredPasswordAsync() => standalonePassword.v1=;
 SetStoredUsernameAsync(x) => standaloneUsername.v1=x;
 SetStoredUsernameAsync(headingMagnetic) => standaloneUsername.v1=headingMagnetic;
 SetStoredUsernameAsync() => standaloneUsername.v1=;

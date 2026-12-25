@@ -7,7 +7,7 @@ public static class StartupServiceCollectionExtensions
     /// <summary>
     /// Registers the app's startup as hosted services. Requires
     /// <c>UpdateChecker</c>, <c>AuthSession</c>, <c>SignalkClient</c>,
-    /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>TimeProvider</c>,
+    /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>ISignalKBaseUrl</c>, <c>TimeProvider</c>,
     /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>,
     /// <c>WeatherForecastStore</c>, <c>RouteForecastService</c> and
     /// <c>VectorBaseMap</c> to be
