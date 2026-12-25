@@ -24,32 +24,15 @@ public class CircleGeometryTests
     }
 
     [Test]
-    public async Task NorthPole_DoesNotProduceNaN()
+    [Arguments(90.0, 0.0, 500.0)]       // a pole: no degrees of longitude to a metre
+    [Arguments(-90.0, 0.0, 500.0)]
+    [Arguments(47.4, 8.5, -500.0)]
+    public async Task ARing_IsFinite_AtThePolesAndWithANegativeRadius(double lat, double lon, double radius)
     {
-        // The pole-safety floor (1 m/deg-lon) is documented in the
-        // class comment but un-tested. Confirm a ring at 90° N is
-        // finite end-to-end - a NaN coordinate would slip past
-        // GeoJSON validators and crash the renderer downstream.
-        var ring = CircleGeometry.BuildRing(90.0, 0.0, 500, 32);
+        var ring = CircleGeometry.BuildRing(lat, lon, radius, 32);
 
         await Assert.That(ring.Length).IsEqualTo(33);
-        foreach (var v in ring)
-        {
-            await Assert.That(double.IsFinite(v[0])).IsTrue();
-            await Assert.That(double.IsFinite(v[1])).IsTrue();
-        }
-    }
-
-    [Test]
-    public async Task SouthPole_DoesNotProduceNaN()
-    {
-        // Mirror test; the pole-safety branch must symmetrise.
-        var ring = CircleGeometry.BuildRing(-90.0, 0.0, 500, 32);
-        foreach (var v in ring)
-        {
-            await Assert.That(double.IsFinite(v[0])).IsTrue();
-            await Assert.That(double.IsFinite(v[1])).IsTrue();
-        }
+        await Assert.That(ring.All(v => double.IsFinite(v[0]) && double.IsFinite(v[1]))).IsTrue();
     }
 
     [Test]
@@ -88,46 +71,13 @@ public class CircleGeometryTests
     }
 
     [Test]
-    public async Task NegativeRadius_StillProducesFiniteRing()
+    [Arguments(0)]
+    [Arguments(-1)]
+    [Arguments(2)]
+    public async Task FewerThanThreeVertices_Throw(int vertices)
     {
-        // Negative radius mirrors the ring through the centre. Not a
-        // useful semantic but the function should not crash; pin
-        // "finite output" so a future "throw on negative" is a
-        // deliberate decision, not an accidental refactor.
-        var ring = CircleGeometry.BuildRing(47.4, 8.5, -500, 32);
-        await Assert.That(ring.Length).IsEqualTo(33);
-        foreach (var v in ring)
-        {
-            await Assert.That(double.IsFinite(v[0])).IsTrue();
-            await Assert.That(double.IsFinite(v[1])).IsTrue();
-        }
-    }
-
-    [Test]
-    public async Task ZeroVertices_Throws()
-    {
-        // The close-the-ring step (ring[vertices] = ring[0]) reads
-        // ring[0] which is null when no vertex was written. Guard at
-        // the entry point with ArgumentOutOfRangeException so callers
-        // see a meaningful error rather than NullReferenceException.
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            async () => { CircleGeometry.BuildRing(47.4, 8.5, 500, 0); await Task.CompletedTask; });
-    }
-
-    [Test]
-    public async Task NegativeVertices_Throws()
-    {
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            async () => { CircleGeometry.BuildRing(47.4, 8.5, 500, -1); await Task.CompletedTask; });
-    }
-
-    [Test]
-    public async Task TwoVertices_Throws()
-    {
-        // 1 and 2 vertices produce degenerate "circles" no consumer
-        // wants - the same throw protects all sub-3 inputs.
-        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(
-            async () => { CircleGeometry.BuildRing(47.4, 8.5, 500, 2); await Task.CompletedTask; });
+        await Assert.That(() => CircleGeometry.BuildRing(47.4, 8.5, 500, vertices))
+            .Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]

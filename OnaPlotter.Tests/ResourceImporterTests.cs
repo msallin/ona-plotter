@@ -16,32 +16,15 @@ public class ResourceImporterTests
     // ---------------- Format detection -----------------------------
 
     [Test]
-    public async Task DetectFormat_LeadingAngleBracket_IsGpx()
+    [Arguments("<?xml version=\"1.0\"?><gpx />", ImportFormat.Gpx)]
+    [Arguments("  {\"type\":\"Feature\"}", ImportFormat.GeoJson)]
+    [Arguments("[{\"type\":\"Feature\"}]", ImportFormat.GeoJson)]
+    [Arguments("", null)]
+    [Arguments("   ", null)]
+    [Arguments("hello", null)]
+    public async Task DetectFormat_GoesByTheFirstCharacter(string text, ImportFormat? expected)
     {
-        await Assert.That(ResourceImporter.DetectFormat("<?xml version=\"1.0\"?><gpx />"))
-            .IsEqualTo(ImportFormat.Gpx);
-    }
-
-    [Test]
-    public async Task DetectFormat_LeadingBrace_IsGeoJson()
-    {
-        await Assert.That(ResourceImporter.DetectFormat("  {\"type\":\"Feature\"}"))
-            .IsEqualTo(ImportFormat.GeoJson);
-    }
-
-    [Test]
-    public async Task DetectFormat_LeadingBracket_IsGeoJson()
-    {
-        await Assert.That(ResourceImporter.DetectFormat("[{\"type\":\"Feature\"}]"))
-            .IsEqualTo(ImportFormat.GeoJson);
-    }
-
-    [Test]
-    public async Task DetectFormat_EmptyOrUnknown_IsNull()
-    {
-        await Assert.That(ResourceImporter.DetectFormat("")).IsNull();
-        await Assert.That(ResourceImporter.DetectFormat("   ")).IsNull();
-        await Assert.That(ResourceImporter.DetectFormat("hello")).IsNull();
+        await Assert.That(ResourceImporter.DetectFormat(text)).IsEqualTo(expected);
     }
 
     // ---------------- GPX parsing ----------------------------------

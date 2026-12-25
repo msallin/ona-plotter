@@ -135,29 +135,18 @@ public class TrackBufferTests
     }
 
     [Test]
-    public async Task DepthTrend_Positive_When_Getting_Deeper()
+    [Arguments(4.0, 6.0, 2.0)]
+    [Arguments(8.0, 5.0, -3.0)]
+    public async Task DepthTrend_Is_Positive_When_Getting_Deeper(double before, double after, double expected)
     {
         var now = DateTime.UtcNow;
         var buf = new TrackBuffer(10);
-        buf.Add(DepthSample(now.AddMinutes(-1), 4.0));
-        buf.Add(DepthSample(now, 6.0));
+        buf.Add(DepthSample(now.AddMinutes(-1), before));
+        buf.Add(DepthSample(now, after));
 
         var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(5));
         await Assert.That(mpm).IsNotNull();
-        await Assert.That(mpm!.Value).IsEqualTo(2.0).Within(0.1);
-    }
-
-    [Test]
-    public async Task DepthTrend_Negative_When_Getting_Shallower()
-    {
-        var now = DateTime.UtcNow;
-        var buf = new TrackBuffer(10);
-        buf.Add(DepthSample(now.AddMinutes(-1), 8.0));
-        buf.Add(DepthSample(now, 5.0));
-
-        var mpm = buf.GetDepthTrendMetersPerMinute(TimeSpan.FromMinutes(5));
-        await Assert.That(mpm).IsNotNull();
-        await Assert.That(mpm!.Value).IsEqualTo(-3.0).Within(0.2);
+        await Assert.That(mpm!.Value).IsEqualTo(expected).Within(0.1);
     }
 
     [Test]

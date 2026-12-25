@@ -138,91 +138,19 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task DeriveTitleAndDefault_CourseProvider_ArrivalCircleEntered()
+    // The course provider names the arrival either way.
+    [Arguments("notifications.navigation.course.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
+    [Arguments("notifications.navigation.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
+    [Arguments("notifications.navigation.perpendicularPassed", "APPROACH", "perpendicular passed")]
+    [Arguments("notifications.navigation.routeComplete", "APPROACH", "route complete")]
+    // An unknown path: its last segment, and all of it in words.
+    [Arguments("notifications.plugin.somePluginAlert.detail", "DETAIL", "plugin some plugin alert detail")]
+    [Arguments("notifications.heartbeat", "HEARTBEAT", "heartbeat")]
+    [Arguments("foo.bar", "BAR", "foo bar")]
+    [Arguments("notifications.", "", "")]
+    public async Task DeriveTitleAndDefault_NamesThePath(string path, string title, string message)
     {
-        // signalk-course-data publishes the arrival cue under
-        // notifications.navigation.course.arrivalCircleEntered (or
-        // the bare notifications.navigation.arrivalCircleEntered on
-        // some builds). Both must surface as title "APPROACH" (the
-        // banner text the helm knows; the Next WP button keys off
-        // AlarmRuleId.Approach, pinned in AlarmRuleIdTests). Pin both
-        // shapes here so a future schema flip is caught.
-        var (title1, msg1) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.navigation.course.arrivalCircleEntered");
-        await Assert.That(title1).IsEqualTo("APPROACH");
-        await Assert.That(msg1).IsEqualTo("arrival circle entered");
-
-        var (title2, msg2) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.navigation.arrivalCircleEntered");
-        await Assert.That(title2).IsEqualTo("APPROACH");
-        await Assert.That(msg2).IsEqualTo("arrival circle entered");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_CourseProvider_PerpendicularPassed()
-    {
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.navigation.perpendicularPassed");
-        await Assert.That(title).IsEqualTo("APPROACH");
-        await Assert.That(msg).IsEqualTo("perpendicular passed");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_CourseProvider_RouteComplete()
-    {
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.navigation.routeComplete");
-        await Assert.That(title).IsEqualTo("APPROACH");
-        await Assert.That(msg).IsEqualTo("route complete");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_UnknownPath_FallsBackToLeafSegment()
-    {
-        // Plugin that doesn't fit a known prefix: leaf segment
-        // uppercased becomes the title, the full tail (humanised -
-        // dots replaced with spaces, camelCase split) becomes the
-        // default message.
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.plugin.somePluginAlert.detail");
-        await Assert.That(title).IsEqualTo("DETAIL");
-        await Assert.That(msg).IsEqualTo("plugin some plugin alert detail");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_PathWithoutPrefix_StillWorks()
-    {
-        // Defensive: if a future caller passes a path without the
-        // "notifications." prefix, the helper shouldn't choke.
-        var (title, _) = ServerNotificationsAlarmRule.DeriveTitleAndDefault("foo.bar");
-        await Assert.That(title).IsEqualTo("BAR");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_SingleSegmentUnknown_NoDotInTail()
-    {
-        // Edge case: plugin emits a single-segment notification with no
-        // dotted hierarchy, e.g. "notifications.heartbeat". The tail
-        // "heartbeat" contains no '.' so lastIndexOf returns -1, and
-        // the fallback branch must not crash on the slice. Pin the
-        // outcome: leaf == full tail, title is uppercased.
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.heartbeat");
-        await Assert.That(title).IsEqualTo("HEARTBEAT");
-        await Assert.That(msg).IsEqualTo("heartbeat");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_BarePrefixOnly_GracefulFallback()
-    {
-        // Pathological: someone publishes literally "notifications." with
-        // an empty tail. Should still produce something the banner can
-        // render rather than throwing. Empty string title is acceptable;
-        // the assertion is "no exception, message round-trips".
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.");
-        await Assert.That(title).IsEqualTo("");
-        await Assert.That(msg).IsEqualTo("");
+        await Assert.That(ServerNotificationsAlarmRule.DeriveTitleAndDefault(path)).IsEqualTo((title, message));
     }
 
     [Test]
