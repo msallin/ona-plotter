@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Services.Map;
@@ -8,7 +9,8 @@ namespace OnaPlotter.Tests.Engine;
 /// the typed arguments of the ones tests read).</summary>
 internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
 {
-    public List<string> Calls { get; } = [];
+    // Several layers call the page at once, from the tests' thread pool.
+    public ConcurrentQueue<string> Calls { get; } = [];
     public List<(double West, double South, double East, double North, double Lat, double Lon, double Zoom)> Bounds { get; } = [];
     public List<(double Lat, double Lon, double X, double Y, double MapHeight, double MetersPerPixel)> Menus { get; } = [];
     public List<bool> Follows { get; } = [];
@@ -18,13 +20,13 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     public void OnMapBoundsChanged(double west, double south, double east, double north, double centerLat, double centerLon,
         double zoom)
     {
-        Calls.Add("bounds");
+        Calls.Enqueue("bounds");
         Bounds.Add((west, south, east, north, centerLat, centerLon, zoom));
     }
 
     public Task SetFollowFromMap(bool value)
     {
-        Calls.Add($"follow {value}");
+        Calls.Enqueue($"follow {value}");
         Follows.Add(value);
         if (Throws) throw new InvalidOperationException("the page threw");
         return Task.CompletedTask;
@@ -32,21 +34,21 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
 
     public Task OnMapContextMenu(double lat, double lon, double px, double py, double mapHeight, double metersPerPixel)
     {
-        Calls.Add("menu");
+        Calls.Enqueue("menu");
         Menus.Add((lat, lon, px, py, mapHeight, metersPerPixel));
         return Task.CompletedTask;
     }
 
-    public void OnDismissContextMenu() => Calls.Add("dismiss");
+    public void OnDismissContextMenu() => Calls.Enqueue("dismiss");
 
     public Task OnKeyShortcut(string key)
     {
-        Calls.Add($"key {key}");
+        Calls.Enqueue($"key {key}");
         Keys.Add(key);
         return Task.CompletedTask;
     }
 
-    public void OnShowColregsHelp() => Calls.Add("colregs");
+    public void OnShowColregsHelp() => Calls.Enqueue("colregs");
 
     public Task OnToggleBuddy(string context, string? mmsi, string? name, bool currentlyBuddy) =>
         Record($"buddy {context} {mmsi} {name} {currentlyBuddy}");
@@ -76,7 +78,7 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
 
     private Task Record(string call)
     {
-        Calls.Add(call);
+        Calls.Enqueue(call);
         if (Throws) throw new InvalidOperationException("the page threw");
         return Gate ?? Task.CompletedTask;
     }
