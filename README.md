@@ -98,6 +98,11 @@ any browser.
   raster, OpenSeaMap), plus OSM base, OpenSeaMap seamarks overlay,
   RainViewer rain radar. Chart overzoom keeps detail past native max
   zoom; quick-pick chips for the top stack.
+- **Vector base map** (experimental, off by default; Settings): a
+  reference map from OpenStreetMap that stays sharp at every zoom, drawn
+  from [OpenFreeMap](https://openfreemap.org/) tiles in place of the OSM
+  images. It needs the internet, has no place names yet and is not a
+  nautical chart.
 - **Tools**: laylines to active waypoint, persistent measurement
   ruler (multi-segment), N↑ / C↑ / H↑ orientation cycle, race timer,
   legend modal.
