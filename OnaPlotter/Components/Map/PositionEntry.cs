@@ -88,15 +88,15 @@ public sealed class PositionEntry
         }
         else if (error == CoordinateError.Ambiguous)
         {
-            if (isPasted) field.Refuse(field.Text, error);
+            if (isPasted) field.RefuseAmbiguous();
             else ReadAsHalf = axis;
         }
     }
 
-    /// <summary>Takes a whole position from the clipboard. One that cannot be
-    /// read as a pair, or in more than one way, is put in the latitude field to
-    /// be corrected, and the longitude is emptied: half of it must not be saved
-    /// with the other half of the old position.</summary>
+    /// <summary>Takes a position from the clipboard. Any text that is not a
+    /// whole one is put in one field, the longitude's when its letter says so,
+    /// and the other field is emptied: a pasted half must not be saved with the
+    /// other half of the old position.</summary>
     /// <returns>False, and nothing changed, for a text with nothing in
     /// it.</returns>
     public bool Paste(string text)
@@ -104,16 +104,13 @@ public sealed class PositionEntry
         if (string.IsNullOrWhiteSpace(text)) return false;
         // As much as shows what it is; the parser refuses the rest anyway.
         if (text.Length > CoordinateParser.MaxLength) text = text[..(CoordinateParser.MaxLength + 1)];
-        Version++;
+        text = text.Trim();
+        CoordinateParser.TryParse(text, CoordinateAxis.Latitude, out _, out var error);
+        bool isLongitude = error == CoordinateError.WrongAxis;
         _pair = null;
-        ReadAsHalf = null;
-        if (CoordinateParser.TryParsePair(text, out double lat, out double lon, out var error))
-        {
-            Show(lat, lon);
-            return true;
-        }
-        _latitude.Refuse(text.Trim(), error);
-        _longitude.Refuse("", CoordinateError.Empty);
+        (isLongitude ? _latitude : _longitude).Clear();
+        Enter(isLongitude ? CoordinateAxis.Longitude : CoordinateAxis.Latitude, text, isPasted: true);
+        Settle();
         return true;
     }
 
@@ -155,10 +152,9 @@ public sealed class PositionEntry
         private string _shown = "";
         private double? _exact;
 
-        // A text that was refused as a paste. It is not accepted a moment later
+        // A text with two readings that was refused as a paste. It is not accepted a moment later
         // because the same characters are typed.
         private string? _refusedPaste;
-        private CoordinateError _refusal;
 
         public string Text { get; set; } = "";
         public double? Value { get; private set; }
@@ -176,14 +172,20 @@ public sealed class PositionEntry
         /// <summary>It has the text it was given.</summary>
         public bool IsAsShown => _exact is not null && Text == _shown;
 
-        /// <summary>Refuses a pasted text, also when it is entered
-        /// again.</summary>
-        public void Refuse(string text, CoordinateError error)
+        public void Clear()
         {
-            Text = _refusedPaste = text;
-            _refusal = error;
+            Text = "";
             Value = null;
-            Error = error;
+            Error = CoordinateError.Empty;
+        }
+
+        /// <summary>Refuses its pasted text for having two readings, also when
+        /// it is entered again.</summary>
+        public void RefuseAmbiguous()
+        {
+            _refusedPaste = Text.Trim();
+            Value = null;
+            Error = CoordinateError.Ambiguous;
         }
 
         /// <summary>Reads <see cref="Text"/>.</summary>
@@ -195,10 +197,10 @@ public sealed class PositionEntry
                 Error = CoordinateError.None;
                 return true;
             }
-            if (_refusedPaste is { Length: > 0 } refused && Text.Trim() == refused.Trim())
+            if (_refusedPaste is not null && Text.Trim() == _refusedPaste)
             {
                 Value = null;
-                Error = _refusal;
+                Error = CoordinateError.Ambiguous;
                 return false;
             }
             bool isRead = CoordinateParser.TryParse(Text, axis, out double degrees, out var error);

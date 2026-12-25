@@ -126,8 +126,11 @@ public class PositionEntryTests
 
     [Test]
     [Arguments("47,38", "Can be read in more than one way. Add N or S and E or W")]
-    [Arguments("47 38.25 N", "This is not a latitude and a longitude")]
-    public async Task A_Paste_That_Is_No_Clear_Pair_Leaves_Nothing_Of_The_Old_Position(string text, string reason)
+    [Arguments("47,5 3.5", "Can be read in more than one way. Add N or S and E or W")]
+    [Arguments("91, 3.5", "Latitude goes up to 90°, longitude up to 180°")]
+    [Arguments("47N, 3.5", "Give both N or S and E or W, or neither")]
+    [Arguments("Port de Morgat", "Not understood. Write it like 47 38.25 N")]
+    public async Task A_Paste_That_Is_No_Position_Is_To_Be_Corrected_And_Leaves_Nothing_Of_The_Old_One(string text, string reason)
     {
         var entry = NewEntry();
         entry.Paste(text);
@@ -136,6 +139,35 @@ public class PositionEntryTests
         // The latitude corrected: the longitude is still asked for.
         entry.Enter(Lat, "47 38 N");
         await Assert.That((entry.Value, entry.Reason)).IsEqualTo((null, "Longitude is missing"));
+    }
+
+    [Test]
+    [Arguments("47 38.25 N", Lat, "47°38.250'N", "Longitude is missing")]
+    [Arguments("47.6375", Lat, "47°38.250'N", "Longitude is missing")]
+    [Arguments("3 30 W", Lon, "003°30.000'W", "Latitude is missing")]
+    public async Task A_Pasted_Half_Is_Read_And_The_Other_One_Is_Asked_For(string text, CoordinateAxis axis, string read, string reason)
+    {
+        var other = axis == Lat ? Lon : Lat;
+        var entry = NewEntry();
+        entry.Paste(text);
+        await Assert.That((entry.Value, entry.Reason, entry.Text(axis), entry.Text(other))).IsEqualTo((null, reason, read, ""));
+        await Assert.That((entry.IsInvalid(axis), entry.IsInvalid(other))).IsEqualTo((false, true));
+
+        // The same text, typed: read as it was.
+        entry.Enter(axis, text[..^1]);
+        entry.Enter(axis, text);
+        entry.Enter(other, axis == Lat ? "3 30 W" : "47 38.25 N");
+        await Assert.That(entry.Value).IsEqualTo((47.6375, -3.5));
+    }
+
+    [Test]
+    public async Task A_Pasted_Longitude_With_A_Mistake_Is_In_Its_Own_Field()
+    {
+        var entry = NewEntry();
+        entry.Paste("3 61 W");
+        await Assert.That((entry.Text(Lat), entry.Text(Lon))).IsEqualTo(("", "3 61 W"));
+        entry.Enter(Lat, "47 N");
+        await Assert.That((entry.Value, entry.Reason)).IsEqualTo((null, "Minutes must be below 60"));
     }
 
     [Test]
