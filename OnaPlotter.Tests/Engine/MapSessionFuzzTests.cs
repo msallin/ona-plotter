@@ -703,7 +703,7 @@ public class MapSessionFuzzTests
                 9 => ("mmsi", s => s.Layers.OwnShip.SetOwnMmsi(on ? "211999999" : "")),
                 10 => ("clip", s => s.Layers.Track.SetServerTrackClipToBounds(_world.Clip)),
                 11 => ("circle", s => { if (on) s.Layers.NotesRegions.SetCirclePreview(_baseLat, _baseLon, 100 * n); else s.Layers.NotesRegions.ClearCirclePreview(); }),
-                _ => ("orientation", (Action<MapSession>)(s => s.Layers.View.SetMapOrientation(on ? "head-up" : "north-up"))),
+                _ => ("orientation", (Action<MapSession>)(s => s.Layers.View.SetMapOrientation(on ? OrientationMode.Head : OrientationMode.North))),
             };
             Did(S($"{key} {on} {n}"));
             if (key == "clip") _world.Clip = on;

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -65,7 +66,7 @@ public class RelativePlotModelTests
     private static RelativePlotModel NewModel(RecordingLogger<RelativePlotModel>? logger = null) =>
         new(logger ?? new RecordingLogger<RelativePlotModel>());
 
-    private static RelativePlotModel Build(Action<RelativePlotModel> add, RelativePlotOwnShip? own = null, string? orientation = "north")
+    private static RelativePlotModel Build(Action<RelativePlotModel> add, RelativePlotOwnShip? own = null, OrientationMode orientation = OrientationMode.North)
     {
         var m = NewModel();
         m.Begin(own ?? Own(), orientation, Now);
@@ -98,7 +99,7 @@ public class RelativePlotModelTests
         // so the boat heads 090 T. A target dead ahead by true bearing
         // (090) must draw dead ahead, not 10° off.
         var own = FromFrame(Navigation(headingMagDeg: 80, variationDeg: 10, preferMagnetic: true));
-        var m = Build(p => p.AddTarget(Payload("ahead", 90, 600), Vessel), own, "head");
+        var m = Build(p => p.AddTarget(Payload("ahead", 90, 600), Vessel), own, OrientationMode.Head);
 
         await AssertNear(m.UpRad, Rad(90), 1e-9);
         await AssertNear(m.Targets[0].X, 0);
@@ -112,7 +113,7 @@ public class RelativePlotModelTests
     public async Task Course_Up_With_Only_A_Magnetic_Cog_Turns_By_The_True_Cog()
     {
         var own = FromFrame(Navigation(cogMagDeg: 350, variationDeg: 10, preferMagnetic: true));
-        var m = Build(p => p.AddTarget(Payload("ahead", 0, 600), Vessel), own, "course");
+        var m = Build(p => p.AddTarget(Payload("ahead", 0, 600), Vessel), own, OrientationMode.Course);
 
         // 350 M + 10 = 360 T: north, whichever way the angle wraps.
         await AssertNear(Math.Cos(m.UpRad), 1, 1e-12);
@@ -183,7 +184,7 @@ public class RelativePlotModelTests
         {
             p.AddTarget(Payload("ahead", 90, 800, rotationDeg: 90), Vessel);
             p.AddTarget(Payload("beam", 180, 800), Vessel);
-        }, Own(headingDeg: 100, cogDeg: 90), "course");
+        }, Own(headingDeg: 100, cogDeg: 90), OrientationMode.Course);
 
         var ahead = m.Targets.ToArray().Single(t => t.Context == "ahead");
         var beam = m.Targets.ToArray().Single(t => t.Context == "beam");
@@ -201,35 +202,23 @@ public class RelativePlotModelTests
     public async Task Head_Up_Uses_The_Heading_And_Shows_North_Up_Without_One()
     {
         var m = NewModel();
-        m.Begin(Own(headingDeg: 45, cogDeg: 90), "head", Now);
+        m.Begin(Own(headingDeg: 45, cogDeg: 90), OrientationMode.Head, Now);
         m.End();
         await AssertNear(m.UpRad, Rad(45), 1e-12);
         await Assert.That(m.RotationFallback).IsEqualTo(ChartRotationFallback.None);
 
         // Compass gone: the chart shows north up with its chip, so does the
         // plot; the icon falls back to COG.
-        m.Begin(Own(headingDeg: null, cogDeg: 90), "head", Now);
+        m.Begin(Own(headingDeg: null, cogDeg: 90), OrientationMode.Head, Now);
         m.End();
         await Assert.That(m.UpRad).IsEqualTo(0.0);
         await Assert.That(m.RotationFallback).IsEqualTo(ChartRotationFallback.NoTrueHeading);
         await AssertNear(m.OwnRotationRad!.Value, Rad(90), 1e-12);
 
-        m.Begin(Own(headingDeg: null, cogDeg: 90), "north", Now);
+        m.Begin(Own(headingDeg: null, cogDeg: 90), OrientationMode.North, Now);
         m.End();
         await Assert.That(m.UpRad).IsEqualTo(0.0);
-        await Assert.That(m.Orientation).IsEqualTo(RelativePlotOrientation.North);
-    }
-
-    [Test]
-    [Arguments("north", RelativePlotOrientation.North)]
-    [Arguments("course", RelativePlotOrientation.Course)]
-    [Arguments("head", RelativePlotOrientation.Head)]
-    [Arguments(null, RelativePlotOrientation.North)]
-    [Arguments("", RelativePlotOrientation.North)]
-    [Arguments("Course", RelativePlotOrientation.North)]
-    public async Task Orientation_Text_Is_Read_As_The_Page_Records_It(string? text, RelativePlotOrientation expected)
-    {
-        await Assert.That(RelativePlotModel.ParseOrientation(text)).IsEqualTo(expected);
+        await Assert.That(m.Orientation).IsEqualTo(OrientationMode.North);
     }
 
     [Test]
@@ -272,7 +261,7 @@ public class RelativePlotModelTests
         // No fix since boot: nothing can be drawn relative to the boat, yet
         // the text list must still say a MOB is active.
         var m = NewModel();
-        m.Begin(null, "north", Now);
+        m.Begin(null, OrientationMode.North, Now);
         m.AddTarget(Payload("t", 0, 100, "alarm"), Vessel);
         m.AddTarget(Payload("b", 0, 100), Beacon());
         m.AddMob(54.31, 10.91, Now.AddMinutes(-3));
@@ -381,7 +370,7 @@ public class RelativePlotModelTests
         var m = NewModel();
         RelativePlotRange RangeWithTargetAt(double nm)
         {
-            m.Begin(Own(), "north", Now);
+            m.Begin(Own(), OrientationMode.North, Now);
             m.AddTarget(Payload("t", 0, nm * Nm, "alarm"), Vessel);
             m.End();
             return m.Range;
@@ -392,7 +381,7 @@ public class RelativePlotModelTests
         await Assert.That(RangeWithTargetAt(1.2).RangeNm).IsEqualTo(3.0);
         await Assert.That(RangeWithTargetAt(0.9).RangeNm).IsEqualTo(1.5);
         // Nothing to show any more: straight to the default, no hold.
-        m.Begin(Own(), "north", Now);
+        m.Begin(Own(), OrientationMode.North, Now);
         m.End();
         await Assert.That(m.Range.RangeNm).IsEqualTo(1.5);
     }
@@ -482,7 +471,7 @@ public class RelativePlotModelTests
         var m = NewModel(logger);
         void Update(int warnTargets)
         {
-            m.Begin(Own(), "north", Now);
+            m.Begin(Own(), OrientationMode.North, Now);
             for (int i = 0; i < warnTargets; i++) m.AddTarget(Payload($"w{i:D3}", i, 300 + i, "warn"), Vessel);
             m.End();
         }
@@ -498,7 +487,7 @@ public class RelativePlotModelTests
         Update(300);
         await Assert.That(logger.Entries.Count).IsEqualTo(2);
         // Plain targets past the cap are no news.
-        m.Begin(Own(), "north", Now);
+        m.Begin(Own(), OrientationMode.North, Now);
         for (int i = 0; i < 300; i++) m.AddTarget(Payload($"s{i:D3}", i, 300 + i), Vessel);
         m.End();
         await Assert.That(logger.Entries.Count).IsEqualTo(2);
@@ -662,7 +651,7 @@ public class RelativePlotModelTests
     public async Task A_Band_Text_The_Controller_Never_Writes_Throws()
     {
         var m = NewModel();
-        m.Begin(Own(), "north", Now);
+        m.Begin(Own(), OrientationMode.North, Now);
 
         await Assert.That(() => m.AddTarget(Payload("t", 0, 300, "ALARM"), Vessel)).Throws<ArgumentOutOfRangeException>();
     }
@@ -735,7 +724,7 @@ public class RelativePlotModelTests
         var ais = NewAisLayer(store, time);
         var m = NewModel();
 
-        m.Begin(Own(), "north", Now);
+        m.Begin(Own(), OrientationMode.North, Now);
         m.AddTargets(ais.LatestTargets);
         m.End();
         await Assert.That(m.AisAge).IsNull();
@@ -745,14 +734,14 @@ public class RelativePlotModelTests
         nav.ApplyPosition(OwnLat, OwnLon);
         ais.Push(nav);
         DateTime later = Now + RelativePlotModel.AisStaleAfter;
-        m.Begin(Own(), "north", later);
+        m.Begin(Own(), OrientationMode.North, later);
         m.AddTargets(ais.LatestTargets);
         m.End();
         await Assert.That(m.AisAge).IsEqualTo(RelativePlotModel.AisStaleAfter);
         await Assert.That(m.AisStale).IsFalse();
         await Assert.That(m.Targets.Length).IsEqualTo(1);
 
-        m.Begin(Own(), "north", later.AddSeconds(1));
+        m.Begin(Own(), OrientationMode.North, later.AddSeconds(1));
         m.AddTargets(ais.LatestTargets);
         m.End();
         await Assert.That(m.AisStale).IsTrue();
@@ -843,14 +832,14 @@ public class RelativePlotModelTests
     {
         var m = NewModel();
         await Assert.That(m.Version).IsEqualTo(0);
-        m.Begin(Own(), "north", Now);
+        m.Begin(Own(), OrientationMode.North, Now);
         m.AddTarget(Payload("t", 0, 100), Vessel);
         m.AddTarget(Payload("b", 0, 100), Beacon());
         m.AddMob(OwnLat, OwnLon, null);
         m.End();
         await Assert.That(m.Version).IsEqualTo(1);
 
-        m.Begin(Own(), "north", Now);
+        m.Begin(Own(), OrientationMode.North, Now);
         m.End();
         await Assert.That(m.Version).IsEqualTo(2);
         await Assert.That(m.Targets.Length).IsEqualTo(0);
@@ -867,7 +856,7 @@ public class RelativePlotModelTests
         await Assert.That(() => m.SetLeg(null)).Throws<InvalidOperationException>();
         await Assert.That(() => m.SetAnchor(null)).Throws<InvalidOperationException>();
         await Assert.That(m.End).Throws<InvalidOperationException>();
-        m.Begin(Own(), "north", Now);
+        m.Begin(Own(), OrientationMode.North, Now);
         m.End();
         await Assert.That(m.End).Throws<InvalidOperationException>();
         await Assert.That(() => new RelativePlotModel(null!)).Throws<ArgumentNullException>();
@@ -910,7 +899,7 @@ public class RelativePlotModelTests
         var m = NewModel();
         for (int i = 0; i < 3; i++)
         {
-            m.Begin(own, "course", Now);
+            m.Begin(own, OrientationMode.Course, Now);
             m.AddTargets(ais.LatestTargets);
             RelativePlotMobs.AddTo(m, waypoints, notifications);
             m.SetLeg(course);
@@ -955,17 +944,17 @@ public class RelativePlotModelTests
         await Assert.That(stale.PositionStale).IsTrue();
         await Assert.That(stale.Rotation.CourseUpRad).IsNull();
         await AssertNear(stale.Rotation.HeadUpRad!.Value, Rad(30), 1e-12);
-        var m = Build(p => p.AddTarget(Payload("t", 90, 600), Vessel), stale, "course");
+        var m = Build(p => p.AddTarget(Payload("t", 90, 600), Vessel), stale, OrientationMode.Course);
         await Assert.That(m.UpRad).IsEqualTo(0.0);
         await Assert.That(m.RotationFallback).IsEqualTo(ChartRotationFallback.PositionStale);
         await Assert.That(m.Targets.Length).IsEqualTo(1);
     }
 
     [Test]
-    [Arguments("head", false, ChartRotationFallback.NoTrueHeading)]
-    [Arguments("head", true, ChartRotationFallback.HeadingStale)]
-    [Arguments("course", false, ChartRotationFallback.NoTrueCourse)]
-    public async Task Without_Its_Angle_The_Plot_Shows_North_Up_And_Says_Why(string orientation, bool headingStale,
+    [Arguments(OrientationMode.Head, false, ChartRotationFallback.NoTrueHeading)]
+    [Arguments(OrientationMode.Head, true, ChartRotationFallback.HeadingStale)]
+    [Arguments(OrientationMode.Course, false, ChartRotationFallback.NoTrueCourse)]
+    public async Task Without_Its_Angle_The_Plot_Shows_North_Up_And_Says_Why(OrientationMode orientation, bool headingStale,
         ChartRotationFallback expected)
     {
         var m = Build(_ => { }, Own(headingStale: headingStale), orientation);
@@ -980,7 +969,7 @@ public class RelativePlotModelTests
         // "No own position" says it all; a head-up chip on top would read as
         // a second fault.
         var m = NewModel();
-        m.Begin(null, "head", Now);
+        m.Begin(null, OrientationMode.Head, Now);
         m.End();
 
         await Assert.That(m.HasOwnPosition).IsFalse();

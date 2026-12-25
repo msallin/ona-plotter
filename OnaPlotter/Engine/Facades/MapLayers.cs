@@ -16,10 +16,9 @@ namespace OnaPlotter.Engine.Facades;
 /// scale.</summary>
 public interface IViewLayer
 {
-    /// <summary>Set the map orientation: <c>"north"</c> / <c>"course"</c>
-    /// / <c>"head"</c>. North-up is the default; the other two rotate
-    /// the chart so the boat icon stays pointing up.</summary>
-    void SetMapOrientation(string mode);
+    /// <summary>Set the map orientation. North up is the default; the
+    /// other two rotate the chart so the boat icon stays pointing up.</summary>
+    void SetMapOrientation(OrientationMode mode);
 
     /// <summary>Toggle follow-boat mode. When on, every position
     /// update re-centres the chart on own boat.</summary>

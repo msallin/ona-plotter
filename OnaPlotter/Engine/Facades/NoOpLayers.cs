@@ -23,7 +23,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public static NoOpLayers Silent { get; } = new();
 
     // View.
-    public void SetMapOrientation(string mode) { }
+    public void SetMapOrientation(OrientationMode mode) { }
     public void SetFollow(bool follow) { }
     public void PanTo(double lat, double lon) { }
     public void ShowFirstFix(double lat, double lon, double zoom) { }

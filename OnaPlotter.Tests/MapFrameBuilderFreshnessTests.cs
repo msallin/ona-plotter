@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -172,7 +173,7 @@ public class MapFrameBuilderFreshnessTests
         var f = b.Builder.Build(b.Nav);
         await Assert.That(f.Rotation.HeadingStale).IsTrue();
         await Assert.That(f.Rotation.HeadUpRad).IsNull();
-        await Assert.That(ChartRotation.FallbackFor("head", f.Rotation)).IsEqualTo(ChartRotationFallback.HeadingStale);
+        await Assert.That(ChartRotation.FallbackFor(OrientationMode.Head, f.Rotation)).IsEqualTo(ChartRotationFallback.HeadingStale);
         await Assert.That(f.Pos!.Value.HeadingTrueRad).IsNull();
         await Assert.That(f.Pos!.Value.PositionStale).IsFalse();
 
@@ -242,15 +243,15 @@ public class MapFrameBuilderFreshnessTests
     }
 
     [Test]
-    [Arguments("head", null, 0.5, true, false, ChartRotationFallback.HeadingStale)]
-    [Arguments("head", null, 0.5, false, false, ChartRotationFallback.NoTrueHeading)]
-    [Arguments("course", 1.0, null, false, true, ChartRotationFallback.PositionStale)]
-    [Arguments("course", 1.0, null, false, false, ChartRotationFallback.NoTrueCourse)]
-    [Arguments("head", 1.0, null, false, true, ChartRotationFallback.None)]
-    [Arguments("course", null, 0.5, true, false, ChartRotationFallback.None)]
-    [Arguments("north", null, null, true, true, ChartRotationFallback.None)]
+    [Arguments(OrientationMode.Head, null, 0.5, true, false, ChartRotationFallback.HeadingStale)]
+    [Arguments(OrientationMode.Head, null, 0.5, false, false, ChartRotationFallback.NoTrueHeading)]
+    [Arguments(OrientationMode.Course, 1.0, null, false, true, ChartRotationFallback.PositionStale)]
+    [Arguments(OrientationMode.Course, 1.0, null, false, false, ChartRotationFallback.NoTrueCourse)]
+    [Arguments(OrientationMode.Head, 1.0, null, false, true, ChartRotationFallback.None)]
+    [Arguments(OrientationMode.Course, null, 0.5, true, false, ChartRotationFallback.None)]
+    [Arguments(OrientationMode.North, null, null, true, true, ChartRotationFallback.None)]
     public async Task FallbackFor_NamesAStaleInstrument_ApartFromAMissingOne(
-        string orientation, double? headUp, double? courseUp, bool headingStale, bool positionStale,
+        OrientationMode orientation, double? headUp, double? courseUp, bool headingStale, bool positionStale,
         ChartRotationFallback expected)
     {
         var rotation = new FrameRotation(headUp, courseUp, headingStale, positionStale);

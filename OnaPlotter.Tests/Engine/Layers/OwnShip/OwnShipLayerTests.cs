@@ -502,7 +502,7 @@ public class OwnShipLayerTests
     public async Task Head_Up_Turns_The_Chart_And_The_Chevron_With_It_And_The_Lines_Stay_On_Their_Points()
     {
         var rig = new Rig();
-        rig.Session.Layers.View.SetMapOrientation("head");
+        rig.Session.Layers.View.SetMapOrientation(OrientationMode.Head);
         var course = new FrameCourseLine(Lat + 0.005, Lon + 0.005, 50, false);
         rig.Apply(Frame(icon: Math.PI / 2, cog: Math.PI / 2, course: course));
         rig.Run(120);
@@ -668,7 +668,7 @@ public class OwnShipLayerTests
     public async Task Course_Up_Turns_The_Chart_By_The_Cog_And_The_Chevron_Keeps_Its_Heading()
     {
         var rig = new Rig();
-        rig.Session.Layers.View.SetMapOrientation("course");
+        rig.Session.Layers.View.SetMapOrientation(OrientationMode.Course);
         // Heading 060, course over ground 090 (a set to the south-east).
         rig.Apply(Frame(icon: Math.PI / 3, cog: Math.PI / 2));
         rig.Run(120);

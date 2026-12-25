@@ -54,6 +54,15 @@ public sealed class ChartOrientation
         _ => OrientationMode.North,
     };
 
+    /// <summary>The text <see cref="Parse"/> reads back as
+    /// <paramref name="mode"/>.</summary>
+    public static string Persisted(OrientationMode mode) => mode switch
+    {
+        OrientationMode.Course => "course",
+        OrientationMode.Head => "head",
+        _ => "north",
+    };
+
     /// <summary>The bearing <paramref name="mode"/> puts up for
     /// <paramref name="angles"/>, degrees in [0, 360): 0 for north up and for
     /// a mode whose true angle is missing (or not finite).</summary>

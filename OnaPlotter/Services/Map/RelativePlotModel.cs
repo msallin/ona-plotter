@@ -1,17 +1,9 @@
 using System.Globalization;
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
-
-/// <summary>Plot orientation, from the page's <c>"north"</c> /
-/// <c>"course"</c> / <c>"head"</c> map orientation.</summary>
-public enum RelativePlotOrientation
-{
-    North,
-    Course,
-    Head,
-}
 
 /// <summary>One range scale: the plot radius and the spacing of its
 /// rings, in nautical miles.</summary>
@@ -224,7 +216,7 @@ public sealed class RelativePlotModel
     /// asked.</summary>
     public ChartRotationFallback RotationFallback { get; private set; }
 
-    public RelativePlotOrientation Orientation { get; private set; }
+    public OrientationMode Orientation { get; private set; }
 
     /// <summary>The true bearing pointing up the plot, radians.</summary>
     public double UpRad { get; private set; }
@@ -261,8 +253,8 @@ public sealed class RelativePlotModel
     /// <summary>Starts an update. <paramref name="own"/> is from
     /// <see cref="RelativePlotOwnShip.From"/>, null without a fix;
     /// <paramref name="orientation"/> the map orientation as the page set
-    /// it (null or unknown text reads as north up).</summary>
-    public void Begin(RelativePlotOwnShip? own, string? orientation, DateTime nowUtc)
+    /// it.</summary>
+    public void Begin(RelativePlotOwnShip? own, OrientationMode orientation, DateTime nowUtc)
     {
         _building = true;
         _targetCount = 0;
@@ -272,7 +264,7 @@ public sealed class RelativePlotModel
         _hasAnchor = false;
         AisAge = null;
         _nowUtc = nowUtc;
-        Orientation = ParseOrientation(orientation);
+        Orientation = orientation;
         HasOwnPosition = own is { } p && double.IsFinite(p.Latitude) && double.IsFinite(p.Longitude);
         PositionStale = own is { PositionStale: true };
         Shown = own?.Shown ?? default;
@@ -292,19 +284,14 @@ public sealed class RelativePlotModel
         };
         double? upFrom = Orientation switch
         {
-            RelativePlotOrientation.North => 0.0,
-            RelativePlotOrientation.Course => rotation.CourseUpRad,
-            RelativePlotOrientation.Head => rotation.HeadUpRad,
+            OrientationMode.North => 0.0,
+            OrientationMode.Course => rotation.CourseUpRad,
+            OrientationMode.Head => rotation.HeadUpRad,
             _ => throw new InvalidOperationException(Orientation.ToString()),
         };
         UpRad = upFrom ?? 0;
         // Without a position nothing is placed, and the panel says that.
-        RotationFallback = !HasOwnPosition ? ChartRotationFallback.None : Orientation switch
-        {
-            RelativePlotOrientation.Course => ChartRotation.FallbackFor("course", rotation),
-            RelativePlotOrientation.Head => ChartRotation.FallbackFor("head", rotation),
-            _ => ChartRotationFallback.None,
-        };
+        RotationFallback = !HasOwnPosition ? ChartRotationFallback.None : ChartRotation.FallbackFor(Orientation, rotation);
         double? iconRad = rotation.HeadUpRad ?? rotation.CourseUpRad;
         OwnRotationRad = iconRad is double r && double.IsFinite(r) ? r - UpRad : null;
     }
@@ -675,13 +662,4 @@ public sealed class RelativePlotModel
     }
 
     private static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
-
-    /// <summary>Map orientation text as the settings hold it.
-    /// <code>"course" -> Course, "head" -> Head, "north" / null / other -> North</code></summary>
-    internal static RelativePlotOrientation ParseOrientation(string? orientation) => orientation switch
-    {
-        "course" => RelativePlotOrientation.Course,
-        "head" => RelativePlotOrientation.Head,
-        _ => RelativePlotOrientation.North,
-    };
 }

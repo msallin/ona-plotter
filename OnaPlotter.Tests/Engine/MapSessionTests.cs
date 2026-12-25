@@ -385,7 +385,7 @@ public class MapSessionTests
 
         // Follow and head-up through the controls, from the page's frame.
         rig.Session.Layers.View.SetFollow(true);
-        rig.Session.Layers.View.SetMapOrientation("head");
+        rig.Session.Layers.View.SetMapOrientation(OrientationMode.Head);
         rig.Session.Layers.OwnShip.ApplyFrame(
             new OnaPlotter.Utilities.FramePayload(
                 new OnaPlotter.Utilities.FramePos(60.16, 24.96, null, null, null, Math.PI / 2, default), null, null, null, null, default,

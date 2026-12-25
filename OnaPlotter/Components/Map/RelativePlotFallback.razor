@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine
 @using System.Globalization
 @using Microsoft.Extensions.Logging
 @using Microsoft.JSInterop
@@ -254,11 +255,11 @@
         _ => throw new ArgumentOutOfRangeException(nameof(density), density, null),
     };
 
-    internal static string OrientationText(RelativePlotOrientation o) => o switch
+    internal static string OrientationText(OrientationMode o) => o switch
     {
-        RelativePlotOrientation.North => "North up",
-        RelativePlotOrientation.Course => "Course up",
-        RelativePlotOrientation.Head => "Head up",
+        OrientationMode.North => "North up",
+        OrientationMode.Course => "Course up",
+        OrientationMode.Head => "Head up",
         _ => throw new ArgumentOutOfRangeException(nameof(o), o, null),
     };
 
