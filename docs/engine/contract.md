@@ -328,7 +328,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - A `PanTo` to where the boat already is, while following, does
     nothing. Zoom-to-boat zooms about the anchor and
     keeps follow.
-- **The follow anchor** (`LookAhead`).
+- **The follow anchor** (`FollowAnchor`, which places it by `LookAhead`).
   - More chart lies ahead of the boat than astern: the boat is moved astern
     from the middle by the helm's fraction (`SetFollowLookAhead`, 25 % by
     default, 0 for none) of the height, across the screen of the width.

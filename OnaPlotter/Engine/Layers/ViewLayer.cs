@@ -28,13 +28,8 @@ namespace OnaPlotter.Engine.Layers;
 /// <c>PanTo</c> to where the boat already is, while following, is nothing to
 /// do (the page's "centre on boat").</para>
 ///
-/// <para><b>The follow anchor</b> (<see cref="LookAhead"/>): more chart ahead
-/// of the boat than astern, in the part of the chart the HUD leaves free
-/// (<see cref="HudBoxes"/>). A new place is a shift of a second
-/// (<see cref="CameraAnimator.ShiftFollowTo"/>), so a tack slides the boat
-/// across rather than jumping it; none starts under a finger. On a chart of
-/// another size, once the HUD is measured on it, and where follow engages, the
-/// boat is put there at once.</para>
+/// <para><b>Where the boat sits</b> on a chart that follows it is
+/// <see cref="FollowAnchor"/>'s.</para>
 ///
 /// <para><b>Resume</b> (<see cref="FollowResume"/>). When the helm chose a
 /// delay, a pan of the helm's own is followed by follow again, that long after
@@ -97,10 +92,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// at every fix.</summary>
     public const double FollowReportFraction = 0.25;
 
-    /// <summary>How close to the boat a HUD box may come before it covers it:
-    /// half the boat's icon, CSS px.</summary>
-    public const double BoatReachPx = 20;
-
     /// <summary>The bounds report's debounce.</summary>
     public static readonly TimeSpan BoundsDebounce = TimeSpan.FromMilliseconds(300);
 
@@ -111,16 +102,13 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private readonly KeyboardLayer _keyboard;
     private readonly ContextMenuLayer _contextMenu;
     private readonly ChartOrientation _orientation = new();
-    private readonly LookAhead _lookAhead = new();
-    private readonly HudBoxes _hud = new();
+    private readonly FollowAnchor _anchor;
     private readonly ITimer _reportTimer;
     private readonly WorldPoint _openedAt;
     private readonly double _openedZoom;
     private WorldPoint _reportedCenter;
     private bool _follow;
     private ViewFrame _frame;
-    // The chart the follow anchor was last placed for.
-    private Chart _placedFor;
     private readonly FollowResume _resume;
     private bool _helmBusy;
     private bool _popupOpen;
@@ -146,6 +134,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         (_openedAt, _openedZoom) = (_camera.Center, _camera.Zoom);
         _page = new PageCalls(page, logger);
         _animator = new CameraAnimator(_camera, host.Gestures, host.RequestFrame);
+        _anchor = new FollowAnchor(_camera, _animator, () => _host.Gestures.IsIdle, host.RequestFrame);
         _keyboard = new KeyboardLayer(keyboard, _camera, _animator, _page, logger);
         _contextMenu = new ContextMenuLayer(host, _page, edits, overlay);
         time ??= TimeProvider.System;
@@ -195,7 +184,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         if (_disposed) return;
         bool fix = frame.HasFix && double.IsFinite(frame.Lat) && double.IsFinite(frame.Lon);
         _frame = fix ? frame : frame with { HasFix = false };
-        UpdateLookAhead();
+        _anchor.Update(_frame, _orientation.Mode);
         if (fix && _follow) FollowFix(force: false);
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
     }
@@ -206,7 +195,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         bool turnedBefore = _orientation.Mode != OrientationMode.North;
         _orientation.SetMode(mode);
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
-        UpdateLookAhead();
+        _anchor.Update(_frame, _orientation.Mode);
         // The kind of bounds changed (the viewport's or every bearing's).
         if (turnedBefore != (_orientation.Mode != OrientationMode.North)) ReportBounds();
     }
@@ -232,8 +221,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     public void SetFollowLookAhead(double fraction)
     {
         if (_disposed) return;
-        _lookAhead.Fraction = fraction;
-        PlaceAnchor();
+        _anchor.SetLookAhead(fraction);
     }
 
     public void SetFollowResume(TimeSpan delay)
@@ -256,10 +244,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     public void SetHudBoxes(double[] boxes)
     {
-        ArgumentNullException.ThrowIfNull(boxes);
-        if (_disposed) return;
-        _hud.Set(boxes);
-        PlaceAnchor();
+        if (!_disposed) _anchor.SetHudBoxes(boxes);
     }
 
     public void PanTo(double lat, double lon)
@@ -414,7 +399,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private void FollowFix(bool force)
     {
         var target = Near(Projection.ToWorld(_frame.Lat, _frame.Lon));
-        if (!_camera.IsFollowing) PlaceAnchorAtOnce();
+        if (!_camera.IsFollowing) _anchor.PlaceAtOnce();
         else if (!force && IsOnAnchor(target)) return;
         _camera.Follow(target);
         _host.RequestFrame();
@@ -422,48 +407,12 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         if (MovedSinceReport >= Math.Min(_camera.ViewportWidth, _camera.ViewportHeight) * FollowReportFraction) ReportBounds();
     }
 
-    private void UpdateLookAhead()
-    {
-        _lookAhead.Update(_frame.Up.CourseUpRad, _frame.SpeedMps, ChartOrientation.Turns(_orientation.Mode, _frame.Up));
-        PlaceAnchor();
-    }
-
-    // Takes the boat to where the look-ahead wants it; asked again with every
-    // frame of the page, so what a finger held up is made up for.
-    private void PlaceAnchor()
-    {
-        if (!_camera.IsFollowing) return;
-        if (_placedFor != ChartNow)
-        {
-            PlaceAnchorAtOnce();
-            _host.RequestFrame();
-            return;
-        }
-        if (!_host.Gestures.IsIdle || (_resume.IsHeld && !IsBoatHidden)) return;
-        var to = AnchorOffset();
-        if ((to - _animator.TargetFollowOffset).Length >= FollowPanMinPx) _animator.ShiftFollowTo(to);
-    }
-
-    // Under the HUD, or off the chart: a shift that a popup stopped half way
-    // may have come from there.
-    private bool IsBoatHidden
-    {
-        get
-        {
-            var at = _camera.ViewportCenter + _animator.TargetFollowOffset;
-            return at.X < BoatReachPx || at.X > _camera.ViewportWidth - BoatReachPx
-                || at.Y < BoatReachPx || at.Y > _camera.ViewportHeight - BoatReachPx
-                || _hud.Covers(at, BoatReachPx);
-        }
-    }
-
     private void HoldChanged()
     {
         bool held = _helmBusy || _popupOpen;
         if (_disposed || held == _resume.IsHeld) return;
         _resume.Hold(held);
-        if (held) _animator.CancelShift();
-        else PlaceAnchor();
+        _anchor.Hold(held);
     }
 
     // The wait after a pan is over.
@@ -481,8 +430,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
                 // Followed from where it is now, so nothing jumps.
                 _camera.SetFollowOffset(from);
                 _camera.Follow(boat);
-                _placedFor = ChartNow;
-                PlaceAnchor();
+                _anchor.PlaceFromHere();
             }
             else FollowFix(force: true);
         }
@@ -494,22 +442,6 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private void OnGesture(GestureEvent e)
     {
         if (e.Kind != GestureKind.DragMove) _resume.Restart();
-    }
-
-    private void PlaceAnchorAtOnce()
-    {
-        _animator.CancelShift();
-        _camera.SetFollowOffset(AnchorOffset());
-        _placedFor = ChartNow;
-    }
-
-    private Chart ChartNow => new(_camera.ViewportWidth, _camera.ViewportHeight,
-        _hud.IsFor(_camera.ViewportWidth, _camera.ViewportHeight));
-
-    private ScreenPoint AnchorOffset()
-    {
-        var chart = ChartNow;
-        return _lookAhead.Place(chart.Width, chart.Height, chart.HudMeasured ? _hud.Covered : default);
     }
 
     // How far the centre is from the one last reported, CSS px.
@@ -548,11 +480,8 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         // is not the helm's.
         if (_rested != (_camera.Center, _camera.Zoom)) _resume.Restart();
         _rested = (_camera.Center, _camera.Zoom);
-        PlaceAnchor();
+        _anchor.Place();
     }
-
-    // The chart's size, and whether the HUD was measured on it.
-    private readonly record struct Chart(double Width, double Height, bool HudMeasured);
 
     private readonly record struct BoundsReport(GeoBounds Bounds, double Lat, double Lon, double Zoom);
 }
