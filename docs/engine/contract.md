@@ -92,6 +92,8 @@ The order is fixed (`FramePhase`); `GlEngineHost.OnFrame(t)` runs it:
    - Then `MapFrame.Tick(t)` runs. In the same frame its sink callbacks
      rebuild a chart's batch on `DrawChanged`, remove it on
      `SourceRemoved`, and re-key it on `SourceSwapped`.
+   - **Before `MapFrame.Tick`**, vector tiles are decoded for a while
+     (`VectorTiles.Run`, §8.6), so what is finished is drawn in this frame.
    - **Directly after `MapFrame.Tick`**, the camera export goes to the
      bridge if the camera moved (`CameraExporter.TryExport`, §3.3).
 6. **Upload.** `SceneBuffers.TakeChanges()`: removals, then upserts, then
@@ -118,7 +120,8 @@ next frame while the gestures are busy, the sprite atlas needs a build, or
 the placer has work for the next frame (`NextWorkMs(t)` is `t`), and once
 after a tick in which a staged source took over or stalled
 (`MapFrame.SwapOutcomes` changed), so the layer that staged it sees the
-outcome in its next `Layers` stage.
+outcome in its next `Layers` stage. While vector tiles wait to be decoded
+`VectorTiles` asks for the next frame itself.
 
 A frame in which nothing changed crosses nothing to JS and allocates
 nothing on the .NET heap: an idle frame, and steady pan, pinch, wheel and
@@ -521,6 +524,11 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   to the order the batches were made in. The slots, bottom to top: BaseCharts, WeatherTiles,
   ChartOverlays, RadarSweep, Regions, Tracks, Routes, CpaOverlays, Icons,
   Labels, EditHandles, Measure.
+- **Tiles** of every chart in a slot take their `Order` from one scale,
+  `ChartOrder.Of(chartZ, tileZoom, part)`: the chart's place in the stack,
+  then, for vector tiles, the tile zoom (a tile covers the ancestor that
+  stood in for it) and the part: areas, casings, lines. A layer of images is
+  one batch at `ChartOrder.Of(chartZ)`.
 - **Coverage groups** (`SceneBatch.CoverageGroup`): a group's pixels are
   painted once however its geometry overlaps (`glDraw.js`).
   - Lines and fills are one group per path. Batches of
@@ -1168,7 +1176,8 @@ set 1 active again before the next batch.
   - `OnTileLoaded(id, w, h, page, pageLayers, nowMs)`,
     `OnTileFailed(id, httpStatus, nowMs)`; for a source of data also
     `OnTileArrived(id, out key, nowMs)` and
-    `OnTileLoaded(id, bytes, nowMs)` (§8.5)
+    `OnTileLoaded(id, bytes, nowMs)` (§8.5), and after `Invalidate`
+    `Restore(key, bytes?, out id)` (§9)
   - `Invalidate()`, `Tick(nowMs, cameraBusy)`, `OnNetworkOnline(nowMs)`.
     `cameraBusy` is true while a gesture runs (`!Gestures.IsIdle`) or an
     animated move (`GlEngineHost.IsCameraAnimated`, set by `ViewLayer`).
@@ -1379,6 +1388,47 @@ replacements', and everything else of §8 holds for both kinds.
   its records in every copy, as a page of its own. One with nothing to draw
   counts 0 and is loaded all the same.
 
+### 8.6 Vector layers (`VectorTiles`)
+
+A vector layer is a `TileLayer` like the others: `TileLayers` numbers its
+sources, plans its rings, counts it among the charts and makes it the active
+one, swaps and removes it. Its batch is only its key; its tiles are drawn by
+`GlEngineHost.VectorTiles`.
+
+- **Pyramid** (`VectorTiles.SourceOf`): 512 CSS px tiles, `ZoomOffset` -1,
+  always four zooms past the last with data (`OverzoomLevels`): shapes do not
+  blur, so the helm's upscale setting has no say.
+- **Decoding** (`VectorTileDecoder`) takes 10 ms of a frame, 3 ms under a
+  gesture or an animated move (by the `tileBudgetClock`, §2.4), a step of
+  well under a millisecond at a time. One tile is in work and is never broken
+  off for another; `VectorTileStore.PickNext` chooses the next, those in view
+  first. At a polygon of more than 5000 points it waits for the camera to
+  rest, and the others with it. Following the boat and turning are no such
+  move.
+- **No stall.** Tiles being decoded, or waiting for a gesture to end, are in
+  flight; a frame with such work counts as progress for `TilesStalled`.
+- **Batches** (`VectorTileBatches`): per tile the areas
+  (`IndexedTriangles`, one coverage group), casings and lines, relative to
+  the tile's corner. They stay while the tile is resident, hidden while it is
+  not drawn, so a pan or a zoom back uploads nothing. A tile seen in two world
+  copies has batches for each. The tile's eviction, cancel or source removal
+  destroys them.
+- **Colours** are the light or the dark palette of `OsmBaseStyle` by the
+  page's theme, times the layer's opacity, written into the records. A change
+  exchanges them in the tiles drawn, in the others when they are drawn next.
+  At an opacity below 1 a road shows the land under it.
+- **Rings** are priced (`ChartTileSource.RingTileBytes`) by the mean of the
+  tiles in view, in both copies, once the view is complete; at a new tile zoom
+  first by the heaviest tile known (4.4 MB). So a busy coast at zooms 8 to 10
+  has no tiles loaded beyond the view, and a pan there shows coarser stand-ins
+  at its leading edge until they are decoded.
+- **Failures.** A tile that does not decode, or whose decoding throws, is
+  logged and left out (`TileReply.Unusable`); the frame goes on.
+- **The address.** Five tiles in view missing (404) within 30 s raise
+  `AddressDoubted`, at most once in ten minutes. With
+  `GlEngineHost.NetworkOnline` it is what `GlMapEngineSession` has the app
+  look the tile address up again on; a new one comes as a source swap (§8.4).
+
 ## 9. Context loss
 
 - **While lost:**
@@ -1425,10 +1475,16 @@ replacements', and everything else of §8 holds for both kinds.
   1. `SpriteAtlas.Invalidate()`;
   2. `SceneBuffers.MarkAllDirty()`;
   3. `MapFrame.Invalidate()`;
-  4. the camera export invalidated;
-  5. `MapCamera.ReportBounds()` (`BoundsChanged` at once);
-  6. a frame requested;
-  7. `ContextRestored` raised, on which the `GlyphAtlas` marks itself for a
+  4. `VectorTiles.OnContextRestored()`: the scene has the records of the
+     vector tiles and the store the files not decoded yet, so the frame is
+     given each back (`MapFrame.Restore`) under a new id, loaded or arrived.
+     Nothing of them is fetched, so they show again also offline; the tile in
+     work starts over. `Restore` throws at any other time: what was uploaded
+     before a loss is gone;
+  5. the camera export invalidated;
+  6. `MapCamera.ReportBounds()` (`BoundsChanged` at once);
+  7. a frame requested;
+  8. `ContextRestored` raised, on which the `GlyphAtlas` marks itself for a
      rebuild in that first frame's Glyphs phase. A `GpuTexture` lost its
      texture at the loss already; its owner's stage makes it again in that
      first frame (§5.4).
@@ -1801,6 +1857,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   in add order. Opacities are `ChartStack`'s, redone on every add, removal
   and reorder, as whole-layer tints. The active chart is the top base
   chart.
+- **Vector charts.** With a `vectorStyle` (`OsmBaseStyle.Id`, the reference
+  map) a chart is a vector layer (§8.6): the same slots, order, opacity ramp,
+  filter, night chain, credit and rebuilds. A style Ona does not have draws
+  nothing, with a warning. The controller draws the vector base map in the
+  place of the raster OpenStreetMap, never both.
 - **Rebuilds without a blank.** A removal takes effect in the next frame's
   `Layers` stage; an add of the same id before then keeps the layer: the
   same descriptor changes nothing (a reset's remove-and-add redraws

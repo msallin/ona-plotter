@@ -2,6 +2,7 @@ using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Charts;
@@ -19,6 +20,10 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// view, and two at the native cap downshift the chart
 /// (<c>ChartNativeZoomCalibrator</c>). The tile pyramid, its zoom coercion,
 /// bounds and antimeridian are <see cref="ChartTileSource"/>'s.</item>
+/// <item><b>Vector charts.</b> A chart with a vector style (the reference map,
+/// <see cref="OsmBaseStyle"/>) is a layer like the others whose tiles are drawn
+/// by <see cref="VectorTiles"/>. A style Ona does not have draws
+/// nothing.</item>
 /// <item><b>Order and opacity.</b> A new chart is at z 50; the draw order
 /// sets 50 + its rank (ids not drawn are skipped), the paint order within the
 /// slot, ties in add order. The opacities are <see cref="ChartStack"/>'s
@@ -102,15 +107,21 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     /// or null; <paramref name="opacity"/> is only the descriptor's start,
     /// which the stack ramp replaces at once.</summary>
     public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay)
+        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
     {
         if (_disposed || string.IsNullOrEmpty(id) || string.IsNullOrEmpty(tileUrl)) return Task.CompletedTask;
-        var want = new Descriptor(tileUrl, minZoom, maxZoom, Math.Max(0, upscaleLevels), BoundsOf(bounds),
-            attribution ?? "", overlay);
+        if (vectorStyle is not (null or OsmBaseStyle.Id))
+        {
+            _logger.LogWarning("[chart] {Id} is not drawn: there is no vector style {Style}", id, vectorStyle);
+            return Task.CompletedTask;
+        }
+        bool vector = vectorStyle is not null;
+        var want = new Descriptor(tileUrl, minZoom, maxZoom, vector ? VectorTiles.OverzoomLevels : Math.Max(0, upscaleLevels),
+            BoundsOf(bounds), attribution ?? "", overlay, vector);
         if (_byId.TryGetValue(id, out var held))
         {
             if (!held.Removing) return Task.CompletedTask;
-            if (held.Descriptor.Overlay == overlay)
+            if (held.Descriptor.Overlay == overlay && held.Descriptor.Vector == vector)
             {
                 Rebuild(held, want);
                 return Task.CompletedTask;
@@ -119,7 +130,8 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
         }
         var chart = new Chart(id, want);
         var slot = overlay ? SceneSlot.ChartOverlays : SceneSlot.BaseCharts;
-        chart.Batch = _host.Tiles.Add(tileUrl, minZoom, maxZoom, want.Upscale, want.Bounds, slot, chart.Z, chart.Opacity);
+        chart.Batch = _host.Tiles.Add(tileUrl, SourceOf(want), slot, chart.Z, chart.Opacity,
+            vector ? TileSourceKind.Bytes : TileSourceKind.Texture);
         _charts.Add(chart);
         _byId.Add(id, chart);
         _attribution.Add(want.Attribution);
@@ -232,11 +244,14 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
             chart.Staged = false;
         }
         if (chart.Drawn.TilesEqual(want)) return;
-        var source = new ChartTileSource(want.MinZoom, want.MaxZoom, want.Upscale, want.Bounds);
-        _host.Tiles.ReplaceUrl(chart.Batch, want.Url, _host.Bridge.Now(), source);
+        _host.Tiles.ReplaceUrl(chart.Batch, want.Url, _host.Bridge.Now(), SourceOf(want));
         chart.Staged = true;
         _swapsPending = true;
     }
+
+    private static ChartTileSource SourceOf(Descriptor want) => want.Vector
+        ? VectorTiles.SourceOf(want.MinZoom, want.MaxZoom, want.Bounds)
+        : new ChartTileSource(want.MinZoom, want.MaxZoom, want.Upscale, want.Bounds);
 
     // The descriptor asked for, and its credit on the attribution line.
     private void SetDescriptor(Chart chart, Descriptor next)
@@ -291,7 +306,7 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     }
 
     private readonly record struct Descriptor(string Url, int MinZoom, int MaxZoom, int Upscale, GeoBounds? Bounds,
-        string Attribution, bool Overlay)
+        string Attribution, bool Overlay, bool Vector)
     {
         public bool TilesEqual(Descriptor o) => string.Equals(Url, o.Url, StringComparison.Ordinal) && MinZoom == o.MinZoom
             && MaxZoom == o.MaxZoom && Upscale == o.Upscale && Bounds == o.Bounds;

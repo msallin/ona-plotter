@@ -154,7 +154,7 @@ public class ChartLayerControllerFuzzTests
         }
 
         public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity,
-            double[]? bounds, int upscaleLevels, string attribution, bool overlay)
+            double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
         {
             if (tileUrl.EndsWith(".pbf", StringComparison.Ordinal)) UndrawableAdds++;
             return Answer(id, () => { Layers.TryAdd(id, tileUrl); LastAddSeq = ++_seq; }, "add");

@@ -678,11 +678,21 @@ internal sealed class FakeGlBridge : IGlBridge
         Events!.OnPointer((int)type, id, x, y, 0, 0, Clock + atMs, buttons, (int)kind);
 
 
-    /// <summary>Answers every pending request as loaded (256 px).</summary>
+    /// <summary>What the server has of a tile of data; an empty file by
+    /// default.</summary>
+    public Func<(int Source, int Z, int X, int Y), byte[]> TileFile { get; set; } = _ => [];
+
+    /// <summary>Answers every pending request as loaded: an image of 256 px,
+    /// or <see cref="TileFile"/>.</summary>
     public void LoadAll()
     {
         foreach (int id in Pending.Keys.ToArray())
         {
+            if (SourceKinds.GetValueOrDefault(Pending[id].Source) == TileSourceKind.Bytes)
+            {
+                BringBytes(id, TileFile(Pending[id]));
+                continue;
+            }
             Pending.Remove(id);
             Textures.Add(id);
             Events!.OnTileLoaded(id, 256, 256, Clock);

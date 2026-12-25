@@ -82,7 +82,7 @@ public class MapDisplaySettingsControllerTests
         public Task SetOwnCallsignAsync(string callsign) => throw new NotSupportedException();
         public Task SetHarborModeAsync(bool enabled) => throw new NotSupportedException();
         public Task<bool> FocusVesselAsync(string context) => throw new NotSupportedException();
-        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay) => throw new NotSupportedException();
+        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => throw new NotSupportedException();
         public Task RemoveChartLayerAsync(string id) => throw new NotSupportedException();
         public Task SetChartLayerOrderAsync(string[] orderedIds) => throw new NotSupportedException();
         public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => throw new NotSupportedException();

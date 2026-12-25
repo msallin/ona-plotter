@@ -1,0 +1,540 @@
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Charts;
+using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
+
+namespace OnaPlotter.Tests.Engine.Vector;
+
+/// <summary>
+/// <see cref="VectorTiles"/> through <see cref="GlEngineHost"/> and
+/// <see cref="FakeGlBridge"/>: from the files the server sends to the batches
+/// the renderer draws.
+/// </summary>
+public class VectorTilesTests
+{
+    private const string Url = "https://t.example/{z}/{x}/{y}.pbf";
+    private static readonly WorldPoint Center = new(132.5 / 256, 90.5 / 256);
+
+    /// <summary>A clock that is a millisecond on whenever it is read.</summary>
+    private sealed class SlowClock : TimeProvider
+    {
+        private long _now;
+        public override long TimestampFrequency => 1000;
+        public override long GetTimestamp() => ++_now;
+    }
+
+    /// <summary>One that stands still: a frame decodes all there is.</summary>
+    private sealed class StoppedClock : TimeProvider
+    {
+        public override long GetTimestamp() => 0;
+    }
+
+    private sealed class Rig
+    {
+        public Rig(byte[]? tile = null, bool slow = false, long budget = 96_000_000, double zoom = 9)
+        {
+            Bridge.TileFile = _ => tile ?? Coast();
+            Health.TilesStalled += () => Stalls++;
+            Host = new GlEngineHost(Bridge, Health, new TileBudget(budget, 0.7, 3), Log, 0, 22, gridPhaseMs: 0,
+                tileBudgetClock: slow ? new SlowClock() : new StoppedClock());
+            Host.Mount("map");
+            Host.Camera.JumpTo(Center, zoom, 0);
+            Layer = Add();
+        }
+
+        public FakeGlBridge Bridge { get; } = new();
+        public MapEngineHealth Health { get; } = new();
+        public RecordingLogger<VectorTilesTests> Log { get; } = new();
+        public GlEngineHost Host { get; }
+        public BatchHandle Layer { get; }
+        public int Stalls { get; private set; }
+
+        public BatchHandle Add(int order = 50, double opacity = 1) =>
+            Host.Tiles.Add(Url, VectorTiles.SourceOf(0, 14, null), SceneSlot.BaseCharts, order, opacity, TileSourceKind.Bytes);
+
+        public Rig Settle()
+        {
+            // Past the wait for the camera's rest, for the rings.
+            for (int i = 0; i < 3; i++)
+            {
+                Bridge.Settle(5000);
+                Bridge.Clock += MapFrame.RingSettleMs;
+                Host.RequestFrame();
+            }
+            Bridge.Settle(5000);
+            return this;
+        }
+
+        public void Jump(double dx, double dy, double zoom = 9)
+        {
+            Host.Camera.JumpTo(new WorldPoint(Center.X + dx, Center.Y + dy), zoom, 0);
+            Host.RequestFrame();
+        }
+
+        /// <summary>The batches drawn, bottom to top.</summary>
+        public List<FakeGlBridge.Batch> Drawn => [.. Bridge.DrawOrder.Select(h => Bridge.Batches[h])];
+
+        public List<SceneBatch> Scene => [.. Host.Scene.InDrawOrder().ToArray()];
+
+        public List<PlacedTile> Selected => [.. Host.Tiles.Find(Layer)!.Tiles.Selection.Draw.ToArray()];
+    }
+
+    // Water in the west half, a road across.
+    private static byte[] Coast() => new MvtWriter()
+        .Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 2048, 4096)], ("class", "ocean")))
+        .Layer("transportation", l => l.Line([[0, 2000, 4096, 2000]], ("class", "motorway")))
+        .ToArray();
+
+    // One island of more points than are filled during a gesture.
+    private static readonly byte[] Large = new MvtWriter().Layer("water", l =>
+        l.Polygon([TestRings.Star(new Random(1), 2048, 2048, 1200, 2000, 6000)], ("class", "ocean"))).ToArray();
+
+    // 3600 square islands of water: 1.5 MB in both copies.
+    private static readonly byte[] Heavy = new MvtWriter().Layer("water", l =>
+    {
+        for (int i = 0; i < 3600; i++) l.Polygon([TestRings.Rect(i % 60 * 68, i / 60 * 68, i % 60 * 68 + 40, i / 60 * 68 + 40)], ("class", "lake"));
+    }).ToArray();
+
+    // --- Drawing -------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_View_Is_Drawn_From_Its_Tiles_In_Their_Places()
+    {
+        var rig = new Rig();
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.Pending.Values.All(p => p.Z == 8)).IsTrue();
+        rig.Settle();
+
+        var tiles = rig.Selected;
+        await Assert.That(tiles.Count).IsGreaterThan(3);
+        // All areas, then all casings, then all lines: a road's round end is
+        // not cut off by the next tile.
+        BatchKind[] kinds = [BatchKind.IndexedTriangles, BatchKind.Lines, BatchKind.Lines];
+        await Assert.That(rig.Drawn.Select(b => b.Kind)).IsEquivalentTo(kinds.SelectMany(k => Enumerable.Repeat(k, tiles.Count)));
+        await Assert.That(rig.Scene.Select(b => b.Order).Distinct()).IsEquivalentTo([
+            ChartOrder.Of(50, 8), ChartOrder.Of(50, 8, ChartTilePart.Casings), ChartOrder.Of(50, 8, ChartTilePart.Lines)]);
+        foreach (var part in rig.Drawn.Chunk(tiles.Count))
+            await Assert.That(part.Select(b => b.Origin)).IsEquivalentTo(tiles.Select(t => t.Origin));
+        // Both copies of the records count.
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(2 * rig.Host.Vectors.Keys.Sum(k => rig.Host.Vectors.TryGet(k, out var e) ? e.RecordBytes : 0));
+        await Assert.That(rig.Host.Vectors.UndecodedBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Pan_Within_The_Tiles_And_A_Zoom_There_And_Back_Upload_Nothing()
+    {
+        var rig = new Rig().Settle();
+        rig.Bridge.ClearLog();
+        rig.Jump(0.1 / 256, 0);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Bridge.Log.Where(l => l != "requestFrame")).IsEquivalentTo(["camera", "draw"]);
+
+        var near = rig.Selected;
+        rig.Jump(0, 0, 10);
+        rig.Settle();
+        await Assert.That(rig.Selected.All(t => t.Id.Z == 9)).IsTrue();
+        await Assert.That(rig.Scene.All(b => b.Order >= ChartOrder.Of(50, 9))).IsTrue();
+        rig.Bridge.ClearLog();
+        rig.Jump(0.1 / 256, 0);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Selected).IsEquivalentTo(near);
+        await Assert.That(rig.Bridge.Log.Any(l => l.StartsWith("upload") || l == "request")).IsFalse();
+    }
+
+    [Test]
+    public async Task An_Ancestor_Lies_Under_The_Tiles_It_Stands_In_For()
+    {
+        var rig = new Rig().Settle();
+        rig.Jump(0, 0, 10);
+        rig.Bridge.Frame();
+        rig.Bridge.BringBytes(rig.Bridge.Pending.Keys.First(), Coast());
+        rig.Bridge.Frame();
+        await Assert.That(rig.Selected.Select(t => t.Id.Z).Distinct().Order()).IsEquivalentTo([8, 9]);
+        int firstChild = rig.Scene.FindIndex(b => b.Order >= ChartOrder.Of(50, 9));
+        await Assert.That(rig.Scene.Skip(firstChild).All(b => b.Order >= ChartOrder.Of(50, 9))).IsTrue();
+        await Assert.That(firstChild).IsGreaterThan(0);
+    }
+
+    [Test]
+    public async Task A_Tile_Seen_In_Two_World_Copies_Is_Drawn_In_Both()
+    {
+        // At zoom 1.5 the world is 724 px wide, less than the view.
+        var rig = new Rig(zoom: 1.5).Settle();
+        int copies = rig.Selected.Count;
+        int tiles = rig.Host.Vectors.Count;
+        await Assert.That(copies).IsGreaterThan(tiles);
+        var fills = rig.Drawn.Where(b => b.Kind == BatchKind.IndexedTriangles).ToList();
+        await Assert.That(fills.Select(b => b.Origin)).IsEquivalentTo(rig.Selected.Select(t => t.Origin));
+        await Assert.That(rig.Bridge.Log.Count(l => l == "request")).IsGreaterThan(0);
+
+        // Out of view the second ones go for good. Roads start at zoom 5.
+        rig.Jump(0, 0, 9);
+        rig.Settle();
+        await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(1 + rig.Host.Vectors.Keys.Sum(k => k.Tile.Z < 5 ? 2 : 3));
+    }
+
+    // --- Looks ---------------------------------------------------------------------------------
+
+    private static HashSet<Rgba> Colors(Rig rig)
+    {
+        var colors = new HashSet<Rgba>();
+        foreach (var batch in rig.Drawn)
+        {
+            bool fills = batch.Kind == BatchKind.IndexedTriangles;
+            float[] records = fills ? IndexedTriangles.Vertices(batch.Records).ToArray() : batch.Records;
+            int stride = fills ? TriangleVertex.Floats : LineRecord.Floats, slot = fills ? TriangleVertex.Color : LineRecord.Color;
+            for (int i = slot; i < records.Length; i += stride) colors.Add(Rgba.FromPacked(BitConverter.SingleToInt32Bits(records[i])));
+        }
+        return colors;
+    }
+
+    private static Rgba[] CoastIn(StylePalette p) => [p.Land, p.Water, p.RoadMajor, p.RoadMajorCasing];
+
+    [Test]
+    public async Task Tiles_Take_The_Theme_And_The_Opacity_When_They_Change()
+    {
+        var rig = new Rig().Settle();
+        await Assert.That(Colors(rig)).IsEquivalentTo(CoastIn(OsmBaseStyle.DarkPalette));
+        var shape = rig.Drawn.Select(b => b.Records.Length).ToList();
+
+        rig.Bridge.LightTheme = true;
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Settle();
+        await Assert.That(Colors(rig)).IsEquivalentTo(CoastIn(OsmBaseStyle.LightPalette));
+
+        rig.Host.Tiles.SetOpacity(rig.Layer, 0.45);
+        rig.Bridge.Settle();
+        var faint = CoastIn(OsmBaseStyle.LightPalette.WithOpacity(0.45));
+        await Assert.That(Colors(rig)).IsEquivalentTo(faint);
+        await Assert.That(rig.Drawn.Select(b => b.Records.Length)).IsEquivalentTo(shape);
+
+        // Also those that come later, and those hidden meanwhile.
+        rig.Jump(0, 0, 10);
+        rig.Settle();
+        await Assert.That(Colors(rig)).IsEquivalentTo(faint);
+        rig.Host.Tiles.SetOpacity(rig.Layer, 1);
+        rig.Jump(0, 0, 9);
+        rig.Bridge.Settle();
+        await Assert.That(Colors(rig)).IsEquivalentTo(CoastIn(OsmBaseStyle.LightPalette));
+    }
+
+    [Test]
+    public async Task A_Theme_Changed_While_A_Tile_Is_Built_Reaches_It()
+    {
+        var rig = new Rig(slow: true, tile: Heavy);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        rig.Bridge.BringBytes(rig.Bridge.Pending.Keys.First(), Heavy);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.Vectors.PickNext(false)!.State).IsEqualTo(VectorTileState.Decoding);
+        rig.Bridge.LightTheme = true;
+        rig.Host.Theme.Refresh();
+        rig.Settle();
+        var light = new int[StylePalette.Count];
+        OsmBaseStyle.LightPalette.CopyPacked(light);
+        await Assert.That(Colors(rig).All(c => light.Contains(c.Packed))).IsTrue();
+    }
+
+    // --- Spreading the work ----------------------------------------------------------------------
+
+    [Test]
+    public async Task Decoding_Spreads_Over_Frames_And_Is_No_Stall()
+    {
+        var rig = new Rig(Heavy, slow: true);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        rig.Bridge.LoadAll();
+        int before = rig.Host.Vectors.Count;
+        int frames = 0;
+        for (; rig.Bridge.FrameRequested && rig.Host.Frame.InFlightTiles > 0; frames++) rig.Bridge.Frame(stepMs: 1000);
+        await Assert.That(frames).IsGreaterThan(before);
+        await Assert.That(frames * 1000.0).IsGreaterThan(GlEngineHost.StallTimeoutMs);
+        await Assert.That(rig.Host.Frame.InFlightTiles).IsEqualTo(0);
+        await Assert.That(rig.Stalls).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Gesture_Holds_A_Large_Polygon_Up_And_The_First_Still_Frame_Goes_On_With_It()
+    {
+        var rig = new Rig();
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 300, 300);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 320, 300);
+        rig.Bridge.Frame();
+        int[] ids = [.. rig.Bridge.Pending.Keys];
+        rig.Bridge.BringBytes(ids[0], Large);
+        rig.Bridge.BringBytes(ids[1], Coast());
+        for (int i = 0; i < 25; i++) rig.Bridge.Frame(1000);
+        await Assert.That(rig.Host.Vectors.TryGetById(ids[0], out var large) && large.State == VectorTileState.Parked).IsTrue();
+        await Assert.That(rig.Host.Vectors.TryGetById(ids[1], out var next) && next.State == VectorTileState.Queued).IsTrue();
+        await Assert.That(rig.Stalls).IsEqualTo(0);
+
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 320, 300, buttons: 0, atMs: 500);
+        rig.Bridge.Frame(1000);
+        await Assert.That(large!.State).IsEqualTo(VectorTileState.Ready);
+        await Assert.That(next!.State).IsEqualTo(VectorTileState.Ready);
+    }
+
+    [Test]
+    public async Task Following_The_Boat_Holds_Nothing_Up()
+    {
+        var rig = new Rig(Large, budget: 1_000_000);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 300, 300);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 320, 300);
+        rig.Bridge.Frame();
+        rig.Bridge.LoadAll();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.Vectors.PickNext(cameraBusy: false)!.State).IsEqualTo(VectorTileState.Parked);
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 320, 300, buttons: 0, atMs: 500);
+        for (int second = 0; second < 60; second++)
+        {
+            rig.Jump(second * 1e-6, 0);
+            rig.Bridge.Frame(1000);
+        }
+        await Assert.That(rig.Host.Vectors.UndecodedBytes).IsEqualTo(0);
+        await Assert.That(rig.Selected.Count).IsEqualTo(rig.Host.Tiles.Find(rig.Layer)!.Tiles.Selection.Visible.Length);
+    }
+
+    // --- Memory ----------------------------------------------------------------------------------
+
+    [Test]
+    public async Task Rings_Go_By_What_The_Tiles_In_View_Take()
+    {
+        var rig = new Rig(budget: 40_000_000);
+        var files = new Dictionary<bool, byte[]> { [true] = Heavy, [false] = Coast() };
+        // Heavy tiles in the east.
+        rig.Bridge.TileFile = tile => files[tile.Z == 8 && tile.X >= 136];
+        rig.Settle();
+        var chart = rig.Host.Tiles.Find(rig.Layer)!;
+        await Assert.That(chart.Tiles.Rings).IsEqualTo(3);
+        await Assert.That(chart.Tiles.Selection.Ring.IsEmpty).IsFalse();
+
+        rig.Jump(8.0 / 256, 0);
+        rig.Settle();
+        await Assert.That(chart.Tiles.Rings).IsEqualTo(0);
+        await Assert.That(rig.Host.Frame.TextureBytes).IsLessThan(40_000_000);
+    }
+
+    [Test]
+    public async Task Evicted_Tiles_Leave_The_Scene_And_A_Removed_Layer_Leaves_Nothing()
+    {
+        var rig = new Rig(Heavy, budget: 16_000_000).Settle();
+        for (int i = 1; i < 6; i++)
+        {
+            rig.Jump(8.0 * i / 256, 0);
+            rig.Settle();
+            await Assert.That(rig.Host.Frame.TextureBytes).IsLessThanOrEqualTo(16_000_000);
+        }
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(rig.Host.Frame.ResidentTiles);
+        await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(1 + 2 * rig.Host.Vectors.Count);
+
+        rig.Host.Tiles.Remove(rig.Layer);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(0);
+        await Assert.That(rig.Bridge.Batches).IsEmpty();
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(0);
+    }
+
+    // --- Failures ----------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Damaged_Tile_Is_Left_Out_And_The_Others_Are_Drawn()
+    {
+        var rig = new Rig();
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        rig.Bridge.BringBytes(rig.Bridge.Pending.Keys.First(), [0x1A, 99]);
+        rig.Settle();
+        var visible = rig.Host.Tiles.Find(rig.Layer)!.Tiles.Selection.Visible.Length;
+        await Assert.That(rig.Selected.Count).IsEqualTo(visible - 1);
+        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("left out"))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Decoding_That_Throws_Costs_One_Tile_And_Not_The_Frame()
+    {
+        var rig = new Rig();
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        int id = rig.Bridge.Pending.Keys.First();
+        rig.Bridge.BringBytes(id, Coast());
+        rig.Host.Vectors.TryGetById(id, out var entry);
+        // As a bug would leave it: in work, and the builder knows nothing of it.
+        rig.Host.Vectors.MarkDecoding(entry!.Key);
+        int draws = rig.Bridge.Draws;
+        rig.Settle();
+        await Assert.That(rig.Host.Frame.StateOf(entry.Key)).IsEqualTo(TileState.Failed);
+        await Assert.That(rig.Bridge.Draws).IsGreaterThan(draws);
+        await Assert.That(rig.Selected.Count).IsEqualTo(rig.Host.Tiles.Find(rig.Layer)!.Tiles.Selection.Visible.Length - 1);
+        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("its decoding failed"))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Burst_Of_Missing_Tiles_Doubts_The_Address_Once_In_Ten_Minutes()
+    {
+        var rig = new Rig();
+        rig.Host.Camera.SetViewport(2400, 1600, 1);
+        int doubts = 0;
+        rig.Host.VectorTiles.AddressDoubted += () => doubts++;
+        void FailView(double dx)
+        {
+            rig.Jump(dx, 0);
+            rig.Bridge.Frame();
+            rig.Bridge.FailAll(404);
+            rig.Bridge.Settle();
+        }
+
+        // Four in half a minute, and four in the next.
+        rig.Jump(0, 0);
+        rig.Bridge.Frame();
+        for (int i = 0; i < 2; i++)
+        {
+            foreach (int id in rig.Bridge.Pending.Keys.Take(VectorTiles.MissingTiles - 1).ToArray())
+            {
+                rig.Bridge.Pending.Remove(id);
+                rig.Host.OnTileFailed(id, 404, rig.Bridge.Clock);
+            }
+            rig.Bridge.Clock += VectorTiles.MissingWindowMs + 1;
+        }
+        await Assert.That(doubts).IsEqualTo(0);
+
+        FailView(0.1);
+        FailView(0.2);
+        await Assert.That(doubts).IsEqualTo(1);
+        rig.Bridge.Clock += VectorTiles.DoubtIntervalMs;
+        FailView(0.3);
+        await Assert.That(doubts).IsEqualTo(2);
+    }
+
+    // --- A new address ---------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_New_Address_Takes_Over_Without_A_Blank()
+    {
+        var rig = new Rig().Settle();
+        var before = rig.Bridge.DrawOrder;
+        rig.Host.Tiles.ReplaceUrl(rig.Layer, "https://new.example/{z}/{x}/{y}.pbf", rig.Bridge.Clock);
+        rig.Bridge.Frame();
+        int[] ids = [.. rig.Bridge.Pending.Keys];
+        await Assert.That(ids).IsNotEmpty();
+        foreach (int id in ids)
+        {
+            await Assert.That(rig.Bridge.DrawOrder).IsEquivalentTo(before);
+            rig.Bridge.BringBytes(id, Coast());
+            rig.Bridge.Frame();
+        }
+        await Assert.That(rig.Bridge.Sources.Values).IsEquivalentTo(["https://new.example/{z}/{x}/{y}.pbf"]);
+        await Assert.That(rig.Bridge.DrawOrder.Length).IsEqualTo(before.Length);
+        await Assert.That(rig.Bridge.DrawOrder.Intersect(before)).IsEmpty();
+        rig.Settle();
+        await Assert.That(rig.Host.Vectors.Keys.Select(k => k.Source).Distinct().Count()).IsEqualTo(1);
+    }
+
+    // --- A lost context ----------------------------------------------------------------------------
+
+    private static void LoseAndRestore(Rig rig)
+    {
+        rig.Bridge.LoseContext();
+        // The renderer drops its requests and buffers.
+        rig.Bridge.Pending.Clear();
+        rig.Bridge.Batches.Clear();
+        rig.Bridge.RestoreContext();
+    }
+
+    [Test]
+    public async Task After_A_Lost_Context_The_View_And_Its_Rings_Are_Drawn_Without_A_Request()
+    {
+        var rig = new Rig().Settle();
+        var held = rig.Host.Vectors.Keys.ToList();
+        var drawn = rig.Bridge.DrawOrder;
+        long bytes = rig.Host.Frame.TextureBytes;
+        await Assert.That(rig.Host.Tiles.Find(rig.Layer)!.Tiles.Rings).IsGreaterThan(0);
+        rig.Bridge.ClearLog();
+
+        LoseAndRestore(rig);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.DrawOrder).IsEquivalentTo(drawn);
+        await Assert.That(drawn.All(rig.Bridge.Batches.ContainsKey)).IsTrue();
+        rig.Settle();
+        await Assert.That(rig.Bridge.Log).DoesNotContain("request");
+        await Assert.That(rig.Host.Vectors.Keys).IsEquivalentTo(held);
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(bytes);
+
+        // The new ids hold: a removal lets go of everything.
+        rig.Host.Tiles.Remove(rig.Layer);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Host.Vectors.Count + rig.Host.Scene.HandleCount).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task After_A_Lost_Context_Tiles_Not_Decoded_Yet_Go_On()
+    {
+        var rig = new Rig(Heavy, slow: true);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        // One ready, one in work, one queued, the others not here yet.
+        int[] ids = [.. rig.Bridge.Pending.Keys];
+        rig.Bridge.BringBytes(ids[0], Coast());
+        rig.Bridge.Frame();
+        rig.Bridge.BringBytes(ids[1], Heavy);
+        rig.Bridge.BringBytes(ids[2], Heavy);
+        rig.Bridge.Frame();
+        VectorTileState[] states = [VectorTileState.Ready, VectorTileState.Decoding, VectorTileState.Queued];
+        await Assert.That(ids.Take(3).Select(id => rig.Host.Vectors.TryGetById(id, out var e) ? e.State : default)).IsEquivalentTo(states);
+
+        LoseAndRestore(rig);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.Pending.Count).IsEqualTo(ids.Length - 3);
+        rig.Settle();
+        await Assert.That(rig.Selected.Count).IsEqualTo(ids.Length);
+        await Assert.That(rig.Host.Frame.InFlightTiles).IsEqualTo(0);
+        await Assert.That(rig.Host.Vectors.UndecodedBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Pan_Away_Right_After_A_Restore_Leaves_No_Tile_Behind()
+    {
+        var rig = new Rig(Heavy, slow: true);
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        foreach (int id in rig.Bridge.Pending.Keys.ToArray()) rig.Bridge.BringBytes(id, Heavy);
+        rig.Bridge.Frame();
+        LoseAndRestore(rig);
+        rig.Jump(0.3, 0);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.Vectors.UndecodedBytes).IsEqualTo(0);
+        rig.Host.Tiles.Remove(rig.Layer);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Host.Vectors.Count + rig.Host.Scene.HandleCount).IsEqualTo(0);
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Offline_A_Lost_Context_Does_Not_Blank_The_View()
+    {
+        var rig = new Rig().Settle();
+        int drawn = rig.Bridge.DrawOrder.Length;
+        // Elsewhere, the link dies.
+        rig.Host.Camera.SetViewport(2400, 1600, 1);
+        rig.Jump(0.3, 0);
+        rig.Bridge.Frame();
+        rig.Bridge.FailAll(0);
+        await Assert.That(rig.Host.Frame.IsOffline(rig.Host.Tiles.SourceOf(rig.Layer)!.Value)).IsTrue();
+        rig.Host.Camera.SetViewport(1024, 768, 1);
+        rig.Jump(0, 0);
+        rig.Bridge.Frame();
+        rig.Bridge.ClearLog();
+
+        LoseAndRestore(rig);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.DrawOrder.Length).IsEqualTo(drawn);
+        await Assert.That(rig.Bridge.DrawOrder.All(rig.Bridge.Batches.ContainsKey)).IsTrue();
+        await Assert.That(rig.Bridge.Log).DoesNotContain("request");
+    }
+}

@@ -29,8 +29,13 @@ public interface IMapOverlaysJs
     /// layers ship the ODbL / CC-BY-SA-required credit + link string.</para>
     /// <para><paramref name="overlay"/> (<see cref="OnaPlotter.Models.SignalkChart.IsOverlay"/>)
     /// draws the chart above the weather radar; base charts are drawn below
-    /// it.</para></summary>
-    Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay);
+    /// it.</para>
+    /// <para><paramref name="vectorStyle"/> names the style of a chart of
+    /// vector tiles (<see cref="OnaPlotter.Engine.Vector.OsmBaseStyle.Id"/>),
+    /// null for one of images. A vector chart is always drawn some zooms past
+    /// its last one, whatever <paramref name="upscaleLevels"/> says: it does not
+    /// blur.</para></summary>
+    Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null);
 
     /// <summary>Remove a previously-added chart tile overlay.</summary>
     Task RemoveChartLayerAsync(string id);

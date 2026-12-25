@@ -117,7 +117,9 @@ public sealed class ChartTiles
     /// <summary>The chart's metadata, with the native cap the downshift
     /// has settled on (repeated visible 404s at the cap lower it, see
     /// <see cref="ChartNativeZoomCalibrator"/>); a change re-selects on the
-    /// next <see cref="Update"/>. Set only by the frame.</summary>
+    /// next <see cref="Update"/>. Set by the frame, and with another
+    /// <see cref="ChartTileSource.RingTileBytes"/> by what draws the
+    /// chart.</summary>
     public ChartTileSource Chart
     {
         get => _chart;

@@ -36,7 +36,8 @@ namespace OnaPlotter.Engine;
 ///   <item>Labels: <see cref="LabelPlacer.Tick"/> over the label sources,
 ///   then the label stages;</item>
 ///   <item>Tiles: the tile layers apply rings and the active chart, the tile
-///   stages, then <see cref="MapFrame.Tick"/>, whose sink callbacks this
+///   stages, the decoding of vector tiles (<see cref="VectorTiles.Run"/>), then
+///   <see cref="MapFrame.Tick"/>, whose sink callbacks this
 ///   class implements (tile layers rebuild, remove and re-key their batches
 ///   in the same frame), and directly after it the camera export when the
 ///   camera moved (<see cref="CameraExporter"/>);</item>
@@ -162,8 +163,6 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private bool _restoreAttempted;
     private bool _pageHidden;
     private readonly CameraExporter _cameraExport;
-    // Keys of vector tiles the store let go.
-    private readonly List<TileKey> _forgotten = [];
     // MapFrame.SwapOutcomes as last seen, and whether the frame running saw it change.
     private long _swapOutcomesSeen;
     private bool _swapFrame;
@@ -180,9 +179,11 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// <see cref="AddLabelSource"/> throws.</param>
     /// <param name="labelBudgetClock">The tick source of the placer's
     /// budget (tests); the system clock when null.</param>
+    /// <param name="tileBudgetClock">The same for the decoding of vector
+    /// tiles.</param>
     public GlEngineHost(IGlBridge bridge, MapEngineHealth health, TileBudget budget, ILogger logger,
         double minZoom = 0, double maxZoom = ChartUpscale.MapMaxZoom, double? gridPhaseMs = null,
-        ILabelMetrics? labelMetrics = null, TimeProvider? labelBudgetClock = null)
+        ILabelMetrics? labelMetrics = null, TimeProvider? labelBudgetClock = null, TimeProvider? tileBudgetClock = null)
     {
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
         _health = health ?? throw new ArgumentNullException(nameof(health));
@@ -195,8 +196,9 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Theme.Changed += OnThemeChanged;
         Frame = new MapFrame(Camera, budget, this, gridPhaseMs);
         _cameraExport = new CameraExporter(Camera);
-        Tiles = new TileLayers(Frame, Scene, Camera, budget, RequestFrame);
         Vectors = new VectorTileStore(Frame.IsVisible);
+        VectorTiles = new VectorTiles(Frame, Scene, Vectors, Theme, logger, RequestFrame, tileBudgetClock);
+        Tiles = new TileLayers(Frame, Scene, Camera, budget, VectorTiles, RequestFrame);
         if (labelMetrics is not null) Labels = new LabelPlacer(Camera, labelMetrics, labelBudgetClock);
         Gestures.Recognized += OnRecognized;
         Camera.BoundsChanged += OnBoundsChanged;
@@ -216,6 +218,9 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// from their arrival on; the host takes them in and drops those the frame
     /// cancels or frees.</summary>
     public VectorTileStore Vectors { get; }
+
+    /// <summary>What decodes those tiles and draws them.</summary>
+    public VectorTiles VectorTiles { get; }
 
     public SpriteAtlas Atlas { get; } = new();
 
@@ -253,6 +258,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// (null); at the end of the <see cref="FramePhase.Input"/> host work,
     /// with this frame's camera.</summary>
     public event Action<ScreenPoint?>? HoverChanged;
+
+    /// <summary>The network may be back: the browser said so, or the page is
+    /// shown again.</summary>
+    public event Action? NetworkOnline;
 
     /// <summary>A zoom button: +1 in, -1 out.</summary>
     public event Action<double>? ZoomButton;
@@ -516,6 +525,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     private void OnThemeChanged()
     {
         Atlas.ThemeChanged();
+        Tiles.OnThemeChanged();
         RequestFrame();
     }
 
@@ -560,8 +570,11 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         // window of requests sent now starts now.
         Tiles.Update();
         _stages.Run(FramePhase.Tiles, t);
-        if (Frame.InFlightTiles == 0) _progressMs = t;
-        Frame.Tick(t, cameraBusy: !Gestures.IsIdle || IsCameraAnimated?.Invoke() == true);
+        bool cameraBusy = !Gestures.IsIdle || IsCameraAnimated?.Invoke() == true;
+        // Tiles being decoded are in flight, but not stalled.
+        bool decoding = VectorTiles.Run(Tiles, t, cameraBusy);
+        if (decoding || Frame.InFlightTiles == 0) _progressMs = t;
+        Frame.Tick(t, cameraBusy);
         // A swap that took over or stalled in this tick: the Layers stages
         // that staged it see it in the next frame, which nothing else may
         // ask for.
@@ -875,6 +888,8 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         // From the renderer it means one thing. Once per tile: it is not
         // asked for again.
         if (httpStatus == TileReply.Unusable) _logger.LogWarning("[gl] a tile of data over {MaxBytes} bytes is left out", DecodeLimits.MaxBytes);
+        else if (httpStatus == 404 && Tiles.HasVector && Frame.TryGetRequested(id, out var key) && Tiles.OfSource(key.Source) is { IsVector: true })
+            VectorTiles.OnNotFound(key, nowMs);
         Frame.OnTileFailed(id, httpStatus, nowMs);
         _progressMs = Math.Max(_progressMs, nowMs);
         RequestFrame();
@@ -905,7 +920,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         }
         if (!taken) return;
         // The frame asked for it, so whatever the store has of it is out of date.
-        Vectors.Free(key);
+        VectorTiles.Drop(key);
         Vectors.Enqueue(key, id, bytes, length);
     }
 
@@ -914,6 +929,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         if (_lost || _disposed) return;
         Frame.OnNetworkOnline(nowMs);
         RequestFrame();
+        NetworkOnline?.Invoke();
     }
 
     /// <summary>
@@ -1020,10 +1036,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Atlas.Invalidate();
         Scene.MarkAllDirty();
         Frame.Invalidate();
-        // The frame asks for its tiles again under new ids.
-        Vectors.ForgetIds();
-        Vectors.FreeUnclaimed(_forgotten);
-        _forgotten.Clear();
+        VectorTiles.OnContextRestored();
         _cameraExport.Invalidate();
         Camera.ReportBounds();
         Redraw();
@@ -1093,21 +1106,14 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
 
     void IMapFrameSink.CancelTiles(ReadOnlySpan<int> ids)
     {
-        ForgetVectors(ids);
+        VectorTiles.Forget(ids);
         _bridge.CancelTiles(ids);
     }
 
     void IMapFrameSink.FreeTiles(ReadOnlySpan<int> ids)
     {
-        ForgetVectors(ids);
+        VectorTiles.Forget(ids);
         _bridge.FreeTiles(ids);
-    }
-
-    // Of tiles from any source; the store knows its own.
-    private void ForgetVectors(ReadOnlySpan<int> ids)
-    {
-        if (Vectors.Count == 0) return;
-        foreach (int id in ids) Vectors.Cancel(id);
     }
 
     void IMapFrameSink.DrawChanged(ChartTiles chart) => Tiles.OnDrawChanged(chart);

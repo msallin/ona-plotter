@@ -1,0 +1,65 @@
+namespace OnaPlotter.Engine.Vector;
+
+/// <summary>
+/// Makes records of the tiles <see cref="VectorTileStore"/> says are next, one
+/// tile at a time and in small steps: it reads the file, then has
+/// <see cref="TileGeometryBuilder"/> build it. A tile that went back to the
+/// queue meanwhile, or came anew, is started over. Not thread safe.
+/// </summary>
+public sealed class VectorTileDecoder
+{
+    // Of TileGeometryBuilder.Continue: small, so whoever keeps to a time can
+    // look at the clock in between.
+    private const int WorkPerStep = 2_000;
+
+    private readonly VectorTileStore _store;
+    private readonly MvtTileIndex _index = new();
+
+    public VectorTileDecoder(VectorTileStore store, VectorStyle style)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+        _store = store;
+        Tile = new TileGeometryBuilder(style);
+    }
+
+    /// <summary>The records of the tile <see cref="Step"/> finished, until its
+    /// next call.</summary>
+    public TileGeometryBuilder Tile { get; }
+
+    /// <summary>The colours that tile has.</summary>
+    public StylePalette Palette { get; private set; }
+
+    /// <summary>Why the tile <see cref="Step"/> finished cannot be
+    /// drawn.</summary>
+    public DecodeFailure Failure { get; private set; }
+
+    /// <summary>Goes on with a tile; true once it is finished or has
+    /// failed. The caller then tells the store.</summary>
+    /// <param name="entry">The store's
+    /// <see cref="VectorTileStore.PickNext"/>.</param>
+    /// <param name="palette">For a tile that starts; one under way keeps its
+    /// own.</param>
+    /// <param name="cameraBusy">A gesture or an animated move runs: the tile
+    /// is parked at a large polygon.</param>
+    public bool Step(VectorTileEntry entry, in StylePalette palette, bool cameraBusy)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        var file = entry.Bytes.AsSpan(0, entry.ByteLength);
+        bool starts = entry.State == VectorTileState.Queued;
+        _store.MarkDecoding(entry.Key);
+        if (starts)
+        {
+            Palette = palette;
+            Failure = MvtReader.Index(file, _index);
+            if (Failure != DecodeFailure.None) return true;
+            Tile.Start(_index, entry.Key.Tile.Z, palette);
+        }
+        if (Tile.Continue(file, _index, WorkPerStep, allowLargePolygons: !cameraBusy))
+        {
+            Failure = Tile.Failure;
+            return true;
+        }
+        if (Tile.IsParked) _store.MarkParked(entry.Key);
+        return false;
+    }
+}
