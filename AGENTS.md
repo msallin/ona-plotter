@@ -84,6 +84,9 @@ The vector base map is the only vector chart Ona draws.
 - The head of the stack is `(severity desc, TTI asc, priority asc)`. Set
   `AlarmInfo.TimeToEventMinutes` when the rule knows when the event comes.
 - A new rule needs an `AlarmRuleId`; the checklist is on that type.
+- Where aboard an alarm comes from is `AlarmInfo.Place`, never part of `Message`:
+  the message tells some alarms apart (`MobAlarm`, the anchor plugin's), and the
+  place may change under a standing one.
 - `AlarmEvaluationDriver` also runs on a timer, so rules work while the socket is
   down.
 - Dependencies are required, not optional; tests pass fakes.
