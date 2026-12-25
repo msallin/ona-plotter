@@ -527,7 +527,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 - **Tiles** of every chart in a slot take their `Order` from one scale,
   `ChartOrder.Of(chartZ, tileZoom, part)`: the chart's place in the stack,
   then, for vector tiles, the tile zoom (a tile covers the ancestor that
-  stood in for it) and the part: areas, casings, lines. A layer of images is
+  stood in for it) and the part: areas, then lines. A layer of images is
   one batch at `ChartOrder.Of(chartZ)`.
 - **Coverage groups** (`SceneBatch.CoverageGroup`): a group's pixels are
   painted once however its geometry overlaps (`glDraw.js`).
@@ -1410,21 +1410,35 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 - **No stall.** Tiles being decoded, or waiting for a gesture to end, are in
   flight; a frame with such work counts as progress for `TilesStalled`.
 - **Batches** (`VectorTileBatches`): per tile the areas
-  (`IndexedTriangles`, one coverage group), casings and lines, relative to
-  the tile's corner. They stay while the tile is resident, hidden while it is
+  (`IndexedTriangles`, one coverage group) and the lines, relative to the
+  tile's corner. They stay while the tile is resident, hidden while it is
   not drawn, so a pan or a zoom back uploads nothing. A tile seen in two world
   copies has batches for each. The tile's eviction, cancel or source removal
   destroys them.
+- **The look** (`OsmBaseStyle`) is a nautical chart's: plain land, a dark
+  coast line as the clearest line, piers, ferries, and few, faint roads; no
+  woods or fields, which were most of the points of heavy inland tiles. The
+  water is one greyed colour, neither the white nor the clear blues that charts
+  give deep and shallow water: the tiles have no depths, and no style rule may
+  look as if they had.
+- **Outlines** (`PolygonOutlines`) run round all the waters of a layer
+  together. The sea, a river and a harbour basin are polygons of their own;
+  where they meet is no shore, and gets a line in the water's colour that closes
+  the seam. Around all but the sea it is thinner where the water is narrow, so a
+  ditch is not a bold line. None runs along a tile's edge, nor along the
+  slits that zoom 6 tiles have in the sea where its pieces were cut.
 - **Colours** are the light or the dark palette of `OsmBaseStyle` by the
-  page's theme, or its night palette, bright because the night chain (§10.0)
-  dims it as it does images; times the layer's opacity, written into the records. A change
+  page's theme, or its night palette, whose colours are far apart in brightness
+  because the night chain (§10.0) dims them as it does images and leaves little
+  contrast; times the layer's opacity, written into the records. A change
   exchanges them in the tiles drawn, in the others when they are drawn next.
   At an opacity below 1 a road shows the land under it.
 - **Rings** are priced (`ChartTileSource.RingTileBytes`) by the mean of the
   tiles in view, in both copies, once the view is complete; at a new tile zoom
-  first by the heaviest tile known (4.4 MB). So a busy coast at zooms 8 to 10
-  has no tiles loaded beyond the view, and a pan there shows coarser stand-ins
-  at its leading edge until they are decoded.
+  first by the heaviest tile known (4.4 MB). So a coast of thousands of
+  islands (the Baltic archipelagos at zooms 8 and 9) has no tiles loaded
+  beyond the view, and a pan there shows coarser stand-ins at its leading
+  edge until they are decoded.
 - **Failures.** A tile that does not decode, or whose decoding throws, is
   logged and left out (`TileReply.Unusable`); the frame goes on.
 - **The address.** Five tiles in view missing (404) within 30 s raise

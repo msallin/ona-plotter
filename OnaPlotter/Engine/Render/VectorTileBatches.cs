@@ -6,12 +6,11 @@ using OnaPlotter.Engine.Vector;
 namespace OnaPlotter.Engine.Render;
 
 /// <summary>
-/// One vector tile in the scene: the batches of its areas, casings and lines,
-/// once per world copy it is drawn in. It is drawn by saying where it is on
-/// screen (<see cref="DrawAt"/>, then <see cref="EndPass"/>), and costs a
-/// comparison when that did not change. Out of the draw list its batches are
-/// hidden, not gone, so a pan back uploads nothing. New colours and a new
-/// place in the stack are written when it is next drawn.
+/// One vector tile in the scene: the batches of its areas and lines, once per
+/// world copy it is drawn in. It is drawn by saying where it is on screen
+/// (<see cref="DrawAt"/>, then <see cref="EndPass"/>), and costs a comparison
+/// when that did not change. Out of the draw list its batches are hidden, not
+/// gone, so a pan back uploads nothing. New colours and a new place in the stack are written when it is next drawn.
 /// </summary>
 internal sealed class VectorTileBatches
 {
@@ -44,7 +43,6 @@ internal sealed class VectorTileBatches
         // One after the other: within a coverage group the first made lies on
         // top.
         for (int i = 0; i < tile.FillBatches; i++) Add(copy, BatchKind.IndexedTriangles, ChartTilePart.Fills, tile.Fill(i));
-        if (!tile.Casings.IsEmpty) Add(copy, BatchKind.Lines, ChartTilePart.Casings, tile.Casings);
         if (!tile.Lines.IsEmpty) Add(copy, BatchKind.Lines, ChartTilePart.Lines, tile.Lines);
         Show(copy, false);
     }

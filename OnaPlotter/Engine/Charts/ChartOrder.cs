@@ -5,9 +5,8 @@ public enum ChartTilePart
 {
     /// <summary>A vector tile's areas, or the whole of an image layer.</summary>
     Fills = 0,
-    /// <summary>The wider lines under <see cref="Lines"/>.</summary>
-    Casings = 1,
-    Lines = 2,
+    /// <summary>A vector tile's lines.</summary>
+    Lines = 1,
 }
 
 /// <summary>
@@ -20,7 +19,7 @@ public enum ChartTilePart
 /// </summary>
 public static class ChartOrder
 {
-    private const int PartBits = 2, ZoomBits = 5;
+    private const int PartBits = 1, ZoomBits = 5;
 
     /// <param name="chartZ">The chart's place in the stack, higher on
     /// top.</param>

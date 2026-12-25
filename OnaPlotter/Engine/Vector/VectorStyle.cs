@@ -7,10 +7,8 @@ public enum StylePart : byte
 {
     /// <summary>The inside of polygons.</summary>
     Fill = 0,
-    /// <summary>Lines with a wider line under them.</summary>
-    Casing = 1,
-    /// <summary>Lines alone.</summary>
-    Line = 2,
+    /// <summary>Lines.</summary>
+    Line = 1,
 }
 
 /// <summary>A colour a style names; <see cref="StylePalette"/> has its
@@ -20,27 +18,25 @@ public enum StylePart : byte
 // exchanging one palette's for the other's.
 public enum PaletteColor : byte
 {
-    Land, Water, Wood, Grass, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMajorCasing, RoadMinor, Path,
+    Land, Water, Coast, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMinor, Ferry,
 }
 
 /// <summary>The value of every <see cref="PaletteColor"/>.</summary>
-public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Wood, Rgba Grass, Rgba Ice, Rgba Sand,
-    Rgba Wetland, Rgba BuiltUp, Rgba RoadMajor, Rgba RoadMajorCasing, Rgba RoadMinor, Rgba Path)
+public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Coast, Rgba Ice, Rgba Sand,
+    Rgba Wetland, Rgba BuiltUp, Rgba RoadMajor, Rgba RoadMinor, Rgba Ferry)
 {
     public Rgba this[PaletteColor color] => color switch
     {
         PaletteColor.Land => Land,
         PaletteColor.Water => Water,
-        PaletteColor.Wood => Wood,
-        PaletteColor.Grass => Grass,
+        PaletteColor.Coast => Coast,
         PaletteColor.Ice => Ice,
         PaletteColor.Sand => Sand,
         PaletteColor.Wetland => Wetland,
         PaletteColor.BuiltUp => BuiltUp,
         PaletteColor.RoadMajor => RoadMajor,
-        PaletteColor.RoadMajorCasing => RoadMajorCasing,
         PaletteColor.RoadMinor => RoadMinor,
-        PaletteColor.Path => Path,
+        PaletteColor.Ferry => Ferry,
         _ => throw new ArgumentOutOfRangeException(nameof(color), color, "not a palette colour"),
     };
 
@@ -58,9 +54,9 @@ public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Wood, Rgb
     /// <summary>Every alpha multiplied by <paramref name="opacity"/>, for a
     /// chart drawn see-through.</summary>
     public StylePalette WithOpacity(double opacity) => new(
-        Land.WithOpacity(opacity), Water.WithOpacity(opacity), Wood.WithOpacity(opacity), Grass.WithOpacity(opacity),
-        Ice.WithOpacity(opacity), Sand.WithOpacity(opacity), Wetland.WithOpacity(opacity), BuiltUp.WithOpacity(opacity),
-        RoadMajor.WithOpacity(opacity), RoadMajorCasing.WithOpacity(opacity), RoadMinor.WithOpacity(opacity), Path.WithOpacity(opacity));
+        Land.WithOpacity(opacity), Water.WithOpacity(opacity), Coast.WithOpacity(opacity), Ice.WithOpacity(opacity),
+        Sand.WithOpacity(opacity), Wetland.WithOpacity(opacity), BuiltUp.WithOpacity(opacity),
+        RoadMajor.WithOpacity(opacity), RoadMinor.WithOpacity(opacity), Ferry.WithOpacity(opacity));
 }
 
 /// <summary>A width in CSS px, linear between two data zooms and constant
@@ -73,11 +69,26 @@ public readonly record struct WidthStops(byte Zoom0, float Width0, byte Zoom1, f
         : Width0 + (Width1 - Width0) * (dataZoom - Zoom0) / (Zoom1 - Zoom0);
 }
 
+/// <summary>A tag of a feature, e.g. <c>class</c> = <c>river</c>.</summary>
+public readonly record struct StyleTag(string Key, string Value);
+
 /// <summary>Which features a rule takes: those whose tag
 /// <paramref name="Key"/> is one of <paramref name="AnyOf"/> (none: every
-/// feature), except those whose tag <paramref name="ExcludeKey"/> is
-/// <paramref name="ExcludeValue"/>.</summary>
-public readonly record struct StyleMatch(string Key, string[] AnyOf, string? ExcludeKey = null, string? ExcludeValue = null);
+/// feature), except those with a tag of <paramref name="Except"/>.</summary>
+public readonly record struct StyleMatch(string Key, string[] AnyOf, params StyleTag[] Except);
+
+/// <summary>The line around the areas a rule fills. Areas of a layer that
+/// meet or overlap have none between them, also those of two rules with
+/// outlines, and none runs along the tile's edge.</summary>
+/// <param name="FullAtPx">An area narrower than this on screen, on average,
+/// has a line as much thinner, down to <see cref="LeastShare"/>, so the two
+/// sides of a ditch do not run into one bold line. 0 for the same line around
+/// every area.</param>
+public sealed record StyleOutline(PaletteColor Color, WidthStops Width, float FullAtPx = 0)
+{
+    /// <summary>The least share of the width a narrow area has.</summary>
+    public const float LeastShare = 0.35f;
+}
 
 /// <summary>One rule of a <see cref="VectorStyle"/>.</summary>
 /// <param name="Layer">The tile layer it draws; "" for the background, a
@@ -88,11 +99,8 @@ public readonly record struct StyleMatch(string Key, string[] AnyOf, string? Exc
 /// <param name="Color">The fill's or the line's colour.</param>
 /// <param name="Width">Of lines.</param>
 /// <param name="DashPx">Of lines; 0 draws solid.</param>
-/// <param name="CasingColor">With <see cref="StylePart.Casing"/>, the colour
-/// of the line underneath, <paramref name="CasingExtraPx"/> wider.</param>
-/// <param name="Outline">Fills: a 1 px line of the fill's colour along the
-/// edges that are not the tile's. Triangles have no anti-aliasing and lines
-/// do, so it smooths the shape's border.</param>
+/// <param name="Outline">Of fills. Triangles have no anti-aliasing and lines
+/// do, so it also smooths the shape's border.</param>
 public readonly record struct StyleRule(
     string Layer,
     StyleMatch Match,
@@ -101,18 +109,18 @@ public readonly record struct StyleRule(
     PaletteColor Color,
     WidthStops Width = default,
     float DashPx = 0, float GapPx = 0,
-    PaletteColor CasingColor = default, float CasingExtraPx = 0,
-    bool Outline = false)
+    StyleOutline? Outline = null)
 {
     /// <summary>Whether it writes lines: those of a line rule, or a fill's
     /// outline.</summary>
-    internal bool DrawsLines => Part != StylePart.Fill || Outline;
+    internal bool DrawsLines => Part != StylePart.Fill || Outline is not null;
 }
 
 /// <summary>
 /// How a vector chart looks, as data: its rules from the bottom of the
-/// picture to the top. A feature takes the first rule that matches it, so
-/// rules of one layer should not overlap. Within one batch the renderer keeps
+/// picture to the top. A feature takes the first rule that matches it and
+/// draws its geometry (polygons are filled, lines are drawn), so of a layer's
+/// rules that overlap the particular one comes first. Within one batch the renderer keeps
 /// the first fragment drawn on a pixel, so records are written the other way
 /// round, top first: <see cref="FillWriteOrder"/> and
 /// <see cref="LineWriteOrder"/>.

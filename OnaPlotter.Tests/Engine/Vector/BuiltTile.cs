@@ -25,7 +25,6 @@ internal sealed class BuiltTile
 {
     /// <summary>The batches the fills are, as blocks of <see cref="IndexedTriangles"/>.</summary>
     public required float[][] Fills { get; init; }
-    public required float[] Casings { get; init; }
     public required float[] Lines { get; init; }
     public required DecodeFailure Failure { get; init; }
     public required long RecordBytes { get; init; }
@@ -51,7 +50,6 @@ internal sealed class BuiltTile
     public static BuiltTile Copy(TileGeometryBuilder builder, int zoom, int calls = 0) => new()
     {
         Fills = [.. Enumerable.Range(0, builder.FillBatches).Select(i => builder.Fill(i).ToArray())],
-        Casings = builder.Casings.ToArray(),
         Lines = builder.Lines.ToArray(),
         Failure = builder.Failure,
         RecordBytes = builder.RecordBytes,
@@ -70,12 +68,10 @@ internal sealed class BuiltTile
 
     public List<Segment> LineSegments => Segments(Lines);
 
-    public List<Segment> CasingSegments => Segments(Casings);
-
     /// <summary>The area filled in a colour, 1 the tile's.</summary>
     public double Area(Rgba color) => Triangles.Where(t => t.Color == color).Sum(t => t.Area);
 
-    public bool SameRecordsAs(BuiltTile other) => Fills.Length == other.Fills.Length && Fills.Zip(other.Fills).All(f => Same(f.First, f.Second)) && Same(Casings, other.Casings) && Same(Lines, other.Lines);
+    public bool SameRecordsAs(BuiltTile other) => Fills.Length == other.Fills.Length && Fills.Zip(other.Fills).All(f => Same(f.First, f.Second)) && Same(Lines, other.Lines);
 
     // By their bits: a packed colour may be a NaN.
     private static bool Same(float[] a, float[] b) => MemoryMarshal.AsBytes<float>(a).SequenceEqual(MemoryMarshal.AsBytes<float>(b));

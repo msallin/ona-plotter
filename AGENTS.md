@@ -242,7 +242,8 @@ contract change changes that page in the same commit.
   false and `RadarOverlayManager` retries quietly.
 - *Vector tiles* (contract §8.5, §8.6). `Engine/Vector` reads Mapbox vector
   tiles, matches them to a style kept as data (`OsmBaseStyle`: a new layer or
-  class is one line there) and makes triangles and lines of them, in small
+  class is one line there; it looks like a nautical chart, with one water colour
+  that claims no depth) and makes triangles and lines of them, in small
   steps; `VectorTiles` (`Engine/Render`) spends a few milliseconds of each
   frame on that and draws the tiles as a `TileLayer` like any other. JS only
   fetches the files and draws the buffers. A tile is uploaded once; pan, zoom

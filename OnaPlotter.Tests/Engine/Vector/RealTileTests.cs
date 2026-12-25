@@ -4,7 +4,7 @@ using OnaPlotter.Engine.Vector;
 namespace OnaPlotter.Tests.Engine.Vector;
 
 /// <summary>
-/// Five real tiles (<c>fixtures/mvt</c>) read and built whole: the counts are
+/// Six real tiles (<c>fixtures/mvt</c>) read and built whole: the counts are
 /// those of another parser, and the sizes hold the memory the reference map
 /// was planned with.
 /// </summary>
@@ -19,6 +19,7 @@ public class RealTileTests
     [Arguments(12, 2127, 1458, 4, 2, 0, 4_133, 0, 1_666, 4_315)]
     [Arguments(14, 8478, 5867, 0, 574, 0, 919, 36, 376, 2_297)]
     [Arguments(14, 8509, 5832, 0, 0, 0, 176, 0, 53, 261)]
+    [Arguments(14, 8588, 5270, 389, 1_897, 47, 261, 373, 2_986, 8_422)]
     public async Task Every_Point_Of_A_Real_Tile_Is_Read(int z, int x, int y,
         int water, int transportation, int waterway, int landcover, int landuse, int largestFeature, int all)
     {
@@ -46,11 +47,12 @@ public class RealTileTests
     }
 
     [Test]
-    [Arguments(8, 132, 90, 105_892, 20.0, 2)]
-    [Arguments(10, 529, 365, 49_077, 20.2, 1)]
-    [Arguments(12, 2127, 1458, 4_315, 7.2, 1)]
-    [Arguments(14, 8478, 5867, 2_297, 12.6, 1)]
+    [Arguments(8, 132, 90, 105_892, 2.74, 1)]
+    [Arguments(10, 529, 365, 49_077, 4.52, 1)]
+    [Arguments(12, 2127, 1458, 4_315, 6.40, 1)]
+    [Arguments(14, 8478, 5867, 2_297, 0.80, 1)]
     [Arguments(14, 8509, 5832, 261, 5.2, 1)]
+    [Arguments(14, 8588, 5270, 8_422, 8.4, 1)]
     public async Task A_Real_Tile_Is_Built_Whole_Within_The_Memory_Planned(int z, int x, int y, int points, double bytesPerPoint, int batches)
     {
         var built = BuiltTile.Of(Tile(z, x, y), z);
@@ -63,20 +65,16 @@ public class RealTileTests
     }
 
     [Test]
-    public async Task The_Heaviest_Tile_Fits_The_Budget_However_It_Is_Divided()
+    public async Task A_Tile_Of_100_000_Points_Is_Light_Without_Its_Woods_However_It_Is_Divided()
     {
         byte[] tile = Tile(8, 132, 90);
         var built = BuiltTile.Of(tile, 8);
-        // Twelve of them, in both copies, are a view.
-        await Assert.That(built.RecordBytes).IsLessThanOrEqualTo(2_200_000);
-        // By trapezoids alone, polygons that touch themselves took 94 056.
-        await Assert.That(built.Triangles.Count).IsLessThanOrEqualTo(84_650);
-        // Left out: polygons under half a pixel.
-        await Assert.That(built.DroppedPolygons).IsEqualTo(11);
+        await Assert.That(built.RecordBytes).IsLessThanOrEqualTo(300_000);
+        await Assert.That(built.DroppedPolygons).IsEqualTo(0);
 
         var rng = new Random(8);
         var parts = BuiltTile.Of(tile, 8, quantum: () => rng.Next(1, 20_000));
-        await Assert.That(parts.Calls).IsGreaterThan(50);
+        await Assert.That(parts.Calls).IsGreaterThan(10);
         await Assert.That(parts.SameRecordsAs(built)).IsTrue();
     }
 }

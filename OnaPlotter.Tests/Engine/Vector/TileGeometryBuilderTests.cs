@@ -29,7 +29,7 @@ public class TileGeometryBuilderTests
         var built = BuiltTile.Of([], 8);
         await Assert.That(built.Triangles.Count).IsEqualTo(2);
         await Assert.That(built.Area(Palette.Land)).IsEqualTo(1);
-        await Assert.That(built.Lines.Length + built.Casings.Length).IsEqualTo(0);
+        await Assert.That(built.Lines.Length).IsEqualTo(0);
         await Assert.That(built.RecordBytes).IsEqualTo(LandBytes);
     }
 
@@ -50,7 +50,7 @@ public class TileGeometryBuilderTests
         // Its shore, but not where it goes on in the next tile.
         await Assert.That(built.LineSegments.Select(s => s.ToString()).Order())
             .IsEquivalentTo(["0,0.25 0.5,0.25", "0.5,0.25 0.5,0.75", "0.5,0.75 0,0.75"]);
-        await Assert.That(built.LineSegments.All(s => s is { Width: 1, Dash: 0 } && s.Color == Palette.Water)).IsTrue();
+        await Assert.That(built.LineSegments.All(s => s is { Width: > 1 and < 1.5f, Dash: 0 } && s.Color == Palette.Coast)).IsTrue();
     }
 
     [Test]
@@ -59,51 +59,107 @@ public class TileGeometryBuilderTests
         int[][] all = [Rect(0, 0, 4096, 4096)];
         int[][] line = [[0, 100, 4000, 100]];
         var built = BuiltTile.Of(new MvtWriter()
-            .Layer("landcover", l => l.Polygon(all, ("class", "ice")).Polygon(all, ("class", "wetland")).Polygon(all, ("class", "grass"))
-                .Polygon(all, ("class", "wood")).Polygon(all, ("class", "sand")))
-            .Layer("water", l => l.Polygon([Rect(100, 100, 200, 200)], ("class", "lake")))
+            .Layer("transportation", l => l.Polygon([Rect(300, 100, 310, 300)], ("class", "pier")).Line(line, ("class", "pier"))
+                .Line(line, ("class", "ferry")).Line(line, ("class", "primary")).Line(line, ("class", "motorway")).Line(line, ("class", "minor")))
+            .Layer("landcover", l => l.Polygon(all, ("class", "ice")).Polygon(all, ("class", "wetland")).Polygon(all, ("class", "sand")))
+            .Layer("water", l => l.Polygon([Rect(1000, 1000, 2000, 2000)], ("class", "lake")))
             .Layer("waterway", l => l.Line(line, ("class", "river")))
-            .Layer("transportation", l => l.Line(line, ("class", "path")).Line(line, ("class", "primary"))
-                .Line(line, ("class", "motorway")).Line(line, ("class", "minor")))
             .Layer("landuse", l => l.Polygon(all, ("class", "retail")))
             .ToArray(), 14);
 
-        var fills = built.Triangles.Select(t => t.Color).Distinct();
-        await Assert.That(fills).IsEquivalentTo([Palette.Water, Palette.BuiltUp, Palette.Wetland, Palette.Sand, Palette.Wood,
-            Palette.Grass, Palette.Ice, Palette.Land], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        // Motorway, primary, minor, path, river, the lake's shore.
-        await Assert.That(string.Join(" ", built.LineSegments.Select(s => s.Width))).IsEqualTo("4 3 2 1 2 1 1 1 1");
-        await Assert.That(built.LineSegments[2].Color).IsEqualTo(Palette.RoadMinor);
-        await Assert.That(built.LineSegments[3].Color).IsEqualTo(Palette.Path);
+        var fills = built.Triangles.Select(t => t.Color).Aggregate(new List<Rgba>(), (runs, c) => runs.LastOrDefault() == c ? runs : [.. runs, c]);
+        await Assert.That(fills).IsEquivalentTo([Palette.Land, Palette.Water, Palette.BuiltUp, Palette.Wetland, Palette.Sand,
+            Palette.Ice, Palette.Land], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // The jetty, motorway, primary, minor, ferry, the pier's outline, river, the lake's shore.
+        await Assert.That(string.Join(" ", built.LineSegments.Select(s => s.Width))).IsEqualTo("1.5 1.5 1.25 1 1 1.25 1.25 1.25 1.25 1.5 1.5 1.5 1.5 1.5");
+        await Assert.That(built.LineSegments[3].Color).IsEqualTo(Palette.RoadMinor);
+        await Assert.That(built.LineSegments[4].Color).IsEqualTo(Palette.Ferry);
+        await Assert.That(built.LineSegments[9].Color).IsEqualTo(Palette.Water);
     }
 
     [Test]
-    [Arguments(8, 0.5f)]
-    [Arguments(11, 1.75f)]
-    [Arguments(14, 3f)]
-    public async Task A_Major_Road_Has_Its_Width_At_The_Zoom_And_A_Wider_Casing(int zoom, float width)
+    [Arguments(5, 0.5f)]
+    [Arguments(14, 1.5f)]
+    public async Task A_Road_Has_Its_Width_At_The_Zoom(int zoom, float width)
     {
-        var built = BuiltTile.Of(Tile("transportation", l => l.Line([[1024, 1024, 2048, 1024, 2048, 3072]], ("class", "primary"))), zoom);
+        var built = BuiltTile.Of(Tile("transportation", l => l.Line([[1024, 1024, 2048, 1024, 2048, 3072]], ("class", "motorway"))), zoom);
         await Assert.That(string.Join(" | ", built.LineSegments)).IsEqualTo("0.25,0.25 0.5,0.25 | 0.5,0.25 0.5,0.75");
         await Assert.That(built.LineSegments.All(s => s.Width == width && s.Color == Palette.RoadMajor)).IsTrue();
         await Assert.That(built.LineSegments.Select(s => s.Length)).IsEquivalentTo([0, 0.25]);
-        await Assert.That(string.Join(" | ", built.CasingSegments)).IsEqualTo(string.Join(" | ", built.LineSegments));
-        await Assert.That(built.CasingSegments.All(s => s.Width == width + 1 && s.Color == Palette.RoadMajorCasing)).IsTrue();
     }
 
     [Test]
-    public async Task A_Path_Is_Dashed_And_Has_No_Casing()
+    public async Task A_Pier_Is_Land_With_A_Shore_Or_A_Line_In_Its_Colour_And_A_Ferry_Is_Dashed()
     {
-        var built = BuiltTile.Of(Tile("transportation", l => l.Line([[0, 0, 100, 100]], ("class", "path"))), 12);
-        await Assert.That(built.LineSegments.Single() is { Width: 1, Dash: 3, Gap: 2 }).IsTrue();
-        await Assert.That(built.CasingSegments).IsEmpty();
+        var built = BuiltTile.Of(new MvtWriter()
+            .Layer("water", l => l.Polygon([Rect(-64, -64, 4160, 4160)], ("class", "ocean")))
+            .Layer("transportation", l => l
+                .Polygon([Rect(1024, 1024, 1536, 2048)], ("class", "pier"))
+                .Line([[2048, 0, 2048, 1024]], ("class", "pier"))
+                .Line([[0, 3072, 4096, 3072]], ("class", "ferry")))
+            .ToArray(), 14);
+        await Assert.That(built.Triangles.TakeWhile(t => t.Color == Palette.Land).Sum(t => t.Area)).IsEqualTo(0.125 * 0.25).Within(1e-9);
+        var shore = built.LineSegments.Where(s => s.Color == Palette.Coast).ToList();
+        // The pier's four sides, and the jetty.
+        await Assert.That(shore.Count).IsEqualTo(5);
+        await Assert.That(shore.All(s => s is { Dash: 0, Width: > 1 })).IsTrue();
+        await Assert.That(built.LineSegments.Single(s => s.Color == Palette.Ferry) is { Width: 1, Dash: 4, Gap: 3 }).IsTrue();
+    }
+
+    [Test]
+    public async Task Woods_And_Fields_Write_Nothing()
+    {
+        var built = BuiltTile.Of(Tile("landcover", l => l
+            .Polygon([Rect(0, 0, 4096, 2048)], ("class", "wood"))
+            .Polygon([Rect(0, 0, 4096, 4096)], ("class", "farmland"))
+            .Polygon([Rect(0, 0, 4096, 4096)], ("class", "grass"))), 12);
+        await Assert.That(built.RecordBytes).IsEqualTo(LandBytes);
+    }
+
+    [Test]
+    public async Task Where_A_Harbour_Meets_The_Sea_Is_No_Shore_But_A_Seam_In_The_Waters_Colour()
+    {
+        var built = BuiltTile.Of(Tile("water", l => l
+            .Polygon([Rect(0, 0, 2048, 4096)], ("class", "ocean"))
+            .Polygon([Rect(2048, 1024, 3072, 2048)], ("class", "dock"))), 14);
+        // The basin's entrance.
+        await Assert.That(built.LineSegments.Where(s => s.Color == Palette.Water).Any(s => s is { X0: 0.5, X1: 0.5, Width: 1 })).IsTrue();
+        var shore = built.LineSegments.Where(s => s.Color == Palette.Coast).ToList();
+        await Assert.That(shore.All(s => s.X0 != 0.5 || s.X1 != 0.5 || Math.Max(s.Y0, s.Y1) <= 0.2505 || Math.Min(s.Y0, s.Y1) >= 0.4995)).IsTrue();
+        await Assert.That(shore.Count).IsEqualTo(2 + 3);
+    }
+
+    [Test]
+    [Arguments(6, true)]
+    [Arguments(10, false)]
+    public async Task A_Slit_Between_Two_Pieces_Of_The_Sea_Is_No_Shore_But_A_Mole_Is(int zoom, bool isSlit)
+    {
+        // As tile 6/31/23 has it off Asturias: from the coast in the south along
+        // the tile's middle to its north edge, a unit wide at most.
+        var built = BuiltTile.Of(Water([0, 0, 2048, 0, 4096, 0, 4096, 1700, 2049, 1687, 2048, 0, 2048, 1685, 0, 1700]), zoom);
+        var north = built.LineSegments.Where(s => Math.Min(s.Y0, s.Y1) == 0).ToList();
+        await Assert.That(north.Count).IsEqualTo(2);
+        await Assert.That(north.All(s => s.Color == (isSlit ? Palette.Water : Palette.Coast))).IsTrue();
+        await Assert.That(built.LineSegments.Count(s => s.Color == Palette.Coast)).IsEqualTo(isSlit ? 2 : 4);
+    }
+
+    [Test]
+    public async Task A_Ditch_Has_A_Thinner_Shore_Than_A_Lake_And_The_Sea_Never()
+    {
+        // 512 CSS px are 4096 units: ditches 2 px and half a pixel wide.
+        float Width(string kind, int units) => BuiltTile.Of(Tile("water", l => l.Polygon([Rect(100, 100, 4000, 100 + units)], ("class", kind))), 14)
+            .LineSegments.Select(s => s.Width).Distinct().Single();
+        await Assert.That(Width("lake", 2000)).IsEqualTo(1.5f);
+        await Assert.That(Width("river", 16)).IsBetween(0.55f, 0.65f);
+        await Assert.That(Width("river", 4)).IsEqualTo(1.5f * StyleOutline.LeastShare);
+        await Assert.That(Width("ocean", 4)).IsEqualTo(1.5f);
     }
 
     [Test]
     public async Task A_Line_Out_Of_The_Tile_And_Back_Is_Two()
     {
         var built = BuiltTile.Of(Tile("waterway",
-            l => l.Line([[2048, 1024, 5120, 1024, 5120, 2048, 2048, 2048], [5000, 0, 5000, 4096]], ("class", "river"))), 8);
+            l => l.Line([[2048, 1024, 5120, 1024, 5120, 2048, 2048, 2048], [5000, 0, 5000, 4096]], ("class", "river"))), 9);
         await Assert.That(string.Join(" | ", built.LineSegments)).IsEqualTo("0.5,0.25 1,0.25 | 1,0.5 0.5,0.5");
         await Assert.That(built.LineSegments.All(s => s.Length == 0)).IsTrue();
     }
@@ -114,7 +170,7 @@ public class TileGeometryBuilderTests
         // 3 of 4096 units are less than half of 512 px.
         var river = BuiltTile.Of(Tile("waterway", l => l
             .Line([[0, 100, 100, 100, 103, 100, 200, 100]], ("class", "river"))
-            .Line([[500, 500, 502, 500, 502, 502, 500, 500]], ("class", "river"))), 8);
+            .Line([[500, 500, 502, 500, 502, 502, 500, 500]], ("class", "river"))), 9);
         await Assert.That(river.LineSegments.Count).IsEqualTo(2);
 
         var pond = BuiltTile.Of(Water(Rect(10, 10, 12, 12)), 8);
@@ -260,8 +316,8 @@ public class TileGeometryBuilderTests
     [Arguments(true)]
     public async Task At_Most_16_MB_Of_Records_A_Tile(bool roads)
     {
-        // One feature again and again. Lines: 5000 segments of 72 bytes with
-        // their casing. Polygons: 1000 triangles of 150 bytes with their shore.
+        // One feature again and again. Lines: 5000 segments of 36 bytes.
+        // Polygons: 1000 triangles of 150 bytes with their shore.
         byte[] feature = roads
             ? new ProtoWriter().Packed(2, [0, 0]).Varint(3, 2).Packed(4, MvtLayerWriter.Commands(
                 [[.. Enumerable.Range(0, 5001).SelectMany(i => new[] { i % 2 * 100, i % 4000 })]], close: false)).ToArray()
@@ -270,7 +326,7 @@ public class TileGeometryBuilderTests
                 int x = 10 + 10 * (i % 100), y = 10 + 10 * (i / 100);
                 return new[] { x, y, x + 8, y, x, y + 8 };
             })], close: true)).ToArray();
-        int perFeature = roads ? 5000 * 72 : 1000 * 150;
+        int perFeature = roads ? 5000 * 36 : 1000 * 150;
         BuiltTile Of(int features) => BuiltTile.Of(Tile(roads ? "transportation" : "water", l =>
         {
             l.Tag("class", "primary");
@@ -325,7 +381,7 @@ public class TileGeometryBuilderTests
             .Layer("landcover", l =>
             {
                 for (int i = 0; i < 900; i++)
-                    l.Polygon([Star(rng, 1000 + 2100 * (i % 30), 1000 + 2100 * (i / 30), 900, 1000, 80)], ("class", "grass"));
+                    l.Polygon([Star(rng, 1000 + 2100 * (i % 30), 1000 + 2100 * (i / 30), 900, 1000, 80)], ("class", "wetland"));
             }, extent: 65536)
             .Layer("water", l => l.Polygon([Rect(0, 0, 20000, 20000)]), extent: 65536)
             .ToArray();
@@ -335,22 +391,11 @@ public class TileGeometryBuilderTests
         await Assert.That(built.Fills.Length).IsEqualTo(2);
         // As many whole fields in the first as it takes.
         await Assert.That(VerticesOf(built.Fills[0])).IsBetween(IndexedTriangles.MaxVertices - 80, IndexedTriangles.MaxVertices);
-        await Assert.That(built.Area(Palette.Grass)).IsBetween(0.55, 0.65);
+        await Assert.That(built.Area(Palette.Wetland)).IsBetween(0.55, 0.65);
         var order = built.Triangles.Select(t => t.Color).ToList();
         await Assert.That(order.Take(2).All(c => c == Palette.Water)).IsTrue();
         await Assert.That(order.TakeLast(2).All(c => c == Palette.Land)).IsTrue();
-        await Assert.That(order.Skip(2).SkipLast(2).All(c => c == Palette.Grass)).IsTrue();
-    }
-
-    [Test]
-    public async Task A_Wood_In_Farmland_Is_Seen()
-    {
-        var built = BuiltTile.Of(Tile("landcover", l => l
-            .Polygon([Rect(1024, 1024, 2048, 2048)], ("class", "wood"))
-            .Polygon([Rect(0, 0, 4096, 4096)], ("class", "farmland"))), 12);
-        await Assert.That(built.Triangles[0].Color).IsEqualTo(Palette.Wood);
-        await Assert.That(built.Triangles.FindLastIndex(t => t.Color == Palette.Wood))
-            .IsLessThan(built.Triangles.FindIndex(t => t.Color == Palette.Grass));
+        await Assert.That(order.Skip(2).SkipLast(2).All(c => c == Palette.Wetland)).IsTrue();
     }
 
     [Test]
@@ -369,9 +414,9 @@ public class TileGeometryBuilderTests
 
     // Three polygons, the middle one of 6000 points.
     private static byte[] WithLargePolygon() => Tile("landcover", l => l
-        .Polygon([Rect(0, 0, 9000, 9000)], ("class", "wood"))
-        .Polygon([Star(new Random(2), 32768, 32768, 26000, 26400, 6000)], ("class", "wood"))
-        .Polygon([Rect(60000, 60000, 65536, 65536)], ("class", "wood")), extent: 65536);
+        .Polygon([Rect(0, 0, 9000, 9000)], ("class", "ice"))
+        .Polygon([Star(new Random(2), 32768, 32768, 26000, 26400, 6000)], ("class", "ice"))
+        .Polygon([Rect(60000, 60000, 65536, 65536)], ("class", "ice")), extent: 65536);
 
     [Test]
     public async Task A_Large_Polygon_Waits_While_Not_Allowed_And_Then_Goes_On()
@@ -415,8 +460,8 @@ public class TileGeometryBuilderTests
         }
     }
 
-    // A tile as heavy as they come: a forest of 30 000 points with clearings,
-    // 900 fields and 50 roads, 100 000 points in all.
+    // A tile as heavy as they come: ice of 30 000 points with clearings, 900
+    // marshes and 50 roads, 100 000 points in all.
     private static byte[] HeavyTile(out int points)
     {
         var rng = new Random(11);
@@ -431,9 +476,9 @@ public class TileGeometryBuilderTests
             {
                 int[][] clearings = [.. Enumerable.Range(0, 9).Select(i =>
                     Counted(Reversed(Star(rng, 20000 + 10000 * (i % 3), 20000 + 10000 * (i / 3), 3000, 3200, 100))))];
-                l.Polygon([Counted(Star(rng, 32768, 32768, 31000, 31400, 29100)), .. clearings], ("class", "wood"));
+                l.Polygon([Counted(Star(rng, 32768, 32768, 31000, 31400, 29100)), .. clearings], ("class", "ice"));
                 for (int i = 0; i < 900; i++)
-                    l.Polygon([Counted(Star(rng, 1000 + 2100 * (i % 30), 1000 + 2100 * (i / 30), 900, 1000, 70))], ("class", "grass"));
+                    l.Polygon([Counted(Star(rng, 1000 + 2100 * (i % 30), 1000 + 2100 * (i / 30), 900, 1000, 70))], ("class", "wetland"));
             }, extent: 65536)
             .Layer("transportation", l =>
             {
@@ -452,8 +497,8 @@ public class TileGeometryBuilderTests
         await Assert.That(points).IsEqualTo(100_000);
         var whole = BuiltTile.Of(tile, 10);
         await Assert.That(whole.DroppedPolygons).IsEqualTo(0);
-        // Roads and the thinned forest included.
-        await Assert.That(whole.RecordBytes / (double)points).IsBetween(25, 45);
+        // Roads and the thinned ice included.
+        await Assert.That(whole.RecordBytes / (double)points).IsBetween(20, 30);
 
         var parts = BuiltTile.Of(tile, 10, quantum: () => 20_000);
         await Assert.That(parts.Calls).IsBetween(50, 400);
@@ -466,10 +511,10 @@ public class TileGeometryBuilderTests
         // 6000 lines of two points.
         int[][] lines = [.. Enumerable.Range(0, 6000).Select(i => new[] { i % 60 * 60, i / 60 * 40, i % 60 * 60 + 50, i / 60 * 40 })];
         byte[] tile = Tile("waterway", l => l.Line(lines, ("class", "river")));
-        var built = BuiltTile.Of(tile, 8, quantum: () => 1);
+        var built = BuiltTile.Of(tile, 9, quantum: () => 1);
         await Assert.That(built.LineSegments.Count).IsEqualTo(6000);
         await Assert.That(built.Calls).IsGreaterThan(12_000 / TileGeometryBuilder.LinePointsPerStep);
-        await Assert.That(built.SameRecordsAs(BuiltTile.Of(tile, 8))).IsTrue();
+        await Assert.That(built.SameRecordsAs(BuiltTile.Of(tile, 9))).IsTrue();
     }
 
     [Test]

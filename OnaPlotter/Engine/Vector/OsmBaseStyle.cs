@@ -4,8 +4,11 @@ namespace OnaPlotter.Engine.Vector;
 
 /// <summary>
 /// The reference map drawn under the nautical charts from OpenStreetMap data
-/// in the OpenMapTiles schema: water, land, what covers it, and roads. No
-/// names, no borders.
+/// in the OpenMapTiles schema, in the manner of a nautical chart: plain land
+/// with a dark coast line, piers, and few, faint roads. The water is one
+/// greyed colour, for the map knows no depths: neither the white nor the clear
+/// blues that charts give deep and shallow water. No names, no borders, no
+/// woods or fields.
 /// </summary>
 public static class OsmBaseStyle
 {
@@ -15,51 +18,62 @@ public static class OsmBaseStyle
     /// these.</summary>
     private const byte MaxZoom = 14;
 
+    private static readonly StyleTag Tunnel = new("brunnel", "tunnel");
+
+    private static readonly WidthStops Shore = new(6, 1, 13, 1.5f);
+
     // Bottom to top. A new layer or class is one more line here; the test
     // tile of OsmBaseStyleTests wants a feature for it.
     public static VectorStyle Style { get; } = new(Id,
     [
         new("", new("", []), 0, MaxZoom, StylePart.Fill, PaletteColor.Land),
         Cover("landcover", 0, PaletteColor.Ice, "ice"),
-        // Woods lie inside the farmland drawn around them.
-        Cover("landcover", 6, PaletteColor.Grass, "grass", "farmland"),
-        Cover("landcover", 4, PaletteColor.Wood, "wood"),
         Cover("landcover", 8, PaletteColor.Sand, "sand"),
         Cover("landcover", 8, PaletteColor.Wetland, "wetland"),
-        Cover("landuse", 8, PaletteColor.BuiltUp, "residential", "commercial", "industrial", "retail"),
-        new("water", new("class", [], "brunnel", "tunnel"), 0, MaxZoom, StylePart.Fill, PaletteColor.Water, Outline: true),
-        new("waterway", new("class", ["river", "canal"]), 8, MaxZoom, StylePart.Line, PaletteColor.Water, new(8, 1, MaxZoom, 2)),
-        new("transportation", new("class", ["path"], "brunnel", "tunnel"), 12, MaxZoom, StylePart.Line,
-            PaletteColor.Path, new(12, 1, MaxZoom, 1), DashPx: 3, GapPx: 2),
-        new("transportation", new("class", ["minor", "service", "track"], "brunnel", "tunnel"), 12, MaxZoom, StylePart.Line,
-            PaletteColor.RoadMinor, new(12, 1, MaxZoom, 2)),
-        MajorRoad(8, new(8, 0.5f, MaxZoom, 3), "primary", "secondary", "tertiary"),
-        MajorRoad(5, new(5, 0.75f, MaxZoom, 4), "motorway", "trunk"),
+        Cover("landuse", 9, PaletteColor.BuiltUp, "residential", "commercial", "industrial", "retail"),
+        // The sea's shore is the clearest line of the map; other waters have a
+        // thinner one where they are narrow.
+        Water(new(PaletteColor.Coast, Shore), "ocean"),
+        Water(new(PaletteColor.Coast, Shore, FullAtPx: 5)),
+        // In the colour of the water: one runs down the middle of every river
+        // and basin that is an area as well.
+        new("waterway", new("class", ["river", "canal"]), 9, MaxZoom, StylePart.Line, PaletteColor.Water, new(9, 0.75f, MaxZoom, 1.5f)),
+        // The water lies under them too.
+        new("transportation", new("class", ["pier"]), 12, MaxZoom, StylePart.Fill, PaletteColor.Land,
+            Outline: new(PaletteColor.Coast, new(12, 1, MaxZoom, 1.25f))),
+        new("transportation", new("class", ["ferry"]), 8, MaxZoom, StylePart.Line, PaletteColor.Ferry, new(8, 1, MaxZoom, 1), DashPx: 4, GapPx: 3),
+        Road(13, PaletteColor.RoadMinor, new(13, 0.75f, MaxZoom, 1), "minor", "service"),
+        Road(10, PaletteColor.RoadMajor, new(10, 0.5f, MaxZoom, 1), "secondary", "tertiary"),
+        Road(8, PaletteColor.RoadMajor, new(8, 0.6f, MaxZoom, 1.25f), "primary"),
+        Road(5, PaletteColor.RoadMajor, new(5, 0.5f, MaxZoom, 1.5f), "motorway", "trunk"),
+        new("transportation", new("class", ["pier"]), 12, MaxZoom, StylePart.Line, PaletteColor.Coast, new(12, 1, MaxZoom, 1.5f)),
     ]);
 
     /// <summary>The colours on the page's light theme.</summary>
     public static StylePalette LightPalette { get; } = new(
-        Land: Rgb(0xF2EFE9), Water: Rgb(0xAAD3DF), Wood: Rgb(0xC5DDB3), Grass: Rgb(0xDDE9C9), Ice: Rgb(0xF5FAFC),
-        Sand: Rgb(0xF3E6BF), Wetland: Rgb(0xCFE2D6), BuiltUp: Rgb(0xE2DDD6), RoadMajor: Rgb(0xF6C77D),
-        RoadMajorCasing: Rgb(0xC98F3F), RoadMinor: Rgb(0xBDB6AC), Path: Rgb(0xB5A593));
-
-    /// <summary>The colours in night mode, whose filter dims them as it does
-    /// a chart of images. It takes most of the colour away, so the water is
-    /// darker than by day, for the shore to be seen.</summary>
-    public static StylePalette NightPalette { get; } = LightPalette with { Water = Rgb(0x6C9CB0) };
+        Land: Rgb(0xF5EACB), Water: Rgb(0xC1D4DE), Coast: Rgb(0x3F667F), Ice: Rgb(0xF6F5EE), Sand: Rgb(0xFAF4E1),
+        Wetland: Rgb(0xE5E4C1), BuiltUp: Rgb(0xE8DAB0), RoadMajor: Rgb(0xC9B58A), RoadMinor: Rgb(0xDDD1AE), Ferry: Rgb(0x7E9BAE));
 
     /// <summary>The colours on its dark theme.</summary>
     public static StylePalette DarkPalette { get; } = new(
-        Land: Rgb(0x2D3237), Water: Rgb(0x11273A), Wood: Rgb(0x2B3D31), Grass: Rgb(0x343E34), Ice: Rgb(0x3A434A),
-        Sand: Rgb(0x443F30), Wetland: Rgb(0x28403C), BuiltUp: Rgb(0x3B4048), RoadMajor: Rgb(0x8A6E42),
-        RoadMajorCasing: Rgb(0x4B3D27), RoadMinor: Rgb(0x565D65), Path: Rgb(0x5C5348));
+        Land: Rgb(0x4A4636), Water: Rgb(0x1B2A35), Coast: Rgb(0x8AA9BA), Ice: Rgb(0x585A5A), Sand: Rgb(0x55503F),
+        Wetland: Rgb(0x474A38), BuiltUp: Rgb(0x5A5440), RoadMajor: Rgb(0x7A7260), RoadMinor: Rgb(0x5F5A49), Ferry: Rgb(0x5C7B8D));
+
+    /// <summary>The colours in night mode, whose filter dims them as it does
+    /// a chart of images. It leaves hardly any colour and little contrast, so
+    /// these are far apart in brightness, for the shore to be seen.</summary>
+    public static StylePalette NightPalette { get; } = new(
+        Land: Rgb(0xB9A474), Water: Rgb(0x27414F), Coast: Rgb(0xFFF4D6), Ice: Rgb(0xCFC8B2), Sand: Rgb(0xC4B284),
+        Wetland: Rgb(0xAEA67A), BuiltUp: Rgb(0xA8946A), RoadMajor: Rgb(0x8E7C55), RoadMinor: Rgb(0xA09060), Ferry: Rgb(0x5E7D90));
 
     private static StyleRule Cover(string layer, byte minZoom, PaletteColor color, params string[] classes) =>
         new(layer, new("class", classes), minZoom, MaxZoom, StylePart.Fill, color);
 
-    private static StyleRule MajorRoad(byte minZoom, WidthStops width, params string[] classes) =>
-        new("transportation", new("class", classes), minZoom, MaxZoom, StylePart.Casing, PaletteColor.RoadMajor, width,
-            CasingColor: PaletteColor.RoadMajorCasing, CasingExtraPx: 1);
+    private static StyleRule Water(StyleOutline shore, params string[] classes) =>
+        new("water", new("class", classes, Tunnel, new("class", "swimming_pool")), 0, MaxZoom, StylePart.Fill, PaletteColor.Water, Outline: shore);
+
+    private static StyleRule Road(byte minZoom, PaletteColor color, WidthStops width, params string[] classes) =>
+        new("transportation", new("class", classes, Tunnel), minZoom, MaxZoom, StylePart.Line, color, width);
 
     // 0xRRGGBB, opaque.
     private static Rgba Rgb(int rgb) => new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);
