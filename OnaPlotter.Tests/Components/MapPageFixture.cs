@@ -319,6 +319,13 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>Opens the chart's context menu, as a long press at 47 N 8 E.</summary>
     public Task OpenContextMenuAsync() => Cut.InvokeAsync(() => Cut.Instance.OnMapContextMenu(47, 8, 100, 100, 768, 10));
 
+    /// <summary>A tap on the chart at these CSS pixels.</summary>
+    public Task TapChartAsync(double x, double y) => Cut.InvokeAsync(() =>
+    {
+        Bridge.Pointer(PointerEventType.Down, 1, x, y);
+        Bridge.Pointer(PointerEventType.Up, 1, x, y, buttons: 0, atMs: 50);
+    });
+
     /// <summary>The server sends <paramref name="context"/>'s values, each a
     /// SignalK path and its JSON, stamped now, and the page takes them up
     /// (<see cref="PassDataTick"/>).</summary>
