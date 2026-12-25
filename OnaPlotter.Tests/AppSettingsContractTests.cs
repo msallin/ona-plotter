@@ -33,7 +33,7 @@ public class AppSettingsContractTests
         "SetEnabledChartsAsync",
         "SetEnabledRoutesAsync",
         "SetStoredUsernameAsync",
-        "SetStoredPasswordAsync",
+        "ClearStoredPasswordAsync",
         "SetVectorBaseTileUrlAsync",
     ];
 

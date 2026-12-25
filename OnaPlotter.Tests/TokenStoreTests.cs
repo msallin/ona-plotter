@@ -1,16 +1,23 @@
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Services;
 using OnaPlotter.Services.Auth;
 
 namespace OnaPlotter.Tests;
 
 public class TokenStoreTests
 {
-    private static (TokenStore store, InMemoryKv kv, FakeTimeProvider time) Build()
+    private const string Server = "http://boat.local:3000";
+    private const string OtherServer = "http://boat.local:30001";
+    private const string LoginKey = "auth.login.v2";
+
+    private static (TokenStore store, InMemoryKv kv, FakeTimeProvider time) Build(FakeBaseUrl? baseUrl = null)
     {
         var kv = new InMemoryKv();
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        return (new TokenStore(kv, time), kv, time);
+        return (new TokenStore(kv, baseUrl ?? new FakeBaseUrl(Server), time), kv, time);
     }
+
+    private static DateTime InHours(FakeTimeProvider time, double hours) => time.GetUtcNow().UtcDateTime.AddHours(hours);
 
     [Test]
     public async Task IsValid_False_When_Empty()
@@ -21,31 +28,12 @@ public class TokenStoreTests
     }
 
     [Test]
-    public async Task SetAsync_Persist_True_Writes_Both_Keys()
-    {
-        var (store, kv, time) = Build();
-        var expiry = time.GetUtcNow().UtcDateTime.AddHours(2);
-        await store.SetAsync("jwt-1", expiry, persist: true);
-
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsEqualTo("jwt-1");
-        // Round-trips via "O" so the load-side parser sees the same
-        // bytes; not asserting the exact format string but that it
-        // parses back to the same instant.
-        var rawExpiry = kv.Values.GetValueOrDefault("auth.expiresAt.v1");
-        await Assert.That(rawExpiry).IsNotNull();
-        await Assert.That(DateTime.Parse(rawExpiry!,
-            System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.RoundtripKind)).IsEqualTo(expiry);
-    }
-
-    [Test]
     public async Task SetAsync_Persist_False_Does_Not_Write_Storage()
     {
         var (store, kv, time) = Build();
-        await store.SetAsync("jwt-2", time.GetUtcNow().UtcDateTime.AddHours(2), persist: false);
+        await store.SetAsync(Server, "jwt-2", time.GetUtcNow().UtcDateTime.AddHours(2), persist: false);
 
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsNull();
-        await Assert.That(kv.Values.GetValueOrDefault("auth.expiresAt.v1")).IsNull();
+        await Assert.That(kv.Values).IsEmpty();
         // In-memory copy still wins for the duration of the session.
         await Assert.That(store.Token).IsEqualTo("jwt-2");
         await Assert.That(store.IsValid).IsTrue();
@@ -59,11 +47,11 @@ public class TokenStoreTests
         // persist=false. The earlier persisted bytes must NOT survive
         // (otherwise the next reload resurrects an obsolete token).
         var (store, kv, time) = Build();
-        await store.SetAsync("old-jwt", time.GetUtcNow().UtcDateTime.AddHours(2), persist: true);
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsEqualTo("old-jwt");
+        await store.SetAsync(Server, "old-jwt", time.GetUtcNow().UtcDateTime.AddHours(2), persist: true);
+        await Assert.That(kv.Values[LoginKey]).EndsWith(" old-jwt");
 
-        await store.SetAsync("new-jwt", time.GetUtcNow().UtcDateTime.AddHours(2), persist: false);
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsNull();
+        await store.SetAsync(Server, "new-jwt", time.GetUtcNow().UtcDateTime.AddHours(2), persist: false);
+        await Assert.That(kv.Values).IsEmpty();
     }
 
     [Test]
@@ -72,7 +60,7 @@ public class TokenStoreTests
         var (store, _, time) = Build();
         // 10 s remaining < 30 s skew window: treat as already-expired
         // so an in-flight request doesn't 401 on the wire.
-        await store.SetAsync("jwt-3", time.GetUtcNow().UtcDateTime.AddSeconds(10), persist: false);
+        await store.SetAsync(Server, "jwt-3", time.GetUtcNow().UtcDateTime.AddSeconds(10), persist: false);
         await Assert.That(store.IsValid).IsFalse();
     }
 
@@ -80,14 +68,13 @@ public class TokenStoreTests
     public async Task ClearAsync_Drops_Memory_And_Storage()
     {
         var (store, kv, time) = Build();
-        await store.SetAsync("jwt-4", time.GetUtcNow().UtcDateTime.AddHours(2), persist: true);
+        await store.SetAsync(Server, "jwt-4", time.GetUtcNow().UtcDateTime.AddHours(2), persist: true);
 
         await store.ClearAsync();
 
         await Assert.That(store.Token).IsNull();
         await Assert.That(store.IsValid).IsFalse();
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsNull();
-        await Assert.That(kv.Values.GetValueOrDefault("auth.expiresAt.v1")).IsNull();
+        await Assert.That(kv.Values).IsEmpty();
     }
 
     [Test]
@@ -108,10 +95,10 @@ public class TokenStoreTests
     {
         var (store1, kv, time) = Build();
         var expiry = time.GetUtcNow().UtcDateTime.AddHours(6);
-        await store1.SetAsync("jwt-load", expiry, persist: true);
+        await store1.SetAsync(Server, "jwt-load", expiry, persist: true);
 
         // Fresh store, same kv: simulates a tab reload.
-        var store2 = new TokenStore(kv, time);
+        var store2 = new TokenStore(kv, new FakeBaseUrl(Server), time);
         await store2.LoadAsync();
 
         await Assert.That(store2.Token).IsEqualTo("jwt-load");
@@ -126,35 +113,35 @@ public class TokenStoreTests
         // path must not resurrect it.
         var kv = new InMemoryKv();
         var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var store1 = new TokenStore(kv, time);
-        await store1.SetAsync("jwt-expired", time.GetUtcNow().UtcDateTime.AddMinutes(5), persist: true);
+        var store1 = new TokenStore(kv, new FakeBaseUrl(Server), time);
+        await store1.SetAsync(Server, "jwt-expired", time.GetUtcNow().UtcDateTime.AddMinutes(5), persist: true);
 
         time.Advance(TimeSpan.FromMinutes(10));
 
-        var store2 = new TokenStore(kv, time);
+        var store2 = new TokenStore(kv, new FakeBaseUrl(Server), time);
         await store2.LoadAsync();
 
         await Assert.That(store2.Token).IsNull();
         await Assert.That(store2.IsValid).IsFalse();
         // Expired bytes wiped from storage too.
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsNull();
+        await Assert.That(kv.Values).IsEmpty();
     }
 
     [Test]
-    public async Task LoadAsync_Tolerates_Corrupt_Expiry()
+    [Arguments(LoginKey, "http://boat.local:3000 not-a-date jwt-x")]
+    [Arguments(LoginKey, "http://boat.local:3000")]
+    [Arguments(LoginKey, "")]
+    [Arguments("auth.token.v1", "jwt-x")] // its expiry is missing
+    public async Task LoadAsync_Drops_What_It_Cannot_Read(string key, string value)
     {
-        var kv = new InMemoryKv();
-        var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        kv.Values["auth.token.v1"] = "jwt-x";
-        kv.Values["auth.expiresAt.v1"] = "not-a-date";
+        var (store, kv, _) = Build();
+        kv.Values[key] = value;
 
-        var store = new TokenStore(kv, time);
         await store.LoadAsync();
 
         await Assert.That(store.Token).IsNull();
-        // And the corrupt entry was scrubbed so it can't keep firing.
-        await Assert.That(kv.Values.GetValueOrDefault("auth.token.v1")).IsNull();
-        await Assert.That(kv.Values.GetValueOrDefault("auth.expiresAt.v1")).IsNull();
+        // Scrubbed, so that it can't keep loading.
+        await Assert.That(kv.Values).IsEmpty();
     }
 
     [Test]
@@ -165,16 +152,91 @@ public class TokenStoreTests
         store.OnTokenChanged += () => events++;
         var expiry = time.GetUtcNow().UtcDateTime.AddHours(2);
 
-        await store.SetAsync("jwt-A", expiry, persist: false);
+        await store.SetAsync(Server, "jwt-A", expiry, persist: false);
         await Assert.That(events).IsEqualTo(1);
 
         // Same JWT + same expiry: no fan-out so subscribers (WS) don't
         // reconnect for nothing.
-        await store.SetAsync("jwt-A", expiry, persist: false);
+        await store.SetAsync(Server, "jwt-A", expiry, persist: false);
         await Assert.That(events).IsEqualTo(1);
 
         // Different JWT: fan out.
-        await store.SetAsync("jwt-B", expiry, persist: false);
+        await store.SetAsync(Server, "jwt-B", expiry, persist: false);
         await Assert.That(events).IsEqualTo(2);
+    }
+
+    // Whoever hears of the change first asks at once: the WebSocket client may
+    // have subscribed before the store.
+    [Test]
+    public async Task A_Token_Is_Handed_Out_For_Its_Own_Server_Only()
+    {
+        var baseUrl = new FakeBaseUrl(Server);
+        TokenStore? store = null;
+        var seen = new List<string?>();
+        baseUrl.OnBaseUrlChanged += () => seen.Add(store!.IsValid || store.ExpiresAtUtc is not null ? "valid" : store.Token);
+        (store, _, var time) = Build(baseUrl);
+        await store.SetAsync(Server, "jwt", InHours(time, 1), persist: false);
+        int events = 0;
+        store.OnTokenChanged += () => events++;
+
+        baseUrl.BaseUrl = OtherServer;
+
+        await Assert.That(seen).IsEquivalentTo(new string?[] { null });
+        // Settings and the radar overlay follow this event.
+        await Assert.That(events).IsEqualTo(1);
+        baseUrl.BaseUrl = "http://third.local:3000";
+        await Assert.That(events).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task LoadAsync_Does_Not_Hand_Out_Another_Servers_Saved_Token()
+    {
+        var (before, kv, time) = Build();
+        await before.SetAsync(Server, "jwt", InHours(time, 6), persist: true);
+
+        var store = new TokenStore(kv, new FakeBaseUrl(OtherServer), time);
+        int events = 0;
+        store.OnTokenChanged += () => events++;
+        await store.LoadAsync();
+
+        await Assert.That(store.IsValid).IsFalse();
+        await Assert.That(store.Token).IsNull();
+        // No reconnect for a login that is of no use here.
+        await Assert.That(events).IsEqualTo(0);
+    }
+
+    // As at startup: everyone gets the page's own address until the settings
+    // are read, and the saved one after.
+    [Test]
+    public async Task Loading_The_Settings_Is_No_Change_Of_Server()
+    {
+        var (before, kv, time) = Build();
+        await before.SetAsync(Server, "jwt", InHours(time, 6), persist: true);
+        kv.Values[SettingKeys.StandaloneMode] = "true";
+        kv.Values[SettingKeys.StandaloneServerUrl] = Server;
+
+        var settings = new AppSettingsService(kv);
+        var store = new TokenStore(kv, SignalKBaseUrlTests.OnPage("http://static.example/", settings), time);
+        await settings.InitializeAsync();
+        await store.LoadAsync();
+
+        await Assert.That(store.Token).IsEqualTo("jwt");
+    }
+
+    // Stored by a build that kept no server with it.
+    [Test]
+    public async Task A_Saved_Token_Without_Its_Server_Becomes_The_Current_Ones()
+    {
+        var (store, kv, time) = Build();
+        kv.Values["auth.token.v1"] = "jwt-old";
+        kv.Values["auth.expiresAt.v1"] = InHours(time, 6).ToString("O");
+
+        await store.LoadAsync();
+
+        await Assert.That(store.Token).IsEqualTo("jwt-old");
+        await Assert.That(kv.Values.Keys).IsEquivalentTo(new[] { LoginKey });
+        var elsewhere = new TokenStore(kv, new FakeBaseUrl(OtherServer), time);
+        await elsewhere.LoadAsync();
+        await Assert.That(elsewhere.Token).IsNull();
     }
 }

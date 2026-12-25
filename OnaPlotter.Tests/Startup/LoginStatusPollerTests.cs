@@ -31,11 +31,12 @@ public class LoginStatusPollerTests
     private static LoginStatus LoggedOut() => new() { AuthenticationRequired = true, Status = "notLoggedIn" };
     private static LoginStatus LoggedIn() => new() { AuthenticationRequired = true, Status = "loggedIn" };
 
-    private static (LoginStatusPoller Sut, FakeAuthApi Api, FakeTimeProvider Time, List<int> Raised) Create()
+    private static (LoginStatusPoller Sut, FakeAuthApi Api, FakeTimeProvider Time, List<int> Raised) Create(
+        FakeBaseUrl? baseUrl = null)
     {
         var api = new FakeAuthApi();
         var time = new FakeTimeProvider();
-        var sut = new LoginStatusPoller(api, time, NullLogger<LoginStatusPoller>.Instance);
+        var sut = new LoginStatusPoller(api, baseUrl ?? new FakeBaseUrl(), time, NullLogger<LoginStatusPoller>.Instance);
         var raised = new List<int>();
         sut.OnChanged += () => raised.Add(raised.Count + 1);
         return (sut, api, time, raised);
@@ -175,6 +176,30 @@ public class LoginStatusPollerTests
         api.Gate.SetResult(LoggedIn());
         await sut.RefreshAsync();
         await Assert.That(api.Calls).IsEqualTo(2);
+    }
+
+    // The chip must not wait two minutes to tell the helm that the new server
+    // does not know them, also when the change overtakes a probe.
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task A_Change_Of_Server_Probes_The_New_One_At_Once(bool duringAProbe)
+    {
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var (sut, api, _, raised) = Create(baseUrl);
+        if (duringAProbe) api.Gate = new TaskCompletionSource<LoginStatus?>();
+        api.Next = LoggedIn();
+        await sut.StartAsync(CancellationToken.None);
+
+        var oldAnswer = api.Gate;
+        api.Gate = null;
+        api.Next = LoggedOut();
+        baseUrl.BaseUrl = "http://other.local:3000";
+        oldAnswer?.SetResult(LoggedIn());
+
+        await Assert.That(api.Calls).IsEqualTo(2);
+        await Assert.That(sut.Current).IsSameReferenceAs(api.Next);
+        await Assert.That(raised.Count).IsEqualTo(1);
     }
 
     [Test]

@@ -738,6 +738,14 @@ by hand; Debug (`dotnet run`) caches nothing but chart tiles. A Release
 publish empties `$(PublishDir)wwwroot` before copying the build, and the
 stamp still fails if an earlier publish's fingerprinted files turn up there.
 
+**A login belongs to the server that gave it.** The helm can point the app
+at another server (Settings, another tab, the deployment's configuration), so
+`ITokenStore` and the stored password keep the `ISignalKBaseUrl.BaseUrl` they
+came from, and hand themselves out for that address only
+(`Token`, `StoredPasswordFor(server)`). Nothing has to be cleared on a change,
+and the order in which `OnBaseUrlChanged` reaches its subscribers does not
+matter. Store a new credential the same way, never without its server.
+
 **Resource payload shape.**
 `{ name, feature: { type, geometry, properties: {...} } }`. `properties`
 is mandatory for SignalK resource-API interop, even when near-empty.

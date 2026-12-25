@@ -1765,6 +1765,7 @@
         if (authInFlight) return;
         loginError = null;
         authInFlight = true;
+        var server = SignalKBaseUrl.BaseUrl;
         try
         {
             var ok = await AuthSession.LoginAsync(loginUsername, loginPassword,
@@ -1778,7 +1779,7 @@
                 loginError = null;
                 Toasts.Success("Signed in to SignalK");
             }
-            else
+            else if (server == SignalKBaseUrl.BaseUrl)
             {
                 loginError = "Sign-in failed. Check the username / password and that the SK server is reachable + CORS-enabled for this origin.";
             }
@@ -2395,6 +2396,7 @@
         // expiry timeout) re-renders the "Signed in as" / form-fields
         // swap without waiting for an unrelated render.
         Tokens.OnTokenChanged += HandleTokenChanged;
+        SignalKBaseUrl.OnBaseUrlChanged += HandleServerChanged;
         _renderedTideCoverage = TideCoverageNow();
         SignalkClient.OnDataChanged += HandleDataChanged;
 
@@ -2422,10 +2424,18 @@
         loginUsername = AppSettings.StoredUsername;
         if (AppSettings.RememberPassword)
         {
-            loginPassword = AppSettings.StoredPassword;
+            loginPassword = AppSettings.StoredPasswordFor(SignalKBaseUrl.BaseUrl);
             loginRememberPassword = true;
         }
     }
+
+    // The form may hold the last server's password, typed or stored.
+    private void HandleServerChanged() => InvokeAsync(() =>
+    {
+        loginPassword = AppSettings.StoredPasswordFor(SignalKBaseUrl.BaseUrl);
+        loginError = null;
+        StateHasChanged();
+    });
 
     private void HandleTokenChanged() =>
         InvokeAsync(StateHasChanged);
@@ -2452,6 +2462,7 @@
     public ValueTask DisposeAsync()
     {
         Tokens.OnTokenChanged -= HandleTokenChanged;
+        SignalKBaseUrl.OnBaseUrlChanged -= HandleServerChanged;
         SignalkClient.OnDataChanged -= HandleDataChanged;
         return ValueTask.CompletedTask;
     }
