@@ -102,16 +102,16 @@ public partial class Map
         try
         {
             open();
+            _map!.Layers.Edit.DrawingChanged += _drawingThrottle.Request;
+            MirrorDrawing();
+            return true;
         }
         catch (Exception ex)
         {
-            Toasts.LogException(ex, $"Open the {what} drawing");
+            ReportFailure(ex, $"Open the {what} drawing");
             end();
             return false;
         }
-        _map!.Layers.Edit.DrawingChanged += _drawingThrottle.Request;
-        MirrorDrawing();
-        return true;
     }
 
     /// <summary>For the end of an edit, and of the page.</summary>
@@ -145,10 +145,18 @@ public partial class Map
     /// result at once.</summary>
     private void ChangeDrawing(Action<IEditLayer> change)
     {
-        if (_map is null) return;
-        change(_map.Layers.Edit);
-        MirrorDrawing();
+        if (_map is not { } map) return;
+        Attempt($"Change the {(polygonEditMode ? "region" : "route")} drawing", () =>
+        {
+            change(map.Layers.Edit);
+            MirrorDrawing();
+        });
     }
+
+    /// <summary>For a question about the open edit, which is asked on what
+    /// the page read last when the drawing cannot be read: the helm must be
+    /// able to end the edit.</summary>
+    private void TryMirrorDrawing() => Attempt("Read the drawing", MirrorDrawing);
 
     /// <summary>Whether the open edit can end; asks the helm when that loses
     /// something. False while it is being saved: what becomes of it is not in
@@ -168,7 +176,7 @@ public partial class Map
             return false;
         }
         // What the helm drew since the page last read the drawing.
-        MirrorDrawing();
+        TryMirrorDrawing();
         // Only when something is lost: a question without a reason leads to
         // answers without a thought.
         if (!isUnsaved()) return true;
@@ -186,7 +194,7 @@ public partial class Map
     /// edit.</summary>
     private async Task ConfirmLeavingEditAsync(LocationChangingContext context)
     {
-        MirrorDrawing();
+        TryMirrorDrawing();
         if (!ShapeEditing || !IsEditAtRisk) return;
         string question =
             _routeEdit is { HasDraft: true }

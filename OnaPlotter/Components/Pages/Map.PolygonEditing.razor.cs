@@ -94,8 +94,11 @@ public partial class Map
         _regionEdit = null;
         polygonEditCoords = [];
         polygonEditIsHazard = false;
-        StopFollowingDrawing();
-        _map?.Layers.Edit.StopPolygonEdit();
+        Attempt("Close the region drawing", () =>
+        {
+            StopFollowingDrawing();
+            _map?.Layers.Edit.StopPolygonEdit();
+        });
     }
 
     private void UndoLastPolygonVertex() => ChangeDrawing(static edit => edit.UndoLastPolygonVertex());

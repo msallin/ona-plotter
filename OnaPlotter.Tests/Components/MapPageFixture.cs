@@ -48,6 +48,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     private readonly ChartCallRecorder _recorder = new();
     private readonly Dictionary<string, FakeResourceServer> _kept = [];
     private MapLayers? _layers;
+    private Exception? _escaped;
     private IRenderedComponent<MapPage>? _cut;
 
     public FakeGlBridge Bridge { get; } = new();
@@ -95,6 +96,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
         Toasts = new ToastService(Time);
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         AddServices(_ctx.Services);
+#pragma warning disable BL0006 // The one event for what leaves an async void handler.
+        _ctx.Renderer.UnhandledSynchronizationException += (_, e) => _escaped ??= (Exception)e.ExceptionObject;
+#pragma warning restore BL0006
     }
 
     private void AddServices(IServiceCollection s)
@@ -239,6 +243,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>The calls of this function fail.</summary>
     public void Fail(string function) =>
         _recorder.Answers[function] = () => throw new InvalidOperationException("chart broke");
+
+    /// <summary>The calls of this function no longer <see cref="Fail"/>.</summary>
+    public void Mend(string function) => _recorder.Answers.Remove(function);
 
     /// <summary>The address the app is at.</summary>
     public string Address => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
@@ -385,7 +392,13 @@ internal sealed class MapPageFixture : IAsyncDisposable
         return acted!;
     }
 
-    public ValueTask DisposeAsync() => _ctx.DisposeAsync();
+    /// <summary>Fails the test when an exception left the page's code with
+    /// nobody waiting for it: in the browser it would end the app.</summary>
+    public async ValueTask DisposeAsync()
+    {
+        await _ctx.DisposeAsync();
+        if (_escaped is { } escaped) throw new InvalidOperationException("An exception left the page", escaped);
+    }
 
     /// <summary>Its timers fire on the page's dispatcher, as in the browser,
     /// where they share one thread with the page. On the test's thread a

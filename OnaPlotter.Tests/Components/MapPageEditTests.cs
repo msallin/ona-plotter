@@ -649,4 +649,91 @@ public class MapPageEditTests
         await page.Until(() => page.Told.Contains(unread));
         await page.Until(() => page.CallsFor("r1") is [.., "RemoveRoute"]);
     }
+
+    // --- A chart that fails ---
+
+    [Test]
+    public async Task A_Drawing_That_Does_Not_Close_Leaves_Neither_The_Active_Route_Hidden_Nor_Its_Draft()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await page.ReceiveAsync("vessels.self", ("navigation.course.activeRoute",
+            """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":2,"reverse":false}"""));
+        await EditAsync(page, Harbour);
+        await NameAsync(page, "Changed");
+        await Assert.That(page.LastCall("SetActiveOverlayHidden")!).IsEquivalentTo(new object?[] { true });
+        page.Fail("StopRouteEdit");
+
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(page.Told).Contains("Close the route drawing failed");
+        await Assert.That(page.LastCall("SetActiveOverlayHidden")!).IsEquivalentTo(new object?[] { false });
+        await Assert.That(OpenName(page)).IsNull();
+        await Assert.That(DraftsKept(page)).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments(Harbour, "LoadRouteForEdit", "StopRouteEdit")]
+    [Arguments(Harbour, "GetEditRouteState", "StopRouteEdit")]
+    [Arguments(Reef, "LoadPolygonForEdit", "StopPolygonEdit")]
+    public async Task A_Drawing_That_Neither_Opens_Nor_Closes_Leaves_No_Edit_Open(string name, string open, string close)
+    {
+        await using var page = await NewPage().RenderAsync();
+        page.Fail(open);
+        page.Fail(close);
+
+        await EditAsync(page, name);
+
+        await Assert.That(page.Told).Contains($"Open the {What(name)} drawing failed");
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    [Test]
+    [Arguments(Harbour, "Reverse waypoint order", "ReverseEditRoute", "GetEditRouteState")]
+    [Arguments(Reef, "Undo", "UndoLastPolygonVertex", "GetPolygonEditCoords")]
+    public async Task A_Drawing_That_Fails_Under_An_Edit_Is_Told_And_The_Helm_Can_End_It(
+        string name, string button, string change, string read)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        await NameAsync(page, "Changed");
+        page.Fail(change);
+        page.Fail(read);
+
+        await page.ClickAsync(button, Bar);
+        await Assert.That(page.Told).Contains($"Change the {What(name)} drawing failed");
+        await page.ClickAsync("Cancel", Bar);
+
+        await Assert.That(page.Confirmations.LastMessage).StartsWith($"Discard {What(name)} in progress");
+        await Assert.That(OpenName(page)).IsNull();
+    }
+
+    // The chart tells of the change in the middle of a drag: nobody waits for
+    // what the page does then, and in the browser an exception there would end
+    // the app.
+    [Test]
+    public async Task A_Change_On_The_Chart_That_Cannot_Be_Read_Is_No_End_Of_The_Edit()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Harbour);
+        page.Fail("GetEditRouteState");
+        int read = page.Calls["GetEditRouteState"];
+
+        await ReverseOnTheChartAsync();
+        await page.Until(() => page.Calls["GetEditRouteState"] > read);
+        await Assert.That(OpenName(page)).IsEqualTo(Harbour);
+        page.Mend("GetEditRouteState");
+        await page.Cut.InvokeAsync(() => page.Layers.Edit.RemoveRouteEditWaypoint(1));
+        await ReverseOnTheChartAsync();
+        await page.Until(() => page.Cut.Find(Bar).TextContent.Contains("1 WP"));
+
+        async Task ReverseOnTheChartAsync()
+        {
+            await page.Cut.InvokeAsync(() =>
+            {
+                page.Layers.Edit.ReverseEditRoute();
+                page.Bridge.Frame();
+            });
+            page.PassDataTick();
+        }
+    }
 }
