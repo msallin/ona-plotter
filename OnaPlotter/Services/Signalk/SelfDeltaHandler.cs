@@ -27,7 +27,9 @@ namespace OnaPlotter.Services.Signalk;
 /// When adding a self path:
 /// 1. Subscribe it in the matching tier in <c>SignalkClient.Tiers</c>.
 /// 2. If it is a number / bool / string, add the case to the matching
-///    <c>NavigationData.Apply*</c> switch; nothing to do here.
+///    <c>NavigationData.Apply*</c> switch; nothing to do here. One that
+///    never goes stale but belongs to the boat or its server is a
+///    <see cref="VesselValue{T}"/> there, listed in <c>VesselValues</c>.
 /// 3. Otherwise add an <see cref="ExactPaths"/> entry.
 /// </summary>
 internal sealed class SelfDeltaHandler
@@ -92,11 +94,33 @@ internal sealed class SelfDeltaHandler
     /// arrival does not count as a navigation change. It belongs to one
     /// vessel: <see cref="ForgetVessel"/> clears it with the self
     /// context.</summary>
-    public string? OwnCallsign { get; private set; }
+    public string? OwnCallsign => _ownCallsign.Value;
+    private readonly VesselValue<string?> _ownCallsign = new();
+
+    /// <summary>The connection ended: what is known of own boat may be
+    /// another one's than what comes on the next.</summary>
+    public void EndConnection()
+    {
+        _ownCallsign.CarryOver();
+        _data.EndConnection();
+    }
 
     /// <summary>Another vessel is own boat from here on, or it isn't known
-    /// which one is: drops what names the last one.</summary>
-    public void ForgetVessel() => OwnCallsign = null;
+    /// which one is: drops what an earlier connection told of the last one,
+    /// but the anchor (<see cref="ForgetAnchor"/>).</summary>
+    public void ForgetVessel()
+    {
+        _ownCallsign.ForgetCarriedOver();
+        _data.ForgetVessel();
+    }
+
+    /// <summary>Own boat is certainly another one: its anchor watch is not
+    /// the one an earlier connection told of.</summary>
+    public void ForgetAnchor()
+    {
+        if (_data.ForgetAnchorOfLastVessel())
+            _logger.LogWarning("Own boat is another vessel now: the anchor watch of the last one is dropped");
+    }
 
     /// <summary>When the update being applied was observed; now when it
     /// carried no timestamp.</summary>
@@ -185,8 +209,8 @@ internal sealed class SelfDeltaHandler
 
     private Outcome OnCallsign(DeltaValue value)
     {
-        if (value.IsNull) OwnCallsign = null;
-        else if (value.TryGetString(out var callsign)) OwnCallsign = callsign;
+        if (value.IsNull) _ownCallsign.Value = null;
+        else if (value.TryGetString(out var callsign)) _ownCallsign.Value = callsign;
         else return Outcome.NotHandled;
         return Outcome.Handled;
     }

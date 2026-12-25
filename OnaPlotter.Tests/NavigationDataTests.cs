@@ -237,6 +237,21 @@ public class NavigationDataTests
     }
 
     [Test]
+    [Arguments(2.10, 2.45, null, 2.45)] // the skipper corrects the maximum
+    [Arguments(1.85, 2.10, "design.draft.current", 2.10)] // no loaded draft any more
+    [Arguments(1.85, 2.10, "design.draft.maximum", 1.85)]
+    public async Task A_Changed_Draft_Counts_At_Once(double before, double maximum, string? withdrawn, double expected)
+    {
+        var nav = new NavigationData();
+        nav.Apply(withdrawn is null ? "design.draft.maximum" : "design.draft.current", before);
+        nav.Apply("design.draft.maximum", maximum);
+
+        if (withdrawn is not null) nav.Apply(withdrawn, JsonSerializer.SerializeToElement<double?>(null));
+
+        await Assert.That(nav.DraftFromSignalK).IsEqualTo(expected);
+    }
+
+    [Test]
     public async Task Apply_NullValue_ReturnsFalse()
     {
         var nav = new NavigationData();
