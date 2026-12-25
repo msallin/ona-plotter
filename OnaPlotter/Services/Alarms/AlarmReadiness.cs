@@ -79,8 +79,9 @@ public static class AlarmReadiness
     {
         if (!data.AnchorActive) return null;
         if (data.AnchorMaxRadius is null) return Blocked("Not working: no circle set for this anchor.");
-        return data.AnchorDistanceLastKnown is null
-            ? Blocked("Not working: the distance to the anchor is missing.")
+        if (data.AnchorDistanceLastKnown is null) return Blocked("Not working: the distance to the anchor is missing.");
+        return data.IsAnchorPluginSilent
+            ? new("The anchor plugin is silent: the server's anchor alarm may not work. This plotter measures by its own GPS position.", Blocked: false)
             : null;
     }
 

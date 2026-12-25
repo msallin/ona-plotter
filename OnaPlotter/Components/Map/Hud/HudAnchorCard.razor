@@ -69,6 +69,13 @@ else if (Snapshot.Visible)
                     <span class="hud-card-progress hud-card-progress-alarm">Dragging</span>
                 }
             </div>
+            @if (Snapshot.PluginSilent)
+            {
+                <div class="rule-dormant-hint anchor-plugin-silent" role="status" aria-live="polite"
+                     title="The anchor plugin on the Signal K server sends no distance. This plotter measures by its own GPS position. Check the plugin on the server.">
+                    &#9888; Anchor plugin silent - the server's anchor alarm may not work
+                </div>
+            }
             @if (Snapshot.DormantReason is not null)
             {
                 <div class="rule-dormant-hint" role="status" aria-live="polite"
@@ -166,6 +173,9 @@ else if (Snapshot.Visible)
         // (NavigationData.AnchorIncomplete): the card renders the amber
         // "alarm NOT active - set radius" variant instead of the watch.
         bool Incomplete = false,
+        // The plugin fell silent and this plotter measures by itself
+        // (NavigationData.IsAnchorPluginSilent).
+        bool PluginSilent = false,
         // The helm's course reference the bearing's number is printed
         // in (the needle stays true: the dial is true north); default is
         // true north.

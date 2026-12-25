@@ -21,9 +21,21 @@ public class HudAnchorCardTests
         string? dormantReason = null,
         double? peakRadius = null,
         double? bearingTrue = null,
-        bool incomplete = false) =>
+        bool incomplete = false,
+        bool pluginSilent = false) =>
         new(visible, dragging, currentRadius, maxRadius,
-            dormantReason, peakRadius, bearingTrue, incomplete);
+            dormantReason, peakRadius, bearingTrue, incomplete, pluginSilent);
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PluginSilent_SaysSo_BesideTheDistance(bool silent)
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = ctx.Render<HudAnchorCard>(p => p.Add(x => x.Snapshot, Snap(pluginSilent: silent)));
+        await Assert.That(cut.Markup.Contains("Anchor plugin silent")).IsEqualTo(silent);
+        await Assert.That(cut.Markup).Contains("Dist");
+    }
 
     [Test]
     [Arguments(false)]

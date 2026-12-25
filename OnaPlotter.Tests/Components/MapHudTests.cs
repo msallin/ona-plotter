@@ -481,6 +481,62 @@ public class MapHudTests
     }
 
     [Test]
+    public async Task SilentAnchorPlugin_ShowsOnTheCard_UntilItSpeaksAgain()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var (data, time) = LiveBoat();
+        data.ApplyAnchorPosition(54.001, 11.0);
+        data.Apply("navigation.anchor.maxRadius", 40.0);
+        data.Apply("navigation.anchor.currentRadius", 20.0);
+        var cut = Render(ctx, data, time);
+        var avg = new NavigationAverages(time, data);
+        HudSnapshot.AnchorPart Part() =>
+            HudSnapshot.From(data, avg, new HudLiveInputs(null, false, null, 0, false, null), TestClock.FixedUtcNow).Anchor;
+
+        void Age30(bool gps)
+        {
+            for (int i = 0; i < 30; i++)
+            {
+                time.Advance(TimeSpan.FromSeconds(1));
+                if (gps) data.ApplyPosition(54.0, 11.0);
+                data.RefreshFreshness();
+            }
+            cut.Render();
+        }
+        Age30(gps: true);
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(1);
+        await Assert.That(Part().PluginSilent).IsTrue();
+
+        data.Apply("navigation.anchor.currentRadius", 20.0);
+        cut.Render();
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(0);
+
+        // Without GPS the plugin has nothing to say either.
+        Age30(gps: false);
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(0);
+        // The GPS is back: the plugin gets its time to follow.
+        data.ApplyPosition(54.0, 11.0);
+        cut.Render();
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(0);
+        Age30(gps: true);
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(1);
+
+        // Armed late: the plugin may start measuring only now.
+        data.ClearAnchorRadius();
+        Age30(gps: true);
+        data.Apply("navigation.anchor.maxRadius", 40.0);
+        cut.Render();
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(0);
+
+        // An anchor moved meanwhile starts anew, and still says so.
+        data.ApplyAnchorPosition(54.0005, 11.0);
+        cut.Render();
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(0);
+        Age30(gps: true);
+        await Assert.That(cut.FindAll(".anchor-plugin-silent").Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task WindDial_DrawsNoArrow_ForASpeedWithoutALiveAngle()
     {
         // TWS still comes, TWA was withdrawn: an arrow at 0 deg would show
