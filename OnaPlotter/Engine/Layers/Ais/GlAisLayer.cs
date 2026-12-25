@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Engine.Map.Geometry;
@@ -84,6 +85,7 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
     private readonly Action<ScreenPoint?> _onHover;
 
     private LogGate _malformed = LogGate.UntilRecovered();
+    private readonly IMarkNames[] _marks;
     private bool _harborMode;
     private bool _labelsVisible = true;
     private double _labelZoom;
@@ -113,11 +115,15 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
     /// <param name="logger">Where refused pushes and skipped entries are reported.</param>
     /// <param name="time">The clock of the scene's data ages; the system
     /// clock when null.</param>
-    public GlAisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger, TimeProvider? time = null)
+    /// <param name="marks">The marks whose names the labels toggle and harbour
+    /// mode hide with the vessels'.</param>
+    public GlAisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger, TimeProvider? time = null,
+        IReadOnlyList<IMarkNames>? marks = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _animator = animator ?? throw new ArgumentNullException(nameof(animator));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _marks = marks is null ? [] : [.. marks];
         Scene = new AisScene(time ?? TimeProvider.System, logger);
         Candidates = new AisLabelCandidates(Scene);
         _colors = new AisColors(host, OnColors);
@@ -192,13 +198,20 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
     public void SetAisLabelsVisible(bool visible)
     {
         _labelsVisible = visible;
+        ShowMarkNames();
         _host.RequestFrame();
     }
 
     public void SetHarborMode(bool enabled)
     {
         _harborMode = enabled;
+        ShowMarkNames();
         _host.RequestFrame();
+    }
+
+    private void ShowMarkNames()
+    {
+        foreach (var marks in _marks) marks.SetNamesShown(_labelsVisible && !_harborMode);
     }
 
     /// <summary>Centres the camera on the vessel and raises

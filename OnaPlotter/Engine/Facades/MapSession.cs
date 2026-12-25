@@ -75,7 +75,6 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     private readonly RadarOverlayHost _radarHost;
     private readonly Action<string> _notify;
     private readonly Action? _refreshVectorAddress;
-    private readonly MapLayerRoute _layers = new();
     private readonly Func<MapLayerContext, MapLayers> _wire;
     private readonly Action<MapSession>? _onRetired;
     private MapLayers? _wired;
@@ -128,7 +127,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     internal TileBudget? Budget => _life.Budget;
 
     /// <inheritdoc/>
-    public MapLayers Layers => _layers.Current;
+    public MapLayers Layers { get; private set; } = MapLayers.Silent;
 
     /// <summary>Mounts the canvas into the page's element at its view, with
     /// <see cref="TileBudget.For"/> the page's slow-client flag, and asks for
@@ -158,11 +157,12 @@ public sealed class MapSession : IMapLayerSource, IDisposable
                     DisposeAll(context.Owned);
                     throw;
                 }
-                _layers.Open(_wired);
-                // Not for a page that already left (the route stays silent).
-                if (ReferenceEquals(_layers.Current, _wired)) _radarHost.Attach(_wired.Radar.Overlays);
+                // Not for a page that left meanwhile.
+                if (IsDisposed) return;
+                Layers = _wired;
+                _radarHost.Attach(_wired.Radar.Overlays);
             }, placesLabels: true);
-        // A start that failed leaves nothing to draw on: the facades go
+        // A start that failed leaves nothing to draw on: the layers go
         // silent for good, as after a dispose.
         if (host is null) CloseLayers();
     }
@@ -179,7 +179,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             context.Edits, Interop.BrowserPage.Keyboard(), Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
-        var ais = context.Own(new GlAisLayer(context.Host, context.Glyphs, view.Animator, context.Logger));
+        var ais = context.Own(new GlAisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs));
         var radar = context.Own(new GlRadarLayer(context.Host, context.Glyphs, context.Logger,
             visibility: Interop.BrowserPage.Visibility(context.Logger)));
@@ -187,7 +187,8 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         var anchor = context.Own(new AnchorLayer(context.Host, context.Glyphs));
         var edit = context.Own(new EditLayer(context.Host, context.Glyphs, context.Notify,
             Interop.BrowserPage.Crosshair(context.ElementId, context.Logger)));
-        var ownShip = context.Own(new OwnShipLayer(context.Host, context.Glyphs, track, context.Logger, [waypoints, ais, anchor, edit]));
+        var ownShip = context.Own(new OwnShipLayer(context.Host, context.Glyphs, track, context.Logger,
+            frameListeners: [edit, view, radar], listeners: [waypoints, ais, anchor, edit]));
         edit.IsOwnBoat = hit => ownShip.IsOwnBoat(hit);
         var routes = context.Own(new RouteLayer(context.Host, context.Glyphs, ownShip, context.Page, context.Edits, context.Logger,
             context.Notify));
@@ -200,19 +201,9 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         return new MapLayers
         {
             View = view,
-            // The view reads its follow fix and up-angles from the frame: the
-            // own-ship layer stays wrapped in the tap (contract §10).
-            // The radar takes its fix and heading from the frame too (§10.5).
-            // The ruler shows its bearings in the frame's reference (§10.9).
-            OwnShip = new ViewFrameTap(view, new RadarFrameTap(radar, ownShip), frame =>
-            {
-                edit.SetBearingReference(frame.BearingRef);
-                return ViewFrame.From(frame);
-            }),
+            OwnShip = ownShip,
             Track = track,
-            // The AIS labels toggle and harbour mode hide the AtoN and POI
-            // names too (contract §10.2).
-            Ais = new ChartNamesTap(ais, atons, pois),
+            Ais = ais,
             Aton = atons,
             MarinePoi = pois,
             Charts = context.Own(new GlChartLayers(context.Host, attribution, context.Logger)),
@@ -250,10 +241,10 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _onRetired?.Invoke(this);
     }
 
-    // The facades and the app's radar host let go of the engine's layers.
+    // The page and the app's radar host let go of the engine's layers.
     private void CloseLayers()
     {
-        _layers.Close();
+        Layers = MapLayers.Silent;
         if (_wired is not null) _radarHost.Detach(_wired.Radar.Overlays);
     }
 

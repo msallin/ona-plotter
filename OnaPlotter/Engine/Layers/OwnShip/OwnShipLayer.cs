@@ -8,8 +8,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.OwnShip;
 
 /// <summary>
-/// The own ship on the chart (<see cref="IOwnShipLayer"/>, behind the
-/// view's <see cref="ViewFrameTap"/>), drawn from the page's per-tick
+/// The own ship on the chart (<see cref="IOwnShipLayer"/>), drawn from the page's per-tick
 /// <see cref="FramePayload"/>:
 /// <list type="bullet">
 /// <item><b>The boat</b> (<see cref="OwnShipMarkers"/>): the own chevron
@@ -25,6 +24,8 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// <item><b>The fix</b> goes to every <see cref="IOwnPositionListener"/>
 /// (the MOB line, the AIS own CPA projection), none while it is stale, and
 /// each frame's track segment to the trail (<see cref="OwnTrackLayer.AppendFix"/>).</item>
+/// <item><b>The frame</b> goes to every <see cref="IOwnFrameListener"/> first
+/// (the view, the radar), so the boat is drawn in the view that follows it.</item>
 /// </list>
 ///
 /// <para><b>Freshness.</b> The frame decides what is drawn
@@ -92,6 +93,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     private readonly GlEngineHost _host;
     private readonly OwnTrackLayer _track;
     private readonly ILogger _logger;
+    private readonly IOwnFrameListener[] _frameListeners;
     private readonly IOwnPositionListener[] _listeners;
     private readonly OwnShipColors _colors;
     private readonly OwnShipMarkers _markers;
@@ -143,14 +145,17 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     /// <param name="glyphs">The label atlas attached to it.</param>
     /// <param name="track">The own trail, which takes each frame's segment.</param>
     /// <param name="logger">Where a failing frame step is reported.</param>
+    /// <param name="frameListeners">The layers that read the frame, in the
+    /// order they get it.</param>
     /// <param name="listeners">The layers that draw from the own fix.</param>
     /// <exception cref="InvalidOperationException">The host places no labels.</exception>
     public OwnShipLayer(GlEngineHost host, GlyphAtlas glyphs, OwnTrackLayer track, ILogger logger,
-        IReadOnlyList<IOwnPositionListener>? listeners = null)
+        IReadOnlyList<IOwnFrameListener>? frameListeners = null, IReadOnlyList<IOwnPositionListener>? listeners = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _track = track ?? throw new ArgumentNullException(nameof(track));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _frameListeners = frameListeners is null ? [] : [.. frameListeners];
         _listeners = listeners is null ? [] : [.. listeners];
         _colors = new OwnShipColors(host, OnColors);
         _markers = new OwnShipMarkers(host.Scene, host.Atlas);
@@ -195,6 +200,7 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
     public void ApplyFrame(FramePayload frame)
     {
         if (_disposed) return;
+        foreach (var listener in _frameListeners) listener.ApplyFrame(frame);
         Step(PosStep, frame);
         Step(TrackStep, frame);
         Step(CourseStep, frame);

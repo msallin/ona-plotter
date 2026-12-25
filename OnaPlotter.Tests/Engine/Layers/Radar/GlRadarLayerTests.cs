@@ -212,11 +212,17 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         await Assert.That(rig.Has(p.Picture)).IsTrue();
 
-        // The fix goes stale (the frame gives no position). The next spoke
+        // A frame without a position changes nothing.
+        rig.Layer.ApplyFrame(default);
+        rig.Socket.Frame(Spoke(0));
+        await Assert.That(rig.States[^1]).IsEqualTo("r1 Live");
+
+        // The fix goes stale. The next spoke
         // cannot be placed: off the chart, the old echoes cleared (they were
         // placed where the boat was), and the stream says NO FIX. The
         // picture keeps painting.
-        rig.Layer.SetBoat(null, null, 0);
+        rig.Layer.ApplyFrame(new FramePayload(new FramePos(Lat, Lon, null, null, null, 0, default, PositionStale: true),
+            null, null, null, null, default, default));
         rig.Socket.Frame(Spoke(3));
         rig.Bridge.Settle();
         await Assert.That(rig.States[^1]).IsEqualTo("r1 NoFix");

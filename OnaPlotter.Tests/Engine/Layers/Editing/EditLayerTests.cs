@@ -691,7 +691,7 @@ public class EditLayerTests
         await Assert.That(texts[0]).IsEqualTo($"90°T / {first}\ntotal {first}");
         await Assert.That(texts[1]).StartsWith("0°T / ");
 
-        rig.Edit.SetBearingReference(new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad));
+        rig.Edit.ApplyFrame(new FramePayload(null, null, null, null, null, new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad), default));
         rig.Run();
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("83°M / ");
     }
@@ -872,7 +872,7 @@ public class EditLayerTests
     {
         var rig = new PageRig();
         rig.Frame(north: new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad));
-        var ownShip = (OwnShipLayer)((RadarFrameTap)((ViewFrameTap)rig.Session.Layers.OwnShip).Inner).Inner;
+        var ownShip = (OwnShipLayer)rig.Session.Layers.OwnShip;
         await Assert.That(ownShip.LastFix).IsNotNull();
         var at = rig.Session.Host!.Camera.WorldToScreen(Projection.ToWorld(Lat, Lon));
         rig.Edits.IsActive = true;

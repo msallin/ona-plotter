@@ -53,7 +53,7 @@ public class OwnShipLayerTests
 
         public RecordingLogger<OwnShipLayerTests> Log { get; } = new();
         public MapSession Session { get; }
-        public OwnShipLayer Layer => (OwnShipLayer)((OnaPlotter.Engine.Layers.Radar.RadarFrameTap)((ViewFrameTap)Session.Layers.OwnShip).Inner).Inner;
+        public OwnShipLayer Layer => (OwnShipLayer)Session.Layers.OwnShip;
         public override GlEngineHost Host => Session.Host!;
 
         public void Apply(FramePayload frame) => Session.Layers.OwnShip.ApplyFrame(frame);

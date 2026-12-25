@@ -34,7 +34,7 @@ namespace OnaPlotter.Engine.Layers.Editing;
 /// change of the route or the polygon, so once however many moves of a drag
 /// the frame took in.</para>
 /// </summary>
-public sealed class EditLayer : IEditLayer, IOwnPositionListener, IHitSource, IFrameStage, IDisposable
+public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListener, IHitSource, IFrameStage, IDisposable
 {
     internal const string NoFixNotice = "No position fix: cannot measure from the boat";
 
@@ -157,12 +157,11 @@ public sealed class EditLayer : IEditLayer, IOwnPositionListener, IHitSource, IF
         if (drawn) _host.RequestFrame();
     }
 
-    /// <summary>The north the chart's bearings are shown in, off the page's
-    /// frame.</summary>
-    public void SetBearingReference(ShownReference north)
+    /// <summary>The ruler shows its bearings in the frame's reference.</summary>
+    public void ApplyFrame(FramePayload frame)
     {
         if (_disposed) return;
-        if (_ruler.SetReference(north) && _measure.IsActive) _host.RequestFrame();
+        if (_ruler.SetReference(frame.BearingRef) && _measure.IsActive) _host.RequestFrame();
     }
 
     private T? Read<T>(Func<EditLayer, T?> read) where T : class

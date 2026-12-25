@@ -1176,42 +1176,4 @@ public class ViewLayerTests
 
         await Assert.That(r.Log.Entries.Any(e => e.Level == LogLevel.Error && e.Message.Contains("follow change", StringComparison.Ordinal))).IsTrue();
     }
-
-    [Test]
-    public async Task The_Frame_Tap_Gives_The_View_Its_Frame_And_Forwards_Everything()
-    {
-        var r = new Rig();
-        var inner = new RecordingOwnShip();
-        var tap = new ViewFrameTap(r.View, inner);
-        r.View.SetFollow(true);
-
-        tap.ApplyFrame(new FramePayload(new FramePos(54.4, 10.2, null, null, null, null, default), null, null, null, null, default, default));
-        tap.SetShipLinesVisible(true);
-        tap.SetDistanceRings(true, 0.5, 3);
-        tap.SetCogVectorMinutes(6);
-        tap.ClearCourseLine();
-        tap.SetOwnMmsi("230000000");
-        tap.SetOwnCallsign("OH1234");
-
-        await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.4, 10.2)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
-        await Assert.That(inner.Calls).IsEquivalentTo([
-            "frame", "lines True", "rings True 0.5 3", "cog 6",
-            "clear course", "mmsi 230000000", "callsign OH1234",
-        ], CollectionOrdering.Matching);
-    }
-
-    private sealed class RecordingOwnShip : IOwnShipLayer
-    {
-        public List<string> Calls { get; } = [];
-
-        private void Note(FormattableString call) => Calls.Add(FormattableString.Invariant(call));
-
-        public void ApplyFrame(FramePayload frame) => Note($"frame");
-        public void SetShipLinesVisible(bool enabled) => Note($"lines {enabled}");
-        public void SetDistanceRings(bool enabled, double baseNm, int count) => Note($"rings {enabled} {baseNm} {count}");
-        public void SetCogVectorMinutes(double minutes) => Note($"cog {minutes}");
-        public void ClearCourseLine() => Note($"clear course");
-        public void SetOwnMmsi(string mmsi) => Note($"mmsi {mmsi}");
-        public void SetOwnCallsign(string callsign) => Note($"callsign {callsign}");
-    }
 }

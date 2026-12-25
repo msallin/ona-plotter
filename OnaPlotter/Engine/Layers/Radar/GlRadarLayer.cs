@@ -4,6 +4,7 @@ using OnaPlotter.Engine.Radar;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Radar;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Radar;
 
@@ -15,8 +16,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// are two pictures):
 /// <list type="bullet">
 /// <item>The own boat (position, null while the fix is stale, and the true
-/// heading) comes from the page's frame through <see cref="RadarFrameTap"/>
-/// (<see cref="SetBoat"/>).</item>
+/// heading) comes from the page's frame (<see cref="ApplyFrame"/>).</item>
 /// <item>An overlay starts with its config's wire bearing and clutter
 /// filter; the settings then apply to every picture at once: the range
 /// rings (on, 4 by default, 1..8), the wire bearing, the clutter filter
@@ -35,7 +35,7 @@ namespace OnaPlotter.Engine.Layers.Radar;
 /// The pictures draw in a Layers stage, the labels in a Labels stage. A
 /// steady frame and a spoke frame allocate nothing.
 /// </summary>
-public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource, IFrameStage, IDisposable
+public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListener, ILabelSource, IFrameStage, IDisposable
 {
     /// <summary>The rings' colour.</summary>
     public const string RingToken = "var(--map-radar-ring, #94a3b8)";
@@ -187,13 +187,21 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
 
     internal void RaiseState(string radarId, RadarStreamState state) => SpokeStreamStateChanged?.Invoke(radarId, state);
 
-    // --- The own boat (RadarFrameTap) and the page ---------------------------------------------
+    // --- The own boat and the page -------------------------------------------------------------
 
-    /// <summary>The own boat from the page's frame: the fix (null while it is
-    /// stale: from the next spoke frame on NO FIX rather than a picture placed
-    /// where the boat was) and the true heading (null when unknown; never
-    /// magnetic or COG). A position change re-places the pictures, a heading
-    /// change only those whose antenna sits off the GPS.</summary>
+    /// <summary>The own boat from the page's frame (<see cref="SetBoat"/>);
+    /// one without a position changes nothing.</summary>
+    public void ApplyFrame(FramePayload frame)
+    {
+        if (frame.Pos is { } pos)
+            SetBoat(pos.PositionStale ? null : pos.Lat, pos.PositionStale ? null : pos.Lon, pos.HeadingTrueRad);
+    }
+
+    /// <summary>The own boat: the fix (null while it is stale: from the next
+    /// spoke frame on NO FIX rather than a picture placed where the boat was)
+    /// and the true heading (null when unknown; never magnetic or COG). A
+    /// position change re-places the pictures, a heading change only those
+    /// whose antenna sits off the GPS.</summary>
     public void SetBoat(double? latitude, double? longitude, double? headingTrueRad)
     {
         double? heading = headingTrueRad is double h && double.IsFinite(h) ? h : null;

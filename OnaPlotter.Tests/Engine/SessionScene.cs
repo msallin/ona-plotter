@@ -34,10 +34,10 @@ internal static class SessionScene
     {
         var bridge = rig.Bridge;
         var layers = rig.Session.Layers;
-        var ais = (GlAisLayer)((ChartNamesTap)layers.Ais).Inner;
+        var ais = (GlAisLayer)layers.Ais;
         var waypoints = (WaypointLayer)layers.Waypoints;
         var anchor = (AnchorLayer)layers.Anchor;
-        var own = (OwnShipLayer)((RadarFrameTap)((ViewFrameTap)layers.OwnShip).Inner).Inner;
+        var own = (OwnShipLayer)layers.OwnShip;
         var skipped = new HashSet<int> { waypoints.Overlay.Pulses.Value };
         if (!everything)
             skipped.UnionWith([waypoints.Labels.Leaders.Value, ais.Labels.Leaders.Value, anchor.Labels.Leaders.Value, own.Labels.Leaders.Value]);

@@ -28,7 +28,7 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// host's: <see cref="TryResolveHit"/> gives the payload a hit landed on,
 /// with its title, subtitle and detail.
 /// </summary>
-public sealed class AtonLayer : IAtonLayer, IDisposable
+public sealed class AtonLayer : IAtonLayer, IMarkNames, IDisposable
 {
     /// <summary>Draw order of the marks in <see cref="SceneSlot.Icons"/>
     /// and their names in <see cref="SceneSlot.Labels"/>: under the AIS
@@ -70,8 +70,6 @@ public sealed class AtonLayer : IAtonLayer, IDisposable
         _set.SetVisible(visible);
     }
 
-    /// <summary>Whether the chart shows names at all (see
-    /// <see cref="MarkSet{T}.SetNamesShown"/>).</summary>
     public void SetNamesShown(bool shown) => _set.SetNamesShown(shown);
 
     /// <summary>The AtoN a hit landed on; false for anything else.</summary>

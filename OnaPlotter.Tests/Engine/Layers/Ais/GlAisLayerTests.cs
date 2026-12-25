@@ -54,7 +54,7 @@ public class GlAisLayerTests
 
         public RecordingLogger<GlAisLayerTests> Log { get; } = new();
         public MapSession Session { get; }
-        public GlAisLayer Layer => (GlAisLayer)((ChartNamesTap)Session.Layers.Ais).Inner;
+        public GlAisLayer Layer => (GlAisLayer)Session.Layers.Ais;
         public override GlEngineHost Host => Session.Host!;
 
         public bool Push(AisUpdatePayload update) => Layer.UpdateAisTargets(update);

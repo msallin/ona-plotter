@@ -26,33 +26,3 @@ public readonly record struct ViewFrame(bool HasFix, double Lat, double Lon, UpA
         return frame.Pos is { } p ? new ViewFrame(true, p.Lat, p.Lon, up) : new ViewFrame(false, 0, 0, up);
     }
 }
-
-/// <summary>
-/// The own-ship layer with the view reading the frame on its way: every
-/// <see cref="IOwnShipLayer.ApplyFrame"/> gives the view its
-/// <see cref="ViewFrame"/> (follow, orientation), then goes to
-/// <paramref name="inner"/>, as does every other call. <paramref name="read"/>
-/// is where the view's part comes from (<see cref="ViewFrame.From"/> by
-/// default), so the source of the up-angles can change in one place.
-/// </summary>
-public sealed class ViewFrameTap(ViewLayer view, IOwnShipLayer inner, Func<FramePayload, ViewFrame>? read = null)
-    : IOwnShipLayer
-{
-    private readonly Func<FramePayload, ViewFrame> _read = read ?? ViewFrame.From;
-
-    /// <summary>The own-ship layer behind the tap.</summary>
-    public IOwnShipLayer Inner => inner;
-
-    public void ApplyFrame(FramePayload frame)
-    {
-        view.ApplyFrame(_read(frame));
-        inner.ApplyFrame(frame);
-    }
-
-    public void SetShipLinesVisible(bool enabled) => inner.SetShipLinesVisible(enabled);
-    public void SetDistanceRings(bool enabled, double baseNm, int count) => inner.SetDistanceRings(enabled, baseNm, count);
-    public void SetCogVectorMinutes(double minutes) => inner.SetCogVectorMinutes(minutes);
-    public void ClearCourseLine() => inner.ClearCourseLine();
-    public void SetOwnMmsi(string mmsi) => inner.SetOwnMmsi(mmsi);
-    public void SetOwnCallsign(string callsign) => inner.SetOwnCallsign(callsign);
-}
