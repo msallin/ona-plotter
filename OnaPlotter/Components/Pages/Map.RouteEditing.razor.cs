@@ -131,11 +131,14 @@ public partial class Map
         routeEditCoords = [];
         _routeEditOrigins = null;
         routeEditPointLabels = null;
-        StopFollowingDrawing();
-        _map?.Layers.Edit.StopRouteEdit();
+        Attempt("Close the route drawing", () =>
+        {
+            StopFollowingDrawing();
+            _map?.Layers.Edit.StopRouteEdit();
+        });
         // Before the redraw: while it is hidden, the chart ignores the active
         // route it is given.
-        _map?.Layers.Routes.SetActiveOverlayHidden(false);
+        Attempt("Show the active route again", () => _map?.Layers.Routes.SetActiveOverlayHidden(false));
         _ = RedrawActiveRouteAsync();
     }
 
