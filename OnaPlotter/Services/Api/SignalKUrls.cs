@@ -60,6 +60,9 @@ public static class SignalKUrls
     // the server only has to flip the leg, not re-resolve the route
     // href.
     public const string CourseActiveRoutePointIndexPath = "/signalk/v2/api/vessels/self/navigation/course/activeRoute/pointIndex";
+    /// <summary>PUT <c>{"value": mode}</c>: when the server moves a route on
+    /// by itself. 404 on a server without the setting.</summary>
+    public const string CourseAutoAdvancePath = "/signalk/v2/api/vessels/self/navigation/course/autoAdvance";
 
     /// <summary>Anchor v2.0.0+ standard SK PUT handler endpoints. PUT
     /// <c>navigation.anchor.position</c> with

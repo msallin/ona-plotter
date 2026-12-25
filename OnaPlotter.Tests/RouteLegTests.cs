@@ -13,6 +13,7 @@ public class RouteLegTests
     private sealed class Server(ApiResult<ActiveRoutePoint?> at) : ICourseApi
     {
         public List<int> Sent { get; } = [];
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => Task.FromResult(at.Success
             ? ApiResult<ServerCourse>.Ok(new(at.Value, ServerAutoAdvance.Absent))
             : ApiResult<ServerCourse>.Fail(at.Error, at.StatusCode));

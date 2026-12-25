@@ -79,6 +79,7 @@ public sealed class ActiveRoutePinTests
     {
         public int Clears { get; private set; }
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) { Clears++; return Task.FromResult(ApiResult.Ok); }
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotSupportedException();

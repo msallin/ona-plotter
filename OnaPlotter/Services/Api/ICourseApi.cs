@@ -53,5 +53,11 @@ public interface ICourseApi
     /// by itself.</summary>
     Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default);
 
+    /// <summary>Sets when the server moves routes on by itself, for everyone
+    /// aboard. Only on a server that has the setting
+    /// (<see cref="ServerAutoAdvance.IsPresent"/>); needs a login with write
+    /// access.</summary>
+    Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default);
+
     Task<ApiResult> ClearAsync(CancellationToken ct = default);
 }

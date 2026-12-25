@@ -1244,26 +1244,11 @@
                         Normally on. Off: this plotter compares the distance itself, with no alarm if the server sends no arrival circle.
                     </Hint>
                     <More>
-                        <p>On: APPROACH sounds when the server reports <code>arrivalCircleEntered</code> or <code>perpendicularPassed</code>, the same moment auto-advance uses. After an auto-advance the banner goes away after about @((int)OnaPlotter.Services.Alarms.WaypointApproachAlarmRule.PassedHold.TotalSeconds) seconds.</p>
+                        <p>On: APPROACH sounds when the server reports <code>arrivalCircleEntered</code> or <code>perpendicularPassed</code>, the same moment auto-advance uses, or moves the route on by itself. After an auto-advance the banner goes away after about @((int)OnaPlotter.Services.Alarms.WaypointApproachAlarmRule.PassedHold.TotalSeconds) seconds.</p>
                         <p>Off: compares with <code>navigation.course.arrivalCircle</code>.</p>
                     </More>
                 </SettingField>
-                <SettingField Name="Auto-advance to next waypoint">
-                    <Head>
-                        <div class="form-check form-switch">
-                            <input class="form-check-input" type="checkbox"
-                                   id="auto-advance-switch"
-                                   checked="@AppSettings.AutoAdvanceWaypoints"
-                                   @onchange="(e) => OnAutoAdvanceChanged(e)" />
-                            <label class="form-check-label" for="auto-advance-switch">
-                                Auto-advance to next waypoint
-                            </label>
-                        </div>
-                    </Head>
-                    <Hint>
-                        Off: tap "Next WP" on the alarm banner.
-                    </Hint>
-                </SettingField>
+                <RouteAdvanceCard />
             </div>
         </div>
     </div>
@@ -1968,9 +1953,6 @@
 
     private Task OnShipOrientationSourceChanged(ChangeEventArgs e)
         => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync);
-
-    private Task OnAutoAdvanceChanged(ChangeEventArgs e)
-        => AppSettings.SetAutoAdvanceWaypointsAsync(IsOn(e));
 
     // The service clamps to 5..1000 m so an out-of-range typed value
     // doesn't drive a server request the spec might reject.

@@ -464,6 +464,9 @@
                 new("navigation.course.arrivalCircle", "Chart arrival ring + APPROACH alarm threshold",
                     "SK v2 Course API (<code>signalk-server</code> &gt;= 2.x). Required - no client-side fallback radius (chart ring + APPROACH alarm both stay dormant when absent)",
                     GetValue: d => Metres(d.CourseArrivalCircleMeters, "F0")),
+                new("navigation.course.autoAdvance", "Whether the server moves the route on, and Ona then does not",
+                    "SK v2 Course API, newer servers only. Absent: the auto-advance switch in Settings counts",
+                    GetValue: d => d.ServerAutoAdvance?.Raw),
             ]),
             new PathGroup("Autopilot",
             [

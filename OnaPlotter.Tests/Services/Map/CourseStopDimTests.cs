@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
@@ -25,6 +26,7 @@ public class CourseStopDimTests
 
     private sealed class ClearingCourseApi : ICourseApi
     {
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
@@ -115,6 +117,7 @@ public class CourseStopDimTests
 
     private sealed class GatedCourseApi : ICourseApi
     {
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public TaskCompletionSource<ApiResult> Answer { get; } = new();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Answer.Task;

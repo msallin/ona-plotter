@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Net;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Settings;
 
@@ -278,6 +279,28 @@ public class WaypointCourseApiTests
         await Assert.That(r.Success).IsTrue();
         await Assert.That(r.Value!.AutoAdvance!.Raw).IsEqualTo(autoAdvance);
         await Assert.That(r.Value.Route).IsEqualTo(active ? new ActiveRoutePoint("/resources/routes/a", index, reverse) : null);
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.OK, "{}", null)]
+    [Arguments(HttpStatusCode.Unauthorized, "{}", CourseApi.AutoAdvanceAccessError)]
+    [Arguments(HttpStatusCode.Forbidden, """{"state":"FAILED","message":"Unauthorised"}""", CourseApi.AutoAdvanceAccessError)]
+    [Arguments(HttpStatusCode.InternalServerError, """{"state":"FAILED","message":"Unable to save the setting."}""", "Unable to save the setting.")]
+    public async Task CourseApi_SetAutoAdvance_PutsTheMode_AndTellsWhyNot(HttpStatusCode status, string answer, string? error)
+    {
+        (string? Path, HttpMethod? Method, string? Body) sent = default;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            sent = (req.RequestUri?.AbsolutePath, req.Method, req.Content?.ReadAsStringAsync().Result);
+            return new HttpResponseMessage(status) { Content = new StringContent(answer) };
+        });
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
+
+        var r = await api.SetAutoAdvanceAsync(RouteAdvanceMode.Perpendicular);
+
+        await Assert.That(sent).IsEqualTo(
+            ("/signalk/v2/api/vessels/self/navigation/course/autoAdvance", HttpMethod.Put, """{"value":"perpendicular"}"""));
+        await Assert.That((r.Success, r.Error)).IsEqualTo((error is null, error));
     }
 
     [Test]

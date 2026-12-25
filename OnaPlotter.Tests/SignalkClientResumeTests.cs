@@ -624,6 +624,7 @@ public class SignalkClientResumeTests
     private sealed class CourseOnLeg3 : ICourseApi
     {
         public List<string> Calls { get; } = [];
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
         {
             Calls.Add("asked");

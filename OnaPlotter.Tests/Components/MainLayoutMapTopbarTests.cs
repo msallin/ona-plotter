@@ -56,6 +56,7 @@ public class MainLayoutMapTopbarTests
     private sealed class FakeCourseApi : ICourseApi
     {
         public ActiveRoutePoint? ActiveRoute { get; set; }
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
             => Task.FromResult(ApiResult<ServerCourse>.Ok(new(ActiveRoute, ServerAutoAdvance.Absent)));
         private static readonly Task<ApiResult> Ok = Task.FromResult(ApiResult.Ok);
