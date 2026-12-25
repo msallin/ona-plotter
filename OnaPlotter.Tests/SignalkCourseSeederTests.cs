@@ -178,15 +178,18 @@ public class SignalkCourseSeederTests
     }
 
     [Test]
-    [Arguments("""{"autoAdvance":"perpendicular"}""", HttpStatusCode.OK, "perpendicular")]
-    // The server has become one without the setting, or does not say: what
-    // the last connection told no longer counts.
-    [Arguments("{}", HttpStatusCode.OK, null)]
-    [Arguments("", HttpStatusCode.BadGateway, null)]
-    public async Task SeedAsync_TellsWhetherTheServerMovesRoutesOn_AlsoWithoutACourse(string body, HttpStatusCode status, string? raw)
+    [Arguments("""{"autoAdvance":"perpendicular"}""", HttpStatusCode.OK, false, "perpendicular")]
+    // The server has become one without the setting.
+    [Arguments("{}", HttpStatusCode.OK, false, null)]
+    // It does not say: only what an earlier connection told no longer counts.
+    [Arguments("", HttpStatusCode.BadGateway, false, null)]
+    [Arguments("", HttpStatusCode.BadGateway, true, "either")]
+    public async Task SeedAsync_TellsWhetherTheServerMovesRoutesOn_AlsoWithoutACourse(string body, HttpStatusCode status,
+        bool toldOnThisConnection, string? raw)
     {
         var data = new NavigationData();
         data.ApplyString("navigation.course.autoAdvance", "either");
+        if (!toldOnThisConnection) data.EndConnection();
         int calls = 0;
         var seeder = new SignalkCourseSeeder(ApiTestHelpers.JsonClient(_ => body, status), new FakeBaseUrl(), data,
             NullLogger<SignalkCourseSeeder>.Instance, onDataChanged: () => calls++);
@@ -194,8 +197,8 @@ public class SignalkCourseSeederTests
         await seeder.SeedAsync(CancellationToken.None);
 
         await Assert.That(data.ServerAutoAdvance?.Raw).IsEqualTo(raw);
-        await Assert.That(data.ServerAutoAdvance is null).IsEqualTo(status != HttpStatusCode.OK);
-        await Assert.That(calls).IsEqualTo(1);
+        await Assert.That(data.ServerAutoAdvance is null).IsEqualTo(status != HttpStatusCode.OK && !toldOnThisConnection);
+        await Assert.That(calls).IsEqualTo(toldOnThisConnection ? 0 : 1);
     }
 
     [Test]

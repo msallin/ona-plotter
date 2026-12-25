@@ -1631,7 +1631,9 @@ public sealed class NavigationData
 
     /// <summary>Takes <see cref="ServerAutoAdvance"/> from a REST answer unless
     /// something newer is known.</summary>
-    /// <param name="answer">Null forgets it: the server did not say.</param>
+    /// <param name="answer">Null when the server did not say. What an earlier
+    /// connection told is then forgotten, as this may be another version of the
+    /// server; what this one told stays.</param>
     /// <param name="revisionBefore"><see cref="ServerAutoAdvanceRevision"/>
     /// when the server was asked.</param>
     /// <returns>Whether it changed.</returns>
@@ -1640,10 +1642,11 @@ public sealed class NavigationData
         lock (_lock)
         {
             if (_serverAutoAdvanceRevision != revisionBefore) return false;
-            bool changed = ServerAutoAdvance != answer;
-            // An equal one too: it is this connection's now.
-            _serverAutoAdvance.Value = answer;
-            return changed;
+            var before = ServerAutoAdvance;
+            // An equal one is taken too: it is this connection's now.
+            if (answer is null) _serverAutoAdvance.ForgetCarriedOver();
+            else _serverAutoAdvance.Value = answer;
+            return ServerAutoAdvance != before;
         }
     }
 

@@ -38,9 +38,9 @@ namespace OnaPlotter.Services.Signalk;
 /// detector doesn't see a reset leg flag as a fresh edge.
 /// </para>
 /// <para>autoAdvance is a setting of the server, not of the course: it is
-/// taken also when the course is not, and forgotten when the server does not
-/// answer, as this may be another version than on the last connection
-/// (<see cref="ServerAutoAdvance"/>).</para>
+/// taken also when the course is not, and what an earlier connection told is
+/// forgotten when the server does not answer
+/// (<see cref="NavigationData.SeedServerAutoAdvance"/>).</para>
 /// <para>Transport, timeout and malformed-body failures follow
 /// <see cref="ResourceHttp"/>'s policy (logged at Warning; the course
 /// then arrives through live deltas).</para>
