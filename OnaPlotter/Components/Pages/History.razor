@@ -145,7 +145,7 @@
             <label class="d-inline-flex align-items-center gap-1"
                    style="font-size:0.85rem; color:var(--sk-text-muted);"
                    title="Stationary segments collapse to a single dot at their centroid; uncheck for the full dashed-grey track">
-                <input type="checkbox" @bind="mapStationaryAsDot" @bind:after="RerenderMapSegmentsAsync" />
+                <input type="checkbox" @bind="mapStationaryAsDot" @bind:after="RerenderMapSegments" />
                 Stationary as dot
             </label>
         </div>
@@ -338,7 +338,7 @@
                             <input type="checkbox"
                                    checked="@enabledChartIds.Contains(chart.Identifier)"
                                    disabled="@(!renderable)"
-                                   @onchange="async e => await ToggleChartAsync(chart, e)" />
+                                   @onchange="e => ToggleChart(chart, e)" />
                             <span>@(string.IsNullOrEmpty(chart.Name) ? chart.Identifier : chart.Name)</span>
                             @if (badge is not null)
                             {
@@ -551,13 +551,13 @@
 
     private void HandleSettingsChanged()
     {
-        if (_map is not null && Settings.NightMode != _mapNight) _ = TellNightModeAsync(_map);
+        if (_map is not null && Settings.NightMode != _mapNight) TellNightMode(_map);
     }
 
-    private Task TellNightModeAsync(IHistoryMap map)
+    private void TellNightMode(IHistoryMap map)
     {
         _mapNight = Settings.NightMode;
-        return map.SetNightModeAsync(_mapNight);
+        map.SetNightMode(_mapNight);
     }
 
     /// <summary>Snapshot the current input state into the page-state
@@ -585,7 +585,7 @@
             // no map to release, so release this one here and stop.
             if (_disposed)
             {
-                await map.DisposeAsync();
+                map.Dispose();
                 return;
             }
             _map = map;
@@ -599,14 +599,14 @@
 
             // The page is the map's callback target: viewport changes refresh
             // the bbox-filtered chart picker, segment taps open the trip.
-            await _map.InitAsync("historyMapDiv", lat, lon, zoom,
+            _map.Init("historyMapDiv", lat, lon, zoom,
                 HistoryBaseLayer.Defaults, this);
-            await TellNightModeAsync(_map);
+            TellNightMode(_map);
 
             // Draw boat position if available.
             if (SignalkClient.Data.Latitude is not null && SignalkClient.Data.Longitude is not null)
             {
-                await DrawBoatMarker();
+                DrawBoatMarker();
             }
 
             // Pull the available charts list once. The History page's
@@ -649,20 +649,20 @@
         }
     }
 
-    private async Task DrawBoatMarker()
+    private void DrawBoatMarker()
     {
         if (SignalkClient.Data.Latitude is null || SignalkClient.Data.Longitude is null) return;
         if (_map is null) return;
-        await _map.SetBoatMarkerAsync(SignalkClient.Data.Latitude.Value,
+        _map.SetBoatMarker(SignalkClient.Data.Latitude.Value,
             SignalkClient.Data.Longitude.Value, HistorySegmentRender.BoatColor);
     }
 
-    private async Task GoToBoat()
+    private void GoToBoat()
     {
         if (SignalkClient.Data.Latitude is null || SignalkClient.Data.Longitude is null) return;
         if (_map is null) return;
-        await _map.SetViewAsync(SignalkClient.Data.Latitude.Value, SignalkClient.Data.Longitude.Value, 14);
-        await DrawBoatMarker();
+        _map.SetView(SignalkClient.Data.Latitude.Value, SignalkClient.Data.Longitude.Value, 14);
+        DrawBoatMarker();
     }
 
     /// <summary>Parse <c>?from=&amp;to=&amp;view=table</c> from the
@@ -746,7 +746,7 @@
         }
     }
 
-    private async Task ToggleChartsPanel()
+    private void ToggleChartsPanel()
     {
         chartsPanelOpen = !chartsPanelOpen;
         if (chartsPanelOpen)
@@ -755,7 +755,7 @@
             // so a freshly-rendered list reflects the current map
             // view - otherwise the helm sees stale entries from the
             // last move until the next pan.
-            await RefreshViewportBoundsAsync();
+            RefreshViewportBounds();
         }
     }
 
@@ -763,10 +763,10 @@
     /// <see cref="viewportBounds"/>. Used by the chart picker's bbox filter.
     /// Silently no-ops while the page tears down or the map is not ready, so
     /// a load-time invocation can't crash the page.</summary>
-    private async Task RefreshViewportBoundsAsync()
+    private void RefreshViewportBounds()
     {
         if (_map is null) return;
-        var raw = await _map.GetViewportBoundsAsync();
+        var raw = _map.GetViewportBounds();
         if (raw is not null) viewportBounds = raw;
     }
 
@@ -900,7 +900,7 @@
         // tile fetch then misses the visible area entirely).
         StateHasChanged();
         await Task.Yield();
-        if (_map is not null) await _map.FitSegmentAsync(segmentIndex);
+        _map?.FitSegment(segmentIndex);
     }
 
     /// <summary>Row click: open the trip detail panel for the segment
@@ -1054,7 +1054,7 @@
         return sb.ToString().Trim();
     }
 
-    private async Task ToggleChartAsync(OnaPlotter.Models.SignalkChart chart, ChangeEventArgs e)
+    private void ToggleChart(OnaPlotter.Models.SignalkChart chart, ChangeEventArgs e)
     {
         bool turningOn = e.Value is bool b && b;
         var tileUrl = chart.GetTileUrl();
@@ -1065,12 +1065,12 @@
             // chart off the raster tile layer, where it would draw blank.
             if (!chart.IsRenderable) return;
             enabledChartIds.Add(chart.Identifier);
-            await AddHistoryChartLayerAsync(chart, tileUrl);
+            AddHistoryChartLayer(chart, tileUrl);
         }
         else
         {
             enabledChartIds.Remove(chart.Identifier);
-            await RemoveHistoryChartLayerAsync(chart.Identifier);
+            RemoveHistoryChartLayer(chart.Identifier);
         }
     }
 
@@ -1078,7 +1078,7 @@
     /// map at the standard 0.85 opacity. The Map page's chart stack
     /// (opacity ramp, z-ordering, upscale) is not reused: the helm rarely
     /// stacks charts on History (one passage = one chart series).</summary>
-    private async Task AddHistoryChartLayerAsync(
+    private void AddHistoryChartLayer(
         OnaPlotter.Models.SignalkChart chart, string tileUrl)
     {
         if (_map is null) return;
@@ -1087,14 +1087,14 @@
         var resolved = tileUrl.StartsWith("http://") || tileUrl.StartsWith("https://")
             ? tileUrl
             : new Uri(new Uri(SkBaseUrl.BaseUrl + "/"), tileUrl.TrimStart('/')).ToString();
-        await _map.AddChartLayerAsync(chart.Identifier, resolved,
+        _map.AddChartLayer(chart.Identifier, resolved,
             chart.MinZoom ?? 1, chart.MaxZoom ?? 18, 0.85,
             chart.Bounds);
     }
 
-    private async Task RemoveHistoryChartLayerAsync(string id)
+    private void RemoveHistoryChartLayer(string id)
     {
-        if (_map is not null) await _map.RemoveChartLayerAsync(id);
+        _map?.RemoveChartLayer(id);
     }
 
     private async Task LoadTrack()
@@ -1203,9 +1203,9 @@
 
         if (points is { Length: > 0 } && segments is { Length: > 0 })
         {
-            await RenderMapSegmentsAsync(fitBounds: true);
+            RenderMapSegments(fitBounds: true);
         }
-        await DrawBoatMarker();
+        DrawBoatMarker();
         StateHasChanged();
     }
 
@@ -1213,10 +1213,10 @@
     /// without re-fetching. Called from <see cref="LoadTrack"/> after
     /// a fresh fetch (with <paramref name="fitBounds"/> true so the
     /// viewport snaps to the loaded data) and from
-    /// <see cref="RerenderMapSegmentsAsync"/> when the helm flips the
+    /// <see cref="RerenderMapSegments"/> when the helm flips the
     /// stationary-as-dot toggle (without fitBounds so the helm's
     /// chosen pan / zoom survives the re-render).</summary>
-    private async Task RenderMapSegmentsAsync(bool fitBounds)
+    private void RenderMapSegments(bool fitBounds)
     {
         if (points is null || points.Length == 0
             || segments is null || segments.Length == 0) return;
@@ -1226,9 +1226,9 @@
         // the map only draws the payload.
         var segPayload = HistorySegmentRender.BuildSegmentPayload(
             points, segments, stationaryAsDot: mapStationaryAsDot);
-        await _map.RenderSegmentsAsync(segPayload, fitBounds);
+        _map.RenderSegments(segPayload, fitBounds);
         var pt = points[Math.Clamp(playbackIndex, 0, points.Length - 1)];
-        await _map.SetPlaybackMarkerAsync(pt.Latitude, pt.Longitude, HistorySegmentRender.PlaybackColor);
+        _map.SetPlaybackMarker(pt.Latitude, pt.Longitude, HistorySegmentRender.PlaybackColor);
     }
 
     /// <summary>Bound to the "Stationary as dot" checkbox via
@@ -1236,9 +1236,9 @@
     /// cached segments without a fresh API fetch. Cheap because
     /// every per-segment polyline / dot is rebuilt from the same
     /// coord arrays we already have in memory.</summary>
-    private async Task RerenderMapSegmentsAsync()
+    private void RerenderMapSegments()
     {
-        await RenderMapSegmentsAsync(fitBounds: false);
+        RenderMapSegments(fitBounds: false);
     }
 
     /// <summary>Map-side polyline / dot click handler. Mirrors the
@@ -1253,12 +1253,12 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    private async Task OnScrub(ChangeEventArgs e)
+    private void OnScrub(ChangeEventArgs e)
     {
         if (int.TryParse(e.Value?.ToString(), out int idx))
         {
             playbackIndex = idx;
-            await MoveMarker();
+            MoveMarker();
         }
     }
 
@@ -1291,15 +1291,24 @@
     }
 
     private System.Threading.Timer NewPlayTimer() =>
-        new(async _ =>
+        new(_ => _ = PlayOnAsync(), null, 0, playbackPeriodMs);
+
+    private async Task PlayOnAsync()
+    {
+        try
         {
-            if (!playing || points is null) return;
-            playbackIndex = Math.Min(playbackIndex + 1, points.Length - 1);
-            if (playbackIndex >= points.Length - 1) playing = false;
-            await MoveMarker();
-            try { await InvokeAsync(StateHasChanged); }
-            catch (ObjectDisposedException) { }
-        }, null, 0, playbackPeriodMs);
+            await InvokeAsync(() =>
+            {
+                if (!playing || points is null) return;
+                playbackIndex = Math.Min(playbackIndex + 1, points.Length - 1);
+                if (playbackIndex >= points.Length - 1) playing = false;
+                MoveMarker();
+                StateHasChanged();
+            });
+        }
+        catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[history] playback step failed", ex); }
+    }
 
     private void PlayPause()
     {
@@ -1319,20 +1328,16 @@
     {
         if (points is null || points.Length == 0) return;
         playbackIndex = Math.Clamp(playbackIndex + delta, 0, points.Length - 1);
-        _ = MoveMarker();
+        MoveMarker();
     }
 
-    private async Task MoveMarker()
+    private void MoveMarker()
     {
         if (points is null || points.Length == 0) return;
         if (playbackIndex < 0 || playbackIndex >= points.Length) return;
         if (_map is null) return;
         var pt = points[playbackIndex];
-        try
-        {
-            await _map.MovePlaybackMarkerAsync(pt.Latitude, pt.Longitude);
-        }
-        catch (ObjectDisposedException) { }
+        _map.MovePlaybackMarker(pt.Latitude, pt.Longitude);
     }
 
     /// <summary>The map's viewport-settled callback, after a move or a zoom,
@@ -1371,6 +1376,6 @@
         // Removes the map (a teardown error is logged, never thrown),
         // and releases its renderer.
         _mapReady.Dispose();
-        if (_map is not null) await _map.DisposeAsync();
+        _map?.Dispose();
     }
 }

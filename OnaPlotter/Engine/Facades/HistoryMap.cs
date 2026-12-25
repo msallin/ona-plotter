@@ -109,18 +109,15 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     /// <summary>Raised by the engine.</summary>
     public IMapEngineHealth Health => _life.Health;
 
-    /// <summary>The context-loss hooks for this map (tests); each
-    /// completes when the engine has reported the loss or the restore.</summary>
-
-    /// <summary>The engine, once <see cref="InitAsync"/> ran (tests).</summary>
+    /// <summary>The engine, once <see cref="Init"/> ran (tests).</summary>
     internal GlEngineHost? Host => _life.Host;
 
-    public Task InitAsync(string elementId, double lat, double lon, int zoom,
+    public void Init(string elementId, double lat, double lon, int zoom,
         IReadOnlyList<HistoryBaseLayer> baseLayers, IHistoryMapCallbacks callbacks)
     {
         ArgumentNullException.ThrowIfNull(baseLayers);
         ArgumentNullException.ThrowIfNull(callbacks);
-        if (_life.IsDisposed) return Task.CompletedTask;
+        if (_life.IsDisposed) return;
         // The map zooms in to the highest maxZoom of its base layers.
         double maxZoom = 0;
         foreach (var b in baseLayers) maxZoom = Math.Max(maxZoom, b.MaxZoom);
@@ -156,7 +153,6 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             host.AddHitSource(_track);
             host.AddHitSource(_markerHits);
         });
-        return Task.CompletedTask;
     }
 
     // Native tiles up to maxZoom. The seamark overlay answers 404 for a tile
@@ -172,47 +168,44 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             host.Tiles.Add(b.Url, 0, b.MaxZoom, 0, null, SceneSlot.BaseCharts, order, b.Opacity);
     }
 
-    public Task SetNightModeAsync(bool enabled)
+    public void SetNightMode(bool enabled)
     {
-        if (Live() is not { } host) return Task.CompletedTask;
+        if (Live() is not { } host) return;
         try { host.Theme.SetNight(enabled); }
-        catch (Exception ex) { Logged(nameof(SetNightModeAsync), ex); }
-        return Task.CompletedTask;
+        catch (Exception ex) { Logged(nameof(SetNightMode), ex); }
     }
 
-    public Task SetViewAsync(double lat, double lon, int zoom)
+    public void SetView(double lat, double lon, int zoom)
     {
-        if (Live() is not { } host) return Task.CompletedTask;
+        if (Live() is not { } host) return;
         try
         {
             var target = (Near(host, lat, lon), (double)zoom);
             host.MoveCamera(static (cam, t) => cam.JumpTo(t.Item1, t.Item2), target);
         }
-        catch (Exception ex) { Logged(nameof(SetViewAsync), ex); }
-        return Task.CompletedTask;
+        catch (Exception ex) { Logged(nameof(SetView), ex); }
     }
 
-    public Task SetBoatMarkerAsync(double lat, double lon, string color) => SetMarker(_boat, lat, lon, color);
+    public void SetBoatMarker(double lat, double lon, string color) => SetMarker(_boat, lat, lon, color);
 
-    public Task SetPlaybackMarkerAsync(double lat, double lon, string color) => SetMarker(_playback, lat, lon, color);
+    public void SetPlaybackMarker(double lat, double lon, string color) => SetMarker(_playback, lat, lon, color);
 
-    public Task MovePlaybackMarkerAsync(double lat, double lon)
+    public void MovePlaybackMarker(double lat, double lon)
     {
-        if (Live() is not { } host || !_playback.Visible) return Task.CompletedTask;
+        if (Live() is not { } host || !_playback.Visible) return;
         try
         {
             _playback.World = Near(host, lat, lon);
             _markersDirty = true;
             host.RequestFrame();
         }
-        catch (Exception ex) { Logged(nameof(MovePlaybackMarkerAsync), ex); }
-        return Task.CompletedTask;
+        catch (Exception ex) { Logged(nameof(MovePlaybackMarker), ex); }
     }
 
     // A marker set again lands on top.
-    private Task SetMarker(Marker marker, double lat, double lon, string color)
+    private void SetMarker(Marker marker, double lat, double lon, string color)
     {
-        if (Live() is not { } host) return Task.CompletedTask;
+        if (Live() is not { } host) return;
         try
         {
             var c = Rgba.FromPacked(host.Bridge.ResolveColor(color));
@@ -224,33 +217,30 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             host.RequestFrame();
         }
         catch (Exception ex) { Logged("SetMarker", ex); }
-        return Task.CompletedTask;
     }
 
-    public Task AddChartLayerAsync(string id, string url, int minZoom, int maxZoom, double opacity, double[]? bounds)
+    public void AddChartLayer(string id, string url, int minZoom, int maxZoom, double opacity, double[]? bounds)
     {
-        if (Live() is not { } host || _charts.ContainsKey(id)) return Task.CompletedTask;
+        if (Live() is not { } host || _charts.ContainsKey(id)) return;
         try
         {
             _charts[id] = host.Tiles.Add(url, minZoom, maxZoom, 0, ChartLayers.BoundsOf(bounds), SceneSlot.BaseCharts,
                 ChartOrderBase + _chartCount++, opacity);
         }
-        catch (Exception ex) { Logged(nameof(AddChartLayerAsync), ex); }
-        return Task.CompletedTask;
+        catch (Exception ex) { Logged(nameof(AddChartLayer), ex); }
     }
 
-    public Task RemoveChartLayerAsync(string id)
+    public void RemoveChartLayer(string id)
     {
-        if (Live() is not { } host || !_charts.Remove(id, out var batch)) return Task.CompletedTask;
+        if (Live() is not { } host || !_charts.Remove(id, out var batch)) return;
         try { host.Tiles.Remove(batch); }
-        catch (Exception ex) { Logged(nameof(RemoveChartLayerAsync), ex); }
-        return Task.CompletedTask;
+        catch (Exception ex) { Logged(nameof(RemoveChartLayer), ex); }
     }
 
-    public Task RenderSegmentsAsync(IReadOnlyList<HistorySegmentRender.SegmentPayload> segments, bool fitBounds)
+    public void RenderSegments(IReadOnlyList<HistorySegmentRender.SegmentPayload> segments, bool fitBounds)
     {
         ArgumentNullException.ThrowIfNull(segments);
-        if (Live() is not { } host) return Task.CompletedTask;
+        if (Live() is not { } host) return;
         try
         {
             Dictionary<string, Rgba> colors = [];
@@ -264,13 +254,12 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             if (fitBounds && _track.TryBounds(out var min, out var max)) Fit(host, min, max);
             host.RequestFrame();
         }
-        catch (Exception ex) { Logged(nameof(RenderSegmentsAsync), ex); }
-        return Task.CompletedTask;
+        catch (Exception ex) { Logged(nameof(RenderSegments), ex); }
     }
 
-    public Task FitSegmentAsync(int segmentIndex)
+    public void FitSegment(int segmentIndex)
     {
-        if (Live() is not { } host || !_track.TryBoundsOf(segmentIndex, out var min, out var max)) return Task.CompletedTask;
+        if (Live() is not { } host || !_track.TryBoundsOf(segmentIndex, out var min, out var max)) return;
         try
         {
             // The map may have been hidden behind the table and resized
@@ -278,15 +267,14 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
             host.Measure();
             Fit(host, min, max);
         }
-        catch (Exception ex) { Logged(nameof(FitSegmentAsync), ex); }
-        return Task.CompletedTask;
+        catch (Exception ex) { Logged(nameof(FitSegment), ex); }
     }
 
-    public Task<double[]?> GetViewportBoundsAsync()
+    public double[]? GetViewportBounds()
     {
-        if (Live() is not { } host || !host.Camera.IsVisible) return Task.FromResult<double[]?>(null);
+        if (Live() is not { } host || !host.Camera.IsVisible) return null;
         var b = host.Camera.VisibleBounds();
-        return Task.FromResult<double[]?>([b.South, b.West, b.North, b.East]);
+        return [b.South, b.West, b.North, b.East];
     }
 
     private static void Fit(GlEngineHost host, WorldPoint min, WorldPoint max)
@@ -492,11 +480,10 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage
     /// <summary>Releases the engine and its renderer (also when it never
     /// initialised or its mount failed); every call after is a no-op.
     /// Idempotent; never throws for a page that is going away.</summary>
-    public ValueTask DisposeAsync()
+    public void Dispose()
     {
         _callbacks = null;
         _life.Dispose(Detach);
-        return ValueTask.CompletedTask;
     }
 
     private void Detach(GlEngineHost host)

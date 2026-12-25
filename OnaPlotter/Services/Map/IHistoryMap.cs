@@ -24,42 +24,42 @@ public interface IHistoryMapCallbacks
 /// The page that created it disposes it: that removes the map and
 /// releases its renderer, and every call after is a silent no-op.
 /// </summary>
-public interface IHistoryMap : IAsyncDisposable
+public interface IHistoryMap : IDisposable
 {
     /// <summary>Raises <see cref="IMapEngineHealth.FirstFrame"/> once the
-    /// map has drawn after <see cref="InitAsync"/>.</summary>
+    /// map has drawn after <see cref="Init"/>.</summary>
     IMapEngineHealth Health { get; }
 
     /// <summary>Mount the map in <paramref name="elementId"/>.
     /// <paramref name="callbacks"/> receives viewport-change and
     /// segment-click callbacks until the map is disposed.</summary>
-    Task InitAsync(string elementId, double lat, double lon, int zoom,
+    void Init(string elementId, double lat, double lon, int zoom,
         IReadOnlyList<HistoryBaseLayer> baseLayers, IHistoryMapCallbacks callbacks);
 
     /// <summary>Night mode on the base layers and charts, as on the chart
     /// page; the track and the markers keep their colours.</summary>
-    Task SetNightModeAsync(bool enabled);
+    void SetNightMode(bool enabled);
 
-    Task SetViewAsync(double lat, double lon, int zoom);
+    void SetView(double lat, double lon, int zoom);
 
-    Task SetBoatMarkerAsync(double lat, double lon, string color);
+    void SetBoatMarker(double lat, double lon, string color);
 
     /// <summary><paramref name="bounds"/> is <c>[west, south, east, north]</c>
     /// as the charts API gives them, null for unclipped.</summary>
-    Task AddChartLayerAsync(string id, string url, int minZoom, int maxZoom,
+    void AddChartLayer(string id, string url, int minZoom, int maxZoom,
         double opacity, double[]? bounds);
 
-    Task RemoveChartLayerAsync(string id);
+    void RemoveChartLayer(string id);
 
-    Task RenderSegmentsAsync(IReadOnlyList<OnaPlotter.Utilities.HistorySegmentRender.SegmentPayload> segments, bool fitBounds);
+    void RenderSegments(IReadOnlyList<OnaPlotter.Utilities.HistorySegmentRender.SegmentPayload> segments, bool fitBounds);
 
-    Task FitSegmentAsync(int segmentIndex);
+    void FitSegment(int segmentIndex);
 
-    Task SetPlaybackMarkerAsync(double lat, double lon, string color);
+    void SetPlaybackMarker(double lat, double lon, string color);
 
-    Task MovePlaybackMarkerAsync(double lat, double lon);
+    void MovePlaybackMarker(double lat, double lon);
 
     /// <summary>Current viewport as <c>[south, west, north, east]</c>, or
     /// null when the map is not ready or the page is tearing down.</summary>
-    Task<double[]?> GetViewportBoundsAsync();
+    double[]? GetViewportBounds();
 }
