@@ -13,8 +13,9 @@ public sealed class CourseArrival(double latitude, double longitude, DateTime at
     public DateTime AtUtc { get; } = atUtc;
 
     /// <summary>The waypoint's index in the active route, in the direction of
-    /// travel; null when there was no route or it was not told yet. The course
-    /// held may be on another leg by the time anyone looks, or with only one
-    /// half of it.</summary>
+    /// travel; null when there was no route or it was not told yet: the index
+    /// held by the time anyone looks is then this waypoint's, if it still is the
+    /// next one. Otherwise the course may be on another leg by then, or with only
+    /// one half of it.</summary>
     public int? PointIndex { get; } = pointIndex;
 }

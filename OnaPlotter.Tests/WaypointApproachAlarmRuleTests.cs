@@ -466,21 +466,45 @@ public class WaypointApproachAlarmRuleTests
         await Assert.That(s.Check()).IsNull();
     }
 
-    /// <summary>The move to the last leg follows the arrival at once, its index
-    /// before its waypoint.</summary>
+    /// <summary>The course moves on to the last waypoint, with overlapping
+    /// circles: its flag can come with any part of the move, F at the waypoint
+    /// before and L at the last one. The server sends F I P L; the other orders
+    /// are of a slow link's or an unknown server's.</summary>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task TheWaypointBeforeTheLast_IsNotToldAsTheFinalOne(bool pointCame)
+    // Told before the move is complete: the waypoint left.
+    [Arguments("F", "Waypoint reached")]
+    [Arguments("FI", "Waypoint reached")]
+    [Arguments("FP", "Waypoint reached")]
+    [Arguments("FIP", "Waypoint reached")]
+    [Arguments("FPI", "Waypoint reached")]
+    [Arguments("IF", "Waypoint reached")]
+    // At the last one.
+    [Arguments("IPL", "Final waypoint reached")]
+    [Arguments("PLI", "Final waypoint reached")]
+    [Arguments("PIL", "Final waypoint reached")]
+    [Arguments("FIPL", "Final waypoint reached")]
+    [Arguments("FPLI", "Final waypoint reached")]
+    [Arguments("FPIL", "Final waypoint reached")]
+    public async Task OnlyTheLastWaypoint_IsToldAsTheFinalOne_InEveryOrder(string order, string message)
     {
         var s = new Server();
+        s.Nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
         s.Nav.Apply("navigation.course.activeRoute.pointIndex", 1);
         s.Nav.Apply("navigation.course.activeRoute.pointTotal", 3);
-        s.Nav.ApplyBool(Arrival, true);
-        s.Nav.Apply("navigation.course.activeRoute.pointIndex", 2);
-        if (pointCame) s.Nav.ApplyCourseNextPointPosition(47.5, 8.5);
+        s.Nav.Apply("navigation.course.arrivalCircle", 100);
+        s.Time.Advance(TimeSpan.FromMinutes(10));
+        foreach (char part in order)
+        {
+            if (part == 'I') s.Nav.Apply("navigation.course.activeRoute.pointIndex", 2);
+            else if (part == 'P') s.Nav.ApplyCourseNextPointPosition(47.401, 8.5);
+            else
+            {
+                s.Nav.ApplyBool(Arrival, true);
+                s.Nav.Apply("navigation.course.calcValues.distance", 60);
+            }
+        }
 
-        await Assert.That(s.Check()?.Message).IsEqualTo("Waypoint reached");
+        await Assert.That(s.Check()?.Message).IsEqualTo(message);
     }
 
     [Test]
