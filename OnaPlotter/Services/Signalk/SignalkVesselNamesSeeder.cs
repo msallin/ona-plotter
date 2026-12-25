@@ -1,11 +1,13 @@
 using System.Text.Json;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
 
 /// <summary>
-/// REST fetch of <c>/signalk/v1/api/vessels</c>, walking the
-/// tree for every vessel the server knows about and feeding the
+/// REST fetch of <c>/signalk/v1/api/vessels</c> and
+/// <c>/signalk/v1/api/sar</c> (distress beacons), walking the
+/// trees for every target the server knows about and feeding the
 /// static-data leaves (name / mmsi / callsign / ship type / position)
 /// into <see cref="AisStore"/> as if they had arrived on the delta
 /// stream.
@@ -34,47 +36,64 @@ public sealed class SignalkVesselNamesSeeder
     }
 
     /// <summary>
-    /// Walk the vessels tree and apply each vessel's static leaves to
+    /// Walk both trees and apply each target's static leaves to
     /// <see cref="AisStore"/>. Best-effort: a failure (logged by
     /// <see cref="ResourceHttp"/>) leaves names to trickle in via live
     /// deltas instead. True when it named a target the store tracked
-    /// without a name; null when the tree could not be read.
+    /// without a name; null when the vessels could not be read. The sar
+    /// tree says nothing about that: a server that heard no beacon has none
+    /// (404).
     /// </summary>
     public async Task<bool?> SeedAsync(CancellationToken ct)
     {
         try
         {
-            var url = _baseUrl.Combine("/signalk/v1/api/vessels");
-            var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => root.Clone(), ct);
-            if (!result.Success)
-            {
-                _logger.LogDebug("vessels endpoint {Url} failed: {Status} {Error}", url, result.StatusCode, result.Error);
-                return null;
-            }
-
-            var root = result.Value;
-            if (root.ValueKind != JsonValueKind.Object) return null;
-
-            int seeded = 0;
-            bool hasNamed = false;
-            foreach (var vesselProp in root.EnumerateObject())
-            {
-                if (ct.IsCancellationRequested) break;
-                // Each property key is the short vessel id ("urn:mrn:imo:mmsi:...");
-                // AIS contexts on the delta stream use "vessels." prefix.
-                string context = vesselProp.Name.StartsWith("vessels.", StringComparison.Ordinal)
-                    ? vesselProp.Name
-                    : $"vessels.{vesselProp.Name}";
-                bool wasUnnamed = _ais.IsUnnamedAisVessel(context);
-                if (!ApplyRestVesselTree(context, vesselProp.Value)) continue;
-                seeded++;
-                hasNamed |= wasUnnamed && !_ais.IsUnnamedAisVessel(context);
-            }
-            if (seeded > 0)
-                _logger.LogInformation("Seeded static data for {Count} vessels from REST snapshot", seeded);
-            return hasNamed;
+            // Side by side: a beacon must not wait for the names of a busy
+            // harbour.
+            var sar = SeedTreeAsync("sar", ct);
+            var vessels = SeedTreeAsync("vessels", ct);
+            await Task.WhenAll(sar, vessels);
+            return await sar == true ? true : await vessels;
         }
         catch (OperationCanceledException) { return null; }
+    }
+
+    /// <summary><see cref="SeedAsync"/> for one tree of the full model,
+    /// <paramref name="root"/> being the first segment of its contexts;
+    /// null when it could not be read.</summary>
+    private async Task<bool?> SeedTreeAsync(string root, CancellationToken ct)
+    {
+        var url = _baseUrl.Combine("/signalk/v1/api/" + root);
+        var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static json => json.Clone(), ct);
+        if (!result.Success)
+        {
+            _logger.LogDebug("AIS tree {Url} failed: {Status} {Error}", url, result.StatusCode, result.Error);
+            return null;
+        }
+
+        var tree = result.Value;
+        if (tree.ValueKind != JsonValueKind.Object) return null;
+
+        int seeded = 0;
+        bool hasNamed = false;
+        string prefix = root + ".";
+        foreach (var vesselProp in tree.EnumerateObject())
+        {
+            if (ct.IsCancellationRequested) break;
+            // Each property key is the short vessel id ("urn:mrn:imo:mmsi:...");
+            // contexts on the delta stream have the root before it.
+            string wireContext = vesselProp.Name.StartsWith(prefix, StringComparison.Ordinal)
+                ? vesselProp.Name
+                : prefix + vesselProp.Name;
+            if (AisSart.TrackedContext(wireContext) is not { } context) continue;
+            bool wasUnnamed = _ais.IsUnnamedAisVessel(context);
+            if (!ApplyRestVesselTree(context, vesselProp.Value)) continue;
+            seeded++;
+            hasNamed |= wasUnnamed && !_ais.IsUnnamedAisVessel(context);
+        }
+        if (seeded > 0)
+            _logger.LogInformation("Seeded static data for {Count} targets from the REST snapshot of {Root}", seeded, root);
+        return hasNamed;
     }
 
     /// <summary>

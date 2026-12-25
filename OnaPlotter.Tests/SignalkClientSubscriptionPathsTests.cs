@@ -43,19 +43,38 @@ public class SignalkClientSubscriptionPathsTests
     [Test]
     public async Task Each_Path_Lives_In_Exactly_One_Tier()
     {
-        // Subscribing the same path under two tiers means the server
+        // Subscribing the same path under two tiers of the same kind of
+        // context (vessels.self is one of vessels.*) means the server
         // delivers it twice with potentially conflicting periods. The
         // partition model is the whole point of the refactor; this
         // test catches the "copy-pasted path into a second tier" edit.
         var byPath = SignalkClient.Tiers
-            .SelectMany(t => t.Paths.Select(p => new { Tier = t.Name, Path = p }))
+            .SelectMany(t => t.Paths.Select(p => new { Tier = t.Name, Path = (t.Context.Split('.')[0], p) }))
             .GroupBy(x => x.Path)
             .ToDictionary(g => g.Key, g => g.Select(x => x.Tier).ToArray());
 
-        foreach (var (path, tierNames) in byPath)
+        foreach (var (_, tierNames) in byPath)
         {
             await Assert.That(tierNames.Length).IsEqualTo(1);
         }
+    }
+
+    [Test]
+    public async Task Sar_Tier_Is_The_Ais_Tier_For_Distress_Beacons()
+    {
+        var ais = SignalkClient.Tiers.Single(t => t.Context == "vessels.*");
+        var sar = SignalkClient.Tiers.Single(t => t.Context == "sar.*");
+
+        await Assert.That(sar with { Name = ais.Name, Context = ais.Context }).IsEqualTo(ais);
+    }
+
+    [Test]
+    public async Task BaseStations_Tier_Has_The_Rate_And_Paths_Of_The_Atons()
+    {
+        var atons = SignalkClient.Tiers.Single(t => t.Context == "atons.*");
+        var stations = SignalkClient.Tiers.Single(t => t.Context == "shore.basestations.*");
+
+        await Assert.That(stations with { Name = atons.Name, Context = atons.Context }).IsEqualTo(atons);
     }
 
     [Test]

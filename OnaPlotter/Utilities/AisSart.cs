@@ -17,13 +17,42 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class AisSart
 {
+    private const string VesselContextPrefix = "vessels.";
+    private const string SarContextPrefix = "sar.";
+
+    /// <summary>
+    /// The context a delta or REST entry is tracked under; null for one that
+    /// is not tracked. Servers put a beacon under <c>sar.*</c>, older ones
+    /// and some parsers under <c>vessels.*</c>. Both are the one target, so
+    /// it has one alarm, and what the helm did to that holds when the server
+    /// changes the context. Of the rest of <c>sar.*</c>, SAR aircraft
+    /// (PGN 129798), nothing is tracked: an aircraft is no ship. They can't
+    /// be told by their number, as some send a ship's.
+    /// <code>
+    /// "sar.urn:mrn:imo:mmsi:970611234"     -> "vessels.urn:mrn:imo:mmsi:970611234"
+    /// "sar.urn:mrn:imo:mmsi:111232001"     -> null
+    /// "vessels.urn:mrn:imo:mmsi:211234567" -> the same
+    /// </code>
+    /// </summary>
+    public static string? TrackedContext(string context)
+    {
+        if (!context.StartsWith(SarContextPrefix, StringComparison.Ordinal)) return context;
+        return IsBeaconRange(OnaPlotter.Models.AisVessel.ExtractMmsi(context))
+            ? string.Concat(VesselContextPrefix, context.AsSpan(SarContextPrefix.Length))
+            : null;
+    }
+
+    /// <summary>97xxxxxxx: every number the servers put under <c>sar</c>
+    /// for a device, also the kinds without a <see cref="Category"/>.</summary>
+    private static bool IsBeaconRange(string? mmsi) =>
+        mmsi is { Length: 9 } && mmsi.StartsWith("97", StringComparison.Ordinal);
+
     /// <summary>SART category name (SART / MOB / EPIRB) or null for a
     /// regular AIS MMSI.</summary>
     public static string? Category(string? mmsi)
     {
-        if (mmsi is null || mmsi.Length != 9) return null;
-        if (mmsi[0] != '9' || mmsi[1] != '7') return null;
-        return mmsi[2] switch
+        if (!IsBeaconRange(mmsi)) return null;
+        return mmsi![2] switch
         {
             '0' => "SART",
             '2' => "MOB",

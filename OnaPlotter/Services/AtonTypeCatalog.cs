@@ -1,3 +1,5 @@
+using OnaPlotter.Models;
+
 namespace OnaPlotter.Services;
 
 /// <summary>
@@ -30,9 +32,8 @@ public static class AtonTypeCatalog
         IsolatedDanger,  // 28
         SafeWater,   // 29
         Special,     // 30
-        BaseStation, // -1: not strictly an AtoN, but the SignalK
-                     // shore.basestations.* tier reuses this catalog
-                     // and renders here too.
+        BaseStation, // Aton.IsBaseStation, or -1: not strictly an AtoN,
+                     // but it comes on the same path and renders here too.
     }
 
     /// <summary>Lateral side. Used to flip port/starboard colour
@@ -55,13 +56,18 @@ public static class AtonTypeCatalog
         AtonSide Side,
         bool VirtualHint);
 
+    /// <summary>The symbol of <paramref name="aton"/>: a base station's by
+    /// its AIS class, any other's by its type.</summary>
+    public static AtonTypeInfo For(Aton aton) => Lookup(aton.IsBaseStation ? BaseStationTypeId : aton.TypeId);
+
+    private const int BaseStationTypeId = -1;
+
     /// <summary>Looks up a numeric AtoN type-id. Returns
     /// <c>(Unknown, None, false)</c> for any code not in the
     /// catalog so callers don't have to null-check.</summary>
     public static AtonTypeInfo Lookup(int? typeId) => typeId switch
     {
-        // -1 base station (SignalK shore.basestations.* convention)
-        -1 => new(AtonSymbol.BaseStation, AtonSide.None, false),
+        BaseStationTypeId => new(AtonSymbol.BaseStation, AtonSide.None, false),
         // Real cardinal marks (lit/topmark)
         9  => new(AtonSymbol.Cardinal, AtonSide.North,    false),
         10 => new(AtonSymbol.Cardinal, AtonSide.East,     false),

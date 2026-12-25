@@ -91,11 +91,13 @@ public sealed class AtonLayerController
         foreach (var a in atons)
         {
             if (a.Latitude is not double lat || a.Longitude is not double lon) continue;
-            var info = AtonTypeCatalog.Lookup(a.TypeId);
+            var info = AtonTypeCatalog.For(a);
+            bool isBaseStation = info.Symbol == AtonTypeCatalog.AtonSymbol.BaseStation;
             // Prefer the AtoN's own virtual flag; fall back to the
             // catalog's "types 20-25 are virtual" hint for plugins that
-            // omit it, so the mark still renders dashed.
-            bool isVirtual = a.Virtual ?? info.VirtualHint;
+            // omit it, so the mark still renders dashed. A base station is
+            // always real.
+            bool isVirtual = !isBaseStation && (a.Virtual ?? info.VirtualHint);
             result.Add(new AtonPayload(
                 Context: a.Context,
                 Lat: lat,
@@ -104,7 +106,8 @@ public sealed class AtonLayerController
                 Side: info.Side.ToString(),
                 Virtual: isVirtual,
                 Title: Title(a.Name, a.Mmsi, isVirtual),
-                Subtitle: !string.IsNullOrEmpty(a.TypeName) ? a.TypeName
+                Subtitle: isBaseStation ? "AIS base station"
+                    : !string.IsNullOrEmpty(a.TypeName) ? a.TypeName
                     : a.TypeId is int id ? $"Type {id}" : null,
                 Detail: !string.IsNullOrEmpty(a.Name) && !string.IsNullOrEmpty(a.Mmsi)
                     ? $"MMSI {a.Mmsi}" : null,

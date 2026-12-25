@@ -17,8 +17,10 @@ namespace OnaPlotter.Services.Signalk;
 /// <item>Self context (empty, <c>vessels.self</c> or the resolved URN):
 ///   <see cref="SelfDeltaHandler"/>, which forwards radar controls,
 ///   radar targets and server notifications.</item>
-/// <item><c>atons.*</c>: <see cref="AtonDeltaHandler"/>.</item>
-/// <item>Any other context: <see cref="AisDeltaHandler"/>.</item>
+/// <item><c>atons.*</c> and <c>shore.basestations.*</c>:
+///   <see cref="AtonDeltaHandler"/>.</item>
+/// <item>Any other context: <see cref="AisDeltaHandler"/>, which of
+///   <c>sar.*</c> takes the distress beacons only.</item>
 /// </list>
 /// Transport concerns (socket, reconnect, staleness, raw-frame fan-out)
 /// stay in <see cref="SignalkClient"/>.

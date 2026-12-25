@@ -5,7 +5,8 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// One Aid to Navigation: a fixed or floating navigational aid (buoy,
 /// beacon, lighthouse, racon) broadcast over AIS Type 21 and republished
-/// by SignalK under the <c>atons.*</c> context.
+/// by SignalK under the <c>atons.*</c> context, or an AIS base station
+/// (<see cref="IsBaseStation"/>).
 /// <para>
 /// Modelled after the SignalK shape so populating it from raw deltas is
 /// almost path-for-path. Frequently-rendered fields (position, name,
@@ -46,6 +47,18 @@ public sealed class Aton
     /// in the popover when the numeric type doesn't map to a known
     /// icon.</summary>
     public string? TypeName { get; set; }
+
+    /// <summary>AIS transmitter class (<c>sensors.ais.class</c>):
+    /// <c>ATON</c>, or <see cref="BaseStationClass"/>.</summary>
+    public string? AisClass { get; private set; }
+
+    /// <summary>The <see cref="AisClass"/> of a base station, a fixed
+    /// station ashore (AIS message 4), as both Signal K parsers write it.</summary>
+    public const string BaseStationClass = "BASE";
+
+    /// <summary>An AIS base station, which is no mark: it has a symbol of
+    /// its own whatever type is published for it.</summary>
+    public bool IsBaseStation => AisClass == BaseStationClass;
 
     /// <summary>Virtual AtoNs (broadcast by AIS without a physical
     /// mark in the water - e.g. wreck warnings) render with a dashed
@@ -123,6 +136,13 @@ public sealed class Aton
                 return ApplyPosition(rawValue);
             case "atonType":
                 return ApplyAtonType(rawValue);
+            case OnaPlotter.Utilities.SkPaths.Sensors.AisClass:
+                {
+                    var v = AsString(rawValue);
+                    if (AisClass == v) return false;
+                    AisClass = v;
+                    return true;
+                }
             case "virtual":
                 return ApplyVirtual(rawValue);
             default:
