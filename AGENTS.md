@@ -312,7 +312,13 @@ without its server. `AuthHandler` sends the token to the server's own origin onl
 **Resource payload shape.**
 `{ name, feature: { type, geometry, properties: {...} } }`. `properties` is
 mandatory for interop, even when near-empty. Notes are the exception: a bare
-`position: { latitude, longitude }`.
+`position: { latitude, longitude }`. An edit writes a waypoint's `geometry` only
+when the helm changed the position, exactly as entered, and never a note's
+`position`.
+
+**Positions.** `CoordinateText` is the one place that writes them, in the helm's
+`PositionFormat`, and `CoordinateParser` the one that reads what the helm enters.
+The parser refuses a text with two readings, it never picks one.
 
 **Razor string parameters.** On a `string` parameter `Name="routeEditName"`
 passes the literal; write `Name="@routeEditName"`. Typed parameters don't have
