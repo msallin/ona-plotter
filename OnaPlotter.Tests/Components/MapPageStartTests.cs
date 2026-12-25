@@ -41,8 +41,11 @@ public class MapPageStartTests
     }
 
     // The server charts put on the chart, each as often as it was added.
+    // Read on the page's dispatcher.
     private static List<string> Drawn(MapPageFixture page) =>
         [.. page.Bridge.Sources.Values.Where(u => u.Contains("/c1/") || u.Contains("/c2/")).Select(u => u.Contains("/c1/") ? "c1" : "c2").Order()];
+
+    private static Task<List<string>> DrawnAsync(MapPageFixture page) => page.Cut.InvokeAsync(() => Drawn(page));
 
     private static Task ReconnectAsync(MapPageFixture page) => page.Cut.InvokeAsync(() =>
     {
@@ -64,12 +67,12 @@ public class MapPageStartTests
         await page.OpenAsync();
         await page.Cut.InvokeAsync(() => { });
         await Assert.That(asked).IsEqualTo(1);
-        await Assert.That(Drawn(page)).IsEmpty();
+        await Assert.That(await DrawnAsync(page)).IsEmpty();
 
         engineUp.SetResult();
         await page.ReadyAsync();
         await page.Until(() => Drawn(page).Count >= 2);
-        await Assert.That(Drawn(page)).IsEquivalentTo(["c1", "c2"]);
+        await Assert.That(await DrawnAsync(page)).IsEquivalentTo(["c1", "c2"]);
         await Assert.That(asked).IsEqualTo(1);
     }
 
@@ -141,7 +144,7 @@ public class MapPageStartTests
         engineUp.SetResult();
         await page.ReadyAsync();
         await page.Until(() => Drawn(page).Count >= 2);
-        await Assert.That(Drawn(page)).IsEquivalentTo(["c1", "c2"]);
+        await Assert.That(await DrawnAsync(page)).IsEquivalentTo(["c1", "c2"]);
     }
 
     [Test]
@@ -155,12 +158,12 @@ public class MapPageStartTests
 
         await page.OpenAsync();
         await page.Until(() => page.Calls.ContainsKey("UpdateRoute") && page.Calls.ContainsKey("SetFollow"));
-        await Assert.That(Drawn(page)).IsEmpty();
+        await Assert.That(await DrawnAsync(page)).IsEmpty();
 
         answer.SetResult(List("c1", "c2"));
         await page.ReadyAsync();
         await page.Until(() => Drawn(page).Count >= 2);
-        await Assert.That(Drawn(page)).IsEquivalentTo(["c1", "c2"]);
+        await Assert.That(await DrawnAsync(page)).IsEquivalentTo(["c1", "c2"]);
     }
 
     [Test]
@@ -175,7 +178,7 @@ public class MapPageStartTests
             : Task.FromResult(List());
 
         await page.RenderAsync();
-        await Assert.That(Drawn(page)).IsEmpty();
+        await Assert.That(await DrawnAsync(page)).IsEmpty();
         if (!isThrown)
         {
             await page.ClickAsync("Layers panel");
@@ -313,7 +316,7 @@ public class MapPageStartTests
         await page.ReadyAsync();
 
         await page.Until(() => Drawn(page).Count > 0);
-        await Assert.That(Drawn(page)).IsEquivalentTo(["c1"]);
+        await Assert.That(await DrawnAsync(page)).IsEquivalentTo(["c1"]);
         await Assert.That(page.Settings.ChartsSeeded).IsTrue();
     }
 
@@ -353,7 +356,7 @@ public class MapPageStartTests
         await page.Cut.InvokeAsync(engineUp.SetResult);
         await page.Cut.InvokeAsync(() => { });
 
-        await Assert.That(Drawn(page)).IsEmpty();
+        await Assert.That(await DrawnAsync(page)).IsEmpty();
         await Assert.That(page.Settings.ChartsSeeded).IsFalse();
     }
 

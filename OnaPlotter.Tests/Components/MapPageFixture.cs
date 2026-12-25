@@ -215,22 +215,20 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>The chart engine itself, behind <see cref="Log"/>.</summary>
     public GlMapEngineSession Engine => _engine!;
 
-    /// <summary>Every call of the page to its chart, oldest first. Read it
-    /// on the page's dispatcher (<see cref="Until"/>).</summary>
-    public IReadOnlyList<ChartCall> Log => _recorder.Calls;
+    /// <summary>Every call of the page to its chart, oldest first.</summary>
+    public IReadOnlyCollection<ChartCall> Log => _recorder.Calls;
 
     /// <summary>How often the page called each function of
     /// <see cref="Log"/>.</summary>
     public Dictionary<string, int> Calls => Log.CountBy(c => c.Function).ToDictionary();
 
     /// <summary>The functions called with <paramref name="id"/> as their
-    /// first argument, oldest first. Read it on the page's
-    /// dispatcher.</summary>
+    /// first argument, oldest first.</summary>
     public IReadOnlyList<string> CallsFor(string id) =>
         [.. Log.Where(c => c.Arguments.Count > 0 && Equals(c.Arguments[0], id)).Select(c => c.Function)];
 
     /// <summary>The arguments of the last call of this function; null before
-    /// the first. Read it on the page's dispatcher.</summary>
+    /// the first.</summary>
     public IReadOnlyList<object?>? LastCall(string function) =>
         Log.LastOrDefault(c => c.Function == function)?.Arguments;
 
