@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Layers.Charts;
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Radar;
@@ -47,8 +48,8 @@ public class ContextRestoreTests
         yield return ("region", c =>
         {
             c.Session.Layers.NotesRegions.RemoveRegion("region");
-            c.Session.Layers.NotesRegions.AddRegion("region", [[[Lat + d, Lon], [Lat + 0.003, Lon], [Lat, Lon + 0.004]]],
-                "Reef", null, true, 1000, null, null, null, null);
+            c.Session.Layers.NotesRegions.AddRegion(new RegionSpec("region", [[[Lat + d, Lon], [Lat + 0.003, Lon], [Lat, Lon + 0.004]]],
+                1000, "Reef", IsHazard: true));
         });
         yield return ("circle preview", c => c.Session.Layers.NotesRegions.SetCirclePreview(Lat, Lon - 0.004, 100 + v));
         yield return ("local track", c => c.Session.Layers.Track.SetColoredTrack(

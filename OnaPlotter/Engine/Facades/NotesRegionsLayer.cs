@@ -76,10 +76,9 @@ public sealed class NotesRegionsLayer : INotesRegionsLayer, IDisposable
         if (Notes.TryGetKey(id, out long key)) NoteFocused?.Invoke(key);
     }
 
-    public void AddRegion(string id, IReadOnlyList<double[][]> rings, string? title, string? description, bool isHazard,
-        double areaSqM, double? centerLat, double? centerLon, double? radiusMeters, string? createdAtIso)
+    public void AddRegion(RegionSpec region)
     {
-        Regions.Add(id, rings, title, description, isHazard, areaSqM, centerLat, centerLon, radiusMeters, createdAtIso);
+        Regions.Add(region);
     }
 
     public void RemoveRegion(string id)

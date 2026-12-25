@@ -69,7 +69,8 @@ public class RegionLayerTests
     {
         var rig = new AnnotationRig();
         var c = rig.At(420, 260);
-        rig.Regions.Add("c", [rig.Box(300, 200, 200, 100)], "C", null, true, 500, c[0], c[1], 120, "2026-01-01T00:00:00Z");
+        rig.Regions.Add(new RegionSpec("c", [rig.Box(300, 200, 200, 100)], 500, "C", IsHazard: true,
+            CenterLat: c[0], CenterLon: c[1], RadiusMeters: 120, CreatedAtIso: "2026-01-01T00:00:00Z"));
         rig.Bridge.Settle();
 
         var glyph = rig.QuadPoints(rig.Regions.Glyphs).Single();
@@ -89,7 +90,7 @@ public class RegionLayerTests
     public async Task Every_Ring_Of_A_Region_Is_Drawn_And_Taken_As_That_Region()
     {
         var rig = new AnnotationRig();
-        rig.Regions.Add("m", [rig.Box(100, 100, 100, 100), rig.Box(600, 400, 100, 100)], null, null, false, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("m", [rig.Box(100, 100, 100, 100), rig.Box(600, 400, 100, 100)], 1));
         rig.Bridge.Settle();
 
         await Assert.That(rig.Cover(rig.Regions.Batches("m", 0).Fill, 151, 152)).IsEqualTo(1);
@@ -109,7 +110,7 @@ public class RegionLayerTests
         for (int i = 0; i < rings.Length; i++)
         {
             rings[i] = [rig.Box(20 + i % 10 * 90, 20 + i / 10 * 120, 60, 60)];
-            rig.Regions.Add("r" + i, rings[i], "T" + i, "D", i % 5 == 0, i, null, null, null, null);
+            rig.Regions.Add(new RegionSpec("r" + i, rings[i], i, "T" + i, "D", i % 5 == 0));
         }
         rig.Bridge.Settle();
         var ids = Enumerable.Range(0, rings.Length).Select(i => "r" + i).ToArray();
@@ -120,7 +121,7 @@ public class RegionLayerTests
         void AddAll()
         {
             for (int i = 0; i < rings.Length; i++)
-                rig.Regions.Add(ids[i], rings[i], titles[i], "D", i % 5 == 0, i, null, null, null, null);
+                rig.Regions.Add(new RegionSpec(ids[i], rings[i], i, titles[i], "D", i % 5 == 0));
         }
 
         // Every region shows already.
@@ -219,7 +220,7 @@ public class RegionLayerTests
     public async Task A_Region_Of_Several_Rings_Has_Its_Focus_On_The_First()
     {
         var rig = new AnnotationRig();
-        rig.Regions.Add("m", [rig.Box(100, 100, 100, 100), rig.Box(600, 400, 100, 100)], null, null, true, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("m", [rig.Box(100, 100, 100, 100), rig.Box(600, 400, 100, 100)], 1, IsHazard: true));
         rig.Bridge.Settle();
 
         await Assert.That(rig.Regions.TryGetFocus("m", out _, out _, out var max, out var focus)).IsTrue();
@@ -329,9 +330,9 @@ public class RegionLayerTests
         var rig = new AnnotationRig();
         var bad = rig.Box(300, 200, 200, 100);
         bad[2] = [double.NaN, 10];
-        rig.Regions.Add("half", [bad, rig.Box(600, 200, 100, 100)], null, null, false, 1, null, null, null, null);
-        rig.Regions.Add("none", [bad], null, null, true, 1, null, null, null, null);
-        rig.Regions.Add("empty", [], null, null, true, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("half", [bad, rig.Box(600, 200, 100, 100)], 1));
+        rig.Regions.Add(new RegionSpec("none", [bad], 1, IsHazard: true));
+        rig.Regions.Add(new RegionSpec("empty", [], 1, IsHazard: true));
         rig.Bridge.Settle();
 
         await Assert.That(rig.RegionAt(650, 250)).IsEqualTo("half");
@@ -345,12 +346,12 @@ public class RegionLayerTests
         await Assert.That(rig.Notices).IsEmpty();
 
         // The page's next redraws say nothing new, until it was good again.
-        rig.Regions.Add("none", [bad], null, null, true, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("none", [bad], 1, IsHazard: true));
         await Assert.That(rig.Warnings.Length).IsEqualTo(3);
         rig.Add("none", rig.Box(600, 400, 100, 100));
         rig.Regions.Remove("none");
         rig.Bridge.Settle();
-        rig.Regions.Add("none", [bad], null, null, true, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("none", [bad], 1, IsHazard: true));
         await Assert.That(rig.Warnings.Length).IsEqualTo(4);
     }
 
@@ -527,7 +528,7 @@ public class RegionLayerTests
     public async Task A_Region_Across_The_Antimeridian_Is_One_Piece_On_Either_Side_Of_It()
     {
         var rig = new AnnotationRig(lat: 0, lon: 179.5, zoom: 7);
-        rig.Regions.Add("am", [[[-1, 179], [-1, -179], [1, -179], [1, 179]]], null, null, true, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("am", [[[-1, 179], [-1, -179], [1, -179], [1, 179]]], 1, IsHazard: true));
         rig.Bridge.Settle();
 
         foreach (double lon in new[] { 179.5, -179.5, 179.5 })
@@ -553,7 +554,7 @@ public class RegionLayerTests
     public async Task A_Region_Round_The_World_Is_Drawn_And_Taken_Wherever_The_Camera_Is(double lon)
     {
         var rig = new AnnotationRig(lat: 0, lon: lon, zoom: 5);
-        rig.Regions.Add("belt", [[[-10, -180], [-10, 180], [10, 180], [10, -180]]], null, null, false, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("belt", [[[-10, -180], [-10, 180], [10, 180], [10, -180]]], 1));
         rig.Bridge.Settle();
 
         // Its ends included, which are on screen near the antimeridian.
@@ -570,8 +571,8 @@ public class RegionLayerTests
         // Everything but 20 degrees round the zero meridian: over it both
         // ends are on screen, each of another copy.
         var rig = new AnnotationRig(lat: 0, lon: 0, zoom: 5);
-        rig.Regions.Add("wide", [[[-10, 10], [-10, 120], [-10, 240], [-10, 350], [10, 350], [10, 240], [10, 120], [10, 10]]],
-            null, null, true, 1, null, null, null, null);
+        rig.Regions.Add(new RegionSpec("wide", [[[-10, 10], [-10, 120], [-10, 240], [-10, 350], [10, 350], [10, 240], [10, 120], [10, 10]]],
+            1, IsHazard: true));
         rig.Bridge.Settle();
         var fill = rig.Regions.Batches("wide").Fill;
 

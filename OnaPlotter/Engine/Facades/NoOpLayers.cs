@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Layers.Charts;
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -88,9 +89,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void RemoveNoteMarker(string id) { }
     public void ClearNotes() { }
     public void OpenNotePopup(string id) { }
-    public void AddRegion(string id, IReadOnlyList<double[][]> rings, string? title, string? description,
-        bool isHazard, double areaSqM, double? centerLat, double? centerLon, double? radiusMeters,
-        string? createdAtIso) { }
+    public void AddRegion(RegionSpec region) { }
     public void RemoveRegion(string id) { }
     public void ClearRegions() { }
     public void FocusRegion(string id, FitInsets insets) { }

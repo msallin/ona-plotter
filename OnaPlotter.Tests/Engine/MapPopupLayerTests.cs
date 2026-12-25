@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers;
@@ -532,7 +533,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
-        void Add(string title) => rig.Notes.AddRegion("r1", [ring], title, "No anchoring", true, 1234, null, null, null, null);
+        void Add(string title) => rig.Notes.AddRegion(new RegionSpec("r1", [ring], 1234, title, "No anchoring", true));
         Add("Cables");
         rig.Run();
 
@@ -586,7 +587,7 @@ public class MapPopupLayerTests
         var rig = new Rig();
         var (layer, page, frame) = rig.Placing(new RegionPopups(rig.Notes));
         double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
-        rig.Notes.AddRegion("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
+        rig.Notes.AddRegion(new RegionSpec("r1", [ring], 1234, "Cables"));
         rig.Run();
         async Task PointsAt(double lat, double lon)
         {
@@ -614,7 +615,7 @@ public class MapPopupLayerTests
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(0, 0), 1, 0), 0);
         // Tapped near its far end, whose nearest copy is west of the centre
         // while the region is drawn east of it.
-        rig.Notes.AddRegion("r1", [[[-20, 60], [-20, -130], [20, -130], [20, 60]]], null, null, false, 1, null, null, null, null);
+        rig.Notes.AddRegion(new RegionSpec("r1", [[[-20, 60], [-20, -130], [20, -130], [20, 60]]], 1));
         rig.Run();
         var tap = rig.Camera.WorldToScreen(Projection.ToWorld(0, 220));
         rig.Tap(tap);
@@ -1248,7 +1249,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
-        rig.Notes.AddRegion("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
+        rig.Notes.AddRegion(new RegionSpec("r1", [ring], 1234, "Cables"));
         rig.Run();
         var inside = rig.ScreenOf(Lat + 0.002, Lon + 0.004);
         rig.Tap(inside);

@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Layers.Charts;
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services.Js;
@@ -287,23 +288,7 @@ public interface INotesRegionsLayer
     void OpenNotePopup(string id);
 
     /// <summary>Draws a region.</summary>
-    /// <param name="id">The region's id.</param>
-    /// <param name="rings">Its outer rings, <c>[lat, lon]</c> points
-    /// each.</param>
-    /// <param name="title">Its name, if it has one.</param>
-    /// <param name="description">Its description, if it has one.</param>
-    /// <param name="isHazard">Draws the red stroke and the warning glyph at
-    /// the centroid.</param>
-    /// <param name="areaSqM">The area the popup shows.</param>
-    /// <param name="centerLat">With <paramref name="centerLon"/> and
-    /// <paramref name="radiusMeters"/> for a region made as a circle, which
-    /// the popup describes by centre and radius.</param>
-    /// <param name="centerLon">See <paramref name="centerLat"/>.</param>
-    /// <param name="radiusMeters">See <paramref name="centerLat"/>.</param>
-    /// <param name="createdAtIso">The popup's "Created" line; null shows a
-    /// dash.</param>
-    void AddRegion(string id, IReadOnlyList<double[][]> rings, string? title, string? description, bool isHazard,
-        double areaSqM, double? centerLat, double? centerLon, double? radiusMeters, string? createdAtIso);
+    void AddRegion(RegionSpec region);
 
     /// <summary>Takes a region off.</summary>
     void RemoveRegion(string id);
