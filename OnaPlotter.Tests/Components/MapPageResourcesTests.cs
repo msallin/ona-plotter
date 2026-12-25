@@ -148,6 +148,31 @@ public class MapPageResourcesTests
     }
 
     [Test]
+    public async Task A_Changed_Active_Route_Keeps_Its_New_Line_Also_Once_The_Course_Ends()
+    {
+        await using var page = new MapPageFixture();
+        // The list and a read of the route give the former line throughout.
+        page.Routes.Routes.Add(Route("r1", "Harbour", 8.0));
+        page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
+        await page.RenderAsync();
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""),
+            ("navigation.course.activeRoute", """{"href":"/resources/routes/r1","pointIndex":0,"pointTotal":2,"reverse":false}"""));
+        await page.Until(() => page.CallsFor("r1") is [.., "RemoveRoute"] && page.Calls.ContainsKey("SetActiveRoute"));
+        int drawn = await page.Cut.InvokeAsync(() => page.Calls["SetActiveRoute"]);
+
+        await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "r1", RouteJson("Marina", 8.05)));
+        await page.Until(() => page.Calls["SetActiveRoute"] > drawn);
+        await Assert.That(await LastDrawAsync("SetActiveRoute")).Contains("8.05");
+
+        await page.ReceiveAsync(Self, ("navigation.course.activeRoute", "null"), ("navigation.course.nextPoint", "null"));
+        await page.Until(() => page.CallsFor("r1") is [.., "UpdateRoute"]);
+        await Assert.That(await LastDrawAsync("UpdateRoute")).Contains("8.05");
+
+        Task<string> LastDrawAsync(string function) =>
+            page.Cut.InvokeAsync(() => page.Log.Last(c => c.Function == function).ToString());
+    }
+
+    [Test]
     public async Task A_Waypoint_Deleted_While_The_Page_Draws_Its_First_Snapshot_Is_Taken_Off_After_It()
     {
         await using var page = new MapPageFixture();
