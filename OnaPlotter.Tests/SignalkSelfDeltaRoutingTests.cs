@@ -216,6 +216,21 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.DataChanged).IsEqualTo(0);
     }
 
+    [Test]
+    [Arguments(true)]     // "value": null
+    [Arguments(false)]    // no value at all
+    public async Task A_Callsign_Without_A_Value_Is_Taken_Back(bool withNull)
+    {
+        var r = NewRig();
+        r.Self("communication.callsignVhf", "\"LA1234\"");
+
+        if (withNull) r.Self("communication.callsignVhf", "null");
+        else r.SelfNoValue("communication.callsignVhf");
+
+        await Assert.That(r.Client.OwnCallsign).IsNull();
+        await Assert.That(r.DataChanged).IsEqualTo(0);
+    }
+
     // --- anchor ---------------------------------------------------------
 
     [Test]
