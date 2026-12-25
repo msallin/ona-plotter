@@ -26,7 +26,7 @@ public class TickFailureReporterTests
         var (reporter, logger, toasts) = Create();
 
         for (int i = 0; i < 10; i++)
-            reporter.Failed("interop", "[interop] HandleDataChanged failed", new InvalidOperationException("x"));
+            reporter.Failed("interop", "[handle-data] tick failed", new InvalidOperationException("x"));
 
         await Assert.That(logger.Entries.Count).IsEqualTo(1);
         await Assert.That(logger.Entries[0].Level).IsEqualTo(LogLevel.Error);

@@ -28,7 +28,7 @@ public sealed class TickFailureReporter
     }
 
     /// <summary>A tick failed with <paramref name="ex"/>; <paramref name="kind"/>
-    /// names the failure (e.g. "interop" or the exception type) so two
+    /// names the failure (the exception type) so two
     /// different faults in one streak are each logged.</summary>
     public void Failed(string kind, string message, Exception ex)
     {
