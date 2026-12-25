@@ -282,6 +282,18 @@ public class MainLayoutMapTopbarTests
     }
 
     [Test]
+    public async Task A_Chart_That_Cannot_Take_The_Theme_Does_Not_Keep_The_Page_From_It()
+    {
+        await using var rig = await MakeAsync(withMap: true);
+        rig.Map.Answers["RefreshPalette"] = () => throw new InvalidOperationException("chart broke");
+
+        rig.Settings.NightMode = true;
+        await RaiseSettingsChangedAsync(rig);
+
+        await Assert.That(rig.Cut.FindAll(".page.night-mode-global")).Count().IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Night_Mode_Change_Refreshes_The_Palette_Once()
     {
         await using var rig = await MakeAsync(withMap: true);

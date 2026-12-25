@@ -761,6 +761,7 @@
             await InvokeAsync(StateHasChanged);
         }
         catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[layout] settings change failed", ex); }
     }
 
     private async void HandleAlarmChanged(AlarmInfo? sounding)
@@ -780,6 +781,7 @@
             });
         }
         catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[layout] alarm change failed", ex); }
     }
 
     private Task ToggleNightMode() => NightToggle.ToggleAsync(Settings, SignalkClient.Data.SunState);
@@ -897,7 +899,8 @@
         _appliedSystemDark = systemDark;
         await themeModule.InvokeVoidQuietAsync("setTheme", theme);
         await themeModule.InvokeVoidQuietAsync("setNightMode", night);
-        OpenMap.Current?.Layers.Style.RefreshPalette();
+        try { OpenMap.Current?.Layers.Style.RefreshPalette(); }
+        catch (Exception ex) { Logger.LogHandledError("[layout] the chart did not take the theme", ex); }
     }
 
     // Topbar zoom and search act on the Map page's live map
@@ -1280,6 +1283,7 @@
             });
         }
         catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[layout] connection change failed", ex); }
     }
 
     private async Task DismissOne(AlarmInfo alarm) => await Alarms.DismissAsync(alarm);
