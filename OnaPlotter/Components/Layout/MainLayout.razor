@@ -1396,7 +1396,7 @@
 
     /// <summary>One coalesced row in the rendered alarm history. Holds
     /// the latest sample of a run of consecutive entries that share
-    /// (RuleId, Reason, TargetKey) plus the run length so the UI can
+    /// (RuleId, Reason, TargetKey, Place) plus the run length so the UI can
     /// surface "x3" without losing the most-recent timestamp.</summary>
     private sealed record DismissedAlarmGroup(
         OnaPlotter.Models.DismissedAlarm Latest, int Count);
