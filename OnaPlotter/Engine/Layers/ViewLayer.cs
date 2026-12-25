@@ -29,11 +29,12 @@ namespace OnaPlotter.Engine.Layers;
 /// do (the page's "centre on boat").</para>
 ///
 /// <para><b>The follow anchor</b> (<see cref="LookAhead"/>): more chart ahead
-/// of the boat than astern. A new place is a shift of a second
+/// of the boat than astern, in the part of the chart the HUD leaves free
+/// (<see cref="HudBoxes"/>). A new place is a shift of a second
 /// (<see cref="CameraAnimator.ShiftFollowTo"/>), so a tack slides the boat
 /// across rather than jumping it; none starts under a finger. On a chart of
-/// another size, and where follow engages, the boat is put there at
-/// once.</para>
+/// another size, once the HUD is measured on it, and where follow engages, the
+/// boat is put there at once.</para>
 ///
 /// <para><b>Orientation</b> (<see cref="ChartOrientation"/>): the frame's
 /// true up-angle, north up without one; a mode switch lands at once, a
@@ -96,14 +97,15 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private readonly ContextMenuLayer _contextMenu;
     private readonly ChartOrientation _orientation = new();
     private readonly LookAhead _lookAhead = new();
+    private readonly HudBoxes _hud = new();
     private readonly ITimer _reportTimer;
     private readonly WorldPoint _openedAt;
     private readonly double _openedZoom;
     private WorldPoint _reportedCenter;
     private bool _follow;
     private ViewFrame _frame;
-    // The chart's size the follow anchor was last placed for.
-    private (double Width, double Height) _placedFor;
+    // The chart the follow anchor was last placed for.
+    private Chart _placedFor;
     private bool _disposed;
 
     /// <param name="host">The started engine.</param>
@@ -206,6 +208,14 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         if (_disposed) return;
         _lookAhead.Fraction = fraction;
+        PlaceAnchor();
+    }
+
+    public void SetHudBoxes(double[] boxes)
+    {
+        ArgumentNullException.ThrowIfNull(boxes);
+        if (_disposed) return;
+        _hud.Set(boxes);
         PlaceAnchor();
     }
 
@@ -368,7 +378,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private void PlaceAnchor()
     {
         if (!_camera.IsFollowing) return;
-        if (_placedFor != ChartSize)
+        if (_placedFor != ChartNow)
         {
             PlaceAnchorAtOnce();
             _host.RequestFrame();
@@ -383,12 +393,17 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         _animator.CancelShift();
         _camera.SetFollowOffset(AnchorOffset());
-        _placedFor = ChartSize;
+        _placedFor = ChartNow;
     }
 
-    private (double Width, double Height) ChartSize => (_camera.ViewportWidth, _camera.ViewportHeight);
+    private Chart ChartNow => new(_camera.ViewportWidth, _camera.ViewportHeight,
+        _hud.IsFor(_camera.ViewportWidth, _camera.ViewportHeight));
 
-    private ScreenPoint AnchorOffset() => _lookAhead.Place(_camera.ViewportWidth, _camera.ViewportHeight, default);
+    private ScreenPoint AnchorOffset()
+    {
+        var chart = ChartNow;
+        return _lookAhead.Place(chart.Width, chart.Height, chart.HudMeasured ? _hud.Covered : default);
+    }
 
     // How far the centre is from the one last reported, CSS px.
     private double MovedSinceReport => (_camera.WorldToScreen(Near(_reportedCenter)) - _camera.ViewportCenter).Length;
@@ -419,6 +434,9 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         _reportTimer.Change(BoundsDebounce, Timeout.InfiniteTimeSpan);
         PlaceAnchor();
     }
+
+    // The chart's size, and whether the HUD was measured on it.
+    private readonly record struct Chart(double Width, double Height, bool HudMeasured);
 
     private readonly record struct BoundsReport(GeoBounds Bounds, double Lat, double Lon, double Zoom);
 }

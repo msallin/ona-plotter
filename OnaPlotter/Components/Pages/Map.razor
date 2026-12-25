@@ -1163,7 +1163,7 @@
         {
         // Not awaited: the chart does not wait for the HUD's measuring,
         // which reports its own failures.
-        _hudLayout = new HudLayout(JS, Logger);
+        _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes);
         _ = _hudLayout.AttachAsync(MapElementId);
         var map = await MapEngines.CreateAsync(Logger);
         // Navigated away while the engine was loading: DisposeAsync has
@@ -1405,6 +1405,7 @@
         if (nightMode) Attempt("Show night mode", () => map.Layers.Style.SetNightMode(true));
         // The rest are pushed whatever the value, so the page does not
         // depend on the engine's own defaults.
+        PushHudBoxes();
         Attempt("Follow the boat", () => map.Layers.View.SetFollow(follow));
         Attempt("Turn the chart", () => map.Layers.View.SetMapOrientation(mapOrientation));
         Attempt("Show the ship lines", () => map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
@@ -2679,6 +2680,12 @@
         if (_shipTrack?.Sailed is { } box) _map.Layers.View.FitBounds(box.South, box.West, box.North, box.East, free);
         else _map.Layers.View.ZoomToBoat();
     }
+
+    // Where the HUD lies, for a followed boat to keep clear of it.
+    private void PushHudBoxes() => Attempt("Keep the boat clear of the HUD", () =>
+    {
+        if (_hudLayout is { } hud) _map?.Layers.View.SetHudBoxes(hud.Boxes);
+    });
 
     // What the HUD leaves of the chart for a fit.
     private Task<FitInsets> FreeAreaAsync() =>

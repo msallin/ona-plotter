@@ -29,6 +29,11 @@ public interface IViewLayer
     /// none (<see cref="LookAhead"/>).</summary>
     void SetFollowLookAhead(double fraction);
 
+    /// <summary>Where the page's HUD lies over the chart
+    /// (<see cref="HudLayout.Boxes"/>): a followed boat keeps clear of it
+    /// (<see cref="HudBoxes"/>).</summary>
+    void SetHudBoxes(double[] boxes);
+
     /// <summary>One-shot pan to the given lat/lon at the current zoom
     /// level. Distinct from <see cref="SetFollow"/>, which
     /// continuously re-centres.</summary>

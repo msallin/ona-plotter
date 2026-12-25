@@ -836,6 +836,33 @@ public class ViewLayerTests
     }
 
     [Test]
+    public async Task The_Boat_Lies_In_The_Part_Of_The_Chart_The_Hud_Leaves()
+    {
+        var r = UnderWay(90, OrientationMode.Course);
+        // A bar over the bottom 168 px: 600 are left, their middle 84 px up.
+        r.View.SetHudBoxes([W, H, 0, H - 168, W, H]);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, -84.0 + 150));
+
+        // A card that comes later slides it.
+        r.View.SetHudBoxes([W, H, 0, H - 168, W, H, 0, 0, W, 100]);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, -84.0 + 150));
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, -34.0 + 125));
+        await Assert.That(r.Cam.IsFollowing).IsTrue();
+    }
+
+    [Test]
+    public async Task On_A_Turned_Device_The_Boat_Waits_For_The_Hud_In_The_Whole_Chart()
+    {
+        var r = UnderWay(90, OrientationMode.Course);
+        r.View.SetHudBoxes([W, H, 0, H - 168, W, H]);
+        r.Host.OnResize(H, W, 2);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, 256.0));
+        r.View.SetHudBoxes([H, W, 0, W - 200, H, W]);
+        await Assert.That(BoatAt(r)).IsEqualTo((0.0, -100.0 + 206));
+    }
+
+    [Test]
     public async Task Nothing_Slides_Under_A_Finger_And_The_Slide_Is_Made_Up_For_After_It()
     {
         var r = UnderWay(90);

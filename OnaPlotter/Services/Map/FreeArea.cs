@@ -3,8 +3,9 @@ using OnaPlotter.Engine;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// The part of the chart the HUD leaves free, for a camera fit: the largest
-/// upright rectangle that none of the HUD's boxes reaches into.
+/// The part of the chart the HUD leaves free, for a camera fit and for a
+/// followed boat (<see cref="HudBoxes"/>): the largest upright rectangle that
+/// none of the HUD's boxes reaches into.
 /// <para>Example: a 1280 x 800 chart with 200 x 100 cards in the four corners
 /// and a 400 x 60 bar at the bottom centre. Between the cards, above the bar,
 /// 880 x 740 is free; below and above them 1280 x 600. The latter is larger,
@@ -18,11 +19,11 @@ public static class FreeArea
     public const double MinSidePx = 200;
 
     /// <summary>The insets of the largest free rectangle, or none when none
-    /// has <see cref="MinSidePx"/> on both sides.</summary>
+    /// has <paramref name="minSidePx"/> on both sides.</summary>
     /// <param name="measured">The chart's width and height, then left, top,
     /// right and bottom of each HUD box from the chart's top-left corner, CSS
     /// px (<c>measureOverlays</c> in <c>hudLayout.js</c>).</param>
-    public static FitInsets Find(ReadOnlySpan<double> measured)
+    public static FitInsets Find(ReadOnlySpan<double> measured, double minSidePx = MinSidePx)
     {
         if (measured.Length < 2) return default;
         double width = measured[0], height = measured[1];
@@ -43,7 +44,7 @@ public static class FreeArea
             for (int r = -1; r < boxes.Count; r++)
             {
                 double right = r < 0 ? width : Math.Min(width, boxes[r].Left);
-                if (right - left < MinSidePx) continue;
+                if (right - left < minSidePx) continue;
                 double top = 0;
                 foreach (var box in boxes)
                 {
@@ -59,9 +60,25 @@ public static class FreeArea
         void Take(double left, double top, double right, double bottom)
         {
             double area = (right - left) * (bottom - top);
-            if (bottom - top < MinSidePx || area <= bestArea) return;
+            if (bottom - top < minSidePx || area <= bestArea) return;
             bestArea = area;
             best = new FitInsets(left, top, width - right, height - bottom);
         }
+    }
+
+    /// <summary>Whether none of the boxes reaches into what
+    /// <paramref name="insets"/> leave of the chart.</summary>
+    public static bool IsFree(ReadOnlySpan<double> measured, FitInsets insets) =>
+        measured.Length >= 2
+        && !IsTouched(measured, insets.Left, insets.Top, measured[0] - insets.Right, measured[1] - insets.Bottom);
+
+    /// <summary>Whether one of the boxes reaches into the rectangle, chart px;
+    /// one that only shares an edge does not.</summary>
+    public static bool IsTouched(ReadOnlySpan<double> measured, double left, double top, double right, double bottom)
+    {
+        for (int i = 2; i + 4 <= measured.Length; i += 4)
+            if (measured[i] < right && measured[i + 1] < bottom && measured[i + 2] > left && measured[i + 3] > top)
+                return true;
+        return false;
     }
 }

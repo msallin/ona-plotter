@@ -29,6 +29,9 @@ public class HudLayoutTests
         /// <summary>Runs inside observeBottomStack.</summary>
         public Func<Task> OnObserve { get; set; } = () => Task.CompletedTask;
 
+        /// <summary>Runs inside observeOverlays.</summary>
+        public Action OnReportStart { get; set; } = () => { };
+
         /// <summary>Runs inside detachBottomStack.</summary>
         public Action OnDetach { get; set; } = () => { };
 
@@ -49,6 +52,7 @@ public class HudLayoutTests
         {
             Calls.Add($"{identifier} {args![0]}");
             if (identifier == "detachBottomStack") OnDetach();
+            if (identifier == "observeOverlays") OnReportStart();
             if (identifier == "measureOverlays") return (TValue)(object)OnMeasure()!;
             if (identifier != "observeBottomStack") return default!;
             await OnObserve();
@@ -83,25 +87,34 @@ public class HudLayoutTests
 
     private const string Import = "import ./js/hudLayout.js";
     private const string Observe = "observeBottomStack mapDiv";
+    private const string Report = "observeOverlays mapDiv";
 
     private readonly Script _script = new();
     private readonly RecordingLogger<HudLayoutTests> _log = new();
 
     private string CallsInOrder => string.Join(", ", _script.Calls);
 
-    private HudLayout NewLayout() => new(new Runtime(_script), _log);
+    // The boxes at each report to the page.
+    private readonly List<double[]> _reported = [];
+
+    private HudLayout NewLayout()
+    {
+        HudLayout? layout = null;
+        layout = new(new Runtime(_script), _log, onBoxes: () => _reported.Add(layout!.Boxes));
+        return layout;
+    }
 
     [Test]
     public async Task Measures_The_Pages_Map_And_Ends_Its_Own_Attachment_Once()
     {
         var layout = NewLayout();
         await layout.AttachAsync("mapDiv");
-        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}");
+        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}");
 
         await layout.DisposeAsync();
         await layout.DisposeAsync();
 
-        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, detachBottomStack 3, dispose");
+        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}, detachBottomStack 3, dispose");
         await Assert.That(_log.Entries).IsEmpty();
     }
 
@@ -166,7 +179,7 @@ public class HudLayoutTests
 
         await layout.DisposeAsync();
 
-        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, detachBottomStack 3, dispose");
+        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}, detachBottomStack 3, dispose");
         await Assert.That(_log.Entries).Count().IsEqualTo(1);
         await Assert.That(_log.Entries[0].Level).IsEqualTo(LogLevel.Error);
     }
@@ -219,7 +232,7 @@ public class HudLayoutTests
         await layout.DisposeAsync();
         await Assert.That(await layout.FreeAreaAsync()).IsEqualTo(default(FitInsets));
         await Assert.That(CallsInOrder).IsEqualTo(
-            $"{Import}, {Observe}, measureOverlays mapDiv, detachBottomStack 3, dispose");
+            $"{Import}, {Observe}, {Report}, measureOverlays mapDiv, detachBottomStack 3, dispose");
         await Assert.That(_log.Entries).IsEmpty();
     }
 
@@ -236,6 +249,35 @@ public class HudLayoutTests
     }
 
     [Test]
+    public async Task The_Page_Hears_Where_The_Hud_Lies_Until_It_Leaves()
+    {
+        var layout = NewLayout();
+        await Assert.That(layout.Boxes).IsEmpty();
+        await layout.AttachAsync("mapDiv");
+
+        layout.OnOverlays([1000, 800, 0, 0, 1000, 90]);
+        layout.OnOverlays([1000, 800]);
+        await layout.DisposeAsync();
+        layout.OnOverlays([500, 400]);
+
+        await Assert.That(_reported.Select(b => b.Length)).IsEquivalentTo([6, 2], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(layout.Boxes.Length).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Without_The_Reports_The_Hud_Is_Laid_Out_All_The_Same()
+    {
+        _script.OnReportStart = () => throw new JSException("no observer");
+        var layout = NewLayout();
+
+        await layout.AttachAsync("mapDiv");
+        await layout.DisposeAsync();
+
+        await Assert.That(_log.Entries.Single().Level).IsEqualTo(LogLevel.Error);
+        await Assert.That(CallsInOrder).IsEqualTo($"{Import}, {Observe}, {Report}, detachBottomStack 3, dispose");
+    }
+
+    [Test]
     public async Task The_Module_Has_What_Is_Called()
     {
         string path = HudLayout.ModulePath["./".Length..];
@@ -245,5 +287,8 @@ public class HudLayoutTests
         await Assert.That(exports).Contains("observeBottomStack");
         await Assert.That(exports).Contains("detachBottomStack");
         await Assert.That(exports).Contains("measureOverlays");
+        await Assert.That(exports).Contains("observeOverlays");
+        // The name it calls back by.
+        await Assert.That(js).Contains($"'{nameof(HudLayout.OnOverlays)}'");
     }
 }

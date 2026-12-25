@@ -8,11 +8,13 @@ namespace OnaPlotter.Services.Js;
 /// The chart page's HUD measuring: <c>js/hudLayout.js</c> publishes the
 /// sizes of the HUD stacks, the edit bar and the Layers button on the
 /// page's <c>.map-container</c>, and app.css lays the overlays out by them. It
-/// also tells what part of the chart the HUD leaves free, for a camera fit.
+/// also tells what part of the chart the HUD leaves free, for a camera fit, and
+/// reports where the HUD lies each time that changes, for a chart that follows
+/// the boat.
 /// The page owns it, not the map engine: the HUD is the page's own markup
 /// and stays up when the engine fails.
 /// <code>
-/// _hudLayout = new HudLayout(JS, Logger);
+/// _hudLayout = new HudLayout(JS, Logger, onBoxes: PushHudBoxes);
 /// _ = _hudLayout.AttachAsync("mapDiv");   // once the page has rendered
 /// var free = await _hudLayout.FreeAreaAsync();
 /// _map.Layers.View.FitBounds(south, west, north, east, free);
@@ -23,7 +25,8 @@ namespace OnaPlotter.Services.Js;
 /// <param name="logger">Where a failure is reported; the HUD then keeps
 /// its unmeasured layout (app.css's fallbacks), and a fit takes the whole
 /// chart.</param>
-public sealed class HudLayout(IJSRuntime js, ILogger logger) : IAsyncDisposable
+/// <param name="onBoxes">Told when <see cref="Boxes"/> changed.</param>
+public sealed class HudLayout(IJSRuntime js, ILogger logger, Action onBoxes) : IAsyncDisposable
 {
     /// <summary>Module path below the app base.</summary>
     public const string ModulePath = "./js/hudLayout.js";
@@ -33,7 +36,12 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger) : IAsyncDisposable
     private IJSObjectReference? _module;
     private int _attachment;
     private string _mapElementId = "";
+    private DotNetObjectReference<HudLayout>? _self;
     private bool _disposed;
+
+    /// <summary>Where the HUD lies over the chart as last reported, laid out
+    /// as <see cref="FreeArea.Find"/> takes it; empty until measured.</summary>
+    public double[] Boxes { get; private set; } = [];
 
     /// <summary>Starts measuring the page that holds the element
     /// <paramref name="mapElementId"/>. Never throws, so the page need not
@@ -55,7 +63,8 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger) : IAsyncDisposable
             _module = module;
             _mapElementId = mapElementId;
             _attachment = attachment;
-            if (attachment == 0)
+            if (attachment != 0) await ReportBoxesAsync(module);
+            else
                 logger.LogWarning("[map] the HUD layout found no HUD stacks around #{Element}; the HUD keeps its unmeasured layout",
                     mapElementId);
         }
@@ -66,6 +75,29 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger) : IAsyncDisposable
             logger.LogHandledError("[map] the HUD layout failed; the HUD keeps its unmeasured layout", ex);
             await EndAsync(module, 0);
         }
+    }
+
+    // On its own: without the reports the HUD is still laid out.
+    private async Task ReportBoxesAsync(IJSObjectReference module)
+    {
+        try
+        {
+            _self = DotNetObjectReference.Create(this);
+            await module.InvokeVoidAsync("observeOverlays", _mapElementId, _self);
+        }
+        catch (JSException ex)
+        {
+            logger.LogHandledError("[map] the HUD is not reported; a followed boat may lie under a card", ex);
+        }
+    }
+
+    /// <summary>The page's boxes changed (<c>observeOverlays</c>).</summary>
+    [JSInvokable]
+    public void OnOverlays(double[] boxes)
+    {
+        if (_disposed) return;
+        Boxes = boxes;
+        onBoxes();
     }
 
     /// <summary>What the HUD covers at the chart's edges as it stands now
@@ -93,6 +125,7 @@ public sealed class HudLayout(IJSRuntime js, ILogger logger) : IAsyncDisposable
         var module = _module;
         _module = null;
         await EndAsync(module, _attachment);
+        _self?.Dispose();
     }
 
     // Never throws either: the page still has its chart to release.
