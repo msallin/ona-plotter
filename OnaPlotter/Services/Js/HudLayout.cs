@@ -14,7 +14,8 @@ namespace OnaPlotter.Services.Js;
 /// <code>
 /// _hudLayout = new HudLayout(JS, Logger);
 /// _ = _hudLayout.AttachAsync("mapDiv");   // once the page has rendered
-/// _map.Layers.View.FitBounds(south, west, north, east, await _hudLayout.FreeAreaAsync());
+/// var free = await _hudLayout.FreeAreaAsync();
+/// _map.Layers.View.FitBounds(south, west, north, east, free);
 /// await _hudLayout.DisposeAsync();        // when it leaves
 /// </code>
 /// </summary>
