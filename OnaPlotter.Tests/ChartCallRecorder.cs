@@ -87,7 +87,9 @@ internal sealed class ChartCallRecorder
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            string function = method!.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name[..^5] : method.Name;
+            // Listening to an event is no call to the chart.
+            if (method!.IsSpecialName) return Forward();
+            string function = method.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name[..^5] : method.Name;
             Recorder.Calls.Enqueue(new(function, [.. args ?? []]));
             if (Recorder.Answers.TryGetValue(function, out var answer)) return answer();
             return Recorder._held.TryGetValue(function, out var held) ? AfterAsync(held) : Forward();

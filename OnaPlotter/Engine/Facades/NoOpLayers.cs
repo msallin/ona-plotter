@@ -122,6 +122,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task<AnchorLatLng?> GetAnchorMovedLatLngAsync() => NoAnchorMove;
 
     // Editing and measuring.
+    public event Action? DrawingChanged { add { } remove { } }
     public Task StartRouteEditAsync() => Task.CompletedTask;
     public Task StopRouteEditAsync() => Task.CompletedTask;
     public Task LoadRouteForEditAsync(double[][] coords) => Task.CompletedTask;

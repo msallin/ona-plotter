@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.JSInterop;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
 
@@ -45,8 +46,8 @@ public partial class Map
         new(Time, Logger, () => Toasts.Warning(givenUp()), () => _ = InvokeAsync(StateHasChanged));
 
     /// <summary>Whether leaving the page now loses something of the open edit,
-    /// or may: what its save becomes is not known yet. As of the last stats
-    /// poll.</summary>
+    /// or may: what its save becomes is not known yet. As of the last
+    /// read of the drawing into the page.</summary>
     private bool IsEditAtRisk =>
         RouteSaves.InFlight || RegionSaves.InFlight
         || _routeEdit?.IsUnsaved(routeEditName, routeEditCoords) == true
@@ -80,9 +81,9 @@ public partial class Map
         return true;
     }
 
-    /// <summary>Has the chart open the drawing of an edit. False when it could
-    /// not, which ends the edit and tells the helm, or when the edit was ended
-    /// meanwhile.</summary>
+    /// <summary>Has the chart open the drawing of an edit, whose panel follows
+    /// it from then on. False when it could not, which ends the edit and tells
+    /// the helm, or when the edit was ended meanwhile.</summary>
     /// <param name="what">"route" or "region".</param>
     /// <param name="isOpen">Whether the edit is the open one.</param>
     /// <param name="open">Opens the drawing.</param>
@@ -99,20 +100,45 @@ public partial class Map
             if (isOpen()) await end();
             return false;
         }
+        if (!isOpen()) return false;
+        _editJs!.DrawingChanged += _drawingThrottle.Request;
+        await MirrorDrawingAsync();
         return isOpen();
     }
+
+    /// <summary>For the end of an edit, and of the page.</summary>
+    private void StopFollowingDrawing()
+    {
+        if (_editJs is not null) _editJs.DrawingChanged -= _drawingThrottle.Request;
+    }
+
+    /// <summary>A drag changes the drawing in every frame, and rendering the
+    /// page that often slows the drag down on a tablet. The panel gets the
+    /// first change at once and the last one always.</summary>
+    private RenderThrottle? _drawingThrottleInstance;
+    private RenderThrottle _drawingThrottle =>
+        _drawingThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDrawingChanged, Time);
+
+    private void HandleDrawingChanged() => _ = RunOnPageAsync(async () =>
+    {
+        // The chart can be within a frame.
+        await Task.Yield();
+        await MirrorDrawingAsync();
+    });
+
+    /// <summary>Reads the drawing of the open edit into its panel.</summary>
+    private Task MirrorDrawingAsync() => polygonEditMode ? MirrorRegionAsync() : MirrorRouteAsync();
 
     /// <summary>Changes the open drawing from its panel, which shows the
     /// result at once.</summary>
     /// <param name="what">"route" or "region".</param>
     /// <param name="change">The change.</param>
-    /// <param name="mirror">Reads the drawing into the page.</param>
-    private async Task ChangeDrawingAsync(string what, Func<IMapEditJs, Task> change, Func<Task<bool>> mirror)
+    private async Task ChangeDrawingAsync(string what, Func<IMapEditJs, Task> change)
     {
         if (_editJs is null) return;
         try { await change(_editJs); }
         catch (JSException ex) { Toasts.LogException(ex, $"Change the {what} drawing"); }
-        await mirror();
+        await MirrorDrawingAsync();
     }
 
     /// <summary>Whether the open edit can end; asks the helm when that loses
@@ -121,22 +147,20 @@ public partial class Map
     /// <param name="what">"route" or "region".</param>
     /// <param name="saves">The guard of its Save button.</param>
     /// <param name="opened">The edit that is open.</param>
-    /// <param name="mirror">Reads the drawing into the page; false when it
-    /// cannot be read.</param>
     /// <param name="isUnsaved">Whether ending it loses something.</param>
     /// <param name="points">What is drawn, for the question.</param>
     private async Task<bool> MayEndEditAsync(string what, SaveGuard saves, Func<object?> opened,
-        Func<Task<bool>> mirror, Func<bool> isUnsaved, Func<string> points)
+        Func<bool> isUnsaved, Func<string> points)
     {
         if (opened() is not { } edit) return true;
         if (IsBeingSaved()) return false;
-        // The last poll does not have what the helm drew since.
-        bool isRead = await mirror();
+        // What the helm drew since the last frame.
+        await MirrorDrawingAsync();
         if (!ReferenceEquals(opened(), edit)) return opened() is null;
         if (IsBeingSaved()) return false;
         // Only when something is lost: a question without a reason leads to
         // answers without a thought.
-        if (isRead && !isUnsaved()) return true;
+        if (!isUnsaved()) return true;
         // Verbs of their own, for the bar has a "Cancel" already.
         bool ok = await Confirmations.ConfirmAsync(
             $"Discard {what} in progress ({points()})?",
@@ -157,8 +181,8 @@ public partial class Map
     /// edit.</summary>
     private async Task ConfirmLeavingEditAsync(LocationChangingContext context)
     {
-        bool isRead = await (polygonEditMode ? MirrorRegionAsync() : MirrorRouteAsync());
-        if (!ShapeEditing || (isRead && !IsEditAtRisk)) return;
+        await MirrorDrawingAsync();
+        if (!ShapeEditing || !IsEditAtRisk) return;
         string question =
             _routeEdit is { HasDraft: true }
                 ? "The route is not on the server yet. Leave? It is kept as you last saved it, and offered again with the chart"
@@ -171,9 +195,6 @@ public partial class Map
     /// <summary>For an edit that stays open after its save, for the chart and
     /// the panel took changes while it was under way.</summary>
     /// <param name="what">"route" or "region".</param>
-    /// <param name="isRead">Whether the drawing could be read after the
-    /// save.</param>
-    private static string ChangedWhileSaving(string what, bool isRead = true) => isRead
-        ? $"What you changed while the {what} was being saved is not saved yet"
-        : $"The {what} is saved as it was when you saved it. Whether you changed the drawing since could not be read";
+    private static string ChangedWhileSaving(string what) =>
+        $"What you changed while the {what} was being saved is not saved yet";
 }

@@ -19,9 +19,8 @@ public partial class Map
     // ---- Polygon editing state -----------------------------------------
     private string polygonEditName = "";
     private string polygonEditStats = "0 vertices";
-    // The drawing as of the last stats poll.
+    // The drawing as the panel shows it.
     private double[][] polygonEditCoords = [];
-    private System.Threading.Timer? polygonStatsTimer;
     // What is being drawn; null while nothing is. Decides whether Save creates
     // a region or edits one, and which.
     private RegionEditSession? _regionEdit;
@@ -71,13 +70,9 @@ public partial class Map
         polygonEditIsHazard = isHazard;
         polygonEditCoords = edit.OpenedOutline;
         polygonEditStats = RegionStats(polygonEditCoords);
-        if (!await OpenDrawingAsync("region", () => ReferenceEquals(_regionEdit, edit),
+        await OpenDrawingAsync("region", () => ReferenceEquals(_regionEdit, edit),
                 () => edit.IsNew ? _editJs!.StartPolygonEditAsync() : _editJs!.LoadPolygonForEditAsync(edit.OpenedOutline),
-                EndPolygonEditAsync)) return;
-        polygonStatsTimer = new System.Threading.Timer(
-            _ => _ = MirrorRegionAsync(), null,
-            RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
-        await MirrorRegionAsync();
+                EndPolygonEditAsync);
     }
 
     /// <summary>Ends the open edit, which asks the helm when that loses
@@ -85,7 +80,7 @@ public partial class Map
     private async Task<bool> CancelPolygonEdit()
     {
         if (_regionEdit is not { } edit) return true;
-        if (!await MayEndEditAsync("region", RegionSaves, () => _regionEdit, MirrorRegionAsync,
+        if (!await MayEndEditAsync("region", RegionSaves, () => _regionEdit,
                 () => _regionEdit!.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords),
                 () => $"{polygonEditCoords.Length} vertices")) return false;
         if (ReferenceEquals(_regionEdit, edit)) await EndPolygonEditAsync();
@@ -98,30 +93,25 @@ public partial class Map
         _regionEdit = null;
         polygonEditCoords = [];
         polygonEditIsHazard = false;
-        polygonStatsTimer?.Dispose();
-        polygonStatsTimer = null;
+        StopFollowingDrawing();
         if (_editJs is null) return;
         try { await _editJs.StopPolygonEditAsync(); }
         catch (JSException ex) { Toasts.LogException(ex, "Close the region drawing"); }
     }
 
     private Task UndoLastPolygonVertex() =>
-        ChangeDrawingAsync("region", static js => js.UndoLastPolygonVertexAsync(), MirrorRegionAsync);
+        ChangeDrawingAsync("region", static js => js.UndoLastPolygonVertexAsync());
 
-    /// <summary>Reads the drawing into the panel. False when it cannot be
-    /// read, or its edit has ended.</summary>
-    private async Task<bool> MirrorRegionAsync()
+    /// <summary>Reads the drawing into the panel.</summary>
+    private async Task MirrorRegionAsync()
     {
-        if (_editJs is null || _regionEdit is not { } edit) return false;
-        double[][]? coords;
-        try { coords = await _editJs.GetPolygonEditCoordsAsync(); }
-        catch (JSException) { return false; }   // the next poll reads it again
-        if (coords is null || !ReferenceEquals(_regionEdit, edit)) return false;
-        if (StoredPoints.Same(coords, polygonEditCoords)) return true;
+        if (_editJs is null || _regionEdit is not { } edit) return;
+        var coords = await _editJs.GetPolygonEditCoordsAsync();
+        if (coords is null || !ReferenceEquals(_regionEdit, edit)) return;
+        if (StoredPoints.Same(coords, polygonEditCoords)) return;
         polygonEditCoords = coords;
         polygonEditStats = RegionStats(coords);
         await InvokeAsync(StateHasChanged);
-        return true;
     }
 
     private static string RegionStats(double[][] coords) => coords.Length < 3
@@ -139,7 +129,7 @@ public partial class Map
     }
 
     private Task RemovePolygonVertex(int index) =>
-        ChangeDrawingAsync("region", js => js.RemovePolygonEditVertexAsync(index), MirrorRegionAsync);
+        ChangeDrawingAsync("region", js => js.RemovePolygonEditVertexAsync(index));
 
     private Task SavePolygonRegion() => RegionSaves.RunAsync(SavePolygonRegionInner);
 
@@ -163,12 +153,7 @@ public partial class Map
             var drawn = await _editJs.GetPolygonEditCoordsAsync();
             ct.ThrowIfCancellationRequested();
             // Cancelled meanwhile: there is nothing to save.
-            if (!ReferenceEquals(_regionEdit, edit)) return;
-            if (drawn is null)
-            {
-                Toasts.Error("The drawing could not be read, so nothing was saved");
-                return;
-            }
+            if (drawn is null || !ReferenceEquals(_regionEdit, edit)) return;
             coords = drawn;
             if (coords.Length < 3)
             {
@@ -217,24 +202,19 @@ public partial class Map
         // The chart and the panel took changes while the save was under way.
         // Once it was given up the helm goes on with the edit, or has saved
         // it again; which outlines the server may have, it knows.
-        double[][]? drawnNow = null;
-        if (isOpen && !ct.IsCancellationRequested)
-        {
-            try { drawnNow = await _editJs.GetPolygonEditCoordsAsync(); }
-            catch (JSException) { }
-        }
+        if (isOpen && !ct.IsCancellationRequested) await MirrorRegionAsync();
         // Only now: until here the save can be given up, which says that it
         // may have been saved.
         Toasts.Success($"{(edit.IsNew ? "Saved" : "Updated")} region '{r.Value.DisplayName}' ({coords.Length} vertices){RegionsHiddenNote}");
         if (!ReferenceEquals(_regionEdit, edit) || ct.IsCancellationRequested) return;
         if (polygonEditName == entered) polygonEditName = name;
         var saved = edit.AfterSaving(name, isHazard, coords);
-        if (drawnNow is not null && !saved.IsUnsaved(polygonEditName, polygonEditIsHazard, drawnNow))
+        if (!saved.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords))
         {
             await EndPolygonEditAsync();
             return;
         }
         _regionEdit = saved;
-        Toasts.Warning(ChangedWhileSaving("region", isRead: drawnNow is not null));
+        Toasts.Warning(ChangedWhileSaving("region"));
     }
 }

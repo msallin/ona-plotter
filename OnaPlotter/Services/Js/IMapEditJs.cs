@@ -7,6 +7,12 @@ namespace OnaPlotter.Services.Js;
 /// </summary>
 public interface IMapEditJs
 {
+    /// <summary>The route or the polygon being edited has changed, by the
+    /// helm on the chart or by a call. Raised within the frame that draws the
+    /// change, at most once per frame: read the drawing after it, not in the
+    /// handler. The ruler does not raise it.</summary>
+    event Action? DrawingChanged;
+
     /// <summary>Enter route-edit mode (fresh route). Hooks click-to-add
     /// + drag-to-reposition handlers on the map.</summary>
     Task StartRouteEditAsync();
@@ -30,7 +36,7 @@ public interface IMapEditJs
     /// each vertex's index in the route as loaded (-1 when added during
     /// the edit), read in one call so the two always describe the same
     /// edit step. Null when no route is being edited, and once the
-    /// chart is torn down. The page's poll derives the stats (count + total
+    /// chart is torn down. The page derives the stats (count + total
     /// NM) from the coords via <c>RouteProgress.TotalDistanceMeters</c>; the
     /// origins feed <c>RoutePointMetaMerge.Apply</c>.</summary>
     Task<RouteEditState?> GetEditRouteStateAsync();

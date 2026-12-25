@@ -142,7 +142,8 @@ public class GlMapEngineSessionTests
                 var method = m.IsGenericMethodDefinition ? m.MakeGenericMethod(typeof(object)) : m;
                 var args = method.GetParameters()
                     .Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray();
-                yield return ($"{type.Name}.{m.Name}", () => (Task)method.Invoke(surface, args)!);
+                // An event's add and remove return nothing.
+                yield return ($"{type.Name}.{m.Name}", () => (Task?)method.Invoke(surface, args) ?? Task.CompletedTask);
             }
         }
     }

@@ -450,6 +450,45 @@ public class MapPageEditTests
     }
 
     [Test]
+    [Arguments(Harbour, "GetEditRouteState", "2 WP", "3 WP", "5 WP")]
+    [Arguments(Reef, "GetPolygonEditCoords", "4 vertices", "5 vertices", "7 vertices")]
+    public async Task The_Panel_Follows_The_Drawing_At_Once_And_Then_In_Steps_That_End_With_The_Last_Change(
+        string name, string read, string opened, string first, string last)
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, name);
+        await FrameAsync();
+        page.PassDataTick();
+        await Assert.That(Stats()).StartsWith(opened);
+
+        await TapAsync(200);
+        await Assert.That(Stats()).StartsWith(first);
+
+        int before = page.Calls[read];
+        await TapAsync(400);
+        await TapAsync(600);
+        await Assert.That(Stats()).StartsWith(first);
+        page.PassDataTick();
+        await page.Until(() => Stats().StartsWith(last));
+        await Assert.That(page.Calls[read] - before).IsEqualTo(1);
+
+        string Stats() => page.Cut.Find(".route-edit-stats").TextContent;
+
+        async Task TapAsync(double x)
+        {
+            await page.TapChartAsync(x, 200);
+            await FrameAsync();
+        }
+
+        // A frame, and what the page takes up after it.
+        Task FrameAsync() => page.Cut.InvokeAsync(async () =>
+        {
+            page.Bridge.Frame();
+            await Task.Yield();
+        });
+    }
+
+    [Test]
     public async Task An_Edit_Cancelled_Leaves_Nothing_For_The_Next_One()
     {
         await using var page = await NewPage().RenderAsync();
@@ -483,8 +522,6 @@ public class MapPageEditTests
         await Assert.That(OpenName(page)).IsEqualTo("");
         foreach (var (x, y) in new[] { (200, 200), (400, 200), (400, 400) })
             await page.TapChartAsync(x, y);
-        // The panel follows the taps by its poll (500 ms, real time).
-        await page.Until(() => page.Cut.Find(".route-edit-stats").TextContent.StartsWith("3 vertices"));
         await page.ClickAsync("Save", Bar);
 
         var (id, region) = regions.Sent.Single();

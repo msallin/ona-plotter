@@ -625,7 +625,6 @@
 
 @code {
     // Timing constants. Implementation details; not user-configurable.
-    private const int RouteStatsPollIntervalMs = 500;
     private const int RaceTimerTickMs = 1_000;
     /// <summary>Below this drift (m/s) the tidal current arrow is suppressed (~0.1 kn).</summary>
     private const double MinCurrentDriftMs = 0.05;
@@ -3395,6 +3394,8 @@
         // navigation from a chart the helm has left.
         _regionEdit = null;
         _routeEdit = null;
+        StopFollowingDrawing();
+        _drawingThrottleInstance?.Dispose();
         _routeEditHold?.Dispose();
         DetachEngineHealth();
         MapChrome.Set(false, false);
@@ -3439,8 +3440,6 @@
         // straggler doesn't push markers to a chart that is gone.
         if (_marinePoi is not null) await _marinePoi.DisposeAsync();
         if (raceTimer is not null) await raceTimer.DisposeAsync();
-        if (routeStatsTimer is not null) await routeStatsTimer.DisposeAsync();
-        if (polygonStatsTimer is not null) await polygonStatsTimer.DisposeAsync();
         if (touchCoachmarkTimer is not null) await touchCoachmarkTimer.DisposeAsync();
         // The engine clears the page's overlays (active route, course
         // line, laylines, current arrow, weather), unhooks the keyboard

@@ -176,7 +176,7 @@ public partial class Map
         catch (Microsoft.JSInterop.JSDisconnectedException) { }
         catch (Exception ex)
         {
-            Logger.LogHandledError("[map] engine health handler failed", ex);
+            Logger.LogHandledError("[map] handling an event of the chart failed", ex);
         }
     }
 }
