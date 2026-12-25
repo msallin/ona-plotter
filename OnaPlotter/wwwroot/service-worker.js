@@ -59,8 +59,10 @@ const APP_SHELL = [
 ];
 // The deployment's configuration, which staging and the Docker host
 // rewrite per deployment without a new build. It is not part of any
-// build: fetched network-first and kept in a cache of its own.
-const CONFIG_CACHE_NAME = 'ona-plotter-config-v1';
+// build: fetched network-first and kept in a cache of its own. v2: the workers
+// up to 0.13.1 store a network's sign-in page in v1, also while this one waits
+// to take over.
+const CONFIG_CACHE_NAME = 'ona-plotter-config-v2';
 const CONFIG_URLS = [new URL('appsettings.json', SCOPE).toString()];
 // The fingerprinted files an install that failed had fetched, for the next
 // try: on a link that drops every few minutes the download still gets to its
@@ -125,10 +127,10 @@ const storable = (response) => (response.redirected ? new Response(response.body
 // What the app's page holds and no sign-in page does: the script that boots it.
 const PAGE_MARK = '_framework/blazor.webassembly.js';
 // The start of a configuration file: an object, after comments, which .NET
-// allows:
+// allows (a line ends with \n, \r\n or \r):
 //   '{ "SignalK": ...', '// staging\n{ ...'  -> match
 //   '<!DOCTYPE html>...', ''                  -> no match
-const CONFIG_START = /^\s*(?:(?:\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*\{/;
+const CONFIG_START = /^\s*(?:(?:\/\/[^\r\n]*[\r\n]|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*\{/;
 
 /** Whether the host answered with the app's file. A network's sign-in page
  *  comes as a redirect or as HTML with status 200; no way of hosting the app
