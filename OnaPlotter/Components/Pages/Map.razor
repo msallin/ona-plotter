@@ -2436,8 +2436,8 @@
     }
 
     /// <summary>Helm flipped the "Show laylines" toggle. The frame carries
-    /// the laylines while the setting is on, so a data tick asked for here
-    /// draws them or takes them off at once, with or without new data.</summary>
+    /// the laylines while the setting is on, so the data tick asked for here
+    /// draws them or takes them off, with or without new data.</summary>
     private async Task OnToggleLaylinesPersist(bool enabled)
     {
         await Settings.SetLaylinesVisibleAsync(enabled);
