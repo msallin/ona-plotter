@@ -46,14 +46,13 @@ public class OwnShipLayerTests
             Bridge.Colors[OwnShipColors.StarboardToken] = Starboard.Packed;
             Bridge.Colors[OwnShipColors.PortToken] = Port.Packed;
             Bridge.Colors[OwnShipColors.RingToken] = Ring.Packed;
-            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
-            Session.InitAsync(TestMapInit.At(lat, lon, zoom))
-                .GetAwaiter().GetResult();
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session.Start(TestMapInit.At(lat, lon, zoom));
             Bridge.Frame();
         }
 
         public RecordingLogger<OwnShipLayerTests> Log { get; } = new();
-        public GlMapEngineSession Session { get; }
+        public MapSession Session { get; }
         public OwnShipLayer Layer => (OwnShipLayer)((OnaPlotter.Engine.Layers.Radar.RadarFrameTap)((ViewFrameTap)Session.Layers.OwnShip).Inner).Inner;
         public override GlEngineHost Host => Session.Host!;
 

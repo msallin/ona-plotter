@@ -9,7 +9,7 @@ using OnaPlotter.Tests.Engine.Vector;
 
 namespace OnaPlotter.Tests.Engine;
 
-/// <summary>A whole <see cref="GlMapEngineSession"/> on
+/// <summary>A whole <see cref="MapSession"/> on
 /// <see cref="FakeGlBridge"/>, with tiles that name themselves, so that two
 /// sessions can be compared (<see cref="SessionScene"/>).</summary>
 internal sealed class SessionRig
@@ -23,9 +23,8 @@ internal sealed class SessionRig
         if (bridgeLike is { } b) (Bridge.Width, Bridge.Height, Bridge.Dpr) = (b.Width, b.Height, b.Dpr);
         Bridge.ReducedMotion = true;
         Bridge.TileFile = VectorTile;
-        Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
-        Session.InitAsync(TestMapInit.At(lat, lon, (int)zoom, callbacks: new FakeMapPageCallbacks(), edits: Edits, popups: Page))
-            .GetAwaiter().GetResult();
+        Session = new MapSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
+        Session.Start(TestMapInit.At(lat, lon, (int)zoom, callbacks: new FakeMapPageCallbacks(), edits: Edits, popups: Page));
         if (like is { } c) Host.MoveCamera(static (cam, l) => cam.JumpTo(l.Center, l.Zoom, l.BearingDeg), c);
     }
 
@@ -34,7 +33,7 @@ internal sealed class SessionRig
     public List<string> Notices { get; } = [];
     public FakePopupHost Page { get; } = new();
     public FakeEditSession Edits { get; } = new();
-    public GlMapEngineSession Session { get; }
+    public MapSession Session { get; }
     public Dictionary<int, string> Tiles { get; } = [];
     public GlEngineHost Host => Session.Host!;
     public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();

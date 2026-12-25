@@ -6,12 +6,12 @@ namespace OnaPlotter.Engine.Facades;
 /// <summary>
 /// <see cref="IMapOverlaysJs"/> on the engine: chart calls go to the chart
 /// layers, weather calls to the weather layer and the tracks to the track
-/// layer (<see cref="GlMapLayers"/>).
+/// layer (<see cref="MapLayers"/>).
 /// </summary>
-public sealed class GlOverlays(GlMapLayerRoute layers) : IMapOverlaysJs
+public sealed class GlOverlays(MapLayerRoute layers) : IMapOverlaysJs
 {
     /// <summary>The page's layers (tests).</summary>
-    internal GlMapLayers L => layers.Current;
+    internal MapLayers L => layers.Current;
 
     public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
         int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) =>

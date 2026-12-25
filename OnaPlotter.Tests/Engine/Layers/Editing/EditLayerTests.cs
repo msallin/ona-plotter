@@ -825,9 +825,9 @@ public class EditLayerTests
         public PageRig()
         {
             Bridge.ReducedMotion = true;
-            Session = new GlMapEngineSession(Bridge, new RecordingLogger<EditLayerTests>(), new RadarOverlayHost(),
+            Session = new MapSession(Bridge, new RecordingLogger<EditLayerTests>(), new RadarOverlayHost(),
                 Notices.Add, gridPhaseMs: 0);
-            Session.InitAsync(TestMapInit.At(Lat, Lon, 14, callbacks: Calls, edits: Edits)).GetAwaiter().GetResult();
+            Session.Start(TestMapInit.At(Lat, Lon, 14, callbacks: Calls, edits: Edits));
             Run();
         }
 
@@ -835,7 +835,7 @@ public class EditLayerTests
         public FakeMapPageCallbacks Calls { get; } = new();
         public List<string> Notices { get; } = [];
         public FakeEditSession Edits { get; } = new();
-        public GlMapEngineSession Session { get; }
+        public MapSession Session { get; }
         public EditLayer Edit => (EditLayer)Session.Layers.Edit;
 
         public void Run()

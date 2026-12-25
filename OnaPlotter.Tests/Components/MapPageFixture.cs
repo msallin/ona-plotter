@@ -46,7 +46,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     private readonly BunitContext _ctx = new();
     private readonly ChartCallRecorder _recorder = new();
     private readonly Dictionary<string, FakeResourceServer> _kept = [];
-    private GlMapEngineSession? _engine;
+    private MapLayers? _layers;
     private IRenderedComponent<MapPage>? _cut;
 
     public FakeGlBridge Bridge { get; } = new();
@@ -184,24 +184,24 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<RadarOverlayHost>();
         s.AddSingleton<IRadarOverlayHost>(sp => sp.GetRequiredService<RadarOverlayHost>());
         s.AddSingleton<RadarOverlayManager>();
-        s.AddSingleton<MapSurfacesHolder>();
+        s.AddSingleton<MapSessionHolder>();
         s.AddSingleton(sp => new MapEngineFactory(Toasts,
             sp.GetRequiredService<ILogger<MapEngineFactory>>(), sp.GetRequiredService<NavigationManager>(),
             sp.GetRequiredService<RadarOverlayHost>(),
-            sp.GetRequiredService<MapSurfacesHolder>(), sp.GetRequiredService<IClientCapabilities>(),
+            sp.GetRequiredService<MapSessionHolder>(), sp.GetRequiredService<IClientCapabilities>(),
             loadGl: async _ => { await EngineGate; return Bridge; }, Time)
         {
-            Decorate = engine =>
+            Wire = context =>
             {
-                _engine = (GlMapEngineSession)engine;
-                return new RecordingMapSession(engine, _recorder);
+                _layers = MapSession.Wire(context);
+                return _recorder.Around(_layers);
             },
         });
     }
 
     public IRenderedComponent<MapPage> Cut => _cut ?? throw new InvalidOperationException("RenderAsync first.");
     public SignalkClient Signalk => _ctx.Services.GetRequiredService<SignalkClient>();
-    public MapSurfaces Surfaces => _ctx.Services.GetRequiredService<MapSurfacesHolder>().Current!;
+    public MapSession Session => _ctx.Services.GetRequiredService<MapSessionHolder>().Current!;
     public ResourceStore Resources => _ctx.Services.GetRequiredService<ResourceStore>();
     public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
 
@@ -212,10 +212,10 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public IEnumerable<string> Told => Toasts.Active.Select(t => t.Message);
 
     /// <summary>The engine's health as the engine raises it.</summary>
-    public MapEngineHealth Health => (MapEngineHealth)Surfaces.Health;
+    public MapEngineHealth Health => (MapEngineHealth)Session.Health;
 
-    /// <summary>The chart engine itself, behind <see cref="Log"/>.</summary>
-    public GlMapEngineSession Engine => _engine!;
+    /// <summary>The chart's own layers, behind <see cref="Log"/>.</summary>
+    public MapLayers Layers => _layers!;
 
     /// <summary>Every call of the page to its chart, oldest first.</summary>
     public IReadOnlyCollection<ChartCall> Log => _recorder.Calls;

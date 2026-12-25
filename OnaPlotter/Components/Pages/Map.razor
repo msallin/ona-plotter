@@ -73,7 +73,7 @@
         <div id="@MapElementId" data-map-ready="@_mapReady.Ready"></div>
         @* Stands in for the chart while it has no GPU context or the
            engine failed (Map.EngineHealth.razor.cs). *@
-        @if (_surfaces is not null)
+        @if (_map is not null)
         {
             <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"
                                                             ChartFailed="_mapReady.HasFailed" />
@@ -627,9 +627,8 @@
     /// <summary>Below this drift (m/s) the tidal current arrow is suppressed (~0.1 kn).</summary>
     private const double MinCurrentDriftMs = 0.05;
 
-    // The chart engine's surfaces for this mount (MapEngineFactory). Owns
-    // the engine module and its teardown; null until created.
-    private OnaPlotter.Services.Js.MapSurfaces? _surfaces;
+    // The live map of this mount (MapEngineFactory); null until created.
+    private OnaPlotter.Engine.Facades.MapSession? _map;
     private readonly OnaPlotter.Services.Js.MapReadyHook _mapReady = new();
     // The page's element the map engine draws in.
     private const string MapElementId = "mapDiv";
@@ -1169,7 +1168,7 @@
         // Initial-render setup is a long sequence of JS interop calls
         // (the chart, REST seeds, marker pushes, settings restores). If the
         // helm navigates AWAY mid-load, DisposeAsync runs concurrently
-        // and disposes the map surfaces; any in-flight interop call that
+        // and disposes the map; any in-flight interop call that
         // resumes after that throws ObjectDisposedException, which
         // bubbled out of OnAfterRenderAsync as an unhandled render
         // exception and tripped the Blazor error boundary. Wrapping the
@@ -1181,18 +1180,18 @@
         // which reports its own failures.
         _hudLayout = new OnaPlotter.Services.Js.HudLayout(JS, Logger);
         _ = _hudLayout.AttachAsync(MapElementId);
-        var surfaces = await MapEngines.CreateAsync(Logger);
+        var map = await MapEngines.CreateAsync(Logger);
         // Navigated away while the engine was loading: DisposeAsync has
-        // already run, so these surfaces must not reach the topbar, the
+        // already run, so this map must not reach the topbar, the
         // radar host or the controllers; what loaded is released.
         if (_disposing)
         {
-            await surfaces.DisposeAsync();
+            map.Dispose();
             return;
         }
-        _surfaces = surfaces;
-        _mapReady.Attach(surfaces.Health, () => _ = InvokeAsync(StateHasChanged));
-        MapEngines.Publish(surfaces);
+        _map = map;
+        _mapReady.Attach(map.Health, () => _ = InvokeAsync(StateHasChanged));
+        MapEngines.Publish(map);
 
         // The manager and the host are singletons shared with the next
         // Map instance: a page disposed while the import was in flight
@@ -1218,10 +1217,10 @@
         // the "diff state + interop pipeline" so the page stays a thin
         // wiring layer that forwards data + UI events.
         // Constructed once the chart engine has opened; it ends with the
-        // session, whose surfaces the page marks disposed in
+        // session, which the page marks disposed in
         // DisposeAsync.
-        AttachAnchor(surfaces.Anchor);
-        _routeJs = surfaces.Route;
+        AttachAnchor(map.Anchor);
+        _routeJs = map.Route;
         // A stop started before the chart opened (another page) dims at once.
         _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, _routeJs);
         StopFlow.Changed += HandleStopChanged;
@@ -1230,7 +1229,7 @@
         // route sync uses it (SetRangeScaleHiddenAsync) to hide the
         // bottom-centre range scale while the route HUD card sits
         // in that slot. Other wrappers stay in their current order.
-        _controlsJs = surfaces.Controls;
+        _controlsJs = map.Controls;
         _savedRoutes = new OnaPlotter.Services.Map.SavedRoutesController(
             _routeJs,
             Settings,
@@ -1256,14 +1255,14 @@
             OnRouteMissing = () => Toasts.Warning(
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
         };
-        _aisJs = surfaces.Ais;
+        _aisJs = map.Ais;
         _aisController = new OnaPlotter.Services.Map.AisLayerController(
             _aisJs, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
         _atonController = new OnaPlotter.Services.Map.AtonLayerController(_aisJs, Atons, AtonLayerLogger);
-        _marinePoiJs = surfaces.MarinePoi;
+        _marinePoiJs = map.MarinePoi;
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
             MarinePois, MarinePoiCache, _marinePoiJs, Settings, MarinePoiLogger, Time);
-        var overlays = surfaces.Overlays;
+        var overlays = map.Overlays;
         _weather = new OnaPlotter.Services.Map.WeatherOverlayController(overlays, Settings);
         _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
             Settings, _controlsJs, _aisJs, overlays, Logger);
@@ -1290,23 +1289,23 @@
             // a retry, a slow JS answer): re-render the chips then.
             OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
-        _resourceJs = surfaces.Resources;
+        _resourceJs = map.Resources;
         _resources = new OnaPlotter.Services.Map.MapResourceController(_resourceJs, MobRaiseTime);
-        _editJs = surfaces.Edit;
+        _editJs = map.Edit;
 
         // Without a saved view or a position the chart opens on the world
         // and goes to the boat at its first fix (HandleDataChanged).
         var opening = OnaPlotter.Services.Map.OpeningView.For(Settings, Data.Latitude, Data.Longitude);
         _awaitsFirstFix = opening == OnaPlotter.Services.Map.OpeningView.World;
 
-        // InitAsync mounts the map: the call that makes every surface work.
+        // Start mounts the map: the call that makes every other one work.
         // The slow-client flag first, so the engine's tile and frame
         // choices come from the source the page's own perf gates use.
         await ClientCaps.InitializeAsync();
         // A quick tap to another page during the awaits above removes
         // #mapDiv, which the init mounts into.
         if (_disposing) return;
-        await surfaces.InitAsync(new OnaPlotter.Services.Js.MapInitRequest(
+        map.Start(new OnaPlotter.Engine.Facades.MapInitRequest(
             MapElementId, opening.Lat, opening.Lon, opening.Zoom,
             ClientCaps.IsSlowClient, ChartUpscale.MapMaxZoom,
             Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
@@ -1315,7 +1314,7 @@
         if (_disposing) return;
         mapInitialized = true;
         // Context loss and restore, tile stalls: Map.EngineHealth.razor.cs.
-        AttachEngineHealth(surfaces);
+        AttachEngineHealth(map);
 
         // Tell the chart where the SignalK server lives so its origin-bound
         // URLs (flag images) target the configured server rather than the
@@ -1808,7 +1807,7 @@
     /// changed.</summary>
     private OnaPlotter.Components.Map.MapHud? _hud;
 
-    /// <summary>The chart's popup host (<see cref="OnaPlotter.Services.Js.MapInitRequest.Popups"/>).</summary>
+    /// <summary>The chart's popup host (<see cref="OnaPlotter.Engine.Facades.MapInitRequest.Popups"/>).</summary>
     private OnaPlotter.Components.Map.MapPopupHost? _popups;
 
     /// <summary>The page-level values that need a full page render: the
@@ -1906,7 +1905,7 @@
 
     private async void HandleDataChanged()
     {
-        if (!mapInitialized || _surfaces is null) return;
+        if (!mapInitialized || _map is null) return;
 
         try
         {
@@ -2873,15 +2872,15 @@
         // Cancelled, not disposed: a scheduled radar refresh may still
         // read the token after teardown.
         _radarCts.Cancel();
-        // Mark the map surfaces as disposed so any in-flight Sync* calls
+        // Mark the map as disposed so any in-flight Sync* calls
         // that are parked between awaits become silent no-ops instead of
         // hitting the about-to-be-disposed engine. The engine itself is
         // released once below, after the timers stop. The chart catalog
         // stops fetching and the chart controller's loops stop with them:
-        // nothing may reach the surfaces' chart methods or persist after.
+        // nothing may reach the chart or persist after.
         _catalog?.Dispose();
         _charts?.MarkDisposed();
-        _surfaces?.MarkDisposed();
+        _map?.MarkDisposed();
         _mapReady.Dispose();
         // Before the first await here: a module that lands during the
         // teardown must not measure a page that has left.
@@ -2895,6 +2894,6 @@
         // The engine clears the page's overlays (active route, course
         // line, laylines, current arrow, weather), unhooks the keyboard
         // shortcuts and releases its map.
-        if (_surfaces is not null) await _surfaces.DisposeAsync();
+        _map?.Dispose();
     }
 }

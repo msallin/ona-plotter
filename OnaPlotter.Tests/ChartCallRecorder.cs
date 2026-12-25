@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Tests;
@@ -52,6 +53,26 @@ internal sealed class ChartCallRecorder
         return proxy;
     }
 
+    /// <summary><paramref name="layers"/> behind recording surfaces.</summary>
+    public MapLayers Around(MapLayers layers) => layers with
+    {
+        View = Surface(layers.View),
+        OwnShip = Surface(layers.OwnShip),
+        Track = Surface(layers.Track),
+        Ais = Surface(layers.Ais),
+        Aton = Surface(layers.Aton),
+        MarinePoi = Surface(layers.MarinePoi),
+        Charts = Surface(layers.Charts),
+        Weather = Surface(layers.Weather),
+        Waypoints = Surface(layers.Waypoints),
+        NotesRegions = Surface(layers.NotesRegions),
+        Routes = Surface(layers.Routes),
+        Anchor = Surface(layers.Anchor),
+        Edit = Surface(layers.Edit),
+        Radar = Surface(layers.Radar),
+        Style = Surface(layers.Style),
+    };
+
     /// <summary>The calls made by <paramref name="action"/> alone, as text;
     /// <see cref="Calls"/> is empty after it.</summary>
     public async Task<string[]> CallsOf(Func<Task> action)
@@ -87,7 +108,7 @@ internal sealed class ChartCallRecorder
 
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
-            // Listening to an event is no call to the chart.
+            // Reading a property, or listening to an event, asks the chart for nothing.
             if (method!.IsSpecialName) return Forward();
             string function = method.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name[..^5] : method.Name;
             Recorder.Calls.Enqueue(new(function, [.. args ?? []]));

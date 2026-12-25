@@ -12,14 +12,14 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="GlMapEngineSession"/> through <see cref="FakeGlBridge"/>: the
+/// <see cref="MapSession"/> through <see cref="FakeGlBridge"/>: the
 /// chart page's map mounts its canvas at the page's view with the client's
 /// tile budget and draws a first frame; every surface reaches the feature
 /// layers; the radar host follows the engine; and teardown and a start that
 /// fails (or has no renderer) follow the History map's rules
 /// (<see cref="GlMapLifetime"/>).
 /// </summary>
-public class GlMapEngineSessionTests
+public class MapSessionTests
 {
     private const double Lat = 60.15, Lon = 24.95;
 
@@ -28,15 +28,15 @@ public class GlMapEngineSessionTests
         public Rig(FakeGlBridge? bridge = null, bool init = true, bool slowClient = false)
         {
             Bridge = bridge ?? new FakeGlBridge();
-            Session = new GlMapEngineSession(Bridge, Log, Radar, _ => { }, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, Radar, _ => { }, gridPhaseMs: 0);
             if (!init) return;
-            Session.InitAsync(Request(slowClient)).GetAwaiter().GetResult();
+            Session.Start(Request(slowClient));
         }
 
         public FakeGlBridge Bridge { get; }
-        public RecordingLogger<GlMapEngineSessionTests> Log { get; } = new();
+        public RecordingLogger<MapSessionTests> Log { get; } = new();
         public RadarOverlayHost Radar { get; } = new();
-        public GlMapEngineSession Session { get; }
+        public MapSession Session { get; }
         public GlEngineHost Host => Session.Host!;
     }
 
@@ -53,9 +53,9 @@ public class GlMapEngineSessionTests
         await Assert.That(rig.Bridge.MountedIn).IsEqualTo("mapDiv");
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(14.0);
-        await Assert.That(rig.Host.Camera.MinZoom).IsEqualTo(GlMapEngineSession.MinZoom);
+        await Assert.That(rig.Host.Camera.MinZoom).IsEqualTo(MapSession.MinZoom);
         await Assert.That(rig.Host.Camera.MaxZoom).IsEqualTo(23.0);
-        await Assert.That(rig.Host.Camera.ZoomStep).IsEqualTo(GlMapEngineSession.ZoomStep);
+        await Assert.That(rig.Host.Camera.ZoomStep).IsEqualTo(MapSession.ZoomStep);
         var center = Projection.ToLatLon(rig.Host.Camera.Center);
         await Assert.That(center.Lat).IsEqualTo(Lat).Within(1e-9);
         await Assert.That(center.Lon).IsEqualTo(Lon).Within(1e-9);
@@ -95,12 +95,12 @@ public class GlMapEngineSessionTests
     public async Task Init_Twice_Throws_And_Init_After_Teardown_Does_Nothing()
     {
         var rig = new Rig();
-        await Assert.That(async () => await rig.Session.InitAsync(Request())).Throws<InvalidOperationException>();
+        await Assert.That(() => rig.Session.Start(Request())).Throws<InvalidOperationException>();
 
         var left = new Rig(init: false);
-        await left.Session.TeardownAsync();
+        left.Session.Dispose();
         left.Bridge.ClearLog();
-        await left.Session.InitAsync(Request());
+        left.Session.Start(Request());
         await Assert.That(left.Bridge.Log).IsEmpty();
         await Assert.That(left.Session.Host).IsNull();
     }
@@ -119,7 +119,7 @@ public class GlMapEngineSessionTests
         await Assert.That(rig.Session.Reinit()).IsTrue();
         await Assert.That(rig.Bridge.Reinits).IsEqualTo(1);
 
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
         await Assert.That(rig.Session.Reinit()).IsFalse();
         await Assert.That(rig.Bridge.Reinits).IsEqualTo(1);
     }
@@ -128,7 +128,7 @@ public class GlMapEngineSessionTests
 
     // Every IMap*Js method of the session, each called with default
     // arguments (the silent stand-in reads none).
-    private static IEnumerable<(string Name, Func<Task> Call)> EverySurfaceCall(GlMapEngineSession s)
+    private static IEnumerable<(string Name, Func<Task> Call)> EverySurfaceCall(MapSession s)
     {
         foreach (var (surface, type) in new (object, Type)[]
         {
@@ -152,7 +152,7 @@ public class GlMapEngineSessionTests
     public async Task Every_Feature_Of_A_Started_Session_Has_Its_Own_Layer()
     {
         var layers = new Rig().Session.Layers;
-        var left = typeof(GlMapLayers).GetProperties()
+        var left = typeof(MapLayers).GetProperties()
             .Where(p => p.GetMethod is { IsStatic: false } && p.GetValue(layers) is NoOpLayers)
             .Select(p => p.Name);
 
@@ -174,7 +174,7 @@ public class GlMapEngineSessionTests
         await Assert.That(layer.SignalKBaseUrl).IsEqualTo("http://sk:3000");
 
         // Teardown takes the layer off the engine with the rest.
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
         await Assert.That(await layer.UpdateAisTargetsAsync(new AisUpdatePayload(2, -1, [], []))).IsFalse();
     }
 
@@ -217,7 +217,7 @@ public class GlMapEngineSessionTests
         await Assert.That(((OnaPlotter.Engine.Map.Labels.ILabelSource)pois.Set).LabelCandidates.Length).IsEqualTo(0);
 
         // Teardown takes both off the engine with the rest.
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
         await atons.SetAtonsAsync([]);
         await Assert.That(atons.Set.Count).IsEqualTo(1);
     }
@@ -248,7 +248,7 @@ public class GlMapEngineSessionTests
         var glyphs = rig.Session.Glyphs!;
         var host = rig.Host;
 
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
 
         // Disposed: off the frame and the health, and it cannot join again.
         await Assert.That(() => glyphs.Attach(host)).Throws<ObjectDisposedException>();
@@ -310,9 +310,9 @@ public class GlMapEngineSessionTests
         var page = new FakeMapPageCallbacks();
         var edits = new FakeEditSession();
         var bridge = new FakeGlBridge();
-        var log = new RecordingLogger<GlMapEngineSessionTests>();
-        var session = new GlMapEngineSession(bridge, log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
-        await session.InitAsync(Request() with { Callbacks = page, Edits = edits });
+        var log = new RecordingLogger<MapSessionTests>();
+        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+        session.Start(Request() with { Callbacks = page, Edits = edits });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
 
@@ -337,7 +337,7 @@ public class GlMapEngineSessionTests
         Pan(bridge, 500, 400, 620, 330);
         await view.CallbacksRun;
         await Assert.That(page.Follows).IsEquivalentTo([false]);
-        await session.TeardownAsync();
+        session.Dispose();
     }
 
     [Test]
@@ -347,9 +347,9 @@ public class GlMapEngineSessionTests
         // after its own awaits: a settle in between reaches no page.
         var page = new FakeMapPageCallbacks();
         var bridge = new FakeGlBridge();
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(),
+        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(),
             new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
-        await session.InitAsync(Request() with { Callbacks = page });
+        session.Start(Request() with { Callbacks = page });
         bridge.Frame();
         var view = (ViewLayer)session.Layers.View;
         await view.CallbacksRun;
@@ -365,7 +365,7 @@ public class GlMapEngineSessionTests
         await view.CallbacksRun;
 
         await Assert.That(page.Calls).IsEmpty();
-        await session.TeardownAsync();
+        session.Dispose();
     }
 
     // A one-finger pan that comes to rest.
@@ -418,8 +418,8 @@ public class GlMapEngineSessionTests
         await Assert.That(rig.Bridge.FrameRequested).IsTrue();
         rig.Bridge.Frame();
 
-        await rig.Session.TeardownAsync();
-        await Assert.That(rig.Session.Layers).IsSameReferenceAs(GlMapLayers.Silent);
+        rig.Session.Dispose();
+        await Assert.That(rig.Session.Layers).IsSameReferenceAs(MapLayers.Silent);
     }
 
     [Test]
@@ -429,14 +429,17 @@ public class GlMapEngineSessionTests
         foreach (var (_, call) in EverySurfaceCall(rig.Session)) await call();
         await Assert.That(rig.Log.Entries).IsEmpty();
 
-        await rig.Session.InitAsync(Request());
-        await Assert.That(rig.Session.Layers).IsNotSameReferenceAs(GlMapLayers.Silent);
+        rig.Session.Start(Request());
+        await Assert.That(rig.Session.Layers).IsNotSameReferenceAs(MapLayers.Silent);
         rig.Session.MarkDisposed();
+        await Assert.That(rig.Session.IsDisposed).IsTrue();
+        await Assert.That(rig.Session.Reinit()).IsFalse();
+        await Assert.That(rig.Bridge.MountedIn).IsNotNull();
         int logged = rig.Log.Entries.Count;
         foreach (var (_, call) in EverySurfaceCall(rig.Session)) await call();
 
         await Assert.That(rig.Log.Entries.Count).IsEqualTo(logged);
-        await Assert.That(rig.Session.Layers).IsSameReferenceAs(GlMapLayers.Silent);
+        await Assert.That(rig.Session.Layers).IsSameReferenceAs(MapLayers.Silent);
     }
 
     [Test]
@@ -446,7 +449,7 @@ public class GlMapEngineSessionTests
 
         foreach (var (_, call) in EverySurfaceCall(rig.Session)) await call();
 
-        await Assert.That(rig.Session.Layers).IsSameReferenceAs(GlMapLayers.Silent);
+        await Assert.That(rig.Session.Layers).IsSameReferenceAs(MapLayers.Silent);
         await Assert.That(rig.Radar.Inner).IsNull();
     }
 
@@ -454,12 +457,12 @@ public class GlMapEngineSessionTests
     public async Task Without_A_Renderer_The_Start_Reports_Failed_And_The_Surfaces_Stay_Silent()
     {
         // The renderer did not load; its loader has logged why.
-        var log = new RecordingLogger<GlMapEngineSessionTests>();
-        var session = new GlMapEngineSession(null, log, new RadarOverlayHost(), _ => { });
+        var log = new RecordingLogger<MapSessionTests>();
+        var session = new MapSession(null, log, new RadarOverlayHost(), _ => { });
 
-        await session.InitAsync(Request());
+        session.Start(Request());
         foreach (var (_, call) in EverySurfaceCall(session)) await call();
-        await session.TeardownAsync();
+        session.Dispose();
 
         await Assert.That(session.Health.HasFailed).IsTrue();
         await Assert.That(session.Health.HasDrawnFirstFrame).IsFalse();
@@ -473,12 +476,12 @@ public class GlMapEngineSessionTests
         // the start, so it is a failed start, not an exception for the page.
         var rig = new Rig(init: false);
 
-        await rig.Session.InitAsync(Request(maxZoom: -1));
+        rig.Session.Start(Request(maxZoom: -1));
 
         await Assert.That(rig.Session.Health.HasFailed).IsTrue();
         await Assert.That(rig.Session.Host).IsNull();
         await Assert.That(rig.Bridge.Log).IsEquivalentTo(new[] { "unmount" });
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
         await Assert.That(rig.Bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
     }
 
@@ -499,9 +502,9 @@ public class GlMapEngineSessionTests
         var first = new OwnedLayer { Throws = true };
         var second = new OwnedLayer();
         var bridge = new FakeGlBridge();
-        var log = new RecordingLogger<GlMapEngineSessionTests>();
-        GlMapLayerContext? seen = null;
-        var session = new GlMapEngineSession(bridge, log, new RadarOverlayHost(), context =>
+        var log = new RecordingLogger<MapSessionTests>();
+        MapLayerContext? seen = null;
+        var session = new MapSession(bridge, log, new RadarOverlayHost(), _ => { }, wire: context =>
         {
             seen = context;
             var notYet = NoOpLayers.Silent;
@@ -509,19 +512,19 @@ public class GlMapEngineSessionTests
             context.Own(first);
             context.Own(first);
             context.Own(second);
-            return new GlMapLayers
+            return new MapLayers
             {
                 View = context.Own(notYet), OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet,
                 MarinePoi = notYet, Charts = notYet, Weather = notYet, Waypoints = notYet, NotesRegions = notYet,
-                Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, LabelStyle = notYet, Theme = null,
+                Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, Style = notYet,
                 Disposables = context.Owned,
             };
-        }, _ => { });
-        await session.InitAsync(Request());
+        });
+        session.Start(Request());
         await Assert.That(seen!.Host).IsSameReferenceAs(session.Host);
 
-        await session.TeardownAsync();
-        await session.TeardownAsync();
+        session.Dispose();
+        session.Dispose();
 
         await Assert.That(seen.Owned.Count).IsEqualTo(2);
         await Assert.That(first.Disposed).IsEqualTo(1);
@@ -543,13 +546,13 @@ public class GlMapEngineSessionTests
 
         // Started: the radar layer's own host (GlRadarLayerTests drives its
         // overlays over a fake transport; this one would open a real socket).
-        await rig.Session.InitAsync(Request());
+        rig.Session.Start(Request());
         await Assert.That(rig.Session.Layers.Radar.Overlays).IsTypeOf<OnaPlotter.Engine.Layers.Radar.GlRadarLayer>();
         await Assert.That(rig.Radar.Inner).IsSameReferenceAs(rig.Session.Layers.Radar.Overlays);
         await Assert.That(await rig.Radar.UpdateRangeAsync("nav1", 3704)).IsTrue();
 
         // Gone with the page: quiet again, and the host holds nothing of the engine.
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
         await Assert.That(rig.Radar.Inner).IsNull();
         await Assert.That(await rig.Radar.StartOverlayAsync(cfg)).IsFalse();
     }
@@ -578,8 +581,8 @@ public class GlMapEngineSessionTests
         var rig = new Rig();
         rig.Bridge.Frame();
 
-        await rig.Session.TeardownAsync();
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
+        rig.Session.Dispose();
 
         await Assert.That(rig.Bridge.MountedIn).IsNull();
         await Assert.That(rig.Bridge.Log.Count(e => e == "unmount")).IsEqualTo(1);
@@ -592,7 +595,7 @@ public class GlMapEngineSessionTests
     {
         var rig = new Rig(init: false);
 
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
 
         await Assert.That(rig.Bridge.Log).IsEquivalentTo(new[] { "unmount" });
     }
@@ -602,7 +605,7 @@ public class GlMapEngineSessionTests
     {
         var rig = new Rig(new FakeGlBridge { ThrowOnMount = true });
 
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
 
         await Assert.That(rig.Session.Health.HasFailed).IsTrue();
         await Assert.That(rig.Log.Entries.Single(e => e.Level == LogLevel.Error).Message).Contains("[map] the map failed to start");
@@ -630,21 +633,21 @@ public class GlMapEngineSessionTests
         var first = new OwnedLayer();
         var second = new OwnedLayer();
         var bridge = new FakeGlBridge();
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(), new RadarOverlayHost(), context =>
+        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { }, wire: context =>
         {
             context.Own(first);
             context.Own(second);
             throw new InvalidOperationException("wiring failed");
-        }, _ => { });
+        });
 
-        await session.InitAsync(Request());
+        session.Start(Request());
 
         await Assert.That(session.Health.HasFailed).IsTrue();
-        await Assert.That(session.Layers).IsSameReferenceAs(GlMapLayers.Silent);
+        await Assert.That(session.Layers).IsSameReferenceAs(MapLayers.Silent);
         await Assert.That(bridge.MountedIn).IsNull();
         await Assert.That((first.Disposed, second.Disposed)).IsEqualTo((1, 1));
 
-        await session.TeardownAsync();
+        session.Dispose();
         await Assert.That((first.Disposed, second.Disposed)).IsEqualTo((1, 1));
     }
 
@@ -653,9 +656,9 @@ public class GlMapEngineSessionTests
     {
         int refreshes = 0;
         var bridge = new FakeGlBridge { Width = 2400, Height = 1600 };
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<GlMapEngineSessionTests>(), new RadarOverlayHost(), _ => { },
+        var session = new MapSession(bridge, new RecordingLogger<MapSessionTests>(), new RadarOverlayHost(), _ => { },
             gridPhaseMs: 0, refreshVectorAddress: () => refreshes++);
-        await session.InitAsync(Request());
+        session.Start(Request());
         bridge.Settle();
         bridge.Events!.OnNetworkOnline(bridge.Clock);
         await Assert.That(refreshes).IsEqualTo(1);
@@ -669,6 +672,6 @@ public class GlMapEngineSessionTests
         bridge.Frame();
         bridge.FailAll(404);
         await Assert.That(refreshes).IsEqualTo(2);
-        await session.TeardownAsync();
+        session.Dispose();
     }
 }

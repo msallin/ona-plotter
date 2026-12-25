@@ -216,7 +216,7 @@ public class ContextRestoreTests
         private readonly FakeTransport _transport = new();
         private GlRadarLayer? _radar;
 
-        public GlMapEngineSession Session => _rig.Session;
+        public MapSession Session => _rig.Session;
         public FakeGlBridge Bridge => _rig.Bridge;
 
         public async Task Fill(int v)
@@ -301,7 +301,7 @@ public class ContextRestoreTests
         {
             await Assert.That(_rig.Log.Entries.Where(e => e.Level >= Microsoft.Extensions.Logging.LogLevel.Error)).IsEmpty();
             _radar?.Dispose();
-            await Session.TeardownAsync();
+            Session.Dispose();
         }
     }
 }

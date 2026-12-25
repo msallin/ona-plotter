@@ -17,7 +17,7 @@ using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// The whole <see cref="GlMapEngineSession"/> on <see cref="FakeGlBridge"/>
+/// The whole <see cref="MapSession"/> on <see cref="FakeGlBridge"/>
 /// under a random mix of what the page and the renderer do to it: AIS, AtoN,
 /// POI, region, route, note, waypoint, anchor, own-ship and radar pushes,
 /// charts, one of them of vector tiles sound and damaged, and their filter, the layer switches, edits, taps, resizes to
@@ -36,7 +36,7 @@ namespace OnaPlotter.Tests.Engine;
 /// anchor's swing trail, the AIS chip a tap pinned, the placed labels (the
 /// placer keeps what it shows) and the MOB ping's phase.
 /// </summary>
-public class GlMapEngineSessionFuzzTests
+public class MapSessionFuzzTests
 {
     private static readonly int Runs =
         int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? (runs + 4) / 5 : 40;
@@ -70,7 +70,7 @@ public class GlMapEngineSessionFuzzTests
         public override string ToString() => string.Join(", ", _counts.Select(c => c.Key + " " + c.Value));
     }
 
-    private sealed record Feature(double Lat, double Lon, object? Content, Func<GlMapEngineSession, Task>? Push);
+    private sealed record Feature(double Lat, double Lon, object? Content, Func<MapSession, Task>? Push);
 
     private sealed record Chart(string Url, int MaxZoom, double Opacity, bool Overlay);
 
@@ -88,14 +88,14 @@ public class GlMapEngineSessionFuzzTests
         public readonly Dictionary<string, Chart> Charts = [];
         public List<string> ChartOrder = [];
         // The calls since the anchor was set, in their order.
-        public readonly List<Func<GlMapEngineSession, Task>> Anchor = [];
-        public Func<GlMapEngineSession, Task>? ActiveRoute;
+        public readonly List<Func<MapSession, Task>> Anchor = [];
+        public Func<MapSession, Task>? ActiveRoute;
         public string? ActiveRouteId;
-        public Func<GlMapEngineSession, Task>? ServerTrack;
+        public Func<MapSession, Task>? ServerTrack;
         public bool Clip;
         public readonly List<double[]> Track = [];
         public FramePayload? Frame;
-        public readonly SortedDictionary<string, Func<GlMapEngineSession, Task>> Settings = new(StringComparer.Ordinal);
+        public readonly SortedDictionary<string, Func<MapSession, Task>> Settings = new(StringComparer.Ordinal);
     }
 
     private sealed class Fuzz(int seed, Reached reached)
@@ -120,7 +120,7 @@ public class GlMapEngineSessionFuzzTests
         // The steps that take features off the chart.
         private static readonly string[] Removes = ["ais", "atons", "pois", "remove", "clear", "waypoint", "note"];
 
-        private GlMapEngineSession Session => _rig.Session;
+        private MapSession Session => _rig.Session;
 
         public async Task<string?> Run()
         {
@@ -337,7 +337,7 @@ public class GlMapEngineSessionFuzzTests
             return trail;
         }
 
-        private async Task PushAis(GlMapEngineSession session)
+        private async Task PushAis(MapSession session)
         {
             if (!await session.Ais.UpdateAisTargetsAsync(AisPayloads.Full(++_aisSeq, [.. _world.Vessels.Values.Select(Whole)])))
                 Fail("the AIS layer refused a snapshot");
@@ -399,7 +399,7 @@ public class GlMapEngineSessionFuzzTests
             bool mob = _rng.Next(4) == 0, active = ReferenceEquals(kinds, _world.Mobs);
             string name = "Wp " + id + _rng.Next(3);
             // Raised in the far future: a constant 0:00 on the pin.
-            Func<GlMapEngineSession, Task> push = s =>
+            Func<MapSession, Task> push = s =>
                 s.Resources.AddWaypointMarkerAsync(id, lat, lon, name, "2999-01-01T00:00:00Z", mob || active, active);
             other.Remove(id);
             kinds[id] = new Feature(lat, lon, name, push);
@@ -426,7 +426,7 @@ public class GlMapEngineSessionFuzzTests
             {
                 var (lat, lon) = At();
                 string title = "Note " + _rng.Next(100);
-                Func<GlMapEngineSession, Task> push = s => s.Resources.AddNoteMarkerAsync(id, lat, lon, title, "text", null);
+                Func<MapSession, Task> push = s => s.Resources.AddNoteMarkerAsync(id, lat, lon, title, "text", null);
                 Did(S($"note {id} at {lat} {lon}"));
                 if (_world.Notes.ContainsKey(id)) await Session.Resources.RemoveNoteMarkerAsync(id);
                 _world.Notes[id] = new Feature(lat, lon, title, push);
@@ -466,7 +466,7 @@ public class GlMapEngineSessionFuzzTests
             bool hazard = _rng.Next(2) == 0;
             string title = "Region " + _rng.Next(100);
             double? radius = _rng.Next(4) == 0 ? 200 : null;
-            Func<GlMapEngineSession, Task> push = s => s.Resources.AddRegionAsync(id, rings, title, null, hazard, 1000,
+            Func<MapSession, Task> push = s => s.Resources.AddRegionAsync(id, rings, title, null, hazard, 1000,
                 radius is null ? null : lat, radius is null ? null : lon, radius, null);
             // Between the rings.
             _world.Regions[id] = new Feature((2 * lat + 3 * ring[0][0]) / 5, Wrap(lon + 0.6 * Near(ring[0][1] - lon)), title, push);
@@ -490,7 +490,7 @@ public class GlMapEngineSessionFuzzTests
             }
             var coords = Line(_rng.Next(2, 8));
             string name = "Route " + _rng.Next(100);
-            Func<GlMapEngineSession, Task> push = s => s.Route.UpdateRouteAsync(id, name, coords, 3.5);
+            Func<MapSession, Task> push = s => s.Route.UpdateRouteAsync(id, name, coords, 3.5);
             _world.Routes[id] = new Feature((coords[0][0] + coords[1][0]) / 2, Wrap(coords[0][1] + Near(coords[1][1] - coords[0][1]) / 2), name, push);
             Did(S($"route {id} of {coords.Length}"), "route");
             await push(Session);
@@ -514,7 +514,7 @@ public class GlMapEngineSessionFuzzTests
             string id = Id("route", 4);
             var labels = _rng.Next(2) == 0 ? null
                 : coords.Select((_, i) => (RouteWaypointLabel?)new RouteWaypointLabel("full " + i, "s" + i)).ToArray();
-            Func<GlMapEngineSession, Task> push = async s =>
+            Func<MapSession, Task> push = async s =>
             {
                 await s.Route.SetActiveRouteAsync(coords, wp, id, "Active", 5, stopping);
                 await s.Route.SetActiveRouteWaypointLabelsAsync(labels ?? []);
@@ -613,7 +613,7 @@ public class GlMapEngineSessionFuzzTests
         }
 
         // A run per segment: the buckets as the fixes gave them.
-        private Task PushTrack(GlMapEngineSession session)
+        private Task PushTrack(MapSession session)
         {
             var track = _world.Track;
             var runs = new List<TrackPolylineRun>();
@@ -630,7 +630,7 @@ public class GlMapEngineSessionFuzzTests
             return session.Overlays.SetColoredTrackAsync([.. runs]);
         }
 
-        private static Task AddChart(GlMapEngineSession session, string id, Chart c) =>
+        private static Task AddChart(MapSession session, string id, Chart c) =>
             session.Overlays.AddChartLayerAsync(id, c.Url, 0, c.MaxZoom, c.Opacity, null, 2, "chart " + c.Url, c.Overlay,
                 c.Url.EndsWith(".pbf", StringComparison.Ordinal) ? OnaPlotter.Engine.Vector.OsmBaseStyle.Id : null);
 
@@ -677,13 +677,13 @@ public class GlMapEngineSessionFuzzTests
             await Session.Overlays.SetChartLayerOrderAsync([.. _world.ChartOrder]);
         }
 
-        private void Set(string key, Func<GlMapEngineSession, Task> push) => _world.Settings[key] = push;
+        private void Set(string key, Func<MapSession, Task> push) => _world.Settings[key] = push;
 
         private async Task Settings()
         {
             bool on = _rng.Next(2) == 0;
             int n = _rng.Next(1, 5);
-            (string key, Func<GlMapEngineSession, Task> push) = _rng.Next(13) switch
+            (string key, Func<MapSession, Task> push) = _rng.Next(13) switch
             {
                 0 => ("night", s => s.Controls.SetNightModeAsync(on)),
                 1 => ("big type", s => s.Controls.SetBigTypeAsync(on)),
@@ -697,7 +697,7 @@ public class GlMapEngineSessionFuzzTests
                 9 => ("mmsi", s => s.Ais.SetOwnMmsiAsync(on ? "211999999" : "")),
                 10 => ("clip", s => s.Overlays.SetServerTrackClipToBoundsAsync(_world.Clip)),
                 11 => ("circle", s => on ? s.Resources.SetCirclePreviewAsync(_baseLat, _baseLon, 100 * n) : s.Resources.ClearCirclePreviewAsync()),
-                _ => ("orientation", (Func<GlMapEngineSession, Task>)(s => s.Controls.SetMapOrientationAsync(on ? "head-up" : "north-up"))),
+                _ => ("orientation", (Func<MapSession, Task>)(s => s.Controls.SetMapOrientationAsync(on ? "head-up" : "north-up"))),
             };
             Did(S($"{key} {on} {n}"));
             if (key == "clip") _world.Clip = on;
@@ -866,7 +866,7 @@ public class GlMapEngineSessionFuzzTests
         // --- A new session's data -----------------------------------------------------------------
 
         // Everything the page holds.
-        private async Task Push(GlMapEngineSession s)
+        private async Task Push(MapSession s)
         {
             foreach (var mob in _world.Mobs.Values) await mob.Push!(s);
             await PushAis(s);
@@ -969,7 +969,7 @@ public class GlMapEngineSessionFuzzTests
             var scene = SessionScene.Read(_rig);
             if (scene.Keys.Any(k => k.Contains(nameof(BatchKind.IndexedTriangles)))) reached.Add("vector drawn");
             if (SessionScene.Difference(scene, SessionScene.Read(other)) is { } difference) Fail(difference);
-            await other.Session.TeardownAsync();
+            other.Session.Dispose();
         }
 
         private async Task Teardown()
@@ -977,7 +977,7 @@ public class GlMapEngineSessionFuzzTests
             _radar?.Dispose();
             var host = _rig.Host;
             Session.MarkDisposed();
-            await Session.TeardownAsync();
+            Session.Dispose();
             var b = _rig.Bridge;
             if (host.Scene.HandleCount != 0) Fail(S($"{host.Scene.HandleCount} batches left after the teardown"));
             if (host.Vectors.Count != 0) Fail(S($"{host.Vectors.Count} vector tiles left after the teardown"));

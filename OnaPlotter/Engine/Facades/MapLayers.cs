@@ -10,7 +10,7 @@ namespace OnaPlotter.Engine.Facades;
 // feature that owns it, with the surface's own signature and meaning (see
 // the IMap*Js documentation), so bringing a feature to the GL
 // chart is an implementation of its contract and one line of
-// GlMapEngineSession's wiring. A surface that is one feature's alone
+// MapSession's wiring. A surface that is one feature's alone
 // (anchor, editing, marine POI) is its own contract.
 
 /// <summary>Camera, follow, orientation, the keyboard and the range
@@ -143,16 +143,23 @@ public interface IRadarLayer
     Task SetRadarBearingCorrectionAsync(double degrees);
 }
 
-/// <summary>How every chart label is drawn: the theme's looks and big
-/// type (<see cref="GlLabelStyle"/>), one for the session.</summary>
-public interface ILabelStyleLayer
+/// <summary>What the whole chart is drawn in: the page's theme, night mode
+/// and big type.</summary>
+public interface IMapStyleLayer
 {
     /// <summary>The <c>.map-container.big-type</c> size, on or off.</summary>
     Task SetBigTypeAsync(bool enabled);
+
+    /// <summary>The chart's colours for the dark hours.</summary>
+    Task SetNightModeAsync(bool enabled);
+
+    /// <summary>The page's theme changed: everything drawn in its colours
+    /// follows.</summary>
+    Task RefreshPaletteAsync();
 }
 
 /// <summary>
-/// What <see cref="GlMapEngineSession"/>'s wiring builds the layers from:
+/// What <see cref="MapSession"/>'s wiring builds the layers from:
 /// the started engine, the id of the page's element it draws in
 /// (<see cref="MapInitRequest.ElementId"/>), the page's logger, the
 /// engine's label atlas (the host's label metrics: a layer that labels adds
@@ -169,7 +176,7 @@ public interface ILabelStyleLayer
 /// <see cref="MapInitRequest"/>. <see cref="Notify"/> tells the helm of
 /// something the chart cannot show (a toast).
 /// </summary>
-public sealed record GlMapLayerContext(GlEngineHost Host, string ElementId, ILogger Logger, GlyphAtlas Glyphs,
+public sealed record MapLayerContext(GlEngineHost Host, string ElementId, ILogger Logger, GlyphAtlas Glyphs,
     IMapPageCallbacks Page, IEditSessionState Edits, IMapPopupHost Popups, Action<string> Notify)
 {
     private readonly List<IDisposable> _owned = [];
@@ -190,16 +197,16 @@ public sealed record GlMapLayerContext(GlEngineHost Host, string ElementId, ILog
 
 /// <summary>
 /// The feature layers of one chart, which the facades forward to. Built
-/// once per session (<see cref="GlMapEngineSession"/>'s wiring, one line
+/// once per session (<see cref="MapSession"/>'s wiring, one line
 /// per feature); <see cref="Silent"/> stands in before the engine starts
 /// and after the page leaves. <see cref="Disposables"/> are what the
-/// wiring <see cref="GlMapLayerContext.Own">owned</see>; the session's
+/// wiring <see cref="MapLayerContext.Own">owned</see>; the session's
 /// teardown drains them.
 /// </summary>
-public sealed class GlMapLayers
+public sealed record MapLayers
 {
     /// <summary>Every feature a silent no-op: no engine to draw on.</summary>
-    public static GlMapLayers Silent { get; } = All(NoOpLayers.Silent);
+    public static MapLayers Silent { get; } = All(NoOpLayers.Silent);
 
     public required IViewLayer View { get; init; }
     public required IOwnShipLayer OwnShip { get; init; }
@@ -215,36 +222,37 @@ public sealed class GlMapLayers
     public required IMapAnchorJs Anchor { get; init; }
     public required IMapEditJs Edit { get; init; }
     public required IRadarLayer Radar { get; init; }
-    public required ILabelStyleLayer LabelStyle { get; init; }
+    public required IMapStyleLayer Style { get; init; }
 
-    /// <summary>The theme the layers draw in; null without an engine.</summary>
-    public required ChartTheme? Theme { get; init; }
-
-    /// <summary>The layers' teardowns (<see cref="GlMapLayerContext.Owned"/>).</summary>
+    /// <summary>The layers' teardowns (<see cref="MapLayerContext.Owned"/>).</summary>
     public IReadOnlyList<IDisposable> Disposables { get; init; } = [];
 
-    private static GlMapLayers All(NoOpLayers layers) => new()
+    /// <summary>The page is going: it hears no more bounds reports, keys or
+    /// menus from the chart.</summary>
+    public Action ClosePage { get; init; } = static () => { };
+
+    private static MapLayers All(NoOpLayers layers) => new()
     {
         View = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
         Charts = layers, Weather = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
-        Anchor = layers, Edit = layers, Radar = layers, LabelStyle = layers, Theme = null,
+        Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };
 }
 
 /// <summary>
-/// The layers the facades reach: <see cref="GlMapLayers.Silent"/> until the
+/// The layers the facades reach: <see cref="MapLayers.Silent"/> until the
 /// engine starts (<see cref="Open"/>), the session's layers while it runs,
 /// and silent again once the page marks the session disposed
 /// (<see cref="Close"/>), so calls parked between awaits draw nothing.
 /// </summary>
-public sealed class GlMapLayerRoute
+public sealed class MapLayerRoute
 {
     private bool _closed;
 
-    public GlMapLayers Current { get; private set; } = GlMapLayers.Silent;
+    public MapLayers Current { get; private set; } = MapLayers.Silent;
 
     /// <summary>Routes to <paramref name="layers"/>; ignored once closed.</summary>
-    public void Open(GlMapLayers layers)
+    public void Open(MapLayers layers)
     {
         ArgumentNullException.ThrowIfNull(layers);
         if (!_closed) Current = layers;
@@ -254,6 +262,6 @@ public sealed class GlMapLayerRoute
     public void Close()
     {
         _closed = true;
-        Current = GlMapLayers.Silent;
+        Current = MapLayers.Silent;
     }
 }

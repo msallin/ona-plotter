@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -48,11 +49,11 @@ public partial class Map
 
     /// <summary>Follows the engine's health, once the map is up and the
     /// controllers exist.</summary>
-    private void AttachEngineHealth(MapSurfaces surfaces)
+    private void AttachEngineHealth(MapSession map)
     {
-        _engineRestart = new MapEngineRestart(new PageEdits(this, anchorMove: true), surfaces.Reinit,
+        _engineRestart = new MapEngineRestart(new PageEdits(this, anchorMove: true), map.Reinit,
             () => SignalkClient.IsConnected, Time);
-        _engineHealth = surfaces.Health;
+        _engineHealth = map.Health;
         _engineHealth.ContextLost += HandleEngineContextLost;
         _engineHealth.ContextRestored += HandleEngineContextRestored;
         _engineHealth.TilesStalled += HandleEngineTilesStalled;

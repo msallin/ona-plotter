@@ -107,7 +107,7 @@ public class MapPageShipTrackTests
             List<double[]> trail = [];
             await Page.Cut.InvokeAsync(() =>
             {
-                var track = (OwnTrackLayer)((GlOverlays)Page.Engine.Overlays).L.Track;
+                var track = (OwnTrackLayer)Page.Layers.Track;
                 server = track.ServerCoords ?? [];
                 for (long i = track.Trail.First; i < track.Trail.End; i++)
                 {
@@ -324,7 +324,7 @@ public class MapPageShipTrackTests
         await Assert.That(box).IsEquivalentTo([Math.Round(south, 6), 8, Math.Round(north, 6), 8],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await page.Cut.InvokeAsync(() => page.Bridge.Settle(200));
-        var center = await page.Surfaces.Controls.GetMapCenterAsync();
+        var center = await page.Session.Controls.GetMapCenterAsync();
         await Assert.That(center![0]).IsEqualTo((south + north) / 2).Within(1e-4);
     }
 

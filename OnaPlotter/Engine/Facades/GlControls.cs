@@ -5,12 +5,12 @@ namespace OnaPlotter.Engine.Facades;
 
 /// <summary>
 /// <see cref="IMapControlsJs"/> on the engine: each call goes to the feature
-/// layer that owns it (<see cref="GlMapLayers"/>). A pure forwarder. Once
+/// layer that owns it (<see cref="MapLayers"/>). A pure forwarder. Once
 /// the session is marked disposed every call is a silent no-op.
 /// </summary>
-public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
+public sealed class GlControls(MapLayerRoute layers) : IMapControlsJs
 {
-    private GlMapLayers L => layers.Current;
+    private MapLayers L => layers.Current;
 
     public Task SetSignalKBaseUrlAsync(string url) =>
         L.Ais.SetSignalKBaseUrlAsync(url);
@@ -39,14 +39,8 @@ public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
     public Task SetRadarBearingCorrectionAsync(double degrees) =>
         L.Radar.SetRadarBearingCorrectionAsync(degrees);
 
-    // Everything drawn in the theme's colours follows ChartTheme.
-    public Task SetNightModeAsync(bool enabled)
-    {
-        L.Theme?.SetNight(enabled);
-        return Task.CompletedTask;
-    }
-
-    public Task SetBigTypeAsync(bool enabled) => L.LabelStyle.SetBigTypeAsync(enabled);
+    public Task SetNightModeAsync(bool enabled) => L.Style.SetNightModeAsync(enabled);
+    public Task SetBigTypeAsync(bool enabled) => L.Style.SetBigTypeAsync(enabled);
 
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) =>
         L.OwnShip.SetCogVectorMinutesAsync(ownMinutes, aisMinutes);
@@ -63,11 +57,7 @@ public sealed class GlControls(GlMapLayerRoute layers) : IMapControlsJs
     public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => L.View.FlyToSearchResultAsync(lat, lon, zoom);
     public Task ClearSearchPinAsync() => L.View.ClearSearchPinAsync();
 
-    public Task RefreshPaletteAsync()
-    {
-        L.Theme?.Refresh();
-        return Task.CompletedTask;
-    }
+    public Task RefreshPaletteAsync() => L.Style.RefreshPaletteAsync();
 
     public Task EnableKeyboardShortcutsAsync(string[] keys) =>
         L.View.EnableKeyboardShortcutsAsync(keys);

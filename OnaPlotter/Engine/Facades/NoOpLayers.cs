@@ -10,11 +10,11 @@ namespace OnaPlotter.Engine.Facades;
 /// without that feature would (an AIS push is taken, a vessel or a centre is
 /// not found, an edit has no state). <see cref="Silent"/> is the stand-in
 /// before the engine starts and after the page leaves
-/// (<see cref="GlMapLayers.Silent"/>).
+/// (<see cref="MapLayers.Silent"/>).
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMapMarinePoiJs,
     IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IMapAnchorJs, IMapEditJs,
-    IRadarLayer, ILabelStyleLayer
+    IRadarLayer, IMapStyleLayer
 {
     private static readonly Task<bool> Taken = Task.FromResult(true);
     private static readonly Task<bool> NotFound = Task.FromResult(false);
@@ -42,8 +42,10 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task<double[]?> GetMapCenterAsync() => NoCenter;
     public Task SetRangeScaleHiddenAsync(bool hidden) => Task.CompletedTask;
 
-    // Label style (only the silent stand-in: the session wires GlLabelStyle).
+    // Style
     public Task SetBigTypeAsync(bool enabled) => Task.CompletedTask;
+    public Task SetNightModeAsync(bool enabled) => Task.CompletedTask;
+    public Task RefreshPaletteAsync() => Task.CompletedTask;
 
     // Own ship.
     public Task ApplyFrameAsync(FramePayload frame) => Task.CompletedTask;

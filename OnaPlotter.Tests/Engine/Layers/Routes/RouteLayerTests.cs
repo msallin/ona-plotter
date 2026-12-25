@@ -18,7 +18,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Routes;
 
 /// <summary>
 /// <see cref="RouteLayer"/> and <see cref="RoutePopups"/> on the chart
-/// (<see cref="GlMapEngineSession"/> through <see cref="FakeGlBridge"/>): the
+/// (<see cref="MapSession"/> through <see cref="FakeGlBridge"/>): the
 /// saved routes' lines and vertices, the active route's passed, current and
 /// later legs, its dots, marker and next-waypoint label, the stop dim, the
 /// overlay an edit hides, taps that skip to a waypoint or open the route's
@@ -39,9 +39,9 @@ public class RouteLayerTests
             Bridge.Colors[RouteLayer.RouteToken] = Route.Packed;
             Bridge.Colors[RouteLayer.PassedToken] = Slate.Packed;
             Bridge.Colors[OwnShipColors.BearingToken] = Bearing.Packed;
-            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
-            Session.InitAsync(TestMapInit.At(lat, lon, zoom,
-                callbacks: PageCalls, edits: EditState, popups: Page)).GetAwaiter().GetResult();
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
+            Session.Start(TestMapInit.At(lat, lon, zoom,
+                callbacks: PageCalls, edits: EditState, popups: Page));
             Run();
         }
 
@@ -50,7 +50,7 @@ public class RouteLayerTests
         public FakeMapPageCallbacks PageCalls { get; } = new();
         public FakePopupHost Page { get; } = new();
         public FakeEditSession EditState { get; } = new();
-        public GlMapEngineSession Session { get; }
+        public MapSession Session { get; }
         public override GlEngineHost Host => Session.Host!;
         public RouteLayer Layer => (RouteLayer)Session.Layers.Routes;
         public SavedRoutes Saved => Layer.Saved;

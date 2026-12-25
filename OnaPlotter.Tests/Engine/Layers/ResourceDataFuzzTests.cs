@@ -90,7 +90,7 @@ public class ResourceDataFuzzTests
         protected readonly Random Rng = new(seed);
         protected readonly FakeGlBridge Bridge = new() { ReducedMotion = true };
         protected readonly RecordingLogger<ResourceDataFuzzTests> Log = new();
-        protected GlMapEngineSession Session = null!;
+        protected MapSession Session = null!;
         protected double BaseLat, BaseLon;
         private readonly List<string> _bodies = [];
         private string? _failure;
@@ -109,14 +109,14 @@ public class ResourceDataFuzzTests
                 _ => (60.15, 24.95),
             };
             if (Math.Abs(BaseLon) > 179) reached.Add("date line");
-            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
             try
             {
-                await Session.InitAsync(TestMapInit.At(BaseLat, BaseLon, 10));
+                Session.Start(TestMapInit.At(BaseLat, BaseLon, 10));
                 await Check();
                 Settle();
                 if (Log.Entries.FirstOrDefault(e => e.Level >= LogLevel.Error) is { Message: { } logged }) Fail("logged " + logged);
-                await Session.TeardownAsync();
+                Session.Dispose();
                 if (Bridge.Batches.Count > 0) Fail($"{Bridge.Batches.Count} batches left after teardown");
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)

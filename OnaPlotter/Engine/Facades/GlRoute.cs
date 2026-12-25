@@ -6,11 +6,11 @@ namespace OnaPlotter.Engine.Facades;
 /// <summary>
 /// <see cref="IMapRouteJs"/> on the engine: the routes go to the route layer,
 /// and the next-leg course line, which the per-tick frame draws, to the
-/// own-ship layer (<see cref="GlMapLayers"/>).
+/// own-ship layer (<see cref="MapLayers"/>).
 /// </summary>
-public sealed class GlRoute(GlMapLayerRoute layers) : IMapRouteJs
+public sealed class GlRoute(MapLayerRoute layers) : IMapRouteJs
 {
-    private GlMapLayers L => layers.Current;
+    private MapLayers L => layers.Current;
 
     public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null) =>
         L.Routes.UpdateRouteAsync(id, name, coords, totalNm, pointLabels);

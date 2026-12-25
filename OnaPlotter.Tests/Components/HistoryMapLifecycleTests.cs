@@ -11,6 +11,7 @@ using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
@@ -73,7 +74,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.AddSingleton(new HistoryPageState(time));
         ctx.Services.AddSingleton<ILogger<History>>(NullLogger<History>.Instance);
         ctx.Services.AddSingleton(sp => new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance,
-            sp.GetRequiredService<NavigationManager>(), new RadarOverlayHost(), new MapSurfacesHolder(),
+            sp.GetRequiredService<NavigationManager>(), new RadarOverlayHost(), new MapSessionHolder(),
             loadGl: _ => loadGl()));
         return ctx;
     }

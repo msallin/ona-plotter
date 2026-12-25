@@ -1364,7 +1364,7 @@ public class MapPageAnchorTests
     {
         // The handle is on the chart from the next frame on.
         page.Bridge.Frame();
-        var camera = page.Engine.Host!.Camera;
+        var camera = page.Session.Host!.Camera;
         var pin = camera.WorldToScreen(Projection.ToWorld(47.0001, 8));
         page.Bridge.Pointer(PointerEventType.Down, 7, pin.X, pin.Y);
         page.Bridge.Pointer(PointerEventType.Move, 7, pin.X + dx / 2, pin.Y, atMs: 4);
