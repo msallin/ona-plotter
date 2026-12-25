@@ -29,7 +29,7 @@
 //   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js
 
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather } from './helpers.js';
+import { atEachViewport, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather } from './helpers.js';
 
 const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
 
@@ -57,30 +57,37 @@ const SIZES = {
     },
 };
 
+// One app start per scene: its cases share the device, the theme and the type size.
 // width < 720 or height <= 440 is the compact map tier (app.css).
-const CASES = [
-    { name: 'phone-320', width: 320, height: 568, touch: true, sizes: 'phone', footerWraps: true },
-    { name: 'phone-384', width: 384, height: 719, touch: true, sizes: 'phone' },
-    { name: 'phone-384-light', width: 384, height: 719, touch: true, theme: 'light', sizes: 'phone' },
-    { name: 'phone-384-big', width: 384, height: 719, touch: true, big: true, sizes: 'big' },
-    { name: 'phone-412', width: 412, height: 915, touch: true, sizes: 'phone' },
-    { name: 'phone-landscape', width: 844, height: 390, touch: true, sizes: 'phone' },
-    // Narrow AND short maps (phones in landscape under 720 px): the
-    // route card sits between the bottom corner cards (the Wx card is
-    // bottom right), so its room is what those leave, not the map width.
-    { name: 'phone-se-landscape', width: 568, height: 320, touch: true, sizes: 'phone', footerWraps: true },
-    { name: 'phone-640-landscape', width: 640, height: 360, touch: true, sizes: 'phone' },
-    { name: 'phone-667-landscape', width: 667, height: 375, touch: true, sizes: 'phone' },
-    { name: 'ipad-landscape', width: 1194, height: 834, touch: true, sizes: 'ipad' },
-    { name: 'desktop', width: 1440, height: 900, touch: false, sizes: 'desktop' },
+const SCENES = [
+    {
+        name: 'phone', touch: true, mobile: true, cases: [
+            { name: 'phone-320', width: 320, height: 568, sizes: 'phone', footerWraps: true },
+            { name: 'phone-384', width: 384, height: 719, sizes: 'phone' },
+            { name: 'phone-412', width: 412, height: 915, sizes: 'phone' },
+            { name: 'phone-landscape', width: 844, height: 390, sizes: 'phone' },
+            // Narrow AND short maps (phones in landscape under 720 px): the
+            // route card sits between the bottom corner cards (the Wx card is
+            // bottom right), so its room is what those leave, not the map width.
+            { name: 'phone-se-landscape', width: 568, height: 320, sizes: 'phone', footerWraps: true },
+            { name: 'phone-640-landscape', width: 640, height: 360, sizes: 'phone' },
+            { name: 'phone-667-landscape', width: 667, height: 375, sizes: 'phone' },
+        ],
+    },
+    { name: 'light phone', touch: true, mobile: true, theme: 'light', cases: [{ name: 'phone-384-light', width: 384, height: 719, sizes: 'phone' }] },
+    { name: 'Big HUD phone', touch: true, mobile: true, big: true, cases: [{ name: 'phone-384-big', width: 384, height: 719, sizes: 'big' }] },
+    { name: 'iPad', touch: true, mobile: false, cases: [{ name: 'ipad-landscape', width: 1194, height: 834, sizes: 'ipad' }] },
+    { name: 'desktop', touch: false, mobile: false, cases: [{ name: 'desktop', width: 1440, height: 900, sizes: 'desktop' }] },
 ];
+const [PHONE_320, PHONE_384] = SCENES[0].cases;
 
 const isCompact = c => c.width < 720 || c.height <= 440;
 const isNarrow = c => c.width < 720;
 const themeOf = c => c.theme ?? 'dark';
 
 /** Seeds settings for a case (theme, Big HUD, charts, disabled alarm
- * rules) and opens the map with the mocked route, weather and chart. */
+ * rules) and opens the map with the mocked route, weather and chart.
+ * Returns the function that opens it anew. */
 async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlarmRules = null, orientation = null } = {}) {
     await page.addInitScript(({ theme, big, disabled, orientation }) => {
         localStorage.setItem('ona.sidebarCollapsed.v1', 'true');
@@ -110,6 +117,12 @@ async function openMap(page, c, { extraValues = [], omitPaths = [], disabledAlar
             [LONG_CHART.id]: { identifier: LONG_CHART.id, name: LONG_CHART.name, tilemapUrl: '/charts/tcl2405/{z}/{x}/{y}.png', minzoom: 3, maxzoom: 16 },
         }),
     }));
+    const load = () => loadMap(page, c, nextDelta);
+    await load();
+    return load;
+}
+
+async function loadMap(page, c, nextDelta) {
     await page.goto('map');
     await expect(page.locator('.route-panel')).toBeVisible({ timeout: 40_000 });
     await expect(page.locator('.route-info-item', { hasText: 'XTE' })).toBeVisible();
@@ -162,15 +175,15 @@ async function expectNoOverlayOverlaps(page) {
     }
 }
 
-/** Opens More, reads the first row's size, turns Harbor mode on (which
- * closes the menu) so the Harbor chip joins the band. */
-async function harborOnViaMore(page) {
+/** Switches Harbor mode in the More menu, which closes the menu: turned on,
+ * the Harbor chip joins the band. Returns the size of the menu's row. */
+async function switchHarborMode(page, on) {
     await page.locator('.map-controls .ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
     const item = page.locator('.ctrl-more-item:has(.ctrl-harbor-label)');
     await expect(item).toBeVisible();
     const size = await item.evaluate(el => ({ minHeight: getComputedStyle(el).minHeight, fontSize: getComputedStyle(el).fontSize }));
     await item.click();
-    await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible();
+    await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible({ visible: on });
     return size;
 }
 
@@ -222,208 +235,222 @@ async function hudSizes(page) {
     return sizes;
 }
 
-for (const c of CASES) {
-    test.describe(`phone HUD [${c.name}]`, () => {
-        test.use({
-            viewport: { width: c.width, height: c.height },
-            hasTouch: c.touch,
-            isMobile: c.touch && c.width < 1000,
-            colorScheme: themeOf(c),
+/** The checks of every case, on a map opened by openMap. */
+async function expectMapReadsRight(page, c) {
+    const compact = isCompact(c);
+
+    // --- HUD sizes ------------------------------------------
+    expect(await hudSizes(page), `${c.sizes} HUD sizes`).toEqual(SIZES[c.sizes]);
+
+    // --- No chart overlay overlaps another -------------------
+    await expectNoOverlayOverlaps(page);
+
+    // --- Route card -----------------------------------------
+    const rc = await routeCardReport(page);
+    const visible = rc.items.filter(i => i.visible);
+    // Metrics and footer items alike stay inside the card and at
+    // least 8 px clear of a chevron on their row.
+    for (const i of [...visible, ...rc.footer]) {
+        expect(i.box.x >= rc.card.x - 0.5 && i.box.r <= rc.card.r + 0.5
+            && i.box.y >= rc.card.y - 0.5 && i.box.b <= rc.card.b + 0.5, `${i.label} lies inside the route card`).toBe(true);
+        for (const ch of rc.chevrons) {
+            const sameRow = i.box.b > ch.y && i.box.y < ch.b;
+            if (!sameRow) continue;
+            const gap = i.box.x >= ch.r ? i.box.x - ch.r : ch.x - i.box.r;
+            expect(gap, `${i.label} at least 8 px clear of the waypoint chevron`).toBeGreaterThanOrEqual(8);
+        }
+    }
+    if (rc.total) {
+        expect(rc.total.box.x >= rc.card.x - 0.5 && rc.total.box.r <= rc.card.r + 0.5, 'route total inside the card').toBe(true);
+    }
+    // Every metric fits its cell (its content would otherwise spill
+    // into the next one while the boxes stay apart), and no two
+    // metrics or footer items overlap.
+    for (const i of visible) expect(i.fits, `${i.label} fits its cell`).toBe(true);
+    const boxes = [...visible, ...rc.footer];
+    for (let a = 0; a < boxes.length; a++) {
+        for (let b = a + 1; b < boxes.length; b++) {
+            const p = boxes[a].box, q = boxes[b].box;
+            const hit = p.r > q.x + 0.5 && p.x < q.r - 0.5 && p.b > q.y + 0.5 && p.y < q.b - 0.5;
+            expect(hit, `${boxes[a].label} clear of ${boxes[b].label}`).toBe(false);
+        }
+    }
+    // The mock's route ETA is on another day ("ETA dd.MM HH:mm"),
+    // the longest footer. It stays on one line ("Total" on a compact
+    // map) except where the card is narrower than that (a 320 px
+    // phone, the room between the corners at 568x320), where it
+    // wraps.
+    const footerYs = rc.footer.map(f => f.box.y);
+    const footerSpread = Math.max(...footerYs) - Math.min(...footerYs);
+    expect(rc.footer.at(-1).label, 'overnight ETA').toMatch(/^ETA \d\d\.\d\d \d\d:\d\d$/);
+    if (c.footerWraps) expect(footerSpread, 'footer wraps').toBeGreaterThan(8);
+    else expect(footerSpread, 'footer on one line').toBeLessThan(4);
+    // "Total" on a compact map; Big HUD (the card's full width) and
+    // the wide tiers keep "Route total".
+    expect(rc.footer[0].label, 'footer label').toBe(compact && !c.big ? 'TOTAL' : 'ROUTE TOTAL');
+    const byLabel = Object.fromEntries(rc.items.map(i => [i.label, i]));
+    expect(byLabel.XTE?.visible, 'XTE shown').toBe(true);
+    if (compact) {
+        expect(rc.row.wrap, 'compact row wraps').toBe('wrap');
+        expect(rc.row.padLeft, 'compact gutters').toBe(rc.compactCard ? '52px' : '0px');
+        expect(byLabel.TTG.visible, 'per-leg TTG hidden').toBe(false);
+        expect(byLabel.ETA.visible, 'per-leg ETA hidden').toBe(false);
+        if (isNarrow(c)) {
+            expect(byLabel.XTE.box.y, 'XTE below DTW').toBeGreaterThan(byLabel.DTW.box.y);
+            // Two exact columns where the cells are a grid (narrow,
+            // tall maps). On a short map they are flex cells in the
+            // corners' room, which follows the Wx card's width: a
+            // metric wider than half the row moves its column by that
+            // excess, and a tight room stacks them; fit, overlap and
+            // chevron clearance (above) are what hold there.
+            if (c.height > 440) {
+                expect(Math.abs(byLabel.DTW.box.x - byLabel.XTE.box.x), 'DTW over XTE').toBeLessThan(1);
+                expect(Math.abs(byLabel.BRG.box.x - byLabel.VMG.box.x), 'BRG over VMG').toBeLessThan(1);
+            }
+        }
+    } else {
+        expect(rc.row.wrap, 'wide row stays on one line').toBe('nowrap');
+        expect(rc.row.padLeft, 'wide gutters').toBe(rc.compactCard ? '56px' : '0px');
+        expect(visible.length, 'six metrics').toBe(6);
+        for (const i of visible) expect(Math.abs(i.box.y - visible[0].box.y), `${i.label} on the metric row`).toBeLessThan(1);
+    }
+    for (const i of visible) expect(i.valueFont, `${i.label} value size`).toBe(SIZES[c.sizes].route);
+
+    // --- XTE: magnitude, dimmed unit and side ---------------
+    const xte = page.locator('.route-info-item', { hasText: 'XTE' }).locator('.hud-value');
+    await expect(xte).toHaveClass(/xte-danger/);
+    expect(await xte.locator('.hud-unit').allInnerTexts()).toEqual(['m', 'STBD']);
+
+    // --- Bearings: "<n>°" then the dimmed reference ---------
+    const squash = s => s.replace(/\s+/g, '');
+    const cog = page.locator('.hud-stack-tl .hud-card .hud-value:not(.hud-primary)').first();
+    const hdg = page.locator('.hud-stack-br .hud-card:has(.compass-dial) > .hud-value');
+    const brg = page.locator('.route-info-item', { hasText: 'BRG' }).locator('.hud-value');
+    for (const [name, loc, deg] of [['COG', cog, 101], ['HDG', hdg, 77], ['BRG', brg, 101]]) {
+        expect(squash(await loc.innerText()), `${name} reads ${deg}°T`).toBe(`${deg}°T`);
+        await expect(loc.locator('.hud-unit'), `${name} reference dimmed`).toHaveText('T');
+        // DirectionValue's T / M takes the tier's unit size like
+        // every other unit ("kn", "m") on its card.
+        const unitSize = await loc.locator('.hud-unit').evaluate(el => getComputedStyle(el).fontSize);
+        expect(unitSize, `${name} reference size`).toBe(SIZES[c.sizes][name === 'BRG' ? 'routeUnit' : 'unit']);
+    }
+
+    // --- Wind label -----------------------------------------
+    expect((await page.locator('.hud-stack-tr .hud-label').innerText()).trim(), 'wind label')
+        .toBe(compact ? 'AWS' : 'AW/TW');
+
+    // --- Weather summary ------------------------------------
+    expect((await page.locator('.hud-wx-summary').innerText()).trim(), 'weather summary')
+        .toMatch(/^\d+\u00a0kn\u00a0\d+°T(\u00a0g\d+)?\u00a0· ([↗↘→]\u00a0)?\d+\u00a0hPa$/);
+    // On a short phone the summary wraps after the "·": the dot
+    // trails the wind's line and the pressure's line starts with
+    // its tendency arrow.
+    if (compact && isNarrow(c)) {
+        const lines = await page.locator('.hud-wx-summary').evaluate(el => {
+            const text = el.firstChild;
+            const top = i => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect().top; };
+            const s = text.textContent;
+            return { first: top(0), dot: top(s.indexOf('·')), arrow: top(s.search(/[↗↘→]/)) };
         });
+        if (c.height <= 440) {
+            expect(Math.abs(lines.dot - lines.first), '"·" ends the wind line').toBeLessThan(2);
+            expect(lines.arrow, 'tendency arrow starts the next line').toBeGreaterThan(lines.dot + 4);
+        } else {
+            expect(Math.abs(lines.arrow - lines.first), 'one-line summary').toBeLessThan(2);
+        }
+    }
+
+    // --- Chips ----------------------------------------------
+    const moreSize = compact ? await switchHarborMode(page, true) : null;
+    if (moreSize) {
+        // Big HUD keeps its own larger rows (a state tier).
+        expect(moreSize.minHeight, 'compact More row height').toBe(c.big ? '52px' : '48px');
+        expect(moreSize.fontSize, 'compact More row type').toBe('16px');
+    }
+    const chips = await page.evaluate(() => [...document.querySelectorAll('.chart-quick-bar > *')].map(el => ({
+        cls: el.className,
+        text: el.textContent.trim(),
+        display: getComputedStyle(el).display,
+        textOverflow: getComputedStyle(el).textOverflow,
+        font: getComputedStyle(el).fontSize,
+        padding: getComputedStyle(el).padding,
+        overflows: el.scrollWidth > el.clientWidth + 1,
+        height: el.getBoundingClientRect().height,
+        spans: [...el.querySelectorAll(':scope > span')].map(s => ({
+            text: s.textContent.trim(), shown: getComputedStyle(s).display !== 'none',
+            whole: s.scrollWidth <= s.clientWidth + 1, textOverflow: getComputedStyle(s).textOverflow,
+        })),
+    })));
+    for (const ch of chips.filter(x => x.cls.includes('chart-quick-chip'))) {
+        expect(['flex', 'inline-flex'].includes(ch.display), `${ch.text} chip is not a flex container`).toBe(false);
+    }
+    const long = chips.find(x => x.text === LONG_CHART.name);
+    expect(long, 'long chart chip rendered').toBeTruthy();
+    // The chip band caps chips on a narrow map; a short, wide one
+    // (phone landscape) keeps the wrapping band of wide maps.
+    if (isNarrow(c)) {
+        expect(long.overflows && long.textOverflow === 'ellipsis', 'long chart name ends in an ellipsis').toBe(true);
+    } else {
+        expect(long.overflows, 'long chart name whole on a wide map').toBe(false);
+    }
+    if (compact) {
+        const harbor = chips.find(x => x.cls.split(' ').includes('harbor-chip') && !x.cls.includes('collision-quiet-chip'));
+        expect(harbor.spans[0].whole, 'HARBOR label whole').toBe(true);
+        for (const s of harbor.spans.filter(s => s.shown && !s.whole)) {
+            expect(s.textOverflow, `${s.text} ends in an ellipsis`).toBe('ellipsis');
+        }
+    }
+    if (c.touch) {
+        for (const ch of chips) expect(ch.height, `${ch.text} chip 44 px tall`).toBeGreaterThanOrEqual(44);
+    }
+    // Chips scale down with the phone HUD type; Big type keeps its
+    // own (chart chips 0.92rem, the Harbor chip the coarse 0.8rem).
+    if (compact) {
+        for (const ch of chips) {
+            const harborFrame = ch.cls.split(' ').includes('harbor-chip');
+            const [font, padding] = !c.big ? ['12px', '10px']
+                : harborFrame ? ['12.8px', '10px 14px'] : ['14.72px', '6px 14px'];
+            expect(ch.font, `${ch.text} chip type`).toBe(font);
+            expect(ch.padding, `${ch.text} chip padding`).toBe(padding);
+        }
+    }
+
+    await page.screenshot({ path: test.info().outputPath(`${c.name}.png`) });
+    if (compact) await switchHarborMode(page, false);
+}
+
+/**
+ * The long chart sits in the quick bar but is not enabled ("hidden, tap
+ * to show"). Restoring the enabled charts at page load must not rewrite
+ * the persisted quick-bar list to the enabled charts alone, or that chip
+ * vanishes on the next load.
+ */
+async function expectHiddenChartInQuickBar(page) {
+    await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toHaveAttribute('aria-pressed', 'false');
+    const stored = await page.evaluate(() => localStorage.getItem('ona.quickBarChartIds.v1'));
+    expect(stored.split('\n').sort()).toEqual(['openseamap', 'osm', 'tcl2405']);
+}
+
+for (const { name, cases, ...device } of SCENES) {
+    test.describe(`phone HUD [${name}]`, () => {
+        const [{ width, height }] = cases;
+        test.use({ viewport: { width, height }, hasTouch: device.touch, isMobile: device.mobile, colorScheme: themeOf(device) });
 
         test('route card, sizes, chips, wind, bearings, XTE and weather read right', async ({ page }) => {
-            await openMap(page, c);
-            const compact = isCompact(c);
-
-            // --- HUD sizes ------------------------------------------
-            expect(await hudSizes(page), `${c.sizes} HUD sizes`).toEqual(SIZES[c.sizes]);
-
-            // --- No chart overlay overlaps another -------------------
-            await expectNoOverlayOverlaps(page);
-
-            // --- Route card -----------------------------------------
-            const rc = await routeCardReport(page);
-            const visible = rc.items.filter(i => i.visible);
-            // Metrics and footer items alike stay inside the card and at
-            // least 8 px clear of a chevron on their row.
-            for (const i of [...visible, ...rc.footer]) {
-                expect(i.box.x >= rc.card.x - 0.5 && i.box.r <= rc.card.r + 0.5
-                    && i.box.y >= rc.card.y - 0.5 && i.box.b <= rc.card.b + 0.5, `${i.label} lies inside the route card`).toBe(true);
-                for (const ch of rc.chevrons) {
-                    const sameRow = i.box.b > ch.y && i.box.y < ch.b;
-                    if (!sameRow) continue;
-                    const gap = i.box.x >= ch.r ? i.box.x - ch.r : ch.x - i.box.r;
-                    expect(gap, `${i.label} at least 8 px clear of the waypoint chevron`).toBeGreaterThanOrEqual(8);
-                }
-            }
-            if (rc.total) {
-                expect(rc.total.box.x >= rc.card.x - 0.5 && rc.total.box.r <= rc.card.r + 0.5, 'route total inside the card').toBe(true);
-            }
-            // Every metric fits its cell (its content would otherwise spill
-            // into the next one while the boxes stay apart), and no two
-            // metrics or footer items overlap.
-            for (const i of visible) expect(i.fits, `${i.label} fits its cell`).toBe(true);
-            const boxes = [...visible, ...rc.footer];
-            for (let a = 0; a < boxes.length; a++) {
-                for (let b = a + 1; b < boxes.length; b++) {
-                    const p = boxes[a].box, q = boxes[b].box;
-                    const hit = p.r > q.x + 0.5 && p.x < q.r - 0.5 && p.b > q.y + 0.5 && p.y < q.b - 0.5;
-                    expect(hit, `${boxes[a].label} clear of ${boxes[b].label}`).toBe(false);
-                }
-            }
-            // The mock's route ETA is on another day ("ETA dd.MM HH:mm"),
-            // the longest footer. It stays on one line ("Total" on a compact
-            // map) except where the card is narrower than that (a 320 px
-            // phone, the room between the corners at 568x320), where it
-            // wraps.
-            const footerYs = rc.footer.map(f => f.box.y);
-            const footerSpread = Math.max(...footerYs) - Math.min(...footerYs);
-            expect(rc.footer.at(-1).label, 'overnight ETA').toMatch(/^ETA \d\d\.\d\d \d\d:\d\d$/);
-            if (c.footerWraps) expect(footerSpread, 'footer wraps').toBeGreaterThan(8);
-            else expect(footerSpread, 'footer on one line').toBeLessThan(4);
-            // "Total" on a compact map; Big HUD (the card's full width) and
-            // the wide tiers keep "Route total".
-            expect(rc.footer[0].label, 'footer label').toBe(compact && !c.big ? 'TOTAL' : 'ROUTE TOTAL');
-            const byLabel = Object.fromEntries(rc.items.map(i => [i.label, i]));
-            expect(byLabel.XTE?.visible, 'XTE shown').toBe(true);
-            if (compact) {
-                expect(rc.row.wrap, 'compact row wraps').toBe('wrap');
-                expect(rc.row.padLeft, 'compact gutters').toBe(rc.compactCard ? '52px' : '0px');
-                expect(byLabel.TTG.visible, 'per-leg TTG hidden').toBe(false);
-                expect(byLabel.ETA.visible, 'per-leg ETA hidden').toBe(false);
-                if (isNarrow(c)) {
-                    expect(byLabel.XTE.box.y, 'XTE below DTW').toBeGreaterThan(byLabel.DTW.box.y);
-                    // Two exact columns where the cells are a grid (narrow,
-                    // tall maps). On a short map they are flex cells in the
-                    // corners' room, which follows the Wx card's width: a
-                    // metric wider than half the row moves its column by that
-                    // excess, and a tight room stacks them; fit, overlap and
-                    // chevron clearance (above) are what hold there.
-                    if (c.height > 440) {
-                        expect(Math.abs(byLabel.DTW.box.x - byLabel.XTE.box.x), 'DTW over XTE').toBeLessThan(1);
-                        expect(Math.abs(byLabel.BRG.box.x - byLabel.VMG.box.x), 'BRG over VMG').toBeLessThan(1);
-                    }
-                }
-            } else {
-                expect(rc.row.wrap, 'wide row stays on one line').toBe('nowrap');
-                expect(rc.row.padLeft, 'wide gutters').toBe(rc.compactCard ? '56px' : '0px');
-                expect(visible.length, 'six metrics').toBe(6);
-                for (const i of visible) expect(Math.abs(i.box.y - visible[0].box.y), `${i.label} on the metric row`).toBeLessThan(1);
-            }
-            for (const i of visible) expect(i.valueFont, `${i.label} value size`).toBe(SIZES[c.sizes].route);
-
-            // --- XTE: magnitude, dimmed unit and side ---------------
-            const xte = page.locator('.route-info-item', { hasText: 'XTE' }).locator('.hud-value');
-            await expect(xte).toHaveClass(/xte-danger/);
-            expect(await xte.locator('.hud-unit').allInnerTexts()).toEqual(['m', 'STBD']);
-
-            // --- Bearings: "<n>°" then the dimmed reference ---------
-            const squash = s => s.replace(/\s+/g, '');
-            const cog = page.locator('.hud-stack-tl .hud-card .hud-value:not(.hud-primary)').first();
-            const hdg = page.locator('.hud-stack-br .hud-card:has(.compass-dial) > .hud-value');
-            const brg = page.locator('.route-info-item', { hasText: 'BRG' }).locator('.hud-value');
-            for (const [name, loc, deg] of [['COG', cog, 101], ['HDG', hdg, 77], ['BRG', brg, 101]]) {
-                expect(squash(await loc.innerText()), `${name} reads ${deg}°T`).toBe(`${deg}°T`);
-                await expect(loc.locator('.hud-unit'), `${name} reference dimmed`).toHaveText('T');
-                // DirectionValue's T / M takes the tier's unit size like
-                // every other unit ("kn", "m") on its card.
-                const unitSize = await loc.locator('.hud-unit').evaluate(el => getComputedStyle(el).fontSize);
-                expect(unitSize, `${name} reference size`).toBe(SIZES[c.sizes][name === 'BRG' ? 'routeUnit' : 'unit']);
-            }
-
-            // --- Wind label -----------------------------------------
-            expect((await page.locator('.hud-stack-tr .hud-label').innerText()).trim(), 'wind label')
-                .toBe(compact ? 'AWS' : 'AW/TW');
-
-            // --- Weather summary ------------------------------------
-            expect((await page.locator('.hud-wx-summary').innerText()).trim(), 'weather summary')
-                .toMatch(/^\d+\u00a0kn\u00a0\d+°T(\u00a0g\d+)?\u00a0· ([↗↘→]\u00a0)?\d+\u00a0hPa$/);
-            // On a short phone the summary wraps after the "·": the dot
-            // trails the wind's line and the pressure's line starts with
-            // its tendency arrow.
-            if (compact && isNarrow(c)) {
-                const lines = await page.locator('.hud-wx-summary').evaluate(el => {
-                    const text = el.firstChild;
-                    const top = i => { const r = document.createRange(); r.setStart(text, i); r.setEnd(text, i + 1); return r.getBoundingClientRect().top; };
-                    const s = text.textContent;
-                    return { first: top(0), dot: top(s.indexOf('·')), arrow: top(s.search(/[↗↘→]/)) };
-                });
-                if (c.height <= 440) {
-                    expect(Math.abs(lines.dot - lines.first), '"·" ends the wind line').toBeLessThan(2);
-                    expect(lines.arrow, 'tendency arrow starts the next line').toBeGreaterThan(lines.dot + 4);
-                } else {
-                    expect(Math.abs(lines.arrow - lines.first), 'one-line summary').toBeLessThan(2);
-                }
-            }
-
-            // --- Chips ----------------------------------------------
-            const moreSize = compact ? await harborOnViaMore(page) : null;
-            if (moreSize) {
-                // Big HUD keeps its own larger rows (a state tier).
-                expect(moreSize.minHeight, 'compact More row height').toBe(c.big ? '52px' : '48px');
-                expect(moreSize.fontSize, 'compact More row type').toBe('16px');
-            }
-            const chips = await page.evaluate(() => [...document.querySelectorAll('.chart-quick-bar > *')].map(el => ({
-                cls: el.className,
-                text: el.textContent.trim(),
-                display: getComputedStyle(el).display,
-                textOverflow: getComputedStyle(el).textOverflow,
-                font: getComputedStyle(el).fontSize,
-                padding: getComputedStyle(el).padding,
-                overflows: el.scrollWidth > el.clientWidth + 1,
-                height: el.getBoundingClientRect().height,
-                spans: [...el.querySelectorAll(':scope > span')].map(s => ({
-                    text: s.textContent.trim(), shown: getComputedStyle(s).display !== 'none',
-                    whole: s.scrollWidth <= s.clientWidth + 1, textOverflow: getComputedStyle(s).textOverflow,
-                })),
-            })));
-            for (const ch of chips.filter(x => x.cls.includes('chart-quick-chip'))) {
-                expect(['flex', 'inline-flex'].includes(ch.display), `${ch.text} chip is not a flex container`).toBe(false);
-            }
-            const long = chips.find(x => x.text === LONG_CHART.name);
-            expect(long, 'long chart chip rendered').toBeTruthy();
-            // The chip band caps chips on a narrow map; a short, wide one
-            // (phone landscape) keeps the wrapping band of wide maps.
-            if (isNarrow(c)) {
-                expect(long.overflows && long.textOverflow === 'ellipsis', 'long chart name ends in an ellipsis').toBe(true);
-            } else {
-                expect(long.overflows, 'long chart name whole on a wide map').toBe(false);
-            }
-            if (compact) {
-                const harbor = chips.find(x => x.cls.split(' ').includes('harbor-chip') && !x.cls.includes('collision-quiet-chip'));
-                expect(harbor.spans[0].whole, 'HARBOR label whole').toBe(true);
-                for (const s of harbor.spans.filter(s => s.shown && !s.whole)) {
-                    expect(s.textOverflow, `${s.text} ends in an ellipsis`).toBe('ellipsis');
-                }
-            }
-            if (c.touch) {
-                for (const ch of chips) expect(ch.height, `${ch.text} chip 44 px tall`).toBeGreaterThanOrEqual(44);
-            }
-            // Chips scale down with the phone HUD type; Big type keeps its
-            // own (chart chips 0.92rem, the Harbor chip the coarse 0.8rem).
-            if (compact) {
-                for (const ch of chips) {
-                    const harborFrame = ch.cls.split(' ').includes('harbor-chip');
-                    const [font, padding] = !c.big ? ['12px', '10px']
-                        : harborFrame ? ['12.8px', '10px 14px'] : ['14.72px', '6px 14px'];
-                    expect(ch.font, `${ch.text} chip type`).toBe(font);
-                    expect(ch.padding, `${ch.text} chip padding`).toBe(padding);
-                }
-            }
-
-            await page.screenshot({ path: test.info().outputPath(`${c.name}.png`) });
+            const reopen = await openMap(page, device);
+            await atEachViewport(page, cases, c => expectMapReadsRight(page, { ...device, ...c }), reopen);
+            await expectHiddenChartInQuickBar(page);
         });
     });
 }
 
-// The Collision Alerts quiet chip on a 384 px phone, driven through the
+// The Collision Alerts quiet chip on a 320 px phone, driven through the
 // plugin's paused flag. The headline ellipsizes inside its cap and the
 // "CPA alarm is active" detail is left to the title; with this plotter's
 // CPA alarm switched off too, no alarm judges any boat, so both lines
 // show whole and the chip grows (the band scrolls).
-test.describe('Collision Alerts quiet chip [phone-384]', () => {
-    const phone = CASES[0];
-    test.use({ viewport: { width: phone.width, height: phone.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+test.describe('Collision Alerts quiet chip [phone-320]', () => {
+    test.use({ viewport: { width: PHONE_320.width, height: PHONE_320.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
     const paused = [{ path: 'navigation.collisionAlerts.paused', value: 1 }];
     const chipReport = page => page.locator('.chart-quick-bar > .collision-quiet-chip').evaluate(el => ({
         cls: el.className,
@@ -437,7 +464,7 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
     }));
 
     test('headline ellipsizes, the reassuring detail is left to the title', async ({ page }) => {
-        await openMap(page, phone, { extraValues: paused });
+        await openMap(page, PHONE_320, { extraValues: paused });
         await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
         const chip = await chipReport(page);
         const [headline, detail] = chip.spans;
@@ -450,7 +477,7 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
     });
 
     test('with the local CPA alarm off both lines show whole', async ({ page }) => {
-        await openMap(page, phone, { extraValues: paused, disabledAlarmRules: 'CPA' });
+        await openMap(page, PHONE_320, { extraValues: paused, disabledAlarmRules: 'CPA' });
         await expect(page.locator('.chart-quick-bar > .collision-quiet-chip')).toBeVisible();
         const chip = await chipReport(page);
         expect(chip.cls).toContain('collision-quiet-cpa-off');
@@ -466,11 +493,10 @@ test.describe('Collision Alerts quiet chip [phone-384]', () => {
 // 384 px phone its "North up" label stays whole, the detail may
 // ellipsize, and it takes the compact chip size in a 44 px box.
 test.describe('rotation fallback chip [phone-384]', () => {
-    const phone = CASES.find(c => c.name === 'phone-384');
-    test.use({ viewport: { width: phone.width, height: phone.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+    test.use({ viewport: { width: PHONE_384.width, height: PHONE_384.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
 
     test('label whole, compact chip size, 44 px box', async ({ page }) => {
-        await openMap(page, phone, { orientation: 'head', omitPaths: ['navigation.headingTrue'] });
+        await openMap(page, PHONE_384, { orientation: 'head', omitPaths: ['navigation.headingTrue'] });
         const chip = page.locator('.chart-quick-bar > .rotation-fallback-chip');
         await expect(chip).toBeVisible();
         const r = await chip.evaluate(el => {
@@ -489,20 +515,5 @@ test.describe('rotation fallback chip [phone-384]', () => {
         expect([r.font, r.padding], 'compact chip type and padding').toEqual(['12px', '10px']);
         expect(r.height, 'chip 44 px tall').toBeGreaterThanOrEqual(44);
         await expectNoOverlayOverlaps(page);
-    });
-});
-
-// The long chart sits in the quick bar but is not enabled ("hidden, tap
-// to show"). Restoring the enabled charts at page load must not rewrite
-// the persisted quick-bar list to the enabled charts alone, or that chip
-// vanishes on the next load.
-test.describe('quick bar', () => {
-    test.use({ viewport: { width: 1440, height: 900 }, colorScheme: 'dark' });
-
-    test('a hidden chart keeps its quick chip across a load', async ({ page }) => {
-        await openMap(page, CASES.at(-1));
-        await expect(page.locator('.chart-quick-chip', { hasText: 'TCL2405' })).toHaveAttribute('aria-pressed', 'false');
-        const stored = await page.evaluate(() => localStorage.getItem('ona.quickBarChartIds.v1'));
-        expect(stored.split('\n').sort()).toEqual(['openseamap', 'osm', 'tcl2405']);
     });
 });
