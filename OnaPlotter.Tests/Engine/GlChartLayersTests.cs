@@ -57,14 +57,14 @@ public class GlChartLayersTests
 
         public static WorldPoint Corner => new((double)TileX / (1 << Z), (double)TileY / (1 << Z));
 
-        public Task Add(string id, string url = Grid, bool overlay = false, int min = 1, int max = 18, double[]? bounds = null,
+        public void Add(string id, string url = Grid, bool overlay = false, int min = 1, int max = 18, double[]? bounds = null,
             string attribution = "", int upscale = 0) =>
-            Charts.AddChartLayerAsync(id, url, min, max, 0.8, bounds, upscale, attribution, overlay);
+            Charts.AddChartLayer(id, url, min, max, 0.8, bounds, upscale, attribution, overlay);
 
         /// <summary>A chart of vector tiles, as the controller adds
         /// it.</summary>
-        public Task AddVector(string id, string url = Vector, bool overlay = false) =>
-            Charts.AddChartLayerAsync(id, url, 0, 14, 1, null, 0, "credit", overlay, OsmBaseStyle.Id);
+        public void AddVector(string id, string url = Vector, bool overlay = false) =>
+            Charts.AddChartLayer(id, url, 0, 14, 1, null, 0, "credit", overlay, OsmBaseStyle.Id);
 
         /// <summary>What each batch drawn is of, bottom to top: the zoom of a
         /// vector tile's part, or the image layer's batch.</summary>
@@ -114,7 +114,7 @@ public class GlChartLayersTests
     public async Task Grid_Tiles_Land_Exactly_On_The_Web_Mercator_Grid()
     {
         var rig = new Rig();
-        await rig.Add("ona-grid", min: 12, max: 16);
+        rig.Add("ona-grid", min: 12, max: 16);
         rig.Settle();
 
         var batch = rig.BatchOf(rig.Chart("ona-grid"));
@@ -156,7 +156,7 @@ public class GlChartLayersTests
         // viewed on the line at zoom 8.
         var center = Projection.ToWorld(-16.5, 180);
         var rig = new Rig(8, center);
-        await rig.Add("fiji", bounds: [179, -17, -179, -16]);
+        rig.Add("fiji", bounds: [179, -17, -179, -16]);
         rig.Settle();
 
         int last = (1 << 8) - 1;
@@ -173,7 +173,7 @@ public class GlChartLayersTests
     {
         // The metadata says 16, the pyramid stops at 15.
         var rig = new Rig(16);
-        await rig.Add("short", min: 12, max: 16);
+        rig.Add("short", min: 12, max: 16);
         rig.Bridge.Frame();
         rig.Remember();
         await Assert.That(rig.Bridge.Pending.Values.All(r => r.Z == 16)).IsTrue();
@@ -193,7 +193,7 @@ public class GlChartLayersTests
     {
         // A hostile provider's -3 / NaN-ish zooms: native 18, min 1.
         var rig = new Rig(14);
-        await rig.Add("bad", min: -3, max: -1);
+        rig.Add("bad", min: -3, max: -1);
         rig.Settle();
 
         var chart = rig.Host.Frame.Charts.Single().Chart;
@@ -208,9 +208,9 @@ public class GlChartLayersTests
     public async Task Base_Charts_Weather_And_Overlays_Stack_In_Slot_Order()
     {
         var rig = new Rig();
-        await rig.Add("overlay", Overlay, overlay: true);
-        await rig.Weather.SetWeatherOverlayAsync(Rain, 0.5);
-        await rig.Add("base");
+        rig.Add("overlay", Overlay, overlay: true);
+        rig.Weather.SetWeatherOverlay(Rain, 0.5);
+        rig.Add("base");
         rig.Settle();
 
         var b = rig.Chart("base");
@@ -230,14 +230,14 @@ public class GlChartLayersTests
     public async Task Stacked_Base_Charts_Ramp_And_Overlays_Stay_Opaque_As_ChartStack_Says()
     {
         var rig = new Rig();
-        await rig.Add("a");
-        await rig.Add("seamarks", Overlay, overlay: true);
+        rig.Add("a");
+        rig.Add("seamarks", Overlay, overlay: true);
         rig.Settle();
         // A lone base chart is drawn as authored, whatever its descriptor says.
         await Assert.That(rig.TintOf(rig.Chart("a"))).IsEqualTo(Rgba.White);
 
-        await rig.Add("b", "b/{z}/{x}/{y}");
-        await rig.Add("c", "c/{z}/{x}/{y}");
+        rig.Add("b", "b/{z}/{x}/{y}");
+        rig.Add("c", "c/{z}/{x}/{y}");
         rig.Settle();
 
         // Equal z: add order. a 1.0, b 0.725, c 0.45; the overlay 1.0.
@@ -248,7 +248,7 @@ public class GlChartLayersTests
         await Assert.That(rig.PositionInDrawOrder(rig.Chart("a"))).IsLessThan(rig.PositionInDrawOrder(rig.Chart("c")));
 
         // The helm's order, bottom to top: c, a, b. Unknown ids are skipped.
-        await rig.Charts.SetChartLayerOrderAsync(["c", "gone", "a", "b"]);
+        rig.Charts.SetChartLayerOrder(["c", "gone", "a", "b"]);
         rig.Settle();
         await Assert.That(rig.TintOf(rig.Chart("c"))).IsEqualTo(Rgba.White);
         await Assert.That(rig.TintOf(rig.Chart("b"))).IsEqualTo(Rgba.White.WithOpacity(ChartStack.TopOpacity));
@@ -258,7 +258,7 @@ public class GlChartLayersTests
         await Assert.That(rig.Host.Frame.ActiveSource).IsEqualTo(rig.Host.Tiles.SourceOf(rig.Chart("b")));
 
         // Removing the top one ramps the rest again in the next frame.
-        await rig.Charts.RemoveChartLayerAsync("b");
+        rig.Charts.RemoveChartLayer("b");
         rig.Settle();
         await Assert.That(rig.Chart("b").IsNone).IsTrue();
         await Assert.That(rig.TintOf(rig.Chart("a"))).IsEqualTo(Rgba.White.WithOpacity(ChartStack.TopOpacity));
@@ -271,8 +271,8 @@ public class GlChartLayersTests
         // loaded: one tint for the whole layer, and one coverage group, so
         // every pixel takes one tile (glDraw.js).
         var rig = new Rig();
-        await rig.Add("a");
-        await rig.Add("b", "b/{z}/{x}/{y}");
+        rig.Add("a");
+        rig.Add("b", "b/{z}/{x}/{y}");
         rig.Settle();
         rig.Host.MoveCamera(static (c, z) => c.SetZoom(z), Z + 1.0);
         rig.Bridge.Frame();
@@ -304,14 +304,14 @@ public class GlChartLayersTests
     {
         // A rebuild that changed nothing the chart draws: no blank, no fetch.
         var rig = new Rig();
-        await rig.Add("a", attribution: "© A");
+        rig.Add("a", attribution: "© A");
         rig.Settle();
         var batch = rig.Chart("a");
         int requests = rig.Requests.Count;
         rig.Bridge.ClearLog();
 
-        await rig.Charts.RemoveChartLayerAsync("a");
-        await rig.Add("a", attribution: "© A");
+        rig.Charts.RemoveChartLayer("a");
+        rig.Add("a", attribution: "© A");
         rig.Settle();
 
         await Assert.That(rig.Chart("a")).IsEqualTo(batch);
@@ -324,12 +324,12 @@ public class GlChartLayersTests
     public async Task A_New_Edition_Is_Staged_Behind_The_Drawn_One_And_Swaps_Without_A_Blank()
     {
         var rig = new Rig();
-        await rig.Add("a", "a/v1/{z}/{x}/{y}");
+        rig.Add("a", "a/v1/{z}/{x}/{y}");
         rig.Settle();
         var batch = rig.Chart("a");
 
-        await rig.Charts.RemoveChartLayerAsync("a");
-        await rig.Add("a", "a/v2/{z}/{x}/{y}", max: 17);
+        rig.Charts.RemoveChartLayer("a");
+        rig.Add("a", "a/v2/{z}/{x}/{y}", max: 17);
         rig.Bridge.Frame();
         rig.Remember();
 
@@ -352,12 +352,12 @@ public class GlChartLayersTests
     public async Task A_Stalled_Edition_Is_Cancelled_With_A_Warning_And_The_Drawn_One_Stays()
     {
         var rig = new Rig();
-        await rig.Add("a", "a/v1/{z}/{x}/{y}");
+        rig.Add("a", "a/v1/{z}/{x}/{y}");
         rig.Settle();
         var batch = rig.Chart("a");
 
-        await rig.Charts.RemoveChartLayerAsync("a");
-        await rig.Add("a", "a/v2/{z}/{x}/{y}");
+        rig.Charts.RemoveChartLayer("a");
+        rig.Add("a", "a/v2/{z}/{x}/{y}");
         rig.Bridge.Frame();
         // The new edition is not there: every tile 404s, so it never covers.
         rig.Bridge.FailAll(404);
@@ -379,8 +379,8 @@ public class GlChartLayersTests
         await Assert.That(rig.Drawn(batch)).IsTrue();
         await Assert.That(rig.Warnings).IsEqualTo(1);
         // Asking for the new edition again stages it again.
-        await rig.Charts.RemoveChartLayerAsync("a");
-        await rig.Add("a", "a/v2/{z}/{x}/{y}");
+        rig.Charts.RemoveChartLayer("a");
+        rig.Add("a", "a/v2/{z}/{x}/{y}");
         await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
     }
 
@@ -388,17 +388,17 @@ public class GlChartLayersTests
     public async Task A_Rebuild_Into_The_Other_Pane_Is_A_New_Layer_And_A_Plain_Re_Add_Is_Ignored()
     {
         var rig = new Rig();
-        await rig.Add("a");
+        rig.Add("a");
         rig.Settle();
         var first = rig.Chart("a");
 
         // An id it holds is refused.
-        await rig.Add("a", "other/{z}/{x}/{y}", overlay: true);
+        rig.Add("a", "other/{z}/{x}/{y}", overlay: true);
         await Assert.That(rig.Chart("a")).IsEqualTo(first);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
-        await rig.Charts.RemoveChartLayerAsync("a");
-        await rig.Add("a", "other/{z}/{x}/{y}", overlay: true);
+        rig.Charts.RemoveChartLayer("a");
+        rig.Add("a", "other/{z}/{x}/{y}", overlay: true);
         rig.Settle();
         await Assert.That(rig.Chart("a")).IsNotEqualTo(first);
         await Assert.That(rig.BatchOf(rig.Chart("a")).Slot).IsEqualTo(SceneSlot.ChartOverlays);
@@ -421,11 +421,11 @@ public class GlChartLayersTests
     public async Task The_Chart_Filter_Is_On_The_Chart_Slots_Night_On_All_Four_And_The_Wash_On_The_Base()
     {
         var rig = new Rig();
-        await rig.Add("a");
+        rig.Add("a");
         rig.Settle();
         int draws = rig.Bridge.Draws;
 
-        await rig.Charts.SetChartFilterAsync(ChartFilter.Format(130, 110, 95));
+        rig.Charts.SetChartFilter(ChartFilter.Format(130, 110, 95));
         rig.Settle();
 
         var filter = Chain(c => c.Contrast(1.3).Saturate(1.1).Brightness(0.95));
@@ -453,7 +453,7 @@ public class GlChartLayersTests
 
         // Day, no filter: every slot back to the identity.
         rig.Host.Theme.SetNight(false);
-        await rig.Charts.SetChartFilterAsync("");
+        rig.Charts.SetChartFilter("");
         rig.Settle();
         foreach (var slot in SlotColorFilters.NightSlots.ToArray())
             await Assert.That(rig.Bridge.SlotMatrices[slot]).IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -463,13 +463,13 @@ public class GlChartLayersTests
     public async Task The_Same_Filter_Or_Mode_Again_Sends_Nothing()
     {
         var rig = new Rig();
-        await rig.Charts.SetChartFilterAsync(ChartFilter.Format(150, 150, 120));
+        rig.Charts.SetChartFilter(ChartFilter.Format(150, 150, 120));
         rig.Host.Theme.SetNight(true);
         rig.Settle();
         int sets = rig.Bridge.SlotMatrixSets;
         string css = ChartFilter.Format(150, 150, 120);
 
-        await rig.Charts.SetChartFilterAsync(css);
+        rig.Charts.SetChartFilter(css);
         rig.Host.Theme.SetNight(true);
         rig.Settle();
 
@@ -480,15 +480,15 @@ public class GlChartLayersTests
     public async Task A_Filter_That_Does_Not_Parse_Is_No_Filter_With_One_Warning()
     {
         var rig = new Rig();
-        await rig.Charts.SetChartFilterAsync(ChartFilter.Format(130, 100, 100));
-        await rig.Charts.SetChartFilterAsync("contrast(1,30)");
-        await rig.Charts.SetChartFilterAsync("blur(2px)");
+        rig.Charts.SetChartFilter(ChartFilter.Format(130, 100, 100));
+        rig.Charts.SetChartFilter("contrast(1,30)");
+        rig.Charts.SetChartFilter("blur(2px)");
 
         await Assert.That(rig.Bridge.SlotMatrices[SceneSlot.BaseCharts]).IsEquivalentTo(ColorMatrixLayout.Identity.ToArray(), TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Warnings).IsEqualTo(1);
         // A good one ends the run; the next bad one warns again.
-        await rig.Charts.SetChartFilterAsync("");
-        await rig.Charts.SetChartFilterAsync("blur(2px)");
+        rig.Charts.SetChartFilter("");
+        rig.Charts.SetChartFilter("blur(2px)");
         await Assert.That(rig.Warnings).IsEqualTo(2);
     }
 
@@ -498,24 +498,24 @@ public class GlChartLayersTests
     public async Task The_Credits_Follow_The_Layers_In_Order()
     {
         var rig = new Rig();
-        await rig.Add("osm", attribution: "© OpenStreetMap");
-        await rig.Add("openseamap", Overlay, overlay: true, attribution: "© OpenSeaMap");
-        await rig.Add("sk", "sk/{z}/{x}/{y}");
+        rig.Add("osm", attribution: "© OpenStreetMap");
+        rig.Add("openseamap", Overlay, overlay: true, attribution: "© OpenSeaMap");
+        rig.Add("sk", "sk/{z}/{x}/{y}");
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap");
 
-        await rig.Weather.SetWeatherOverlayAsync(Rain, 0.5);
+        rig.Weather.SetWeatherOverlay(Rain, 0.5);
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + GlWeatherLayer.Attribution);
 
-        await rig.Charts.RemoveChartLayerAsync("osm");
+        rig.Charts.RemoveChartLayer("osm");
         // Still drawn until the next frame.
         await Assert.That(rig.Bridge.Attribution).StartsWith("© OpenStreetMap");
         rig.Settle();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenSeaMap, " + GlWeatherLayer.Attribution);
 
         // Back on: its first place.
-        await rig.Add("osm", attribution: "© OpenStreetMap");
+        rig.Add("osm", attribution: "© OpenStreetMap");
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + GlWeatherLayer.Attribution);
-        await rig.Weather.ClearWeatherOverlayAsync();
+        rig.Weather.ClearWeatherOverlay();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap");
     }
 
@@ -525,7 +525,7 @@ public class GlChartLayersTests
     public async Task The_Colour_Chains_Are_Not_Sent_Again_After_A_Lost_Context()
     {
         var rig = new Rig();
-        await rig.Charts.SetChartFilterAsync(ChartFilter.Format(130, 100, 100));
+        rig.Charts.SetChartFilter(ChartFilter.Format(130, 100, 100));
         rig.Host.Theme.SetNight(true);
         rig.Settle();
         int sets = rig.Bridge.SlotMatrixSets;
@@ -544,17 +544,17 @@ public class GlChartLayersTests
     public async Task Bad_Calls_Are_Ignored_And_Disposal_Takes_Every_Layer_Off()
     {
         var rig = new Rig();
-        await rig.Charts.AddChartLayerAsync(null!, Grid, 1, 18, 1, null, 0, "", false);
-        await rig.Charts.AddChartLayerAsync("x", null!, 1, 18, 1, null, 0, "", false);
-        await rig.Charts.RemoveChartLayerAsync(null!);
-        await rig.Charts.RemoveChartLayerAsync("never");
-        await rig.Charts.SetChartLayerOrderAsync(null!);
-        await rig.Charts.SetChartLayerOrderAsync([null!, "never"]);
+        rig.Charts.AddChartLayer(null!, Grid, 1, 18, 1, null, 0, "", false);
+        rig.Charts.AddChartLayer("x", null!, 1, 18, 1, null, 0, "", false);
+        rig.Charts.RemoveChartLayer(null!);
+        rig.Charts.RemoveChartLayer("never");
+        rig.Charts.SetChartLayerOrder(null!);
+        rig.Charts.SetChartLayerOrder([null!, "never"]);
         await Assert.That(rig.Charts.Count).IsEqualTo(0);
         await Assert.That(rig.Log.Entries.Any(e => e.Level > LogLevel.Debug)).IsFalse();
 
-        await rig.Add("a", attribution: "© A");
-        await rig.Weather.SetWeatherOverlayAsync(Rain, 0.5);
+        rig.Add("a", attribution: "© A");
+        rig.Weather.SetWeatherOverlay(Rain, 0.5);
         rig.Settle();
         rig.Charts.Dispose();
         rig.Weather.Dispose();
@@ -564,8 +564,8 @@ public class GlChartLayersTests
         await Assert.That(rig.Bridge.Sources).IsEmpty();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
         // Calls after it draw nothing.
-        await rig.Add("b");
-        await rig.Weather.SetWeatherOverlayAsync(Rain, 0.5);
+        rig.Add("b");
+        rig.Weather.SetWeatherOverlay(Rain, 0.5);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }
 
@@ -575,8 +575,8 @@ public class GlChartLayersTests
     /// as the controller's rebuild does.</summary>
     private static async Task Rebuild(Rig rig, string id, string url, string attribution = "")
     {
-        await rig.Charts.RemoveChartLayerAsync(id);
-        await rig.Add(id, url, attribution: attribution);
+        rig.Charts.RemoveChartLayer(id);
+        rig.Add(id, url, attribution: attribution);
     }
 
     private static void StallTheStaged(Rig rig, BatchHandle batch)
@@ -597,7 +597,7 @@ public class GlChartLayersTests
         // v1 drawn, v2 staged, v3 asked for before v2 is in: v2 is dropped,
         // never queued, so v3 stalling leaves v1, known as v1.
         var rig = new Rig();
-        await rig.Add("a", "a/v1/{z}/{x}/{y}", attribution: "© v1");
+        rig.Add("a", "a/v1/{z}/{x}/{y}", attribution: "© v1");
         rig.Settle();
         var batch = rig.Chart("a");
         await Rebuild(rig, "a", "a/v2/{z}/{x}/{y}", "© v2");
@@ -624,7 +624,7 @@ public class GlChartLayersTests
     public async Task A_Rebuild_Back_To_The_Drawn_Edition_Drops_The_Staged_One()
     {
         var rig = new Rig();
-        await rig.Add("a", "a/v1/{z}/{x}/{y}", attribution: "© v1");
+        rig.Add("a", "a/v1/{z}/{x}/{y}", attribution: "© v1");
         rig.Settle();
         var batch = rig.Chart("a");
         await Rebuild(rig, "a", "a/v2/{z}/{x}/{y}", "© v2");
@@ -644,9 +644,9 @@ public class GlChartLayersTests
     public async Task A_Rebuilt_Chart_Keeps_Its_Place_So_Ramp_And_Paint_Agree()
     {
         var rig = new Rig();
-        await rig.Add("a");
-        await rig.Add("b", "b/{z}/{x}/{y}");
-        await rig.Charts.SetChartLayerOrderAsync(["b", "a"]);
+        rig.Add("a");
+        rig.Add("b", "b/{z}/{x}/{y}");
+        rig.Charts.SetChartLayerOrder(["b", "a"]);
         rig.Settle();
 
         await Rebuild(rig, "a", "a/v2/{z}/{x}/{y}");
@@ -662,12 +662,12 @@ public class GlChartLayersTests
     public async Task A_Removal_And_An_Add_In_One_Run_Ramp_Once_The_Removal_Lands()
     {
         var rig = new Rig();
-        await rig.Add("a");
-        await rig.Add("b", "b/{z}/{x}/{y}");
+        rig.Add("a");
+        rig.Add("b", "b/{z}/{x}/{y}");
         rig.Settle();
 
-        await rig.Charts.RemoveChartLayerAsync("a");
-        await rig.Add("c", "c/{z}/{x}/{y}");
+        rig.Charts.RemoveChartLayer("a");
+        rig.Add("c", "c/{z}/{x}/{y}");
         // Until the frame, a still counts: three in the ramp.
         await Assert.That(rig.Host.Tiles.Find(rig.Chart("c"))!.Opacity).IsEqualTo(ChartStack.TopOpacity).Within(1e-12);
         await Assert.That(rig.Host.Tiles.Find(rig.Chart("b"))!.Opacity).IsEqualTo(0.725).Within(1e-12);
@@ -682,10 +682,10 @@ public class GlChartLayersTests
     public async Task Disposal_With_A_Removal_Pending_Takes_Everything_Off_Once()
     {
         var rig = new Rig();
-        await rig.Add("a", attribution: "© A");
-        await rig.Add("b", "b/{z}/{x}/{y}", attribution: "© B");
+        rig.Add("a", attribution: "© A");
+        rig.Add("b", "b/{z}/{x}/{y}", attribution: "© B");
         rig.Settle();
-        await rig.Charts.RemoveChartLayerAsync("a");
+        rig.Charts.RemoveChartLayer("a");
 
         rig.Charts.Dispose();
         rig.Charts.Dispose();
@@ -701,7 +701,7 @@ public class GlChartLayersTests
     {
         const int count = 12;
         var rig = new Rig();
-        for (int i = 0; i < count; i++) await rig.Add($"c{i}", $"c{i}/{{z}}/{{x}}/{{y}}");
+        for (int i = 0; i < count; i++) rig.Add($"c{i}", $"c{i}/{{z}}/{{x}}/{{y}}");
         rig.Settle();
 
         for (int i = 0; i < count; i++)
@@ -716,11 +716,11 @@ public class GlChartLayersTests
     public async Task Charts_Of_Both_Kinds_Draw_In_Their_Stack_Order()
     {
         var rig = new Rig();
-        await rig.AddVector("top");
-        await rig.Add("nautical");
-        await rig.AddVector("base");
-        await rig.Add("marks", overlay: true);
-        await rig.Charts.SetChartLayerOrderAsync(["base", "nautical", "top", "marks"]);
+        rig.AddVector("top");
+        rig.Add("nautical");
+        rig.AddVector("base");
+        rig.Add("marks", overlay: true);
+        rig.Charts.SetChartLayerOrder(["base", "nautical", "top", "marks"]);
         rig.Settle();
         // An empty vector tile is all land: areas alone.
         await Assert.That(rig.Stack).IsEquivalentTo([
@@ -731,7 +731,7 @@ public class GlChartLayersTests
         // The cache keeps the top base chart's tiles first, of either kind.
         await Assert.That(rig.Host.Frame.ActiveSource).IsEqualTo(rig.Host.Tiles.SourceOf(rig.Chart("top")));
 
-        await rig.Charts.SetChartLayerOrderAsync(["top", "base", "nautical", "marks"]);
+        rig.Charts.SetChartLayerOrder(["top", "base", "nautical", "marks"]);
         rig.Settle();
         await Assert.That(rig.Stack.Select(s => s.Kind)).IsEquivalentTo(
             [BatchKind.IndexedTriangles, BatchKind.IndexedTriangles, BatchKind.TexturedQuads, BatchKind.TexturedQuads], TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -742,7 +742,7 @@ public class GlChartLayersTests
     public async Task A_Vector_Chart_Shows_From_Half_Zoom_To_Four_Zooms_Past_Its_Data()
     {
         var rig = new Rig();
-        await rig.AddVector("base");
+        rig.AddVector("base");
         foreach (var (zoom, tile) in ((double, int?)[])[(0.5, 0), (9, 8), (15, 14), (19.4, 14), (19.6, null)])
         {
             rig.Host.MoveCamera(static (c, z) => c.JumpTo(c.Center, z), zoom);
@@ -756,11 +756,11 @@ public class GlChartLayersTests
     public async Task A_Vector_Chart_Takes_A_New_Address_Behind_The_Old_And_Leaves_With_All_It_Has()
     {
         var rig = new Rig();
-        await rig.AddVector("base");
+        rig.AddVector("base");
         rig.Settle();
         int drawn = rig.Bridge.DrawOrder.Length;
-        await rig.Charts.RemoveChartLayerAsync("base");
-        await rig.AddVector("base", "https://v2/{z}/{x}/{y}.pbf");
+        rig.Charts.RemoveChartLayer("base");
+        rig.AddVector("base", "https://v2/{z}/{x}/{y}.pbf");
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.DrawOrder.Length).IsEqualTo(drawn);
         rig.Settle();
@@ -768,11 +768,11 @@ public class GlChartLayersTests
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("credit");
 
         // Changed into a chart of images, and off.
-        await rig.Charts.RemoveChartLayerAsync("base");
-        await rig.Add("base");
+        rig.Charts.RemoveChartLayer("base");
+        rig.Add("base");
         rig.Settle();
         await Assert.That(rig.Stack.Select(s => s.Kind)).IsEquivalentTo([BatchKind.TexturedQuads]);
-        await rig.Charts.RemoveChartLayerAsync("base");
+        rig.Charts.RemoveChartLayer("base");
         rig.Settle();
         await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(0);
         await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(0);
@@ -783,7 +783,7 @@ public class GlChartLayersTests
     public async Task A_Style_Ona_Does_Not_Have_Draws_Nothing()
     {
         var rig = new Rig();
-        await rig.Charts.AddChartLayerAsync("enc", Vector, 0, 14, 1, null, 0, "", false, "s-57");
+        rig.Charts.AddChartLayer("enc", Vector, 0, 14, 1, null, 0, "", false, "s-57");
         rig.Settle();
         await Assert.That(rig.Charts.Count).IsEqualTo(0);
         await Assert.That(rig.Warnings).IsEqualTo(1);

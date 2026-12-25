@@ -578,8 +578,8 @@
                      OnServerTrackDurationChanged="OnServerTrackDurationChanged"
                      OnServerTrackResolutionChanged="OnServerTrackResolutionChanged"
                      OnServerTrackWithinBoundsChanged="OnServerTrackWithinBoundsChanged"
-                     OnToggleWeatherOverlay="@(v => _weather?.ToggleAsync(v) ?? Task.CompletedTask)"
-                     OnWeatherOpacityPreview="@(p => _weather?.PreviewOpacityAsync(p) ?? Task.CompletedTask)"
+                     OnToggleWeatherOverlay="@(v => _weather?.Toggle(v))"
+                     OnWeatherOpacityPreview="@(p => _weather?.PreviewOpacity(p))"
                      OnWeatherOpacityCommit="@(p => _weather?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
                      OnToggleAtonsVisible="Settings.SetAtonsVisibleAsync"
                      OnToggleAisLabelsVisible="Settings.SetAisLabelsVisibleAsync"
@@ -611,11 +611,11 @@
                      ChartContrastPercent="Settings.ChartContrastPercent"
                      ChartSaturationPercent="Settings.ChartSaturationPercent"
                      ChartBrightnessPercent="Settings.ChartBrightnessPercent"
-                     OnChartContrastPreview="@(p => PreviewChartFilterAsync(p, Settings.ChartSaturationPercent, Settings.ChartBrightnessPercent))"
+                     OnChartContrastPreview="@(p => _displaySettings?.PreviewChartFilter(p, Settings.ChartSaturationPercent, Settings.ChartBrightnessPercent))"
                      OnChartContrastCommit="@(p => Settings.SetChartContrastPercentAsync(p))"
-                     OnChartSaturationPreview="@(p => PreviewChartFilterAsync(Settings.ChartContrastPercent, p, Settings.ChartBrightnessPercent))"
+                     OnChartSaturationPreview="@(p => _displaySettings?.PreviewChartFilter(Settings.ChartContrastPercent, p, Settings.ChartBrightnessPercent))"
                      OnChartSaturationCommit="@(p => Settings.SetChartSaturationPercentAsync(p))"
-                     OnChartBrightnessPreview="@(p => PreviewChartFilterAsync(Settings.ChartContrastPercent, Settings.ChartSaturationPercent, p))"
+                     OnChartBrightnessPreview="@(p => _displaySettings?.PreviewChartFilter(Settings.ChartContrastPercent, Settings.ChartSaturationPercent, p))"
                      OnChartBrightnessCommit="@(p => Settings.SetChartBrightnessPercentAsync(p))"
                      OnChartFilterReset="ResetChartFilterAsync"
                      ChartsShowAll="chartsShowAll"
@@ -1254,21 +1254,20 @@
         _atonController = new OnaPlotter.Services.Map.AtonLayerController(_aisJs, Atons, AtonLayerLogger);
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
-        var overlays = map.Overlays;
-        _weather = new OnaPlotter.Services.Map.WeatherOverlayController(overlays, Settings);
+        _weather = new OnaPlotter.Services.Map.WeatherOverlayController(map, Settings);
         _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
-            Settings, _controlsJs, _aisJs, overlays, Logger);
+            Settings, _controlsJs, _aisJs, map, Logger);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new OnaPlotter.Services.Map.ServerTrackController(
-            overlays, TrackApi, Time, msg => Toasts.Info(msg),
+            map, TrackApi, Time, msg => Toasts.Info(msg),
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
         _shipTrack = new OnaPlotter.Services.Map.ShipTrack(
-            _serverTrack, overlays, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
+            _serverTrack, map, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
         _charts = new OnaPlotter.Services.Map.ChartLayerController(
-            overlays, Settings, Settings, Time, ChartLayerLogger,
+            map, Settings, Settings, Time, ChartLayerLogger,
             toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
             toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"))
         {
@@ -1655,15 +1654,6 @@
         _ = _marinePoi?.OnSettingsChangedAsync();
     }
 
-    /// <summary>Live-preview path for the chart-filter sliders during
-    /// a drag. Bypasses the settings save (helm hasn't released the
-    /// slider yet) and pushes the candidate filter directly to JS so
-    /// the chart updates per slider tick. Per-tick localStorage writes
-    /// are reserved for the @onchange commit handler.</summary>
-    private Task PreviewChartFilterAsync(int contrastPct, int saturationPct, int brightnessPct) =>
-        _displaySettings?.PreviewChartFilterAsync(contrastPct, saturationPct, brightnessPct)
-        ?? Task.CompletedTask;
-
     /// <summary>Reset every chart-filter channel to identity (100) in
     /// one batch. Persists all three settings and relies on the usual
     /// OnSettingsChanged broadcast: each setter's broadcast pushes the
@@ -1987,7 +1977,7 @@
             // chart's own pushes so nothing here can hold them back.
             TickEngineHealth(frame.Rotation, frame.Course);
 
-            if (_shipTrack is not null) await _shipTrack.TickAsync();
+            _shipTrack?.Tick();
 
             // The HUD repaints itself when its quantised snapshot moves;
             // the page renders only for what its own markup reads.
@@ -2161,7 +2151,7 @@
     private async Task OnServerTrackWithinBoundsChanged(bool enabled)
     {
         await Settings.SetServerTrackWithinBoundsAsync(enabled);
-        if (_serverTrack is not null) await _serverTrack.SetWithinBoundsAsync(enabled);
+        _serverTrack?.SetWithinBounds(enabled);
     }
 
     // Also ends the wait for a raise when no message comes.

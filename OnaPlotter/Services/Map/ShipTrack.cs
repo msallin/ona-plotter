@@ -1,5 +1,5 @@
 using OnaPlotter.Engine;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Signalk;
 using OnaPlotter.Utilities;
 
@@ -17,7 +17,7 @@ namespace OnaPlotter.Services.Map;
 /// <param name="ageOf">The age of a time by the server's clock
 /// (<see cref="ServerTime.AgeOf"/>).</param>
 internal sealed class ShipTrack(
-    ServerTrackController server, IMapOverlaysJs overlays, TrackBuffer local, MapFrameBuilder frames,
+    ServerTrackController server, IMapLayerSource map, TrackBuffer local, MapFrameBuilder frames,
     TimeProvider time, Func<DateTime, TimeSpan> ageOf)
 {
     // The newest recorded point the last tick saw; null while there was none.
@@ -49,7 +49,7 @@ internal sealed class ShipTrack(
     /// the GPS down). The server's part is refreshed when due, without
     /// holding up the tick.
     /// </summary>
-    public async Task TickAsync()
+    public void Tick()
     {
         var newest = local.Newest?.Timestamp;
         var missed = newest - _newestUtc;
@@ -59,28 +59,32 @@ internal sealed class ShipTrack(
 
         bool hole = missed > OwnTrackRecorder.MaxTrailGap;
         if (hole) server.CatchUp(missed!.Value);
-        if (first || hole) await DrawTrailAsync();
+        if (first || hole) DrawTrail();
         _ = RefreshAsync();
     }
 
     private async Task RefreshAsync()
     {
-        if (await server.RefreshIfDueAsync()) await DrawTrailAsync();
+        if (await server.RefreshIfDueAsync()) DrawTrail();
     }
 
     // The trail at once for the state the load starts from, and joined to
     // the track it ends with.
     private async Task LoadAsync(Task load)
     {
-        await DrawTrailAsync();
+        DrawTrail();
         await load;
-        await DrawTrailAsync();
+        DrawTrail();
     }
 
     // Lets the next segment continue the trail. A hidden track clears it.
-    private Task DrawTrailAsync()
+    private void DrawTrail()
     {
-        if (!server.Visible) return overlays.SetColoredTrackAsync([]);
+        if (!server.Visible)
+        {
+            map.Layers.Track.SetColoredTrack([]);
+            return;
+        }
 
         var now = NowUtc;
         var points = local.GetSnapshot();
@@ -88,7 +92,7 @@ internal sealed class ShipTrack(
         var end = server.DrawnEnd is { } e ? e with { Timestamp = now - ageOf(e.Timestamp) } : null;
         if (points.Length > 0)
             frames.SeedPrevFromTrackTail(end?.Timestamp > points[^1].Timestamp ? end : points[^1], now);
-        return overlays.SetColoredTrackAsync(
+        map.Layers.Track.SetColoredTrack(
             LiveTrail.After(points, end, server.MaxJoin, OwnTrackRecorder.MaxTrailGap));
     }
 }

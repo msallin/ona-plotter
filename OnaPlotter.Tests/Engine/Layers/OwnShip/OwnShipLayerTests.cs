@@ -603,8 +603,8 @@ public class OwnShipLayerTests
         boat.Builder.SuppressLocalTrack = true;
         TrackPolylineRun[] runs = [new() { Bucket = 2, Coords = [[Lat - 0.002, Lon], [Lat - 0.001, Lon], [Lat, Lon]] }];
         double[][] server = [[Lat - 0.01, Lon, 1], [Lat - 0.005, Lon, 2], [Lat, Lon, 3]];
-        await rig.Session.Overlays.SetColoredTrackAsync(runs);
-        await rig.Session.Overlays.SetServerTrackAsync(server, false);
+        rig.Session.Layers.Track.SetColoredTrack(runs);
+        rig.Session.Layers.Track.SetServerTrack(server, false);
         rig.Apply(boat.Builder.Build(boat.Nav));
         rig.Run();
         var before = Snapshot(rig);

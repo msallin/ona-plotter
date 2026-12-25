@@ -112,13 +112,11 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
         Controls = new GlControls(_layers);
         Ais = new GlAis(_layers);
-        Overlays = new GlOverlays(_layers);
         Edit = new GlEdit(_layers);
     }
 
     public IMapControlsJs Controls { get; }
     public IMapAisJs Ais { get; }
-    public IMapOverlaysJs Overlays { get; }
     public IMapEditJs Edit { get; }
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;

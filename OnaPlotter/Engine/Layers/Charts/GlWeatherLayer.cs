@@ -88,10 +88,14 @@ public sealed class GlWeatherLayer : IWeatherLayer, IFrameStage, IDisposable
     /// the drawn one when none is staged; null while cleared.</summary>
     public double? Coverage => _batch.IsNone ? null : _host.Tiles.CoverageOf(_batch);
 
-    public Task SetWeatherOverlayAsync(string tileUrl, double opacity)
+    public void SetWeatherOverlay(string tileUrl, double opacity)
     {
-        if (_disposed) return Task.CompletedTask;
-        if (string.IsNullOrEmpty(tileUrl)) return ClearWeatherOverlayAsync();
+        if (_disposed) return;
+        if (string.IsNullOrEmpty(tileUrl))
+        {
+            ClearWeatherOverlay();
+            return;
+        }
         if (double.IsFinite(opacity)) _opacity = Math.Clamp(opacity, MinOpacity, MaxOpacity);
         _url = tileUrl;
         if (_batch.IsNone)
@@ -101,30 +105,27 @@ public sealed class GlWeatherLayer : IWeatherLayer, IFrameStage, IDisposable
             _attribution.Add(Attribution);
             _drawnUrl = tileUrl;
             _refresh.Change(RefreshInterval, RefreshInterval);
-            return Task.CompletedTask;
+            return;
         }
         if (_stagedUrl is null) StageIfNew();
         ApplyOpacity();
-        return Task.CompletedTask;
     }
 
-    public Task SetWeatherOverlayOpacityAsync(double opacity)
+    public void SetWeatherOverlayOpacity(double opacity)
     {
-        if (_disposed || !double.IsFinite(opacity)) return Task.CompletedTask;
+        if (_disposed || !double.IsFinite(opacity)) return;
         _opacity = Math.Clamp(opacity, MinOpacity, MaxOpacity);
         if (!_batch.IsNone) ApplyOpacity();
-        return Task.CompletedTask;
     }
 
-    public Task ClearWeatherOverlayAsync()
+    public void ClearWeatherOverlay()
     {
-        if (_disposed || _batch.IsNone) return Task.CompletedTask;
+        if (_disposed || _batch.IsNone) return;
         _refresh.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _host.Tiles.Remove(_batch);
         _attribution.Remove(Attribution);
         _batch = BatchHandle.None;
         _url = _stagedUrl = _drawnUrl = null;
-        return Task.CompletedTask;
     }
 
     /// <summary>The <see cref="FramePhase.Layers"/> stage: a staged frame
@@ -181,7 +182,7 @@ public sealed class GlWeatherLayer : IWeatherLayer, IFrameStage, IDisposable
     public void Dispose()
     {
         if (_disposed) return;
-        ClearWeatherOverlayAsync();
+        ClearWeatherOverlay();
         _disposed = true;
         _refresh.Dispose();
         _host.RemoveStage(FramePhase.Layers, this);

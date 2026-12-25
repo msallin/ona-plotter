@@ -596,24 +596,24 @@ public class MapSessionFuzzTests
                     _world.Track.Clear();
                     foreach (var p in Line(_rng.Next(1, 20))) _world.Track.Add([p[0], p[1], _rng.Next(3)]);
                     Did(S($"track of {_world.Track.Count}"));
-                    await PushTrack(Session);
+                    PushTrack(Session);
                     break;
                 case 1:
                     double[][] coords = [.. Line(_rng.Next(2, 20)).Select(p => (double[])[p[0], p[1], _rng.Next(3)])];
-                    _world.ServerTrack = s => s.Overlays.SetServerTrackAsync(coords, _world.Clip);
+                    _world.ServerTrack = async s => s.Layers.Track.SetServerTrack(coords, _world.Clip);
                     Did(S($"server track of {coords.Length} clip {_world.Clip}"));
                     await _world.ServerTrack(Session);
                     break;
                 default:
                     Did("clear server track");
                     _world.ServerTrack = null;
-                    await Session.Overlays.ClearServerTrackAsync();
+                    Session.Layers.Track.ClearServerTrack();
                     break;
             }
         }
 
         // A run per segment: the buckets as the fixes gave them.
-        private Task PushTrack(MapSession session)
+        private void PushTrack(MapSession session)
         {
             var track = _world.Track;
             var runs = new List<TrackPolylineRun>();
@@ -627,11 +627,11 @@ public class MapSessionFuzzTests
                     Coords = [.. track.GetRange(first, i - first + 1).Select(p => new[] { p[0], p[1] })],
                 });
             }
-            return session.Overlays.SetColoredTrackAsync([.. runs]);
+            session.Layers.Track.SetColoredTrack([.. runs]);
         }
 
-        private static Task AddChart(MapSession session, string id, Chart c) =>
-            session.Overlays.AddChartLayerAsync(id, c.Url, 0, c.MaxZoom, c.Opacity, null, 2, "chart " + c.Url, c.Overlay,
+        private static void AddChart(MapSession session, string id, Chart c) =>
+            session.Layers.Charts.AddChartLayer(id, c.Url, 0, c.MaxZoom, c.Opacity, null, 2, "chart " + c.Url, c.Overlay,
                 c.Url.EndsWith(".pbf", StringComparison.Ordinal) ? OnaPlotter.Engine.Vector.OsmBaseStyle.Id : null);
 
         private async Task Charts()
@@ -641,7 +641,7 @@ public class MapSessionFuzzTests
             if (what == 0)
             {
                 string filter = _rng.Next(3) == 0 ? "" : ChartFilter.Format(50 + _rng.Next(100), 50 + _rng.Next(100), 50 + _rng.Next(100));
-                Set("filter", s => s.Overlays.SetChartFilterAsync(filter));
+                Set("filter", s => s.Layers.Charts.SetChartFilter(filter));
                 Did("chart filter " + filter, "filter");
                 await _world.Settings["filter"](Session);
                 return;
@@ -651,7 +651,10 @@ public class MapSessionFuzzTests
                 double opacity = _rng.NextDouble();
                 string url = "http://weather/" + _rng.Next(3) + "/{z}/{x}/{y}";
                 bool on = _rng.Next(3) > 0;
-                Set("weather", s => on ? s.Overlays.SetWeatherOverlayAsync(url, opacity) : s.Overlays.ClearWeatherOverlayAsync());
+                Set("weather", s =>
+                {
+                    if (on) s.Layers.Weather.SetWeatherOverlay(url, opacity); else s.Layers.Weather.ClearWeatherOverlay();
+                });
                 Did(S($"weather {(on ? url : "off")} {opacity}"));
                 await _world.Settings["weather"](Session);
                 return;
@@ -660,11 +663,11 @@ public class MapSessionFuzzTests
             {
                 bool again = _rng.Next(2) == 0;
                 Did("remove chart " + id, again ? "chart swap" : null);
-                await Session.Overlays.RemoveChartLayerAsync(id);
+                Session.Layers.Charts.RemoveChartLayer(id);
                 if (!again)
                 {
                     _world.ChartOrder.Remove(id);
-                    await Session.Overlays.SetChartLayerOrderAsync([.. _world.ChartOrder]);
+                    Session.Layers.Charts.SetChartLayerOrder([.. _world.ChartOrder]);
                     return;
                 }
             }
@@ -673,8 +676,8 @@ public class MapSessionFuzzTests
             if (id == "chart3" && seed % 2 == 0) chart = chart with { Url = SessionRig.DamagedTiles, MaxZoom = 14 };
             _world.Charts[id] = chart;
             Did(S($"add chart {id} {chart}"), id == "chart3" ? "vector chart" : null);
-            await AddChart(Session, id, chart);
-            await Session.Overlays.SetChartLayerOrderAsync([.. _world.ChartOrder]);
+            AddChart(Session, id, chart);
+            Session.Layers.Charts.SetChartLayerOrder([.. _world.ChartOrder]);
         }
 
         private void Set(string key, Func<MapSession, Task> push) => _world.Settings[key] = push;
@@ -703,7 +706,7 @@ public class MapSessionFuzzTests
                 7 => ("atons visible", s => s.Ais.SetAtonsVisibleAsync(on)),
                 8 => ("pois visible", Later(s => s.Layers.MarinePoi.SetMarinePoisVisible(on))),
                 9 => ("mmsi", s => s.Ais.SetOwnMmsiAsync(on ? "211999999" : "")),
-                10 => ("clip", s => s.Overlays.SetServerTrackClipToBoundsAsync(_world.Clip)),
+                10 => ("clip", async s => s.Layers.Track.SetServerTrackClipToBounds(_world.Clip)),
                 11 => ("circle", async s => { if (on) s.Layers.NotesRegions.SetCirclePreview(_baseLat, _baseLon, 100 * n); else s.Layers.NotesRegions.ClearCirclePreview(); }),
                 _ => ("orientation", (Func<MapSession, Task>)(s => s.Controls.SetMapOrientationAsync(on ? "head-up" : "north-up"))),
             };
@@ -879,7 +882,7 @@ public class MapSessionFuzzTests
             foreach (var mob in _world.Mobs.Values) await mob.Push!(s);
             await PushAis(s);
             foreach (var setting in _world.Settings.Values) await setting(s);
-            if (_world.Track.Count > 0) await PushTrack(s);
+            if (_world.Track.Count > 0) PushTrack(s);
             if (_world.Frame is { } frame) await s.Controls.ApplyFrameAsync(frame);
             foreach (var route in _world.Routes.Values) await route.Push!(s);
             if (_world.ActiveRoute is { } active && _edit != "route") await active(s);
@@ -889,8 +892,8 @@ public class MapSessionFuzzTests
             s.Layers.MarinePoi.SetMarinePois([.. _world.Pois.Values]);
             foreach (var call in _world.Anchor) await call(s);
             if (_world.ServerTrack is { } server) await server(s);
-            foreach (string id in _world.ChartOrder) await AddChart(s, id, _world.Charts[id]);
-            await s.Overlays.SetChartLayerOrderAsync([.. _world.ChartOrder]);
+            foreach (string id in _world.ChartOrder) AddChart(s, id, _world.Charts[id]);
+            s.Layers.Charts.SetChartLayerOrder([.. _world.ChartOrder]);
         }
 
         // --- Checks -------------------------------------------------------------------------------

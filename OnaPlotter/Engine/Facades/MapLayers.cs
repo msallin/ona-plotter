@@ -53,10 +53,28 @@ public interface IOwnShipLayer
 /// <summary>The speed-coloured own track and the server track.</summary>
 public interface ITrackLayer
 {
-    Task SetColoredTrackAsync(TrackPolylineRun[] runs);
-    Task SetServerTrackAsync(double[][] coords, bool clipToBounds);
-    Task SetServerTrackClipToBoundsAsync(bool enabled);
-    Task ClearServerTrackAsync();
+    /// <summary>Seed the speed-coloured own-track polyline from pre-bucketed
+    /// runs. Each run is one polyline with a single speed-bucket colour;
+    /// adjacent runs share a bridge coord so the boundary is continuous. <see cref="TrackPolylineGrouping"/>
+    /// makes them. Pass an empty array to
+    /// clear the layer.</summary>
+    void SetColoredTrack(TrackPolylineRun[] runs);
+
+    /// <summary>Render the server-fetched track history as a
+    /// SOG-coloured polyline (same speed-bucket grouping as the
+    /// own-track layer above). Each entry is <c>[lat, lon, bucket]</c>
+    /// where <c>bucket</c> is the speed bucket
+    /// (<see cref="SpeedBuckets.Bucket"/>), 0 for a point without a speed.
+    /// <paramref name="clipToBounds"/> tells the chart to re-clip
+    /// to the map viewport on pan / zoom without a re-fetch.</summary>
+    void SetServerTrack(double[][] coords, bool clipToBounds);
+
+    /// <summary>Toggle the clip to the viewport without a re-fetch: the
+    /// chart holds the whole track it was given.</summary>
+    void SetServerTrackClipToBounds(bool enabled);
+
+    /// <summary>Drop the server-track polyline entirely.</summary>
+    void ClearServerTrack();
 }
 
 /// <summary>AIS targets, their labels, harbor mode and their popups'
@@ -93,19 +111,61 @@ public interface IMarinePoiLayer
 /// <summary>Chart tile layers, their order and filter.</summary>
 public interface IChartLayers
 {
-    Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
+    /// <summary>Add a chart tile overlay. <paramref name="bounds"/> is
+    /// <c>[west, south, east, north]</c> or null when the chart spans
+    /// the whole world. <paramref name="upscaleLevels"/> drives the
+    /// chart-upscale decorator: <c>0</c> = no upscale (bare layer),
+    /// <c>1..3</c> = GPU-upscale tiles fetched at
+    /// <c>maxNativeZoom</c> up to <c>maxNativeZoom + upscaleLevels</c>.
+    /// Limits + clamping live on
+    /// <see cref="ChartUpscale"/>.
+    /// <para><paramref name="attribution"/> is the HTML credit the chart
+    /// shows in its bottom-right corner while the layer is on the map.
+    /// SK chart-server tiles ship empty ("" - the SK server doesn't
+    /// preach about the chart's source); the built-in OSM / OpenSeaMap
+    /// layers ship the ODbL / CC-BY-SA-required credit + link string.</para>
+    /// <para><paramref name="overlay"/> (<see cref="OnaPlotter.Models.SignalkChart.IsOverlay"/>)
+    /// draws the chart above the weather radar; base charts are drawn below
+    /// it.</para>
+    /// <para><paramref name="vectorStyle"/> names the style of a chart of
+    /// vector tiles (<see cref="OnaPlotter.Engine.Vector.OsmBaseStyle.Id"/>),
+    /// null for one of images. A vector chart is always drawn some zooms past
+    /// its last one, whatever <paramref name="upscaleLevels"/> says: it does not
+    /// blur.</para></summary>
+    void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
         int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null);
-    Task RemoveChartLayerAsync(string id);
-    Task SetChartLayerOrderAsync(string[] orderedIds);
-    Task SetChartFilterAsync(string cssFilter);
+
+    /// <summary>Remove a previously-added chart tile overlay.</summary>
+    void RemoveChartLayer(string id);
+
+    /// <summary>Push the chart-stack draw order, the helm's order in the
+    /// charts panel.</summary>
+    void SetChartLayerOrder(string[] orderedIds);
+
+    /// <summary>Apply a CSS <c>filter</c> string (contrast / saturation /
+    /// brightness shorthand) to every chart layer. Pass an empty string to
+    /// clear the filter (identity case). The helper
+    /// <see cref="ChartFilter.Format"/> builds the
+    /// string with invariant-culture decimals so a German-locale boot can't
+    /// emit "contrast(1,30)" and lose the filter. A chart added later takes
+    /// the current value.</summary>
+    void SetChartFilter(string cssFilter);
 }
 
 /// <summary>The weather radar tiles.</summary>
 public interface IWeatherLayer
 {
-    Task SetWeatherOverlayAsync(string tileUrl, double opacity);
-    Task SetWeatherOverlayOpacityAsync(double opacity);
-    Task ClearWeatherOverlayAsync();
+    /// <summary>Enable the precipitation-radar tile layer at the given
+    /// opacity (0..1). Tile URL is the helm-configured RainViewer (or
+    /// future) endpoint.</summary>
+    void SetWeatherOverlay(string tileUrl, double opacity);
+
+    /// <summary>Live-update opacity of the active weather overlay
+    /// without a full layer rebuild. Slider drag tick path.</summary>
+    void SetWeatherOverlayOpacity(double opacity);
+
+    /// <summary>Drop the weather overlay layer entirely.</summary>
+    void ClearWeatherOverlay();
 }
 
 /// <summary>Waypoint pins, MOB pins included.</summary>

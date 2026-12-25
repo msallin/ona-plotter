@@ -8,7 +8,7 @@ namespace OnaPlotter.Utilities;
 /// (<see cref="OnaPlotter.Services.Map.VectorBaseMap"/>). They flow
 /// through the regular chart pipeline (<c>ChartApi.GetAllAsync</c> →
 /// <c>ChartLayerController.ToggleAsync</c> →
-/// <c>IMapOverlaysJs.AddChartLayerAsync</c>) so the helm gets the same
+/// <c>IChartLayers.AddChartLayer</c>) so the helm gets the same
 /// uniform control surface (toggle, reorder, quick-bar, opacity stacking)
 /// over them as over SignalK-served charts. Tiles still fetch from the
 /// original internet URLs - not from the SignalK server - to preserve the

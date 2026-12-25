@@ -56,10 +56,10 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
 
     // Tracks.
-    public Task SetColoredTrackAsync(TrackPolylineRun[] runs) => Task.CompletedTask;
-    public Task SetServerTrackAsync(double[][] coords, bool clipToBounds) => Task.CompletedTask;
-    public Task SetServerTrackClipToBoundsAsync(bool enabled) => Task.CompletedTask;
-    public Task ClearServerTrackAsync() => Task.CompletedTask;
+    public void SetColoredTrack(TrackPolylineRun[] runs) { }
+    public void SetServerTrack(double[][] coords, bool clipToBounds) { }
+    public void SetServerTrackClipToBounds(bool enabled) { }
+    public void ClearServerTrack() { }
 
     // AIS: a push is taken, so the controller sends deltas rather than a
     // full snapshot every tick to a layer that draws neither.
@@ -76,14 +76,14 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetMarinePoisVisible(bool visible) { }
 
     // Charts, weather.
-    public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => Task.CompletedTask;
-    public Task RemoveChartLayerAsync(string id) => Task.CompletedTask;
-    public Task SetChartLayerOrderAsync(string[] orderedIds) => Task.CompletedTask;
-    public Task SetChartFilterAsync(string cssFilter) => Task.CompletedTask;
-    public Task SetWeatherOverlayAsync(string tileUrl, double opacity) => Task.CompletedTask;
-    public Task SetWeatherOverlayOpacityAsync(double opacity) => Task.CompletedTask;
-    public Task ClearWeatherOverlayAsync() => Task.CompletedTask;
+    public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
+        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) { }
+    public void RemoveChartLayer(string id) { }
+    public void SetChartLayerOrder(string[] orderedIds) { }
+    public void SetChartFilter(string cssFilter) { }
+    public void SetWeatherOverlay(string tileUrl, double opacity) { }
+    public void SetWeatherOverlayOpacity(double opacity) { }
+    public void ClearWeatherOverlay() { }
 
     // Waypoints, notes, regions.
     public void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,

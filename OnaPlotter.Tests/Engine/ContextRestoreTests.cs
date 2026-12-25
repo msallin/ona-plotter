@@ -33,14 +33,14 @@ public class ContextRestoreTests
         double d = 0.0005 * v;
         yield return ("raster charts", async c =>
         {
-            await c.AddChart("a", v);
-            await c.AddChart("b", v);
+            c.AddChart("a", v);
+            c.AddChart("b", v);
         });
-        yield return ("chart order", c => c.Session.Overlays.SetChartLayerOrderAsync(v == 0 ? ["b", "a"] : ["a", "b"]));
-        yield return ("vector base map", c => c.AddChart("base", v, vector: true));
-        yield return ("chart overlay", c => c.AddChart("seamarks", v, overlay: true));
-        yield return ("weather", c => c.Session.Overlays.SetWeatherOverlayAsync($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
-        yield return ("chart filter", c => c.Session.Overlays.SetChartFilterAsync(ChartFilter.Format(120 + v, 100, 100)));
+        yield return ("chart order", async c => c.Session.Layers.Charts.SetChartLayerOrder(v == 0 ? ["b", "a"] : ["a", "b"]));
+        yield return ("vector base map", async c => c.AddChart("base", v, vector: true));
+        yield return ("chart overlay", async c => c.AddChart("seamarks", v, overlay: true));
+        yield return ("weather", async c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
+        yield return ("chart filter", async c => c.Session.Layers.Charts.SetChartFilter(ChartFilter.Format(120 + v, 100, 100)));
         yield return ("radar", c => c.Radar(v));
         yield return ("radar range rings", c => c.RadarRings(3 + v));
         yield return ("region", async c =>
@@ -50,9 +50,9 @@ public class ContextRestoreTests
                 "Reef", null, true, 1000, null, null, null, null);
         });
         yield return ("circle preview", async c => c.Session.Layers.NotesRegions.SetCirclePreview(Lat, Lon - 0.004, 100 + v));
-        yield return ("local track", c => c.Session.Overlays.SetColoredTrackAsync(
+        yield return ("local track", async c => c.Session.Layers.Track.SetColoredTrack(
             [new TrackPolylineRun { Bucket = 1, Coords = [[Lat - 0.004, Lon + d], [Lat - 0.002, Lon], [Lat, Lon]] }]));
-        yield return ("server track", c => c.Session.Overlays.SetServerTrackAsync([[Lat - 0.004, Lon - 0.003 + d, 1], [Lat, Lon - 0.003, 2]], false));
+        yield return ("server track", async c => c.Session.Layers.Track.SetServerTrack([[Lat - 0.004, Lon - 0.003 + d, 1], [Lat, Lon - 0.003, 2]], false));
         yield return ("saved route", async c => c.Session.Layers.Routes.UpdateRoute("saved", "Saved", [[Lat + d, Lon + 0.005], [Lat + 0.003, Lon + 0.006]], 3, null));
         yield return ("active route", async c =>
         {
@@ -224,8 +224,8 @@ public class ContextRestoreTests
             foreach (var (_, push) in Layers(v)) await push(this);
         }
 
-        public Task AddChart(string id, int v, bool vector = false, bool overlay = false) =>
-            Session.Overlays.AddChartLayerAsync(id, $"http://charts/{id}{v}/{{z}}/{{x}}/{{y}}{(vector ? ".pbf" : "")}", 0, 16, 0.9, null, 2,
+        public void AddChart(string id, int v, bool vector = false, bool overlay = false) =>
+            Session.Layers.Charts.AddChartLayer(id, $"http://charts/{id}{v}/{{z}}/{{x}}/{{y}}{(vector ? ".pbf" : "")}", 0, 16, 0.9, null, 2,
                 "© " + id, overlay, vector ? OsmBaseStyle.Id : null);
 
         public Task Frame(int v)
@@ -257,14 +257,14 @@ public class ContextRestoreTests
         public async Task Clear()
         {
             var s = Session;
-            foreach (string id in (string[])["a", "b", "base", "seamarks"]) await s.Overlays.RemoveChartLayerAsync(id);
-            await s.Overlays.ClearWeatherOverlayAsync();
-            await s.Overlays.SetChartFilterAsync("");
+            foreach (string id in (string[])["a", "b", "base", "seamarks"]) s.Layers.Charts.RemoveChartLayer(id);
+            s.Layers.Weather.ClearWeatherOverlay();
+            s.Layers.Charts.SetChartFilter("");
             _radar!.Dispose();
             s.Layers.NotesRegions.ClearRegions();
             s.Layers.NotesRegions.ClearCirclePreview();
-            await s.Overlays.SetColoredTrackAsync([]);
-            await s.Overlays.ClearServerTrackAsync();
+            s.Layers.Track.SetColoredTrack([]);
+            s.Layers.Track.ClearServerTrack();
             s.Layers.Routes.RemoveRoute("saved");
             s.Layers.Routes.ClearActiveRoute();
             await s.Controls.SetDistanceRingsAsync(false, 1, 3);

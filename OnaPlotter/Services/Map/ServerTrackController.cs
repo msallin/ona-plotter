@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Xml;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Signalk;
 using OnaPlotter.Utilities;
 
@@ -12,21 +12,21 @@ namespace OnaPlotter.Services.Map;
 /// Owns the History-page-driven server-track polyline state: the
 /// visibility flag, the helm-picked duration (1h..7d, "all" for the
 /// long-term archive), and the "within current view" client-side
-/// filter. Two interop paths:
+/// filter. Two ways to the chart:
 /// <list type="bullet">
 /// <item><description>Re-fetch + push coords when the helm enables
 /// the layer or changes the duration.</description></item>
 /// <item><description>Push the clip-to-bounds flag without
-/// re-fetching when the helm toggles the viewport filter; the JS
-/// module owns the cached coord array.</description></item>
+/// re-fetching when the helm toggles the viewport filter; the chart
+/// holds the whole track.</description></item>
 /// </list>
 /// A shown track is fetched again as it ages (<see cref="RefreshIfDueAsync"/>);
 /// the live trail covers the time since its end (<see cref="DrawnEnd"/>,
 /// <see cref="LiveTrail"/>).
 ///
 /// Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c> once the
-/// chart engine has opened. Disposal is implicit via the wrapper's
-/// MarkDisposed.
+/// chart engine has opened. It needs no disposal: a closed chart draws
+/// nothing.
 /// </summary>
 public sealed class ServerTrackController
 {
@@ -55,7 +55,7 @@ public sealed class ServerTrackController
     // span longer than any cruise.
     private static readonly TimeSpan Everything = TimeSpan.FromDays(36500);
 
-    private readonly IMapOverlaysJs _overlaysJs;
+    private readonly IMapLayerSource _map;
     private readonly ITrackApi _trackApi;
     private readonly TimeProvider _time;
     private readonly Action<string> _emptyResultInfo;
@@ -118,7 +118,7 @@ public sealed class ServerTrackController
     public TimeSpan MaxJoin => Longer(_drawn?.EndStep ?? TimeSpan.Zero, CoarseFrom) + OwnTrackRecorder.MaxTrailGap;
 
     public ServerTrackController(
-        IMapOverlaysJs overlaysJs,
+        IMapLayerSource map,
         ITrackApi trackApi,
         TimeProvider time,
         Action<string> emptyResultInfo,
@@ -126,7 +126,7 @@ public sealed class ServerTrackController
         string initialResolution = "1m",
         bool initialWithinBounds = false)
     {
-        _overlaysJs = overlaysJs ?? throw new ArgumentNullException(nameof(overlaysJs));
+        _map = map ?? throw new ArgumentNullException(nameof(map));
         _trackApi = trackApi ?? throw new ArgumentNullException(nameof(trackApi));
         _time = time ?? throw new ArgumentNullException(nameof(time));
         _emptyResultInfo = emptyResultInfo ?? throw new ArgumentNullException(nameof(emptyResultInfo));
@@ -145,7 +145,7 @@ public sealed class ServerTrackController
         if (enabled) return await ReloadAsync(askedByHelm: true);
 
         _load++;
-        await ClearAsync();
+        Clear();
         return true;
     }
 
@@ -199,10 +199,10 @@ public sealed class ServerTrackController
     /// <summary>Helm flipped the within-current-view toggle. No re-fetch: the
     /// chart holds the whole track and re-clips on this toggle and on
     /// subsequent pan/zoom events.</summary>
-    public Task SetWithinBoundsAsync(bool within)
+    public void SetWithinBounds(bool within)
     {
         _withinBounds = within;
-        return _overlaysJs.SetServerTrackClipToBoundsAsync(within);
+        _map.Layers.Track.SetServerTrackClipToBounds(within);
     }
 
     /// <summary>
@@ -237,7 +237,7 @@ public sealed class ServerTrackController
             // so the helm's checkbox stays checked and the next refresh
             // tries again.
             if (!askedByHelm) return false;
-            await ClearAsync();
+            Clear();
             _emptyResultInfo("No history points returned for the selected duration.");
             return false;
         }
@@ -256,7 +256,7 @@ public sealed class ServerTrackController
         }
         if (complete) _refreshAfter = Shorter(Longer(step, MinRefreshInterval), MaxRefreshInterval);
         _drawn = new(points[^1], endStep);
-        await _overlaysJs.SetServerTrackAsync(triples, _withinBounds);
+        _map.Layers.Track.SetServerTrack(triples, _withinBounds);
         return true;
     }
 
@@ -296,10 +296,10 @@ public sealed class ServerTrackController
         _trackApi.GetServerTrackPointsAsync(
             from: null, to: null, timespan, resolution, pathSet: TrackFetchPathSet.MapTrack);
 
-    private Task ClearAsync()
+    private void Clear()
     {
         _drawn = null;
-        return _overlaysJs.ClearServerTrackAsync();
+        _map.Layers.Track.ClearServerTrack();
     }
 
     /// <summary>The time a duration or resolution of the settings stands

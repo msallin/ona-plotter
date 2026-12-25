@@ -51,7 +51,7 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        await rig.Session.Overlays.SetColoredTrackAsync([
+        rig.Session.Layers.Track.SetColoredTrack([
             Run(1, [Lat, Lon], [Lat + 0.001, Lon], [Lat + 0.002, Lon]),
             Run(3, [Lat + 0.002, Lon], [Lat + 0.003, Lon + 0.001]),
         ]);
@@ -81,7 +81,7 @@ public class OwnTrackLayerTests
         var rig = NewRig();
         var track = Track(rig);
         var coords = Enumerable.Range(0, TrackRuns.SegmentCap + 1).Select(i => new[] { Lat + i * 1e-5, Lon }).ToArray();
-        await rig.Session.Overlays.SetColoredTrackAsync([Run(2, coords)]);
+        rig.Session.Layers.Track.SetColoredTrack([Run(2, coords)]);
         rig.Run();
         await Assert.That(Segments(rig, track.TrailBatch)).IsEqualTo(TrackRuns.SegmentCap);
 
@@ -102,7 +102,7 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        await rig.Session.Overlays.SetColoredTrackAsync([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
+        rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
         rig.Run();
 
         await rig.Session.Controls.SetNightModeAsync(true);
@@ -121,13 +121,13 @@ public class OwnTrackLayerTests
         var track = Track(rig);
         // Due east, 400 points 0.001 degrees apart: far past the view.
         var coords = Enumerable.Range(0, 400).Select(i => new[] { Lat, Lon + i * 0.001, (double)(i % 3) }).ToArray();
-        await rig.Session.Overlays.SetServerTrackAsync(coords, false);
+        rig.Session.Layers.Track.SetServerTrack(coords, false);
         rig.Run();
         await Assert.That(Segments(rig, track.ServerBatch)).IsEqualTo(399);
         var server = rig.Bridge.Batches.First(b => b.Value.Group == track.ServerBatch.Handle.Value).Value;
         await Assert.That(server.Slot).IsEqualTo(SceneSlot.Tracks);
         int serverAt = Array.IndexOf(rig.Bridge.DrawOrder, rig.Bridge.Batches.First(b => b.Value.Group == track.ServerBatch.Handle.Value).Key);
-        await rig.Session.Overlays.SetColoredTrackAsync([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
+        rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
         rig.Run();
         int trailAt = Array.IndexOf(rig.Bridge.DrawOrder, rig.Bridge.Batches.First(b => b.Value.Group == track.TrailBatch.Handle.Value).Key);
         await Assert.That(trailAt).IsLessThan(Array.IndexOf(rig.Bridge.DrawOrder,
@@ -135,7 +135,7 @@ public class OwnTrackLayerTests
         await Assert.That(serverAt).IsGreaterThanOrEqualTo(0);
 
         // Clipped: the view padded by half its size each way.
-        await rig.Session.Overlays.SetServerTrackClipToBoundsAsync(true);
+        rig.Session.Layers.Track.SetServerTrackClipToBounds(true);
         rig.Run();
         var clip = track.Clip!.Value;
         await Assert.That(clip).IsEqualTo(TrackSplit.ClipFor(rig.Camera.VisibleBounds()));
@@ -151,7 +151,7 @@ public class OwnTrackLayerTests
         await Assert.That(track.Clip).IsNotEqualTo(clip);
         await Assert.That(track.Clip!.Value).IsEqualTo(TrackSplit.ClipFor(rig.Camera.VisibleBounds()));
 
-        await rig.Session.Overlays.ClearServerTrackAsync();
+        rig.Session.Layers.Track.ClearServerTrack();
         rig.Run();
         await Assert.That(Segments(rig, track.ServerBatch)).IsEqualTo(0);
     }
@@ -162,7 +162,7 @@ public class OwnTrackLayerTests
         var rig = NewRig();
         var track = Track(rig);
         var coords = Enumerable.Range(0, 400).Select(i => new[] { Lat, Lon + i * 0.001, 1.0 }).ToArray();
-        await rig.Session.Overlays.SetServerTrackAsync(coords, true);
+        rig.Session.Layers.Track.SetServerTrack(coords, true);
         rig.Run();
         int splits = track.SplitCount;
 
@@ -184,8 +184,8 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        await rig.Session.Overlays.SetColoredTrackAsync([Run(-1, [Lat, Lon], [Lat + 0.001, Lon])]);
-        await rig.Session.Overlays.SetColoredTrackAsync([Run(-1, [Lat, Lon], [Lat + 0.001, Lon])]);
+        rig.Session.Layers.Track.SetColoredTrack([Run(-1, [Lat, Lon], [Lat + 0.001, Lon])]);
+        rig.Session.Layers.Track.SetColoredTrack([Run(-1, [Lat, Lon], [Lat + 0.001, Lon])]);
         track.AppendFix(Lat, Lon, 1.5, Lat, Lon);
         track.AppendFix(double.NaN, Lon, 1, Lat, Lon);
         rig.Run();
@@ -203,8 +203,8 @@ public class OwnTrackLayerTests
     {
         var rig = NewRig();
         var track = Track(rig);
-        await rig.Session.Overlays.SetColoredTrackAsync([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
-        await rig.Session.Overlays.SetServerTrackAsync([[Lat, Lon, 1], [Lat, Lon + 0.001, 2]], false);
+        rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
+        rig.Session.Layers.Track.SetServerTrack([[Lat, Lon, 1], [Lat, Lon + 0.001, 2]], false);
         rig.Run();
         var before = Records(rig, track.TrailBatch).Concat(Records(rig, track.ServerBatch)).SelectMany(r => r).ToArray();
 

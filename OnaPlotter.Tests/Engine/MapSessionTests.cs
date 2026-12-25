@@ -658,11 +658,11 @@ public class MapSessionTests
         await Assert.That(refreshes).IsEqualTo(1);
 
         // A chart of images says nothing about that address.
-        await session.Overlays.AddChartLayerAsync("raster", "r/{z}/{x}/{y}", 1, 18, 1, null, 0, "", false);
+        session.Layers.Charts.AddChartLayer("raster", "r/{z}/{x}/{y}", 1, 18, 1, null, 0, "", false);
         bridge.Frame();
         bridge.FailAll(404);
         await Assert.That(refreshes).IsEqualTo(1);
-        await session.Overlays.AddChartLayerAsync("base", "v/{z}/{x}/{y}.pbf", 0, 14, 1, null, 0, "", false, "osm-base");
+        session.Layers.Charts.AddChartLayer("base", "v/{z}/{x}/{y}.pbf", 0, 14, 1, null, 0, "", false, "osm-base");
         bridge.Frame();
         bridge.FailAll(404);
         await Assert.That(refreshes).IsEqualTo(2);
