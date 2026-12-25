@@ -91,6 +91,7 @@ public class StartupRegistrationTests
         var services = new ServiceCollection();
         services.AddSingleton(new HttpClient());
         services.AddSingleton<TimeProvider>(new FakeTimeProvider());
+        services.AddSingleton<Microsoft.AspNetCore.Components.NavigationManager>(new FakeNav("http://localhost/"));
         services.AddSingleton<UpdateChecker>();
         services.AddOnaStartup();
         using var provider = services.BuildServiceProvider();
@@ -131,8 +132,8 @@ public class StartupRegistrationTests
     {
         var time = new FakeTimeProvider();
         var handler = new CountingHandler();
-        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        using var checker = new UpdateChecker(http, time);
+        using var http = new HttpClient(handler);
+        using var checker = new UpdateChecker(http, new FakeNav("http://localhost/"), time);
 
         time.Advance(TimeSpan.FromMinutes(10));
         await Assert.That(handler.Requests).IsEqualTo(0);
@@ -149,8 +150,8 @@ public class StartupRegistrationTests
     {
         var time = new FakeTimeProvider();
         var handler = new CountingHandler();
-        using var http = new HttpClient(handler) { BaseAddress = new Uri("http://localhost/") };
-        using var checker = new UpdateChecker(http, time);
+        using var http = new HttpClient(handler);
+        using var checker = new UpdateChecker(http, new FakeNav("http://localhost/"), time);
 
         await checker.StartAsync(CancellationToken.None);
         var stop = checker.StopAsync(CancellationToken.None);
