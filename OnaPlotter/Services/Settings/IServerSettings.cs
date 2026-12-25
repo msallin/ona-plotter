@@ -76,21 +76,26 @@ public interface IServerSettings
     /// explicit logout.</summary>
     string StoredUsername { get; }
 
-    /// <summary>Helm-supplied password used for the auto-login flow.
-    /// Persists IF AND ONLY IF <see cref="RememberPassword"/> is true.
-    /// Empty string when not stored. Caller (the login dialog) is
+    /// <summary>Helm-supplied password used for the auto-login flow, if it
+    /// was stored for <paramref name="server"/> (an
+    /// <see cref="Api.ISignalKBaseUrl.BaseUrl"/>): one server's password must
+    /// never reach another. Persists IF AND ONLY IF
+    /// <see cref="RememberPassword"/> is true. Empty string when none is
+    /// stored for that server. Caller (the login dialog) is
     /// responsible for matching the persist-or-not flag to the
     /// "Remember password" checkbox state.</summary>
-    string StoredPassword { get; }
+    string StoredPasswordFor(string server);
 
     Task SetRememberSessionAsync(bool value);
     Task SetRememberPasswordAsync(bool value);
     Task SetStoredUsernameAsync(string value);
-    /// <summary>Persist the helm's password. Caller MUST gate on
+    /// <summary>Persist the helm's password for <paramref name="server"/>,
+    /// in place of any other server's. Caller MUST gate on
     /// <see cref="RememberPassword"/>; passing a non-empty password
     /// while the flag is off writes the value to storage. The setter
     /// itself doesn't check the flag - it's the helm's choice via the
-    /// UI's "Remember password" checkbox. Pass an empty string to
-    /// clear (used on explicit logout / flag flipped off).</summary>
-    Task SetStoredPasswordAsync(string value);
+    /// UI's "Remember password" checkbox.</summary>
+    Task SetStoredPasswordAsync(string server, string password);
+    /// <summary>Forget the stored password (explicit logout).</summary>
+    Task ClearStoredPasswordAsync();
 }

@@ -136,7 +136,7 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton(new UpdateChecker(new HttpClient(), time));
         ctx.Services.AddSingleton(new AppUpdateService(ctx.JSInterop.JSRuntime, NullLogger<AppUpdateService>.Instance));
         ctx.Services.AddSingleton(new StaleDataMonitor(signalk, time));
-        ctx.Services.AddSingleton(new LoginStatusPoller(auth, time, NullLogger<LoginStatusPoller>.Instance));
+        ctx.Services.AddSingleton(new LoginStatusPoller(auth, baseUrl, time, NullLogger<LoginStatusPoller>.Instance));
         ctx.Services.AddSingleton<ISignalKBaseUrl>(baseUrl);
         ctx.Services.AddSingleton<ILogger<MainLayout>>(NullLogger<MainLayout>.Instance);
         ctx.Services.AddSingleton(new DeadmanTracker(time));

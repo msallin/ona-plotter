@@ -109,7 +109,7 @@ public static class SettingKeys
     public const string RememberSession = "rememberSession.v1";
     public const string RememberPassword = "rememberPassword.v1";
     public const string StandaloneUsername = "standaloneUsername.v1";
-    public const string StandalonePassword = "standalonePassword.v1";
+    public const string StandalonePassword = "standalonePassword.v2";
     public const string Polar = "polar.v1";
 
     // Pre-convention spellings. Each is moved to its ".v1" successor on
@@ -137,6 +137,9 @@ public static class SettingKeys
     // model (AppSettingsService.LoadCpaAsync), then removed.
     public const string LegacyCpaAwarenessNm = "cpaAwarenessNm.v1";
     public const string LegacyTcpaAwarenessMin = "tcpaAwarenessMin.v1";
+    // The password without its server. Never read, only removed: it may be
+    // the password of a server used before the current one.
+    public const string LegacyStandalonePassword = "standalonePassword.v1";
 
     /// <summary>
     /// (legacy, current) pairs migrated by <see cref="AppSettingsService"/>

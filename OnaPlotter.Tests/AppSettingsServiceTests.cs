@@ -100,6 +100,40 @@ public class AppSettingsServiceTests
     }
 
     [Test]
+    public async Task ThePassword_IsKeptForItsServerOnly()
+    {
+        var kv = new InMemoryKv();
+        var before = new AppSettingsService(kv);
+        await before.InitializeAsync();
+        await before.SetStoredPasswordAsync("http://boat.local:3000", "pass  word ");
+
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        await Assert.That(svc.StoredPasswordFor("http://boat.local:3000")).IsEqualTo("pass  word ");
+        await Assert.That(svc.StoredPasswordFor("http://boat.local:300")).IsEqualTo("");
+        await Assert.That(svc.StoredPasswordFor("http://other.local:3000")).IsEqualTo("");
+
+        await svc.SetRememberPasswordAsync(false);
+        await Assert.That(svc.StoredPasswordFor("http://boat.local:3000")).IsEqualTo("");
+        await Assert.That(kv.Values[SettingKeys.StandalonePassword]).IsEqualTo("");
+    }
+
+    // Stored by a build that kept no server with it: whose it is, nobody knows.
+    [Test]
+    public async Task APasswordWithoutItsServer_IsForgotten()
+    {
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.RememberPassword, "true");
+        await kv.SetAsync("standalonePassword.v1", "pwd");
+        var svc = new AppSettingsService(kv);
+
+        await svc.InitializeAsync();
+
+        await Assert.That(kv.Values.Values).DoesNotContain("pwd");
+        await Assert.That(svc.RememberPassword).IsTrue();
+    }
+
+    [Test]
     public async Task InitializeAsync_FiresOnSettingsChangedOnce()
     {
         // DI singletons that construct BEFORE InitializeAsync runs

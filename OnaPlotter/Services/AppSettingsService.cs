@@ -709,8 +709,15 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<string> _storedUsername = Setting.Text(SettingKeys.StandaloneUsername, "");
 
     /// <summary>Helm password for auto-login. Empty when
-    /// <see cref="RememberPassword"/> is off.</summary>
-    public string StoredPassword => _storedPassword.Value;
+    /// <see cref="RememberPassword"/> is off or the password was given to
+    /// another server.</summary>
+    public string StoredPasswordFor(string server) =>
+        _storedPassword.Value.StartsWith(server + " ", StringComparison.Ordinal)
+            ? _storedPassword.Value[(server.Length + 1)..]
+            : "";
+    // Server and password in one value, so that two tabs saving at once cannot
+    // pair one's password with the other's server. The address has no space:
+    // "http://boat.local:3000 pass word" -> "pass word" for that server.
     private readonly Setting<string> _storedPassword = Setting.Text(SettingKeys.StandalonePassword, "");
 
     public event Action? OnSettingsChanged;
@@ -741,6 +748,7 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.CpaModelNoticeShown,
         SettingKeys.LegacyCpaAwarenessNm,
         SettingKeys.LegacyTcpaAwarenessMin,
+        SettingKeys.LegacyStandalonePassword,
         SettingKeys.AisInactiveMinutes,
         SettingKeys.AisRemoveMinutes,
         SettingKeys.LegacyPreferMagneticCourse,
@@ -782,6 +790,8 @@ public sealed class AppSettingsService : IAppSettings
             _readTogether = await ReadTogetherAsync();
             foreach (var setting in Persisted())
                 setting.Load(await LoadString(setting.Key));
+            if (await LoadString(SettingKeys.LegacyStandalonePassword) is not null)
+                await RemoveKey(SettingKeys.LegacyStandalonePassword);
             // The nightModePreset key is intentionally not read: night
             // mode is a single soft red-shift on/off; helms wanting a
             // non-red dark intermediate use Theme = "dark" instead.
@@ -1510,11 +1520,7 @@ public sealed class AppSettingsService : IAppSettings
         // value sitting in localStorage where the next opt-in (or a
         // bug, or an XSS) could pick it up. The in-memory copy is
         // wiped too so the UI text field clears on the same render.
-        if (!value && !string.IsNullOrEmpty(StoredPassword))
-        {
-            _storedPassword.Assign("");
-            await Persist(_storedPassword);
-        }
+        if (!value) await ClearStoredPasswordAsync();
         OnSettingsChanged?.Invoke();
     }
 
@@ -1524,7 +1530,11 @@ public sealed class AppSettingsService : IAppSettings
     // that would cascade into the WS reconnect path for no reason.
     public Task SetStoredUsernameAsync(string value) => SetQuietAsync(_storedUsername, value ?? "");
 
-    public Task SetStoredPasswordAsync(string value) => SetQuietAsync(_storedPassword, value ?? "");
+    public Task SetStoredPasswordAsync(string server, string password) =>
+        SetQuietAsync(_storedPassword, $"{server} {password}");
+
+    public Task ClearStoredPasswordAsync() =>
+        _storedPassword.Value.Length == 0 ? Task.CompletedTask : SetQuietAsync(_storedPassword, "");
 
     /// <summary>Normalise a helm-supplied SignalK server URL into
     /// scheme + host + port (no path, no query, no fragment, host

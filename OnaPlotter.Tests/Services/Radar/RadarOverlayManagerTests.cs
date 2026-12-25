@@ -145,7 +145,7 @@ public class RadarOverlayManagerTests
             OnTokenChanged?.Invoke();
         }
 
-        public Task SetAsync(string t, DateTime expiresAtUtc, bool persist, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetAsync(string server, string t, DateTime expiresAtUtc, bool persist, CancellationToken ct = default) => Task.CompletedTask;
         public Task ClearAsync(CancellationToken ct = default) => Task.CompletedTask;
         public Task LoadAsync(CancellationToken ct = default) => Task.CompletedTask;
     }

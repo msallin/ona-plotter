@@ -48,6 +48,7 @@ public class StartupRegistrationTests
         services.AddSingleton<TimeProvider>(new FakeTimeProvider());
         services.AddSingleton<ISignalkClient>(new FakeSignalkClient());
         services.AddSingleton<OnaPlotter.Services.Api.IAuthApi>(new LoginStatusPollerTests.FakeAuthApi());
+        services.AddSingleton<OnaPlotter.Services.Api.ISignalKBaseUrl>(new FakeBaseUrl());
         services.AddOnaStartup();
         using var provider = services.BuildServiceProvider();
         var descriptors = HostedDescriptors();
