@@ -1,0 +1,50 @@
+@* How far and which way a position is from the boat, as the boat moves. A
+   component of its own, so that a new fix renders this text only and not the
+   fields the helm is typing in. Nothing without a live fix. *@
+@inject ISignalkClient Client
+@inject TimeProvider Time
+@implements IDisposable
+
+@if (_text is not null)
+{
+    <span class="position-offset"> · @_text</span>
+}
+
+@code {
+    [Parameter, EditorRequired] public double Latitude { get; set; }
+    [Parameter, EditorRequired] public double Longitude { get; set; }
+
+    private string? _text;
+    private RenderThrottle? _throttle;
+
+    protected override void OnInitialized()
+    {
+        _throttle = new RenderThrottle(TimeSpan.FromMilliseconds(500), RefreshAndRender, Time);
+        // Comes when the fix goes stale, too.
+        Client.OnDataChanged += _throttle.Request;
+    }
+
+    protected override void OnParametersSet() => Refresh();
+
+    public void Dispose()
+    {
+        if (_throttle is null) return;
+        Client.OnDataChanged -= _throttle.Request;
+        _throttle.Dispose();
+    }
+
+    private void RefreshAndRender() => _ = InvokeAsync(() =>
+    {
+        if (Refresh()) StateHasChanged();
+    });
+
+    private bool Refresh()
+    {
+        string? was = _text;
+        var data = Client.Data;
+        _text = !data.IsPositionStale && data.Latitude is { } lat && data.Longitude is { } lon
+            ? BoatOffset.Text((Latitude, Longitude), (lat, lon))
+            : null;
+        return _text != was;
+    }
+}
