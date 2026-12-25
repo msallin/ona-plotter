@@ -240,10 +240,6 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public void Fail(string function) =>
         _recorder.Answers[function] = () => throw new InvalidOperationException("chart broke");
 
-    /// <summary>Keeps the calls of this function waiting until the returned
-    /// source completes.</summary>
-    public TaskCompletionSource Hold(string function) => _recorder.Hold(function);
-
     /// <summary>The address the app is at.</summary>
     public string Address => _ctx.Services.GetRequiredService<NavigationManager>().Uri;
 
