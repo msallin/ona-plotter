@@ -720,6 +720,23 @@ public class GlEngineHostTests
     }
 
     [Test]
+    public async Task A_Bounds_Handler_That_Throws_On_The_Restore_Costs_Neither_The_Picture_Nor_The_Event()
+    {
+        var rig = new Rig();
+        rig.Settle();
+        rig.Host.Camera.BoundsChanged += _ => throw new InvalidOperationException("bounds");
+        rig.Host.OnContextLost(rig.Bridge.Clock);
+        rig.Bridge.ClearLog();
+
+        await Assert.That(() => rig.Host.OnContextRestored(rig.Bridge.Clock)).Throws<InvalidOperationException>();
+
+        await Assert.That(rig.Bridge.Log).Contains("health restored");
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.Log).Contains("draw");
+    }
+
+    [Test]
     [Arguments(true)]
     [Arguments(false)]
     public async Task A_Context_Still_Lost_When_The_Page_Shows_Has_Its_Whole_Deadline(bool lostBeforeHiding)

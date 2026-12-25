@@ -16,6 +16,7 @@ public class WeatherOverlayControllerTests
         public List<(string url, double opacity)> WeatherSets { get; } = [];
         public List<double> OpacityUpdates { get; } = [];
         public int WeatherClears { get; private set; }
+        public Task Answer { get; set; } = Task.CompletedTask;
 
         public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => Task.CompletedTask;
         public Task RemoveChartLayerAsync(string id) => Task.CompletedTask;
@@ -24,7 +25,7 @@ public class WeatherOverlayControllerTests
         public Task SetWeatherOverlayAsync(string tileUrl, double opacity)
         {
             WeatherSets.Add((tileUrl, opacity));
-            return Task.CompletedTask;
+            return Answer;
         }
 
         public Task SetWeatherOverlayOpacityAsync(double opacity)
@@ -36,7 +37,7 @@ public class WeatherOverlayControllerTests
         public Task ClearWeatherOverlayAsync()
         {
             WeatherClears++;
-            return Task.CompletedTask;
+            return Answer;
         }
 
         public Task SetColoredTrackAsync(OnaPlotter.Utilities.TrackPolylineRun[] runs) => Task.CompletedTask;
@@ -69,6 +70,41 @@ public class WeatherOverlayControllerTests
         await ctrl.ToggleAsync(true);
 
         await ctrl.ToggleAsync(false);
+
+        await Assert.That(js.WeatherClears).IsEqualTo(1);
+        await Assert.That(ctrl.Visible).IsFalse();
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Toggle_That_Fails_Leaves_The_State_As_The_Chart_Has_It(bool enabled)
+    {
+        var js = new FakeOverlaysJs();
+        var ctrl = new WeatherOverlayController(js, new FakeSettings());
+        await ctrl.ToggleAsync(!enabled);
+        js.Answer = Task.FromException(new InvalidOperationException("no chart"));
+
+        await Assert.That(() => ctrl.ToggleAsync(enabled)).Throws<InvalidOperationException>();
+        await Assert.That(ctrl.Visible).IsEqualTo(!enabled);
+
+        js.Answer = Task.CompletedTask;
+        await ctrl.ToggleAsync(enabled);
+        await Assert.That(ctrl.Visible).IsEqualTo(enabled);
+    }
+
+    [Test]
+    public async Task A_Toggle_During_Another_Ones_Push_Reaches_The_Chart()
+    {
+        var js = new FakeOverlaysJs();
+        var ctrl = new WeatherOverlayController(js, new FakeSettings());
+        var held = new TaskCompletionSource();
+        js.Answer = held.Task;
+        var on = ctrl.ToggleAsync(true);
+        var off = ctrl.ToggleAsync(false);
+
+        held.SetResult();
+        await Task.WhenAll(on, off);
 
         await Assert.That(js.WeatherClears).IsEqualTo(1);
         await Assert.That(ctrl.Visible).IsFalse();

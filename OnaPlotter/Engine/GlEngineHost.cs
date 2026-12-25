@@ -963,14 +963,13 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     }
 
     /// <summary>
-    /// Rebuilds every GPU resource from the engine's state (the reset hook
-    /// for <see cref="IMapEngineHealth.TilesStalled"/>): the renderer drops
-    /// its context on purpose and restores it after the loss event, so the
-    /// one restore path (contract §9) runs and the context events are
+    /// Rebuilds every GPU resource from the engine's state: the renderer
+    /// drops its context on purpose and restores it after the loss event, so
+    /// the one restore path (contract §9) runs and the context events are
     /// raised as for a real loss. Returns false when the renderer cannot
     /// (no <c>WEBGL_lose_context</c>) and nothing happened. No-op while lost.
     /// <para>The Map page calls it on <see cref="IMapEngineHealth.TilesStalled"/>
-    /// (through <c>IMapEngineSession.Reinit</c>; <c>MapEngineReset</c> checks
+    /// (through <c>IMapEngineSession.Reinit</c>; <c>MapEngineRestart</c> checks
     /// the link, the cooldown and edits in progress); the test API reaches
     /// the same restore path through <see cref="IGlBridge.LoseContext"/>.</para>
     /// </summary>
@@ -1041,9 +1040,17 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         Frame.Invalidate();
         VectorTiles.OnContextRestored();
         _cameraExport.Invalidate();
-        Camera.ReportBounds();
-        Redraw();
-        _health.RaiseContextRestored();
+        // A bounds handler that throws must cost neither the picture nor the
+        // page's word that the chart is back.
+        try { Camera.ReportBounds(); }
+        finally
+        {
+            try { Redraw(); }
+            finally
+            {
+                if (!_disposed) _health.RaiseContextRestored();
+            }
+        }
     }
 
     public void OnCameraStep(double lat, double lon, double zoom, double bearingDeg)

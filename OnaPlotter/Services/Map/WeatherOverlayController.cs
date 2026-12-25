@@ -44,7 +44,6 @@ public sealed class WeatherOverlayController
     /// when enabling.</summary>
     public async Task ToggleAsync(bool enabled)
     {
-        _visible = enabled;
         if (enabled)
         {
             await _overlaysJs.SetWeatherOverlayAsync(RainViewerTileUrl, _settings.WeatherOverlayOpacity);
@@ -53,6 +52,8 @@ public sealed class WeatherOverlayController
         {
             await _overlaysJs.ClearWeatherOverlayAsync();
         }
+        // Only now: a push that fails leaves the chart as it was.
+        _visible = enabled;
     }
 
     /// <summary>
