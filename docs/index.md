@@ -65,9 +65,9 @@ them.
 |---|---|
 | [Collision Alerts](https://www.npmjs.com/package/@signalk/collision-alerts) with [signalk-autostate](https://www.npmjs.com/package/@meri-imperiumi/signalk-autostate) | Server-side CPA alarms shared by every plotter aboard ([setup](signalk-collision-alerts.md)) |
 | [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch, drag detection |
-| [signalk-tides](https://github.com/openwatersio/signalk-tides) | Tide card with station distance, anchor-tide grounding alarm over a 24 h look-ahead |
+| [signalk-tides](https://github.com/openwatersio/signalk-tides) | Tide card with station distance, anchor-tide grounding alarm over a 24 h look-ahead (needs a tide station within 100 km) |
 | [signalk-tides-api](https://github.com/joabakk/signalk-tides-api) | Alternative tide source where a national service gives measured levels / surge (no station distance) |
-| [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) | Weather card, Dashboard and route waypoint forecast, Forecast here (no API key; no weather warnings) |
+| [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) | Weather card, Dashboard and route waypoint forecast, Forecast here (no API key; no weather warnings; all weather providers need signalk-server 2.10+) |
 | [signalk-openweather-provider](https://github.com/panaaj/signalk-openweather-provider) | Same forecast (API key) plus WEATHER alarms from weather warnings |
 | [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) | Same forecast offline from GRIB files (no waves or warnings) |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
