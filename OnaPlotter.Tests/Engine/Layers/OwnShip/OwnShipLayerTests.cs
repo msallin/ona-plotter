@@ -56,7 +56,7 @@ public class OwnShipLayerTests
         public OwnShipLayer Layer => (OwnShipLayer)((OnaPlotter.Engine.Layers.Radar.RadarFrameTap)((ViewFrameTap)Session.Layers.OwnShip).Inner).Inner;
         public override GlEngineHost Host => Session.Host!;
 
-        public void Apply(FramePayload frame) => Session.Controls.ApplyFrameAsync(frame).GetAwaiter().GetResult();
+        public void Apply(FramePayload frame) => Session.Layers.OwnShip.ApplyFrame(frame);
 
         /// <summary>Runs frames whether asked for or not (the placer's passes
         /// need time).</summary>
@@ -196,13 +196,13 @@ public class OwnShipLayerTests
         rig.Apply(Frame(cog: 0, sog: 3));
         rig.Run();
 
-        await rig.Session.Controls.SetCogVectorMinutesAsync(20, 6);
+        rig.Session.Layers.OwnShip.SetCogVectorMinutes(20);
         rig.Run();
         await Assert.That(VectorLabel(rig)).IsEqualTo("20min / 1.9nm");
         var (endLat, endLon) = GeoMath.VectorEnd(Lat, Lon, 0, 3, 20)!.Value;
         await IsAt(rig.LineEnd(rig.Layer.Lines.Vector, 0), rig.ScreenOf(endLat, endLon));
-        await rig.Session.Controls.SetCogVectorMinutesAsync(double.NaN, 6);
-        await rig.Session.Controls.SetCogVectorMinutesAsync(0, 6);
+        rig.Session.Layers.OwnShip.SetCogVectorMinutes(double.NaN);
+        rig.Session.Layers.OwnShip.SetCogVectorMinutes(0);
         rig.Run();
         await Assert.That(VectorLabel(rig)).IsEqualTo("20min / 1.9nm");
     }
@@ -229,7 +229,7 @@ public class OwnShipLayerTests
         var end = Projection.ToLatLon(VectorGeometry.Destination(Lat, Lon, Math.PI, 200));
         await IsAt(rig.LineEnd(rig.Layer.Lines.Current, 0), rig.ScreenOf(end.Lat, end.Lon));
 
-        await rig.Session.Controls.SetShipLinesVisibleAsync(false);
+        rig.Session.Layers.OwnShip.SetShipLinesVisible(false);
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Vector)).IsFalse();
         await Assert.That(rig.Has(rig.Layer.Lines.Current)).IsFalse();
@@ -241,7 +241,7 @@ public class OwnShipLayerTests
         await Assert.That(rig.Has(rig.Layer.Lines.Current)).IsFalse();
 
         // Back on: from the last frame, at once.
-        await rig.Session.Controls.SetShipLinesVisibleAsync(true);
+        rig.Session.Layers.OwnShip.SetShipLinesVisible(true);
         rig.Run();
         await IsAt(rig.LineStart(rig.Layer.Lines.Vector, 0), rig.ScreenOf(Lat + 0.001, Lon));
         await IsAt(rig.LineStart(rig.Layer.Lines.Current, 0), rig.ScreenOf(Lat + 0.001, Lon));
@@ -253,9 +253,9 @@ public class OwnShipLayerTests
 
         // A current lost while the lines are hidden does not come back with them.
         rig.Apply(Frame(current: current));
-        await rig.Session.Controls.SetShipLinesVisibleAsync(false);
+        rig.Session.Layers.OwnShip.SetShipLinesVisible(false);
         rig.Apply(Frame());
-        await rig.Session.Controls.SetShipLinesVisibleAsync(true);
+        rig.Session.Layers.OwnShip.SetShipLinesVisible(true);
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Vector)).IsTrue();
         await Assert.That(rig.Has(rig.Layer.Lines.Current)).IsFalse();
@@ -328,7 +328,7 @@ public class OwnShipLayerTests
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsTrue();
 
-        await rig.Session.Controls.ApplyFrameAsync(Frame(course: course));
+        rig.Session.Layers.OwnShip.ApplyFrame(Frame(course: course));
         ((IOwnShipLayer)rig.Layer).ClearCourseLine();
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsFalse();
@@ -410,7 +410,7 @@ public class OwnShipLayerTests
     {
         // Zoomed out enough for every ring's label to be on screen.
         var rig = new Rig(zoom: 13);
-        await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 3);
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 3);
         rig.Apply(Frame());
         rig.Run();
 
@@ -433,10 +433,10 @@ public class OwnShipLayerTests
         await Assert.That(labels).IsEquivalentTo(["0.5 nm", "1 nm", "1.5 nm"], CollectionOrdering.Matching);
 
         // A bad base keeps the last one; off takes rings and labels off.
-        await rig.Session.Controls.SetDistanceRingsAsync(true, double.NaN, 2);
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, double.NaN, 2);
         rig.Run();
         await Assert.That(rig.Lines(batch)).IsEqualTo(2 * DistanceRings.Segments);
-        await rig.Session.Controls.SetDistanceRingsAsync(false, 0.5, 2);
+        rig.Session.Layers.OwnShip.SetDistanceRings(false, 0.5, 2);
         rig.Run();
         await Assert.That(rig.Has(batch)).IsFalse();
         await Assert.That(rig.Placed.Any(p => p.Look == LabelLook.RangeRing)).IsFalse();
@@ -446,7 +446,7 @@ public class OwnShipLayerTests
     public async Task Zooming_In_On_A_Boat_That_Sent_No_Fix_Since_Redraws_The_Rings_At_Their_Size()
     {
         var rig = new Rig(zoom: 9);
-        await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 4);
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 4);
         rig.Apply(Frame());
         rig.Run();
         // Too small a change of latitude to show at this zoom.
@@ -502,7 +502,7 @@ public class OwnShipLayerTests
     public async Task Head_Up_Turns_The_Chart_And_The_Chevron_With_It_And_The_Lines_Stay_On_Their_Points()
     {
         var rig = new Rig();
-        await rig.Session.Controls.SetMapOrientationAsync("head");
+        rig.Session.Layers.View.SetMapOrientation("head");
         var course = new FrameCourseLine(Lat + 0.005, Lon + 0.005, 50, false);
         rig.Apply(Frame(icon: Math.PI / 2, cog: Math.PI / 2, course: course));
         rig.Run(120);
@@ -552,12 +552,12 @@ public class OwnShipLayerTests
         FramePayload[] frames = [Frame(sog: 6.0 * Knot), Frame(sog: 6.6 * Knot)];
         rig.Apply(frames[0]);
         rig.Run(900, 16);
-        await rig.Session.Controls.ApplyFrameAsync(frames[1]);
+        rig.Session.Layers.OwnShip.ApplyFrame(frames[1]);
         rig.Run(4, 250);
-        await rig.Session.Controls.ApplyFrameAsync(frames[0]);
+        rig.Session.Layers.OwnShip.ApplyFrame(frames[0]);
         rig.Run(4, 250);
         string first = rig.Placed.Single(p => p.Look == LabelLook.Vector).Text;
-        await rig.Session.Controls.ApplyFrameAsync(frames[1]);
+        rig.Session.Layers.OwnShip.ApplyFrame(frames[1]);
         rig.Run(4, 250);
         string second = rig.Placed.Single(p => p.Look == LabelLook.Vector).Text;
         await Assert.That(first).IsEqualTo("10min / 1.0nm");
@@ -598,7 +598,7 @@ public class OwnShipLayerTests
     {
         var rig = new Rig();
         var boat = new FreshBoat();
-        await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 2);
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 2);
         // The trail as the page seeds it (frames add no segment here).
         boat.Builder.SuppressLocalTrack = true;
         TrackPolylineRun[] runs = [new() { Bucket = 2, Coords = [[Lat - 0.002, Lon], [Lat - 0.001, Lon], [Lat, Lon]] }];
@@ -627,7 +627,7 @@ public class OwnShipLayerTests
         var rig = new Rig();
         var mobs = (WaypointLayer)rig.Session.Layers.Waypoints;
         mobs.AddWaypointMarker("mob", Lat + 0.003, Lon, "MOB", null, isMob: true, isActive: true);
-        await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 2);
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 2);
         rig.Apply(Frame());
         rig.Run();
         await Assert.That(rig.Has(mobs.Overlay.Lines)).IsTrue();
@@ -650,7 +650,7 @@ public class OwnShipLayerTests
     public async Task A_Fix_Moves_The_Rings_By_Their_Origin_Alone()
     {
         var rig = new Rig();
-        await rig.Session.Controls.SetDistanceRingsAsync(true, 0.5, 3);
+        rig.Session.Layers.OwnShip.SetDistanceRings(true, 0.5, 3);
         rig.Apply(Frame());
         rig.Run();
         var before = rig.Bridge.Batches[rig.Layer.Lines.Rings.Value];
@@ -668,7 +668,7 @@ public class OwnShipLayerTests
     public async Task Course_Up_Turns_The_Chart_By_The_Cog_And_The_Chevron_Keeps_Its_Heading()
     {
         var rig = new Rig();
-        await rig.Session.Controls.SetMapOrientationAsync("course");
+        rig.Session.Layers.View.SetMapOrientation("course");
         // Heading 060, course over ground 090 (a set to the south-east).
         rig.Apply(Frame(icon: Math.PI / 3, cog: Math.PI / 2));
         rig.Run(120);
@@ -751,7 +751,7 @@ public class OwnShipLayerTests
         var night = new Rgba(255, 111, 111, 255);
         rig.Bridge.Colors[OwnShipColors.OwnToken] = night.Packed;
         rig.Bridge.Colors[OwnShipColors.BearingToken] = night.Packed;
-        await rig.Session.Controls.RefreshPaletteAsync();
+        rig.Session.Layers.Style.RefreshPalette();
         rig.Run();
 
         await Assert.That(ColorOf(rig.Line(rig.Layer.Lines.Vector, 1), LineRecord.Color)).IsEqualTo(night);

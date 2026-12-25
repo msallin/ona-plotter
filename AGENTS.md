@@ -227,19 +227,15 @@ contract change changes that page in the same commit.
   request. On `Failed` the page says so in the map's area
   (`ChartUnavailable`) and goes on without a chart; nothing reloads by
   itself. `Recovered`, after frames really drawn, takes the notice away.
-- *Chart features.* Each `IMap*Js` surface is a facade
-  (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Edit}.cs`)
-  that forwards every call to the one feature contract owning it
-  (`MapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
-  anchor and editing are their `IMap*Js` surfaces). The
-  facades are pure forwarders: the layer keeps the state, so a lost context
-  needs nothing from the page. Before the engine starts and after the
-  page leaves they reach `MapLayers.Silent` (`NoOpLayers`, which do
-  nothing). A feature implements its contract and is one line in
-  `MapSession.Wire` (over `MapLayerContext`,
-  whose `Own` hands the layer's teardown to the session); it never edits
-  the facades, except to add its contract to a call several features take
-  (night mode: the charts and the track palette). Radar is on the
+- *Chart features.* The page and its controllers call the feature that
+  draws through the session's `Layers` (`MapLayers.cs`: `IViewLayer`,
+  `IOwnShipLayer`, ... `IRadarLayer`), read at each call and never kept:
+  before the engine starts and after the page leaves it is
+  `MapLayers.Silent` (`NoOpLayers`, which do nothing). The layer keeps the
+  state, so a lost context needs nothing from the page. A feature implements
+  its contract and is one line in `MapSession.Wire` (over
+  `MapLayerContext`, whose `Own` hands the layer's teardown to the session).
+  Radar is on the
   chart (`Engine/Layers/Radar`, contract §10.5) behind the app's one
   `RadarOverlayHost`: the session attaches its radar layer once wired and
   detaches it when the page leaves; while none is attached starts report

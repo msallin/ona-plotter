@@ -29,7 +29,7 @@ public readonly record struct ViewFrame(bool HasFix, double Lat, double Lon, UpA
 
 /// <summary>
 /// The own-ship layer with the view reading the frame on its way: every
-/// <see cref="IOwnShipLayer.ApplyFrameAsync"/> gives the view its
+/// <see cref="IOwnShipLayer.ApplyFrame"/> gives the view its
 /// <see cref="ViewFrame"/> (follow, orientation), then goes to
 /// <paramref name="inner"/>, as does every other call. <paramref name="read"/>
 /// is where the view's part comes from (<see cref="ViewFrame.From"/> by
@@ -43,15 +43,15 @@ public sealed class ViewFrameTap(ViewLayer view, IOwnShipLayer inner, Func<Frame
     /// <summary>The own-ship layer behind the tap.</summary>
     public IOwnShipLayer Inner => inner;
 
-    public Task ApplyFrameAsync(FramePayload frame)
+    public void ApplyFrame(FramePayload frame)
     {
         view.ApplyFrame(_read(frame));
-        return inner.ApplyFrameAsync(frame);
+        inner.ApplyFrame(frame);
     }
 
-    public Task SetShipLinesVisibleAsync(bool enabled) => inner.SetShipLinesVisibleAsync(enabled);
-    public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => inner.SetDistanceRingsAsync(enabled, baseNm, count);
-    public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => inner.SetCogVectorMinutesAsync(ownMinutes, aisMinutes);
+    public void SetShipLinesVisible(bool enabled) => inner.SetShipLinesVisible(enabled);
+    public void SetDistanceRings(bool enabled, double baseNm, int count) => inner.SetDistanceRings(enabled, baseNm, count);
+    public void SetCogVectorMinutes(double minutes) => inner.SetCogVectorMinutes(minutes);
     public void ClearCourseLine() => inner.ClearCourseLine();
     public void SetOwnMmsi(string mmsi) => inner.SetOwnMmsi(mmsi);
     public void SetOwnCallsign(string callsign) => inner.SetOwnCallsign(callsign);

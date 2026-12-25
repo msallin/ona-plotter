@@ -16,7 +16,6 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IMapEditJs,
     IRadarLayer, IMapStyleLayer
 {
-    private static readonly Task<double[]?> NoCenter = Task.FromResult<double[]?>(null);
     private static readonly Task<RouteEditState?> NoRouteEdit = Task.FromResult<RouteEditState?>(null);
     private static readonly Task<double[][]?> NoPolygonEdit = Task.FromResult<double[][]?>(null);
 
@@ -25,30 +24,30 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public static NoOpLayers Silent { get; } = new();
 
     // View.
-    public Task SetMapOrientationAsync(string mode) => Task.CompletedTask;
-    public Task SetFollowAsync(bool follow) => Task.CompletedTask;
-    public Task PanToAsync(double lat, double lon) => Task.CompletedTask;
-    public Task ShowFirstFixAsync(double lat, double lon, double zoom) => Task.CompletedTask;
-    public Task ZoomToBoatAsync() => Task.CompletedTask;
-    public Task ZoomByStepAsync(bool zoomIn) => Task.CompletedTask;
-    public Task ZoomByLevelsAsync(bool zoomIn, double levels) => Task.CompletedTask;
-    public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) => Task.CompletedTask;
-    public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => Task.CompletedTask;
-    public Task ClearSearchPinAsync() => Task.CompletedTask;
+    public void SetMapOrientation(string mode) { }
+    public void SetFollow(bool follow) { }
+    public void PanTo(double lat, double lon) { }
+    public void ShowFirstFix(double lat, double lon, double zoom) { }
+    public void ZoomToBoat() { }
+    public void ZoomByStep(bool zoomIn) { }
+    public void ZoomByLevels(bool zoomIn, double levels) { }
+    public void FitBounds(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) { }
+    public void FlyToSearchResult(double lat, double lon, double? zoom) { }
+    public void ClearSearchPin() { }
     public Task EnableKeyboardShortcutsAsync(string[] keys) => Task.CompletedTask;
-    public Task<double[]?> GetMapCenterAsync() => NoCenter;
+    public (double Lat, double Lon)? GetMapCenter() => null;
     public void SetRangeScaleHidden(bool hidden) { }
 
     // Style
-    public Task SetBigTypeAsync(bool enabled) => Task.CompletedTask;
-    public Task SetNightModeAsync(bool enabled) => Task.CompletedTask;
-    public Task RefreshPaletteAsync() => Task.CompletedTask;
+    public void SetBigType(bool enabled) { }
+    public void SetNightMode(bool enabled) { }
+    public void RefreshPalette() { }
 
     // Own ship.
-    public Task ApplyFrameAsync(FramePayload frame) => Task.CompletedTask;
-    public Task SetShipLinesVisibleAsync(bool enabled) => Task.CompletedTask;
-    public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Task.CompletedTask;
-    public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Task.CompletedTask;
+    public void ApplyFrame(FramePayload frame) { }
+    public void SetShipLinesVisible(bool enabled) { }
+    public void SetDistanceRings(bool enabled, double baseNm, int count) { }
+    public void SetCogVectorMinutes(double minutes) { }
     public void ClearCourseLine() { }
     public void SetOwnMmsi(string mmsi) { }
     public void SetOwnCallsign(string callsign) { }
@@ -141,8 +140,8 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     // Radar: a host with no engine attached opens nothing.
     public Services.Radar.IRadarOverlayHost Overlays { get; } = new Services.Radar.RadarOverlayHost();
 
-    public Task SetRadarRangeRingsAsync(bool enabled, int count) => Task.CompletedTask;
-    public Task SetRadarUseWireBearingAsync(bool value) => Task.CompletedTask;
-    public Task SetRadarClutterFilterAsync(bool enabled) => Task.CompletedTask;
-    public Task SetRadarBearingCorrectionAsync(double degrees) => Task.CompletedTask;
+    public void SetRadarRangeRings(bool enabled, int count) { }
+    public void SetRadarUseWireBearing(bool value) { }
+    public void SetRadarClutterFilter(bool enabled) { }
+    public void SetRadarBearingCorrection(double degrees) { }
 }

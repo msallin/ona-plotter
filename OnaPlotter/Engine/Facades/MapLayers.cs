@@ -6,7 +6,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 // The chart page's features on the engine, one contract per feature. The
-// facades (GlControls, GlEdit) forward each IMap*Js call to the one
+// facade (GlEdit) forward each IMap*Js call to the one
 // feature that owns it, with the surface's own signature and meaning (see
 // the IMap*Js documentation), so bringing a feature to the GL
 // chart is an implementation of its contract and one line of
@@ -17,18 +17,66 @@ namespace OnaPlotter.Engine.Facades;
 /// scale.</summary>
 public interface IViewLayer
 {
-    Task SetMapOrientationAsync(string mode);
-    Task SetFollowAsync(bool follow);
-    Task PanToAsync(double lat, double lon);
-    Task ShowFirstFixAsync(double lat, double lon, double zoom);
-    Task ZoomToBoatAsync();
-    Task ZoomByStepAsync(bool zoomIn);
-    Task ZoomByLevelsAsync(bool zoomIn, double levels);
-    Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets);
-    Task FlyToSearchResultAsync(double lat, double lon, double? zoom);
-    Task ClearSearchPinAsync();
+    /// <summary>Set the map orientation: <c>"north"</c> / <c>"course"</c>
+    /// / <c>"head"</c>. North-up is the default; the other two rotate
+    /// the chart so the boat icon stays pointing up.</summary>
+    void SetMapOrientation(string mode);
+
+    /// <summary>Toggle follow-boat mode. When on, every position
+    /// update re-centres the chart on own boat.</summary>
+    void SetFollow(bool follow);
+
+    /// <summary>One-shot pan to the given lat/lon at the current zoom
+    /// level. Distinct from <see cref="SetFollow"/>, which
+    /// continuously re-centres.</summary>
+    void PanTo(double lat, double lon);
+
+    /// <summary>Shows the boat's first position at <paramref name="zoom"/>,
+    /// at once, unless the view was moved since the map opened: the helm, or
+    /// a link the page followed, has then chosen what to look at. Follow
+    /// stays as it is, and so does a waiting one.</summary>
+    void ShowFirstFix(double lat, double lon, double zoom);
+
+    /// <summary>Shows the boat, zoomed in to level 13 at least.
+    /// Follow stays as it is.</summary>
+    void ZoomToBoat();
+
+    /// <summary>One zoom step (the map's zoom delta, half a level) in or
+    /// out. Keyboard +/-.</summary>
+    void ZoomByStep(bool zoomIn);
+
+    /// <summary>Zoom in or out by <paramref name="levels"/> whole zoom
+    /// levels. Topbar +/- buttons.</summary>
+    void ZoomByLevels(bool zoomIn, double levels);
+
+    /// <summary>Pan + zoom to fit the given bounding box, in the part of the
+    /// chart <paramref name="insets"/> leaves
+    /// (<see cref="HudLayout.FreeAreaAsync"/>). Used by the FocusRoute deep
+    /// link and "Fit track".</summary>
+    void FitBounds(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets);
+
+    /// <summary>Fly to a place-search result and drop the search pin
+    /// there, replacing any previous pin. A null
+    /// <paramref name="zoom"/> keeps the current zoom but lifts it to at
+    /// least 12.</summary>
+    void FlyToSearchResult(double lat, double lon, double? zoom);
+
+    /// <summary>Remove the search pin; a no-op when none is drawn.</summary>
+    void ClearSearchPin();
+
+    /// <summary>Send <paramref name="keys"/> (lower-cased KeyboardEvent.key
+    /// values) to <see cref="IMapPageCallbacks.OnKeyShortcut"/>; every other
+    /// key but the arrows stays with the browser. Done once the listener is
+    /// attached; one that fails to attach is logged.</summary>
     Task EnableKeyboardShortcutsAsync(string[] keys);
-    Task<double[]?> GetMapCenterAsync();
+
+    /// <summary>The current map centre. Null
+    /// when the chart has torn down or hasn't initialised yet; callers fall
+    /// back to the previous target. Used by the FAB menu's "Create at map
+    /// centre" actions to seed the same target fields the long-press
+    /// context-menu handlers already write.</summary>
+    (double Lat, double Lon)? GetMapCenter();
+
     /// <summary>Hides the bottom-centre range scale while the route card
     /// sits in that slot.</summary>
     void SetRangeScaleHidden(bool hidden);
@@ -39,13 +87,36 @@ public interface IViewLayer
 /// rings and the own-boat popup's identity.</summary>
 public interface IOwnShipLayer
 {
-    Task ApplyFrameAsync(FramePayload frame);
-    Task SetShipLinesVisibleAsync(bool enabled);
-    Task SetDistanceRingsAsync(bool enabled, double baseNm, int count);
-    Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes);
+    /// <summary>Push a per-tick frame snapshot (position, track
+    /// segment, course line, current arrow, laylines).</summary>
+    void ApplyFrame(FramePayload frame);
+
+    /// <summary>Master gate for own-ship informational lines (COG
+    /// vector + tip + label, tidal current arrow). Set
+    /// false to declutter the chart; the chart tears the existing
+    /// lines down immediately so the helm sees the change without
+    /// waiting for the next frame.</summary>
+    void SetShipLinesVisible(bool enabled);
+
+    /// <summary>Push the helm-configured distance-rings config to the
+    /// chart layer. Rings are concentric grey circles on own boat at
+    /// <c>baseNm × {1..count}</c>; pure visual scaffolding with no
+    /// alarm semantics. Separate from the radar range rings (which
+    /// live on the radar overlay and scale with the radar's current
+    /// range) - distance rings stay fixed at the helm's chosen radii
+    /// and render even without a radar source. The chart redraws
+    /// on the next tick.</summary>
+    void SetDistanceRings(bool enabled, double baseNm, int count);
+
+    /// <summary>How far ahead the own boat's COG vector reaches. The
+    /// targets have their own reach (<see cref="AisUpdatePayload"/>), so
+    /// the helm can shorten theirs in busy harbours.</summary>
+    void SetCogVectorMinutes(double minutes);
+
     /// <summary>Clears the next-leg course line (the bearing / XTE tick to
-    /// the next waypoint), which <see cref="ApplyFrameAsync"/> draws.</summary>
+    /// the next waypoint), which <see cref="ApplyFrame"/> draws.</summary>
     void ClearCourseLine();
+
     /// <summary>The own vessel's MMSI, once the SignalK hello resolves it:
     /// the own boat's popup fetches the country flag with it, from the
     /// endpoint the AIS markers use.</summary>
@@ -405,25 +476,50 @@ public interface IRadarLayer
     /// (<see cref="Services.Radar.RadarOverlayManager"/>'s calls).</summary>
     Services.Radar.IRadarOverlayHost Overlays { get; }
 
-    Task SetRadarRangeRingsAsync(bool enabled, int count);
-    Task SetRadarUseWireBearingAsync(bool value);
-    Task SetRadarClutterFilterAsync(bool enabled);
-    Task SetRadarBearingCorrectionAsync(double degrees);
+    /// <summary>Push the range-rings config (enabled + ring count) to every
+    /// active radar overlay. Rings are concentric circles on own boat at
+    /// evenly-spaced fractions of the radar's current range, helping the helm
+    /// read "how far is the sweep showing me" at a glance. The chart
+    /// refreshes each overlay so the rings appear / disappear / re-count on
+    /// the next render tick.</summary>
+    void SetRadarRangeRings(bool enabled, int count);
+
+    /// <summary>Push the helm's "Trust wire bearing" opt-in to every
+    /// active radar overlay so a live toggle takes effect on the next
+    /// sweep without needing the helm to disable + re-enable the
+    /// overlay. See <see cref="Services.Settings.IMapDisplaySettings.RadarUseWireBearing"/>
+    /// for what the flag does.</summary>
+    void SetRadarUseWireBearing(bool value);
+
+    /// <summary>Push the helm's "Hide weak radar returns" setting to
+    /// every active radar overlay; their palettes change at once and
+    /// already painted weak echoes clear as the sweep passes. See
+    /// <see cref="Services.Settings.IMapDisplaySettings.RadarClutterFilter"/>.</summary>
+    void SetRadarClutterFilter(bool enabled);
+
+    /// <summary>Push the helm's bearing-correction trim (degrees) to
+    /// every active radar overlay so the picture re-rotates on the
+    /// next sweep. Lets the helm tune visually against the chart with
+    /// immediate feedback. See
+    /// <see cref="Services.Settings.IMapDisplaySettings.RadarBearingCorrectionDeg"/>
+    /// for the use case.</summary>
+    void SetRadarBearingCorrection(double degrees);
 }
 
 /// <summary>What the whole chart is drawn in: the page's theme, night mode
 /// and big type.</summary>
 public interface IMapStyleLayer
 {
-    /// <summary>The <c>.map-container.big-type</c> size, on or off.</summary>
-    Task SetBigTypeAsync(bool enabled);
+    /// <summary>The helm's big-type setting for the chart's labels: the
+    /// chart redraws them at the big-type size.</summary>
+    void SetBigType(bool enabled);
 
     /// <summary>The chart's colours for the dark hours.</summary>
-    Task SetNightModeAsync(bool enabled);
+    void SetNightMode(bool enabled);
 
-    /// <summary>The page's theme changed: everything drawn in its colours
-    /// follows.</summary>
-    Task RefreshPaletteAsync();
+    /// <summary>The page's theme or night class changed: the chart reads the
+    /// <c>--map-*</c> palette again and draws everything in it.</summary>
+    void RefreshPalette();
 }
 
 /// <summary>

@@ -152,8 +152,8 @@ public class ViewLayerTests
                     for (int i = 0; i < 8; i++) Frame();
                 }
                 break;
-            case "button": await r.View.ZoomByLevelsAsync(zoomIn: true, 3); break;
-            case "fly": await r.View.FlyToSearchResultAsync(Lat + 0.5, Lon, 14); break;
+            case "button": r.View.ZoomByLevels(zoomIn: true, 3); break;
+            case "fly": r.View.FlyToSearchResult(Lat + 0.5, Lon, 14); break;
             case "drag":
                 r.Pointer(PointerEventType.Down, 1, 100, 400);
                 Frame();
@@ -188,8 +188,8 @@ public class ViewLayerTests
     public async Task Following_The_Boat_Course_Up_Keeps_Requesting_Ring_Tiles()
     {
         var (r, ringRequested) = WithChart();
-        await r.View.SetMapOrientationAsync("course");
-        await r.View.SetFollowAsync(true);
+        r.View.SetMapOrientation("course");
+        r.View.SetFollow(true);
         r.Fix(courseDeg: 0);
         r.Bridge.Settle(200);
         // A fast boat in a long turn, a fix every 100 ms: the view never rests.
@@ -213,7 +213,7 @@ public class ViewLayerTests
     public async Task A_Pan_Moves_The_Chart_Under_The_Finger_Breaks_Follow_And_The_Page_Hears_It_Once()
     {
         var r = new Rig(bearing: 30);
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix();
         r.Bridge.Settle(200);
         var grabbed = r.Cam.ScreenToWorld(new ScreenPoint(500, 400));
@@ -235,7 +235,7 @@ public class ViewLayerTests
     public async Task A_Pinch_While_Following_Zooms_About_The_Follow_Anchor_And_Keeps_Follow()
     {
         var r = new Rig(bearing: 50);
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix();
         r.Bridge.Settle(200);
 
@@ -409,7 +409,7 @@ public class ViewLayerTests
     public async Task A_Program_Placing_The_Camera_Stops_What_Would_Undo_It(string how)
     {
         var r = new Rig();
-        await r.View.PanToAsync(Lat + 0.01, Lon + 0.01);
+        r.View.PanTo(Lat + 0.01, Lon + 0.01);
         r.View.Animator.TurnTo(90);
         for (int i = 0; i < 4; i++) r.Bridge.Frame();
         await Assert.That(r.View.Animator.IsMoving && r.View.Animator.IsTurning).IsTrue();
@@ -436,7 +436,7 @@ public class ViewLayerTests
     public async Task A_Camera_Step_Takes_Over_The_Settle_An_Ended_Move_Owes_And_The_Turn()
     {
         var r = new Rig();
-        await r.View.PanToAsync(Lat + 0.01, Lon + 0.01);
+        r.View.PanTo(Lat + 0.01, Lon + 0.01);
         r.View.Animator.TurnTo(90);
         while (r.View.Animator.IsMoving) r.Bridge.Frame();
         await Assert.That(r.View.Animator.IsTurning).IsTrue();
@@ -462,7 +462,7 @@ public class ViewLayerTests
         int reports = r.Page.Bounds.Count;
         var target = Projection.ToWorld(Lat + 0.01, Lon + 0.01);
 
-        await r.View.PanToAsync(Lat + 0.01, Lon + 0.01);
+        r.View.PanTo(Lat + 0.01, Lon + 0.01);
         await Assert.That(r.Bridge.FrameRequested).IsTrue();
         int frames = r.Bridge.Settle(200);
         await r.Calls();
@@ -486,7 +486,7 @@ public class ViewLayerTests
         await r.Calls();
         int reports = r.Page.Bounds.Count;
 
-        await r.View.ShowFirstFixAsync(48.0, 7.85, 14);
+        r.View.ShowFirstFix(48.0, 7.85, 14);
 
         await Assert.That(r.Cam.Center).IsEqualTo(Projection.ToWorld(48.0, 7.85));
         await Assert.That(r.Cam.Zoom).IsEqualTo(14.0);
@@ -499,9 +499,9 @@ public class ViewLayerTests
     public async Task The_First_Fix_Keeps_A_Waiting_Follow_Which_Then_Puts_The_Boat_On_Its_Anchor()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
 
-        await r.View.ShowFirstFixAsync(48.0, 7.85, 14);
+        r.View.ShowFirstFix(48.0, 7.85, 14);
         r.Fix(48.0, 7.85);
         await r.Calls();
 
@@ -523,9 +523,9 @@ public class ViewLayerTests
             {
                 case "drag": r.Drag(500, 400, 620, 330); break;
                 case "zoom": r.Wheel(500, 400, -100); r.Bridge.Settle(200); break;
-                default: await r.View.FitBoundsAsync(Lat, Lon, Lat + 0.2, Lon + 0.2, default); break;
+                default: r.View.FitBounds(Lat, Lon, Lat + 0.2, Lon + 0.2, default); break;
             }
-            if (fix) await r.View.ShowFirstFixAsync(48.0, 7.85, 14);
+            if (fix) r.View.ShowFirstFix(48.0, 7.85, 14);
             r.Bridge.Settle(200);
             return (r.Cam.Center, r.Cam.Zoom);
         }
@@ -538,20 +538,20 @@ public class ViewLayerTests
     {
         var r = new Rig();
 
-        await r.View.ZoomByStepAsync(zoomIn: true);
+        r.View.ZoomByStep(zoomIn: true);
         r.Bridge.Frame();
-        await r.View.ZoomByStepAsync(zoomIn: true); // during the first: from where it goes
+        r.View.ZoomByStep(zoomIn: true); // during the first: from where it goes
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(13.0);
 
-        await r.View.ZoomByLevelsAsync(zoomIn: false, 1);
+        r.View.ZoomByLevels(zoomIn: false, 1);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(12.0);
 
-        await r.View.ZoomByStepAsync(zoomIn: false);
+        r.View.ZoomByStep(zoomIn: false);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(11.5);
-        await r.View.ZoomByLevelsAsync(zoomIn: true, double.NaN);
+        r.View.ZoomByLevels(zoomIn: true, double.NaN);
         await Assert.That(r.Bridge.FrameRequested).IsFalse();
     }
 
@@ -559,11 +559,11 @@ public class ViewLayerTests
     public async Task A_Zoom_Step_While_Following_Keeps_The_Boat_On_The_Anchor()
     {
         var r = new Rig(bearing: 120);
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix();
         r.Bridge.Settle(200);
 
-        await r.View.ZoomByStepAsync(zoomIn: true);
+        r.View.ZoomByStep(zoomIn: true);
         r.Bridge.Settle(200);
         await r.Calls();
 
@@ -577,7 +577,7 @@ public class ViewLayerTests
     {
         var r = new Rig(bearing: 70);
 
-        await r.View.FitBoundsAsync(54.30, 10.10, 54.36, 10.20, default);
+        r.View.FitBounds(54.30, 10.10, 54.36, 10.20, default);
         r.Bridge.Settle(200);
         foreach (var (la, lo) in new[] { (54.30, 10.10), (54.36, 10.20), (54.30, 10.20), (54.36, 10.10) })
         {
@@ -589,7 +589,7 @@ public class ViewLayerTests
         }
         await Assert.That(r.Cam.Zoom % 0.5).IsEqualTo(0.0);
 
-        await r.View.FitBoundsAsync(54.3233, 10.1394, 54.3234, 10.1395, default);
+        r.View.FitBounds(54.3233, 10.1394, 54.3234, 10.1395, default);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.FitMaxZoom);
     }
@@ -601,7 +601,7 @@ public class ViewLayerTests
         var insets = new FitInsets(300, 100, 20, 0);
         var r = new Rig(bearing: 70);
         r.Cam.JumpTo(new WorldPoint(0.5, 0.5), 5);
-        await r.View.FitBoundsAsync(box.South, box.West, box.North, box.East, insets);
+        r.View.FitBounds(box.South, box.West, box.North, box.East, insets);
         r.Bridge.Settle(200);
         var p = r.Cam.WorldToScreen(Projection.ToWorld(54.33, 10.15));
         await Assert.That(p.X).IsEqualTo((300 + W - 20) / 2.0).Within(0.1);
@@ -614,7 +614,7 @@ public class ViewLayerTests
         var r = new Rig();
         r.Cam.JumpTo(Projection.ToWorld(-17, 179.5), 7, 0);
 
-        await r.View.FitBoundsAsync(-17.5, 179.0, -16.5, 181.0, default);
+        r.View.FitBounds(-17.5, 179.0, -16.5, 181.0, default);
         r.Bridge.Settle(200);
 
         var (_, lon) = Projection.ToLatLon(r.Cam.Center);
@@ -628,7 +628,7 @@ public class ViewLayerTests
         r.Cam.JumpTo(zoom: 8);
         long pins = r.View.SearchPinVersion;
 
-        await r.View.FlyToSearchResultAsync(55.0, 11.0, null);
+        r.View.FlyToSearchResult(55.0, 11.0, null);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.SearchMinZoom);
         var at = Projection.ToLatLon(r.Cam.Center);
@@ -636,12 +636,12 @@ public class ViewLayerTests
         await Assert.That(r.View.SearchPin).IsEqualTo(r.Cam.Center);
         await Assert.That(r.View.SearchPinVersion).IsEqualTo(pins + 1);
 
-        await r.View.FlyToSearchResultAsync(55.1, 11.1, 15.5);
+        r.View.FlyToSearchResult(55.1, 11.1, 15.5);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(15.5);
 
-        await r.View.ClearSearchPinAsync();
-        await r.View.ClearSearchPinAsync();
+        r.View.ClearSearchPin();
+        r.View.ClearSearchPin();
         await Assert.That(r.View.SearchPin).IsNull();
         await Assert.That(r.View.SearchPinVersion).IsEqualTo(pins + 3);
     }
@@ -670,20 +670,20 @@ public class ViewLayerTests
         var r = new Rig();
         r.Cam.JumpTo(new WorldPoint(Projection.ToWorld(Lat, Lon).X + 1, Projection.ToWorld(Lat, Lon).Y));
 
-        var center = await r.View.GetMapCenterAsync();
+        var center = r.View.GetMapCenter();
 
-        await Assert.That(center![0]).IsEqualTo(Lat).Within(1e-9);
-        await Assert.That(center[1]).IsEqualTo(Lon).Within(1e-9);
+        await Assert.That(center!.Value.Lat).IsEqualTo(Lat).Within(1e-9);
+        await Assert.That(center.Value.Lon).IsEqualTo(Lon).Within(1e-9);
     }
 
     [Test]
     public async Task ZoomToBoat_Shows_The_Boat_At_13_And_Does_Nothing_Without_A_Fix()
     {
         var r = new Rig();
-        await r.View.ZoomToBoatAsync();
+        r.View.ZoomToBoat();
         await Assert.That(r.Bridge.FrameRequested).IsFalse();
         r.Fix(54.33, 10.14);
-        await r.View.ZoomToBoatAsync();
+        r.View.ZoomToBoat();
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.Zoom).IsEqualTo(ViewLayer.BoatMinZoom);
         await Assert.That(Projection.ToLatLon(r.Cam.Center).Lat).IsEqualTo(54.33).Within(1e-9);
@@ -705,7 +705,7 @@ public class ViewLayerTests
     public async Task Follow_Waits_For_A_Fix_Then_Puts_The_Boat_On_The_Anchor_And_Skips_Sub_Pixel_Moves()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         await Assert.That(r.Cam.IsFollowing).IsFalse();
 
         r.Fix(54.33, 10.14);
@@ -719,7 +719,7 @@ public class ViewLayerTests
         await Assert.That(r.Cam.Version).IsNotEqualTo(v);
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.34, 10.14)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
 
-        await r.View.SetFollowAsync(false);
+        r.View.SetFollow(false);
         r.Fix(54.35, 10.14);
         await Assert.That(r.Cam.IsFollowing).IsFalse();
         await r.Calls();
@@ -730,7 +730,7 @@ public class ViewLayerTests
     public async Task Follow_Reports_The_Bounds_Each_Quarter_Of_The_View_It_Moves_The_Chart()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         // North, in steps of a tenth of the view's shorter side.
         double step = Math.Min(r.Cam.ViewportWidth, r.Cam.ViewportHeight) / 10 / r.Cam.Scale;
         var start = Projection.ToWorld(Lat, Lon);
@@ -763,7 +763,7 @@ public class ViewLayerTests
     public async Task A_Pan_Before_The_First_Fix_Breaks_Follow_Too(bool byArrow)
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         await r.View.EnableKeyboardShortcutsAsync([]);
 
         if (byArrow)
@@ -787,10 +787,10 @@ public class ViewLayerTests
     {
         var r = new Rig();
         r.Fix();
-        foreach (var command in new Func<Task>[]
+        foreach (var command in new Action[]
                  {
-                     () => r.View.ZoomToBoatAsync(),
-                     () => r.View.FlyToSearchResultAsync(Lat + 0.001, Lon, null),
+                     () => r.View.ZoomToBoat(),
+                     () => r.View.FlyToSearchResult(Lat + 0.001, Lon, null),
                  })
         {
             r.View.Animator.SetView(r.Cam.Center, 14);
@@ -801,7 +801,7 @@ public class ViewLayerTests
             r.Bridge.Frame();
             await Assert.That(r.Cam.Zoom).IsLessThan(14.5);
 
-            await command();
+            command();
             r.Bridge.Settle(200);
             await Assert.That(r.Cam.Zoom).IsEqualTo(14.5);
         }
@@ -811,11 +811,11 @@ public class ViewLayerTests
     public async Task ZoomToBoat_While_Following_Zooms_About_The_Boat_And_Keeps_Follow()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix();
         r.Bridge.Settle(200);
 
-        await r.View.ZoomToBoatAsync();
+        r.View.ZoomToBoat();
         r.Bridge.Settle(200);
         await r.Calls();
 
@@ -829,15 +829,15 @@ public class ViewLayerTests
     public async Task PanTo_The_Boat_While_Following_Is_Nothing_Elsewhere_It_Breaks_Follow()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix();
         r.Bridge.Settle(200);
 
-        await r.View.PanToAsync(Lat, Lon);
+        r.View.PanTo(Lat, Lon);
         await Assert.That(r.Bridge.FrameRequested).IsFalse();
         await Assert.That(r.Cam.IsFollowing).IsTrue();
 
-        await r.View.PanToAsync(Lat + 0.02, Lon);
+        r.View.PanTo(Lat + 0.02, Lon);
         r.Bridge.Settle(200);
         await r.Calls();
         await Assert.That(r.Cam.IsFollowing).IsFalse();
@@ -852,7 +852,7 @@ public class ViewLayerTests
         var r = new Rig();
         r.Fix(headDeg: 350, courseDeg: 10);
 
-        await r.View.SetMapOrientationAsync("head");
+        r.View.SetMapOrientation("head");
         await Assert.That(r.View.Orientation).IsEqualTo(OrientationMode.Head);
         r.Bridge.Frame();
         r.Bridge.Frame(250);
@@ -876,11 +876,11 @@ public class ViewLayerTests
         var r = new Rig();
         r.Fix(headDeg: 200, courseDeg: 90);
 
-        await r.View.SetMapOrientationAsync("course");
+        r.View.SetMapOrientation("course");
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(90.0).Within(1e-9);
 
-        await r.View.SetMapOrientationAsync("north");
+        r.View.SetMapOrientation("north");
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(0.0).Within(1e-9);
     }
@@ -916,9 +916,9 @@ public class ViewLayerTests
     public async Task A_Turn_While_Following_Pivots_On_The_Anchor()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix(headDeg: 120);
-        await r.View.SetMapOrientationAsync("head");
+        r.View.SetMapOrientation("head");
         r.Bridge.Frame();
         for (int i = 0; i < 10; i++)
         {
@@ -965,7 +965,7 @@ public class ViewLayerTests
     {
         var r = new Rig();
         r.Fix(headDeg: 30);
-        await r.View.SetMapOrientationAsync("head");
+        r.View.SetMapOrientation("head");
         r.Bridge.Settle(200);
 
         r.Drag(500, 400, 520, 400);
@@ -985,7 +985,7 @@ public class ViewLayerTests
         int reports = r.Page.Bounds.Count;
 
         // No gesture, no clock: the switch itself reports.
-        await r.View.SetMapOrientationAsync("head");
+        r.View.SetMapOrientation("head");
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 1);
         var all = r.Cam.CircumscribedBounds();
@@ -993,11 +993,11 @@ public class ViewLayerTests
         await Assert.That((turned.West, turned.South, turned.East, turned.North)).IsEqualTo((all.West, all.South, all.East, all.North));
 
         // Head-up to course-up keeps the kind: nothing new.
-        await r.View.SetMapOrientationAsync("course");
+        r.View.SetMapOrientation("course");
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 1);
 
-        await r.View.SetMapOrientationAsync("north");
+        r.View.SetMapOrientation("north");
         r.Bridge.Settle(200);
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 2);
@@ -1008,11 +1008,11 @@ public class ViewLayerTests
     {
         var r = new Rig();
         r.Fix(headDeg: 90);
-        await r.View.SetMapOrientationAsync("head");
+        r.View.SetMapOrientation("head");
         r.Bridge.Settle(200);
 
         // The switch itself reports, still at 90°: another box.
-        await r.View.SetMapOrientationAsync("north");
+        r.View.SetMapOrientation("north");
         r.Bridge.Settle(200);
         await r.Debounced();
 
@@ -1046,7 +1046,7 @@ public class ViewLayerTests
     public async Task An_Arrow_Breaks_Follow_And_A_Bound_Key_Reaches_The_Page()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix();
         await r.View.EnableKeyboardShortcutsAsync(["f"]);
 
@@ -1125,10 +1125,10 @@ public class ViewLayerTests
     public async Task CameraInto_Reads_The_Camera_Of_The_Drawn_Frame()
     {
         var r = new Rig();
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix(54.4, 10.3, headDeg: 222);
-        await r.View.SetMapOrientationAsync("head");
-        await r.View.ZoomByLevelsAsync(zoomIn: true, 1);
+        r.View.SetMapOrientation("head");
+        r.View.ZoomByLevels(zoomIn: true, 1);
         r.Bridge.Settle(200);
 
         var read = CameraInto(r.Bridge.Camera);
@@ -1148,7 +1148,7 @@ public class ViewLayerTests
         var r = new Rig();
         await r.Calls();
         r.Page.Calls.Clear();
-        await r.View.PanToAsync(Lat + 0.01, Lon);
+        r.View.PanTo(Lat + 0.01, Lon);
 
         r.View.Dispose();
         r.View.Dispose();
@@ -1159,8 +1159,8 @@ public class ViewLayerTests
         await r.Calls();
 
         await Assert.That(r.Page.Calls).IsEmpty();
-        await r.View.SetFollowAsync(true);
-        await Assert.That(await r.View.GetMapCenterAsync()).IsNull();
+        r.View.SetFollow(true);
+        await Assert.That(r.View.GetMapCenter()).IsNull();
     }
 
     [Test]
@@ -1168,7 +1168,7 @@ public class ViewLayerTests
     {
         var r = new Rig();
         r.Page.Throws = true;
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
         r.Fix();
 
         r.Drag(500, 400, 600, 400);
@@ -1183,19 +1183,19 @@ public class ViewLayerTests
         var r = new Rig();
         var inner = new RecordingOwnShip();
         var tap = new ViewFrameTap(r.View, inner);
-        await r.View.SetFollowAsync(true);
+        r.View.SetFollow(true);
 
-        await tap.ApplyFrameAsync(new FramePayload(new FramePos(54.4, 10.2, null, null, null, null, default), null, null, null, null, default, default));
-        await tap.SetShipLinesVisibleAsync(true);
-        await tap.SetDistanceRingsAsync(true, 0.5, 3);
-        await tap.SetCogVectorMinutesAsync(6, 12);
+        tap.ApplyFrame(new FramePayload(new FramePos(54.4, 10.2, null, null, null, null, default), null, null, null, null, default, default));
+        tap.SetShipLinesVisible(true);
+        tap.SetDistanceRings(true, 0.5, 3);
+        tap.SetCogVectorMinutes(6);
         tap.ClearCourseLine();
         tap.SetOwnMmsi("230000000");
         tap.SetOwnCallsign("OH1234");
 
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.4, 10.2)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(inner.Calls).IsEquivalentTo([
-            "frame", "lines True", "rings True 0.5 3", "cog 6 12",
+            "frame", "lines True", "rings True 0.5 3", "cog 6",
             "clear course", "mmsi 230000000", "callsign OH1234",
         ], CollectionOrdering.Matching);
     }
@@ -1204,16 +1204,12 @@ public class ViewLayerTests
     {
         public List<string> Calls { get; } = [];
 
-        private Task Note(FormattableString call)
-        {
-            Calls.Add(FormattableString.Invariant(call));
-            return Task.CompletedTask;
-        }
+        private void Note(FormattableString call) => Calls.Add(FormattableString.Invariant(call));
 
-        public Task ApplyFrameAsync(FramePayload frame) => Note($"frame");
-        public Task SetShipLinesVisibleAsync(bool enabled) => Note($"lines {enabled}");
-        public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Note($"rings {enabled} {baseNm} {count}");
-        public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Note($"cog {ownMinutes} {aisMinutes}");
+        public void ApplyFrame(FramePayload frame) => Note($"frame");
+        public void SetShipLinesVisible(bool enabled) => Note($"lines {enabled}");
+        public void SetDistanceRings(bool enabled, double baseNm, int count) => Note($"rings {enabled} {baseNm} {count}");
+        public void SetCogVectorMinutes(double minutes) => Note($"cog {minutes}");
         public void ClearCourseLine() => Note($"clear course");
         public void SetOwnMmsi(string mmsi) => Note($"mmsi {mmsi}");
         public void SetOwnCallsign(string callsign) => Note($"callsign {callsign}");

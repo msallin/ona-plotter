@@ -744,10 +744,6 @@
     // toggles.
     private OnaPlotter.Services.Map.MapResourceController? _resources;
 
-    // Imperative-map-state + edit-mode wrappers. The page-lifecycle
-    // / UI-handler / engine callbacks on Map.razor consume
-    // them directly; no controller in between.
-    private OnaPlotter.Services.Js.IMapControlsJs? _controlsJs;
     private OnaPlotter.Services.Js.IMapEditJs? _editJs;
     // Master gate for own-ship informational chart lines (COG vector,
     // tidal current arrow). Driven by Settings.ShipLinesVisible and
@@ -914,11 +910,11 @@
     /// popup).</summary>
     private async Task FocusWaypoint(SignalkWaypoint wp)
     {
-        if (_controlsJs is null) return;
+        if (_map is null) return;
         if (wp.Latitude is not double lat || wp.Longitude is not double lon) return;
         chartPanelOpen = false;
         await DisableFollowAsync();
-        await _controlsJs.PanToAsync(lat, lon);
+        _map.Layers.View.PanTo(lat, lon);
     }
 
     /// <summary>Layers-panel "Go" button for notes: PUT the note's
@@ -1025,7 +1021,7 @@
 
     private async Task FocusVessel(string context)
     {
-        if (_map is not { } map || _controlsJs is null) return;
+        if (_map is not { } map) return;
         chartPanelOpen = false;
         // Follow-boat mode re-centres on own boat on every position
         // update (roughly once per second), so the pan to the vessel was
@@ -1048,7 +1044,7 @@
             {
                 follow = true;
                 await Settings.SetFollowBoatAsync(true);
-                await _controlsJs.SetFollowAsync(true);
+                _map.Layers.View.SetFollow(true);
             }
         }
     }
@@ -1222,7 +1218,6 @@
         _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, map);
         StopFlow.Changed += HandleStopChanged;
         _stopDim.Sync();
-        _controlsJs = map.Controls;
         _savedRoutes = new OnaPlotter.Services.Map.SavedRoutesController(
             map,
             Settings,
@@ -1254,7 +1249,7 @@
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
         _weather = new OnaPlotter.Services.Map.WeatherOverlayController(map, Settings);
         _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
-            Settings, _controlsJs, map, Logger);
+            Settings, map);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new OnaPlotter.Services.Map.ServerTrackController(
@@ -1424,12 +1419,12 @@
 
         // The engine opens in day colours, so only a helm in night mode
         // needs the push.
-        if (nightMode) await _controlsJs.SetNightModeAsync(true);
+        if (nightMode) map.Layers.Style.SetNightMode(true);
         // The rest are pushed whatever the value, so the page does not
         // depend on the engine's own defaults.
-        await _controlsJs.SetFollowAsync(follow);
-        await _controlsJs.SetMapOrientationAsync(mapOrientation);
-        await _controlsJs.SetShipLinesVisibleAsync(Settings.ShipLinesVisible);
+        map.Layers.View.SetFollow(follow);
+        map.Layers.View.SetMapOrientation(mapOrientation);
+        map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible);
         map.Layers.Ais.SetHarborMode(Settings.HarborMode);
         // Every settings-driven renderer value (COG vectors, radar and
         // distance rings, radar bearing options, AtoN and AIS-label
@@ -1443,7 +1438,7 @@
         // Same reason as before the ResourceStore subscriptions.
         if (_disposing) return;
         Settings.OnSettingsChanged += HandleSettingsChanged;
-        await _displaySettings!.PushAllAsync();
+        _displaySettings.PushAll();
         if (_disposing) return;
 
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
@@ -1492,7 +1487,7 @@
         // RTT (or one reconnect cycle for offline-edits), so a REST
         // poll would be redundant.
 
-        await _controlsJs.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys);
+        await map.Layers.View.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys);
 
         // Welcome card takes precedence over the touch coachmark on
         // first-ever visit since it covers long-press explicitly.
@@ -1564,10 +1559,10 @@
             case "waypoint":
                 if (await DrawnAsync(kind, _waypoints, id) is not { } wp) { NotThere(kind); break; }
                 if (wp.Latitude is double lat && wp.Longitude is double lon
-                    && _controlsJs is not null)
+                    && _map is not null)
                 {
                     await DisableFollowAsync();
-                    await _controlsJs.PanToAsync(lat, lon);
+                    _map.Layers.View.PanTo(lat, lon);
                 }
                 break;
             case "note":
@@ -1624,7 +1619,7 @@
     // AisLayerController.BuildSnapshot.
     private void HandleSettingsChanged()
     {
-        _ = _displaySettings?.PushChangedAsync();
+        _displaySettings?.PushChanged();
 
         // Wake-lock toggles are handled by MainLayout's OnSettingsChanged
         // handler; the Map page doesn't relay them.
@@ -1635,8 +1630,7 @@
         if (Settings.NightMode != nightMode)
         {
             nightMode = Settings.NightMode;
-            if (_controlsJs is not null)
-                _ = _controlsJs.SetNightModeAsync(nightMode);
+            _map?.Layers.Style.SetNightMode(nightMode);
             _ = InvokeAsync(StateHasChanged);
         }
 
@@ -1736,8 +1730,17 @@
         _popups?.ClosePopup();
     }
 
-    Task IMapShortcutHandler.ZoomInAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: true) ?? Task.CompletedTask;
-    Task IMapShortcutHandler.ZoomOutAsync() => _controlsJs?.ZoomByStepAsync(zoomIn: false) ?? Task.CompletedTask;
+    Task IMapShortcutHandler.ZoomInAsync()
+    {
+        _map?.Layers.View.ZoomByStep(zoomIn: true);
+        return Task.CompletedTask;
+    }
+
+    Task IMapShortcutHandler.ZoomOutAsync()
+    {
+        _map?.Layers.View.ZoomByStep(zoomIn: false);
+        return Task.CompletedTask;
+    }
 
     public void OnMapBoundsChanged(double west, double south, double east, double north,
         double centerLat, double centerLon, double zoom)
@@ -1927,21 +1930,12 @@
             _lastRotation = frame.Rotation;
             // Before the frame, which puts the boat on the follow anchor of
             // the view this leaves.
-            if (_awaitsFirstFix && frame.Pos is { } fix && _controlsJs is not null)
+            if (_awaitsFirstFix && frame.Pos is { } fix)
             {
-                // Cleared first: another tick can come during the call.
+                _map.Layers.View.ShowFirstFix(fix.Lat, fix.Lon, OnaPlotter.Services.Map.OpeningView.BoatZoom);
                 _awaitsFirstFix = false;
-                try
-                {
-                    await _controlsJs.ShowFirstFixAsync(fix.Lat, fix.Lon, OnaPlotter.Services.Map.OpeningView.BoatZoom);
-                }
-                catch
-                {
-                    _awaitsFirstFix = true;
-                    throw;
-                }
             }
-            if (_controlsJs is not null) await _controlsJs.ApplyFrameAsync(frame);
+            _map.Layers.OwnShip.ApplyFrame(frame);
 
             // Sync server-side anchor alarm to map visualization. Kept
             // out of the frame because it has its own diff-before-push
@@ -2065,8 +2059,7 @@
     {
         follow = !follow;
         await Settings.SetFollowBoatAsync(follow);
-        if (_controlsJs is not null)
-            await _controlsJs.SetFollowAsync(follow);
+        _map?.Layers.View.SetFollow(follow);
     }
 
     /// <summary>Called from JS when a user interaction (arrow-key pan,
@@ -2090,8 +2083,7 @@
             _ => "north"
         };
         await Settings.SetMapOrientationAsync(mapOrientation);
-        if (_controlsJs is not null)
-            await _controlsJs.SetMapOrientationAsync(mapOrientation);
+        _map?.Layers.View.SetMapOrientation(mapOrientation);
     }
 
     /// <summary>Helm flipped the "Show ship lines" toggle in the
@@ -2101,8 +2093,7 @@
     private async Task OnToggleShipLines(bool enabled)
     {
         await Settings.SetShipLinesVisibleAsync(enabled);
-        if (_controlsJs is not null)
-            await _controlsJs.SetShipLinesVisibleAsync(enabled);
+        _map?.Layers.OwnShip.SetShipLinesVisible(enabled);
     }
 
     /// <summary>Helm flipped the "Show laylines" toggle. The frame carries
@@ -2187,34 +2178,32 @@
         if (moreMenuOpen) CloseOtherFlyouts(BottomBarFlyout.More);
     }
 
-    private async Task<bool> SetTargetToMapCenterAsync()
+    private bool SetTargetToMapCenter()
     {
-        if (_controlsJs is null) return false;
-        var center = await _controlsJs.GetMapCenterAsync();
-        if (center is null || center.Length < 2) return false;
-        contextMenuLat = center[0];
-        contextMenuLon = center[1];
+        if (_map?.Layers.View.GetMapCenter() is not { } center) return false;
+        contextMenuLat = center.Lat;
+        contextMenuLon = center.Lon;
         return true;
     }
 
-    private async Task FabCreateWaypoint()
+    private void FabCreateWaypoint()
     {
         fabMenuOpen = false;
-        if (!await SetTargetToMapCenterAsync()) return;
+        if (!SetTargetToMapCenter()) return;
         CreateWaypointHere();
     }
 
-    private async Task FabCreateNote()
+    private void FabCreateNote()
     {
         fabMenuOpen = false;
-        if (!await SetTargetToMapCenterAsync()) return;
+        if (!SetTargetToMapCenter()) return;
         CreateNoteHere();
     }
 
-    private async Task FabCreateRegion()
+    private void FabCreateRegion()
     {
         fabMenuOpen = false;
-        if (!await SetTargetToMapCenterAsync()) return;
+        if (!SetTargetToMapCenter()) return;
         CreateRegionHere();
     }
 
@@ -2733,9 +2722,9 @@
     private async Task ZoomToTrack()
     {
         var free = await FreeAreaAsync();
-        if (_controlsJs is null) return;
-        if (_shipTrack?.Sailed is { } box) await _controlsJs.FitBoundsAsync(box.South, box.West, box.North, box.East, free);
-        else await _controlsJs.ZoomToBoatAsync();
+        if (_map is null) return;
+        if (_shipTrack?.Sailed is { } box) _map.Layers.View.FitBounds(box.South, box.West, box.North, box.East, free);
+        else _map.Layers.View.ZoomToBoat();
     }
 
     // What the HUD leaves of the chart for a fit.
@@ -2748,7 +2737,7 @@
     // actually visible after the fit.
     private async Task FocusRoute(SignalkRoute route)
     {
-        if (_controlsJs is null) return;
+        if (_map is null) return;
         chartPanelOpen = false;
         if (!EnabledRoutes.Contains(route.Id))
         {
@@ -2761,8 +2750,8 @@
         }
         await DisableFollowAsync();
         var free = await FreeAreaAsync();
-        if (_controlsJs is null) return;
-        await _controlsJs.FitBoundsAsync(bounds.South, bounds.West, bounds.North, bounds.East, free);
+        if (_map is null) return;
+        _map.Layers.View.FitBounds(bounds.South, bounds.West, bounds.North, bounds.East, free);
     }
 
     /// <summary>
@@ -2771,9 +2760,9 @@
     /// A helmsman panning the chart to look ahead wants a single "take
     /// me back to me" tap without engaging the lock.
     /// </summary>
-    private async Task CentreOnBoat()
+    private void CentreOnBoat()
     {
-        if (_controlsJs is null) return;
+        if (_map is null) return;
         if (Data.Latitude is not double lat || Data.Longitude is not double lon)
         {
             // Silent no-op would look like a dead button at the helm;
@@ -2781,7 +2770,7 @@
             Toasts.Show("No GPS fix");
             return;
         }
-        await _controlsJs.PanToAsync(lat, lon);
+        _map.Layers.View.PanTo(lat, lon);
     }
 
     /// <summary>Set at the top of <see cref="DisposeAsync"/>; lets the

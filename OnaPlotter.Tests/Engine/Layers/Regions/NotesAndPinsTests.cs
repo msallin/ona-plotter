@@ -160,7 +160,7 @@ public class NotesAndPinsTests
     public async Task Notes_Are_Under_The_Hazard_Glyphs_And_Those_Under_The_Search_Pin()
     {
         var rig = new AnnotationRig(reducedMotion: true);
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Add("r", rig.Box(300, 200, 200, 100), hazard: true);
         Note(rig, "n", 500, 300);
         rig.Bridge.Settle();
@@ -274,7 +274,7 @@ public class NotesAndPinsTests
     public async Task The_Search_Pin_Pulses_Six_Times_Then_Rests()
     {
         var rig = new AnnotationRig();
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         var pin = rig.Layer.SearchPin;
         rig.Bridge.Frame();
         double still = Width(rig), start = rig.Bridge.Clock;
@@ -297,7 +297,7 @@ public class NotesAndPinsTests
         // It takes no pointer.
         await Assert.That(rig.Hit(512, 384).IsHit).IsFalse();
 
-        await rig.View.ClearSearchPinAsync();
+        rig.View.ClearSearchPin();
         rig.Bridge.Settle();
         await Assert.That(rig.Has(pin.Batch)).IsFalse();
     }
@@ -306,12 +306,12 @@ public class NotesAndPinsTests
     public async Task A_Second_Search_Pick_Moves_The_Pin_And_Pulses_Anew()
     {
         var rig = new AnnotationRig();
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Bridge.Frame();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsTrue();
         while (rig.Layer.SearchPin.IsPulsing) rig.Bridge.WakeFrame(200);
 
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat + 0.01, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat + 0.01, AnnotationRig.Lon, 14);
         rig.Bridge.Frame();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsTrue();
         while (rig.Layer.SearchPin.IsPulsing) rig.Bridge.WakeFrame(200);
@@ -324,7 +324,7 @@ public class NotesAndPinsTests
     public async Task The_Search_Pin_Is_Still_Under_Reduced_Motion()
     {
         var rig = new AnnotationRig(reducedMotion: true);
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Layer.SearchPin.Batch)).IsTrue();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsFalse();
@@ -335,7 +335,7 @@ public class NotesAndPinsTests
     public async Task A_Pulsing_Search_Pin_Off_The_Screen_Asks_For_No_Frames()
     {
         var rig = new AnnotationRig();
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
         await Assert.That(rig.Layer.SearchPin.IsPulsing).IsTrue();
 
@@ -351,7 +351,7 @@ public class NotesAndPinsTests
     public async Task The_Search_Pin_Takes_The_New_Palette_While_It_Stands()
     {
         var rig = new AnnotationRig(reducedMotion: true);
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Bridge.Settle();
         var accent = new Rgba(200, 60, 40, 255);
         await Assert.That(rig.Sprite(rig.Layer.SearchPin.Batch).Stroke).IsNotEqualTo(accent);
@@ -370,7 +370,7 @@ public class NotesAndPinsTests
         rig.Bridge.LoseContext();
         rig.Bridge.AtlasCapacity = 0;
         rig.Bridge.RestoreContext();
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Layer.SearchPin.Batch)).IsFalse();
 

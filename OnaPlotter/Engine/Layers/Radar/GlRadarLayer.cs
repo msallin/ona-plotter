@@ -233,32 +233,28 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
 
     // --- Settings (IRadarLayer) -----------------------------------------------------------------
 
-    public Task SetRadarRangeRingsAsync(bool enabled, int count)
+    public void SetRadarRangeRings(bool enabled, int count)
     {
         RingsEnabled = enabled;
         RingsCount = Math.Clamp(count, 1, RadarRings.MaxCount);
         if (_pictures.Count > 0) _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
-    public Task SetRadarUseWireBearingAsync(bool value)
+    public void SetRadarUseWireBearing(bool value)
     {
         foreach (var p in _pictures) p.SetUseWireBearing(value);
-        return Task.CompletedTask;
     }
 
-    public Task SetRadarClutterFilterAsync(bool enabled)
+    public void SetRadarClutterFilter(bool enabled)
     {
         foreach (var p in _pictures) p.Image.SetClutterFilter(enabled);
         if (_pictures.Count > 0) _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
-    public Task SetRadarBearingCorrectionAsync(double degrees)
+    public void SetRadarBearingCorrection(double degrees)
     {
         BearingCorrectionDeg = double.IsFinite(degrees) ? Math.Clamp(degrees, -180, 180) : 0;
         if (_pictures.Count > 0) _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     // --- The frame ---------------------------------------------------------------------------------

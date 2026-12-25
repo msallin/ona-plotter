@@ -264,21 +264,21 @@ public class MapSessionTests
         // The page goes light: the chip's border token resolves in the light palette.
         bridge.LightTheme = true;
         bridge.ClearLog();
-        await rig.Session.Controls.RefreshPaletteAsync();
+        rig.Session.Layers.Style.RefreshPalette();
         bridge.Frame();
         await Assert.That(bridge.LabelResets).IsEqualTo(resets + 1);
         await Assert.That(bridge.Log).Contains("color var(--sev-danger, #b91c1c)");
 
         // Night mode redefines the tokens under the same looks.
-        await rig.Session.Controls.SetNightModeAsync(true);
+        rig.Session.Layers.Style.SetNightMode(true);
         bridge.Frame();
         await Assert.That(bridge.LabelResets).IsEqualTo(resets + 2);
 
         // Big type: a bigger chip; the same size again redraws nothing.
-        await rig.Session.Controls.SetBigTypeAsync(true);
+        rig.Session.Layers.Style.SetBigType(true);
         bridge.Frame();
         await Assert.That(bridge.LabelResets).IsEqualTo(resets + 3);
-        await rig.Session.Controls.SetBigTypeAsync(true);
+        rig.Session.Layers.Style.SetBigType(true);
         bridge.Settle();
         await Assert.That(bridge.LabelResets).IsEqualTo(resets + 3);
     }
@@ -327,7 +327,7 @@ public class MapSessionTests
         // A pan breaks follow, and the page hears it. (Keys go the same
         // PageCalls path: ViewLayerTests drive them with a fake keyboard.)
         edits.IsActive = false;
-        await session.Controls.SetFollowAsync(true);
+        session.Layers.View.SetFollow(true);
         Pan(bridge, 500, 400, 620, 330);
         await view.CallbacksRun;
         await Assert.That(page.Follows).IsEquivalentTo([false]);
@@ -384,9 +384,9 @@ public class MapSessionTests
         await Assert.That(rig.Session.Layers.View).IsTypeOf<ViewLayer>();
 
         // Follow and head-up through the controls, from the page's frame.
-        await rig.Session.Controls.SetFollowAsync(true);
-        await rig.Session.Controls.SetMapOrientationAsync("head");
-        await rig.Session.Controls.ApplyFrameAsync(
+        rig.Session.Layers.View.SetFollow(true);
+        rig.Session.Layers.View.SetMapOrientation("head");
+        rig.Session.Layers.OwnShip.ApplyFrame(
             new OnaPlotter.Utilities.FramePayload(
                 new OnaPlotter.Utilities.FramePos(60.16, 24.96, null, null, null, Math.PI / 2, default), null, null, null, null, default,
                 new OnaPlotter.Utilities.FrameRotation(Math.PI / 2, null)));
@@ -395,9 +395,9 @@ public class MapSessionTests
         var cam = rig.Host.Camera;
         await Assert.That(cam.BearingDeg).IsEqualTo(90.0).Within(1e-9);
         await Assert.That((cam.WorldToScreen(Projection.ToWorld(60.16, 24.96)) - cam.FollowAnchor).Length).IsLessThan(1e-6);
-        var center = await rig.Session.Controls.GetMapCenterAsync();
+        var center = rig.Session.Layers.View.GetMapCenter();
         var (lat, lon) = Projection.ToLatLon(cam.Center);
-        await Assert.That(center).IsEquivalentTo([lat, lon]);
+        await Assert.That(center).IsEqualTo((lat, lon));
         // The frame reaches the own-ship layer behind the tap: the boat is
         // drawn at the fix, the ring (the frame has no icon angle).
         var ownShip = (OnaPlotter.Engine.Layers.OwnShip.OwnShipLayer)((OnaPlotter.Engine.Layers.Radar.RadarFrameTap)((ViewFrameTap)rig.Session.Layers.OwnShip).Inner).Inner;

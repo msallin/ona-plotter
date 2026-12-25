@@ -43,10 +43,9 @@ public sealed record MapInitRequest(
 /// and created by <see cref="MapEngineFactory"/>. <see cref="Start"/> mounts the canvas
 /// at the page's view with the client's tile budget
 /// (<see cref="TileBudget.For"/>), and the host raises
-/// <see cref="IMapEngineHealth.FirstFrame"/> on its first draw. Every
-/// surface is a facade (<see cref="GlControls"/>, <see cref="GlEdit"/>)
-/// over the feature layers wired in <see cref="Wire"/>, one line per
-/// feature, and over <see cref="MapLayers.Silent"/> before the start and
+/// <see cref="IMapEngineHealth.FirstFrame"/> on its first draw. The page
+/// draws on <see cref="Layers"/>: the features wired in
+/// <see cref="Wire"/>, one line per feature, and <see cref="MapLayers.Silent"/> before the start and
 /// after the page left. The app's radar host draws on the radar layer while
 /// the engine runs.
 /// <para>The chart places labels: the engine's label atlas
@@ -110,11 +109,9 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
         _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
-        Controls = new GlControls(_layers);
         Edit = new GlEdit(_layers);
     }
 
-    public IMapControlsJs Controls { get; }
     public IMapEditJs Edit { get; }
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;

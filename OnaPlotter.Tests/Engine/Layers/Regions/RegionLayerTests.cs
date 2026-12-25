@@ -666,7 +666,7 @@ public class RegionLayerTests
 
         rig.Add("r", rig.Box(300, 200, 200, 100), hazard: true);
         rig.Layer.AddNoteMarker("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         await FailsOnceThenSettles(on => rig.Bridge.ThrowOnUpload = on);
         var (fill, edge) = rig.Regions.Batches("r");
         BatchHandle[] region = [fill, edge, rig.Regions.Glyphs, rig.Notes.Set.Batch];
@@ -686,7 +686,7 @@ public class RegionLayerTests
         rig.Add("a", rig.Box(300, 200, 200, 100), hazard: true);
         rig.Layer.AddNoteMarker("n", AnnotationRig.Lat, AnnotationRig.Lon, "N", null, null);
         rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 100);
-        await rig.View.FlyToSearchResultAsync(AnnotationRig.Lat, AnnotationRig.Lon, 14);
+        rig.View.FlyToSearchResult(AnnotationRig.Lat, AnnotationRig.Lon, 14);
         rig.Bridge.Settle();
         rig.Bridge.LoseContext();
         rig.Add("b", rig.Box(600, 200, 200, 100));

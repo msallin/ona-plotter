@@ -170,7 +170,7 @@ public partial class Map
 
     private async Task FocusNote(SignalkNote note)
     {
-        if (_controlsJs is null || _map is null || note.Position is null) return;
+        if (_map is null || note.Position is null) return;
         chartPanelOpen = false;
         // Un-hide first so the pin's popup actually has something to open -
         // hidden notes have no marker on the chart and opening its popup
@@ -180,7 +180,7 @@ public partial class Map
             ToggleNotesVisible(true);
         }
         await DisableFollowAsync();
-        await _controlsJs.PanToAsync(note.Position.Latitude, note.Position.Longitude);
+        _map.Layers.View.PanTo(note.Position.Latitude, note.Position.Longitude);
         _map.Layers.NotesRegions.OpenNotePopup(note.Id);
     }
 
@@ -555,7 +555,7 @@ public partial class Map
         if (!follow) return;
         follow = false;
         await Settings.SetFollowBoatAsync(false);
-        if (_controlsJs is not null) await _controlsJs.SetFollowAsync(false);
+        _map?.Layers.View.SetFollow(false);
     }
 
     private void ToggleRegionsVisible(bool visible)

@@ -17,7 +17,7 @@ internal sealed record ChartCall(string Function, IReadOnlyList<object?> Argumen
 }
 
 /// <summary>
-/// Makes chart surfaces (<see cref="IMapControlsJs"/> and its siblings) that
+/// Makes chart layers (<see cref="MapLayers"/>) that
 /// note every call in <see cref="Calls"/>, oldest first. A call is answered
 /// by <see cref="Answers"/>, else by the surface behind it, else with a
 /// completed task and the default of its type.
