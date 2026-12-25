@@ -9,8 +9,8 @@ namespace OnaPlotter.Engine.Vector;
 /// greyed colour, for the map knows no depths: neither the white nor the clear
 /// blues that charts give deep and shallow water. Tidal flats, banks and rocks
 /// that dry are drawn where OpenStreetMap has them, which is not everywhere:
-/// where none are drawn, that means nothing. No names, no borders, no
-/// woods or fields.
+/// where none are drawn, that means nothing. No borders, no woods or fields;
+/// the names are <see cref="OsmBaseNames"/>.
 /// </summary>
 public static class OsmBaseStyle
 {
@@ -18,7 +18,7 @@ public static class OsmBaseStyle
 
     /// <summary>The last zoom the tiles have; deeper views stretch
     /// these.</summary>
-    private const byte MaxZoom = 14;
+    internal const byte MaxZoom = 14;
 
     private static readonly StyleTag Tunnel = new("brunnel", "tunnel");
 

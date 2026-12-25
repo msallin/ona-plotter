@@ -11,6 +11,7 @@ namespace OnaPlotter.Engine.Render;
 /// (<see cref="DrawAt"/>, then <see cref="EndPass"/>), and costs a comparison
 /// when that did not change. Out of the draw list its batches are hidden, not
 /// gone, so a pan back uploads nothing. New colours and a new place in the stack are written when it is next drawn.
+/// It keeps the tile's names, which <c>MapNames</c> draws.
 /// </summary>
 internal sealed class VectorTileBatches
 {
@@ -34,6 +35,8 @@ internal sealed class VectorTileBatches
         _scene = scene;
         _slot = slot;
     }
+
+    public TileName[] Names { get; set; } = [];
 
     /// <summary>Takes a tile's records, hidden until it is drawn.</summary>
     public void Fill(TileId id, TileGeometryBuilder tile, int chartZ, in StylePalette palette)

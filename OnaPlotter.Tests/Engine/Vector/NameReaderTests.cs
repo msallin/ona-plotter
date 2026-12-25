@@ -1,0 +1,262 @@
+using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
+
+namespace OnaPlotter.Tests.Engine.Vector;
+
+/// <summary><see cref="NameReader"/>: which names a tile has, where they belong
+/// and in what words.</summary>
+public class NameReaderTests
+{
+    private static readonly TileId Id = new(14, 8450, 5790);
+
+    private static TileName[] Read(Action<MvtWriter> write, TileId? id = null, int quantum = int.MaxValue)
+    {
+        var tile = new MvtWriter();
+        write(tile);
+        return Read(tile.ToArray(), id ?? Id, quantum);
+    }
+
+    private static TileName[] Read(byte[] tile, TileId id, int quantum = int.MaxValue)
+    {
+        var index = new MvtTileIndex();
+        if (MvtReader.Index(tile, index) != DecodeFailure.None) throw new InvalidOperationException("not a tile");
+        var reader = new NameReader();
+        reader.Start(id);
+        for (int i = 0; !reader.Continue(tile, index, quantum); i++)
+            if (i > 1_000_000) throw new InvalidOperationException("no end");
+        return reader.Names.ToArray();
+    }
+
+    // Where a name is, in units of its tile.
+    private static (double X, double Y) InTile(TileName name, TileId id) =>
+        (Math.Round((name.Anchor.X * id.Dimension - id.X) * 4096, 3), Math.Round((name.Anchor.Y * id.Dimension - id.Y) * 4096, 3));
+
+    private static (string, object)[] Named(string name, string kind, params (string, object)[] more) => [("class", kind), ("name", name), .. more];
+
+    // --- What they say -------------------------------------------------------------------------
+
+    [Test]
+    [Arguments("Πειραιάς", "Piraeus", "Piraeus", "Piraeus", "Piraeus")]
+    [Arguments("A Coruña", "A Coruña", "Corunna", null, "A Coruña")]
+    // Several languages: the English name, not all of them.
+    [Arguments("Golfe de Gascogne", "Golfe de Gascogne / Golfo de Vizcaya / Bay of Biscay/Bizkaiko golkoa", "Bay of Biscay", null, "Bay of Biscay")]
+    [Arguments("Donostia / San Sebastián", "Donostia / San Sebastián", "San Sebastián", null, "San Sebastián")]
+    [Arguments("Cangas de Onís / Cangues d'Onís", "Cangas de Onís / Cangues d'Onís", null, null, "Cangas de Onís")]
+    [Arguments("Maritsa/Evros", "Maritsa/Evros", null, null, "Maritsa/Evros")]
+    // No Latin name: what there is.
+    [Arguments("Καματερό", null, null, "Kamatero", "Kamatero")]
+    [Arguments("Κεντρικός Λιμένας", null, null, null, "Κεντρικός Λιμένας")]
+    [Arguments("Local", " ", null, null, "Local")]
+    public async Task A_Name_Is_The_Places_Own_In_Latin_Letters(string local, string? latin, string? english, string? international, string shown)
+    {
+        List<(string, object)> tags = [("class", "town"), ("name", local)];
+        if (latin is not null) tags.Add(("name:latin", latin));
+        if (english is not null) tags.Add(("name:en", english));
+        if (international is not null) tags.Add(("name_int", international));
+        var names = Read(t => t.Layer("place", l => l.Points([5, 5], [.. tags])));
+        await Assert.That(names.Select(n => n.Text)).IsEquivalentTo([shown]);
+    }
+
+    [Test]
+    public async Task Only_Named_Features_Of_The_Classes_A_Chart_Has_Are_Read()
+    {
+        var names = Read(t => t
+            .Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 100, 100)], Named("no layer of names", "ocean")))
+            .Layer("place", l => l
+                .Points([1, 1], Named("Lugo", "city", ("rank", 22)))
+                .Points([2, 2], Named("Vigo", "city", ("rank", 10)))
+                .Points([3, 3], Named("Galicia", "state"))
+                .Points([4, 4], ("class", "town"))
+                .Points([5, 5], Named("Illa do Portelo", "island", ("rank", 12))))
+            .Layer("poi", l => l
+                .Points([6, 6], ("class", "harbor"), ("subclass", "marina"), ("name", "Marina Coruña"), ("rank", 611))
+                .Points([7, 7], ("class", "harbor"), ("subclass", "dock"), ("name", "Peirao do Leste"), ("rank", 70_000))
+                .Points([8, 8], ("class", "bench"), ("subclass", "bench"), ("name", "A bench"))
+                .Points([9, 9], ("class", "ferry_terminal"), ("subclass", "ferry_terminal"), ("name", "Brücke 1"), ("rank", 946)))
+            .Layer("place", l => l.Points([1, 1], ("name", "no class at all"))));
+
+        await Assert.That(names.Select(n => (n.Text, n.Class, (int)n.Rank))).IsEquivalentTo([
+            ("Lugo", NameClass.City, 22), ("Vigo", NameClass.MajorCity, 10), ("Illa do Portelo", NameClass.Island, 12),
+            ("Marina Coruña", NameClass.Marina, 611), ("Peirao do Leste", NameClass.Dock, ushort.MaxValue),
+            ("Brücke 1", NameClass.FerryTerminal, 946)]);
+    }
+
+    [Test]
+    public async Task Every_Rule_Is_Read_And_Every_Class_Has_A_Look()
+    {
+        foreach (var rule in OsmBaseNames.Rules.ToArray())
+        {
+            var names = Read(t => t.Layer(rule.Layer, l => l.Points([5, 5], (rule.Key, rule.Value), ("name", "N"),
+                ("rank", rule.Class == NameClass.City ? 20 : 1))));
+            await Assert.That(names.Select(n => n.Class)).IsEquivalentTo([rule.Class]);
+        }
+        foreach (var kind in Enum.GetValues<NameClass>()) await Assert.That(OsmBaseNames.Of(kind).Most).IsGreaterThan(0);
+        await Assert.That(() => OsmBaseNames.Of((NameClass)200)).Throws<ArgumentOutOfRangeException>();
+    }
+
+    [Test]
+    [Arguments(8, "Kiel|Laboe|Fehmarn")]
+    [Arguments(10, "Kiel|Laboe|Fehmarn|Schilksee|Kleiner Belt")]
+    [Arguments(13, "Kiel|Laboe|Fehmarn|Schilksee|Kleiner Belt|Holm|Am Hafen|Seegarten")]
+    // The last zoom with data is shown at every one after it.
+    [Arguments(14, "Kiel|Laboe|Fehmarn|Schilksee|Kleiner Belt|Holm|Am Hafen|Seegarten|Reventlou")]
+    public async Task A_Tile_Keeps_The_Names_Its_Zoom_Shows(int zoom, string names)
+    {
+        var read = Read(t => t
+            .Layer("place", l => l.Points([1, 1], Named("Kiel", "city")).Points([1, 1], Named("Laboe", "town")).Points([1, 1], Named("Fehmarn", "island"))
+                .Points([1, 1], Named("Schilksee", "village")))
+            .Layer("water_name", l => l.Points([1, 1], Named("Kleiner Belt", "strait")))
+            .Layer("place", l => l.Points([1, 1], Named("Holm", "suburb")).Points([1, 1], Named("Am Hafen", "hamlet")))
+            .Layer("water_name", l => l.Points([1, 1], Named("Seegarten", "lake")))
+            .Layer("poi", l => l.Points([1, 1], ("subclass", "ferry_terminal"), ("name", "Reventlou"))), new TileId(zoom, 1, 1));
+        await Assert.That(string.Join('|', read.Select(n => n.Text))).IsEqualTo(names);
+    }
+
+    // --- Where they are ------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Point_Belongs_To_The_Tile_It_Is_In_Alone()
+    {
+        var names = Read(t => t.Layer("place", l =>
+        {
+            int i = 0;
+            foreach (int[] p in (int[][])[[0, 0], [4095, 4095], [4096, 5], [5, 4096], [-1, 5], [5, -1]])
+                l.Points(p, Named("P" + i++, "town"));
+        }));
+        await Assert.That(names.Select(n => n.Text)).IsEquivalentTo(["P0", "P1"]);
+        await Assert.That(InTile(names[1], Id)).IsEqualTo((4095d, 4095d));
+    }
+
+    [Test]
+    public async Task A_Bay_Is_Named_By_The_One_Tile_With_The_Middle_Of_Its_Line()
+    {
+        // Three quarters of the way in the first tile, by the many points it
+        // has there, and yet the middle is in the next.
+        int[] first = [0, 100, 100, 100, 200, 100, 300, 100, 10_000, 100];
+        int[] next = [.. first.Select((v, i) => i % 2 == 0 ? v - 4096 : v)];
+        var west = Read(t => t.Layer("water_name", l => l.Line([first], Named("Ría", "bay"))));
+        var id = Id with { X = Id.X + 1 };
+        var east = Read(t => t.Layer("water_name", l => l.Line([next], Named("Ría", "bay"))), id);
+        await Assert.That(west).IsEmpty();
+        await Assert.That(InTile(east.Single(), id)).IsEqualTo((904d, 100d));
+        await Assert.That((double)east[0].Length).IsEqualTo(10_000 / 4096.0 / 16384).Within(1e-8);
+    }
+
+    [Test]
+    public async Task A_Line_Of_Two_Points_Is_Named_In_The_Middle_Of_It()
+    {
+        // Neither end is in the tile.
+        var names = Read(t => t.Layer("water_name", l => l.Line([[-1000, -1000, 5000, 5000]], Named("Sound", "strait"))));
+        await Assert.That(InTile(names.Single(), Id)).IsEqualTo((2000d, 2000d));
+    }
+
+    [Test]
+    public async Task A_River_Is_Named_In_The_Middle_Of_What_The_Tile_Has_Of_It()
+    {
+        // From the margin in at the west, down, and out at the south.
+        var names = Read(t => t.Layer("waterway", l => l
+            .Line([[-1200, 1000, 3000, 1000, 3000, 4160]], Named("Elbe", "river"))
+            .Line([[0, 0, 100, 0], [0, 50, 1000, 50]], Named("Alster", "river"))
+            .Line([[-100, 0, -50, 4000]], Named("in the margin alone", "canal"))));
+        await Assert.That(names.Select(n => n.Text)).IsEquivalentTo(["Elbe", "Alster"]);
+        // 3000 across and 3096 down: 48 past the corner.
+        await Assert.That(InTile(names[0], Id)).IsEqualTo((3000d, 1048d));
+        await Assert.That((double)names[0].Length).IsEqualTo(6096 / 4096.0 / 16384).Within(1e-8);
+        // Of two pieces the longer one.
+        await Assert.That(InTile(names[1], Id)).IsEqualTo((500d, 50d));
+    }
+
+    // --- Keys ----------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Place_Has_One_Key_In_The_Tiles_Of_Every_Zoom()
+    {
+        static byte[] Town(int x, int y, string name) => new MvtWriter().Layer("place", l => l.Points([x, y], Named(name, "town"))).ToArray();
+        var parent = Read(Town(1025, 2051, "Kiel"), new TileId(8, 100, 80))[0];
+        var child = Read(Town(2050, 6, "Kiel"), new TileId(9, 200, 161))[0];
+        var other = Read(Town(1025, 2051, "Laboe"), new TileId(8, 100, 80))[0];
+        var elsewhere = Read(Town(3000, 2051, "Kiel"), new TileId(8, 100, 80))[0];
+        await Assert.That(child.Key).IsEqualTo(parent.Key);
+        await Assert.That(other.Key).IsNotEqualTo(parent.Key);
+        await Assert.That(elsewhere.Key).IsNotEqualTo(parent.Key);
+        await Assert.That(elsewhere.TextKey).IsEqualTo(parent.TextKey);
+    }
+
+    // --- Tiles made to do harm ----------------------------------------------------------------
+
+    [Test]
+    public async Task What_Is_Far_Larger_Than_Real_Tiles_Have_It_Goes_Without_Its_Name()
+    {
+        string longest = new('a', NameReader.MaxTextBytes);
+        var line = Enumerable.Range(0, NameReader.MaxFeatureBytes / 2).SelectMany(i => new[] { i % 4000, 100 + i % 2 }).ToArray();
+        var names = Read(t => t
+            .Layer("place", l => l.Points([1, 1], Named(longest, "town")).Points([2, 2], Named(longest + "a", "town"))
+                .Points([3, 3], Named(new string('b', 1_000_000), "town", ("name:en", "Short"))))
+            .Layer("water_name", l => l.Line([line], Named("Too many points", "bay")).Line([[0, 0, 900, 0]], Named("Bay", "bay")))
+            .Layer("place", l =>
+            {
+                for (int i = 0; i <= NameReader.MaxKeys; i++) l.Tag("name:" + i, "x");
+                l.Points([1, 1], Named("Too many keys", "town"));
+            }));
+        await Assert.That(names.Select(n => n.Text)).IsEquivalentTo([longest, "Short", "Bay"]);
+    }
+
+    [Test]
+    public async Task A_Tile_Of_A_Hundred_Thousand_Features_Is_Read_In_Many_Steps_And_Keeps_A_Thousand_Names()
+    {
+        var town = Named("Town", "town");
+        var write = new MvtWriter().Layer("place", l => { for (int i = 0; i < 100_000; i++) l.Points([i % 4096, i / 4096], town); });
+        await Assert.That(Read(write.ToArray(), Id).Length).IsEqualTo(NameReader.MaxNames);
+
+        // None of them is taken, and the reader looks at them all.
+        byte[] tile = new MvtWriter().Layer("poi", l => { for (int i = 0; i < 100_000; i++) l.Points([1, 1], ("subclass", "bench")); }).ToArray();
+        var index = new MvtTileIndex();
+        MvtReader.Index(tile, index);
+        var reader = new NameReader();
+        reader.Start(Id);
+        int steps = 1;
+        while (!reader.Continue(tile, index, 2_000)) steps++;
+        await Assert.That(steps).IsGreaterThan(300);
+        await Assert.That(reader.Names.Length).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Feature_That_Does_Not_Read_Or_Is_No_Point_Or_Line_Has_No_Name()
+    {
+        var names = Read(t => t.Layer("place", l => l
+            .Points([1, 1], Named("Before", "town"))
+            // A value and a key past the tables, half a pair, and a number of five bytes.
+            .Message(new ProtoWriter().Packed(2, [0, 900]).Varint(3, 1).ToArray())
+            .Message(new ProtoWriter().Packed(2, [900, 0]).Varint(3, 1).ToArray())
+            .Message(new ProtoWriter().Packed(2, [0]).Varint(3, 1).ToArray())
+            .Message(new ProtoWriter().Packed(2, [1u << 30, 0]).Varint(3, 1).ToArray())
+            .Message(new ProtoWriter().Packed(2, [0, 0]).Varint(3, 9).ToArray())
+            .Message(new ProtoWriter().Varint(2, 1).ToArray())
+            .Points([2, 2], Named("After", "town"))
+            // The class reads, the geometry does not.
+            .Feature(MvtGeometryType.Point, [MvtWriter.Command(1, 5), 2, 2], Named("Damaged", "town"))
+            .Polygon([TestRings.Rect(0, 0, 9, 9)], Named("An area", "town"))));
+        await Assert.That(names.Select(n => n.Text)).IsEquivalentTo(["Before", "After"]);
+    }
+
+    // --- Real tiles ----------------------------------------------------------------------------
+
+    [Test]
+    public async Task The_Harbour_Of_Cuxhaven_Has_Its_Names_However_The_Reading_Is_Divided()
+    {
+        byte[] tile = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "mvt", "14-8588-5270.pbf"));
+        var id = new TileId(14, 8588, 5270);
+        var names = Read(tile, id);
+        string[] Of(NameClass kind) => [.. names.Where(n => n.Class == kind).Select(n => n.Text)];
+
+        // The town's own point is in the tile to the west.
+        await Assert.That(Of(NameClass.Town)).IsEmpty();
+        await Assert.That(Of(NameClass.Suburb)).Contains("City Marina Cuxhaven");
+        await Assert.That(Of(NameClass.Marina)).IsEquivalentTo(["Marina Cuxhaven", "Jachthafen", "LCF - Hafenanlage Amerikahafen"]);
+        await Assert.That(Of(NameClass.River)).IsEquivalentTo(["Elbe"]);
+        await Assert.That(Of(NameClass.Lake)).Contains("Marina Cuxhaven").And.Contains("Alter Fischereihafen");
+        await Assert.That(names.Length).IsLessThan(80);
+        await Assert.That(names.All(n => n.Anchor.X * id.Dimension >= id.X && n.Anchor.X * id.Dimension <= id.X + 1)).IsTrue();
+        await Assert.That(Read(tile, id, quantum: 1)).IsEquivalentTo(names);
+    }
+}
