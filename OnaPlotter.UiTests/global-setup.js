@@ -36,6 +36,8 @@ async function loginEntries() {
     // The server as the app writes it: always with its port.
     const { protocol, hostname, port } = new URL(skUrl);
     const server = `${protocol}//${hostname}:${port || (protocol === 'https:' ? 443 : 80)}`;
+    // The app ignores it when its server is another one: a run without a login.
+    console.log(`Tests are logged in as ${user} at ${server}`);
     return [{ name: 'ona.auth.login.v2', value: `${server} ${expiresAt} ${token}` }];
 }
 
