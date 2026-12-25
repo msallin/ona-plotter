@@ -88,7 +88,7 @@ public class RouteAdvanceCardTests
 
     [Test]
     [Arguments("off", "Next WP")]
-    [Arguments("arrivalCircle", "Without an arrival circle")]
+    [Arguments("arrivalCircle", "every plotter and the autopilot")]
     [Arguments("perpendicular", "every plotter and the autopilot")]
     [Arguments("either", "every plotter and the autopilot")]
     public async Task TheServersSetting_ShowsLive(string mode, string hint)
@@ -104,6 +104,25 @@ public class RouteAdvanceCardTests
         await Assert.That(rig.Select.Value).IsEqualTo(mode);
         await Assert.That(rig.Select.Options.Length).IsEqualTo(4);
         await Assert.That(rig.Hint).Contains(hint);
+    }
+
+    [Test]
+    [Arguments("arrivalCircle", true)]
+    [Arguments("either", false)]
+    public async Task ACourseWithoutAnArrivalCircle_IsToldWhereTheRouteNeedsOne(string mode, bool told)
+    {
+        const string hint = "has no arrival circle";
+        using var rig = new Rig(mode);
+        await Assert.That(rig.Hint).DoesNotContain(hint);
+
+        rig.Client.Data.ApplyCourseNextPointPosition(47.0, 8.0);
+        rig.Client.Data.Apply("navigation.course.arrivalCircle", 0);
+        rig.Client.RaiseDataChanged();
+        await Assert.That(rig.Hint.Contains(hint)).IsEqualTo(told);
+
+        rig.Client.Data.Apply("navigation.course.arrivalCircle", 100);
+        rig.Client.RaiseDataChanged();
+        await Assert.That(rig.Hint).DoesNotContain(hint);
     }
 
     [Test]
@@ -134,8 +153,7 @@ public class RouteAdvanceCardTests
         await Assert.That(rig.Toasts.Shown).IsEmpty();
     }
 
-    /// <summary>Down to the server's answer to a login that may not write, and
-    /// to none.</summary>
+    /// <summary>From the control down to the server's answer.</summary>
     [Test]
     [Arguments(HttpStatusCode.Unauthorized)]
     [Arguments(HttpStatusCode.Forbidden)]

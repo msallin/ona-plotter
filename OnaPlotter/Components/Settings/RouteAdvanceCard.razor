@@ -31,7 +31,7 @@
         <Hint>
             @if (_shown.IsConnected)
             {
-                <text>Set on the server: applies to every plotter and the autopilot aboard. @ModeHint(server.Mode)</text>
+                <text>Set on the server: applies to every plotter and the autopilot aboard. @ModeHint(server.Mode, _shown.LacksCircle)</text>
             }
             else
             {
@@ -75,7 +75,7 @@ else
         (RouteAdvanceMode.Either, "Either (default)"),
     ];
 
-    private (ServerAutoAdvance? Advance, bool IsConnected) _shown;
+    private (ServerAutoAdvance? Advance, bool IsConnected, bool LacksCircle) _shown;
 
     /// <summary>The value on its way to the server.</summary>
     private string? _sending;
@@ -93,7 +93,12 @@ else
         Client.OnConnectionChanged -= HandleChange;
     }
 
-    private (ServerAutoAdvance?, bool) Current => (Client.Data.ServerAutoAdvance, Client.IsConnected);
+    private (ServerAutoAdvance?, bool, bool) Current =>
+        (Client.Data.ServerAutoAdvance, Client.IsConnected, LacksCircle(Client.Data));
+
+    /// <summary>Only an active course can: the circle comes with it.</summary>
+    private static bool LacksCircle(NavigationData data) =>
+        data.HasActiveCourse && data.CourseArrivalCircleMeters is not > 0;
 
     /// <summary>Own-ship data arrives about once a second; re-render only
     /// when what is shown changes.</summary>
@@ -106,11 +111,12 @@ else
 
     private string Selected(ServerAutoAdvance server) => _sending ?? server.Raw!;
 
-    private static string? ModeHint(RouteAdvanceMode? mode) => mode switch
+    private static string? ModeHint(RouteAdvanceMode? mode, bool lacksCircle) => mode switch
     {
         RouteAdvanceMode.Off => "Off: tap \"Next WP\" on the alarm banner.",
-        RouteAdvanceMode.ArrivalCircle => "Without an arrival circle the route is not moved on.",
-        RouteAdvanceMode.Perpendicular or RouteAdvanceMode.Either or null => null,
+        RouteAdvanceMode.ArrivalCircle when lacksCircle =>
+            "The active course has no arrival circle, so the route is not moved on.",
+        RouteAdvanceMode.ArrivalCircle or RouteAdvanceMode.Perpendicular or RouteAdvanceMode.Either or null => null,
         _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
     };
 
