@@ -748,19 +748,7 @@ public class WeatherPollerTests
     [Test]
     public async Task ActiveRoute_TheRouteForecastGetsItsTurn()
     {
-        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var api = new FakeWeatherApi();
-        var store = new WeatherForecastStore();
-        var client = new FakeSignalkClient();
-        client.Data.ApplyPosition(Lat, Lon);
-        client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
-        client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
-        var routes = new RouteForecastServiceTests.CoordsRouteApi();
-        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
-        var source = new PointForecastSource(api, new PointForecastCache(time), time);
-        var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
-        var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
-            NullLogger<WeatherPoller>.Instance);
+        var (poller, api, _, route, _, time) = RouteRig();
 
         await poller.TickAsync(CancellationToken.None);
         await Assert.That(route.Legs.Count).IsEqualTo(2);
@@ -774,35 +762,12 @@ public class WeatherPollerTests
         await Assert.That(route.Legs.Count).IsEqualTo(0);
     }
 
-    private static (WeatherPoller Poller, FakeWeatherApi Api, RouteForecastServiceTests.CoordsRouteApi Routes, FakeTimeProvider Time)
+    private static (WeatherPoller Poller, FakeWeatherApi Api, WeatherForecastStore Store, RouteForecastService Route,
+        RouteForecastServiceTests.CoordsRouteApi Routes, FakeTimeProvider Time)
         RouteRig()
     {
         var time = new FakeTimeProvider(TestClock.FixedUtcNow);
         var api = new FakeWeatherApi();
-        var client = new FakeSignalkClient();
-        client.Data.ApplyPosition(Lat, Lon);
-        client.Data.ApplyString("navigation.course.activeRoute.href", "/resources/routes/r1");
-        client.Data.Apply("navigation.course.activeRoute.pointIndex", 0);
-        var routes = new RouteForecastServiceTests.CoordsRouteApi();
-        routes.ByHref["/resources/routes/r1"] = [[Lat + 0.1, Lon], [Lat + 0.2, Lon]];
-        var source = new PointForecastSource(api, new PointForecastCache(time), time);
-        var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
-        var poller = new WeatherPoller(api, source, new WeatherForecastStore(), route, client, new SwitchableServer(), new FakeSettings(), time,
-            NullLogger<WeatherPoller>.Instance);
-        return (poller, api, routes, time);
-    }
-
-    [Test]
-    public async Task ProviderWatchProbeFails_RouteForecastCarriesOn_ProbeRetried()
-    {
-        // Open-meteo parks the warnings, so the provider list is re-read
-        // every 15 min. One of those reads hits a 503 while the boat's
-        // forecast is fresh; the helm then edits the active route.
-        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var api = new FakeWeatherApi
-        {
-            Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo"),
-        };
         var store = new WeatherForecastStore();
         var client = new FakeSignalkClient();
         client.Data.ApplyPosition(Lat, Lon);
@@ -814,6 +779,17 @@ public class WeatherPollerTests
         var route = new RouteForecastService(routes, source, client, () => 3.0, time, NullLogger<RouteForecastService>.Instance);
         var poller = new WeatherPoller(api, source, store, route, client, new SwitchableServer(), new FakeSettings(), time,
             NullLogger<WeatherPoller>.Instance);
+        return (poller, api, store, route, routes, time);
+    }
+
+    [Test]
+    public async Task ProviderWatchProbeFails_RouteForecastCarriesOn_ProbeRetried()
+    {
+        // Open-meteo parks the warnings, so the provider list is re-read
+        // every 15 min. One of those reads hits a 503 while the boat's
+        // forecast is fresh; the helm then edits the active route.
+        var (poller, api, store, route, routes, time) = RouteRig();
+        api.Warnings = (_, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherWarning>>(400, "open-meteo");
         async Task TickAfter(TimeSpan span)
         {
             time.Advance(span);
@@ -847,7 +823,7 @@ public class WeatherPollerTests
     [Test]
     public async Task OwnForecastBackingOff_NoRouteRequests()
     {
-        var (poller, api, routes, time) = RouteRig();
+        var (poller, api, _, _, routes, time) = RouteRig();
         api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(null, "connection refused");
 
         for (int i = 0; i < TicksIn(TimeSpan.FromMinutes(10)); i++)
@@ -864,7 +840,7 @@ public class WeatherPollerTests
     [Test]
     public async Task Auth401_NoRouteRequests()
     {
-        var (poller, api, routes, time) = RouteRig();
+        var (poller, api, _, _, routes, time) = RouteRig();
         api.Forecast = (_, _, _) => FakeWeatherApi.Fail<IReadOnlyList<WeatherPoint>>(401);
 
         for (int i = 0; i < 30; i++)

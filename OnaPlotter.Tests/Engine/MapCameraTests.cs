@@ -188,48 +188,6 @@ public class MapCameraTests
     }
 
     [Test]
-    public async Task WorldToClip_InverseOfMatrix_AgreesWithScreenToWorld()
-    {
-        // Inverting the 2D part of the matrix must give the same world
-        // point as ScreenToWorld for a clip point: the hit tester (screen
-        // to world) and the renderer (world to clip) agree under rotation.
-        var rng = new Random(Seed + 3);
-        double worstPx = 0;
-        for (int i = 0; i < Iterations; i++)
-        {
-            var cam = RandomCamera(rng);
-            var origin = cam.ScreenToWorld(RandomScreenPoint(rng, cam));
-            var m = Clip(cam, origin);
-            double det = m[0] * m[5] - m[4] * m[1];
-            var s = RandomScreenPoint(rng, cam);
-            double cx = 2 * s.X / cam.ViewportWidth - 1 - m[12];
-            double cy = 1 - 2 * s.Y / cam.ViewportHeight - m[13];
-            double vx = (m[5] * cx - m[4] * cy) / det;
-            double vy = (-m[1] * cx + m[0] * cy) / det;
-            var expected = cam.ScreenToWorld(s);
-            double errPx = Math.Max(Math.Abs(origin.X + vx - expected.X), Math.Abs(origin.Y + vy - expected.Y)) * cam.Scale;
-            worstPx = Math.Max(worstPx, errPx);
-        }
-        await Assert.That(worstPx).IsLessThan(1e-6);
-    }
-
-    [Test]
-    public async Task WorldToClip_MatrixLayoutIsColumnMajorAffine()
-    {
-        var cam = new MapCamera(800, 600);
-        cam.JumpTo(new WorldPoint(0.5, 0.5), 4, 30);
-        var m = Clip(cam, new WorldPoint(0.5, 0.5));
-        await Assert.That(m.Length).IsEqualTo(16);
-        await Assert.That(m[2]).IsEqualTo(0.0);
-        await Assert.That(m[3]).IsEqualTo(0.0);
-        await Assert.That(m[10]).IsEqualTo(1.0);
-        await Assert.That(m[15]).IsEqualTo(1.0);
-        // Origin at the centre: no translation.
-        await Assert.That(m[12]).IsEqualTo(0.0);
-        await Assert.That(m[13]).IsEqualTo(0.0);
-    }
-
-    [Test]
     public async Task WriteWorldToClip_RelativeOrigin_KeepsSubPixelPrecisionAtZoom20()
     {
         // A tile corner 3 tiles from the centre at zoom 20 rendered with

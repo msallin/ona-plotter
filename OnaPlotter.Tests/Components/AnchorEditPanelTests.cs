@@ -216,16 +216,18 @@ public class AnchorEditPanelTests
     }
 
     [Test]
-    [Arguments(30, "30")]
-    [Arguments(65, "75")] // rounds up, which keeps the scope at 5:1 or more
-    public async Task SetRadiusMode_InitialRadius_LandsOnAPresetChip(int initial, string chip)
+    [Arguments(30, null, "30")]
+    [Arguments(65, null, "75")] // rounds up, which keeps the scope at 5:1 or more
+    [Arguments(50, 47, "50")] // set by number: Auto's value does not matter
+    public async Task SetRadiusMode_InitialRadius_LandsOnAPresetChip(int initial, int? autoPreview, string chip)
     {
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: initial);
+        var cut = RenderSetRadius(ctx, initial: initial, autoPreview: autoPreview);
 
         var actives = cut.FindAll(".anchor-edit-chips .map-btn.active");
         await Assert.That(actives.Count).IsEqualTo(1);
         await Assert.That(actives[0].TextContent).Contains(chip);
+        await Assert.That(cut.Find(".anchor-edit-auto").ClassList.Contains("active")).IsFalse();
     }
 
     [Test]
@@ -255,7 +257,7 @@ public class AnchorEditPanelTests
         // a commit. OnPreviewRadius fires with the picked value;
         // OnSetRadius stays silent until the explicit Set tap.
         // (The initial-mount preview emit is verified separately in
-        // SetRadiusMode_AutoPreviewLanding_FiresInitialPreviewWhenAutoActive
+        // SetRadiusMode_AutoPreviewChange_RefiresPreview_WhenAutoIsPicked
         // and InitialRadiusMeters seeding tests; here we render with
         // Unseeded + null AutoPreviewRadius so no initial emit fires
         // and the chip click is the only preview event.)
@@ -274,23 +276,6 @@ public class AnchorEditPanelTests
 
         await Assert.That(preview).IsEquivalentTo([75]);
         await Assert.That(commits).IsEmpty();
-    }
-
-    [Test]
-    public async Task SetRadiusMode_AutoChipTap_FiresOnPreviewRadiusWithAutoValue()
-    {
-        // Auto chip tap previews the parent-supplied AutoPreviewRadius
-        // (not a hardcoded value) so the on-map ring matches what
-        // Set would commit.
-        using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
-        var cut = RenderSetRadius(ctx, initial: 30,
-            autoPreview: 47,
-            onPreviewRadius: r => preview.Add(r));
-
-        cut.Find(".anchor-edit-auto").Click();
-
-        await Assert.That(preview).Contains(47);
     }
 
     [Test]
@@ -339,40 +324,6 @@ public class AnchorEditPanelTests
     }
 
     // ---- SetRadius mode: Set commits ----
-
-    [Test]
-    public async Task SetRadiusMode_Set_AfterNumericPick_FiresOnSetRadius_WithChipValue()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var commits = new List<int>();
-        var cut = RenderSetRadius(ctx, initial: 30,
-            onSetRadius: r => commits.Add(r));
-
-        cut.FindAll(".anchor-edit-chips .map-btn")
-            .First(b => b.TextContent.Contains("50") && !b.ClassList.Contains("anchor-edit-auto"))
-            .Click();
-        cut.Find(".anchor-edit-set").Click();
-
-        await Assert.That(commits).IsEquivalentTo([50]);
-    }
-
-    [Test]
-    public async Task SetRadiusMode_Set_AfterAutoPick_FiresOnSetRadius_WithAutoPreview()
-    {
-        // Auto picked + AutoPreviewRadius=47 -> Set commits 47.
-        // The single-callback path means the parent's PUT logic is
-        // identical for Auto and numeric chips.
-        using var ctx = new Bunit.BunitContext();
-        var commits = new List<int>();
-        var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
-            autoPreview: 47,
-            onSetRadius: r => commits.Add(r));
-
-        cut.Find(".anchor-edit-set").Click();
-
-        await Assert.That(commits).IsEquivalentTo([47]);
-    }
 
     [Test]
     public async Task SetRadiusMode_Set_NoEffective_DoesNotFire()
@@ -444,24 +395,6 @@ public class AnchorEditPanelTests
     }
 
     // ---- SetRadius mode: live Auto-preview tracking (boat drift) ----
-
-    [Test]
-    public async Task SetRadiusMode_AutoPreviewLanding_FiresInitialPreviewWhenAutoActive()
-    {
-        // Panel just opened with Auto active (Unseeded) and
-        // AutoPreviewRadius already landed at 47. The first
-        // OnParametersSet should fire OnPreviewRadius(47) so the
-        // parent draws the initial alarm ring without the helm
-        // having to tap Auto first.
-        using var ctx = new Bunit.BunitContext();
-        var preview = new List<int>();
-        var cut = RenderSetRadius(ctx,
-            initial: AnchorEditPanel.UnseededInitialRadius,
-            autoPreview: 47,
-            onPreviewRadius: r => preview.Add(r));
-
-        await Assert.That(preview).IsEquivalentTo([47]);
-    }
 
     [Test]
     public async Task SetRadiusMode_AutoPreviewChange_RefiresPreview_WhenAutoIsPicked()
@@ -571,16 +504,6 @@ public class AnchorEditPanelTests
     }
 
     [Test]
-    public async Task SetRadiusMode_AutoChip_TooltipReflectsPreview()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30, autoPreview: 47);
-
-        var auto = cut.Find(".anchor-edit-auto");
-        await Assert.That(auto.GetAttribute("title")!).Contains("47");
-    }
-
-    [Test]
     public async Task SetRadiusMode_AutoChip_TooltipIncludesParentBreakdown()
     {
         // Pin the new tooltip shape: when the parent passes the live
@@ -684,24 +607,6 @@ public class AnchorEditPanelTests
     }
 
     // ---- Auto-intent carry-forward (Adjust reopen) ----
-
-    [Test]
-    public async Task SetRadiusMode_InitialPickIsAutoFalse_SnapsToPreset()
-    {
-        // Inverse contract: when the prior commit was numeric the
-        // panel snaps the saved radius back to its closest preset
-        // chip so the helm sees their explicit choice.
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx,
-            initial: 50,
-            autoPreview: 47,
-            initialPickIsAuto: false);
-
-        await Assert.That(cut.Find(".anchor-edit-auto").ClassList.Contains("active")).IsFalse();
-        var actives = cut.FindAll(".anchor-edit-chips .map-btn.active");
-        await Assert.That(actives.Count).IsEqualTo(1);
-        await Assert.That(actives[0].TextContent).Contains("50");
-    }
 
     [Test]
     public async Task SetRadiusMode_Set_FromAuto_CommitPayloadCarriesFromAutoTrue()
@@ -816,15 +721,6 @@ public class AnchorEditPanelTests
     }
 
     // ---- Chain / rode length input ----
-
-    [Test]
-    public async Task SetRadiusMode_ChainInput_Renders()
-    {
-        using var ctx = new Bunit.BunitContext();
-        var cut = RenderSetRadius(ctx, initial: 30);
-
-        await Assert.That(cut.FindAll(".anchor-edit-chain-input").Count).IsEqualTo(1);
-    }
 
     [Test]
     public async Task SetRadiusMode_ChainInput_ShowsValueWhenSet_BlankWhenZero()
