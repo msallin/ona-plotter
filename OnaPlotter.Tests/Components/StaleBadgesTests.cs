@@ -95,7 +95,7 @@ public class StaleBadgesTests
         settings: new FakeSettings(),
         serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
         atons: new AtonStore(),
-        radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock),
+        radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
         time: clock);
 
     [Test]

@@ -51,7 +51,7 @@ public class ResourceLifecycleTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
             time: TimeProvider.System);
 
         var routes = new FakeRouteApi();
@@ -491,7 +491,7 @@ public class ResourceLifecycleTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(TimeProvider.System, new FakeBaseUrl()),
             time: TimeProvider.System);
         var store = new ResourceStore(routeApi, waypointApi, noteApi, regionApi, client,
             NullLogger<ResourceStore>.Instance);

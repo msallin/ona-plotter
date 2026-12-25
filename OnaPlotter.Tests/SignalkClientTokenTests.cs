@@ -24,7 +24,7 @@ public class SignalkClientTokenTests
         var connects = Channel.CreateUnbounded<Uri>();
         await using var client = new SignalkClient(baseUrl, NullLoggerFactory.Instance, new NavigationData(time),
             new TrackBuffer(time), new AisStore(time), new HttpClient(), new FakeSettings(), new ServerNotificationStore(),
-            new AtonStore(), new RadarStateStore(time), time, tokens,
+            new AtonStore(), new RadarStateStore(time, new FakeBaseUrl()), time, tokens,
             connect: (url, _) =>
             {
                 connects.Writer.TryWrite(url);

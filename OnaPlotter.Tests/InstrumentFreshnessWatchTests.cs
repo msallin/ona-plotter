@@ -117,7 +117,7 @@ public class InstrumentFreshnessWatchTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
             time: clock);
         int changes = 0;
         client.OnDataChanged += () => changes++;
@@ -147,7 +147,7 @@ public class InstrumentFreshnessWatchTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
             time: clock);
         int calls = 0;
         client.OnDataChanged += () => { calls++; throw new InvalidOperationException("subscriber bug"); };
@@ -175,7 +175,7 @@ public class InstrumentFreshnessWatchTests
             settings: new FakeSettings(),
             serverNotifs: new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             atons: new AtonStore(),
-            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock),
+            radarState: new OnaPlotter.Services.Radar.RadarStateStore(clock, new FakeBaseUrl()),
             time: clock);
         int changes = 0;
         client.OnDataChanged += () => changes++;

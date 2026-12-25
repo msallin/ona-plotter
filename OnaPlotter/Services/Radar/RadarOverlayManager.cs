@@ -692,6 +692,7 @@ public sealed class RadarOverlayManager
                 _fieldTimes.Clear();
                 _mergedEntries.Clear();
                 _missingSince.Clear();
+                _stateRead.Clear();
                 _failureToasted.Clear();
                 _listFailedAt = _lastListUtc = _lastListFetchStart = null;
                 _radarsSeen = false;
@@ -845,12 +846,15 @@ public sealed class RadarOverlayManager
     {
         var before = TakeView();
         var fetchStart = UtcNow();
+        string server = _server;
         var states = await Task.WhenAll(ids.Select(async id => (Id: id, State: await _radarApi.GetStateAsync(id, ct))));
         await PrefetchCapabilitiesAsync(_radars.Select(r => r.Id), joinRunning: false, ct);
 
         await _gate.WaitAsync(ct);
         try
         {
+            // The last server's radar of this id is another one.
+            if (server != _server) return;
             var now = UtcNow();
             var byId = new Dictionary<string, RadarLiveState?>(StringComparer.Ordinal);
             foreach (var (id, state) in states) byId[id] = state;

@@ -197,8 +197,9 @@ public class RadarOverlayManagerTests
         var time = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
         var host = new FakeHost();
         var api = new FakeRadarApi();
-        var store = new RadarStateStore(time);
-        var mgr = new RadarOverlayManager(api, host, baseUrl ?? new FakeBaseUrl("https://test.local:443"), settings ?? new FakeSettings(),
+        baseUrl ??= new FakeBaseUrl("https://test.local:443");
+        var store = new RadarStateStore(time, baseUrl);
+        var mgr = new RadarOverlayManager(api, host, baseUrl, settings ?? new FakeSettings(),
             store, time, NullLogger<RadarOverlayManager>.Instance, tokens);
         var rig = new Rig { Mgr = mgr, Host = host, Api = api, Store = store, Time = time };
         mgr.OnError = rig.Errors.Add;
@@ -2165,6 +2166,62 @@ public class RadarOverlayManagerTests
         if (!following) await r.Mgr.RefreshAsync();
         await Assert.That(r.Host.Started.Select(s => s.RadarId)).IsEquivalentTo(["nav1", "halo"]);
         await Assert.That(r.Host.Started[1].SpokeDataUrl).StartsWith("ws://other.local:3000/");
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task A_Radar_Of_The_Same_Id_On_Another_Server_Has_Nothing_Of_The_Old_One()
+    {
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var r = NewRig(baseUrl: baseUrl);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Store.ApplyPower("nav1", 2);
+        r.Store.ApplyAntennaForward("nav1", -3);
+        await Eventually.Is(() => r.Host.Started.Count == 1);
+        // The old server's answer to a poll is still out.
+        var late = new TaskCompletionSource<RadarLiveState?>();
+        r.Api.GetState = _ => late.Task;
+        await r.Time.AdvanceWhenArmedAsync(1, RadarOverlayManager.PollInterval);
+        await Eventually.Is(() => r.Api.StateCalls == 1);
+
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1", range: 926)));
+        baseUrl.BaseUrl = "http://other.local:3000";
+        await Eventually.Is(() => r.Host.Started.Count == 2);
+        late.SetResult(new RadarLiveState("standby", 1852, -3, 1));
+        await r.Time.WaitForTimersCreatedAsync(2);
+
+        await Assert.That(r.Host.Started[1].AntennaOffset).IsEqualTo(default(RadarAntennaOffset));
+        await Assert.That(r.Host.Offsets.Where(o => o.offset.Starboard != 0)).IsEmpty();
+        await Assert.That(r.Mgr.Radars[0].Live).IsEqualTo(new RadarLiveState("transmit", 926));
+        page.Cancel();
+    }
+
+    [Test]
+    public async Task On_Another_Server_The_State_Is_Asked_Again_For_A_Radar_The_Stream_Follows()
+    {
+        // Only /state would tell the antenna offset here, and only the old
+        // server's has answered.
+        var baseUrl = new FakeBaseUrl("http://boat.local:3000");
+        var r = NewRig(baseUrl: baseUrl);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Store.ApplyPower("nav1", 2);
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("nav1", status: null, range: null)));
+        baseUrl.BaseUrl = "http://other.local:3000";
+        // Its /state failed: that the old one's radar transmits says nothing.
+        await Eventually.Is(() => r.Mgr.Radars is [{ Status: null }]);
+        await Assert.That(r.Host.Started.Count).IsEqualTo(1);
+        r.Store.ApplyPower("nav1", 2);
+        r.Store.ApplyRange("nav1", 926);
+        await Eventually.Is(() => r.Mgr.Radars[0].Status == "transmit" && r.Mgr.Radars[0].Range == 926);
+
+        r.Api.States["nav1"] = new RadarLiveState("transmit", 926, 5, 0);
+        await PollTick(r, 1);
+
+        await Assert.That(r.Mgr.Radars[0].AntennaForward).IsEqualTo(5);
         page.Cancel();
     }
 

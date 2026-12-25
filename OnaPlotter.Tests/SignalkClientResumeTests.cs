@@ -309,6 +309,59 @@ public class SignalkClientResumeTests
     }
 
     [Test]
+    [Arguments(false, true)]
+    [Arguments(true, false)]
+    public async Task What_The_Old_Server_Still_Delivers_After_The_Change_Is_Dropped(bool changes, bool taken)
+    {
+        await using var server = StreamServer.Started();
+        var socket = new LateSocket();
+        int connects = 0;
+        await using var rig = await Rig.StartAsync(server, (_, ct) => connects++ == 0
+            ? Task.FromResult<WebSocket>(socket)
+            : Task.Delay(Timeout.Infinite, ct).ContinueWith<WebSocket>(_ => throw new OperationCanceledException(ct), TaskScheduler.Default));
+        await socket.Reading.WaitAsync(StreamServer.Patience);
+
+        if (changes) server.ChangeBaseUrl("/other");
+        socket.Deliver("""{"context":"vessels.self","updates":[{"values":[{"path":"radars.nav1.controls.power","value":{"value":2}}]}]}""");
+        await rig.BacksOffAsync(FirstBackoff);
+
+        await Assert.That(rig.Radars.Entries.ContainsKey("nav1")).IsEqualTo(taken);
+    }
+
+    /// <summary>An open connection with one message on its way, which an
+    /// abort does not stop, and a close after it.</summary>
+    private sealed class LateSocket : WebSocket
+    {
+        private readonly TaskCompletionSource _reading = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly TaskCompletionSource<byte[]> _message = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _reads;
+
+        /// <summary>The client waits for the message.</summary>
+        public Task Reading => _reading.Task;
+
+        public void Deliver(string message) => _message.SetResult(System.Text.Encoding.UTF8.GetBytes(message));
+
+        public override async Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken ct)
+        {
+            if (_reads++ > 0) return new WebSocketReceiveResult(0, WebSocketMessageType.Close, true);
+            _reading.TrySetResult();
+            byte[] message = await _message.Task;
+            message.CopyTo(buffer.AsSpan());
+            return new WebSocketReceiveResult(message.Length, WebSocketMessageType.Text, true);
+        }
+
+        public override WebSocketState State => WebSocketState.Open;
+        public override WebSocketCloseStatus? CloseStatus => null;
+        public override string? CloseStatusDescription => null;
+        public override string? SubProtocol => null;
+        public override void Abort() { }
+        public override void Dispose() { }
+        public override Task CloseAsync(WebSocketCloseStatus status, string? description, CancellationToken ct) => Task.CompletedTask;
+        public override Task CloseOutputAsync(WebSocketCloseStatus status, string? description, CancellationToken ct) => Task.CompletedTask;
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType type, bool end, CancellationToken ct) => Task.CompletedTask;
+    }
+
+    [Test]
     public async Task A_Link_Made_Again_Is_Of_Another_Attempt()
     {
         await using var server = StreamServer.Started();
@@ -554,7 +607,7 @@ public class SignalkClientResumeTests
                 settings: new FakeSettings(),
                 serverNotifs: Alarms,
                 atons: new AtonStore(),
-                radarState: new RadarStateStore(Clock),
+                radarState: Radars = new RadarStateStore(Clock, server),
                 time: Clock,
                 tokens: null,
                 connect: connect);
@@ -563,6 +616,7 @@ public class SignalkClientResumeTests
         public SleepingTimeProvider Clock { get; } = new();
         public ServerNotificationStore Alarms { get; } = new();
         public AisStore Ais { get; }
+        public RadarStateStore Radars { get; }
         public SignalkClient Client { get; }
 
         /// <param name="server">Where the client connects to.</param>

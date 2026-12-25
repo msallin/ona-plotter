@@ -63,7 +63,7 @@ public class SignalkSelfDeltaRoutingTests
         var ais = new AisStore(time);
         var track = new TrackBuffer(time);
         var notifs = new ServerNotificationStore();
-        var radar = new RadarStateStore(time);
+        var radar = new RadarStateStore(time, new FakeBaseUrl());
         var client = new SignalkClient(
             baseUrl: new FakeBaseUrl(),
             loggerFactory: NullLoggerFactory.Instance,

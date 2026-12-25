@@ -15,7 +15,7 @@ public class RadarControlDeltaHandlerTests
 {
     private static (RadarControlDeltaHandler handler, RadarStateStore store) NewHandler()
     {
-        var store = new RadarStateStore(new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow)));
+        var store = new RadarStateStore(new FakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow)), new FakeBaseUrl());
         return (new RadarControlDeltaHandler(store), store);
     }
 

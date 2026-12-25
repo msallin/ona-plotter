@@ -51,7 +51,7 @@ public class DerivedDataCpaTests
                 settings: Settings,
                 serverNotifs: Store,
                 atons: new AtonStore(),
-                radarState: new OnaPlotter.Services.Radar.RadarStateStore(Time),
+                radarState: new OnaPlotter.Services.Radar.RadarStateStore(Time, new FakeBaseUrl()),
                 time: Time);
             // The source only asks whether the connection is up.
             var connection = new FakeSignalkClient();
