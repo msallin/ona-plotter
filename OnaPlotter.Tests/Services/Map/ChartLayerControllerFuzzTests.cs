@@ -11,29 +11,22 @@ namespace OnaPlotter.Tests.Services.Map;
 /// <summary>
 /// Seeded interleaving fuzz of <see cref="ChartLayerController"/>: chip
 /// taps, Layers ticks and unticks, chart-list changes with descriptor
-/// revisions (and a server chart claiming a built-in id), layer calls the
-/// chart refuses, settings writes that answer late, and the clock moving
-/// under the retry waits, all overlapping. A model of the helm tracks the
-/// choices; at quiescence the controller must agree with it. A second run
+/// revisions (and a server chart claiming a built-in id), layer calls that
+/// throw, and settings writes that answer late, all overlapping. A model of
+/// the helm tracks the choices; at quiescence the controller must agree
+/// with it, but for the layers it said it could not draw, and a tap brings
+/// those in line. A second run
 /// adds a chart whose descriptor flips between a vector and a raster one
 /// (taps on it refused, its saved id kept), the vector base map coming and
 /// going in the raster one's place, and saved charts removed from their
 /// row. Every run checks that the map never gets a chart Ona can't draw.
 /// Seeded: a failure reproduces by its seed.
 /// </summary>
-[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class ChartLayerControllerFuzzTests
 {
     /// <summary>200 seeds by default (about a second); CI runs 600 through
-    /// <c>ONA_FUZZ_SEEDS</c>. The default range must keep first-run seeds
-    /// where seeding draws inside its batch and saves the order slots after
-    /// (see <see cref="RunAsync"/>), and slow-storage seeds.
-    /// No seed is pinned for two threads running the controller at once
-    /// (seen at CI's 0x0C4A_0210, 206176784): that depends on thread
-    /// timing, not on the seed, and the class runs on
-    /// <see cref="SingleThreadedExecutor"/>, which
-    /// <c>ChartLayerControllerTests.Callers_Waiting_On_The_Same_Loop_Resume_One_At_A_Time</c>
-    /// checks.</summary>
+    /// <c>ONA_FUZZ_SEEDS</c>. The default range must keep first-run and
+    /// slow-storage seeds (see <see cref="RunAsync"/>).</summary>
     private static readonly int Runs =
         int.TryParse(Environment.GetEnvironmentVariable("ONA_FUZZ_SEEDS"), out int runs) && runs > 0 ? runs : 200;
     private const int StepsPerRun = 80;
@@ -52,8 +45,6 @@ public class ChartLayerControllerFuzzTests
         public readonly List<TaskCompletionSource> Held = [];
         public double HoldRate { get; set; }
 
-        public static void Check() => SingleThreadedExecutor.RequireOneThread();
-
         public Task Answer()
         {
             if (rng.NextDouble() >= HoldRate) return Task.CompletedTask;
@@ -71,13 +62,17 @@ public class ChartLayerControllerFuzzTests
     }
 
     /// <summary>The map as the controller sees it: a layer per id, added or
-    /// removed at the call, or the call refused. Records the order of adds
+    /// removed at the call, or the call throws. Records the order of adds
     /// and order pushes so the test can check the stack ends in the saved
     /// order.</summary>
     private sealed class ModelCharts(Random rng) : IChartLayers
     {
         public readonly Dictionary<string, string> Layers = new(StringComparer.Ordinal);
-        public double FailRate { get; set; } = 0.2;
+        public double FailRate { get; set; }
+        /// <summary>Every call, and the ones that threw.</summary>
+        public int Calls { get; private set; }
+        public int FailedLayerCalls { get; private set; }
+        public int FailedPushes { get; private set; }
         public int LastAddSeq { get; private set; }
         public int LastPushSeq { get; private set; }
         public string[] LastPush { get; private set; } = [];
@@ -85,34 +80,45 @@ public class ChartLayerControllerFuzzTests
         public int UndrawableAdds { get; private set; }
         private int _seq;
 
-        private bool Refuses()
+        private bool Fails()
         {
-            Latency.Check();
+            Calls++;
             return rng.NextDouble() < FailRate;
+        }
+
+        private void LayerCall(string what)
+        {
+            if (!Fails()) return;
+            FailedLayerCalls++;
+            throw new InvalidOperationException(what);
         }
 
         public void AddChartLayer(ChartSource source)
         {
             if (source.TileUrl.EndsWith(".pbf", StringComparison.Ordinal) != source.VectorStyle is not null) UndrawableAdds++;
-            if (Refuses()) throw new Microsoft.JSInterop.JSException("add refused");
+            LayerCall("add failed");
             Layers.TryAdd(source.Id, source.TileUrl);
             LastAddSeq = ++_seq;
         }
 
         public void RemoveChartLayer(string id)
         {
-            if (Refuses()) throw new Microsoft.JSInterop.JSException("remove refused");
+            LayerCall("remove failed");
             Layers.Remove(id);
         }
 
-        /// <summary>True from a refused order push until one is taken: the
-        /// stack may lag the saved order meanwhile.</summary>
-        public bool PushRefused { get; private set; }
+        /// <summary>True from an order push that threw until one is taken:
+        /// the stack may lag the saved order meanwhile.</summary>
+        public bool PushFailed { get; private set; }
 
         public void SetChartLayerOrder(string[] orderedIds)
         {
-            PushRefused = Refuses();
-            if (PushRefused) throw new Microsoft.JSInterop.JSException("order refused");
+            PushFailed = Fails();
+            if (PushFailed)
+            {
+                FailedPushes++;
+                throw new InvalidOperationException("order failed");
+            }
             LastPush = orderedIds;
             LastPushSeq = ++_seq;
         }
@@ -132,12 +138,12 @@ public class ChartLayerControllerFuzzTests
         public IReadOnlySet<string> EnabledChartIds => _enabled;
         public IReadOnlySet<string> EnabledRouteIds => new HashSet<string>();
         public IReadOnlySet<string> QuickBarChartIds => _quickBar;
-        public IReadOnlyList<string> ChartOrder { get { Latency.Check(); return _order; } }
+        public IReadOnlyList<string> ChartOrder => _order;
         public Task MarkChartsSeededAsync() { ChartsSeeded = true; return latency.Answer(); }
-        public Task SetEnabledChartsAsync(IEnumerable<string> ids) { Latency.Check(); _enabled = new(ids, StringComparer.Ordinal); return latency.Answer(); }
+        public Task SetEnabledChartsAsync(IEnumerable<string> ids) { _enabled = new(ids, StringComparer.Ordinal); return latency.Answer(); }
         public Task SetEnabledRoutesAsync(IEnumerable<string> ids) => Task.CompletedTask;
-        public Task SetQuickBarChartsAsync(IEnumerable<string> ids) { Latency.Check(); _quickBar = new(ids, StringComparer.Ordinal); return latency.Answer(); }
-        public Task SetChartOrderAsync(IEnumerable<string> ids) { Latency.Check(); _order = ids.ToList(); return latency.Answer(); }
+        public Task SetQuickBarChartsAsync(IEnumerable<string> ids) { _quickBar = new(ids, StringComparer.Ordinal); return latency.Answer(); }
+        public Task SetChartOrderAsync(IEnumerable<string> ids) { _order = ids.ToList(); return latency.Answer(); }
     }
 
     /// <summary>The name a chart shows (and toasts) under; sk-d is a
@@ -178,16 +184,15 @@ public class ChartLayerControllerFuzzTests
     private static string[] Some(Random rng, IEnumerable<string> ids) =>
         [.. ids.Where(_ => rng.NextDouble() < 0.5)];
 
-    private sealed record RunResult(int GaveUp, int Refused);
+    private sealed record RunResult(int OutOfLine, int Refused);
 
-    /// <summary>One run. Every fourth seed refuses most layer calls, so the
-    /// retries run out and give-ups occur; every odd seed has slow
-    /// storage; every third seed is a first run: nothing saved, and the
+    /// <summary>One run. In every fourth seed most layer calls throw; every
+    /// odd seed has slow storage; every third seed is a first run: nothing saved, and the
     /// defaults seeded once the first list's restore has finished, as on
     /// the Map page, so nothing else pushes the order for the seed.
     /// <paramref name="hostile"/> adds what the second run has (class
     /// summary), drawn from its own generator, so the plain run's stream
-    /// (and its pinned seeds) stays as it is.</summary>
+    /// stays as it is.</summary>
     private static async Task<RunResult> RunAsync(int seed, bool hostile)
     {
         string[] serverIds = hostile ? [.. ServerIds, FlippingId] : ServerIds;
@@ -196,7 +201,6 @@ public class ChartLayerControllerFuzzTests
         var rng = new Random(seed);
         var latency = new Latency(rng) { HoldRate = seed % 2 == 1 ? 0.8 : 0.35 };
         var map = new ModelCharts(rng) { FailRate = seed % 4 == 0 ? 0.7 : 0.2 };
-        var time = new TimerAwareFakeTimeProvider(TestClock.FixedUtcNow);
         var errors = new List<(string Name, string Message)>();
 
         // The helm's choices, as the model sees them.
@@ -205,12 +209,20 @@ public class ChartLayerControllerFuzzTests
         var quickBar = new HashSet<string>(firstRun ? [] : wanted.Concat(Some(rng, allIds)), StringComparer.Ordinal);
         var settings = new SavedCharts(wanted, quickBar, latency) { ChartsSeeded = !firstRun };
         var ctrl = new ChartLayerController(
-            new FakeMapLayers(MapLayers.Silent with { Charts = map }), settings, new FakeSettings(), time,
+            new FakeMapLayers(MapLayers.Silent with { Charts = map }), settings, new FakeSettings(),
             NullLogger<ChartLayerController>.Instance, (n, m) => errors.Add((n, m)), (_, _) => { });
 
         var revisions = serverIds.ToDictionary(id => id, _ => 0);
         List<SignalkChart> listed = [];
         var calls = new List<Task>();
+
+        async Task AssertStackWhenNothingIsInFlight()
+        {
+            // An order slot saved after its layer was added, say, would show
+            // here at once. (Not after a push that threw: the end checks it.)
+            if (latency.Held.Count == 0 && !map.PushFailed)
+                await AssertStackInSavedOrder(map, settings, ctrl);
+        }
 
         // A listed chart that Ona can draw gets a chip once it is wanted.
         void Deliver(List<SignalkChart> list)
@@ -247,11 +259,7 @@ public class ChartLayerControllerFuzzTests
         if (firstRun)
         {
             var firstRestore = calls[^1];
-            while (!firstRestore.IsCompleted && latency.Held.Count > 0)
-            {
-                latency.ReleaseOne(0);
-                await Task.Yield();
-            }
+            while (latency.Held.Count > 0) latency.ReleaseOne(0);
             await firstRestore.WaitAsync(TimeSpan.FromSeconds(10));
             foreach (var chart in listed.Where(ChartLayerController.IsSeedDefault))
             {
@@ -259,10 +267,7 @@ public class ChartLayerControllerFuzzTests
                 quickBar.Add(chart.Identifier);
             }
             calls.Add(ctrl.SeedDefaultsOnceAsync(listed));
-            // (Not while a refused order push is unresolved: the stack may
-            // lag until the retry or the next save; the end checks it.)
-            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted && !map.PushRefused)
-                await AssertStackInSavedOrder(map, settings, ctrl);
+            await AssertStackWhenNothingIsInFlight();
         }
         for (int step = 0; step < StepsPerRun; step++)
         {
@@ -277,7 +282,7 @@ public class ChartLayerControllerFuzzTests
                 quickBar.Remove(row.Id);
                 calls.Add(ctrl.RemoveSavedAsync(row.Id));
             }
-            if (pick < 0.2)
+            if (pick < 0.25)
             {
                 // Chip tap: on gives the chart a chip, off keeps it; on is
                 // refused, changing nothing, for a chart Ona can't draw.
@@ -286,7 +291,7 @@ public class ChartLayerControllerFuzzTests
                 else if (!on) wanted.Remove(id);
                 calls.Add(ctrl.ToggleAsync(chart, on));
             }
-            else if (pick < 0.4)
+            else if (pick < 0.5)
             {
                 // Layers tick / untick (a tick refused like a chip on).
                 bool tick = rng.NextDouble() < 0.5;
@@ -294,66 +299,57 @@ public class ChartLayerControllerFuzzTests
                 else if (!tick) { wanted.Remove(id); quickBar.Remove(id); }
                 calls.Add(ctrl.ToggleQuickBarAsync(chart, tick));
             }
-            else if (pick < 0.55)
+            else if (pick < 0.7)
             {
                 TakeList();
             }
-            else if (pick < 0.8 && latency.Held.Count > 0)
+            else if (latency.Held.Count > 0)
             {
                 latency.ReleaseOne(rng.Next(latency.Held.Count));
             }
-            else
-            {
-                time.Advance(TimeSpan.FromMilliseconds(rng.Next(200, 6000)));
-            }
-
-            // Whenever nothing is in flight, the stack is in the saved
-            // order: a layer added since the last push, or an order slot
-            // saved after it, would show here at once.
-            // (Not while a refused order push is unresolved: the stack may
-            // lag until the retry or the next save; the end checks it.)
-            if (latency.Held.Count == 0 && ctrl.WhenIdleAsync().IsCompleted && !map.PushRefused)
-                await AssertStackInSavedOrder(map, settings, ctrl);
+            await AssertStackWhenNothingIsInFlight();
         }
 
-        // A harsh seed keeps refusing while the clock runs past every retry
-        // wait, so loops give up.
-        if (seed % 4 == 0)
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                while (latency.Held.Count > 0) latency.ReleaseOne(0);
-                time.Advance(TimeSpan.FromSeconds(15));
-                await Task.Yield();
-            }
-        }
-
-        // Quiescence: the map stops refusing, every held answer arrives and the
-        // retry waits run out.
+        // Quiescence: no call throws any more and every held answer arrives.
         map.FailRate = 0;
         latency.HoldRate = 0;
-        await SettleAsync(latency, time, ctrl);
-
-        // Every layer still out of line belongs to a loop that gave up, and
-        // the helm was told about that chart.
-        var expected = Expected(listed, wanted);
-        foreach (var id in allIds)
-        {
-            bool inLine = expected.TryGetValue(id, out var url)
-                ? map.Layers.TryGetValue(id, out var shown) && shown == url
-                : !map.Layers.ContainsKey(id);
-            if (inLine) continue;
-            string name = NameOf(id);
-            await Assert.That(ctrl.GaveUp.Contains(id)).IsTrue();
-            await Assert.That(errors.Exists(e => e.Message.StartsWith("still could not", StringComparison.Ordinal)
-                && e.Name.Split([", ", " and "], StringSplitOptions.None).Contains(name))).IsTrue();
-        }
-        int gaveUp = ctrl.GaveUp.Count;
-
-        // The next kick (here one more delivery of the list) retries them.
-        Deliver(listed);
-        await SettleAsync(latency, time, ctrl);
+        while (latency.Held.Count > 0) latency.ReleaseOne(0);
         await Task.WhenAll(calls).WaitAsync(TimeSpan.FromSeconds(10));
+
+        // Every call that threw was told of, once.
+        await Assert.That(errors.Where(e => e.Message.StartsWith("could not", StringComparison.Ordinal) && e.Name != "stack")
+            .Sum(e => NamesIn(e.Name).Length)).IsEqualTo(map.FailedLayerCalls);
+        await Assert.That(errors.Count(e => e.Name == "stack")).IsEqualTo(map.FailedPushes);
+
+        // The same list again calls nothing, though layers are out of line.
+        int callsMade = map.Calls;
+        await ctrl.RestoreAsync(listed);
+        await Assert.That(map.Calls).IsEqualTo(callsMade);
+
+        // Each of those was told of by its chart's name, and a tap brings it
+        // in line: on, or off for one that is still drawn.
+        var expected = Expected(listed, wanted);
+        var outOfLine = allIds.Where(id => map.Layers.GetValueOrDefault(id) != expected.GetValueOrDefault(id)).ToList();
+        async Task TapAsync(string id, bool on)
+        {
+            if (on) SwitchOn(id);
+            else wanted.Remove(id);
+            await ctrl.ToggleAsync(FirstListed(listed, id) ?? ServerChart(id, revisions.GetValueOrDefault(id)), on);
+        }
+        foreach (var id in outOfLine)
+        {
+            await Assert.That(errors.Exists(e => e.Message.StartsWith("could not", StringComparison.Ordinal)
+                && NamesIn(e.Name).Contains(NameOf(id)))).IsTrue();
+            if (map.Layers.ContainsKey(id)) await TapAsync(id, on: false);
+            if (expected.ContainsKey(id)) await TapAsync(id, on: true);
+        }
+        // An order the chart did not take goes out with the next new layer.
+        if (map.PushFailed && ctrl.EnabledCharts.FirstOrDefault() is { } drawnId)
+        {
+            await TapAsync(drawnId, on: false);
+            await TapAsync(drawnId, on: true);
+        }
+        expected = Expected(listed, wanted);
 
         await Assert.That(map.Layers).IsEquivalentTo(expected);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(expected.Keys);
@@ -376,14 +372,14 @@ public class ChartLayerControllerFuzzTests
         // Every refusal named the chart Ona can't draw.
         foreach (var error in errors.Where(e => e.Message == "vector charts are not supported yet"))
             await Assert.That(error.Name).IsEqualTo(NameOf(FlippingId));
-        return new RunResult(gaveUp, errors.Count(e => e.Message == "vector charts are not supported yet"));
+        return new RunResult(outOfLine.Count, errors.Count(e => e.Message == "vector charts are not supported yet"));
     }
 
     /// <summary>The last order push came after the last add and ranks the
     /// drawn charts as the saved order does.</summary>
     private static async Task AssertStackInSavedOrder(ModelCharts map, SavedCharts settings, ChartLayerController ctrl)
     {
-        if (map.LastAddSeq == 0) return;
+        if (ctrl.EnabledCharts.Count == 0) return;
         await Assert.That(map.LastPushSeq).IsGreaterThan(map.LastAddSeq);
         var drawn = ctrl.EnabledCharts;
         await Assert.That(map.LastPush.Where(drawn.Contains)).IsEquivalentTo(
@@ -403,19 +399,8 @@ public class ChartLayerControllerFuzzTests
             .Where(c => c.Identifier != BuiltInCharts.OsmIdentifier || !VectorBaseTakesOver(listed, wanted))
             .ToDictionary(c => c.Identifier, c => (BuiltInCharts.All.FirstOrDefault(b => b.Identifier == c.Identifier) ?? c).GetTileUrl()!);
 
-    private static async Task SettleAsync(Latency latency, TimerAwareFakeTimeProvider time, ChartLayerController ctrl)
-    {
-        for (int i = 0; i < 50; i++)
-        {
-            while (latency.Held.Count > 0) latency.ReleaseOne(0);
-            var idle = ctrl.WhenIdleAsync();
-            // Past every retry wait and toast window before calling it idle.
-            time.Advance(TimeSpan.FromSeconds(15));
-            await Task.Yield();
-            if (idle.IsCompleted && ctrl.WhenIdleAsync().IsCompleted && latency.Held.Count == 0) return;
-        }
-        throw new InvalidOperationException("The controller never went idle");
-    }
+    /// <summary>The charts a toast names ("a, b and c").</summary>
+    private static string[] NamesIn(string who) => who.Split([", ", " and "], StringSplitOptions.None);
 
     [Test]
     [MethodDataSource(nameof(Seeds))]
@@ -427,15 +412,15 @@ public class ChartLayerControllerFuzzTests
         await RunAsync(seed, hostile: true);
 
     [Test]
-    public async Task The_Harsh_Seeds_Do_Exercise_Give_Ups()
+    public async Task The_Harsh_Seeds_Do_Leave_Layers_Out_Of_Line()
     {
-        // Without give-ups the "every mismatch was given up loudly" check
+        // Without them the "told of, and a tap brings it in line" checks
         // above would never run.
-        int gaveUp = 0;
-        foreach (var seed in Seeds().Where(s => s % 4 == 0))
-            gaveUp += (await RunAsync(seed, hostile: false)).GaveUp;
+        int outOfLine = 0;
+        foreach (var seed in Seeds().Where(s => s % 4 == 0).Take(50))
+            outOfLine += (await RunAsync(seed, hostile: false)).OutOfLine;
 
-        await Assert.That(gaveUp).IsGreaterThan(0);
+        await Assert.That(outOfLine).IsGreaterThan(0);
     }
 
     [Test]
