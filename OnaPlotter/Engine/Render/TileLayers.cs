@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Tiles;
 
@@ -55,6 +56,39 @@ public sealed class TileLayers
     }
 
     public int Count => _layers.Count;
+
+    /// <summary>The layers, in the order they were added.</summary>
+    internal ReadOnlySpan<TileLayer> Layers => CollectionsMarshal.AsSpan(_layers);
+
+    /// <summary>Another number whenever a vector layer or a base chart may draw
+    /// other tiles, or lie elsewhere in the stack.</summary>
+    internal long BaseVersion { get; private set; }
+
+    // What is drawn over a vector layer changed after the layers' turn of this
+    // frame: they get another.
+    private void BaseChanged()
+    {
+        BaseVersion++;
+        if (HasVector) _requestFrame();
+    }
+
+    /// <summary>Whether a base chart above <paramref name="layer"/> draws a
+    /// tile at <paramref name="point"/>. The chart's bounds do not tell: where
+    /// it has no tiles the layer below shows.</summary>
+    internal bool IsCovered(TileLayer layer, WorldPoint point)
+    {
+        double x = point.X - Math.Floor(point.X);
+        foreach (var other in _layers)
+        {
+            if (other.Slot != SceneSlot.BaseCharts || other.IsVector || other.Order <= layer.Order) continue;
+            foreach (var place in other.Tiles.Selection.Draw)
+            {
+                int n = place.Id.Dimension;
+                if ((int)(x * n) == place.Id.X && (int)(point.Y * n) == place.Id.Y) return true;
+            }
+        }
+        return false;
+    }
 
     /// <summary>Whether any layer is a vector one.</summary>
     internal bool HasVector { get; private set; }
@@ -249,6 +283,7 @@ public sealed class TileLayers
         var layer = BySource(chart.Source);
         if (layer is null) return;
         layer.Tiles = chart;
+        if (layer.IsVector || layer.Slot == SceneSlot.BaseCharts) BaseChanged();
         if (layer.IsVector)
         {
             _vectors.Draw(layer);
@@ -307,6 +342,7 @@ public sealed class TileLayers
         if (layer is null) return;
         _layers.Remove(layer);
         _scene.Destroy(layer.Batch);
+        BaseChanged();
         if (_layers.Count == 0) _records = NewRecords();
         HasVector = false;
         foreach (var other in _layers) HasVector |= other.IsVector;

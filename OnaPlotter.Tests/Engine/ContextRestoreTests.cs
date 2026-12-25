@@ -40,6 +40,8 @@ public class ContextRestoreTests
         });
         yield return ("chart order", c => c.Session.Layers.Charts.SetChartLayerOrder(v == 0 ? ["b", "a"] : ["a", "b"]));
         yield return ("vector base map", c => c.AddChart("base", v, vector: true));
+        yield return ("vector base map on top, with its names",
+            c => c.Session.Layers.Charts.SetChartLayerOrder(v == 0 ? ["b", "a", "base"] : ["a", "b", "base"]));
         yield return ("chart overlay", c => c.AddChart("seamarks", v, overlay: true));
         yield return ("weather", c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
         yield return ("chart filter", c => c.Session.Layers.Charts.SetChartFilter(new ChartFilter(120 + v, 100, 100)));
@@ -115,14 +117,16 @@ public class ContextRestoreTests
     {
         var chart = new Chart();
         var before = chart.Settled();
+        // Some of the last ones take others off again.
+        var drawn = new HashSet<SceneSlot>();
         foreach (var (name, push) in Layers(0))
         {
             push(chart);
             var after = chart.Settled();
+            drawn.UnionWith(chart.Bridge.Batches.Values.Select(b => b.Slot));
             await Assert.That(SessionScene.Difference(before, after)).IsNotNull().Because(name + " is on the chart");
             before = after;
         }
-        var drawn = chart.Bridge.Batches.Values.Select(b => b.Slot).ToHashSet();
         await Assert.That(Enum.GetValues<SceneSlot>().Where(s => !drawn.Contains(s))).IsEmpty();
 
         chart.Bridge.LoseContext();

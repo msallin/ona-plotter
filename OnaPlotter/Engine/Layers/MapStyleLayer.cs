@@ -11,20 +11,21 @@ namespace OnaPlotter.Engine.Layers;
 /// draws them again in their colour tokens (<c>--sev-danger</c>,
 /// <c>--sev-warn</c>), which the night palette redefines. Every label of
 /// the chart follows, whichever layer offers it. A change is a rebuild of the
-/// <see cref="GlyphAtlas"/> in the next frame (with no label offered, a
+/// <see cref="GlyphAtlas"/>es in the next frame (with no label offered, a
 /// rebuild sends nothing); big type set to the size it has is none.
 /// </summary>
 public sealed class MapStyleLayer : IMapStyleLayer
 {
-    private readonly GlyphAtlas _glyphs;
+    private readonly GlyphAtlas[] _atlases;
     private readonly ChartTheme _theme;
     private bool _bigType;
 
     /// <summary>Reads the theme now, so the first labels draw in it, and
     /// follows it from here on.</summary>
-    public MapStyleLayer(GlyphAtlas glyphs, ChartTheme theme)
+    /// <param name="atlases">Of the labels and of the map's names.</param>
+    public MapStyleLayer(ReadOnlySpan<GlyphAtlas> atlases, ChartTheme theme)
     {
-        _glyphs = glyphs ?? throw new ArgumentNullException(nameof(glyphs));
+        _atlases = atlases.ToArray();
         _theme = theme ?? throw new ArgumentNullException(nameof(theme));
         Apply();
         theme.Changed += OnThemeChanged;
@@ -50,8 +51,11 @@ public sealed class MapStyleLayer : IMapStyleLayer
     {
         Apply();
         // The same looks may stand over new token values (night mode).
-        _glyphs.ThemeChanged();
+        foreach (var atlas in _atlases) atlas.ThemeChanged();
     }
 
-    private void Apply() => _glyphs.SetLooks(LabelLooks.For(_theme.IsLight, _bigType));
+    private void Apply()
+    {
+        foreach (var atlas in _atlases) atlas.SetLooks(LabelLooks.For(_theme.IsLight, _bigType));
+    }
 }

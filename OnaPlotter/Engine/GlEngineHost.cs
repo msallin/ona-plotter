@@ -277,6 +277,11 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// tiles wait for its end (<see cref="MapFrame.Tick"/>).</summary>
     public Func<bool>? IsCameraAnimated { get; set; }
 
+    /// <summary>Whether a gesture or an animated move
+    /// (<see cref="IsCameraAnimated"/>) runs: what can wait for its end
+    /// does.</summary>
+    internal bool IsCameraBusy => !Gestures.IsIdle || IsCameraAnimated?.Invoke() == true;
+
     /// <summary>Registers <paramref name="stage"/> to run in every frame's
     /// <paramref name="phase"/>, after the host's own work and the stages
     /// registered before it.</summary>
@@ -570,7 +575,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         // window of requests sent now starts now.
         Tiles.Update();
         _stages.Run(FramePhase.Tiles, t);
-        bool cameraBusy = !Gestures.IsIdle || IsCameraAnimated?.Invoke() == true;
+        bool cameraBusy = IsCameraBusy;
         // Tiles being decoded are in flight, but not stalled.
         bool decoding = VectorTiles.Run(Tiles, t, cameraBusy);
         if (decoding || Frame.InFlightTiles == 0) _progressMs = t;

@@ -34,7 +34,7 @@
 // uniform views are made once.
 
 /** SceneSlot count (Engine/SceneBuffers.cs). */
-export const SLOT_COUNT = 12;
+export const SLOT_COUNT = 13;
 /** ColorMatrixLayout.Length: the floats of one stage. */
 export const MATRIX_LENGTH = 20;
 /** ColorMatrixLayout.MaxStages. */

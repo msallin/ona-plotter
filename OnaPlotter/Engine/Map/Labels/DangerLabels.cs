@@ -62,7 +62,7 @@ namespace OnaPlotter.Engine.Map.Labels;
 /// estimate, and is flagged pending (<see cref="PendingCount"/>): a CPA chip
 /// whose figures tick never blinks out while the atlas catches up.</para>
 /// </summary>
-internal sealed class DangerLabels
+internal sealed class DangerLabels : ILabelObstacles
 {
     /// <summary>Columns tried on each side of a label's own.</summary>
     public const int MaxSideColumns = 3;

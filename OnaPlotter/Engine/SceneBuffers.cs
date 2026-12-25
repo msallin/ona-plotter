@@ -13,15 +13,19 @@ public enum SceneSlot
     BaseCharts = 0,
     WeatherTiles = 1,
     ChartOverlays = 2,
-    RadarSweep = 3,
-    Regions = 4,
-    Tracks = 5,
-    Routes = 6,
-    CpaOverlays = 7,
-    Icons = 8,
-    Labels = 9,
-    EditHandles = 10,
-    Measure = 11,
+    /// <summary>The names of the vector base map: part of the chart, so
+    /// everything the helm steers by lies over them. In a slot of their own,
+    /// as the night filter of the charts would leave them unreadable.</summary>
+    MapNames = 3,
+    RadarSweep = 4,
+    Regions = 5,
+    Tracks = 6,
+    Routes = 7,
+    CpaOverlays = 8,
+    Icons = 9,
+    Labels = 10,
+    EditHandles = 11,
+    Measure = 12,
 }
 
 /// <summary>Primitive kind of a batch; each is drawn by one GPU program.</summary>

@@ -61,7 +61,7 @@ internal static class SessionScene
         foreach (int handle in bridge.DrawOrder)
         {
             if (skipped.Contains(handle) || !bridge.Batches.TryGetValue(handle, out var b)) continue;
-            if (!everything && (b.Slot is SceneSlot.Labels or SceneSlot.RadarSweep)) continue;
+            if (!everything && (b.Slot is SceneSlot.Labels or SceneSlot.MapNames or SceneSlot.RadarSweep)) continue;
             if (!everything && b.Slot == SceneSlot.Routes && orders[handle] == RadarPicture.RingsOrder) continue;
             string batch = string.Create(CultureInfo.InvariantCulture, $"{b.Slot} {b.Kind} {orders.GetValueOrDefault(handle, double.NaN)}");
             switch (b.Kind)
@@ -136,7 +136,8 @@ internal static class SessionScene
             string what = texture switch
             {
                 QuadRecord.AtlasTexture => "sprite " + Sprite(rig.Bridge, r[QuadRecord.U0], r[QuadRecord.V0]),
-                QuadRecord.GlyphTexture => "text " + Text(rig.Bridge, r[QuadRecord.U0], r[QuadRecord.V0]),
+                QuadRecord.GlyphTexture => "text " + Text(rig.Bridge.LabelSlots, rig.Bridge.LabelTexture, r[QuadRecord.U0], r[QuadRecord.V0]),
+                QuadRecord.MapNameTexture => "name " + Text(rig.Bridge.MapNameSlots, rig.Bridge.MapNameTexture, r[QuadRecord.U0], r[QuadRecord.V0]),
                 > 0 => "tile " + rig.Tiles.GetValueOrDefault(texture, "unknown") + string.Create(CultureInfo.InvariantCulture,
                     $" {r[QuadRecord.U0]:F4} {r[QuadRecord.V0]:F4} {r[QuadRecord.U1]:F4} {r[QuadRecord.V1]:F4}"),
                 _ => "texture",
@@ -159,10 +160,10 @@ internal static class SessionScene
     }
 
     // The text the renderer drew where this corner of the label texture is.
-    private static string Text(FakeGlBridge bridge, float u0, float v0)
+    private static string Text(List<(string Text, int Look, int X, int Y, int W, int H)> slots, (int Width, int Height) texture, float u0, float v0)
     {
-        double x = u0 * bridge.LabelTexture.Width, y = v0 * bridge.LabelTexture.Height;
-        return bridge.LabelSlots.Single(s => Math.Abs(s.X - x) < 0.5 && Math.Abs(s.Y - y) < 0.5).Text;
+        double x = u0 * texture.Width, y = v0 * texture.Height;
+        return slots.Single(s => Math.Abs(s.X - x) < 0.5 && Math.Abs(s.Y - y) < 0.5).Text;
     }
 
     // By the bytes of its textures, whatever their numbers.
