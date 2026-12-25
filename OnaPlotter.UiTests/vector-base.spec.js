@@ -1,15 +1,17 @@
-// The vector base map (Settings, "Vector base map"): OpenStreetMap as vector
-// tiles, which the engine decodes and draws as triangles and lines.
-//   - Switched on in Settings and in Layers it is drawn, with its credits, in
-//     the raster OpenStreetMap's place, which comes back with it off;
+// The vector base map ("OpenStreetMap vector" in Layers): OpenStreetMap as
+// vector tiles, which the engine decodes and draws as triangles and lines.
+//   - Switched on in Layers it is drawn, with its credits, in the raster
+//     OpenStreetMap's place, which comes back with it off;
+//   - switched on for the first time without internet it says that it waits,
+//     and is drawn without another tap once the internet is there;
 //   - in the manner of a chart: a dark shore, and no woods;
 //   - a tile as OpenFreeMap has it, of a harbour, is drawn too;
 //   - a chart of images lies over it;
 //   - night mode dims it;
 //   - a lost and restored GPU context brings it back without a request, online
 //     and offline;
-//   - with the setting off nothing is asked of OpenFreeMap, whatever was
-//     chosen before.
+//   - nothing is asked of OpenFreeMap unless it was drawn before an update or
+//     is switched on.
 // The tiles come from this spec (vectorTile.js, and one of the C# tests'
 // fixtures), never from the internet. No SignalK server.
 //
@@ -17,7 +19,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { test, expect } from './fixtures.js';
-import { CORS_HEADERS, centreOn, openChartWithoutServer, waitForMapReady } from './helpers.js';
+import { CORS_HEADERS, centreOn, openChartWithoutServer } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { MAP_ONLY, colorsAt, loseAndRestoreContext, mix, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
@@ -76,17 +78,19 @@ async function serveMaps(page) {
     return served;
 }
 
-/** Saves the setting and the charts chosen, as a visit before would have. */
-const choose = (page, on, charts) => page.addInitScript(([setting, ids]) => {
+/** Saves the charts chosen, as a visit before would have. `oldSwitch` is that
+ * of v0.14's Settings, on wherever the vector map was drawn; null for never
+ * touched. */
+const choose = (page, charts, oldSwitch = 'true') => page.addInitScript(([setting, ids]) => {
     localStorage.setItem('ona.theme.v1', 'light');
-    localStorage.setItem('ona.vectorBasePrototype.v1', setting);
+    if (setting !== null) localStorage.setItem('ona.vectorBasePrototype.v1', setting);
     localStorage.setItem('ona.chartsSeeded.v1', 'true');
     for (const key of ['enabledChartIds', 'quickBarChartIds', 'chartOrder']) localStorage.setItem(`ona.${key}.v1`, ids);
-}, [String(on), charts.join('\n')]);
+}, [oldSwitch, charts.join('\n')]);
 
 async function openVectorMap(page, charts = {}) {
     const served = await serveMaps(page);
-    await choose(page, true, ['osm-vector', ...Object.keys(charts)]);
+    await choose(page, ['osm-vector', ...Object.keys(charts)]);
     await startAt(page, middle, ZOOM);
     await openChartWithoutServer(page, charts);
     await centreOn(page, middle, ZOOM);
@@ -97,7 +101,7 @@ test.describe('The vector base map', () => {
     // A worker would ask for the tiles itself, past page.route.
     test.use({ serviceWorkers: 'block' });
 
-    test('is switched on in Settings and Layers and takes the raster map\'s place', async ({ page }) => {
+    test('is switched on in Layers and takes the raster map\'s place', async ({ page }) => {
         const served = await serveMaps(page);
         await startAt(page, middle, ZOOM);
         await openChartWithoutServer(page);
@@ -105,11 +109,9 @@ test.describe('The vector base map', () => {
         await expectColors(page, [OSM, OSM, OSM]);
         expect(served.requests).toBe(0);
 
-        await page.goto('settings');
-        await page.getByLabel('Vector base map (experimental)').check();
-        await page.goto('map');
-        await waitForMapReady(page);
-        await (await openLayersAt(page, 'Charts', 'OpenStreetMap vector')).locator('input').check();
+        const row = await openLayersAt(page, 'Charts', 'OpenStreetMap vector');
+        await expect(row).toContainText('Not a nautical chart');
+        await row.locator('input').check();
         await toggleLayers(page);
         await centreOn(page, middle, ZOOM);
         const credits = page.locator('[data-ona-attribution]');
@@ -201,13 +203,46 @@ test.describe('The vector base map', () => {
         });
     }
 
-    test('asks for nothing while its setting is off', async ({ page }) => {
+    test('waits for the internet the first time, over the raster map', async ({ page, pageErrors }) => {
+        pageErrors.allow(/internetdisconnected|ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|Load failed/i);
         const served = await serveMaps(page);
-        await choose(page, false, ['osm-vector', 'osm']);
+        served.offline = true;
+        await choose(page, ['osm'], null);
         await startAt(page, middle, ZOOM);
         await openChartWithoutServer(page);
         await centreOn(page, middle, ZOOM);
+
+        const row = await openLayersAt(page, 'Charts', 'OpenStreetMap vector');
+        await expect(row).not.toContainText('looking up');
+        await row.locator('input').check();
+        await expect(row).toContainText('looking up its tiles; it appears once the internet answers');
+        await toggleLayers(page);
         await expectColors(page, [OSM, OSM, OSM]);
-        expect(served.requests).toBe(0);
+        expect(served.tiles).toEqual([]);
+
+        served.offline = false;
+        await page.evaluate(() => window.dispatchEvent(new Event('online')));
+        await expectColors(page, BY_DAY);
     });
+
+    // What v0.14 saved without drawing the map; it drew it with both.
+    for (const [oldSwitch, chosen] of [['false', true], [null, true], ['true', false]]) {
+        test(`asks for nothing when not drawn before: the old switch ${oldSwitch}, ${chosen ? 'chosen' : 'not chosen'}`, async ({ page }) => {
+            const served = await serveMaps(page);
+            await choose(page, chosen ? ['osm-vector', 'osm'] : ['osm'], oldSwitch);
+            await startAt(page, middle, ZOOM);
+            await openChartWithoutServer(page);
+            await centreOn(page, middle, ZOOM);
+            await expectColors(page, [OSM, OSM, OSM]);
+            await expect(page.locator('.chart-quick-chip', { hasText: 'vector' })).toHaveCount(0);
+
+            const raster = page.locator('.chart-quick-chip', { hasText: 'OpenStreetMap' });
+            await raster.click();
+            await expect(raster).toHaveAttribute('aria-pressed', 'false');
+            await raster.click();
+            await page.evaluate(() => window.dispatchEvent(new Event('online')));
+            await expectColors(page, [OSM, OSM, OSM]);
+            expect(served.requests).toBe(0);
+        });
+    }
 });

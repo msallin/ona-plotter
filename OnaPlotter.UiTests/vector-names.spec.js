@@ -69,6 +69,7 @@ async function openNamedMap(page, { charts = {}, boat = null } = {}) {
     await page.route(/tile\.openstreetmap\.org\/|tiles\.openseamap\.org\//, route => route.abort());
     await page.addInitScript((ids) => {
         localStorage.setItem('ona.theme.v1', 'light');
+        // Saved with every choice of the map (SettingKeys.VectorBaseSwitch).
         localStorage.setItem('ona.vectorBasePrototype.v1', 'true');
         localStorage.setItem('ona.chartsSeeded.v1', 'true');
         for (const key of ['enabledChartIds', 'quickBarChartIds', 'chartOrder']) localStorage.setItem(`ona.${key}.v1`, ids);
