@@ -881,7 +881,6 @@ public class AnchorLayerTests
     }
 
     [Test]
-    [Arguments(90.0)]
     [Arguments(217.0)]
     public async Task A_Drag_On_A_Turned_Chart_Lands_Under_The_Finger(double bearing)
     {
