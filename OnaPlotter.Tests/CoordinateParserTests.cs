@@ -46,6 +46,7 @@ public class CoordinateParserTests
     [Arguments("47–38.25N", 47.6375)]
     [Arguments("47°38'.25 N", 47.6375)] // pilot books set the mark first
     [Arguments("47°38'·25N", 47.6375)]
+    [Arguments("47°38',25 N", 47.6375)]
     [Arguments("47°38·25N", 47.6375)]
     [Arguments("-47 38.25", -47.6375)]
     [Arguments("47 0 S", -47.0)]
@@ -148,6 +149,8 @@ public class CoordinateParserTests
     [Arguments("47.6375 -3.5")]
     [Arguments("47.6375\t-3.5")] // two cells of a table
     [Arguments("47,6375 -3,5")]
+    [Arguments("47,6375 -3.5")] // one half from each of two sources
+    [Arguments("47.6375 -3,5")]
     [Arguments("47,6375, -3,5")]
     [Arguments("47,6375; -3,5")]
     [Arguments("47.6375 / -3.5")]
@@ -182,6 +185,12 @@ public class CoordinateParserTests
     [Arguments("47 38 15 3 30 0", 47.6375, 3.5)]
     [Arguments("47° 38' 3° 30'", 47 + 38 / 60.0, 3.5)]
     [Arguments("47, 38", 47.0, 38.0)]
+    [Arguments("47.5 3,5", 47.5, 3.5)]
+    [Arguments("52,5163 13,3777", 52.5163, 13.3777)] // 5163 is no degree, so the comma is a decimal one
+    [Arguments("52,516 13.377", 52.516, 13.377)] // nor is 516
+    [Arguments("52,5; 13,4", 52.5, 13.4)]
+    [Arguments("47,3.5°", 47.0, 3.5)]
+    [Arguments("47-38.25 3-30", 47.6375, 3.5)]
     [Arguments("47, 3,5", 47.0, 3.5)]
     [Arguments("47,3.5", 47.0, 3.5)]
     [Arguments("-33.85 151.2", -33.85, 151.2)]
@@ -202,6 +211,17 @@ public class CoordinateParserTests
     [Arguments("47 38 15 3 30", CoordinateError.Ambiguous)]
     [Arguments("47 38,3 30", CoordinateError.Ambiguous)] // 47°38.3' 30°, or 47°38' 3°30'
     [Arguments("47,5 3", CoordinateError.Ambiguous)] // 47.5 3, or 47 5°3'
+    [Arguments("47,5 3.5", CoordinateError.Ambiguous)] // 47.5 3.5, or 47 5°3.5'
+    [Arguments("52,5 13.4", CoordinateError.Ambiguous)]
+    [Arguments("52,5 13,4", CoordinateError.Ambiguous)]
+    [Arguments("47 38,3 30.5", CoordinateError.Ambiguous)]
+    [Arguments("47°38',3 30", CoordinateError.Ambiguous)] // 47°38.3' 30, or 47°38' 3°30'
+    [Arguments("47 38-3.5", CoordinateError.Ambiguous)] // 47 38°3.5', or 47°38' -3.5
+    [Arguments("47 3-30", CoordinateError.Ambiguous)]
+    [Arguments("47.6375-3.5", CoordinateError.Ambiguous)] // a minus, or a dash between the halves
+    [Arguments("47-38-3-30", CoordinateError.Ambiguous)]
+    [Arguments("N 47°38'3,5°W", CoordinateError.Ambiguous)] // 47°38' 3.5°, or 47°38'3" 5°
+    [Arguments("47°38'3°30'", CoordinateError.Ambiguous)]
     [Arguments("47,6375,3,5", CoordinateError.Ambiguous)] // which commas are decimal?
     [Arguments("47 61 3 30", CoordinateError.Ambiguous)] // a mistyped minute leaves no other reading
     // One reading, with something wrong in it.
@@ -222,12 +242,11 @@ public class CoordinateParserTests
     [Arguments("", CoordinateError.Empty)]
     [Arguments("47.6375", CoordinateError.NoPair)]
     [Arguments("47 38.25 N", CoordinateError.NoPair)]
-    [Arguments("47.6375-3.5", CoordinateError.NoPair)] // a dash or a minus?
-    [Arguments("47-38-3-30", CoordinateError.NoPair)]
+    [Arguments("47°38.25", CoordinateError.NoPair)]
     [Arguments("$GPGLL,4738.250,N,00330.000,W", CoordinateError.NotUnderstood)]
     [Arguments("<wpt lat=\"47.6375\" lon=\"-3.5\">", CoordinateError.NotUnderstood)]
     [Arguments("30T 537000 5276000", CoordinateError.NotUnderstood)] // UTM
-    [Arguments("+474815-0033000/", CoordinateError.NotUnderstood)] // ISO 6709
+    [Arguments("+474815-0033000/", CoordinateError.RunTogether)] // ISO 6709
     public async Task Any_Other_Pair_Is_Refused_With_Its_Reason(string text, CoordinateError expected)
     {
         await Assert.That(CoordinateParser.TryParsePair(text, out _, out _, out var error)).IsFalse();

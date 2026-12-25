@@ -99,6 +99,7 @@ public class PositionEntryTests
     [Arguments("3 30 W", "Use N or S for latitude, E or W for longitude")]
     [Arguments("91, 3.5", "Latitude goes up to 90°, longitude up to 180°")]
     [Arguments("47 38 3 30", "Can be read in more than one way. Add N or S and E or W")]
+    [Arguments("47,5 3.5", "Can be read in more than one way. Add N or S and E or W")]
     [Arguments("harbour", "Not understood. Write it like 47 38.25 N")]
     [Arguments("", "Latitude is missing")]
     [Arguments(null, "Latitude is missing")]

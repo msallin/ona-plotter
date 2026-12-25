@@ -66,6 +66,81 @@ public class CoordinateParserFuzzTests
         }
     }
 
+    /// <summary>Two halves, each in a notation of its own, joined as people
+    /// join them. The numbers are small and round, so that many texts have a
+    /// second reading: those must be refused, not read as another place.</summary>
+    [Test]
+    public async Task A_Pair_Of_Mixed_Notations_Is_The_Position_It_Was_Written_From_Or_Is_Refused()
+    {
+        string[] separators = [" ", " ", ",", ", ", " , ", ";", "; ", "/", " / ", "\t", "-", ""];
+        int read = 0, ambiguous = 0, texts = s_seeds * 100;
+        for (int seed = 0; seed < texts; seed++)
+        {
+            var random = new Random(seed);
+            var lat = Half(random, 90, 'N', 'S');
+            var lon = Half(random, 180, 'E', 'W');
+            var (first, second) = lat.HasLetter && lon.HasLetter && random.Next(3) == 0 ? (lon, lat) : (lat, lon);
+            string separator = separators[random.Next(separators.Length)];
+            // Digits run into digits are another number, in no notation.
+            if (separator == "" && char.IsAsciiDigit(first.Text[^1]) && char.IsAsciiDigit(second.Text[0])) separator = " ";
+            string text = first.Text + separator + second.Text;
+
+            if (!CoordinateParser.TryParsePair(text, out double readLat, out double readLon, out var error))
+            {
+                if (error == CoordinateError.Ambiguous) ambiguous++;
+                continue;
+            }
+            read++;
+            await Assert.That(Math.Abs(readLat - lat.Value) + Math.Abs(readLon - lon.Value)).IsLessThan(1e-9)
+                .Because($"seed {seed}: \"{text}\" was written from {lat.Value} {lon.Value} and read as {readLat} {readLon}");
+        }
+        // Neither everything nor nothing is refused.
+        await Assert.That(read).IsGreaterThan(texts / 4);
+        await Assert.That(ambiguous).IsGreaterThan(texts / 100);
+    }
+
+    // One coordinate, and the value it was written from.
+    private static (string Text, double Value, bool HasLetter) Half(Random random, int limit, char positive, char negative)
+    {
+        int parts = random.Next(1, 4);
+        int degrees = random.Next(random.Next(3) == 0 ? limit : 12), minutes = random.Next(60), seconds = random.Next(60);
+        int digits = random.Next(parts == 3 ? 2 : 5);
+        int fraction = random.Next((int)Math.Pow(10, digits));
+        double unit = parts switch { 1 => 1, 2 => 60, _ => 3600 };
+        double value = degrees + (parts > 1 ? minutes / 60.0 : 0) + (parts > 2 ? seconds / 3600.0 : 0)
+            + fraction / Math.Pow(10, digits) / unit;
+
+        string point = digits == 0 ? "" : random.Next(5) switch { 0 or 1 => ",", 2 => "·", _ => "." };
+        string decimals = digits == 0 ? "" : fraction.ToString().PadLeft(digits, '0');
+        int[] numbers = [degrees, minutes, seconds];
+        string text = "";
+        int style = random.Next(6);
+        for (int i = 0; i < parts; i++)
+        {
+            bool isLast = i == parts - 1;
+            string number = i == 0 && random.Next(4) > 0 ? numbers[i].ToString() : numbers[i].ToString("00");
+            string tail = isLast ? point + decimals : "";
+            string mark = "°'\""[i].ToString();
+            text += style switch
+            {
+                0 => number + tail + mark,
+                1 => number + mark + tail, // 38'.25
+                2 => number + tail + mark + (isLast ? "" : " "),
+                3 => number + tail + (isLast ? "" : "-"),
+                _ => number + tail + (isLast ? "" : " "),
+            };
+        }
+        bool isNegative = random.Next(2) == 0;
+        if (isNegative) value = -value;
+        char letter = isNegative ? negative : positive;
+        return random.Next(4) switch
+        {
+            0 => (text + letter, value, true),
+            1 => (letter + " " + text, value, true),
+            _ => ((isNegative ? "-" : "") + text, value, false),
+        };
+    }
+
     private static CoordinateFormat Format(Random random) => CoordinateFormats.All[random.Next(CoordinateFormats.All.Count)];
 
     // The same coordinate as another hand would write it.
