@@ -116,7 +116,8 @@ describe('Release publish precache', () => {
         // A first install on a host that serves every file.
         const w = loadWorker(scope, {
             source: fs.readFileSync(path.join(out, 'service-worker.js'), 'utf8'),
-            fetch: async () => new Response('x'),
+            fetch: async (request) => new Response(request.url === scope ? fs.readFileSync(path.join(out, 'index.html'))
+                : request.url.endsWith('appsettings.json') ? '{}' : 'x'),
         });
         await dispatch(w, 'install');
         const build = await w.caches.open(w.constant('CACHE_NAME'));

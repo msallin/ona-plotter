@@ -122,15 +122,31 @@ async function reportInstallFailure(err) {
  *  stored as a plain response with the same status, headers and body. */
 const storable = (response) => (response.redirected ? new Response(response.body, response) : response);
 
+// What the app's page holds and no sign-in page does: the script that boots it.
+const PAGE_MARK = '_framework/blazor.webassembly.js';
+// The start of a configuration file: an object, after comments, which .NET
+// allows:
+//   '{ "SignalK": ...', '// staging\n{ ...'  -> match
+//   '<!DOCTYPE html>...', ''                  -> no match
+const CONFIG_START = /^\s*(?:(?:\/\/[^\n]*\n|\/\*(?:[^*]|\*(?!\/))*\*\/)\s*)*\{/;
+
+/** Whether the host answered with the app's file. A network's sign-in page
+ *  comes as a redirect or as HTML with status 200; no way of hosting the app
+ *  redirects its files, and none of them is HTML but the page. */
+const isAppFile = (response) => response.ok && !response.redirected
+    && !/^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+const isAppPage = async (response) => response.ok && (await response.clone().text()).includes(PAGE_MARK);
+const isConfig = async (response) => response.ok && CONFIG_START.test(await response.clone().text());
+
 /** Fills CACHE_NAME with APP_SHELL and the config cache with
  *  CONFIG_URLS. A fingerprinted file's bytes are fixed by its name, so
- *  a good copy (ok, not redirected) of an older build or of a try before
+ *  a good copy (isAppFile) of an older build or of a try before
  *  (PARTIAL_CACHE_NAME) is copied over instead of fetched: a deploy
  *  downloads what changed (the app assembly, the bundle) rather than the
  *  whole runtime from the boat's server again.
  *  Everything else is fetched past the HTTP cache's heuristics
  *  (REVALIDATE); CACHE_NAME is not written until every fetch succeeded. Any
- *  failure (a 404, a dropped link, QuotaExceededError) deletes the
+ *  failure (a 404, a dropped link, a sign-in page, QuotaExceededError) deletes the
  *  partial CACHE_NAME and rejects, so the previous worker and its
  *  complete cache stay in charge and a later check or navigation retries. A
  *  cache that existed before (a rollback to a build an open window still
@@ -145,26 +161,23 @@ async function precacheBuild() {
         const fingerprinted = APP_SHELL.filter((url) => isFingerprinted(new URL(url).pathname.slice(SCOPE_PATH.length)));
         const tries = await Promise.allSettled(fingerprinted.map(async (url) => {
             const held = await caches.match(url);
-            if (held?.ok && !held.redirected) return copies.push([url, held]);
-            const response = await fetchOk(url);
-            if (response.redirected) return copies.push([url, response]);
-            // A network's sign-in page in the file's place would stay.
-            if (response.headers.get('content-type')?.startsWith('text/html')) throw new TypeError(`precache: a page for ${url}`);
+            if (held && isAppFile(held)) return copies.push([url, held]);
             // A body that breaks off is not stored.
-            await partial.put(url, response);
+            await partial.put(url, await fetchGood(url, isAppFile));
             return copies.push([url, await partial.match(url)]);
         }));
         // Only now that the others have ended, for what they got is kept.
         const failed = tries.find((t) => t.status === 'rejected');
         if (failed) throw failed.reason;
         // After those, as a try that fails keeps none of these.
-        const fetched = await fetchAllOk(APP_SHELL.filter((url) => !fingerprinted.includes(url)));
-        const config = await fetchAllOk(CONFIG_URLS);
+        const fetched = await Promise.all(APP_SHELL.filter((url) => !fingerprinted.includes(url))
+            .map(async (url) => [url, await fetchGood(url, url === SCOPE ? isAppPage : isAppFile)]));
+        const config = await Promise.all(CONFIG_URLS.map(async (url) => [url, await fetchGood(url, isConfig)]));
         const cache = await caches.open(CACHE_NAME);
         // First what may still be on its way, while the partial cache is whole.
         for (const [url, response] of fetched) await cache.put(url, storable(response));
         for (const [url, response] of copies) {
-            await cache.put(url, storable(response));
+            await cache.put(url, response);
             // One by one: the device need not hold the build twice.
             await partial.delete(url);
         }
@@ -178,15 +191,11 @@ async function precacheBuild() {
     }
 }
 
-/** [url, response] for every url, fetched with REVALIDATE; rejects
- *  unless every response is ok. */
-async function fetchAllOk(urls) {
-    return Promise.all(urls.map(async (url) => [url, await fetchOk(url)]));
-}
-
-async function fetchOk(url) {
+/** The host's answer for url, fetched with REVALIDATE; throws unless it
+ *  passes isGood (isAppFile, isAppPage or isConfig). */
+async function fetchGood(url, isGood) {
     const response = await fetch(revalidating(url));
-    if (!response.ok) throw new TypeError(`precache: ${response.status} for ${url}`);
+    if (!await isGood(response)) throw new TypeError(`precache: ${response.status} for ${url}, or not the app's file`);
     return response;
 }
 
@@ -704,11 +713,13 @@ async function serveDocument(request) {
 }
 
 /** Network-first for the deployment's configuration, so an online boot
- *  reads what the host serves now; the config cache answers offline. */
+ *  reads what the host serves now; the config cache answers offline and in
+ *  place of a network's sign-in page. */
 async function configNetworkFirst(request) {
     try {
         const response = await fetchFromHost(request, CONFIG_TIMEOUT_MS);
         if (response.ok) {
+            if (!await isConfig(response)) throw new TypeError('not a configuration');
             try {
                 const cache = await caches.open(CONFIG_CACHE_NAME);
                 await cache.put(request, response.clone());
