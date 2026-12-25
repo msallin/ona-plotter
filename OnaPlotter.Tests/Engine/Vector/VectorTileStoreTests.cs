@@ -75,20 +75,6 @@ public class VectorTileStoreTests
     }
 
     [Test]
-    public async Task A_Failed_Tile_Keeps_Its_Reason_And_Is_Not_Worked_On_Again()
-    {
-        var rig = new Rig().Queue(1);
-        rig.Store.MarkFailed(Key(1), DecodeFailure.BadGeometry);
-        rig.Store.MarkDecoding(Key(1));
-        rig.Store.MarkParked(Key(1));
-        rig.Store.MarkReady(Key(1), 1);
-        await Assert.That(rig.Store.TryGet(Key(1), out var entry)).IsTrue();
-        await Assert.That(entry is { State: VectorTileState.Failed, Failure: DecodeFailure.BadGeometry, RecordBytes: 0 }).IsTrue();
-        await Assert.That(rig.Next()).IsNull();
-        await Assert.That(rig.Pool.Rented).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task Tiles_On_Screen_Come_First_Then_The_First_Come()
     {
         var rig = new Rig().Queue(1, 2, 3, 4);
@@ -133,7 +119,7 @@ public class VectorTileStoreTests
         rig.Store.MarkParked(Key(2));
 
         // The frame drops it: the others go on, gesture or not.
-        rig.Store.Cancel(2);
+        rig.Store.Free(Key(2));
         await Assert.That(rig.Next(cameraBusy: true)).IsEqualTo(1);
         // Only a tile in work can be parked.
         rig.Store.MarkParked(Key(1));
@@ -145,31 +131,25 @@ public class VectorTileStoreTests
     [Arguments(VectorTileState.Decoding)]
     [Arguments(VectorTileState.Parked)]
     [Arguments(VectorTileState.Ready)]
-    [Arguments(VectorTileState.Failed)]
     public async Task A_Dropped_Tile_Is_Forgotten_In_Every_State(VectorTileState state)
     {
-        foreach (bool cancel in new[] { true, false })
+        var rig = new Rig().Queue(1);
+        switch (state)
         {
-            var rig = new Rig().Queue(1);
-            switch (state)
-            {
-                case VectorTileState.Decoding: rig.Store.MarkDecoding(Key(1)); break;
-                case VectorTileState.Parked: rig.Store.MarkDecoding(Key(1)); rig.Store.MarkParked(Key(1)); break;
-                case VectorTileState.Ready: rig.Store.MarkReady(Key(1), 9); break;
-                case VectorTileState.Failed: rig.Store.MarkFailed(Key(1), DecodeFailure.Truncated); break;
-            }
-            await Assert.That(cancel ? rig.Store.Cancel(1) : rig.Store.Free(Key(1))).IsTrue();
-
-            // What the builder still says about it is ignored.
-            rig.Store.MarkReady(Key(1), 9);
-            rig.Store.MarkFailed(Key(1), DecodeFailure.Truncated);
-            await Assert.That(rig.Store.TryGet(Key(1), out _) || rig.Store.TryGetById(1, out _)).IsFalse();
-            await Assert.That(rig.Next()).IsNull();
-            await Assert.That(rig.Store.Count).IsEqualTo(0);
-            await Assert.That(rig.Store.UndecodedBytes).IsEqualTo(0);
-            await Assert.That(rig.Pool.Rented).IsEqualTo(0);
-            await Assert.That(rig.Store.Cancel(1) || rig.Store.Free(Key(1))).IsFalse();
+            case VectorTileState.Decoding: rig.Store.MarkDecoding(Key(1)); break;
+            case VectorTileState.Parked: rig.Store.MarkDecoding(Key(1)); rig.Store.MarkParked(Key(1)); break;
+            case VectorTileState.Ready: rig.Store.MarkReady(Key(1), 9); break;
         }
+        await Assert.That(rig.Store.Free(Key(1))).IsTrue();
+
+        // What the builder still says about it is ignored.
+        rig.Store.MarkReady(Key(1), 9);
+        await Assert.That(rig.Store.TryGet(Key(1), out _) || rig.Store.TryGetById(1, out _)).IsFalse();
+        await Assert.That(rig.Next()).IsNull();
+        await Assert.That(rig.Store.Count).IsEqualTo(0);
+        await Assert.That(rig.Store.UndecodedBytes).IsEqualTo(0);
+        await Assert.That(rig.Pool.Rented).IsEqualTo(0);
+        await Assert.That(rig.Store.Free(Key(1))).IsFalse();
     }
 
     [Test]
@@ -199,7 +179,7 @@ public class VectorTileStoreTests
         rig.Store.ForgetIds();
         // No id to report to: nothing is due, and an old id names nothing.
         await Assert.That(rig.Next()).IsNull();
-        await Assert.That(rig.Store.Cancel(1) || rig.Store.TryGetById(2, out _)).IsFalse();
+        await Assert.That(rig.Store.TryGetById(1, out _) || rig.Store.TryGetById(2, out _)).IsFalse();
         await Assert.That(rig.Store.Count).IsEqualTo(4);
 
         await Assert.That(rig.Store.Rekey(Key(1), 11)).IsTrue();
@@ -215,7 +195,7 @@ public class VectorTileStoreTests
         await Assert.That(rig.Store.Keys).IsEquivalentTo([Key(1), Key(2), Key(3), Key(4)]);
         await Assert.That(rig.Store.Free(Key(4))).IsTrue();
 
-        await Assert.That(rig.Store.Cancel(11) && rig.Store.Cancel(12) && rig.Store.Cancel(13)).IsTrue();
+        await Assert.That(rig.Store.Free(Key(1)) && rig.Store.Free(Key(2)) && rig.Store.Free(Key(3))).IsTrue();
         await Assert.That(rig.Store.Count).IsEqualTo(0);
         await Assert.That(rig.Pool.Rented).IsEqualTo(0);
     }
@@ -226,7 +206,7 @@ public class VectorTileStoreTests
         var rig = new Rig().Queue(1, 2);
         await Assert.That(rig.Store.Rekey(Key(1), 7)).IsTrue();
         await Assert.That(rig.Store.Rekey(Key(1), 7)).IsTrue();
-        await Assert.That(rig.Store.Cancel(1)).IsFalse();
+        await Assert.That(rig.Store.TryGetById(1, out _)).IsFalse();
         await Assert.That(rig.Store.Rekey(Key(1), 2)).IsFalse();
         await Assert.That(rig.Store.Rekey(Key(1), VectorTileStore.NoId)).IsFalse();
         await Assert.That(rig.Store.Rekey(Key(9), 9)).IsFalse();
@@ -273,7 +253,7 @@ public class VectorTileStoreTests
                 var failure = MvtReader.Index(tile, index);
                 if (failure != DecodeFailure.None)
                 {
-                    rig.Store.MarkFailed(entry.Key, failure);
+                    rig.Store.Free(entry.Key);
                     order.Add($"{entry.Id} {failure}");
                     continue;
                 }
@@ -282,14 +262,14 @@ public class VectorTileStoreTests
             }
             bool done = builder.Continue(tile, index, 100, allowLargePolygons: true);
             // Dropped while half built.
-            if (entry.Id == 3) rig.Store.Cancel(3);
+            if (entry.Id == 3) rig.Store.Free(Key(3));
             if (!done) continue;
             rig.Store.MarkReady(entry.Key, builder.RecordBytes);
             order.Add($"{entry.Id}");
         }
 
         await Assert.That(string.Join(", ", order)).IsEqualTo("8, 1, 2, 4, 5 Truncated, 6, 7, 9");
-        await Assert.That(rig.Store.Count).IsEqualTo(8);
+        await Assert.That(rig.Store.Count).IsEqualTo(7);
         await Assert.That(rig.Pool.Rented).IsEqualTo(0);
         await Assert.That(rig.Store.TryGet(Key(9), out var last) && last.RecordBytes > 0).IsTrue();
     }

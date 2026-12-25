@@ -229,6 +229,24 @@ public class VectorTilesTests
     }
 
     [Test]
+    public async Task A_Colour_That_Is_Not_The_Palettes_Stays_And_Does_Not_Stop_The_Frame()
+    {
+        var (index, builder, scene) = (new MvtTileIndex(), new TileGeometryBuilder(OsmBaseStyle.Style), new SceneBuffers());
+        MvtReader.Index(Coast(), index);
+        builder.Start(index, 8, OsmBaseStyle.LightPalette);
+        while (!builder.Continue(Coast(), index, int.MaxValue, allowLargePolygons: true)) { }
+        var id = new TileId(8, 132, 90);
+        var tile = new VectorTileBatches(scene, SceneSlot.BaseCharts);
+        tile.Fill(id, builder, 50, OsmBaseStyle.DarkPalette);
+        tile.DrawAt(new PlacedTile(id, id.X), 50, OsmBaseStyle.DarkPalette);
+        tile.EndPass();
+        float[] before = [.. scene.InDrawOrder()[0].Vertices];
+
+        tile.DrawAt(new PlacedTile(id, id.X), 50, OsmBaseStyle.NightPalette);
+        await Assert.That(scene.InDrawOrder()[0].Vertices.SequenceEqual(before)).IsTrue();
+    }
+
+    [Test]
     public async Task A_Theme_Changed_While_A_Tile_Is_Built_Reaches_It()
     {
         var rig = new Rig(slow: true, tile: Heavy);

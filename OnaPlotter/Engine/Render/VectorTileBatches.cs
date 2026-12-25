@@ -133,7 +133,8 @@ internal sealed class VectorTileBatches
     }
 
     // Each record's colour is one of `from` and becomes the one at its place in
-    // `to`. Records of one colour follow each other.
+    // `to`; one that is not stays, as this runs inside the frame, where throwing
+    // would cost the chart. Records of one colour follow each other.
     private static void Recolor(Span<float> records, int stride, int slot, ReadOnlySpan<int> from, ReadOnlySpan<int> to)
     {
         var ints = MemoryMarshal.Cast<float, int>(records);
@@ -143,7 +144,8 @@ internal sealed class VectorTileBatches
             if (ints[i] != was)
             {
                 was = ints[i];
-                becomes = to[from.IndexOf(was)];
+                int place = from.IndexOf(was);
+                becomes = place < 0 ? was : to[place];
             }
             ints[i] = becomes;
         }

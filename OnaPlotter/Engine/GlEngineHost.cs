@@ -887,7 +887,10 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         if (_lost || _disposed) return;
         // From the renderer it means one thing. Once per tile: it is not
         // asked for again.
-        if (httpStatus == TileReply.Unusable) _logger.LogWarning("[gl] a tile of data over {MaxBytes} bytes is left out", DecodeLimits.MaxBytes);
+        if (httpStatus == TileReply.Unusable)
+        {
+            if (Frame.TryGetRequested(id, out _)) _logger.LogWarning("[gl] a tile of data over {MaxBytes} bytes is left out", DecodeLimits.MaxBytes);
+        }
         else if (httpStatus == 404 && Tiles.HasVector && Frame.TryGetRequested(id, out var key) && Tiles.OfSource(key.Source) is { IsVector: true })
             VectorTiles.OnNotFound(key, nowMs);
         Frame.OnTileFailed(id, httpStatus, nowMs);
