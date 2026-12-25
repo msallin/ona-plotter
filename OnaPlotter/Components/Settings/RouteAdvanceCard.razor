@@ -1,0 +1,136 @@
+@* Who moves the route on at a waypoint, for the Course card on the Settings
+   page. A server that has the setting shows its own, live: another plotter may
+   change it. Without it, or until the server has told, this plotter's switch
+   shows (RouteAdvancePolicy). *@
+
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Api
+@implements IDisposable
+@inject IAppSettings AppSettings
+@inject ISignalkClient Client
+@inject ICourseApi CourseApi
+@inject IToastService Toasts
+
+@if (_shown.Advance is { IsPresent: true } server)
+{
+    <SettingField Name="Route advance" For="route-advance-select">
+        <ChildContent>
+            <select class="form-select form-select-sm" id="route-advance-select"
+                    disabled="@(_sending is not null || !_shown.IsConnected)"
+                    @bind:get="Selected(server)" @bind:set="ChangeAsync">
+                @if (server.Mode is null)
+                {
+                    <option value="@server.Raw">Server: @server.Raw</option>
+                }
+                @foreach (var (mode, label) in Modes)
+                {
+                    <option value="@ServerAutoAdvance.WireName(mode)">@label</option>
+                }
+            </select>
+        </ChildContent>
+        <Hint>
+            @if (_shown.IsConnected)
+            {
+                <text>Set on the server: applies to every plotter and the autopilot aboard. @ModeHint(server.Mode)</text>
+            }
+            else
+            {
+                <text>Reconnect to change.</text>
+            }
+        </Hint>
+        <More>
+            When the server moves the active route on to the next waypoint: <code>navigation.course.autoAdvance</code>, normally Either. This plotter then moves nothing on by itself.
+        </More>
+    </SettingField>
+}
+else
+{
+    <SettingField Name="Auto-advance to next waypoint">
+        <Head>
+            <div class="form-check form-switch">
+                <input class="form-check-input" type="checkbox"
+                       id="auto-advance-switch"
+                       checked="@AppSettings.AutoAdvanceWaypoints"
+                       @onchange="e => AppSettings.SetAutoAdvanceWaypointsAsync(e.Value is true)" />
+                <label class="form-check-label" for="auto-advance-switch">
+                    Auto-advance to next waypoint
+                </label>
+            </div>
+        </Head>
+        <Hint>
+            Off: tap "Next WP" on the alarm banner.
+            <span class="d-block">@(_shown.Advance is null
+                ? "Whether the server moves routes on by itself is read when connected."
+                : "This server does not move routes on by itself.")</span>
+        </Hint>
+    </SettingField>
+}
+
+@code {
+    private static readonly (RouteAdvanceMode Mode, string Label)[] Modes =
+    [
+        (RouteAdvanceMode.Off, "Off"),
+        (RouteAdvanceMode.ArrivalCircle, "Arrival circle"),
+        (RouteAdvanceMode.Perpendicular, "Perpendicular"),
+        (RouteAdvanceMode.Either, "Either (default)"),
+    ];
+
+    private (ServerAutoAdvance? Advance, bool IsConnected) _shown;
+
+    /// <summary>The value on its way to the server.</summary>
+    private string? _sending;
+
+    protected override void OnInitialized()
+    {
+        _shown = Current;
+        Client.OnDataChanged += HandleChange;
+        Client.OnConnectionChanged += HandleChange;
+    }
+
+    public void Dispose()
+    {
+        Client.OnDataChanged -= HandleChange;
+        Client.OnConnectionChanged -= HandleChange;
+    }
+
+    private (ServerAutoAdvance?, bool) Current => (Client.Data.ServerAutoAdvance, Client.IsConnected);
+
+    /// <summary>Own-ship data arrives about once a second; re-render only
+    /// when what is shown changes.</summary>
+    private void HandleChange()
+    {
+        if (_shown == Current) return;
+        _shown = Current;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    private string Selected(ServerAutoAdvance server) => _sending ?? server.Raw!;
+
+    private static string? ModeHint(RouteAdvanceMode? mode) => mode switch
+    {
+        RouteAdvanceMode.Off => "Off: tap \"Next WP\" on the alarm banner.",
+        RouteAdvanceMode.ArrivalCircle => "Without an arrival circle the route is not moved on.",
+        RouteAdvanceMode.Perpendicular or RouteAdvanceMode.Either or null => null,
+        _ => throw new ArgumentOutOfRangeException(nameof(mode), mode, null),
+    };
+
+    /// <summary>Sends the helm's choice. Whatever comes of it, the control
+    /// then shows the server's value.</summary>
+    private async Task ChangeAsync(string raw)
+    {
+        var chosen = ServerAutoAdvance.Parse(raw);
+        if (chosen.Mode is not { } mode || _sending is not null) return;
+        int revision = Client.Data.ServerAutoAdvanceRevision;
+        _sending = raw;
+        try
+        {
+            if (await Toasts.CommandAsync("Route advance", () => CourseApi.SetAutoAdvanceAsync(mode)))
+                Client.Data.SeedServerAutoAdvance(chosen, revision);
+        }
+        finally
+        {
+            _sending = null;
+        }
+        _shown = Current;
+    }
+}

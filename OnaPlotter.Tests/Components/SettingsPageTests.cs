@@ -32,6 +32,21 @@ public sealed class SettingsPageTests
         await Assert.That(settings.NightMode).IsFalse();
     }
 
+    [Test]
+    public async Task RouteAdvance_FollowsTheServer_AndElseTheSwitch()
+    {
+        await using var ctx = new BunitContext();
+        var settings = AddServices(ctx);
+        var page = ctx.Render<Settings>();
+        await page.Find("#auto-advance-switch").ChangeAsync(new() { Value = false });
+        await Assert.That(settings.AutoAdvanceWaypoints).IsFalse();
+
+        ctx.Services.GetRequiredService<SignalkClient>().ProcessMessage(
+            """{"context":"vessels.self","updates":[{"values":[{"path":"navigation.course.autoAdvance","value":"either"}]}]}""");
+        page.WaitForElement("#route-advance-select");
+        await Assert.That(page.FindAll("#auto-advance-switch")).IsEmpty();
+    }
+
     // Without the override, "Night Mode at dusk" would undo the helm's choice.
     [Test]
     public async Task NightModeSwitch_CountsAsAManualChoice()
@@ -146,6 +161,8 @@ public sealed class SettingsPageTests
         s.AddSingleton<SignalkClient>();
         s.AddSingleton<ISignalkClient>(sp => sp.GetRequiredService<SignalkClient>());
         s.AddSingleton<ICollisionAlertSource, CollisionAlertSource>();
+        s.AddSingleton<ICourseApi, CourseApi>();
+        s.AddSingleton<INavPreferences>(settings);
         return settings;
     }
 }

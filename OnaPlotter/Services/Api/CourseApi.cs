@@ -89,6 +89,18 @@ public sealed class CourseApi : ICourseApi
         ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger,
             static course => new ServerCourse(ParseActiveRoute(course), ServerAutoAdvance.Read(course)), ct);
 
+    /// <summary>What the helm reads when the server refuses the setting for
+    /// lack of write access (HTTP 401 / 403: not logged in, or a read-only
+    /// account).</summary>
+    public const string AutoAdvanceAccessError = "it needs a login with write access on the server";
+
+    public async Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default)
+    {
+        var result = await ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseAutoAdvancePath),
+            new { value = ServerAutoAdvance.WireName(mode) }, ct);
+        return result.StatusCode is 401 or 403 ? ApiResult.Fail(AutoAdvanceAccessError, result.StatusCode) : result;
+    }
+
     /// <code>
     /// {"activeRoute":{"href":"/resources/routes/x","pointIndex":3,"reverse":false}} -> x, 3, forward
     /// {"activeRoute":null}                                                         -> null

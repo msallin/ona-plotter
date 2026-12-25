@@ -31,6 +31,7 @@ public class AutoAdvanceServiceTests
         /// <summary>Set to hold the answers back.</summary>
         public TaskCompletionSource? Gate { get; set; }
 
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public async Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
         {
             Asked++;

@@ -364,6 +364,7 @@ public class ResourcesPageTests
     /// <summary>The page's Stop button is not under test.</summary>
     private sealed class NoCourseApi : ICourseApi
     {
+        public Task<ApiResult> SetAutoAdvanceAsync(RouteAdvanceMode mode, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotSupportedException();
