@@ -25,7 +25,8 @@ public class ContextRestoreTests
     private const double Lat = 60.15, Lon = 24.95;
 
     /// <summary>Everything the chart draws, each with the calls that put it
-    /// there. <paramref name="v"/> is 0 or 1: two states that differ in every
+    /// there, and every mode that changes how it is drawn.
+    /// <paramref name="v"/> is 0 or 1: two states that differ in nearly every
     /// one of them.</summary>
     private static IEnumerable<(string Name, Func<Chart, Task> Push)> Layers(int v)
     {
@@ -41,6 +42,7 @@ public class ContextRestoreTests
         yield return ("weather", c => c.Session.Overlays.SetWeatherOverlayAsync($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
         yield return ("chart filter", c => c.Session.Overlays.SetChartFilterAsync(ChartFilter.Format(120 + v, 100, 100)));
         yield return ("radar", c => c.Radar(v));
+        yield return ("radar range rings", c => c.RadarRings(3 + v));
         yield return ("region", async c =>
         {
             await c.Session.Resources.RemoveRegionAsync("region");
@@ -62,6 +64,7 @@ public class ContextRestoreTests
         yield return ("anchor watch", c => c.Session.Anchor.SetAnchorAsync(Lat - 0.002 + d, Lon + 0.003, 80, false));
         yield return ("anchor move handle", c => c.Session.Anchor.SetAnchorMoveModeAsync(true));
         yield return ("AIS", async c => await c.Session.Ais.UpdateAisTargetsAsync(AisPayloads.Full(1 + v,
+            AisPayloads.Vessel(AisPayloads.B, Lat - 0.002, Lon + 0.001 + d, AisPayloads.Identity("Skadi")),
             AisPayloads.Threat(AisPayloads.Vessel(AisPayloads.A, Lat + 0.001 + d, Lon + 0.002, AisPayloads.Identity("Freya"),
                 [Lat, Lon + 0.002, Lat + 0.001, Lon + 0.002]) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon + 0.002 },
                 AisCpaOverlay.Alarm, Lat + 0.002, Lon + 0.002, Lat + 0.002, Lon + 0.001))));
@@ -89,6 +92,20 @@ public class ContextRestoreTests
             await c.Session.Edit.MeasureFromVesselToAsync(Lat - 0.004 + d, Lon);
         });
         yield return ("night mode", c => c.Session.Controls.SetNightModeAsync(v == 0));
+        yield return ("big type", c => c.Session.Controls.SetBigTypeAsync(v == 0));
+        yield return ("ship lines off", c => c.Session.Controls.SetShipLinesVisibleAsync(v == 1));
+        // Each takes the AIS names off, so one of them only at a time.
+        yield return ("label visibility, harbour mode", async c =>
+        {
+            await c.Session.Ais.SetAisLabelsVisibleAsync(v == 1);
+            await c.Session.Ais.SetHarborModeAsync(v == 0);
+        });
+        yield return ("follow", async c =>
+        {
+            await c.Session.Controls.SetFollowAsync(true);
+            await c.Frame(v);
+        });
+        yield return ("orientation", c => c.Session.Controls.SetMapOrientationAsync(v == 0 ? "head" : "course"));
     }
 
     [Test]
@@ -150,6 +167,47 @@ public class ContextRestoreTests
         await chart.CheckAndClose();
     }
 
+    [Test]
+    public async Task Losses_In_A_Row_Cost_Nothing()
+    {
+        var chart = new Chart();
+        await chart.Fill(1);
+        var before = chart.Settled();
+
+        chart.Bridge.LoseContext();
+        chart.Bridge.RestoreContext();
+        chart.Bridge.Frame();
+        for (int i = 0; i < 2; i++)
+        {
+            chart.Bridge.LoseContext();
+            chart.Bridge.RestoreContext();
+        }
+
+        await Assert.That(SessionScene.Difference(before, chart.Settled())).IsNull();
+        await chart.CheckAndClose();
+    }
+
+    [Test]
+    public async Task A_Warning_Chip_A_Tap_Opened_Is_Open_After_It()
+    {
+        var chart = new Chart();
+        await chart.Session.Ais.UpdateAisTargetsAsync(AisPayloads.Full(1, AisPayloads.Threat(
+            AisPayloads.Vessel(AisPayloads.C, Lat, Lon, AisPayloads.Identity("Freya")), AisCpaOverlay.Warn,
+            Lat + 0.004, Lon + 0.01, Lat - 0.004, Lon + 0.01)));
+        var shut = chart.Settled();
+        var segment = chart.Session.Host!.Camera.WorldToScreen(Projection.ToWorld(Lat, Lon + 0.01));
+        chart.Bridge.Pointer(PointerEventType.Down, 1, segment.X, segment.Y);
+        chart.Bridge.Pointer(PointerEventType.Up, 1, segment.X, segment.Y, buttons: 0, atMs: 80);
+        var open = chart.Settled();
+        await Assert.That(SessionScene.Difference(shut, open)).IsNotNull();
+
+        chart.Bridge.LoseContext();
+        chart.Bridge.RestoreContext();
+
+        await Assert.That(SessionScene.Difference(open, chart.Settled())).IsNull();
+        await chart.CheckAndClose();
+    }
+
     /// <summary>A session with a second radar layer on its engine, whose
     /// socket is a fake.</summary>
     private sealed class Chart
@@ -178,7 +236,7 @@ public class ContextRestoreTests
                 new FrameCourseLine(lat + 0.002, Lon - 0.002, 50, false), false,
                 new FrameCurrentArrow(lat, Lon, 1, 1.5), false,
                 new FrameLaylines(lat, Lon, 1, 0.7, Lat + 0.002, Lon - 0.002), false,
-                new ShownReferenceWire("T", 0), new FrameRotation(1, 1, false, false)));
+                new ShownReferenceWire("T", 0), new FrameRotation(1, 2, false, false)));
         }
 
         public async Task Radar(int v)
@@ -193,6 +251,8 @@ public class ContextRestoreTests
             }
             _transport.Last.Frame(RadarFrames.Encode([new TestSpoke((uint)(10 + v), 1852, RadarFrames.Cells(256, (100, 10)))]));
         }
+
+        public Task RadarRings(int count) => _radar!.SetRadarRangeRingsAsync(true, count);
 
         public async Task Clear()
         {
@@ -220,13 +280,20 @@ public class ContextRestoreTests
             await s.Edit.StopPolygonEditAsync();
             await s.Edit.SetMeasureModeAsync(false);
             await s.Controls.SetNightModeAsync(false);
+            await s.Controls.SetBigTypeAsync(false);
+            await s.Controls.SetShipLinesVisibleAsync(true);
+            await s.Ais.SetAisLabelsVisibleAsync(true);
+            await s.Ais.SetHarborModeAsync(false);
+            await s.Controls.SetFollowAsync(false);
+            await s.Controls.SetMapOrientationAsync("north");
+            await s.Controls.PanToAsync(Lat, Lon);
             // The destination's marker goes with the page's next frame.
             await Frame(0);
         }
 
         public SortedDictionary<string, List<SessionScene.Item>> Settled()
         {
-            if (!_rig.Settle(pings: Session.Host!.Scene.HandleCount > 0)) throw new InvalidOperationException("the engine did not come to rest");
+            if (!_rig.Settle()) throw new InvalidOperationException("the engine did not come to rest");
             return SessionScene.Read(_rig, everything: true);
         }
 

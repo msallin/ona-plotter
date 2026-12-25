@@ -28,8 +28,8 @@ internal static class SessionScene
 
     /// <param name="rig">The session, at rest.</param>
     /// <param name="everything">Also what the past decides (the placed labels
-    /// with their leader lines, the anchor's swing trail) and the radar; all
-    /// but the pulse of a MOB, which never rests.</param>
+    /// with their leader lines, the anchor's swing trail, the view) and the
+    /// radar; all but the pulse of a MOB, which never rests.</param>
     public static SortedDictionary<string, List<Item>> Read(SessionRig rig, bool everything = false)
     {
         var bridge = rig.Bridge;
@@ -53,6 +53,11 @@ internal static class SessionScene
         var orders = new Dictionary<int, double>();
         foreach (ref readonly var batch in rig.Host.Scene.InDrawOrder()) orders[batch.Handle.Value] = batch.Order;
         var items = new SortedDictionary<string, List<Item>>(StringComparer.Ordinal);
+        if (everything)
+        {
+            var camera = rig.Host.Camera;
+            Add(items, "camera", new Item(camera.Center.X * scale, camera.Center.Y * scale, camera.BearingDeg, 100 * camera.Zoom, 0, 0));
+        }
         foreach (int handle in bridge.DrawOrder)
         {
             if (skipped.Contains(handle) || !bridge.Batches.TryGetValue(handle, out var b)) continue;

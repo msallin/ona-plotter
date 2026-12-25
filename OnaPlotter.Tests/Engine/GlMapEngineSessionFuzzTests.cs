@@ -925,7 +925,7 @@ public class GlMapEngineSessionFuzzTests
 
         private bool Settle(SessionRig rig)
         {
-            if (rig.Settle(_world.Mobs.Count > 0)) return true;
+            if (rig.Settle()) return true;
             Fail("the engine did not come to rest");
             return false;
         }
