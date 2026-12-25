@@ -1,5 +1,7 @@
+using OnaPlotter.Engine.Layers;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Facades;
 
@@ -49,7 +51,7 @@ namespace OnaPlotter.Engine.Facades;
 /// <para>Per frame, and per 1 Hz frame from the page, nothing is
 /// allocated.</para>
 /// </summary>
-public sealed class ViewLayer : IViewLayer, IDisposable
+public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 {
     /// <summary>A fit's padding on every side, CSS px.</summary>
     public const double FitPaddingPx = 40;
@@ -146,6 +148,8 @@ public sealed class ViewLayer : IViewLayer, IDisposable
 
     /// <summary>Completes when every page callback posted so far has run (tests).</summary>
     internal Task CallbacksRun => _page.Run;
+
+    void IOwnFrameListener.ApplyFrame(FramePayload frame) => ApplyFrame(ViewFrame.From(frame));
 
     /// <summary>
     /// The view's part of the page's frame: follows the fix and turns the

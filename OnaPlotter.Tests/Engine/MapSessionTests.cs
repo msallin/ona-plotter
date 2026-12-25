@@ -157,7 +157,7 @@ public class MapSessionTests
     public async Task The_Ais_Surface_Reaches_The_Gl_Ais_Layer()
     {
         var rig = new Rig();
-        var layer = (OnaPlotter.Engine.Layers.Ais.GlAisLayer)((ChartNamesTap)rig.Session.Layers.Ais).Inner;
+        var layer = (OnaPlotter.Engine.Layers.Ais.GlAisLayer)rig.Session.Layers.Ais;
 
         await Assert.That(rig.Session.Layers.Ais.UpdateAisTargets(new AisUpdatePayload(1, -1,
             [new AisVesselPayload { Context = "vessels.a", Lat = Lat, Lon = Lon, Static = new AisVesselStatic { Title = "A" } }], [])))
@@ -191,7 +191,6 @@ public class MapSessionTests
         await Assert.That(pois.Set.Visible).IsTrue();
 
         // The AIS labels toggle and harbour mode hide their names too.
-        await Assert.That(rig.Session.Layers.Ais).IsTypeOf<ChartNamesTap>();
         atons.SetAtonsVisible(true);
         rig.Session.Layers.Aton.SetAtons([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null, "A")]);
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 14, 0), 0);
@@ -398,9 +397,12 @@ public class MapSessionTests
         var center = rig.Session.Layers.View.GetMapCenter();
         var (lat, lon) = Projection.ToLatLon(cam.Center);
         await Assert.That(center).IsEqualTo((lat, lon));
-        // The frame reaches the own-ship layer behind the tap: the boat is
+        // So does the radar its boat, and the ruler its north (EditLayerTests).
+        var radar = (OnaPlotter.Engine.Layers.Radar.GlRadarLayer)rig.Session.Layers.Radar;
+        await Assert.That((radar.BoatLatitude, radar.HeadingRad)).IsEqualTo((60.16, Math.PI / 2));
+        // The frame reaches the own-ship layer too: the boat is
         // drawn at the fix, the ring (the frame has no icon angle).
-        var ownShip = (OnaPlotter.Engine.Layers.OwnShip.OwnShipLayer)((OnaPlotter.Engine.Layers.Radar.RadarFrameTap)((ViewFrameTap)rig.Session.Layers.OwnShip).Inner).Inner;
+        var ownShip = (OnaPlotter.Engine.Layers.OwnShip.OwnShipLayer)rig.Session.Layers.OwnShip;
         await Assert.That(ownShip.LastFix?.Lat).IsEqualTo(60.16);
         var boat = rig.Bridge.Batches[ownShip.Markers.Boat.Value];
         var b = boat.Records;

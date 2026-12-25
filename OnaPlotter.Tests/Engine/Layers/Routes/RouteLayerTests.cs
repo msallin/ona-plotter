@@ -55,7 +55,7 @@ public class RouteLayerTests
         public RouteLayer Layer => (RouteLayer)Session.Layers.Routes;
         public SavedRoutes Saved => Layer.Saved;
         public ActiveRoute Active => Layer.Active;
-        public OwnShipLayer OwnShip => (OwnShipLayer)((RadarFrameTap)((ViewFrameTap)Session.Layers.OwnShip).Inner).Inner;
+        public OwnShipLayer OwnShip => (OwnShipLayer)Session.Layers.OwnShip;
         public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
 
         public void Run(int frames = 20)

@@ -689,30 +689,3 @@ public interface IMapLayerSource
 {
     MapLayers Layers { get; }
 }
-
-/// <summary>
-/// The layers the facades reach: <see cref="MapLayers.Silent"/> until the
-/// engine starts (<see cref="Open"/>), the session's layers while it runs,
-/// and silent again once the page marks the session disposed
-/// (<see cref="Close"/>), so calls parked between awaits draw nothing.
-/// </summary>
-public sealed class MapLayerRoute
-{
-    private bool _closed;
-
-    public MapLayers Current { get; private set; } = MapLayers.Silent;
-
-    /// <summary>Routes to <paramref name="layers"/>; ignored once closed.</summary>
-    public void Open(MapLayers layers)
-    {
-        ArgumentNullException.ThrowIfNull(layers);
-        if (!_closed) Current = layers;
-    }
-
-    /// <summary>Routes to the silent layers for good. Idempotent.</summary>
-    public void Close()
-    {
-        _closed = true;
-        Current = MapLayers.Silent;
-    }
-}

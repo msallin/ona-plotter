@@ -295,8 +295,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
 
 ### 3.3c View, orientation and bounds (`ViewLayer`)
 
-- **Frame input.** The view reads the page's frame through `ViewFrameTap`
-  on the own-ship line: the fix for follow, and `UpAngles` (true heading,
+- **Frame input.** The own-ship layer hands the view the page's frame
+  before it draws it (`IOwnFrameListener`): the fix for follow, and `UpAngles` (true heading,
   true course) for orientation. The engine never derives an angle.
   `ViewFrame.From` is the one place that maps the frame: the frame's
   `FrameRotation` (head-up the true heading, course-up the own COG
@@ -1742,10 +1742,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     carry them into the wiring.
   - The page's AIS pushes, the radar and the engine's deadlines each follow
     the tab through `IPageVisibility`.
-- **The view's wiring spans two lines.** The own-ship line is
-  `new ViewFrameTap(view, ownShip)`: the view reads its part of each frame
-  (follow, orientation), then the own-ship layer draws it. Without the tap,
-  follow and orientation stop.
+- **The page's frame** goes to the own-ship layer, whose `frameListeners`
+  in `Wire` get it first, in their order: the ruler (its bearings' north),
+  the view (follow, orientation) and the radar (its boat). Then the
+  own-ship layer draws it, so the boat is drawn in the view that follows it.
   `MapSessionTests.The_View_Is_On_The_Chart_And_Reads_The_Pages_Frame`
   guards it. The range scale reads the view's
   hide flag.
@@ -1928,9 +1928,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `IMarinePoiLayer`. Both read their payloads (`AtonPayload`,
   `MarinePoiPayload`) into a `MarkSet`: one sprite per mark, in
   `SceneSlot.Icons`, written relative to a `CameraOrigin`, each mark in the
-  world copy the camera shows and upright on screen. In `Wire` the AIS line
-  is `ChartNamesTap` over the AIS layer (it passes every call on), and the
-  two layers are their own lines.
+  world copy the camera shows and upright on screen.
 - **Payloads.** `AtonLayerController` hands `AtonPayload`s, which carry the
   mark's own name (`Name`) beside the popup's texts, `MarinePoiController`
   hands `MarinePoiPayload`s.
@@ -1956,7 +1954,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   hidden.
 - **Names.** From `AisLabelCandidates.MinLabelZoom` (read while no gesture
   runs), while the AIS labels toggle is on and harbour mode off
-  (`ChartNamesTap`), a named mark offers its name `NameGapPx` (the AIS
+  (`IMarkNames`, which the AIS layer sets), a named mark offers its name `NameGapPx` (the AIS
   names' 4 px) right of its symbol: `LabelPriority.Aton`, the danger
   marks' (isolated danger, the cardinals) first, or `LabelPriority.Poi`.
   Neither source has a Danger prefix: a buoy is not an alarm, and its
@@ -2157,10 +2155,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   detaches it in `MarkDisposed` and after a start that failed, so the
   singleton holds nothing of a gone engine. While none is attached a start
   reports false: the manager retries quietly, with no chip or toast. The
-  radar reads the page's frame through `RadarFrameTap` inside the view's
-  tap: the fix (none while it is stale) and `FramePos.HeadingTrueRad`. So
-  the radar spans three lines of `Wire`: its layer, its tap and its `Radar`
-  entry.
+  radar takes the fix (none while it is stale) and `FramePos.HeadingTrueRad`
+  from the page's frame (`IOwnFrameListener`).
   `RadarOverlayManager` is unchanged.
 - **One `RadarPicture` per radar** (a dual-range radar's two ranges are two
   pictures), each with its `RadarStreamStateMachine` over the layer's

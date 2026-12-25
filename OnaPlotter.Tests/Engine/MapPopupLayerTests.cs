@@ -72,12 +72,12 @@ public class MapPopupLayerTests
         public override GlEngineHost Host => Session.Host!;
         public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
         public ViewLayer View => (ViewLayer)Session.Layers.View;
-        public GlAisLayer Ais => (GlAisLayer)((ChartNamesTap)Session.Layers.Ais).Inner;
+        public GlAisLayer Ais => (GlAisLayer)Session.Layers.Ais;
         public AtonLayer Atons => (AtonLayer)Session.Layers.Aton;
         public MarinePoiLayer Pois => (MarinePoiLayer)Session.Layers.MarinePoi;
         public WaypointLayer Waypoints => (WaypointLayer)Session.Layers.Waypoints;
         public NotesRegionsLayer Notes => (NotesRegionsLayer)Session.Layers.NotesRegions;
-        public OwnShipLayer OwnShip => (OwnShipLayer)((RadarFrameTap)((ViewFrameTap)Session.Layers.OwnShip).Inner).Inner;
+        public OwnShipLayer OwnShip => (OwnShipLayer)Session.Layers.OwnShip;
 
         public ScreenPoint ScreenOf(double lat, double lon) =>
             Camera.WorldToScreen(WorldWrap.NearView(Projection.ToWorld(lat, lon), Camera));

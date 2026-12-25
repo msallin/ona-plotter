@@ -25,7 +25,7 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// <see cref="TryResolveHit"/> gives the payload a hit landed on, with its
 /// OSM id and tags.
 /// </summary>
-public sealed class MarinePoiLayer : IMarinePoiLayer, IDisposable
+public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IDisposable
 {
     /// <summary>Draw order of the marks in <see cref="SceneSlot.Icons"/> and
     /// their names in <see cref="SceneSlot.Labels"/>: under the AtoNs'.</summary>
@@ -59,8 +59,6 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IDisposable
         _set.SetVisible(visible);
     }
 
-    /// <summary>Whether the chart shows names at all (see
-    /// <see cref="MarkSet{T}.SetNamesShown"/>).</summary>
     public void SetNamesShown(bool shown) => _set.SetNamesShown(shown);
 
     /// <summary>The POI a hit landed on; false for anything else.</summary>
