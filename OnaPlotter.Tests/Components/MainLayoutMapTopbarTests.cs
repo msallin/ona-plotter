@@ -34,7 +34,8 @@ namespace OnaPlotter.Tests.Components;
 /// pushes nothing, and the topbar zoom and search act on
 /// <see cref="IMapSessionHolder.Current"/> and send nothing to a map
 /// that is not published. Also that "Next WP" on a banner of the server
-/// comes and goes with the leg, and that a return from the background
+/// comes and goes with the leg, that banner and log say where aboard an
+/// alarm comes from, and that a return from the background
 /// (never the state the page boots in) ages the instruments.
 /// </summary>
 public class MainLayoutMapTopbarTests
@@ -84,6 +85,8 @@ public class MainLayoutMapTopbarTests
         public required BunitJSModuleInterop Theme { get; init; }
         public required SignalkClient Signalk { get; init; }
         public required ServerNotificationStore Notifications { get; init; }
+        public required AlarmManager Alarms { get; init; }
+        public required FakeTimeProvider Time { get; init; }
         public required FakeCourseApi Course { get; init; }
         public required FakePageVisibility Page { get; init; }
         /// <summary>How often the server was asked who is logged in.</summary>
@@ -163,7 +166,7 @@ public class MainLayoutMapTopbarTests
         {
             Ctx = ctx, Settings = settings, Cut = cut,
             Map = map, Theme = themeModule,
-            Signalk = signalk, Notifications = notifications, Course = course, Page = page, Auth = auth,
+            Signalk = signalk, Notifications = notifications, Alarms = alarms, Time = time, Course = course, Page = page, Auth = auth,
         };
     }
 
@@ -236,6 +239,45 @@ public class MainLayoutMapTopbarTests
 
         await Assert.That(rig.Cut.FindAll(".alarm-body")).Count().IsEqualTo(1);
         await Assert.That(rig.Cut.FindAll("button.alarm-action").Select(b => b.TextContent.Trim())).DoesNotContain("Next WP");
+    }
+
+    [Test]
+    [Arguments("alarm", "Engine Room", "Highwater · Engine Room")]
+    [Arguments("warn", "Engine Room", "Highwater · Engine Room")]
+    [Arguments("alarm", null, "Highwater")]
+    public async Task Banner_And_Log_Say_Where_Aboard_An_Alarm_Comes_From(string state, string? location, string text)
+    {
+        const string path = "notifications.electrical.bilge";
+        await using var rig = await MakeAsync(withMap: false);
+        await rig.Cut.InvokeAsync(() => rig.Notifications.Apply(path, state, "Highwater", location: location));
+        await rig.Cut.Find("button.alarm-log-btn").ClickAsync(new());
+
+        await Assert.That(rig.Cut.Find(".alarm-body").TextContent).Contains($"BILGE {text}");
+        await Assert.That(rig.Cut.Find(".alarm-log-active .alarm-log-msg").TextContent.Trim()).IsEqualTo(text);
+        await Assert.That(rig.Cut.FindAll(".alarm-place").Select(p => p.TextContent).Distinct())
+            .IsEquivalentTo(location is null ? Array.Empty<string>() : [location]);
+
+        await rig.Cut.InvokeAsync(() => rig.Alarms.DismissAsync(rig.Alarms.ActiveAlarms.Single()));
+        await Assert.That(rig.Cut.Find(".alarm-log-recent .alarm-log-msg").TextContent.Trim()).IsEqualTo(text);
+    }
+
+    [Test]
+    public async Task The_Log_Counts_Alarms_Of_Two_Places_Apart()
+    {
+        const string path = "notifications.electrical.bilge";
+        await using var rig = await MakeAsync(withMap: false);
+        await rig.Cut.Find("button.alarm-log-btn").ClickAsync(new());
+        foreach (var location in (string[])["ER Port", "Engine Room", "Engine Room"])
+        {
+            await rig.Cut.InvokeAsync(() => rig.Notifications.Apply(path, "alarm", "Highwater", location: location));
+            rig.Time.Advance(TimeSpan.FromMinutes(1));
+            await rig.Cut.InvokeAsync(() => rig.Notifications.Clear(path));
+            rig.Time.Advance(TimeSpan.FromMinutes(1));
+        }
+
+        var rows = rig.Cut.FindAll(".alarm-log-recent .alarm-log-item").Select(row =>
+            row.QuerySelector(".alarm-place")!.TextContent + " " + row.QuerySelector(".alarm-log-count")?.TextContent);
+        await Assert.That(string.Join(", ", rows)).IsEqualTo("Engine Room x2, ER Port ");
     }
 
     [Test]

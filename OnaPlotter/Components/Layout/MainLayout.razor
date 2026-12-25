@@ -307,7 +307,7 @@
                                  @onkeydown="(e) => OnAlarmKeyDown(e, a)"
                                  @onkeyup="OnAlarmKeyUp"
                                  title="Hold (or hold Space) to dismiss">
-                                <strong>@a.Title</strong> @a.Message
+                                <strong>@a.Title</strong> <AlarmText Alarm="a" />
                                 @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                                 <span class="alarm-hold-hint">hold to dismiss</span>
                             </div>
@@ -319,7 +319,7 @@
                                in under the topbar exactly where the helm
                                is tapping the chart. *@
                             <div class="alarm-body">
-                                <strong>@a.Title</strong> @a.Message
+                                <strong>@a.Title</strong> <AlarmText Alarm="a" />
                                 @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                             </div>
                         }
@@ -442,7 +442,7 @@
                                 <li class="alarm-log-item alarm-log-active-item @(a.Severity == AlarmSeverity.Danger ? "alarm-log-active-danger" : "alarm-log-active-warn")"
                                     @key="(a.RuleId, a.TargetKey)">
                                     <span class="alarm-log-title">@a.Title</span>
-                                    <span class="alarm-log-msg">@a.Message</span>
+                                    <span class="alarm-log-msg"><AlarmText Alarm="a" /></span>
                                     @if (!a.Audible) { <span class="alarm-muted">muted</span> }
                                     <div class="alarm-log-active-actions">
                                         @if (AutoAdvance.CanMoveOn(a))
@@ -511,7 +511,7 @@
                 else if (Alarms.DismissedHistory.Count > 0)
                 {
                     @* Coalesce consecutive entries that share the same
-                       (RuleId, Reason, TargetKey) so a noisy sensor
+                       (RuleId, Reason, TargetKey, Place) so a noisy sensor
                        (e.g. depth flapping on every tide tick) doesn't
                        drown the rest of the log. One row per run with
                        a count chip and the latest timestamp; expand-
@@ -535,7 +535,7 @@
                                         <span class="alarm-log-count" title="@($"{g.Count} consecutive occurrences")">x@(g.Count)</span>
                                     }
                                     <span class="alarm-log-reason">@FormatReason(g.Latest.Reason)</span>
-                                    <span class="alarm-log-msg">@g.Latest.Alarm.Message</span>
+                                    <span class="alarm-log-msg"><AlarmText Alarm="g.Latest.Alarm" /></span>
                                 </li>
                             }
                         </ul>
@@ -1420,7 +1420,8 @@
             bool sameKey =
                 next.Alarm.RuleId == current.Alarm.RuleId
                 && next.Reason == current.Reason
-                && string.Equals(next.Alarm.TargetKey, current.Alarm.TargetKey, StringComparison.Ordinal);
+                && string.Equals(next.Alarm.TargetKey, current.Alarm.TargetKey, StringComparison.Ordinal)
+                && string.Equals(next.Alarm.Place, current.Alarm.Place, StringComparison.Ordinal);
             if (sameKey)
             {
                 count++;

@@ -42,6 +42,10 @@ namespace OnaPlotter.Models;
 /// collision), which the server also refuses to silence. Whether a mute
 /// syncs to other plotters is a separate question, answered by
 /// <see cref="IAlarmAcknowledger.CanSilence"/>.</param>
+/// <param name="Place">Where aboard the alarm comes from ("Engine Room"),
+/// shown after <paramref name="Message"/> and never written into it: the
+/// message tells some alarms apart. Null when it is not known or the message
+/// names it already.</param>
 public sealed record AlarmInfo(
     AlarmRuleId RuleId,
     string Title,
@@ -53,7 +57,8 @@ public sealed record AlarmInfo(
     double? TimeToEventMinutes = null,
     IAlarmAcknowledger? Acknowledger = null,
     bool Audible = true,
-    bool Muteable = true)
+    bool Muteable = true,
+    string? Place = null)
 {
     /// <summary>True when the banner offers Mute: the alarm is sounding,
     /// and neither the life-safety gate shared with snooze (SART / MOB /

@@ -37,8 +37,8 @@ public class AnchorIncompleteAlarmRuleTests
         }
 
         public void PluginAlarm(string state, string message = AnchorIncompleteAlarmRule.PluginIncompleteAnchorMessage,
-            NotificationStatus? status = null) =>
-            Store.Apply(AnchorIncompleteAlarmRule.PluginAnchorAlarmPath, state, message, id: "n1", status: status);
+            NotificationStatus? status = null, string? location = null) =>
+            Store.Apply(AnchorIncompleteAlarmRule.PluginAnchorAlarmPath, state, message, id: "n1", status: status, location: location);
 
         public AlarmEvaluationContext CtxAfter(double minutes)
         {
@@ -135,15 +135,16 @@ public class AnchorIncompleteAlarmRuleTests
     // - The plugin's own Incomplete Anchor Alarm -------------------------
 
     [Test]
-    [Arguments(6.0)]
-    [Arguments(20.0)]
-    public async Task Yields_To_The_Plugins_Alarm_At_Same_Or_Higher_Severity(double minutes)
+    [Arguments(6.0, null)]
+    [Arguments(20.0, null)]
+    [Arguments(20.0, "Bow")]
+    public async Task Yields_To_The_Plugins_Alarm_At_Same_Or_Higher_Severity(double minutes, string? location)
     {
         // The plugin raises it as alarm (Danger): its banner, with the
         // server's acknowledge / silence actions, is the one shown.
         var r = new Rig();
         r.Drop();
-        r.PluginAlarm("alarm");
+        r.PluginAlarm("alarm", location: location);
         await Assert.That(r.Rule.Check(r.CtxAfter(minutes))).IsNull();
     }
 

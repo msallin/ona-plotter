@@ -3521,6 +3521,16 @@ html, body {
     user-select: none;
 }
 
+/* Where aboard an alarm comes from, after its message in the banner and
+   the log: moves to the next line whole, and only one longer than a line
+   breaks. */
+.alarm-place {
+    display: inline-block;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    font-weight: 600;
+}
+
 /* Danger-alarm body: hold-to-dismiss. Same sweep pattern as the
    autopilot engage button so the interaction grammar matches. The
    "hold to dismiss" hint is muted unless the user is pressing;
