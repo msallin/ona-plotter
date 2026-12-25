@@ -806,15 +806,15 @@ public class MapSessionFuzzTests
                 case 0:
                     _edit = "route";
                     Session.Layers.Routes.SetActiveOverlayHidden(true);
-                    await Session.Edit.LoadRouteForEditAsync(Line(_rng.Next(1, 6)));
+                    Session.Layers.Edit.LoadRouteForEdit(Line(_rng.Next(1, 6)));
                     break;
                 case 1:
                     _edit = "polygon";
-                    await Session.Edit.LoadPolygonForEditAsync(Line(_rng.Next(3, 7)));
+                    Session.Layers.Edit.LoadPolygonForEdit(Line(_rng.Next(3, 7)));
                     break;
                 default:
                     _edit = "measure";
-                    await Session.Edit.SetMeasureModeAsync(true);
+                    Session.Layers.Edit.SetMeasureMode(true);
                     break;
             }
             Did("edit " + _edit, "edit");
@@ -826,14 +826,14 @@ public class MapSessionFuzzTests
             switch (_edit)
             {
                 case "route":
-                    await Session.Edit.StopRouteEditAsync();
+                    Session.Layers.Edit.StopRouteEdit();
                     Session.Layers.Routes.SetActiveOverlayHidden(false);
                     // The page pushes what the edit hid again.
                     if (_world.ActiveRoute is { } active) active(Session);
                     if (_world.Frame is { } frame) Session.Layers.OwnShip.ApplyFrame(frame);
                     break;
-                case "polygon": await Session.Edit.StopPolygonEditAsync(); break;
-                case "measure": await Session.Edit.SetMeasureModeAsync(false); break;
+                case "polygon": Session.Layers.Edit.StopPolygonEdit(); break;
+                case "measure": Session.Layers.Edit.SetMeasureMode(false); break;
             }
             _edit = null;
             _rig.Edits.IsActive = false;

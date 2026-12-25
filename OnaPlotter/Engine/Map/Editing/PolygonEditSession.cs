@@ -191,7 +191,7 @@ public sealed class PolygonEditSession : IEditSession
     }
 
     /// <summary>A copy of the ring as <c>[lat, lon]</c> rows, the shape of
-    /// <c>IMapEditJs.GetPolygonEditCoordsAsync</c> (open ring, no closing
+    /// <c>IEditLayer.GetPolygonEditCoords</c> (open ring, no closing
     /// duplicate).</summary>
     public double[][] ToCoords()
     {

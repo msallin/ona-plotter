@@ -1,5 +1,4 @@
 using OnaPlotter.Engine.Map.Editing;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -13,11 +12,9 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="MapLayers.Silent"/>).
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
-    IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IMapEditJs,
+    IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
     IRadarLayer, IMapStyleLayer
 {
-    private static readonly Task<RouteEditState?> NoRouteEdit = Task.FromResult<RouteEditState?>(null);
-    private static readonly Task<double[][]?> NoPolygonEdit = Task.FromResult<double[][]?>(null);
 
     private NoOpLayers() { }
 
@@ -121,21 +118,21 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
 
     // Editing and measuring.
     public event Action? DrawingChanged { add { } remove { } }
-    public Task StartRouteEditAsync() => Task.CompletedTask;
-    public Task StopRouteEditAsync() => Task.CompletedTask;
-    public Task LoadRouteForEditAsync(double[][] coords) => Task.CompletedTask;
-    public Task RemoveRouteEditWaypointAsync(int index) => Task.CompletedTask;
-    public Task ReverseEditRouteAsync() => Task.CompletedTask;
-    public Task<RouteEditState?> GetEditRouteStateAsync() => NoRouteEdit;
-    public Task StartPolygonEditAsync() => Task.CompletedTask;
-    public Task LoadPolygonForEditAsync(double[][] coords) => Task.CompletedTask;
-    public Task StopPolygonEditAsync() => Task.CompletedTask;
-    public Task UndoLastPolygonVertexAsync() => Task.CompletedTask;
-    public Task RemovePolygonEditVertexAsync(int index) => Task.CompletedTask;
-    public Task<double[][]?> GetPolygonEditCoordsAsync() => NoPolygonEdit;
-    public Task SetMeasureModeAsync(bool active) => Task.CompletedTask;
-    public Task MeasureFromVesselToAsync(double lat, double lon) => Task.CompletedTask;
-    public Task MeasureFromPointAsync(double lat, double lon) => Task.CompletedTask;
+    public void StartRouteEdit() { }
+    public void StopRouteEdit() { }
+    public void LoadRouteForEdit(double[][] coords) { }
+    public void RemoveRouteEditWaypoint(int index) { }
+    public void ReverseEditRoute() { }
+    public RouteEditState? GetEditRouteState() => null;
+    public void StartPolygonEdit() { }
+    public void LoadPolygonForEdit(double[][] coords) { }
+    public void StopPolygonEdit() { }
+    public void UndoLastPolygonVertex() { }
+    public void RemovePolygonEditVertex(int index) { }
+    public double[][]? GetPolygonEditCoords() => null;
+    public void SetMeasureMode(bool active) { }
+    public void MeasureFromVesselTo(double lat, double lon) { }
+    public void MeasureFromPoint(double lat, double lon) { }
 
     // Radar: a host with no engine attached opens nothing.
     public Services.Radar.IRadarOverlayHost Overlays { get; } = new Services.Radar.RadarOverlayHost();

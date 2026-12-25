@@ -744,7 +744,6 @@
     // toggles.
     private OnaPlotter.Services.Map.MapResourceController? _resources;
 
-    private OnaPlotter.Services.Js.IMapEditJs? _editJs;
     // Master gate for own-ship informational chart lines (COG vector,
     // tidal current arrow). Driven by Settings.ShipLinesVisible and
     // pushed to JS on init + on toggle from the Layers panel "Own ship"
@@ -1274,7 +1273,6 @@
             OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
         _resources = new OnaPlotter.Services.Map.MapResourceController(map, MobRaiseTime);
-        _editJs = map.Edit;
 
         // Without a saved view or a position the chart opens on the world
         // and goes to the boat at its first fix (HandleDataChanged).
@@ -1692,7 +1690,12 @@
     }
     Task IMapShortcutHandler.FitTrackAsync() => ZoomToTrack();
     Task IMapShortcutHandler.ToggleLaylinesAsync() => OnToggleLaylinesPersist(!Settings.LaylinesVisible);
-    Task IMapShortcutHandler.ToggleMeasureAsync() => ToggleMeasure();
+
+    Task IMapShortcutHandler.ToggleMeasureAsync()
+    {
+        ToggleMeasure();
+        return Task.CompletedTask;
+    }
 
     Task IMapShortcutHandler.ToggleRaceTimerAsync()
     {
@@ -1713,7 +1716,7 @@
 
     async Task IMapShortcutHandler.DismissAsync()
     {
-        if (measureActive) await ToggleMeasure();
+        if (measureActive) ToggleMeasure();
         // Esc also cancels in-progress route / polygon edits so the
         // helm can bail without reaching for the mouse.
         if (routeEditMode) await CancelRouteEdit();
@@ -2151,11 +2154,10 @@
     /// plugin. Never throws; a failure is toasted by the service.</summary>
     private Task ResumeServerCollisionAlarms() => CollisionPause.ResumeAsync();
 
-    private async Task ToggleMeasure()
+    private void ToggleMeasure()
     {
         measureActive = !measureActive;
-        if (_editJs is null) return;
-        await _editJs.SetMeasureModeAsync(measureActive);
+        _map?.Layers.Edit.SetMeasureMode(measureActive);
     }
 
     // --- FAB (floating action button) --------------------------------
@@ -2216,7 +2218,7 @@
         // While the helm keeps an edit that is open, the dialog stays too.
         if (!await EnterEditAsync() || !regionDialogVisible) return;
         regionDialogVisible = false;
-        await StartPolygonEdit(
+        StartPolygonEdit(
             new NewRegion(_newRegionId, newRegionTitle.Trim(), newRegionDescription, newRegionIsHazard));
         ClearCirclePreview();  // user picked polygon, kill the circle ghost
     }
@@ -2395,12 +2397,11 @@
     // same context menu the helm already reaches for to navigate or
     // drop a waypoint. Activates Measure mode so additional taps
     // extend the ruler into a multi-leg route preview.
-    private async Task MeasureToHere()
+    private void MeasureToHere()
     {
         contextMenuVisible = false;
         measureActive = true;
-        if (_editJs is null) return;
-        await _editJs.MeasureFromVesselToAsync(contextMenuLat, contextMenuLon);
+        _map?.Layers.Edit.MeasureFromVesselTo(contextMenuLat, contextMenuLon);
     }
 
     // "Measure from here" activates the measure tool with the
@@ -2409,12 +2410,11 @@
     // and the segment tooltip appears. Counterpart to MeasureToHere:
     // that one anchors to the boat and ends at the click; this one
     // starts at the click and lets the helm pick the destination.
-    private async Task MeasureFromHere()
+    private void MeasureFromHere()
     {
         contextMenuVisible = false;
         measureActive = true;
-        if (_editJs is null) return;
-        await _editJs.MeasureFromPointAsync(contextMenuLat, contextMenuLon);
+        _map?.Layers.Edit.MeasureFromPoint(contextMenuLat, contextMenuLon);
     }
 
     private async Task StopNavigation()

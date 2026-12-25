@@ -109,10 +109,8 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
         _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
-        Edit = new GlEdit(_layers);
     }
 
-    public IMapEditJs Edit { get; }
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;
 

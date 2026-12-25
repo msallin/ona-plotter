@@ -100,7 +100,7 @@ public class MapEngineFactoryTests
         surfaces.Layers.OwnShip.ClearCourseLine();
         surfaces.Layers.Anchor.ClearAnchor();
         surfaces.Layers.MarinePoi.SetMarinePoisVisible(false);
-        await surfaces.Edit.StopRouteEditAsync();
+        surfaces.Layers.Edit.StopRouteEdit();
 
         await Assert.That(surfaces.Reinit()).IsFalse();
     }

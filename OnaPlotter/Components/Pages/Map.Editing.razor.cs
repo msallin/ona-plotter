@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Components.Routing;
-using Microsoft.JSInterop;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Pages;
@@ -13,7 +12,7 @@ namespace OnaPlotter.Components.Pages;
 ///
 /// <list type="bullet">
 ///   <item><see cref="EnterEditAsync"/>: one edit at a time.</item>
-///   <item><see cref="OpenDrawingAsync"/>: an edit whose drawing the chart
+///   <item><see cref="OpenDrawing"/>: an edit whose drawing the chart
 ///     cannot open does not stay.</item>
 ///   <item><see cref="MayEndEditAsync"/>: none is lost without a
 ///     question.</item>
@@ -67,7 +66,7 @@ public partial class Map
     /// caller goes on.</summary>
     private async Task<bool> EnterEditAsync()
     {
-        if (_editJs is null)
+        if (_map is null)
         {
             Toasts.Error(ChartNotReady);
             return false;
@@ -94,33 +93,31 @@ public partial class Map
 
     /// <summary>Has the chart open the drawing of an edit, whose panel follows
     /// it from then on. False when it could not, which ends the edit and tells
-    /// the helm, or when the edit was ended meanwhile.</summary>
+    /// the helm.</summary>
     /// <param name="what">"route" or "region".</param>
-    /// <param name="isOpen">Whether the edit is the open one.</param>
     /// <param name="open">Opens the drawing.</param>
     /// <param name="end">Ends the edit.</param>
-    private async Task<bool> OpenDrawingAsync(string what, Func<bool> isOpen, Func<Task> open, Func<Task> end)
+    private bool OpenDrawing(string what, Action open, Action end)
     {
         try
         {
-            await open();
+            open();
         }
         catch (Exception ex)
         {
             Toasts.LogException(ex, $"Open the {what} drawing");
-            if (isOpen()) await end();
+            end();
             return false;
         }
-        if (!isOpen()) return false;
-        _editJs!.DrawingChanged += _drawingThrottle.Request;
-        await MirrorDrawingAsync();
-        return isOpen();
+        _map!.Layers.Edit.DrawingChanged += _drawingThrottle.Request;
+        MirrorDrawing();
+        return true;
     }
 
     /// <summary>For the end of an edit, and of the page.</summary>
     private void StopFollowingDrawing()
     {
-        if (_editJs is not null) _editJs.DrawingChanged -= _drawingThrottle.Request;
+        if (_map is not null) _map.Layers.Edit.DrawingChanged -= _drawingThrottle.Request;
     }
 
     /// <summary>A drag changes the drawing in every frame, and rendering the
@@ -134,22 +131,23 @@ public partial class Map
     {
         // The chart can be within a frame.
         await Task.Yield();
-        await MirrorDrawingAsync();
+        MirrorDrawing();
     });
 
     /// <summary>Reads the drawing of the open edit into its panel.</summary>
-    private Task MirrorDrawingAsync() => polygonEditMode ? MirrorRegionAsync() : MirrorRouteAsync();
+    private void MirrorDrawing()
+    {
+        if (polygonEditMode) MirrorRegion();
+        else MirrorRoute();
+    }
 
     /// <summary>Changes the open drawing from its panel, which shows the
     /// result at once.</summary>
-    /// <param name="what">"route" or "region".</param>
-    /// <param name="change">The change.</param>
-    private async Task ChangeDrawingAsync(string what, Func<IMapEditJs, Task> change)
+    private void ChangeDrawing(Action<IEditLayer> change)
     {
-        if (_editJs is null) return;
-        try { await change(_editJs); }
-        catch (JSException ex) { Toasts.LogException(ex, $"Change the {what} drawing"); }
-        await MirrorDrawingAsync();
+        if (_map is null) return;
+        change(_map.Layers.Edit);
+        MirrorDrawing();
     }
 
     /// <summary>Whether the open edit can end; asks the helm when that loses
@@ -164,11 +162,13 @@ public partial class Map
         Func<bool> isUnsaved, Func<string> points)
     {
         if (opened() is not { } edit) return true;
-        if (IsBeingSaved()) return false;
+        if (saves.InFlight)
+        {
+            Toasts.Info($"The {what} is still being saved");
+            return false;
+        }
         // What the helm drew since the page last read the drawing.
-        await MirrorDrawingAsync();
-        if (!ReferenceEquals(opened(), edit)) return opened() is null;
-        if (IsBeingSaved()) return false;
+        MirrorDrawing();
         // Only when something is lost: a question without a reason leads to
         // answers without a thought.
         if (!isUnsaved()) return true;
@@ -180,19 +180,13 @@ public partial class Map
         // While the question was open it may have been saved, and be still
         // open for what was changed since.
         return ok && !saves.InFlight && (opened() is null || ReferenceEquals(opened(), edit));
-
-        bool IsBeingSaved()
-        {
-            if (saves.InFlight) Toasts.Info($"The {what} is still being saved");
-            return saves.InFlight;
-        }
     }
 
     /// <summary>Asks before a move to another page of the app loses the open
     /// edit.</summary>
     private async Task ConfirmLeavingEditAsync(LocationChangingContext context)
     {
-        await MirrorDrawingAsync();
+        MirrorDrawing();
         if (!ShapeEditing || !IsEditAtRisk) return;
         string question =
             _routeEdit is { HasDraft: true }
