@@ -124,6 +124,58 @@ public class MarinePoiControllerTests
         await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(pushesBefore + 1);
     }
 
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task ACategoryWhosePushFailed_IsPushedOnTheNextSettingsChange(bool failsOnTheSet)
+    {
+        var ctx = NewContext();
+        await ctx.Controller.InitAsync();
+        await ctx.Cache.MergeAsync([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)]);
+        await ctx.ShowAsync(west: -75);
+
+        ctx.Settings.MarinePoiMarinaEnabled = true;
+        var failure = Task.FromException(new InvalidOperationException("no chart"));
+        if (failsOnTheSet) ctx.Js.SetAnswer = failure;
+        else ctx.Js.VisibilityAnswer = failure;
+        await Assert.That(ctx.Controller.OnSettingsChangedAsync).Throws<InvalidOperationException>();
+        ctx.Js.SetAnswer = ctx.Js.VisibilityAnswer = Task.CompletedTask;
+        int sets = ctx.Js.PushedSets.Count;
+
+        await ctx.Controller.OnSettingsChangedAsync();
+        await Assert.That(ctx.Js.VisibilityCalls[^1]).IsTrue();
+        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(sets + 1);
+        await Assert.That(ctx.Js.PushedSets[^1].Length).IsEqualTo(1);
+
+        // On the chart now: a change of another setting sends nothing.
+        await ctx.Controller.OnSettingsChangedAsync();
+        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(sets + 1);
+    }
+
+    [Test]
+    public async Task ACategorySwitchedBackDuringThePush_ReachesTheChart()
+    {
+        var ctx = NewContext();
+        await ctx.Controller.InitAsync();
+        await ctx.ShowAsync(west: -75);
+
+        ctx.Settings.MarinePoiMarinaEnabled = true;
+        var held = new TaskCompletionSource();
+        ctx.Js.VisibilityAnswer = held.Task;
+        var on = ctx.Controller.OnSettingsChangedAsync();
+        ctx.Js.VisibilityAnswer = Task.CompletedTask;
+        ctx.Settings.MarinePoiMarinaEnabled = false;
+        await ctx.Controller.OnSettingsChangedAsync();
+        await Assert.That(ctx.Js.VisibilityCalls[^1]).IsFalse();
+
+        // The first one ends last: the chart shows what the second one sent.
+        held.SetResult();
+        await on;
+        ctx.Settings.MarinePoiMarinaEnabled = true;
+        await ctx.Controller.OnSettingsChangedAsync();
+        await Assert.That(ctx.Js.VisibilityCalls[^1]).IsTrue();
+    }
+
     private static TestContext WithMarinas()
     {
         var ctx = NewContext();
@@ -375,17 +427,19 @@ public class MarinePoiControllerTests
     {
         public List<MarinePoiPayload[]> PushedSets { get; } = [];
         public List<bool> VisibilityCalls { get; } = [];
+        public Task SetAnswer { get; set; } = Task.CompletedTask;
+        public Task VisibilityAnswer { get; set; } = Task.CompletedTask;
 
         public Task SetMarinePoisAsync(MarinePoiPayload[] pois)
         {
             PushedSets.Add(pois);
-            return Task.CompletedTask;
+            return SetAnswer;
         }
 
         public Task SetMarinePoisVisibleAsync(bool visible)
         {
             VisibilityCalls.Add(visible);
-            return Task.CompletedTask;
+            return VisibilityAnswer;
         }
     }
 

@@ -190,15 +190,14 @@ public sealed class MarinePoiController : IAsyncDisposable
         return true;
     }
 
-    // Cached snapshot of the marine-POI flags this controller actually
-    // consumes. OnSettingsChanged fires for ANY setting (font size,
-    // night mode, ...); re-rendering, cancelling the in-flight fetch
-    // and re-scheduling on every fire would be wasted work when none of
-    // the marine-POI flags changed. Snapshot+compare gates the
-    // expensive work on a real change.
+    // The marine-POI flags the chart shows. OnSettingsChanged fires for ANY
+    // setting (font size, night mode, ...); re-rendering, cancelling the
+    // in-flight fetch and re-scheduling on every fire would be wasted work
+    // when none of the marine-POI flags changed. Null after a push failed:
+    // the next change then pushes whatever it is.
     private (bool Fuel, bool Marina, bool Harbour, bool Mooring,
-        bool Slipway, bool Pier, bool Chandlery, bool DrinkingWater, bool PumpOut)
-        _cachedFlags;
+        bool Slipway, bool Pier, bool Chandlery, bool DrinkingWater, bool PumpOut)?
+        _flagsOnChart;
 
     private (bool Fuel, bool Marina, bool Harbour, bool Mooring,
         bool Slipway, bool Pier, bool Chandlery, bool DrinkingWater, bool PumpOut)
@@ -223,10 +222,19 @@ public sealed class MarinePoiController : IAsyncDisposable
     {
         if (!_hasViewport) return;
         var current = SnapshotFlags();
-        if (current.Equals(_cachedFlags)) return;
-        _cachedFlags = current;
-        await _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
-        await RenderFromCacheAsync();
+        if (current == _flagsOnChart) return;
+        // Before the push, for a change that arrives during it.
+        _flagsOnChart = current;
+        try
+        {
+            await _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
+            await RenderFromCacheAsync();
+        }
+        catch
+        {
+            _flagsOnChart = null;
+            throw;
+        }
         ScheduleFetch();
     }
 
@@ -237,10 +245,11 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// after init doesn't false-trigger a re-render on a non-marine-POI
     /// flag change.
     /// </summary>
-    public Task InitAsync()
+    public async Task InitAsync()
     {
-        _cachedFlags = SnapshotFlags();
-        return _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
+        var current = SnapshotFlags();
+        await _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
+        _flagsOnChart = current;
     }
 
     /// <summary>Cancel any in-flight debounce / HTTP and tear down.</summary>
