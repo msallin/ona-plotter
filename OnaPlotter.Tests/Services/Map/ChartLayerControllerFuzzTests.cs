@@ -17,8 +17,8 @@ namespace OnaPlotter.Tests.Services.Map;
 /// with it, but for the layers it said it could not draw, and a tap brings
 /// those in line. A second run
 /// adds a chart whose descriptor flips between a vector and a raster one
-/// (taps on it refused, its saved id kept), the vector base map coming and
-/// going in the raster one's place, and saved charts removed from their
+/// (taps on it refused, its saved id kept), the vector base map getting and
+/// losing its tile address in the raster one's place, and saved charts removed from their
 /// row. Every run checks that the map never gets a chart Ona can't draw.
 /// Seeded: a failure reproduces by its seed.
 /// </summary>
@@ -160,6 +160,8 @@ public class ChartLayerControllerFuzzTests
 
     private static readonly SignalkChart VectorBase = BuiltInCharts.VectorBase("https://tiles.example/{z}/{x}/{y}.pbf");
 
+    private static readonly SignalkChart VectorBaseWaiting = BuiltInCharts.VectorBase(null);
+
     /// <summary>The vector base map is to be drawn instead of the raster
     /// one.</summary>
     private static bool VectorBaseTakesOver(List<SignalkChart> listed, HashSet<string> wanted) =>
@@ -203,6 +205,7 @@ public class ChartLayerControllerFuzzTests
         var latency = new Latency(rng) { HoldRate = seed % 2 == 1 ? 0.8 : 0.35 };
         var map = new ModelCharts(rng) { FailRate = seed % 4 == 0 ? 0.7 : 0.2 };
         var errors = new List<(string Name, string Message)>();
+        bool? vectorBaseWanted = null;
 
         // The helm's choices, as the model sees them.
         bool firstRun = seed % 3 == 2;
@@ -211,7 +214,8 @@ public class ChartLayerControllerFuzzTests
         var settings = new SavedCharts(wanted, quickBar, latency) { ChartsSeeded = !firstRun };
         var ctrl = new ChartLayerController(
             new FakeMapLayers(MapLayers.Silent with { Charts = map }), settings, new FakeSettings(),
-            NullLogger<ChartLayerController>.Instance, (n, m) => errors.Add((n, m)), (_, _) => { });
+            NullLogger<ChartLayerController>.Instance, (n, m) => errors.Add((n, m)), (_, _) => { },
+            wantedNow => vectorBaseWanted = wantedNow);
 
         var revisions = serverIds.ToDictionary(id => id, _ => 0);
         List<SignalkChart> listed = [];
@@ -243,17 +247,17 @@ public class ChartLayerControllerFuzzTests
             }
             // A chart source that publishes its own "osm" now and then.
             if (rng.NextDouble() < 0.15) listed.Add(ServerChart(BuiltInCharts.OsmIdentifier, 99));
-            if (hostile && hostileRng.NextDouble() < 0.6) listed.Add(VectorBase);
+            if (hostile) listed.Add(hostileRng.NextDouble() < 0.6 ? VectorBase : VectorBaseWaiting);
             Deliver(listed);
         }
 
         // Switched on, a chart gets a chip; the raster base map also takes the
-        // vector one's place.
+        // vector one's place, drawn or waiting.
         void SwitchOn(string id)
         {
             wanted.Add(id);
             quickBar.Add(id);
-            if (id == BuiltInCharts.OsmIdentifier && VectorBaseTakesOver(listed, wanted)) wanted.Remove(VectorBase.Identifier);
+            if (id == BuiltInCharts.OsmIdentifier) wanted.Remove(VectorBase.Identifier);
         }
 
         TakeList();
@@ -355,6 +359,7 @@ public class ChartLayerControllerFuzzTests
         await Assert.That(map.Layers).IsEquivalentTo(expected);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(expected.Keys);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(wanted);
+        await Assert.That(vectorBaseWanted).IsEqualTo(wanted.Contains(VectorBase.Identifier));
         await Assert.That(settings.ChartsSeeded).IsTrue();
         await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(quickBar);
         await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(quickBar);
@@ -367,9 +372,9 @@ public class ChartLayerControllerFuzzTests
         await AssertStackInSavedOrder(map, settings, ctrl);
         await Assert.That(map.UndrawableAdds).IsEqualTo(0);
         // The rows to remove are exactly the saved charts that can't be
-        // drawn now; the built-in ones have nothing to say there.
+        // drawn now; the raster base map is only out of sight below the vector one.
         await Assert.That(ctrl.SavedNotDrawn.Select(r => r.Id))
-            .IsEquivalentTo(wanted.Where(id => !expected.ContainsKey(id) && !BuiltInCharts.IsBuiltIn(id)));
+            .IsEquivalentTo(wanted.Where(id => !expected.ContainsKey(id) && id != BuiltInCharts.OsmIdentifier));
         // Every refusal named the chart Ona can't draw.
         foreach (var error in errors.Where(e => e.Message == "vector charts are not supported yet"))
             await Assert.That(error.Name).IsEqualTo(NameOf(FlippingId));
@@ -397,7 +402,7 @@ public class ChartLayerControllerFuzzTests
         listed
             .GroupBy(c => c.Identifier)
             .Select(g => g.First())
-            .Where(c => wanted.Contains(c.Identifier) && c.IsRenderable)
+            .Where(c => wanted.Contains(c.Identifier) && c.IsRenderable && c.GetTileUrl() is not null)
             .Where(c => c.Identifier != BuiltInCharts.OsmIdentifier || !VectorBaseTakesOver(listed, wanted) || !map.Layers.ContainsKey(VectorBase.Identifier))
             .ToDictionary(c => c.Identifier, c => (BuiltInCharts.All.FirstOrDefault(b => b.Identifier == c.Identifier) ?? c).GetTileUrl()!);
 

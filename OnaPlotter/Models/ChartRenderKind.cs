@@ -71,14 +71,15 @@ public static class ChartRenderKindText
     };
 
     /// <summary>
-    /// Why <paramref name="chart"/> has no tile address, shown on its Layers
-    /// row and in the toast when it is switched on; null when it has one. The
+    /// Why <paramref name="chart"/>, switched on, has no tile address, shown
+    /// on its Layers row and in the toast; null when it has one. The
     /// vector base map gets its address from the internet and keeps it
-    /// (<c>OpenFreeMapSource</c>), so it lacks one only until the first time.
+    /// (<c>OpenFreeMapSource</c>), so it lacks one only until the first
+    /// answer. The text holds online too, for the moment that takes.
     /// </summary>
     public static string? MissingTiles(SignalkChart chart) =>
         chart.GetTileUrl() is not null ? null
-        : chart.HasVectorStyle ? "waiting for the internet; it appears once there is a connection"
+        : chart.HasVectorStyle ? "looking up its tiles; it appears once the internet answers"
         : "the server gives no tile address for it";
 
     private static string UnsupportedLabel(SignalkChart chart)

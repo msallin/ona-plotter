@@ -236,17 +236,22 @@ public class ChartsSectionTests
     }
 
     [Test]
-    [Arguments("https://tiles.example/{z}/{x}/{y}.pbf", false)]
-    [Arguments(null, true)]
-    public async Task The_Vector_Base_Map_Can_Be_Ticked_And_Says_When_It_Waits(string? tileUrl, bool waits)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task The_Vector_Base_Map_Can_Be_Ticked_And_Says_That_It_Waits_Once_Switched_On(bool switchedOn)
     {
+        // Without an address; nothing looks for one until it is switched on.
+        const string Waiting = "looking up its tiles; it appears once the internet answers";
         using var ctx = new Bunit.BunitContext();
-        var cut = RenderExpanded(ctx, [OnaPlotter.Utilities.BuiltInCharts.VectorBase(tileUrl)], []);
+        var cut = RenderExpanded(ctx, [OnaPlotter.Utilities.BuiltInCharts.VectorBase(null)], []);
+        if (switchedOn)
+            cut.Render(p => p.Add(x => x.SavedNotDrawn,
+                [new OnaPlotter.Services.Map.ChartLayerController.SavedChart("osm-vector", "OpenStreetMap vector", Waiting)]));
 
         var row = cut.Find(".chart-item");
         await Assert.That(row.QuerySelector("input")!.HasAttribute("disabled")).IsFalse();
         await Assert.That(row.QuerySelector(".chart-format-badge")!.TextContent).IsEqualTo("Vector");
         await Assert.That(row.TextContent).Contains("Not a nautical chart");
-        await Assert.That(row.TextContent.Contains("waiting for the internet")).IsEqualTo(waits);
+        await Assert.That(row.TextContent.Contains(Waiting)).IsEqualTo(switchedOn);
     }
 }

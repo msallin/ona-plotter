@@ -32,21 +32,6 @@ public sealed class SettingsPageTests
         await Assert.That(settings.NightMode).IsFalse();
     }
 
-    [Test]
-    public async Task VectorBaseMap_IsOffUntilSwitchedOn_AndSaysWhatItIs()
-    {
-        await using var ctx = new BunitContext();
-        var settings = AddServices(ctx);
-        await Assert.That(settings.VectorBasePrototype).IsFalse();
-        var field = ctx.Render<Settings>().FindAll(".setting-field")
-            .Single(f => f.TextContent.Contains("Vector base map (experimental)"));
-        await Assert.That(field.QuerySelector(".setting-hint")!.TextContent).Contains("not a nautical chart");
-
-        await field.QuerySelector("input")!.ChangeAsync(new() { Value = true });
-
-        await Assert.That(settings.VectorBasePrototype).IsTrue();
-    }
-
     // Without the override, "Night Mode at dusk" would undo the helm's choice.
     [Test]
     public async Task NightModeSwitch_CountsAsAManualChoice()

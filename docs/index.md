@@ -37,8 +37,8 @@ and enter your SignalK server's URL. Two requirements on the server side:
 
 ## Features
 
-- **Charts** from any tile source your SignalK server exposes, plus OSM,
-  OpenSeaMap seamarks and rain radar. Overzoom past native max zoom.
+- **Charts** from any tile source your SignalK server exposes, plus OSM
+  (raster or vector), OpenSeaMap seamarks and rain radar. Overzoom past native max zoom.
 - **AIS** with COG vectors, trails and CPA/TCPA collision alarms with
   COLREGS crossing classification. See [collision detection](collision-detection.md)
   and [setting up Signal K Collision Alerts](signalk-collision-alerts.md).

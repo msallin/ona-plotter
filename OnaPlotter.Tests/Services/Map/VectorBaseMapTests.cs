@@ -3,78 +3,74 @@ using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Services.Map;
 
-/// <summary><see cref="VectorBaseMap"/>: the setting decides whether the map
-/// is listed and whether anything is asked of the internet.</summary>
+/// <summary><see cref="VectorBaseMap"/>: always listed, and nothing is asked
+/// of the internet unless the map is switched on.</summary>
 public class VectorBaseMapTests
 {
     private const string Build1 = "https://tiles.example/planet/1/{z}/{x}/{y}.pbf";
     private const string Build2 = "https://tiles.example/planet/2/{z}/{x}/{y}.pbf";
 
     [Test]
-    public async Task Switched_Off_It_Lists_Nothing_And_Asks_Nothing()
+    public async Task Not_Switched_On_It_Asks_For_Nothing()
     {
         int requests = 0;
-        var settings = new FakeSettings { VectorBaseTileUrl = Build1 };
-        using var map = ApiTestHelpers.VectorBase(settings, Answering(() => requests++));
+        var settings = new FakeSettings { VectorBaseTileUrl = Build1, EnabledChartIds = new HashSet<string> { "osm", "openseamap" } };
+        var map = ApiTestHelpers.VectorBase(settings, Answering(() => requests++));
 
-        // Any other setting changes.
-        settings.InvokeOnSettingsChanged();
+        map.SetWanted(false);
 
-        await Assert.That(map.Chart).IsNull();
+        await Assert.That(map.Chart.GetTileUrl()).IsEqualTo(Build1);
         await Assert.That(requests).IsEqualTo(0);
     }
 
     [Test]
-    public async Task Switched_On_It_Has_The_Saved_Address_Until_The_New_One_Comes()
+    public async Task Saved_As_Switched_On_It_Has_The_Saved_Address_Until_The_New_One_Comes()
     {
         var gate = new TaskCompletionSource<HttpResponseMessage>();
-        var settings = new FakeSettings { VectorBasePrototype = true, VectorBaseTileUrl = Build1 };
-        using var map = ApiTestHelpers.VectorBase(settings, new HttpClient(new Gated(gate.Task)));
+        var settings = new FakeSettings { VectorBaseTileUrl = Build1, EnabledChartIds = new HashSet<string> { "osm", "osm-vector" } };
+        var map = ApiTestHelpers.VectorBase(settings, new HttpClient(new Gated(gate.Task)));
         var changed = new TaskCompletionSource();
         map.Changed += () => changed.TrySetResult();
-        await Assert.That(map.Chart!.GetTileUrl()).IsEqualTo(Build1);
+        await Assert.That(map.Chart.GetTileUrl()).IsEqualTo(Build1);
 
         gate.SetResult(TileJson());
         await changed.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        await Assert.That(map.Chart!.GetTileUrl()).IsEqualTo(Build2);
+        await Assert.That(map.Chart.GetTileUrl()).IsEqualTo(Build2);
         await Eventually.Is(() => settings.VectorBaseTileUrl == Build2);
     }
 
     [Test]
-    public async Task The_Switch_Is_Followed_While_The_App_Runs()
+    public async Task Switched_On_It_Asks_Once_And_Keeps_The_Address_When_Off_Again()
     {
         int requests = 0, changes = 0;
-        var settings = new FakeSettings();
-        using var map = ApiTestHelpers.VectorBase(settings, Answering(() => requests++));
+        var map = ApiTestHelpers.VectorBase(new FakeSettings(), Answering(() => requests++));
         map.Changed += () => changes++;
+        await Assert.That(map.Chart.GetTileUrl()).IsNull();
 
-        await settings.SetVectorBasePrototypeAsync(true);
-        await Eventually.Is(() => map.Chart?.GetTileUrl() == Build2);
-        // Listed at once, then with its address.
-        await Assert.That(changes).IsEqualTo(2);
+        map.SetWanted(true);
+        map.SetWanted(true);
+        await Eventually.Is(() => map.Chart.GetTileUrl() == Build2);
+        map.SetWanted(false);
 
-        await settings.SetVectorBasePrototypeAsync(false);
-        await Assert.That(map.Chart).IsNull();
-        await Assert.That(changes).IsEqualTo(3);
+        await Assert.That(map.Chart.GetTileUrl()).IsEqualTo(Build2);
         await Assert.That(requests).IsEqualTo(1);
-
-        await settings.SetVectorBasePrototypeAsync(true);
-        await Assert.That(map.Chart!.GetTileUrl()).IsEqualTo(Build2);
-        await Assert.That(requests).IsEqualTo(2);
+        await Assert.That(changes).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Stopped_It_Follows_The_Switch_No_More()
+    public async Task Switched_Off_Before_The_Answer_It_Drops_It()
     {
-        int requests = 0;
+        var gate = new TaskCompletionSource<HttpResponseMessage>();
         var settings = new FakeSettings();
-        using var map = ApiTestHelpers.VectorBase(settings, Answering(() => requests++));
+        var map = ApiTestHelpers.VectorBase(settings, new HttpClient(new Gated(gate.Task)));
 
-        await map.StopAsync(CancellationToken.None);
-        await settings.SetVectorBasePrototypeAsync(true);
+        map.SetWanted(true);
+        map.SetWanted(false);
+        gate.SetResult(TileJson());
 
-        await Assert.That(requests).IsEqualTo(0);
+        await Assert.That(map.Chart.GetTileUrl()).IsNull();
+        await Assert.That(settings.VectorBaseTileUrl).IsEqualTo("");
     }
 
     private static HttpClient Answering(Action onRequest) => ApiTestHelpers.MockClient(_ =>

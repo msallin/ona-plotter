@@ -43,7 +43,7 @@ public static class StartupServiceCollectionExtensions
         // WEATHER alarm read the store whichever page is mounted.
         services.AddSingleton<Weather.WeatherPoller>();
         services.AddHostedService(sp => sp.GetRequiredService<Weather.WeatherPoller>());
-        // Asks for the vector base map's tile address while its setting is on,
+        // Asks for the vector base map's tile address while it is switched on,
         // so the address is known before the chart page needs it.
         services.AddHostedService(sp => sp.GetRequiredService<Map.VectorBaseMap>());
         return services;

@@ -891,29 +891,6 @@
         </div>
     </div>
 
-    <div class="col-sm-6">
-        <div class="card">
-            <div class="card-body">
-                <SettingField Name="Vector base map">
-                    <Head>
-                        <label class="form-check form-switch m-0">
-                            <input class="form-check-input" type="checkbox" role="switch"
-                                   checked="@AppSettings.VectorBasePrototype"
-                                   @onchange="OnVectorBasePrototypeChanged" />
-                            <span class="form-check-label">Vector base map (experimental)</span>
-                        </label>
-                    </Head>
-                    <Hint>
-                        Adds a reference map from OpenStreetMap to Layers. It is not a nautical chart.
-                    </Hint>
-                    <More>
-                        Switch the map itself on in Layers. While on, it takes the place of the OpenStreetMap chart. It comes from openfreemap.org and needs the internet.
-                    </More>
-                </SettingField>
-            </div>
-        </div>
-    </div>
-
     <div class="col-12 mt-3">
         <h5 class="page-section-header">Navigation</h5>
     </div>
@@ -2183,9 +2160,6 @@
                 $"{OnaPlotter.Utilities.ChartUpscale.MaxLevels})");
         await AppSettings.SetChartUpscaleLevelsAsync(clamped);
     }
-
-    private Task OnVectorBasePrototypeChanged(ChangeEventArgs e)
-        => AppSettings.SetVectorBasePrototypeAsync(IsOn(e));
 
     private static readonly (string val, string label, string tip)[] SailingModes =
     [

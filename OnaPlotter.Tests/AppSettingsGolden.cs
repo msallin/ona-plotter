@@ -241,8 +241,6 @@ SetTideVisibleAsync(True) => tideVisible.v1=true;
 SetTideVisibleAsync(False) => tideVisible.v1=false;
 SetUseServerCollisionAlertsAsync(True) => useServerCollisionAlerts.v1=true;
 SetUseServerCollisionAlertsAsync(False) => useServerCollisionAlerts.v1=false;
-SetVectorBasePrototypeAsync(True) => vectorBasePrototype.v1=true;
-SetVectorBasePrototypeAsync(False) => vectorBasePrototype.v1=false;
 SetVectorBaseTileUrlAsync(x) => vectorBaseTileUrl.v1=x;
 SetVectorBaseTileUrlAsync(headingMagnetic) => vectorBaseTileUrl.v1=headingMagnetic;
 SetVectorBaseTileUrlAsync() => vectorBaseTileUrl.v1=;

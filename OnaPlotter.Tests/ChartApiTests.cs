@@ -24,7 +24,7 @@ public class ChartApiTests
     /// before built-ins were added; the test assertions are mostly
     /// unchanged from that era.</summary>
     private static List<SignalkChart> SkOnly(IEnumerable<SignalkChart> all)
-        => all.Where(c => !BuiltInCharts.IsBuiltIn(c)).ToList();
+        => all.Where(c => !BuiltInCharts.IsBuiltIn(c.Identifier)).ToList();
 
     [Test]
     public async Task GetAllAsync_AlwaysPrefixesBuiltIns()
@@ -97,7 +97,7 @@ public class ChartApiTests
         var charts = await api.GetAllAsync();
 
         await Assert.That(charts.Select(c => c.Identifier)).IsEquivalentTo(
-            [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, "noaa"],
+            [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, BuiltInCharts.OsmVectorIdentifier, "noaa"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(charts[0].GetTileUrl()).Contains("tile.openstreetmap.org");
     }
@@ -123,12 +123,12 @@ public class ChartApiTests
         // enable it.
         var body = """
         {
-            "osm-vector": {
-                "identifier": "osm-vector",
-                "name": "OSM vector",
+            "harbour-vector": {
+                "identifier": "harbour-vector",
+                "name": "Harbour vector",
                 "type": "tilelayer",
                 "format": "pbf",
-                "tilemapUrl": "/signalk/chart-tiles/osm-vector/{z}/{x}/{y}"
+                "tilemapUrl": "/signalk/chart-tiles/harbour-vector/{z}/{x}/{y}"
             },
             "noaa": {
                 "name": "NOAA RNC",
@@ -143,7 +143,7 @@ public class ChartApiTests
         var skCharts = SkOnly(await api.GetAllAsync());
 
         await Assert.That(skCharts.Count).IsEqualTo(2);
-        var vector = skCharts.First(c => c.Identifier == "osm-vector");
+        var vector = skCharts.First(c => c.Identifier == "harbour-vector");
         await Assert.That(vector.Format).IsEqualTo("pbf");
         await Assert.That(vector.RenderKind).IsEqualTo(ChartRenderKind.VectorPbf);
         await Assert.That(vector.IsRenderable).IsFalse();
@@ -229,7 +229,7 @@ public class ChartApiTests
         var skCharts = SkOnly(charts);
 
         await Assert.That(skCharts).IsEmpty();
-        await Assert.That(charts.Count).IsEqualTo(BuiltInCharts.All.Count);
+        await Assert.That(charts.Count).IsEqualTo(api.BuiltIns.Count);
     }
 
     [Test]
@@ -247,7 +247,7 @@ public class ChartApiTests
 
         var charts = await api.GetAllAsync();
 
-        await Assert.That(charts.Count).IsEqualTo(BuiltInCharts.All.Count);
+        await Assert.That(charts.Count).IsEqualTo(api.BuiltIns.Count);
         await Assert.That(SkOnly(charts)).IsEmpty();
     }
 
@@ -267,47 +267,38 @@ public class ChartApiTests
         await Assert.That(skCharts[0].GetTileUrl()).IsEqualTo("https://a/{z}/{x}/{y}");
     }
 
-    private const string ClaimsTheVectorBase = """
-        {
-            "osm-vector": {
-                "name": "Server vector", "format": "pbf", "tilemapUrl": "https://x/{z}/{x}/{y}",
-                "hasVectorStyle": true, "HasVectorStyle": true, "isRenderable": true
-            },
-            "noaa": { "name": "NOAA", "tilemapUrl": "https://noaa/{z}/{x}/{y}" }
-        }
-        """;
-
     [Test]
-    public async Task The_Vector_Base_Map_Is_Listed_Only_While_Its_Setting_Is_On()
+    public async Task The_Vector_Base_Map_Is_Always_Listed_With_The_Address_Known()
     {
         const string Saved = "https://tiles.example/{z}/{x}/{y}.pbf";
-        var settings = new FakeSettings { VectorBaseTileUrl = Saved };
-        var api = ApiTestHelpers.ChartApi(
-            ApiTestHelpers.JsonClient(_ => ClaimsTheVectorBase), ApiTestHelpers.VectorBase(settings));
-        async Task<string> Listed() => string.Join(",", (await api.GetAllAsync()).Select(c => c.Name));
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => "{}"),
+            ApiTestHelpers.VectorBase(new FakeSettings { VectorBaseTileUrl = Saved }));
 
-        await Assert.That(await Listed()).IsEqualTo("OpenStreetMap,OpenSeaMap,Server vector,NOAA");
-
-        int changes = 0;
-        api.BuiltInsChanged += () => changes++;
-        await settings.SetVectorBasePrototypeAsync(true);
-        // The built-in owns its id now, and has the saved address.
-        await Assert.That(await Listed()).IsEqualTo("OpenStreetMap,OpenSeaMap,OpenStreetMap vector,NOAA");
+        await Assert.That((await api.GetAllAsync()).Select(c => c.Name))
+            .IsEquivalentTo(["OpenStreetMap", "OpenSeaMap", "OpenStreetMap vector"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(api.BuiltIns[^1].GetTileUrl()).IsEqualTo(Saved);
-        await Assert.That(changes).IsEqualTo(1);
-
-        await settings.SetVectorBasePrototypeAsync(false);
-        await Assert.That(await Listed()).IsEqualTo("OpenStreetMap,OpenSeaMap,Server vector,NOAA");
+        await Assert.That(ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => "{}")).BuiltIns[^1].GetTileUrl()).IsNull();
     }
 
     [Test]
-    public async Task A_Server_Chart_Cannot_Claim_The_Vector_Style()
+    public async Task A_Server_Chart_Cannot_Pass_For_The_Vector_Base_Map()
     {
-        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => ClaimsTheVectorBase));
+        // Neither by its id nor by claiming a style.
+        var api = ApiTestHelpers.ChartApi(ApiTestHelpers.JsonClient(_ => """
+            {
+                "osm-vector": { "name": "Server vector", "format": "pbf", "tilemapUrl": "https://x/{z}/{x}/{y}" },
+                "other": {
+                    "name": "Other vector", "format": "pbf", "tilemapUrl": "https://y/{z}/{x}/{y}",
+                    "hasVectorStyle": true, "HasVectorStyle": true, "isRenderable": true
+                }
+            }
+            """));
 
-        var chart = (await api.GetAllAsync()).Single(c => c.Identifier == "osm-vector");
+        var charts = await api.GetAllAsync();
 
-        await Assert.That(chart.HasVectorStyle).IsFalse();
-        await Assert.That(chart.IsRenderable).IsFalse();
+        await Assert.That(charts.Select(c => c.Name)).IsEquivalentTo(
+            ["OpenStreetMap", "OpenSeaMap", "OpenStreetMap vector", "Other vector"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(charts[^1].HasVectorStyle).IsFalse();
+        await Assert.That(charts[^1].IsRenderable).IsFalse();
     }
 }

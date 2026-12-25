@@ -1,75 +1,59 @@
 using Microsoft.Extensions.Hosting;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// The vector base map as the setting has it
-/// (<see cref="Settings.IVectorBaseSettings.VectorBasePrototype"/>): while on,
-/// <see cref="Chart"/> is its descriptor and <see cref="OpenFreeMapSource"/>
-/// keeps the tile address up to date; while off there is no chart and nothing
-/// is asked of the internet.
+/// The vector base map: always listed, while its tile address
+/// (<see cref="OpenFreeMapSource"/>) is asked for only as long as the helm has
+/// the map switched on, so nobody else's plotter talks to its server.
 ///
 /// <para>Threading: everything runs on the renderer's context.</para>
 /// </summary>
-public sealed class VectorBaseMap : IHostedService, IDisposable
+public sealed class VectorBaseMap : IHostedService
 {
-    private readonly IAppSettings _settings;
+    private readonly IChartSettings _settings;
     private readonly OpenFreeMapSource _source;
-    private bool _started;
-    private bool _on;
 
-    public VectorBaseMap(IAppSettings settings, OpenFreeMapSource source)
+    public VectorBaseMap(IChartSettings settings, OpenFreeMapSource source)
     {
         _settings = settings;
         _source = source;
     }
 
-    /// <summary>The chart to list, null while switched off. Its address is
-    /// null until one is known.</summary>
-    public SignalkChart? Chart => _on ? BuiltInCharts.VectorBase(_source.Template) : null;
+    /// <summary>The chart to list. Its address is null until one is
+    /// known.</summary>
+    public SignalkChart Chart => BuiltInCharts.VectorBase(_source.Template);
 
     /// <summary><see cref="Chart"/> changed.</summary>
-    public event Action? Changed;
+    public event Action? Changed
+    {
+        add => _source.Changed += value;
+        remove => _source.Changed -= value;
+    }
 
-    /// <summary>Follows the setting from now on; the settings must be
+    /// <summary>The map is switched on or off. The same again changes
+    /// nothing.</summary>
+    public void SetWanted(bool wanted)
+    {
+        // Never throws, and the chart is listed without waiting for it.
+        if (wanted) _ = _source.StartAsync();
+        else _source.Stop();
+    }
+
+    /// <summary>Goes by the saved choice; the settings must be
     /// loaded.</summary>
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        if (_started) return Task.CompletedTask;
-        _started = true;
-        _settings.OnSettingsChanged += FollowSetting;
-        _source.Changed += HandleSourceChanged;
-        FollowSetting();
+        SetWanted(_settings.EnabledChartIds.Contains(BuiltInCharts.OsmVectorIdentifier));
         return Task.CompletedTask;
     }
 
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        Dispose();
-        return Task.CompletedTask;
-    }
-
-    public void Dispose()
-    {
-        _settings.OnSettingsChanged -= FollowSetting;
-        _source.Changed -= HandleSourceChanged;
         _source.Stop();
-    }
-
-    private void FollowSetting()
-    {
-        if (_settings.VectorBasePrototype == _on) return;
-        _on = !_on;
-        // Never throws, and the chart is listed without waiting for it.
-        if (_on) _ = _source.StartAsync();
-        else _source.Stop();
-        Changed?.Invoke();
-    }
-
-    private void HandleSourceChanged()
-    {
-        if (_on) Changed?.Invoke();
+        return Task.CompletedTask;
     }
 }

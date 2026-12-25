@@ -83,7 +83,8 @@ public class BuiltInChartsTests
         await Assert.That(OnaPlotter.Models.ChartRenderKindText.Badge(chart, chart.RenderKind)).IsEqualTo("Vector");
         await Assert.That(chart.IsRenderable).IsTrue();
         await Assert.That(chart.IsOverlay).IsFalse();
-        await Assert.That(chart.Description).Contains("Not a nautical chart");
+        await Assert.That(chart.Description).Contains("Reference map")
+            .And.Contains("Not a nautical chart: no depths, buoys or lights");
         foreach (var source in new[] { "openfreemap.org", "openmaptiles.org", "openstreetmap.org/copyright" })
             await Assert.That(chart.Attribution).Contains(source);
     }

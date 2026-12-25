@@ -234,7 +234,7 @@ public class ResourceHttpTests
         {
             var api = ApiTestHelpers.ChartApi(http);
             var charts = await api.GetAllAsync();
-            await Assert.That(charts.Count).IsEqualTo(OnaPlotter.Utilities.BuiltInCharts.All.Count);
+            await Assert.That(charts.Count).IsEqualTo(api.BuiltIns.Count);
         }
     }
 
@@ -246,7 +246,7 @@ public class ResourceHttpTests
 
         var charts = await api.GetAllAsync();
 
-        await Assert.That(charts.Count).IsEqualTo(OnaPlotter.Utilities.BuiltInCharts.All.Count);
+        await Assert.That(charts.Count).IsEqualTo(api.BuiltIns.Count);
     }
 
     [Test]

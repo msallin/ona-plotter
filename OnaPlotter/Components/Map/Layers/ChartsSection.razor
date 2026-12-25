@@ -60,7 +60,10 @@
         bool renderable = chart.IsRenderable;
         string? badge = ChartRenderKindText.Badge(chart, kind);
         string? refusal = ChartRenderKindText.Refusal(chart);
-        string? missing = refusal is null ? ChartRenderKindText.MissingTiles(chart) : null;
+        @* Only of a chart switched on: nothing looks for the tiles of
+           another. *@
+        string? missing = refusal is null && SavedNotDrawn.Any(s => s.Id == chart.Identifier)
+            ? ChartRenderKindText.MissingTiles(chart) : null;
         bool inQuickBar = renderable && QuickBarCharts.Contains(chart.Identifier);
         bool rendering = Enabled.Contains(chart.Identifier);
         int listIdx = rendering ? enabledInOrder.FindIndex(c => c.Identifier == chart.Identifier) : -1;
