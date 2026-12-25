@@ -63,6 +63,7 @@
 @inject ILogger<ActiveRouteController> ActiveRouteLogger
 @inject ILogger<AisLayerController> AisLayerLogger
 @inject ILogger<AtonLayerController> AtonLayerLogger
+@inject ILogger<MapDisplaySettingsController> DisplaySettingsLogger
 @inject ILogger<Map> Logger
 @inject IPageVisibility PageVisibility
 @inject RouteForecastService RouteForecasts
@@ -971,21 +972,6 @@
         catch (Exception ex) { Logger.LogHandledError("[map] radar refresh failed", ex); }
     }
 
-    /// <summary>Runs <paramref name="work"/> on the renderer, for an event of
-    /// a service. A page that has left ends it quietly; void like the handlers
-    /// it serves, so any other failure is not lost.</summary>
-    private async void HandleOnRenderer(Func<Task> work)
-    {
-        try { await InvokeAsync(work); }
-        catch (ObjectDisposedException) { }
-    }
-
-    private void HandleOnRenderer(Action work) => HandleOnRenderer(() =>
-    {
-        work();
-        return Task.CompletedTask;
-    });
-
     /// <summary>Renders the page for an event of a service whose state its
     /// markup reads.</summary>
     private void Refresh() => HandleOnRenderer(StateHasChanged);
@@ -1100,10 +1086,10 @@
     {
         if (!mapInitialized || _activeRouteSync is null) return;
         bool labels = Settings.RouteForecastLabels;
-        _activeRouteSync.SetWaypointForecast(
+        Attempt("Show the route forecast", () => _activeRouteSync.SetWaypointForecast(
             labels ? RouteForecasts.Href : null,
             RouteForecasts.Reverse,
-            labels ? RouteForecasts.Legs : []);
+            labels ? RouteForecasts.Legs : []));
         var next = RouteForecasts.Legs.FirstOrDefault();
         _hud?.SetNextWpForecast(RouteForecasts.Href, RouteForecasts.Reverse, next?.Index ?? -1, RouteForecast.NextWaypointLine(next));
     }
@@ -1145,7 +1131,7 @@
 
     private void HandleStopChanged() => HandleOnRenderer(() =>
     {
-        _stopDim?.Sync();
+        Attempt("Dim the stopped course", () => _stopDim?.Sync());
         StateHasChanged();
         // The course line's dim rides on the frame: ask for one now
         // rather than at the next delta.
@@ -1263,7 +1249,7 @@
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
         _weather = new WeatherOverlayController(map, Settings);
         _displaySettings = new MapDisplaySettingsController(
-            Settings, map);
+            Settings, map, DisplaySettingsLogger);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new ServerTrackController(
@@ -1284,7 +1270,7 @@
             // re-sort propagates without an extra render call.
             OnChartOrderChanged = ReSortAvailableCharts,
         };
-        _resources = new MapResourceController(map, MobRaiseTime);
+        _resources = new MapResourceController(map, MobRaiseTime, ReportFailure);
 
         // Without a saved view or a position the chart opens on the world
         // and goes to the boat at its first fix (HandleDataChanged).
@@ -1313,7 +1299,7 @@
         // URLs (flag images) target the configured server rather than the
         // page origin. With the default same-origin setup this pushes "" and
         // existing relative URLs keep working.
-        map.Layers.Ais.SetSignalKBaseUrl(SkBaseUrl.BaseUrl);
+        Attempt("Set the server's address for the flags", () => map.Layers.Ais.SetSignalKBaseUrl(SkBaseUrl.BaseUrl));
 
         // The ship track as the helm left it (default on). Not awaited:
         // the rest of the page's start (charts, routes) doesn't wait for
@@ -1420,7 +1406,7 @@
         await Task.Yield();
 
         foreach (var routeId in EnabledRoutes)
-            if (_routes.Find(routeId) is { } route) _savedRoutes.Draw(route);
+            if (_routes.Find(routeId) is { } route) Attempt($"Show route {routeId}", () => _savedRoutes.Draw(route));
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
@@ -1428,13 +1414,13 @@
 
         // The engine opens in day colours, so only a helm in night mode
         // needs the push.
-        if (nightMode) map.Layers.Style.SetNightMode(true);
+        if (nightMode) Attempt("Show night mode", () => map.Layers.Style.SetNightMode(true));
         // The rest are pushed whatever the value, so the page does not
         // depend on the engine's own defaults.
-        map.Layers.View.SetFollow(follow);
-        map.Layers.View.SetMapOrientation(mapOrientation);
-        map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible);
-        map.Layers.Ais.SetHarborMode(Settings.HarborMode);
+        Attempt("Follow the boat", () => map.Layers.View.SetFollow(follow));
+        Attempt("Turn the chart", () => map.Layers.View.SetMapOrientation(mapOrientation));
+        Attempt("Show the ship lines", () => map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
+        Attempt("Show harbor mode", () => map.Layers.Ais.SetHarborMode(Settings.HarborMode));
         // Every settings-driven renderer value (COG vectors, radar and
         // distance rings, radar bearing options, AtoN and AIS-label
         // visibility, big type, chart filter), so the chart shows the helm's
@@ -1443,12 +1429,10 @@
         // AtoNs never flash; chart layers added earlier take the filter
         // when it lands. The controller records what it sent, so the
         // helm's first change after this always reaches the chart.
-        // Subscribed first so a change during these awaits is pushed too.
         // Same reason as before the ResourceStore subscriptions.
         if (_disposing) return;
         Settings.OnSettingsChanged += HandleSettingsChanged;
         _displaySettings.PushAll();
-        if (_disposing) return;
 
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
@@ -1488,7 +1472,7 @@
         // enabled?") so the layer matches the helm's
         // persisted choice. The first OnMapBoundsChanged below will
         // fire the cache-render / fetch path when the map settles.
-        _marinePoi?.Init();
+        Attempt("Show the marine POIs", _marinePoi.Init);
         // No resource-poll timer here. ResourceStore subscribes
         // to resources.* SK deltas at startup and reconciles via REST
         // on every reconnect, so waypoints / routes / notes / regions
@@ -1496,7 +1480,7 @@
         // RTT (or one reconnect cycle for offline-edits), so a REST
         // poll would be redundant.
 
-        await map.Layers.View.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys);
+        await AttemptAsync("Set up the keyboard shortcuts", () => map.Layers.View.EnableKeyboardShortcutsAsync(MapKeyboardShortcuts.Keys));
 
         // Welcome card takes precedence over the touch coachmark on
         // first-ever visit since it covers long-press explicitly.
@@ -1508,7 +1492,7 @@
         // Resolve any deep-link from /map?focus=<type>:<id> or
         // ?edit=<type>:<id> - set by the Resources page's View / Edit
         // buttons. Waits for the target when its list is still out.
-        await ApplyMapDeepLinkAsync();
+        await AttemptAsync("Show what the link points at", ApplyMapDeepLinkAsync);
 
         // If a route-edit draft survived the last session (save
         // failed mid-edit, accidental tab close, browser crash),
@@ -1516,7 +1500,7 @@
         // deep-link target wins on contention; AFTER welcome so
         // first-ever helms see the welcome card before the more
         // niche restore prompt.
-        await MaybeShowRouteDraftRestoreAsync();
+        await AttemptAsync("Restore the route draft", MaybeShowRouteDraftRestoreAsync);
         await firstCharts;
         if (_disposing) return;
         // The restored state is on the map: with the first frame, the
@@ -1639,7 +1623,7 @@
         if (Settings.NightMode != nightMode)
         {
             nightMode = Settings.NightMode;
-            _map?.Layers.Style.SetNightMode(nightMode);
+            Attempt("Show night mode", () => _map?.Layers.Style.SetNightMode(nightMode));
             _ = InvokeAsync(StateHasChanged);
         }
 
@@ -1881,30 +1865,34 @@
         _dataThrottle.Request();
     }
 
-    // Data-tick failures: logged and toasted once per streak.
-    private TickFailureReporter? _dataTickFailuresInstance;
-    private TickFailureReporter _dataTickFailures =>
-        _dataTickFailuresInstance ??= new TickFailureReporter(Logger, Toasts);
+    private TickFailureReporter? _dataTickInstance;
+    private TickFailureReporter _dataTick => _dataTickInstance ??= new TickFailureReporter(Logger, Toasts);
 
+    // Every call that can fail is in a step of its own: what leaves an async
+    // void handler ends the runtime in the browser, and one that fails must
+    // not hold back the boat, the anchor or the HUD.
     private async void HandleDataChanged()
     {
-        if (!mapInitialized || _map is null) return;
+        if (!mapInitialized || _map is not { } map) return;
 
-        try
+        // Keep the sticky last-heading field current for the HUD compass needle.
+        if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
+
+        _dataTick.Run("own boat's names", () =>
         {
-            // Keep the sticky last-heading field current for the HUD compass needle.
-            if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
-
             // For the own boat's popup. Either may become another one, or none:
             // the MMSI comes with the server's hello, the callsign as a delta.
-            _map.Layers.OwnShip.SetOwnMmsi(SignalkClient.OwnMmsi ?? "");
-            _map.Layers.OwnShip.SetOwnCallsign(SignalkClient.OwnCallsign ?? "");
+            map.Layers.OwnShip.SetOwnMmsi(SignalkClient.OwnMmsi ?? "");
+            map.Layers.OwnShip.SetOwnCallsign(SignalkClient.OwnCallsign ?? "");
+        });
 
-            // A change comes back through HandleSettingsChanged. Must sit
-            // after the mapInitialized guard: before it there is no chart
-            // to push the night mode to.
-            await _autoNight.FollowAsync(Data.SunState);
+        // A change comes back through HandleSettingsChanged. Must sit
+        // after the mapInitialized guard: before it there is no chart
+        // to push the night mode to.
+        await _dataTick.RunAsync("auto night", () => _autoNight.FollowAsync(Data.SunState));
 
+        _dataTick.Run("own boat", () =>
+        {
             // Build the per-tick frame via the extracted builder: one
             // record for the position, track segment, course line,
             // current arrow and laylines.
@@ -1942,41 +1930,48 @@
                 CogMagneticMean: Avg.CogMagneticMean30Sec,
                 SogMean: Avg.SogMean30Sec));
             _lastRotation = frame.Rotation;
+            _lastCourse = frame.Course;
             // Before the frame, which puts the boat on the follow anchor of
             // the view this leaves.
             if (_awaitsFirstFix && frame.Pos is { } fix)
             {
-                _map.Layers.View.ShowFirstFix(fix.Lat, fix.Lon, OpeningView.BoatZoom);
-                _awaitsFirstFix = false;
+                _dataTick.Run("first fix", () =>
+                {
+                    map.Layers.View.ShowFirstFix(fix.Lat, fix.Lon, OpeningView.BoatZoom);
+                    _awaitsFirstFix = false;
+                });
             }
-            _map.Layers.OwnShip.ApplyFrame(frame);
+            map.Layers.OwnShip.ApplyFrame(frame);
+        });
 
-            // Sync server-side anchor alarm to map visualization. Kept
-            // out of the frame because it has its own diff-before-push
-            // logic (href / radii) that doesn't map to a plain per-tick
-            // snapshot.
-            _anchorSync?.Sync(Data);
+        // Sync server-side anchor alarm to map visualization. Kept
+        // out of the frame because it has its own diff-before-push
+        // logic (href / radii) that doesn't map to a plain per-tick
+        // snapshot.
+        _dataTick.Run("anchor", () => _anchorSync?.Sync(Data));
 
-            await _anchor.FollowServerAsync();
+        await _dataTick.RunAsync("anchor panel", _anchor.FollowServerAsync);
 
-            // Anchor state transitions narrow the CPA classifier on
-            // the next AIS push tick (AisLayerController reads
-            // SignalkClient.Data.AnchorActive each call). No explicit
-            // push from here is needed; the chip classifier picks up
-            // the new threshold on the next tick automatically.
+        // Anchor state transitions narrow the CPA classifier on
+        // the next AIS push tick (AisLayerController reads
+        // SignalkClient.Data.AnchorActive each call). No explicit
+        // push from here is needed; the chip classifier picks up
+        // the new threshold on the next tick automatically.
 
-            // Sync active route visualization (href-diff -> fetch + draw).
-            if (_activeRouteSync is not null)
-                await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items);
-            // The drawn route's stop dim, kept in line every tick (pushes
-            // only a change) so no missed Changed can leave it wrong.
-            _stopDim?.Sync();
-            // The relative plot while the chart has no context; after the
-            // chart's own pushes so nothing here can hold them back.
-            TickEngineHealth(frame.Rotation, frame.Course);
+        // Sync active route visualization (href-diff -> fetch + draw).
+        await _dataTick.RunAsync("active route", () =>
+            _activeRouteSync?.SyncAsync(Data, EnabledRoutes, _routes.Items) ?? Task.CompletedTask);
+        // The drawn route's stop dim, kept in line every tick (pushes
+        // only a change) so no missed Changed can leave it wrong.
+        _dataTick.Run("stop dim", () => _stopDim?.Sync());
+        // The relative plot while the chart has no context; after the
+        // chart's own pushes so nothing here can hold them back.
+        TickEngineHealth();
 
-            _shipTrack?.Tick();
+        _dataTick.Run("ship track", () => _shipTrack?.Tick());
 
+        await _dataTick.RunAsync("HUD", async () =>
+        {
             // The HUD repaints itself when its quantised snapshot moves;
             // the page renders only for what its own markup reads.
             var live = BuildHudLive();
@@ -1995,18 +1990,7 @@
                 _lastPageSnapshot = pageSnap;
                 await InvokeAsync(StateHasChanged);
             }
-            _dataTickFailures.Succeeded();
-        }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex)
-        {
-            // An exception that escapes an async void handler terminates
-            // the WASM runtime ("Assert failed: .NET runtime already exited
-            // with 1") and the helm has to reload, so every failure of a
-            // tick ends here. At 1 Hz that is one log line and one toast per
-            // exception type until a tick succeeds.
-            _dataTickFailures.Failed(ex.GetType().FullName ?? ex.GetType().Name, "[handle-data] tick failed", ex);
-        }
+        });
     }
 
     // Shared moored-vessel classifier (singleton DI). Same instance the
@@ -2564,20 +2548,19 @@
 
     public Map()
     {
-        void Report(Exception ex, string action) => Toasts.LogException(ex, action);
         static Func<T, Task> Now<T>(Action<T> redraw) => item => { redraw(item); return Task.CompletedTask; };
         var bootstrapped = _resourceBootstrapDone.Task;
         _routes = new("route", r => r.Id, id => ResourceStore.GetRoute(id),
-            RedrawRouteAsync, DropRoute, ShowRoutesAsync, Report, bootstrapped);
+            RedrawRouteAsync, DropRoute, ShowRoutesAsync, ReportFailure, bootstrapped);
         _waypoints = new("waypoint", w => w.Id, id => ResourceStore.GetWaypoint(id),
             Now<SignalkWaypoint>(w => _resources!.RedrawWaypoint(w)), id => _resources!.DropWaypoint(id),
-            ShowResourcesAsync, Report, bootstrapped);
+            ShowResourcesAsync, ReportFailure, bootstrapped);
         _notes = new("note", n => n.Id, id => ResourceStore.GetNote(id),
             Now<SignalkNote>(n => _resources!.RedrawNote(n)), id => _resources!.DropNote(id),
-            ShowResourcesAsync, Report, bootstrapped);
+            ShowResourcesAsync, ReportFailure, bootstrapped);
         _regions = new("region", r => r.Id, id => ResourceStore.GetRegion(id),
             Now<SignalkRegion>(r => _resources!.RedrawRegion(r)), id => _resources!.DropRegion(id),
-            ShowResourcesAsync, Report, bootstrapped);
+            ShowResourcesAsync, ReportFailure, bootstrapped);
     }
 
     private Task ShowResourcesAsync(IReadOnlyCollection<string> gone)

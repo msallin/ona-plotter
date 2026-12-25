@@ -127,7 +127,7 @@ public partial class Map
     private RenderThrottle _drawingThrottle =>
         _drawingThrottleInstance ??= new RenderThrottle(TimeSpan.FromMilliseconds(150), HandleDrawingChanged, Time);
 
-    private void HandleDrawingChanged() => _ = RunOnPageAsync(async () =>
+    private void HandleDrawingChanged() => HandleOnRenderer(async () =>
     {
         // The chart can be within a frame.
         await Task.Yield();

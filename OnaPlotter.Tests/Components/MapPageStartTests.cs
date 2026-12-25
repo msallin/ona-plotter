@@ -166,6 +166,51 @@ public class MapPageStartTests
     private static Task FixAsync(MapPageFixture page, double latitude) =>
         page.ReceiveAsync("vessels.self", ("navigation.position", $$"""{"latitude":{{latitude}},"longitude":7.85}"""));
 
+    // Each is a step of the start or of the first data tick that the boat, the
+    // other vessels and the server's route do not need.
+    [Test]
+    [Arguments("SetAtonsVisible")]
+    [Arguments("SetNightMode")]
+    [Arguments("SetFollow")]
+    [Arguments("SetMapOrientation")]
+    [Arguments("SetShipLinesVisible")]
+    [Arguments("SetHarborMode")]
+    [Arguments("AddWaypointMarker")]
+    [Arguments("UpdateRoute")]
+    [Arguments("EnableKeyboardShortcutsAsync")]
+    [Arguments("SetOwnMmsi")]
+    [Arguments("ShowFirstFix")]
+    public async Task One_Thing_That_Cannot_Be_Shown_Holds_Back_Neither_The_Boat_Nor_The_Others(string function)
+    {
+        await using var page = Page();
+        page.Settings.NightMode = true;
+        page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
+        page.Routes.Routes.Add(Route("r1"));
+        page.Fail(function);
+
+        await page.RenderAsync();
+        await FixAsync(page, 48.0);
+        await page.ReceiveAsync("vessels.urn:mrn:imo:mmsi:123456789", ("navigation.position", """{"latitude":48.01,"longitude":7.85}"""));
+        page.Time.Advance(TimeSpan.FromSeconds(2));
+
+        await page.Until(() => DrawnLatitude(page) == 48.0);
+        await page.Until(() => page.Calls.ContainsKey("UpdateAisTargets"));
+        await Assert.That(page.Calls).ContainsKey(function);
+    }
+
+    [Test]
+    public async Task A_Setting_The_Chart_Does_Not_Take_Keeps_No_Other_One_Back()
+    {
+        await using var page = await Page().RenderAsync();
+        page.Fail("SetAtonsVisible");
+        page.Settings.AtonsVisible = false;
+
+        await page.Cut.InvokeAsync(() => page.Settings.SetNightModeAsync(true));
+
+        await Assert.That(page.LastCall("SetAtonsVisible")!).IsEquivalentTo(new object?[] { false });
+        await Assert.That(page.LastCall("SetNightMode")!).IsEquivalentTo(new object?[] { true });
+    }
+
     // The charts plugin comes up while the engine starts: the first answer
     // holds only the built-ins, the one after the reconnect all charts.
     [Test]

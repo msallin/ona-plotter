@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
@@ -246,7 +247,8 @@ public class ResourceDataFuzzTests
         protected override async Task Check()
         {
             var controller = new MapResourceController(Session,
-                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)));
+                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)),
+                (ex, _) => ExceptionDispatchInfo.Throw(ex));
             // Twice: the second answer finds the chart with the first on it.
             for (int round = 0; round < 2 && !HasFailed; round++)
             {
@@ -680,7 +682,8 @@ public class ResourceDataFuzzTests
             var waypoints = await new WaypointApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
                 NullLogger<WaypointApi>.Instance).GetAllAsync();
             var controller = new MapResourceController(Session,
-                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)));
+                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)),
+                (ex, _) => ExceptionDispatchInfo.Throw(ex));
             for (int i = 0; i < 5; i++) controller.DropWaypoint("w" + i);
             controller.DrawAll(waypoints, [], []);
             Settle();
@@ -717,7 +720,8 @@ public class ResourceDataFuzzTests
             var notes = await new NoteApi(Server(Body(entries)), ApiTestHelpers.FixedBaseUrl(), TimeProvider.System,
                 NullLogger<NoteApi>.Instance).GetAllAsync();
             var controller = new MapResourceController(Session,
-                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)));
+                new MobRaiseTime(TimeProvider.System, new ServerNotificationStore(TimeProvider.System)),
+                (ex, _) => ExceptionDispatchInfo.Throw(ex));
             controller.SetNotesVisible(true, notes);
             Settle();
             var layer = ((NotesRegionsLayer)Session.Layers.NotesRegions).Notes;

@@ -3,43 +3,52 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
-/// Reports failures of the chart's per-tick update (about once a second)
-/// once per failure streak: the first failure of each kind is logged as a
-/// handled error (browser console + SignalK server log) and tells the
-/// helm with one "Chart update failed" toast, because the chart stops
-/// following the boat while the tick keeps failing. Repeats stay quiet
-/// until a tick completes; a failure after that is reported again.
+/// Runs the steps of the chart's per-tick update (about once a second), so
+/// that one that fails keeps none of the others back: the boat goes on moving
+/// while the active route cannot be drawn. A failing step is logged as a
+/// handled error (browser console + SignalK server log) and tells the helm
+/// with a "Chart update failed" toast, once per streak: its repeats stay quiet
+/// until it succeeds, also when a tick that was held up and a later one
+/// overlap.
 /// Not thread-safe: use it from the renderer's dispatcher.
 /// </summary>
-public sealed class TickFailureReporter
+public sealed class TickFailureReporter(ILogger logger, IToastService toasts)
 {
     /// <summary>Toast text; stable so the toast service dedupes it.</summary>
     public const string ToastMessage = "Chart update failed";
 
-    private readonly ILogger _logger;
-    private readonly IToastService _toasts;
-    // One gate per failure kind, until the next completed tick.
-    private readonly Dictionary<string, LogGate> _reported = [];
+    // One gate per step that fails.
+    private readonly Dictionary<string, LogGate> _failing = [];
 
-    public TickFailureReporter(ILogger logger, IToastService toasts)
+    /// <summary>Runs one step of a tick.</summary>
+    /// <param name="step">What the step does, as the log names it.</param>
+    /// <param name="work">The step.</param>
+    public void Run(string step, Action work)
     {
-        _logger = logger;
-        _toasts = toasts;
+        try
+        {
+            work();
+            _failing.Recover(step);
+        }
+        catch (Exception ex) { Failed(step, ex); }
     }
 
-    /// <summary>A tick failed with <paramref name="ex"/>; <paramref name="kind"/>
-    /// names the failure (the exception type) so two
-    /// different faults in one streak are each logged.</summary>
-    public void Failed(string kind, string message, Exception ex)
+    /// <inheritdoc cref="Run"/>
+    public async Task RunAsync(string step, Func<Task> work)
     {
-        if (!_reported.ShouldLog(kind)) return;
-        _logger.LogHandledError(message, ex);
-        _toasts.Error(ToastMessage);
+        try
+        {
+            await work();
+            _failing.Recover(step);
+        }
+        catch (Exception ex) { Failed(step, ex); }
     }
 
-    /// <summary>A tick completed: the streak is over.</summary>
-    public void Succeeded()
+    private void Failed(string step, Exception ex)
     {
-        if (_reported.Count > 0) _reported.Clear();
+        // The page went away meanwhile.
+        if (ex is ObjectDisposedException || !_failing.ShouldLog(step)) return;
+        logger.LogHandledError($"[data tick] {step} failed", ex);
+        toasts.Error(ToastMessage);
     }
 }
