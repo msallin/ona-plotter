@@ -165,7 +165,7 @@ public partial class Map
     {
         if (opened() is not { } edit) return true;
         if (IsBeingSaved()) return false;
-        // What the helm drew since the last frame.
+        // What the helm drew since the page last read the drawing.
         await MirrorDrawingAsync();
         if (!ReferenceEquals(opened(), edit)) return opened() is null;
         if (IsBeingSaved()) return false;
