@@ -228,10 +228,10 @@ contract change changes that page in the same commit.
   (`ChartUnavailable`) and goes on without a chart; nothing reloads by
   itself. `Recovered`, after frames really drawn, takes the notice away.
 - *Chart features.* Each `IMap*Js` surface is a facade
-  (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
+  (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,Edit}.cs`)
   that forwards every call to the one feature contract owning it
   (`MapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
-  anchor, editing and marine POI are their `IMap*Js` surfaces). The
+  anchor and editing are their `IMap*Js` surfaces). The
   facades are pure forwarders: the layer keeps the state, so a lost context
   needs nothing from the page. Before the engine starts and after the
   page leaves they reach `MapLayers.Silent` (`NoOpLayers`, which do

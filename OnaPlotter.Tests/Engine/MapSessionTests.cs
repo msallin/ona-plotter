@@ -126,24 +126,18 @@ public class MapSessionTests
 
     // --- Surfaces and the silent stand-in ----------------------------------------------------
 
-    // Every IMap*Js method of the session, each called with default
+    // Every call of every layer the session offers, each with default
     // arguments (the silent stand-in reads none).
-    private static IEnumerable<(string Name, Func<Task> Call)> EverySurfaceCall(MapSession s)
+    private static void CallEveryLayer(MapSession s)
     {
-        foreach (var (surface, type) in new (object, Type)[]
+        foreach (var feature in typeof(MapLayers).GetProperties().Where(p => p.PropertyType.Namespace == typeof(MapLayers).Namespace
+            && p.PropertyType.IsInterface))
         {
-            (s.Controls, typeof(IMapControlsJs)), (s.Ais, typeof(IMapAisJs)), (s.Overlays, typeof(IMapOverlaysJs)),
-            (s.Resources, typeof(IMapResourceJs)), (s.Route, typeof(IMapRouteJs)), (s.Anchor, typeof(IMapAnchorJs)),
-            (s.MarinePoi, typeof(IMapMarinePoiJs)), (s.Edit, typeof(IMapEditJs)),
-        })
-        {
-            foreach (var m in type.GetMethods())
+            foreach (var method in feature.PropertyType.GetMethods())
             {
-                var method = m.IsGenericMethodDefinition ? m.MakeGenericMethod(typeof(object)) : m;
                 var args = method.GetParameters()
                     .Select(p => p.ParameterType.IsValueType ? Activator.CreateInstance(p.ParameterType) : null).ToArray();
-                // An event's add and remove return nothing.
-                yield return ($"{type.Name}.{m.Name}", () => (Task?)method.Invoke(surface, args) ?? Task.CompletedTask);
+                method.Invoke(feature.GetValue(s.Layers), args);
             }
         }
     }
@@ -187,9 +181,9 @@ public class MapSessionTests
 
         await rig.Session.Ais.SetAtonsAsync([new AtonPayload("atons.a", Lat, Lon, "Cardinal", "North", false, "A", null, null)]);
         await rig.Session.Ais.SetAtonsVisibleAsync(false);
-        await rig.Session.MarinePoi.SetMarinePoisAsync([new MarinePoiPayload("n1", OnaPlotter.Models.MarinePoiCategory.Fuel, Lat, Lon,
+        rig.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("n1", OnaPlotter.Models.MarinePoiCategory.Fuel, Lat, Lon,
             null, new Dictionary<string, string>())]);
-        await rig.Session.MarinePoi.SetMarinePoisVisibleAsync(true);
+        rig.Session.Layers.MarinePoi.SetMarinePoisVisible(true);
 
         await Assert.That(atons.Set.Count).IsEqualTo(1);
         await Assert.That(atons.Set.Visible).IsFalse();
@@ -426,7 +420,7 @@ public class MapSessionTests
     public async Task Calls_Before_Init_And_After_MarkDisposed_Are_Silent()
     {
         var rig = new Rig(init: false);
-        foreach (var (_, call) in EverySurfaceCall(rig.Session)) await call();
+        CallEveryLayer(rig.Session);
         await Assert.That(rig.Log.Entries).IsEmpty();
 
         rig.Session.Start(Request());
@@ -436,32 +430,32 @@ public class MapSessionTests
         await Assert.That(rig.Session.Reinit()).IsFalse();
         await Assert.That(rig.Bridge.MountedIn).IsNotNull();
         int logged = rig.Log.Entries.Count;
-        foreach (var (_, call) in EverySurfaceCall(rig.Session)) await call();
+        CallEveryLayer(rig.Session);
 
         await Assert.That(rig.Log.Entries.Count).IsEqualTo(logged);
         await Assert.That(rig.Session.Layers).IsSameReferenceAs(MapLayers.Silent);
     }
 
     [Test]
-    public async Task A_Start_That_Fails_Leaves_The_Facades_Silent()
+    public async Task A_Start_That_Fails_Leaves_The_Layers_Silent()
     {
         var rig = new Rig(new FakeGlBridge { ThrowOnMount = true });
 
-        foreach (var (_, call) in EverySurfaceCall(rig.Session)) await call();
+        CallEveryLayer(rig.Session);
 
         await Assert.That(rig.Session.Layers).IsSameReferenceAs(MapLayers.Silent);
         await Assert.That(rig.Radar.Inner).IsNull();
     }
 
     [Test]
-    public async Task Without_A_Renderer_The_Start_Reports_Failed_And_The_Surfaces_Stay_Silent()
+    public async Task Without_A_Renderer_The_Start_Reports_Failed_And_The_Layers_Stay_Silent()
     {
         // The renderer did not load; its loader has logged why.
         var log = new RecordingLogger<MapSessionTests>();
         var session = new MapSession(null, log, new RadarOverlayHost(), _ => { });
 
         session.Start(Request());
-        foreach (var (_, call) in EverySurfaceCall(session)) await call();
+        CallEveryLayer(session);
         session.Dispose();
 
         await Assert.That(session.Health.HasFailed).IsTrue();

@@ -71,8 +71,8 @@ public class ContextRestoreTests
         yield return ("AtoN", c => c.Session.Ais.SetAtonsAsync([new AtonPayload("aton", Lat + d, Lon + 0.004, "Cardinal", "North", false, "Aton", "a mark", "MMSI", "Buoy")]));
         yield return ("POI", async c =>
         {
-            await c.Session.MarinePoi.SetMarinePoisAsync([new MarinePoiPayload("poi", MarinePoiCategory.Marina, Lat + d, Lon - 0.005, "Marina", new Dictionary<string, string>())]);
-            await c.Session.MarinePoi.SetMarinePoisVisibleAsync(true);
+            c.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("poi", MarinePoiCategory.Marina, Lat + d, Lon - 0.005, "Marina", new Dictionary<string, string>())]);
+            c.Session.Layers.MarinePoi.SetMarinePoisVisible(true);
         });
         yield return ("waypoint", c => c.Session.Resources.AddWaypointMarkerAsync("wp", Lat - 0.001 + d, Lon - 0.004, "Wp", null, false, false));
         // Raised in the far future: a constant 0:00 on the pin.
@@ -271,7 +271,7 @@ public class ContextRestoreTests
             await s.Anchor.ClearAnchorAsync();
             await s.Ais.UpdateAisTargetsAsync(AisPayloads.Full(9));
             await s.Ais.SetAtonsAsync([]);
-            await s.MarinePoi.SetMarinePoisAsync([]);
+            s.Layers.MarinePoi.SetMarinePois([]);
             await s.Resources.RemoveWaypointMarkerAsync("wp");
             await s.Resources.RemoveWaypointMarkerAsync("mob");
             await s.Resources.ClearNotesAsync();

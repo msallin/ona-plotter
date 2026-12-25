@@ -11,7 +11,7 @@ namespace OnaPlotter.Engine.Facades;
 // the IMap*Js documentation), so bringing a feature to the GL
 // chart is an implementation of its contract and one line of
 // MapSession's wiring. A surface that is one feature's alone
-// (anchor, editing, marine POI) is its own contract.
+// (anchor, editing) is its own contract.
 
 /// <summary>Camera, follow, orientation, the keyboard and the range
 /// scale.</summary>
@@ -71,6 +71,19 @@ public interface IAtonLayer
 {
     Task SetAtonsAsync(AtonPayload[] atons);
     Task SetAtonsVisibleAsync(bool visible);
+}
+
+/// <summary>Marine points of interest.</summary>
+public interface IMarinePoiLayer
+{
+    /// <summary>Draws the snapshot, filtered to the view and the enabled
+    /// categories. The layer diffs by id and adds, moves and removes
+    /// markers accordingly.</summary>
+    void SetMarinePois(MarinePoiPayload[] pois);
+
+    /// <summary>Shows or hides the layer. The markers stay, so a re-show
+    /// needs no fetch.</summary>
+    void SetMarinePoisVisible(bool visible);
 }
 
 /// <summary>Chart tile layers, their order and filter.</summary>
@@ -213,7 +226,7 @@ public sealed record MapLayers
     public required ITrackLayer Track { get; init; }
     public required IAisLayer Ais { get; init; }
     public required IAtonLayer Aton { get; init; }
-    public required IMapMarinePoiJs MarinePoi { get; init; }
+    public required IMarinePoiLayer MarinePoi { get; init; }
     public required IChartLayers Charts { get; init; }
     public required IWeatherLayer Weather { get; init; }
     public required IWaypointLayer Waypoints { get; init; }
@@ -237,6 +250,15 @@ public sealed record MapLayers
         Charts = layers, Weather = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
         Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };
+}
+
+/// <summary>The chart's layers for whoever draws on them. Read
+/// <see cref="Layers"/> at each call and keep none of its layers: they are
+/// <see cref="MapLayers.Silent"/> before the chart starts and after the page
+/// leaves.</summary>
+public interface IMapLayerSource
+{
+    MapLayers Layers { get; }
 }
 
 /// <summary>

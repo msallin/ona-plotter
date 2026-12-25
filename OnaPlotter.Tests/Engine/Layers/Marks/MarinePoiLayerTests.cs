@@ -30,8 +30,8 @@ public class MarinePoiLayerTests
     {
         var rig = new MarkRig();
         var categories = Enum.GetValues<MarinePoiCategory>();
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
-        await rig.Pois.SetMarinePoisAsync(categories.Select((c, i) => Poi(rig, "n" + i, 60 + i * 100, 300, c)).ToArray());
+        rig.Pois.SetMarinePoisVisible(true);
+        rig.Pois.SetMarinePois(categories.Select((c, i) => Poi(rig, "n" + i, 60 + i * 100, 300, c)).ToArray());
         rig.Bridge.Frame();
 
         var sprites = rig.Sprites(rig.Pois.Set.Batch);
@@ -55,17 +55,17 @@ public class MarinePoiLayerTests
     public async Task Pois_Are_Hidden_Until_A_Category_Is_On_And_Hiding_Keeps_Them()
     {
         var rig = new MarkRig();
-        await rig.Pois.SetMarinePoisAsync([Poi(rig, "n1", 300, 300, name: "Marina Ona")]);
+        rig.Pois.SetMarinePois([Poi(rig, "n1", 300, 300, name: "Marina Ona")]);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Pois.Set.Batch)).IsFalse();
         await Assert.That(rig.Host.HitTest(new ScreenPoint(300, 300), PointerKind.Touch).IsHit).IsFalse();
 
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
+        rig.Pois.SetMarinePoisVisible(true);
         rig.Bridge.Settle();
         await IsAt(rig.QuadPoints(rig.Pois.Set.Batch).Single(), 300, 300);
         await Assert.That(rig.PlacedFor(rig.Pois.Set).Single().Text).IsEqualTo("Marina Ona");
 
-        await rig.Pois.SetMarinePoisVisibleAsync(false);
+        rig.Pois.SetMarinePoisVisible(false);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Pois.Set.Batch)).IsFalse();
         await Assert.That(rig.PlacedFor(rig.Pois.Set)).IsEmpty();
@@ -79,12 +79,12 @@ public class MarinePoiLayerTests
         var pois = new MarinePoiPayload[300];
         for (int i = 0; i < pois.Length; i++)
             pois[i] = Poi(rig, "n" + i, 10 + i * 3, 50 + i % 11 * 60, (MarinePoiCategory)(i % 9), "POI " + i);
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
-        await rig.Pois.SetMarinePoisAsync(pois);
+        rig.Pois.SetMarinePoisVisible(true);
+        rig.Pois.SetMarinePois(pois);
         rig.Bridge.Settle();
 
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
-        await rig.Pois.SetMarinePoisAsync(pois);
+        rig.Pois.SetMarinePoisVisible(true);
+        rig.Pois.SetMarinePois(pois);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }
 
@@ -94,7 +94,7 @@ public class MarinePoiLayerTests
         var rig = new MarkRig();
         var (lat, lon) = rig.At(300, 300);
 
-        await rig.Pois.SetMarinePoisAsync([
+        rig.Pois.SetMarinePois([
             new MarinePoiPayload("", MarinePoiCategory.Fuel, lat, lon, null, NoTags),
             new MarinePoiPayload("n2", MarinePoiCategory.Fuel, double.NaN, lon, null, NoTags),
             new MarinePoiPayload("n3", (MarinePoiCategory)42, lat, lon, null, NoTags),
@@ -108,8 +108,8 @@ public class MarinePoiLayerTests
     public async Task Names_Are_The_Lowest_Labels_And_Give_Way_To_An_Atons()
     {
         var rig = new MarkRig();
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
-        await rig.Pois.SetMarinePoisAsync([Poi(rig, "n1", 400, 300, MarinePoiCategory.Fuel, "Fuel dock"), Poi(rig, "n2", 600, 500)]);
+        rig.Pois.SetMarinePoisVisible(true);
+        rig.Pois.SetMarinePois([Poi(rig, "n1", 400, 300, MarinePoiCategory.Fuel, "Fuel dock"), Poi(rig, "n2", 600, 500)]);
         // An AtoN whose name wants the same room.
         var (lat, lon) = rig.At(400, 300);
         await rig.Atons.SetAtonsAsync([new AtonPayload("atons.a", lat, lon, "Lateral", "Port", false, "Red 5", null, null, "Red 5")]);
@@ -129,8 +129,8 @@ public class MarinePoiLayerTests
         var rig = new MarkRig();
         var poi = new MarinePoiPayload("n9", MarinePoiCategory.Marina, rig.At(400, 300).Lat, rig.At(400, 300).Lon, "Marina",
             new Dictionary<string, string> { ["vhf_channel"] = "9" });
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
-        await rig.Pois.SetMarinePoisAsync([poi]);
+        rig.Pois.SetMarinePoisVisible(true);
+        rig.Pois.SetMarinePois([poi]);
         rig.Bridge.Settle();
 
         var hit = rig.Host.HitTest(new ScreenPoint(405, 300), PointerKind.Touch);
@@ -151,8 +151,8 @@ public class MarinePoiLayerTests
     public async Task The_Chart_Name_Switch_Hides_And_Restores_The_Names()
     {
         var rig = new MarkRig();
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
-        await rig.Pois.SetMarinePoisAsync([Poi(rig, "n1", 300, 300, name: "Marina Ona")]);
+        rig.Pois.SetMarinePoisVisible(true);
+        rig.Pois.SetMarinePois([Poi(rig, "n1", 300, 300, name: "Marina Ona")]);
         rig.Bridge.Settle();
 
         rig.Pois.SetNamesShown(false);

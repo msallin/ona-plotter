@@ -99,7 +99,7 @@ public class MapEngineFactoryTests
         await surfaces.Resources.ClearNotesAsync();
         await surfaces.Route.ClearCourseLineAsync();
         await surfaces.Anchor.ClearAnchorAsync();
-        await surfaces.MarinePoi.SetMarinePoisVisibleAsync(false);
+        surfaces.Layers.MarinePoi.SetMarinePoisVisible(false);
         await surfaces.Edit.StopRouteEditAsync();
 
         await Assert.That(surfaces.Reinit()).IsFalse();

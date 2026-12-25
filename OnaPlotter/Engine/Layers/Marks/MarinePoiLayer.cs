@@ -3,14 +3,13 @@ using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Engine.Layers.Marks;
 
 /// <summary>
 /// The OSM marine points of interest on the chart
-/// (<see cref="IMapMarinePoiJs"/>, behind <see cref="GlMarinePoi"/>): every
+/// (<see cref="IMarinePoiLayer"/>): every
 /// <see cref="MarinePoiPayload"/> of <see cref="MarinePoiController"/>'s
 /// snapshots is a mark (<see cref="MarkSet{T}"/>) drawn with its category's
 /// symbol in its own box (<see cref="SizeOf"/>), centred on its position. The
@@ -26,7 +25,7 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// <see cref="TryResolveHit"/> gives the payload a hit landed on, with its
 /// OSM id and tags.
 /// </summary>
-public sealed class MarinePoiLayer : IMapMarinePoiJs, IDisposable
+public sealed class MarinePoiLayer : IMarinePoiLayer, IDisposable
 {
     /// <summary>Draw order of the marks in <see cref="SceneSlot.Icons"/> and
     /// their names in <see cref="SceneSlot.Labels"/>: under the AtoNs'.</summary>
@@ -48,18 +47,16 @@ public sealed class MarinePoiLayer : IMapMarinePoiJs, IDisposable
     internal MarkSet<MarinePoiPayload> Set => _set;
 
     /// <summary>Draws the snapshot: the POIs it holds, as it holds them.</summary>
-    public Task SetMarinePoisAsync(MarinePoiPayload[] pois)
+    public void SetMarinePois(MarinePoiPayload[] pois)
     {
         ArgumentNullException.ThrowIfNull(pois);
         _set.Replace(pois);
-        return Task.CompletedTask;
     }
 
     /// <summary>Shows or hides every POI, keeping the set.</summary>
-    public Task SetMarinePoisVisibleAsync(bool visible)
+    public void SetMarinePoisVisible(bool visible)
     {
         _set.SetVisible(visible);
-        return Task.CompletedTask;
     }
 
     /// <summary>Whether the chart shows names at all (see
