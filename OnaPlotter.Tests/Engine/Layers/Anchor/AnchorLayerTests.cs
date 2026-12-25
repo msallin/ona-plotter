@@ -881,10 +881,9 @@ public class AnchorLayerTests
     }
 
     [Test]
-    [Arguments(217.0)]
-    public async Task A_Drag_On_A_Turned_Chart_Lands_Under_The_Finger(double bearing)
+    public async Task A_Drag_On_A_Turned_Chart_Lands_Under_The_Finger()
     {
-        var rig = new Rig(bearing: bearing);
+        var rig = new Rig(bearing: 217);
         await rig.Drop(500, 380);
         await rig.Layer.SetAnchorMoveModeAsync(true);
         rig.Bridge.Settle();
