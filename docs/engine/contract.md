@@ -2179,8 +2179,13 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   for a frame; nothing crosses to JS there. The picture is painted
   untrimmed (alignment 0); the heading reaches every picture when the
   frame's changes.
-- **Placement.** The picture is centred on the own boat's fix; the position
-  the spokes carry is not used (§11). A painted frame with no live fix is
+- **Placement.** The picture and its rings are centred on the antenna: the
+  own boat's fix plus the radar's antenna offset (`RadarAntennaOffset`,
+  metres forward and to starboard of the GPS) turned by the true heading, else
+  by the one the spokes' bearings carry, else by the last one known (the fix
+  itself until there was any). An offset learnt late or corrected takes the
+  painted echoes along. The position the spokes carry is
+  not used (§11). A painted frame with no live fix is
   `RadarFrameOutcome.Unanchored`: the stream reports `NoFix`
   (`RadarStreamState.NoFix`, the NO FIX chip, ahead of NoGpu: an unplaced
   picture is not drawn whatever the GPU), the picture keeps painting off
@@ -2188,12 +2193,14 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   fix that goes stale stays where it was put until the next frame comes
   without one (cleared then) or the stream
   loses it: on a page shown again every reading is stale until fresh data
-  arrives, and the kept picture belongs where the boat was. Every
-  move of the boat re-places it in the next frame (one record).
+  arrives, and the kept picture belongs where the antenna was. Every
+  move of the antenna re-places it in the next frame (one record); a swing
+  by the heading alone does once it amounts to 0.25 px or
+  half a range cell, whichever is smaller.
 - **True motion.** An echo stays over the ground where its spoke found it;
-  only the rings and the spokes to come go with the boat.
-  `RadarSpokeOrigins` keeps, for each row, where the boat was when it was
-  painted, in 1/16 cells from where it is now; a move of the boat shifts
+  only the rings and the spokes to come go with the antenna.
+  `RadarSpokeOrigins` keeps, for each row, where the antenna was when it was
+  painted, in 1/16 cells from where it is now; a move of it shifts
   them all the other way (`RadarPolarImage.MoveAntenna`). A row the
   picture's radius or more behind is cleared. At the seam between the
   newest spoke and the oldest the two were sent from different places, so
@@ -2234,7 +2241,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     (the range over 111 320 m a degree,
     the longitude step at the latitude clamped to the Mercator limit,
     projected; widened by the furthest painted origin, `Extent`, so spokes
-    sent from behind fit), the boat the batch origin in the world copy the camera
+    sent from behind fit), the antenna the batch origin in the world copy the camera
     shows (`WorldWrap.NearView`), the textures, the sampling, the trim
     (`RadarSpokeMath.BearingTrimSpokes` of the helm's degrees) and the
     opacity of the start config. It is in the world, so north-, course-
@@ -2854,9 +2861,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - `RadarFrameProcessor` is the one owner of the spoke checks. It decodes
   (`RadarSpokeDecoder`) into `RadarPolarImage`: spokes × cells, dirty rows,
   zero-copy `RowRun`s.
-- The picture is centred on own boat. The decoder skips
-  the `lat` / `lon` on the spokes: mayara fills them with a copy of the
-  vessel's position, not the antenna's, and it can lag or come from another
+- The picture is centred on own boat's fix plus the radar's antenna offset
+  (the `antennaForward` / `antennaStarboard` controls). The decoder skips
+  the `lat` / `lon` on the spokes: mayara fills them with the vessel's
+  position plus that offset, and its position can lag or come from another
   source than the boat on the chart.
 - Repeated warnings and failures go through instance-owned `LogGate`s
   (`Utilities/LogGate.cs`; an interval gate needs the event's time):

@@ -4,14 +4,21 @@ namespace OnaPlotter.Services.Radar;
 
 /// <summary>One radar's live state as the Signal K stream last reported
 /// it. Each field carries its own client-clock instant
-/// (<see cref="StatusUtc"/>, <see cref="RangeUtc"/>): the update's Signal K
+/// (<see cref="StatusUtc"/>, <see cref="RangeUtc"/>, ...): the update's Signal K
 /// timestamp mapped onto the client clock, or the arrival time when the
 /// update carried none. Null together with its value.</summary>
-public sealed record RadarLiveEntry(string? Status, DateTime? StatusUtc, int? Range, DateTime? RangeUtc);
+public sealed record RadarLiveEntry(string? Status, DateTime? StatusUtc, int? Range, DateTime? RangeUtc,
+    double? AntennaForward = null, DateTime? AntennaForwardUtc = null,
+    double? AntennaStarboard = null, DateTime? AntennaStarboardUtc = null)
+{
+    /// <summary>Nothing reported yet.</summary>
+    public static readonly RadarLiveEntry Unknown = new(null, null, null, null);
+}
 
 /// <summary>
-/// The radar status and range learnt from the <c>radars.*.controls.power</c>
-/// and <c>radars.*.controls.range</c> stream values (the mayara plugin
+/// The radar status, range and antenna offset learnt from the
+/// <c>radars.*.controls.power</c>, <c>range</c>, <c>antennaForward</c> and
+/// <c>antennaStarboard</c> stream values (the mayara plugin
 /// relays them onto the host server's v1 stream). The only place
 /// stream-derived radar state lives; <see cref="RadarOverlayManager"/>
 /// merges it into the radar list it publishes.
@@ -48,7 +55,7 @@ public sealed class RadarStateStore
     /// radar that disappears keeps a few bytes here until reload.</summary>
     public IReadOnlyDictionary<string, RadarLiveEntry> Entries => _entries;
 
-    /// <summary>Raised when a radar's status or range changes, or the same
+    /// <summary>Raised when one of a radar's fields changes, or the same
     /// value arrives with a newer timestamp (it may now outrank a REST
     /// read). Not raised for a replay of a value already held.</summary>
     public event Action? OnChanged;
@@ -57,7 +64,7 @@ public sealed class RadarStateStore
     /// <see cref="OnChanged"/>.</summary>
     internal int ChangeSubscriberCount => OnChanged?.GetInvocationList().Length ?? 0;
 
-    /// <summary>True when a power or range value for
+    /// <summary>True when a control value for
     /// <paramref name="radarId"/> arrived since the last
     /// <see cref="ResetCoverage"/>.</summary>
     public bool Covers(string radarId) => _covered.Contains(radarId);
@@ -74,22 +81,40 @@ public sealed class RadarStateStore
     {
         _covered.Add(radarId);
         if (RadarStatus.FromPower(power) is not string status) return;
-        var at = observedUtc ?? UtcNow();
-        _entries.TryGetValue(radarId, out var prev);
-        if (prev?.StatusUtc is DateTime held && (at < held || (at == held && prev.Status == status))) return;
-        Store(radarId, new RadarLiveEntry(status, at, prev?.Range, prev?.RangeUtc));
+        Record(radarId, observedUtc, e => e.StatusUtc, (e, at) => e with { Status = status, StatusUtc = at });
     }
 
     /// <summary>Records the <c>range</c> control's value in metres,
     /// observed at <paramref name="observedUtc"/> (client clock; null =
     /// now).</summary>
-    public void ApplyRange(string radarId, int metres, DateTime? observedUtc = null)
+    public void ApplyRange(string radarId, int metres, DateTime? observedUtc = null) =>
+        Record(radarId, observedUtc, e => e.RangeUtc, (e, at) => e with { Range = metres, RangeUtc = at });
+
+    /// <summary>Records the <c>antennaForward</c> control's value: metres
+    /// the antenna sits forward of the GPS, observed at
+    /// <paramref name="observedUtc"/> (client clock; null = now).</summary>
+    public void ApplyAntennaForward(string radarId, double metres, DateTime? observedUtc = null) =>
+        Record(radarId, observedUtc, e => e.AntennaForwardUtc,
+            (e, at) => e with { AntennaForward = metres, AntennaForwardUtc = at });
+
+    /// <summary>Records the <c>antennaStarboard</c> control's value, as
+    /// <see cref="ApplyAntennaForward"/>.</summary>
+    public void ApplyAntennaStarboard(string radarId, double metres, DateTime? observedUtc = null) =>
+        Record(radarId, observedUtc, e => e.AntennaStarboardUtc,
+            (e, at) => e with { AntennaStarboard = metres, AntennaStarboardUtc = at });
+
+    // One field's value: `set` puts it and its instant into the entry,
+    // `heldAt` reads the instant of the one held. Neither an older value nor
+    // a replay of the held one is news.
+    private void Record(string radarId, DateTime? observedUtc, Func<RadarLiveEntry, DateTime?> heldAt,
+                        Func<RadarLiveEntry, DateTime, RadarLiveEntry> set)
     {
         _covered.Add(radarId);
         var at = observedUtc ?? UtcNow();
-        _entries.TryGetValue(radarId, out var prev);
-        if (prev?.RangeUtc is DateTime held && (at < held || (at == held && prev.Range == metres))) return;
-        Store(radarId, new RadarLiveEntry(prev?.Status, prev?.StatusUtc, metres, at));
+        var prev = _entries.GetValueOrDefault(radarId, RadarLiveEntry.Unknown);
+        var next = set(prev, at);
+        if (heldAt(prev) is DateTime held && (at < held || next == prev)) return;
+        Store(radarId, next);
     }
 
     private void Store(string radarId, RadarLiveEntry entry)

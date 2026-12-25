@@ -313,12 +313,12 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         "notifications.*",
     ];
 
-    /// <summary>vessels.self radar power and range, relayed onto the
+    /// <summary>vessels.self radar power, range and antenna offset, relayed onto the
     /// stream by the mayara plugin as
-    /// <c>radars.&lt;id&gt;.controls.&lt;control&gt;</c> (bare numbers:
-    /// power 0..4, range in metres). <c>instant</c> so a Transmit pressed
+    /// <c>radars.&lt;id&gt;.controls.&lt;control&gt;</c> (the number under
+    /// <c>value</c>: power 0..4, the others in metres). <c>instant</c> so a Transmit pressed
     /// on another display reaches the HUD and the overlay auto-toggle as
-    /// soon as it happens; only these two controls, because the plotter
+    /// soon as it happens; only these controls, because the plotter
     /// reads nothing else live and mayara publishes many more. mayara
     /// publishes a control only when it changes and no policy adds a
     /// heartbeat, so a steady radar is silent here; the server's replay
@@ -329,6 +329,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     [
         "radars.*.controls.power",
         "radars.*.controls.range",
+        "radars.*.controls.antennaForward",
+        "radars.*.controls.antennaStarboard",
     ];
 
     /// <summary>Period sent with the radar tier's rows. signalk-server

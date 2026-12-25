@@ -278,7 +278,7 @@ public sealed class RadarPolarImage
         }
     }
 
-    /// <summary>The boat moved by so many cells east and south since the
+    /// <summary>The antenna moved by so many cells east and south since the
     /// last call: what is painted stays over the ground, and an echo whose
     /// spoke was sent a whole radius away or more is gone.</summary>
     public void MoveAntenna(double cellsX, double cellsY) => Origins.Move(cellsX, cellsY, _clearRow);

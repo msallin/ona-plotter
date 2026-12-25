@@ -82,13 +82,14 @@ test('capabilities carry the geometry and range list Ona needs to start the over
 test('parseRadarConfig: defaults, capture discovery and refusals', () => {
     const none = () => false;
     assert.deepEqual(parseRadarConfig({}, '/x/capture.spokes', none),
-        { radarId: 'fake0', seed: 42, power: POWER.transmit, centre: CENTRE, capturePath: null });
+        { radarId: 'fake0', seed: 42, antenna: null, power: POWER.transmit, centre: CENTRE, capturePath: null });
     assert.equal(parseRadarConfig({}, '/x/capture.spokes', () => true).capturePath, '/x/capture.spokes');
     assert.equal(parseRadarConfig({ FAKE_RADAR_CAPTURE: ' /y.spokes ' }, '/x/capture.spokes', none).capturePath, '/y.spokes');
     const custom = parseRadarConfig({ FAKE_RADAR_ID: 'nav1', FAKE_RADAR_SEED: '-7', FAKE_CENTRE_LAT: '50', FAKE_CENTRE_LON: '' }, null, none);
     assert.deepEqual([custom.radarId, custom.seed, custom.centre], ['nav1', -7, { latitude: 50, longitude: -7.6 }]);
     for (const env of [{ FAKE_RADAR_ID: 'a/b' }, { FAKE_RADAR_SEED: '1.5' }, { FAKE_CENTRE_LAT: '91' }, { FAKE_CENTRE_LON: 'x' },
-        { FAKE_RADAR_POWER: 'warming' }, { FAKE_RADAR_POWER: 'toString' }]) {
+        { FAKE_RADAR_POWER: 'warming' }, { FAKE_RADAR_POWER: 'toString' },
+        { FAKE_RADAR_ANTENNA: '5' }, { FAKE_RADAR_ANTENNA: '5,' }, { FAKE_RADAR_ANTENNA: '101,0' }]) {
         assert.throws(() => parseRadarConfig(env, null, none), /is invalid/, JSON.stringify(env));
     }
 });
@@ -101,16 +102,33 @@ test('parseRadarConfig: FAKE_RADAR_POWER picks the power at start', () => {
     assert.equal(parseRadarConfig({ FAKE_RADAR_POWER: '' }, null, none).power, POWER.transmit);
 });
 
+test('an antenna off the GPS: its controls and the place the spokes come from', async () => {
+    const antenna = parseRadarConfig({ FAKE_RADAR_ANTENNA: ' -30, 10 ' }, null, () => false).antenna;
+    // Heading east: aft is west, starboard is south.
+    const h = harness({ heading: Math.PI / 2, antenna });
+    h.radar.start();
+    const { controls } = await h.radar.methods.getState('fake0');
+    assert.deepEqual([controls.antennaForward, controls.antennaStarboard], [{ value: -30 }, { value: 10 }]);
+    assert.deepEqual(h.deltas[0].slice(2), [
+        { path: 'radars.fake0.controls.antennaForward', value: { value: -30 } },
+        { path: 'radars.fake0.controls.antennaStarboard', value: { value: 10 } },
+    ]);
+    h.advance(FRAME_INTERVAL_MS);
+    const spoke = decodeRadarMessage(h.frames[0]).spokes[0];
+    const from = toLocalMetres(CENTRE, { latitude: spoke.lat, longitude: spoke.lon });
+    assert.ok(Math.abs(from.east + 30) < 0.01 && Math.abs(from.north + 10) < 0.01, JSON.stringify(from));
+});
+
 // --- provider + pump ----------------------------------------------------
 
-function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, longitude: -7.6 }, log = undefined, power = undefined } = {}) {
+function harness({ capture = null, heading = 0.5, position = { latitude: 43.2, longitude: -7.6 }, log = undefined, power = undefined, antenna = undefined } = {}) {
     let now = 1000;
     const frames = [];
     const deltas = [];
     let interval = null;
     const self = { 'navigation.position': position && { value: position }, 'navigation.headingTrue': heading === null ? undefined : { value: heading } };
     const radar = createFakeRadar(
-        { radarId: 'fake0', seed: 42, power, centre: CENTRE, capturePath: capture ? '/c.spokes' : null },
+        { radarId: 'fake0', seed: 42, power, antenna, centre: CENTRE, capturePath: capture ? '/c.spokes' : null },
         {
             readFile: () => capture,
             getSelfPath: (p) => self[p],
@@ -138,8 +156,8 @@ test('start publishes power and range, arms the pump; stop disarms it', () => {
     h.radar.start();
     assert.equal(h.interval.ms, FRAME_INTERVAL_MS);
     assert.deepEqual(h.deltas, [[
-        { path: 'radars.fake0.controls.power', value: POWER.transmit },
-        { path: 'radars.fake0.controls.range', value: DEFAULT_RANGE },
+        { path: 'radars.fake0.controls.power', value: { value: POWER.transmit } },
+        { path: 'radars.fake0.controls.range', value: { value: DEFAULT_RANGE } },
     ]]);
     h.radar.stop();
     assert.equal(h.interval, null);
@@ -149,7 +167,7 @@ test('a radar started in standby says so, sends no spokes, and transmits when to
     // A standby radar sends nothing, so no overlay is in the scene.
     const h = harness({ power: POWER.standby });
     h.radar.start();
-    assert.deepEqual(h.deltas[0][0], { path: 'radars.fake0.controls.power', value: POWER.standby });
+    assert.deepEqual(h.deltas[0][0], { path: 'radars.fake0.controls.power', value: { value: POWER.standby } });
     assert.equal((await h.radar.methods.getState('fake0')).status, 'standby');
     for (let i = 0; i < 25; i++) h.advance(FRAME_INTERVAL_MS);
     assert.equal(h.frames.length, 0);
@@ -233,7 +251,7 @@ test('control writes: range and power take effect and publish; bad values are re
     h.deltas.length = 0;
     assert.deepEqual(await m.setControl('fake0', 'range', 1852), { success: true });
     assert.equal((await m.getState('fake0')).controls.range.value, 1852);
-    assert.deepEqual(h.deltas.at(-1)[1], { path: 'radars.fake0.controls.range', value: 1852 });
+    assert.deepEqual(h.deltas.at(-1)[1], { path: 'radars.fake0.controls.range', value: { value: 1852 } });
     h.advance(FRAME_INTERVAL_MS);
     assert.equal(spokesOf(h.frames)[0].range, 1852);
 

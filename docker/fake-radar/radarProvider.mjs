@@ -15,7 +15,7 @@
 //
 // Like mayara, the radar starts in the power FAKE_RADAR_POWER names
 // (transmit unless told otherwise), answers /state with status and
-// controls, and publishes power and range on the v1 stream as
+// controls, and publishes power, range and any antenna offset on the v1 stream as
 // radars.{id}.controls.* when they change (no heartbeat). A radar in
 // standby sends no spokes, so Ona opens no overlay until it transmits.
 //
@@ -25,7 +25,7 @@
 import { encodeRadarMessage, relocateSpokes } from './spokeEncoder.mjs';
 import { ReplayCursor, parseCapture } from './captureFile.mjs';
 import {
-    DEFAULT_RANGE, MAX_SPOKE_LENGTH, SPOKES_PER_MS, SPOKES_PER_REVOLUTION,
+    DEFAULT_RANGE, MAX_SPOKE_LENGTH, METRES_PER_DEG_LAT, SPOKES_PER_MS, SPOKES_PER_REVOLUTION,
     renderSpoke, syntheticCapabilities, toLocalMetres,
 } from './syntheticScene.mjs';
 
@@ -46,6 +46,10 @@ const STATUS_BY_POWER = Object.freeze({ 0: 'off', 1: 'standby', 2: 'transmit' })
  *                       when that file exists, else synthetic
  *   FAKE_RADAR_SEED     clutter noise seed (default 42)
  *   FAKE_RADAR_POWER    power at start: transmit (default), standby or off
+ *   FAKE_RADAR_ANTENNA  "forward,starboard" metres of the synthetic radar's
+ *                       antenna from the GPS, e.g. "-30,10"; unset = on the
+ *                       GPS, without the controls that say so. A replay
+ *                       ignores it: its capture has its own antenna
  *   FAKE_CENTRE_LAT/LON world centre, shared with fake-data (43.2 / -7.6)
  * Example: { FAKE_RADAR_ID: 'nav1' } -> { radarId: 'nav1', seed: 42, power: 2, ... }
  */
@@ -67,10 +71,23 @@ export function parseRadarConfig(env, defaultCapturePath, fileExists) {
     return {
         radarId,
         seed: seedRaw === '' ? 42 : parseInt(seedRaw, 10),
+        antenna: readAntenna(env.FAKE_RADAR_ANTENNA),
         power: powerRaw === '' ? POWER.transmit : POWER[powerRaw],
         centre: { latitude: lat, longitude: lon },
         capturePath,
     };
+}
+
+// "-30,10" -> { forward: -30, starboard: 10 }, "" -> null. Mayara's limit
+// is 100 m either way.
+function readAntenna(value) {
+    const raw = (value ?? '').trim();
+    if (raw === '') return null;
+    const parts = raw.split(',').map((p) => (p.trim() === '' ? NaN : Number(p)));
+    if (parts.length !== 2 || !parts.every((v) => Math.abs(v) <= 100)) {
+        throw new Error(`FAKE_RADAR_ANTENNA=${JSON.stringify(value)} is invalid: expected "forward,starboard" metres in [-100, 100]`);
+    }
+    return { forward: parts[0], starboard: parts[1] };
 }
 
 function readCoordinate(env, name, fallback, limit) {
@@ -104,6 +121,7 @@ export function createFakeRadar(cfg, io) {
     // the overlay's scale and the data out of step.
     const ranges = capture ? [range] : rangesOf(capabilities);
     let power = cfg.power ?? POWER.transmit;
+    const antenna = capture ? null : cfg.antenna ?? null;
     let gain = { auto: true, value: 50 };
     let timer = null;
     let startedAt = 0;
@@ -115,13 +133,18 @@ export function createFakeRadar(cfg, io) {
         : { name: 'Ona fake radar', brand: 'Ona', model: 'Synthetic', radarIpAddress: '127.0.0.1' };
 
     function controls() {
-        return { power: { value: power }, range: { value: range }, gain: { ...gain } };
+        return { power: { value: power }, range: { value: range }, gain: { ...gain }, ...antennaControls() };
+    }
+
+    function antennaControls() {
+        return antenna ? { antennaForward: { value: antenna.forward }, antennaStarboard: { value: antenna.starboard } } : {};
     }
 
     function publishLive() {
         io.publish([
-            { path: `radars.${id}.controls.power`, value: power },
-            { path: `radars.${id}.controls.range`, value: range },
+            { path: `radars.${id}.controls.power`, value: { value: power } },
+            { path: `radars.${id}.controls.range`, value: { value: range } },
+            ...Object.entries(antennaControls()).map(([control, value]) => ({ path: `radars.${id}.controls.${control}`, value })),
         ]);
     }
 
@@ -192,11 +215,24 @@ export function createFakeRadar(cfg, io) {
     function ownVessel() {
         const position = ownPosition();
         const heading = valueOf(io.getSelfPath('navigation.headingTrue'));
-        const hasPosition = position !== null;
+        const headingRad = Number.isFinite(heading) ? heading : null;
+        const at = position && antennaPosition(position, headingRad);
         return {
-            position,
-            local: hasPosition ? toLocalMetres(cfg.centre, position) : { east: 0, north: 0 },
-            headingRad: Number.isFinite(heading) ? heading : null,
+            position: at,
+            local: at ? toLocalMetres(cfg.centre, at) : { east: 0, north: 0 },
+            headingRad,
+        };
+    }
+
+    // The spokes come from the antenna, as mayara's do.
+    function antennaPosition(position, headingRad) {
+        if (!antenna || headingRad === null) return position;
+        const sin = Math.sin(headingRad), cos = Math.cos(headingRad);
+        const north = antenna.forward * cos - antenna.starboard * sin;
+        const east = antenna.forward * sin + antenna.starboard * cos;
+        return {
+            latitude: position.latitude + north / METRES_PER_DEG_LAT,
+            longitude: position.longitude + east / (METRES_PER_DEG_LAT * Math.cos(position.latitude * Math.PI / 180)),
         };
     }
 

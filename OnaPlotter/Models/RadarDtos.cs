@@ -25,10 +25,17 @@ namespace OnaPlotter.Models;
 /// </summary>
 public sealed record RadarList(string? Version, IReadOnlyList<RadarInfo> Radars);
 
-/// <summary>The two fields of a <c>GET /radars/{id}/state</c> body the
-/// client reads: the Radar API status and the range control's value in
-/// metres. Either is null when missing or mistyped.</summary>
-public sealed record RadarLiveState(string? Status, int? Range);
+/// <summary>The fields of a <c>GET /radars/{id}/state</c> body the client
+/// reads: the Radar API status, the range control's value in metres and
+/// how far the antenna sits forward and to starboard of the GPS (metres,
+/// negative aft and to port). Each is null when missing or mistyped; only
+/// some brands have the antenna controls.</summary>
+public sealed record RadarLiveState(string? Status, int? Range, double? AntennaForward = null, double? AntennaStarboard = null);
+
+/// <summary>Where a radar's antenna sits from the GPS antenna, in metres
+/// along the boat: forward (negative aft) and starboard (negative port).
+/// The default is on the GPS.</summary>
+public readonly record struct RadarAntennaOffset(double Forward, double Starboard);
 
 /// <summary>
 /// Top-level radar device info returned by <c>GET /radars</c>. Every
@@ -90,14 +97,30 @@ public sealed class RadarInfo
     [JsonPropertyName("range")]
     public int? Range { get; set; }
 
+    /// <summary>Metres the antenna sits forward of the GPS (negative
+    /// aft); null when the radar doesn't say. Never in a list entry.</summary>
+    [JsonIgnore]
+    public double? AntennaForward { get; set; }
+
+    /// <summary>Metres the antenna sits to starboard of the GPS (negative
+    /// port); null when the radar doesn't say. Never in a list entry.</summary>
+    [JsonIgnore]
+    public double? AntennaStarboard { get; set; }
+
+    /// <summary>The live fields together.</summary>
+    [JsonIgnore]
+    public RadarLiveState Live => new(Status, Range, AntennaForward, AntennaStarboard);
+
     /// <summary>A copy with the live fields replaced. The manager
     /// publishes a fresh entry instead of mutating one a component may
     /// still be rendering.</summary>
-    public RadarInfo WithLive(string? status, int? range)
+    public RadarInfo WithLive(RadarLiveState live)
     {
         var copy = (RadarInfo)MemberwiseClone();
-        copy.Status = status;
-        copy.Range = range;
+        copy.Status = live.Status;
+        copy.Range = live.Range;
+        copy.AntennaForward = live.AntennaForward;
+        copy.AntennaStarboard = live.AntennaStarboard;
         return copy;
     }
 }

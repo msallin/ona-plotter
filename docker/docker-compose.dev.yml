@@ -62,6 +62,8 @@ services:
       - FAKE_RADAR=${FAKE_RADAR:-}
       - FAKE_RADAR_CAPTURE=${FAKE_RADAR_CAPTURE:-}
       - FAKE_RADAR_POWER=${FAKE_RADAR_POWER:-}
+      # Metres "forward,starboard" of the antenna from the GPS (empty: on it).
+      - FAKE_RADAR_ANTENNA=${FAKE_RADAR_ANTENNA:-}
       - FAKE_CENTRE_LAT=${FAKE_CENTRE_LAT:-43.2}
       - FAKE_CENTRE_LON=${FAKE_CENTRE_LON:--7.6}
     healthcheck:

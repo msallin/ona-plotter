@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Radar;
+using OnaPlotter.Models;
 
 namespace OnaPlotter.Services.Radar;
 
@@ -11,7 +12,7 @@ namespace OnaPlotter.Services.Radar;
 /// that outlives Map page mounts, so it keeps one host and one event
 /// subscription for its whole life, and this one holds nothing of an engine
 /// that is gone.
-/// <para>While none is attached a start or range push reports false (nothing
+/// <para>While none is attached a start or push reports false (nothing
 /// delivered), so the manager retries quietly on its next pass, the contract
 /// of <see cref="IRadarOverlayHost"/>; a stop is a no-op.</para>
 /// </summary>
@@ -56,6 +57,9 @@ public sealed class RadarOverlayHost : IRadarOverlayHost
 
     public Task<bool> UpdateRangeAsync(string radarId, int range, CancellationToken ct = default)
         => _inner is { } host ? host.UpdateRangeAsync(radarId, range, ct) : NotDelivered;
+
+    public Task<bool> UpdateAntennaOffsetAsync(string radarId, RadarAntennaOffset offset, CancellationToken ct = default)
+        => _inner is { } host ? host.UpdateAntennaOffsetAsync(radarId, offset, ct) : NotDelivered;
 
     private void Forward(string radarId, RadarStreamState state) => SpokeStreamStateChanged?.Invoke(radarId, state);
 

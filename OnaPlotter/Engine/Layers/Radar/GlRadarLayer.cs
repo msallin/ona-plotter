@@ -2,6 +2,7 @@ using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Radar;
 
 namespace OnaPlotter.Engine.Layers.Radar;
@@ -140,8 +141,7 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
         int max = _host.IsContextLost ? 0 : _host.Bridge.MaxTextureSize();
         if (max >= 1 && !RadarPicture.Fits(image, max, out _))
             throw new RadarOverlayException($"{cfg.SpokesPerRevolution} spokes of {image.CellsPerSpoke} cells do not fit this device's {max} px GPU textures");
-        var picture = new RadarPicture(this, _host, cfg.RadarId, _nextKeyBase, url, image, cfg.Range, (float)cfg.Opacity,
-            cfg.UseWireBearing, _paused, _transport, _time, _logger);
+        var picture = new RadarPicture(this, _host, cfg, _nextKeyBase, url, image, _paused, _transport, _time, _logger);
         _nextKeyBase += RadarRings.MaxCount;
         _pictures.Add(picture);
         picture.Connect();
@@ -169,6 +169,12 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
         return Started;
     }
 
+    public Task<bool> UpdateAntennaOffsetAsync(string radarId, RadarAntennaOffset offset, CancellationToken ct = default)
+    {
+        Find(radarId)?.SetAntennaOffset(offset);
+        return Started;
+    }
+
     private static readonly Task<bool> Started = Task.FromResult(true);
     private static readonly Task<bool> NotStarted = Task.FromResult(false);
 
@@ -186,8 +192,8 @@ public sealed class GlRadarLayer : IRadarLayer, IRadarOverlayHost, ILabelSource,
     /// <summary>The own boat from the page's frame: the fix (null while it is
     /// stale: from the next spoke frame on NO FIX rather than a picture placed
     /// where the boat was) and the true heading (null when unknown; never
-    /// magnetic or COG). Only a position change re-places the pictures; the
-    /// heading is read per spoke frame.</summary>
+    /// magnetic or COG). A position change re-places the pictures, a heading
+    /// change only those whose antenna sits off the GPS.</summary>
     public void SetBoat(double? latitude, double? longitude, double? headingTrueRad)
     {
         double? heading = headingTrueRad is double h && double.IsFinite(h) ? h : null;
