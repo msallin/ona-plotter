@@ -10,6 +10,7 @@ using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
@@ -633,7 +634,7 @@ public class EditLayerTests
         await Assert.That(texts[0]).IsEqualTo($"90°T / {first}\ntotal {first}");
         await Assert.That(texts[1]).StartsWith("0°T / ");
 
-        rig.Edit.SetBearingReference(new ShownReferenceWire("M", -7));
+        rig.Edit.SetBearingReference(new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad));
         rig.Run();
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("83°M / ");
     }
@@ -792,7 +793,7 @@ public class EditLayerTests
             for (int i = 0; i < 40; i++) Bridge.StrayFrame();
         }
 
-        public void Frame(bool stale = false, ShownReferenceWire north = default)
+        public void Frame(bool stale = false, ShownReference north = default)
         {
             Session.Controls.ApplyFrameAsync(new FramePayload(new FramePos(Lat, Lon, 0, null, null, 0, default, stale), null, null, false,
                 null, false, null, false, north, new FrameRotation(null, null))).GetAwaiter().GetResult();
@@ -813,7 +814,7 @@ public class EditLayerTests
     public async Task A_Tap_On_The_Boat_Measures_From_It_Once_And_The_Frame_Gives_The_Norths_Reference()
     {
         var rig = new PageRig();
-        rig.Frame(north: new ShownReferenceWire("M", -7));
+        rig.Frame(north: new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad));
         var ownShip = (OwnShipLayer)((RadarFrameTap)((ViewFrameTap)rig.Session.Layers.OwnShip).Inner).Inner;
         await Assert.That(ownShip.LastFix).IsNotNull();
         var at = rig.Session.Host!.Camera.WorldToScreen(Projection.ToWorld(Lat, Lon));
@@ -827,7 +828,7 @@ public class EditLayerTests
         await Assert.That(rig.Edit.Measure.Points.ToArray().Select(p => p.IsVessel)).IsEquivalentTo([true, false], CollectionOrdering.Matching);
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("83°M / ");
 
-        rig.Frame(stale: true, north: new ShownReferenceWire("M", -7));
+        rig.Frame(stale: true, north: new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad));
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("--° / ");
         rig.Tap(at.X, at.Y);
         await Assert.That(rig.Edit.Measure.Count).IsEqualTo(2);

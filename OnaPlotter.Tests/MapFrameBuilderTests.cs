@@ -534,15 +534,15 @@ public class MapFrameBuilderTests
     {
         // measure tool and MOB labels take their reference from the frame.
         var nav = NavAt(47.4, 8.5);
-        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReferenceWire("T", 0));
+        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReference(NorthReference.True, 0));
         nav.PreferMagneticCourse = true;
-        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReferenceWire("T", 0));
+        await Assert.That(new MapFrameBuilder().Build(nav).BearingRef).IsEqualTo(new ShownReference(NorthReference.True, 0));
         nav.Apply("navigation.magneticVariation", Rad(12));
         var r = new MapFrameBuilder().Build(nav).BearingRef;
-        await Assert.That(r.Suffix).IsEqualTo("M");
-        await Assert.That(r.OffsetDeg).IsEqualTo(-12).Within(1e-9);
+        await Assert.That(r.Reference).IsEqualTo(NorthReference.Magnetic);
+        await Assert.That(r.OffsetRad).IsEqualTo(Rad(-12)).Within(1e-9);
         // Present without a fix too: a measurement needs no own position.
-        await Assert.That(new MapFrameBuilder().Build(new NavigationData { PreferMagneticCourse = true }).BearingRef.Suffix)
-            .IsEqualTo("T");
+        await Assert.That(new MapFrameBuilder().Build(new NavigationData { PreferMagneticCourse = true }).BearingRef.Reference)
+            .IsEqualTo(NorthReference.True);
     }
 }

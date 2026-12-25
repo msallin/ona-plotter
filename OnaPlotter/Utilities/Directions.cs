@@ -155,8 +155,6 @@ public static class Directions
 /// <summary>
 /// The north a true-north direction is shown in, and what to add to it
 /// to get there (radians; minus the variation for magnetic).
-/// Serialised for JS as <c>{ suffix, offsetDeg }</c> by
-/// <see cref="ToWire"/>.
 /// </summary>
 public readonly record struct ShownReference(NorthReference Reference, double OffsetRad)
 {
@@ -170,14 +168,4 @@ public readonly record struct ShownReference(NorthReference Reference, double Of
 
     /// <summary><see cref="ShownReference"/> as label text (<see cref="Directions.Text"/>).</summary>
     public string Text(double? trueRad) => Directions.Text(Show(trueRad));
-
-    /// <summary>The form a frame carries: the suffix and the offset in
-    /// degrees.</summary>
-    public ShownReferenceWire ToWire() =>
-        new(new DirectionReading(0, Reference).Suffix, OffsetRad * 180.0 / Math.PI);
 }
-
-/// <summary>Frame form of <see cref="ShownReference"/>.</summary>
-/// <param name="Suffix"><c>"T"</c> or <c>"M"</c>.</param>
-/// <param name="OffsetDeg">Degrees to add to a true bearing.</param>
-public readonly record struct ShownReferenceWire(string Suffix, double OffsetDeg);

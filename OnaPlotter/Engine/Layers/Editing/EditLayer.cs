@@ -1,7 +1,6 @@
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Render;
-using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
 
@@ -152,11 +151,9 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
 
     /// <summary>The north the chart's bearings are shown in, off the page's
     /// frame.</summary>
-    public void SetBearingReference(ShownReferenceWire reference)
+    public void SetBearingReference(ShownReference north)
     {
         if (_disposed) return;
-        var north = new ShownReference(reference.Suffix == "M" ? NorthReference.Magnetic : NorthReference.True,
-            reference.OffsetDeg * GeoMath.DegToRad);
         if (_ruler.SetReference(north) && _measure.IsActive) _host.RequestFrame();
     }
 
