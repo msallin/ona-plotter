@@ -1,7 +1,6 @@
 using System.Text.Json.Serialization;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Settings;
-using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
 
@@ -10,7 +9,7 @@ namespace OnaPlotter.Services.Map;
 /// the tile address (<c>https://…/planet/20261220_080001_pt/{z}/{x}/{y}.pbf</c>),
 /// so the address comes from its TileJSON, whose own does not change:
 /// <code>
-///   { "tiles": ["https://…/{z}/{x}/{y}.pbf"], "attribution": "…", … }
+///   { "tiles": ["https://…/{z}/{x}/{y}.pbf"], … }
 /// </code>
 /// The last good address is saved and used until the TileJSON answers, and
 /// for as long as it does not.
@@ -73,13 +72,7 @@ public sealed class OpenFreeMapSource : IDisposable
     public string? Template =>
         _fetched ?? (IsValidTemplate(_settings.VectorBaseTileUrl) ? _settings.VectorBaseTileUrl : null);
 
-    /// <summary>The credit as HTML, safe to show: the one known, or the
-    /// TileJSON's once fetched, which comes from the network and is therefore
-    /// plain text (<see cref="AttributionSanitizer"/>).</summary>
-    public string Attribution { get; private set; } = BuiltInCharts.VectorBaseAttribution;
-
-    /// <summary><see cref="Template"/> or <see cref="Attribution"/>
-    /// changed.</summary>
+    /// <summary><see cref="Template"/> changed.</summary>
     public event Action? Changed;
 
     /// <summary>The run of fetches in progress, or the last, so tests can
@@ -236,7 +229,7 @@ public sealed class OpenFreeMapSource : IDisposable
         }
         try
         {
-            await TakeOverAsync(template!, result.Value!.Attribution);
+            await TakeOverAsync(template!);
         }
         catch (Exception ex)
         {
@@ -246,19 +239,17 @@ public sealed class OpenFreeMapSource : IDisposable
         return true;
     }
 
-    private async Task TakeOverAsync(string template, string? attribution)
+    private async Task TakeOverAsync(string template)
     {
-        var before = (Template, Attribution);
+        string? before = Template;
         _fetched = template;
-        if (!string.IsNullOrWhiteSpace(attribution))
-            Attribution = AttributionSanitizer.Sanitize(attribution, trusted: false);
-        if (before != (Template, Attribution)) Changed?.Invoke();
+        if (before != template) Changed?.Invoke();
         if (_settings.VectorBaseTileUrl != template) await _settings.SetVectorBaseTileUrlAsync(template);
     }
 }
 
 /// <summary>What is read of OpenFreeMap's TileJSON.</summary>
-internal sealed record OpenFreeMapTileJson(string[]? Tiles, string? Attribution);
+internal sealed record OpenFreeMapTileJson(string[]? Tiles);
 
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(OpenFreeMapTileJson))]
