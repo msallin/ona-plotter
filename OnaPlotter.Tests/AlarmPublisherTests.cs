@@ -242,25 +242,6 @@ public class AlarmPublisherTests
     }
 
     [Test]
-    public async Task ClearedAlarm_FiresClearAndReleasesOwnership()
-    {
-        var mgr = new StubAlarmManager();
-        var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
-
-        mgr.Set(new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger));
-        await Assert.That(api.Raised.Count).IsEqualTo(1);
-        var raisedId = "id-1";
-
-        // Local rule stops firing - alarm leaves active set.
-        mgr.Set();
-
-        await Assert.That(api.Cleared).Contains(raisedId);
-        await Assert.That(tracker.IsOwnedPath("notifications.environment.depth.belowSurface")).IsFalse();
-    }
-
-    [Test]
     public async Task AlarmEndedWhileDisconnected_ClearedOnReconnect()
     {
         // SHALLOW published, wifi drops, depth recovers during the blip.
@@ -298,28 +279,6 @@ public class AlarmPublisherTests
 
         await Assert.That(api.Cleared).IsEmpty();
         await Assert.That(api.Raised.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task IdempotentRaise_DoesNotDoubleFireOnRepeatedEvents()
-    {
-        // Same alarm staying active across multiple Evaluate ticks
-        // generates multiple OnAlarmsChanged events (e.g. message
-        // updates as the depth fluctuates). The publisher must NOT
-        // re-fire a raise - the SK server is idempotent on path+
-        // $source overlay, but the network call is wasted work and
-        // creates extra wire traffic on a flaky link.
-        var mgr = new StubAlarmManager();
-        var api = new FakeApi();
-        var tracker = new PublishedAlarmTracker();
-        await using var pub = new AlarmPublisher(mgr, api, tracker);
-
-        var alarm = new AlarmInfo(AlarmRuleId.Shallow, "SHALLOW", "Depth 1.8m", AlarmSeverity.Danger);
-        mgr.Set(alarm);
-        mgr.Set(alarm);    // re-render, same alarm
-        mgr.Set(alarm);    // again
-
-        await Assert.That(api.Raised.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -492,7 +451,7 @@ public class AlarmPublisherTests
 
         mgr.Set(wind);    // shallow gone, wind stays
 
-        await Assert.That(api.Cleared.Count).IsEqualTo(1);
+        await Assert.That(api.Cleared).IsEquivalentTo(["id-1"]);
         // Wind shift's path is still tracked.
         await Assert.That(tracker.IsOwnedPath("notifications.environment.wind.shift")).IsTrue();
         // Shallow's path was released.

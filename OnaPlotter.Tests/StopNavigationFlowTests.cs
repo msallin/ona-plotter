@@ -770,42 +770,22 @@ public class StopNavigationFlowTests
     }
 
     [Test]
-    public async Task Undo_Restores_A_Forward_Route_On_Its_Leg()
+    [Arguments(2, false, false)]
+    // pointIndex counts in the travel direction: both are restored.
+    [Arguments(3, true, true)]
+    // A direction that was never reported is forward.
+    [Arguments(1, null, false)]
+    public async Task Undo_Restores_A_Route_On_Its_Leg_In_Its_Direction(int leg, bool? reverse, bool restoredReverse)
     {
         using var rig = new Rig();
-        rig.Route(R1, 54.6, 11.3, 2, reverse: false);
+        rig.Route(R1, 54.6, 11.3, leg, reverse);
         await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
 
         var r = await rig.Flow.UndoAsync();
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 2, false)]);
+        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", leg, restoredReverse)]);
         await Assert.That(rig.Api.PositionsSet).IsEmpty();
-    }
-
-    [Test]
-    public async Task Undo_Restores_A_Reversed_Route_In_Reverse_On_Its_Leg()
-    {
-        // pointIndex counts in the travel direction: both are restored.
-        using var rig = new Rig();
-        rig.Route(R1, 54.6, 11.3, 3, reverse: true);
-        await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
-
-        await rig.Flow.UndoAsync();
-
-        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 3, true)]);
-    }
-
-    [Test]
-    public async Task Undo_Restores_A_Route_Whose_Direction_Was_Never_Reported_Forward()
-    {
-        using var rig = new Rig();
-        rig.Route(R1, 54.6, 11.3, 1);
-        await Assert.That((await rig.Flow.RequestStopAsync()).CanUndo).IsTrue();
-
-        await rig.Flow.UndoAsync();
-
-        await Assert.That(rig.Api.RoutesSet).IsEquivalentTo([("r1", 1, false)]);
     }
 
     [Test]

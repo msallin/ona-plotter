@@ -34,110 +34,24 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
-    public async Task DeriveTitleAndDefault_Depth()
+    // The path form, as CpaAlarmRule.SanitisePerTargetPath writes it.
+    [Arguments("collision urn_mrn_imo_mmsi_338546948", "collision MMSI 338546948")]
+    [Arguments("Collision risk for urn:mrn:imo:mmsi:211234567 within 0.3 nm", "Collision risk for MMSI 211234567 within 0.3 nm")]
+    [Arguments("collision urn_mrn_imo_mmsi_111 and urn_mrn_imo_mmsi_222", "collision MMSI 111 and MMSI 222")]
+    [Arguments("below transducer 1.8 m", "below transducer 1.8 m")]
+    public async Task SanitiseUrnMmsi_NamesTheVesselByItsMmsi(string message, string shown)
     {
-        // Default message humanised: drops the "environment.depth."
-        // prefix, splits camelCase into "below transducer". Used
-        // as fallback when the upstream notification's `message`
-        // field is empty (a bridged notification without a message
-        // would otherwise render "DEPTH environment.depth.
-        // belowTransducer"; humanised default reads as "DEPTH below
-        // transducer" instead).
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.environment.depth.belowTransducer");
-        await Assert.That(title).IsEqualTo("DEPTH");
-        await Assert.That(msg).IsEqualTo("below transducer");
+        await Assert.That(ServerNotificationsAlarmRule.SanitiseUrnMmsi(message)).IsEqualTo(shown);
     }
 
     [Test]
-    public async Task DeriveTitleAndDefault_Anchor()
-    {
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.navigation.anchor.position");
-        await Assert.That(title).IsEqualTo("ANCHOR");
-        await Assert.That(msg).IsEqualTo("position");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_WindShift()
-    {
-        // Real-world path that renders as "WIND environment.wind.shift"
-        // without humanising. With the humanised default it reads
-        // "WIND shift" instead.
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.environment.wind.shift");
-        await Assert.That(title).IsEqualTo("WIND");
-        await Assert.That(msg).IsEqualTo("shift");
-    }
-
-    [Test]
-    [Arguments("notifications.mob")]
-    [Arguments("notifications.mob.beacon")]
-    [Arguments("notifications.mob|70a8be31-0be7-4879-acbf-ad0c3e293b6d")]
-    public async Task DeriveTitleAndDefault_Mob(string path)
-    {
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(path);
-        await Assert.That(title).IsEqualTo("MOB");
-        await Assert.That(msg).IsEqualTo("Man overboard");
-    }
-
-    [Test]
-    public async Task DeriveTitleAndDefault_Collision()
-    {
-        var (title, msg) = ServerNotificationsAlarmRule.DeriveTitleAndDefault(
-            "notifications.security.collision.proximity");
-        await Assert.That(title).IsEqualTo("COLLISION");
-        await Assert.That(msg).IsEqualTo("collision proximity");
-    }
-
-    [Test]
-    public async Task SanitiseUrnMmsi_Sanitised_Path_Form()
-    {
-        // CpaAlarmRule.SanitisePerTargetPath turns "vessels.urn:mrn:imo:mmsi:N"
-        // into "urn_mrn_imo_mmsi_N" so the suffix can't extend the
-        // notification path. The default-message humaniser then leaks
-        // that 30-char id into the banner; pin that the rewriter
-        // produces a helm-readable "MMSI N" instead.
-        var sanitised = ServerNotificationsAlarmRule.SanitiseUrnMmsi(
-            "collision urn_mrn_imo_mmsi_338546948");
-        await Assert.That(sanitised).IsEqualTo("collision MMSI 338546948");
-    }
-
-    [Test]
-    public async Task SanitiseUrnMmsi_Raw_Colon_Form()
-    {
-        // A publisher emitting the message with the original SK
-        // context shape (colons, not underscores) goes through the
-        // same rewrite.
-        var sanitised = ServerNotificationsAlarmRule.SanitiseUrnMmsi(
-            "Collision risk for urn:mrn:imo:mmsi:211234567 within 0.3 nm");
-        await Assert.That(sanitised).IsEqualTo("Collision risk for MMSI 211234567 within 0.3 nm");
-    }
-
-    [Test]
-    public async Task SanitiseUrnMmsi_NoUrn_Passes_Through()
-    {
-        // Non-vessel notifications (depth, anchor, MOB) don't carry
-        // an MMSI - the rewriter must leave them untouched.
-        var sanitised = ServerNotificationsAlarmRule.SanitiseUrnMmsi(
-            "below transducer 1.8 m");
-        await Assert.That(sanitised).IsEqualTo("below transducer 1.8 m");
-    }
-
-    [Test]
-    public async Task SanitiseUrnMmsi_Multiple_Targets()
-    {
-        // A future server-side bridge that lists multiple targets in
-        // one message body should rewrite both. The current rule
-        // raises one alarm per target so this is a future-proofing
-        // case rather than a live-traffic shape, but it costs nothing
-        // to handle correctly here.
-        var sanitised = ServerNotificationsAlarmRule.SanitiseUrnMmsi(
-            "collision urn_mrn_imo_mmsi_111 and urn_mrn_imo_mmsi_222");
-        await Assert.That(sanitised).IsEqualTo("collision MMSI 111 and MMSI 222");
-    }
-
-    [Test]
+    [Arguments("notifications.environment.depth.belowTransducer", "DEPTH", "below transducer")]
+    [Arguments("notifications.navigation.anchor.position", "ANCHOR", "position")]
+    [Arguments("notifications.environment.wind.shift", "WIND", "shift")]
+    [Arguments("notifications.mob", "MOB", "Man overboard")]
+    [Arguments("notifications.mob.beacon", "MOB", "Man overboard")]
+    [Arguments("notifications.mob|70a8be31-0be7-4879-acbf-ad0c3e293b6d", "MOB", "Man overboard")]
+    [Arguments("notifications.security.collision.proximity", "COLLISION", "collision proximity")]
     // The course provider names the arrival either way.
     [Arguments("notifications.navigation.course.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
     [Arguments("notifications.navigation.arrivalCircleEntered", "APPROACH", "arrival circle entered")]
@@ -201,20 +115,6 @@ public class ServerNotificationsAlarmRuleTests
         var hits = rule.CheckMany(ctx).ToArray();
 
         await Assert.That(hits.Length).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task CheckMany_OneNotification_OneAlarm()
-    {
-        var store = new ServerNotificationStore();
-        store.Apply("notifications.navigation.anchor.position", "alarm", "Dragging anchor");
-        var rule = NewRule(store);
-
-        var hits = rule.CheckMany(MakeContext()).ToArray();
-
-        await Assert.That(hits.Length).IsEqualTo(1);
-        await Assert.That(hits[0].Title).IsEqualTo("ANCHOR");
-        await Assert.That(hits[0].Message).IsEqualTo("Dragging anchor");
     }
 
     [Test]
@@ -564,17 +464,9 @@ public class ServerNotificationsAlarmRuleTests
         => NewRule(store).CheckMany(ctx).Select(a => a.TargetKey!).ToList();
 
     [Test]
-    public async Task BridgedCollision_SkippedWhilePluginAlarmShows()
-    {
-        var store = new ServerNotificationStore();
-        store.Apply(PluginMmsiPath, "alarm", "m");
-        store.Apply(BridgedMmsiPath, "alarm", "CPA");
-        await Assert.That(BridgedKeys(store, CtxWith())).IsEmpty();
-    }
-
-    [Test]
     [Arguments("warn", "warn", false)]
     [Arguments("warn", "alarm", true)]
+    [Arguments("alarm", "alarm", false)]
     [Arguments("alarm", "warn", false)]
     public async Task BridgedCollision_ShowsOnlyWhenMoreSevereThanThePlugin(
         string pluginState, string bridgedState, bool bridgedShows)

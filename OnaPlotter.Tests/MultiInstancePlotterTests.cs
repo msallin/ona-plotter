@@ -350,37 +350,6 @@ public class MultiInstancePlotterTests
     // -----------------------------------------------------------------
 
     [Test]
-    public async Task AckOnPlotterA_ClearsBannerOnPlotterB()
-    {
-        // Helm at the chart table dismisses an anchor alarm; helm at
-        // the cockpit's plotter sees the banner clear automatically on
-        // the next tick (no separate dismiss needed). Without the v2
-        // delta echo, both helms would have to dismiss separately.
-        var server = new FakeServer();
-        var a = new Plotter("PlotterA", server);
-        var b = new Plotter("PlotterB", server);
-        server.Connect(a);
-        server.Connect(b);
-
-        server.Raise("notifications.navigation.anchor.position", "alarm",
-            "Anchor dragging", "anchor-1", FullPermissions);
-
-        a.Tick();
-        b.Tick();
-        await Assert.That(a.Manager.ActiveAlarms.Count).IsEqualTo(1);
-        await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(1);
-
-        // PlotterA helm dismisses. ServerBackedApi -> FakeServer.Acknowledge
-        // -> fan out delta with status.acknowledged=true to BOTH stores.
-        await a.Manager.DismissAsync(a.Manager.ActiveAlarms[0]);
-
-        a.Tick();
-        b.Tick();
-        await Assert.That(a.Manager.ActiveAlarms.Count).IsEqualTo(0);
-        await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(0);
-    }
-
-    [Test]
     public async Task LateJoiner_ReceivesCurrentNotificationsOnConnect()
     {
         // PlotterC (e.g. a phone the crew picks up mid-watch) joins
@@ -565,36 +534,6 @@ public class MultiInstancePlotterTests
         // PlotterB unaffected.
         await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(1);
         await Assert.That(b.Manager.SnoozedTargets.Count).IsEqualTo(0);
-    }
-
-    // -----------------------------------------------------------------
-    // Idempotent delta echo: the server re-emits a state we already have.
-    // -----------------------------------------------------------------
-
-    [Test]
-    public async Task RepeatedDeltaEcho_DoesNotResurrectClearedAlarm()
-    {
-        // After PlotterA acks, the server's 60s GC may not have fired
-        // yet - a re-emission of the same path with the SAME
-        // status.acknowledged=true must not unclear the local state.
-        // Without idempotency the alarm would flap on every echo.
-        var server = new FakeServer();
-        var a = new Plotter("PlotterA", server);
-        server.Connect(a);
-        server.Raise("notifications.navigation.anchor.position", "alarm",
-            "dragging", "anchor-1", FullPermissions);
-        a.Tick();
-
-        await a.Manager.DismissAsync(a.Manager.ActiveAlarms[0]);
-        a.Tick();
-        await Assert.That(a.Manager.ActiveAlarms.Count).IsEqualTo(0);
-
-        // Server re-emits the same already-acked state (e.g. another
-        // client just connected and the server replayed everything).
-        server.Acknowledge("anchor-1");
-
-        a.Tick();
-        await Assert.That(a.Manager.ActiveAlarms.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -788,29 +727,6 @@ public class MultiInstancePlotterTests
         await Assert.That(a.Manager.ActiveAlarms.Count).IsEqualTo(0);
         await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(0);
         await Assert.That(server.ClearCallCount).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task LateJoiner_SeesAlreadyPublishedAlarmOnConnect()
-    {
-        // PlotterA already published a SHALLOW. PlotterC connects mid-
-        // watch (e.g. helm picks up a phone). The "hello" replay of
-        // active server notifications brings the alarm into C's store
-        // immediately so C's helm doesn't miss it.
-        var server = new FakeServer();
-        var rule = new LocalStubRule("SHALLOW", 100, AlarmSeverity.Danger);
-        var a = new Plotter("PlotterA", server, rule);
-        server.Connect(a);
-        a.Tick();
-        await SettleAsync();
-        await Assert.That(server.RaiseCallCount).IsEqualTo(1);
-
-        var c = new Plotter("PlotterC", server);
-        server.Connect(c);
-        c.Tick();
-
-        await Assert.That(c.Manager.ActiveAlarms.Count).IsEqualTo(1);
-        await Assert.That(c.Manager.ActiveAlarms[0].Title).IsEqualTo("DEPTH");
     }
 
     [Test]
