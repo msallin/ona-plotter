@@ -354,7 +354,7 @@ public class AppSettingsServiceTests
         await Assert.That(svc2.EnabledChartIds.Contains("chart_x")).IsTrue();
     }
 
-    // Builds up to v0.14 listed the vector base map by a switch and kept a
+    // Builds up to v0.15 listed the vector base map by a switch and kept a
     // choice of it quietly while the switch was off.
     [Test]
     [Arguments("true", true, true)]

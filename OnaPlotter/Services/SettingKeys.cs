@@ -36,7 +36,7 @@ public static class SettingKeys
     public const string ChartBrightnessPercent = "chartBrightnessPercent.v1";
     public const string ChartUpscaleEnabled = "chartUpscaleEnabled.v1";
     public const string ChartUpscaleLevels = "chartUpscaleLevels.v1";
-    /// <summary>The Settings switch builds up to v0.14 listed the vector base
+    /// <summary>The Settings switch builds up to v0.15 listed the vector base
     /// map with. While it was off they kept a chosen map quietly. It is saved
     /// as on with every choice of the map, so a choice without it is such a
     /// leftover, and an older build finds the map it is to draw.</summary>
