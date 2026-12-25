@@ -15,24 +15,19 @@
 // change to evaluate the design.
 
 import { test, expect } from './fixtures.js';
-import { seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
+import { atEachViewport, seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
 
-// Viewport + variant matrix. The first six are the device targets with
-// default settings. The last two are 21.5" helm-console variants the user
-// picks via Settings: big type, then also "expand all HUDs", which shows
-// every corner card in its expanded state.
+// The device targets with default settings.
 const VIEWPORTS = [
-    { name: 'iphone-portrait',           width: 393,  height: 852 },
-    { name: 'iphone-landscape',          width: 852,  height: 393 },
-    { name: 'ipad-portrait',             width: 834,  height: 1194 },
-    { name: 'ipad-landscape',            width: 1194, height: 834 },
-    { name: 'notebook',                  width: 1440, height: 900 },
-    { name: 'helm-console',              width: 1920, height: 1200 },
-    { name: 'helm-console-big',          width: 1920, height: 1200, bigType: true },
-    { name: 'helm-console-big-details',  width: 1920, height: 1200, bigType: true, expandAll: true },
+    { name: 'iphone-portrait',  width: 393,  height: 852 },
+    { name: 'iphone-landscape', width: 852,  height: 393 },
+    { name: 'ipad-portrait',    width: 834,  height: 1194 },
+    { name: 'ipad-landscape',   width: 1194, height: 834 },
+    { name: 'notebook',         width: 1440, height: 900 },
+    { name: 'helm-console',     width: 1920, height: 1200 },
 ];
 
 // Canned SignalK delta. Values picked so every HUD card has something to
@@ -111,9 +106,10 @@ function selfDelta(values) {
 
 // Seeds local settings and stubs SignalK (REST + WebSocket) so the map
 // boots with the canned delta, streamed every second as live instruments
-// do: a source counts as live from its second reading, and its values go
-// stale after 10 s or more of silence. Returns `send(delta)`, which pushes a
-// further delta down the same socket; its values are streamed from then on.
+// do, the first two closer together: a source counts as live from its second
+// reading. Its values go stale after 10 s or more of silence. Returns
+// `send(delta)`, which pushes a further delta down the same socket; its
+// values are streamed from then on.
 async function stubSignalk(page, delta) {
     // The depth alarm threshold is 3.0 m so the mocked 2.0 m depth
     // crosses below it and the depth card renders its alarm
@@ -145,9 +141,12 @@ async function stubSignalk(page, delta) {
         ws.onMessage(() => { /* ignore subscribe acks */ });
         // Brief delay so the app sees the connection established
         // before deltas arrive (matches real-server timing).
-        setTimeout(() => ws.send(reading()), 100);
+        const first = [100, 200].map(ms => setTimeout(() => ws.send(reading()), ms));
         const timer = setInterval(() => ws.send(reading()), 1000);
-        ws.onClose(() => clearInterval(timer));
+        ws.onClose(() => {
+            first.forEach(clearTimeout);
+            clearInterval(timer);
+        });
     });
     return {
         send(next) {
@@ -158,55 +157,55 @@ async function stubSignalk(page, delta) {
     };
 }
 
+/** The HUD shows the mocked values in all its stacks; takes the screenshot. */
+async function expectHudFilled(page, { name }) {
+    // The HUD shows the mocked values, not '--'.
+    await page.waitForFunction(() => {
+        const values = [...document.querySelectorAll('.hud-stack .hud-value')];
+        return values.length > 0 && values.every(v => !v.textContent.trim().startsWith('--'));
+    }, null, { timeout: 10000 });
+    await twoFrames(page);
+
+    await page.screenshot({
+        path: `screenshots/${test.info().project.name}/hud-${name}.png`,
+        fullPage: false,
+        animations: 'disabled',
+    });
+
+    // Layout assertion: the four corner stacks plus bottom-center
+    // are all in the DOM. Bottom-center has no children unless
+    // route or anchor is active; that's fine, it just has h=0.
+    const stackClasses = await page.$$eval('.hud-stack', els =>
+        els.map(e => e.className.replace(/^hud-stack /, ''))
+    );
+    expect(stackClasses).toEqual(expect.arrayContaining([
+        'hud-stack-tl', 'hud-stack-tr',
+        'hud-stack-bl', 'hud-stack-br',
+        'hud-stack-bc',
+    ]));
+}
+
 test.describe('HUD layout', () => {
-    for (const vp of VIEWPORTS) {
-        test(`${vp.name} (${vp.width}x${vp.height})`, async ({ page }) => {
-            await stubSignalk(page, buildDelta());
-            await page.addInitScript(({ bigType, expandAll }) => {
-                if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
+    test('every device with default settings', async ({ page }) => {
+        await openMap(page, VIEWPORTS[0], buildDelta());
+        await atEachViewport(page, VIEWPORTS, vp => expectHudFilled(page, vp));
+    });
+
+    // 21.5" helm-console variants the user picks via Settings: big type,
+    // then also "expand all HUDs", which shows every corner card in its
+    // expanded state.
+    for (const { name, expandAll } of [
+        { name: 'helm-console-big', expandAll: false },
+        { name: 'helm-console-big-details', expandAll: true },
+    ]) {
+        test(name, async ({ page }) => {
+            await page.addInitScript((expandAll) => {
+                localStorage.setItem('ona.bigType.v1', 'true');
                 if (expandAll) localStorage.setItem('ona.expandAllHud.v1', 'true');
-            }, vp);
-
-            await page.setViewportSize({ width: vp.width, height: vp.height });
-            await page.goto('/map');
-            // Wait for the actual HUD card inside the TL stack to render.
-            // Waiting on the stack itself flakes because flex-end-aligned
-            // containers can report 0 width to Playwright's visibility
-            // check; the card has content and is reliably visible.
-            await page.waitForSelector('.hud-stack-tl .hud-card',
-                { state: 'attached', timeout: 15000 });
-
-            // First-run modals are pre-suppressed via addInitScript above;
-            // no dismissal needed.
-
-            if (vp.bigType) await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
-
-            // Wait for the HUD to show the mocked values, not '--'.
-            await page.waitForFunction(() => {
-                const values = [...document.querySelectorAll('.hud-stack .hud-value')];
-                return values.length > 0 && values.every(v => !v.textContent.trim().startsWith('--'));
-            }, null, { timeout: 10000 });
-
-            await twoFrames(page);
-
-            await page.screenshot({
-                path: `screenshots/${test.info().project.name}/hud-${vp.name}.png`,
-                fullPage: false,
-                animations: 'disabled',
-            });
-
-
-            // Layout assertion: the four corner stacks plus bottom-center
-            // are all in the DOM. Bottom-center has no children unless
-            // route or anchor is active; that's fine, it just has h=0.
-            const stackClasses = await page.$$eval('.hud-stack', els =>
-                els.map(e => e.className.replace(/^hud-stack /, ''))
-            );
-            expect(stackClasses).toEqual(expect.arrayContaining([
-                'hud-stack-tl', 'hud-stack-tr',
-                'hud-stack-bl', 'hud-stack-br',
-                'hud-stack-bc',
-            ]));
+            }, expandAll);
+            await openMap(page, { width: 1920, height: 1200 }, buildDelta());
+            await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
+            await expectHudFilled(page, { name });
         });
     }
 });
@@ -263,6 +262,28 @@ async function startEdit(page, kind = 'Route') {
     await expect(page.locator('.route-edit-bar')).toBeVisible();
 }
 
+/**
+ * Drops the points drawn so far and leaves editing; taps away the toast a
+ * discarded route shows, which lies over the chart and the waypoint list.
+ */
+async function discardEdit(page, kind = 'Route') {
+    await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
+    await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
+    await expect(page.locator('.route-edit-bar')).toHaveCount(0);
+    if (kind === 'Route') {
+        const toast = page.locator('.toast-item', { hasText: 'Route edit cancelled' });
+        await expect(toast).toBeVisible();
+        await toast.evaluateAll(items => items.forEach(item => item.click()));
+        await expect(toast).toHaveCount(0);
+    }
+}
+
+/** Leaves editing before the first point, which needs no confirmation. */
+async function cancelEmptyEdit(page) {
+    await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
+    await expect(page.locator('.route-edit-bar')).toHaveCount(0);
+}
+
 // First point on a coarse grid over the map where a tap lands on bare
 // chart: inside #mapDiv, not on a popup or the map's chrome
 // (README "DOM hooks").
@@ -293,15 +314,16 @@ async function expectCornerCardsVisible(page, visible) {
 }
 
 test.describe('HUD while editing a route', () => {
-    for (const vp of EDIT_VIEWPORTS) {
-        test(`underway: corner cards hide, safety strip stays clear, Cancel restores (${vp.name})`, async ({ page }) => {
-            await openMap(page, vp, buildDelta({ depth: 6.4 }));
+    test('corner cards hide, safety strip stays clear, Cancel restores', async ({ page }) => {
+        const signalk = await openMap(page, EDIT_VIEWPORTS[0], buildDelta({ depth: 6.4 }));
+        const strip = page.locator('.hud-safety-strip');
+
+        await atEachViewport(page, EDIT_VIEWPORTS, async () => {
             await expectCornerCardsVisible(page, true);
 
             await startEdit(page);
             await expectCornerCardsVisible(page, false);
 
-            const strip = page.locator('.hud-safety-strip');
             await expect(strip).toBeVisible();
             await expect(strip.locator('.hud-safety-depth')).toContainText('6.4');
             await expect(strip.locator('.hud-safety-sog')).toContainText('5.0');
@@ -322,30 +344,36 @@ test.describe('HUD while editing a route', () => {
                 expect(overlaps(stripBox, box), `strip overlaps ${sel}`).toBe(false);
             }
 
-            await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
-            await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
-            await expect(page.locator('.route-edit-bar')).toHaveCount(0);
-
+            await discardEdit(page);
             await expect(strip).toHaveCount(0);
             await expectCornerCardsVisible(page, true);
         });
-    }
 
-    test('at rest: corner cards hide, strip shows, Cancel restores', async ({ page }) => {
-        await openMap(page, EDIT_VIEWPORTS[0], buildDelta({ sog: 0, depth: 6.4 }));
+        // A short, narrow window (below the phone-landscape width) still
+        // places the strip clear of the edit controls.
+        await atEachViewport(page, [{ name: 'short narrow map', width: 500, height: 420 }], async () => {
+            await startEdit(page);
+            await expect(strip).toBeVisible();
+            const stripBox = await strip.boundingBox();
+            for (const sel of ['.route-edit-bar', '.route-edit-hint']) {
+                const box = await page.locator(sel).boundingBox();
+                expect(overlaps(stripBox, box), `strip overlaps ${sel}`).toBe(false);
+            }
+            await cancelEmptyEdit(page);
+        });
 
-        await startEdit(page);
-        await expectCornerCardsVisible(page, false);
-        const strip = page.locator('.hud-safety-strip');
-        await expect(strip).toBeVisible();
-        await expect(strip.locator('.hud-safety-depth')).toContainText('6.4');
-        await expect(strip.locator('.hud-safety-sog')).toContainText('0.0');
+        signalk.send(selfDelta([{ path: 'navigation.speedOverGround', value: 0 }]));
+        await atEachViewport(page, [{ ...EDIT_VIEWPORTS[0], name: 'at rest' }], async () => {
+            await startEdit(page);
+            await expectCornerCardsVisible(page, false);
+            await expect(strip).toBeVisible();
+            await expect(strip.locator('.hud-safety-depth')).toContainText('6.4');
+            await expect(strip.locator('.hud-safety-sog')).toContainText('0.0');
 
-        // No waypoints yet, so Cancel needs no confirmation.
-        await page.locator('.route-edit-bar .map-btn', { hasText: 'Cancel' }).click();
-        await expect(page.locator('.route-edit-bar')).toHaveCount(0);
-        await expect(strip).toHaveCount(0);
-        await expectCornerCardsVisible(page, true);
+            await cancelEmptyEdit(page);
+            await expect(strip).toHaveCount(0);
+            await expectCornerCardsVisible(page, true);
+        });
     });
 
     // The mocked delta has the autopilot in AUTO. An engaged autopilot
@@ -361,20 +389,20 @@ test.describe('HUD while editing a route', () => {
         { name: 'phone-375', width: 375, height: 667 },
         { name: 'phone-390', width: 390, height: 844 },
     ];
-    for (const vp of AP_VIEWPORTS) {
-        for (const withAnchor of [false, true]) {
-            const label = withAnchor ? 'with anchor drag card' : 'alone';
-            test(`engaged autopilot card ${label}: Stby tappable, chart clear (${vp.name})`, async ({ page }) => {
-                await page.addInitScript(() => {
-                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                });
-                await openMap(page, vp, buildDelta({
-                    depth: 6.4,
-                    extra: withAnchor ? ANCHOR_DRAGGING : [],
-                }));
-                const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
-                await expect(ap).toBeVisible();
+    for (const withAnchor of [false, true]) {
+        const label = withAnchor ? 'with anchor drag card' : 'alone';
+        test(`engaged autopilot card ${label}: Stby tappable, chart clear`, async ({ page }) => {
+            await page.addInitScript(() => {
+                localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+            });
+            await openMap(page, AP_VIEWPORTS[0], buildDelta({
+                depth: 6.4,
+                extra: withAnchor ? ANCHOR_DRAGGING : [],
+            }));
+            const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+            await expect(ap).toBeVisible();
 
+            await atEachViewport(page, AP_VIEWPORTS, async (vp) => {
                 await startEdit(page);
                 // One waypoint so the list shows as well, placed on open
                 // chart (no marker, card or control in the way).
@@ -440,43 +468,30 @@ test.describe('HUD while editing a route', () => {
                     const box = await page.locator(sel).boundingBox();
                     expect(overlaps(apBox, box), `autopilot card overlaps ${sel}`).toBe(false);
                 }
+                await discardEdit(page);
             });
-        }
+        });
     }
-
-    // A short, narrow window (below the phone-landscape width) still
-    // places the strip clear of the edit controls.
-    test('safety strip clears the edit controls on a short narrow map (500x420)', async ({ page }) => {
-        await openMap(page, { width: 500, height: 420 }, buildDelta({ depth: 6.4 }));
-        await startEdit(page);
-        const strip = page.locator('.hud-safety-strip');
-        await expect(strip).toBeVisible();
-        const stripBox = await strip.boundingBox();
-        for (const sel of ['.route-edit-bar', '.route-edit-hint']) {
-            const box = await page.locator(sel).boundingBox();
-            expect(overlaps(stripBox, box), `strip overlaps ${sel}`).toBe(false);
-        }
-    });
-
 
     // A dragging anchor keeps its alarm card while editing, lifted above
     // the edit bar.
-    for (const vp of EDIT_VIEWPORTS) {
-        test(`anchor drag alarm card clears the edit bar (${vp.name})`, async ({ page }) => {
-            await openMap(page, vp, buildDelta({
-                depth: 6.4,
-                extra: ANCHOR_DRAGGING,
-            }));
-            const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
-            await expect(card).toBeVisible();
+    test('anchor drag alarm card clears the edit bar', async ({ page }) => {
+        await openMap(page, EDIT_VIEWPORTS[0], buildDelta({
+            depth: 6.4,
+            extra: ANCHOR_DRAGGING,
+        }));
+        const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
 
+        await atEachViewport(page, EDIT_VIEWPORTS, async () => {
+            await expect(card).toBeVisible();
             await startEdit(page);
             await expect(card).toBeVisible();
             const cardBox = await card.boundingBox();
             const barBox = await page.locator('.route-edit-bar').boundingBox();
             expect(overlaps(cardBox, barBox), 'anchor card overlaps .route-edit-bar').toBe(false);
+            await cancelEmptyEdit(page);
         });
-    }
+    });
 });
 
 // Planning a route on a portrait phone: the chart is the work surface.
@@ -612,7 +627,7 @@ test.describe('Planning on a portrait phone', () => {
         isMobile: true,
     });
 
-    test('new route: chips step aside, hint until the first waypoint, chart stays clear', async ({ page }) => {
+    test('new route: chips step aside, hint until the first waypoint, chart stays clear, also with Harbor mode', async ({ page }) => {
         await seedQuickBarCharts(page);
         await openMap(page, PLANNING_PHONE, buildDelta({ depth: 6.4 }));
         await expectQuickChips(page);
@@ -673,10 +688,30 @@ test.describe('Planning on a portrait phone', () => {
         await expectNoOverlaps(page, PLANNING_OVERLAYS);
 
         // Cancel brings the chart chips back.
-        await bar.locator('.map-btn', { hasText: 'Cancel' }).click();
-        await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
-        await expect(bar).toHaveCount(0);
+        await discardEdit(page);
         await expect(chips.first()).toBeVisible();
+
+        await test.step('Harbor mode: its chip stays, the edit overlay below it', async () => {
+            await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
+            await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
+            const harbor = page.locator('.chart-quick-bar > .harbor-chip');
+            await expect(harbor).toBeVisible();
+
+            await startEdit(page);
+            await expect(harbor).toBeVisible();
+            await expect(page.locator('.chart-quick-chip').first()).toBeHidden();
+            const harborBox = await harbor.boundingBox();
+            const hintBox = await page.locator('.route-edit-hint').boundingBox();
+            expect(hintBox.y, 'hint below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
+
+            const free = await freeChartPoint(page);
+            expect(free, 'an open chart point to add a waypoint').not.toBeNull();
+            await page.mouse.click(free.x, free.y);
+            await expect(page.locator('.route-edit-list-count')).toHaveText('1');
+            const listBox = await page.locator('.route-edit-list').boundingBox();
+            expect(listBox.y, 'list below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
+            await expectNoOverlaps(page, PLANNING_OVERLAYS);
+        });
     });
 
     test('stored route: the list opens as a sheet of touch-sized rows', async ({ page }) => {
@@ -788,31 +823,6 @@ test.describe('Planning on a portrait phone', () => {
             await expectTappable(bar.getByRole('button', { name: 'Cancel', exact: true }), 'Cancel');
         });
     });
-
-    test('Harbor mode: its chip stays while planning, the edit overlay below it', async ({ page }) => {
-        await seedQuickBarCharts(page);
-        await openMap(page, PLANNING_PHONE, buildDelta({ depth: 6.4 }));
-        await expectQuickChips(page);
-        await page.locator('.ctrl-btn', { has: page.locator('.ctrl-lbl', { hasText: 'More' }) }).click();
-        await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
-        const harbor = page.locator('.chart-quick-bar > .harbor-chip');
-        await expect(harbor).toBeVisible();
-
-        await startEdit(page);
-        await expect(harbor).toBeVisible();
-        await expect(page.locator('.chart-quick-chip').first()).toBeHidden();
-        const harborBox = await harbor.boundingBox();
-        const hintBox = await page.locator('.route-edit-hint').boundingBox();
-        expect(hintBox.y, 'hint below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
-
-        const spot = await freeChartPoint(page);
-        expect(spot, 'an open chart point to add a waypoint').not.toBeNull();
-        await page.mouse.click(spot.x, spot.y);
-        await expect(page.locator('.route-edit-list-count')).toHaveText('1');
-        const listBox = await page.locator('.route-edit-list').boundingBox();
-        expect(listBox.y, 'list below the Harbor chip').toBeGreaterThanOrEqual(harborBox.y + harborBox.height);
-        await expectNoOverlaps(page, PLANNING_OVERLAYS);
-    });
 });
 
 // A landscape phone has the least height: with a Harbor chip up the open
@@ -880,7 +890,6 @@ test.describe('Planning on a portrait tablet', () => {
 // real phone.
 const BANNER_VIEWPORTS = EDIT_VIEWPORTS.map(vp => ({
     ...vp,
-    touch: true,
     compact: Math.min(vp.width, vp.height) < 500,
 }));
 
@@ -946,25 +955,28 @@ async function bannerAtBottom(page, vp) {
 }
 
 test.describe('Alarm banner while editing a route or region', () => {
-    for (const vp of BANNER_VIEWPORTS) {
-        test.describe(vp.name, () => {
-            test.use({
-                viewport: { width: vp.width, height: vp.height },
-                hasTouch: vp.touch,
-                isMobile: vp.compact,
-            });
+    for (const { name, compact } of [{ name: 'phone', compact: true }, { name: 'iPad', compact: false }]) {
+        const viewports = BANNER_VIEWPORTS.filter(vp => vp.compact === compact);
+        test.describe(name, () => {
+            const [{ width, height }] = viewports;
+            test.use({ viewport: { width, height }, hasTouch: true, isMobile: compact });
 
             // SHALLOW (1.5 m under the 3.0 m threshold) with the
             // autopilot engaged in AUTO, drawing a route and a region
             // (which shares the edit bar). Save needs 2 route waypoints,
             // 3 region vertices.
-            for (const { kind, points } of [{ kind: 'Route', points: 2 }, { kind: 'Region', points: 3 }]) {
-                test(`${kind}: SHALLOW banner, edit bar and autopilot Stby all take a tap`, async ({ page }) => {
-                    await page.addInitScript(() => {
-                        localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                    });
-                    await openMap(page, vp, buildDelta({ depth: 1.5 }));
-                    const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
+            test('SHALLOW banner, edit bar and autopilot Stby all take a tap', async ({ page }) => {
+                await page.addInitScript(() => {
+                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                });
+                await openMap(page, viewports[0], buildDelta({ depth: 1.5 }));
+                const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
+                const cases = viewports.flatMap(vp => [
+                    { ...vp, name: `${vp.name}, Route`, kind: 'Route', points: 2 },
+                    { ...vp, name: `${vp.name}, Region`, kind: 'Region', points: 3 },
+                ]);
+
+                await atEachViewport(page, cases, async ({ kind, points, ...vp }) => {
                     await expect(banner).toContainText('SHALLOW');
                     // Outside editing a phone keeps the banner in the thumb zone.
                     expect(await bannerAtBottom(page, vp), 'banner at the bottom before editing').toBe(vp.compact);
@@ -994,24 +1006,18 @@ test.describe('Alarm banner while editing a route or region', () => {
                     expect(overlaps(bannerBox, await bar.boundingBox()), 'banner overlaps .route-edit-bar').toBe(false);
 
                     // Back to its place once editing ends.
-                    await bar.locator('.map-btn', { hasText: 'Cancel' }).click();
-                    await page.locator('.confirm-dialog .confirm-btn', { hasText: 'Discard' }).click();
-                    await expect(bar).toHaveCount(0);
+                    await discardEdit(page, kind);
                     expect(await bannerAtBottom(page, vp), 'banner at the bottom after editing').toBe(vp.compact);
                 });
-            }
+            });
 
             // A dragging anchor: its alarm in the banner and its card
             // lifted above the edit bar. Alone, and with SHALLOW on top
             // (dragging into the shallows), which adds the "+1 more" row.
-            for (const depth of [6.4, 1.5]) {
-                const label = depth < 3 ? 'SHALLOW + anchor drag' : 'anchor drag';
-                test(`${label}: banner clears the anchor card and the edit bar`, async ({ page }) => {
-                    await openMap(page, vp, buildDelta({
-                        depth,
-                        extra: ANCHOR_DRAGGING,
-                    }));
-                    const stack = page.locator('.alarm-banner-stack');
+            test('anchor drag, alone and with SHALLOW: banner clears the anchor card and the edit bar', async ({ page }) => {
+                const signalk = await openMap(page, viewports[0], buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
+                const stack = page.locator('.alarm-banner-stack');
+                const bannerClears = async ({ depth, ...vp }) => {
                     await expect(stack).toContainText('ANCHOR DRAG');
                     if (depth < 3) await expect(stack).toContainText('SHALLOW');
 
@@ -1038,8 +1044,12 @@ test.describe('Alarm banner while editing a route or region', () => {
                         expect(overlaps(bannerBox, await page.locator('.hud-safety-strip').boundingBox()),
                             'banner overlaps .hud-safety-strip').toBe(false);
                     }
-                });
-            }
+                    await cancelEmptyEdit(page);
+                };
+                await atEachViewport(page, viewports.map(vp => ({ ...vp, depth: 6.4 })), bannerClears);
+                signalk.send(selfDelta([{ path: 'environment.depth.belowTransducer', value: 1.5 }]));
+                await atEachViewport(page, viewports.map(vp => ({ ...vp, name: `${vp.name}, with SHALLOW`, depth: 1.5 })), bannerClears);
+            });
         });
     }
 });
@@ -1051,99 +1061,93 @@ test.describe('Alarm banner while editing a route or region', () => {
 // every radius chip, the chain input, Set, Close, the banner's own
 // controls and the autopilot's Stby take one too.
 test.describe('Alarm banner during an anchor drag', () => {
-    for (const vp of BANNER_VIEWPORTS.filter(v => v.compact)) {
-        test.describe(vp.name, () => {
-            test.use({
-                viewport: { width: vp.width, height: vp.height },
-                hasTouch: true,
-                isMobile: true,
-            });
+    const viewports = BANNER_VIEWPORTS.filter(vp => vp.compact);
+    const [{ width, height }] = viewports;
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-            // The anchor is set and holding first; the drag arrives
-            // seconds later in its own delta, as on a boat, so the page
-            // must pick it up from a data tick, not from its first render.
-            test('anchor card opens set-radius; chips, Set, Close, banner and Stby take a tap', async ({ page }) => {
-                await page.addInitScript(() => {
-                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                });
-                const signalk = await openMap(page, vp, buildDelta({ depth: 6.4, extra: ANCHOR_HOLDING }));
-                await expect(page.locator('.hud-stack-bc > .anchor-panel')).toBeVisible();
-                await expect(page.locator('.alarm-banner')).toHaveCount(0);
-                await expectPageAnchorState(page, 'holding');
-                signalk.send(selfDelta(ANCHOR_DRAGGING));
-
-                const stack = page.locator('.alarm-banner-stack');
-                await expect(stack).toContainText('ANCHOR DRAG');
-                await expect(page.locator('.page')).toHaveClass(/\bpage-map-anchor-dragging\b/);
-                expect(await bannerAtBottom(page, vp), 'banner at the bottom with the anchor card up').toBe(false);
-
-                const stby = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged .ap-mode-btn', { hasText: 'Stby' });
-                const depthCard = page.locator('.hud-stack-bl > .hud-card').first();
-                const expectBannerClear = async (what) => {
-                    const bannerBox = await stack.boundingBox();
-                    expect(overlaps(bannerBox, await stby.boundingBox()), `banner overlaps Stby (${what})`).toBe(false);
-                    expect(overlaps(bannerBox, await depthCard.boundingBox()), `banner overlaps the depth card (${what})`).toBe(false);
-                };
-                await expectBannerTappable(page);
-                await expectBannerClear('card up');
-                await expectTappable(stby, 'autopilot Stby');
-
-                const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
-                await expectTappable(card, 'anchor alarm card');
-                await card.click();
-                const panel = page.locator('.anchor-edit-bar');
-                await expect(panel).toBeVisible();
-
-                const chips = panel.locator('.anchor-edit-chips > .map-btn');
-                expect(await chips.count(), 'radius chips').toBeGreaterThan(1);
-                for (const chip of await chips.all()) {
-                    await expectTappable(chip, `radius chip "${(await chip.textContent()).trim()}"`);
-                }
-                await expectTappable(panel.locator('.anchor-edit-chain-input'), 'chain length');
-                await expectTappable(panel.locator('.anchor-edit-set'), 'Set');
-                const close = panel.locator('.map-btn', { hasText: /^\s*Close\s*$/ });
-                await expectTappable(close, 'Close');
-                await expectBannerTappable(page);
-                expect(overlaps(await stack.boundingBox(), await panel.boundingBox()),
-                    'banner overlaps the anchor panel').toBe(false);
-                await expectBannerClear('panel open');
-
-                // Still dragging after Close: the banner stays up top and
-                // the card stays reachable.
-                await close.click();
-                await expect(panel).toHaveCount(0);
-                expect(await bannerAtBottom(page, vp), 'banner at the bottom after Close').toBe(false);
-                await expectTappable(card, 'anchor alarm card after Close');
-            });
-
-            // The drag ends (the boat swings back inside the radius) while
-            // SHALLOW keeps a banner up: on a phone it returns to the
-            // thumb zone.
-            test('drag clears: the banner returns to the bottom', async ({ page }) => {
-                const signalk = await openMap(page, vp, buildDelta({ depth: 1.5, extra: ANCHOR_DRAGGING }));
-                const stack = page.locator('.alarm-banner-stack');
-                await expect(stack).toContainText('SHALLOW');
-                await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toBeVisible();
-                await expectPageAnchorState(page, 'dragging');
-                await expect(page.locator('.page')).toHaveClass(/\bpage-map-anchor-dragging\b/);
-                expect(await bannerAtBottom(page, vp), 'banner at the bottom while dragging').toBe(false);
-                signalk.send(selfDelta(ANCHOR_HOLDING));
-
-                await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toHaveCount(0);
-                await expect(page.locator('.page')).not.toHaveClass(/\bpage-map-anchor-dragging\b/);
-                await expect(stack).toContainText('SHALLOW');
-                expect(await bannerAtBottom(page, vp), 'banner at the bottom once the drag clears').toBe(true);
-            });
-
-            // Without an anchor alarm the phone banner stays in the thumb
-            // zone (SHALLOW alone).
-            test('without an anchor drag the banner stays at the bottom', async ({ page }) => {
-                await openMap(page, vp, buildDelta({ depth: 1.5 }));
-                await expect(page.locator('.alarm-banner-stack')).toContainText('SHALLOW');
-                expect(await bannerAtBottom(page, vp), 'banner at the bottom').toBe(true);
-            });
+    // The anchor is set and holding first; the drag arrives
+    // seconds later in its own delta, as on a boat, so the page
+    // must pick it up from a data tick, not from its first render.
+    test('anchor card opens set-radius; chips, Set, Close, banner and Stby take a tap', async ({ page }) => {
+        await page.addInitScript(() => {
+            localStorage.setItem('ona.showAutopilotHud.v1', 'true');
         });
-    }
+        const signalk = await openMap(page, viewports[0], buildDelta({ depth: 6.4, extra: ANCHOR_HOLDING }));
+
+        await atEachViewport(page, viewports, async (vp) => {
+            signalk.send(selfDelta(ANCHOR_HOLDING));
+            await expect(page.locator('.hud-stack-bc > .anchor-panel')).toBeVisible();
+            await expect(page.locator('.alarm-banner')).toHaveCount(0);
+            await expectPageAnchorState(page, 'holding');
+            signalk.send(selfDelta(ANCHOR_DRAGGING));
+
+            const stack = page.locator('.alarm-banner-stack');
+            await expect(stack).toContainText('ANCHOR DRAG');
+            await expect(page.locator('.page')).toHaveClass(/\bpage-map-anchor-dragging\b/);
+            expect(await bannerAtBottom(page, vp), 'banner at the bottom with the anchor card up').toBe(false);
+
+            const stby = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged .ap-mode-btn', { hasText: 'Stby' });
+            const depthCard = page.locator('.hud-stack-bl > .hud-card').first();
+            const expectBannerClear = async (what) => {
+                const bannerBox = await stack.boundingBox();
+                expect(overlaps(bannerBox, await stby.boundingBox()), `banner overlaps Stby (${what})`).toBe(false);
+                expect(overlaps(bannerBox, await depthCard.boundingBox()), `banner overlaps the depth card (${what})`).toBe(false);
+            };
+            await expectBannerTappable(page);
+            await expectBannerClear('card up');
+            await expectTappable(stby, 'autopilot Stby');
+
+            const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+            await expectTappable(card, 'anchor alarm card');
+            await card.click();
+            const panel = page.locator('.anchor-edit-bar');
+            await expect(panel).toBeVisible();
+
+            const chips = panel.locator('.anchor-edit-chips > .map-btn');
+            expect(await chips.count(), 'radius chips').toBeGreaterThan(1);
+            for (const chip of await chips.all()) {
+                await expectTappable(chip, `radius chip "${(await chip.textContent()).trim()}"`);
+            }
+            await expectTappable(panel.locator('.anchor-edit-chain-input'), 'chain length');
+            await expectTappable(panel.locator('.anchor-edit-set'), 'Set');
+            const close = panel.locator('.map-btn', { hasText: /^\s*Close\s*$/ });
+            await expectTappable(close, 'Close');
+            await expectBannerTappable(page);
+            expect(overlaps(await stack.boundingBox(), await panel.boundingBox()),
+                'banner overlaps the anchor panel').toBe(false);
+            await expectBannerClear('panel open');
+
+            // Still dragging after Close: the banner stays up top and
+            // the card stays reachable.
+            await close.click();
+            await expect(panel).toHaveCount(0);
+            expect(await bannerAtBottom(page, vp), 'banner at the bottom after Close').toBe(false);
+            await expectTappable(card, 'anchor alarm card after Close');
+        });
+    });
+
+    // The drag ends (the boat swings back inside the radius) while
+    // SHALLOW keeps a banner up: on a phone it returns to the
+    // thumb zone.
+    test('drag clears: the banner returns to the bottom', async ({ page }) => {
+        const signalk = await openMap(page, viewports[0], buildDelta({ depth: 1.5, extra: ANCHOR_DRAGGING }));
+        const stack = page.locator('.alarm-banner-stack');
+
+        await atEachViewport(page, viewports, async (vp) => {
+            signalk.send(selfDelta(ANCHOR_DRAGGING));
+            await expect(stack).toContainText('SHALLOW');
+            await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toBeVisible();
+            await expectPageAnchorState(page, 'dragging');
+            await expect(page.locator('.page')).toHaveClass(/\bpage-map-anchor-dragging\b/);
+            expect(await bannerAtBottom(page, vp), 'banner at the bottom while dragging').toBe(false);
+            signalk.send(selfDelta(ANCHOR_HOLDING));
+
+            await expect(page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm')).toHaveCount(0);
+            await expect(page.locator('.page')).not.toHaveClass(/\bpage-map-anchor-dragging\b/);
+            await expect(stack).toContainText('SHALLOW');
+            expect(await bannerAtBottom(page, vp), 'banner at the bottom once the drag clears').toBe(true);
+        });
+    });
 });
 
 // While the phone banner sits under the topbar (here: editing a route
@@ -1193,40 +1197,43 @@ test.describe('Toasts below the alarm banner', () => {
 // corners allows. On a 667 px landscape phone it does not; there the
 // anchor card runs over the left corners by design (app.css), so only
 // the autopilot and anchor checks apply. A corner card the helm taps
-// open still draws over everything, the anchor card included. Portrait is the control, where
-// the corner stack already sits above the anchor card.
+// open still draws over everything, the anchor card included. Portrait is
+// the control, where the corner stack already sits above the anchor card.
 const ANCHOR_BESIDE_AUTOPILOT = [
     { name: 'iphone-portrait', width: 393, height: 852, clearsLeft: true },
     { name: 'iphone-landscape', width: 852, height: 393, clearsLeft: true },
-    { name: 'iphone-landscape-big', width: 852, height: 393, bigType: true, clearsLeft: true },
     { name: 'iphone-landscape-depth-expanded', width: 852, height: 393, expandDepth: true, clearsLeft: true },
     { name: 'phone-667-landscape', width: 667, height: 375, clearsLeft: false },
-    { name: 'phone-667-landscape-big', width: 667, height: 375, bigType: true, clearsLeft: false },
     { name: 'phone-667-landscape-depth-expanded', width: 667, height: 375, expandDepth: true, clearsLeft: false },
+];
+const BIG_ANCHOR_BESIDE_AUTOPILOT = [
+    { name: 'iphone-landscape-big', width: 852, height: 393, clearsLeft: true },
+    { name: 'phone-667-landscape-big', width: 667, height: 375, clearsLeft: false },
 ];
 
 test.describe('Anchor drag beside the autopilot card', () => {
-    for (const vp of ANCHOR_BESIDE_AUTOPILOT) {
-        test.describe(vp.name, () => {
-            test.use({
-                viewport: { width: vp.width, height: vp.height },
-                hasTouch: true,
-                isMobile: true,
-            });
+    const [{ width, height }] = ANCHOR_BESIDE_AUTOPILOT;
+    test.use({ viewport: { width, height }, hasTouch: true, isMobile: true });
 
-            test('anchor card and every autopilot control take a tap', async ({ page }) => {
-                await page.addInitScript((bigType) => {
-                    localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                    if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
-                }, !!vp.bigType);
-                await openMap(page, vp, buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
-                const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
-                const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+    for (const { type, bigType, viewports } of [
+        { type: 'normal type', bigType: false, viewports: ANCHOR_BESIDE_AUTOPILOT },
+        { type: 'big type', bigType: true, viewports: BIG_ANCHOR_BESIDE_AUTOPILOT },
+    ]) {
+        test(`anchor card and every autopilot control take a tap (${type})`, async ({ page }) => {
+            await page.addInitScript((bigType) => {
+                localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                if (bigType) localStorage.setItem('ona.bigType.v1', 'true');
+            }, bigType);
+            await openMap(page, viewports[0], buildDelta({ depth: 6.4, extra: ANCHOR_DRAGGING }));
+            const card = page.locator('.hud-stack-bc > .anchor-panel.anchor-alarm');
+            const ap = page.locator('.hud-stack-br > .autopilot-panel.ap-engaged');
+            const depth = page.locator('.hud-stack-bl > .hud-card').first();
+            if (bigType) await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
+
+            await atEachViewport(page, viewports, async (vp) => {
                 await expect(card).toBeVisible();
                 await expect(ap).toBeVisible();
-                if (vp.bigType) await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
                 if (vp.expandDepth) {
-                    const depth = page.locator('.hud-stack-bl > .hud-card').first();
                     await depth.click();
                     await expect(depth).toHaveClass(/\bhud-panel-expanded\b/);
                 }
@@ -1277,6 +1284,11 @@ test.describe('Anchor drag beside the autopilot card', () => {
                     await expectTappable(nudge, `autopilot nudge "${(await nudge.textContent()).trim()}"`);
                 }
                 await expectTappable(card, 'anchor alarm card');
+
+                if (vp.expandDepth) {
+                    await depth.click();
+                    await expect(depth).not.toHaveClass(/\bhud-panel-expanded\b/);
+                }
             });
         });
     }
@@ -1295,26 +1307,46 @@ test.describe('Anchor drag beside the autopilot card', () => {
 // alarm still draws over the open panel and takes a tap.
 // iPads are touch (coarse pointer: the wider bar and larger cards that
 // bring the two together), phones touch with the mobile viewport.
-const LAYERS_VIEWPORTS = [
-    { name: 'notebook', width: 1440, height: 900, touch: false, phone: false },
-    { name: 'ipad-landscape', width: 1194, height: 834, touch: true, phone: false },
-    { name: 'ipad-portrait', width: 834, height: 1194, touch: true, phone: false },
-    { name: 'ipad-1024', width: 1024, height: 768, touch: true, phone: false },
-    // A small desktop window (756 x 652 map beside the collapsed
-    // sidebar): no room above the right corner, so the panel slides
-    // left, and the depth card bounds how far. Its sections are opened
-    // so it is as wide as it gets and has to narrow.
-    { name: 'window-820', width: 820, height: 700, touch: false, phone: false, expand: true },
-    // A slightly narrower window in Big screen mode: the wider panel
-    // still slides all the way clear of the bottom-right cards,
-    // narrowing between the corners rather than stopping short.
-    { name: 'window-800-big', width: 800, height: 700, touch: false, phone: false, expand: true, bigType: true },
-    // The widest map, and a tablet whose map is narrow enough for the sheet.
-    { name: 'helm-2560', width: 2560, height: 1080, touch: true, phone: false },
-    { name: 'ipad-mini-portrait', width: 744, height: 1133, touch: true, phone: false },
-    { name: 'iphone-landscape', width: 852, height: 393, touch: true, phone: true },
-    { name: 'iphone-portrait', width: 393, height: 852, touch: true, phone: true },
-    { name: 'phone-375', width: 375, height: 667, touch: true, phone: true },
+// One app start per scene: its viewports share the device and the type size.
+const LAYERS_SCENES = [
+    {
+        name: 'window', touch: false, phone: false, viewports: [
+            { name: 'notebook', width: 1440, height: 900 },
+            // A small desktop window (756 x 652 map beside the collapsed
+            // sidebar): no room above the right corner, so the panel slides
+            // left, and the depth card bounds how far. Its sections are opened
+            // so it is as wide as it gets and has to narrow.
+            { name: 'window-820', width: 820, height: 700, expand: true },
+        ],
+    },
+    {
+        // A slightly narrower window in Big screen mode: the wider panel
+        // still slides all the way clear of the bottom-right cards,
+        // narrowing between the corners rather than stopping short.
+        name: 'window in Big screen mode', touch: false, phone: false, bigType: true,
+        viewports: [{ name: 'window-800-big', width: 800, height: 700, expand: true }],
+    },
+    {
+        name: 'tablet', touch: true, phone: false, viewports: [
+            { name: 'ipad-landscape', width: 1194, height: 834 },
+            { name: 'ipad-portrait', width: 834, height: 1194 },
+            { name: 'ipad-1024', width: 1024, height: 768 },
+            // Its map is narrow enough for the sheet.
+            { name: 'ipad-mini-portrait', width: 744, height: 1133 },
+        ],
+    },
+    {
+        // The widest map. A touchscreen this wide starts in Big screen mode.
+        name: 'helm', touch: true, phone: false,
+        viewports: [{ name: 'helm-2560', width: 2560, height: 1080 }],
+    },
+    {
+        name: 'phone', touch: true, phone: true, viewports: [
+            { name: 'iphone-landscape', width: 852, height: 393 },
+            { name: 'iphone-portrait', width: 393, height: 852 },
+            { name: 'phone-375', width: 375, height: 667 },
+        ],
+    },
 ];
 
 /** Where the chart is and its size. Not the pan transform: Follow pans
@@ -1352,115 +1384,129 @@ async function openLayers(page, { expand = false } = {}) {
     };
 }
 
+/** Closes the Layers panel with the button that opened it. */
+async function closeLayers(page) {
+    await layersButton(page).click();
+    await expect(page.locator('.chart-panel')).toHaveCount(0);
+}
+
 test.describe('Layers panel opens from its button', () => {
-    for (const vp of LAYERS_VIEWPORTS) {
-        test.describe(vp.name, () => {
-            test.use({
-                viewport: { width: vp.width, height: vp.height },
-                hasTouch: vp.touch,
-                isMobile: vp.phone,
-            });
+    for (const { name, touch, phone, bigType, viewports } of LAYERS_SCENES) {
+        test.describe(name, () => {
+            const [{ width, height }] = viewports;
+            test.use({ viewport: { width, height }, hasTouch: touch, isMobile: phone });
+            if (bigType) {
+                test.beforeEach(({ page }) => page.addInitScript(() => localStorage.setItem('ona.bigType.v1', 'true')));
+                test.afterEach(({ page }) => expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/));
+            }
 
             test('with anchor watch on it opens from the button', async ({ page }) => {
                 // The full autopilot card widens the bottom-right corner,
                 // so on a 1024 px iPad the bar reaches under it too.
-                if (!vp.phone) {
-                    await page.addInitScript(() => {
-                        localStorage.setItem('ona.showAutopilotHud.v1', 'true');
-                    });
-                }
-                if (vp.bigType) {
-                    await page.addInitScript(() => {
-                        localStorage.setItem('ona.bigType.v1', 'true');
-                    });
-                }
-                await openMap(page, vp, buildDelta({ depth: 8, extra: ANCHOR_HOLDING }));
+                await page.addInitScript((phone) => {
+                    if (!phone) localStorage.setItem('ona.showAutopilotHud.v1', 'true');
+                }, phone);
+                await openMap(page, viewports[0], buildDelta({ depth: 8, extra: ANCHOR_HOLDING }));
                 const anchorCard = page.locator('.hud-stack-bc > .anchor-panel');
-                await expect(anchorCard).toBeVisible();
-                // The page publishes the button's offset, which places the
-                // panel, as the button stands (hudLayout.js).
-                await expect.poll(() => page.evaluate(() => {
-                    const map = document.querySelector('.map-container');
-                    const button = map.querySelector('.ctrl-btn-layers').getBoundingClientRect();
-                    const offset = Math.max(0, map.getBoundingClientRect().right - button.right);
-                    return Math.abs(parseFloat(map.style.getPropertyValue('--layers-btn-right')) - offset);
-                }), 'the published Layers button offset').toBeLessThanOrEqual(1);
-                const { panel, button, bar, map } = await openLayers(page, { expand: !!vp.expand });
-                const visibleBoxes = async (selector) => {
-                    const out = [];
-                    for (const el of await page.locator(selector).all()) {
-                        const box = await el.boundingBox();
-                        if (box && box.width >= 1) out.push(box);
-                    }
-                    return out;
-                };
-                const cornerBoxes = await visibleBoxes('.hud-stack-br > .hud-card');
-                const leftCornerBoxes = await visibleBoxes('.hud-stack-bl > .hud-card');
 
-                expect(overlaps(panel, bar), 'panel covers the control bar').toBe(false);
-                const panelBottom = panel.y + panel.height;
-                const panelRight = panel.x + panel.width;
-                expect(panel.y >= map.y - 1 && panelBottom <= map.y + map.height + 1, 'panel height fits the map').toBe(true);
-                expect(panel.x >= map.x - 1 && panelRight <= map.x + map.width + 1, 'panel width fits the map').toBe(true);
-                // The layout follows the map's width (the sidebar takes
-                // some of the viewport), never the viewport's. A bar wider
-                // than the map (ipad-portrait) puts the button past the map
-                // edge; the panel then stays clamped inside the map.
-                const barInMap = bar.x >= map.x - 1 && bar.x + bar.width <= map.x + map.width + 1;
-                // With no room above the bottom-right cards the panel slides
-                // left just clear of them instead of staying on the button.
-                const slidClear = cornerBoxes.length > 0
-                    && cornerBoxes.every(box => panelRight <= box.x + 1);
-                if (map.width >= 720 && barInMap) {
-                    // Over the button with its right edge on the button's.
-                    const onButton = Math.abs(panelRight - (button.x + button.width)) <= 2
-                        && panel.x < button.x + button.width;
-                    expect(onButton || slidClear, 'panel neither on the button nor slid clear of the corner').toBe(true);
-                } else {
-                    // Sliding happens only from 720 px up; a phone's panel
-                    // is always over the button.
-                    const overButton = panel.x < button.x + button.width && panelRight > button.x;
-                    expect(overButton || (map.width >= 720 && slidClear),
-                        'panel neither over the Layers button nor slid clear of the corner').toBe(true);
-                }
-                if (!vp.phone && map.width >= 720) {
-                    const card = await anchorCard.boundingBox();
-                    expect(panelBottom, 'panel opens above the anchor card').toBeLessThanOrEqual(card.y + 1);
-                    // Depth, heading, autopilot: the bottom corner
-                    // readouts stay in view beside or below the open panel.
-                    expect(cornerBoxes.length, 'bottom-right cards shown').toBeGreaterThan(0);
-                    for (const box of cornerBoxes) {
-                        expect(overlaps(panel, box), 'panel covers a bottom-right card').toBe(false);
+                await atEachViewport(page, viewports, async (vp) => {
+                    await expect(anchorCard).toBeVisible();
+                    // The page publishes the button's offset, which places the
+                    // panel, as the button stands (hudLayout.js).
+                    await expect.poll(() => page.evaluate(() => {
+                        const map = document.querySelector('.map-container');
+                        const button = map.querySelector('.ctrl-btn-layers').getBoundingClientRect();
+                        const offset = Math.max(0, map.getBoundingClientRect().right - button.right);
+                        return Math.abs(parseFloat(map.style.getPropertyValue('--layers-btn-right')) - offset);
+                    }), 'the published Layers button offset').toBeLessThanOrEqual(1);
+                    const { panel, button, bar, map } = await openLayers(page, { expand: !!vp.expand });
+                    const visibleBoxes = async (selector) => {
+                        const out = [];
+                        for (const el of await page.locator(selector).all()) {
+                            const box = await el.boundingBox();
+                            if (box && box.width >= 1) out.push(box);
+                        }
+                        return out;
+                    };
+                    const cornerBoxes = await visibleBoxes('.hud-stack-br > .hud-card');
+                    const leftCornerBoxes = await visibleBoxes('.hud-stack-bl > .hud-card');
+
+                    expect(overlaps(panel, bar), 'panel covers the control bar').toBe(false);
+                    const panelBottom = panel.y + panel.height;
+                    const panelRight = panel.x + panel.width;
+                    expect(panel.y >= map.y - 1 && panelBottom <= map.y + map.height + 1, 'panel height fits the map').toBe(true);
+                    expect(panel.x >= map.x - 1 && panelRight <= map.x + map.width + 1, 'panel width fits the map').toBe(true);
+                    // The layout follows the map's width (the sidebar takes
+                    // some of the viewport), never the viewport's. A bar wider
+                    // than the map (ipad-portrait) puts the button past the map
+                    // edge; the panel then stays clamped inside the map.
+                    const barInMap = bar.x >= map.x - 1 && bar.x + bar.width <= map.x + map.width + 1;
+                    // With no room above the bottom-right cards the panel slides
+                    // left just clear of them instead of staying on the button.
+                    const slidClear = cornerBoxes.length > 0
+                        && cornerBoxes.every(box => panelRight <= box.x + 1);
+                    if (map.width >= 720 && barInMap) {
+                        // Over the button with its right edge on the button's.
+                        const onButton = Math.abs(panelRight - (button.x + button.width)) <= 2
+                            && panel.x < button.x + button.width;
+                        expect(onButton || slidClear, 'panel neither on the button nor slid clear of the corner').toBe(true);
+                    } else {
+                        // Sliding happens only from 720 px up; a phone's panel
+                        // is always over the button.
+                        const overButton = panel.x < button.x + button.width && panelRight > button.x;
+                        expect(overButton || (map.width >= 720 && slidClear),
+                            'panel neither over the Layers button nor slid clear of the corner').toBe(true);
                     }
-                    expect(leftCornerBoxes.length, 'bottom-left cards shown').toBeGreaterThan(0);
-                    for (const box of leftCornerBoxes) {
-                        expect(overlaps(panel, box), 'panel covers a bottom-left card').toBe(false);
+                    if (!phone && map.width >= 720) {
+                        const card = await anchorCard.boundingBox();
+                        expect(panelBottom, 'panel opens above the anchor card').toBeLessThanOrEqual(card.y + 1);
+                        // Depth, heading, autopilot: the bottom corner
+                        // readouts stay in view beside or below the open panel.
+                        expect(cornerBoxes.length, 'bottom-right cards shown').toBeGreaterThan(0);
+                        for (const box of cornerBoxes) {
+                            expect(overlaps(panel, box), 'panel covers a bottom-right card').toBe(false);
+                        }
+                        expect(leftCornerBoxes.length, 'bottom-left cards shown').toBeGreaterThan(0);
+                        for (const box of leftCornerBoxes) {
+                            expect(overlaps(panel, box), 'panel covers a bottom-left card').toBe(false);
+                        }
+                    } else if (vp.width > vp.height) {
+                        expect(bar.y - panelBottom, 'panel flush above the bar').toBeLessThanOrEqual(8);
+                        expect(bar.y - panelBottom).toBeGreaterThanOrEqual(0);
+                    } else {
+                        expect(panel.height, 'sheet taller than 60 % of the map').toBeLessThanOrEqual(0.6 * map.height + 1);
+                        expect(bar.y - panelBottom, 'sheet flush above the bar').toBeLessThanOrEqual(8);
+                        // Full width: the same HUD edge inset on both sides.
+                        const leftInset = panel.x - map.x;
+                        const rightInset = map.x + map.width - (panel.x + panel.width);
+                        expect(Math.abs(leftInset - rightInset), 'sheet spans the map').toBeLessThanOrEqual(1);
+                        expect(leftInset, 'sheet spans the map').toBeLessThanOrEqual(16);
                     }
-                } else if (vp.width > vp.height) {
-                    expect(bar.y - panelBottom, 'panel flush above the bar').toBeLessThanOrEqual(8);
-                    expect(bar.y - panelBottom).toBeGreaterThanOrEqual(0);
-                } else {
-                    expect(panel.height, 'sheet taller than 60 % of the map').toBeLessThanOrEqual(0.6 * map.height + 1);
-                    expect(bar.y - panelBottom, 'sheet flush above the bar').toBeLessThanOrEqual(8);
-                    // Full width: the same HUD edge inset on both sides.
-                    const leftInset = panel.x - map.x;
-                    const rightInset = map.x + map.width - (panel.x + panel.width);
-                    expect(Math.abs(leftInset - rightInset), 'sheet spans the map').toBeLessThanOrEqual(1);
-                    expect(leftInset, 'sheet spans the map').toBeLessThanOrEqual(16);
-                }
+                    await closeLayers(page);
+                });
             });
 
             test('an alarm draws over the open panel and takes a tap', async ({ page }) => {
-                // Default delta: 2.0 m under the 3.0 m threshold, SHALLOW.
-                await openMap(page, vp, buildDelta());
+                const signalk = await openMap(page, viewports[0], buildDelta());
+                const sendDepth = value => signalk.send(selfDelta([{ path: 'environment.depth.belowTransducer', value }]));
                 const banner = page.locator('.alarm-banner-stack > .alarm-banner').first();
-                await expect(banner).toContainText('SHALLOW');
-                await openLayers(page);
 
-                await expectBannerTappable(page);
-                await banner.locator('.alarm-mute').click();
-                await expect(banner.locator('.alarm-muted')).toBeVisible();
-                await expect(page.locator('.chart-panel')).toBeVisible();
+                await atEachViewport(page, viewports, async () => {
+                    // Under the 3.0 m threshold.
+                    sendDepth(2.0);
+                    await expect(banner).toContainText('SHALLOW');
+                    await openLayers(page);
+
+                    await expectBannerTappable(page);
+                    await banner.locator('.alarm-mute').click();
+                    await expect(banner.locator('.alarm-muted')).toBeVisible();
+                    await expect(page.locator('.chart-panel')).toBeVisible();
+
+                    // Mute ends with the alarm.
+                    await closeLayers(page);
+                    sendDepth(8);
+                    await expect(banner).toHaveCount(0);
+                });
             });
         });
     }
