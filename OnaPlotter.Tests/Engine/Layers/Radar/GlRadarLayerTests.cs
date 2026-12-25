@@ -168,7 +168,7 @@ public class GlRadarLayerTests
         rig.Host.MoveCamera(static (cam, _) => cam.SetBearing(73), 0);
         rig.Bridge.Settle();
         await Assert.That(rig.Record(p)).IsEquivalentTo(before);
-        await Assert.That(rig.Bridge.Log.Any(l => l.StartsWith("uploadBatch " + p.Picture.Value, StringComparison.Ordinal))).IsFalse();
+        await Assert.That(rig.Bridge.Log).DoesNotContain($"upload {p.Picture.Value}");
     }
 
     [Test]
@@ -961,9 +961,8 @@ public class GlRadarLayerTests
         rig.Host.MoveCamera(static (cam, _) => cam.SetBearing(120), 0);
         rig.Bridge.Settle();
 
-        await Assert.That(rig.Bridge.Log.Any(l => l == $"uploadBatch {p.Picture.Value}" || l == $"uploadBatch {p.Rings.Value}"
-            || l.StartsWith($"uploadBatch {p.Picture.Value} ", StringComparison.Ordinal)
-            || l.StartsWith($"uploadBatch {p.Rings.Value} ", StringComparison.Ordinal))).IsFalse();
+        await Assert.That(rig.Bridge.Log).DoesNotContain($"upload {p.Picture.Value}");
+        await Assert.That(rig.Bridge.Log).DoesNotContain($"upload {p.Rings.Value}");
     }
 
     // --- The textures, sampled as the shader samples them ---------------------------------------
