@@ -1,6 +1,6 @@
 using System.Reflection;
 using Bunit;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;

@@ -23,7 +23,7 @@ public interface IKeyboardInput
 /// all of it) in screen directions, also when the chart is turned, animated
 /// over <see cref="ArrowPanMs"/>, and the pan breaks follow by the camera's
 /// rule; every other bound key goes to the page
-/// (<see cref="Services.Js.IMapPageCallbacks.OnKeyShortcut"/>). Without a
+/// (<see cref="Services.Map.IMapPageCallbacks.OnKeyShortcut"/>). Without a
 /// listener (outside a browser) it does nothing.
 /// </summary>
 public sealed class KeyboardLayer : IDisposable

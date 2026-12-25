@@ -1,7 +1,6 @@
-using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
-namespace OnaPlotter.Services.Js;
+namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// The chart page's popup host, <c>MapPopupHost.razor</c>,

@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Services.Map;

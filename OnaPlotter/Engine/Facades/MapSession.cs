@@ -10,7 +10,6 @@ using OnaPlotter.Engine.Layers.Radar;
 using OnaPlotter.Engine.Layers.Routes;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 

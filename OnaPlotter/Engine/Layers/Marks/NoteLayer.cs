@@ -1,7 +1,7 @@
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Render;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Marks;

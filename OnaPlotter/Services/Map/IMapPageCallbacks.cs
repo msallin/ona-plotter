@@ -1,4 +1,4 @@
-namespace OnaPlotter.Services.Js;
+namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// What the chart reports to the Map page, which implements it with its

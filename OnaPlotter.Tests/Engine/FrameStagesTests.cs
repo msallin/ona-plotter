@@ -3,7 +3,7 @@ using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Tests.Engine.Map;
 using TUnit.Assertions.Enums;
 

@@ -6,7 +6,7 @@ using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;

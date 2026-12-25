@@ -5,7 +5,6 @@ using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;

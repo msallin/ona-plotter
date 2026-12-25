@@ -7,7 +7,7 @@ using OnaPlotter.Engine.Layers;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
 

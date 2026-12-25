@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using TUnit.Assertions.Enums;
 
 namespace OnaPlotter.Tests.Engine;

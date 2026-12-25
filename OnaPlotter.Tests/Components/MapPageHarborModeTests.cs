@@ -3,7 +3,7 @@ using Bunit;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Components;
 

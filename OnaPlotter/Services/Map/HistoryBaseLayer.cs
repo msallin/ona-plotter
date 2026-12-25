@@ -1,6 +1,6 @@
 using OnaPlotter.Utilities;
 
-namespace OnaPlotter.Services.Js;
+namespace OnaPlotter.Services.Map;
 
 /// <summary>One base tile layer of the History map. <paramref name="Overlay"/>
 /// marks a seamark-style overlay (<see cref="OnaPlotter.Models.SignalkChart.IsOverlay"/>):

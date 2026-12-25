@@ -1,6 +1,6 @@
 using OnaPlotter.Engine;
 
-namespace OnaPlotter.Services.Js;
+namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// What the History map reports to its page. Calls come after the event that

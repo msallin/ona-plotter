@@ -1,5 +1,4 @@
 using OnaPlotter.Engine.Layers;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 

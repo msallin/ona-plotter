@@ -3,7 +3,7 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests.Engine;
 

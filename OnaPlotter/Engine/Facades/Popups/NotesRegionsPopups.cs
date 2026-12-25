@@ -1,5 +1,5 @@
 using OnaPlotter.Engine.Map;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Engine.Facades;
 

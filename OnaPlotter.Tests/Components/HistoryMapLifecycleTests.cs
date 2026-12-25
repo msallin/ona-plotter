@@ -14,7 +14,6 @@ using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Services.ServerNotifications;

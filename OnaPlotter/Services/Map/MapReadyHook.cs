@@ -1,6 +1,6 @@
 using OnaPlotter.Engine;
 
-namespace OnaPlotter.Services.Js;
+namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// The page half of the Playwright readiness hooks

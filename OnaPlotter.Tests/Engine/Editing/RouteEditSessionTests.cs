@@ -1,5 +1,5 @@
 using OnaPlotter.Engine.Map.Editing;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
 using static OnaPlotter.Tests.Engine.Editing.EditTestRoutes;

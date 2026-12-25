@@ -6,7 +6,6 @@ using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Map;
-using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Tests.Components;
 
