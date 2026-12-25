@@ -38,7 +38,9 @@ public interface INavPreferences
     string OwnCogVectorSource { get; }
 
     /// <summary>When true, the client auto-advances to the next
-    /// waypoint on perpendicularPassed / arrivalCircleEntered.</summary>
+    /// waypoint on perpendicularPassed / arrivalCircleEntered. Counts only
+    /// where the server does not do it: ask
+    /// <see cref="RouteAdvancePolicy"/>.</summary>
     bool AutoAdvanceWaypoints { get; }
 
     /// <summary>Helm-configured arrival-circle radius (metres) sent to

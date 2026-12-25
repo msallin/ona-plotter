@@ -51,10 +51,13 @@ const RESOURCE = {
  * tells of it over the stream. The rest of the server is empty
  * (`stubEmptyServer`), and chart tiles are refused. A more specific
  * `page.route` registered after this wins.
- * Returns the bodies of the pointIndex PUTs, in order, and `send`, a further
- * delta (path/value pairs) of the stream.
+ * With `autoAdvance` the server has that setting; it moves on when told
+ * (`moveOn`).
+ * Returns the bodies of the pointIndex PUTs, in order, `send`, a further
+ * delta (path/value pairs) of the stream, and `moveOn`, the server's own step
+ * to the next waypoint.
  */
-export async function mockRoute(page, { active = true, next = 1, values = [] } = {}) {
+export async function mockRoute(page, { active = true, next = 1, values = [], autoAdvance } = {}) {
     const pointIndexPuts = [];
     let pointIndex = next - 1;
     let stream = null;
@@ -67,6 +70,7 @@ export async function mockRoute(page, { active = true, next = 1, values = [] } =
             pointTotal: ROUTE.points.length,
         },
         nextPoint: { type: 'RoutePoint', position: ROUTE.points[pointIndex] },
+        ...(autoAdvance && { autoAdvance }),
     });
     const send = pairs => {
         try {
@@ -78,6 +82,10 @@ export async function mockRoute(page, { active = true, next = 1, values = [] } =
     };
     const sendCourse = () =>
         send(Object.entries(course()).map(([leaf, value]) => ({ path: `navigation.course.${leaf}`, value })));
+    const moveOn = () => {
+        pointIndex++;
+        sendCourse();
+    };
     await blockBaseTiles(page);
     await stubEmptyServer(page);
     await page.route(/\/signalk\/v2\/api\/resources\/routes$/, route => fulfillJson(route, 200, { [ROUTE.id]: RESOURCE }));
@@ -103,7 +111,7 @@ export async function mockRoute(page, { active = true, next = 1, values = [] } =
         // After the client's subscribe, as a server answers it.
         if (values.length > 0) setTimeout(() => send(values), 200);
     });
-    return { pointIndexPuts, send };
+    return { pointIndexPuts, send, moveOn };
 }
 
 /** Opens the chart on the route, north up. */
