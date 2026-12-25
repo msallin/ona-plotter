@@ -251,6 +251,15 @@ public class OwnShipLayerTests
         rig.Apply(Frame(lat: Lat + 0.001));
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Current)).IsFalse();
+
+        // A current lost while the lines are hidden does not come back with them.
+        rig.Apply(Frame(current: current));
+        await rig.Session.Controls.SetShipLinesVisibleAsync(false);
+        rig.Apply(Frame());
+        await rig.Session.Controls.SetShipLinesVisibleAsync(true);
+        rig.Run();
+        await Assert.That(rig.Has(rig.Layer.Lines.Vector)).IsTrue();
+        await Assert.That(rig.Has(rig.Layer.Lines.Current)).IsFalse();
     }
 
     // --- Course line -------------------------------------------------------------------------
