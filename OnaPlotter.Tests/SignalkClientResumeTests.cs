@@ -624,10 +624,11 @@ public class SignalkClientResumeTests
     private sealed class CourseOnLeg3 : ICourseApi
     {
         public List<string> Calls { get; } = [];
-        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default)
+        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
         {
             Calls.Add("asked");
-            return Task.FromResult(ApiResult<ActiveRoutePoint?>.Ok(new("/resources/routes/a", 3, false)));
+            return Task.FromResult(ApiResult<ServerCourse>.Ok(
+                new(new("/resources/routes/a", 3, false), ServerAutoAdvance.Absent)));
         }
         public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
         {

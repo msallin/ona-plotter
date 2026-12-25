@@ -652,6 +652,17 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
+    public async Task AutoAdvance_IsTakenAsSent_AndANullTellsNothing()
+    {
+        var r = NewRig();
+        r.Self("navigation.course.autoAdvance", "\"later\"");
+        r.Self("navigation.course.autoAdvance", "null");
+
+        await Assert.That(r.Data.ServerAutoAdvance?.Raw).IsEqualTo("later");
+        await Assert.That(r.DataChanged).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Number_KnownPath_Applies()
     {
         var r = NewRig();

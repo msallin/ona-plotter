@@ -24,17 +24,22 @@ public class AutoAdvanceServiceTests
         public required NavigationData Data { get; init; }
         /// <summary>Null: the server is where <see cref="Data"/> says.</summary>
         public ApiResult<ActiveRoutePoint?>? Server { get; set; }
+        /// <summary>What the server tells of moving routes on by
+        /// itself.</summary>
+        public ServerAutoAdvance AutoAdvance { get; set; } = ServerAutoAdvance.Absent;
         public int Asked { get; private set; }
         /// <summary>Set to hold the answers back.</summary>
         public TaskCompletionSource? Gate { get; set; }
 
-        public async Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default)
+        public async Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
         {
             Asked++;
             var answer = Server ?? ApiResult<ActiveRoutePoint?>.Ok(
                 new(Data.ActiveRouteHref ?? "", Data.ActiveRoutePointIndex ?? 0, Data.ActiveRouteReverse ?? false));
             if (Gate is { } gate) await gate.Task;
-            return answer;
+            return answer.Success
+                ? ApiResult<ServerCourse>.Ok(new(answer.Value, AutoAdvance))
+                : ApiResult<ServerCourse>.Fail(answer.Error, answer.StatusCode);
         }
 
         public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);

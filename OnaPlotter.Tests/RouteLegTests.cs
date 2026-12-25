@@ -1,3 +1,4 @@
+using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 
@@ -12,7 +13,9 @@ public class RouteLegTests
     private sealed class Server(ApiResult<ActiveRoutePoint?> at) : ICourseApi
     {
         public List<int> Sent { get; } = [];
-        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => Task.FromResult(at);
+        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => Task.FromResult(at.Success
+            ? ApiResult<ServerCourse>.Ok(new(at.Value, ServerAutoAdvance.Absent))
+            : ApiResult<ServerCourse>.Fail(at.Error, at.StatusCode));
         public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
         {
             Sent.Add(pointIndex);

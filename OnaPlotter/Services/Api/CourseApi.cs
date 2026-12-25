@@ -2,6 +2,7 @@ namespace OnaPlotter.Services.Api;
 
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
 
 /// <summary>HTTP client for the SignalK v2 Course API
@@ -84,8 +85,9 @@ public sealed class CourseApi : ICourseApi
         return ResourceHttp.PutAsync(_http, url, body: new { value = pointIndex }, ct);
     }
 
-    public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) =>
-        ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger, ParseActiveRoute, ct);
+    public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) =>
+        ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger,
+            static course => new ServerCourse(ParseActiveRoute(course), ServerAutoAdvance.Read(course)), ct);
 
     /// <code>
     /// {"activeRoute":{"href":"/resources/routes/x","pointIndex":3,"reverse":false}} -> x, 3, forward

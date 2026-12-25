@@ -935,6 +935,7 @@ public sealed class NavigationData
     private readonly VesselValue<string?> _tideStationName = new();
     private readonly VesselValue<TideForecast?> _tideForecast = new();
     private readonly VesselValue<string?> _sunState = new();
+    private readonly VesselValue<ServerAutoAdvance?> _serverAutoAdvance = new();
     private readonly VesselValue<(double Lat, double Lon)?> _anchorPin = new();
     private readonly VesselValue<double?> _anchorMaxRadius = new();
 
@@ -943,6 +944,7 @@ public sealed class NavigationData
     [
         _magneticVariation, _draftCurrent, _draftMaximum, _tideHeightNow, _tideHeightHigh, _tideHeightLow,
         _tideTimeHigh, _tideTimeLow, _tideStationName, _tideForecast, _sunState,
+        _serverAutoAdvance,
     ];
 
     /// <summary>The connection ended: what is here may be another vessel's
@@ -955,12 +957,13 @@ public sealed class NavigationData
             _anchorPin.CarryOver();
             _anchorMaxRadius.CarryOver();
             _isFixOfThisConnection = false;
+            _serverAutoAdvanceRevision++;
         }
     }
 
     /// <summary>Another vessel is own boat from here on, or it isn't known
-    /// which one is: drops the draft, variation, tide and sun state of an
-    /// earlier connection. The server sends its own on connect; what is
+    /// which one is: drops the draft, variation, tide, sun state and
+    /// <see cref="ServerAutoAdvance"/> of an earlier connection. The server sends its own on connect; what is
     /// missing reads as unknown, never as the last boat's. Instrument readings
     /// age out by themselves. The anchor stays, as this may be the same boat
     /// by another name: <see cref="ForgetLastAnchor"/>.</summary>
@@ -1581,6 +1584,35 @@ public sealed class NavigationData
         }
     }
 
+    /// <summary>Whether, and when, the server moves the route on by itself.
+    /// Null while this server has not told. Kept over a reconnect and when the
+    /// course is cleared.</summary>
+    public ServerAutoAdvance? ServerAutoAdvance => _serverAutoAdvance.Value;
+
+    /// <summary>Changes when the stream tells <see cref="ServerAutoAdvance"/>
+    /// or a connection ends. An answer to a question asked before that is
+    /// older than what is held.</summary>
+    public int ServerAutoAdvanceRevision => Volatile.Read(ref _serverAutoAdvanceRevision);
+    private int _serverAutoAdvanceRevision;
+
+    /// <summary>Takes <see cref="ServerAutoAdvance"/> from a REST answer unless
+    /// something newer is known.</summary>
+    /// <param name="answer">Null forgets it: the server did not say.</param>
+    /// <param name="revisionBefore"><see cref="ServerAutoAdvanceRevision"/>
+    /// when the server was asked.</param>
+    /// <returns>Whether it changed.</returns>
+    public bool SeedServerAutoAdvance(ServerAutoAdvance? answer, int revisionBefore)
+    {
+        lock (_lock)
+        {
+            if (_serverAutoAdvanceRevision != revisionBefore) return false;
+            bool changed = ServerAutoAdvance != answer;
+            // An equal one too: it is this connection's now.
+            _serverAutoAdvance.Value = answer;
+            return changed;
+        }
+    }
+
     /// <summary>
     /// Clears the active-route identity and route totals while keeping
     /// the next point: the server switched from a route to a single
@@ -1689,6 +1721,11 @@ public sealed class NavigationData
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteName:
                     ActiveRouteName = value;
                     _courseRevision++;
+                    break;
+                case OnaPlotter.Utilities.SkPaths.Navigation.Course.AutoAdvance:
+                    if (string.IsNullOrEmpty(value)) return false;
+                    _serverAutoAdvance.Value = ServerAutoAdvance.Parse(value);
+                    _serverAutoAdvanceRevision++;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Steering.Autopilot.State:
                     // An empty state names none, like a null.

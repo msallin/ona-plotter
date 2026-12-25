@@ -409,12 +409,12 @@ public sealed class AutoAdvanceService : IDisposable
     /// link came between, after which the arrival is asked about again.</summary>
     private async Task<bool> ConfirmCourseAsync(Arrival arrival)
     {
-        ApiResult<ActiveRoutePoint?> r;
+        ApiResult<ServerCourse> r;
         var liveSince = _liveSince;
         _asking = true;
         try
         {
-            r = await _course.GetActiveRouteAsync();
+            r = await _course.GetCourseAsync();
         }
         finally
         {
@@ -446,7 +446,7 @@ public sealed class AutoAdvanceService : IDisposable
             Failed(arrival, r.Error ?? "course unknown");
             return false;
         }
-        bool serverLeftIt = r.Success && (r.Value is not { } at || RouteLeg.Of(at) != arrival.Leg);
+        bool serverLeftIt = r.Success && (r.Value?.Route is not { } at || RouteLeg.Of(at) != arrival.Leg);
         if (serverLeftIt || RouteLeg.Of(_signalk.Data) != arrival.Leg)
         {
             // Mostly another plotter was quicker and the server resets its

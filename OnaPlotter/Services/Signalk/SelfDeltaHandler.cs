@@ -267,11 +267,12 @@ internal sealed class SelfDeltaHandler
             if (ar.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String)
                 _data.ApplyString(SkPaths.Navigation.Course.ActiveRouteName, name.GetString());
             // What the server does not send is unknown (no reverse: forward),
-            // never a value left from an earlier route or leg.
-            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, NumberOrNaN(ar, "pointIndex"));
-            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, NumberOrNaN(ar, "pointTotal"));
+            // never a value left from an earlier route or leg. The direction
+            // comes before the index, which counts in it.
             _data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse,
                 ar.TryGetProperty("reverse", out var rev) && rev.ValueKind == JsonValueKind.True);
+            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, NumberOrNaN(ar, "pointIndex"));
+            _data.Apply(SkPaths.Navigation.Course.ActiveRoutePointTotal, NumberOrNaN(ar, "pointTotal"));
             return Outcome.Changed;
         }
         if (!value.IsNull) return Outcome.NotHandled;
