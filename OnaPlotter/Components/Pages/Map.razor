@@ -1913,12 +1913,12 @@
             // Keep the sticky last-heading field current for the HUD compass needle.
             if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
 
-            // For the own boat's popup. The MMSI comes with the server's hello,
-            // and may be another one, or none, after a server change.
+            // For the own boat's popup. Either may become another one, or none:
+            // the MMSI comes with the server's hello, the callsign as a delta.
             if (_aisJs is not null)
             {
                 await _aisJs.SetOwnMmsiAsync(SignalkClient.OwnMmsi ?? "");
-                if (SignalkClient.OwnCallsign is { } callsign) await _aisJs.SetOwnCallsignAsync(callsign);
+                await _aisJs.SetOwnCallsignAsync(SignalkClient.OwnCallsign ?? "");
             }
 
             // A change comes back through HandleSettingsChanged. Must sit

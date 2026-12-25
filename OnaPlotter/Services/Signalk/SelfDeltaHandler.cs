@@ -179,8 +179,9 @@ internal sealed class SelfDeltaHandler
 
     private Outcome OnCallsign(DeltaValue value)
     {
-        if (!value.TryGetString(out var callsign)) return Outcome.NotHandled;
-        OwnCallsign = callsign;
+        if (value.IsNull) OwnCallsign = null;
+        else if (value.TryGetString(out var callsign)) OwnCallsign = callsign;
+        else return Outcome.NotHandled;
         return Outcome.Handled;
     }
 

@@ -136,6 +136,18 @@ public class MapPageStartTests
     }
 
     [Test]
+    public async Task A_Callsign_The_Server_Takes_Back_Leaves_The_Own_Boat()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.ReceiveAsync("vessels.self", ("communication.callsignVhf", "\"HB1234\""), ("environment.depth.belowKeel", "7.5"));
+        await page.Until(() => page.LastCall("SetOwnCallsign") is ["HB1234"]);
+
+        await page.ReceiveAsync("vessels.self", ("communication.callsignVhf", "null"), ("environment.depth.belowKeel", "7.6"));
+
+        await page.Until(() => page.LastCall("SetOwnCallsign") is [""]);
+    }
+
+    [Test]
     public async Task Night_That_Falls_Reaches_The_Chart_And_The_Button_Once()
     {
         await using var page = new MapPageFixture { Settings = { NightModeAuto = true } };

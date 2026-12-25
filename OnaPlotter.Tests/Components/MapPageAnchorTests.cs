@@ -515,7 +515,7 @@ public class MapPageAnchorTests
         await PickAsync(page, 75);
         page.Hold("SetOwnCallsign");
         await page.ReceiveAsync(Self, ("communication.callsignVhf", "\"HB1234\""), ("environment.depth.belowTransducer", "7.7"));
-        await page.Until(() => page.LastCall("SetOwnCallsign") is not null);
+        await page.Until(() => page.LastCall("SetOwnCallsign") is ["HB1234"]);
         await await RaiseAsync(page);
 
         page.Time.Advance(TimeSpan.FromSeconds(6));
