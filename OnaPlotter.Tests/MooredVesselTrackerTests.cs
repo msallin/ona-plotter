@@ -226,35 +226,21 @@ public class MooredVesselTrackerTests
         await Assert.That(t.IsMoored(aboveCap, DateTime.UtcNow)).IsFalse();
     }
 
+    /// <summary>A sailboat ghosting in light wind and a fishing vessel on
+    /// station are slow enough for the heuristic, but under way.</summary>
     [Test]
-    public async Task NavState_Sailing_NotMoored_EvenAtZeroSpeed()
+    [Arguments("sailing", 0.1)]
+    [Arguments("fishing", 0.4)]
+    public async Task NavState_UnderWay_IsNotMoored_HoweverSlow(string state, double sogMs)
     {
-        // The motivating false-positive (helm-flagged): a sailboat
-        // ghosting in light wind reports SOG < 1 kn but is genuinely
-        // under way. nav.state = "sailing" must override the heuristic.
         var t = new MooredVesselTracker();
-        var v = Vessel("ctx1", sogMs: 0.1);
-        v.NavigationState = "sailing";
+        var v = Vessel("ctx1", sogMs: sogMs);
+        v.NavigationState = state;
         var t0 = DateTime.UtcNow;
 
         await Assert.That(t.IsMoored(v, t0)).IsFalse();
         await Assert.That(t.IsMoored(v, t0.AddSeconds(120))).IsFalse();
         await Assert.That(t.TrackedCount).IsEqualTo(0);
-    }
-
-    [Test]
-    public async Task NavState_Fishing_NotMoored_OverridesHeuristic()
-    {
-        // Fishing vessels jogging on station were the second-most-cited
-        // false positive: SOG flickers below 1 kn while hauling gear.
-        // nav.state = "fishing" exempts them.
-        var t = new MooredVesselTracker();
-        var v = Vessel("ctx1", sogMs: 0.4);
-        v.NavigationState = "fishing";
-        var t0 = DateTime.UtcNow;
-
-        await Assert.That(t.IsMoored(v, t0)).IsFalse();
-        await Assert.That(t.IsMoored(v, t0.AddSeconds(120))).IsFalse();
     }
 
     [Test]

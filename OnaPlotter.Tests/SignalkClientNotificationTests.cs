@@ -556,24 +556,15 @@ public class SignalkClientNotificationTests
     [Arguments(@"[1, ""sound""]", true)]
     [Arguments(@"[""visual""]", false)]
     [Arguments("[]", false)]
-    public async Task Method_Array_MapsToMethodIncludesSound(string methodJson, bool expected)
+    [Arguments("", null)]
+    [Arguments(@"""sound""", null)]
+    [Arguments("null", null)]
+    public async Task Method_SaysWhetherTheNotificationSounds_OrNothing(string methodJson, bool? expected)
     {
         var (c, store) = NewClientWithStore();
         c.ProcessMessage(DepthDelta(methodJson));
         await Assert.That(store.TryGet("notifications.environment.depth.belowKeel", out var n)).IsTrue();
         await Assert.That(n.MethodIncludesSound).IsEqualTo(expected);
-    }
-
-    [Test]
-    [Arguments("")]
-    [Arguments(@"""sound""")]
-    [Arguments("null")]
-    public async Task Method_MissingOrNotArray_IsNull(string methodJson)
-    {
-        var (c, store) = NewClientWithStore();
-        c.ProcessMessage(DepthDelta(methodJson));
-        await Assert.That(store.TryGet("notifications.environment.depth.belowKeel", out var n)).IsTrue();
-        await Assert.That(n.MethodIncludesSound).IsNull();
     }
 
     [Test]

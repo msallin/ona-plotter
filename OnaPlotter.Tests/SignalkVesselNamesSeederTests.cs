@@ -228,20 +228,12 @@ public class SignalkVesselNamesSeederTests
     }
 
     [Test]
-    public async Task SeedAsync_404_DoesNotPopulateAis()
+    [Arguments(HttpStatusCode.NotFound, "")]            // a server without the v1 vessels
+    [Arguments(HttpStatusCode.OK, "[1,2,3]")]
+    [Arguments(HttpStatusCode.OK, "{ this is not json")] // broken JSON must not stop the receive loop
+    public async Task SeedAsync_AnswerWithoutVessels_LeavesAisEmpty(HttpStatusCode status, string body)
     {
-        // Server without the v1 vessels REST endpoint: silent no-op.
-        var (seeder, ais) = Build(HttpStatusCode.NotFound, "");
-        await seeder.SeedAsync(CancellationToken.None);
-        await Assert.That(ais.Count).IsEqualTo(0);
-    }
-
-    [Test]
-    [Arguments("[1,2,3]")]
-    [Arguments("{ this is not json")] // broken JSON must not stop the receive loop
-    public async Task SeedAsync_UnusableBody_LeavesAisEmpty(string body)
-    {
-        var (seeder, ais) = Build(HttpStatusCode.OK, body);
+        var (seeder, ais) = Build(status, body);
         await seeder.SeedAsync(CancellationToken.None);
         await Assert.That(ais.Count).IsEqualTo(0);
     }
