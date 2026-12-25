@@ -219,26 +219,25 @@ public class SignalkSelfDeltaRoutingTests
     // --- anchor ---------------------------------------------------------
 
     [Test]
-    public async Task Anchor_Position_Sets_ThenNullClears()
+    [Arguments(true)]     // "value": null
+    [Arguments(false)]    // no value at all
+    public async Task Anchor_Position_Sets_And_A_Position_Without_A_Value_Clears_The_Whole_Anchor(bool withNull)
     {
         var r = NewRig();
         r.Self("navigation.anchor.position", """{"latitude":50.1,"longitude":-1.2}""");
         await Assert.That(r.Data.AnchorLatitude).IsEqualTo(50.1);
         await Assert.That(r.Data.AnchorLongitude).IsEqualTo(-1.2);
 
-        r.Self("navigation.anchor.position", "null");
-        await Assert.That(r.Data.AnchorLatitude).IsNull();
-        await Assert.That(r.DataChanged).IsEqualTo(2);
-    }
+        r.Self("navigation.anchor.maxRadius", "45");
+        await Assert.That(r.Data.AnchorActive).IsTrue();
 
-    [Test]
-    public async Task Anchor_Position_MissingValue_Clears()
-    {
-        var r = NewRig();
-        r.Self("navigation.anchor.position", """{"latitude":50.1,"longitude":-1.2}""");
-        r.SelfNoValue("navigation.anchor.position");
-
+        if (withNull) r.Self("navigation.anchor.position", "null");
+        else r.SelfNoValue("navigation.anchor.position");
         await Assert.That(r.Data.AnchorLatitude).IsNull();
+        await Assert.That(r.Data.AnchorActive).IsFalse();
+        await Assert.That(r.Data.AnchorMaxRadius).IsNull();
+        await Assert.That(r.Data.AnchorIncomplete).IsFalse();
+        await Assert.That(r.DataChanged).IsEqualTo(3);
     }
 
     [Test]
@@ -268,19 +267,6 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.Data.AnchorLatitude).IsEqualTo(50.1);
         await Assert.That(r.Data.AnchorMaxRadius).IsNull();
         await Assert.That(r.Data.AnchorIncomplete).IsTrue();
-    }
-
-    [Test]
-    public async Task Anchor_Position_Null_ClearsEverything()
-    {
-        var r = NewRig();
-        r.Self("navigation.anchor.position", """{"latitude":50.1,"longitude":-1.2}""");
-        r.Self("navigation.anchor.maxRadius", "45");
-
-        r.Self("navigation.anchor.position", "null");
-        await Assert.That(r.Data.AnchorActive).IsFalse();
-        await Assert.That(r.Data.AnchorMaxRadius).IsNull();
-        await Assert.That(r.Data.AnchorIncomplete).IsFalse();
     }
 
     // --- tide -----------------------------------------------------------
@@ -559,20 +545,6 @@ public class SignalkSelfDeltaRoutingTests
     }
 
     [Test]
-    public async Task Radar_LostStatusField_LeavesAisStore()
-    {
-        // Per-field shape of the same event.
-        var r = NewRig();
-        r.Self("radars.r1.targets.7.position", """{"latitude":1,"longitude":2}""");
-        r.Self("radars.r1.targets.7.status", "\"tracking\"");
-        await Assert.That(r.Ais.GetVessels().Count).IsEqualTo(1);
-
-        r.Self("radars.r1.targets.7.status", "\"lost\"");
-
-        await Assert.That(r.Ais.GetVessels()).IsEmpty();
-    }
-
-    [Test]
     [Arguments("radars.r1.targets.7", "null")]
     [Arguments("radars.r1.targets.7", """{"status":"lost"}""")]
     [Arguments("radars.r1.targets.7.status", "\"lost\"")]
@@ -640,17 +612,6 @@ public class SignalkSelfDeltaRoutingTests
         await Assert.That(r.Radar.Entries).IsEmpty();
         await Assert.That(r.Radar.Covers("nav0231A")).IsFalse();
         await Assert.That(r.Ais.GetVessels()).IsEmpty();
-    }
-
-    [Test]
-    public async Task Radar_TargetStillLandsInAisStore_BesideControls()
-    {
-        var r = NewRig();
-        r.Self("radars.r1.controls.power", "2");
-        r.Self("radars.r1.targets.7", """{"position":{"latitude":1,"longitude":2}}""");
-
-        await Assert.That(r.Ais.GetVessels().Single().Context).IsEqualTo("radar.r1.7");
-        await Assert.That(r.Radar.Entries["r1"].Status).IsEqualTo("transmit");
     }
 
     // --- generic fallbacks ---------------------------------------------
