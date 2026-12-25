@@ -2056,6 +2056,29 @@ public class RadarOverlayManagerTests
         page.Cancel();
     }
 
+    // The login of the old server ends with the address, which reopens the
+    // overlays: not those of the old radars, on the new server.
+    [Test]
+    public async Task A_Login_That_Ends_With_Its_Server_Opens_No_Old_Radar_On_The_New_One()
+    {
+        const string server = "http://boat.local:3000";
+        var baseUrl = new FakeBaseUrl(server);
+        var tokens = new TokenStore(new InMemoryKv(), baseUrl, TestClock.New());
+        await tokens.SetAsync(server, "jwt", TestClock.FixedUtcNow.AddHours(1), persist: false);
+        var r = NewRig(tokens: tokens, baseUrl: baseUrl);
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        using var page = new CancellationTokenSource();
+        r.Mgr.Start(page.Token);
+        r.Api.GetAll = () => Task.FromResult<RadarList?>(List(Radar("halo")));
+
+        baseUrl.BaseUrl = "http://other.local:3000";
+        await Eventually.Is(() => r.Mgr.EnabledRadarIds.Contains("halo"));
+
+        await Assert.That(r.Host.Started.Select(s => (s.RadarId, new Uri(s.SpokeDataUrl).Host)))
+            .IsEquivalentTo([("nav1", "boat.local"), ("halo", "other.local")]);
+        page.Cancel();
+    }
+
     [Test]
     public async Task What_The_Last_Server_Answers_Late_Is_Not_The_New_Ones()
     {
