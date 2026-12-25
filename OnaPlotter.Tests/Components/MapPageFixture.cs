@@ -54,7 +54,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public FakeSettings Settings { get; } = new() { ServerTrackVisible = false };
     public ToastService Toasts { get; }
     public FakeConfirmationService Confirmations { get; } = new();
-    public TimerAwareFakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
+    public TimerAwareFakeTimeProvider Time { get; }
     public FakeRouteApi Routes { get; } = new();
     public FakeWaypointApi Waypoints { get; } = new();
     public FakeNoteApi Notes { get; } = new();
@@ -90,6 +90,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     {
         if (keepsResources)
             foreach (var type in new[] { "routes", "waypoints", "notes", "regions" }) _kept[type] = new(type);
+        Time = new PageClock(() => _ctx.Renderer.Dispatcher);
         Toasts = new ToastService(Time);
         _ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         AddServices(_ctx.Services);
@@ -384,6 +385,21 @@ internal sealed class MapPageFixture : IAsyncDisposable
     }
 
     public ValueTask DisposeAsync() => _ctx.DisposeAsync();
+
+    /// <summary>Its timers fire on the page's dispatcher, as in the browser,
+    /// where they share one thread with the page. On the test's thread a
+    /// reading that turns stale would run the page's data tick beside the
+    /// one on the dispatcher.</summary>
+    private sealed class PageClock(Func<Dispatcher> dispatcher) : TimerAwareFakeTimeProvider(TestClock.FixedUtcNow)
+    {
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+            base.CreateTimer(s =>
+            {
+                var fired = dispatcher().InvokeAsync(() => callback(s));
+                // A failing callback fails the test's Advance.
+                if (fired.IsFaulted) fired.GetAwaiter().GetResult();
+            }, state, dueTime, period);
+    }
 
     private sealed class Server(MapPageFixture page) : HttpMessageHandler
     {
