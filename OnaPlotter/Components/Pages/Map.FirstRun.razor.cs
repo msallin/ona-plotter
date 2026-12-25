@@ -22,19 +22,14 @@ namespace OnaPlotter.Components.Pages;
 /// </summary>
 public partial class Map
 {
-    // .v1 suffix to match the convention spelled out in
-    // AppSettingsService.InitializeAsync ("any new key MUST follow
-    // <camelCaseName>.vN"). The unversioned key
-    // "hints.mapLongPress.dismissed" is ignored on load, so helms who
-    // dismissed under it see the coachmark once more - acceptable
-    // for a one-shot tutorial; bump the version every revision so
-    // copy changes can re-trigger without a schema migration.
+    // Versioned like the SettingKeys: bump the version with each
+    // revision of the copy, so the coachmark shows once more.
     private const string TouchCoachmarkKey = "hints.mapLongPress.v1.dismissed";
     private bool touchCoachmarkVisible;
     private System.Threading.Timer? touchCoachmarkTimer;
 
-    // Versioned KV key so a future welcome revision can re-trigger the
-    // card ("welcome.v2.dismissed") without a schema migration.
+    // Versioned the same way: a revised welcome card bumps it to show
+    // once more.
     private const string WelcomeKey = "hints.welcome.v1.dismissed";
     private bool welcomeVisible;
 

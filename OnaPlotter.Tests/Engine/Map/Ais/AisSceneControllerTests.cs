@@ -32,7 +32,7 @@ public class AisSceneControllerTests
         public FakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
         public AisStore Store { get; }
         public AisScene Scene { get; set; } = AisPayloads.NewScene();
-        public List<(AisUpdatePayload Update, AisUpdateResult Result)> Pushes { get; } = [];
+        public List<(AisUpdatePayload Update, bool Applied)> Pushes { get; } = [];
         public AisLayerController Controller { get; }
 
         public Rig()
@@ -43,9 +43,9 @@ public class AisSceneControllerTests
             {
                 Answer = update =>
                 {
-                    var result = Scene.Apply(update);
-                    Pushes.Add((update, result));
-                    return result == AisUpdateResult.Accepted;
+                    bool applied = Scene.Apply(update);
+                    Pushes.Add((update, applied));
+                    return applied;
                 },
             };
             Controller = new AisLayerController(chart.Chart, Store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
@@ -81,9 +81,9 @@ public class AisSceneControllerTests
         rig.Fix(Ctx1, 54.01, 11.0);
         rig.Push();
 
-        var (update, result) = rig.Pushes[^1];
+        var (update, applied) = rig.Pushes[^1];
         await Assert.That(update.IsFull).IsFalse();
-        await Assert.That(result).IsEqualTo(AisUpdateResult.Accepted);
+        await Assert.That(applied).IsTrue();
         await Assert.That(AisPayloads.PositionOf(scene, Ctx1)).IsEqualTo(Projection.ToWorld(54.01, 11.0));
         await Assert.That(AisPayloads.PositionOf(scene, Ctx2)).IsEqualTo(Projection.ToWorld(54.1, 11.1));
         // Identity sent once, kept across deltas.
@@ -108,7 +108,7 @@ public class AisSceneControllerTests
         }
 
         await Assert.That(rig.Pushes.Count(p => p.Update.IsFull)).IsEqualTo(1);
-        await Assert.That(rig.Pushes.All(p => p.Result == AisUpdateResult.Accepted)).IsTrue();
+        await Assert.That(rig.Pushes.All(p => p.Applied)).IsTrue();
         var cutoff = rig.Time.GetUtcNow() - TimeSpan.FromMinutes(5);
         var expected = fixes.Where(f => f.At >= cutoff).Select(f => Projection.ToWorld(f.Lat, 11.0)).ToArray();
         var trail = rig.Scene.Trail(AisPayloads.SlotOf(rig.Scene, Ctx1));
@@ -157,8 +157,8 @@ public class AisSceneControllerTests
         rig.Push();
 
         var answers = rig.Pushes.Skip(pushes).ToArray();
-        await Assert.That(answers.Select(a => (a.Update.IsFull, a.Result))).IsEquivalentTo(
-            [(false, AisUpdateResult.StaleBase), (true, AisUpdateResult.Accepted)], CollectionOrdering.Matching);
+        await Assert.That(answers.Select(a => (a.Update.IsFull, a.Applied))).IsEquivalentTo(
+            [(false, false), (true, true)], CollectionOrdering.Matching);
         var scene = rig.Scene;
         await Assert.That(AisPayloads.Contexts(scene)).IsEquivalentTo([Ctx1, Ctx2], CollectionOrdering.Matching);
         await Assert.That(AisPayloads.PositionOf(scene, Ctx1)).IsEqualTo(Projection.ToWorld(54.02, 11.0));
@@ -171,6 +171,6 @@ public class AisSceneControllerTests
         rig.Fix(Ctx2, 54.11, 11.1);
         rig.Push();
         await Assert.That(rig.Pushes[^1].Update.IsFull).IsFalse();
-        await Assert.That(rig.Pushes[^1].Result).IsEqualTo(AisUpdateResult.Accepted);
+        await Assert.That(rig.Pushes[^1].Applied).IsTrue();
     }
 }

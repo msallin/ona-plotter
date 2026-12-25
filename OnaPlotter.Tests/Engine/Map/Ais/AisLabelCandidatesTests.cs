@@ -19,9 +19,12 @@ public class AisLabelCandidatesTests
     private static (AisScene Scene, AisLabelCandidates Labels) Build(params AisVesselPayload[] vessels)
     {
         var scene = NewScene();
-        if (scene.Apply(Full(1, vessels)) != AisUpdateResult.Accepted) throw new InvalidOperationException();
+        if (!scene.Apply(Full(1, vessels))) throw new InvalidOperationException();
         return (scene, new AisLabelCandidates(scene));
     }
+
+    /// <summary>The kind named "SART", "MOB" or "EPIRB"; none for null.</summary>
+    private static BeaconKind Kind(string? name) => name is null ? BeaconKind.None : Enum.Parse<BeaconKind>(name, ignoreCase: true);
 
     private static LabelCandidate[] Candidates(AisLabelCandidates labels, in AisLabelView view)
     {
@@ -31,28 +34,6 @@ public class AisLabelCandidatesTests
 
     private static LabelCandidate[] Of(LabelCandidate[] all, AisLabelKind kind) =>
         [.. all.Where(c => (c.Key & 3) == (long)kind)];
-
-    // --- beacons -----------------------------------------------------------
-
-    [Test]
-    [Arguments("SART")]
-    [Arguments("MOB")]
-    [Arguments("EPIRB")]
-    public async Task IsBeacon_IsTheClassificationTheNameFollows_WithItsCategory(string category)
-    {
-        var (scene, labels) = Build(Vessel(A, identity: Identity("Raft", sart: category)), Vessel(B, identity: Identity("Alma")));
-
-        // Before and after a rebuild: one classification, cached per identity.
-        await Assert.That(labels.IsBeacon(SlotOf(scene, A), out var a) && a == category).IsTrue();
-        labels.Rebuild(Open);
-        await Assert.That(labels.IsBeacon(SlotOf(scene, A), out var again) && again == category).IsTrue();
-        await Assert.That(labels.IsBeacon(SlotOf(scene, B), out var b) || b is not null).IsFalse();
-        // A new vessel in the slot is classified afresh.
-        scene.Apply(Full(2, Vessel(B, identity: Identity("Alma"))));
-        scene.Apply(Delta(3, 2, [Vessel(C, identity: Identity("Bodil"))]));
-        await Assert.That(labels.IsBeacon(SlotOf(scene, C), out var c) || c is not null).IsFalse();
-        await Assert.That(() => labels.IsBeacon(99, out _)).Throws<ArgumentOutOfRangeException>();
-    }
 
     // --- name labels -------------------------------------------------------
 
@@ -84,7 +65,7 @@ public class AisLabelCandidatesTests
     {
         // The icon (chevron 28, radar triangle 26, beacon bullseye 44), or
         // the CPA-alarm pulse ring at its widest (14 px x 3.2) when larger.
-        var (_, labels) = Build(Vessel(A, identity: Identity(sart: sart, radar: radar)) with { Pulse = pulse });
+        var (_, labels) = Build(Vessel(A, identity: Identity(beacon: Kind(sart), radar: radar)) with { Pulse = pulse });
         var name = Of(Candidates(labels, Open), AisLabelKind.Name).Single();
         await Assert.That(name.SymbolSizePx).IsEqualTo(expected);
     }
@@ -98,7 +79,7 @@ public class AisLabelCandidatesTests
     {
         // Chevron 28 px, radar triangle 26 px, SART bullseye 44 px, plus
         // the 4 px gap; the bullseye wins over the radar triangle.
-        var (_, labels) = Build(Vessel(A, identity: Identity(sart: sart, radar: radar)));
+        var (_, labels) = Build(Vessel(A, identity: Identity(beacon: Kind(sart), radar: radar)));
         await Assert.That(Candidates(labels, Open)[0].OffsetXPx).IsEqualTo(expected);
     }
 
@@ -150,7 +131,7 @@ public class AisLabelCandidatesTests
         // is transmitting, in harbour mode, with labels off and zoomed
         // out. The ordinary vessel beside it keeps the gates.
         var (_, labels) = Build(
-            Vessel(A, identity: Identity($"{category} 1", sart: category)),
+            Vessel(A, identity: Identity($"{category} 1", beacon: Kind(category))),
             Vessel(B, identity: Identity("Bodil")));
         var names = Of(Candidates(labels, Closed(gate)), AisLabelKind.Name);
         await Assert.That(names.Length).IsEqualTo(1);
@@ -164,7 +145,7 @@ public class AisLabelCandidatesTests
     {
         // For a beacon the sender's flag only says whether it has a name;
         // the name is always shown.
-        var (_, labels) = Build(Vessel(A, identity: Identity("SART 1", sart: "SART")) with { Label = AisLabel.Hidden });
+        var (_, labels) = Build(Vessel(A, identity: Identity("SART 1", beacon: BeaconKind.Sart)) with { Label = AisLabel.Hidden });
         var name = Of(Candidates(labels, Closed(ChartGate.All)), AisLabelKind.Name).Single();
         await Assert.That(name.Text).IsEqualTo("SART 1");
         await Assert.That(name.Priority).IsEqualTo(LabelPriority.Distress);
@@ -178,7 +159,7 @@ public class AisLabelCandidatesTests
     public async Task Name_OfANamelessBeacon_IsItsCategory(string category, string? displayName, string expected)
     {
         // Defence in depth: a beacon with no name still says what it is.
-        var identity = Identity(sart: category) with { DisplayName = displayName };
+        var identity = Identity(beacon: Kind(category)) with { DisplayName = displayName };
         var (_, labels) = Build(Vessel(A, identity: identity) with { Label = AisLabel.Hidden });
         var name = Of(Candidates(labels, Closed(ChartGate.All)), AisLabelKind.Name).Single();
         await Assert.That(name.Text).IsEqualTo(expected);
@@ -187,37 +168,16 @@ public class AisLabelCandidatesTests
     }
 
     [Test]
-    [Arguments("972000123", "vessels.urn:mrn:imo:mmsi:211000009", "AIS-MOB")]
-    [Arguments(null, "vessels.urn:mrn:imo:mmsi:970000456", "SART")]
-    public async Task Beacon_IsTheControllersClassification_OfMmsiAndContext(string? mmsi, string context, string text)
-    {
-        // AisSart on the MMSI, else on the context's MMSI: the same test that
-        // raises the SART alarm, whatever else the identity says.
-        var identity = Identity() with { Mmsi = mmsi, DisplayName = null, SartCategory = null };
-        var (_, labels) = Build(Vessel(context, identity: identity) with { Label = AisLabel.Hidden });
-        var name = Of(Candidates(labels, Closed(ChartGate.All)), AisLabelKind.Name).Single();
-        await Assert.That(name.Text).IsEqualTo(text);
-        await Assert.That(name.Priority).IsEqualTo(LabelPriority.Distress);
-        await Assert.That(name.SymbolSizePx).IsEqualTo(AisSymbols.BeaconIconPx);
-    }
-
-    [Test]
-    public async Task Beacon_IsClassifiedAgainWhenItsIdentityChanges()
+    public async Task Beacon_FollowsItsIdentity()
     {
         var v = Vessel(A, identity: Identity("Plain"));
         var (scene, labels) = Build(v);
         await Assert.That(Candidates(labels, Closed(ChartGate.All))).IsEmpty();
-        scene.Apply(Delta(2, 1, [v with { Static = Identity("Plain") with { Mmsi = "974000001" } }]));
+        scene.Apply(Delta(2, 1, [v with { Static = Identity("Plain") with { Beacon = BeaconKind.Epirb } }]));
         var name = Of(Candidates(labels, Closed(ChartGate.All)), AisLabelKind.Name).Single();
         await Assert.That(name.Priority).IsEqualTo(LabelPriority.Distress);
         scene.Apply(Delta(3, 2, [v with { Static = Identity("Plain") }]));
         await Assert.That(Candidates(labels, Closed(ChartGate.All))).IsEmpty();
-    }
-
-    [Test]
-    public async Task BeaconText_KeepsAnUnknownCategory()
-    {
-        await Assert.That(AisSymbols.BeaconText("SART-TEST")).IsEqualTo("SART-TEST");
     }
 
     [Test]
@@ -304,7 +264,7 @@ public class AisLabelCandidatesTests
     public async Task Name_OfADistressBeacon_IsDistress(string category)
     {
         // Distress ranks above every CPA alarm: a new MOB is placed first.
-        var (_, labels) = Build(Vessel(A, identity: Identity(sart: category)));
+        var (_, labels) = Build(Vessel(A, identity: Identity(beacon: Kind(category))));
         await Assert.That(Candidates(labels, Open)[0].Priority).IsEqualTo(LabelPriority.Distress);
     }
 
@@ -521,8 +481,8 @@ public class AisLabelCandidatesTests
             At(Ctx(2), 3.0, Threat(plain with { Static = Identity("Warn") }, AisCpaOverlay.Warn)),
             At(Ctx(3), 4.0, Threat(plain with { Static = Identity("Alarm") }, AisCpaOverlay.Alarm)),
             At(Ctx(4), 5.0, Threat(plain with { Static = Identity("Hidden") }, AisCpaOverlay.Alarm) with { Label = AisLabel.Hidden }),
-            At(Ctx(5), 9.0, plain with { Static = Identity("SART far", sart: "SART") }),
-            At(Ctx(6), 6.0, plain with { Static = Identity("SART near", sart: "SART") }),
+            At(Ctx(5), 9.0, plain with { Static = Identity("SART far", beacon: BeaconKind.Sart) }),
+            At(Ctx(6), 6.0, plain with { Static = Identity("SART near", beacon: BeaconKind.Sart) }),
             At(Ctx(7), double.NaN, plain with { Static = Identity("Unknown range") }));
         var all = Candidates(labels, Open with { OpenWarnChip = Ctx(2) });
         var order = all.Select(c => (AisLabelKind)(c.Key & 3) == AisLabelKind.Symbol ? "symbol"

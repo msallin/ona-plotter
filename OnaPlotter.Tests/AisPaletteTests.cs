@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
@@ -12,18 +13,23 @@ public class AisPaletteTests
 {
     // --- ShipTypeColor ---
 
+    public static IEnumerable<Func<(string, Rgba)>> KnownColors()
+    {
+        yield return () => ("Cargo", AisPalette.Cargo);
+        yield return () => ("Cargo ship, Hazardous category A", AisPalette.Cargo);
+        yield return () => ("Tanker", AisPalette.Tanker);
+        yield return () => ("Passenger ship", AisPalette.Passenger);
+        yield return () => ("Fishing", AisPalette.Fishing);
+        yield return () => ("Sailing", AisPalette.Sailing);
+        yield return () => ("Pleasure craft", AisPalette.Pleasure);
+        yield return () => ("Tug", AisPalette.Tug);
+        yield return () => ("Military ops", AisPalette.Military);
+        yield return () => ("SAR", AisPalette.Sar);
+    }
+
     [Test]
-    [Arguments("Cargo", AisPalette.Cargo)]
-    [Arguments("Cargo ship, Hazardous category A", AisPalette.Cargo)]
-    [Arguments("Tanker", AisPalette.Tanker)]
-    [Arguments("Passenger ship", AisPalette.Passenger)]
-    [Arguments("Fishing", AisPalette.Fishing)]
-    [Arguments("Sailing", AisPalette.Sailing)]
-    [Arguments("Pleasure craft", AisPalette.Pleasure)]
-    [Arguments("Tug", AisPalette.Tug)]
-    [Arguments("Military ops", AisPalette.Military)]
-    [Arguments("SAR", AisPalette.Sar)]
-    public async Task ShipTypeColor_KnownTypes(string shipType, string expected)
+    [MethodDataSource(nameof(KnownColors))]
+    public async Task ShipTypeColor_KnownTypes(string shipType, Rgba expected)
         => await Assert.That(AisPalette.ShipTypeColor(shipType)).IsEqualTo(expected);
 
     [Test]
@@ -37,23 +43,23 @@ public class AisPaletteTests
     // --- ShipTypeCategory (glyph bucket) ---
 
     [Test]
-    [Arguments("Sailing", "sail")]
-    [Arguments("Pleasure craft", "sail")]
-    [Arguments("Fishing", "fish")]
-    [Arguments("Cargo", "commercial")]
-    [Arguments("Tanker", "commercial")]
-    [Arguments("Passenger", "commercial")]
-    [Arguments("Tug", "commercial")]
-    [Arguments("Military", "service")]
-    [Arguments("SAR", "service")]
-    public async Task ShipTypeCategory_KnownTypes(string shipType, string expected)
+    [Arguments("Sailing", ShipCategory.Sail)]
+    [Arguments("Pleasure craft", ShipCategory.Sail)]
+    [Arguments("Fishing", ShipCategory.Fish)]
+    [Arguments("Cargo", ShipCategory.Commercial)]
+    [Arguments("Tanker", ShipCategory.Commercial)]
+    [Arguments("Passenger", ShipCategory.Commercial)]
+    [Arguments("Tug", ShipCategory.Commercial)]
+    [Arguments("Military", ShipCategory.Service)]
+    [Arguments("SAR", ShipCategory.Service)]
+    public async Task ShipTypeCategory_KnownTypes(string shipType, ShipCategory expected)
         => await Assert.That(AisPalette.ShipTypeCategory(shipType)).IsEqualTo(expected);
 
     [Test]
-    public async Task ShipTypeCategory_Unknown_ReturnsNull()
+    public async Task ShipTypeCategory_Unknown_ReturnsNone()
     {
-        await Assert.That(AisPalette.ShipTypeCategory(null)).IsNull();
-        await Assert.That(AisPalette.ShipTypeCategory("")).IsNull();
-        await Assert.That(AisPalette.ShipTypeCategory("Dredger")).IsNull();
+        await Assert.That(AisPalette.ShipTypeCategory(null)).IsEqualTo(ShipCategory.None);
+        await Assert.That(AisPalette.ShipTypeCategory("")).IsEqualTo(ShipCategory.None);
+        await Assert.That(AisPalette.ShipTypeCategory("Dredger")).IsEqualTo(ShipCategory.None);
     }
 }

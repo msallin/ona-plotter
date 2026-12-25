@@ -277,14 +277,8 @@ under the plugin switch ends with the plugin's sailing area.
 
 All persisted to `localStorage` via `IAppSettings`
 (`cpaSailingArea.v1`, `cpaAlarmNm.v1`, `tcpaAlarmMin.v1`, `cpaWarnNm.v1`,
-`tcpaWarnMin.v1`, `cpaWarnAudible.v1`); they take effect live.
-
-**Coming from the two-band model** (alarm 0.1 nm / 30 min, awareness
-1.0 nm / 30 min): limits never changed from those defaults (or never
-stored) become *Along the coast*. Anything else is kept as **Custom**,
-the alarm band from the old alarm and the warning band from the old
-awareness, and a one-time toast says the CPA alarm now judges crossing
-ahead and to review Settings > Alarms.
+`tcpaWarnMin.v1`, `cpaWarnAudible.v1`); they take effect live. Without
+a stored sailing area the limits are *Along the coast*.
 
 ## How a boat is judged
 
@@ -458,7 +452,7 @@ crosses and the chip take their colour from the band.
 | Bands, presets, hysteresis     | `OnaPlotter/Utilities/CpaZones.cs`                        |
 | Harbour / cut limits, anchor   | `OnaPlotter/Utilities/CpaLimitSelector.cs`                |
 | The one classifier (stateful)  | `OnaPlotter/Services/Alarms/CpaThreatEvaluator.cs`        |
-| CPA settings + migration       | `OnaPlotter/Services/AppSettingsService.cs` (`LoadCpaAsync`, `CpaZoneSet`) |
+| CPA settings                   | `OnaPlotter/Services/AppSettingsService.cs` (`LoadCpaAsync`, `CpaZoneSet`) |
 | Moored classification          | `OnaPlotter/Services/MooredVesselTracker.cs`              |
 | Alarm pipeline (C#)            | `OnaPlotter/Services/AlarmManager.cs` (`Evaluate`, `DismissAsync`, `SnoozeAsync`, snooze ledger) |
 | CPA alarm rule                 | `OnaPlotter/Services/Alarms/CpaAlarmRule.cs`              |

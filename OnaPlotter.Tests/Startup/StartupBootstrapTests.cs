@@ -21,7 +21,7 @@ public class StartupBootstrapTests
 
     private static Task Pending() => new TaskCompletionSource().Task;
 
-    private static async Task WaitForWarning(CapturingLogger logger, int count)
+    private static async Task WaitForWarning(RecordingLogger<StartupBootstrapTests> logger, int count)
     {
         var deadline = DateTime.UtcNow + Prompt;
         while (logger.Entries.Count(e => e.Level == LogLevel.Warning) < count)
@@ -37,7 +37,7 @@ public class StartupBootstrapTests
     [Arguments(true)] // before there is a task
     public async Task BackgroundKick_Logs_Warning_When_Work_Fails(bool synchronously)
     {
-        var logger = new CapturingLogger();
+        var logger = new RecordingLogger<StartupBootstrapTests>();
 
         BackgroundKick.Run(() => synchronously
             ? throw new InvalidOperationException("boom")
@@ -51,7 +51,7 @@ public class StartupBootstrapTests
     public async Task SafetyBootstrap_Returns_Promptly_When_Mob_Recovery_Never_Completes()
     {
         var activated = false;
-        var sut = new SafetyBootstrap(Pending, () => Task.CompletedTask, () => activated = true, new CapturingLogger());
+        var sut = new SafetyBootstrap(Pending, () => Task.CompletedTask, () => activated = true, new RecordingLogger<StartupBootstrapTests>());
 
         var start = sut.StartAsync(CancellationToken.None);
 
@@ -62,7 +62,7 @@ public class StartupBootstrapTests
     [Test]
     public async Task SafetyBootstrap_Logs_Warning_And_Still_Activates_When_Mob_Recovery_Faults()
     {
-        var logger = new CapturingLogger();
+        var logger = new RecordingLogger<StartupBootstrapTests>();
         var activated = false;
         var sut = new SafetyBootstrap(
             () => Task.FromException(new HttpRequestException("offline")),
@@ -86,7 +86,7 @@ public class StartupBootstrapTests
             Pending,
             () => { order.Add("rehydrate-start"); return rehydrate.Task; },
             () => order.Add("activate"),
-            new CapturingLogger());
+            new RecordingLogger<StartupBootstrapTests>());
 
         var start = sut.StartAsync(CancellationToken.None);
         await Assert.That(start.IsCompleted).IsFalse();
@@ -101,7 +101,7 @@ public class StartupBootstrapTests
     [Test]
     public async Task SafetyBootstrap_Logs_Warning_And_Still_Activates_When_Alarm_Rehydration_Throws()
     {
-        var logger = new CapturingLogger();
+        var logger = new RecordingLogger<StartupBootstrapTests>();
         var activated = false;
         var sut = new SafetyBootstrap(
             Pending,
@@ -136,7 +136,7 @@ public class StartupBootstrapTests
         IHostedService[] all =
         [
             new SettingsBootstrap(SettingsProxy.Create(() => Task.CompletedTask)),
-            new SafetyBootstrap(Pending, () => Task.CompletedTask, () => { }, new CapturingLogger()),
+            new SafetyBootstrap(Pending, () => Task.CompletedTask, () => { }, new RecordingLogger<StartupBootstrapTests>()),
         ];
 
         foreach (var s in all)

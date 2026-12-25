@@ -25,7 +25,7 @@ public class AisLabelPlacementTests
         camera.JumpTo(Projection.ToWorld(Lat, Lon), 15);
         var scene = NewScene();
         scene.Apply(Full(1,
-            Vessel(A, Lat, Lon, Identity("SART ACTIVE", sart: "SART")),
+            Vessel(A, Lat, Lon, Identity("SART ACTIVE", beacon: BeaconKind.Sart)),
             Threat(Vessel(B, Lat + 0.002, Lon + 0.003, Identity("Freya")), AisCpaOverlay.Alarm,
                 cpaLat: Lat + 0.001, cpaLon: Lon + 0.004, ownLat: Lat - 0.001, ownLon: Lon + 0.004),
             Vessel(C, Lat - 0.002, Lon - 0.003, Identity("Hilde"))));

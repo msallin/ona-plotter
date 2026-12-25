@@ -1,7 +1,5 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
@@ -27,8 +25,7 @@ public class AisSceneTests
 
     private static void Accept(AisScene scene, AisUpdatePayload update)
     {
-        var result = scene.Apply(update);
-        if (result != AisUpdateResult.Accepted) throw new InvalidOperationException($"refused: {result}");
+        if (!scene.Apply(update)) throw new InvalidOperationException("refused");
     }
 
     // --- acceptance ---------------------------------------
@@ -38,11 +35,11 @@ public class AisSceneTests
     {
         var empty = NewScene();
         await Assert.That(empty.HeldSeq).IsEqualTo(AisScene.NoSequence);
-        await Assert.That(empty.Apply(Full(1, Vessel(A, identity: Identity())))).IsEqualTo(AisUpdateResult.Accepted);
+        await Assert.That(empty.Apply(Full(1, Vessel(A, identity: Identity())))).IsTrue();
         await Assert.That(empty.HeldSeq).IsEqualTo(1);
 
         var holding = Holding(7, Vessel(A, identity: Identity()));
-        await Assert.That(holding.Apply(Full(8, Vessel(B, identity: Identity())))).IsEqualTo(AisUpdateResult.Accepted);
+        await Assert.That(holding.Apply(Full(8, Vessel(B, identity: Identity())))).IsTrue();
         await Assert.That(holding.HeldSeq).IsEqualTo(8);
     }
 
@@ -50,7 +47,7 @@ public class AisSceneTests
     public async Task Delta_OnTheHeldSequence_IsAccepted()
     {
         var scene = Holding(7, Vessel(A, identity: Identity()));
-        await Assert.That(scene.Apply(Delta(8, 7, [Vessel(A, lat: 54.5)]))).IsEqualTo(AisUpdateResult.Accepted);
+        await Assert.That(scene.Apply(Delta(8, 7, [Vessel(A, lat: 54.5)]))).IsTrue();
         await Assert.That(scene.HeldSeq).IsEqualTo(8);
         await Assert.That(PositionOf(scene, A)).IsEqualTo(Projection.ToWorld(54.5, 11.0));
     }
@@ -71,7 +68,7 @@ public class AisSceneTests
 
         var result = scene.Apply(Delta(held + 1, baseSeq, [Vessel(A, lat: 10, identity: Identity())], B));
 
-        await Assert.That(result).IsEqualTo(AisUpdateResult.StaleBase);
+        await Assert.That(result).IsFalse();
         await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
         await Assert.That(scene.Version).IsEqualTo(version);
         await Assert.That(scene.TakeChanges().IsEmpty).IsTrue();
@@ -84,10 +81,10 @@ public class AisSceneTests
         // Controller re-send: delta on the base the scene held before the
         // refusal. The renderer refuses it too, then takes the snapshot.
         var scene = Holding(3, Vessel(A, identity: Identity()));
-        await Assert.That(scene.Apply(Delta(5, 4, [Vessel(A)]))).IsEqualTo(AisUpdateResult.StaleBase);
-        await Assert.That(scene.Apply(Delta(4, 3, [Vessel(A)]))).IsEqualTo(AisUpdateResult.StaleBase);
-        await Assert.That(scene.Apply(Full(5, Vessel(A, identity: Identity())))).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(scene.Apply(Delta(6, 5, [Vessel(A)]))).IsEqualTo(AisUpdateResult.Accepted);
+        await Assert.That(scene.Apply(Delta(5, 4, [Vessel(A)]))).IsFalse();
+        await Assert.That(scene.Apply(Delta(4, 3, [Vessel(A)]))).IsFalse();
+        await Assert.That(scene.Apply(Full(5, Vessel(A, identity: Identity())))).IsTrue();
+        await Assert.That(scene.Apply(Delta(6, 5, [Vessel(A)]))).IsTrue();
     }
 
     [Test]
@@ -103,23 +100,22 @@ public class AisSceneTests
     // --- unknown vessels -------------------------------------------------
 
     [Test]
-    public async Task UnknownVesselWithoutIdentity_RefusesTheWholeUpdate()
+    public async Task UnknownVesselWithoutIdentity_Throws_AndOnlyAFullSnapshotIsTakenNext()
     {
         // A vessel's first appearance always carries its identity fields;
-        // one without them would mean that the controller and the scene
-        // disagree on what is held. The scene checks first, so the
-        // entries and removals before the culprit are not applied either.
+        // one without them means that the controller and the scene disagree
+        // on what is held. The update stops there, and the snapshot that
+        // answers the failure rebuilds the picture.
         var scene = Holding(1, Vessel(A, identity: Identity()), Vessel(B, identity: Identity()));
-        long version = scene.Version;
 
-        var result = scene.Apply(Delta(2, 1, [Vessel(A, lat: 50), Vessel(C)], B));
+        await Assert.That(() => scene.Apply(Delta(2, 1, [Vessel(A, lat: 50), Vessel(C)], B))).Throws<ArgumentException>();
 
-        await Assert.That(result).IsEqualTo(AisUpdateResult.UnknownVessel);
         await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
-        await Assert.That(scene.Version).IsEqualTo(version);
-        await Assert.That(Contexts(scene)).IsEquivalentTo([A, B], CollectionOrdering.Matching);
-        await Assert.That(PositionOf(scene, A)).IsEqualTo(Projection.ToWorld(54.0, 11.0));
-        await Assert.That(scene.TakeChanges().IsEmpty).IsTrue();
+        await Assert.That(Contexts(scene)).DoesNotContain(C);
+        await Assert.That(scene.Apply(Delta(3, 2, [Vessel(A)]))).IsFalse();
+        Accept(scene, Full(3, Vessel(A, identity: Identity()), Vessel(C, identity: Identity())));
+        await Assert.That(Contexts(scene)).IsEquivalentTo([A, C], CollectionOrdering.Matching);
+        await Assert.That(scene.HeldSeq).IsEqualTo(3);
     }
 
     [Test]
@@ -137,7 +133,7 @@ public class AisSceneTests
         // Removals apply before the vessels, so the entry meets a vessel
         // the renderer no longer holds.
         var scene = Holding(1, Vessel(A, identity: Identity(), trail: Wire((54, 11), (54.1, 11))));
-        await Assert.That(scene.Apply(Delta(2, 1, [Vessel(A)], A))).IsEqualTo(AisUpdateResult.UnknownVessel);
+        await Assert.That(() => scene.Apply(Delta(2, 1, [Vessel(A)], A))).Throws<ArgumentException>();
 
         scene = Holding(1, Vessel(A, identity: Identity(), trail: Wire((54, 11), (54.1, 11))));
         int generation = scene.Generation(SlotOf(scene, A));
@@ -159,11 +155,12 @@ public class AisSceneTests
     }
 
     [Test]
-    public async Task UnknownVesselWithoutIdentity_InAFullSnapshot_IsRefusedToo()
+    public async Task UnknownVesselWithoutIdentity_InAFullSnapshot_ThrowsToo()
     {
         var scene = NewScene();
-        await Assert.That(scene.Apply(Full(1, Vessel(A)))).IsEqualTo(AisUpdateResult.UnknownVessel);
+        await Assert.That(() => scene.Apply(Full(1, Vessel(A)))).Throws<ArgumentException>();
         await Assert.That(scene.Count).IsEqualTo(0);
+        await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
     }
 
     // --- full snapshots --------------------------------------------------
@@ -216,7 +213,7 @@ public class AisSceneTests
         await Assert.That(trail.First).IsEqualTo(0L);
         await Assert.That(Points(trail)).IsEquivalentTo(World((54.3, 11), (54.4, 11)), CollectionOrdering.Matching);
         await Assert.That(scene.Static(SlotOf(scene, A)).Name).IsEqualTo("Renamed");
-        await Assert.That(scene.Apply(Delta(7, 6, [Vessel(A, lat: 54.5)]))).IsEqualTo(AisUpdateResult.Accepted);
+        await Assert.That(scene.Apply(Delta(7, 6, [Vessel(A, lat: 54.5)]))).IsTrue();
     }
 
     // --- deltas and removal ----------------------------------------------
@@ -319,18 +316,15 @@ public class AisSceneTests
     [Test]
     public async Task AbsentOptionalFields_MapToTheirNeutralValues()
     {
-        // No rotation (SART beacon) -> NaN; a
-        // vector needs both ends; the own CPA point needs both; CPA points
-        // mean nothing without an overlay.
+        // No rotation (SART beacon) -> NaN; no vector; no own CPA point;
+        // CPA points mean nothing without an overlay.
         var v = Vessel(A, identity: Identity()) with
         {
             RotationRad = null,
-            VectorEndLat = 54.4,
-            VectorEndLon = null,
             CpaPointLat = 54.1,
             CpaPointLon = 11.1,
         };
-        var scene = Holding(1, v, Threat(Vessel(B, identity: Identity()), AisCpaOverlay.Warn, ownLat: 54.2, ownLon: null));
+        var scene = Holding(1, v, Threat(Vessel(B, identity: Identity()), AisCpaOverlay.Warn, ownLat: null, ownLon: null));
         int a = SlotOf(scene, A);
         await Assert.That(double.IsNaN(scene.Rotations[a])).IsTrue();
         await Assert.That(scene.Opacities[a]).IsEqualTo(1f);
@@ -361,19 +355,6 @@ public class AisSceneTests
     }
 
     [Test]
-    [Arguments(0.0, 0f)]
-    [Arguments(0.25, 0.25f)]
-    [Arguments(1.0, 1f)]
-    [Arguments(1.5, 1f)]
-    [Arguments(-0.1, 1f)]
-    [Arguments(double.NaN, 1f)]
-    public async Task An_Opacity_Outside_0_To_1_Draws_Opaque(double opacity, float expected)
-    {
-        var scene = Holding(1, Vessel(A, identity: Identity()) with { Opacity = opacity });
-        await Assert.That(scene.Opacities[SlotOf(scene, A)]).IsEqualTo(expected);
-    }
-
-    [Test]
     public async Task Antimeridian_PositionsStayInTheWorldSquare()
     {
         var scene = Holding(1, Vessel(A, lat: 0, lon: 180, identity: Identity()), Vessel(B, lat: 0, lon: -180, identity: Identity()));
@@ -381,238 +362,21 @@ public class AisSceneTests
         await Assert.That(PositionOf(scene, B).X).IsEqualTo(0.0);
     }
 
-    // --- malformed entries -----------------------------------------------
-
     [Test]
-    public async Task The_Enum_Range_Checks_Are_Enum_IsDefined()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task MissingChipFigures_KeepTheOverlay(bool cpaMissing)
     {
-        // The entry check tests the wire enums by range; a member added
-        // past the end, or a gap, fails here until the check follows it.
-        for (int i = -2; i < 10; i++)
-        {
-            await Assert.That(AisScene.IsDefined((AisTone)i)).IsEqualTo(Enum.IsDefined((AisTone)i));
-            await Assert.That(AisScene.IsDefined((AisCpaOverlay)i)).IsEqualTo(Enum.IsDefined((AisCpaOverlay)i));
-            await Assert.That(AisScene.IsDefined((Cpa.Threat)i)).IsEqualTo(Enum.IsDefined((Cpa.Threat)i));
-        }
-        await Assert.That(Enum.GetValues<AisTone>().Max(t => (int)t)).IsLessThan(10);
-        await Assert.That(Enum.GetValues<AisCpaOverlay>().Max(o => (int)o)).IsLessThan(10);
-    }
-
-    /// <summary>Entries for <see cref="A"/> the scene cannot apply; the
-    /// null entry and the null context stand for no vessel at all.</summary>
-    public static IEnumerable<Func<AisVesselPayload?>> MalformedEntries()
-    {
-        var ok = Vessel(A, lat: 50, identity: Identity("New"));
-        yield return () => ok with { Lat = double.NaN };
-        yield return () => ok with { Lon = double.PositiveInfinity };
-        yield return () => ok with { MarkerTone = (AisTone)99 };
-        yield return () => ok with { VectorTone = (AisTone)(-1) };
-        yield return () => ok with { CpaOverlay = (AisCpaOverlay)7 };
-        yield return () => ok with { CpaThreat = (Cpa.Threat)3 };
-        yield return () => ok with { Trail = [54, double.NaN] };
-        yield return () => ok with { TrailAppend = [double.NegativeInfinity, 11] };
-        yield return () => ok with { Context = null! };
-        yield return () => null;
+        // The chip then shows the title alone.
+        var threat = Threat(Vessel(A, identity: Identity()), AisCpaOverlay.Alarm);
+        var scene = Holding(1, cpaMissing ? threat with { CpaNm = null } : threat with { TcpaMin = null });
+        await Assert.That(scene.CpaOverlays[SlotOf(scene, A)]).IsEqualTo(AisCpaOverlay.Alarm);
     }
 
     [Test]
-    [MethodDataSource(nameof(MalformedEntries))]
-    public async Task MalformedEntry_ForAHeldVessel_KeepsItsLastGoodState_AndTheRestApplies(AisVesselPayload? bad)
+    public async Task AWholeTrail_MakesTheAppendMoot_AndAnOddTrailingElementIsIgnored()
     {
-        // One bad record must not freeze the picture: B moves and A stays
-        // exactly as it was. The update is accepted, but its sequence is
-        // not held, so the sender resends everything.
-        var heldA = Vessel(A, identity: Identity("Held"), trail: Wire((54, 11), (54.1, 11)));
-        var scene = Holding(1, heldA, Vessel(B, identity: Identity()));
-        var before = scene.Payload(SlotOf(scene, A));
-
-        var result = scene.Apply(Delta(2, 1, [Vessel(B, lat: 40), bad!]));
-
-        await Assert.That(result).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
-        await Assert.That(PositionOf(scene, B)).IsEqualTo(Projection.ToWorld(40, 11));
-        int a = SlotOf(scene, A);
-        await Assert.That(scene.Payload(a)).IsSameReferenceAs(before);
-        await Assert.That(scene.Static(a).Name).IsEqualTo("Held");
-        await Assert.That(scene.Positions[a]).IsEqualTo(Projection.ToWorld(54, 11));
-        await Assert.That(TrailOf(scene, A)).IsEquivalentTo(World((54, 11), (54.1, 11)), CollectionOrdering.Matching);
-        await Assert.That(scene.MalformedEntries).IsEqualTo(1L);
-        // The next delta is refused and the full snapshot that answers it
-        // brings A up to date.
-        await Assert.That(scene.Apply(Delta(3, 2, [Vessel(A, lat: 55)]))).IsEqualTo(AisUpdateResult.StaleBase);
-        await Assert.That(scene.Apply(Full(4, Vessel(A, lat: 55, identity: Identity("Held"), trail: Wire((55, 11))),
-            Vessel(B, lat: 40, identity: Identity())))).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(scene.HeldSeq).IsEqualTo(4);
-        await Assert.That(PositionOf(scene, A)).IsEqualTo(Projection.ToWorld(55, 11));
-    }
-
-    [Test]
-    public async Task SkippedNewIdentity_ForcesAFullSnapshot_ThatRestoresTheName()
-    {
-        // The sender counts an accepted delta as delivered: had the scene
-        // held seq 2, the first identity of C, carried by the skipped entry,
-        // would never come again and C would stay nameless.
-        var scene = Holding(1, Vessel(B, identity: Identity()));
-        var update = Delta(2, 1, [Vessel(C, lat: double.NaN, identity: Identity("Cleo")), Vessel(B, lat: 40)]);
-        await Assert.That(scene.Apply(update)).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
-        await Assert.That(scene.Apply(Delta(3, 2, [Vessel(C, lat: 50)]))).IsEqualTo(AisUpdateResult.StaleBase);
-        await Assert.That(scene.Apply(Full(4, Vessel(B, lat: 40, identity: Identity()), Vessel(C, lat: 50, identity: Identity("Cleo")))))
-            .IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(scene.Static(SlotOf(scene, C)).Name).IsEqualTo("Cleo");
-        await Assert.That(scene.HeldSeq).IsEqualTo(4);
-    }
-
-    [Test]
-    [MethodDataSource(nameof(MalformedEntries))]
-    public async Task MalformedEntry_ForANewVessel_StaysOut(AisVesselPayload? bad)
-    {
-        var scene = Holding(1, Vessel(B, identity: Identity()));
-        await Assert.That(scene.Apply(Delta(2, 1, [bad!, Vessel(C, identity: Identity("Next"))]))).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(Contexts(scene)).IsEquivalentTo([B, C], CollectionOrdering.Any);
-        await Assert.That(scene.MalformedEntries).IsEqualTo(1L);
-        var (changed, removed) = Take(scene);
-        await Assert.That(removed).IsEmpty();
-        await Assert.That(changed.Select(c => scene.Context(c.Slot))).IsEquivalentTo([C], CollectionOrdering.Matching);
-    }
-
-    [Test]
-    [MethodDataSource(nameof(MalformedEntries))]
-    public async Task MalformedEntry_InAFullSnapshot_DoesNotDropTheHeldVessel(AisVesselPayload? bad)
-    {
-        // The snapshot still lists A (when it names it); a skipped entry
-        // never takes a target off the chart. A null entry names nothing,
-        // so A then goes as an unlisted vessel would.
-        var scene = Holding(1, Vessel(A, identity: Identity("Held")), Vessel(B, identity: Identity()));
-        await Assert.That(scene.Apply(Full(2, Vessel(B, lat: 40, identity: Identity()), bad!))).IsEqualTo(AisUpdateResult.Accepted);
-        bool namesA = bad?.Context is not null;
-        await Assert.That(scene.TryGetSlot(A, out int a)).IsEqualTo(namesA);
-        if (namesA) await Assert.That(scene.Static(a).Name).IsEqualTo("Held");
-        await Assert.That(PositionOf(scene, B)).IsEqualTo(Projection.ToWorld(40, 11));
-    }
-
-    [Test]
-    public async Task SkippedEntry_DoesNotCreateTheVessel_ForALaterEntry()
-    {
-        // The first entry would create C but is skipped; the second, without
-        // identity, then names a vessel the scene does not hold.
-        var scene = Holding(1, Vessel(B, identity: Identity()));
-        var result = scene.Apply(Delta(2, 1, [Vessel(C, lat: double.NaN, identity: Identity()), Vessel(C, lat: 50)]));
-        await Assert.That(result).IsEqualTo(AisUpdateResult.UnknownVessel);
-        // The refusal is the malformed entry's doing, so it counts once.
-        await Assert.That(scene.MalformedEntries).IsEqualTo(1L);
-        // A refusal with no skipped creator counts nothing.
-        await Assert.That(scene.Apply(Full(3, Vessel(C)))).IsEqualTo(AisUpdateResult.UnknownVessel);
-        await Assert.That(scene.MalformedEntries).IsEqualTo(1L);
-    }
-
-    [Test]
-    public async Task NullRemovedContext_IsSkipped_AndTheOthersApply()
-    {
-        var scene = Holding(1, Vessel(A, identity: Identity()), Vessel(B, identity: Identity()));
-        await Assert.That(scene.Apply(Delta(2, 1, [], null!, A))).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(Contexts(scene)).IsEquivalentTo([B], CollectionOrdering.Matching);
-        await Assert.That(scene.MalformedEntries).IsEqualTo(1L);
-        // The skipped removal may have named a vessel still drawn: resync.
-        await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
-    }
-
-    [Test]
-    public async Task MalformedEntries_AreWarnedAboutAtMostOnceAMinute()
-    {
-        var time = new FakeTimeProvider(TestClock.FixedUtcNow);
-        var logger = new RecordingLogger<AisScene>();
-        var scene = NewScene(time, logger);
-        int seq = 0;
-        void Push(params AisVesselPayload[] vessels)
-        {
-            // Full snapshots: a skipped entry drops the held sequence.
-            if (scene.Apply(Full(++seq, vessels)) != AisUpdateResult.Accepted) throw new InvalidOperationException();
-        }
-        var bad = Vessel(A, lat: double.NaN, identity: Identity());
-
-        Push(bad);
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
-        await Assert.That(logger.Entries[0].Level).IsEqualTo(LogLevel.Warning);
-        await Assert.That(logger.Entries[0].Message).Contains("skipped 1 malformed entries");
-        await Assert.That(logger.Entries[0].Message).Contains(A);
-        await Assert.That(logger.Entries[0].Message).Contains("Position");
-
-        time.Advance(TimeSpan.FromSeconds(59));
-        Push(bad, bad);
-        Push();
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
-
-        time.Advance(AisScene.MalformedLogInterval);
-        Push(bad);
-        await Assert.That(logger.Entries.Count).IsEqualTo(2);
-        await Assert.That(logger.Entries[1].Message).Contains("skipped 3 malformed entries");
-        await Assert.That(scene.MalformedEntries).IsEqualTo(4L);
-
-        // Clean updates log nothing.
-        time.Advance(AisScene.MalformedLogInterval);
-        Push(Vessel(B, identity: Identity()));
-        await Assert.That(logger.Entries.Count).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task Constructor_RequiresItsDependencies()
-    {
-        await Assert.That(() => new AisScene(null!, NullLogger<AisScene>.Instance)).Throws<ArgumentNullException>();
-        await Assert.That(() => new AisScene(TimeProvider.System, null!)).Throws<ArgumentNullException>();
-    }
-
-    public static IEnumerable<Func<(AisVesselPayload Vessel, Func<AisScene, int, bool> Degraded)>> UnusableExtras()
-    {
-        var ok = Vessel(A, identity: Identity());
-        var threat = Threat(ok, AisCpaOverlay.Alarm);
-        yield return () => (ok with { RotationRad = double.NaN }, (s, i) => double.IsNaN(s.Rotations[i]));
-        yield return () => (ok with { RotationRad = double.PositiveInfinity }, (s, i) => double.IsNaN(s.Rotations[i]));
-        yield return () => (ok with { VectorEndLat = 54, VectorEndLon = double.NaN }, (s, i) => !s.HasVector[i]);
-        yield return () => (threat with { CpaPointLat = null }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.None && s.CpaBands[i] == Cpa.Threat.Alarm);
-        yield return () => (threat with { CpaPointLon = double.NaN }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.None && s.CpaPoints[i] == default);
-        yield return () => (threat with { OwnCpaPointLat = double.NaN }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.Alarm && !s.HasOwnCpaPoint[i]);
-        // Missing figures leave the overlay; the chip then shows the title.
-        yield return () => (threat with { CpaNm = null }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.Alarm);
-        yield return () => (threat with { TcpaMin = double.NaN }, (s, i) => s.CpaOverlays[i] == AisCpaOverlay.Alarm);
-    }
-
-    [Test]
-    [MethodDataSource(nameof(UnusableExtras))]
-    public async Task UnusableExtra_IsLeftOutForThatVesselAlone(AisVesselPayload vessel, Func<AisScene, int, bool> degraded)
-    {
-        // One bad figure must not blank the chart: the update applies, the
-        // other vessel moves, and the extra is simply not drawn.
-        var scene = Holding(1, Vessel(B, identity: Identity()));
-        await Assert.That(scene.Apply(Delta(2, 1, [Vessel(B, lat: 40), vessel]))).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(PositionOf(scene, B)).IsEqualTo(Projection.ToWorld(40, 11));
-        await Assert.That(degraded(scene, SlotOf(scene, A))).IsTrue();
-    }
-
-    [Test]
-    public async Task UpdateWithoutItsArrays_ThrowsAndChangesNothing()
-    {
-        // Only an update that is not an update throws: nothing to apply,
-        // and only a full snapshot accepted next.
-        var scene = Holding(1, Vessel(A, identity: Identity()));
-        long version = scene.Version;
-        await Assert.That(() => scene.Apply(null!)).Throws<ArgumentNullException>();
-        await Assert.That(() => scene.Apply(new AisUpdatePayload(2, 1, null!, []))).Throws<ArgumentException>();
-        await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
-        scene = Holding(1, Vessel(A, identity: Identity()));
-        await Assert.That(() => scene.Apply(new AisUpdatePayload(2, -1, [], null!))).Throws<ArgumentException>();
-        await Assert.That(scene.HeldSeq).IsEqualTo(AisScene.NoSequence);
-        await Assert.That(scene.Count).IsEqualTo(1);
-        await Assert.That(scene.Version).IsEqualTo(version);
-        await Assert.That(scene.Apply(Delta(3, 1, []))).IsEqualTo(AisUpdateResult.StaleBase);
-    }
-
-    [Test]
-    public async Task IgnoredTrailData_IsNotChecked()
-    {
-        // A whole trail makes the append moot; the odd trailing element is
-        // never read.
-        var scene = Holding(1, Vessel(A, identity: Identity(), trail: [54, 11, double.NaN], append: [double.NaN, double.NaN]));
+        var scene = Holding(1, Vessel(A, identity: Identity(), trail: [54, 11, 99], append: [55, 12]));
         await Assert.That(TrailOf(scene, A)).IsEquivalentTo(World((54, 11)), CollectionOrdering.Matching);
     }
 
@@ -764,11 +528,12 @@ public class AisSceneTests
         yield return () => (v with { Pulse = true }, AisSceneChange.Appearance | P);
         yield return () => (v with { Opacity = 0.4 }, AisSceneChange.Appearance | P);
         yield return () => (v with { Label = AisLabel.Hidden }, AisSceneChange.Label | P);
-        yield return () => (v with { Static = Identity() with { ShipColor = "#ff0000" } }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Static = Identity(sart: "MOB") }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Static = Identity() with { Mmsi = "970000001" } }, AisSceneChange.Appearance | P);
+        yield return () => (v with { Static = Identity() with { ShipColor = new Rgba(255, 0, 0, 255) } }, AisSceneChange.Appearance | P);
+        yield return () => (v with { Static = Identity(beacon: BeaconKind.Mob) }, AisSceneChange.Appearance | P);
+        // The marker follows the beacon kind the controller gives, not the MMSI.
+        yield return () => (v with { Static = Identity() with { Mmsi = "970000001" } }, P);
         yield return () => (v with { Static = Identity(radar: true) }, AisSceneChange.Appearance | P);
-        yield return () => (v with { Static = Identity() with { GlyphCategory = "sail" } }, AisSceneChange.Appearance | P);
+        yield return () => (v with { Static = Identity() with { GlyphCategory = ShipCategory.Sail } }, AisSceneChange.Appearance | P);
         yield return () => (v with { Static = Identity() with { DisplayName = "★ Freya" } }, AisSceneChange.Label | P);
         yield return () => (v with { Static = Identity(title: "Freya (V7A)") }, AisSceneChange.Cpa | P);
         yield return () => (v with { Static = Identity() with { Subtitle = "MMSI 211000001" } }, P);

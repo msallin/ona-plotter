@@ -72,8 +72,6 @@ public class HistoryMapTests
 
         public ScreenPoint Screen(double lat, double lon) => Host.Camera.WorldToScreen(Projection.ToWorld(lat, lon));
 
-        public FakeGlBridge.Batch BatchAt(int drawIndex) => Bridge.Batches[Bridge.DrawOrder[drawIndex]];
-
         public IEnumerable<FakeGlBridge.Batch> Tracks => Bridge.DrawOrder.Select(h => Bridge.Batches[h])
             .Where(b => b.Kind != BatchKind.TexturedQuads || b.Group == SceneBatch.NoCoverage);
     }

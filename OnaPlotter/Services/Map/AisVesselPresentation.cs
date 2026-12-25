@@ -112,9 +112,9 @@ public static class AisVesselPresentation
     }
 
     /// <summary>Chevron rotation: COG, else heading. SART beacons are
-    /// not rotated.</summary>
+    /// not rotated, nor a target whose angle is not a finite number.</summary>
     public static double? RotationRad(bool sart, double? cogRad, double? headingRad) =>
-        sart ? null : cogRad ?? headingRad;
+        sart ? null : (cogRad ?? headingRad) is double r && double.IsFinite(r) ? r : null;
 
     /// <summary>Rounds for display precision, null-propagating.</summary>
     public static double? Round(double? v, int decimals) =>

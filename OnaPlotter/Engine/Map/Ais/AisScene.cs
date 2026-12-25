@@ -2,21 +2,6 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Map.Ais;
 
-/// <summary>What <see cref="AisScene.Apply"/> did with an update.</summary>
-public enum AisUpdateResult
-{
-    /// <summary>Applied; the scene holds the update's sequence.</summary>
-    Accepted,
-    /// <summary>Refused: a delta whose base is not the sequence the scene
-    /// holds (the scene was rebuilt, or a push was lost). The normal
-    /// answer is a full snapshot.</summary>
-    StaleBase,
-    /// <summary>Refused: a vessel the scene does not hold arrived without
-    /// its identity block, so sender and scene disagree on what is held.
-    /// A full snapshot repairs it, but it should not happen.</summary>
-    UnknownVessel,
-}
-
 /// <summary>
 /// The AIS picture as plain data: every vessel the chart
 /// draws, as <c>AisLayerController</c> shaped it, in world units
@@ -29,54 +14,25 @@ public enum AisUpdateResult
 /// <see cref="AisUpdatePayload"/> stream of <c>AisLayerController</c>
 /// and accepts:
 /// <list type="bullet">
-/// <item>a full snapshot (<c>baseSeq = -1</c>) is always accepted, and
-/// drops every vessel it does not list;</item>
-/// <item>a delta is accepted only on the sequence held
-/// (<see cref="HeldSeq"/>), so after a refusal only a full snapshot is
-/// accepted;</item>
-/// <item>an update is refused when an entry without
-/// <see cref="AisVesselPayload.Static"/> names a vessel the scene does
-/// not hold at that point: not held, or removed by the same update, and
-/// not created by an earlier entry of it;</item>
+/// <item>a full snapshot (<c>baseSeq = -1</c>) always, and it drops every
+/// vessel it does not list;</item>
+/// <item>a delta only on the sequence held (<see cref="HeldSeq"/>), so
+/// after a refusal only a full snapshot is accepted;</item>
 /// <item>removals apply before the vessels; an entry replaces the
 /// vessel's whole dynamic state (a null field means absent, not
 /// unchanged), and a missing <c>Static</c> keeps the identity held;</item>
 /// <item>trails: a whole <c>Trail</c>
 /// replaces the held one, otherwise <c>TrailTrim</c> points (clamped to
 /// what is held) drop from the head and <c>TrailAppend</c> is appended;
-/// a trailing odd wire element is ignored.</item>
+/// a trailing odd element is ignored.</item>
 /// </list>
-/// An update is checked whole before anything is written, so a refused or
-/// malformed update leaves the picture exactly as it was rather than half
-/// applied. Either way the next accepted update is a full snapshot. Refusing
-/// an update the scene could apply is the layer's call: it answers false
+/// The values are the controller's and taken as they come: finite, every
+/// point with both coordinates or neither (<see cref="AisVesselPayload"/>).
+/// A new vessel without its <c>Static</c> breaks the protocol: the update
+/// throws <see cref="ArgumentException"/>, part applied, and the scene holds
+/// no sequence until a full snapshot rebuilds the picture. Refusing an
+/// update the scene could apply is the layer's call: it answers false
 /// without applying.</para>
-///
-/// <para><b>Malformed entries.</b> One bad vessel never freezes the
-/// picture. An entry that cannot be applied (a null entry or context, an
-/// enum value outside its type, an unknown CPA band, a non-finite
-/// position or trail point) is skipped on its own: a vessel the scene
-/// holds keeps its last good state (a full snapshot does not drop it), a
-/// new one stays out, and the rest of the update applies, so the picture
-/// still moves. A null removed context is skipped the same way. The
-/// sender counts an accepted update as delivered and sends only changes
-/// after it, so whatever a skipped entry carried (a vessel's first
-/// identity, trail points appended or trimmed, a removal) would be lost
-/// for good: an update with a skipped entry is applied but its sequence is
-/// not held (<see cref="HeldSeq"/> is <see cref="NoSequence"/>), so the
-/// next delta is refused and the sender answers with a full snapshot.
-/// Skipped entries count in <see cref="MalformedEntries"/> and are logged
-/// as a warning at most once a minute. A vessel whose entries stay
-/// malformed is skipped in every snapshot too; an update refused because
-/// a later entry names a vessel an earlier, skipped entry would have
-/// created counts that entry as well. Only an update without its arrays
-/// throws <see cref="ArgumentException"/>; it changes nothing and drops
-/// the held sequence. A drawing extra the scene cannot use is left out
-/// for that vessel alone: a non-finite rotation draws the marker
-/// unrotated, a non-finite vector end draws no vector, an opacity that is
-/// not a number in 0..1 draws it opaque, an overlay without a finite CPA
-/// point draws no overlay (the band stays), and a non-finite own CPA
-/// point draws the target side only.</para>
 ///
 /// <para><b>Fading labels.</b> A stale target fades by
 /// <see cref="Opacities"/>; the layer fades the target's labels with it,
@@ -110,12 +66,6 @@ public sealed class AisScene
 
     private const int InitialSlots = 16;
 
-    /// <summary>Least time between two malformed-entry warnings.</summary>
-    internal static readonly TimeSpan MalformedLogInterval = TimeSpan.FromMinutes(1);
-
-    private readonly TimeProvider _time;
-    private readonly ILogger _logger;
-
     private readonly Dictionary<string, int> _slotOf = new(StringComparer.Ordinal);
     private int[] _free = [];
     private int _freeCount;
@@ -143,71 +93,27 @@ public sealed class AisScene
 
     private readonly AisSceneChangeLog _changes = new();
 
-    // Apply scratch: derived values per update entry, and the stamp that
-    // marks the slots a full snapshot lists.
-    private Prepared[] _prepared = [];
+    // The stamp that marks the slots a full snapshot lists.
     private int[] _listedStamp = [];
     private int _stamp;
 
-    // Malformed entries skipped since the last warning, the first one's
-    // context and defect, and when the last warning went out.
-    private long _unreported;
-    // Entries skipped by the update being committed.
-    private int _skipped;
-    private string? _firstContext;
-    private EntryDefect _firstDefect;
-    private DateTimeOffset? _lastWarning;
-
-    /// <summary>Why an entry was skipped.</summary>
-    private enum EntryDefect : byte
-    {
-        None,
-        NullEntry,
-        NullContext,
-        NullRemoval,
-        UndefinedEnum,
-        Position,
-        TrailPoint,
-    }
-
-    /// <param name="time">The clock of the malformed-entry
-    /// warnings.</param>
-    /// <param name="logger">Where skipped entries are reported (the
-    /// layer's logger).</param>
-    public AisScene(TimeProvider time, ILogger logger)
-    {
-        ArgumentNullException.ThrowIfNull(time);
-        ArgumentNullException.ThrowIfNull(logger);
-        _time = time;
-        _logger = logger;
-    }
-
-    /// <summary>Values of one update entry derived and checked before
-    /// anything is written.</summary>
-    private struct Prepared
+    /// <summary>An entry's values in world units, the form the scene holds.</summary>
+    private struct Derived
     {
         public WorldPoint Position;
         public double Rotation;
         public float Opacity;
-        public Cpa.Threat Band;
-        public AisCpaOverlay Overlay;
         public bool HasVector;
         public WorldPoint VectorEnd;
+        public AisCpaOverlay Overlay;
         public WorldPoint CpaPoint;
         public bool HasOwnCpaPoint;
         public WorldPoint OwnCpaPoint;
-        /// <summary>The entry is skipped, for this reason.</summary>
-        public EntryDefect Defect;
     }
 
     /// <summary>Sequence of the last accepted update, or
     /// <see cref="NoSequence"/> before the first and after a refusal.</summary>
     public int HeldSeq { get; private set; } = NoSequence;
-
-    /// <summary>Entries and removed contexts skipped as malformed since the
-    /// scene was made, plus refusals a skipped entry caused (see the class
-    /// summary). A sender in good health keeps it at 0.</summary>
-    public long MalformedEntries { get; private set; }
 
     /// <summary>Changes whenever any vessel is added, removed or changed.</summary>
     public long Version { get; private set; }
@@ -221,43 +127,33 @@ public sealed class AisScene
 
     /// <summary>Applies an update if the scene can; see the protocol in
     /// the class summary.</summary>
-    /// <exception cref="ArgumentNullException"><paramref name="update"/> is null.</exception>
-    /// <exception cref="ArgumentException">The update has no vessel or
-    /// removed array; nothing was applied and <see cref="HeldSeq"/> is
-    /// <see cref="NoSequence"/>.</exception>
-    public AisUpdateResult Apply(AisUpdatePayload update)
+    /// <returns>False for a delta whose base is not the sequence held (the
+    /// scene was rebuilt, or a push was lost); the answer is a full
+    /// snapshot.</returns>
+    /// <exception cref="ArgumentException">A vessel the scene does not hold
+    /// came without its identity.</exception>
+    public bool Apply(AisUpdatePayload update)
     {
-        ArgumentNullException.ThrowIfNull(update);
         if (!update.IsFull && update.BaseSeq != HeldSeq)
         {
             HeldSeq = NoSequence;
-            return AisUpdateResult.StaleBase;
+            return false;
         }
-
-        AisUpdateResult result;
-        try
+        // Held again once the whole update is in.
+        HeldSeq = NoSequence;
+        if (update.IsFull) RemoveUnlisted(update.Vessels);
+        foreach (var context in update.Removed)
         {
-            result = Check(update);
+            if (_slotOf.TryGetValue(context, out int slot)) RemoveSlot(slot);
         }
-        catch (ArgumentException)
+        foreach (var v in update.Vessels)
         {
-            // What the sender believes is drawn is now unknown: accept
-            // only a full snapshot next. Nothing was written.
-            HeldSeq = NoSequence;
-            throw;
+            var d = Derive(v);
+            if (_slotOf.TryGetValue(v.Context, out int slot)) Update(slot, v, in d);
+            else Add(v, in d);
         }
-        if (result != AisUpdateResult.Accepted)
-        {
-            HeldSeq = NoSequence;
-            return result;
-        }
-        _skipped = 0;
-        Commit(update);
-        // A skipped entry's data is lost to a delta stream: refuse the next
-        // delta so the sender resends everything (see the class summary).
-        HeldSeq = _skipped > 0 ? NoSequence : update.Seq;
-        if (_unreported > 0) ReportMalformed(update.Seq);
-        return AisUpdateResult.Accepted;
+        HeldSeq = update.Seq;
+        return true;
     }
 
     /// <summary>The slot holding <paramref name="context"/>.</summary>
@@ -348,123 +244,28 @@ public sealed class AisScene
     /// </summary>
     public AisSceneChanges TakeChanges() => _changes.Take(_trail.AsSpan(0, SlotCount));
 
-    // --- checking -------------------------------------------------------
+    // --- applying -------------------------------------------------------
 
-    /// <summary>Checks the whole update before anything is written:
-    /// refuses an unknown vessel without identity, throws on an update
-    /// without its arrays, marks the malformed entries to skip, and fills
-    /// <see cref="_prepared"/>. Skipped entries are counted only once the
-    /// update is accepted.</summary>
-    private AisUpdateResult Check(AisUpdatePayload update)
+    private static Derived Derive(AisVesselPayload v)
     {
-        var vessels = update.Vessels;
-        var removed = update.Removed;
-        if (vessels is null || removed is null)
-            throw new ArgumentException($"Malformed AIS update: {(vessels is null ? "vessels" : "removed")} is null", nameof(update));
-
-        Buffers.EnsureCapacityDiscarding(ref _prepared, vessels.Length);
-        for (int i = 0; i < vessels.Length; i++)
-        {
-            var v = vessels[i];
-            if (v is null || v.Context is null)
-            {
-                _prepared[i] = new Prepared { Defect = v is null ? EntryDefect.NullEntry : EntryDefect.NullContext };
-                continue;
-            }
-            if (v.Static is null && !IsKnownAt(vessels, i, removed))
-            {
-                CountSkippedCreator(vessels, i);
-                return AisUpdateResult.UnknownVessel;
-            }
-            _prepared[i] = Prepare(v);
-        }
-        return AisUpdateResult.Accepted;
-    }
-
-    /// <summary>Whether entry <paramref name="index"/>'s vessel is held
-    /// when the renderer reaches it: held and not removed by this
-    /// update, or created by an earlier entry of it that is not skipped.</summary>
-    private bool IsKnownAt(AisVesselPayload[] vessels, int index, string[] removed)
-    {
-        string context = vessels[index].Context;
-        if (_slotOf.ContainsKey(context) && Array.IndexOf(removed, context) < 0) return true;
-        for (int j = 0; j < index; j++)
-        {
-            if (_prepared[j].Defect == EntryDefect.None
-                && string.Equals(vessels[j].Context, context, StringComparison.Ordinal)) return true;
-        }
-        return false;
-    }
-
-    /// <summary>Counts the skipped earlier entry that would have created
-    /// entry <paramref name="index"/>'s vessel, if there is one: the
-    /// refusal is that malformed entry's doing.</summary>
-    private void CountSkippedCreator(AisVesselPayload[] vessels, int index)
-    {
-        string context = vessels[index].Context;
-        for (int j = 0; j < index; j++)
-        {
-            if (_prepared[j].Defect is not (EntryDefect.None or EntryDefect.NullEntry or EntryDefect.NullContext)
-                && string.Equals(vessels[j].Context, context, StringComparison.Ordinal))
-            {
-                NoteMalformed(context, _prepared[j].Defect);
-                return;
-            }
-        }
-    }
-
-    private static Prepared Prepare(AisVesselPayload v)
-    {
-        if (!IsDefined(v.MarkerTone) || !IsDefined(v.VectorTone) || !IsDefined(v.CpaOverlay)
-            || !IsDefined(v.CpaThreat))
-            return new Prepared { Defect = EntryDefect.UndefinedEnum };
-        if (!double.IsFinite(v.Lat) || !double.IsFinite(v.Lon)) return new Prepared { Defect = EntryDefect.Position };
-        // Only the trail data the renderer would apply: a whole trail
-        // makes the append and trim moot.
-        if ((v.Trail ?? v.TrailAppend) is { } trail && !AllFinite(trail)) return new Prepared { Defect = EntryDefect.TrailPoint };
-
-        var p = new Prepared
+        var d = new Derived
         {
             Position = Projection.ToWorld(v.Lat, v.Lon),
-            Rotation = v.RotationRad is double r && double.IsFinite(r) ? r : double.NaN,
-            Opacity = v.Opacity is >= 0 and <= 1 ? (float)v.Opacity : 1f,
-            Band = v.CpaThreat,
+            Rotation = v.RotationRad ?? double.NaN,
+            Opacity = (float)v.Opacity,
         };
-        // Both ends or no vector, as the renderer draws it.
-        if (TryWorld(v.VectorEndLat, v.VectorEndLon, out var vectorEnd))
+        if (TryWorld(v.VectorEndLat, v.VectorEndLon, out d.VectorEnd)) d.HasVector = true;
+        if (v.CpaOverlay != AisCpaOverlay.None && TryWorld(v.CpaPointLat, v.CpaPointLon, out d.CpaPoint))
         {
-            p.HasVector = true;
-            p.VectorEnd = vectorEnd;
+            d.Overlay = v.CpaOverlay;
+            d.HasOwnCpaPoint = TryWorld(v.OwnCpaPointLat, v.OwnCpaPointLon, out d.OwnCpaPoint);
         }
-        if (v.CpaOverlay != AisCpaOverlay.None && TryWorld(v.CpaPointLat, v.CpaPointLon, out var cpaPoint))
-        {
-            p.Overlay = v.CpaOverlay;
-            p.CpaPoint = cpaPoint;
-            if (TryWorld(v.OwnCpaPointLat, v.OwnCpaPointLon, out var ownCpaPoint))
-            {
-                p.HasOwnCpaPoint = true;
-                p.OwnCpaPoint = ownCpaPoint;
-            }
-        }
-        return p;
+        return d;
     }
 
-    // Range checks rather than Enum.IsDefined, which runs for every entry
-    // of every push: no reflection and no allocation. Enum.IsDefined can
-    // allocate: it re-creates the enum's cached metadata when another
-    // caller replaced it (248 bytes a call, seen beside other tests). The
-    // enums run from 0 without gaps; AisSceneTests pins these against
-    // Enum.IsDefined.
-    internal static bool IsDefined(AisTone tone) => (uint)tone <= (uint)AisTone.Radar;
-
-    internal static bool IsDefined(AisCpaOverlay overlay) => (uint)overlay <= (uint)AisCpaOverlay.Warn;
-
-    internal static bool IsDefined(Cpa.Threat band) => (uint)band <= (uint)Cpa.Threat.Alarm;
-
-    /// <summary>The point when both coordinates are there and finite.</summary>
     private static bool TryWorld(double? lat, double? lon, out WorldPoint point)
     {
-        if (lat is double la && lon is double lo && double.IsFinite(la) && double.IsFinite(lo))
+        if (lat is double la && lon is double lo)
         {
             point = Projection.ToWorld(la, lo);
             return true;
@@ -473,110 +274,55 @@ public sealed class AisScene
         return false;
     }
 
-    // A trailing odd element is never read, so it is not checked either.
-    private static bool AllFinite(double[] latLon)
+    /// <summary>Removes every vessel a full snapshot does not list.</summary>
+    private void RemoveUnlisted(AisVesselPayload[] vessels)
     {
-        int even = latLon.Length & ~1;
-        for (int i = 0; i < even; i++)
+        if (++_stamp == int.MaxValue)
         {
-            if (!double.IsFinite(latLon[i])) return false;
+            Array.Clear(_listedStamp);
+            _stamp = 1;
         }
-        return true;
-    }
-
-    /// <summary>Counts a skipped entry; the warning goes out once the
-    /// update is accepted.</summary>
-    private void NoteMalformed(string? context, EntryDefect defect)
-    {
-        if (_unreported++ == 0)
+        foreach (var v in vessels)
         {
-            _firstContext = context;
-            _firstDefect = defect;
+            if (_slotOf.TryGetValue(v.Context, out int listed)) _listedStamp[listed] = _stamp;
         }
-        MalformedEntries++;
-        _skipped++;
-    }
-
-    private void ReportMalformed(int seq)
-    {
-        var now = _time.GetUtcNow();
-        if (_lastWarning is { } last && now - last < MalformedLogInterval) return;
-        _lastWarning = now;
-        _logger.LogWarning(
-            "AIS update {Seq}: skipped {Count} malformed entries since the last report; the first was {Context}: {Defect}",
-            seq, _unreported, _firstContext ?? "(no context)", _firstDefect);
-        _unreported = 0;
-        _firstContext = null;
-    }
-
-    // --- committing -----------------------------------------------------
-
-    private void Commit(AisUpdatePayload update)
-    {
-        var vessels = update.Vessels;
-        if (update.IsFull)
+        for (int slot = 0; slot < SlotCount; slot++)
         {
-            // Anything a full snapshot does not list is gone.
-            if (++_stamp == int.MaxValue)
-            {
-                Array.Clear(_listedStamp);
-                _stamp = 1;
-            }
-            // A skipped entry still lists its vessel: it keeps its last good state.
-            foreach (var v in vessels)
-            {
-                if (v?.Context is { } context && _slotOf.TryGetValue(context, out int listed)) _listedStamp[listed] = _stamp;
-            }
-            for (int slot = 0; slot < SlotCount; slot++)
-            {
-                if (_context[slot] is not null && _listedStamp[slot] != _stamp) RemoveSlot(slot);
-            }
-        }
-        foreach (var context in update.Removed)
-        {
-            if (context is null) NoteMalformed(null, EntryDefect.NullRemoval);
-            else if (_slotOf.TryGetValue(context, out int slot)) RemoveSlot(slot);
-        }
-        for (int i = 0; i < vessels.Length; i++)
-        {
-            var v = vessels[i];
-            ref readonly var p = ref _prepared[i];
-            if (p.Defect != EntryDefect.None) NoteMalformed(v?.Context, p.Defect);
-            else if (_slotOf.TryGetValue(v.Context, out int slot)) Update(slot, v, in p);
-            else Add(v, in p);
+            if (_context[slot] is not null && _listedStamp[slot] != _stamp) RemoveSlot(slot);
         }
     }
 
-    private void Add(AisVesselPayload v, in Prepared p)
+    private void Add(AisVesselPayload v, in Derived d)
     {
+        var identity = v.Static
+            ?? throw new ArgumentException($"AIS vessel {v.Context} is new to the chart but came without its identity", nameof(v));
         int slot = _freeCount > 0 ? _free[--_freeCount] : NewSlot();
         _context[slot] = v.Context;
         _generation[slot]++;
         _slotOf.Add(v.Context, slot);
-        // Check guarantees the identity of a vessel not yet held.
-        _static[slot] = v.Static!;
+        _static[slot] = identity;
         _payload[slot] = v;
-        _position[slot] = p.Position;
-        _rotation[slot] = p.Rotation;
+        _position[slot] = d.Position;
+        _rotation[slot] = d.Rotation;
         _markerTone[slot] = v.MarkerTone;
         _vectorTone[slot] = v.VectorTone;
         _pulse[slot] = v.Pulse;
-        _opacity[slot] = p.Opacity;
+        _opacity[slot] = d.Opacity;
         _label[slot] = v.Label;
-        _hasVector[slot] = p.HasVector;
-        _vectorEnd[slot] = p.VectorEnd;
-        _cpaBand[slot] = p.Band;
-        _cpaOverlay[slot] = p.Overlay;
-        _cpaPoint[slot] = p.CpaPoint;
-        _hasOwnCpaPoint[slot] = p.HasOwnCpaPoint;
-        _ownCpaPoint[slot] = p.OwnCpaPoint;
+        _hasVector[slot] = d.HasVector;
+        _vectorEnd[slot] = d.VectorEnd;
+        _cpaBand[slot] = v.CpaThreat;
+        _cpaOverlay[slot] = d.Overlay;
+        _cpaPoint[slot] = d.CpaPoint;
+        _hasOwnCpaPoint[slot] = d.HasOwnCpaPoint;
+        _ownCpaPoint[slot] = d.OwnCpaPoint;
         var trail = _trail[slot] ??= new AisTrail();
         trail.Clear();
         ApplyTrail(trail, v);
         Mark(slot, AisSceneChangeExtensions.Everything, 0);
     }
 
-    private void Update(int slot, AisVesselPayload v, in Prepared p)
+    private void Update(int slot, AisVesselPayload v, in Derived d)
     {
         var what = AisSceneChange.Payload;
         var previous = _payload[slot]!;
@@ -584,8 +330,7 @@ public sealed class AisScene
         if (v.Static is { } identity && !ReferenceEquals(identity, _static[slot]))
         {
             var held = _static[slot]!;
-            // The MMSI decides whether the marker is a beacon bullseye.
-            if (identity.ShipColor != held.ShipColor || identity.SartCategory != held.SartCategory || identity.Mmsi != held.Mmsi
+            if (identity.ShipColor != held.ShipColor || identity.Beacon != held.Beacon
                 || identity.Radar != held.Radar || identity.GlyphCategory != held.GlyphCategory)
                 what |= AisSceneChange.Appearance;
             if (identity.DisplayName != held.DisplayName) what |= AisSceneChange.Label;
@@ -594,24 +339,24 @@ public sealed class AisScene
         }
         _payload[slot] = v;
 
-        if (_position[slot] != p.Position || !_rotation[slot].Equals(p.Rotation)
-            || _hasVector[slot] != p.HasVector || _vectorEnd[slot] != p.VectorEnd)
+        if (_position[slot] != d.Position || !_rotation[slot].Equals(d.Rotation)
+            || _hasVector[slot] != d.HasVector || _vectorEnd[slot] != d.VectorEnd)
         {
             what |= AisSceneChange.Position;
-            _position[slot] = p.Position;
-            _rotation[slot] = p.Rotation;
-            _hasVector[slot] = p.HasVector;
-            _vectorEnd[slot] = p.VectorEnd;
+            _position[slot] = d.Position;
+            _rotation[slot] = d.Rotation;
+            _hasVector[slot] = d.HasVector;
+            _vectorEnd[slot] = d.VectorEnd;
         }
 
         if (_markerTone[slot] != v.MarkerTone || _vectorTone[slot] != v.VectorTone
-            || _pulse[slot] != v.Pulse || _opacity[slot] != p.Opacity)
+            || _pulse[slot] != v.Pulse || _opacity[slot] != d.Opacity)
         {
             what |= AisSceneChange.Appearance;
             _markerTone[slot] = v.MarkerTone;
             _vectorTone[slot] = v.VectorTone;
             _pulse[slot] = v.Pulse;
-            _opacity[slot] = p.Opacity;
+            _opacity[slot] = d.Opacity;
         }
 
         if (_label[slot] != v.Label)
@@ -621,17 +366,17 @@ public sealed class AisScene
         }
 
         // The figures only show on a chip, so they count only with an overlay.
-        bool chipFigures = (_cpaOverlay[slot] != AisCpaOverlay.None || p.Overlay != AisCpaOverlay.None)
+        bool chipFigures = (_cpaOverlay[slot] != AisCpaOverlay.None || d.Overlay != AisCpaOverlay.None)
             && (!Nullable.Equals(previous.CpaNm, v.CpaNm) || !Nullable.Equals(previous.TcpaMin, v.TcpaMin));
-        if (_cpaBand[slot] != p.Band || _cpaOverlay[slot] != p.Overlay || _cpaPoint[slot] != p.CpaPoint
-            || _hasOwnCpaPoint[slot] != p.HasOwnCpaPoint || _ownCpaPoint[slot] != p.OwnCpaPoint || chipFigures)
+        if (_cpaBand[slot] != v.CpaThreat || _cpaOverlay[slot] != d.Overlay || _cpaPoint[slot] != d.CpaPoint
+            || _hasOwnCpaPoint[slot] != d.HasOwnCpaPoint || _ownCpaPoint[slot] != d.OwnCpaPoint || chipFigures)
         {
             what |= AisSceneChange.Cpa;
-            _cpaBand[slot] = p.Band;
-            _cpaOverlay[slot] = p.Overlay;
-            _cpaPoint[slot] = p.CpaPoint;
-            _hasOwnCpaPoint[slot] = p.HasOwnCpaPoint;
-            _ownCpaPoint[slot] = p.OwnCpaPoint;
+            _cpaBand[slot] = v.CpaThreat;
+            _cpaOverlay[slot] = d.Overlay;
+            _cpaPoint[slot] = d.CpaPoint;
+            _hasOwnCpaPoint[slot] = d.HasOwnCpaPoint;
+            _ownCpaPoint[slot] = d.OwnCpaPoint;
         }
 
         long trailFrom = ApplyTrail(_trail[slot]!, v);

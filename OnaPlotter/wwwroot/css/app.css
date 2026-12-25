@@ -124,7 +124,7 @@
        anchor hue, with lightness variation by object type. Picking
        one hue means a colour-blind helmsman can still tell user-
        annotations from chart data because the shape does the work. */
-    --ann-route:      #e09f3e;       /* amber primary */
+    --ann-route:      #e09f3e;       /* amber primary (RouteLayer.RouteToken's fallback repeats it) */
     --ann-waypoint:   #c76f51;       /* terracotta (warmer shift of amber) */
     --ann-note:       #c8892e;       /* darker amber, reads as route-adjacent */
     --ann-note-stroke:#7a5418;
@@ -1117,13 +1117,11 @@ h2 {
     margin-right: 6px;
     vertical-align: middle;
 }
-.connection-dot.connected { background-color: var(--sev-ok); }
-.connection-dot.disconnected { background-color: var(--sev-danger); }
-.connection-dot.stale { background-color: var(--sev-warn); }
 /* Shape as well as colour, so the state reads in sunlight and for
    colour-blind crew: round = live, diamond = stale, square = down. */
-.connection-dot.stale { border-radius: 1px; transform: rotate(45deg); }
-.connection-dot.disconnected { border-radius: 1px; }
+.connection-dot.connected { background-color: var(--sev-ok); }
+.connection-dot.disconnected { background-color: var(--sev-danger); border-radius: 1px; }
+.connection-dot.stale { background-color: var(--sev-warn); border-radius: 1px; transform: rotate(45deg); }
 
 /* Retry button - only rendered when offline. Compact so it fits
    inside the top-row beside the chip without bumping the layout. */
@@ -1308,9 +1306,7 @@ h2 {
 .resources-tabs .nav-link {
     color: var(--sk-text-muted);
 }
-.resources-tabs .nav-link:hover {
-    color: var(--sk-text);
-}
+.resources-tabs .nav-link:hover,
 .resources-tabs .nav-link.active {
     color: var(--sk-text);
 }
@@ -1362,10 +1358,7 @@ h2 {
     color: var(--sk-text);
     font-size: 0.72rem;
 }
-.build-stamp-time {
-    display: block;
-    opacity: 0.7;
-}
+.build-stamp-time,
 .storage-persistence {
     display: block;
     opacity: 0.7;
@@ -1424,8 +1417,8 @@ h2 {
     position: absolute;
     inset: 0;
 }
-/* Relative-plot fallback (RelativePlotFallback.razor, mounted by the page,
-   F4b): covers the chart while its engine has no GPU context. It sits
+/* Relative-plot fallback (RelativePlotFallback.razor, mounted by the Map
+   page): covers the chart while its engine has no GPU context. It sits
    over the chart and one under the HUD tier, so the
    HUD cards, the controls (MOB button included), the topbar and the alarm
    banner stay on top and usable. It takes the input that lands on it
@@ -1497,7 +1490,7 @@ h2 {
     font-weight: 600;
 }
 /* While the fallback stands in, .chart-engine-lost on .map-container (set
-   by the page, F4b) hides the chart's own chrome, which has nothing to act
+   by the Map page) hides the chart's own chrome, which has nothing to act
    on then: the range-scale chip would float over the plot, and the
    attribution and zoom bar would still take the keyboard focus. */
 .map-container.chart-engine-lost .ona-map-controls,
@@ -1533,17 +1526,6 @@ h2 {
 .chart-unavailable-actions {
     display: flex;
     gap: 0.5rem;
-}
-
-/* HUD overlay base. Each .hud is positioned absolutely inside the
-   .map-container; pointer-events stay off the wrapper so chart panning
-   keeps working under the cards (re-enabled per-card by the corner
-   selectors below). z-index is the --z-hud token tier. */
-.hud {
-    position: absolute;
-    z-index: var(--z-hud);
-    pointer-events: none;
-    font-family: var(--hud-font);
 }
 
 /* Unified card shell, the same for every HUD card: no blur
@@ -1955,15 +1937,6 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
 .hud-card [role="button"] {
     min-height: var(--hud-touch-min);
     min-width: var(--hud-touch-min);
-}
-
-/* Per-card mobile-visibility token. Cards opt into being hidden on
-   small viewports by adding data-mobile-hide to their root element.
-   Default visible; new heavy cards (radar, expanded autopilot) ship
-   with this attribute set. The breakpoint matches phone-portrait. */
-@media (max-width: 600px) {
-    .hud-card[data-mobile-hide],
-    .hud-stack[data-mobile-hide] { display: none; }
 }
 
 /* === Container queries on the HUD stacks ===
@@ -3504,7 +3477,7 @@ html, body {
         top: calc(var(--below-topbar) + var(--alarm-banner-h, 0px) + 8px);
     }
     .alarm-banner-stack > .alarm-banner { border-radius: 8px; }
-    .alarm-banner-stack > .alarm-banner:not(:first-child) { display: none; }
+    .alarm-banner-stack > .alarm-banner:not(:first-child),
     .alarm-banner-stack > .alarm-overflow-wide { display: none; }
     /* Over the chart, not over a dark banner stack: a solid panel
        surface keeps the count readable on light chart tiles. */
@@ -5270,7 +5243,7 @@ html, body {
 /* Default (non-phone): show the full alarm-log text label, hide
    the icon-only form. The phone block above inverts it with
    higher-specificity selectors, since this rule comes later. */
-.alarm-log-icon { display: none; }
+.alarm-log-icon,
 .alarm-log-badge { display: none; }
 /* Search magnifier is the phone-only form of the place search. */
 .topbar-search .topbar-search-toggle { display: none; }
@@ -6429,7 +6402,7 @@ html:fullscreen .chart-panel {
 }
 /* Compact map: three forecast rows (the header is the first child). */
 @container map (max-width: 719px) or (max-height: 440px) {
-    .hud-wx-rows .wx-row:nth-child(n+5) { display: none; }
+    .hud-wx-rows .wx-row:nth-child(n+5),
     .route-wx-label { display: none; }
     /* The whole map width (less the margins), not the table's, with
        padding trimmed so the table fits a 360 px phone unscrolled. */
@@ -7340,9 +7313,7 @@ html:fullscreen .chart-panel {
     /* 16 px: the smallest text that reads from the helm, 1-2 m off. */
     font-size: 1rem;
 }
-.map-container.big-type .hud-position {
-    font-size: 0.9rem;
-}
+.map-container.big-type .hud-position,
 .map-container.big-type .hud-extra {
     font-size: 0.9rem;
 }
@@ -7665,7 +7636,6 @@ html:fullscreen .chart-panel {
        at the chart's own level, under the popups, HUD and controls. */
     isolation: isolate;
     background: #ddd;
-    outline-offset: 1px;
     font-family: "Helvetica Neue", Arial, Helvetica, sans-serif;
     font-size: 0.75rem;
     line-height: 1.5;
@@ -10055,8 +10025,6 @@ div.rotation-fallback-chip { cursor: default; }
     --bs-table-bg: transparent;
     --bs-table-color: var(--sk-text);
     --bs-table-border-color: var(--sk-border);
-    --bs-table-striped-bg: var(--sk-surface);
-    --bs-table-striped-color: var(--sk-text);
     --bs-table-hover-bg: var(--sk-surface-hover);
     --bs-table-hover-color: var(--sk-text);
 }

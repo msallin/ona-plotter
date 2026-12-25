@@ -1,5 +1,6 @@
 using System.Globalization;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.ServerNotifications;
@@ -231,9 +232,8 @@ public sealed class AisLayerController
             bool accepted = BuildAndSend(ownship, nowUtc, full: _needsFull);
             if (!accepted && !_needsFull)
             {
-                // The chart does not hold the base this delta applies to: it
-                // skipped a malformed entry of the last push. Answer with a
-                // full snapshot straight away.
+                // The chart does not hold the base this delta applies to (it
+                // was rebuilt). Answer with a full snapshot straight away.
                 accepted = BuildAndSend(ownship, nowUtc, full: true);
             }
             _needsFull = !accepted;
@@ -269,7 +269,6 @@ public sealed class AisLayerController
     /// <summary>Per-tick own-ship state shared by every per-vessel
     /// computation.</summary>
     private readonly record struct OwnContext(
-        Cpa.OwnSnapshot Snap,
         double Lat, double Lon, double Cog, double Sog,
         Colregs.VesselType OwnType);
 
@@ -522,8 +521,8 @@ public sealed class AisLayerController
 
     /// <summary>Returns true with the unwrapped finite lat/lon when the
     /// vessel's position is publishable. COG / SOG may be null (radar
-    /// ARPA pre-tracking) but not non-finite, which would trip JSON
-    /// serialisation of the whole push.</summary>
+    /// ARPA pre-tracking) but not non-finite: the payload holds finite
+    /// numbers only (<see cref="AisVesselPayload"/>).</summary>
     private static bool TryGuardFiniteInputs(AisVessel v, out double lat, out double lon)
     {
         lat = lon = double.NaN;
@@ -558,20 +557,15 @@ public sealed class AisLayerController
         // point is drawn and no COLREGS label given; the alarm band still
         // comes from CpaOwnState's approximate course. Last known through
         // a short GPS gap, as the alarm.
-        double? ownCog = ownship.CourseOverGroundTrueStrictLastKnown;
-        double? ownSog = ownship.SpeedOverGroundLastKnown;
-        var snap = Cpa.PrecomputeOwn(
-            ownship.Latitude ?? double.NaN, ownship.Longitude ?? double.NaN,
-            ownCog, ownSog);
-        if (snap is null) return null;
+        if (ownship.Latitude is not double lat || ownship.Longitude is not double lon
+            || ownship.CourseOverGroundTrueStrictLastKnown is not double cog
+            || ownship.SpeedOverGroundLastKnown is not double sog
+            || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(cog) || !double.IsFinite(sog))
+            return null;
         var ownType = ownVesselType == "sail"
             ? Colregs.VesselType.Sail
             : Colregs.VesselType.Power;
-        return new OwnContext(
-            snap.Value,
-            ownship.Latitude!.Value, ownship.Longitude!.Value,
-            ownCog!.Value, ownSog!.Value,
-            ownType);
+        return new OwnContext(lat, lon, cog, sog, ownType);
     }
 
     /// <summary>CPA + threat band for a single target, from the shared
@@ -630,14 +624,19 @@ public sealed class AisLayerController
         Mmsi = v.Mmsi,
         Buddy = key.Buddy,
         Radar = key.Radar,
-        SartCategory = AisSart.CategoryFromAny(v.Mmsi, v.Context),
-        GlyphCategory = key.Radar ? null : AisPalette.ShipTypeCategory(v.ShipType),
+        Beacon = AisSart.CategoryFromAny(v.Mmsi, v.Context),
+        GlyphCategory = key.Radar ? ShipCategory.None : AisPalette.ShipTypeCategory(v.ShipType),
         ShipColor = AisPalette.ShipTypeColor(v.ShipType),
         DisplayName = AisVesselPresentation.DisplayName(v.Name, v.Mmsi, key.Buddy),
         Title = AisVesselPresentation.Title(v.Name, v.Callsign, v.Mmsi, key.Buddy),
         Subtitle = AisVesselPresentation.Subtitle(v.Mmsi, v.Callsign, v.ShipType,
             v.LengthOverallMeters, v.BeamMeters),
     };
+
+    /// <summary>The point, or none when a coordinate is not finite: a finite
+    /// but absurd Signal K speed can project to one.</summary>
+    private static (double Lat, double Lon)? Finite((double Lat, double Lon)? point) =>
+        point is { } p && double.IsFinite(p.Lat) && double.IsFinite(p.Lon) ? p : null;
 
     /// <summary>Resolves every rendered field of one vessel. Static and
     /// trail fields are left unset; the diff fills them in.</summary>
@@ -651,7 +650,7 @@ public sealed class AisLayerController
         double ageSec = (tick.NowUtc - v.LastAisSeen).TotalSeconds;
         string? displayName = AisVesselPresentation.DisplayName(v.Name, v.Mmsi, v.IsBuddy);
 
-        var vec = GeoMath.VectorEnd(vLat, vLon, v.CourseOverGround, v.SpeedOverGround, tick.CogVectorMinutes);
+        var vec = Finite(GeoMath.VectorEnd(vLat, vLon, v.CourseOverGround, v.SpeedOverGround, tick.CogVectorMinutes));
 
         // CPA endpoints: the target's projected position at TCPA, and own
         // ship's at the same instant; the overlay draws the segment
@@ -665,11 +664,13 @@ public sealed class AisLayerController
             && (v.CourseOverGround ?? (sog < Cpa.StationaryMs ? 0.0 : null)) is double cog)
         {
             double tgtSog = sog < Cpa.StationaryMs ? 0 : sog;
-            (cpaLat, cpaLon) = GeoMath.DestPoint(threat.FromLat, threat.FromLon, cog, tgtSog * tcpaMin * 60.0);
+            if (Finite(GeoMath.DestPoint(threat.FromLat, threat.FromLon, cog, tgtSog * tcpaMin * 60.0)) is { } cpa)
+                (cpaLat, cpaLon) = cpa;
             if (tick.Own is { } own)
             {
                 double ownSog = tick.CpaOwn is { } co && co.Snap.SogMs >= Cpa.StationaryMs ? co.Snap.SogMs : 0;
-                (ownCpaLat, ownCpaLon) = GeoMath.DestPoint(own.Lat, own.Lon, own.Cog, ownSog * tcpaMin * 60.0);
+                if (Finite(GeoMath.DestPoint(own.Lat, own.Lon, own.Cog, ownSog * tcpaMin * 60.0)) is { } ownCpa)
+                    (ownCpaLat, ownCpaLon) = ownCpa;
             }
         }
         var overlay = AisVesselPresentation.CpaOverlay(threat.Threat, threat.TcpaMin, cpaLat is not null);

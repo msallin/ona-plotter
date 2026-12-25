@@ -1,7 +1,5 @@
 @inherits LayoutComponentBase
 @using OnaPlotter.Models
-@using OnaPlotter.Services
-@using Microsoft.JSInterop
 @using OnaPlotter.Engine.Layers
 @inject SignalkClient SignalkClient
 @inject IAppSettings Settings
@@ -23,7 +21,7 @@
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
-<div class="page theme-@EffectiveTheme @(Settings.NightMode ? "night-mode-global" : "") @(Settings.SidebarCollapsed ? "sidebar-collapsed" : "") @PageRouteClass @(alarmLogOpen ? "page-alarm-log-open" : "") @(_navDrawerOpen ? "nav-drawer-open" : "")">
+<div class="page @(Settings.NightMode ? "night-mode-global" : "") @(Settings.SidebarCollapsed ? "sidebar-collapsed" : "") @PageRouteClass @(alarmLogOpen ? "page-alarm-log-open" : "") @(_navDrawerOpen ? "nav-drawer-open" : "")">
     <div class="sidebar" @ref="_sidebarRef" tabindex="-1" @onkeydown="OnSidebarKeyDown">
         <NavMenu />
     </div>
@@ -599,9 +597,9 @@
     // .page in the DOM and reads var(--sk-bg) at its own scope.
     private IJSObjectReference? themeModule;
     // Night-mode collapses the rendered theme to "dark" so the red-shift overlay sits on
-    // the dark palette - red text over the light / high-contrast theme's bright
-    // surfaces looks broken. Settings.Theme is
-    // preserved so toggling night off restores the helm's pick.
+    // the dark palette: red text over the light / high-contrast theme's bright surfaces
+    // looks broken. Settings.Theme is preserved so toggling night off restores the
+    // helm's pick.
     private string EffectiveTheme => Settings.NightMode ? "dark" : Settings.Theme;
     // The (EffectiveTheme, NightMode) pair last pushed to <html> and the
     // map palette. A settings change that leaves it alone (most of them)
@@ -744,9 +742,6 @@
         if (await AppUpdates.ApplyUpdateAsync()) return;
         Nav.NavigateTo(Nav.Uri, forceLoad: true);
     }
-
-    private void ShowCpaModelNotice()
-        => CpaModelNotice.ShowIfPending(Settings, Toasts, () => Nav.NavigateTo("settings"));
 
     private async void HandleSettingsChanged()
     {
@@ -1109,7 +1104,6 @@
         if (firstRender)
         {
             await Settings.InitializeAsync();
-            ShowCpaModelNotice();
             // One JSDisconnectedException guard for the whole wiring
             // sequence: it means the layout is being torn down, so the
             // remaining steps (and the first-run offline timer below)
@@ -1205,10 +1199,10 @@
                 catch (JSException ex) { WarnWiringFailed("Fullscreen", ex); }
                 StateHasChanged();
 
-                // Wake lock is now managed from here rather than from the
-                // Map page, so switching Chart -> Wind / History / Settings
-                // mid-watch doesn't drop the screen lock. Lives in its own
-                // tiny module (wakeLock.js).
+                // Wake lock is managed from the layout, not a page, so
+                // switching Chart -> Wind / History / Settings mid-watch
+                // doesn't drop the screen lock. Lives in its own tiny
+                // module (wakeLock.js).
                 try
                 {
                     wakeLockModule = await JS.ImportModuleAsync("./js/platform/wakeLock.js");

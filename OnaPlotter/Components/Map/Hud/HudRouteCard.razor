@@ -1,5 +1,3 @@
-@using OnaPlotter.Utilities
-@using OnaPlotter.Models
 @inject TimeProvider Time
 
 @* Active-route HUD card. Extracted from MapHud so the heaviest subtree
@@ -227,9 +225,7 @@
         // Visual-state flag: true while a Stop Navigation tap is
         // pending server confirmation. Drives the route-stopping CSS
         // class on the panel so the card reads as "stopping..." until
-        // the SK delta clears the active course. Defaults to false so
-        // existing tests / call sites that pre-date the stopping flag
-        // keep working without an exhaustive ctor update.
+        // the SK delta clears the active course.
         bool Stopping = false,
         // Total leg-by-leg distance of the active route, in metres.
         // Combined with RouteDistanceRemaining the card displays

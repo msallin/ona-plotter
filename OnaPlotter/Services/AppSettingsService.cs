@@ -97,7 +97,7 @@ public sealed class AppSettingsService : IAppSettings
     }
 
     /// <summary>Every descriptor Initialize loads generically. Settings with
-    /// their own load rules (legacy fallbacks, cross-field invariants) are
+    /// their own load rules (cross-field invariants, raw presence checks) are
     /// loaded explicitly in <see cref="InitializeAsync"/>.</summary>
     private IPersisted[] Persisted() =>
     [
@@ -163,6 +163,8 @@ public sealed class AppSettingsService : IAppSettings
         _radarClutterFilter,
         _radarBearingCorrectionDeg,
         _preferMagneticHeading,
+        _cogReadoutSource,
+        _ownCogVectorSource,
         _autoAdvanceWaypoints,
         _arrivalCircleMeters,
         _marinePoiFuelEnabled,
@@ -306,15 +308,12 @@ public sealed class AppSettingsService : IAppSettings
     // helm's escape hatch (Settings -> Display -> Chart upscale) still
     // works either direction. OSM + OpenSeaMap opt out via AllowUpscale
     // = false so the basemap doesn't compete with a GPU-upscaled SK
-    // chart on top - field-tested as visual flicker.
+    // chart on top: the two flicker against each other.
     //
-    // Asymmetry: Setting.Bool treats any stored value other than the
-    // literal "true" as false (it doesn't fall back to the default for
-    // non-"true" values). So a corrupted localStorage entry
-    // (hand-edited, browser-extension synced from a different OS
-    // variant) lands the helm in upscale-OFF, not in the default-on.
-    // Pinned by AppSettingsServiceTests.ChartUpscaleEnabled_NonExactTrueStored_LoadsAsFalse:
-    // such a helm recovers by toggling the master flag in Settings.
+    // Setting.Bool reads any stored value other than the literal "true"
+    // as false, not as the default: a corrupted or hand-edited entry
+    // lands the helm in upscale-OFF, which they can undo with the
+    // master flag in Settings.
     public bool ChartUpscaleEnabled => _chartUpscaleEnabled.Value;
     private readonly Setting<bool> _chartUpscaleEnabled = Setting.Bool(SettingKeys.ChartUpscaleEnabled, true);
     public int ChartUpscaleLevels => _chartUpscaleLevels.Value;
@@ -351,8 +350,7 @@ public sealed class AppSettingsService : IAppSettings
     public double DepthAlarmThreshold => _depthAlarmThreshold.Value;
     private readonly Setting<double> _depthAlarmThreshold = Setting.Number(
         SettingKeys.DepthAlarmThreshold, 2.0, format: "F1");
-    /// <summary>CPA sailing area; Coastal until the helm picks another
-    /// (or the migration from the two-tier model found custom limits).</summary>
+    /// <summary>CPA sailing area; Coastal until the helm picks another.</summary>
     public CpaSailingArea CpaSailingArea { get; private set; } = CpaSailingArea.Coastal;
     public double CpaAlarmNm { get; private set; } = 0.25;
     public double TcpaAlarmMin { get; private set; } = 6.0;
@@ -360,7 +358,6 @@ public sealed class AppSettingsService : IAppSettings
     public double TcpaWarnMin { get; private set; } = 12.0;
     public CpaZones.ZoneSet CpaZoneSet
         => CpaZones.ForArea(CpaSailingArea, CpaWarnNm, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin);
-    public bool CpaModelNoticePending { get; private set; }
     /// <summary>Default off: the warning tier is a silent heads-up; a
     /// helm who wants an ear on it turns the soft pulse on.</summary>
     public bool CpaWarnAudible => _cpaWarnAudible.Value;
@@ -373,7 +370,7 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.WindShiftLookbackMinutes, 10.0, format: "F1");
     public double WindShiftMinTrueWindSpeed => _windShiftMinTrueWindSpeed.Value;
     // Clamp at 0 (negative TWS is meaningless and would re-introduce
-    // the noise the gate was added to prevent). No upper clamp - a
+    // the noise the gate is there to keep out). No upper clamp - a
     // user who sets 50 kn has effectively disabled the alarm, which
     // is a legitimate choice.
     private readonly Setting<double> _windShiftMinTrueWindSpeed = Setting.Number(
@@ -734,20 +731,12 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.SidebarCollapsed,
         SettingKeys.CpaSailingArea,
         SettingKeys.CpaAlarmNm,
-        SettingKeys.LegacyCpaAlarmThreshold,
         SettingKeys.TcpaAlarmMin,
-        SettingKeys.LegacyGuardZoneLookaheadMinutes,
         SettingKeys.CpaWarnNm,
         SettingKeys.TcpaWarnMin,
-        SettingKeys.CpaModelNoticeShown,
-        SettingKeys.LegacyCpaAwarenessNm,
-        SettingKeys.LegacyTcpaAwarenessMin,
         SettingKeys.LegacyStandalonePassword,
         SettingKeys.AisInactiveMinutes,
         SettingKeys.AisRemoveMinutes,
-        SettingKeys.LegacyPreferMagneticCourse,
-        SettingKeys.CogReadoutSource,
-        SettingKeys.OwnCogVectorSource,
         SettingKeys.EnabledChartIds,
         SettingKeys.EnabledRouteIds,
         SettingKeys.ChartOrder,
@@ -780,7 +769,6 @@ public sealed class AppSettingsService : IAppSettings
         try
         {
             if (_initialized) return;
-            await KeyValueStoreMigration.MigrateRenamedAsync(_store, SettingKeys.Renamed);
             _readTogether = await ReadTogetherAsync();
             foreach (var setting in Persisted())
                 setting.Load(await LoadString(setting.Key));
@@ -807,42 +795,14 @@ public sealed class AppSettingsService : IAppSettings
             AisRemoveMinutes = Math.Clamp(
                 await LoadDouble(SettingKeys.AisRemoveMinutes, 30.0), 1.0, 240.0);
             if (AisRemoveMinutes < AisInactiveMinutes) AisRemoveMinutes = AisInactiveMinutes;
-            // CogReadoutSource supersedes the legacy preferMagneticCourse.v1
-            // boolean. When no CogReadoutSource is stored, a stored legacy
-            // bool maps to the smoothed variant of the same axis (the
-            // HUD COG that bool drove was the 30 s mean).
-            // LoadString swallows the
-            // JSException raised in private-browsing mode so the
-            // migration probe is safe on storage-disabled clients.
-            var legacyMagCourse = await LoadString(SettingKeys.LegacyPreferMagneticCourse);
-            var migratedDefault = bool.TryParse(legacyMagCourse, out var lmc) && lmc
-                ? "magneticSmoothed"
-                : OnaPlotter.Utilities.CogSourceResolver.DefaultSetting;
-            _cogReadoutSource.Assign(await LoadString(SettingKeys.CogReadoutSource) ?? migratedDefault);
-            _ownCogVectorSource.Assign(await LoadString(SettingKeys.OwnCogVectorSource) ?? migratedDefault);
             LoadIdsInto(await LoadString(SettingKeys.EnabledChartIds), _enabledChartIds);
             ForgetVectorBaseSwitchedOff(_enabledChartIds);
             LoadIdsInto(await LoadString(SettingKeys.EnabledRouteIds), _enabledRouteIds);
             LoadIdsInto(await LoadString(SettingKeys.ChartOrder), _chartOrder);
             LoadIdsInto(await LoadString(SettingKeys.DisabledAlarmRules), _disabledAlarmRules);
             LoadMapView(await LoadString(SettingKeys.MapView));
-
-            // Quick-bar chart membership. If this key doesn't exist yet
-            // (first load after upgrade), seed from EnabledChartIds so
-            // existing users keep their chart shortcuts. Subsequent
-            // runs read the persisted set as-is, even if it's empty.
-            var quickBarRaw = await LoadString(SettingKeys.QuickBarChartIds);
-            if (quickBarRaw is null)
-            {
-                foreach (var id in _enabledChartIds) _quickBarChartIds.Add(id);
-                if (_quickBarChartIds.Count > 0)
-                    await Save(SettingKeys.QuickBarChartIds, string.Join('\n', _quickBarChartIds));
-            }
-            else
-            {
-                LoadIdsInto(quickBarRaw, _quickBarChartIds);
-                ForgetVectorBaseSwitchedOff(_quickBarChartIds);
-            }
+            LoadIdsInto(await LoadString(SettingKeys.QuickBarChartIds), _quickBarChartIds);
+            ForgetVectorBaseSwitchedOff(_quickBarChartIds);
             _initialized = true;
         }
         finally
@@ -1017,84 +977,27 @@ public sealed class AppSettingsService : IAppSettings
 
     // --- CPA sailing area -------------------------------------------------
 
-    /// <summary>The two-tier model's defaults (alarm 0.1 nm / 30 min,
-    /// awareness 1.0 nm / 30 min): a helm who never touched them gets the
-    /// Coastal preset.</summary>
-    private static readonly (double AlarmNm, double AlarmMin, double WarnNm, double WarnMin) TwoTierDefaults
-        = (0.1, 30.0, 1.0, 30.0);
-
     /// <summary>
-    /// Loads the CPA settings. With a stored sailing area the numbers load
-    /// as stored (a preset re-reads its own). Without one this is the first
-    /// start on the sailing-area model: limits never changed from the
-    /// two-tier defaults (or never stored) become Coastal; anything else is
-    /// kept verbatim as Custom (alarm = alarm tier, warning = awareness
-    /// tier) and the helm is told once (<see cref="CpaModelNoticePending"/>).
-    /// The awareness keys are removed after the move.
+    /// Loads the CPA settings. Without a stored sailing area the limits are
+    /// the Coastal preset; a preset re-reads its own numbers, Custom loads
+    /// them as stored.
     /// </summary>
     private async Task LoadCpaAsync()
     {
-        var areaRaw = await LoadString(SettingKeys.CpaSailingArea);
-        // Pre-rename spellings seed the alarm tier, as they did for the
-        // two-tier model.
-        string? alarmRaw = await LoadString(SettingKeys.CpaAlarmNm) ?? await LoadString(SettingKeys.LegacyCpaAlarmThreshold);
-        string? alarmMinRaw = await LoadString(SettingKeys.TcpaAlarmMin) ?? await LoadString(SettingKeys.LegacyGuardZoneLookaheadMinutes);
-        string? warnRaw = await LoadString(SettingKeys.CpaWarnNm);
-        string? warnMinRaw = await LoadString(SettingKeys.TcpaWarnMin);
-        bool noticeShown = await LoadString(SettingKeys.CpaModelNoticeShown) == "true";
-
-        if (TryParseArea(areaRaw, out var area))
-        {
-            CpaSailingArea = area;
-            var n = CpaZones.PresetNumbers(area)
-                ?? (ParseOr(warnRaw, 0.5), ParseOr(warnMinRaw, 12.0), ParseOr(alarmRaw, 0.25), ParseOr(alarmMinRaw, 6.0));
-            AssignCpaNumbers(n.WarnNm, n.WarnMin, n.AlarmNm, n.AlarmMin);
-            return;
-        }
-
-        // First start on the sailing-area model: the warning tier comes
-        // from the two-tier model's awareness tier.
-        warnRaw = await LoadString(SettingKeys.LegacyCpaAwarenessNm);
-        warnMinRaw = await LoadString(SettingKeys.LegacyTcpaAwarenessMin);
-        var d = TwoTierDefaults;
-        double alarmNm = ParseOr(alarmRaw, d.AlarmNm), alarmMin = ParseOr(alarmMinRaw, d.AlarmMin);
-        double warnNm = ParseOr(warnRaw, d.WarnNm), warnMin = ParseOr(warnMinRaw, d.WarnMin);
-        bool untouched = Same(alarmNm, d.AlarmNm) && Same(alarmMin, d.AlarmMin)
-            && Same(warnNm, d.WarnNm) && Same(warnMin, d.WarnMin);
-        if (untouched)
-        {
-            CpaSailingArea = CpaSailingArea.Coastal;
-            var c = CpaZones.PresetNumbers(CpaSailingArea.Coastal)!.Value;
-            AssignCpaNumbers(c.WarnNm, c.WarnMin, c.AlarmNm, c.AlarmMin);
-        }
-        else
-        {
-            CpaSailingArea = CpaSailingArea.Custom;
-            AssignCpaNumbers(warnNm, warnMin, alarmNm, alarmMin);
-            CpaModelNoticePending = !noticeShown;
-        }
-        await SaveCpaAsync();
-        await RemoveKey(SettingKeys.LegacyCpaAwarenessNm);
-        await RemoveKey(SettingKeys.LegacyTcpaAwarenessMin);
-
-        static double ParseOr(string? raw, double fallback)
-            => raw is not null && double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v)
-                ? v : fallback;
-        // Stored with two decimals (nm) / one (min); compare at that grain.
-        static bool Same(double a, double b) => Math.Abs(a - b) < 0.0005;
+        CpaSailingArea = ParseArea(await LoadString(SettingKeys.CpaSailingArea));
+        var n = CpaZones.PresetNumbers(CpaSailingArea)
+            ?? (await LoadDouble(SettingKeys.CpaWarnNm, 0.5), await LoadDouble(SettingKeys.TcpaWarnMin, 12.0),
+                await LoadDouble(SettingKeys.CpaAlarmNm, 0.25), await LoadDouble(SettingKeys.TcpaAlarmMin, 6.0));
+        AssignCpaNumbers(n.WarnNm, n.WarnMin, n.AlarmNm, n.AlarmMin);
     }
 
-    private static bool TryParseArea(string? raw, out CpaSailingArea area)
+    private static CpaSailingArea ParseArea(string? raw) => raw switch
     {
-        switch (raw)
-        {
-            case "harbour": area = CpaSailingArea.Harbour; return true;
-            case "coastal": area = CpaSailingArea.Coastal; return true;
-            case "offshore": area = CpaSailingArea.Offshore; return true;
-            case "custom": area = CpaSailingArea.Custom; return true;
-            default: area = CpaSailingArea.Coastal; return false;
-        }
-    }
+        "harbour" => CpaSailingArea.Harbour,
+        "offshore" => CpaSailingArea.Offshore,
+        "custom" => CpaSailingArea.Custom,
+        _ => CpaSailingArea.Coastal,
+    };
 
     private static string AreaText(CpaSailingArea area) => area switch
     {
@@ -1163,12 +1066,6 @@ public sealed class AppSettingsService : IAppSettings
         => SetCpaNumberAsync(CpaWarnNm, value, CpaAlarmNm, TcpaAlarmMin);
 
     public Task SetCpaWarnAudibleAsync(bool value) => SetAsync(_cpaWarnAudible, value);
-
-    public async Task AcknowledgeCpaModelNoticeAsync()
-    {
-        CpaModelNoticePending = false;
-        await Save(SettingKeys.CpaModelNoticeShown, "true");
-    }
 
     public Task SetWindShiftAlarmThresholdAsync(double value) => SetAsync(_windShiftAlarmThreshold, value);
 

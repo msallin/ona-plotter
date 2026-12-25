@@ -30,8 +30,6 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public sealed class RollingDirectionSeries
 {
-    private const double RadToDeg = 180.0 / Math.PI;
-
     private readonly TimeWindowBuffer<Sample> _buffer;
 
     private readonly record struct Sample(DateTime Ts, double AngleRad, double Weight) : ITimedSample;
@@ -158,7 +156,7 @@ public sealed class RollingDirectionSeries
         // anything bigger must have wrapped.
         var times = new double[n];
         var values = new double[n];
-        double prev = _buffer[firstIdx].AngleRad * RadToDeg;
+        double prev = _buffer[firstIdx].AngleRad * GeoMath.RadToDeg;
         double baseline = prev;
         double running = prev;
         var t0 = _buffer[firstIdx].Ts;
@@ -167,7 +165,7 @@ public sealed class RollingDirectionSeries
         for (int k = 1; k < n; k++)
         {
             int i = firstIdx + k;
-            double d = _buffer[i].AngleRad * RadToDeg;
+            double d = _buffer[i].AngleRad * GeoMath.RadToDeg;
             double delta = d - prev;
             if (delta > 180) delta -= 360;
             else if (delta < -180) delta += 360;

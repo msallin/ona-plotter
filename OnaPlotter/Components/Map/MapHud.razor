@@ -1,7 +1,5 @@
 @using OnaPlotter.Engine.Radar
 @using OnaPlotter.Models
-@using OnaPlotter.Utilities
-@using OnaPlotter.Services
 @using OnaPlotter.Services.Api
 @inject IToastService Toasts
 @inject INavigationAverages Avg
@@ -442,7 +440,7 @@
                 // reads consistently across cards.
                 double twaRad = Avg.TwaMean30Sec ?? Data.WindAngleTrue!.Value;
                 double twsMs = Avg.TwsMean1Min ?? Data.WindSpeedTrue!.Value;
-                int twaDeg = (int)Math.Round(Math.Abs(twaRad * RadToDeg));
+                int twaDeg = (int)Math.Round(Math.Abs(twaRad * GeoMath.RadToDeg));
                 double twsKn = twsMs * Format.MsToKnots;
                 double? targetKn = Polar?.GetTargetSpeed(twaDeg, twsKn);
                 double? sogMs = Avg.SogMean30Sec ?? Data.SpeedOverGround;
@@ -797,8 +795,6 @@
 </div>
 
 @code {
-    private const double RadToDeg = 180.0 / Math.PI;
-
     [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
     [Parameter, EditorRequired] public IAutopilotApi Autopilot { get; set; } = null!;
 
@@ -1206,7 +1202,7 @@
     private static string? FormatSignedAngle(double? rad)
     {
         if (rad is not double v) return null;
-        double deg = v * RadToDeg;
+        double deg = v * GeoMath.RadToDeg;
         string side = deg >= 0 ? "STBD" : "PORT";
         return $"{(int)Math.Round(Math.Abs(deg))}\u00B0 {side}";
     }
@@ -1225,7 +1221,7 @@
     private int? LeewayDeg =>
         _cog is { } cog && Data.HeadingReading is { } hdg
         && OnaPlotter.Utilities.Directions.SignedDifference(cog, hdg, Data.MagneticVariation) is double d
-            ? (int)Math.Round(d * RadToDeg, MidpointRounding.AwayFromZero)
+            ? (int)Math.Round(d * GeoMath.RadToDeg, MidpointRounding.AwayFromZero)
             : null;
 
     // Autopilot heading error: signed shortest-way-round delta between
@@ -1245,7 +1241,7 @@
             if (ApTargetHeading is not { } tgt || Data.HeadingReading is not { } hdg) return null;
             if (OnaPlotter.Utilities.Directions.SignedDifference(tgt, hdg, Data.MagneticVariation) is not double d)
                 return null;
-            int rounded = (int)Math.Round(d * RadToDeg);
+            int rounded = (int)Math.Round(d * GeoMath.RadToDeg);
             return Math.Abs(rounded) >= 1 ? rounded : null;
         }
     }
@@ -1256,7 +1252,7 @@
     // convention most helms use ("-5 is 5 to port"). We keep the sign.
     private static string FormatRudder(double rad)
     {
-        double deg = rad * RadToDeg;
+        double deg = rad * GeoMath.RadToDeg;
         return deg.ToString("+0.0;-0.0;0", System.Globalization.CultureInfo.InvariantCulture);
     }
 
@@ -1265,7 +1261,7 @@
     // convention used throughout the app.
     private static string FormatTwa(double rad)
     {
-        double deg = rad * RadToDeg;
+        double deg = rad * GeoMath.RadToDeg;
         return deg.ToString("+0;-0;0", System.Globalization.CultureInfo.InvariantCulture);
     }
 
@@ -1364,7 +1360,7 @@
         get
         {
             var rad = Avg.AwaMean30Sec ?? Data.WindAngleApparent;
-            return rad is not null ? $"{(rad.Value * RadToDeg):F0}deg" : "0deg";
+            return rad is not null ? $"{(rad.Value * GeoMath.RadToDeg):F0}deg" : "0deg";
         }
     }
 
@@ -1373,14 +1369,14 @@
         get
         {
             var rad = Avg.TwaMean30Sec ?? Data.WindAngleTrue;
-            return rad is not null ? $"{(rad.Value * RadToDeg):F0}deg" : "0deg";
+            return rad is not null ? $"{(rad.Value * GeoMath.RadToDeg):F0}deg" : "0deg";
         }
     }
 
     // The needle is the sticky last heading (LastHeading, the page's copy
     // of Data.HeadingReading); without one there is no needle, rather
     // than one pointing at 000.
-    private string HeadingDegStr => $"{((LastHeading?.Rad ?? 0) * RadToDeg):F0}deg";
+    private string HeadingDegStr => $"{((LastHeading?.Rad ?? 0) * GeoMath.RadToDeg):F0}deg";
 
     /// <summary>
     /// The COG for the hollow ghost pointer on the compass, in the
@@ -1400,7 +1396,7 @@
     /// COG rotation in degrees, formatted for the SVG transform (see
     /// <see cref="CompassCog"/>).
     /// </summary>
-    private string CourseDegStr => $"{((CompassCog?.Rad ?? 0) * RadToDeg):F0}deg";
+    private string CourseDegStr => $"{((CompassCog?.Rad ?? 0) * GeoMath.RadToDeg):F0}deg";
 
     /// <summary>
     /// Explains why the ANCHOR TIDE alarm can't fire right now, or returns

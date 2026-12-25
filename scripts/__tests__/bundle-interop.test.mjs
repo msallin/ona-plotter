@@ -1,18 +1,19 @@
 // Tests for bundle-interop.mjs against the real source tree: the entry
 // becomes one flat hashed bundle the service worker routes as immutable, the
 // published entry re-exports its bundle by a path that resolves, a rebuild
-// replaces the previous bundles, and no module with state of its own is in a
-// bundle and loaded on its own too.
+// replaces the previous bundles, the published copies of inlined modules go
+// unless something loaded on its own (C#, index.html) needs them, a publish
+// that still names a deleted module fails, and no module with state of
+// its own is in a bundle and loaded on its own too.
 // Run with: node --test scripts/__tests__/bundle-interop.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative } from 'node:path';
+import { join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { build } from 'esbuild';
-import { bundleInterop, ENTRIES, HASHED_BUNDLE } from '../bundle-interop.mjs';
+import { bundleInterop, ENTRIES, HASHED_BUNDLE, htmlModuleRefs, importGraph, separateModules } from '../bundle-interop.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SRC = join(ROOT, 'OnaPlotter', 'wwwroot', 'js');
@@ -63,15 +64,110 @@ test('a rebuild removes the previous bundles of the entries and nothing else', a
     try {
         writeFileSync(join(out, 'glInterop.AAAAAAAA.js'), 'old');
         writeFileSync(join(out, 'other.CCCCCCCC.js'), 'keep');
+        // The previous publish's entry, a re-export: the bundle is built
+        // from the source tree, not from it.
+        writeFileSync(join(out, 'gl', 'glInterop.js'), "export * from '../glInterop.AAAAAAAA.js';\n");
 
-        await bundleInterop(SRC, out);
+        const bundle = (await bundleInterop(SRC, out))['gl/glInterop.js'];
 
         const names = readdirSync(out);
         assert.ok(!names.includes('glInterop.AAAAAAAA.js'));
         assert.ok(names.includes('other.CCCCCCCC.js'));
+        assert.ok(readFileSync(join(out, 'gl', 'glInterop.js'), 'utf8').includes(`'../${bundle}'`));
     } finally {
         rmSync(out, { recursive: true, force: true });
     }
+});
+
+// --- inlined modules ------------------------------------------------------
+
+/** Writes `files` ({ relativePath: source }) under a new temp dir. */
+function tree(t, files) {
+    const dir = mkdtempSync(join(tmpdir(), 'bundle-interop-'));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    for (const [rel, source] of Object.entries(files)) {
+        mkdirSync(join(dir, rel, '..'), { recursive: true });
+        writeFileSync(join(dir, rel), source);
+    }
+    return dir;
+}
+
+test('the published copies of inlined modules go, unless something loaded on its own needs them', async (t) => {
+    const src = tree(t, {
+        'gl/glInterop.js': "import { a } from './a.js';\nimport { s } from '../shared.js';\nimport { c } from '../csharp.js';\nexport const draw = () => a + s + c;\n",
+        'gl/a.js': "export const a = 1;\n",
+        'shared.js': "import { d } from './deep.js';\nexport const s = d;\n",
+        'deep.js': "export const d = 2;\n",
+        'csharp.js': "export const c = 3;\n",
+        'loose.js': "import { s } from './shared.js';\nexport const l = s;\n",
+        'boot.js': "console.log('classic script');\n",
+    });
+    const out = tree(t, {});
+    cpSync(src, out, { recursive: true });
+    writeFileSync(join(out, 'gl', 'a.js.br'), 'stale');
+    writeFileSync(join(out, 'gl', 'a.js.gz'), 'stale');
+
+    await bundleInterop(src, out, ['gl/glInterop.js'], ['csharp.js', 'gl/glInterop.js']);
+
+    for (const gone of ['gl/a.js', 'gl/a.js.br', 'gl/a.js.gz']) assert.ok(!existsSync(join(out, gone)), gone);
+    // C# imports csharp.js; loose.js needs shared.js, and shared.js deep.js.
+    for (const kept of ['gl/glInterop.js', 'csharp.js', 'shared.js', 'deep.js', 'loose.js', 'boot.js']) {
+        assert.ok(existsSync(join(out, kept)), kept);
+    }
+    assert.ok(existsSync(join(src, 'gl', 'a.js')), 'the source tree is left alone');
+});
+
+test('htmlModuleRefs reads the scripts and module preloads of a page', () => {
+    const html = '<link rel="modulepreload" href="js/kv.js" />\n<script src="./js/gl/boot.js"></script>\n'
+        + '<script src="_framework/blazor.webassembly.js"></script>\n<link rel="manifest" href="manifest.json" />';
+    assert.deepEqual(htmlModuleRefs(html), ['gl/boot.js', 'kv.js']);
+});
+
+test('a module index.html loads stays, and a publish that loses one fails', async (t) => {
+    const app = {
+        'wwwroot/js/gl/glInterop.js': "import { k } from '../kv.js';\nimport { a } from './a.js';\nexport const draw = () => k + a;\n",
+        'wwwroot/js/gl/a.js': "export const a = 1;\n",
+        'wwwroot/js/kv.js': "export const k = 2;\n",
+        'wwwroot/index.html': '<link rel="modulepreload" href="js/kv.js" />\n',
+    };
+    const src = tree(t, app);
+    const publish = () => {
+        const out = tree(t, {});
+        cpSync(join(src, 'wwwroot'), out, { recursive: true });
+        return out;
+    };
+
+    const out = publish();
+    await bundleInterop(join(src, 'wwwroot', 'js'), join(out, 'js'), ['gl/glInterop.js']);
+    assert.ok(existsSync(join(out, 'js', 'kv.js')), 'index.html preloads kv.js');
+    assert.ok(!existsSync(join(out, 'js', 'gl', 'a.js')));
+
+    // Nothing kept: index.html names a deleted module.
+    await assert.rejects(bundleInterop(join(src, 'wwwroot', 'js'), join(publish(), 'js'), ['gl/glInterop.js'], []),
+        /index\.html -> kv\.js/);
+
+    // A module loaded on its own names one by a path esbuild does not follow.
+    const named = publish();
+    writeFileSync(join(named, 'js', 'loose.js'), "export const u = new URL('./gl/a.js', import.meta.url);\n");
+    await assert.rejects(bundleInterop(join(src, 'wwwroot', 'js'), join(named, 'js'), ['gl/glInterop.js'], ['kv.js']),
+        /loose\.js -> gl\/a\.js/);
+});
+
+test('the real publish keeps only the modules loaded on their own', async (t) => {
+    const out = tree(t, {});
+    const isTest = (p) => /\.test\.m?js$/.test(p) || p.split(sep).includes('__tests__');
+    cpSync(SRC, out, { recursive: true, filter: (p) => !isTest(p) });
+
+    await bundleInterop(SRC, out);
+
+    const inlined = [...await importGraph(SRC, ENTRIES)].filter((m) => !ENTRIES.includes(m));
+    assert.ok(inlined.includes('gl/glRenderer.js'), 'the graph was read');
+    // version.g.js is a classic script the build generates, absent before the first build.
+    const separate = separateModules(join(ROOT, 'OnaPlotter'))
+        .filter((m) => !ENTRIES.includes(m) && m !== 'version.g.js');
+    const needed = await importGraph(SRC, separate);
+    for (const module of inlined) assert.equal(existsSync(join(out, module)), needed.has(module), module);
+    for (const module of separate) assert.ok(existsSync(join(out, module)), `C# or index.html loads ${module}`);
 });
 
 // --- state in two copies --------------------------------------------------
@@ -80,45 +176,6 @@ test('a rebuild removes the previous bundles of the entries and nothing else', a
 // State in it would drift apart, one side writing into one copy, the other
 // reading the second. In a Debug build there is one copy, so no other test
 // can see it.
-
-/** Every .cs / .razor file under OnaPlotter, recursively, minus build output. */
-function appSources(dir = join(ROOT, 'OnaPlotter')) {
-    const out = [];
-    for (const name of readdirSync(dir)) {
-        if (name === 'bin' || name === 'obj' || name === 'wwwroot' || name === 'node_modules') continue;
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) out.push(...appSources(path));
-        else if (name.endsWith('.cs') || name.endsWith('.razor')) out.push(path);
-    }
-    return out;
-}
-
-/**
- * The js/ modules C# imports, from their string literals.
- * Input:  ModulePath = "./js/hudLayout.js";   "import", "./js/platform/viewport.js"
- * Yields: "hudLayout.js", "platform/viewport.js"
- */
-function moduleImportsInCSharp() {
-    const found = new Set();
-    for (const file of appSources()) {
-        for (const m of readFileSync(file, 'utf8').matchAll(/"\.\/js\/([\w./-]+\.js)"/g)) found.add(m[1]);
-    }
-    return [...found].sort();
-}
-
-/** Source files (relative to js/) in the static import graph of `entries`. */
-async function graphOf(entries) {
-    const result = await build({
-        entryPoints: entries.map(e => join(SRC, e)),
-        bundle: true,
-        format: 'esm',
-        write: false,
-        metafile: true,
-        outdir: join(ROOT, 'unused-out'),
-        logLevel: 'silent',
-    });
-    return new Set(Object.keys(result.metafile.inputs).map(p => relative(SRC, join(ROOT, p)).replaceAll('\\', '/')));
-}
 
 /**
  * Top-level declarations that hold state of the module's own: a `let` or
@@ -164,12 +221,13 @@ test('stateDeclarations ignores constants, frozen values, globalThis registries 
 });
 
 test('a bundle and the modules loaded on their own share none with state of its own', async () => {
-    const separate = moduleImportsInCSharp().filter(m => !ENTRIES.includes(m));
-    assert.ok(separate.includes('hudLayout.js') && separate.includes('gl/glPopup.js'),
-        `C# module imports not found: ${separate.join(', ')}`);
+    const separate = separateModules(join(ROOT, 'OnaPlotter'))
+        .filter(m => !ENTRIES.includes(m) && m !== 'version.g.js');
+    assert.ok(separate.includes('hudLayout.js') && separate.includes('gl/glPopup.js')
+        && separate.includes('keyValueStore.js'), `separate modules not found: ${separate.join(', ')}`);
     // Every Release bundle against them.
-    const bundled = await graphOf(ENTRIES);
-    const loose = await graphOf(separate);
+    const bundled = await importGraph(SRC, ENTRIES);
+    const loose = await importGraph(SRC, separate);
     assert.ok(bundled.has('gl/glRenderer.js') && loose.has('hudLayout.js'), 'both graphs were read');
     const shared = [...bundled].filter(m => loose.has(m)).sort();
     for (const module of shared) {

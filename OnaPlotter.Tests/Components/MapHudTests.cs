@@ -634,7 +634,7 @@ public class MapHudTests
     [Test]
     public async Task Expanded_TopLeft_Does_Not_Show_Vmg_Drift_Xte()
     {
-        // VMG migrated to the Route detail card (single source of truth),
+        // VMG lives on the Route detail card (single source of truth),
         // Drift lives on the HDG card, XTE lives on the HDG card next to
         // the heading reference it relates to. The SOG card stays focused
         // on speed + position.

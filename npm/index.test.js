@@ -1,6 +1,6 @@
 // Tests for the SignalK plugin shim: precompressed static serving and
 // the start / stop lifecycle.
-// Run with: node --test deploy/*.test.js
+// Run with: node --test npm/*.test.js
 
 const { describe, it } = require('node:test');
 const assert = require('node:assert/strict');

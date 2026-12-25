@@ -341,7 +341,6 @@ public class MainLayoutMapTopbarTests
         rig.Settings.Theme = "light";
         await RaiseSettingsChangedAsync(rig);
 
-        await Assert.That(rig.Cut.Markup).Contains("theme-light");
         await Assert.That(rig.ThemeCalls("setTheme")).IsEqualTo(2);
         await Assert.That(rig.Theme.Invocations["setTheme"][^1].Arguments[0]).IsEqualTo("light");
         await Assert.That(rig.Map.Calls).IsEmpty();

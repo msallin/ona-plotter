@@ -13,6 +13,7 @@ using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Tests.Engine.Radar;
 using OnaPlotter.Utilities;
+using OnaPlotter.Engine.Render;
 using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
 
 namespace OnaPlotter.Tests.Engine;
@@ -261,7 +262,8 @@ public class MapSessionFuzzTests
         }
 
         private AisVesselStatic RandomIdentity(string context) => AisPayloads.Identity("Ship " + context[^1] + _rng.Next(2),
-            _rng.Next(6) == 0 ? "SART" : null, _rng.Next(6) == 0, _rng.Next(2) == 0 ? "#3b82f6" : "#ff8800");
+            _rng.Next(6) == 0 ? BeaconKind.Sart : BeaconKind.None, _rng.Next(6) == 0,
+            _rng.Next(2) == 0 ? AisPayloads.ShipBlue : new Rgba(0xff, 0x88, 0x00, 255));
 
         private static AisVesselPayload Whole((AisVesselPayload Vessel, List<double> Trail) v) =>
             v.Vessel with { Trail = [.. v.Trail], TrailAppend = null, TrailTrim = 0 };
@@ -894,7 +896,7 @@ public class MapSessionFuzzTests
 
         private async Task Check()
         {
-            foreach (var (level, message) in _rig.Log.Entries)
+            foreach (var (level, message, _) in _rig.Log.Entries)
                 if (level >= LogLevel.Error) Fail("logged: " + message);
             if (_failed) Fail("the engine reported that it failed");
             var c = _rig.Host.Camera;
@@ -967,7 +969,7 @@ public class MapSessionFuzzTests
             if (!Settle(other)) return;
             other.Host.MoveCamera(static (cam, l) => cam.JumpTo(l.Center, l.Zoom, l.BearingDeg), _rig.Host.Camera);
             if (!Settle(other)) return;
-            foreach (var (level, message) in other.Log.Entries)
+            foreach (var (level, message, _) in other.Log.Entries)
                 if (level >= LogLevel.Error) Fail("the new session logged: " + message);
 
             reached.Add("compared");
@@ -989,7 +991,7 @@ public class MapSessionFuzzTests
             if (b.CreatedTextures.Count != 0) Fail(S($"textures {string.Join(' ', b.CreatedTextures.Keys)} left after the teardown"));
             if (b.Sources.Count != 0) Fail(S($"tile sources {string.Join(' ', b.Sources.Values)} left after the teardown"));
             if (b.WakeDueAt is not null) Fail("a wake is armed after the teardown");
-            foreach (var (level, message) in _rig.Log.Entries)
+            foreach (var (level, message, _) in _rig.Log.Entries)
                 if (level >= LogLevel.Error) Fail("the teardown logged: " + message);
         }
     }

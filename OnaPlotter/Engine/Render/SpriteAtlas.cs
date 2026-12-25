@@ -150,17 +150,6 @@ public readonly record struct SpriteSpec(SpriteShape Shape, double SizePx, doubl
     /// <summary>Doubles per sprite in the <c>buildSprites</c> spec array:
     /// shape, size, stroke, fill word, stroke word, variant, category.</summary>
     public const int Stride = 7;
-
-    /// <summary>The glyph for an <see cref="Utilities.AisPalette.ShipTypeCategory"/>
-    /// answer ("sail", "fish", "commercial", "service", or null).</summary>
-    public static ShipCategory CategoryOf(string? aisCategory) => aisCategory switch
-    {
-        "sail" => ShipCategory.Sail,
-        "fish" => ShipCategory.Fish,
-        "commercial" => ShipCategory.Commercial,
-        "service" => ShipCategory.Service,
-        _ => ShipCategory.None,
-    };
 }
 
 /// <summary>

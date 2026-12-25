@@ -727,7 +727,7 @@ public class RadarFrameFuzzTests
         private void Check()
         {
             _bridge.Settle();
-            foreach (var (level, message) in _log.Entries)
+            foreach (var (level, message, _) in _log.Entries)
                 if (level >= LogLevel.Error) Fail($"logged {message}");
             foreach (var (id, batch) in _bridge.Batches)
             {

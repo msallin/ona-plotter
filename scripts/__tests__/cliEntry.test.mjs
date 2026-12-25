@@ -1,13 +1,13 @@
-// Tests for cliEntry.mjs, the entry check the Release build helpers share.
-// Run via:
+// Tests for cliEntry.mjs, the entry check the scripts/ helpers share, and
+// that every helper with a command line runs it behind that check. Run via:
 //   node --test scripts/__tests__/cliEntry.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { isEntryPoint } from '../cliEntry.mjs';
 
 /** A temp dir with script.mjs, a symlink to it and an unrelated module. */
@@ -51,5 +51,21 @@ test('another script, or no script (node -e, a REPL), is not', () => {
         assert.equal(isEntryPoint(url, ''), false);
     } finally {
         rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test('every script with a command line runs it behind isEntryPoint', () => {
+    // A script that compares argv[1] itself misses a symlinked path; one
+    // that checks nothing runs its command line when a test imports it.
+    const dir = fileURLToPath(new URL('../', import.meta.url));
+    const clis = readdirSync(dir)
+        .filter((name) => name.endsWith('.mjs') && name !== 'cliEntry.mjs')
+        .filter((name) => readFileSync(join(dir, name), 'utf8').includes('process.argv'));
+    assert.ok(clis.includes('stamp-cache-name.mjs') && clis.includes('bundle-interop.mjs')
+        && clis.includes('precompress.mjs'), `found ${clis}`);
+    for (const name of clis) {
+        const source = readFileSync(join(dir, name), 'utf8');
+        assert.match(source, /^import \{ isEntryPoint \} from '\.\/cliEntry\.mjs';$/m, name);
+        assert.match(source, /isEntryPoint\(import\.meta\.url\)/, name);
     }
 });

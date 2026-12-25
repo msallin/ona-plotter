@@ -1,3 +1,5 @@
+using OnaPlotter.Engine.Render;
+
 namespace OnaPlotter.Utilities;
 
 /// <summary>
@@ -7,7 +9,8 @@ namespace OnaPlotter.Utilities;
 /// <see cref="BaseSeq"/>, plus the contexts that left the chart. The
 /// renderer refuses a delta whose base it doesn't hold (map re-init,
 /// deferred update) and <c>AisLayerController</c> answers with a
-/// full snapshot.
+/// full snapshot. A vessel the renderer does not hold yet comes with its
+/// <see cref="AisVesselPayload.Static"/>, and a context is listed once.
 /// </summary>
 /// <param name="Seq">Sequence number of this push.</param>
 /// <param name="BaseSeq">Sequence the delta applies on top of; -1 for a
@@ -78,15 +81,20 @@ public sealed record AisVesselStatic
     /// affordance.</summary>
     public bool Radar { get; init; }
 
-    /// <summary>"SART" / "MOB" / "EPIRB" or null.</summary>
-    public string? SartCategory { get; init; }
+    /// <summary>The distress beacon it is (<see cref="AisSart"/>), or
+    /// <see cref="BeaconKind.None"/> for a vessel.</summary>
+    public BeaconKind Beacon { get; init; }
 
-    /// <summary>"sail" / "fish" / "commercial" / "service" or null:
-    /// glyph drawn inside the chevron.</summary>
-    public string? GlyphCategory { get; init; }
+    /// <summary>A distress beacon: drawn as its bullseye, labelled
+    /// always.</summary>
+    public bool IsBeacon => Beacon != BeaconKind.None;
+
+    /// <summary>The glyph drawn inside the chevron
+    /// (<see cref="AisPalette.ShipTypeCategory"/>).</summary>
+    public ShipCategory GlyphCategory { get; init; }
 
     /// <summary>Ship-type palette colour for <see cref="AisTone.Ship"/>.</summary>
-    public string ShipColor { get; init; } = AisPalette.Default;
+    public Rgba ShipColor { get; init; } = AisPalette.Default;
 
     /// <summary>On-chart label (name, else MMSI, buddy-starred), or null
     /// when the vessel has neither.</summary>
@@ -107,6 +115,10 @@ public sealed record AisVesselStatic
 /// complete dynamic state: a null field means "absent" (e.g. no COG
 /// vector), not "unchanged". <see cref="Static"/> and the trail fields
 /// are the exceptions, see their docs.
+/// <para>Every number is finite and every point has both coordinates or
+/// neither: <c>AisLayerController</c> leaves out a target whose Signal K
+/// position, COG or SOG is not a finite number, and a derived point that
+/// is not.</para>
 /// </summary>
 public sealed record AisVesselPayload
 {

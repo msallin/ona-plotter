@@ -1,26 +1,15 @@
 // The boat server's chart tiles go through the service worker. When they hang
 // in a dead link they hold every connection to the server: the page has the
-// worker drop them on the show and when it goes. The repository's worker and
-// index.html's script, on a server of this spec's own (no app, no Signal K):
-// a hang needs real connections, which Playwright's routing bypasses.
+// worker drop them on the show and when it goes. On a server of the spec's
+// own (workerHost.js): a hang needs real connections.
 
 import { test, expect } from './fixtures.js';
-import { readFileSync } from 'node:fs';
-import http from 'node:http';
+import { openUnderWorker, startWorkerHost } from './workerHost.js';
 
-const read = (name) => readFileSync(new URL(`../OnaPlotter/wwwroot/${name}`, import.meta.url), 'utf8');
-// Installed like a published build: its page comes from the worker's cache.
-const WORKER = read('service-worker.js').replace('const PUBLISHED_ASSETS = [];', "const PUBLISHED_ASSETS = ['app.js'];");
-const PAGE_SCRIPT = read('index.html').match(/<script>(?:(?!<\/script>)[\s\S])*serviceWorker\.register[\s\S]*?<\/script>/)[0];
-/** Type and body of a file as a host of the app sends it. The worker installs
- *  nothing else (service-worker.js, fetchGood): the page boots the app, the
- *  config is JSON, and no other file is HTML. */
-const fileOf = (url) => url === '/' ? ['text/html', `<!doctype html><title>chart</title>${PAGE_SCRIPT}<!-- _framework/blazor.webassembly.js -->`]
-    : ['application/octet-stream', url === '/appsettings.json' ? '{}' : ''];
 /** Chromium's connections to one server. */
 const CONNECTIONS = 6;
 
-let server;
+let host;
 let hanging;
 let linkUp;
 
@@ -30,22 +19,16 @@ test.skip(({ browserName }) => browserName !== 'chromium', 'counts on the connec
 test.beforeEach(async ({ page }) => {
     hanging = 0;
     linkUp = false;
-    server = http.createServer((request, response) => {
-        if (request.url.startsWith('/signalk/') && !linkUp) {
-            hanging++;
-            return;
+    host = await startWorkerHost((request, response) => {
+        if (!request.url.startsWith('/signalk/')) return false;
+        if (!linkUp) hanging++;
+        else {
+            response.setHeader('content-type', 'image/svg+xml');
+            response.end('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>');
         }
-        const [type, body] = request.url === '/service-worker.js' ? ['text/javascript', WORKER]
-            : request.url.startsWith('/signalk/') ? ['image/svg+xml', '<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"/>']
-            : fileOf(request.url);
-        response.setHeader('content-type', type);
-        response.end(body);
+        return true;
     });
-    await new Promise((listening) => { server.listen(0, listening); });
-    await page.goto(`http://localhost:${server.address().port}/`);
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload();
-    expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    await openUnderWorker(page, host.url);
 
     // More tiles than connections, into the dead link.
     await page.evaluate((n) => {
@@ -55,10 +38,7 @@ test.beforeEach(async ({ page }) => {
     linkUp = true;
 });
 
-test.afterEach(() => {
-    server.closeAllConnections();
-    server.close();
-});
+test.afterEach(() => host.close());
 
 const loadsAnotherTile = (page) => page.evaluate(() => new Promise((resolve) => {
     const img = new Image();

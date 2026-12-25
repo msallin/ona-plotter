@@ -7,11 +7,9 @@
    a CRUD resource. *@
 
 @page "/resources"
-@using OnaPlotter.Services
 @using OnaPlotter.Services.Api
 @using OnaPlotter.Services.Resources
 @using OnaPlotter.Models
-@using OnaPlotter.Utilities
 @using OnaPlotter.Components.Resources
 @inject IToastService Toasts
 @inject NavigationManager Nav
@@ -21,7 +19,6 @@
 @inject OnaPlotter.Services.IAppSettings Settings
 @inject ILogger<Resources> Logger
 @using OnaPlotter.Services.Json
-@using Microsoft.AspNetCore.Components.Forms
 @implements IAsyncDisposable
 
 <PageTitle>Resources</PageTitle>

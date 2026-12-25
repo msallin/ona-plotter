@@ -1394,6 +1394,32 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
+    public async Task Pre_Envelope_Server_Warns_Once_And_Closes_Overlays()
+    {
+        // A server older than Radar API 3.4.0 answers a bare list, whose
+        // radars are not read: the helm still learns why there is no radar.
+        var r = NewRig();
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1")));
+        var old = new RadarList(null, [], PreEnvelopeRadars: true);
+        await r.Mgr.OnRadarListUpdatedAsync(old);
+        await r.Mgr.OnRadarListUpdatedAsync(old);
+
+        await Assert.That(r.Host.Stopped).IsEquivalentTo(["nav1"]);
+        await Assert.That(r.Mgr.EnabledRadarIds).IsEmpty();
+        await Assert.That(r.Mgr.IsServerUnsupported).IsTrue();
+        await Assert.That(r.Errors).IsEquivalentTo(
+            ["Radar overlay needs signalk-server Radar API 3.4.0+ (server reports no version)"]);
+
+        // Still blocked once the last radar read is pruned.
+        r.Time.Advance(RadarOverlayManager.PruneAfter);
+        await r.Mgr.OnRadarListUpdatedAsync(old);
+        await r.Mgr.OnRadarListUpdatedAsync(old);
+        await Assert.That(r.Mgr.Radars).IsEmpty();
+        await Assert.That(r.Mgr.IsServerUnsupported).IsTrue();
+        await Assert.That(r.Errors.Count).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task Tick_On_An_Old_Server_Says_Why_Nothing_Opens()
     {
         // The bootstrap toast is long gone when the helm ticks the radar

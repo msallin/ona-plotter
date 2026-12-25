@@ -299,7 +299,7 @@ function createPlugin(app, baseDir) {
     return plugin;
 }
 
-// Exposed for deploy/index.test.js; signalk-server only calls the factory.
+// Exposed for npm/index.test.js; signalk-server only calls the factory.
 module.exports.internals = {
     createPlugin,
     acceptableEncodings,

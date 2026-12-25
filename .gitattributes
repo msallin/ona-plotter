@@ -19,11 +19,6 @@
 *.dll binary
 *.pdb binary
 
-# Preserve CRLF on files Windows tooling insists on - PowerShell is
-# the live wire and its parser chokes less on CRLF. This matches the
-# committed state of the deploy scripts.
-*.ps1 text eol=crlf
-
 # Line endings on Bash / Python / Node scripts stay LF so they run
 # on the SignalK box without a dos2unix dance. (These are the
 # default for `* text=auto eol=lf` above but called out for clarity.)

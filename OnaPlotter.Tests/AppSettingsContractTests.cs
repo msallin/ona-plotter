@@ -117,7 +117,7 @@ public class AppSettingsContractTests
     }
 
     [Test]
-    public async Task Initialize_ReadsTheSettingsTogether_AfterMovingRenamedOnes()
+    public async Task Initialize_ReadsTheSettingsTogether()
     {
         // Each single read is a JS call of its own, over a hundred of them
         // before the app's first page.
@@ -125,7 +125,7 @@ public class AppSettingsContractTests
         {
             Data =
             {
-                ["theme"] = "dark",                          // legacy spelling
+                [SettingKeys.Theme] = "dark",
                 [SettingKeys.CpaSailingArea] = "offshore",
                 [SettingKeys.AisRemoveMinutes] = "45",
                 [SettingKeys.EnabledChartIds] = "a\nb",
@@ -139,9 +139,7 @@ public class AppSettingsContractTests
         await Assert.That(svc.CpaSailingArea).IsEqualTo(OnaPlotter.Utilities.CpaSailingArea.Offshore);
         await Assert.That(svc.AisRemoveMinutes).IsEqualTo(45.0);
         await Assert.That(svc.EnabledChartIds).IsEquivalentTo(new[] { "a", "b" });
-        // Only the migration looks one up on its own: whether the new
-        // spelling holds a value already.
-        await Assert.That(string.Join(", ", kv.SingleReads)).IsEqualTo(SettingKeys.Theme);
+        await Assert.That(kv.SingleReads).IsEmpty();
     }
 
     private sealed class ReadTogetherKv : IKeyValueStore

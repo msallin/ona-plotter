@@ -30,7 +30,7 @@
   "repository": {
     "type": "git",
     "url": "git+https://github.com/msallin/ona-plotter.git",
-    "directory": "deploy"
+    "directory": "npm"
   },
   "bugs": {
     "url": "https://github.com/msallin/ona-plotter/issues"

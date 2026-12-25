@@ -1,9 +1,7 @@
 @* Dashboard: prioritized instrument display. Critical data first. *@
 
 @page "/"
-@using OnaPlotter.Services
 @using OnaPlotter.Models
-@using Microsoft.JSInterop
 @implements IDisposable
 @inject SignalkClient SignalkClient
 @inject IPolarService Polar
@@ -511,8 +509,8 @@
         _viewportProbed = true;
         // One-shot viewport probe at first render. Goes through the
         // shared platform/viewport.js helper so the (max-width: 600px)
-        // breakpoint stays in lockstep with app.css and MainLayout's
-        // first-run sidebar default. A viewport that resizes across
+        // breakpoint stays in lockstep with app.css.
+        // A viewport that resizes across
         // the breakpoint at runtime (rare on a real plotter, common
         // in dev devtools) needs a reload to re-probe - acceptable
         // trade-off for not adding a resize listener that re-renders

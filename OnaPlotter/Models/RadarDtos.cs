@@ -20,10 +20,17 @@ namespace OnaPlotter.Models;
 
 /// <summary>
 /// The <c>GET /radars</c> answer: the Radar API version the server
-/// reports (null for list shapes without the versioned envelope) and
-/// the radars it lists.
+/// reports (null without one) and the radars it lists.
+/// <see cref="PreEnvelopeRadars"/> is true for the answer of a server
+/// older than Radar API 3.4.0 (a bare list, no envelope) that names
+/// radars: they are not read, so <see cref="Radars"/> is empty, but the
+/// overlay still tells the helm the server is too old.
 /// </summary>
-public sealed record RadarList(string? Version, IReadOnlyList<RadarInfo> Radars);
+public sealed record RadarList(string? Version, IReadOnlyList<RadarInfo> Radars, bool PreEnvelopeRadars = false)
+{
+    /// <summary>The server has radars, read or not.</summary>
+    public bool NamesRadars => Radars.Count > 0 || PreEnvelopeRadars;
+}
 
 /// <summary>The fields of a <c>GET /radars/{id}/state</c> body the client
 /// reads: the Radar API status, the range control's value in metres and

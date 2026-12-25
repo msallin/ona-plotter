@@ -90,8 +90,6 @@ public static class Colregs
 
     public readonly record struct Result(Category Category, Role Role);
 
-    private const double DegToRad = Math.PI / 180.0;
-    private const double RadToDeg = 180.0 / Math.PI;
     private const double HeadOnCone = 22.5;       // half-angle
     // Rule 13 sector: more than 22.5 deg abaft the beam, measured from
     // the overtaken vessel's heading.
@@ -135,11 +133,11 @@ public static class Colregs
         double bearing = GeoMath.BearingDeg(ownLat, ownLon, tgtLat, tgtLon);
 
         // Relative bearing: 0 = dead ahead, 90 = starboard beam, 180 = dead astern.
-        double ownCogDeg = Norm360(ownCogRad * RadToDeg);
+        double ownCogDeg = Norm360(ownCogRad * GeoMath.RadToDeg);
         double relBearing = Norm360(bearing - ownCogDeg);
 
         // Heading alignment: smallest angle between the two COGs (0..180).
-        double tgtCogDeg = Norm360(tgtCogRad * RadToDeg);
+        double tgtCogDeg = Norm360(tgtCogRad * GeoMath.RadToDeg);
         double headingDiff = SmallestAngle(ownCogDeg, tgtCogDeg);
 
         bool targetAhead = relBearing < HeadOnCone || relBearing > 360 - HeadOnCone;
@@ -234,7 +232,7 @@ public static class Colregs
     private static bool IsClosing(double bearingDeg, double ownCogDeg, double ownSogMs,
         double tgtCogDeg, double tgtSogMs)
     {
-        double b = bearingDeg * DegToRad, oc = ownCogDeg * DegToRad, tc = tgtCogDeg * DegToRad;
+        double b = bearingDeg * GeoMath.DegToRad, oc = ownCogDeg * GeoMath.DegToRad, tc = tgtCogDeg * GeoMath.DegToRad;
         // East / north components.
         double losE = Math.Sin(b), losN = Math.Cos(b);
         double relE = tgtSogMs * Math.Sin(tc) - ownSogMs * Math.Sin(oc);

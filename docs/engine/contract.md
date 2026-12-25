@@ -35,8 +35,12 @@ always the `t` from JS `performance.now()`, in milliseconds.
   is not seen. There is no exception list.
 - Data both sides share lives below both, in `OnaPlotter.Utilities`: the
   AIS payload DTOs (`AisUpdatePayload`, `AisVesselPayload`,
-  `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`), the one shape
-  the `AisLayerController` pushes and the engine draws.
+  `AisVesselStatic`, `AisCpaOverlay`, `AisTone`, `AisLabel`, `BeaconKind`),
+  the one shape the `AisLayerController` pushes and the engine draws. They
+  are typed (the ship colour an `Rgba`, the glyph a `ShipCategory`, the
+  beacon a `BeaconKind`) and hold finite numbers only: the controller
+  checks the Signal K values, and the engine takes the payload as it
+  comes.
 - The engine's own types that the app uses live in the engine:
   `IMapEngineHealth`/`MapEngineHealth`, `RadarStreamState`,
   `RouteEditState`, the radar legend (`RadarLegend`, `LegendPixel`,
@@ -1103,9 +1107,9 @@ set 1 active again before the next batch.
   zoom, the zoom read only while no gesture runs.
 - Distress (SART, AIS-MOB, EPIRB) and Danger (the CPA alarm band) are its
   Danger prefix and pass every chart-wide gate, so they are never hidden.
-  `AisSymbols.IsBeacon` is the one beacon test; the marker keys its
-  bullseye on the same answer (`AisLabelCandidates.IsBeacon`) and draws
-  the category the classification gives, or a bullseye without text.
+  The beacon is the controller's classification (`AisVesselStatic.Beacon`,
+  from `AisSart`, the test that raises the SART alarm); the label and the
+  marker's bullseye both read it.
 - Its Labels stage draws what the placer placed through a
   `PlacedLabelBatch` at `AisLayer.LabelOrder` (under an active MOB's
   `WaypointLayer.MobOrder`). As its `IPlacedLabelStyle`, a name or symbol
@@ -1956,10 +1960,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - `AisLayer` is the chart's `IAisLayer` (one line in `Wire`). A push
   goes to an `AisScene` (seq/baseSeq acceptance: a full
   snapshot always applies, a delta only on the sequence held) and answers
-  whether it was taken; a refusal (a stale base, an unknown vessel, a
-  push without its arrays, a null push) answers false and the controller
-  resends a full snapshot. It never throws: a push that fails logs one
-  warning until a push is taken again.
+  whether it was taken; a refusal (a stale base, a null push) answers false
+  and the controller resends a full snapshot. A push that breaks the
+  protocol (a new vessel without its identity) throws in the scene, part
+  applied, and leaves it holding no sequence: the layer answers false, so
+  the full snapshot that follows rebuilds the picture. The layer never
+  throws: a push that fails logs one warning until a push is taken again.
 - **Origin.** Every AIS batch is written relative to one origin near the
   camera (`Render/CameraOrigin`, shared with `WaypointLayer`): it moves to
   the camera centre only when a float offset from it would err by more
@@ -2002,8 +2008,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     camera shows (`WorldWrap.NearView`), its lines and crosses continuing
     from it; a trail's points sit next to the origin.
   - Colours follow the theme (`AisColors`: the `--map-*` and `--sev-*`
-    tokens through `ThemeColors`, §10.8, the ship colours as they are
-    drawn). A new
+    tokens through `ThemeColors`, §10.8); the ship-type colours
+    (`AisPalette`) are fixed. A new
     sprite is built in the next frame; until then a target keeps the
     sprite it had, and the alarm and buddy tones of every glyph are added
     up front.

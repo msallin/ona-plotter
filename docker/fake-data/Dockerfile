@@ -1,6 +1,5 @@
 FROM node:22-alpine
 WORKDIR /app
-COPY package.json ./
-RUN npm install --omit=dev
-COPY *.js ./
+# package.json makes the scripts ES modules; there are no dependencies.
+COPY package.json *.js ./
 CMD ["node", "index.js"]

@@ -34,8 +34,6 @@ public sealed class PolarService : IPolarService
     {
         if (_loaded) return;
         _loaded = true;
-        await KeyValueStoreMigration.MigrateRenamedAsync(
-            _store, [(SettingKeys.LegacyPolar, StorageKey)]);
         try
         {
             var csv = await _store.GetAsync(StorageKey);

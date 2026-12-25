@@ -38,7 +38,7 @@ SignalK server  --WS deltas-->  SignalkClient
 - `Services/Map/*`: diff-and-push controllers and the pure rules beside them.
 - `Engine/*`: the C# map engine. `wwwroot/js/gl/*`: its WebGL2 renderer.
 - `Utilities/*`: pure math and formatting. `Models/*`: value records.
-- `deploy/`: the npm package root and the plugin shim. `scripts/`: Release build
+- `npm/`: the npm package root and the plugin shim. `scripts/`: Release build
   helpers and the dev server.
 
 ### Data in
@@ -129,11 +129,16 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
 
 `dotnet publish -c Release` needs `npm ci` first. It bundles the interop
 modules, writes the service worker's precache list and stamps its `CACHE_NAME`;
-a new module under `js/` needs no list edited. The steps are in
+a new module under `js/` needs no list edited.
+Modules the interop bundle inlines are not published on their own; those C#
+imports or `index.html` loads, and what they import, stay. The steps are in
 `OnaPlotter/OnaPlotter.PublishAssets.targets`, shared with the Docker image.
 
-`deploy/package.json` is the published manifest. The App Store scores the
+`npm/package.json` is the published manifest. The App Store scores the
 package by its `npm test` and `.github/workflows/signalk-ci.yml`.
+
+Bootstrap is a purged subset: after adding a Bootstrap class, or bumping the
+dependency, run `npm run bootstrap:subset`. Classes named in comments don't count.
 
 ## Design decisions
 
@@ -143,8 +148,9 @@ package by its `npm test` and `.github/workflows/signalk-ci.yml`.
   stops. No client-side shadow implementation that drifts from the server.
 - **`sealed` by default.**
 - **Persistence through `IKeyValueStore`**, settings keys declared in
-  `SettingKeys` (versioning and renames are described there). No raw
-  `localStorage` outside `keyValueStore.js` and the boot script in `index.html`.
+  `SettingKeys` (versioning is described there). Settings are never
+  migrated. No raw `localStorage` outside `keyValueStore.js` and the boot
+  script in `index.html`.
 - **`async void` only on Blazor event handlers**, body wrapped in
   `try/catch (ObjectDisposedException)`. One that does more than render also
   catches and logs `Exception`: what leaves it ends the runtime, and the alarms
@@ -170,7 +176,7 @@ change touches.
 | Component (bUnit) | `OnaPlotter.Tests/Components/` | UX you would describe in helm words |
 | Fuzz (C#) | `**/*FuzzTests.cs` | invariants a hand-picked case would miss |
 | API contract | `*ApiTests.cs`, `ApiTestHelpers.MockClient` | URL, method and body of every call |
-| JS (node:test) | `js/*.test.js`, `deploy/`, `scripts/`, `docker/` | renderer, page helpers, service worker |
+| JS (node:test) | `js/*.test.js`, `npm/`, `scripts/`, `docker/` | renderer, page helpers, service worker |
 | Browser (Playwright) | `OnaPlotter.UiTests/` | the running app |
 
 - Tests are functional, fast and without duplicates. None asserts allocated
@@ -201,7 +207,7 @@ dotnet build OnaPlotter.Tests -p:RunAnalyzers=false
 
 npm ci                                                         # once per worktree
 node --test OnaPlotter/wwwroot/js/*.test.js OnaPlotter/wwwroot/js/__tests__/*.test.mjs \
-  deploy/*.test.js scripts/__tests__/*.test.mjs docker/fake-data/*.test.mjs \
+  npm/*.test.js scripts/__tests__/*.test.mjs docker/fake-data/*.test.mjs \
   docker/fake-radar/*.test.mjs
 npm run lint
 ```
@@ -251,15 +257,16 @@ boat's position. `docker/fake-radar/smoke.mjs` checks the feed.
 What the helm will actually load (subpath, service worker, PWA manifest):
 
 ```bash
-rm -rf OnaPlotter/obj/Release OnaPlotter/bin/Release deploy/publish
-dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o deploy/publish
-pwsh ./deploy/stage-only.ps1
+rm -rf OnaPlotter/obj/Release OnaPlotter/bin/Release npm/publish
+dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o npm/publish
+scripts/stage-webapp.sh webapp npm/publish/wwwroot npm/staging/signalk-onaplotter
 docker compose -f docker/docker-compose.dev.yml \
                -f docker/docker-compose.testing.yml up -d --force-recreate sk
 ```
 
-Served at `http://localhost:3000/signalk-onaplotter/`. `stage-only.ps1` does not
-publish: without that step you ship yesterday's WASM.
+Served at `http://localhost:3000/signalk-onaplotter/`. `stage-webapp.sh` does not
+publish: without that step you ship yesterday's WASM. CI and the releases stage
+with the same script.
 
 ## Branching + commits
 

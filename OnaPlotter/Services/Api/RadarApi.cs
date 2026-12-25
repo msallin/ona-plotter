@@ -4,12 +4,12 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Api;
 
 /// <summary>
-/// Signal K Radar API 3.4.0 client. <c>GET /radars</c> comes in several
-/// shapes depending on implementation age (versioned envelope, dict
-/// keyed by radar id, plain array with <c>id</c> baked into each
-/// entry); we accept all of them. A 3.4.0 list entry only names the
-/// device, so <see cref="GetAllAsync"/> fills each radar's live status,
-/// range and antenna offset from <c>GET /radars/{id}/state</c>.
+/// Signal K Radar API 3.4.0 client. Radars are read only from the
+/// versioned envelope of <c>GET /radars</c>; an older server's list only
+/// tells the overlay it is too old (<see cref="ParseRadarList"/>). A
+/// 3.4.0 list entry only names the device, so <see cref="GetAllAsync"/>
+/// fills each radar's live status, range and antenna offset from
+/// <c>GET /radars/{id}/state</c>.
 /// </summary>
 public sealed class RadarApi : IRadarApi
 {
@@ -142,34 +142,26 @@ public sealed class RadarApi : IRadarApi
     }
 
     // Internal for unit testing; production callers use GetAllAsync.
-    // Three input shapes in the wild; we normalise to the same flat
-    // list regardless of how the server chose to frame things:
-    //   (A) Array:   [{id, name, brand, ...}, ...]             (seen from mayara-server)
-    //   (B) Dict:    { "nav1034A": {...}, "nav1034B": {...}}   (radar_api.md REST example)
-    //   (C) Wrapped: { "version": "3.4.0", "radars": { ... } } (signalk-server Radar API 3.4.0)
-    // The wrapped form nests either form (A) or (B) under "radars" and
-    // is the only one carrying a version; (A) and (B) read as version null.
+    // The Radar API 3.4.0 envelope, { "version": "3.4.0", "radars": ... },
+    // with the radars keyed by id ({ "nav1034A": {...} }) or listed with
+    // their id inline ([{ "id": ..., ... }]).
+    // A server older than 3.4.0 answers the bare dict or list. Its radars
+    // are not read: a non-empty one is PreEnvelopeRadars (the overlay
+    // says the server is too old), an empty one an empty list. Any other
+    // body says nothing about the radars: a malformed read, not an empty
+    // list that would prune them.
     internal static RadarList ParseRadarList(JsonElement root)
     {
-        // Unwrap the versioned envelope if present, then dispatch on
-        // the shape of the payload. Missing "radars" property falls
-        // through to the object branch below and yields no entries,
-        // which is harmless.
-        string? version = null;
-        if (root.ValueKind == JsonValueKind.Object &&
-            root.TryGetProperty("radars", out var inner) &&
-            (inner.ValueKind == JsonValueKind.Object || inner.ValueKind == JsonValueKind.Array))
-        {
-            if (root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.String)
-                version = v.GetString();
-            root = inner;
-        }
+        if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("radars", out var radars))
+            return ParsePreEnvelope(root);
+        string? version = root.TryGetProperty("version", out var v) && v.ValueKind == JsonValueKind.String
+            ? v.GetString() : null;
 
         var list = new List<RadarInfo>();
-        switch (root.ValueKind)
+        switch (radars.ValueKind)
         {
             case JsonValueKind.Array:
-                foreach (var el in root.EnumerateArray())
+                foreach (var el in radars.EnumerateArray())
                 {
                     var info = el.Deserialize<RadarInfo>(s_json);
                     if (info is null) continue;
@@ -179,7 +171,7 @@ public sealed class RadarApi : IRadarApi
             case JsonValueKind.Object:
                 // Per-entry id is the dict key; copy it onto the DTO
                 // so downstream code doesn't have to thread the key.
-                foreach (var prop in root.EnumerateObject())
+                foreach (var prop in radars.EnumerateObject())
                 {
                     if (prop.Value.ValueKind != JsonValueKind.Object) continue;
                     RadarInfo? info;
@@ -191,13 +183,37 @@ public sealed class RadarApi : IRadarApi
                 }
                 break;
             default:
-                // A body of `null` (or any scalar) says nothing about the
-                // radars: a malformed read, not an empty list that would
-                // prune them.
-                throw new JsonException($"radar list body is {root.ValueKind}");
+                throw new JsonException($"radar list is {radars.ValueKind}");
         }
         return new RadarList(version, list);
     }
+
+    // A pre-3.4.0 answer: a list or a dict of entry objects.
+    //   [] / {}                             -> no radars
+    //   [{ "id": "nav1" }] / { "nav1": {} } -> PreEnvelopeRadars
+    //   42 / null / [1] / { "a": 1 }        -> JsonException (malformed)
+    private static RadarList ParsePreEnvelope(JsonElement root)
+    {
+        int count = 0;
+        switch (root.ValueKind)
+        {
+            case JsonValueKind.Array:
+                foreach (var el in root.EnumerateArray())
+                    count += el.ValueKind == JsonValueKind.Object ? 1 : NotARadarList(root);
+                break;
+            case JsonValueKind.Object:
+                foreach (var prop in root.EnumerateObject())
+                    count += prop.Value.ValueKind == JsonValueKind.Object ? 1 : NotARadarList(root);
+                break;
+            default:
+                NotARadarList(root);
+                break;
+        }
+        return new RadarList(null, [], PreEnvelopeRadars: count > 0);
+    }
+
+    private static int NotARadarList(JsonElement root) =>
+        throw new JsonException($"radar list body is not a radar list ({root.ValueKind})");
 
     public async Task<RadarCapabilities?> GetCapabilitiesAsync(string radarId, CancellationToken ct = default)
     {

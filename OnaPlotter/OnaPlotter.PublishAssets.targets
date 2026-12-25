@@ -50,7 +50,7 @@
        Requires `node_modules/esbuild` to exist - run `npm ci`
        (or `npm install`) from the repo root once before the first
        Release publish. CI's publish workflow does this in its npm
-       step; locally the deploy.ps1 wrapper / `dotnet publish` user
+       step; locally the `dotnet publish` user
        has to remember it. The CheckEsbuildPresent guard below
        surfaces a clear error instead of a cryptic npx failure. -->
   <Target Name="CheckEsbuildPresent" BeforeTargets="MinifyPublishedJs;BundleInteropModules;MinifyPublishedCss"
@@ -74,9 +74,14 @@
   <!-- Bundle the interop entry (gl/glInterop.js) and its static imports
        into one hashed module, flat in js/ (js/glInterop.<HASH>.js), and
        turn the published entry into a short re-export of its bundle, so
-       a cold boot loads two scripts instead of dozens. The bundle's name changes with its content. Built from the source
-       tree; C# keeps importing the entry path in both configurations
-       (Debug serves the unbundled modules). -->
+       a cold boot loads two scripts instead of dozens. The bundle's
+       name changes with its content. Built from the source tree; C#
+       keeps importing the entry path in both configurations (Debug
+       serves the unbundled modules). The published copies of the
+       modules the bundle inlines are deleted unless C#, index.html or a
+       module loaded on its own imports them, so they are neither
+       precompressed nor precached. The step fails when a published file
+       still names a deleted module. -->
   <Target Name="BundleInteropModules"
           AfterTargets="MinifyPublishedJs"
           Condition="'$(Configuration)' == 'Release'">
@@ -139,7 +144,7 @@
   </Target>
 
   <!-- Regenerate .br / .gz siblings for js/ and css/ from the final
-       (minified, bundled) bytes. deploy/index.js serves them to clients
+       (minified, bundled) bytes. npm/index.js serves them to clients
        that accept the encoding; _framework/ keeps the SDK's siblings. -->
   <Target Name="PrecompressPublishedAssets"
           AfterTargets="DropStalePrecompressedSiblings"

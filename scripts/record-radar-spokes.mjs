@@ -25,9 +25,10 @@
 // recorded, if anything. Needs Node 22+ (built-in WebSocket).
 
 import fs from 'node:fs';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import { encodeCaptureHeader, encodeCaptureRecord, CAPTURE_VERSION } from '../docker/fake-radar/captureFile.mjs';
 import { decodeRadarMessage } from '../docker/fake-radar/spokeDecoder.mjs';
+import { isEntryPoint } from './cliEntry.mjs';
 
 const RADARS_PATH = '/signalk/v2/api/vessels/self/radars';
 const USAGE = 'usage: [SIGNALK_PASSWORD=P] record-radar-spokes.mjs --server URL [--radar ID] [--seconds N] [--out FILE] [--user U | --token T]';
@@ -241,7 +242,7 @@ async function recordSocket(opts, radarId, token, recorder) {
     if (recorder.frames === 0) throw new Error('no frames received; the replayer needs at least one');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isEntryPoint(import.meta.url)) {
     main().catch((e) => {
         console.error(e.message);
         process.exit(1);

@@ -52,7 +52,6 @@ export const BATCH_INDEXED_TRIANGLES = 4;
 
 export const QUAD_FLOATS = 16;
 export const QUAD_TEXTURE = 0;
-export const QUAD_COLOR = 15;
 export const ATLAS_TEXTURE = -1;
 export const GLYPH_TEXTURE = -2;
 export const MAP_NAME_TEXTURE = -3;
@@ -343,29 +342,32 @@ void main() {
     if (u_batch.w > 0.5) o_color = applySlotColor(o_color);
 }`;
 
-// Instance attributes per program: [name, components, type, normalized, byteOffset].
+// Instance attributes per program: [name, components, type, normalized,
+// first float of the record], named after the C# record's fields. A
+// colour is four bytes packed into one float slot.
 const FLOAT = 0x1406;
 const UNSIGNED_BYTE = 0x1401;
+const FLOAT_BYTES = Float32Array.BYTES_PER_ELEMENT;
 const QUAD_ATTRIBS = [
-    ['a_layer', 1, FLOAT, false, 0],
-    ['a_geo', 4, FLOAT, false, 4],
-    ['a_px', 4, FLOAT, false, 20],
-    ['a_rot', 2, FLOAT, false, 36],
-    ['a_uv', 4, FLOAT, false, 44],
-    ['a_color', 4, UNSIGNED_BYTE, true, 60],
+    ['a_layer', 1, FLOAT, false, QUAD_TEXTURE],
+    ['a_geo', 4, FLOAT, false, 1],      // X, Y, W, H
+    ['a_px', 4, FLOAT, false, 5],       // OffsetX, OffsetY, OffsetW, OffsetH
+    ['a_rot', 2, FLOAT, false, 9],      // Rotation, NorthUp
+    ['a_uv', 4, FLOAT, false, 11],      // U0, V0, U1, V1
+    ['a_color', 4, UNSIGNED_BYTE, true, 15],
 ];
 const LINE_ATTRIBS = [
-    ['a_seg', 4, FLOAT, false, 0],
-    ['a_len', 1, FLOAT, false, 16],
-    ['a_style', 3, FLOAT, false, 20],
-    ['a_color', 4, UNSIGNED_BYTE, true, 32],
+    ['a_seg', 4, FLOAT, false, 0],      // X0, Y0, X1, Y1
+    ['a_len', 1, FLOAT, false, 4],      // Length
+    ['a_style', 3, FLOAT, false, 5],    // Width, Dash, Gap
+    ['a_color', 4, UNSIGNED_BYTE, true, 8],
 ];
 const RADAR_ATTRIBS = [
-    ['a_rect', 4, FLOAT, false, 0],
+    ['a_rect', 4, FLOAT, false, 0],     // the square's corners
 ];
 const TRI_ATTRIBS = [
-    ['a_pos', 2, FLOAT, false, 0],
-    ['a_color', 4, UNSIGNED_BYTE, true, 8],
+    ['a_pos', 2, FLOAT, false, 0],      // X, Y
+    ['a_color', 4, UNSIGNED_BYTE, true, 2],
 ];
 
 const UNIFORMS = [
@@ -396,12 +398,15 @@ function failure(gl, { program, shaders }) {
         : `gl: program did not link: ${gl.getProgramInfoLog(program)}`;
 }
 
-function finish(gl, { program }, attribs, stride) {
+/** The program's locations, and its record of `floats` floats as byte
+ *  offsets and stride. */
+function finish(gl, { program }, attribs, floats) {
     const uniforms = {};
     for (const name of UNIFORMS) uniforms[name] = gl.getUniformLocation(program, name);
-    const instance = attribs.map(([name, size, type, normalized, offset]) => ({
-        location: gl.getAttribLocation(program, name), size, type, normalized, offset,
+    const instance = attribs.map(([name, size, type, normalized, field]) => ({
+        location: gl.getAttribLocation(program, name), size, type, normalized, offset: field * FLOAT_BYTES,
     }));
+    const stride = floats * FLOAT_BYTES;
     // The frame these per-frame uniforms were last set for (glDraw.js), and
     // the stamp of the colour chain it holds, 0 for none (glColorMatrix.js).
     return {
@@ -427,10 +432,10 @@ export function createPrograms(gl) {
         if (error !== null) gl.deleteProgram(program);
     }
     if (error !== null) throw new Error(error);
-    const quad = finish(gl, builds[0], QUAD_ATTRIBS, QUAD_FLOATS * 4);
-    const line = finish(gl, builds[1], LINE_ATTRIBS, LINE_FLOATS * 4);
-    const tri = finish(gl, builds[2], TRI_ATTRIBS, TRI_FLOATS * 4);
-    const radar = finish(gl, builds[3], RADAR_ATTRIBS, RADAR_FLOATS * 4);
+    const quad = finish(gl, builds[0], QUAD_ATTRIBS, QUAD_FLOATS);
+    const line = finish(gl, builds[1], LINE_ATTRIBS, LINE_FLOATS);
+    const tri = finish(gl, builds[2], TRI_ATTRIBS, TRI_FLOATS);
+    const radar = finish(gl, builds[3], RADAR_ATTRIBS, RADAR_FLOATS);
     gl.useProgram(quad.program);
     gl.uniform1i(quad.uniforms.u_atlas, UNIT_ATLAS);
     gl.uniform1i(quad.uniforms.u_glyphs, UNIT_GLYPHS);

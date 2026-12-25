@@ -72,10 +72,6 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(SignalkSubscribeRequest))]
 [JsonSerializable(typeof(SignalkUnsubscribeRequest))]
 [JsonSerializable(typeof(SignalkRequestQuery))]
-// Bare string for RadarDtos' typed Serialize call; registering it keeps
-// that call on the source-gen overload instead of the reflection-based
-// generic, which would emit trim warnings at TrimMode=full.
-[JsonSerializable(typeof(string))]
 // Place-search wire shapes. PhotonResponse is the primary geocoder
 // client's deserialise target; NominatimResult[] is the fallback
 // geocoder's; CachedQuery[] is the localStorage round-trip

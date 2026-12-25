@@ -1,18 +1,20 @@
-// HUD layout spec.
-//
-// Captures screenshots of the chartplotter HUD across the device matrix
-// (phone portrait/landscape, iPad portrait/landscape, notebook, helm
-// console proxy) on Chromium + WebKit. Mocks the SignalK WebSocket so
-// the cards render with deterministic values rather than `--`.
+// The chart page's HUD next to the other chart overlays, on phones, tablets
+// and larger screens: the HUD stepping aside for route and region editing, the
+// planning sheets, the alarm banner and toasts around the edit bar and an
+// anchor drag, and the Layers panel. Mocks the SignalK WebSocket so the
+// cards render with deterministic values rather than `--`.
 //
 // The Blazor app connects to ws://localhost:3000/signalk/v1/stream by
 // default. We intercept that WS via routeWebSocket() and reply with a
-// canned delta containing realistic numbers (~5 kn SOG, 8.4 m depth,
+// canned delta containing realistic numbers (~5 kn SOG, 2.0 m depth,
 // AWA 35deg / 9 kn AWS, etc). The HUDs read these and render normally.
 //
-// Run with: BASE_URL=http://localhost:5282 npx playwright test hud-layout.spec.js
-// Screenshots land in ./screenshots/. Compare visually before/after a CSS
-// change to evaluate the design.
+// CI runs it on Chromium only: WebKit takes many minutes for it. Locally
+// both browsers run unless --project picks one.
+//
+// Run with: BASE_URL=http://localhost:5282 npx playwright test hud-layout.spec.js --project=chromium
+// The planning cases also save screenshots to ./screenshots/, to compare
+// before and after a CSS change.
 
 import { test, expect } from './fixtures.js';
 import { atEachViewport, seedMapView, stubEmptyServer, twoFrames } from './helpers.js';
@@ -23,16 +25,6 @@ test.use({ serviceWorkers: 'block' });
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
-
-// The device targets with default settings.
-const VIEWPORTS = [
-    { name: 'iphone-portrait',  width: 393,  height: 852 },
-    { name: 'iphone-landscape', width: 852,  height: 393 },
-    { name: 'ipad-portrait',    width: 834,  height: 1194 },
-    { name: 'ipad-landscape',   width: 1194, height: 834 },
-    { name: 'notebook',         width: 1440, height: 900 },
-    { name: 'helm-console',     width: 1920, height: 1200 },
-];
 
 // Canned SignalK delta. Values picked so every HUD card has something to
 // show - and shows the *interesting* state that takes the most space /
@@ -67,9 +59,8 @@ function buildDelta({ sog = 2.57, depth = 2.0, extra = [] } = {}) {
                 { path: 'environment.wind.speedTrue', value: 7.5 },            // ~14.6 kn
                 // Autopilot engaged in heading mode tracking 140 deg true,
                 // current heading 135 deg -> 5 deg HDG err, rudder 3 deg
-                // starboard. Lights up the expanded HDG card with AP / AP
-                // tgt / HDG err / Rudder rows so the helm-console-big-
-                // details screenshot shows them.
+                // starboard. Lights up the HDG card's AP / AP tgt / HDG
+                // err / Rudder rows when it is expanded.
                 { path: 'steering.autopilot.state', value: 'auto' },
                 { path: 'steering.autopilot.target.headingTrue', value: 2.443 }, // ~140 deg
                 { path: 'steering.rudderAngle', value: 0.0524 },                 // ~3 deg STBD
@@ -161,67 +152,16 @@ async function stubSignalk(page, delta) {
     };
 }
 
-/** The HUD shows the mocked values in all its stacks; takes the screenshot. */
-async function expectHudFilled(page, { name }) {
-    // The HUD shows the mocked values, not '--'.
-    await page.waitForFunction(() => {
-        const values = [...document.querySelectorAll('.hud-stack .hud-value')];
-        return values.length > 0 && values.every(v => !v.textContent.trim().startsWith('--'));
-    }, null, { timeout: 10000 });
-    await twoFrames(page);
-
-    await page.screenshot({
-        path: `screenshots/${test.info().project.name}/hud-${name}.png`,
-        fullPage: false,
-        animations: 'disabled',
-    });
-
-    // Layout assertion: the four corner stacks plus bottom-center
-    // are all in the DOM. Bottom-center has no children unless
-    // route or anchor is active; that's fine, it just has h=0.
-    const stackClasses = await page.$$eval('.hud-stack', els =>
-        els.map(e => e.className.replace(/^hud-stack /, ''))
-    );
-    expect(stackClasses).toEqual(expect.arrayContaining([
-        'hud-stack-tl', 'hud-stack-tr',
-        'hud-stack-bl', 'hud-stack-br',
-        'hud-stack-bc',
-    ]));
-}
-
-test.describe('HUD layout', () => {
-    test('every device with default settings', async ({ page }) => {
-        await openMap(page, VIEWPORTS[0], buildDelta());
-        await atEachViewport(page, VIEWPORTS, vp => expectHudFilled(page, vp));
-    });
-
-    // 21.5" helm-console variants the user picks via Settings: big type,
-    // then also "expand all HUDs", which shows every corner card in its
-    // expanded state.
-    for (const { name, expandAll } of [
-        { name: 'helm-console-big', expandAll: false },
-        { name: 'helm-console-big-details', expandAll: true },
-    ]) {
-        test(name, async ({ page }) => {
-            await page.addInitScript((expandAll) => {
-                localStorage.setItem('ona.bigType.v1', 'true');
-                if (expandAll) localStorage.setItem('ona.expandAllHud.v1', 'true');
-            }, expandAll);
-            await openMap(page, { width: 1920, height: 1200 }, buildDelta());
-            await expect(page.locator('.page')).toHaveClass(/\bpage-big-type\b/);
-            await expectHudFilled(page, { name });
-        });
-    }
-});
-
-
 // Route editing: the HUD steps aside for the edit overlay (hint banner,
 // waypoint list, edit bar) and comes back on Cancel. A depth + SOG strip
 // stays, at rest and underway, clear of every edit control. Both phone
 // orientations (compact layouts) plus the iPad in portrait for the wide
 // layout.
-const EDIT_VIEWPORTS = VIEWPORTS.filter(vp =>
-    ['iphone-portrait', 'iphone-landscape', 'ipad-portrait'].includes(vp.name));
+const EDIT_VIEWPORTS = [
+    { name: 'iphone-portrait',  width: 393, height: 852 },
+    { name: 'iphone-landscape', width: 852, height: 393 },
+    { name: 'ipad-portrait',    width: 834, height: 1194 },
+];
 
 /** True when two DOMRect-like boxes share any area. */
 function overlaps(a, b) {

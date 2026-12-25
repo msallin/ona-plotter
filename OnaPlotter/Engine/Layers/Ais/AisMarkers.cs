@@ -136,7 +136,7 @@ internal sealed class AisMarkers
         _warnCross = _atlas.Sprite(Cross(colors.WarnLine));
         _ring = _atlas.Sprite(RingSprite);
         foreach (var shape in (ReadOnlySpan<SpriteShape>)
-            [SpriteShape.Beacon, SpriteShape.SartBeacon, SpriteShape.MobBeacon, SpriteShape.EpirbBeacon])
+            [SpriteShape.SartBeacon, SpriteShape.MobBeacon, SpriteShape.EpirbBeacon])
             _atlas.Sprite(BeaconSprite(shape));
         for (var c = ShipCategory.None; c <= ShipCategory.Service; c++)
         {
@@ -168,7 +168,7 @@ internal sealed class AisMarkers
     /// animated ones, for <paramref name="camera"/>'s world copies, relative
     /// to <paramref name="origin"/>.
     /// </summary>
-    public void Write(AisScene scene, AisLabelCandidates labels, AisColors colors, MapCamera camera, WorldPoint origin)
+    public void Write(AisScene scene, AisColors colors, MapCamera camera, WorldPoint origin)
     {
         _origin = origin;
         int slots = scene.SlotCount;
@@ -200,12 +200,12 @@ internal sealed class AisMarkers
             _copies.Add(drawn.X);
 
             var identity = scene.Static(slot);
-            bool beacon = labels.IsBeacon(slot, out string? category);
+            bool beacon = identity.IsBeacon;
             _beacon[slot] = beacon;
-            _iconPx[slot] = AisSymbols.IconPx(identity, beacon);
-            var spec = beacon ? BeaconSprite(BeaconShape(category))
+            _iconPx[slot] = AisSymbols.IconPx(identity);
+            var spec = beacon ? BeaconSprite(BeaconShape(identity.Beacon))
                 : identity.Radar ? RadarTarget(colors.Tone(tones[slot], identity.ShipColor))
-                : Chevron(colors.Tone(tones[slot], identity.ShipColor), SpriteSpec.CategoryOf(identity.GlyphCategory));
+                : Chevron(colors.Tone(tones[slot], identity.ShipColor), identity.GlyphCategory);
             int sprite = _shown[slot] = Choose(slot, _atlas.Sprite(spec));
 
             if (beacon && sprite >= 0) Add(ref _animated, ref _animatedCount, (slot, Motion.Beacon));
@@ -378,13 +378,12 @@ internal sealed class AisMarkers
         Array.Resize(ref _beacon, capacity);
     }
 
-    // A beacon whose category is not known draws the bullseye without text.
-    private static SpriteShape BeaconShape(string? category) => category switch
+    private static SpriteShape BeaconShape(BeaconKind kind) => kind switch
     {
-        "SART" => SpriteShape.SartBeacon,
-        "MOB" => SpriteShape.MobBeacon,
-        "EPIRB" => SpriteShape.EpirbBeacon,
-        _ => SpriteShape.Beacon,
+        BeaconKind.Sart => SpriteShape.SartBeacon,
+        BeaconKind.Mob => SpriteShape.MobBeacon,
+        BeaconKind.Epirb => SpriteShape.EpirbBeacon,
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a beacon"),
     };
 
     internal static SpriteSpec Chevron(Rgba fill, ShipCategory category) =>

@@ -60,9 +60,6 @@ public static class ResourceExporter
     // helm passing a passage to a friend; fewer would lose the
     // anchor circle's centre when round-tripped.
     private const string LatLonFormat = "F6";
-    // Radians (the internal NavigationData / SignalK unit) -> degrees
-    // for the gpxtpx <course> element (degrees-true convention).
-    private const double RadToDeg = 180.0 / Math.PI;
 
     // GeoJSON Feature shapes serialise via OnaGeoJsonContext (source-
     // gen, WriteIndented=true).
@@ -287,7 +284,7 @@ public static class ResourceExporter
             // carries SK's radians; convert + wrap so a value that
             // round-tripped past 2π doesn't emit a degree value
             // outside the expected range.
-            double cogDeg = (cogRad * RadToDeg) % 360.0;
+            double cogDeg = (cogRad * GeoMath.RadToDeg) % 360.0;
             if (cogDeg < 0) cogDeg += 360.0;
             tpe.Add(new XElement(GpxTpx + "course", cogDeg.ToString("F1", Inv)));
             any = true;

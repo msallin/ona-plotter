@@ -29,9 +29,7 @@
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <base href="/" />
     <!-- Pre-mount theme seed. Reads the same "ona.theme.v1" key that
-         AppSettingsService persists (falling back to the unversioned
-         spelling that AppSettingsService migrates on its first load)
-         and sets data-bs-theme + the matching theme-* class on <html> before Bootstrap CSS first
+         AppSettingsService persists and sets data-bs-theme + the matching theme-* class on <html> before Bootstrap CSS first
          parses. Mirrors the fold logic in themeApply.js::setTheme:
          dark stays dark, light + high-contrast collapse to Bootstrap's
          "light" palette (Bootstrap only ships two), system resolves
@@ -43,8 +41,7 @@
         (function () {
             try {
                 var read = function (name) {
-                    var v = localStorage.getItem('ona.' + name + '.v1');
-                    return v !== null ? v : localStorage.getItem('ona.' + name);
+                    return localStorage.getItem('ona.' + name + '.v1');
                 };
                 var raw = read('theme');
                 var known = ['light', 'dark', 'system', 'high-contrast'];
@@ -77,7 +74,7 @@
          anything else, so it loads along with the runtime. -->
     <link rel="modulepreload" href="js/keyValueStore.js" />
     <!-- Bootstrap cut down to the rules the app uses (PurgeCSS, see
-         scripts/purge-bootstrap.config.mjs; ~50 KB instead of ~230 KB). -->
+         scripts/purge-bootstrap.config.mjs; ~38 KB instead of ~230 KB). -->
     <link rel="stylesheet" href="css/bootstrap/bootstrap.min.css" />
     <link rel="stylesheet" href="css/app.css" />
     <link rel="stylesheet" href="OnaPlotter.styles.css" />

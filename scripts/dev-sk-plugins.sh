@@ -40,10 +40,9 @@
 #   4. Restarts the SK container so it discovers + activates them.
 #
 # Verify after running: log into http://localhost:3000/admin/ as
-# admin / admin (dev creds in security.json). Webapps page should
-# show OnaPlotter; Plugin Config page should show anchoralarm,
-# Tides, Collision Alerts, Automatic Vessel State, Open-Meteo and SK Charts
-# enabled.
+# admin / admin (dev creds in security.json). The Plugin Config page
+# should show anchoralarm, Tides, Collision Alerts, Automatic Vessel
+# State, Open-Meteo and SK Charts enabled.
 set -euo pipefail
 
 CONTAINER=${CONTAINER:-ona-sk-dev}
@@ -54,7 +53,6 @@ PLUGINS=("signalk-anchoralarm-plugin" "signalk-tides"
          "@signalk/open-meteo-provider" "@signalk/charts-plugin")
 # Plugin ids (plugin-config-data/<id>.json) of the packages above.
 PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate" "open-meteo" "charts")
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 echo "==> Fixing node_modules ownership in $CONTAINER..."
 docker exec --user 0 "$CONTAINER" \
@@ -108,5 +106,5 @@ echo "  - @meri-imperiumi/signalk-autostate (navigation.state from own movement)
 echo "  - @signalk/open-meteo-provider (Weather API forecasts; needs internet)"
 echo "  - @signalk/charts-plugin (charts in <config>/charts)"
 echo
-echo "Open OnaPlotter:        http://localhost:3000/signalk-onaplotter/"
+echo "Open OnaPlotter:        http://localhost:5282/  (dotnet run --project OnaPlotter)"
 echo "Open SK admin UI:       http://localhost:3000/admin/  (admin / admin)"

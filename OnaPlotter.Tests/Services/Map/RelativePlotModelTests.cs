@@ -60,7 +60,7 @@ public class RelativePlotModelTests
     }
 
     private static readonly AisVesselStatic Vessel = new();
-    private static AisVesselStatic Beacon(string category = "MOB") => new() { SartCategory = category };
+    private static AisVesselStatic Beacon(BeaconKind kind = BeaconKind.Mob) => new() { Beacon = kind };
 
     private static RelativePlotModel NewModel(RecordingLogger<RelativePlotModel>? logger = null) =>
         new(logger ?? new RecordingLogger<RelativePlotModel>());
@@ -502,9 +502,9 @@ public class RelativePlotModelTests
         var m = Build(p =>
         {
             for (int i = 0; i < 400; i++) p.AddTarget(Payload($"t{i:D3}", i, 100 + i, Cpa.Threat.Warn), Vessel);
-            p.AddTarget(Payload("sart", 10, 0.4 * Nm), Beacon("SART"));
-            p.AddTarget(Payload("aismob", 200, 0.2 * Nm), Beacon("MOB"));
-            p.AddTarget(Payload("epirb", 300, 90 * Nm), Beacon("EPIRB"));
+            p.AddTarget(Payload("sart", 10, 0.4 * Nm), Beacon(BeaconKind.Sart));
+            p.AddTarget(Payload("aismob", 200, 0.2 * Nm), Beacon(BeaconKind.Mob));
+            p.AddTarget(Payload("epirb", 300, 90 * Nm), Beacon(BeaconKind.Epirb));
         });
 
         await Assert.That(m.Targets.Length).IsEqualTo(RelativePlotModel.MaxTargets);
@@ -525,8 +525,8 @@ public class RelativePlotModelTests
     {
         var m = Build(p =>
         {
-            p.AddTarget(new AisVesselPayload { Context = "sart", Lat = double.NaN, Lon = 10.9 }, Beacon("SART"));
-            p.AddTarget(Payload("near", 0, 300), Beacon("EPIRB"));
+            p.AddTarget(new AisVesselPayload { Context = "sart", Lat = double.NaN, Lon = 10.9 }, Beacon(BeaconKind.Sart));
+            p.AddTarget(Payload("near", 0, 300), Beacon(BeaconKind.Epirb));
         });
 
         await Assert.That(m.Beacons.ToArray().Select(b => (b.Category, b.Placed)))
@@ -538,7 +538,7 @@ public class RelativePlotModelTests
     [Test]
     public async Task A_Beacon_Widens_The_Range_Like_A_Mob()
     {
-        var m = Build(p => p.AddTarget(Payload("sart", 10, 5 * Nm), Beacon("SART")));
+        var m = Build(p => p.AddTarget(Payload("sart", 10, 5 * Nm), Beacon(BeaconKind.Sart)));
 
         await Assert.That(m.Range.RangeNm).IsEqualTo(6.0);
     }
@@ -551,7 +551,7 @@ public class RelativePlotModelTests
         var m = Build(p =>
         {
             for (int i = 0; i < 300; i++) p.AddTarget(Payload($"t{i}", i, 0.3 * Nm, i % 2 == 0 ? Cpa.Threat.Warn : Cpa.Threat.None), Vessel);
-            p.AddTarget(Payload("sart", 10, 0.4 * Nm), Beacon("SART"));
+            p.AddTarget(Payload("sart", 10, 0.4 * Nm), Beacon(BeaconKind.Sart));
             var (nearLat, nearLon) = At(90, 300);
             p.AddMob(nearLat, nearLon, Now.AddMinutes(-2));
             var (farLat, farLon) = At(10, 100 * Nm);
@@ -766,7 +766,7 @@ public class RelativePlotModelTests
         {
             p.AddTarget(Payload("buddy", 90, 500, Cpa.Threat.Warn, AisTone.Buddy, rotationDeg: 180, opacity: 0.5), Vessel);
             p.AddTarget(Payload("radar", 180, 500, tone: AisTone.Radar), Vessel);
-            p.AddTarget(Payload("beacon", 0, 60 * Nm), Beacon("SART"));
+            p.AddTarget(Payload("beacon", 0, 60 * Nm), Beacon(BeaconKind.Sart));
             p.SetLeg(new FrameCourseLine(wpLat, wpLon, 50, false));
             p.SetAnchor(new AnchorRing(anchorLat, anchorLon, 30, false, false));
         }, Own(headingDeg: 20));
