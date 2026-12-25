@@ -1,6 +1,6 @@
 // A Mapbox vector tile for the specs, in the layers OpenMapTiles has: seen
-// from the west, half of it is water, a quarter bare land and a quarter wood.
-// Written by hand as protobuf, so a spec needs neither a library nor the
+// from the west, half of it is water, a quarter bare land and a quarter wood;
+// with names, if asked for. Written by hand as protobuf, so a spec needs neither a library nor the
 // internet.
 
 const EXTENT = 4096;
@@ -28,7 +28,20 @@ function band(name, kind, west, east) {
         ...number(5, EXTENT), ...number(15, 2)]);
 }
 
-export const vectorTile = () => Buffer.from([...band('water', 'ocean', 0, 0.5), ...band('landcover', 'wood', 0.75, 1)]);
+/** A layer with one named feature: a point, or with `to` a line. Places are in shares of the tile, and may be outside it. */
+function named({ layer, kind, name, at, to }) {
+    const unit = share => Math.round(share * EXTENT);
+    const [x, y] = at.map(unit);
+    const geometry = [...varint(9), ...zigzag(x), ...zigzag(y),
+        ...(to ? [...varint(10), ...zigzag(unit(to[0]) - x), ...zigzag(unit(to[1]) - y)] : [])];
+    const tags = { [layer === 'poi' ? 'subclass' : 'class']: kind, name };
+    const feature = [...block(2, Object.keys(tags).flatMap((_, i) => [i, i])), ...number(3, to ? 2 : 1), ...block(4, geometry)];
+    return block(3, [...text(1, layer), ...block(2, feature), ...Object.keys(tags).flatMap(key => text(3, key)),
+        ...Object.values(tags).flatMap(value => block(4, text(1, value))), ...number(5, EXTENT), ...number(15, 2)]);
+}
+
+export const vectorTile = (names = []) => Buffer.from(
+    [...band('water', 'ocean', 0, 0.5), ...band('landcover', 'wood', 0.75, 1), ...names.flatMap(named)]);
 
 /** Where a tile shows what, in shares of its width. */
 export const PLACES = Object.freeze({ water: 0.25, land: 0.625, wood: 0.875 });
