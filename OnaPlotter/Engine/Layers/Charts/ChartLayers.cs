@@ -134,9 +134,10 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
     public void RemoveChartLayer(string id)
     {
         if (_disposed || id is null || !_byId.TryGetValue(id, out var chart) || chart.Removing) return;
+        // First, as it may throw: the caller then takes the chart for drawn.
+        _host.RequestFrame();
         chart.Removing = true;
         _removals++;
-        _host.RequestFrame();
     }
 
     /// <summary>The draw order, bottom to top: each drawn id gets z

@@ -321,6 +321,27 @@ public class ChartLayersTests
     }
 
     [Test]
+    public async Task A_Removal_That_Throws_Leaves_The_Chart_To_A_Later_One()
+    {
+        // The caller takes the chart for drawn, so it must not leave in a
+        // later frame.
+        var rig = new Rig();
+        rig.Add("a");
+        rig.Settle();
+        rig.Bridge.ThrowOnRequestFrame = true;
+
+        await Assert.That(() => rig.Charts.RemoveChartLayer("a")).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnRequestFrame = false;
+        rig.Host.RequestFrame();
+        rig.Settle();
+        await Assert.That(rig.Charts.Count).IsEqualTo(1);
+
+        rig.Charts.RemoveChartLayer("a");
+        rig.Settle();
+        await Assert.That(rig.Charts.Count).IsEqualTo(0);
+    }
+
+    [Test]
     public async Task A_New_Edition_Is_Staged_Behind_The_Drawn_One_And_Swaps_Without_A_Blank()
     {
         var rig = new Rig();

@@ -1274,7 +1274,7 @@
         _shipTrack = new ShipTrack(
             _serverTrack, map, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
         _charts = new ChartLayerController(
-            map, Settings, Settings, Time, ChartLayerLogger,
+            map, Settings, Settings, ChartLayerLogger,
             toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
             toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"))
         {
@@ -1283,9 +1283,6 @@
             // markup binds against availableCharts directly so the
             // re-sort propagates without an extra render call.
             OnChartOrderChanged = ReSortAvailableCharts,
-            // Layers land after the calls that set them off (a seeded add,
-            // a retry): re-render the chips then.
-            OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
         _resources = new MapResourceController(map, MobRaiseTime);
 
@@ -2502,20 +2499,6 @@
         UpdateLayerLists();
     }
 
-    /// <summary>A restore of several charts settles one loop at a time,
-    /// each changing the drawn set: one render per window, not per chart.</summary>
-    private static readonly TimeSpan ChartsDrawnRenderInterval = TimeSpan.FromMilliseconds(120);
-    private RenderThrottle? _chartsDrawnThrottleInstance;
-    private RenderThrottle _chartsDrawnThrottle =>
-        _chartsDrawnThrottleInstance ??= new RenderThrottle(ChartsDrawnRenderInterval, HandleChartsDrawnChanged);
-
-    private void HandleChartsDrawnChanged() => HandleOnRenderer(async () =>
-    {
-        // Off the controller's loop step that raised it, then render.
-        await Task.Yield();
-        StateHasChanged();
-    });
-
     /// <summary>Draws the first chart list, asked for when the page opened,
     /// and from then on every change of it: at once when it came while the
     /// engine started, else when it comes. The catalog goes on fetching
@@ -2531,7 +2514,12 @@
         HandleChartCatalogChanged();
         // First-run seeding (once per device; the rules sit with the
         // controller).
-        try { await _charts!.SeedDefaultsOnceAsync(_catalog.Charts); }
+        try
+        {
+            var seeding = _charts!.SeedDefaultsOnceAsync(_catalog.Charts);
+            Refresh();
+            await seeding;
+        }
         catch (Exception ex)
         {
             if (!_disposing) Logger.LogHandledError("[map] seeding the first charts failed", ex);
@@ -2549,10 +2537,8 @@
         ReSortAvailableCharts();
         // The order the layers are added in doesn't matter: the
         // reconciler pushes the saved ChartOrder once they are in. The
-        // restore takes the list at once (so the Layers rows, the "saved,
-        // not drawn" ones included, follow it) and can take a while to
-        // settle when the chart refuses a layer and the reconciler retries, so
-        // the new list shows before it does.
+        // restore draws the list at once and then saves the new chips and
+        // order slots, so the list shows before that is done.
         var restore = _charts.RestoreAsync(_catalog.Charts);
         StateHasChanged();
         await restore;
@@ -2801,7 +2787,6 @@
         _regions.Stop();
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
-        _chartsDrawnThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         AnchorDrop.Changed -= HandleAnchorDropChanged;
         StopFlow.Changed -= HandleStopChanged;

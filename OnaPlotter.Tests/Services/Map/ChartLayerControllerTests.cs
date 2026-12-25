@@ -12,7 +12,6 @@ namespace OnaPlotter.Tests.Services.Map;
 /// the Signal K server offline and across reloads; the reorder +
 /// ApplyOrder bits guard the up/down arrows against a stale order.
 /// </summary>
-[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class ChartLayerControllerTests
 {
     private sealed class FakeCharts : IChartLayers
@@ -21,27 +20,17 @@ public class ChartLayerControllerTests
         public List<string> Removed { get; } = [];
         public List<string[]> OrderPushes { get; } = [];
 
-        /// <summary>Every add and remove call, refused or not, in call
+        /// <summary>Every add and remove call, failed or not, in call
         /// order ("add:id", "remove:id").</summary>
         public List<string> Calls { get; } = [];
 
-        public Microsoft.JSInterop.JSException? NextAddError { get; set; }
-
-        /// <summary>The chart whose next add is refused.</summary>
-        public string? RefuseNextAddOf { get; set; }
-        public Microsoft.JSInterop.JSException? NextRemoveError { get; set; }
-        public Microsoft.JSInterop.JSException? NextOrderError { get; set; }
-
-        /// <summary>How many of the next adds / removes the chart refuses.</summary>
+        /// <summary>How many of the next adds / removes / order pushes
+        /// throw.</summary>
         public int FailAdds { get; set; }
         public int FailRemoves { get; set; }
-
-        /// <summary>Every add call, refused or not.</summary>
-        public int AddAttempts { get; private set; }
-
-        /// <summary>How many of the next order pushes the chart refuses, and every
-        /// order push call, refused or not.</summary>
         public int FailOrderPushes { get; set; }
+
+        /// <summary>Every order push call, failed or not.</summary>
         public int OrderPushAttempts { get; private set; }
 
         /// <summary>Records the most recent upscaleLevels arg so tests
@@ -69,12 +58,8 @@ public class ChartLayerControllerTests
         public void AddChartLayer(ChartSource source)
         {
             string id = source.Id;
-            SingleThreadedExecutor.RequireOneThread();
-            AddAttempts++;
             Calls.Add("add:" + id);
-            if (NextAddError is not null) { var e = NextAddError; NextAddError = null; throw e; }
-            if (RefuseNextAddOf == id) { RefuseNextAddOf = null; throw new Microsoft.JSInterop.JSException("addLayer is undefined"); }
-            if (FailAdds > 0) { FailAdds--; throw new Microsoft.JSInterop.JSException("addLayer is undefined"); }
+            if (FailAdds > 0) { FailAdds--; throw new InvalidOperationException("no source"); }
             Added.Add(id);
             UpscaleLevelsCalls.Add(source.UpscaleLevels);
             AttributionCalls.Add(source.Attribution);
@@ -88,19 +73,15 @@ public class ChartLayerControllerTests
 
         public void RemoveChartLayer(string id)
         {
-            SingleThreadedExecutor.RequireOneThread();
             Calls.Add("remove:" + id);
-            if (NextRemoveError is not null) { var e = NextRemoveError; NextRemoveError = null; throw e; }
-            if (FailRemoves > 0) { FailRemoves--; throw new Microsoft.JSInterop.JSException("removeLayer is undefined"); }
+            if (FailRemoves > 0) { FailRemoves--; throw new InvalidOperationException("no frame"); }
             Removed.Add(id);
         }
 
         public void SetChartLayerOrder(string[] orderedIds)
         {
-            SingleThreadedExecutor.RequireOneThread();
             OrderPushAttempts++;
-            if (NextOrderError is not null) { var e = NextOrderError; NextOrderError = null; throw e; }
-            if (FailOrderPushes > 0) { FailOrderPushes--; throw new Microsoft.JSInterop.JSException("setZIndex is undefined"); }
+            if (FailOrderPushes > 0) { FailOrderPushes--; throw new InvalidOperationException("no order"); }
             OrderPushes.Add(orderedIds);
         }
 
@@ -146,14 +127,7 @@ public class ChartLayerControllerTests
         public IReadOnlySet<string> EnabledChartIds => _enabled;
         public IReadOnlySet<string> EnabledRouteIds => new HashSet<string>();
         public IReadOnlySet<string> QuickBarChartIds => _quickBar;
-        public IReadOnlyList<string> ChartOrder
-        {
-            get
-            {
-                SingleThreadedExecutor.RequireOneThread();
-                return _order;
-            }
-        }
+        public IReadOnlyList<string> ChartOrder => _order;
 
         public Task MarkChartsSeededAsync()
         {
@@ -164,7 +138,6 @@ public class ChartLayerControllerTests
 
         public Task SetEnabledChartsAsync(IEnumerable<string> ids)
         {
-            SingleThreadedExecutor.RequireOneThread();
             EnabledWrites++;
             _enabled = new HashSet<string>(ids, StringComparer.Ordinal);
             if (NextEnabledWriteGate is not { } gate) return Task.CompletedTask;
@@ -181,7 +154,6 @@ public class ChartLayerControllerTests
 
         public Task SetQuickBarChartsAsync(IEnumerable<string> ids)
         {
-            SingleThreadedExecutor.RequireOneThread();
             QuickBarWrites++;
             _quickBar = new HashSet<string>(ids, StringComparer.Ordinal);
             return Task.CompletedTask;
@@ -189,7 +161,6 @@ public class ChartLayerControllerTests
 
         public Task SetChartOrderAsync(IEnumerable<string> ids)
         {
-            SingleThreadedExecutor.RequireOneThread();
             OrderWrites++;
             _order = ids.ToList();
             return Task.CompletedTask;
@@ -281,28 +252,11 @@ public class ChartLayerControllerTests
         public Task SetAisRemoveMinutesAsync(double v) => Task.CompletedTask;
     }
 
-    /// <summary>The clock the controller's retry waits run on; tests
-    /// that make the chart refuse a call advance it.</summary>
-    private readonly TimerAwareFakeTimeProvider _time = new(TestClock.FixedUtcNow);
-
     /// <summary>Info toasts and log entries of the controller under test.</summary>
     private readonly List<(string name, string msg)> _infos = [];
     private readonly RecordingLogger<ChartLayerController> _log = new();
 
-    /// <summary>Moves the clock in small steps until <paramref name="task"/>
-    /// is done (retry waits, toast windows); throws if it never is.</summary>
-    private async Task DriveAsync(Task task, int maxSteps = 200)
-    {
-        for (int i = 0; i < maxSteps && !task.IsCompleted; i++)
-        {
-            _time.Advance(TimeSpan.FromMilliseconds(250));
-            await Task.Yield();
-        }
-        await task.WaitAsync(TimeSpan.FromSeconds(10));
-    }
-
-    /// <summary>Lets a pending toast window run out.</summary>
-    private void FlushToasts() => _time.Advance(ChartLayerController.ToastWindow);
+    private const string AddFailed = "could not enable (no source); tap the chip to try again";
 
     private (ChartLayerController ctrl, FakeCharts layers, ChartFakeSettings settings, DisplayFakeSettings display, List<(string name, string msg)> errors)
         New(ChartFakeSettings? saved = null)
@@ -312,32 +266,9 @@ public class ChartLayerControllerTests
         var display = new DisplayFakeSettings();
         var errors = new List<(string, string)>();
         var ctrl = new ChartLayerController(
-            new FakeMapLayers(MapLayers.Silent with { Charts = layers }), settings, display, _time, _log,
+            new FakeMapLayers(MapLayers.Silent with { Charts = layers }), settings, display, _log,
             (name, msg) => errors.Add((name, msg)), (name, msg) => _infos.Add((name, msg)));
         return (ctrl, layers, settings, display, errors);
-    }
-
-    [Test]
-    public async Task Callers_Waiting_On_The_Same_Loop_Resume_One_At_A_Time()
-    {
-        // A restore and two taps wait on one chart's loop. When its
-        // retry draws the chart, .NET runs the extra waiters' continuations on the thread
-        // pool; in the browser that pool is the one thread, so they run
-        // after the current step. The class runs on SingleThreadedExecutor,
-        // the same model, and every fake the controller calls throws if it
-        // runs off that thread: two threads at once corrupt the controller's
-        // dictionaries (a null loop in SettleAsync).
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, _, _, _) = New(saved);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
-        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
-        var tap = ctrl.ToggleAsync(Chart("sk-a"), true);
-        var tick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
-
-        await DriveAsync(Task.WhenAll(restore, tap, tick));
-
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-        await Assert.That(TaskScheduler.Current).IsNotEqualTo(TaskScheduler.Default);
     }
 
     [Test]
@@ -478,21 +409,25 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Toggle_On_Js_Failure_Toasts_Saves_The_Choice_And_Retries()
+    public async Task A_Layer_That_Fails_Is_Told_Once_And_Drawn_By_The_Next_Tap()
     {
-        // A regression refuses the add. The helm's choice is saved at
-        // once, the toast says what failed, and the reconciler tries again
-        // after the first retry wait.
+        // The engine throws on the add. The helm's choice is saved, the
+        // toast says what failed and what to do, the log has it,
+        // and a tap on the chip (which shows the chart off) draws it.
         var (ctrl, layers, settings, _, errors) = New();
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        layers.FailAdds = 1;
 
-        var tap = ctrl.ToggleAsync(Chart("c1", "OpenSeaMap"), true);
+        await ctrl.ToggleAsync(Chart("c1", "OpenSeaMap"), true);
 
-        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["OpenSeaMap"]);
+        await Assert.That(errors).IsEquivalentTo([("OpenSeaMap", AddFailed)]);
+        await Assert.That(_log.Entries.Select(e => e.Message)).IsEquivalentTo(["Chart c1: could not enable its layer"]);
         await Assert.That(ctrl.EnabledCharts).IsEmpty();
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["c1"]);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await tap;
+        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["c1"]);
+        await Assert.That(layers.OrderPushAttempts).IsEqualTo(0);
+
+        await ctrl.ToggleAsync(Chart("c1", "OpenSeaMap"), true);
+
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["c1"]);
         await Assert.That(errors.Count).IsEqualTo(1);
     }
@@ -843,102 +778,83 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Restore_Keeps_A_Saved_Chart_Whose_Layer_Failed_And_Retries()
+    public async Task Restore_Goes_On_Past_A_Failed_Layer_And_Tries_It_Again_Only_Once_The_List_Changes_It()
     {
-        // A failure on one chart doesn't drop the helm's choice: it
-        // stays saved and is retried; the other chart is drawn at once.
+        // One chart's failure keeps neither the other chart from the map
+        // nor its own saved choice. The list is read again every few
+        // seconds: the same one changes nothing and says nothing, a new
+        // tile URL is worth another try.
         var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"]);
         var (ctrl, layers, settings, _, errors) = New(saved);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        layers.FailAdds = 1;
 
-        var restore = ctrl.RestoreAsync([Chart("sk-a", "Alpha"), Chart("sk-b", "Bravo")]);
+        await ctrl.RestoreAsync([Chart("sk-a", "Alpha"), Chart("sk-b", "Bravo")]);
+        await ctrl.RestoreAsync([Chart("sk-a", "Alpha"), Chart("sk-b", "Bravo")]);
 
-        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["Alpha"]);
+        await Assert.That(errors).IsEquivalentTo([("Alpha", AddFailed)]);
+        await Assert.That(layers.Calls).IsEquivalentTo(["add:sk-a", "add:sk-b"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-b"]);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a", "sk-b"]);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await restore;
+
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}"), Chart("sk-b", "Bravo")]);
+
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "sk-b"]);
+        await Assert.That(errors.Count).IsEqualTo(1);
     }
 
     [Test]
-    public async Task Quick_Bar_Untick_Removes_A_Saved_Chart_That_Is_Not_Drawn()
+    public async Task A_Failed_Layer_Is_Tried_Again_Once_Its_Chart_Is_Back_In_The_List()
     {
-        // The chart's layer failed on restore and waits for its retry.
-        // Unticking it in the Layers panel is an explicit off: the retry
-        // finds nothing left to do.
+        var (ctrl, layers, _, _, errors) = New(new ChartFakeSettings(enabled: ["sk-a"]));
+        layers.FailAdds = 1;
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+
+        await ctrl.RestoreAsync([]);
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
+        await Assert.That(errors.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task Quick_Bar_Untick_Removes_A_Saved_Chart_Whose_Layer_Failed()
+    {
+        // The chart's layer failed on restore. Unticking it in the Layers
+        // panel is an explicit off: the next list doesn't bring it back.
         var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"]);
         var (ctrl, layers, settings, _, _) = New(saved);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
-        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        layers.FailAdds = 1;
+        await ctrl.RestoreAsync([Chart("sk-a")]);
 
-        var untick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await Task.WhenAll(restore, untick);
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
+        await ctrl.RestoreAsync([Chart("sk-a")]);
 
-        await Assert.That(layers.Added).IsEmpty();
+        await Assert.That(layers.Calls).IsEquivalentTo(["add:sk-a"]);
         await Assert.That(settings.EnabledChartIds).IsEmpty();
         await Assert.That(settings.QuickBarChartIds).IsEmpty();
     }
 
     [Test]
-    public async Task Overlapping_Restores_Draw_A_Chart_Once()
+    public async Task A_Restore_During_A_Taps_Save_Draws_And_Saves_The_Chart_Once()
     {
-        // Two connect edges in quick succession: the second restore comes
-        // while the first one's refused add waits for its retry. The chart is adopted into the order and quick bar once.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, settings, _, _) = New(saved);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
-
-        var first = ctrl.RestoreAsync([Chart("sk-a")]);
-        var second = ctrl.RestoreAsync([Chart("sk-a")]);
-        await DriveAsync(Task.WhenAll(first, second));
-
-        await Assert.That(layers.Added).IsEquivalentTo(["sk-a"]);
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-        await Assert.That(settings.OrderWrites).IsEqualTo(1);
-        await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
-        await Assert.That(settings.ChartOrder).IsEquivalentTo(["sk-a"]);
-    }
-
-    [Test]
-    public async Task Restore_While_A_Tap_On_Waits_For_Its_Retry_Leaves_The_Chart_To_The_Tap()
-    {
-        // The helm switches a new chart on just as the server comes back,
-        // and the add is refused once: the tap saves it once, the restore doesn't touch it.
+        // The helm switches a new chart on just as the server comes back:
+        // the list arrives while storage still holds the tap's save.
         var (ctrl, layers, settings, _, _) = New();
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        var write = new TaskCompletionSource();
+        settings.NextEnabledWriteGate = write;
 
         var tap = ctrl.ToggleAsync(Chart("sk-a"), true);
-        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
-        await DriveAsync(Task.WhenAll(tap, restore));
+        await ctrl.RestoreAsync([Chart("sk-a")]);
+        write.SetResult();
+        await tap;
 
         await Assert.That(layers.Added).IsEquivalentTo(["sk-a"]);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
+        await Assert.That(settings.ChartOrder).IsEquivalentTo(["sk-a"]);
         await Assert.That(settings.EnabledWrites).IsEqualTo(1);
         await Assert.That(settings.OrderWrites).IsEqualTo(1);
         await Assert.That(settings.QuickBarWrites).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task Quick_Bar_Tick_During_A_Retry_Wait_Lets_The_Retry_Draw_It()
-    {
-        // The layer failed on restore; ticking the chart again in the
-        // Layers panel joins the pending retry instead of a second add.
-        // It is already saved, so the enabled set isn't rewritten.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
-        var (ctrl, layers, settings, _, _) = New(saved);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
-        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
-
-        var tick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await Task.WhenAll(restore, tick);
-
-        await Assert.That(layers.Added).IsEquivalentTo(["sk-a"]);
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
     }
 
     [Test]
@@ -1013,16 +929,16 @@ public class ChartLayerControllerTests
     [Test]
     public async Task Enable_That_Draws_Nothing_Pushes_No_Order()
     {
-        // A chart without tiles can't be drawn, a chart the engine keeps refusing
-        // isn't drawn, and an off of a chart that isn't drawn changes no
-        // layer: none of them pushes the order.
+        // A chart without tiles can't be drawn, one whose layer fails isn't
+        // drawn, and an off of a chart that isn't drawn changes no layer:
+        // none of them pushes the order.
         var (ctrl, layers) = await MidOrderRig();
         var noTiles = Chart("sk-d");
         noTiles.TilemapUrl = null;
         layers.FailAdds = int.MaxValue;
 
         await ctrl.EnableAsync([noTiles]);
-        await DriveAsync(ctrl.ToggleAsync(Chart("sk-b"), true));
+        await ctrl.ToggleAsync(Chart("sk-b"), true);
         await ctrl.ToggleAsync(Chart("sk-e"), false);
 
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "sk-c"]);
@@ -1032,10 +948,8 @@ public class ChartLayerControllerTests
     [Test]
     public async Task An_Order_Slot_Saved_After_The_Add_Is_Still_Pushed()
     {
-        // Storage answers slowly: the new chart's layer is in and
-        // its loop has pushed the order before its order slot is saved.
-        // Once it is, the order is pushed again with the new chart, so it
-        // isn't left under the stack.
+        // Storage answers slowly: the new chart's layer is in before its
+        // order slot is saved. Once it is, the order goes to the chart.
         var saved = new ChartFakeSettings(enabled: ["sk-b", "sk-c"], quickBar: ["sk-b", "sk-c"], order: ["sk-b", "sk-c"]);
         var (ctrl, layers, settings, _, _) = New(saved);
         await ctrl.RestoreAsync([Chart("sk-b"), Chart("sk-c"), Chart("sk-d")]);
@@ -1053,114 +967,64 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Restore_Order_Push_Failure_Toasts()
+    public async Task A_Failed_Order_Push_Is_Told_Once_And_Sent_Again_With_The_Next_Order()
     {
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, _, _, errors) = New(saved);
-        layers.NextOrderError = new Microsoft.JSInterop.JSException("setZIndex is undefined");
-
-        await ctrl.RestoreAsync([Chart("sk-a")]);
-        FlushToasts();
-
-        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-    }
-
-    [Test]
-    public async Task A_Refused_Order_Push_Is_Retried_Once_After_The_First_Wait()
-    {
-        // The chart refuses the restore's push: one retry after the first retry
-        // wait gets the order to the chart.
-        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"], order: ["sk-b", "sk-a"]);
-        var (ctrl, layers, _, _, _) = New(saved);
-        layers.FailOrderPushes = 1;
-
-        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
-        await Assert.That(layers.OrderPushes).IsEmpty();
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-
-        await Assert.That(layers.OrderPushes.Count).IsEqualTo(1);
-        await Assert.That(layers.OrderPushes[0]).IsEquivalentTo(
-            ["sk-b", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task Order_Push_Refusals_Retry_Once_And_Toast_Once_Per_Run()
-    {
-        // The chart keeps refusing: one toast, one retry, and nothing more until
-        // something new asks for a push. After a push is taken, the next
-        // refusal toasts again.
+        // The charts are drawn all the same. The same list and order again
+        // push nothing; a reorder does, and a later failure is told anew.
         var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"], order: ["sk-a", "sk-b"]);
         var (ctrl, layers, _, _, errors) = New(saved);
-        layers.FailOrderPushes = int.MaxValue;
+        layers.FailOrderPushes = 1;
 
         await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        _time.Advance(TimeSpan.FromMinutes(1));
-        FlushToasts();
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
 
-        await Assert.That(layers.OrderPushAttempts).IsEqualTo(2);
-        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
+        await Assert.That(errors).IsEquivalentTo([("stack", "could not apply the draw order (no order)")]);
+        await Assert.That(_log.Entries.Select(e => e.Message)).IsEquivalentTo(["Could not apply the draw order of the charts"]);
+        await Assert.That(layers.OrderPushAttempts).IsEqualTo(1);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "sk-b"]);
 
-        layers.FailOrderPushes = 0;
         await ctrl.ReorderAsync(Chart("sk-b"), -1);
+        await Assert.That(layers.OrderPushes.Single()).IsEquivalentTo(
+            ["sk-b", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
         layers.FailOrderPushes = 1;
         await ctrl.ReorderAsync(Chart("sk-b"), +1);
-        FlushToasts();
-
-        await Assert.That(errors.Count(e => e.name == "stack")).IsEqualTo(2);
+        await Assert.That(errors.Count).IsEqualTo(2);
     }
 
     [Test]
-    public async Task The_Order_Push_Retry_Stops_When_The_Page_Goes()
+    public async Task A_New_Layer_Sends_A_Failed_Order_Again()
     {
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        // sk-c already has its slot, so the saved order stays the same.
+        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"], order: ["sk-b", "sk-c", "sk-a"]);
         var (ctrl, layers, _, _, _) = New(saved);
         layers.FailOrderPushes = 1;
-        await ctrl.RestoreAsync([Chart("sk-a")]);
+        await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b"), Chart("sk-c")]);
 
-        ctrl.MarkDisposed();
-        _time.Advance(TimeSpan.FromMinutes(1));
+        await ctrl.EnableAsync([Chart("sk-c")]);
 
-        await Assert.That(layers.OrderPushAttempts).IsEqualTo(1);
+        await Assert.That(layers.OrderPushes.Single()).IsEquivalentTo(
+            ["sk-b", "sk-c", "sk-a"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
-    public async Task A_Rebuild_Never_Shows_The_Chart_As_Off()
+    public async Task A_Rebuild_Whose_Add_Fails_Shows_The_Chart_Off()
     {
-        // The server changes a drawn chart's tiles: its layer is removed
-        // and added again, here only after a refused try. The chip reads EnabledCharts, so it must stay
-        // on throughout, and no change is announced (nothing changed for
-        // the helm).
+        // The old layer is gone by then: the chip must say so, and the tap
+        // the toast asks for draws the new one.
         var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, _, _, _) = New(saved);
+        var (ctrl, layers, _, _, errors) = New(saved);
         await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
-        var seen = new List<bool>();
-        ctrl.OnDrawnChanged = () => seen.Add(ctrl.EnabledCharts.Contains("sk-a"));
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        layers.FailAdds = 1;
 
-        var restore = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
-        await Assert.That(layers.Removed).IsEquivalentTo(["sk-a"]);
+        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
+
+        await Assert.That(ctrl.EnabledCharts).IsEmpty();
+        await Assert.That(errors).IsEquivalentTo([("sk-a", AddFailed)]);
+
+        await ctrl.ToggleAsync(ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}"), true);
+        await Assert.That(layers.TileUrlCalls[^1]).IsEqualTo("http://pi/v2/{z}/{x}/{y}");
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-        await DriveAsync(restore);
-
-        await Assert.That(seen).IsEmpty();
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-    }
-
-    [Test]
-    public async Task A_Rebuild_Whose_Add_Fails_For_Good_Announces_The_Chart_Off()
-    {
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, _, _, _) = New(saved);
-        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
-        var seen = new List<bool>();
-        ctrl.OnDrawnChanged = () => seen.Add(ctrl.EnabledCharts.Contains("sk-a"));
-        layers.FailAdds = int.MaxValue;
-
-        await DriveAsync(ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]));
-
-        await Assert.That(seen).IsEquivalentTo([false]);
     }
 
     [Test]
@@ -1175,27 +1039,28 @@ public class ChartLayerControllerTests
     [Test]
     public async Task Nothing_Is_Written_Or_Pushed_Once_The_Page_Is_Gone()
     {
-        // The helm leaves the chart while a refused add waits for its
-        // retry: the closed chart takes calls silently by then. The loop stops without an
-        // order push, and calls made afterwards write nothing.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
-        var (ctrl, layers, settings, _, _) = New(saved);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
+        // The helm leaves the chart while a tap is being saved: the closed
+        // chart takes calls silently by then. The tap goes no further, and
+        // calls made afterwards change and write nothing.
+        var (ctrl, layers, settings, _, _) = New();
+        var write = new TaskCompletionSource();
+        settings.NextEnabledWriteGate = write;
 
-        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
+        var tap = ctrl.ToggleAsync(Chart("sk-a"), true);
         ctrl.MarkDisposed();
-        await restore;
+        write.SetResult();
+        await tap;
         await ctrl.ToggleQuickBarAsync(Chart("sk-c"), true);
         await ctrl.ToggleAsync(Chart("sk-a"), false);
         await ctrl.SeedDefaultsOnceAsync(OfflineList());
         await ctrl.ReorderAsync(Chart("sk-a"), +1);
 
-        await Assert.That(settings.EnabledWrites).IsEqualTo(0);
+        await Assert.That(settings.EnabledWrites).IsEqualTo(1);
         await Assert.That(settings.OrderWrites).IsEqualTo(0);
         await Assert.That(settings.QuickBarWrites).IsEqualTo(0);
         await Assert.That(settings.MarkSeededCalls).IsEqualTo(0);
-        await Assert.That(layers.OrderPushes.Count).IsEqualTo(0);
-        await Assert.That(layers.AddAttempts).IsEqualTo(1);
+        await Assert.That(layers.OrderPushAttempts).IsEqualTo(0);
+        await Assert.That(layers.Calls).IsEquivalentTo(["add:sk-a"]);
     }
 
     [Test]
@@ -1231,74 +1096,17 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task A_Layer_That_Keeps_Failing_Is_Given_Up_Loudly()
+    public async Task A_Burst_Of_Failures_Is_One_Toast_Per_Message()
     {
-        // The chart refuses every try: one toast at the first failure, one when
-        // the schedule runs out (with what the helm can do), and the chart
-        // stays saved (the next tap or list change tries again). Nothing
-        // was drawn, so no order is pushed.
-        var (ctrl, layers, settings, _, errors) = New();
-        layers.FailAdds = int.MaxValue;
-
-        var tap = ctrl.ToggleAsync(Chart("sk-a", "Alpha"), true);
-        for (int i = 0; i < ChartLayerController.RetrySchedule.Count; i++)
-            await _time.AdvanceWhenArmedAsync(i + 1, ChartLayerController.RetrySchedule[i]);
-        await tap;
-        FlushToasts();
-
-        await Assert.That(errors.Select(e => e.msg)).IsEquivalentTo(
-            [
-                "could not enable (addLayer is undefined)",
-                "still could not enable after 4 tries (addLayer is undefined); tap the chip to try again, or untick it in Layers to stop",
-            ],
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(ctrl.EnabledCharts).IsEmpty();
-        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
-        await Assert.That(layers.AddAttempts).IsEqualTo(4);
-        await Assert.That(layers.OrderPushes).IsEmpty();
-        await Assert.That(ctrl.GaveUp).IsEquivalentTo(["sk-a"]);
-    }
-
-    [Test]
-    public async Task A_Burst_Of_Refusals_Is_One_Toast_Per_Message()
-    {
-        // A regression refuses every add: three charts restored give
-        // one "could not enable" toast naming all three, and one give-up
-        // toast later, not six.
+        // Every add fails: three charts restored give one toast naming all
+        // three, not three.
         var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b", "sk-c"]);
         var (ctrl, layers, _, _, errors) = New(saved);
         layers.FailAdds = int.MaxValue;
 
-        var restore = ctrl.RestoreAsync([Chart("sk-a", "Alpha"), Chart("sk-b", "Bravo"), Chart("sk-c", "Charlie")]);
-        await Assert.That(errors).IsEquivalentTo([("Alpha, Bravo and Charlie", "could not enable (addLayer is undefined)")]);
-        await DriveAsync(restore);
-        FlushToasts();
+        await ctrl.RestoreAsync([Chart("sk-a", "Alpha"), Chart("sk-b", "Bravo"), Chart("sk-c", "Charlie")]);
 
-        await Assert.That(errors.Count).IsEqualTo(2);
-        await Assert.That(errors[1].name).IsEqualTo("Alpha, Bravo and Charlie");
-        await Assert.That(errors[1].msg).StartsWith("still could not enable after 4 tries");
-    }
-
-    [Test]
-    public async Task A_Retry_For_A_New_Descriptor_Starts_A_Fresh_Schedule()
-    {
-        // v1 is refused twice; the list brings v2 during the second wait.
-        // Its failures count from zero, so two more refusals don't make
-        // it give up, and the fifth try draws v2.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, _, _, errors) = New(saved);
-        layers.FailAdds = 4;
-
-        var first = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await _time.WaitForTimersCreatedAsync(2);
-        var second = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
-        await DriveAsync(Task.WhenAll(first, second));
-        FlushToasts();
-
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-        await Assert.That(layers.TileUrlCalls).IsEquivalentTo(["http://pi/v2/{z}/{x}/{y}"]);
-        await Assert.That(errors.Exists(e => e.msg.StartsWith("still could not"))).IsFalse();
+        await Assert.That(errors).IsEquivalentTo([("Alpha, Bravo and Charlie", AddFailed)]);
     }
 
     [Test]
@@ -1314,19 +1122,16 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Tick_While_The_Unticks_Remove_Waits_For_Its_Retry_Leaves_The_Chart_On()
+    public async Task Tick_After_An_Untick_Whose_Remove_Failed_Leaves_The_Chart_On()
     {
-        // The chart refuses the untick's remove, and the helm ticks the
-        // chart again before the retry. The tick wins: the layer, never
-        // taken off, stays, and so does the saved choice.
+        // The layer was never taken off, so the tick has nothing to draw.
         var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
         var (ctrl, layers, settings, _, _) = New(saved);
         await ctrl.RestoreAsync([Chart("sk-a")]);
-        layers.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
+        layers.FailRemoves = 1;
 
-        var untick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
-        var tick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
-        await DriveAsync(Task.WhenAll(untick, tick));
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
+        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), true);
 
         await Assert.That(layers.Added).IsEquivalentTo(["sk-a"]);
         await Assert.That(layers.Removed).IsEmpty();
@@ -1358,107 +1163,33 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Remove_Failing_While_Still_Wanted_Off_Is_Toasted()
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task An_Off_Whose_Remove_Fails_Is_Saved_And_The_Next_Off_Removes_The_Layer(bool quickBar)
     {
-        // The counterpart: the helm still wants the chart off when the chart
-        // rejects the remove, so the toast stays.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, _, _, errors) = New(saved);
-        await ctrl.RestoreAsync([Chart("sk-a", "Alpha")]);
-        layers.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
-
-        var off = ctrl.ToggleAsync(Chart("sk-a", "Alpha"), false);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await off;
-
-        await Assert.That(errors.Select(e => e.msg)).IsEquivalentTo(["could not disable (removeLayer is undefined)"]);
-        await Assert.That(ctrl.EnabledCharts).IsEmpty();
-    }
-
-    [Test]
-    public async Task Chip_Off_On_Off_During_A_Retry_Wait_Ends_Off()
-    {
-        // Three taps on a chart whose refused add waits for its retry: the
-        // last one counts, and the chart is never added.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, settings, _, _) = New(saved);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
-
-        var restore = ctrl.RestoreAsync([Chart("sk-a")]);
-        var taps = new[]
-        {
-            ctrl.ToggleAsync(Chart("sk-a"), false),
-            ctrl.ToggleAsync(Chart("sk-a"), true),
-            ctrl.ToggleAsync(Chart("sk-a"), false),
-        };
-        await DriveAsync(Task.WhenAll([restore, .. taps]));
-
-        await Assert.That(layers.Added).IsEmpty();
-        await Assert.That(layers.Removed).IsEmpty();
-        await Assert.That(ctrl.EnabledCharts).IsEmpty();
-        await Assert.That(settings.EnabledChartIds).IsEmpty();
-    }
-
-    [Test]
-    public async Task Disable_Js_Failure_Saves_The_Off_And_Retries_The_Remove()
-    {
-        // The chart refuses the remove: the toast says why and the layer stays
-        // for now (its chip still shows it), but the off is the helm's
-        // choice and is saved, and the remove is retried.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
+        // The layer stays for now (its chip still shows it), but the off is
+        // the helm's choice and is saved; an unchanged list neither tries
+        // the remove again nor repeats the toast.
+        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
         var (ctrl, layers, settings, _, errors) = New(saved);
         await ctrl.RestoreAsync([Chart("sk-a", "Alpha")]);
-        layers.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
+        layers.FailRemoves = 1;
+        Task Off() => quickBar
+            ? ctrl.ToggleQuickBarAsync(Chart("sk-a", "Alpha"), false)
+            : ctrl.ToggleAsync(Chart("sk-a", "Alpha"), false);
 
-        var off = ctrl.ToggleAsync(Chart("sk-a", "Alpha"), false);
+        await Off();
+        await ctrl.RestoreAsync([Chart("sk-a", "Alpha")]);
 
-        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["Alpha"]);
+        await Assert.That(errors).IsEquivalentTo(
+            [("Alpha", "could not disable (no frame); it stays drawn; switch it off again to retry")]);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
         await Assert.That(settings.EnabledChartIds).IsEmpty();
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await off;
+        await Assert.That(settings.QuickBarChartIds.Contains("sk-a")).IsEqualTo(!quickBar);
+
+        await Off();
         await Assert.That(ctrl.EnabledCharts).IsEmpty();
-    }
-
-    [Test]
-    public async Task Untick_With_A_Js_Failure_Keeps_The_Untick()
-    {
-        // Same refusal from the Layers panel: the quick bar the helm just
-        // took the chart out of stays without it, before and after the
-        // retry.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["sk-a"]);
-        var (ctrl, layers, settings, _, _) = New(saved);
-        await ctrl.RestoreAsync([Chart("sk-a")]);
-        layers.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
-
-        var untick = ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
-        await Assert.That(settings.QuickBarChartIds).IsEmpty();
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await untick;
-
-        await Assert.That(ctrl.QuickBarCharts).IsEmpty();
-        await Assert.That(settings.QuickBarChartIds).IsEmpty();
-        await Assert.That(settings.EnabledChartIds).IsEmpty();
-        await Assert.That(ctrl.EnabledCharts).IsEmpty();
-    }
-
-    [Test]
-    public async Task Untick_While_The_Restore_Retries_Another_Chart_Keeps_The_Untick()
-    {
-        // The restore drew A, and B waits for its retry when the helm unticks
-        // A. Nothing brings A back into the quick bar or the saved set.
-        var saved = new ChartFakeSettings(enabled: ["sk-a", "sk-b"]);
-        var (ctrl, layers, settings, _, _) = New(saved);
-        layers.RefuseNextAddOf = "sk-b";
-
-        var restore = ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b")]);
-        await ctrl.ToggleQuickBarAsync(Chart("sk-a"), false);
-        await DriveAsync(restore);
-
-        await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["sk-b"]);
-        await Assert.That(settings.QuickBarChartIds).IsEquivalentTo(["sk-b"]);
-        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-b"]);
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-b"]);
+        await Assert.That(errors.Count).IsEqualTo(1);
     }
 
     // --- A drawn chart whose descriptor changed ---
@@ -1510,43 +1241,25 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Off_During_A_Rebuild_Ends_Off()
+    public async Task A_Rebuild_Whose_Remove_Fails_Keeps_The_Old_Layer_Until_Off_And_On()
     {
-        // The helm switches the chart off while its new layer waits for
-        // a retry: it ends off and unsaved.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, settings, _, _) = New(saved);
-        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
-
-        var restore = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
-        var off = ctrl.ToggleAsync(ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}"), false);
-        await DriveAsync(Task.WhenAll(restore, off));
-
-        await Assert.That(layers.Removed).IsEquivalentTo(["sk-a"]);
-        await Assert.That(ctrl.EnabledCharts).IsEmpty();
-        await Assert.That(settings.EnabledChartIds).IsEmpty();
-    }
-
-    [Test]
-    public async Task A_Failed_Rebuild_Toasts_And_Finishes_On_The_Retry()
-    {
-        // The remove of the old layer is refused: the old layer stays
-        // meanwhile, the toast says the update failed, and the retry
-        // finishes the rebuild from the new descriptor.
         var saved = new ChartFakeSettings(enabled: ["sk-a"]);
         var (ctrl, layers, _, _, errors) = New(saved);
         await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
-        layers.NextRemoveError = new Microsoft.JSInterop.JSException("removeLayer is undefined");
+        layers.FailRemoves = 1;
+        var v2 = ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}");
 
-        var restore = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
+        await ctrl.RestoreAsync([v2]);
 
-        await Assert.That(errors.Select(e => e.msg)).IsEquivalentTo(["could not update (removeLayer is undefined)"]);
+        await Assert.That(errors).IsEquivalentTo(
+            [("sk-a", "could not update (no frame); the old one stays drawn; switch it off and on to retry")]);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
-        await _time.AdvanceWhenArmedAsync(1, ChartLayerController.RetrySchedule[0]);
-        await restore;
+
+        await ctrl.ToggleAsync(v2, false);
+        await ctrl.ToggleAsync(v2, true);
         await Assert.That(layers.TileUrlCalls).IsEquivalentTo(
             ["http://pi/v1/{z}/{x}/{y}", "http://pi/v2/{z}/{x}/{y}"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a"]);
     }
 
     // --- First-run seeding ---
@@ -1629,15 +1342,13 @@ public class ChartLayerControllerTests
     public async Task Seeding_Pushes_The_Saved_Order_With_The_Seeded_Charts()
     {
         // First run with a server sea map: OSM, OpenSeaMap and the sea map
-        // are drawn at once (the chart answers at once, inside the seed's
-        // batch), and their order slots are saved after. The order must
+        // are drawn at once, and their order slots are saved after. The order must
         // still reach the chart, or every seeded layer sits at the same z.
         var (ctrl, layers, settings, _, _) = New();
         List<SignalkChart> listed = [.. BuiltInCharts.All, Chart("sk-sea", "Bahamas Sea Map")];
         await ctrl.RestoreAsync(listed);
 
         await ctrl.SeedDefaultsOnceAsync(listed);
-        await ctrl.WhenIdleAsync();
 
         await Assert.That(layers.OrderPushes[^1]).IsEquivalentTo(
             settings.ChartOrder, TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -1648,7 +1359,7 @@ public class ChartLayerControllerTests
     public async Task Seeding_With_Slow_Storage_Pushes_The_Saved_Order()
     {
         // The same with storage answering after the layers are in: the
-        // order slots land once every loop has finished.
+        // order slots land last.
         var (ctrl, layers, settings, _, _) = New();
         List<SignalkChart> listed = [.. BuiltInCharts.All, Chart("sk-sea", "Bahamas Sea Map")];
         await ctrl.RestoreAsync(listed);
@@ -1659,49 +1370,9 @@ public class ChartLayerControllerTests
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "openseamap", "sk-sea"]);
         write.SetResult();
         await seeding;
-        await ctrl.WhenIdleAsync();
 
         await Assert.That(layers.OrderPushes[^1]).IsEquivalentTo(
             ["osm", "openseamap", "sk-sea"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
-    [Test]
-    public async Task A_Seeded_Layer_Landing_Later_Tells_The_Page()
-    {
-        // The seed returns while a refused add waits for its retry (the Map
-        // page's bootstrap goes on); when the layer lands, the page must hear of
-        // it to light the chip, with no other input to re-render it.
-        var (ctrl, layers, _, _, _) = New();
-        layers.RefuseNextAddOf = BuiltInCharts.OsmIdentifier;
-        int changes = 0;
-        ctrl.OnDrawnChanged = () => changes++;
-        await ctrl.SeedDefaultsOnceAsync(OfflineList());
-        int beforeTheRetry = changes;
-
-        await DriveAsync(ctrl.WhenIdleAsync());
-
-        await Assert.That(beforeTheRetry).IsEqualTo(1);   // OpenSeaMap, drawn at once
-        await Assert.That(changes).IsEqualTo(2);
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(BuiltInIds);
-    }
-
-    [Test]
-    public async Task No_Drawn_Change_Is_Raised_Once_The_Page_Is_Gone()
-    {
-        // The page goes while a rebuild's refused add waits for its retry,
-        // so the loop ends with the chart off.
-        var saved = new ChartFakeSettings(enabled: ["sk-a"]);
-        var (ctrl, layers, _, _, _) = New(saved);
-        await ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v1/{z}/{x}/{y}")]);
-        layers.NextAddError = new Microsoft.JSInterop.JSException("addLayer is undefined");
-        int changes = 0;
-        ctrl.OnDrawnChanged = () => changes++;
-        var restore = ctrl.RestoreAsync([ChartAt("sk-a", "http://pi/v2/{z}/{x}/{y}")]);
-
-        ctrl.MarkDisposed();
-        await restore;
-
-        await Assert.That(changes).IsEqualTo(0);
     }
 
     [Test]
@@ -1721,22 +1392,21 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task A_Refused_Order_Push_Is_Retried_On_The_Next_Save()
+    public async Task A_Failed_Order_Push_Reaches_The_Chart_With_The_Next_Save()
     {
         // Saved order a, b, x, c with a, b and c drawn. Moving b up is
-        // refused by the chart, so the map keeps a, b, c. Moving a down across x
-        // leaves the drawn charts ranked b, a, c, which is what the refused
-        // push asked for; it must still reach the chart.
+        // fails, so the map keeps a, b, c. Moving a down across x leaves
+        // the drawn charts ranked b, a, c, which is what the failed push
+        // asked for; it must still reach the chart.
         var saved = new ChartFakeSettings(
             enabled: ["sk-a", "sk-b", "sk-c"], order: ["sk-a", "sk-b", "sk-x", "sk-c"]);
         var (ctrl, layers, _, _, errors) = New(saved);
         await ctrl.RestoreAsync([Chart("sk-a"), Chart("sk-b"), Chart("sk-x"), Chart("sk-c")]);
         layers.OrderPushes.Clear();
-        layers.NextOrderError = new Microsoft.JSInterop.JSException("setZIndex is undefined");
+        layers.FailOrderPushes = 1;
 
         await ctrl.ReorderAsync(Chart("sk-b"), -1);
         await ctrl.ReorderAsync(Chart("sk-a"), +1);
-        FlushToasts();
 
         await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["stack"]);
         await Assert.That(layers.OrderPushes.Count).IsEqualTo(1);
@@ -1745,35 +1415,16 @@ public class ChartLayerControllerTests
     }
 
     [Test]
-    public async Task Seeding_Returns_Without_Waiting_For_Refused_Layers()
-    {
-        // The Map page awaits the seed in its bootstrap: a refused add,
-        // which retries for up to 14 s, must not hold that up.
-        var (ctrl, layers, settings, _, _) = New();
-        layers.FailAdds = int.MaxValue;
-
-        var seeding = ctrl.SeedDefaultsOnceAsync(OfflineList());
-
-        await Assert.That(seeding.IsCompleted).IsTrue();
-        await Assert.That(settings.MarkSeededCalls).IsEqualTo(1);
-        ctrl.MarkDisposed();
-    }
-
-    [Test]
     public async Task Seeding_Is_Done_Once_Its_Choice_Is_Saved_Even_If_Layers_Fail()
     {
-        // The defaults are saved and the seeding is marked done before the
-        // layers are drawn: a layer the chart refuses is retried, and redrawn on
-        // every later visit from the saved choice.
+        // A layer that fails is drawn from the saved choice on a later visit.
         var (ctrl, layers, settings, _, _) = New();
         layers.FailAdds = int.MaxValue;
 
-        var seeding = ctrl.SeedDefaultsOnceAsync(OfflineList());
+        await ctrl.SeedDefaultsOnceAsync(OfflineList());
 
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(BuiltInIds);
         await Assert.That(settings.MarkSeededCalls).IsEqualTo(1);
-        ctrl.MarkDisposed();
-        await seeding;
     }
 
     [Test]
@@ -1791,7 +1442,7 @@ public class ChartLayerControllerTests
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["sk-a"]);
     }
 
-    // --- Reconciler: desired state wins over every interleaving ---
+    // --- What the list says and what the helm chose ---
 
     [Test]
     public async Task A_Server_Chart_Claiming_A_Built_In_Id_Never_Takes_Over_Its_Layer()
@@ -1836,15 +1487,17 @@ public class ChartLayerControllerTests
     [Test]
     public async Task Offs_During_The_Seed_Keep_It_Done()
     {
-        // The helm switches both defaults off while OSM still waits for
-        // its retry: that is a choice, so the seed stays done and nothing is
+        // The helm switches both defaults off while the seed is being
+        // saved: that is a choice, so the seed stays done and nothing is
         // saved on.
-        var (ctrl, layers, settings, _, _) = New();
-        layers.RefuseNextAddOf = BuiltInCharts.OsmIdentifier;
+        var (ctrl, _, settings, _, _) = New();
+        var write = new TaskCompletionSource();
+        settings.NextEnabledWriteGate = write;
 
         var seeding = ctrl.SeedDefaultsOnceAsync(OfflineList());
-        var offs = OfflineList().Select(c => ctrl.ToggleAsync(c, false)).ToList();
-        await DriveAsync(Task.WhenAll([seeding, .. offs]));
+        foreach (var chart in OfflineList()) await ctrl.ToggleAsync(chart, false);
+        write.SetResult();
+        await seeding;
 
         await Assert.That(settings.MarkSeededCalls).IsEqualTo(1);
         await Assert.That(settings.EnabledChartIds).IsEmpty();
@@ -1872,7 +1525,7 @@ public class ChartLayerControllerTests
         await ctrl.ToggleAsync(VectorChart("v1"), true);
 
         await Assert.That(errors).IsEquivalentTo([("Vector v1", "vector charts are not supported yet")]);
-        await Assert.That(layers.AddAttempts).IsEqualTo(0);
+        await Assert.That(layers.Calls).IsEmpty();
         await Assert.That(layers.OrderPushAttempts).IsEqualTo(0);
         await Assert.That(ctrl.EnabledCharts).IsEmpty();
         await Assert.That(ctrl.QuickBarCharts).IsEmpty();
@@ -1890,7 +1543,7 @@ public class ChartLayerControllerTests
         await ctrl.ToggleAsync(wms, true);
 
         await Assert.That(errors).IsEquivalentTo([("Chart", "this chart format is not supported")]);
-        await Assert.That(layers.AddAttempts).IsEqualTo(0);
+        await Assert.That(layers.Calls).IsEmpty();
         await Assert.That(settings.EnabledChartIds).IsEmpty();
     }
 
@@ -1935,7 +1588,7 @@ public class ChartLayerControllerTests
         await ctrl.ToggleQuickBarAsync(VectorChart("v1"), true);
 
         await Assert.That(errors.Count).IsEqualTo(1);
-        await Assert.That(layers.AddAttempts).IsEqualTo(0);
+        await Assert.That(layers.Calls).IsEmpty();
         await Assert.That(ctrl.QuickBarCharts).IsEmpty();
         await Assert.That(ctrl.QuickBarVersion).IsEqualTo(versionBefore);
         await Assert.That(settings.QuickBarWrites).IsEqualTo(0);
@@ -2064,7 +1717,6 @@ public class ChartLayerControllerTests
         await ctrl.RestoreAsync(listed);
 
         await ctrl.SeedDefaultsOnceAsync(listed);
-        await ctrl.WhenIdleAsync();
 
         await Assert.That(errors).IsEmpty();
         await Assert.That(ChartLayerController.IsSeedDefault(vectorSeaMap)).IsFalse();
@@ -2140,16 +1792,15 @@ public class ChartLayerControllerTests
     [Test]
     public async Task Saved_Not_Drawn_Leaves_Out_A_Chart_Whose_Layer_Only_Fails()
     {
-        // A listed raster chart the engine refuses keeps its own Layers row; it
-        // isn't one the helm needs to remove.
+        // A listed raster chart whose layer fails keeps its own Layers row;
+        // it isn't one the helm needs to remove.
         var saved = new ChartFakeSettings(enabled: ["sk-a"]);
         var (ctrl, layers, _, _, _) = New(saved);
         layers.FailAdds = 1;
 
-        var restore = ctrl.RestoreAsync(OnlineList("sk-a"));
+        await ctrl.RestoreAsync(OnlineList("sk-a"));
 
         await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
-        await DriveAsync(restore);
     }
 
     [Test]
@@ -2181,11 +1832,10 @@ public class ChartLayerControllerTests
         await ctrl.RestoreAsync([Chart("sk-a", "Alpha")]);
         layers.FailRemoves = int.MaxValue;
 
-        await DriveAsync(ctrl.RestoreAsync([]));
-        FlushToasts();
+        await ctrl.RestoreAsync([]);
 
-        await Assert.That(errors.Select(e => e.name).Distinct()).IsEquivalentTo(["Alpha"]);
-        await Assert.That(errors[^1].msg).StartsWith("still could not disable");
+        await Assert.That(errors.Select(e => e.name)).IsEquivalentTo(["Alpha"]);
+        await Assert.That(errors[0].msg).StartsWith("could not disable");
     }
 
     [Test]

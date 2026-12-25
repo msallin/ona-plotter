@@ -13,7 +13,6 @@ namespace OnaPlotter.Tests.Engine;
 /// (the app's reconciler) driving <see cref="MapSession"/>'s overlays
 /// surface, which reaches <see cref="ChartLayers"/> through the wiring.
 /// </summary>
-[TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class ChartStackTests
 {
     private static SignalkChart Chart(string id, string? type = null) => new()
@@ -34,7 +33,7 @@ public class ChartStackTests
             _ => { }, gridPhaseMs: 0);
         session.Start(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
-        var controller = new ChartLayerController(session, settings, settings, TimeProvider.System,
+        var controller = new ChartLayerController(session, settings, settings,
             NullLogger<ChartLayerController>.Instance, (_, _) => { }, (_, _) => { });
         SignalkChart[] listed = [Chart("a"), Chart("b")];
         await controller.RestoreAsync(listed);

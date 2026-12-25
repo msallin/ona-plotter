@@ -20,13 +20,17 @@ namespace OnaPlotter.Services.Map;
 /// latest chart list with its descriptors (the built-ins always own
 /// their reserved ids). Applied state is what the chart has: one descriptor per
 /// drawn layer. Taps, restores, seeding and list changes only change
-/// desired state, persist it and kick the reconcile loop of the ids they
-/// touched. Each id has at most one loop; it re-reads desired state
-/// after every call and every wait and adds, removes or rebuilds until the
-/// layer matches, retrying a refused call on <see cref="RetrySchedule"/>.
-/// So no interleaving of taps and retries can save an outcome over a
-/// choice: settings are only ever written from desired state, and a
-/// refusal never changes it.</para>
+/// desired state, bring the layers of the ids they touched in line, and
+/// persist it. Settings are only ever written from desired state, and a
+/// failed layer never changes it, so no outcome is saved over a
+/// choice.</para>
+///
+/// <para>A layer that throws is logged and toasted once, and the other
+/// charts go on. The calls are synchronous, so the same one again would
+/// fail again: only a tap, or a list that asks for something else
+/// (another descriptor, the chart gone and back), tries it once more. A
+/// draw order that throws is likewise sent again only once there is a new
+/// order or a new layer.</para>
 ///
 /// <para>Rules that follow: a layer is drawn exactly when its chart is
 /// wanted, listed, has a tile URL and is a kind Ona draws
@@ -42,9 +46,9 @@ namespace OnaPlotter.Services.Map;
 /// the wanted id.</para>
 ///
 /// <para>Charts Ona cannot draw (the server's vector ones, style, S-57,
-/// WMS, ...): switching one on is refused with a toast and changes no desired state, so it
-/// never gets a chip, an order slot or a saved id; a raster tile layer
-/// would draw it blank without an error. A saved id whose chart the list
+/// WMS, ...): switching one on is refused with a toast and changes no
+/// desired state, so it never gets a chip, an order slot or a saved id; a
+/// raster tile layer would draw it blank without an error. A saved id whose chart the list
 /// describes as one is skipped quietly and stays saved, so a later
 /// descriptor (or classifier) that can be drawn brings it back.</para>
 ///
@@ -55,49 +59,26 @@ namespace OnaPlotter.Services.Map;
 /// off, unlisted or without tiles. Switching the raster one on switches the
 /// vector map off.</para>
 ///
-/// <para>The chart takes a call at once or refuses it by throwing: a
-/// <see cref="Microsoft.JSInterop.JSException"/>.</para>
-///
 /// <para>Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the chart engine has opened. The settings must be
 /// initialised before construction (<c>SettingsBootstrap</c> loads them
 /// before the first render): the constructor reads the wanted set and
-/// the quick bar. After <see cref="MarkDisposed"/> loops stop and
+/// the quick bar. After <see cref="MarkDisposed"/> no layer changes and
 /// nothing is persisted.</para>
 ///
 /// <para>Threading: Blazor WASM is single-threaded; every continuation
-/// runs on the one WASM thread. Calls interleave at their awaits, which
-/// the reconciler is built for, but never run at the same time: nothing
-/// here is thread-safe. Work .NET queues to the thread pool (the extra
-/// continuations when several callers await one loop) runs later on that
-/// one thread. Tests drive it on <c>SingleThreadedExecutor</c> for the
-/// same reason.</para>
+/// runs on the one WASM thread. The layers change without an await; calls
+/// interleave only while the settings are saved, and nothing here is
+/// thread-safe.</para>
 /// </summary>
 public sealed class ChartLayerController
 {
-    /// <summary>Waits before retrying a call the chart refused;
-    /// after the last one the loop gives up until the next kick (a tap,
-    /// a list change) and says so.</summary>
-    public static readonly IReadOnlyList<TimeSpan> RetrySchedule =
-    [
-        TimeSpan.FromSeconds(1),
-        TimeSpan.FromSeconds(3),
-        TimeSpan.FromSeconds(10),
-    ];
-
     private readonly IMapLayerSource _map;
     private readonly IChartSettings _settings;
     private readonly IMapDisplaySettings _display;
-    /// <summary>Failure and notice toasts raised within this window are
-    /// shown as one per message, naming every chart.</summary>
-    internal static readonly TimeSpan ToastWindow = TimeSpan.FromMilliseconds(500);
-
-    private readonly TimeProvider _time;
     private readonly ILogger<ChartLayerController> _logger;
     private readonly Action<string, string> _toastError;       // (chart names, message)
     private readonly Action<string, string> _toastInfo;        // (chart names, message)
-    private readonly CancellationTokenSource _disposeCts = new();
-    private readonly CancellationToken _disposedToken;
 
     // Desired state.
     private readonly HashSet<string> _wanted = new(StringComparer.Ordinal);
@@ -105,8 +86,8 @@ public sealed class ChartLayerController
     /// <summary>Latest descriptor per listed id.</summary>
     private Dictionary<string, SignalkChart> _listed = new(StringComparer.Ordinal);
     /// <summary>The listed ids in catalog order. Code that walks charts in
-    /// an order that shows (order slots, the reorder padding, which loop
-    /// starts first) walks this, not the saved set, which walks in the
+    /// an order that shows (order slots, the reorder padding, which layer
+    /// is added first) walks this, not the saved set, which walks in the
     /// order the helm switched charts on.</summary>
     private List<string> _listedOrder = [];
     /// <summary>Ids switched on or restored that still need an order slot.</summary>
@@ -115,40 +96,24 @@ public sealed class ChartLayerController
     // Applied state.
     private readonly Dictionary<string, SignalkChart> _applied = new(StringComparer.Ordinal);
     private readonly HashSet<string> _drawn = new(StringComparer.Ordinal);
-    /// <summary>What each chart was called at its last add, for a toast
-    /// about a layer that is neither applied nor listed any more.</summary>
-    private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
-
-    // The reconciler.
-    private readonly Dictionary<string, Task> _loops = new(StringComparer.Ordinal);
-    /// <summary>True while a call's synchronous part runs (kicking loops,
-    /// which mostly finish at once): the order is pushed
-    /// and toasts are shown once it ends, not per loop.</summary>
-    private bool _inBatch;
-    /// <summary>Layers added so far, and how many of them there were at the
-    /// last order push the chart took: a layer added since is on top (every
-    /// new layer lands there) until the next push.</summary>
-    private int _addsSeen;
-    private int _addsPushed;
-    private OrderPush? _pushRefused;
-    private bool _pushFailing;
-    private bool _pushRetryUsed;
-    private bool _pushRetryPending;
+    /// <summary>What a layer could not be brought to: the chart its last
+    /// call was for, null when it was to go.</summary>
+    private readonly Dictionary<string, SignalkChart?> _failed = new(StringComparer.Ordinal);
+    /// <summary>A layer was added since the last order push the engine took.</summary>
+    private bool _addedSincePush;
     /// <summary>The drawn charts in the order last pushed.</summary>
     private List<string> _pushedStack = [];
+    /// <summary>The saved order whose push failed, until another push is
+    /// taken or a layer is added.</summary>
+    private string[]? _failedOrder;
     private readonly List<(bool Error, string Name, string Message)> _toasts = [];
-    private bool _toastFlushPending;
-    /// <summary>Ids whose loop gave up and that aren't in line since
-    /// (tests).</summary>
-    private readonly HashSet<string> _gaveUp = new(StringComparer.Ordinal);
     private bool _haveList;
     private bool _disposed;
     /// <summary><see cref="SavedNotDrawn"/>, built on the first read after
     /// the wanted set or the list changed.</summary>
     private List<SavedChart>? _savedNotDrawn;
 
-    /// <summary>Chart ids drawn on the map, as of each chart's last settled
-    /// loop (a rebuild in progress still counts as drawn). Bound directly
+    /// <summary>Chart ids drawn on the map. Bound directly
     /// into LayersPanel (which expects a <see cref="HashSet{T}"/>) and
     /// the quick-bar chips. Callers must NOT mutate from outside; the
     /// controller owns the lifecycle.</summary>
@@ -159,16 +124,13 @@ public sealed class ChartLayerController
     /// <see cref="EnabledCharts"/>.</summary>
     public HashSet<string> QuickBarCharts => _quickBar;
 
-    /// <summary>Charts whose loop gave up and that aren't in line since.</summary>
-    internal IReadOnlySet<string> GaveUp => _gaveUp;
-
     /// <summary>
     /// Saved chart choices that can't be drawn now, for the Layers panel's
     /// "saved, not drawn" rows: the list doesn't carry the chart (server
     /// down, chart deleted), gives it no tile URL, or describes a kind Ona
     /// can't draw. Listed ones first, in catalog order, then the rest by
     /// id. Empty until the first list arrives, while every saved chart is
-    /// still unlisted. A chart whose layer is only failing is not here: its
+    /// still unlisted. A chart whose layer failed is not here: its
     /// own Layers row shows it.
     /// </summary>
     public IReadOnlyList<SavedChart> SavedNotDrawn => _savedNotDrawn ??= BuildSavedNotDrawn();
@@ -185,19 +147,10 @@ public sealed class ChartLayerController
     /// <c>availableCharts</c> via <see cref="ApplyOrder"/>.</summary>
     public Action? OnChartOrderChanged { get; set; }
 
-    /// <summary>Raised when <see cref="EnabledCharts"/> changes. Most layer
-    /// changes can land after the call that set them off has returned (a
-    /// seeded add, a retry that succeeds), so the page re-renders
-    /// its chips on this rather than only after its own calls. Raised once per loop that changed the set, when it settles;
-    /// a restore of several charts raises it once per chart, so the page
-    /// throttles its renders.</summary>
-    public Action? OnDrawnChanged { get; set; }
-
     public ChartLayerController(
         IMapLayerSource map,
         IChartSettings settings,
         IMapDisplaySettings display,
-        TimeProvider time,
         ILogger<ChartLayerController> logger,
         Action<string, string> toastError,
         Action<string, string> toastInfo)
@@ -205,24 +158,17 @@ public sealed class ChartLayerController
         _map = map ?? throw new ArgumentNullException(nameof(map));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
         _display = display ?? throw new ArgumentNullException(nameof(display));
-        _time = time ?? throw new ArgumentNullException(nameof(time));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
         _toastInfo = toastInfo ?? throw new ArgumentNullException(nameof(toastInfo));
-        _disposedToken = _disposeCts.Token;
         _wanted.UnionWith(_settings.EnabledChartIds);
         _quickBar.UnionWith(_settings.QuickBarChartIds);
     }
 
-    /// <summary>The owning page is gone: loops stop at their next step and
-    /// nothing is persisted (the closed chart takes every call silently, so
+    /// <summary>The owning page is gone: no layer changes and nothing is
+    /// persisted any more (the closed chart takes every call silently, so
     /// "drawn" no longer means anything).</summary>
-    public void MarkDisposed()
-    {
-        if (_disposed) return;
-        _disposed = true;
-        _disposeCts.Cancel();
-    }
+    public void MarkDisposed() => _disposed = true;
 
     // --- Desired-state changes ---
 
@@ -275,20 +221,19 @@ public sealed class ChartLayerController
             // toast.
             foreach (var id in _listedOrder)
                 if (_wanted.Contains(id) && _listed[id].IsRenderable) Adopt(id);
-            Kick(touched);
+            Reconcile(touched);
         });
-        return PersistAndSettleAsync(touched);
+        return PersistAsync();
     }
 
     /// <summary>
     /// Switches charts on (taps): wanted, with a chip and an order slot,
-    /// persisted at once, drawn by the reconciler. A chart Ona can't draw
-    /// is refused with a toast (one per message, naming every chart the
-    /// call refused) and changes nothing.
+    /// drawn and persisted. A chart Ona can't draw is refused with a toast
+    /// (one per message, naming every chart the call refused) and changes
+    /// nothing.
     /// </summary>
     public Task EnableAsync(IEnumerable<SignalkChart> charts)
     {
-        List<string> touched = [];
         InBatch(() =>
         {
             var drawable = new List<SignalkChart>();
@@ -307,20 +252,20 @@ public sealed class ChartLayerController
                     drawable.Add(chart);
                 }
             }
-            touched = Want(drawable);
+            var touched = Want(drawable);
             if (touched.Contains(BuiltInCharts.OsmIdentifier) && !touched.Contains(BuiltInCharts.OsmVectorIdentifier)
                 && VectorBaseTakesOver && _wanted.Remove(BuiltInCharts.OsmVectorIdentifier))
                 touched.Add(BuiltInCharts.OsmVectorIdentifier);
-            Kick(touched);
+            Reconcile(touched);
         });
-        return PersistAndSettleAsync(touched);
+        return PersistAsync();
     }
 
     /// <summary>
     /// Toggles a chart on (<see cref="EnableAsync"/>, which refuses a chart
     /// Ona can't draw) or off. Off is the helm's explicit choice and the
-    /// way a chart leaves the wanted set; it is saved at once, whatever
-    /// the chart then makes of the remove, and never refused.
+    /// way a chart leaves the wanted set; it is saved whatever becomes of
+    /// the layer, and never refused.
     /// </summary>
     public Task ToggleAsync(SignalkChart chart, bool enabled) =>
         enabled ? EnableAsync([chart]) : DisableAsync(chart);
@@ -347,17 +292,13 @@ public sealed class ChartLayerController
     /// First-run seeding: switches on the built-in OSM + OpenSeaMap pair
     /// plus any server chart whose name reads as "seamap", so the map
     /// isn't blank on a first visit, and marks the seeding done once that
-    /// choice is saved (drawing is the reconciler's job, and a saved
-    /// choice is drawn again on every visit). Runs once in a device's
-    /// history: re-seeding whenever the saved set is empty would undo the
-    /// helm's choice to switch every chart off (common with offline
-    /// tiles), including an off made while the seed is still drawing. Not
-    /// marked done without a list (none fetched yet) or once the page is
-    /// gone (nothing was saved, or the choice was saved but not marked: the
-    /// next visit seeds the same charts again, which changes nothing).
-    /// It returns once the choice is saved and marked, without waiting
-    /// for the layers: a refused add retries for up to 14 s, which must
-    /// not hold up the Map page's bootstrap.
+    /// choice is saved (a layer that failed is drawn from it on the next
+    /// visit). Runs once in a device's history: re-seeding whenever the
+    /// saved set is empty would undo the helm's choice to switch every
+    /// chart off (common with offline tiles). Not marked done without a
+    /// list (none fetched yet) or once the page is gone (nothing was saved,
+    /// or the choice was saved but not marked: the next visit seeds the same
+    /// charts again, which changes nothing).
     /// <para>Only the built-ins are listed when the server is offline,
     /// refuses the read or has not finished scanning its charts, so no
     /// Signal K "seamap" chart is seeded: seeding is a one-time default,
@@ -367,7 +308,7 @@ public sealed class ChartLayerController
     public async Task SeedDefaultsOnceAsync(IReadOnlyList<SignalkChart> listed)
     {
         if (_settings.ChartsSeeded || _disposed || listed.Count == 0) return;
-        InBatch(() => Kick(Want(listed.Where(IsSeedDefault))));
+        InBatch(() => Reconcile(Want(listed.Where(IsSeedDefault))));
         await PersistAsync();
         if (_disposed) return;
         await _settings.MarkChartsSeededAsync();
@@ -401,10 +342,13 @@ public sealed class ChartLayerController
     private Task ForgetAsync(string id)
     {
         if (_wanted.Remove(id)) _savedNotDrawn = null;
-        return CommitAsync([id]);
+        _failed.Remove(id);
+        InBatch(() => Reconcile([id]));
+        return PersistAsync();
     }
 
-    /// <summary>Marks charts wanted, with a chip and an order slot.</summary>
+    /// <summary>Marks charts wanted, with a chip and an order slot; one
+    /// that failed is tried again.</summary>
     private List<string> Want(IEnumerable<SignalkChart> charts)
     {
         var ids = new List<string>();
@@ -413,6 +357,7 @@ public sealed class ChartLayerController
             Know(chart);
             if (_wanted.Add(chart.Identifier)) _savedNotDrawn = null;
             Adopt(chart.Identifier);
+            _failed.Remove(chart.Identifier);
             ids.Add(chart.Identifier);
         }
         return ids;
@@ -437,40 +382,26 @@ public sealed class ChartLayerController
         if (!_settings.ChartOrder.Contains(id)) _needOrderSlot.Add(id);
     }
 
-    /// <summary>Kicks the touched charts' loops, persists desired state,
-    /// and waits for the layers to be in line.</summary>
-    private Task CommitAsync(IReadOnlyCollection<string> touched)
+    /// <summary>Runs a call's changes, then shows one toast per message,
+    /// naming every chart it is about.</summary>
+    private void InBatch(Action change)
     {
-        InBatch(() => Kick(touched));
-        return PersistAndSettleAsync(touched);
+        change();
+        ShowToasts();
     }
 
-    private async Task PersistAndSettleAsync(IEnumerable<string> touched)
+    /// <summary>Saves desired state, then sends the engine the order that
+    /// is saved by then, a new chart's slot included.</summary>
+    private async Task PersistAsync()
     {
-        await PersistAsync();
-        await SettleAsync(touched);
-    }
-
-    /// <summary>Runs a call's synchronous part as one batch: one order
-    /// push and one round of toasts for everything it set off.</summary>
-    private void InBatch(Action body)
-    {
-        _inBatch = true;
-        try
-        {
-            body();
-        }
-        finally
-        {
-            _inBatch = false;
-            if (!_toastFlushPending) FlushToasts();
-        }
+        await SaveChoiceAsync();
+        PushOrder();
     }
 
     /// <summary>Writes whatever part of desired state differs from the
     /// saved one. Every write takes the current desired state, so writes
     /// overlapping at their awaits still end with the latest choice.</summary>
-    private async Task PersistAsync()
+    private async Task SaveChoiceAsync()
     {
         if (_disposed) return;
         if (!_wanted.SetEquals(_settings.EnabledChartIds))
@@ -496,38 +427,14 @@ public sealed class ChartLayerController
 
     // --- The reconciler ---
 
-    /// <summary>Starts the loop of each id that has none. Called inside a
-    /// batch, so loops that finish at once don't push the order one by one.</summary>
-    private void Kick(IEnumerable<string> ids)
+    private void Reconcile(IEnumerable<string> ids)
     {
         foreach (var id in ids)
         {
-            if (_disposed) return;
-            if (!_loops.ContainsKey(id))
-            {
-                // A loop with nothing refused is already done (and has
-                // unregistered itself) when this returns.
-                var loop = ReconcileAsync(id);
-                if (!loop.IsCompleted) _loops[id] = loop;
-            }
+            Reconcile(id);
             // Whether the one is drawn decides about the other.
-            if (id == BuiltInCharts.OsmVectorIdentifier) Kick([BuiltInCharts.OsmIdentifier]);
+            if (id == BuiltInCharts.OsmVectorIdentifier) Reconcile(BuiltInCharts.OsmIdentifier);
         }
-    }
-
-    /// <summary>Waits for the loops of <paramref name="ids"/>, then pushes
-    /// the saved order if a layer was added and nothing is still running.</summary>
-    private async Task SettleAsync(IEnumerable<string> ids)
-    {
-        foreach (var id in ids)
-            if (_loops.TryGetValue(id, out var loop)) await loop;
-        PushOrderIfQuiet();
-    }
-
-    /// <summary>Completes once no loop is running (tests).</summary>
-    internal async Task WhenIdleAsync()
-    {
-        while (_loops.Count > 0) await Task.WhenAll(_loops.Values.ToList());
     }
 
     /// <summary>The vector base map is drawn in the raster one's place.</summary>
@@ -540,12 +447,7 @@ public sealed class ChartLayerController
             ? chart
             : null;
 
-    private bool InLine(string id)
-    {
-        var target = Target(id);
-        _applied.TryGetValue(id, out var applied);
-        return target is null ? applied is null : applied is not null && ChartListMerge.SameChart(applied, target);
-    }
+    private bool InLine(string id) => SameTarget(Target(id), _applied.GetValueOrDefault(id));
 
     private List<SavedChart> BuildSavedNotDrawn()
     {
@@ -577,190 +479,88 @@ public sealed class ChartLayerController
     }
 
     /// <summary>
-    /// The one loop per id: adds, removes or rebuilds the layer (the chart keys
-    /// layers by id, so a rebuild removes first: a moment without the
-    /// chart, never two layers) until it matches desired state, reading
-    /// that state again after every call and wait. A refused call is toasted
-    /// once and retried after each <see cref="RetrySchedule"/> wait,
-    /// unless the helm meanwhile asked for what the layer already is.
+    /// Adds, removes or rebuilds the layer until it matches desired state (the
+    /// engine keys layers by id, so a rebuild removes first). A call that
+    /// throws ends it: nothing it throws may reach Blazor's error UI or keep
+    /// the other charts from the map.
     /// </summary>
-    private async Task ReconcileAsync(string id)
+    private void Reconcile(string id)
     {
-        int failures = 0;
-        SignalkChart? failedFor = null;
-        _gaveUp.Remove(id);
-        try
+        while (!_disposed && !InLine(id))
         {
-            while (!_disposed && !InLine(id))
+            var target = Target(id);
+            if (_failed.TryGetValue(id, out var failed) && SameTarget(target, failed)) break;
+            var shown = _applied.GetValueOrDefault(id);
+            try
             {
-                var target = Target(id);
-                // A retry for another target (the helm or the list changed
-                // it during the wait) starts with a fresh schedule. A target
-                // that flips at every wait would retry for as long as it
-                // flips; each flip is a new list or a tap, so that is bounded
-                // by what the server and the helm do.
-                if (failures > 0 && !SameTarget(target, failedFor)) failures = 0;
-                bool adding = !_applied.ContainsKey(id);
-                string verb = adding ? "enable" : target is null ? "disable" : "update";
-                try
+                if (shown is null)
                 {
-                    if (adding)
-                    {
-                        _names[id] = target!.Name;
-                        AddLayer(target);
-                        _applied[id] = target;
-                        _addsSeen++;
-                    }
-                    else
-                    {
-                        _map.Layers.Charts.RemoveChartLayer(id);
-                        _applied.Remove(id);
-                    }
-                    failures = 0;
+                    AddLayer(target!);
+                    _applied[id] = target!;
+                    _addedSincePush = true;
+                    _failedOrder = null;
                 }
-                catch (Microsoft.JSInterop.JSException ex)
+                else
                 {
-                    // A chart that cannot be added or removed must not bubble
-                    // into Blazor's error UI and freeze the render pass.
-                    var name = target?.Name ?? _names.GetValueOrDefault(id, id);
-                    if (failures == RetrySchedule.Count)
-                    {
-                        string hint = verb == "disable"
-                            ? "tap the chip to try again"
-                            : "tap the chip to try again, or untick it in Layers to stop";
-                        Report(error: true, name, $"still could not {verb} after {failures + 1} tries ({ex.Message}); {hint}");
-                        _gaveUp.Add(id);
-                        break;
-                    }
-                    if (failures == 0) Report(error: true, name, $"could not {verb} ({ex.Message})");
-                    failedFor = target;
-                    await Task.Delay(RetrySchedule[failures++], _time, _disposedToken);
+                    _map.Layers.Charts.RemoveChartLayer(id);
+                    _applied.Remove(id);
                 }
             }
+            catch (Exception ex)
+            {
+                _failed[id] = target;
+                var (verb, hint) = (shown, target) switch
+                {
+                    (null, _) => ("enable", "tap the chip to try again"),
+                    (_, null) => ("disable", "it stays drawn; switch it off again to retry"),
+                    _ => ("update", "the old one stays drawn; switch it off and on to retry"),
+                };
+                _logger.LogHandledError($"Chart {id}: could not {verb} its layer", ex);
+                Report(error: true, (target ?? shown)!.Name, $"could not {verb} ({ex.Message}); {hint}");
+                break;
+            }
         }
-        catch (OperationCanceledException) when (_disposedToken.IsCancellationRequested)
-        {
-            // The page is gone.
-        }
-        finally
-        {
-            _loops.Remove(id);
-            // EnabledCharts follows the layer once the loop settles (in
-            // line, given up, or the page gone), not at each step: a
-            // rebuild's remove and add never show the chip as off.
-            if (_applied.ContainsKey(id) ? _drawn.Add(id) : _drawn.Remove(id)) DrawnChanged();
-        }
-        PushOrderIfQuiet();
+        if (InLine(id)) _failed.Remove(id);
+        if (_applied.ContainsKey(id)) _drawn.Add(id);
+        else _drawn.Remove(id);
     }
 
     /// <summary>
-    /// The one path the draw order takes to the chart, once no loop is running:
-    /// pushed when a layer was added since the last push (every new
-    /// layer lands on top: a chart re-enabled from the middle of the order,
-    /// the server's charts after the built-ins) or when the saved order
-    /// now ranks the drawn charts differently (a reorder, or an order slot
-    /// saved only after the layer was added, storage being slow). The
-    /// comparison is against what was pushed, so it holds however the
-    /// saves and the retries interleave.
+    /// Sends the engine the draw order when a layer was added since the last push
+    /// (every new layer lands on top: a chart re-enabled from the middle of
+    /// the order, the server's charts after the built-ins) or when the saved
+    /// order now ranks the drawn charts differently (a reorder).
     /// </summary>
-    private void PushOrderIfQuiet(bool retry = false)
+    private void PushOrder()
     {
-        if (_loops.Count > 0 || _inBatch || _disposed) return;
-        var stack = _settings.ChartOrder.Where(_applied.ContainsKey).ToList();
-        int adds = _addsSeen;
-        if (adds == _addsPushed && stack.SequenceEqual(_pushedStack.Where(_applied.ContainsKey))) return;
+        if (_disposed) return;
         string[] order = [.. _settings.ChartOrder];
-        // The same push was just refused and its retry is pending.
-        if (!retry && _pushRetryPending && _pushRefused is { } refused && refused.Same(order, adds)) return;
+        var stack = order.Where(_applied.ContainsKey).ToList();
+        if (!_addedSincePush && stack.SequenceEqual(_pushedStack.Where(_applied.ContainsKey))) return;
+        if (_failedOrder is not null && _failedOrder.SequenceEqual(order)) return;
         try
         {
             _map.Layers.Charts.SetChartLayerOrder(order);
-            // Only what the chart took counts as pushed: after a refusal the
-            // next order save or settle tries again.
-            _addsPushed = adds;
+            _addedSincePush = false;
             _pushedStack = stack;
-            _pushFailing = false;
-            _pushRetryUsed = false;
-            _pushRefused = null;
+            _failedOrder = null;
         }
-        catch (Microsoft.JSInterop.JSException ex)
+        catch (Exception ex)
         {
-            _pushRefused = new OrderPush(order, adds);
-            // One toast per run of refusals, batched with the rest, and one
-            // retry after the first wait (the next save or settle tries
-            // again too).
-            if (!_pushFailing)
-            {
-                _pushFailing = true;
-                Report(error: true, "stack", $"could not restore the draw order ({ex.Message})");
-            }
-            if (!_pushRetryUsed)
-            {
-                _pushRetryUsed = true;
-                _pushRetryPending = true;
-                _ = RetryPushAsync();
-            }
+            _failedOrder = order;
+            _logger.LogHandledError("Could not apply the draw order of the charts", ex);
+            _toastError("stack", $"could not apply the draw order ({ex.Message})");
         }
-    }
-
-    private async Task RetryPushAsync()
-    {
-        try
-        {
-            await Task.Delay(RetrySchedule[0], _time, _disposedToken);
-        }
-        catch (OperationCanceledException)
-        {
-            return;   // The page is gone.
-        }
-        _pushRetryPending = false;
-        PushOrderIfQuiet(retry: true);
-    }
-
-    /// <summary>An order push: the full order sent and the layers added by
-    /// then.</summary>
-    private sealed record OrderPush(string[] Order, int Adds)
-    {
-        public bool Same(string[] order, int adds) => Adds == adds && Order.AsSpan().SequenceEqual(order);
-    }
-
-    private void DrawnChanged()
-    {
-        if (!_disposed) OnDrawnChanged?.Invoke();
     }
 
     private static bool SameTarget(SignalkChart? a, SignalkChart? b) =>
         a is null ? b is null : b is not null && ChartListMerge.SameChart(a, b);
 
-    /// <summary>Queues a toast; a batch shows its own at its end, others
-    /// wait <see cref="ToastWindow"/> so a burst (every chart refused by a
-    /// WebGL failure, retries waking together) is one toast per message
-    /// naming every chart, not one per chart.</summary>
-    private void Report(bool error, string name, string message)
-    {
-        _toasts.Add((error, name, message));
-        if (_inBatch || _toastFlushPending) return;
-        _toastFlushPending = true;
-        _ = FlushToastsLaterAsync();
-    }
+    /// <summary>Queues a toast for the end of the batch.</summary>
+    private void Report(bool error, string name, string message) => _toasts.Add((error, name, message));
 
-    private async Task FlushToastsLaterAsync()
+    private void ShowToasts()
     {
-        try
-        {
-            await Task.Delay(ToastWindow, _time, _disposedToken);
-        }
-        catch (OperationCanceledException)
-        {
-            return;   // The page is gone.
-        }
-        _toastFlushPending = false;
-        FlushToasts();
-    }
-
-    private void FlushToasts()
-    {
-        if (_disposed) return;
         foreach (var group in _toasts.GroupBy(t => (t.Error, t.Message)))
         {
             var names = group.Select(t => t.Name).Distinct()
@@ -771,8 +571,6 @@ public sealed class ChartLayerController
         _toasts.Clear();
     }
 
-    /// <summary>Puts one layer on the chart; a refusal throws for the loop to
-    /// retry.</summary>
     private void AddLayer(SignalkChart chart)
     {
         var tileUrl = chart.GetTileUrl()!;
@@ -804,17 +602,11 @@ public sealed class ChartLayerController
             chart.HasVectorStyle ? OsmBaseStyle.Id : null));
     }
 
-    /// <summary>Saves the draw order and offers it to the chart through
-    /// <see cref="PushOrderIfQuiet"/>, which pushes only if it changes
-    /// the drawn stack and no loop or batch is still running (they push
-    /// when they end). Covers every save: a reorder, and order slots that
-    /// land after the layers are added (seeding, slow storage).</summary>
     private async Task SaveOrderAsync(IEnumerable<string> order)
     {
         if (_disposed) return;
         await _settings.SetChartOrderAsync(order);
         OnChartOrderChanged?.Invoke();
-        PushOrderIfQuiet();
     }
 
     /// <summary>
@@ -849,6 +641,7 @@ public sealed class ChartLayerController
         (order[idx], order[swapWith]) = (order[swapWith], order[idx]);
 
         await SaveOrderAsync(order);
+        PushOrder();
     }
 
     private IEnumerable<string> DrawnInCatalogOrder() =>

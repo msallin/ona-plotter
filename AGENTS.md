@@ -65,16 +65,15 @@ reconciler. Desired state is the helm's choice (the wanted set, saved
 as `EnabledChartIds`, and the quick bar) plus the latest chart list;
 applied state is the descriptor of each drawn layer (`EnabledCharts` means
 "drawn now"). Taps, restores, seeding and list changes only change
-desired state, persist it and kick one loop per touched id, which
-re-reads desired state after every call and adds, removes or
-rebuilds the layer until a layer is drawn exactly when its chart is
+desired state, add, remove or rebuild the layers of the ids they
+touched, and persist it: a layer is drawn exactly when its chart is
 wanted, listed and has tiles (a dropped chart comes off with an info
-toast, its choice stays). A refused call is retried after 1, 3 and
-10 s, then given up with a toast until the next kick; toasts raised
-together are one per message naming every chart. The draw order
-reaches the chart on one path, pushed once no loop runs whenever a layer was
-added or the saved order ranks the drawn charts differently from the
-last push. Settings are only written from
+toast, its choice stays). A layer that throws is logged and toasted once,
+and the other charts go on; nothing tries it again but a tap or a list that
+changes it. Toasts raised together are one per message naming every chart.
+The draw order reaches the chart on one path, after the save, whenever a
+layer was added or the saved order ranks the drawn charts differently from
+the last push. Settings are only written from
 desired state, never from a call's outcome, so no interleaving can save an
 outcome over a choice; `ChartLayerControllerFuzzTests` pins that.
 Switching on gives a chip and an order slot; only an explicit off
@@ -84,9 +83,8 @@ draw (`SignalkChart.IsRenderable`: vector, style, S-57, WMS, ...) is
 refused on a tap or tick with a toast and changes no desired state; a
 saved one is skipped quietly and stays saved, so a later descriptor that
 can be drawn brings it back. The controller calls only the
-layers' `IChartLayers`, from one loop per id. The built-ins
-own `osm` / `openseamap`, and `osm-vector` while the vector base map is
-switched on in Settings (`ChartApi` drops server charts that claim a listed
+layers' `IChartLayers`. The built-ins own `osm` / `openseamap`, and
+`osm-vector` while the vector base map is switched on in Settings (`ChartApi` drops server charts that claim a listed
 one's id). That map (`VectorBaseMap`, `BuiltInCharts.VectorBase`) is the only
 vector chart Ona draws: `SignalkChart.HasVectorStyle` is set in code and never
 read from JSON. While it is wanted and has a tile address it is drawn in the
@@ -484,9 +482,9 @@ Add when the function under test has algebraic invariants
 case set wouldn't catch. Seed the PRNG so failures reproduce.
 `ChartLayerControllerFuzzTests` and `MobServiceFuzzTests` run 200 seeds
 locally and 600 in CI (`ONA_FUZZ_SEEDS`), the chart one each count twice:
-plain, and hostile (a chart flipping between vector and raster, answers
-that land or are refused late). Tests that drive
-single-threaded app code through interleavings (the chart controller)
+plain, and hostile (a chart flipping between vector and raster, the
+vector base map coming and going). Tests that drive
+single-threaded app code through interleavings (`CoalescingIdQueue`)
 run on `SingleThreadedExecutor`
 (`[TestExecutor<SingleThreadedExecutor>]`), one logical thread as in the
 browser: TUnit's thread pool otherwise runs the extra continuations of a
