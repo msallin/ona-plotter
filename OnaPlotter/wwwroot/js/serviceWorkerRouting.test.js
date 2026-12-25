@@ -20,6 +20,8 @@ const PUBLISHED = [
     'js/errorRelayBoot.js', 'js/hudLayout.js', 'js/gl/glInterop.js', 'js/glInterop.7HD2KQ1M.js',
 ];
 
+const PARTIAL = 'ona-plotter-partial-v1';
+
 /** The worker's own CACHE_NAME for a published build. */
 const cacheNameOf = (w) => w.constant('CACHE_NAME');
 
@@ -192,8 +194,7 @@ describe('install', () => {
     });
 
     it('deletes the partial cache and fails when a file cannot be fetched', async () => {
-        // The previous worker and its complete cache stay in charge; the
-        // next navigation retries the install from scratch.
+        // The previous worker and its complete cache stay in charge.
         const w = loadWorker(SUB, {
             publishedAssets: PUBLISHED,
             fetch: async (request) => (request.url.endsWith('dotnet.js')
@@ -212,6 +213,52 @@ describe('install', () => {
         };
         await assert.rejects(dispatch(w, 'install'), { name: 'QuotaExceededError' });
         assert.equal(await w.caches.has(cacheNameOf(w)), false);
+        assert.equal(await w.caches.has(PARTIAL), false, 'nor what was fetched, which fills it too');
+    });
+
+    const RUNTIME = '_framework/dotnet.native.l9w6gmu0b1.wasm';
+    const APP = '_framework/OnaPlotter.fs8ygj2sr2.wasm';
+
+    /** A worker whose install failed at the app assembly: `at` answers for it. */
+    async function interrupted(at) {
+        const w = loadWorker(SUB, {
+            publishedAssets: PUBLISHED,
+            fetch: async (request) => (request.url.endsWith(APP) ? at() : host('N')(request)),
+        });
+        await assert.rejects(dispatch(w, 'install'));
+        w.fetchImpl = host('N');
+        w.fetchCalls.length = 0;
+        return w;
+    }
+    const fetchedNames = (w) => w.fetchCalls.map((c) => c.url.slice(SUB.length));
+
+    it('fetches only the rest of the fingerprinted files after a dropped link', async () => {
+        const w = await interrupted(() => Promise.reject(new TypeError('dropped')));
+        await dispatch(w, 'install');
+        const again = fetchedNames(w);
+        assert.ok(again.includes(APP));
+        assert.ok(!again.includes(RUNTIME) && !again.includes('js/glInterop.7HD2KQ1M.js'));
+        // A name that may stand for other bytes by now is asked for again.
+        assert.ok(again.includes('_framework/dotnet.js'));
+        for (const p of ['', ...PUBLISHED]) {
+            assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${p}`), `N:/signalk-onaplotter/${p}`, p);
+        }
+        assert.equal(await w.caches.has(PARTIAL), false);
+    });
+
+    it('keeps no sign-in page in place of a file', async () => {
+        const w = await interrupted(() => new Response('<html>Sign in</html>', { headers: { 'content-type': 'text/html' } }));
+        await dispatch(w, 'install');
+        assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${APP}`), `N:/signalk-onaplotter/${APP}`);
+    });
+
+    it('drops what an interrupted install of another build left, and serves none of it', async () => {
+        const w = loadWorker(SUB, { publishedAssets: PUBLISHED, fetch: () => Promise.reject(new TypeError('offline')) });
+        const other = '_framework/OnaPlotter.0123456789.wasm';
+        await w.caches.seed(PARTIAL, { [`${SUB}${other}`]: 'another build\'s' });
+        assert.equal((await fetchEvent(w, other)).status, 504);
+        await assert.rejects(dispatch(w, 'install'));
+        assert.equal(await w.caches.text(PARTIAL, `${SUB}${other}`), undefined);
     });
 
     it('caches nothing for a Debug build', async () => {

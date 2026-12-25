@@ -62,6 +62,10 @@ const APP_SHELL = [
 // build: fetched network-first and kept in a cache of its own.
 const CONFIG_CACHE_NAME = 'ona-plotter-config-v1';
 const CONFIG_URLS = [new URL('appsettings.json', SCOPE).toString()];
+// The fingerprinted files an install that failed had fetched, for the next
+// try: on a link that drops every few minutes the download still gets to its
+// end. No window is ever served from it.
+const PARTIAL_CACHE_NAME = 'ona-plotter-partial-v1';
 // What the workers of this registration know about the build caches,
 // persisted in one record that every worker reads fresh (two workers, the
 // active and a waiting one, share it):
@@ -76,7 +80,7 @@ const META_CACHE_NAME = 'ona-plotter-meta-v1';
 const META_PATH = '__builds__';
 const META_KEY = new URL(META_PATH, SCOPE).toString();
 // Caches that outlive a build; every other cache is some build's.
-const SHARED_CACHES = new Set([TILE_CACHE_NAME, CONFIG_CACHE_NAME, META_CACHE_NAME]);
+const SHARED_CACHES = new Set([TILE_CACHE_NAME, CONFIG_CACHE_NAME, META_CACHE_NAME, PARTIAL_CACHE_NAME]);
 // clients.matchAll() does not list a window until its document has
 // loaded, so a window recorded at navigation is kept this long before its
 // absence from the list counts as closed.
@@ -120,36 +124,56 @@ const storable = (response) => (response.redirected ? new Response(response.body
 
 /** Fills CACHE_NAME with APP_SHELL and the config cache with
  *  CONFIG_URLS. A fingerprinted file's bytes are fixed by its name, so
- *  an older build's good copy (ok, not redirected) is copied over instead
- *  of fetched: a deploy downloads what changed (the app assembly, the
- *  bundle) rather than the whole runtime from the boat's server again.
+ *  a good copy (ok, not redirected) of an older build or of a try before
+ *  (PARTIAL_CACHE_NAME) is copied over instead of fetched: a deploy
+ *  downloads what changed (the app assembly, the bundle) rather than the
+ *  whole runtime from the boat's server again.
  *  Everything else is fetched past the HTTP cache's heuristics
- *  (REVALIDATE); nothing is written until every fetch succeeded. Any
+ *  (REVALIDATE); CACHE_NAME is not written until every fetch succeeded. Any
  *  failure (a 404, a dropped link, QuotaExceededError) deletes the
  *  partial CACHE_NAME and rejects, so the previous worker and its
- *  complete cache stay in charge and the next navigation retries. A cache
- *  that existed before (a rollback to a build an open window still runs)
- *  is that window's and stays. */
+ *  complete cache stay in charge and a later check or navigation retries. A
+ *  cache that existed before (a rollback to a build an open window still
+ *  runs) is that window's and stays. */
 async function precacheBuild() {
     const existed = await caches.has(CACHE_NAME);
     try {
+        const partial = await caches.open(PARTIAL_CACHE_NAME);
+        const shell = new Set(APP_SHELL);
+        for (const { url } of await partial.keys()) if (!shell.has(url)) await partial.delete(url);
         const copies = [];
-        const toFetch = [];
-        await Promise.all(APP_SHELL.map(async (url) => {
-            if (isFingerprinted(new URL(url).pathname.slice(SCOPE_PATH.length))) {
-                const cached = await caches.match(url);
-                if (cached?.ok && !cached.redirected) return copies.push([url, cached]);
-            }
-            toFetch.push(url);
+        const fingerprinted = APP_SHELL.filter((url) => isFingerprinted(new URL(url).pathname.slice(SCOPE_PATH.length)));
+        const tries = await Promise.allSettled(fingerprinted.map(async (url) => {
+            const held = await caches.match(url);
+            if (held?.ok && !held.redirected) return copies.push([url, held]);
+            const response = await fetchOk(url);
+            if (response.redirected) return copies.push([url, response]);
+            // A network's sign-in page in the file's place would stay.
+            if (response.headers.get('content-type')?.startsWith('text/html')) throw new TypeError(`precache: a page for ${url}`);
+            // A body that breaks off is not stored.
+            await partial.put(url, response);
+            return copies.push([url, await partial.match(url)]);
         }));
-        const fetched = await fetchAllOk(toFetch);
+        // Only now that the others have ended, for what they got is kept.
+        const failed = tries.find((t) => t.status === 'rejected');
+        if (failed) throw failed.reason;
+        // After those, as a try that fails keeps none of these.
+        const fetched = await fetchAllOk(APP_SHELL.filter((url) => !fingerprinted.includes(url)));
         const config = await fetchAllOk(CONFIG_URLS);
         const cache = await caches.open(CACHE_NAME);
-        for (const [url, response] of [...copies, ...fetched]) await cache.put(url, storable(response));
+        // First what may still be on its way, while the partial cache is whole.
+        for (const [url, response] of fetched) await cache.put(url, storable(response));
+        for (const [url, response] of copies) {
+            await cache.put(url, storable(response));
+            // One by one: the device need not hold the build twice.
+            await partial.delete(url);
+        }
         const configCache = await caches.open(CONFIG_CACHE_NAME);
         for (const [url, response] of config) await configCache.put(url, storable(response));
+        await caches.delete(PARTIAL_CACHE_NAME);
     } catch (err) {
         if (!existed) await caches.delete(CACHE_NAME);
+        if (err?.name === 'QuotaExceededError') await caches.delete(PARTIAL_CACHE_NAME);
         throw err;
     }
 }
@@ -157,11 +181,13 @@ async function precacheBuild() {
 /** [url, response] for every url, fetched with REVALIDATE; rejects
  *  unless every response is ok. */
 async function fetchAllOk(urls) {
-    return Promise.all(urls.map(async (url) => {
-        const response = await fetch(revalidating(url));
-        if (!response.ok) throw new TypeError(`precache: ${response.status} for ${url}`);
-        return [url, response];
-    }));
+    return Promise.all(urls.map(async (url) => [url, await fetchOk(url)]));
+}
+
+async function fetchOk(url) {
+    const response = await fetch(revalidating(url));
+    if (!response.ok) throw new TypeError(`precache: ${response.status} for ${url}`);
+    return response;
 }
 
 // A navigation that finds this worker's build cache gone (the browser
