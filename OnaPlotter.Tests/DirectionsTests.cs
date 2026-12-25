@@ -139,15 +139,13 @@ public class DirectionsTests
     }
 
     [Test]
-    public async Task ShownReference_AndItsWireForm()
+    public async Task ShownReference_IsMagneticOnlyWithAVariation()
     {
         var mag = Directions.ShownReference(true, 12 * D);
         await Assert.That(mag.Reference).IsEqualTo(NorthReference.Magnetic);
-        await Assert.That(mag.ToWire().Suffix).IsEqualTo("M");
-        await Assert.That(mag.ToWire().OffsetDeg).IsEqualTo(-12).Within(1e-9);
-        var tru = Directions.ShownReference(true, null);
-        await Assert.That(tru.ToWire()).IsEqualTo(new ShownReferenceWire("T", 0));
-        await Assert.That(Directions.ShownReference(false, 12 * D).ToWire()).IsEqualTo(new ShownReferenceWire("T", 0));
+        await Assert.That(mag.OffsetRad).IsEqualTo(-12 * D).Within(1e-9);
+        await Assert.That(Directions.ShownReference(true, null)).IsEqualTo(new ShownReference(NorthReference.True, 0));
+        await Assert.That(Directions.ShownReference(false, 12 * D)).IsEqualTo(new ShownReference(NorthReference.True, 0));
     }
 
     [Test]

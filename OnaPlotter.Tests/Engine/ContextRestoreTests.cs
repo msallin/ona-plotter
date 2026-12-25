@@ -236,7 +236,7 @@ public class ContextRestoreTests
                 new FrameCourseLine(lat + 0.002, Lon - 0.002, 50, false), false,
                 new FrameCurrentArrow(lat, Lon, 1, 1.5), false,
                 new FrameLaylines(lat, Lon, 1, 0.7, Lat + 0.002, Lon - 0.002), false,
-                new ShownReferenceWire("T", 0), new FrameRotation(1, 2, false, false)));
+                default, new FrameRotation(1, 2, false, false)));
         }
 
         public async Task Radar(int v)

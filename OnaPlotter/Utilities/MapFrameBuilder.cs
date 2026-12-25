@@ -303,7 +303,7 @@ public sealed class MapFrameBuilder
         return new FramePayload(pos, track, course, clearCourse,
             current, ClearCurrent: current is null,
             laylines, clearLaylines,
-            data.ShownReference.ToWire(), rotation);
+            data.ShownReference, rotation);
     }
 }
 
@@ -334,7 +334,7 @@ public readonly record struct FramePayload(
     /// true wind direction or a stale one, no fresh fix): the drawn ones
     /// go.</summary>
     bool ClearLaylines,
-    ShownReferenceWire BearingRef,
+    ShownReference BearingRef,
     FrameRotation Rotation);
 
 /// <summary>

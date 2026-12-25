@@ -581,7 +581,7 @@ public class GlMapEngineSessionFuzzTests
                 _rng.Next(2) == 0 ? new FrameCourseLine(wpLat, wpLon, 50, _rng.Next(4) == 0) : null, false,
                 _rng.Next(3) == 0 ? new FrameCurrentArrow(lat, lon, 1, 1.5) : null, false,
                 _rng.Next(3) == 0 ? new FrameLaylines(lat, lon, 1, 0.7, wpLat, wpLon) : null, false,
-                new ShownReferenceWire("T", 0),
+                default,
                 new FrameRotation(heading ?? 0, heading ?? 0, heading is null, stale));
             frame = frame with { ClearCourse = frame.Course is null, ClearCurrent = frame.Current is null, ClearLaylines = frame.Laylines is null };
             _world.Frame = frame with { Track = null };
