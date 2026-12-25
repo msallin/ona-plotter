@@ -34,7 +34,7 @@ export const CATEGORY_SERVICE = 4;
 export const PADDING = 1;
 
 // The look table (LabelLooks.WriteTable): LOOK_STRIDE doubles per look.
-export const LOOK_STRIDE = 12;
+export const LOOK_STRIDE = 15;
 const LOOK_FONT_PX = 0;
 const LOOK_FONT_WEIGHT = 1;
 const LOOK_TITLE_PX = 2;
@@ -47,6 +47,9 @@ const LOOK_RADIUS = 8;
 const LOOK_FILL = 9;
 const LOOK_TEXT = 10;
 const LOOK_STROKE = 11;
+const LOOK_HALO_PX = 12;
+const LOOK_HALO = 13;
+const LOOK_ITALIC = 14;
 
 // A label placement (GlyphAtlas.PlacementStride): look, x, y, w, h.
 export const PLACEMENT_STRIDE = 5;
@@ -391,13 +394,14 @@ export function addSprites(sheet, slot, dpr, specs, upload) {
 
 /**
  * The CSS font of line `line` of `look` at the ratio: line 0 is the title.
- * Example: a chip (title 11.5 px bold) at 2 -> "700 23px <family>".
+ * Example: a chip (title 11.5 px bold) at 2 -> "700 23px <family>"; an
+ * italic look at 11 px -> "italic 400 22px <family>".
  */
 export function lineFont(looks, look, line, family, dpr) {
     const o = look * LOOK_STRIDE;
     const px = line === 0 ? looks[o + LOOK_TITLE_PX] : looks[o + LOOK_FONT_PX];
     const weight = line === 0 ? looks[o + LOOK_TITLE_WEIGHT] : looks[o + LOOK_FONT_WEIGHT];
-    return `${weight} ${px * dpr}px ${family}`;
+    return `${looks[o + LOOK_ITALIC] ? 'italic ' : ''}${weight} ${px * dpr}px ${family}`;
 }
 
 /** Line `line`'s height in CSS px: the first at least the body's (the CSS strut). */
@@ -432,7 +436,7 @@ export function baselineY(top, lineHeightPx, metrics) {
 }
 
 /**
- * Writes the box of `text` in `look`, padding and border included, as
+ * Writes the box of `text` in `look`, padding, border and halo included, as
  * whole device px [w, h] into out[at], out[at + 1]. One line per '\n'.
  * Example: "Ona" 18 device px wide in a look with padding 6 x 2, no border,
  * 11 px at line height 1.5, at 1 -> [30, 21] (16.5 + 4, rounded up).
@@ -447,8 +451,8 @@ export function measureLabel(ctx, dpr, family, looks, look, text, out, at) {
         width = Math.max(width, ctx.measureText(lines[i]).width);
         height += lineHeight(looks, look, i);
     }
-    const edgeX = looks[o + LOOK_PAD_X] + looks[o + LOOK_BORDER];
-    const edgeY = looks[o + LOOK_PAD_Y] + looks[o + LOOK_BORDER];
+    const edgeX = looks[o + LOOK_PAD_X] + looks[o + LOOK_BORDER] + looks[o + LOOK_HALO_PX];
+    const edgeY = looks[o + LOOK_PAD_Y] + looks[o + LOOK_BORDER] + looks[o + LOOK_HALO_PX];
     out[at] = Math.ceil(width + 2 * edgeX * dpr);
     out[at + 1] = Math.ceil((height + 2 * edgeY) * dpr);
 }
@@ -471,7 +475,8 @@ function roundedRect(ctx, x, y, w, h, r) {
 /**
  * Draws `text` in `look` into the device-px box (x, y, w, h): the rounded
  * fill, the border inside the box edge, then each line centred, the title
- * first, as the CSS chip lays them out.
+ * first, as the CSS chip lays them out. A look with a halo has it stroked
+ * under each line.
  */
 export function drawLabel(ctx, dpr, family, looks, look, text, x, y, w, h) {
     const o = look * LOOK_STRIDE;
@@ -488,14 +493,22 @@ export function drawLabel(ctx, dpr, family, looks, look, text, x, y, w, h) {
     }
     ctx.fillStyle = cssRgba(looks[o + LOOK_TEXT]);
     ctx.textAlign = 'center';
+    const halo = looks[o + LOOK_HALO_PX] * dpr;
+    if (halo > 0) {
+        // Half of the stroke lies inside the letter.
+        ctx.lineWidth = 2 * halo;
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = cssRgba(looks[o + LOOK_HALO]);
+    }
     const lines = labelLines(text);
-    let top = y + (looks[o + LOOK_PAD_Y] + looks[o + LOOK_BORDER]) * dpr;
+    let top = y + (looks[o + LOOK_PAD_Y] + looks[o + LOOK_BORDER] + looks[o + LOOK_HALO_PX]) * dpr;
     for (let i = 0; i < lines.length; i++) {
         const lh = lineHeight(looks, look, i) * dpr;
         if (lines[i].length > 0) {
             ctx.font = lineFont(looks, look, i, family, dpr);
             const baseline = baselineY(top, lh, ctx.measureText(lines[i]));
             ctx.textBaseline = baseline === null ? 'middle' : 'alphabetic';
+            if (halo > 0) ctx.strokeText(lines[i], x + w / 2, baseline ?? top + lh / 2);
             ctx.fillText(lines[i], x + w / 2, baseline ?? top + lh / 2);
         }
         top += lh;

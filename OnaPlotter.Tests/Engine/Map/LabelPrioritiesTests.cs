@@ -10,9 +10,10 @@ namespace OnaPlotter.Tests.Engine.Map;
 public class LabelPrioritiesTests
 {
     [Test]
-    public async Task Rank_DistressDangerWarnOwnShipAtonNamedVesselPoi()
+    public async Task Rank_FromDistressDownToTheNamesOfTheMap()
     {
-        LabelPriority[] highestFirst = [LabelPriority.Distress, LabelPriority.Danger, LabelPriority.Warn, LabelPriority.OwnShip, LabelPriority.Aton, LabelPriority.NamedVessel, LabelPriority.Poi];
+        LabelPriority[] highestFirst = [LabelPriority.Distress, LabelPriority.Danger, LabelPriority.Warn, LabelPriority.OwnShip, LabelPriority.Aton, LabelPriority.NamedVessel, LabelPriority.Poi,
+            LabelPriority.PlaceMajor, LabelPriority.Place];
         await Assert.That(Enum.GetValues<LabelPriority>().OrderDescending().ToArray()).IsEquivalentTo(highestFirst, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -31,6 +32,8 @@ public class LabelPrioritiesTests
     [Arguments(LabelPriority.Aton, false)]
     [Arguments(LabelPriority.NamedVessel, false)]
     [Arguments(LabelPriority.Poi, false)]
+    [Arguments(LabelPriority.PlaceMajor, false)]
+    [Arguments(LabelPriority.Place, false)]
     public async Task ProtectsSymbol_DangerAndOwnShipOnly(LabelPriority priority, bool expected)
     {
         await Assert.That(priority.ProtectsSymbol()).IsEqualTo(expected);

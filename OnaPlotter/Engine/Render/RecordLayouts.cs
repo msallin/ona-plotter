@@ -53,8 +53,8 @@ public readonly record struct AtlasRect(float U0, float V0, float U1, float V1, 
 /// </code>
 /// <para><b>Texture.</b> Slot <see cref="Texture"/> holds an int's bits:
 /// a tile's request id (<see cref="MapFrame"/> names the texture by it),
-/// <see cref="AtlasTexture"/> (a sprite) or <see cref="GlyphTexture"/>
-/// (a label). Consecutive records with the same
+/// <see cref="AtlasTexture"/> (a sprite), <see cref="GlyphTexture"/>
+/// (a label) or <see cref="MapNameTexture"/>. Consecutive records with the same
 /// texture draw as one instanced call, so a sprite batch is one draw and
 /// a tile batch one draw per tile.</para>
 /// <para><b>Colour.</b> Slot <see cref="Color"/> holds a <see cref="Rgba"/>
@@ -100,6 +100,10 @@ public static class QuadRecord
     /// (<see cref="GlyphAtlas"/>).</summary>
     public const int GlyphTexture = -2;
 
+    /// <summary><see cref="Texture"/> value naming the atlas of the map's
+    /// names, a <see cref="GlyphAtlas"/> of its own.</summary>
+    public const int MapNameTexture = -3;
+
     /// <summary>Writes a tile quad: world rect, whole texture, tint.</summary>
     public static void WriteTile(Span<float> record, int textureId, float x, float y, float size, Rgba tint)
     {
@@ -119,7 +123,8 @@ public static class QuadRecord
     /// <summary>Writes a sprite quad anchored at a world point: the atlas
     /// rect centred on the anchor plus <paramref name="offsetX"/> /
     /// <paramref name="offsetY"/> (CSS px, before rotation), from the
-    /// sprite atlas or, with <see cref="GlyphTexture"/>, the label atlas.</summary>
+    /// sprite atlas or, with <see cref="GlyphTexture"/> or
+    /// <see cref="MapNameTexture"/>, a label atlas.</summary>
     public static void WriteSprite(Span<float> record, float x, float y, in AtlasRect rect,
         float offsetX, float offsetY, float rotationRad, bool northUp, Rgba tint, int texture = AtlasTexture)
     {

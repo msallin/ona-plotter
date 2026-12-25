@@ -120,7 +120,7 @@ public interface IGlBridge
 
     /// <summary>
     /// Rasterises the first <paramref name="count"/> of <paramref name="texts"/>
-    /// into the label atlas texture, text <c>i</c> at
+    /// into a label atlas texture, text <c>i</c> at
     /// <c>placements[i * 5 ..]</c> = <c>[look, x, y, w, h]</c> in device px
     /// (the box <see cref="MeasureLabels"/> gave, inside a slot with
     /// <see cref="Render.GlyphAtlas.PaddingPx"/> of clear space around it).
@@ -131,7 +131,9 @@ public interface IGlBridge
     /// and nothing else in the texture changes. Either way the canvas memory
     /// is let go before the call returns.</para>
     /// </summary>
-    void DrawLabels(double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
+    /// <param name="atlas"><see cref="Render.QuadRecord.GlyphTexture"/> or
+    /// <see cref="Render.QuadRecord.MapNameTexture"/>.</param>
+    void DrawLabels(int atlas, double devicePixelRatio, string fontFamily, ReadOnlySpan<double> looks, string[] texts,
         ReadOnlySpan<double> placements, int count, int atlasWidth, int atlasHeight, bool reset);
 
     /// <summary>The largest side any texture may have: the GPU's

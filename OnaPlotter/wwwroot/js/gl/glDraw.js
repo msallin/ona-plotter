@@ -38,7 +38,7 @@
 // V8 may still box a double).
 
 import {
-    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, UNIT_ATLAS, UNIT_GLYPHS, UNIT_TILES, UNIT_TEXTURES,
+    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, UNIT_ATLAS, UNIT_GLYPHS, UNIT_MAP_NAMES, UNIT_TILES, UNIT_TEXTURES,
     RADAR_MAX_PARTS, programFor,
 } from './glPrograms.js';
 import { RUN_ATLAS, RUN_MISSING } from './glBuffers.js';
@@ -114,9 +114,9 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
     /**
      * Draws the store's batches with the camera export `exported` (drawn
      * snapped to device pixels, glCamera.js), the sprite atlas texture and
-     * the label atlas texture.
+     * those of the labels and of the map's names.
      */
-    function draw(store, programs, exported, atlas, glyphs = null) {
+    function draw(store, programs, exported, atlas, glyphs = null, names = null) {
         frameId++;
         current = null;
         const width = gl.drawingBufferWidth;
@@ -142,6 +142,8 @@ export function createDrawer(gl, depthBits, pool, matrices, textures, background
         gl.bindTexture(gl.TEXTURE_2D, atlas);
         gl.activeTexture(gl.TEXTURE0 + UNIT_GLYPHS);
         gl.bindTexture(gl.TEXTURE_2D, glyphs);
+        gl.activeTexture(gl.TEXTURE0 + UNIT_MAP_NAMES);
+        gl.bindTexture(gl.TEXTURE_2D, names);
         gl.activeTexture(gl.TEXTURE0 + UNIT_TILES);
         let depthOn = false;
         let lastGroup = -2;

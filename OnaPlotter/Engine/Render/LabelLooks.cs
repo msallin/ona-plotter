@@ -35,6 +35,15 @@ public sealed record LabelLookStyle(
     /// colour.</summary>
     public double FillOpacity { get; init; } = 1;
 
+    /// <summary>The width of the ring round the letters in CSS px, which sets
+    /// a text without a box off from what is behind it; 0 for none.</summary>
+    public double HaloPx { get; init; }
+
+    /// <summary>The ring's colour.</summary>
+    public string Halo { get; init; } = "transparent";
+
+    public bool Italic { get; init; }
+
     /// <summary>The height of the first line in CSS px.</summary>
     public double FirstLinePx => Math.Max(FontPx, TitlePx) * LineHeight;
 }
@@ -75,6 +84,11 @@ public sealed record LabelLookStyle(
 /// 10 px bold ink with no box, slate-300 on the dark theme and slate-600 on
 /// the light one, with a 1 px clear edge each side (the box is transparent)
 /// so its empty pill has a size. It has no text halo.</item>
+/// <item><see cref="LabelLook.MapCity"/>, <see cref="LabelLook.MapName"/> and
+/// <see cref="LabelLook.WaterName"/>: the names of the vector base map: no box,
+/// ink in a halo of the land's colour, both from <c>--map-name-*</c> tokens
+/// (night mode redefines them); 13 px weight 600 for a city, else 11 px, weight
+/// 500 on land and italic on water.</item>
 /// </list>
 /// Each comes in the dark and light theme and in big type
 /// (<see cref="For"/>). Spaces collapse as in HTML (<c>glAtlas.js</c>).
@@ -88,8 +102,9 @@ public sealed class LabelLooks
     /// <summary>Doubles per look in the table the renderer reads
     /// (<see cref="WriteTable"/>): font px, font weight, title px, title
     /// weight, line height, padding x, padding y, border, radius, then the
-    /// fill, text and border colours as <see cref="Rgba.Packed"/> words.</summary>
-    public const int Stride = 12;
+    /// fill, text and border colours as <see cref="Rgba.Packed"/> words, the halo
+    /// px, the halo's colour, and 1 for italic.</summary>
+    public const int Stride = 15;
 
     /// <summary>Looks in the table, one per <see cref="LabelLook"/> value.</summary>
     public const int Count = LabelLookSet.Count;
@@ -142,6 +157,15 @@ public sealed class LabelLooks
     private static LabelLookStyle RouteLegPanel(string fill, string text, string border) =>
         new(10.5, 500, 10.5, 500, 1.2, 6, 1, 1, 4, fill, text, border);
 
+    private static LabelLookStyle OnMap(double px, int weight, string text, string halo, bool italic = false) =>
+        new(px, weight, px, weight, 1.2, 1, 0, 0, 0, "transparent", text, "transparent") { HaloPx = 1.5, Halo = halo, Italic = italic };
+
+    private const string DarkInk = "var(--map-name-ink, #e6dfcb)", DarkWaterInk = "var(--map-name-water-ink, #9cc3db)",
+        DarkHalo = "var(--map-name-halo, rgba(20, 24, 28, 0.8))";
+
+    private const string LightInk = "var(--map-name-ink, #2b2b2b)", LightWaterInk = "var(--map-name-water-ink, #24516e)",
+        LightHalo = "var(--map-name-halo, rgba(255, 250, 235, 0.85))";
+
     private static LabelLooks DarkOf(bool big) => new(MapFontFamily,
         Name("rgb(15, 18, 25)", "#cbd5e1", big),
         Chip("rgba(10, 12, 18, 0.88)", "#fecaca", "var(--sev-danger, #ef4444)", big),
@@ -153,7 +177,10 @@ public sealed class LabelLooks
         RouteWaypointLabel,
         EditNumberLabel,
         MeasurePanel("rgba(30, 34, 44, 0.92)", "var(--sk-text, #e2e8f0)", "rgba(255, 255, 255, 0.12)"),
-        RouteLegPanel("rgba(15, 17, 22, 0.82)", "var(--sk-text, #e2e8f0)", "rgba(167, 139, 250, 0.35)"));
+        RouteLegPanel("rgba(15, 17, 22, 0.82)", "var(--sk-text, #e2e8f0)", "rgba(167, 139, 250, 0.35)"),
+        OnMap(big ? 16 : 13, 600, DarkInk, DarkHalo),
+        OnMap(big ? 13.5 : 11, 500, DarkInk, DarkHalo),
+        OnMap(big ? 13.5 : 11, 400, DarkWaterInk, DarkHalo, italic: true));
 
     private static LabelLooks LightOf(bool big) => new(MapFontFamily,
         Name("#ffffff", "#1e293b", big),
@@ -166,7 +193,10 @@ public sealed class LabelLooks
         RouteWaypointLabel,
         EditNumberLabel,
         MeasurePanel("rgba(255, 255, 255, 0.96)", "var(--sk-text, #0f172a)", "var(--sk-border, #94a3b8)"),
-        RouteLegPanel("rgba(255, 255, 255, 0.92)", "var(--sk-text, #0f172a)", "var(--sk-border, #94a3b8)"));
+        RouteLegPanel("rgba(255, 255, 255, 0.92)", "var(--sk-text, #0f172a)", "var(--sk-border, #94a3b8)"),
+        OnMap(big ? 16 : 13, 600, LightInk, LightHalo),
+        OnMap(big ? 13.5 : 11, 500, LightInk, LightHalo),
+        OnMap(big ? 13.5 : 11, 400, LightWaterInk, LightHalo, italic: true));
 
     /// <summary>The default (dark) theme: a dark pill, light ink.</summary>
     public static LabelLooks Dark { get; } = DarkOf(big: false);
@@ -187,7 +217,8 @@ public sealed class LabelLooks
 
     public LabelLooks(string fontFamily, LabelLookStyle name, LabelLookStyle cpaDanger, LabelLookStyle cpaWarn,
         LabelLookStyle vector, LabelLookStyle rangeRing, LabelLookStyle radarRing, LabelLookStyle radarRingActive,
-        LabelLookStyle routeWaypoint, LabelLookStyle editNumber, LabelLookStyle measure, LabelLookStyle routeLeg)
+        LabelLookStyle routeWaypoint, LabelLookStyle editNumber, LabelLookStyle measure, LabelLookStyle routeLeg,
+        LabelLookStyle mapCity, LabelLookStyle mapName, LabelLookStyle waterName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fontFamily);
         FontFamily = fontFamily;
@@ -202,6 +233,9 @@ public sealed class LabelLooks
         EditNumberStyle = editNumber ?? throw new ArgumentNullException(nameof(editNumber));
         MeasureStyle = measure ?? throw new ArgumentNullException(nameof(measure));
         RouteLegStyle = routeLeg ?? throw new ArgumentNullException(nameof(routeLeg));
+        MapCityStyle = mapCity ?? throw new ArgumentNullException(nameof(mapCity));
+        MapNameStyle = mapName ?? throw new ArgumentNullException(nameof(mapName));
+        WaterNameStyle = waterName ?? throw new ArgumentNullException(nameof(waterName));
     }
 
     public string FontFamily { get; }
@@ -228,6 +262,12 @@ public sealed class LabelLooks
 
     public LabelLookStyle RouteLegStyle { get; }
 
+    public LabelLookStyle MapCityStyle { get; }
+
+    public LabelLookStyle MapNameStyle { get; }
+
+    public LabelLookStyle WaterNameStyle { get; }
+
     /// <exception cref="ArgumentOutOfRangeException">An undefined look.</exception>
     public LabelLookStyle Of(LabelLook look) => look switch
     {
@@ -242,6 +282,9 @@ public sealed class LabelLooks
         LabelLook.EditNumber => EditNumberStyle,
         LabelLook.Measure => MeasureStyle,
         LabelLook.RouteLeg => RouteLegStyle,
+        LabelLook.MapCity => MapCityStyle,
+        LabelLook.MapName => MapNameStyle,
+        LabelLook.WaterName => WaterNameStyle,
         _ => throw new ArgumentOutOfRangeException(nameof(look), look, "unknown label look"),
     };
 
@@ -252,7 +295,7 @@ public sealed class LabelLooks
     /// Greek or Cyrillic glyph and than a full-width one; a rare wider glyph,
     /// such as U+FDFD, makes the estimate short until the text is measured,
     /// which is that same frame), and the padding
-    /// with the border plus 1 px, which covers the rounding of the box up to
+    /// with the border and the halo plus 1 px, which covers the rounding of the box up to
     /// whole device pixels at any ratio of 0.5 and above.
     /// </summary>
     public LabelLookMetrics MetricsOf(LabelLook look)
@@ -260,7 +303,7 @@ public sealed class LabelLooks
         var s = Of(look);
         double em = Math.Max(s.FontPx, s.TitlePx);
         return new LabelLookMetrics((float)s.FirstLinePx, (float)(1.25 * em),
-            (float)(s.PaddingXPx + s.BorderPx + 1), (float)(s.PaddingYPx + s.BorderPx + 1));
+            (float)(s.PaddingXPx + s.BorderPx + s.HaloPx + 1), (float)(s.PaddingYPx + s.BorderPx + s.HaloPx + 1));
     }
 
     /// <summary>Writes the renderer's look table (<see cref="Stride"/>
@@ -285,6 +328,9 @@ public sealed class LabelLooks
             d[9] = theme.Color(s.Fill).WithOpacity(s.FillOpacity).Packed;
             d[10] = theme.Color(s.Text).Packed;
             d[11] = theme.Color(s.Border).Packed;
+            d[12] = s.HaloPx;
+            d[13] = theme.Color(s.Halo).Packed;
+            d[14] = s.Italic ? 1 : 0;
         }
     }
 }

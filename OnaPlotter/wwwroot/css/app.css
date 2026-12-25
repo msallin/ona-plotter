@@ -4685,6 +4685,11 @@ html, body {
     --map-radar-ring: rgba(255, 120, 120, 0.55);
     --map-radar-ring-label: rgba(255, 130, 130, 0.85);
     --map-radar-ring-label-active: #ffcccc;
+    /* The vector base map's names, on land and water that the night filter
+       leaves near black. The names themselves it leaves alone. */
+    --map-name-ink: rgba(255, 150, 130, 0.8);
+    --map-name-water-ink: rgba(255, 130, 110, 0.75);
+    --map-name-halo: rgba(20, 6, 5, 0.8);
 
     /* Sidebar + topbar token overrides. These are read by the
        SCOPED rules in MainLayout.razor.css (.sidebar / .top-row),

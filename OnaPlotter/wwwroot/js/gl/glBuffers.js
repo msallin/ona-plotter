@@ -16,14 +16,14 @@
 // construction rather than by measurement.
 
 import {
-    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE, GLYPH_TEXTURE,
+    BATCH_QUADS, BATCH_LINES, BATCH_RADAR, BATCH_INDEXED_TRIANGLES, QUAD_FLOATS, QUAD_TEXTURE, ATLAS_TEXTURE,
     RADAR_LUT, RADAR_PART0, RADAR_SPOKES, RADAR_CELLS, RADAR_ROWS_PER_PART, RADAR_TRIM, RADAR_OPACITY, RADAR_ORIGINS,
     RADAR_EXTENT, RADAR_MAX_PARTS, INDEXED_VERTEX_COUNT, INDEXED_INDEX_COUNT, INDEXED_HEADER_FLOATS, programFor,
 } from './glPrograms.js';
 import { SLOT_PAGE } from './glTilePool.js';
 import { SLOT_COUNT } from './glColorMatrix.js';
 
-/** Run page of the atlases (both stay bound for the frame). */
+/** Run page of the atlases (all stay bound for the frame). */
 export const RUN_ATLAS = -1;
 /** Run page of tiles the pool no longer holds: not drawn. */
 export const RUN_MISSING = -2;
@@ -44,8 +44,8 @@ function grow(array, length, Type) {
  * Rewrites a quad batch's texture slots for the GPU and splits it into
  * runs of consecutive records on the same page, written as
  * [start, count, page] triples into batch.runs (grown as needed) with
- * batch.runCount. A sprite keeps -1 and a label -2 (the shader picks the
- * atlas by it), both on RUN_ATLAS; a tile takes its layer and runs on its
+ * batch.runCount. A sprite keeps -1, a label -2 and a name of the map -3 (the
+ * shader picks the atlas by it), all on RUN_ATLAS; a tile takes its layer and runs on its
  * page; a tile the pool lacks runs on RUN_MISSING. Example: ids
  * [7, 7, 9, -1] with 7 and 9 on page 3 layers 0 and 4 -> layers
  * [0, 0, 4, -1], runs [0, 3, 3,  3, 1, -1].
@@ -59,7 +59,7 @@ export function splitRuns(batch, ints, floats, records, pool) {
         const id = ints[at];
         let page = RUN_ATLAS;
         let layer = id;
-        if (id !== ATLAS_TEXTURE && id !== GLYPH_TEXTURE) {
+        if (id > ATLAS_TEXTURE) {
             const slot = pool.slot(id);
             page = slot < 0 ? RUN_MISSING : Math.floor(slot / SLOT_PAGE);
             layer = slot < 0 ? 0 : slot % SLOT_PAGE;

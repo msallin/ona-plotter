@@ -28,7 +28,8 @@ public static class LabelPriorities
     public static bool ProtectsSymbol(this LabelPriority priority) => priority switch
     {
         LabelPriority.Distress or LabelPriority.Danger or LabelPriority.OwnShip => true,
-        LabelPriority.Warn or LabelPriority.Aton or LabelPriority.NamedVessel or LabelPriority.Poi => false,
+        LabelPriority.Warn or LabelPriority.Aton or LabelPriority.NamedVessel or LabelPriority.Poi
+            or LabelPriority.PlaceMajor or LabelPriority.Place => false,
         _ => throw new ArgumentOutOfRangeException(nameof(priority), priority, "unknown label priority"),
     };
 

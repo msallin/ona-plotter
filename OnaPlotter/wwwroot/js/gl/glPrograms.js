@@ -55,6 +55,7 @@ export const QUAD_TEXTURE = 0;
 export const QUAD_COLOR = 15;
 export const ATLAS_TEXTURE = -1;
 export const GLYPH_TEXTURE = -2;
+export const MAP_NAME_TEXTURE = -3;
 export const LINE_FLOATS = 9;
 export const TRI_FLOATS = 3;
 
@@ -80,11 +81,13 @@ export const RADAR_MAX_PARTS = 4;
 // 2 for the frame; tile pages bind on 1, the unit left active while the
 // batches draw. Created textures (glTextures.js) upload on 3; the
 // radar program binds its colour table on 3, its spoke origins on 4 and
-// its cell parts on 5..8, then sets UNIT_TILES active again.
+// its cell parts on 5..8, then sets UNIT_TILES active again. The atlas of
+// the map's names stays bound on the unit after those.
 export const UNIT_ATLAS = 0;
 export const UNIT_TILES = 1;
 export const UNIT_GLYPHS = 2;
 export const UNIT_TEXTURES = 3;
+export const UNIT_MAP_NAMES = 9;
 
 const QUAD_VS = `#version 300 es
 in vec2 a_corner;
@@ -143,12 +146,14 @@ in vec4 v_color;
 flat in float v_layer;
 uniform sampler2D u_atlas;
 uniform sampler2D u_glyphs;
+uniform sampler2D u_names;
 uniform sampler2DArray u_tiles;
 uniform vec4 u_batch;
 out vec4 o_color;
 ${COLOR_MATRIX_GLSL}
 void main() {
-    vec4 texel = v_layer < -1.5 ? texture(u_glyphs, v_uv)
+    vec4 texel = v_layer < -2.5 ? texture(u_names, v_uv)
+        : v_layer < -1.5 ? texture(u_glyphs, v_uv)
         : v_layer < 0.0 ? texture(u_atlas, v_uv) : texture(u_tiles, vec3(v_uv, v_layer));
     o_color = texel * v_color;
     if (u_batch.w > 0.5) o_color = applySlotColor(o_color);
@@ -364,7 +369,7 @@ const TRI_ATTRIBS = [
 ];
 
 const UNIFORMS = [
-    'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_atlas', 'u_glyphs', 'u_tiles', 'u_texture', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
+    'u_matrix', 'u_frame', 'u_cam', 'u_batch', 'u_atlas', 'u_glyphs', 'u_names', 'u_tiles', 'u_texture', 'u_colorMatrix', 'u_colorOffset', 'u_colorStages',
     'u_radar', 'u_radarOpacity', 'u_radarExtent', 'u_lut', 'u_origins', 'u_part0', 'u_part1', 'u_part2', 'u_part3',
 ];
 
@@ -429,6 +434,7 @@ export function createPrograms(gl) {
     gl.useProgram(quad.program);
     gl.uniform1i(quad.uniforms.u_atlas, UNIT_ATLAS);
     gl.uniform1i(quad.uniforms.u_glyphs, UNIT_GLYPHS);
+    gl.uniform1i(quad.uniforms.u_names, UNIT_MAP_NAMES);
     gl.uniform1i(quad.uniforms.u_tiles, UNIT_TILES);
     gl.useProgram(radar.program);
     gl.uniform1i(radar.uniforms.u_lut, UNIT_TEXTURES);
