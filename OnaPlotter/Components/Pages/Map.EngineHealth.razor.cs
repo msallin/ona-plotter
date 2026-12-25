@@ -174,7 +174,6 @@ public partial class Map
     {
         try { await InvokeAsync(work); }
         catch (ObjectDisposedException) { }
-        catch (Microsoft.JSInterop.JSDisconnectedException) { }
         catch (Exception ex)
         {
             Logger.LogHandledError("[map] handling an event of the chart failed", ex);

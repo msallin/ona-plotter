@@ -108,17 +108,6 @@ public class MapEngineFactoryTests
     [Test]
     [Arguments(false)]
     [Arguments(true)]
-    public async Task A_Page_That_Went_Away_While_Loading_Is_Told(bool history)
-    {
-        var rig = Make(_ => throw new JSDisconnectedException("gone"));
-
-        await Assert.That(() => FailureAtStartAsync(rig, history)).Throws<JSDisconnectedException>();
-        await Assert.That(rig.Log.Entries).IsEmpty();
-    }
-
-    [Test]
-    [Arguments(false)]
-    [Arguments(true)]
     public async Task A_Load_That_Never_Completes_Fails_At_The_Timeout_And_Is_Let_Go_If_It_Comes_Late(bool history)
     {
         var time = new FakeTimeProvider();

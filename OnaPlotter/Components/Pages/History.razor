@@ -641,8 +641,7 @@
             _mapReady.MarkPageReady();
             StateHasChanged();
         }
-        catch (JSDisconnectedException) { /* page teardown race */ }
-        catch (JSException ex)
+        catch (Exception ex)
         {
             // Silent swallow would hide the failure; log so
             // the browser console and the SignalK server log tell a

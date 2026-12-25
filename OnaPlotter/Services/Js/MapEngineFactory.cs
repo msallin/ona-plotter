@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Components;
-using Microsoft.JSInterop;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
@@ -67,7 +66,6 @@ public sealed class MapEngineFactory
     /// <summary>Create the Map page's map.</summary>
     /// <param name="mapLogger">The Map page's logger; the engine logs its
     /// handled errors under it.</param>
-    /// <exception cref="JSDisconnectedException">The page goes away.</exception>
     public async Task<MapSession> CreateAsync(ILogger mapLogger)
     {
         var (bridge, failure) = await TryLoadGlAsync(mapLogger);
@@ -87,7 +85,6 @@ public sealed class MapEngineFactory
 
     /// <summary>Create the History page's map.</summary>
     /// <param name="pageLogger">The History page's logger.</param>
-    /// <exception cref="JSDisconnectedException">The page goes away.</exception>
     public async Task<IHistoryMapJs> CreateHistoryMapAsync(ILogger pageLogger)
     {
         var (bridge, failure) = await TryLoadGlAsync(pageLogger);
@@ -103,7 +100,6 @@ public sealed class MapEngineFactory
         {
             return (await LoadGlAsync(logger), default);
         }
-        catch (JSDisconnectedException) { throw; }
         catch (Exception ex)
         {
             _logger.LogHandledError("[mapEngine] the chart engine failed to load", ex);
