@@ -204,6 +204,9 @@ public sealed class TileLayers
         return _frame.CoverageOf(layer.Tiles.ReplacedBy?.Source ?? layer.Source);
     }
 
+    /// <summary><see cref="MapFrame.CoversView"/> for the layer.</summary>
+    public bool CoversView(BatchHandle batch) => Find(batch) is { } layer && _frame.CoversView(layer.Source);
+
     /// <summary>Recompute every layer's rings at the next
     /// <see cref="Update"/> (the camera settled, the viewport resized).</summary>
     public void MarkRingsStale() => _ringsStale = true;

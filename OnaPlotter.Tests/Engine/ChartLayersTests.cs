@@ -829,6 +829,80 @@ public class ChartLayersTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Chart_Stays_Until_The_One_In_Its_Place_Covers_The_View(bool toVector)
+    {
+        var rig = new Rig();
+        void AddBase(bool vector)
+        {
+            if (vector) rig.AddVector("vector");
+            else rig.Add("raster", attribution: "© raster");
+        }
+        var (from, to) = toVector ? ("raster", "vector") : ("vector", "raster");
+        AddBase(!toVector);
+        rig.Settle();
+        var old = rig.Chart(from);
+
+        rig.Charts.RemoveChartLayer(from, coveredBy: to);
+        AddBase(toVector);
+        rig.Bridge.Frame();
+        // The view's first tile takes its time.
+        int first = rig.Bridge.Pending.Keys.Min();
+        foreach (int id in rig.Bridge.Pending.Keys.Where(id => id != first).ToArray()) rig.Bridge.Load(id);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+        await Assert.That(rig.Chart(from)).IsEqualTo(old);
+        await Assert.That(rig.Host.Tiles.Find(old)!.Opacity).IsEqualTo(1);
+        await Assert.That(rig.Host.Tiles.Find(rig.Chart(to))!.Opacity).IsEqualTo(1);
+
+        // Nothing else asks for the frame it leaves in.
+        rig.Bridge.Load(first);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+        rig.Bridge.WakeFrame();
+        await Assert.That(rig.Charts.Count).IsEqualTo(1);
+        await Assert.That(rig.Host.Tiles.Find(rig.Chart(to))).IsNotNull();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(toVector ? "credit" : "© raster");
+    }
+
+    [Test]
+    public async Task A_Chart_Whose_Successor_Has_No_Tiles_Stays_And_Leaves_With_It()
+    {
+        var rig = new Rig();
+        rig.Add("raster");
+        rig.Settle();
+        rig.AddVector("vector");
+        rig.Charts.RemoveChartLayer("raster", coveredBy: "vector");
+        rig.Bridge.Frame();
+        rig.Bridge.FailAll(404);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+        await Assert.That(rig.Drawn(rig.Chart("raster"))).IsTrue();
+
+        // Both off: nothing stays.
+        rig.Charts.RemoveChartLayer("vector", coveredBy: "raster");
+        rig.Settle();
+        await Assert.That(rig.Charts.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Chart_Asked_For_Again_Stays_And_Its_Successor_Leaves()
+    {
+        var rig = new Rig();
+        rig.Add("raster");
+        rig.Settle();
+        var batch = rig.Chart("raster");
+        rig.AddVector("vector");
+        rig.Charts.RemoveChartLayer("raster", coveredBy: "vector");
+        rig.Bridge.Frame();
+
+        rig.Charts.RemoveChartLayer("vector", coveredBy: "raster");
+        rig.Add("raster");
+        rig.Settle();
+        await Assert.That(rig.Charts.Count).IsEqualTo(1);
+        await Assert.That(rig.Chart("raster")).IsEqualTo(batch);
+        await Assert.That(rig.Drawn(batch)).IsTrue();
+    }
+
+    [Test]
     public async Task A_Style_Ona_Does_Not_Have_Draws_Nothing()
     {
         var rig = new Rig();

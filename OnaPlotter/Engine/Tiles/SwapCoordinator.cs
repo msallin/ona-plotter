@@ -209,6 +209,10 @@ internal sealed class SwapCoordinator
         return visible == 0 ? 1 : (double)LoadedVisible(chart) / visible;
     }
 
+    /// <summary>The chart shows a tile in the view, and waits for no other
+    /// there.</summary>
+    public bool CoversView(ChartTiles chart) => LoadedVisible(chart) > 0 && Complete(chart);
+
     // Covers what the drawn chart shows, and is complete or past the
     // deadline.
     private bool MayTakeOver(ChartTiles staged, bool overdue) =>

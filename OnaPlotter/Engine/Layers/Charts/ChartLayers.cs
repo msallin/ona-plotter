@@ -47,6 +47,10 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// nothing left to load; the host runs a frame for it) is cancelled with a
 /// warning and the drawn edition, and its credit, stay. An add of an id that
 /// is drawn, with no removal before it, is ignored.</item>
+/// <item><b>One chart in the place of another.</b> A removal that names the
+/// chart taking over (<c>coveredBy</c>) waits until that one covers the view,
+/// so a slow or dead link leaves the old chart, not a blank. Meanwhile the
+/// old one keeps its opacity and credit, and the ramp leaves it out.</item>
 /// <item><b>Filter and night.</b> The chart filter and night mode are slot
 /// colour chains (<see cref="SlotColorFilters"/>).</item>
 /// <item><b>Attribution.</b> Each chart's credit is on the map's
@@ -61,7 +65,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// pending and allocates nothing. Not thread safe; the page's calls and
 /// the frame share the one WASM thread.</para>
 /// </summary>
-public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
+public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDisposable
 {
     private readonly GlEngineHost _host;
     private readonly MapAttribution _attribution;
@@ -72,6 +76,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
     private (int? ZIndex, bool Overlay)[] _stack = new (int?, bool)[8];
     private double[] _opacities = new double[8];
     private int _removals;
+    private double _ranAtMs;
     private bool _swapsPending;
     private bool _disposed;
 
@@ -86,6 +91,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _filters = new SlotColorFilters(host, nightWash: true);
         host.AddStage(FramePhase.Layers, this);
+        host.AddWakeSource(this);
     }
 
     /// <summary>The batch of a drawn chart, or none (tests).</summary>
@@ -138,14 +144,16 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
         }
     }
 
-    /// <summary>Removes chart <paramref name="id"/> in the next frame,
-    /// unless an add of it comes first.</summary>
-    public void RemoveChartLayer(string id)
+    /// <summary>Removes chart <paramref name="id"/> in the next frame, or
+    /// once <paramref name="coveredBy"/> covers the view, unless an add of it
+    /// comes first.</summary>
+    public void RemoveChartLayer(string id, string? coveredBy = null)
     {
         if (_disposed || id is null || !_byId.TryGetValue(id, out var chart) || chart.Removing) return;
         // First, as it may throw: the caller then takes the chart for drawn.
         _host.RequestFrame();
         chart.Removing = true;
+        chart.CoveredBy = coveredBy;
         _removals++;
     }
 
@@ -175,15 +183,34 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
     /// removals that no add took back, and the stalled replacements.</summary>
     public void Run(double t)
     {
+        _ranAtMs = t;
         _filters.FollowTheme();
         if (_removals > 0)
         {
             for (int i = _charts.Count - 1; i >= 0; i--)
-                if (_charts[i].Removing) RemoveNow(_charts[i]);
+                if (MayGo(_charts[i])) RemoveNow(_charts[i]);
             Restack();
         }
         if (_swapsPending) CheckSwaps();
     }
+
+    /// <summary>The next frame, for a chart whose successor came to cover the
+    /// view in this one: nothing else may ask for it.</summary>
+    double? IWakeSource.NextWakeMs
+    {
+        get
+        {
+            if (_removals == 0) return null;
+            foreach (var chart in _charts)
+                if (MayGo(chart)) return _ranAtMs + 1;
+            return null;
+        }
+    }
+
+    // Its successor covers the view, or there is none, or that one leaves too.
+    private bool MayGo(Chart chart) => chart.Removing
+        && (chart.CoveredBy is not { } id || !_byId.TryGetValue(id, out var next) || next.Removing
+            || _host.Tiles.CoversView(next.Batch));
 
     private void CheckSwaps()
     {
@@ -267,25 +294,28 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
         finally { _attribution.Remove(chart.Descriptor.Attribution); }
     }
 
-    // ChartStack over the held charts, in add order; only an opacity that
-    // changed rewrites its layer.
+    // ChartStack over the held charts, in add order, but for one another
+    // takes the place of; only an opacity that changed rewrites its layer.
     private void Restack()
     {
-        int n = _charts.Count;
-        if (n == 0) return;
-        if (_stack.Length < n)
+        if (_stack.Length < _charts.Count)
         {
-            _stack = new (int?, bool)[Math.Max(n, _stack.Length * 2)];
+            _stack = new (int?, bool)[Math.Max(_charts.Count, _stack.Length * 2)];
             _opacities = new double[_stack.Length];
         }
-        for (int i = 0; i < n; i++) _stack[i] = (_charts[i].Z, _charts[i].Descriptor.Overlay);
+        int n = 0;
+        foreach (var chart in _charts)
+            if (!chart.IsReplaced) _stack[n++] = (chart.Z, chart.Descriptor.Overlay);
+        if (n == 0) return;
         ChartStack.Opacities(_stack.AsSpan(0, n), _opacities);
-        for (int i = 0; i < n; i++)
+        n = 0;
+        foreach (var chart in _charts)
         {
-            var chart = _charts[i];
-            if (chart.Opacity == _opacities[i]) continue;
-            _host.Tiles.SetOpacity(chart.Batch, _opacities[i]);
-            chart.Opacity = _opacities[i];
+            if (chart.IsReplaced) continue;
+            double opacity = _opacities[n++];
+            if (chart.Opacity == opacity) continue;
+            _host.Tiles.SetOpacity(chart.Batch, opacity);
+            chart.Opacity = opacity;
         }
     }
 
@@ -299,6 +329,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
         if (_disposed) return;
         _disposed = true;
         _host.RemoveStage(FramePhase.Layers, this);
+        _host.RemoveWakeSource(this);
         for (int i = _charts.Count - 1; i >= 0; i--) RemoveNow(_charts[i]);
     }
 
@@ -321,5 +352,8 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
         public int Z { get; set; } = ChartStack.DefaultZIndex;
         public double Opacity { get; set; } = 1;
         public bool Removing { get; set; }
+        // The chart that takes this one's place while it leaves; null for none.
+        public string? CoveredBy { get; set; }
+        public bool IsReplaced => Removing && CoveredBy is not null;
     }
 }
