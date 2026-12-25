@@ -127,13 +127,15 @@ describe('Release publish precache', () => {
     /** Modules C# imports, as wwwroot paths. Matches the literals
      *  JS.InvokeAsync("import", ...) receives, e.g.
      *  "./js/platform/audioAlert.js" -> "js/platform/audioAlert.js", and
-     *  GlBridge.ModulePath, "js/gl/glInterop.js". */
+     *  GlBridge.ModulePath, "js/gl/glInterop.js". Not the names the build
+     *  generates ("js/version.g.js"): UpdateChecker reads that one as text,
+     *  and before the first build it is not there. */
     function csharpImports() {
         const skip = (p, e) => e.isDirectory() && ['bin', 'obj', 'wwwroot'].includes(e.name);
         const found = new Set();
         for (const file of walk(appDir, skip)) {
             if (!/\.(cs|razor)$/.test(file)) continue;
-            for (const m of fs.readFileSync(file, 'utf8').matchAll(/"(?:\.\/)?(js\/[\w./-]+\.js)"/g)) found.add(m[1]);
+            for (const m of fs.readFileSync(file, 'utf8').matchAll(/"(?:\.\/)?(js\/[\w./-]+(?<!\.g)\.js)"/g)) found.add(m[1]);
         }
         return found;
     }
