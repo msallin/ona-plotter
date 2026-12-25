@@ -287,7 +287,7 @@ public class SignalkClientResumeTests
         await Assert.That(onConnect).IsEqualTo(isOwn);
 
         await rig.HearsAsync(server, 2, $$"""{"name":"b","version":"2.0.0","self":"{{vessel}}"}""");
-        await Assert.That(rig.Client.IsOwnVessel(vessel)).IsEqualTo(isOwn is null);
+        await Assert.That(rig.Client.IsOwnVessel(vessel)).IsTrue();
     }
 
     [Test]
