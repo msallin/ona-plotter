@@ -2,7 +2,7 @@
 //   - a town's on land and a bay's on water, at their places, and a marina's
 //     only close up;
 //   - none where a chart of images lies over the map, until it is off again;
-//   - none while the names of vessels and marks are switched off;
+//   - there also while the names of vessels and marks are switched off;
 //   - none under the own boat;
 //   - in the colours of the night;
 //   - back after a lost and restored GPU context, without a request.
@@ -119,14 +119,14 @@ test.describe('The names of the vector base map', () => {
         await expectNames(page, ['town', 'bay']);
     });
 
-    test('are switched off and on with the vessels\' names', async ({ page }) => {
+    test('stay while the vessels\' names are off', async ({ page }) => {
         await openNamedMap(page);
         await expectNames(page, ['town', 'bay']);
-        for (const [on, names] of [[false, []], [true, ['town', 'bay']]]) {
-            await (await openLayersAt(page, 'Misc', 'AIS labels')).locator('input').setChecked(on);
-            await toggleLayers(page);
-            await expectNames(page, names);
-        }
+        await (await openLayersAt(page, 'Misc', 'AIS labels')).locator('input').setChecked(false);
+        await toggleLayers(page);
+        // Time for what the switch hides to go.
+        await page.waitForTimeout(1_000);
+        await expectNames(page, ['town', 'bay']);
     });
 
     test('make room for the own boat', async ({ page }) => {

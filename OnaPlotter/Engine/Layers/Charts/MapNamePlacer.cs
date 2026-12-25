@@ -82,8 +82,7 @@ internal sealed class MapNamePlacer : ILabelObstacles
     /// once.</summary>
     public void Clear()
     {
-        _pass.Start(_camera, [], _metrics, this);
-        _pass.Run(_clock, long.MaxValue, _source);
+        _pass.Clear();
         _startedMs = double.NegativeInfinity;
         _input = default;
         NextWorkMs = null;

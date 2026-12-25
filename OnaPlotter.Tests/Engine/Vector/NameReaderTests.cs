@@ -87,7 +87,7 @@ public class NameReaderTests
         foreach (var rule in OsmBaseNames.Rules.ToArray())
         {
             var names = Read(t => t.Layer(rule.Layer, l => l.Points([5, 5], (rule.Key, rule.Value), ("name", "N"),
-                ("rank", rule.Class == NameClass.City ? 20 : 1))));
+                ("rank", rule.Class == NameClass.City ? 20 : 1))).Layer("water", l => l.Polygon([TestRings.Rect(0, 0, 9, 9)])));
             await Assert.That(names.Select(n => n.Class)).IsEquivalentTo([rule.Class]);
         }
         foreach (var kind in Enum.GetValues<NameClass>()) await Assert.That(OsmBaseNames.Of(kind).Most).IsGreaterThan(0);
@@ -166,6 +166,35 @@ public class NameReaderTests
         await Assert.That(InTile(names[1], Id)).IsEqualTo((500d, 50d));
     }
 
+    [Test]
+    public async Task A_River_Without_Banks_On_The_Map_Is_A_Brook()
+    {
+        static void World(MvtWriter t) => t
+            .Layer("waterway", l => l
+                .Line([[0, 1000, 4096, 1000]], Named("Elbe", "river"))
+                .Line([[0, 2000, 4096, 2000]], Named("Alster", "river"))
+                .Line([[0, 3000, 4096, 3000]], Named("Vorhafen", "canal"))
+                .Line([[0, 3500, 4096, 3500]], Named("Ditch", "canal"))
+                .Line([[0, 1050, 1000, 1050]], Named("Round the island", "river")))
+            .Layer("place", l => l.Points([5, 5], Named("Town", "town")))
+            // The rivers' areas come after their lines, in other units, with an
+            // island where the last one's middle is.
+            .Layer("water", l => l
+                .Polygon([TestRings.Rect(0, 900, 4096, 1100), TestRings.Reversed(TestRings.Rect(400, 1020, 600, 1090))], ("class", "river"))
+                .Line([[0, 2000, 4096, 2000]], ("class", "river")))
+            .Layer("water", l => l.Polygon([TestRings.Rect(0, 1450, 2048, 1550)], ("class", "ocean")), extent: 2048);
+        static string Kinds(TileName[] names) => string.Join(' ', names.Select(n => $"{n.Text}:{n.Class}"));
+
+        await Assert.That(Kinds(Read(World))).IsEqualTo(
+            "Elbe:River Alster:Brook Vorhafen:Canal Ditch:Brook Round the island:Brook Town:Town");
+        await Assert.That(Read(World, quantum: 1)).IsEquivalentTo(Read(World));
+        // Brooks have names close up only; the canal is shown at no such zoom.
+        await Assert.That(Kinds(Read(World, new TileId(10, 5, 5)))).IsEqualTo("Elbe:River Town:Town");
+        // Tiles of small scale have the great rivers, and few of their banks.
+        await Assert.That(Kinds(Read(World, new TileId(8, 5, 5)))).IsEqualTo(
+            "Elbe:River Alster:River Round the island:River Town:Town");
+    }
+
     // --- Keys ----------------------------------------------------------------------------------
 
     [Test]
@@ -237,6 +266,42 @@ public class NameReaderTests
             .Feature(MvtGeometryType.Point, [MvtWriter.Command(1, 5), 2, 2], Named("Damaged", "town"))
             .Polygon([TestRings.Rect(0, 0, 9, 9)], Named("An area", "town"))));
         await Assert.That(names.Select(n => n.Text)).IsEquivalentTo(["Before", "After"]);
+    }
+
+    [Test]
+    public async Task Damaged_Tiles_Have_Fewer_Names_Or_Others_And_Never_Throw()
+    {
+        // A harbour's tile, whole and in small steps, with bytes flipped, cut,
+        // repeated and inserted.
+        byte[] sound = File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "fixtures", "mvt", "14-8588-5270.pbf"));
+        byte[] small = new MvtWriter()
+            .Layer("water", l => l.Polygon([TestRings.Rect(0, 900, 4096, 1100), TestRings.Reversed(TestRings.Rect(400, 1020, 600, 1090))], ("class", "river")))
+            .Layer("waterway", l => l.Line([[0, 1000, 4096, 1000], [5, 5, 9, 9]], Named("Elbe", "river")).Line([[0, 1, 9, 9]], Named("Vorhafen", "canal")))
+            .Layer("place", l => l.Points([5, 5, 9, 9], Named("Town", "town", ("rank", 3.5), ("name:latin", "Town"), ("name:en", 7))))
+            .ToArray();
+        var index = new MvtTileIndex();
+        var reader = new NameReader();
+        int read = 0, named = 0;
+        for (int seed = 0; seed < 2_000; seed++)
+        {
+            var rng = new Random(seed);
+            byte[] tile = MvtReaderFuzzTests.Damage(rng, seed % 20 == 0 ? sound : small);
+            try
+            {
+                if (MvtReader.Index(tile, index) != DecodeFailure.None) continue;
+                read++;
+                reader.Start(Id);
+                while (!reader.Continue(tile, index, seed % 2 == 0 ? 1 : 2_000)) { }
+                foreach (var name in reader.Names.ToArray())
+                {
+                    named++;
+                    if (name.Text.Length == 0 || !double.IsFinite(name.Anchor.X + name.Anchor.Y + name.Length)) Assert.Fail($"seed {seed}: {name}");
+                }
+            }
+            catch (Exception ex) when (ex is not TUnit.Assertions.Exceptions.AssertionException) { Assert.Fail($"seed {seed}: {ex}"); }
+        }
+        await Assert.That(read).IsGreaterThan(200);
+        await Assert.That(named).IsGreaterThan(300);
     }
 
     // --- Real tiles ----------------------------------------------------------------------------

@@ -97,7 +97,7 @@ public class MvtReaderFuzzTests
 
     private static int[] Part(Random rng) => [.. Enumerable.Range(0, 2 * rng.Next(2, 9)).Select(_ => rng.Next(-64, 4160))];
 
-    private static byte[] Damage(Random rng, byte[] sound)
+    internal static byte[] Damage(Random rng, byte[] sound)
     {
         var bytes = sound.ToList();
         for (int wounds = rng.Next(1, 4); wounds > 0 && bytes.Count > 0; wounds--)

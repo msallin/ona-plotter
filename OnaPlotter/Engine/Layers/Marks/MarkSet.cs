@@ -138,6 +138,10 @@ internal sealed class MarkSet<T> : IFrameStage, IHitSource, ILabelSource, IDispo
     /// <summary>Whether the marks are shown.</summary>
     public bool Visible => _visible;
 
+    /// <summary>Whether the marks are shown, with their names from
+    /// <see cref="MinLabelZoom"/> on.</summary>
+    public bool ShowsNames => _visible && _namesShown;
+
     /// <summary>The marks' batch (tests).</summary>
     internal BatchHandle Batch => _batch;
 

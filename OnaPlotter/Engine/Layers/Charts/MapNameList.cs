@@ -6,6 +6,18 @@ using OnaPlotter.Engine.Vector;
 
 namespace OnaPlotter.Engine.Layers.Charts;
 
+/// <summary>The kinds of harbour that another layer of the chart shows with their
+/// names.</summary>
+internal readonly record struct OthersNames(bool Marinas, bool Harbours)
+{
+    public bool Has(NameClass name) => name switch
+    {
+        NameClass.Marina => Marinas,
+        NameClass.Harbour => Harbours,
+        _ => false,
+    };
+}
+
 /// <summary>
 /// Which of the names on the drawn vector tiles may be on the chart for a view,
 /// most important first (<see cref="NameClass"/>). A name is left out:
@@ -23,9 +35,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// class than its share (<see cref="OsmBaseNames.Appearance.Most"/>), so that the
 /// hundred sounds of an archipelago leave room for its villages.
 ///
-/// <para>A river is named once, at a piece of it in view where no name taken
-/// before is in the way; the rivers with the most of their course on the tiles go
-/// first.</para>
+/// <para>A river is named once, at the piece of it nearest the middle of the view
+/// where no name taken before is in the way; the rivers with the most of their
+/// course on the tiles go first.</para>
 ///
 /// <para>Allocation free once its buffers have grown. Not thread safe.</para>
 /// </summary>
@@ -48,15 +60,19 @@ internal sealed class MapNameList : ILabelSource
     private const double LetterPx = 6;
     private const double HeightPx = 18;
 
+    // Up or down, clear of a chip of two lines on the place itself.
+    internal const float AsidePx = 28;
+
     // Importance: the class, then the rank, then the longer course, then the
-    // longer piece of it. Of one name in two tiles the finer one's.
-    private record struct Found(int Importance, float Course, int TileZoom, TileName Name)
+    // piece of it nearer the middle of the view. Of one name in two tiles the
+    // finer one's.
+    private record struct Found(int Importance, float Course, float FromMiddle, int TileZoom, TileName Name)
     {
         public static readonly Comparison<Found> MostImportantFirst = static (a, b) =>
         {
             int order = a.Importance.CompareTo(b.Importance);
             if (order == 0) order = b.Course.CompareTo(a.Course);
-            if (order == 0) order = b.Name.Length.CompareTo(a.Name.Length);
+            if (order == 0) order = a.FromMiddle.CompareTo(b.FromMiddle);
             if (order == 0) order = b.TileZoom.CompareTo(a.TileZoom);
             return order != 0 ? order : a.Name.Key.CompareTo(b.Name.Key);
         };
@@ -100,13 +116,13 @@ internal sealed class MapNameList : ILabelSource
 
     /// <summary>Takes the names for the view; the version stays when they are
     /// the ones it has.</summary>
-    /// <param name="harbours">False leaves out the harbours of the points of
-    /// interest.</param>
-    public void Rebuild(TileLayers layers, VectorTiles tiles, MapCamera camera, bool harbours)
+    /// <param name="others">What another layer names, which is left
+    /// out.</param>
+    public void Rebuild(TileLayers layers, VectorTiles tiles, MapCamera camera, OthersNames others)
     {
         _foundCount = 0;
         foreach (var layer in layers.Layers)
-            if (layer.IsVector) Collect(layer, layers, tiles, camera, harbours);
+            if (layer.IsVector) Collect(layer, layers, tiles, camera, others);
         MeasureCourses();
         _found.AsSpan(0, _foundCount).Sort(Found.MostImportantFirst);
         int count = Choose(camera);
@@ -123,7 +139,7 @@ internal sealed class MapNameList : ILabelSource
         LabelVersion++;
     }
 
-    private void Collect(TileLayer layer, TileLayers layers, VectorTiles tiles, MapCamera camera, bool harbours)
+    private void Collect(TileLayer layer, TileLayers layers, VectorTiles tiles, MapCamera camera, OthersNames others)
     {
         double reach = Reach(camera);
         int zoom = (int)Math.Floor(camera.Zoom + 0.5);
@@ -131,13 +147,13 @@ internal sealed class MapNameList : ILabelSource
         {
             foreach (ref readonly var name in tiles.NamesOf(new TileKey(layer.Source, place.Id)))
             {
-                if (zoom < OsmBaseNames.Of(name.Class).MinZoom || (!harbours && OsmBaseNames.IsHarbour(name.Class))
-                    || (name.Length > 0 && name.Length * camera.Scale < name.Text.Length * LetterPx)
-                    || Distance(WorldWrap.NearView(name.Anchor, camera), camera.Center) > reach
-                    || layers.IsCovered(layer, name.Anchor)) continue;
+                if (zoom < OsmBaseNames.Of(name.Class).MinZoom || others.Has(name.Class)
+                    || (name.Length > 0 && name.Length * camera.Scale < name.Text.Length * LetterPx)) continue;
+                double fromMiddle = Distance(WorldWrap.NearView(name.Anchor, camera), camera.Center);
+                if (fromMiddle > reach || layers.IsCovered(layer, name.Anchor)) continue;
                 if (_foundCount == MaxFound) return;
                 Buffers.EnsureCapacityKeeping(ref _found, _foundCount + 1);
-                _found[_foundCount++] = new Found((int)name.Class << 16 | name.Rank, 0, place.Id.Z, name);
+                _found[_foundCount++] = new Found((int)name.Class << 16 | name.Rank, 0, name.IsPiece ? (float)fromMiddle : 0, place.Id.Z, name);
             }
         }
     }
@@ -167,7 +183,11 @@ internal sealed class MapNameList : ILabelSource
             ofClass++;
             _textKeys[count] = name.TextKey;
             _places[count] = PlaceOf(name.Anchor, camera);
-            _next[count++] = new LabelCandidate(name.Key, name.Anchor, 0, 0, LabelAlign.Center, look.Priority, look.Look, name.Text, 0);
+            _next[count++] = new LabelCandidate(name.Key, name.Anchor, 0, 0, LabelAlign.Center, look.Priority, look.Look, name.Text, 0)
+            {
+                // Beside an alarm at the harbour mouth the town still says where that is.
+                AsideYPx = look.Priority == LabelPriority.PlaceMajor ? AsidePx : 0,
+            };
         }
         return count;
     }

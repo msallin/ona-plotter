@@ -39,7 +39,7 @@ public static class OsmBaseNames
         new("waterway", "class", "river", NameClass.River),
         new("waterway", "class", "canal", NameClass.Canal),
         new("poi", "subclass", "marina", NameClass.Marina),
-        new("poi", "subclass", "harbour", NameClass.Marina),
+        new("poi", "subclass", "harbour", NameClass.Harbour),
         new("poi", "subclass", "dock", NameClass.Dock),
         new("poi", "subclass", "ferry_terminal", NameClass.FerryTerminal),
     ];
@@ -57,13 +57,9 @@ public static class OsmBaseNames
     /// end a little past the tile's edge.</summary>
     public static bool HasWholeLines(ReadOnlySpan<char> layer) => layer is "water_name";
 
-    /// <summary>Whether the name comes from the points of interest, which the
-    /// app can draw itself with their names.</summary>
-    public static bool IsHarbour(NameClass name) => name is NameClass.Marina or NameClass.Dock;
-
     public static Appearance Of(NameClass name) => name switch
     {
-        NameClass.Marina => new(15, LabelPriority.PlaceMajor, LabelLook.MapName),
+        NameClass.Marina or NameClass.Harbour => new(15, LabelPriority.PlaceMajor, LabelLook.MapName),
         NameClass.MajorCity => new(0, LabelPriority.PlaceMajor, LabelLook.MapCity),
         NameClass.City => new(8, LabelPriority.PlaceMajor, LabelLook.MapCity),
         NameClass.Island => new(8, LabelPriority.PlaceMajor, LabelLook.MapName),
@@ -74,13 +70,13 @@ public static class OsmBaseNames
         // An archipelago has a hundred to a tile.
         NameClass.Strait => new(10, LabelPriority.Place, LabelLook.WaterName),
         NameClass.Dock => new(15, LabelPriority.Place, LabelLook.MapName),
-        // The tiles have every brook, and few that a boat goes up.
-        NameClass.River => new(9, LabelPriority.Place, LabelLook.WaterName, Most: 8),
+        NameClass.River => new(9, LabelPriority.Place, LabelLook.WaterName, Most: 20),
         NameClass.Village => new(11, LabelPriority.Place, LabelLook.MapName),
         // Few of the quarters of a city: they say little to a boat.
         NameClass.Suburb => new(13, LabelPriority.Place, LabelLook.MapName, Most: 20),
         NameClass.Canal => new(13, LabelPriority.Place, LabelLook.WaterName),
         NameClass.Hamlet => new(14, LabelPriority.Place, LabelLook.MapName, Most: 20),
+        NameClass.Brook => new(14, LabelPriority.Place, LabelLook.WaterName, Most: 8),
         NameClass.FerryTerminal => new(16, LabelPriority.Place, LabelLook.MapName),
         NameClass.Lake => new(14, LabelPriority.Place, LabelLook.WaterName),
         _ => throw new ArgumentOutOfRangeException(nameof(name), name, "no name class"),
