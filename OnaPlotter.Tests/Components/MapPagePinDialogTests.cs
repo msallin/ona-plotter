@@ -291,6 +291,38 @@ public class MapPagePinDialogTests
         await page.ClickAsync("Paste", Dialog);
         await Assert.That(page.Told).Contains("The browser did not allow reading the clipboard");
         await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("47°38.250'N");
+
+        read.SetResult(" ");
+        await page.ClickAsync("Paste", Dialog);
+        await Assert.That(page.Told).Contains("There is no text on the clipboard");
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("47°38.250'N");
+    }
+
+    [Test]
+    public async Task The_Browsers_Paste_Is_Divided_At_Once_But_Not_What_Is_Typed_After_One_That_Put_Nothing_There()
+    {
+        var (page, _) = await EditDockAsync();
+        await using var _1 = page;
+        // The browser raises both in one go.
+        await page.Cut.InvokeAsync(() =>
+        {
+            _ = Field(page, "Latitude").PasteAsync(new());
+            _ = Field(page, "Latitude").InputAsync(new() { Value = "47.6375, -3.5" });
+        });
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("47°38.250'N");
+
+        await page.Cut.InvokeAsync(() => Field(page, "Latitude").PasteAsync(new()));
+        await TypeAsync(page, "Latitude", "48.5, -4");
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("48.5, -4");
+    }
+
+    [Test]
+    public async Task The_Dialog_Says_When_Only_A_Half_Was_Read()
+    {
+        var (page, _) = await EditDockAsync();
+        await using var _1 = page;
+        await TypeAsync(page, "Longitude", "7 30");
+        await Assert.That(page.Cut.Find("#position-reading").TextContent).IsEqualTo("Read as longitude: 47°59.259'N 007°30.000'E");
     }
 
     [Test]

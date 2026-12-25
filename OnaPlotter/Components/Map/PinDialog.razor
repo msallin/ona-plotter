@@ -36,12 +36,12 @@
                            class="route-name-input @(entry.IsInvalid(axis) ? "is-invalid" : "")"
                            aria-invalid="@(entry.IsInvalid(axis) ? "true" : "false")"
                            @bind:get="entry.Text(axis)" @bind:set="(string? text) => OnInput(entry, axis, text)"
-                           @bind:event="oninput" @onpaste="OnPaste" @onchange="entry.SplitPair" />
+                           @bind:event="oninput" @onpaste="OnPaste" @onchange="entry.Settle" />
                 </label>
             }
             @* What is said aloud leaves out the part that changes as the boat moves. *@
             <div class="position-reading @(entry.Reason is null ? "" : "position-refused")">
-                <span id="position-reading" role="status">@(entry.Value is { } at ? CoordinateText.Position(at.Lat, at.Lon, entry.Format) : entry.Reason)</span>
+                <span id="position-reading" role="status">@(entry.ReadAsHalf switch { CoordinateAxis.Latitude => "Read as latitude: ", CoordinateAxis.Longitude => "Read as longitude: ", _ => "" })@(entry.Value is { } at ? CoordinateText.Position(at.Lat, at.Lon, entry.Format) : entry.Reason)</span>
                 @if (entry.Value is { } place)
                 {
                     <OffsetFromBoat Latitude="place.Lat" Longitude="place.Lon" />
@@ -85,7 +85,8 @@
     private readonly ElementReference[] _fields = new ElementReference[s_axes.Length];
     private bool _canPaste;
 
-    // The next input event is that of a paste.
+    // The next input event is that of a paste: it comes before the browser does
+    // anything else.
     private bool _isPasting;
 
     private string Header => (Draft.IsWaypoint, Draft.IsEdit) switch
@@ -105,15 +106,20 @@
         StateHasChanged();
     }
 
-    private void OnPaste() => _isPasting = true;
+    private async Task OnPaste()
+    {
+        _isPasting = true;
+        // A paste that puts nothing in the field has no input event.
+        await Task.Yield();
+        _isPasting = false;
+    }
 
     private void OnInput(PositionEntry entry, CoordinateAxis axis, string? text)
     {
-        entry.Enter(axis, text);
-        // While typing, the halves are moved to their fields when the helm
-        // leaves the field, not under the fingers.
-        if (_isPasting) entry.SplitPair();
-        _isPasting = false;
+        entry.Enter(axis, text, _isPasting);
+        // What is typed is written out when the helm leaves the field, not
+        // under the fingers.
+        if (_isPasting) entry.Settle();
     }
 
     private async Task PasteAsync(PositionEntry entry)
@@ -123,6 +129,6 @@
         // The helm typed while the browser asked for permission.
         if (entry.Version != asked) return;
         if (text is null) Toasts.Warning("The browser did not allow reading the clipboard");
-        else entry.Paste(text);
+        else if (!entry.Paste(text)) Toasts.Info("There is no text on the clipboard");
     }
 }
