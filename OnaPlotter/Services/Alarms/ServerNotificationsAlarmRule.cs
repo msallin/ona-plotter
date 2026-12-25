@@ -252,13 +252,16 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
         // recognisable identifier instead of a 30-char garbage id.
         message = SanitiseUrnMmsi(message);
         var ack = BuildAcknowledger(n, api, monitor);
+        string? place = AlarmPlace.For(message, n.Location);
         return new AlarmInfo(
             RuleId: DeriveRuleId(n.Path),
             Title: title,
             Message: message,
             Severity: n.Severity,
             TargetKey: n.Path,
-            TargetLabel: title,
+            // Only the place tells two like devices apart; without one their
+            // labels are the same.
+            TargetLabel: place is null ? title : $"{title} · {place}",
             // Server-decided alarms can be snoozed too - the snooze
             // suppresses the visible banner but doesn't talk back to
             // the server (we just stop surfacing). Useful when a noisy
@@ -268,7 +271,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             Acknowledger: ack,
             Audible: IsAudible(n),
             Muteable: !IsEmergency(n),
-            Place: AlarmPlace.For(message, n.Location));
+            Place: place);
     }
 
     /// <summary>Cross-plotter acknowledge / silence handle for a server
@@ -325,6 +328,7 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
     /// variant used on the typical (message-present) path.</summary>
     internal static (string title, string defaultMessage) DeriveTitleAndDefault(string path)
     {
+        path = NmeaAlerts.PathOf(path);
         var (title, humanisePrefix, hardcodedDefault) = MatchKnownPath(path);
         return (title, hardcodedDefault ?? HumaniseTail(StripNotificationsPrefix(path), humanisePrefix));
     }

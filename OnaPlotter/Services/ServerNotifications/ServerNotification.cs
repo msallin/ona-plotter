@@ -14,8 +14,9 @@ namespace OnaPlotter.Services.ServerNotifications;
 /// dedup key in the store and as <see cref="AlarmInfo.TargetKey"/> when
 /// surfaced as an alarm. A closestApproach notification from a publisher
 /// other than the Collision Alerts plugin holds its store key here instead
-/// (<see cref="ClosestApproachPublishers.OtherPublisherKey"/>), and so does
-/// a MOB at a path several devices share
+/// (<see cref="ClosestApproachPublishers.OtherPublisherKey"/>), and so do
+/// an NMEA 2000 alert (<see cref="NmeaAlerts.KeyFor"/>) and a MOB at a path
+/// several devices share
 /// (<see cref="OnaPlotter.Services.Mob.MobPath.ForRaiser"/>).</param>
 /// <param name="State">SignalK state string as published by the plugin:
 /// "emergency" | "alarm" | "warn" | "alert". Already mapped to
