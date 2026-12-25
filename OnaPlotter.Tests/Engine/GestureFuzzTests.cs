@@ -353,9 +353,8 @@ public class GestureFuzzTests
         private void Turn()
         {
             _mode = (OrientationMode)_rng.Next(3);
-            string mode = _mode switch { OrientationMode.North => "north", OrientationMode.Course => "course", _ => "head" };
-            _actions.Add("orient " + mode);
-            _view.SetMapOrientation(mode);
+            _actions.Add("orient " + _mode);
+            _view.SetMapOrientation(_mode);
             _mode = _view.Orientation;
         }
 

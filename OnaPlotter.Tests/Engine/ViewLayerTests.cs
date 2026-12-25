@@ -188,7 +188,7 @@ public class ViewLayerTests
     public async Task Following_The_Boat_Course_Up_Keeps_Requesting_Ring_Tiles()
     {
         var (r, ringRequested) = WithChart();
-        r.View.SetMapOrientation("course");
+        r.View.SetMapOrientation(OrientationMode.Course);
         r.View.SetFollow(true);
         r.Fix(courseDeg: 0);
         r.Bridge.Settle(200);
@@ -852,7 +852,7 @@ public class ViewLayerTests
         var r = new Rig();
         r.Fix(headDeg: 350, courseDeg: 10);
 
-        r.View.SetMapOrientation("head");
+        r.View.SetMapOrientation(OrientationMode.Head);
         await Assert.That(r.View.Orientation).IsEqualTo(OrientationMode.Head);
         r.Bridge.Frame();
         r.Bridge.Frame(250);
@@ -876,11 +876,11 @@ public class ViewLayerTests
         var r = new Rig();
         r.Fix(headDeg: 200, courseDeg: 90);
 
-        r.View.SetMapOrientation("course");
+        r.View.SetMapOrientation(OrientationMode.Course);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(90.0).Within(1e-9);
 
-        r.View.SetMapOrientation("north");
+        r.View.SetMapOrientation(OrientationMode.North);
         r.Bridge.Settle(200);
         await Assert.That(r.Cam.BearingDeg).IsEqualTo(0.0).Within(1e-9);
     }
@@ -918,7 +918,7 @@ public class ViewLayerTests
         var r = new Rig();
         r.View.SetFollow(true);
         r.Fix(headDeg: 120);
-        r.View.SetMapOrientation("head");
+        r.View.SetMapOrientation(OrientationMode.Head);
         r.Bridge.Frame();
         for (int i = 0; i < 10; i++)
         {
@@ -965,7 +965,7 @@ public class ViewLayerTests
     {
         var r = new Rig();
         r.Fix(headDeg: 30);
-        r.View.SetMapOrientation("head");
+        r.View.SetMapOrientation(OrientationMode.Head);
         r.Bridge.Settle(200);
 
         r.Drag(500, 400, 520, 400);
@@ -985,7 +985,7 @@ public class ViewLayerTests
         int reports = r.Page.Bounds.Count;
 
         // No gesture, no clock: the switch itself reports.
-        r.View.SetMapOrientation("head");
+        r.View.SetMapOrientation(OrientationMode.Head);
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 1);
         var all = r.Cam.CircumscribedBounds();
@@ -993,11 +993,11 @@ public class ViewLayerTests
         await Assert.That((turned.West, turned.South, turned.East, turned.North)).IsEqualTo((all.West, all.South, all.East, all.North));
 
         // Head-up to course-up keeps the kind: nothing new.
-        r.View.SetMapOrientation("course");
+        r.View.SetMapOrientation(OrientationMode.Course);
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 1);
 
-        r.View.SetMapOrientation("north");
+        r.View.SetMapOrientation(OrientationMode.North);
         r.Bridge.Settle(200);
         await r.Calls();
         await Assert.That(r.Page.Bounds.Count).IsEqualTo(reports + 2);
@@ -1008,11 +1008,11 @@ public class ViewLayerTests
     {
         var r = new Rig();
         r.Fix(headDeg: 90);
-        r.View.SetMapOrientation("head");
+        r.View.SetMapOrientation(OrientationMode.Head);
         r.Bridge.Settle(200);
 
         // The switch itself reports, still at 90°: another box.
-        r.View.SetMapOrientation("north");
+        r.View.SetMapOrientation(OrientationMode.North);
         r.Bridge.Settle(200);
         await r.Debounced();
 
@@ -1127,7 +1127,7 @@ public class ViewLayerTests
         var r = new Rig();
         r.View.SetFollow(true);
         r.Fix(54.4, 10.3, headDeg: 222);
-        r.View.SetMapOrientation("head");
+        r.View.SetMapOrientation(OrientationMode.Head);
         r.View.ZoomByLevels(zoomIn: true, 1);
         r.Bridge.Settle(200);
 

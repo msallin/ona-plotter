@@ -107,7 +107,7 @@ public class ContextRestoreTests
             c.Session.Layers.View.SetFollow(true);
             c.Frame(v);
         });
-        yield return ("orientation", c => c.Session.Layers.View.SetMapOrientation(v == 0 ? "head" : "course"));
+        yield return ("orientation", c => c.Session.Layers.View.SetMapOrientation(v == 0 ? OrientationMode.Head : OrientationMode.Course));
     }
 
     [Test]
@@ -292,7 +292,7 @@ public class ContextRestoreTests
             s.Layers.Ais.SetAisLabelsVisible(true);
             s.Layers.Ais.SetHarborMode(false);
             s.Layers.View.SetFollow(false);
-            s.Layers.View.SetMapOrientation("north");
+            s.Layers.View.SetMapOrientation(OrientationMode.North);
             s.Layers.View.PanTo(Lat, Lon);
             // The destination's marker goes with the page's next frame.
             Frame(0);

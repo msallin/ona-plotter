@@ -1,3 +1,4 @@
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -82,18 +83,17 @@ public static class ChartRotation
 
     /// <summary>
     /// Whether the chart in <paramref name="orientation"/> mode
-    /// (<c>"north"</c>, <c>"course"</c>, <c>"head"</c>, as persisted) falls
-    /// back to north up for the last frame's rotation. Null (no frame yet)
+    /// falls back to north up for the last frame's rotation. Null (no frame yet)
     /// is no verdict.
     /// </summary>
-    public static ChartRotationFallback FallbackFor(string orientation, FrameRotation? rotation) =>
+    public static ChartRotationFallback FallbackFor(OrientationMode orientation, FrameRotation? rotation) =>
         (orientation, rotation) switch
         {
             (_, null) => ChartRotationFallback.None,
-            ("head", { HeadUpRad: null, HeadingStale: true }) => ChartRotationFallback.HeadingStale,
-            ("head", { HeadUpRad: null }) => ChartRotationFallback.NoTrueHeading,
-            ("course", { CourseUpRad: null, PositionStale: true }) => ChartRotationFallback.PositionStale,
-            ("course", { CourseUpRad: null }) => ChartRotationFallback.NoTrueCourse,
+            (OrientationMode.Head, { HeadUpRad: null, HeadingStale: true }) => ChartRotationFallback.HeadingStale,
+            (OrientationMode.Head, { HeadUpRad: null }) => ChartRotationFallback.NoTrueHeading,
+            (OrientationMode.Course, { CourseUpRad: null, PositionStale: true }) => ChartRotationFallback.PositionStale,
+            (OrientationMode.Course, { CourseUpRad: null }) => ChartRotationFallback.NoTrueCourse,
             _ => ChartRotationFallback.None,
         };
 }

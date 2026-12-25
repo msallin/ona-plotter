@@ -164,11 +164,11 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
     }
 
-    public void SetMapOrientation(string mode)
+    public void SetMapOrientation(OrientationMode mode)
     {
         if (_disposed) return;
         bool turnedBefore = _orientation.Mode != OrientationMode.North;
-        _orientation.SetMode(ChartOrientation.Parse(mode));
+        _orientation.SetMode(mode);
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
         // The kind of bounds changed (the viewport's or every bearing's).
         if (turnedBefore != (_orientation.Mode != OrientationMode.North)) ReportBounds();

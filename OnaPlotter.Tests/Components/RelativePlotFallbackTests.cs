@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Map;
+using OnaPlotter.Engine;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -119,7 +120,7 @@ public class RelativePlotFallbackTests
         return new Rig { Ctx = ctx, Script = script, Runtime = runtime, Log = log, Time = time };
     }
 
-    private static RelativePlotModel Plot(bool ownFix = true, bool fixLost = false, string orientation = "north",
+    private static RelativePlotModel Plot(bool ownFix = true, bool fixLost = false, OrientationMode orientation = OrientationMode.North,
         double? mobBearing = null, double mobMeters = 0, TimeSpan? mobAgo = null, double? variationDeg = null)
     {
         var m = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
@@ -127,7 +128,7 @@ public class RelativePlotFallbackTests
         return m;
     }
 
-    private static void Fill(RelativePlotModel m, bool ownFix = true, bool fixLost = false, string orientation = "north",
+    private static void Fill(RelativePlotModel m, bool ownFix = true, bool fixLost = false, OrientationMode orientation = OrientationMode.North,
         double? mobBearing = null, double mobMeters = 0, TimeSpan? mobAgo = null, double? variationDeg = null,
         Action<RelativePlotModel>? more = null)
     {
@@ -344,7 +345,7 @@ public class RelativePlotFallbackTests
     public async Task The_Text_Names_The_Scale_And_Every_Mob()
     {
         using var rig = MakeRig();
-        var cut = rig.Render(Plot(orientation: "course", mobBearing: 135, mobMeters: 420, mobAgo: TimeSpan.FromSeconds(270)), visible: true);
+        var cut = rig.Render(Plot(orientation: OrientationMode.Course, mobBearing: 135, mobMeters: 420, mobAgo: TimeSpan.FromSeconds(270)), visible: true);
 
         await Assert.That(cut.Find(".relative-plot-scale").TextContent).IsEqualTo("Course up · range 1.5 nm · rings 0.25 nm");
         await Assert.That(cut.Find(".relative-plot-mob").TextContent).IsEqualTo($"MOB 135°T {Format.Nm(420)} nm · 4:30 ago");
@@ -521,7 +522,7 @@ public class RelativePlotFallbackTests
     {
         using var rig = MakeRig();
         var m = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
-        m.Begin(new RelativePlotOwnShip(54.3, 10.9, new FrameRotation(null, 0.25), default), "head", Now);
+        m.Begin(new RelativePlotOwnShip(54.3, 10.9, new FrameRotation(null, 0.25), default), OrientationMode.Head, Now);
         m.End();
 
         var cut = rig.Render(m, visible: true);

@@ -1,3 +1,4 @@
+@using OnaPlotter.Engine
 @* Chartplotter: live map with HUD instruments, AIS targets, MOB, anchor watch. *@
 
 @page "/map"
@@ -119,7 +120,7 @@
             OnAdjustAnchor="_anchor.OpenRadiusPanel" />
 
     <MapControls Follow="follow"
-                 OrientationLabel="@mapOrientationLabel"
+                 OrientationLabel="@MapOrientationLabel"
                  NightMode="nightMode"
                  AnchorActive="Data.AnchorActive"
                  AnchorIncomplete="Data.AnchorIncomplete"
@@ -783,9 +784,15 @@
         MinCurrentDriftMs = MinCurrentDriftMs,
         TimeProvider = Time,
     };
-    private string mapOrientation = "north"; // "north", "course", "head"
-    private string mapOrientationLabel =>
-        mapOrientation switch { "course" => "C\u2191", "head" => "H\u2191", _ => "N\u2191" };
+    private OrientationMode mapOrientation;
+
+    private string MapOrientationLabel => mapOrientation switch
+    {
+        OrientationMode.Course => "C\u2191",
+        OrientationMode.Head => "H\u2191",
+        _ => "N\u2191",
+    };
+
     // Route editing state.
     // Route + polygon edit state lives in Map.Editing.razor.cs -
     // both edit modes share the same shape and nav guard, so keeping
@@ -1413,7 +1420,7 @@
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
-        mapOrientation = Settings.MapOrientation;
+        mapOrientation = ChartOrientation.Parse(Settings.MapOrientation);
 
         // The engine opens in day colours, so only a helm in night mode
         // needs the push.
@@ -2081,11 +2088,11 @@
     {
         mapOrientation = mapOrientation switch
         {
-            "north" => "course",
-            "course" => "head",
-            _ => "north"
+            OrientationMode.North => OrientationMode.Course,
+            OrientationMode.Course => OrientationMode.Head,
+            _ => OrientationMode.North,
         };
-        await Settings.SetMapOrientationAsync(mapOrientation);
+        await Settings.SetMapOrientationAsync(ChartOrientation.Persisted(mapOrientation));
         _map?.Layers.View.SetMapOrientation(mapOrientation);
     }
 

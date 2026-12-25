@@ -24,6 +24,13 @@ public class ChartOrientationTests
     }
 
     [Test]
+    public async Task A_Persisted_Mode_Is_Read_Back_As_Itself()
+    {
+        foreach (var mode in Enum.GetValues<OrientationMode>())
+            await Assert.That(ChartOrientation.Parse(ChartOrientation.Persisted(mode))).IsEqualTo(mode);
+    }
+
+    [Test]
     public async Task Up_Bearing_Is_The_Modes_True_Angle_Or_North_Without_One()
     {
         var both = new UpAngles(Rad(100), Rad(250));

@@ -1,3 +1,4 @@
+using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.ServerNotifications;
@@ -22,7 +23,7 @@ public class RelativePlotMobsTests
     private static RelativePlotModel Collect(IReadOnlyList<SignalkWaypoint> waypoints, ServerNotificationStore notifications)
     {
         var plot = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
-        plot.Begin(new RelativePlotOwnShip(Lat, Lon, default, default), "north", Now);
+        plot.Begin(new RelativePlotOwnShip(Lat, Lon, default, default), OrientationMode.North, Now);
         RelativePlotMobs.AddTo(plot, waypoints, notifications);
         plot.End();
         return plot;
