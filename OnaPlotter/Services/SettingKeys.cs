@@ -110,6 +110,8 @@ public static class SettingKeys
     public const string RememberPassword = "rememberPassword.v1";
     public const string StandaloneUsername = "standaloneUsername.v1";
     public const string StandalonePassword = "standalonePassword.v2";
+    // The login (Auth.TokenStore), not one of the settings.
+    public const string Login = "auth.login.v2";
     public const string Polar = "polar.v1";
 
     // Pre-convention spellings. Each is moved to its ".v1" successor on
