@@ -1297,9 +1297,10 @@ public sealed class NavigationData
     {
         lock (_lock)
         {
-            if (Equals(TideForecast, forecast)) return false;
+            bool changed = !Equals(TideForecast, forecast);
+            // An equal one too: it is this boat's now.
             _tideForecast.Value = forecast;
-            return true;
+            return changed;
         }
     }
 

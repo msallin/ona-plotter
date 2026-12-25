@@ -205,6 +205,19 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Data.AnchorPeakRadius).IsNull();
     }
 
+    [Test]
+    public async Task An_Unchanged_Forecast_Asked_For_Again_Stays_When_The_Boat_Gets_Another_Name()
+    {
+        var r = NewRigAfterTheFirstBoat();
+        var forecast = new TideForecast("MLLW", "Kiel", []);
+
+        await Assert.That(r.Data.ApplyTideForecast(forecast)).IsFalse();
+        r.Dispatcher.SetSelfContext(SecondBoat);
+
+        await Assert.That(r.Data.TideForecast).IsEqualTo(forecast);
+        await Assert.That(r.Data.TideStationName).IsNull();
+    }
+
     private const string ByUuid = "urn:mrn:signalk:uuid:c0d79334-4e25-4245-8892-54e8ccc8021d", Unnamed = "vessels.self";
 
     private static readonly (string, object?) AnchorPin =
