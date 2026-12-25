@@ -66,7 +66,7 @@ public readonly record struct HudSnapshot(
         long RouteDistRem, long RouteTtg);
 
     public readonly record struct AnchorPart(
-        bool Active, long Current, long Max, long Peak, long Lat, long Lon);
+        bool Active, long Current, long Max, long Peak, long Lat, long Lon, bool PluginSilent);
 
     public readonly record struct AutopilotPart(
         // What a card shows, and whether it is live or only last reported.
@@ -141,7 +141,7 @@ public readonly record struct HudSnapshot(
             new AnchorPart(
                 data.AnchorActive,
                 Q(data.AnchorDistance, 1), Q(data.AnchorMaxRadius, 1), Q(data.AnchorPeakRadius, 1),
-                Q(data.AnchorLatitude, 6), Q(data.AnchorLongitude, 6)),
+                Q(data.AnchorLatitude, 6), Q(data.AnchorLongitude, 6), data.IsAnchorPluginSilent),
             new AutopilotPart(
                 data.HasReading(InstrumentChannel.AutopilotState),
                 data.AutopilotStateReported, data.IsLive(InstrumentChannel.AutopilotState),

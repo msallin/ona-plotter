@@ -116,6 +116,25 @@ public class AlarmReadinessTests
     }
 
     [Test]
+    public async Task AnchorDrag_SaysThatThePluginIsSilent_ThoughItWorks()
+    {
+        var clock = TestClock.New();
+        var data = new NavigationData(clock);
+        data.ApplyAnchorPosition(54.0, 10.0);
+        data.Apply("navigation.anchor.maxRadius", 30);
+        data.ApplyPosition(54.0, 10.0);
+        await Assert.That(For(AlarmRuleId.AnchorDrag, data: data)).IsNull();
+        for (int i = 0; i < 30; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            data.ApplyPosition(54.0, 10.0);
+        }
+        var line = For(AlarmRuleId.AnchorDrag, data: data);
+        await Assert.That(line?.Text).Contains("plugin is silent");
+        await Assert.That(line!.Value.Blocked).IsFalse();
+    }
+
+    [Test]
     public async Task Cpa_SaysWhenItIsPausedOrBlind()
     {
         await Assert.That(For(AlarmRuleId.Cpa, new FakeSettings { HarborMode = true })?.Text)

@@ -415,6 +415,20 @@ public sealed class NavigationData
         }
     }
 
+    /// <summary>The anchor is armed and its plugin has said nothing for
+    /// <see cref="InstrumentFreshness.LostAfter"/> in which it could have: this
+    /// plotter measures by itself (<see cref="AnchorDistance"/>), but the
+    /// server's own anchor alarm may be dead. Without a live fix the plugin has
+    /// nothing to measure either, so only the time since the fix came back
+    /// counts.</summary>
+    public bool IsAnchorPluginSilent =>
+        AnchorActive && AnchorMaxRadius is not null && AnchorCurrentRadius is null && AnchorDistance is not null
+        && _time.GetElapsedTime(_anchorPluginDueSince) >= InstrumentFreshness.LostAfter;
+
+    // Since when a distance from the plugin is due: its last one, a new pin, its
+    // arming, or the return of the fix.
+    private long _anchorPluginDueSince;
+
     private double? OwnAnchorDistance =>
         _isFixOfPin && _anchorPin.Value is { } pin && Latitude is double lat && Longitude is double lon
             ? OnaPlotter.Utilities.GeoMath.HaversineMeters(lat, lon, pin.Lat, pin.Lon)
@@ -1108,6 +1122,7 @@ public sealed class NavigationData
                     _draftMaximum.Value = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.MaxRadius:
+                    if (AnchorMaxRadius is null) _anchorPluginDueSince = _time.GetTimestamp();
                     _anchorMaxRadius.Value = value;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Anchor.CurrentRadius:
@@ -1118,7 +1133,10 @@ public sealed class NavigationData
                     // resets it on the next anchor drop. Live readings
                     // only: a cached replay is no measurement.
                     if (Read(InstrumentChannel.AnchorCurrentRadius, number, sourceTicks, source) == ReadingKind.Live)
+                    {
+                        _anchorPluginDueSince = _time.GetTimestamp();
                         NoteAnchorDistance(number);
+                    }
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
                     CourseNextPointDistance = value;
@@ -1227,6 +1245,7 @@ public sealed class NavigationData
             if (kind == ReadingKind.Replay || (kind == ReadingKind.Provisional && wasLive)) return;
             Latitude = latitude;
             Longitude = longitude;
+            if (!wasLive && kind == ReadingKind.Live) _anchorPluginDueSince = _time.GetTimestamp();
             _isFixOfThisConnection = true;
             _isFixOfPin = !_anchorPin.IsCarriedOver;
             _wasFixLive = kind == ReadingKind.Live;
@@ -1268,6 +1287,7 @@ public sealed class NavigationData
                 && (Math.Abs(prevLat - latitude) > 1e-7
                     || Math.Abs(prevLon - longitude) > 1e-7)
                 && OnaPlotter.Utilities.GeoMath.HaversineMeters(prevLat, prevLon, latitude, longitude) > ReDropResetMetres;
+            if (!AnchorActive || isReDrop) _anchorPluginDueSince = _time.GetTimestamp();
             if (_isFixOfThisConnection) _isFixOfPin = true;
             else if (!AnchorActive || isReDrop) _isFixOfPin = false;
             _anchorPin.Value = (latitude, longitude);
