@@ -12,7 +12,7 @@ internal static class RoutePointMetaMerge
 {
     /// <summary>
     /// The route's point meta, one entry per point of
-    /// <c>Map.ParseRouteCoords</c>, which skips unreadable positions, so
+    /// <c>RouteShape.ReadablePoints</c>, which skips unreadable positions, so
     /// the raw array is re-indexed by
     /// <see cref="JsonElementExtensions.ReadableLineStringIndices"/>.
     /// <c>RouteApi.GetGeometryAsync</c> refuses a route with such a

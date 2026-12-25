@@ -513,10 +513,10 @@
         <LayersPanel AvailableCharts="availableCharts"
                      AvailableRoutes="_routes.Items"
                      Offline="@(!SignalkClient.IsConnected)"
-                     FilteredCharts="FilteredCharts"
-                     FilteredRoutes="FilteredRoutes"
-                     FilteredWaypoints="FilteredWaypoints"
-                     FilteredNotes="FilteredNotes"
+                     FilteredCharts="_layerLists.Charts"
+                     FilteredRoutes="_layerLists.Routes"
+                     FilteredWaypoints="_layerLists.Waypoints"
+                     FilteredNotes="_layerLists.Notes"
                      OnFocusWaypoint="FocusWaypoint"
                      OnFocusNote="FocusNote"
                      OnNavigateToNote="NavigateToNote"
@@ -731,6 +731,7 @@
         _ = _catalog.StartAsync();
         CreateAnchorFlow();
         _raceTimer = new RaceTimer(Time, Refresh);
+        _layerLists = new(ResourceStore);
         _autoNight = new AutoNight(Settings, Time);
     }
 
@@ -845,7 +846,8 @@
     // _charts.EnabledCharts / .QuickBarCharts.
     private readonly HashSet<string> enabledRoutes = [];
     private string layerFilter = "";
-    private double? viewWest, viewSouth, viewEast, viewNorth;
+    // What the chart shows, once it told.
+    private OnaPlotter.Engine.GeoBounds? _view;
     // Helm-tunable override for the Charts list's bbox filter. When
     // true the panel shows the full catalogue; default false keeps the
     // list pinned to "near here". Ephemeral on purpose - the viewport
@@ -853,51 +855,7 @@
     // filtered.
     private bool chartsShowAll;
 
-    // The Layers panel's lists, filtered while it is open, when an input
-    // changes and when it opens.
-    private SignalkChart[] cachedFilteredCharts = [];
-    private SignalkRoute[] cachedFilteredRoutes = [];
-    private SignalkWaypoint[] cachedFilteredWaypoints = [];
-    private SignalkNote[] cachedFilteredNotes = [];
-    /// <summary>Filter cache key. record-struct comparison via .Equals
-    /// so a pan/zoom that doesn't move the visible filter set (string
-    /// formatting buckets the bounds at 4 decimals) skips the rebuild
-    /// without allocating a key string per frame. The charts count by the
-    /// list itself: a new or re-ordered catalog is a new list.</summary>
-    private readonly record struct FilterCacheKey(
-        string LayerFilter, double West, double South, double East, double North,
-        List<SignalkChart>? Charts, int ResourceVersion, bool ChartsShowAll);
-    private FilterCacheKey lastFilterKey;
-
-    private SignalkChart[] FilteredCharts => cachedFilteredCharts;
-    private SignalkRoute[] FilteredRoutes => cachedFilteredRoutes;
-    /// <summary>Waypoints inside the current viewport, narrowed
-    /// further by the panel's text filter. The Layers-panel waypoints
-    /// list reads this (not every waypoint) so the
-    /// helm only sees waypoints they could currently navigate to,
-    /// matching the chart-picker / route-picker contracts.</summary>
-    private SignalkWaypoint[] FilteredWaypoints => cachedFilteredWaypoints;
-    /// <summary>Notes inside the current viewport, with the same text
-    /// filter as the rest, rather than a global "Show" toggle on the
-    /// panel: the helm only sees notes near where they're
-    /// looking, and panning the chart updates the list automatically.</summary>
-    private SignalkNote[] FilteredNotes => cachedFilteredNotes;
-
-    /// <summary>Per route the bounding box of its points, null without any,
-    /// and the version of the route it is of.</summary>
-    private readonly Dictionary<string, (SignalkRoute Of, (double MinLat, double MaxLat, double MinLon, double MaxLon)? Box)> routeBounds = [];
-    /// <summary>Per-route parsed coordinate cache: keyed by route id,
-    /// holds the [lat, lon] pairs already converted from the
-    /// route.Feature.Geometry JsonElement coordinates. Two callers
-    /// (PrecomputeRouteBounds and AddRouteToMap) need the points;
-    /// walking the JsonElement enumerator independently for every
-    /// route on every invocation allocates a fresh double[2] per point
-    /// per call, 10k allocations per refresh of the routes on a
-    /// 50-route, 200-waypoint chart. The cache collapses both readers
-    /// to one parse + a dictionary lookup. CacheRoutePoints replaces the
-    /// entry when the route changed. Empty for a route with a point that cannot be
-    /// read.</summary>
-    private readonly Dictionary<string, double[][]> routeCoordsCache = [];
+    private OnaPlotter.Services.Map.LayerLists _layerLists = default!;
 
     /// <summary>Ids of the shown routes whose points cannot be read and that
     /// the helm was told of.</summary>
@@ -906,13 +864,13 @@
     private void OnLayerFilterChanged(string v)
     {
         layerFilter = v;
-        RebuildFilteredLayers();
+        UpdateLayerLists();
     }
 
     private void OnToggleChartsShowAll(bool value)
     {
         chartsShowAll = value;
-        RebuildFilteredLayers();
+        UpdateLayerLists();
     }
 
     // Mutual-exclusion guard for the three bottom-bar flyouts:
@@ -941,7 +899,7 @@
         if (chartPanelOpen)
         {
             CloseOtherFlyouts(BottomBarFlyout.Layers);
-            RebuildFilteredLayers();
+            UpdateLayerLists();
             // If the map context menu is up (user long-pressed then
             // reached for Layers), dismiss it so two floating panels
             // don't fight for the tap. Same reason the menu auto-
@@ -1122,82 +1080,12 @@
         }
     }
 
-    private void RebuildFilteredLayers()
+    private void UpdateLayerLists()
     {
         // Only the open panel reads the lists; a pan with it closed is not
         // to test every route and waypoint against the view.
-        if (!chartPanelOpen) return;
-        // Bucket the bounds at 4 decimals so a 1 m pan jitter doesn't
-        // invalidate the cache. A record-struct key compares via
-        // .Equals without the per-call string allocation a
-        // string-interpolated key would need.
-        static double R(double? v) => v is double x ? Math.Round(x, 4) : 0;
-        var key = new FilterCacheKey(
-            layerFilter ?? "",
-            R(viewWest), R(viewSouth), R(viewEast), R(viewNorth),
-            availableCharts, ResourceStore.Version, chartsShowAll);
-        if (key.Equals(lastFilterKey)) return;
-        lastFilterKey = key;
-
-        cachedFilteredCharts = availableCharts
-            .Where(c => (string.IsNullOrEmpty(layerFilter) || c.Name.Contains(layerFilter, StringComparison.OrdinalIgnoreCase))
-                     && (chartsShowAll || ChartIntersectsViewport(c)))
-            .ToArray();
-
-        // From the store, whose version the key has: the page's own lists
-        // follow it a drain later.
-        cachedFilteredRoutes = ResourceStore.Routes
-            .Where(r => (string.IsNullOrEmpty(layerFilter) || (r.Name ?? r.Id).Contains(layerFilter, StringComparison.OrdinalIgnoreCase))
-                     && RouteIntersectsViewport(r))
-            .ToArray();
-
-        cachedFilteredWaypoints = ResourceStore.Waypoints
-            .Where(wp => (string.IsNullOrEmpty(layerFilter)
-                          || (wp.Name?.Contains(layerFilter, StringComparison.OrdinalIgnoreCase) ?? false)
-                          || wp.Id.Contains(layerFilter, StringComparison.OrdinalIgnoreCase))
-                     && WaypointIntersectsViewport(wp))
-            .ToArray();
-
-        cachedFilteredNotes = ResourceStore.Notes
-            .Where(n => (string.IsNullOrEmpty(layerFilter)
-                         || (n.Title?.Contains(layerFilter, StringComparison.OrdinalIgnoreCase) ?? false)
-                         || (n.Description?.Contains(layerFilter, StringComparison.OrdinalIgnoreCase) ?? false))
-                     && NoteIntersectsViewport(n))
-            .ToArray();
+        if (chartPanelOpen) _layerLists.Update(availableCharts, _view, layerFilter ?? "", chartsShowAll);
     }
-
-    /// <summary>Point-in-bbox test for a waypoint. Mirrors
-    /// ChartIntersectsViewport / RouteIntersectsViewport: when bounds
-    /// haven't been observed yet (first paint, before the initial
-    /// moveend), fall through to "always show" so the panel isn't
-    /// briefly empty. Waypoints with missing lat/lon are treated as
-    /// "show always" too - a waypoint without a fix is degenerate
-    /// data and hiding it would leave the helm wondering where it
-    /// went.</summary>
-    private bool WaypointIntersectsViewport(SignalkWaypoint wp)
-    {
-        if (wp.Latitude is not double lat || wp.Longitude is not double lon) return true;
-        return IntersectsViewport(lon, lat, lon, lat);
-    }
-
-    /// <summary>Point-in-bbox test for a note. Same fallback rules as
-    /// the waypoint variant - missing position or pre-bounds state
-    /// keeps the note in the panel rather than dropping it silently.
-    /// </summary>
-    private bool NoteIntersectsViewport(SignalkNote note)
-    {
-        if (note.Position is null) return true;
-        double lat = note.Position.Latitude;
-        double lon = note.Position.Longitude;
-        return IntersectsViewport(lon, lat, lon, lat);
-    }
-
-    /// <summary>Whether a box touches the viewport; true until the viewport is
-    /// known. Either may lie across the antimeridian.</summary>
-    private bool IntersectsViewport(double west, double south, double east, double north) =>
-        viewWest is not double vWest || viewEast is not double vEast
-        || (north >= viewSouth && south <= viewNorth
-            && OnaPlotter.Utilities.ChartPosition.LongitudesOverlap(vWest, vEast, west, east));
 
     private NavigationData Data => SignalkClient.Data;
 
@@ -1511,8 +1399,7 @@
             _notes.Load(ResourceStore.Notes);
             _regions.Load(ResourceStore.Regions);
 
-            PrecomputeRouteBounds();
-            RebuildFilteredLayers();
+            UpdateLayerLists();
             StateHasChanged();
 
             // First-paint barrier. Everything above is the chart shell
@@ -1913,11 +1800,8 @@
     public void OnMapBoundsChanged(double west, double south, double east, double north,
         double centerLat, double centerLon, double zoom)
     {
-        viewWest = west;
-        viewSouth = south;
-        viewEast = east;
-        viewNorth = north;
-        RebuildFilteredLayers();
+        _view = new(south, west, north, east);
+        UpdateLayerLists();
         // Only re-render if the layer panel is actually open.
         if (chartPanelOpen)
             _ = InvokeAsync(StateHasChanged);
@@ -1940,73 +1824,6 @@
         // controller's contract.
         _ = _marinePoi?.OnBoundsChangedAsync(west, south, east, north, zoom);
     }
-
-    // Charts without bounds are always shown. Otherwise AABB intersection test.
-    private bool ChartIntersectsViewport(SignalkChart chart)
-    {
-        if (chart.Bounds is null || chart.Bounds.Length < 4) return true;
-        return IntersectsViewport(chart.Bounds[0], chart.Bounds[1], chart.Bounds[2], chart.Bounds[3]);
-    }
-
-    private bool RouteIntersectsViewport(SignalkRoute route)
-    {
-        // The store can have a version of the route the page did not take over yet.
-        if (!routeBounds.TryGetValue(route.Id, out var bounds) || !ReferenceEquals(bounds.Of, route)) CacheRoutePoints(route);
-        if (routeBounds[route.Id].Box is not { } bbox) return true;
-        return IntersectsViewport(bbox.MinLon, bbox.MinLat, bbox.MaxLon, bbox.MaxLat);
-    }
-
-    // Pre-compute bounding boxes for all routes (called once after loading).
-    // Also seeds routeCoordsCache so AddRouteToMap doesn't re-parse the
-    // JsonElement enumerator. Both reads off one parse pass.
-    private void PrecomputeRouteBounds()
-    {
-        routeBounds.Clear();
-        routeCoordsCache.Clear();
-        foreach (var route in _routes.Items) CacheRoutePoints(route);
-    }
-
-    /// <summary>Reads the points of a route into
-    /// <see cref="routeCoordsCache"/> and <see cref="routeBounds"/>. One with
-    /// a point that cannot be read has bounds, but no points to draw.</summary>
-    private double[][] CacheRoutePoints(SignalkRoute route)
-    {
-        var coords = ParseRouteCoords(route);
-        var drawn = OnaPlotter.Services.Api.RouteGeometry.IsWhole(route, coords) ? coords : [];
-        routeCoordsCache[route.Id] = drawn;
-        if (coords.Length == 0)
-        {
-            routeBounds[route.Id] = (route, null);
-            return drawn;
-        }
-        double minLat = double.MaxValue, maxLat = double.MinValue;
-        double minLon = double.MaxValue, maxLon = double.MinValue;
-        foreach (var ll in coords)
-        {
-            double lat = ll[0], lon = ll[1];
-            if (lat < minLat) minLat = lat;
-            if (lat > maxLat) maxLat = lat;
-            if (lon < minLon) minLon = lon;
-            if (lon > maxLon) maxLon = lon;
-        }
-        routeBounds[route.Id] = (route, (minLat, maxLat, minLon, maxLon));
-        return drawn;
-    }
-
-    /// <summary>Parse a route's GeoJSON Coordinates into [lat, lon]
-    /// pairs. Used by CacheRoutePoints and EditRoute. A
-    /// position the helm can't use (null or string member, fewer than
-    /// two numbers, past a pole) is skipped rather than
-    /// thrown on: the server's schema rejects those on write, but
-    /// resources written straight to disk or by an older server still
-    /// carry them, and one bad vertex must not take the chart page
-    /// down. Altitude is dropped.
-    /// <code>
-    /// [[24.95, 60.15, 1.5], [24.96, null], [24.97, 60.16]]
-    ///   -> [[60.15, 24.95], [60.16, 24.97]]
-    /// </code></summary>
-    internal static double[][] ParseRouteCoords(SignalkRoute route) =>
-        route.Feature?.Geometry?.Coordinates.ToLineString() ?? [];
 
     /// <summary>MapHud repaints itself from <see cref="HandleDataChanged"/>
     /// (see <see cref="OnaPlotter.Components.Map.MapHud.RefreshAsync"/>);
@@ -2870,7 +2687,7 @@
     {
         if (_charts is null) return;
         availableCharts = _charts.ApplyOrder(availableCharts);
-        RebuildFilteredLayers();
+        UpdateLayerLists();
     }
 
     /// <summary>A restore of several charts settles one loop at a time,
@@ -2971,11 +2788,7 @@
     {
         if (_routeJs is null) return;
 
-        // Re-use the parsed coords from PrecomputeRouteBounds when
-        // possible. ad-hoc routes that arrive after the seed (e.g.
-        // a fresh save before the next list refresh) parse on the
-        // spot; cache them for the next call.
-        if (!routeCoordsCache.TryGetValue(route.Id, out var coordsArr)) coordsArr = CacheRoutePoints(route);
+        var coordsArr = OnaPlotter.Services.Map.RouteShape.Of(route).Line;
         if (coordsArr.Length == 0)
         {
             if (_undrawnRoutes.Add(route.Id))
@@ -2995,7 +2808,7 @@
 
     /// <summary>Per-dot tooltip labels for a saved route (point names
     /// and descriptions from its coordinatesMeta), lined up with
-    /// <see cref="ParseRouteCoords"/>. Null when no point has one, so
+    /// the line. Null when no point has one, so
     /// plain routes ship nothing extra over interop.</summary>
     private static string?[]? SavedRoutePointLabels(SignalkRoute route, int count)
     {
@@ -3059,7 +2872,7 @@
     {
         if (!mapInitialized) return;
         await mirror.ApplyChangedAsync(ids, lookup);
-        RebuildFilteredLayers();
+        UpdateLayerLists();
         await InvokeAsync(StateHasChanged);
     }
 
@@ -3067,14 +2880,13 @@
     {
         if (!mapInitialized) return;
         if ((await mirror.ApplyRemovedAsync(ids, lookup)).Count == 0) return;
-        RebuildFilteredLayers();
+        UpdateLayerLists();
         await InvokeAsync(StateHasChanged);
     }
 
     private async Task RedrawRouteAsync(SignalkRoute route)
     {
         if (!mapInitialized) return;
-        CacheRoutePoints(route);
 
         // The active route's overlay takes the new points now: it skips a
         // sync whose href did not change.
@@ -3093,8 +2905,6 @@
 
     private async Task DropRouteAsync(string id)
     {
-        routeCoordsCache.Remove(id);
-        routeBounds.Remove(id);
         _undrawnRoutes.Remove(id);
         enabledRoutes.Remove(id);
         _activeRouteSync?.KeepChanged(id, null);
@@ -3106,7 +2916,7 @@
         if (!mapInitialized) return;
         var gone = await _routes.ApplyRemovedAsync(ids, ResourceStore.GetRoute);
         if (gone.Count == 0) return;
-        RebuildFilteredLayers();
+        UpdateLayerLists();
 
         // The active route goes off the chart now, not with the next data
         // tick.
@@ -3223,7 +3033,7 @@
         {
             await ToggleRoute(route, true);
         }
-        if (!routeBounds.TryGetValue(route.Id, out var bounds) || bounds.Box is not { } bbox)
+        if (OnaPlotter.Services.Map.RouteShape.Of(route).Bounds is not { } bounds)
         {
             if (!_undrawnRoutes.Contains(route.Id)) Toasts.Warning("Route has no mappable geometry");
             return;
@@ -3231,8 +3041,7 @@
         await DisableFollowAsync();
         var free = await FreeAreaAsync();
         if (_controlsJs is null) return;
-        await _controlsJs.FitBoundsAsync(
-            bbox.MinLat, bbox.MinLon, bbox.MaxLat, bbox.MaxLon, free);
+        await _controlsJs.FitBoundsAsync(bounds.South, bounds.West, bounds.North, bounds.East, free);
     }
 
     /// <summary>
