@@ -44,7 +44,7 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     // "http://boat.local:3000/signalk-onaplotter/js/version.g.js".
     private readonly string _versionUrl;
     private ITimer? _timer;
-    private readonly string _embeddedHash = OnaPlotter.BuildInfo.CommitHash;
+    private readonly string _embeddedHash;
     private bool _disposed;
 
     /// <summary>Latest hash observed on the server. Null until the
@@ -79,8 +79,12 @@ public sealed class UpdateChecker : IHostedService, IDisposable
 
     private readonly TimeProvider _time;
 
-    public UpdateChecker(HttpClient http, NavigationManager nav, TimeProvider time)
+    /// <param name="embeddedHash">The running build; null for
+    /// <see cref="OnaPlotter.BuildInfo.CommitHash"/>, which is "unknown" without
+    /// git.</param>
+    public UpdateChecker(HttpClient http, NavigationManager nav, TimeProvider time, string? embeddedHash = null)
     {
+        _embeddedHash = embeddedHash ?? OnaPlotter.BuildInfo.CommitHash;
         _http = http;
         _versionUrl = nav.BaseUri + "js/version.g.js";
         _time = time;

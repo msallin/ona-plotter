@@ -8,10 +8,10 @@ namespace OnaPlotter.Tests;
 /// address like the app's, and what it makes of the answer.</summary>
 public class UpdateCheckerTests
 {
-    private const string Page = "http://boat.local:3000/signalk-onaplotter/";
+    private const string Page = "http://boat.local:3000/signalk-onaplotter/", Running = "abc1234";
 
     private static UpdateChecker Checker(Func<HttpRequestMessage, HttpResponseMessage> host, string page = Page) =>
-        new(ApiTestHelpers.MockClient(host), new FakeNav(page, page + "settings"), new FakeTimeProvider(TestClock.FixedUtcNow));
+        new(ApiTestHelpers.MockClient(host), new FakeNav(page, page + "settings"), new FakeTimeProvider(TestClock.FixedUtcNow), Running);
 
     private static HttpResponseMessage Answer(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body) };
@@ -39,7 +39,7 @@ public class UpdateCheckerTests
     [Test]
     public async Task Another_Build_On_The_Host_Is_An_Update_And_Stays_One()
     {
-        string hash = BuildInfo.CommitHash;
+        string hash = Running;
         using var checker = Checker(_ => Build(hash));
         int changes = 0;
         checker.OnChanged += () => changes++;
@@ -56,7 +56,7 @@ public class UpdateCheckerTests
         await Assert.That(changes).IsEqualTo(2);
 
         // One of several hosts still has the old build: nothing to fetch there.
-        hash = BuildInfo.CommitHash;
+        hash = Running;
         await checker.CheckAsync();
         await Assert.That(checker.IsUpdateAvailable).IsTrue();
         await Assert.That(checker.HostBuild).IsNull();
