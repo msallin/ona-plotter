@@ -63,19 +63,15 @@ public static class AnchorRadiusHeuristic
     /// <summary>Which input drove the swing component of the Auto
     /// radius; selects the breakdown label so the helm can tell whether
     /// the number came from observed motion or the entered rode.</summary>
-    public enum SwingSource { Peak, Current, Distance, Chain }
+    public enum SwingSource { Peak, Current, Chain }
 
-    /// <summary>Live inputs for the Auto radius. Anchor / own-ship
-    /// positions feed the distance fallback; the tide pair is
+    /// <summary>Live inputs for the Auto radius. The distances are
+    /// NavigationData's (<c>AnchorPeakRadius</c>, <c>AnchorDistance</c>); the tide pair is
     /// <c>environment.tide.heightNow</c> and the lowest low water in the
     /// ANCHOR TIDE look-ahead (<see cref="TidePrediction.LowestLowWater"/>).</summary>
     public readonly record struct AutoInputs(
         double? PeakRadius,
         double? CurrentRadius,
-        double? AnchorLat,
-        double? AnchorLon,
-        double? OwnLat,
-        double? OwnLon,
         double ChainLengthMeters,
         double? DepthMeters,
         double? TideHeightNow,
@@ -95,9 +91,8 @@ public static class AnchorRadiusHeuristic
     ///
     /// <list type="bullet">
     ///   <item><b>swing</b>: the largest distance the boat has reached
-    ///     from the anchor pin since drop: the plugin's peak radius,
-    ///     else its current radius, else the haversine distance from
-    ///     boat to pin. The helm-entered rode projected onto the
+    ///     from the anchor pin since drop: the peak distance,
+    ///     else the current one. The helm-entered rode projected onto the
     ///     horizontal (<see cref="ChainHorizontalProjection"/>) is a
     ///     floor, and the sole input when nothing is observed yet.</item>
     ///   <item><b>tide drop</b>: heightNow minus the lowest predicted
@@ -110,7 +105,7 @@ public static class AnchorRadiusHeuristic
     {
         // Observed swing from the most reliable source available.
         double? observed = null;
-        SwingSource source = SwingSource.Distance;
+        SwingSource source = SwingSource.Current;
         if (i.PeakRadius is double pk && double.IsFinite(pk) && pk >= 0)
         {
             observed = pk;
@@ -120,18 +115,6 @@ public static class AnchorRadiusHeuristic
         {
             observed = cur;
             source = SwingSource.Current;
-        }
-        else if (i.AnchorLat is double aLat
-                 && i.AnchorLon is double aLon
-                 && i.OwnLat is double lat
-                 && i.OwnLon is double lon)
-        {
-            double distM = GeoMath.HaversineMeters(aLat, aLon, lat, lon);
-            if (double.IsFinite(distM) && distM >= 0)
-            {
-                observed = distM;
-                source = SwingSource.Distance;
-            }
         }
 
         // Chain floor: how far the boat CAN swing on the rode that's

@@ -140,7 +140,7 @@ public readonly record struct HudSnapshot(
                 Q(data.ActiveRouteDistanceRemaining, 0), Q(data.ActiveRouteTimeToGo, 0)),
             new AnchorPart(
                 data.AnchorActive,
-                Q(data.AnchorCurrentRadius, 1), Q(data.AnchorMaxRadius, 1), Q(data.AnchorPeakRadius, 1),
+                Q(data.AnchorDistance, 1), Q(data.AnchorMaxRadius, 1), Q(data.AnchorPeakRadius, 1),
                 Q(data.AnchorLatitude, 6), Q(data.AnchorLongitude, 6)),
             new AutopilotPart(
                 data.HasReading(InstrumentChannel.AutopilotState),

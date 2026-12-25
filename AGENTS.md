@@ -354,6 +354,10 @@ write the anchor.
   but checks nothing until it is set again, so every client would read "armed".
 - Dropped but not armed has one definition, `NavigationData.AnchorIncomplete`.
   CPA treats own ship as anchored only once it is armed.
+- Distance to the anchor is `NavigationData.AnchorDistance`: the plugin's, or our
+  own fix's from the pin while the plugin is silent, so ANCHOR DRAG goes on. Never
+  pair a pin of an earlier connection with a fix of this one, nor a new pin with
+  the fix before it.
 - A raise goes out at once and stops a Set that is out. No Set is sent until that
   raise is settled.
 - Panel taps preview (`OnPreviewRadius`); only Set writes. Every way out of the

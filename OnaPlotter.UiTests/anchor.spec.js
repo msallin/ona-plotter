@@ -158,7 +158,7 @@ test.describe('The anchor watch on the chart', () => {
         // The server confirms: the watch is armed round the new position,
         // red with the boat 130 m off, outside the radius.
         send([{ path: 'navigation.anchor.position', value: movedTo }, { path: 'navigation.anchor.maxRadius', value: radius }]);
-        await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
+        await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'dragging');
         await expect(page.locator(PANEL)).toHaveCount(0);
         await expect.poll(() => showing(movedTo, radius, DRAG), { timeout: 10_000, message: 'red watch circle with the boat outside' })
             .toBeGreaterThanOrEqual(5);
@@ -168,6 +168,7 @@ test.describe('The anchor watch on the chart', () => {
         send([{ path: 'navigation.position', value: offset(movedTo, radius / 3, 200) }]);
         await expect.poll(() => showing(movedTo, radius, OK), { timeout: 10_000, message: 'green watch circle with the boat inside' })
             .toBeGreaterThanOrEqual(5);
+        await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding');
         // The ring is one colour.
         expect(await showing(movedTo, radius, DRAG)).toBe(0);
         // The pin is no longer amber.

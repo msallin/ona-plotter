@@ -374,21 +374,11 @@ public sealed class NavigationData
     }
 
     /// <summary>
-    /// The anchor is armed and the boat is within its alarm radius: the
-    /// plugin's live <see cref="AnchorCurrentRadius"/> is at most
-    /// <see cref="AnchorMaxRadius"/>, or else the live fix is within it of
-    /// the anchor. Without a live distance either way, false.
+    /// The anchor is armed and the boat is within its alarm radius
+    /// (<see cref="AnchorDistance"/>). Without a live distance, false.
     /// </summary>
-    public bool IsLyingToAnchor
-    {
-        get
-        {
-            if (!AnchorActive || AnchorMaxRadius is not double max) return false;
-            if (AnchorCurrentRadius is double radius) return radius <= max;
-            if (IsPositionStale || Latitude is not double lat || Longitude is not double lon) return false;
-            return OnaPlotter.Utilities.GeoMath.HaversineMeters(lat, lon, AnchorLatitude!.Value, AnchorLongitude!.Value) <= max;
-        }
-    }
+    public bool IsLyingToAnchor =>
+        AnchorActive && AnchorMaxRadius is double max && AnchorDistance is double distance && distance <= max;
 
     /// <summary>The fix or the own motion is lost: CPA stops (the chip and
     /// the vessel list show no local band) and POSITION LOST shows.</summary>
@@ -399,9 +389,46 @@ public sealed class NavigationData
     public double? AnchorCurrentRadius => Live(InstrumentChannel.AnchorCurrentRadius);
 
     /// <summary>Last known <see cref="AnchorCurrentRadius"/> while younger
-    /// than <see cref="InstrumentFreshness.LostAfter"/>: the drag check
-    /// rides through a short GPS gap on it and stops on a frozen one.</summary>
+    /// than <see cref="InstrumentFreshness.LostAfter"/>.</summary>
     public double? AnchorCurrentRadiusLastKnown => _instruments.LastKnown(InstrumentChannel.AnchorCurrentRadius);
+
+    /// <summary>How far the boat is from the anchor now: the plugin's
+    /// <see cref="AnchorCurrentRadius"/>, or while the plugin is silent the
+    /// distance of the own live fix from the pin. Null without either.</summary>
+    public double? AnchorDistance =>
+        AnchorCurrentRadius ?? (_instruments.IsLive(InstrumentChannel.Position) ? OwnAnchorDistance : null);
+
+    /// <summary><see cref="AnchorDistance"/>, or the last known one while
+    /// younger than <see cref="InstrumentFreshness.LostAfter"/>: the drag
+    /// check rides through a short gap on it and stops on a frozen
+    /// one.</summary>
+    public double? AnchorDistanceLastKnown
+    {
+        get
+        {
+            if (AnchorDistance is double now) return now;
+            double? own = _instruments.LastKnown(InstrumentChannel.Position) is not null ? OwnAnchorDistance : null;
+            // The plugin measures by the same GPS, so its last word is no newer
+            // than a fix that was live. One that never was may be the server's
+            // cache of a dead source.
+            return _wasFixLive ? own ?? AnchorCurrentRadiusLastKnown : AnchorCurrentRadiusLastKnown ?? own;
+        }
+    }
+
+    private double? OwnAnchorDistance =>
+        _isFixOfPin && _anchorPin.Value is { } pin && Latitude is double lat && Longitude is double lon
+            ? OnaPlotter.Utilities.GeoMath.HaversineMeters(lat, lon, pin.Lat, pin.Lon)
+            : null;
+
+    // Whether the held fix may be measured from the held pin. Not a fix of this
+    // connection from a pin of an earlier one: that anchor may have been raised
+    // in between, and the server says nothing of an anchor it doesn't have. Nor
+    // a new pin from the fix before the connection: that is where the boat was
+    // then, or another server's boat. The end of a connection changes nothing,
+    // nor does the same pin sent again before a fix.
+    private bool _isFixOfPin;
+    private bool _isFixOfThisConnection;
+    private bool _wasFixLive;
 
     // --- Heading / COG: true + magnetic variants ---
     // Servers vary in which heading/COG path they publish. Fluxgate
@@ -584,12 +611,11 @@ public sealed class NavigationData
     public double? AnchorLatitude => _anchorPin.Value?.Lat;
     public double? AnchorLongitude => _anchorPin.Value?.Lon;
     public double? AnchorMaxRadius => _anchorMaxRadius.Value;
-    /// <summary>The largest <see cref="AnchorCurrentRadius"/> observed
+    /// <summary>The largest <see cref="AnchorDistance"/> observed
     /// since the anchor was dropped this session. Helm reads it as
     /// "we drifted to X m at peak; the alarm threshold is Y m" without
     /// having to remember the highest value they saw scrolling. Reset
-    /// to null on <see cref="ClearAnchor"/> and on a re-drop; only
-    /// updated while the plugin publishes a currentRadius.</summary>
+    /// to null on <see cref="ClearAnchor"/> and on a re-drop.</summary>
     public double? AnchorPeakRadius { get; private set; }
 
     public bool AnchorActive => _anchorPin.Value is not null;
@@ -914,6 +940,7 @@ public sealed class NavigationData
             foreach (var value in VesselValues) value.CarryOver();
             _anchorPin.CarryOver();
             _anchorMaxRadius.CarryOver();
+            _isFixOfThisConnection = false;
         }
     }
 
@@ -1090,11 +1117,8 @@ public sealed class NavigationData
                     // tick up and down. Monotonic until ClearAnchor()
                     // resets it on the next anchor drop. Live readings
                     // only: a cached replay is no measurement.
-                    if (Read(InstrumentChannel.AnchorCurrentRadius, number, sourceTicks, source) == ReadingKind.Live
-                        && (AnchorPeakRadius is null || number > AnchorPeakRadius.Value))
-                    {
-                        AnchorPeakRadius = number;
-                    }
+                    if (Read(InstrumentChannel.AnchorCurrentRadius, number, sourceTicks, source) == ReadingKind.Live)
+                        NoteAnchorDistance(number);
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.CalcValues.Distance:
                     CourseNextPointDistance = value;
@@ -1203,6 +1227,10 @@ public sealed class NavigationData
             if (kind == ReadingKind.Replay || (kind == ReadingKind.Provisional && wasLive)) return;
             Latitude = latitude;
             Longitude = longitude;
+            _isFixOfThisConnection = true;
+            _isFixOfPin = !_anchorPin.IsCarriedOver;
+            _wasFixLive = kind == ReadingKind.Live;
+            if (AnchorCurrentRadius is null && AnchorDistance is double distance) NoteAnchorDistance(distance);
             // The display time follows the clock the fix ages on: a live
             // fix, or the arrival of the first (provisional) one.
             if (kind == ReadingKind.Live || !wasHeld) PositionUpdatedUtc = UtcNow();
@@ -1240,6 +1268,8 @@ public sealed class NavigationData
                 && (Math.Abs(prevLat - latitude) > 1e-7
                     || Math.Abs(prevLon - longitude) > 1e-7)
                 && OnaPlotter.Utilities.GeoMath.HaversineMeters(prevLat, prevLon, latitude, longitude) > ReDropResetMetres;
+            if (_isFixOfThisConnection) _isFixOfPin = true;
+            else if (!AnchorActive || isReDrop) _isFixOfPin = false;
             _anchorPin.Value = (latitude, longitude);
             if (isReDrop) ForgetAnchorDistances();
         }
@@ -1326,6 +1356,11 @@ public sealed class NavigationData
             _anchorMaxRadius.Value = null;
             ForgetAnchorDistances();
         }
+    }
+
+    private void NoteAnchorDistance(double meters)
+    {
+        if (AnchorPeakRadius is not double peak || meters > peak) AnchorPeakRadius = meters;
     }
 
     // How far the boat got from one anchor says nothing about the next.

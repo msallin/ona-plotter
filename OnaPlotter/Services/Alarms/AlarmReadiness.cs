@@ -79,7 +79,7 @@ public static class AlarmReadiness
     {
         if (!data.AnchorActive) return null;
         if (data.AnchorMaxRadius is null) return Blocked("Not working: no circle set for this anchor.");
-        return data.AnchorCurrentRadiusLastKnown is null
+        return data.AnchorDistanceLastKnown is null
             ? Blocked("Not working: the distance to the anchor is missing.")
             : null;
     }
