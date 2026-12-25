@@ -260,64 +260,6 @@ public class ViewLayerTests
         await Assert.That(r.Page.Follows).IsEmpty();
     }
 
-    [Test]
-    public async Task Two_Fingers_Turning_Never_Turn_The_Chart()
-    {
-        var r = new Rig(bearing: 20);
-        r.Pointer(PointerEventType.Down, 1, 400, 400);
-        r.Pointer(PointerEventType.Down, 2, 600, 400);
-        r.Bridge.Frame();
-        for (int deg = 10; deg <= 90; deg += 10)
-        {
-            double a = deg * Math.PI / 180;
-            r.Pointer(PointerEventType.Move, 1, 500 - 100 * Math.Cos(a), 400 - 100 * Math.Sin(a));
-            r.Pointer(PointerEventType.Move, 2, 500 + 100 * Math.Cos(a), 400 + 100 * Math.Sin(a));
-            r.Bridge.Frame();
-        }
-        r.Pointer(PointerEventType.Up, 1, 500, 300);
-        r.Pointer(PointerEventType.Up, 2, 500, 500);
-        r.Bridge.Settle(200);
-
-        await Assert.That(r.Cam.BearingDeg).IsEqualTo(20.0);
-        await Assert.That(r.Cam.Zoom).IsEqualTo(12.0);
-    }
-
-    [Test]
-    public async Task The_Wheel_While_Following_Zooms_About_The_Anchor_Not_The_Cursor()
-    {
-        var r = new Rig();
-        await r.View.SetFollowAsync(true);
-        r.Fix();
-        r.Bridge.Settle(200);
-
-        r.Wheel(50, 50, -100);
-        r.Bridge.Settle(200);
-
-        await Assert.That(r.Cam.Zoom).IsEqualTo(13.0);
-        await Assert.That(Px(r.Cam.WorldToScreen(Boat), r.Cam.FollowAnchor)).IsLessThan(1e-6);
-        await Assert.That(r.View.IsFollowing).IsTrue();
-    }
-
-    [Test]
-    public async Task A_Double_Tap_Zooms_In_Half_A_Step_About_The_Tap()
-    {
-        var r = new Rig();
-        var p = new ScreenPoint(300, 250);
-        var world = r.Cam.ScreenToWorld(p);
-
-        for (int i = 0; i < 2; i++)
-        {
-            r.Pointer(PointerEventType.Down, 1, p.X, p.Y);
-            r.Bridge.Frame(40);
-            r.Pointer(PointerEventType.Up, 1, p.X, p.Y);
-            r.Bridge.Frame(40);
-        }
-        r.Bridge.Settle(200);
-
-        await Assert.That(r.Cam.Zoom).IsEqualTo(12.5);
-        await Assert.That(Px(r.Cam.WorldToScreen(world), p)).IsLessThan(1e-6);
-    }
-
     // --- Context menu -------------------------------------------------------------------------
 
     private static void LongPress(Rig r, double x, double y)

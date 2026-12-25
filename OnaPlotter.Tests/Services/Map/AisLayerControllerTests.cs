@@ -444,7 +444,7 @@ public class AisLayerControllerTests
     [Test]
     public async Task BuildSnapshot_BuddyVessel_ProducesNoneWireString_EvenInAlarmTier()
     {
-        // Same alarm-tier geometry as the band test above, but the
+        // Alarm-tier geometry, but the
         // vessel is on the buddy list: the evaluator returns None for a
         // buddy, regardless of distance.
         const double ownLat = 47.0, ownLon = 8.0;

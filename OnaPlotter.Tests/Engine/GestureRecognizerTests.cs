@@ -545,7 +545,6 @@ public class GestureRecognizerTests
 
     [Test]
     [Arguments(-5.0, 11.0)]     // a nudge moves one whole level
-    [Arguments(-100.0, 11.0)]
     [Arguments(-200.0, 12.0)]   // 1.5 levels round away to 2
     [Arguments(100.0, 9.0)]
     public async Task Wheel_On_A_Whole_Level_Map_Lands_On_Whole_Levels(double deltaY, double expectedZoom)

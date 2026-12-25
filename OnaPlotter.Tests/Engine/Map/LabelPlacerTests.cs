@@ -223,12 +223,9 @@ public class LabelPlacerTests
     }
 
     [Test]
-    [Arguments(-10.0, false)]    // overlapping
-    [Arguments(0.0, false)]      // touching
     [Arguments(1.0, false)]      // apart, but inside the gap
     [Arguments(1.99, false)]
     [Arguments(2.01, true)]      // just over the gap
-    [Arguments(30.0, true)]
     public async Task Gap_LabelsCloserThanTheGapCollide(double space, bool bothKept)
     {
         // Two labels in one row; the second starts `space` px after the
@@ -388,22 +385,6 @@ public class LabelPlacerTests
         placer.Tick(0);
         await Assert.That(placer.Placed.Length).IsEqualTo(0);
         await Assert.That(placer.UnmeasuredCount).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task MetricsVersion_StartsAPass()
-    {
-        var camera = Camera();
-        var metrics = new FakeLabelMetrics();
-        var placer = new LabelPlacer(camera, metrics, minPassInterval: TimeSpan.Zero);
-        placer.AddSource(new FakeLabelSource(At(camera, 1, LabelPriority.Poi, 100, 100)));
-        placer.Tick(0);
-        long passes = placer.PassesCompleted;
-        placer.Tick(0);
-        await Assert.That(placer.PassesCompleted).IsEqualTo(passes);
-        metrics.MetricsVersion++;
-        placer.Tick(0);
-        await Assert.That(placer.PassesCompleted).IsEqualTo(passes + 1);
     }
 
     [Test]

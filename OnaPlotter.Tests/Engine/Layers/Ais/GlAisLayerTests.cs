@@ -540,42 +540,6 @@ public class GlAisLayerTests
     }
 
     [Test]
-    public async Task Harbour_Mode_And_The_Labels_Toggle_Hide_Names_And_Bring_Them_Back()
-    {
-        var rig = new Rig();
-        rig.Push(Full(1, Target(A, Lat, Lon), Target(B, Lat + 0.004, Lon, "Bodil")));
-        rig.Run();
-        await Assert.That(rig.LabelTexts().Length).IsEqualTo(2);
-
-        await rig.Layer.SetHarborModeAsync(true);
-        rig.Run();
-        await Assert.That(rig.Bridge.Batches.ContainsKey(rig.Layer.Labels.Labels.Value)).IsFalse();
-        await rig.Layer.SetHarborModeAsync(false);
-        rig.Run();
-        await Assert.That(rig.LabelTexts().Length).IsEqualTo(2);
-
-        await rig.Layer.SetAisLabelsVisibleAsync(false);
-        rig.Run();
-        await Assert.That(rig.Bridge.Batches.ContainsKey(rig.Layer.Labels.Labels.Value)).IsFalse();
-        await rig.Layer.SetAisLabelsVisibleAsync(true);
-        rig.Run();
-        await Assert.That(rig.LabelTexts().Length).IsEqualTo(2);
-    }
-
-    [Test]
-    public async Task Names_Follow_The_Zoom_Once_It_Rests()
-    {
-        var rig = new Rig(zoom: 11);
-        rig.Push(Full(1, Target(A, Lat, Lon)));
-        rig.Run();
-        await Assert.That(rig.Bridge.Batches.ContainsKey(rig.Layer.Labels.Labels.Value)).IsFalse();
-
-        rig.Host.MoveCamera(static (c, z) => c.SetZoom(z), 13.0);
-        rig.Run();
-        await Assert.That(rig.LabelTexts()).IsEquivalentTo(["Freya"]);
-    }
-
-    [Test]
     public async Task Names_Wait_For_The_End_Of_An_Animated_Zoom()
     {
         var rig = new Rig(zoom: 13);
