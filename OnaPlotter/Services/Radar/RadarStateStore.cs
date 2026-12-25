@@ -30,7 +30,7 @@ public sealed record RadarLiveEntry(string? Status, DateTime? StatusUtc, int? Ra
 /// original stamps, so a replayed value keeps its age instead of looking
 /// fresh. A value older than the field's current stamp is ignored.</para>
 /// <para><b>Coverage.</b> A radar is covered (<see cref="Covers"/>) once a
-/// control value for it arrived on the current stream connection: the
+/// power or range value for it arrived on the current stream connection: the
 /// server holds relayed state for it, and every later change reaches the
 /// subscription, so an old value of a covered radar is still current.
 /// <see cref="ResetCoverage"/> forgets this when the connection drops; the
@@ -69,14 +69,32 @@ public sealed class RadarStateStore
     /// <see cref="OnChanged"/>.</summary>
     internal int ChangeSubscriberCount => OnChanged?.GetInvocationList().Length ?? 0;
 
-    /// <summary>True when a control value for
+    /// <summary>True when a power or range value for
     /// <paramref name="radarId"/> arrived since the last
     /// <see cref="ResetCoverage"/>.</summary>
     public bool Covers(string radarId) => _covered.Contains(radarId);
 
     /// <summary>The stream connection dropped: no radar is covered until
     /// the next connection replays its values.</summary>
-    public void ResetCoverage() => _covered.Clear();
+    public void ResetCoverage()
+    {
+        _covered.Clear();
+        Losses++;
+    }
+
+    /// <summary>How often the stream connection dropped. What was read at a
+    /// lower count may have changed unseen since.</summary>
+    public int Losses { get; private set; }
+
+    /// <summary>The radar is gone from the server: one of the same id later
+    /// may be another.</summary>
+    public void Forget(string radarId)
+    {
+        _covered.Remove(radarId);
+        if (!_entries.ContainsKey(radarId)) return;
+        _entries = new Dictionary<string, RadarLiveEntry>(_entries, StringComparer.Ordinal);
+        _entries.Remove(radarId);
+    }
 
     // Another server has other radars, also where the ids are the same.
     private void Clear()
@@ -99,12 +117,16 @@ public sealed class RadarStateStore
     /// <summary>Records the <c>range</c> control's value in metres,
     /// observed at <paramref name="observedUtc"/> (client clock; null =
     /// now).</summary>
-    public void ApplyRange(string radarId, int metres, DateTime? observedUtc = null) =>
+    public void ApplyRange(string radarId, int metres, DateTime? observedUtc = null)
+    {
+        _covered.Add(radarId);
         Record(radarId, observedUtc, e => e.RangeUtc, (e, at) => e with { Range = metres, RangeUtc = at });
+    }
 
     /// <summary>Records the <c>antennaForward</c> control's value: metres
     /// the antenna sits forward of the GPS, observed at
-    /// <paramref name="observedUtc"/> (client clock; null = now).</summary>
+    /// <paramref name="observedUtc"/> (client clock; null = now). It covers
+    /// no radar: it says nothing of whether that transmits.</summary>
     public void ApplyAntennaForward(string radarId, double metres, DateTime? observedUtc = null) =>
         Record(radarId, observedUtc, e => e.AntennaForwardUtc,
             (e, at) => e with { AntennaForward = metres, AntennaForwardUtc = at });
@@ -121,7 +143,6 @@ public sealed class RadarStateStore
     private void Record(string radarId, DateTime? observedUtc, Func<RadarLiveEntry, DateTime?> heldAt,
                         Func<RadarLiveEntry, DateTime, RadarLiveEntry> set)
     {
-        _covered.Add(radarId);
         var at = observedUtc ?? UtcNow();
         var prev = _entries.GetValueOrDefault(radarId, RadarLiveEntry.Unknown);
         var next = set(prev, at);
