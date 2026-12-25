@@ -120,6 +120,21 @@ public class MapPageStartTests
         await Assert.That(page.Calls).DoesNotContainKey("ShowFirstFix");
     }
 
+    // What the chart took off by itself, such as the course line during a
+    // route edit, comes back with it.
+    [Test]
+    public async Task A_Tick_That_Moves_Nothing_Reaches_The_Chart_Too()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await FixAsync(page, 48.0);
+        await page.Until(() => DrawnLatitude(page) == 48.0);
+        int frames = page.Calls["ApplyFrame"];
+
+        await page.ReceiveAsync("vessels.self", ("environment.depth.belowKeel", "7.5"));
+
+        await page.Until(() => page.Calls["ApplyFrame"] > frames);
+    }
+
     // Null while the last frame has no position.
     private static double? DrawnLatitude(MapPageFixture page) =>
         ((FramePayload?)page.LastCall("ApplyFrame")?[0])?.Pos?.Lat;
