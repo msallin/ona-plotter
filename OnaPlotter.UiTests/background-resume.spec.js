@@ -34,8 +34,9 @@ const BACK = { timeout: 30_000, intervals: [100] };
 // for tiles whose server is away: the next probe is 30 s or more after the
 // last.
 const CHART_BACK = { timeout: 20_000, intervals: [100] };
-// OriginLinks: a chart whose server is away is asked for again within this.
-const PROBE_MS = 60_000;
+// OriginLinks: the first wait before a chart whose server is away is asked
+// for again; it doubles with each failure.
+const PROBE_MS = 30_000;
 // Between two levels, as after a pinch, and with the chart's deepest tiles
 // (19).
 const ZOOM = 18.5;
@@ -226,8 +227,11 @@ test('after a resume the chart whose tiles failed or hung is drawn', async ({ pa
     await centreOn(page, AWAY, ZOOM);
     await settled('refused');
     const asked = server.refused;
-    await page.clock.fastForward(PROBE_MS);
-    await expect.poll(() => server.refused, { intervals: [50], message: 'a retry' }).toBeGreaterThan(asked);
+    await expect(async () => {
+        await page.clock.fastForward(PROBE_MS);
+        await expect.poll(() => server.refused, { timeout: 2_000, intervals: [50], message: 'a retry' })
+            .toBeGreaterThan(asked);
+    }).toPass({ timeout: 40_000 });
     expect(await bareChart(page, AWAY, 40)).toBeLessThan(0.01);
 
     await hide(page);
