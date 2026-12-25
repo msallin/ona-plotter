@@ -9,7 +9,8 @@ namespace OnaPlotter.Engine.Map.Labels;
 /// once, starts from the Danger stage's obstacles for that camera (symbols,
 /// Danger labels, leaders: <see cref="DangerLabels.AddObstaclesTo"/>), and
 /// places greedily, most important first,
-/// dropping every label that collides with anything kept. It can run over
+/// dropping every label that collides with anything kept, unless it has a place
+/// aside (<see cref="LabelCandidate.AsideYPx"/>). It can run over
 /// several frames (<see cref="Run"/> stops at the deadline), and where the
 /// slices fall never changes the result.
 ///
@@ -49,6 +50,8 @@ internal sealed class LabelPass
     // Mark symbols on screen, until the order reaches their priority.
     private LabelBox[] _symbols = [];
     private int _symbolCount;
+    // What the pass places its labels around: so many of the grid's first.
+    private int _obstacles;
     private PlacedLabel[] _building = [];
     private int _buildingCount;
     private PlacedLabel[] _result = [];
@@ -108,6 +111,7 @@ internal sealed class LabelPass
         if (!camera.IsVisible) return;
         _grid.Reset(_width, _height);
         obstacles.AddObstaclesTo(_grid);
+        _obstacles = _grid.Count;
         Gather(camera, sources, metrics);
         SortByPriority();
     }
@@ -236,16 +240,15 @@ internal sealed class LabelPass
             for (int i = 0; i < _symbolCount; i++) _grid.Add(_symbols[i]);
             _symbolCount = 0;
         }
-        double left = w.ScreenX + w.Left;
-        double top = w.ScreenY + w.Top;
-        var label = new LabelBox(left, top, left + w.Width, top + w.Height, w.Ordinal);
+        float aside = 0;
+        var label = BoxOf(w, aside);
         if (!Intersects(label, _width, _height))
         {
             _offscreen++;
             return;
         }
         var padded = Padded(label);
-        if (_grid.Overlaps(padded, w.Ordinal))
+        if (_grid.Overlaps(padded, w.Ordinal) && !HasRoomAside(w, ref padded, out aside))
         {
             _dropped++;
             return;
@@ -254,7 +257,37 @@ internal sealed class LabelPass
         if (_buildingCount == _building.Length) Array.Resize(ref _building, Math.Max(16, _building.Length * 2));
         ref readonly var c = ref w.Candidate;
         _building[_buildingCount++] = new PlacedLabel(w.Source, c.Key, c.Priority, c.Look, c.Text, w.Anchor,
-            w.Left, w.Top, w.Width, w.Height, HasLeader: false, IsPending: w.Pending) { AnchorIsPlaced = c.AnchorIsPlaced };
+            w.Left, w.Top + aside, w.Width, w.Height, HasLeader: false, IsPending: w.Pending) { AnchorIsPlaced = c.AnchorIsPlaced };
+    }
+
+    // The label's other places (LabelCandidate.AsideYPx), up before down, when
+    // what the pass goes around has its own: two labels of the pass at one place
+    // are not stacked.
+    private bool HasRoomAside(in Work w, ref LabelBox padded, out float aside)
+    {
+        aside = -w.Candidate.AsideYPx;
+        if (aside == 0 || !_grid.Overlaps(padded, w.Ordinal, ofFirst: _obstacles)) return false;
+        padded = Padded(BoxOf(w, aside));
+        if (!_grid.Overlaps(padded, w.Ordinal)) return true;
+        aside = -aside;
+        padded = Padded(BoxOf(w, aside));
+        return !_grid.Overlaps(padded, w.Ordinal);
+    }
+
+    private static LabelBox BoxOf(in Work w, float aside)
+    {
+        double left = w.ScreenX + w.Left, top = w.ScreenY + w.Top + aside;
+        return new LabelBox(left, top, left + w.Width, top + w.Height, w.Ordinal);
+    }
+
+    /// <summary>Forgets the running pass and the labels of the last.</summary>
+    public void Clear()
+    {
+        Abort();
+        _result.AsSpan(0, _resultCount).Clear();
+        _resultCount = 0;
+        _kept.Clear();
+        HadPending = false;
     }
 
     // Swaps the finished pass in as the result, leaving out the labels of

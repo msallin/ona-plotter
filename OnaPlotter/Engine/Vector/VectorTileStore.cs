@@ -95,6 +95,18 @@ public sealed class VectorTileStore
     /// <summary>The bytes of the tiles not decoded yet.</summary>
     public long UndecodedBytes { get; private set; }
 
+    /// <summary>Whether a tile on screen has come in and is not decoded
+    /// yet.</summary>
+    public bool HasVisibleUndecoded
+    {
+        get
+        {
+            foreach (var entry in _undecoded)
+                if (_isVisible(entry.Key)) return true;
+            return false;
+        }
+    }
+
     /// <summary>A buffer of at least <paramref name="length"/> for a tile
     /// that comes in; it goes back with <see cref="Enqueue"/>, or with
     /// <see cref="Return"/> when the tile did not come after all.</summary>

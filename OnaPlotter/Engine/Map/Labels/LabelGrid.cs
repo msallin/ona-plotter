@@ -154,7 +154,9 @@ internal sealed class LabelGrid
     /// <summary>Whether the box <paramref name="box"/> collides with an
     /// obstacle, leaving out those of <paramref name="ignoreOwner"/> (a
     /// label beside its own symbol).</summary>
-    public bool Overlaps(in LabelBox box, int ignoreOwner)
+    /// <param name="ofFirst">Looks at so many obstacles alone, those added
+    /// first.</param>
+    public bool Overlaps(in LabelBox box, int ignoreOwner, int ofFirst = int.MaxValue)
     {
         _query++;
         CellRange(box.Left, box.Top, box.Right, box.Bottom, out int c0, out int r0, out int c1, out int r1);
@@ -165,7 +167,7 @@ internal sealed class LabelGrid
                 for (int e = _cellHead[r * _columns + c]; e >= 0; e = _entryNext[e])
                 {
                     int b = _entryBox[e];
-                    if (_visited[b] == _query) continue;
+                    if (_visited[b] == _query || b >= ofFirst) continue;
                     _visited[b] = _query;
                     ref readonly var other = ref _boxes[b];
                     if (other.Owner != ignoreOwner && Collides(box, other)) return true;

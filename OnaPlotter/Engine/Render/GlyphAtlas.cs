@@ -212,6 +212,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private readonly IGlBridge _bridge;
     private readonly int _texture;
     private readonly int _newPerFrame;
+    private readonly int _heightLimit;
     private readonly ILogger _logger;
     private readonly Action _onContextRestored;
     private readonly Dictionary<GlyphKey, Entry> _index = [];
@@ -242,7 +243,9 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     private double[] _sizes = new double[32];
     private double[] _placements = new double[16 * PlacementStride];
     private GlEngineHost? _host;
-    private int _maxSize = MinHeightPx;
+    private IFrameStage? _stage;
+    private int _maxWidth = MinHeightPx;
+    private int _maxHeight = MinHeightPx;
     private int _width;
     private int _height;
     private double _dpr = 1;
@@ -277,9 +280,13 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// <param name="newPerFrame">So many labels at most are added to the
     /// texture in one frame; the rest, by priority, in the next ones. Only for
     /// labels that may come late.</param>
+    /// <param name="maxHeightPx">The tallest the texture gets, where the GPU would
+    /// allow more: room for so many labels at a time, whatever it has drawn
+    /// since.</param>
     public GlyphAtlas(IGlBridge bridge, ILogger logger, LabelLooks? looks = null, int texture = QuadRecord.GlyphTexture,
-        int newPerFrame = int.MaxValue)
+        int newPerFrame = int.MaxValue, int maxHeightPx = int.MaxValue)
     {
+        _heightLimit = maxHeightPx;
         _texture = texture;
         _newPerFrame = newPerFrame;
         _bridge = bridge ?? throw new ArgumentNullException(nameof(bridge));
@@ -320,15 +327,19 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     /// ratio and its context restores. Pass this atlas as the host's label
     /// metrics to have it measure the placer's labels.
     /// </summary>
+    /// <param name="stage">Runs the atlas in the Glyphs phase in its place, for an
+    /// owner that has to outlive a failure of it; it calls
+    /// <see cref="Update"/>.</param>
     /// <exception cref="InvalidOperationException">Attached already.</exception>
-    public void Attach(GlEngineHost host)
+    public void Attach(GlEngineHost host, IFrameStage? stage = null)
     {
         ArgumentNullException.ThrowIfNull(host);
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_host is not null) throw new InvalidOperationException("the glyph atlas is attached already");
         _host = host;
         host.Health.ContextRestored += _onContextRestored;
-        host.AddStage(FramePhase.Glyphs, this);
+        _stage = stage ?? this;
+        host.AddStage(FramePhase.Glyphs, _stage);
         host.AddWakeSource(this);
     }
 
@@ -422,7 +433,10 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         Message = "[gl] the label atlas is full at {Width} x {Height} px (at most {Max}): {LeftOut} label(s) left out until there is room")]
     private static partial void LogFull(ILogger logger, int width, int height, int max, int leftOut);
 
-    void IFrameStage.Run(double t)
+    void IFrameStage.Run(double t) => Update(t);
+
+    /// <summary>The Glyphs stage: draws the labels that are new.</summary>
+    internal void Update(double t)
     {
         var camera = _host?.Camera;
         if (camera is null) return;
@@ -755,7 +769,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
             Take(e, stale);
             return PlaceResult.Placed;
         }
-        if (_height < _maxSize) return PlaceResult.NeedsCompaction;
+        if (_height < _maxHeight) return PlaceResult.NeedsCompaction;
         if (e.Priority.IsNeverDropped())
         {
             if (LiveVictim(slotW, slotH, e.Priority) is { } lower)
@@ -854,7 +868,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         return waiting;
     }
 
-    private bool AtLargestSize => _textureHeld && _height >= _maxSize;
+    private bool AtLargestSize => _textureHeld && _height >= _maxHeight;
 
     // Whether a live label has no slot and only room keeps it out: a repack
     // could take it in.
@@ -880,7 +894,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
     // them in `heldMissed` those holding a slot now (a trial's count).
     private LabelTally Pack(GlyphShelves shelves, bool assign, out int heldMissed)
     {
-        shelves.Reset(Math.Min(MaxWidthPx, _maxSize), _maxSize);
+        shelves.Reset(_maxWidth, _maxHeight);
         LabelTally missed = default;
         heldMissed = 0;
         for (int i = 0; i < _order.Count; i++)
@@ -926,7 +940,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         return true;
     }
 
-    private bool FitsAtlas(Entry e) => e.NeededW <= Math.Min(MaxWidthPx, _maxSize) && e.NeededH <= _maxSize;
+    private bool FitsAtlas(Entry e) => e.NeededW <= _maxWidth && e.NeededH <= _maxHeight;
 
     // The stale slot that fits a slotW x slotH entry and goes first: a
     // lower label's before a Distress or Danger one's (their textures are
@@ -1036,7 +1050,12 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
 
         // Read at every rebuild but one a trial packed for: the GPU may
         // differ after a restore, and a renderer that is not live answers 0.
-        if (order is not null) _maxSize = Math.Max(MinHeightPx, _bridge.MaxAtlasSize());
+        if (order is not null)
+        {
+            int gpu = Math.Max(MinHeightPx, _bridge.MaxAtlasSize());
+            _maxWidth = Math.Min(MaxWidthPx, gpu);
+            _maxHeight = Math.Min(_heightLimit, gpu);
+        }
         _looks.WriteTable(_lookTable, _host!.Theme);
         if (remeasureAll)
         {
@@ -1049,7 +1068,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         Pack(_shelves, assign: true, out _);
         int width = _shelves.Width;
         int used = _shelves.UsedHeight;
-        int height = Math.Min(_maxSize, Math.Max(MinHeightPx, (int)Math.Min(int.MaxValue / 2, NextPowerOfTwo(used + used / 4))));
+        int height = Math.Min(_maxHeight, Math.Max(MinHeightPx, (int)Math.Min(int.MaxValue / 2, NextPowerOfTwo(used + used / 4))));
         _shelves.Resize(height);
         _width = width;
         _height = _shelves.Height;
@@ -1237,7 +1256,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         if (waiting > 0)
         {
             _fullClearSinceMs = double.NaN;
-            if (_room.DueAtMs is null && _fullGate.ShouldLog()) LogFull(_logger, _width, _height, _maxSize, waiting);
+            if (_room.DueAtMs is null && _fullGate.ShouldLog()) LogFull(_logger, _width, _height, _maxHeight, waiting);
         }
         else if (double.IsNaN(_fullClearSinceMs)) _fullClearSinceMs = _frameMs;
         if (danger == 0) _dangerGate.Recover();
@@ -1264,7 +1283,7 @@ public sealed partial class GlyphAtlas : ILabelMetrics, IFrameStage, IWakeSource
         _disposed = true;
         if (_host is null) return;
         _host.Health.ContextRestored -= _onContextRestored;
-        _host.RemoveStage(FramePhase.Glyphs, this);
+        _host.RemoveStage(FramePhase.Glyphs, _stage!);
         _host.RemoveWakeSource(this);
     }
 }
