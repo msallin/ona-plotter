@@ -1731,7 +1731,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   centre or an edit state is not found). So a caller reads `Layers` at each
   call and never keeps a layer.
 - **The view** is on the chart (`ViewLayer`, §3.3c).
-- **Page callbacks** (`IMapPageCallbacks`, `Map.EngineCallbacks.razor.cs`).
+- **Page callbacks** (`IMapPageCallbacks`, which `Map.razor` implements).
   - They are what the chart reports to the Map page, which implements them
     with its own methods: the view (bounds, follow, the context menu and
     its dismiss, keys), called by the view; the AIS popup (COLREGS help,

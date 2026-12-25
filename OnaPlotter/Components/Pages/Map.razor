@@ -1,16 +1,26 @@
-@using OnaPlotter.Engine
 @* Chartplotter: live map with HUD instruments, AIS targets, MOB, anchor watch. *@
 
 @page "/map"
-@using OnaPlotter.Services
-@using OnaPlotter.Services.Api
-@using OnaPlotter.Models
 @using OnaPlotter.Components.Map
-@using Microsoft.JSInterop
+@using OnaPlotter.Engine
+@using OnaPlotter.Engine.Facades
+@using OnaPlotter.Engine.Layers
+@using OnaPlotter.Models
+@using OnaPlotter.Services.Alarms
+@using OnaPlotter.Services.Api
+@using OnaPlotter.Services.Mob
+@using OnaPlotter.Services.Pois
+@using OnaPlotter.Services.Radar
+@using OnaPlotter.Services.Resources
+@using OnaPlotter.Services.ServerNotifications
+@using OnaPlotter.Services.Startup
+@using OnaPlotter.Services.State
+@using OnaPlotter.Services.Weather
 @implements IAsyncDisposable
 @implements IMapShortcutHandler
+@implements IMapPageCallbacks
 @inject SignalkClient SignalkClient
-@inject OnaPlotter.Services.State.MapChromeState MapChrome
+@inject MapChromeState MapChrome
 @inject TrackBuffer TrackBuffer
 @inject AisStore AisStore
 @inject AtonStore Atons
@@ -29,34 +39,34 @@
 @inject IConfirmationService Confirmations
 @inject IKeyValueStore Kv
 @inject IRouteDraftStore RouteDraftStore
-@inject OnaPlotter.Services.Mob.IMobService MobService
-@inject OnaPlotter.Services.Mob.MobRaiseTime MobRaiseTime
-@inject OnaPlotter.Services.ShareService ShareService
-@inject OnaPlotter.Services.INavigationAverages Avg
-@inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore NotificationStore
+@inject IMobService MobService
+@inject MobRaiseTime MobRaiseTime
+@inject ShareService ShareService
+@inject INavigationAverages Avg
+@inject ServerNotificationStore NotificationStore
 @inject IAlarmManager Alarms
-@inject OnaPlotter.Services.Alarms.ICollisionAlertSource CollisionSource
-@inject OnaPlotter.Services.Alarms.CollisionAlertsPauseService CollisionPause
+@inject ICollisionAlertSource CollisionSource
+@inject CollisionAlertsPauseService CollisionPause
 @inject IJSRuntime JS
 @inject NavigationManager Nav
-@inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
-@inject OnaPlotter.Services.Map.MapEngineFactory MapEngines
-@inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
-@inject OnaPlotter.Services.Pois.IMarinePoiService MarinePois
-@inject OnaPlotter.Services.Pois.MarinePoiCache MarinePoiCache
-@inject OnaPlotter.Services.StopNavigationFlow StopFlow
-@inject OnaPlotter.Services.Map.AnchorDropFlow AnchorDrop
-@inject OnaPlotter.Services.Map.HarborModeFlow HarborMode
-@inject ILogger<OnaPlotter.Services.Map.MarinePoiController> MarinePoiLogger
-@inject ILogger<OnaPlotter.Services.Map.ChartCatalog> ChartCatalogLogger
-@inject ILogger<OnaPlotter.Services.Map.ChartLayerController> ChartLayerLogger
-@inject ILogger<OnaPlotter.Services.Map.ActiveRouteController> ActiveRouteLogger
-@inject ILogger<OnaPlotter.Services.Map.AisLayerController> AisLayerLogger
-@inject ILogger<OnaPlotter.Services.Map.AtonLayerController> AtonLayerLogger
+@inject RadarOverlayManager RadarOverlay
+@inject MapEngineFactory MapEngines
+@inject ResourceStore ResourceStore
+@inject IMarinePoiService MarinePois
+@inject MarinePoiCache MarinePoiCache
+@inject StopNavigationFlow StopFlow
+@inject AnchorDropFlow AnchorDrop
+@inject HarborModeFlow HarborMode
+@inject ILogger<MarinePoiController> MarinePoiLogger
+@inject ILogger<ChartCatalog> ChartCatalogLogger
+@inject ILogger<ChartLayerController> ChartLayerLogger
+@inject ILogger<ActiveRouteController> ActiveRouteLogger
+@inject ILogger<AisLayerController> AisLayerLogger
+@inject ILogger<AtonLayerController> AtonLayerLogger
 @inject ILogger<Map> Logger
-@inject OnaPlotter.Engine.Layers.IPageVisibility PageVisibility
-@inject OnaPlotter.Services.Weather.RouteForecastService RouteForecasts
-@inject OnaPlotter.Services.Weather.WeatherForecastStore WeatherStore
+@inject IPageVisibility PageVisibility
+@inject RouteForecastService RouteForecasts
+@inject WeatherForecastStore WeatherStore
 
 <PageTitle>Map</PageTitle>
 
@@ -75,15 +85,15 @@
            engine failed (Map.EngineHealth.razor.cs). *@
         @if (_map is not null)
         {
-            <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"
+            <RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"
                                                             ChartFailed="_mapReady.HasFailed" />
         }
         @if (_mapReady.Failure is { } chartFailure)
         {
-            <OnaPlotter.Components.Map.ChartUnavailable Failure="chartFailure" Closable="true" />
+            <ChartUnavailable Failure="chartFailure" Closable="true" />
         }
         @* The chart's popups and tooltips (MapPopupHost, contract §10.6). *@
-        <OnaPlotter.Components.Map.MapPopupHost @ref="_popups" Callbacks="this" />
+        <MapPopupHost @ref="_popups" Callbacks="this" />
     </div>
 
     @* Zoom buttons live in the app-level topbar (MainLayout.razor)
@@ -180,7 +190,7 @@
        LegendOverlay. *@
     @if (colregsHelpOpen)
     {
-        <OnaPlotter.Components.Map.ColregsHelpOverlay OnDismiss="() => colregsHelpOpen = false" />
+        <ColregsHelpOverlay OnDismiss="() => colregsHelpOpen = false" />
     }
 
     @* First-run long-press hint. CSS gates on `@@media (pointer: coarse)`
@@ -237,11 +247,11 @@
 
     @if (_anchor.Panel is { } anchorPanel)
     {
-        <AnchorEditPanel Mode="@(anchorPanel.Step == OnaPlotter.Services.Map.AnchorPanelStep.Drop
-                             ? OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.Drop
-                             : OnaPlotter.Components.Map.AnchorEditPanel.AnchorPanelMode.SetRadius)"
+        <AnchorEditPanel Mode="@(anchorPanel.Step == AnchorPanelStep.Drop
+                             ? AnchorEditPanel.AnchorPanelMode.Drop
+                             : AnchorEditPanel.AnchorPanelMode.SetRadius)"
                          InitialRadiusMeters="@(anchorPanel.InitialRadiusMeters
-                             ?? OnaPlotter.Components.Map.AnchorEditPanel.UnseededInitialRadius)"
+                             ?? AnchorEditPanel.UnseededInitialRadius)"
                          InitialPickIsAuto="@anchorPanel.IsAutoPicked"
                          SuggestionLabel="@AnchorEyebrow(anchorPanel.Step)"
                          Busy="@_anchor.IsBusy"
@@ -448,8 +458,8 @@
        filled-accent style so "which chart is on the map" reads at
        a glance - a semi-transparent accent is ambiguous against a
        bright ocean tile. *@
-    @if (Settings.HarborMode || CollisionPause.ShownQuiet != OnaPlotter.Models.CollisionAlertsQuiet.None
-         || RotationFallback != OnaPlotter.Utilities.ChartRotationFallback.None
+    @if (Settings.HarborMode || CollisionPause.ShownQuiet != CollisionAlertsQuiet.None
+         || RotationFallback != ChartRotationFallback.None
          || (_charts is not null && _charts.QuickBarCharts.Count > 0))
     {
         <div class="chart-quick-bar">
@@ -472,7 +482,7 @@
             <CollisionAlertsQuietChip Quiet="CollisionPause.ShownQuiet"
                                       Stale="CollisionPause.ShownQuietIsStale"
                                       HarborMode="Settings.HarborMode"
-                                      LocalCpaOff="@(OnaPlotter.Models.AlarmRuleIds.IsDisabledIn(OnaPlotter.Models.AlarmRuleId.Cpa, Settings.DisabledAlarmRules))"
+                                      LocalCpaOff="@(AlarmRuleIds.IsDisabledIn(AlarmRuleId.Cpa, Settings.DisabledAlarmRules))"
                                       OnResume="ResumeServerCollisionAlarms" />
             @* Course-up / head-up without a true angle shows north up; the
                orientation switch is in the More menu, so say it here. *@
@@ -628,12 +638,12 @@
     private const double MinCurrentDriftMs = 0.05;
 
     // The live map of this mount (MapEngineFactory); null until created.
-    private OnaPlotter.Engine.Facades.MapSession? _map;
-    private readonly OnaPlotter.Services.Map.MapReadyHook _mapReady = new();
+    private MapSession? _map;
+    private readonly MapReadyHook _mapReady = new();
     // The page's element the map engine draws in.
     private const string MapElementId = "mapDiv";
     // Measures the page's HUD for app.css (js/hudLayout.js).
-    private OnaPlotter.Services.Js.HudLayout? _hudLayout;
+    private HudLayout? _hudLayout;
     private bool follow;
     private bool nightMode;
     /// <summary>True while at least one MOB notification is
@@ -647,10 +657,10 @@
     /// <summary>True when a MOB notification is showing;
     /// one hidden by an acknowledge (non-emergency MOB states only) does
     /// not count.</summary>
-    internal static bool AnyMobShowing(IEnumerable<OnaPlotter.Services.ServerNotifications.ServerNotification> active)
+    internal static bool AnyMobShowing(IEnumerable<ServerNotification> active)
     {
         foreach (var n in active)
-            if (OnaPlotter.Services.Mob.MobPath.Is(n.Path)
+            if (MobPath.Is(n.Path)
                 && !n.HiddenByAcknowledge) return true;
         return false;
     }
@@ -695,27 +705,27 @@
     // ActiveRouteController so the page stays a wiring layer. Page accesses
     // a few read-only views (ActiveRouteDistanceTotal
     // / ActiveRouteRegularSuppressed) for HUD bindings.
-    private OnaPlotter.Services.Map.SavedRoutesController? _savedRoutes;
-    private OnaPlotter.Services.Map.ActiveRouteController? _activeRouteSync;
+    private SavedRoutesController? _savedRoutes;
+    private ActiveRouteController? _activeRouteSync;
 
     // AIS / AtoN payload builders + pushers. Page kicks Push
     // off the 3 s timer / AtonStore event; controllers own the
     // snapshot build + diff pre-computation.
-    private OnaPlotter.Services.Map.AisLayerController? _aisController;
-    private OnaPlotter.Services.Map.AtonLayerController? _atonController;
+    private AisLayerController? _aisController;
+    private AtonLayerController? _atonController;
 
     // Misc-section overlay controllers (weather radar tiles, server
     // track polyline). Each owns its slice of state and the
     // page binds the Layers panel against their public properties.
-    private OnaPlotter.Services.Map.WeatherOverlayController? _weather;
-    private OnaPlotter.Services.Map.ServerTrackController? _serverTrack;
-    private OnaPlotter.Services.Map.ShipTrack? _shipTrack;
-    private OnaPlotter.Services.Map.ChartLayerController? _charts;
-    private OnaPlotter.Services.Map.ChartCatalog? _catalog;
+    private WeatherOverlayController? _weather;
+    private ServerTrackController? _serverTrack;
+    private ShipTrack? _shipTrack;
+    private ChartLayerController? _charts;
+    private ChartCatalog? _catalog;
     // Renderer state that settings decide (big type, vectors, rings, radar
     // options, label visibility, chart filter): pushed whole at init, then
     // only what changed.
-    private OnaPlotter.Services.Map.MapDisplaySettingsController? _displaySettings;
+    private MapDisplaySettingsController? _displaySettings;
 
     protected override void OnInitialized()
     {
@@ -723,7 +733,7 @@
         // starts; drawn once the chart can take it (DrawFirstChartsAsync).
         // Built before the page's first await, so DisposeAsync always
         // finds it.
-        _catalog = new OnaPlotter.Services.Map.ChartCatalog(
+        _catalog = new ChartCatalog(
             ChartApi, SignalkClient, Settings, Time, ChartCatalogLogger);
         _ = _catalog.StartAsync();
         CreateAnchorFlow();
@@ -735,13 +745,13 @@
     // OSM marine-POI overlay (Layers > Marine services): owns the
     // cache-first render loop and the debounced Overpass fetch on
     // viewport change.
-    private OnaPlotter.Services.Map.MarinePoiController? _marinePoi;
+    private MarinePoiController? _marinePoi;
 
     // Draws the user-placed resources (waypoints / notes / regions). The CRUD flows live on
     // Map.razor.cs because they share the dialog state with the page;
     // the controller draws the lists and shows or hides
     // each kind.
-    private OnaPlotter.Services.Map.MapResourceController? _resources;
+    private MapResourceController? _resources;
 
     // Master gate for own-ship informational chart lines (COG vector,
     // tidal current arrow). Driven by Settings.ShipLinesVisible and
@@ -776,8 +786,8 @@
     // What a data tick puts on the chart, and where the trail goes on
     // from, live in this builder so HandleDataChanged stays small and the
     // logic is unit-testable without the page. See MapFrameBuilder.
-    private OnaPlotter.Utilities.MapFrameBuilder? _frameBuilderInstance;
-    private OnaPlotter.Utilities.MapFrameBuilder _frameBuilder => _frameBuilderInstance ??= new()
+    private MapFrameBuilder? _frameBuilderInstance;
+    private MapFrameBuilder _frameBuilder => _frameBuilderInstance ??= new()
     {
         MinCurrentDriftMs = MinCurrentDriftMs,
         TimeProvider = Time,
@@ -809,7 +819,7 @@
     // Waypoint of the active route under the press, offered as "Make WP N
     // next"; null = none. Recomputed on every open and only read while the
     // menu is visible.
-    private OnaPlotter.Services.Map.PressedWaypoint? contextMenuWp;
+    private PressedWaypoint? contextMenuWp;
     private IReadOnlyList<SignalkBuddy> loadedBuddies = [];
     // Note / Region / Waypoint CRUD state lives in the Map.razor.cs
     // code-behind; they all share the context-menu -> dialog ->
@@ -837,7 +847,7 @@
         _savedRoutes?.Enabled ?? System.Collections.Frozen.FrozenSet<string>.Empty;
     private string layerFilter = "";
     // What the chart shows, once it told.
-    private OnaPlotter.Engine.GeoBounds? _view;
+    private GeoBounds? _view;
     // Helm-tunable override for the Charts list's bbox filter. When
     // true the panel shows the full catalogue; default false keeps the
     // list pinned to "near here". Ephemeral on purpose - the viewport
@@ -845,7 +855,7 @@
     // filtered.
     private bool chartsShowAll;
 
-    private OnaPlotter.Services.Map.LayerLists _layerLists = default!;
+    private LayerLists _layerLists = default!;
 
     private void OnLayerFilterChanged(string v)
     {
@@ -1013,11 +1023,11 @@
     }
 
     /// <summary>Layers-panel vessel list, cached on quantised inputs
-    /// (see <see cref="OnaPlotter.Services.Map.VesselListBuilder"/>). The
+    /// (see <see cref="VesselListBuilder"/>). The
     /// markup binding runs on every page render while the panel is open;
     /// the AIS tick re-renders the page so the list follows the targets.</summary>
-    private OnaPlotter.Services.Map.VesselListBuilder? _vesselListBuilder;
-    private OnaPlotter.Services.Map.VesselListBuilder _vesselList =>
+    private VesselListBuilder? _vesselListBuilder;
+    private VesselListBuilder _vesselList =>
         _vesselListBuilder ??= new(CpaEvaluator, Alarms, CollisionSource);
 
     private IReadOnlyList<VesselListEntry> BuildVesselList() =>
@@ -1064,7 +1074,7 @@
 
     /// <summary>Last non-null heading (radians). Keeps compass needle pointing
     /// in a stable direction if the SignalK feed briefly drops Heading.</summary>
-    private OnaPlotter.Models.DirectionReading? lastHeading;
+    private DirectionReading? lastHeading;
 
     private void HandleConnectionChanged()
     {
@@ -1122,14 +1132,14 @@
     // ServerAnchorController; the page hands the controller per-tick deltas
     // and the manual-clear callback. Created in OnAfterRenderAsync once
     // the chart engine has opened.
-    private OnaPlotter.Services.Map.ServerAnchorController? _anchorSync;
+    private ServerAnchorController? _anchorSync;
 
     // Every Stop Navigation (the request guard, the course it clears, the
     // watchdog, the warnings, the Undo) belongs to the app's
     // StopNavigationFlow, the only source of CourseStopPending; the page
     // is a consumer. _stopDim pushes the dim to the chart, also for a stop
     // started on another page before the chart opened.
-    private OnaPlotter.Services.Map.CourseStopDim? _stopDim;
+    private CourseStopDim? _stopDim;
     // Dimmed from the tap until the stop ended, the request included.
     private bool CourseStopping => StopFlow.StopInProgress;
 
@@ -1176,7 +1186,7 @@
         {
         // Not awaited: the chart does not wait for the HUD's measuring,
         // which reports its own failures.
-        _hudLayout = new OnaPlotter.Services.Js.HudLayout(JS, Logger);
+        _hudLayout = new HudLayout(JS, Logger);
         _ = _hudLayout.AttachAsync(MapElementId);
         var map = await MapEngines.CreateAsync(Logger);
         // Navigated away while the engine was loading: DisposeAsync has
@@ -1219,16 +1229,16 @@
         // DisposeAsync.
         AttachAnchor(map);
         // A stop started before the chart opened (another page) dims at once.
-        _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, map);
+        _stopDim = new CourseStopDim(StopFlow, map);
         StopFlow.Changed += HandleStopChanged;
         _stopDim.Sync();
-        _savedRoutes = new OnaPlotter.Services.Map.SavedRoutesController(
+        _savedRoutes = new SavedRoutesController(
             map,
             Settings,
             isDrawnAsActive: id => _activeRouteSync?.SuppressesSavedRoute(id) == true,
             onUnreadable: route => Toasts.Warning(
                 $"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read."));
-        _activeRouteSync = new OnaPlotter.Services.Map.ActiveRouteController(
+        _activeRouteSync = new ActiveRouteController(
             map,
             RouteApi,
             isCourseStopping: () => CourseStopping,
@@ -1246,24 +1256,24 @@
             OnRouteMissing = () => Toasts.Warning(
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
         };
-        _aisController = new OnaPlotter.Services.Map.AisLayerController(
+        _aisController = new AisLayerController(
             map, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
-        _atonController = new OnaPlotter.Services.Map.AtonLayerController(map, Atons, AtonLayerLogger);
-        _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
+        _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);
+        _marinePoi = new MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
-        _weather = new OnaPlotter.Services.Map.WeatherOverlayController(map, Settings);
-        _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
+        _weather = new WeatherOverlayController(map, Settings);
+        _displaySettings = new MapDisplaySettingsController(
             Settings, map);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
-        _serverTrack = new OnaPlotter.Services.Map.ServerTrackController(
+        _serverTrack = new ServerTrackController(
             map, TrackApi, Time, msg => Toasts.Info(msg),
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
-        _shipTrack = new OnaPlotter.Services.Map.ShipTrack(
+        _shipTrack = new ShipTrack(
             _serverTrack, map, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
-        _charts = new OnaPlotter.Services.Map.ChartLayerController(
+        _charts = new ChartLayerController(
             map, Settings, Settings, Time, ChartLayerLogger,
             toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
             toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"))
@@ -1277,12 +1287,12 @@
             // a retry): re-render the chips then.
             OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
-        _resources = new OnaPlotter.Services.Map.MapResourceController(map, MobRaiseTime);
+        _resources = new MapResourceController(map, MobRaiseTime);
 
         // Without a saved view or a position the chart opens on the world
         // and goes to the boat at its first fix (HandleDataChanged).
-        var opening = OnaPlotter.Services.Map.OpeningView.For(Settings, Data.Latitude, Data.Longitude);
-        _awaitsFirstFix = opening == OnaPlotter.Services.Map.OpeningView.World;
+        var opening = OpeningView.For(Settings, Data.Latitude, Data.Longitude);
+        _awaitsFirstFix = opening == OpeningView.World;
 
         // Start mounts the map: the call that makes every other one work.
         // The slow-client flag first, so the engine's tile and frame
@@ -1291,7 +1301,7 @@
         // A quick tap to another page during the awaits above removes
         // #mapDiv, which the init mounts into.
         if (_disposing) return;
-        map.Start(new OnaPlotter.Engine.Facades.MapInitRequest(
+        map.Start(new MapInitRequest(
             MapElementId, opening.Lat, opening.Lon, opening.Zoom,
             ClientCaps.IsSlowClient, ChartUpscale.MapMaxZoom,
             Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
@@ -1403,7 +1413,7 @@
         // The returned list seeds AisStore so vessels tracked later get
         // IsBuddy set on creation; live updates still come via the `buddy`
         // delta path.
-        OnaPlotter.Services.Startup.BackgroundKick.Run(RefreshBuddiesAsync, Logger, "buddy list");
+        BackgroundKick.Run(RefreshBuddiesAsync, Logger, "buddy list");
         StateHasChanged();
 
         // Wake lock is managed globally from MainLayout, not per-page,
@@ -1546,7 +1556,7 @@
             Nav.NavigateTo("map", forceLoad: false, replace: true);
             return;
         }
-        if (OnaPlotter.Utilities.MapDeepLink.Parse(uri.Query) is not { } target) return;
+        if (MapDeepLink.Parse(uri.Query) is not { } target) return;
         string kind = target.Kind;
         string id = target.Id;
         bool editFlow = target.IsEdit;
@@ -1651,11 +1661,11 @@
     private async Task ResetChartFilterAsync()
     {
         await Settings.SetChartContrastPercentAsync(
-            OnaPlotter.Utilities.ChartFilter.DefaultPercent);
+            ChartFilter.DefaultPercent);
         await Settings.SetChartSaturationPercentAsync(
-            OnaPlotter.Utilities.ChartFilter.DefaultPercent);
+            ChartFilter.DefaultPercent);
         await Settings.SetChartBrightnessPercentAsync(
-            OnaPlotter.Utilities.ChartFilter.DefaultPercent);
+            ChartFilter.DefaultPercent);
     }
 
     public async Task OnKeyShortcut(string key)
@@ -1760,7 +1770,7 @@
 
         // The world view only means that no position was known yet: saved,
         // it would keep the next start from opening at the boat.
-        if (!OnaPlotter.Services.Map.OpeningView.IsWorld(centerLat, centerLon, zoom))
+        if (!OpeningView.IsWorld(centerLat, centerLon, zoom))
         {
             // Fire-and-forget: a failed localStorage write is the same as
             // "storage disabled", which the settings layer already
@@ -1778,28 +1788,28 @@
     }
 
     /// <summary>MapHud repaints itself from <see cref="HandleDataChanged"/>
-    /// (see <see cref="OnaPlotter.Components.Map.MapHud.RefreshAsync"/>);
+    /// (see <see cref="MapHud.RefreshAsync"/>);
     /// the page only re-renders when something its own markup reads
     /// changed.</summary>
-    private OnaPlotter.Components.Map.MapHud? _hud;
+    private MapHud? _hud;
 
-    /// <summary>The chart's popup host (<see cref="OnaPlotter.Engine.Facades.MapInitRequest.Popups"/>).</summary>
-    private OnaPlotter.Components.Map.MapPopupHost? _popups;
+    /// <summary>The chart's popup host (<see cref="MapInitRequest.Popups"/>).</summary>
+    private MapPopupHost? _popups;
 
     /// <summary>The page-level values that need a full page render: the
     /// Stop Navigation affordances, the anchor button, whether the anchor
     /// is dragging (reported to
-    /// <see cref="OnaPlotter.Services.State.MapChromeState"/> after the
+    /// <see cref="MapChromeState"/> after the
     /// render, which moves the phone alarm banner), and (only while the
     /// anchor panel is open) the HUD data its auto-radius preview
     /// reads.</summary>
     private readonly record struct MapPageSnapshot(
         bool HasActiveCourse, bool AnchorActive, bool AnchorIncomplete, bool AnchorDragging,
-        OnaPlotter.Components.Map.HudSnapshot AnchorPanelData,
+        HudSnapshot AnchorPanelData,
         // The Auto chip's radius and breakdown: they also move with the
         // tide forecast, which the HUD snapshot doesn't carry.
         int? AutoRadius, string? AutoBreakdown,
-        OnaPlotter.Utilities.ChartRotationFallback RotationFallback);
+        ChartRotationFallback RotationFallback);
 
     private MapPageSnapshot _lastPageSnapshot;
 
@@ -1813,15 +1823,15 @@
 
     /// <summary>What the chart turns by in course-up / head-up, from the
     /// last frame; null before the first.</summary>
-    private OnaPlotter.Utilities.FrameRotation? _lastRotation;
+    private FrameRotation? _lastRotation;
 
     /// <summary>Course-up / head-up showing north up for want of a true
     /// angle (the chip in the quick bar). Re-read on every render, so an
     /// orientation switch updates it at once.</summary>
-    private OnaPlotter.Utilities.ChartRotationFallback RotationFallback =>
-        OnaPlotter.Utilities.ChartRotation.FallbackFor(mapOrientation, _lastRotation);
+    private ChartRotationFallback RotationFallback =>
+        ChartRotation.FallbackFor(mapOrientation, _lastRotation);
 
-    private OnaPlotter.Components.Map.HudLiveInputs BuildHudLive() => new(
+    private HudLiveInputs BuildHudLive() => new(
         LastHeading: lastHeading,
         AnchorDragging: AnchorDragging,
         DepthTrendMetersPerMinute: depthTrendMpm,
@@ -1875,9 +1885,9 @@
     }
 
     // Data-tick failures: logged and toasted once per streak.
-    private OnaPlotter.Services.Map.TickFailureReporter? _dataTickFailuresInstance;
-    private OnaPlotter.Services.Map.TickFailureReporter _dataTickFailures =>
-        _dataTickFailuresInstance ??= new OnaPlotter.Services.Map.TickFailureReporter(Logger, Toasts);
+    private TickFailureReporter? _dataTickFailuresInstance;
+    private TickFailureReporter _dataTickFailures =>
+        _dataTickFailuresInstance ??= new TickFailureReporter(Logger, Toasts);
 
     private async void HandleDataChanged()
     {
@@ -1927,10 +1937,10 @@
             // angle to true north from them and keeps the popup readout in
             // the helm's reference. Each mean is a ~30-sample circular
             // average; read each once.
-            var frame = _frameBuilder.Build(Data, new OnaPlotter.Utilities.FrameSources(
-                Icon: OnaPlotter.Utilities.ShipOrientationResolver.Parse(Settings.ShipOrientationSource),
-                Vector: OnaPlotter.Utilities.CogSourceResolver.Parse(Settings.OwnCogVectorSource),
-                Readout: OnaPlotter.Utilities.CogSourceResolver.Parse(Settings.CogReadoutSource),
+            var frame = _frameBuilder.Build(Data, new FrameSources(
+                Icon: ShipOrientationResolver.Parse(Settings.ShipOrientationSource),
+                Vector: CogSourceResolver.Parse(Settings.OwnCogVectorSource),
+                Readout: CogSourceResolver.Parse(Settings.CogReadoutSource),
                 CogTrueMean: Avg.CogTrueMean30Sec,
                 CogMagneticMean: Avg.CogMagneticMean30Sec,
                 SogMean: Avg.SogMean30Sec));
@@ -1939,7 +1949,7 @@
             // the view this leaves.
             if (_awaitsFirstFix && frame.Pos is { } fix)
             {
-                _map.Layers.View.ShowFirstFix(fix.Lat, fix.Lon, OnaPlotter.Services.Map.OpeningView.BoatZoom);
+                _map.Layers.View.ShowFirstFix(fix.Lat, fix.Lon, OpeningView.BoatZoom);
                 _awaitsFirstFix = false;
             }
             _map.Layers.OwnShip.ApplyFrame(frame);
@@ -1979,7 +1989,7 @@
                 Data.AnchorActive,
                 Data.AnchorIncomplete,
                 AnchorDragging,
-                AnchorPanelOpen ? OnaPlotter.Components.Map.HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
+                AnchorPanelOpen ? HudSnapshot.From(Data, Avg, live, Time.GetUtcNow().UtcDateTime) : default,
                 AnchorPanelOpen ? AutoRadiusPreview() : null,
                 AnchorPanelOpen ? AutoRadiusBreakdown() : null,
                 RotationFallback);
@@ -2007,8 +2017,8 @@
     // path can never disagree on whether a given vessel is moored; a
     // page-local tracker would tick a parallel dwell ring and invite
     // "alarm thinks X is moored, harbour filter doesn't" debugging.
-    [Inject] private OnaPlotter.Services.IMooredVesselTracker MooredVessels { get; set; } = default!;
-    [Inject] private OnaPlotter.Services.Alarms.ICpaThreatEvaluator CpaEvaluator { get; set; } = default!;
+    [Inject] private IMooredVesselTracker MooredVessels { get; set; } = default!;
+    [Inject] private ICpaThreatEvaluator CpaEvaluator { get; set; } = default!;
 
     [Inject] private TimeProvider Time { get; set; } = default!;
 
@@ -2025,7 +2035,7 @@
     }
 
     private async Task PushAisAndAtonsAsync(
-        OnaPlotter.Services.Map.AisLayerController ais, OnaPlotter.Services.Map.AtonLayerController? atons)
+        AisLayerController ais, AtonLayerController? atons)
     {
         ais.Push(Data);
         atons?.PushIfDirty();
@@ -2415,12 +2425,12 @@
         // that answers 200 but does not clear, and race the next delta
         // re-establishing the course from the server's state.
         var result = await StopFlow.RequestStopAsync();
-        if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.AlreadyPending)
+        if (result.Outcome == StopNavigationOutcome.AlreadyPending)
         {
-            Toasts.Info(OnaPlotter.Services.StopNavigationFlow.StopAlreadyInProgress);
+            Toasts.Info(StopNavigationFlow.StopAlreadyInProgress);
             return;
         }
-        if (result.Outcome == OnaPlotter.Services.StopNavigationOutcome.Failed)
+        if (result.Outcome == StopNavigationOutcome.Failed)
         {
             Toasts.Error($"Stop navigation failed: {result.ErrorMessage ?? "unknown"}");
             return;
@@ -2667,7 +2677,7 @@
                 // No fix, or a stale one (the mark goes where the boat
                 // last was): say so, so the helm doesn't search the
                 // wrong water.
-                if (OnaPlotter.Services.Mob.MobFixWarning.For(Data, Time.GetUtcNow().UtcDateTime) is string fixWarning)
+                if (MobFixWarning.For(Data, Time.GetUtcNow().UtcDateTime) is string fixWarning)
                 {
                     Toasts.Warning(fixWarning);
                 }
@@ -2715,8 +2725,8 @@
     }
 
     // What the HUD leaves of the chart for a fit.
-    private Task<OnaPlotter.Engine.FitInsets> FreeAreaAsync() =>
-        _hudLayout?.FreeAreaAsync() ?? Task.FromResult(default(OnaPlotter.Engine.FitInsets));
+    private Task<FitInsets> FreeAreaAsync() =>
+        _hudLayout?.FreeAreaAsync() ?? Task.FromResult(default(FitInsets));
 
     // Zoom the map to the bounding box of the given route. Called from
     // the Resources-page "View" deep-link; the route may not be
@@ -2730,7 +2740,7 @@
         {
             await ToggleRoute(route, true);
         }
-        if (OnaPlotter.Services.Map.RouteShape.Of(route).Bounds is not { } bounds)
+        if (RouteShape.Of(route).Bounds is not { } bounds)
         {
             if (_savedRoutes?.IsUnreadable(route.Id) != true) Toasts.Warning("Route has no mappable geometry");
             return;
