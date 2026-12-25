@@ -62,31 +62,17 @@ public class AuthSessionTests
     }
 
     [Test]
-    public async Task LoginAsync_Persists_Token_When_RememberSession_True()
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task LoginAsync_Persists_The_Token_Only_With_RememberSession(bool remember)
     {
-        // RememberSession is the JWT-persistence gate. ON (default) means
-        // the token store writes to localStorage. AuthSession just
-        // forwards the flag; the assertion here is that the wiring
-        // through to TokenStore.SetAsync(persist:) is right.
         var (session, settings, store, api) = Build();
-        settings.RememberSession = true;
-        api.NextLogin = new LoginResult { Token = "jwt-keep", TimeToLive = 3600 };
+        settings.RememberSession = remember;
+        api.NextLogin = new LoginResult { Token = "jwt", TimeToLive = 3600 };
 
         await session.LoginAsync("ona", "pwd", rememberPassword: false);
 
-        await Assert.That(store.LastSetPersist).IsTrue();
-    }
-
-    [Test]
-    public async Task LoginAsync_Memory_Only_When_RememberSession_False()
-    {
-        var (session, settings, store, api) = Build();
-        settings.RememberSession = false;
-        api.NextLogin = new LoginResult { Token = "jwt-tab", TimeToLive = 3600 };
-
-        await session.LoginAsync("ona", "pwd", rememberPassword: false);
-
-        await Assert.That(store.LastSetPersist).IsFalse();
+        await Assert.That(store.LastSetPersist).IsEqualTo(remember);
     }
 
     [Test]
