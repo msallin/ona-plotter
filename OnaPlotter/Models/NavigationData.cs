@@ -1517,7 +1517,7 @@ public sealed class NavigationData
         _arrivalLacksWaypoint = CourseNextPointLatitude is null || CourseNextPointLongitude is null;
         if (CourseNextPointLatitude is not { } lat || CourseNextPointLongitude is not { } lon) return;
         if (insideCircle && IsFarOutsideCircle()) return;
-        LastArrival = new(lat, lon, UtcNow());
+        LastArrival = new(lat, lon, UtcNow(), ActiveRoutePointIndex);
         _lastArrivalReach = insideCircle
             ? CourseArrivalCircleMeters ?? CourseNextPointDistance ?? 0
             : Math.Max(CourseArrivalCircleMeters ?? 0, CourseNextPointDistance ?? 0);
@@ -1541,7 +1541,7 @@ public sealed class NavigationData
             CourseNextPointLatitude, CourseNextPointLongitude);
         if (!_routeSteps.IsArrivalBehind(leg, isKnown, UtcNow(), out var left)
             || ServerAutoAdvance is not { AdvancesRoutes: true }) return;
-        LastArrival = new(left.Latitude!.Value, left.Longitude!.Value, UtcNow());
+        LastArrival = new(left.Latitude!.Value, left.Longitude!.Value, UtcNow(), left.Index);
         _lastArrivalReach = CourseArrivalCircleMeters ?? 0;
         // The course is at another waypoint already.
         _leftLastArrival = true;
