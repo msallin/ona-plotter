@@ -205,6 +205,17 @@ public class TileGeometryBuilderTests
     }
 
     [Test]
+    public async Task A_Lake_Has_The_Same_Shore_In_Two_Tiles_Of_Which_One_Has_A_Sliver_Of_It()
+    {
+        // 10 units of it are in the east tile, and the 64 past its edge.
+        float Width(params int[] ring) => BuiltTile.Of(Tile("water", l => l.Polygon([ring], ("class", "lake"))), 14)
+            .LineSegments.Where(s => s.Color == Palette.Coast).Select(s => s.Width).Distinct().Single();
+        float west = Width(Rect(2000, 1000, 4106, 3000)), east = Width(Rect(-64, 1000, 10, 3000));
+        await Assert.That(west).IsEqualTo(1.5f);
+        await Assert.That(east).IsEqualTo(west);
+    }
+
+    [Test]
     public async Task Points_Closer_Than_Half_A_Pixel_Are_Thinned()
     {
         // 3 of 4096 units are less than half of 512 px.
