@@ -1030,11 +1030,22 @@
         catch (Exception ex) { Logger.LogHandledError("[map] radar refresh failed", ex); }
     }
 
-    private async void HandleRadarChanged()
+    /// <summary>Runs <paramref name="work"/> on the renderer, for an event of
+    /// a service. A page that has left ends it quietly; void like the handlers
+    /// it serves, so any other failure is not lost.</summary>
+    private async void HandleOnRenderer(Func<Task> work)
     {
-        try { await InvokeAsync(StateHasChanged); }
+        try { await InvokeAsync(work); }
         catch (ObjectDisposedException) { }
     }
+
+    /// <summary>Renders the page for an event of a service whose state its
+    /// markup reads.</summary>
+    private void Refresh() => HandleOnRenderer(() =>
+    {
+        StateHasChanged();
+        return Task.CompletedTask;
+    });
 
     // Layers -> Charts checkbox toggles membership of the quick-bar
     // set (curation). Rendering is controlled by the quick bar itself.
@@ -1195,7 +1206,7 @@
     /// in a stable direction if the SignalK feed briefly drops Heading.</summary>
     private OnaPlotter.Models.DirectionReading? lastHeading;
 
-    private async void HandleConnectionChanged()
+    private void HandleConnectionChanged()
     {
         // Connection-state UI only - the chip + the chart-bound
         // banner colour depend on this re-render. MOB cross-reload
@@ -1206,22 +1217,10 @@
         // the initial delay, not up to a whole interval later.
         if (SignalkClient.IsConnected) aisTimer?.Restart();
         _anchorSync?.RestartRaiseWait();
-        try { await InvokeAsync(StateHasChanged); }
-        catch (ObjectDisposedException) { }
+        Refresh();
     }
 
-    // The More menu's "server alarms paused" label and the quiet chip.
-    private async void HandleCollisionPauseChanged()
-    {
-        try { await InvokeAsync(StateHasChanged); }
-        catch (ObjectDisposedException) { }
-    }
-
-    private async void HandleRouteForecastChanged()
-    {
-        try { await InvokeAsync(PushRouteForecastAsync); }
-        catch (ObjectDisposedException) { }
-    }
+    private void HandleRouteForecastChanged() => HandleOnRenderer(PushRouteForecastAsync);
 
     /// <summary>Hands the route forecast to the chart's waypoint labels
     /// (while the helm has them on) and to the HUD route card's next-WP
@@ -1276,21 +1275,14 @@
     // Dimmed from the tap until the stop ended, the request included.
     private bool CourseStopping => StopFlow.StopInProgress;
 
-    private async void HandleStopChanged()
+    private void HandleStopChanged() => HandleOnRenderer(async () =>
     {
-        try
-        {
-            await InvokeAsync(async () =>
-            {
-                if (_stopDim is not null) await _stopDim.SyncAsync();
-                StateHasChanged();
-            });
-            // The course line's dim rides on the frame: ask for one now
-            // rather than at the next delta.
-            HandleDataChangedThrottled();
-        }
-        catch (ObjectDisposedException) { }
-    }
+        if (_stopDim is not null) await _stopDim.SyncAsync();
+        StateHasChanged();
+        // The course line's dim rides on the frame: ask for one now
+        // rather than at the next delta.
+        HandleDataChangedThrottled();
+    });
 
     /// <summary>Runs a course command from this chart (Navigate Here, a
     /// waypoint / note go-to, a route activation) through the stop owner:
@@ -1355,7 +1347,7 @@
             // Its overlay-start failures and warnings toast on this page.
             RadarOverlay.OnError = msg => Toasts.Error(msg);
             RadarOverlay.OnWarning = msg => Toasts.Warning(msg);
-            RadarOverlay.OnChanged += HandleRadarChanged;
+            RadarOverlay.OnChanged += Refresh;
             // Live radar state (stream + REST fallback poll) for as long
             // as the page is mounted; DisposeAsync cancels it.
             RadarOverlay.Start(_radarCts.Token);
@@ -1617,7 +1609,7 @@
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
         AnchorDrop.Changed += HandleAnchorDropChanged;
-        CollisionPause.Changed += HandleCollisionPauseChanged;
+        CollisionPause.Changed += Refresh;
         RouteForecasts.Changed += HandleRouteForecastChanged;
         await PushRouteForecastAsync();
 
@@ -2371,11 +2363,7 @@
         catch (ObjectDisposedException) { }
         // The vessel list in the open Layers panel follows the AIS tick
         // (the page doesn't re-render for every HUD change).
-        if (chartPanelOpen)
-        {
-            try { await InvokeAsync(StateHasChanged); }
-            catch (ObjectDisposedException) { }
-        }
+        if (chartPanelOpen) Refresh();
     }
 
     private void HandleAtonsUpdated()
@@ -2937,16 +2925,12 @@
     private RenderThrottle _chartsDrawnThrottle =>
         _chartsDrawnThrottleInstance ??= new RenderThrottle(ChartsDrawnRenderInterval, HandleChartsDrawnChanged);
 
-    private async void HandleChartsDrawnChanged()
+    private void HandleChartsDrawnChanged() => HandleOnRenderer(async () =>
     {
-        try
-        {
-            // Off the controller's loop step that raised it, then render.
-            await Task.Yield();
-            await InvokeAsync(StateHasChanged);
-        }
-        catch (ObjectDisposedException) { }
-    }
+        // Off the controller's loop step that raised it, then render.
+        await Task.Yield();
+        StateHasChanged();
+    });
 
     /// <summary>Draws the first chart list, asked for when the page opened,
     /// and from then on every change of it: at once when it came while the
@@ -2970,11 +2954,7 @@
         }
     }
 
-    private async void HandleChartCatalogChanged()
-    {
-        try { await InvokeAsync(ApplyChartCatalogAsync); }
-        catch (ObjectDisposedException) { }
-    }
+    private void HandleChartCatalogChanged() => HandleOnRenderer(ApplyChartCatalogAsync);
 
     /// <summary>Shows the catalog's new list and draws the saved charts
     /// it now carries.</summary>
@@ -3405,7 +3385,7 @@
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         AnchorDrop.Changed -= HandleAnchorDropChanged;
         StopFlow.Changed -= HandleStopChanged;
-        CollisionPause.Changed -= HandleCollisionPauseChanged;
+        CollisionPause.Changed -= Refresh;
         RouteForecasts.Changed -= HandleRouteForecastChanged;
         ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;
         ResourceStore.OnRouteRemoved -= _routeRemovals.Enqueue;
@@ -3418,7 +3398,7 @@
         ResourceStore.OnRegionRemoved -= _regionRemovals.Enqueue;
         Atons.OnAtonsUpdated -= HandleAtonsUpdated;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
-        RadarOverlay.OnChanged -= HandleRadarChanged;
+        RadarOverlay.OnChanged -= Refresh;
         // Cancelled, not disposed: a scheduled radar refresh may still
         // read the token after teardown.
         _radarCts.Cancel();
