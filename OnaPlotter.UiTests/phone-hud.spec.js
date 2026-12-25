@@ -31,6 +31,10 @@
 import { test, expect } from './fixtures.js';
 import { atEachViewport, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather } from './helpers.js';
 
+// The app's service worker controls the page from its second load on, and
+// WebKit does not show a worker's requests to page.route.
+test.use({ serviceWorkers: 'block' });
+
 const LONG_CHART = { id: 'tcl2405', name: 'Overview, TCL2405, Arctic Approaches' };
 
 // Computed sizes per variant. Phone values are fixed rem, so they hold at

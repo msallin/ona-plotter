@@ -246,10 +246,18 @@ export function stubEmptyServer(page) {
     });
 }
 
-/** Waits two animation frames: enough for what a ResizeObserver changed to be drawn. */
+/** Waits two drawn frames: enough for what a ResizeObserver changed to be
+ * drawn. Each begins with a ResizeObserver's report, which only a real frame
+ * brings: with `page.clock.install()` the animation frames are timers, and
+ * several can pass before the browser has laid the page out. */
 export function twoFrames(page) {
     return page.evaluate(async () => {
-        for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
+        for (let i = 0; i < 2; i++) {
+            await new Promise(drawn => new ResizeObserver((_, observer) => {
+                observer.disconnect();
+                requestAnimationFrame(drawn);
+            }).observe(document.documentElement));
+        }
     });
 }
 
