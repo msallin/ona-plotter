@@ -89,8 +89,14 @@ internal sealed class SelfDeltaHandler
     /// <summary>VHF callsign for the helm vessel from
     /// <c>communication.callsignVhf</c>. Identity, not navigation, so it
     /// lives here rather than on <see cref="NavigationData"/> and its
-    /// arrival does not count as a navigation change.</summary>
+    /// arrival does not count as a navigation change. It belongs to one
+    /// vessel: <see cref="ForgetVessel"/> clears it with the self
+    /// context.</summary>
     public string? OwnCallsign { get; private set; }
+
+    /// <summary>Another vessel is own boat from here on, or it isn't known
+    /// which one is: drops what names the last one.</summary>
+    public void ForgetVessel() => OwnCallsign = null;
 
     /// <summary>When the update being applied was observed; now when it
     /// carried no timestamp.</summary>
