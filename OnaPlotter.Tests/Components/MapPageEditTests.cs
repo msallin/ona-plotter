@@ -282,6 +282,55 @@ public class MapPageEditTests
     }
 
     [Test]
+    [Arguments(Harbour, false)]
+    [Arguments(Harbour, true)]
+    [Arguments(Reef, false)]
+    [Arguments(Reef, true)]
+    public async Task A_Point_Drawn_Just_Before_The_End_Of_An_Edit_Is_Asked_About(string name, bool isLeaving)
+    {
+        await using var page = await NewPage().RenderAsync();
+        page.Confirmations.AutoConfirm = false;
+        await EditAsync(page, name);
+
+        await page.TapChartAsync(200, 200);
+        if (isLeaving) page.GoTo("resources");
+        else await page.ClickAsync("Cancel", Bar);
+
+        await page.Until(() => page.Confirmations.CallCount == 1);
+        await Assert.That(page.Address).EndsWith("/map");
+        await Assert.That(OpenName(page)).IsEqualTo(name);
+    }
+
+    [Test]
+    public async Task A_Vertex_Drawn_Just_Before_The_Answer_To_The_Save_Keeps_The_Region_Open()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Reef);
+        await NameAsync(page, "Changed");
+        var answer = new TaskCompletionSource();
+        var save = await HoldSaveAsync(page, page.Kept("regions"), answer.Task);
+
+        await page.TapChartAsync(200, 200);
+        answer.SetResult();
+        await save;
+
+        await Assert.That(OpenName(page)).IsEqualTo("Changed");
+        await Assert.That(page.Told).Contains("What you changed while the region was being saved is not saved yet");
+    }
+
+    [Test]
+    public async Task The_Panel_Shows_Its_Own_Change_Also_While_The_Chart_Draws_No_Frame()
+    {
+        await using var page = await NewPage().RenderAsync();
+        await EditAsync(page, Reef);
+        page.Bridge.LoseContext();
+
+        await page.ClickAsync("Remove vertex 1");
+
+        await Assert.That(page.Cut.Find(".route-edit-stats").TextContent).StartsWith("3 vertices");
+    }
+
+    [Test]
     [Arguments(Harbour)]
     [Arguments(Reef)]
     public async Task No_Edit_Opens_On_A_Chart_That_Did_Not_Start_And_The_Helm_Is_Told_Why(string name)
