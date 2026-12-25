@@ -159,8 +159,8 @@ builder.Services.AddSingleton<AutoAdvanceService>();
 // SignalK REST API clients (one per concern).
 builder.Services.AddSingleton<ISignalKBaseUrl, SignalKBaseUrl>();
 builder.Services.AddSingleton<IChartApi, ChartApi>();
-// The vector base map's tile address. An HttpClient of its own: the shared
-// one would send the boat's Signal K login to openfreemap.org.
+// The vector base map's tile address, read with a plain HttpClient:
+// openfreemap.org needs nothing of the Signal K one.
 builder.Services.AddSingleton(sp => new OnaPlotter.Services.Map.OpenFreeMapSource(
     new HttpClient { Timeout = TimeSpan.FromSeconds(8) },
     sp.GetRequiredService<IVectorBaseSettings>(),

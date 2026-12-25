@@ -124,7 +124,7 @@
        anchor hue, with lightness variation by object type. Picking
        one hue means a colour-blind helmsman can still tell user-
        annotations from chart data because the shape does the work. */
-    --ann-route:      #e09f3e;       /* amber primary (also ROUTE_COLOR in JS) */
+    --ann-route:      #e09f3e;       /* amber primary */
     --ann-waypoint:   #c76f51;       /* terracotta (warmer shift of amber) */
     --ann-note:       #c8892e;       /* darker amber, reads as route-adjacent */
     --ann-note-stroke:#7a5418;
@@ -164,8 +164,7 @@
        effectively invisible on light theme. */
     --map-stationary:   #94a3b8;     /* slate-400; light-theme override darker below */
     /* Playback marker on the History page: amber for warn-class
-       attention. Tokenised so a future palette tweak doesn't leave a
-       frozen #fbbf24 in the JS string. */
+       attention. */
     --map-playback:     #fbbf24;
 
     /* AIS palette mirrors OnaPlotter.Utilities.AisPalette on the C#
@@ -516,9 +515,9 @@
     --sk-sidebar-active-bg: rgba(255, 255, 255, 0.18);
     /* Top bar is one notch darker than the slate-50 page body so it
        reads as a distinct surface, not "the page with a thin line at
-       the top". Pure white blended into slate-50 under a 1px border -
-       the helm reported the top row "looked transparent". slate-100 +
-       a slate-400 divider lifts it cleanly. */
+       the top". Pure white would blend into slate-50 under a 1px border
+       and look transparent; slate-100 + a slate-400 divider lifts it
+       cleanly. */
     --sk-top-row-bg: #f1f5f9;          /* slate-100 - distinct from the slate-50 body */
     --sk-top-row-text: #334155;        /* slate-700 - darker so menu hits AAA */
     --sk-top-row-border: #94a3b8;      /* slate-400 - visible separator under sun */
@@ -6436,7 +6435,7 @@ html:fullscreen .chart-panel {
 /* Anchor-bearing needle on the anchor HUD card: tiny SVG compass
    showing where the anchor is from the boat. Sits inline with the
    "Anchor Watch" title so the card height is unchanged when the
-   bearing is absent (manual flow / first delta after drop). The
+   bearing is absent (no live GPS fix). The
    amber needle matches the anchor flow's accent colour (anchor-edit
    panel border, active chip). */
 .anchor-bearing {
@@ -6457,7 +6456,7 @@ html:fullscreen .chart-panel {
 
 /* Prev / Next waypoint step buttons in the route HUD card. Sit
    either side of the WP-progress chip and round-trip through
-   SignalK's course API (SetPointIndexAsync / AdvanceActiveRouteAsync).
+   SignalK's course API (RouteLegMoves.MoveLegAsync).
    Sized at 28px so they clear the 44px iOS tap-target floor when
    counting their padding. Disabled state at the route endpoints
    reads as "no further forward / back" rather than a no-op tap. */
@@ -6827,9 +6826,9 @@ html:fullscreen .chart-panel {
 .legend-ais-commercial { background: var(--map-ais-commercial); }
 .legend-buddy      { background: var(--map-buddy); }
 .legend-danger     { background: var(--map-danger); }
-/* CPA warning amber - matches the outer-ring crossing-line colour
-   pushed via colors.guardWarn in JS. Distinct from --map-danger so
-   the two legend swatches are visually separated. */
+/* CPA warning amber - the colour of the warning's lines on the chart
+   (AisColors.WarnLine). Distinct from --map-danger so the two legend
+   swatches are visually separated. */
 .legend-cpa-warn   { background: var(--sev-warn); }
 .legend-sart       { background: var(--sev-danger); }
 .legend-radar      { background: transparent;
@@ -9906,9 +9905,8 @@ div.rotation-fallback-chip { cursor: default; }
 .colregs-standon { color: var(--sev-ok); }       /* we hold course */
 
 /* ===== Anchor Alarm HUD Panel =====
-   Shares the .hud-stack-bc slot with the route card. They are
-   mutually exclusive in the code (NavigateRouteInternal /
-   ToggleAnchor) so the slot is never double-booked. */
+   Shares the .hud-stack-bc stack with the route card, above it when
+   both show. */
 
 /* Anchor dropped without an alarm radius: amber card that says the
    watch is NOT active and opens the Set-radius panel on tap. Amber, not

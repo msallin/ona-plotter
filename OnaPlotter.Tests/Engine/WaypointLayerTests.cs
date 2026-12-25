@@ -300,7 +300,7 @@ public class WaypointLayerTests
         rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Clock.Advance(TimeSpan.FromMinutes(5));
 
-        // RedrawWaypointAsync: remove, then add.
+        // MapResourceController.RedrawWaypoint: remove, then add.
         rig.Layer.RemoveWaypointMarker("mob");
         rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();

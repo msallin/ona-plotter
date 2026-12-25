@@ -2,9 +2,6 @@
    IPlaceSearchService, pick a result -> parent flies the map and
    drops a search-pin.
 
-   Implementation note (helm reported "type-ahead unreliable, often
-   no request fires even"):
-
    The input is INTENTIONALLY UNCONTROLLED on the Blazor side.
    No `value="@_query"`, no `@bind`. Blazor's renderer never writes
    the `value` attribute, so the helm's typing stays in the DOM

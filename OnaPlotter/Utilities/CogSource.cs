@@ -74,10 +74,9 @@ public static class CogSourceResolver
         _ => "trueSmoothed",
     };
 
-    /// <summary>True when this source picks a magnetic field. Helper
-    /// for callers that want to flip the boolean
-    /// <see cref="NavigationData.PreferMagneticCourse"/> (kept around
-    /// for back-compat readers) from a CogSource pick.</summary>
+    /// <summary>True when this source picks a magnetic field: what
+    /// <see cref="NavigationData.PreferMagneticCourse"/> is set
+    /// from.</summary>
     public static bool IsMagnetic(CogSource s) =>
         s is CogSource.MagneticSmoothed or CogSource.MagneticRealtime;
 

@@ -7,9 +7,10 @@ namespace OnaPlotter.Services.Api;
 /// <list type="number">
 ///   <item>Helm taps "Drop" -> <see cref="DropAsync"/> POSTs the
 ///   plugin's drop endpoint (empty body). Plugin captures the
-///   current GPS as the anchor position; <c>maxRadius</c> stays
-///   null (unarmed state). The Incomplete Anchor Alarm timer
-///   starts ticking server-side.</item>
+///   current GPS as the anchor position. <c>maxRadius</c> is null
+///   (unarmed state) until step 2, provided the last anchor was
+///   raised first. The Incomplete Anchor Alarm timer starts
+///   ticking server-side.</item>
 ///   <item>Helm backs down + lets out chain, then commits a
 ///   radius via <see cref="SetMaxRadiusAsync"/> (PUT
 ///   <c>navigation.anchor.maxRadius</c>). Numeric chips PUT the
@@ -38,8 +39,10 @@ public interface IAnchorAlarmApi
 {
     /// <summary>Step 1: POST <c>/plugins/anchoralarm/dropAnchor</c>
     /// with empty body. Plugin captures current GPS as the anchor
-    /// position; <c>navigation.anchor.maxRadius</c> stays null
-    /// until step 2 lands. The plugin's Incomplete Anchor Alarm
+    /// position. It leaves <c>navigation.anchor.maxRadius</c> as it is
+    /// and checks nothing until step 2 lands, so a radius of an earlier
+    /// anchor would read as armed: call <see cref="RaiseAsync"/> first
+    /// (<c>AnchorDropFlow</c> does). The plugin's Incomplete Anchor Alarm
     /// timer starts on this call.</summary>
     Task<ApiResult> DropAsync(CancellationToken ct = default);
 

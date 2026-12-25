@@ -444,12 +444,12 @@
         </div>
     }
 
-    @* === Quick Chart Switcher (visible when layers panel is closed) ===
+    @* === Quick Chart Switcher ===
        Two-layer model: the user picks their set in Layers -> Charts
-       (quickBarCharts), and that set shows here as tap-to-render chips.
+       (QuickBarCharts), and that set shows here as tap-to-render chips.
        Sort alphabetically so the chip positions are stable when the
        user toggles one (the draw-stack order would shuffle visually
-       on each tap because ApplyChartOrder reshuffles availableCharts). *@
+       on each tap because ReSortAvailableCharts reshuffles availableCharts). *@
     @* Quick chart-switcher bar. Stays visible while the Layers
        panel is open (hiding it feels like losing context every time
        you want to check which chart is on), so the user can toggle
@@ -650,8 +650,7 @@
     /// in the active set. Computed off the store, not a standalone
     /// field, so a remote MOB raised by another plotter (or a
     /// reload-recovered one) flips the bar-button state without us
-    /// having to wire a second boolean. Settings.MobActive doesn't
-    /// exist; this is purely a UI computed value.</summary>
+    /// having to wire a second boolean.</summary>
     private bool mobActive => AnyMobShowing(NotificationStore.Active);
 
     /// <summary>True when a MOB notification is showing;
@@ -753,16 +752,12 @@
     // each kind.
     private MapResourceController? _resources;
 
-    // Master gate for own-ship informational chart lines (COG vector,
-    // tidal current arrow). Driven by Settings.ShipLinesVisible and
-    // sent to the chart on init + on toggle from the Layers panel "Own ship"
-    // section. Laylines have their own toggle there.
     private bool measureActive;
     private bool fabMenuOpen;
     // Lifted here from MapControls so the three bottom-bar flyouts
     // (More / Add / Layers) can be mutually exclusive - opening any
     // one of them closes the other two. Each toggle funnels through
-    // OpenFlyoutOnly() below.
+    // CloseOtherFlyouts() below.
     private bool moreMenuOpen;
     private bool legendOpen;
 
@@ -1115,7 +1110,7 @@
 
     // Server anchor visualisation + raise-confirmation watchdog live in
     // ServerAnchorController; the page hands the controller per-tick deltas
-    // and the manual-clear callback. Created in OnAfterRenderAsync once
+    // and shows the raise-timeout warning. Created in OnAfterRenderAsync once
     // the chart engine has opened.
     private ServerAnchorController? _anchorSync;
 
@@ -1595,12 +1590,12 @@
     // Map.FirstRun.razor.cs partial.
 
     // Fire-and-forget on the settings-changed event, which fires for
-    // ANY setting (font size, night mode preset, harbor mode, ...). The
+    // ANY setting (font size, night mode, harbor mode, ...). The
     // display-settings controller sends only what changed since its last
     // push. CPA / TCPA threshold changes don't need a push - the chip
     // classifier runs C# side and the next AIS tick picks up the new
-    // thresholds through Settings.* reads inside
-    // AisLayerController.BuildSnapshot.
+    // thresholds, which AisLayerController reads from the settings
+    // at every push.
     private void HandleSettingsChanged()
     {
         _displaySettings?.PushChanged();
@@ -1823,7 +1818,7 @@
     /// helm sees their active route silently disappear on every page
     /// reload. Calling <see cref="HandleDataChanged"/> once after the
     /// subscription lands catches up; the diff-based logic in
-    /// <c>SyncActiveRouteAsync</c> keeps it a no-op when the seed
+    /// <c>ActiveRouteController.SyncAsync</c> keeps it a no-op when the seed
     /// hasn't landed yet, and the seed's own <c>OnDataChanged</c> (now
     /// subscribed) handles the late case.
     /// </summary>
@@ -1888,7 +1883,7 @@
             // record for the position, track segment, course line,
             // current arrow and laylines.
             // Laylines have their own Layers-panel toggle, separate
-            // from the master ShipLines knob (which gates COG vector
+            // from Settings.ShipLinesVisible (which gates COG vector
             // + tidal current arrow only). Helms who motor never
             // want laylines; helms who race want them visible
             // independently of the always-on indicators.

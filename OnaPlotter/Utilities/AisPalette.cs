@@ -3,9 +3,8 @@ namespace OnaPlotter.Utilities;
 /// <summary>
 /// Central AIS visual catalogue: ship-type -> colour, ship-type ->
 /// coarse-category (for the inside glyph). Lives on the C# side so
-/// the tests exercise the classifier and the JS receives fully-resolved
-/// values in the push payload - no duplicate palette to drift out of
-/// sync between client and renderer.
+/// the tests exercise the classifier and the renderer receives
+/// fully-resolved values - no duplicate palette to drift out of sync.
 ///
 /// <para>Palette is tuned for blue water: all warm earth hues so every
 /// vessel reads clearly against OSM/OpenSeaMap tiles. Change here,

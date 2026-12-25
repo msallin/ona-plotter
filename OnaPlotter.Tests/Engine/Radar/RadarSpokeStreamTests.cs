@@ -25,7 +25,7 @@ namespace OnaPlotter.Tests.Engine.Radar;
 /// <c>ReceiveAsync</c> as a Close message; in the browser it throws with
 /// <c>CloseStatus</c> set. Both reach the same report; the browser path was
 /// checked in Chromium against signalk-server and a server sending the
-/// same close frames (the A12a probe).</para>
+/// same close frames.</para>
 /// <para>Events arrive on the transport's loop, a thread-pool thread here,
 /// so the listener queues them and every wait has a 10 s bound.</para>
 /// </summary>
@@ -34,8 +34,8 @@ public partial class RadarSpokeStreamTests
     private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
 
     /// <summary>One-connection WebSocket server: accepts the upgrade (or
-    /// answers it with <paramref name="refuseStatus"/>), then hands the
-    /// server socket to the test.</summary>
+    /// refuses it, <see cref="RefuseAsync"/>), then hands the server
+    /// socket to the test.</summary>
     private sealed class LoopbackServer : IAsyncDisposable
     {
         private readonly TcpListener _listener = new(IPAddress.Loopback, 0);

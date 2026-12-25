@@ -228,8 +228,7 @@ public sealed class AppSettingsService : IAppSettings
     public bool LaylinesVisible => _laylinesVisible.Value;
     private readonly Setting<bool> _laylinesVisible = Setting.Bool(SettingKeys.LaylinesVisible, false);
     /// <summary>Master gate for own-ship indicator lines on the chart
-    /// (COG vector, tidal current arrow, laylines). Default true so
-    /// existing installs see the lines they always saw.</summary>
+    /// (COG vector, tidal current arrow). Default true.</summary>
     public bool ShipLinesVisible => _shipLinesVisible.Value;
     private readonly Setting<bool> _shipLinesVisible = Setting.Bool(SettingKeys.ShipLinesVisible, true);
 
@@ -309,21 +308,19 @@ public sealed class AppSettingsService : IAppSettings
     // = false so the basemap doesn't compete with a GPU-upscaled SK
     // chart on top - field-tested as visual flicker.
     //
-    // Asymmetry vs the default-on flip: Setting.Bool treats any
-    // stored value other than the literal "true" as false (it doesn't
-    // fall back to the default for non-"true" values). So a corrupted
-    // localStorage entry (older build with a different write format,
-    // hand-edited, browser-extension synced from a different OS
-    // variant) lands the helm in upscale-OFF rather than this new
-    // default-on. Pinned by AppSettingsServiceTests.ChartUpscaleEnabled
-    // _GarbageStored_LoadsAsFalse: corruption-path helms can recover
-    // by toggling the master flag in Settings.
+    // Asymmetry: Setting.Bool treats any stored value other than the
+    // literal "true" as false (it doesn't fall back to the default for
+    // non-"true" values). So a corrupted localStorage entry
+    // (hand-edited, browser-extension synced from a different OS
+    // variant) lands the helm in upscale-OFF, not in the default-on.
+    // Pinned by AppSettingsServiceTests.ChartUpscaleEnabled_NonExactTrueStored_LoadsAsFalse:
+    // such a helm recovers by toggling the master flag in Settings.
     public bool ChartUpscaleEnabled => _chartUpscaleEnabled.Value;
     private readonly Setting<bool> _chartUpscaleEnabled = Setting.Bool(SettingKeys.ChartUpscaleEnabled, true);
     public int ChartUpscaleLevels => _chartUpscaleLevels.Value;
     // Clamp via the shared helper so a future caller / corrupted
     // localStorage value can't drive the chart's upscaling out of
-    // its tested 0..3 range.
+    // its range.
     private readonly Setting<int> _chartUpscaleLevels = Setting.Whole(
         SettingKeys.ChartUpscaleLevels,
         OnaPlotter.Utilities.ChartUpscale.DefaultLevels,
@@ -577,11 +574,9 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.PreferMagneticHeading, false);
 
     /// <summary>Helm-picked source for the HUD numerical COG
-    /// readout. Persisted as <c>cogReadoutSource.v1</c>. The legacy
-    /// <see cref="PreferMagneticCourse"/> boolean derives from this
-    /// (true when the pick is a Magnetic variant) so the existing
-    /// reader chain (NavigationData.CourseOverGround, alarm rules)
-    /// keeps working without touching every read site.</summary>
+    /// readout. Persisted as <c>cogReadoutSource.v1</c>.
+    /// <see cref="PreferMagneticCourse"/>, for readers that only need
+    /// the reference, derives from this.</summary>
     public string CogReadoutSource => _cogReadoutSource.Value;
     private readonly Setting<string> _cogReadoutSource = Setting.Text(
         SettingKeys.CogReadoutSource, OnaPlotter.Utilities.CogSourceResolver.DefaultSetting,
@@ -792,14 +787,8 @@ public sealed class AppSettingsService : IAppSettings
                 setting.Load(await LoadString(setting.Key));
             if (await LoadString(SettingKeys.LegacyStandalonePassword) is not null)
                 await RemoveKey(SettingKeys.LegacyStandalonePassword);
-            // The nightModePreset key is intentionally not read: night
-            // mode is a single soft red-shift on/off; helms wanting a
-            // non-red dark intermediate use Theme = "dark" instead.
             LastManualNightOverrideSunCluster = NormalizeSunCluster(
                 await LoadString(SettingKeys.LastManualNightOverrideSunCluster));
-            // The unified ship-track toggle (serverTrackVisible.v1)
-            // gates both track layers. Any orphaned localTrackVisible.v1
-            // entry in localStorage is never read.
             // Read raw to detect whether the key was ever stored, so
             // ApplyLargeScreenFirstRunDefaultsAsync only fills a gap.
             _bigTypeExplicit = await LoadString(SettingKeys.BigType) is not null;

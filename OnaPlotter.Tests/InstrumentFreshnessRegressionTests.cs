@@ -8,9 +8,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Regressions from the PR #312 verification: live instruments that read
-/// dead, and lost-alarms that fired on a healthy boat. Each test is one
-/// scenario the verification probed.
+/// Live instruments must not read dead, nor lost-alarms fire on a healthy
+/// boat. Each test is one scenario that could make them.
 /// </summary>
 public class InstrumentFreshnessRegressionTests
 {

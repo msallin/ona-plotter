@@ -36,9 +36,9 @@ public sealed class TrackApi : ITrackApi
     /// <summary>Slim path set for the Map's server-track overlay:
     /// position + SOG only. The chart colours by speed bucket
     /// and ignores every other field, so the wider <see cref="RichPaths"/>
-    /// shape was pure waste on every map reload - extra columns the
-    /// server materialised, JSON-serialised and this side parsed +
-    /// discarded. The parser handles a subset response cleanly
+    /// shape would be pure waste on every map reload - extra columns
+    /// the server materialises and JSON-serialises, and this side
+    /// parses + discards. The parser handles a subset response cleanly
     /// (missing columns map to null TrackPoint fields), so this is a
     /// strict request-side trim.</summary>
     private static readonly string[] MapTrackPaths =

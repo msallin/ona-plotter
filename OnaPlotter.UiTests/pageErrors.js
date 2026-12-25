@@ -57,7 +57,7 @@ export function watchPageErrors(page) {
         // The browser auto-logs every failed HTTP response as a generic
         // console error: "Failed to load resource: the server responded
         // with a status of XXX (YYY)". The C# side handles 4xx gracefully
-        // (TrackApi returns null on non-2xx, SafeLoad surfaces a toast),
+        // (TrackApi returns null on non-2xx, the page says there is no track data),
         // and the error-relay POST to the SignalK plugin's /log endpoint
         // 400s in dev / CI where the plugin isn't loaded - so these are
         // not crashes a test should fail on.

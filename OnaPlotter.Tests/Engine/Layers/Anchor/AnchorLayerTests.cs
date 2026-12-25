@@ -1004,7 +1004,7 @@ public class AnchorLayerTests
     [Arguments(false)]
     public async Task A_Committed_Move_Stays_Drawn_In_The_Pages_Order(bool echoLate)
     {
-        // CommitAnchorMoveAsync: read the moved position, PUT it, leave move
+        // AnchorWatchFlow's Set: read the moved position, PUT it, leave move
         // mode, then the server's echo (SetAnchorPosition), which may also
         // land before the PUT's reply. A finger still on the handle after the
         // read moves nothing, and leaving move mode keeps what was committed.

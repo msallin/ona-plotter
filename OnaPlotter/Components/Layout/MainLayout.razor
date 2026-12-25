@@ -158,7 +158,7 @@
                (authenticationRequired=false). Tap navigates to the
                SK admin login on the SERVER ORIGIN with the current
                OnaPlotter URL passed as the `redirect` hash-query
-               param (signalk-server PR #2647); the admin Login
+               param; the admin Login
                component honours it and returns the helm to the
                same OnaPlotter page after sign-in. Cross-origin
                (standalone mode) falls back to the bare login URL +
@@ -385,11 +385,10 @@
             }
         </div>
 
-        @* Rearm-chip was dropped on user request (visual noise; the
-           cooldown is a dev concept, not a helmsman affordance). The
-           snooze chips stay: they DO represent a user-made choice
-           ("shut up about this target") and the tap-to-unsnooze
-           affordance is genuine. *@
+        @* Snooze chips: a choice the helm made ("shut up about this
+           target"), undone with a tap. A dismissed alarm's cooldown
+           gets no chip: it is no choice, and the chip would be
+           noise. *@
         @if (snoozed.Count > 0)
         {
             <div class="snooze-chips @(activeAlarms.Count > 0 ? "snooze-chips-below-banner" : "")">
@@ -600,8 +599,8 @@
     // .page in the DOM and reads var(--sk-bg) at its own scope.
     private IJSObjectReference? themeModule;
     // Night-mode collapses the rendered theme to "dark" so the red-shift overlay sits on
-    // the dark palette - layering red text over the light / high-contrast theme's bright
-    // surfaces was the "night mode looks broken" helm complaint. Settings.Theme is
+    // the dark palette - red text over the light / high-contrast theme's bright
+    // surfaces looks broken. Settings.Theme is
     // preserved so toggling night off restores the helm's pick.
     private string EffectiveTheme => Settings.NightMode ? "dark" : Settings.Theme;
     // The (EffectiveTheme, NightMode) pair last pushed to <html> and the

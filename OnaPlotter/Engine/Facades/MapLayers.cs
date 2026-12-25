@@ -111,7 +111,7 @@ public interface IOwnShipLayer
     /// the helm can shorten theirs in busy harbours.</summary>
     void SetCogVectorMinutes(double minutes);
 
-    /// <summary>Clears the next-leg course line (the bearing / XTE tick to
+    /// <summary>Clears the next-leg course line (the bearing to
     /// the next waypoint), which <see cref="ApplyFrame"/> draws.</summary>
     void ClearCourseLine();
 

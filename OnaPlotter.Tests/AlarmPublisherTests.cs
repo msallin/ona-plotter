@@ -311,8 +311,9 @@ public class AlarmPublisherTests
     [Test]
     public async Task UnsupportedTitle_DoesNotRaise()
     {
-        // SART, APPROACH, and unknown titles return false from
-        // TryMapToPath - the publisher must not POST anything.
+        // SART, APPROACH, and unknown titles have no publish path
+        // (IAlarmRule.GetPublishPath) - the publisher must not POST
+        // anything.
         var mgr = new StubAlarmManager();
         var api = new FakeApi();
         var tracker = new PublishedAlarmTracker();

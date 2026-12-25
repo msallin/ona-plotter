@@ -68,18 +68,15 @@ public sealed class SignalkChart
     public double[]? Bounds { get; set; }
 
     /// <summary>
-    /// Whether the chart-upscale (overzoom) decorator should apply to
+    /// Whether chart upscaling (overzoom) applies to
     /// this chart when the helm has the feature enabled. Default true
     /// because every SignalK-served chart wants the helm-controlled
     /// behaviour. The built-in OSM + OpenSeaMap charts set this to
-    /// false so they go blank past their native cap rather than
-    /// rendering blurry tiles on top of the chart's GPU-upscaled view
-    /// - helm reported the upscaled OSM as "OSM is loading on top of
-    /// my chart" because the second-frame rerender looked like a
-    /// flicker. SK servers don't ship this field today; the JSON
-    /// deserialiser keeps the default. Plumbed through
-    /// <c>ChartLayerController.ToggleAsync</c> which collapses the
-    /// per-helm setting with this flag before passing to JS.
+    /// false so they go blank past their native cap: their blurry
+    /// tiles, a frame later than the chart's GPU-upscaled view, would
+    /// look like OSM loading on top of the chart. SK servers don't ship this
+    /// field; the JSON deserialiser keeps the default.
+    /// <c>ChartLayerController</c> combines it with the helm's setting.
     /// </summary>
     [JsonPropertyName("allowUpscale")]
     public bool AllowUpscale { get; set; } = true;

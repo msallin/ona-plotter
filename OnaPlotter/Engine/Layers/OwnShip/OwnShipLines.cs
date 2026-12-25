@@ -29,7 +29,7 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 internal sealed class OwnShipLines : IDisposable
 {
     /// <summary>Draw orders in <see cref="SceneSlot.Routes"/>, above the
-    /// routes' own (A8 draws at 0 .. 99).</summary>
+    /// routes' own (0 .. 99).</summary>
     public const int RingsOrder = 100;
     public const int LaylinesOrder = 101;
     public const int CurrentOrder = 102;

@@ -104,7 +104,7 @@ test('a program gets a slot\'s matrix only when it holds other values: slots wit
     let uploads = 0;
     const upload = gl.uniformMatrix4fv;
     gl.uniformMatrix4fv = (...a) => { uploads++; upload(...a); };
-    // A3's night matrix on the charts and the radar.
+    // The night matrix on the charts and the radar.
     matrices.set(BASE_CHARTS, memoryView(SOME));
     matrices.set(RADAR_SWEEP, memoryView(SOME));
 

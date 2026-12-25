@@ -10,15 +10,15 @@ namespace OnaPlotter.Services;
 /// build hash differs from <see cref="OnaPlotter.BuildInfo.CommitHash"/>
 /// (the hash baked into THIS WASM bundle at compile time), flips
 /// <see cref="IsUpdateAvailable"/> and fires
-/// <see cref="OnChanged"/> so the UI can surface a "Reload to
-/// update" chip.
+/// <see cref="OnChanged"/> so the UI can surface the update
+/// chip (<c>UpdateChip</c>).
 /// <para>
-/// Why poll the JS file rather than <c>_framework/blazor.boot.json</c>:
+/// Why poll the JS file rather than <c>_framework/dotnet.js</c>:
 /// version.g.js is tiny (one assignment line, ~80 bytes), regenerated
 /// by the StampBuildInfo MSBuild target on every build, and already
 /// served as a regular static asset by the SignalK webapp host.
-/// blazor.boot.json carries hashes for every WASM file but a fetch
-/// + parse on each tick would dwarf the version.g.js fetch in cost.
+/// dotnet.js embeds the boot config, with hashes for every WASM file,
+/// but a fetch + parse on each tick would dwarf the version.g.js fetch in cost.
 /// </para>
 /// <para>
 /// Runs as a hosted service so the timer starts with the app rather than
@@ -169,12 +169,6 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     /// after <c>hash:</c>. Returns null on any malformed payload
     /// (truncated download, server rewrote the file, content-type
     /// mismatch); the caller treats that as "try again next tick".
-    /// <para>
-    /// Hand-rolled scan instead of <c>System.Text.RegularExpressions</c>:
-    /// the single Regex call here was the only consumer of that
-    /// assembly across the entire app, and replacing it lets the
-    /// trimmer drop ~71 KB brotli of regex engine from the bundle.
-    /// </para>
     /// </summary>
     internal static string? TryParseHash(string content)
     {

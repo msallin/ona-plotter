@@ -6,7 +6,7 @@ namespace OnaPlotter.Tests;
 
 /// <summary>
 /// Pinning the contract for the Harbor-mode AIS filter that
-/// Map.razor.PushAisTargets delegates to. The filter's three
+/// AisLayerController delegates to. The filter's three
 /// guarantees are: position-required, harbor-on drops moored, and
 /// Cleanup runs once per call. All three are exercised here without
 /// bUnit.

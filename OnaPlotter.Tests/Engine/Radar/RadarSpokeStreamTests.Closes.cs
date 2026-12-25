@@ -7,8 +7,8 @@ namespace OnaPlotter.Tests.Engine.Radar;
 
 /// <summary>
 /// <see cref="RadarSpokeStream"/> over a scripted <see cref="WebSocket"/>:
-/// the close paths of the browser runtime, as the A12a probe recorded them
-/// in Chromium, pinned without a browser, and the closing-handshake reply.
+/// the close paths of the browser runtime, as recorded in Chromium,
+/// pinned without a browser, and the closing-handshake reply.
 /// <list type="bullet">
 /// <item>1000 and 1005 (no code) come back as a Close message, state
 /// CloseReceived.</item>

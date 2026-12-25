@@ -3,8 +3,8 @@
 # dev instance:
 #
 #   * signalk-anchoralarm-plugin (sbender9, v2.0.0+) - backs the
-#     two-step anchor flow. Without it OnaPlotter falls through to
-#     the manual JS-only flow on every drop.
+#     two-step anchor flow. Without it OnaPlotter has no anchor
+#     watch and says that the plugin is required.
 #   * signalk-tides (openwatersio) - offline harmonic predictions:
 #     environment.tide.* paths (incl. stationDistance) plus the tides
 #     resource, so the tide HUD + anchor-tide alarm leave their dormant

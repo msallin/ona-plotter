@@ -304,8 +304,8 @@ public class AppSettingsServiceTests
         // must fall back to the default rather than parse a comma as
         // a thousands separator and produce a nonsense threshold.
         // The legacy keys (cpaAlarmThreshold, guardZoneLookaheadMinutes)
-        // are still honoured via LoadDoubleFallback so a one-time
-        // upgrade from the pre-two-tier schema migrates cleanly.
+        // are read where the current ones are missing
+        // (LoadCpaAsync), so an upgrade keeps the helm's values.
         var kv = new InMemoryKv();
         await kv.SetAsync("cpaAlarmThreshold", "0.42");          // canonical (legacy key)
         await kv.SetAsync("guardZoneLookaheadMinutes", "12,5");  // comma locale (legacy key)
@@ -1780,12 +1780,12 @@ public class AppSettingsServiceTests
     [Arguments("yes")]          // i18n / aliasing attempt
     public async Task ChartUpscaleEnabled_NonExactTrueStored_LoadsAsFalse(string stored)
     {
-        // LoadBool returns false for any stored value that isn't the
+        // Setting.Bool reads false for any stored value that isn't the
         // exact literal "true" (and only falls back to the default
         // when the key is absent). The asymmetry matters because the
         // default is on: corruption-path helms land in upscale-off
         // rather than the default. Pinned across the
-        // boundary cases a future "loosen LoadBool" change would
+        // boundary cases a future "loosen Setting.Bool" change would
         // most plausibly hit - a switch to OrdinalIgnoreCase, a
         // .Trim(), or bool.TryParse - so the asymmetry is visible
         // in tests rather than only in the docstring on

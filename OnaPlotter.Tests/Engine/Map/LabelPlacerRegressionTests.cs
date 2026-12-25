@@ -6,7 +6,7 @@ using static OnaPlotter.Tests.Engine.Map.LabelTestSupport;
 namespace OnaPlotter.Tests.Engine.Map;
 
 /// <summary>
-/// Scenes from the A4a verification, kept as regressions: targets on
+/// Scenes that once went wrong, kept as regressions: targets on
 /// screen at low zoom on a turned map (world copies), a MOB raised in a
 /// crowd of alarms, an atlas rebuild, and Danger labels holding still while
 /// the chart turns and zooms; plus the moved-box, shared-symbol and

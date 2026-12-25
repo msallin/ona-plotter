@@ -595,11 +595,8 @@ public sealed class ChartLayerController
     {
         var tileUrl = chart.GetTileUrl()!;
         // The upscale levels (master flag * configured levels * the chart's
-        // own AllowUpscale opt-out), 0 for none. The built-in OSM +
-        // OpenSeaMap charts disable AllowUpscale because their upscaled tiles
-        // arriving a frame after a SK chart's GPU upscale looked like the
-        // basemap was loading on top of the chart - helm reported the visual
-        // flicker as confusing during a close-quarters zoom.
+        // own AllowUpscale opt-out, which says why the built-in ones have
+        // it), 0 for none.
         int upscale = chart.AllowUpscale
             ? ChartUpscale.Effective(_display.ChartUpscaleEnabled, _display.ChartUpscaleLevels)
             : 0;

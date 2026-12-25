@@ -196,7 +196,7 @@ public class SignalkClientNotificationTests
     // Stock signalk-server (without the course-provider notifications
     // plugin) and some forks publish the leg-advance flag as a plain
     // bool under navigation.course.calcValues.{flag}. The bare-bool
-    // fall-through in ProcessSelfDelta routes it to the same flag the
+    // fall-through in SelfDeltaHandler routes it to the same flag the
     // notifications form sets, so AutoAdvanceService sees the
     // same edge regardless of which shape the server uses. Without
     // this, auto-advance silently dies on a server that doesn't ship
@@ -269,7 +269,7 @@ public class SignalkClientNotificationTests
     // --- Generic server-notification routing -------------------------
     //
     // The notifications.* wildcard subscription delivers anything a
-    // plugin armed under notifications/. ProcessSelfDelta should drop
+    // plugin armed under notifications/. The dispatcher should drop
     // the parsed shape into ServerNotificationStore so the alarm rule
     // can surface it on the next Evaluate tick. The course-specific
     // paths above are handled BEFORE this generic path; this group
@@ -384,10 +384,9 @@ public class SignalkClientNotificationTests
     [Test]
     public async Task ServerNotification_CourseFlagPathsDoNotDoubleFire()
     {
-        // The course-specific paths are handled BEFORE the generic
-        // notifications routing in ProcessSelfDelta. The course
-        // handler 'continue's, so the generic store path doesn't see
-        // the same delta. Pin that: a perpendicularPassed delta sets
+        // The course paths are ExactPaths entries of SelfDeltaHandler,
+        // which consume the delta before the generic notifications
+        // routing. Pin that: a perpendicularPassed delta sets
         // the NavigationData flag but does NOT show up as a server
         // notification in the store (otherwise we'd see "ALARM"
         // banners every time the boat reaches a leg waypoint).

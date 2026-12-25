@@ -21,12 +21,12 @@ public enum CourseLineChanges
 
 /// <summary>
 /// The active-course overlay: the bearing line from the boat to the next
-/// waypoint, the marker at the destination and the helm's arrival-radius ring
+/// waypoint, the marker at the destination and the arrival-radius ring
 /// around it, built from the frame's <see cref="FrameCourseLine"/>.
 ///
 /// <para><b>Diffing.</b> <see cref="Update"/> runs on every position update
-/// (1-10 Hz), while the waypoint and the radius change only on a leg advance
-/// or a settings change. Each part depends only on its own inputs: the
+/// (1-10 Hz), while the waypoint and the radius change only on a leg
+/// advance or when the server changes the circle. Each part depends only on its own inputs: the
 /// bearing line on both ends, the marker on the destination, the ring on the
 /// destination and the radius. An update recomputes, and reports, only the
 /// parts whose inputs changed, so a moving boat costs nothing beyond its one
@@ -79,8 +79,7 @@ public sealed class CourseLineGeometry
     public bool HasMarker { get; private set; }
 
     /// <summary>Whether the arrival ring is drawn: the radius is positive.
-    /// A radius of 0 is how the helm switches the APPROACH alarm off, and
-    /// the chart must not suggest an alarm that will not fire.</summary>
+    /// It is 0 when the server publishes no arrival circle.</summary>
     public bool HasRing { get; private set; }
 
     /// <summary>The arrival ring as a closed ring of
@@ -92,8 +91,8 @@ public sealed class CourseLineGeometry
     /// Draws the course for a new frame.
     /// </summary>
     /// <param name="boat">The projected frame fix.</param>
-    /// <param name="course">The frame's next waypoint and the helm's
-    /// arrival radius (0 or less draws no ring).</param>
+    /// <param name="course">The frame's next waypoint and arrival radius
+    /// (0 or less draws no ring).</param>
     /// <exception cref="ArgumentOutOfRangeException">A waypoint coordinate
     /// or the radius is NaN or infinite.</exception>
     public CourseLineChanges Update(in GeoPosition boat, in FrameCourseLine course)

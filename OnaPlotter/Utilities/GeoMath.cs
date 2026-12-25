@@ -164,8 +164,7 @@ public static class SpeedBuckets
         double v = sogMs.Value;
         // Iterate top-down so the first match is the highest
         // applicable bucket; a SOG of exactly 5 m/s belongs in
-        // bucket 4 (>=5), not bucket 3 (>=3). Same iteration order
-        // as the JS implementation.
+        // bucket 4 (>=5), not bucket 3 (>=3).
         for (int i = Buckets.Length - 1; i >= 0; i--)
         {
             if (v >= Buckets[i]) return i;

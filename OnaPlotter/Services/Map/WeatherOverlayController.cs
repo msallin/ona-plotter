@@ -18,10 +18,7 @@ namespace OnaPlotter.Services.Map;
 public sealed class WeatherOverlayController
 {
     /// <summary>RainViewer precipitation-radar tile template. Free,
-    /// no API key, CORS-friendly. If we ever want wind / temperature
-    /// overlays, OpenWeatherMap is the obvious upgrade - would need
-    /// a per-user API key threaded through IAppSettings and a
-    /// dropdown picker. Not worth the plumbing until someone asks.</summary>
+    /// no API key, CORS-friendly.</summary>
     private const string RainViewerTileUrl =
         "https://tilecache.rainviewer.com/v2/radar/nowcast/256/{z}/{x}/{y}/2/1_1.png";
 

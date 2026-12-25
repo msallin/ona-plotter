@@ -5,9 +5,8 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Pure, side-effect-light helper for the Harbor-mode AIS filter. Kept
-/// out of <c>Map.razor.PushAisTargets</c> so the moored-filter contract
-/// is unit-testable without bUnit + JS interop; Map.razor delegates the
-/// filtering decision and stays focused on the JS-payload assembly.
+/// out of <c>AisLayerController</c>, which calls it at every push, so the
+/// moored-filter contract is unit-testable by itself.
 /// <para>Hiding is all the moored classification does here. Outside
 /// Harbor mode a moored hull is still judged for CPA, on harbour limits
 /// (<see cref="CpaLimitSelector"/>), never exempted.</para>
@@ -15,8 +14,7 @@ namespace OnaPlotter.Utilities;
 public static class HarborAisFilter
 {
     /// <summary>
-    /// Returns the subset of vessels that should be rendered on the
-    /// chart and pushed to the chart.
+    /// Returns the subset of vessels that should be shown on the chart.
     /// <para>
     /// When <paramref name="harbor"/> is false, every vessel with a
     /// known position passes through.
@@ -94,7 +92,7 @@ public static class HarborAisFilter
         {
             // Position is the bedrock prerequisite - a vessel with
             // null lat / lon can't render on the chart regardless of
-            // harbor mode. Mirror what Map.razor was doing inline.
+            // harbor mode.
             if (v.Latitude is null || v.Longitude is null) continue;
             if (tracker.IsMoored(v, now)
                 && !v.IsDistressBeacon

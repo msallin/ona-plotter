@@ -588,9 +588,8 @@ public sealed class NavigationData
     /// since the anchor was dropped this session. Helm reads it as
     /// "we drifted to X m at peak; the alarm threshold is Y m" without
     /// having to remember the highest value they saw scrolling. Reset
-    /// to null on <see cref="ClearAnchor"/>; only updated on the
-    /// server-driven (plugin) path - manual anchors don't publish a
-    /// currentRadius.</summary>
+    /// to null on <see cref="ClearAnchor"/> and on a re-drop; only
+    /// updated while the plugin publishes a currentRadius.</summary>
     public double? AnchorPeakRadius { get; private set; }
 
     public bool AnchorActive => _anchorPin.Value is not null;

@@ -18,11 +18,10 @@ namespace OnaPlotter.Services.Alarms;
 /// just adds a dead-band around it.</para>
 ///
 /// <para>When the server anchor isn't active (no drop point), the rule
-/// is dormant. When depths or position drop out the server's
-/// currentRadius freezes; this rule only fires on the LAST value it
-/// saw, so a dying sensor stops triggering new alarms. Catching that
-/// dying-sensor case is a separate concern, handled by the staleness
-/// indicator on the HUD.</para>
+/// is dormant. Once currentRadius is silent for
+/// <see cref="InstrumentFreshness.LostAfter"/> the rule returns nothing:
+/// no new alarm, and the manager clears a banner that is up. The latch
+/// stays, so the alarm resumes with the next reading.</para>
 /// </summary>
 public sealed class AnchorDragAlarmRule : IAlarmRule
 {
@@ -60,12 +59,11 @@ public sealed class AnchorDragAlarmRule : IAlarmRule
         if (!data.AnchorActive) { _alarmed = false; return null; }
         // The last known distance rides through a short GPS gap; once it
         // is lost (InstrumentFreshness.LostAfter) a frozen currentRadius
-        // neither raises nor clears a drag: raising off stale data would
-        // be a false positive, clearing would hide a real drag that
-        // coincided with the dropout. POSITION LOST covers the GPS, the
-        // connection chip the server, and the HUD marks the reading stale.
-        // _alarmed stays: a banner up before the dropout stays up until
-        // the manager evicts it.
+        // raises nothing, as that could be a false positive, and the
+        // manager clears a banner that is up (AutoClear). POSITION LOST
+        // covers the GPS, the connection chip the server, and the HUD
+        // card drops its Dist value. _alarmed stays, so the alarm resumes
+        // without crossing the upper band again.
         if (data.AnchorMaxRadius is not double max
             || data.AnchorCurrentRadiusLastKnown is not double cur)
         {

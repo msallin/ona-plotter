@@ -313,7 +313,7 @@ public class AisLayerControllerTests
     public async Task A_Failed_Push_Does_Not_Commit_The_Cache_And_The_Next_Tick_Retries()
     {
         // Cache-commit ordering: if the skip-when-unchanged cache
-        // (_lastPushed*) is written BEFORE the layer call and
+        // is written BEFORE the layer call and
         // the call throws, the next tick skips (because the cache
         // says "we already pushed this state") and the map freezes
         // on stale data until something else changes. Pin: a failed

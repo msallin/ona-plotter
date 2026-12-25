@@ -3,14 +3,13 @@ namespace OnaPlotter.Services.Places;
 /// <summary>
 /// Decorator: consult <see cref="PlaceSearchCache"/> before calling
 /// the inner <see cref="IPlaceSearchService"/>; populate the cache
-/// on a fresh hit. Wired in <c>Program.cs</c> as the helm-facing
-/// <see cref="IPlaceSearchService"/> registration; the inner is
-/// the live <see cref="PhotonPlaceSearchService"/>.
+/// on a fresh hit. Wired in <c>Program.cs</c> as the online half of
+/// <see cref="MergedPlaceSearchService"/>; the inner is
+/// <see cref="FallbackPlaceSearchService"/> (Photon, then Nominatim).
 ///
 /// <para>This is a separate type from <see cref="PlaceSearchCache"/>
 /// so each layer has one job: the cache stores / loads, the
-/// decorator orchestrates. A future Phase 4 fallback (Nominatim)
-/// can swap in as the inner without touching the cache layer.</para>
+/// decorator orchestrates.</para>
 /// </summary>
 public sealed class CachingPlaceSearchService : IPlaceSearchService
 {

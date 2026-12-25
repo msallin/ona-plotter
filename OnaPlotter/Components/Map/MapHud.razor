@@ -278,9 +278,9 @@
         </div>
         @* Match HDG / COG sizing (plain .hud-value) instead of the
            SOG-style hero treatment. The depth number is mission-
-           critical but it's already the visual focus of its card -
-           and helms reported the older hud-primary depth crowded out
-           the alarm-threshold subline below.
+           critical but it's already the visual focus of its card, and
+           a hero-sized one crowds out the alarm-threshold subline
+           below.
            Prefer environment.depth.belowKeel ("metres under keel" -
            what the helm is actually reading the chart for) and fall
            back to belowTransducer when the bus doesn't publish the
@@ -895,9 +895,8 @@
     /// exactly what number will trigger the audible alarm. 0 to hide.</summary>
     [Parameter] public double DepthAlarmThreshold { get; set; }
 
-    /// <summary>User's configured waypoint arrival radius in metres;
-    /// 0 means the APPROACH alarm is disabled. Drives the route-card
-    /// dormancy hint so a silent rule doesn't surprise the helm.</summary>
+    /// <summary>The server's arrival circle in metres; 0 when it
+    /// publishes none. Drives the route-card hint that says so.</summary>
     [Parameter] public double WaypointArrivalRadiusMeters { get; set; } = 50;
 
     /// <summary>True while a Stop Navigation tap is awaiting the SK
@@ -1449,7 +1448,7 @@
             // amber "alarm NOT active - set radius" variant, which is
             // also the tap target for setting the radius; the chart pin
             // carries a "Radius not set" label. Plugin v2.0.0+ is
-            // required; there is no JS-only manual fallback.
+            // required; there is no manual fallback.
             Visible: Data.AnchorActive,
             Dragging: AnchorDragging,
             CurrentRadius: Data.AnchorCurrentRadius,
