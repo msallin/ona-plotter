@@ -11,6 +11,8 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
 
 - **Charts**: raster charts from your SignalK server, OpenStreetMap (raster
   or vector base map), OpenSeaMap seamarks and rain radar.
+- **Follow mode** with more chart ahead of the boat than astern, clear of
+  the cards.
 - **AIS and collision alarms** based on CPA/TCPA with COLREGS crossing
   classification ([how it works](docs/collision-detection.md)).
 - **Anchor watch** with drag and tide-aware grounding alarms.
