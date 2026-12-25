@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
 using OnaPlotter.Services.Js;
@@ -24,7 +25,9 @@ internal sealed class ChartCallRecorder
 {
     private readonly Dictionary<string, Task> _held = [];
 
-    public List<ChartCall> Calls { get; } = [];
+    /// <summary>Every call, oldest first. A test may read it while the page
+    /// goes on calling: it then sees the calls up to that moment.</summary>
+    public ConcurrentQueue<ChartCall> Calls { get; } = [];
 
     /// <summary>What a function answers, or throws.</summary>
     public Dictionary<string, Func<object?>> Answers { get; } = [];
@@ -85,7 +88,7 @@ internal sealed class ChartCallRecorder
         protected override object? Invoke(MethodInfo? method, object?[]? args)
         {
             string function = method!.Name.EndsWith("Async", StringComparison.Ordinal) ? method.Name[..^5] : method.Name;
-            Recorder.Calls.Add(new(function, [.. args ?? []]));
+            Recorder.Calls.Enqueue(new(function, [.. args ?? []]));
             if (Recorder.Answers.TryGetValue(function, out var answer)) return answer();
             return Recorder._held.TryGetValue(function, out var held) ? AfterAsync(held) : Forward();
 
