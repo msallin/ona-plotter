@@ -65,28 +65,6 @@ public class GeoMathTests
     }
 
     [Test]
-    public async Task BearingDeg_WestwardAcrossInternationalDateLine_ReturnsApproximately270()
-    {
-        // Going west across the IDL: (0, -175) -> (0, 175). The short
-        // path is 10 degrees due west (across the dateline); bearing
-        // should be ~270, not ~90 (the wrap-around-the-planet long
-        // way). Pin so a refactor that "normalises" longitudes before
-        // the diff and takes the wrong wrap branch surfaces here.
-        double b = GeoMath.BearingDeg(0, -175, 0, 175);
-        await Assert.That(b).IsBetween(269.5, 270.5);
-    }
-
-    [Test]
-    public async Task BearingDeg_EastwardAcrossInternationalDateLine_ReturnsApproximately90()
-    {
-        // The opposite direction: (0, 175) -> (0, -175). Short path is
-        // 10 degrees due east across the dateline; bearing ~90, not
-        // ~270.
-        double b = GeoMath.BearingDeg(0, 175, 0, -175);
-        await Assert.That(b).IsBetween(89.5, 90.5);
-    }
-
-    [Test]
     public async Task HaversineMeters_Antipodal_ReturnsHalfCircumference()
     {
         // (0, 0) to (0, 180) - diametrically opposite on the equator.
@@ -100,33 +78,15 @@ public class GeoMathTests
     }
 
     [Test]
-    public async Task BearingDeg_DueNorth_ReturnsZero()
+    [Arguments(48.0, -123.0, 49.0, -123.0, 0.0)]
+    [Arguments(0.0, 0.0, 0.0, 1.0, 90.0)]
+    [Arguments(48.0, -123.0, 47.0, -123.0, 180.0)]
+    [Arguments(0.0, 0.0, 0.0, -1.0, 270.0)]
+    [Arguments(0.0, -175.0, 0.0, 175.0, 270.0)]     // the short way over the date line
+    [Arguments(0.0, 175.0, 0.0, -175.0, 90.0)]
+    public async Task BearingDeg_OfTheCardinalDirections(double lat1, double lon1, double lat2, double lon2, double expected)
     {
-        // Same lon, higher lat -> north. Atan2-via-sphere rounds
-        // exactly to 0 for the cardinal cases.
-        await Assert.That(GeoMath.BearingDeg(48.0, -123.0, 49.0, -123.0))
-            .IsCloseTo(0, Epsilon);
-    }
-
-    [Test]
-    public async Task BearingDeg_DueEast_ReturnsNinety()
-    {
-        await Assert.That(GeoMath.BearingDeg(0.0, 0.0, 0.0, 1.0))
-            .IsCloseTo(90, Epsilon);
-    }
-
-    [Test]
-    public async Task BearingDeg_DueSouth_ReturnsOneEighty()
-    {
-        await Assert.That(GeoMath.BearingDeg(48.0, -123.0, 47.0, -123.0))
-            .IsCloseTo(180, Epsilon);
-    }
-
-    [Test]
-    public async Task BearingDeg_DueWest_ReturnsTwoSeventy()
-    {
-        await Assert.That(GeoMath.BearingDeg(0.0, 0.0, 0.0, -1.0))
-            .IsCloseTo(270, Epsilon);
+        await Assert.That(GeoMath.BearingDeg(lat1, lon1, lat2, lon2)).IsCloseTo(expected, Epsilon);
     }
 
     [Test]
