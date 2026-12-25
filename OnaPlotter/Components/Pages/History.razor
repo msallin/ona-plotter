@@ -1182,10 +1182,9 @@
 
         // No viewport bbox is sent. The helm wants the full track for
         // the chosen time window regardless of where they happen to
-        // have zoomed; bbox-filtering caused the surprising "I loaded
-        // yesterday but only see the marina" failure mode whenever
-        // the map happened to be zoomed away from the passage. Time-
-        // window + resolution stay as the only filters.
+        // have zoomed; bbox-filtering would show only the marina of
+        // yesterday's passage when the map is zoomed in on it. Time-
+        // window + resolution are the only filters.
         //
         // Rich fetch: timestamps + sog + wind in one round-trip.
         // Segmenter splits into stationary/moving runs which the map

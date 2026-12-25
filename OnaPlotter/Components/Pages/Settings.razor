@@ -26,10 +26,8 @@
 <PageTitle>Settings</PageTitle>
 
 @* Settings page wraps every section in .app-page so the content
-   centres at the same 1400px max-width gutter the Resources page
-   already uses. Helm reported the page looked "strange" on a wide
-   helm screen because the form widgets stretched edge-to-edge
-   while every other page centred. *@
+   centres at the max-width the Resources page uses, instead of
+   stretching the form widgets edge-to-edge on a wide helm screen. *@
 <div class="app-page">
 
 @* Settings header: title on the left, build-stamp chip on the right.
@@ -2173,10 +2171,10 @@
         // Defensive parse: a malformed input keeps the previous value.
         // Clamp here AND toast on out-of-range so the helm sees the
         // adjustment immediately - matches the OnSnoozeDurationChanged
-        // / OnDeadmanNightMinutes pattern. The setter clamps too as
+        // pattern. The setter clamps too as
         // belt-and-braces against future call paths and corrupted
         // localStorage; the in-handler clamp is purely for UX so the
-        // input doesn't display "99" while the persisted value is 3.
+        // input doesn't display "99" while the persisted value is 5.
         if (!TryInt(e, out int raw)) return;
         int clamped = OnaPlotter.Utilities.ChartUpscale.ClampLevels(raw);
         if (clamped != raw)

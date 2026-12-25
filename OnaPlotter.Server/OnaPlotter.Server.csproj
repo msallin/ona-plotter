@@ -6,9 +6,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- NativeAOT slashes the runtime image: a self-contained
          executable of ~12 to 15 MB on linux-x64 vs the ~70 MB
-         framework-dependent baseline, so the final Docker image
-         lands around 35 to 50 MB on top of the ~10 MB
-         runtime-deps:alpine base. Trade-off is a longer publish
+         framework-dependent baseline, on the chiseled runtime-deps
+         base. Trade-off is a longer publish
          (the cross-compiler + linker step adds 1 to 3 min on top of
          the WASM AOT compilation in the referenced OnaPlotter
          project). Gate on Release so `dotnet run` and Debug

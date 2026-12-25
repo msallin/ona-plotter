@@ -37,11 +37,10 @@
        present so the affordance is stable and the row doesn't
        jump width when rendering flips. Disabled state on an arrow
        when the chart isn't in the draw stack (or is already at an
-       end) carries the meaning "nothing to move right now". The
-       amber row highlight on rendering charts was dropped because
-       it competed with the quick-bar's own active chip and made
-       the panel feel busy; the green dot next to the name is the
-       subtler signal. *@
+       end) carries the meaning "nothing to move right now". A
+       rendering chart shows a green dot next to its name, not a
+       row highlight, which would compete with the quick-bar's own
+       active chip. *@
     @* up / down enablement is based on the visible LIST position
        (what the user sees), not the z-stack position. Users expect
        "up arrow = move visually up in the panel" which matches
@@ -265,7 +264,7 @@
     [Parameter] public EventCallback<bool> OnToggleShowAll { get; set; }
 
     // Collapsed by default - the Layers panel opens compact, the user
-    // expands only the sections they need. See agents.md "UX principles".
+    // expands only the sections they need.
     private bool expanded = false;
 
     // Enablement reads directly from the iteration order above; do not

@@ -110,7 +110,7 @@ public class GpuTextureTests
     [Test]
     public async Task The_Radars_Dirty_Row_Runs_Upload_Straight_From_The_Picture()
     {
-        // A12b's path: an R8 texture of spokes x cells, fed by the
+        // The radar's path: an R8 texture of spokes x cells, fed by the
         // picture's own row runs (ArraySegment views, no copy).
         var (bridge, health) = Make();
         var image = new RadarPolarImage(64, 32, false, null, false);

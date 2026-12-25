@@ -21,8 +21,8 @@ public enum RadarOverlayAction
 /// but a deliberate untick is sticky for the session. The user can
 /// re-tick to clear that sticky bit and re-engage auto behavior.
 ///
-/// Pure function so the Map.razor caller stays a thin loop and the
-/// rule itself is unit-testable without bUnit / JS interop.
+/// Pure function, so the rule is unit-testable without
+/// RadarOverlayManager, its caller.
 /// </summary>
 public static class RadarOverlayAutoToggle
 {

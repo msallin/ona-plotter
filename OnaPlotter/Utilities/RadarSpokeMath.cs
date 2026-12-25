@@ -20,8 +20,8 @@ public static class RadarSpokeMath
     /// <paramref name="spokesPerRevolution"/> sets the discretisation
     /// (typical recreational radar: 2048 or 4096). The rounded offset is
     /// wrapped while still a double, so any finite heading (-π/2, or a
-    /// feed's unwrapped 1e12) fits the int; the painted index, a sum
-    /// wrapped again, is the JS's. A non-finite heading reads as 0; the
+    /// feed's unwrapped 1e12) fits the int; <see cref="ComputeSpokeIndex"/>
+    /// wraps the sum again. A non-finite heading reads as 0; the
     /// callers treat it as no heading before they get here.
     /// <para>Example: -π/2 at 4096 spokes -> round(-1024) wrapped = 3072.</para>
     /// </summary>

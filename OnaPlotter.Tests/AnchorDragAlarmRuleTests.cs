@@ -105,15 +105,14 @@ public class AnchorDragAlarmRuleTests
         // network blip, GPS dead), the last currentRadius sticks on the
         // model forever. Raising a drag alarm off that frozen value
         // would be a false positive - the boat may not actually be
-        // dragging. The rule's staleness gate (FreshnessOf == Dead at
-        // ~30s) silences the alarm; the HUD's separate freshness pill
-        // is what flags the dropout to the helm.
+        // dragging. A radius silent for InstrumentFreshness.LostAfter
+        // (30 s) raises nothing; the HUD card drops its Dist value.
         var nowProvider = new MutableNow { Value = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc) };
         var nav = new NavigationData(new DelegateTimeProvider(() => nowProvider.Value));
         nav.ApplyAnchorPosition(47.4, 8.5);
         nav.Apply("navigation.anchor.maxRadius", 30.0);
         // Apply a "dragging" current radius now, then advance the clock
-        // past the Dead threshold (>30s) without applying a fresh value.
+        // past the lost threshold (>30s) without applying a fresh value.
         nav.Apply("navigation.anchor.currentRadius", 40.0);
         nowProvider.Value = nowProvider.Value.AddSeconds(45);
 

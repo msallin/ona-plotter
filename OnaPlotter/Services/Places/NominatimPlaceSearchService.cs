@@ -128,7 +128,7 @@ public sealed class NominatimPlaceSearchService : IPlaceSearchService
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
             // Per OSMF policy: identify the client. Browsers strip
             // / override the User-Agent for fetch on most platforms,
-            // but Blazor WASM's HttpClient on .NET 10 does pass
+            // but Blazor WASM's HttpClient does pass
             // custom request-level headers through to the underlying
             // browser fetch. If a future runtime drops it the call
             // still works (Nominatim degrades to 403, we return

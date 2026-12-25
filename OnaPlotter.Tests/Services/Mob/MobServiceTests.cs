@@ -1165,16 +1165,8 @@ public class MobServiceTests
         }
     }
 
-    // RaiseAsync_With_ServerId_Equal_To_LocalId_Skips_AlarmId_Update
-    // was attempted but pulled: the FakeNotificationsApi cannot echo
-    // the helm's localId (it's generated inside RaiseAsync after the
-    // test sets up NextServerId), so there's no clean way to drive
-    // the equal-id branch from the public test surface. The skip-
-    // when-equal contract is enforced at the call site
-    // (`!string.Equals(result.Value, pending.LocalId, StringComparison.Ordinal)`)
-    // and verified by the inverse test
-    // (Distinct_ServerId_Updates_Mob_Waypoint_AlarmId) which would
-    // misfire if the inequality check inverted.
+    // Raises at the MOB's own path (server id = local id) are covered by
+    // MobServiceFaultTests; the fake here refuses that request.
 
     [Test]
     public async Task RaiseAsync_Survives_UpdateMobAlarmId_Throw()
@@ -2324,7 +2316,7 @@ public class MobServiceTests
         }
     }
 
-    /// <summary>List-backed <see cref="IWaypointReader"/> fake. Tests
+    /// <summary>List-backed <see cref="OnaPlotter.Services.Resources.IWaypointReader"/> fake. Tests
     /// can pre-seed the cache to drive FindMobWaypoint's scan-fallback
     /// branch, or leave it empty to exercise the in-memory + pending
     /// fast paths. <see cref="ApplyLocal"/> records every optimistic

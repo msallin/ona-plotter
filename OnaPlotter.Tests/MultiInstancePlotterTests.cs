@@ -467,8 +467,8 @@ public class MultiInstancePlotterTests
         // PlotterB still sees the MOB - second helm hasn't seen it yet.
         await Assert.That(b.Manager.ActiveAlarms.Count).IsEqualTo(1);
         await Assert.That(b.Manager.ActiveAlarms[0].Title).IsEqualTo("MOB");
-        // Server received NO ack call (canAcknowledge=false short-
-        // circuited the AlarmManager's FireAcknowledge).
+        // Server received NO ack call (canAcknowledge=false, so the
+        // AlarmManager never asks the acknowledger).
         await Assert.That(server.AcknowledgeCallCount).IsEqualTo(0);
     }
 

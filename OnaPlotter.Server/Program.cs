@@ -3,8 +3,8 @@
 //
 //   1. Docker: the multi-stage Dockerfile publishes this project
 //      as a NativeAOT-compiled, self-contained native binary that
-//      runs on top of mcr.microsoft.com/dotnet/runtime-deps:alpine.
-//      Container image lands at ~35 to 50 MB total.
+//      runs on the chiseled mcr.microsoft.com/dotnet/runtime-deps
+//      image.
 //
 //   2. Local dev: `dotnet run --project OnaPlotter.Server` is a
 //      fast iteration path that exercises the Docker-shape
@@ -34,7 +34,7 @@
 // CreateBuilder, not CreateSlimBuilder: the slim variant skips the
 // configuration sources that wire in the static-web-asset dev
 // manifest, which the SPA fallback to index.html depends on under
-// `dotnet run`. NativeAOT in net10 is compatible with CreateBuilder;
+// `dotnet run`. NativeAOT is compatible with CreateBuilder;
 // CreateSlimBuilder is a startup-time / binary-size optimisation,
 // not a hard requirement.
 var builder = WebApplication.CreateBuilder(args);

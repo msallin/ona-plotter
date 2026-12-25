@@ -40,13 +40,9 @@ internal sealed class ResourceTypeCache<T> where T : class
     /// <see cref="Changed"/> fire if the incoming entry is content-
     /// equal to the cached one. Source-side dedup that suppresses the
     /// reconnect-edge "fire Changed for every cached entry" storm
-    /// (otherwise a 90-route boat launches 90 fire-and-forget redraw
-    /// tasks per reconnect, blowing the WASM 5 MB stack with "memory
-    /// access out of bounds"). Pair with the per-handler coalesce-and-
-    /// drain pattern in Map.razor for defence-in-depth.
-    /// <para>When null, behaviour matches the pre-dedup contract:
-    /// every upsert fires <c>Changed</c>. Tests that don't care about
-    /// dedup can omit this argument.</para></param>
+    /// (otherwise every cached route fires on each reconnect).
+    /// <para>When null, every upsert fires <c>Changed</c>. Tests that
+    /// don't care about dedup can omit this argument.</para></param>
     /// <param name="hasPlace">For a type whose last known place must stay on
     /// the chart when an update is of no use: whether an entry has a place.
     /// An update without one is of no use then, either.</param>

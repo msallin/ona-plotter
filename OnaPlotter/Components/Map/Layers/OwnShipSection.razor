@@ -2,13 +2,13 @@
    that is "about my own boat":
      * Show ship lines  - COG vector + tidal current arrow
      * Show laylines    - close-hauled tack projections (sailing only)
-     * Show local trail - in-memory SOG-coloured rolling polyline
-     * Ship track       - server-side history polyline + its window /
-                            resolution / within-bounds controls
+     * Ship track       - in-memory trail and server-side history
+                            polyline + its window / resolution /
+                            within-bounds controls
 
-   Bearing line + XTE tick are intentionally NOT in this group -
-   they're navigation guidance, only show when a route is active, and
-   hiding them mid-leg would be a foot-gun. *@
+   The bearing line is intentionally NOT in this group - it's
+   navigation guidance, only shows when a route is active, and
+   hiding it mid-leg would be a foot-gun. *@
 
 <SectionHeader Title="Own ship"
                Expanded="@expanded"
@@ -120,7 +120,7 @@
     [Parameter] public bool ServerTrackVisible { get; set; }
     [Parameter] public string ServerTrackDuration { get; set; } = "1d";
     /// <summary>Sampling resolution from the SK history ladder
-    /// (1s..4h). Default "1m" matches the prior hardcoded value.</summary>
+    /// (1s..4h).</summary>
     [Parameter] public string ServerTrackResolution { get; set; } = "1m";
     [Parameter] public bool ServerTrackWithinBounds { get; set; }
     [Parameter] public EventCallback<bool> OnToggleServerTrack { get; set; }

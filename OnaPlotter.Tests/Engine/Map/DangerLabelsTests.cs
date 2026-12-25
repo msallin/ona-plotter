@@ -607,8 +607,8 @@ public class DangerLabelsTests
     public async Task NewMob_IsLabelledInTheFrameItAppears_EvenMidPass()
     {
         // 400 POI labels take a 13-frame pass. A MOB raised mid-pass is
-        // labelled in that very frame (the bound A10a cites: within 2), and
-        // the pass starts over once to flow around it.
+        // labelled in that very frame, and the pass starts over once to flow
+        // around it.
         var camera = Camera();
         var mob = new FakeLabelSource();
         var placer = Placer(camera, Stepping(1));

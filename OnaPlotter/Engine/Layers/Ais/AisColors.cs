@@ -35,12 +35,12 @@ internal sealed class AisColors(GlEngineHost host, Action changed) : IDisposable
     public Rgba Danger => _theme[1];
     public Rgba Radar => _theme[2];
 
-    /// <summary>The CPA alarm overlay's lines (<c>colors.mob</c>), also the
+    /// <summary>The CPA alarm overlay's lines (<c>--map-mob</c>), also the
     /// leader of a moved Danger label.</summary>
     public Rgba AlarmLine => _theme[3];
 
     /// <summary>The CPA warning overlay's lines and cross
-    /// (<c>colors.guardWarn</c>, <c>--sev-warn</c>).</summary>
+    /// (<c>--sev-warn</c>).</summary>
     public Rgba WarnLine => _theme[4];
 
     /// <summary>The CPA alarm cross (<c>--sev-danger</c>).</summary>

@@ -78,7 +78,7 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(string))]
 // Place-search wire shapes. PhotonResponse is the primary geocoder
 // client's deserialise target; NominatimResult[] is the fallback
-// (Phase 4) geocoder's; CachedQuery[] is the localStorage round-trip
+// geocoder's; CachedQuery[] is the localStorage round-trip
 // for PlaceSearchCache.
 [JsonSerializable(typeof(OnaPlotter.Services.Places.PhotonResponse))]
 [JsonSerializable(typeof(OnaPlotter.Services.Places.NominatimResult[]))]

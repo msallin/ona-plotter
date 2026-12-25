@@ -120,7 +120,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         Utilities.SkPaths.Environment.Wind.DirectionTrue,
         // Mayara radar ARPA targets. Paths arrive as
         // radars.<radarId>.targets.<targetId>.(position|course|speed|...)
-        // under context vessels.self; ProcessSelfDelta detects and
+        // under context vessels.self; SelfDeltaHandler detects and
         // routes them into AisStore with a synthesised radar.* context.
         "radars.*.targets.*",
         // Active course / route next-WP fields. The Signal K v2 course

@@ -3,7 +3,7 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the no-persistence contract for <see cref="IAppSettings.HarborMode"/>.
+/// Pins the no-persistence contract for <see cref="AppSettingsService.HarborMode"/>.
 /// Helm explicitly asked for in-memory only: every fresh page load
 /// must start with collision alarms armed so a forgotten Harbor mode
 /// can't silently ride into open water. Test mirrors the storage
@@ -88,9 +88,9 @@ public class HarborModeSettingsTests
     {
         // Pin not just "the flag is false" but "no GetAsync was even
         // CALLED for a harbor-prefixed key". A regression that
-        // accidentally adds LoadBool("harborMode.v2", false) to
-        // InitializeAsync would silently rehydrate from any future
-        // KV key the helm typed - catching that here means CI fails
+        // accidentally adds a Setting.Bool("harborMode.v2", false)
+        // would silently rehydrate from any future KV key the helm
+        // typed - catching that here means CI fails
         // the moment a load path appears, not after a helm complains
         // their forgotten Harbor mode came back on next sail.
         var kv = new RecordingKv();

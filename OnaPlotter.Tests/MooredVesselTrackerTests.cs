@@ -110,7 +110,7 @@ public class MooredVesselTrackerTests
         // contexts by enumerating activeVessels. If that enumeration
         // tears (ConcurrentDictionary "collection was modified", or a
         // custom IEnumerable faulting), a partial active set would
-        // cause RemoveExcept to drop EVERY vessel that wasn't
+        // cause Cleanup to drop EVERY vessel that wasn't
         // enumerated yet - an over-cleanup that resets the SOG-dwell
         // ring on still-moored vessels. Pin: enumeration fault is
         // caught and the tick's cleanup is abandoned; tracker state
@@ -123,7 +123,7 @@ public class MooredVesselTrackerTests
 
         // Custom IEnumerable that yields one vessel then throws.
         // Without the try/catch in Cleanup the partial 'active' set
-        // would be {ctx1}, RemoveExcept would drop ctx2.
+        // would be {ctx1} and ctx2 would be dropped.
         t.Cleanup(new YieldOneThenThrow());
 
         await Assert.That(t.TrackedCount).IsEqualTo(2)

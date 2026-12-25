@@ -4,8 +4,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// The COG pick in its three readings: <see cref="CogSourceResolver.Resolve"/>
-/// and <see cref="CogSourceResolver.ResolveReading"/> for readouts (the
+/// The COG pick in its two readings:
+/// <see cref="CogSourceResolver.ResolveReading"/> for readouts (the
 /// helm's reference, with the T / M of the value shown) and
 /// <see cref="CogSourceResolver.ResolveTrue"/> for what the chart draws.
 /// </summary>

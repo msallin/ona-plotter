@@ -5,7 +5,7 @@ namespace OnaPlotter.Tests;
 /// <summary>
 /// Pins the tier-registry contract used by SignalkClient to build the
 /// subscription set. Each path lives in exactly one
-/// <c>SubscriptionTier</c>; the ReceiveLoop iterates Tiers and issues
+/// <c>SubscriptionTier</c>; the client iterates Tiers and issues
 /// one subscribe per tier with the matching context + period + policy.
 ///
 /// If a future edit re-introduces duplication OR puts a high-dynamic
@@ -46,8 +46,8 @@ public class SignalkClientSubscriptionPathsTests
         // Subscribing the same path under two tiers of the same kind of
         // context (vessels.self is one of vessels.*) means the server
         // delivers it twice with potentially conflicting periods. The
-        // partition model is the whole point of the refactor; this
-        // test catches the "copy-pasted path into a second tier" edit.
+        // partition is the whole point of the tiers; this test
+        // catches the "copy-pasted path into a second tier" edit.
         var byPath = SignalkClient.Tiers
             .SelectMany(t => t.Paths.Select(p => new { Tier = t.Name, Path = (t.Context.Split('.')[0], p) }))
             .GroupBy(x => x.Path)
@@ -266,8 +266,7 @@ public class SignalkClientSubscriptionPathsTests
     {
         // Mayara radar ARPA targets arrive under vessels.self at
         // radars.<rid>.targets.<tid>.*; without this wildcard the
-        // ProcessSelfDelta radar routing never fires. Specific
-        // regression: the tier-refactor must not drop it.
+        // SelfDeltaHandler's radar routing never fires.
         await Assert.That(SignalkClient.SelfPaths).Contains("radars.*.targets.*");
     }
 

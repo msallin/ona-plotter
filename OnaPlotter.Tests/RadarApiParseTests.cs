@@ -112,8 +112,8 @@ public class RadarApiParseTests
     [Test]
     public async Task ParseRadarList_WrappedShape_UnwrapsArrayPayload()
     {
-        // Wrapper + inner array is also plausible (old behaviour
-        // migrating to wrapped). Must still yield the entries.
+        // Wrapper + inner array is also plausible. Must still yield
+        // the entries.
         const string json = """
             {
               "version": "3.1.0",
@@ -271,12 +271,10 @@ public class RadarApiParseTests
     public async Task RadarLegend_DopplerArrayForm_DoesNotBreakDeserialisation()
     {
         // Mayara ships dopplerApproaching / dopplerReceding as
-        // [startByte, count] arrays, NOT scalars. Earlier the DTO
-        // typed them as int? - STJ threw JsonException on the array
-        // token, RadarApi.GetCapabilitiesAsync's catch swallowed it
-        // and returned null, the radar layer fell back to its default
-        // palette, and the operator saw bright blue spokes
-        // everywhere (default fallback paints bytes 1-4 as #0000c8).
+        // [startByte, count] arrays, NOT scalars. Typed as int? in the
+        // DTO, STJ would throw a JsonException on the array token,
+        // RadarApi.GetCapabilitiesAsync would return null, and the
+        // radar layer would fall back to its default palette.
         // The doppler-band byte indices are intentionally not modelled
         // (see RadarDtos.cs), so STJ skips them and the rest of the
         // legend lands. Pin that the array form is harmless: every

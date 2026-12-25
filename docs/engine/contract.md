@@ -899,7 +899,7 @@ set 1 active again before the next batch.
 
 - **The primitive.** A plain 2D texture an engine layer owns and fills
   row by row from its own memory (`glTextures.js`): the radar picture
-  (R8 cells and a colour table, A12b), and any later data or
+  (R8 cells and a colour table), and any later data or
   external-picture layer. It is generic: the bridge knows sizes, formats
   and rows, never what they mean. The tile pool and the atlases are
   separate and keep their units (§4.5).
@@ -1137,7 +1137,6 @@ set 1 active again before the next batch.
   slot beats any lower one however near the lower one is; distance decides
   only within a slot. So a layer whose symbols must win a tap (a MOB, the
   own boat, a marker) draws them in a slot above the lines beside them.
-  This is A4a's acceptance: "the top slot wins within 44 px".
 - **MOB.** An active MOB's disc is drawn and hit in `SceneSlot.Labels`
   at `WaypointLayer.MobOrder`, above every label and icon, so a tap
   within reach of a MOB and anything else picks the MOB; its ping, and a
@@ -1779,7 +1778,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   builds no zoom buttons there (the topbar has them, `data-ona-zoom-in` /
   `data-ona-zoom-out`); it marks the
   attribution, and `glRenderer.js` the container (`data-ona-map`).
-- **Waypoints and MOB** (`WaypointLayer`, A10a). Per frame it re-resolves
+- **Waypoints and MOB** (`WaypointLayer`). Per frame it re-resolves
   each pin's world copy and its batches' shared origin on a camera
   change (the origin, a point near the camera, moves only when a float
   offset from it would err by more than `CameraOrigin.MaxOffsetErrorPx`
@@ -1811,8 +1810,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 - **Wiring.** `ChartLayers` is `Charts` and `WeatherLayer` is
   `Weather`, two lines in `Wire` over one `MapAttribution`. They drive
-  `TileLayers`; `ChartLayerController` is unchanged and calls only the
-  chart methods.
+  `TileLayers`; `ChartLayerController` calls only the chart methods.
 - **Charts.** A base chart is a
   `BaseCharts` layer, an overlay chart (`SignalkChart.IsOverlay`) a
   `ChartOverlays` layer; both under `SwapPolicy.Coverage` with the
@@ -1889,7 +1887,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   whether it was taken; a refusal (a stale base, an unknown vessel, a
   push without its arrays, a null push) answers false and the controller
   resends a full snapshot. It never throws: a push that fails logs one
-  warning until a push is taken again. `AisLayerController` is unchanged.
+  warning until a push is taken again.
 - **Origin.** Every AIS batch is written relative to one origin near the
   camera (`Render/CameraOrigin`, shared with `WaypointLayer`): it moves to
   the camera centre only when a float offset from it would err by more
@@ -2187,7 +2185,6 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   reports false: the manager retries quietly, with no chip or toast. The
   radar takes the fix (none while it is stale) and `FramePos.HeadingTrueRad`
   from the page's frame (`IOwnFrameListener`).
-  `RadarOverlayManager` is unchanged.
 - **One `RadarPicture` per radar** (a dual-range radar's two ranges are two
   pictures), each with its `RadarStreamStateMachine` over the layer's
   transport (`RadarSpokeStream`, `ClientWebSocket`; no JS socket) and its

@@ -524,8 +524,8 @@ public class ResourceLifecycleTests
         // lon. Server emits resources.waypoints.<id> with the new Point.
         // ResourceStore parses the GeoJSON Feature shape and hoists the
         // top-level Latitude / Longitude on the DTO, mirroring
-        // WaypointApi.GetAllAsync. Map.razor's HandleWaypointChangedFromStore
-        // then redraws the marker (not exercised here).
+        // WaypointApi.GetAllAsync. Map.razor then redraws the marker
+        // (MapResourceController.RedrawWaypoint, not exercised here).
         var (client, store, _, waypoints, _, _) = BuildHarness();
         waypoints.Waypoints.Add(new SignalkWaypoint
         {
@@ -657,7 +657,7 @@ public class ResourceLifecycleTests
     {
         // signalk-server emits resource ids as urn-form
         // ("urn:mrn:signalk:uuid:<UUID>"). The path-prefix scan in
-        // SignalkClient.DispatchResourceUpdates manually splits on the
+        // SignalkDeltaDispatcher.DispatchResourceUpdates manually splits on the
         // SECOND dot rather than naive Split('.') so colons inside the
         // id segment survive intact. A regression that swaps to
         // Split('.') would shred the urn into pieces; this test pins

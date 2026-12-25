@@ -43,11 +43,9 @@ jobs:
         run: dotnet build OnaPlotter.slnx --no-restore --configuration Release
 
       # JS lint runs on the build job (not e2e) so a TDZ-class bug
-      # like the editModeDeps ReferenceError fails CI as soon as the
-      # PR opens, not 10+ minutes later when Playwright trips over a
-      # broken /map page. Setup-node happens here too because the
-      # build job didn't previously need Node; the e2e job sets up
-      # its own Node further down.
+      # (a ReferenceError on load) fails CI as soon as the PR opens,
+      # not 10+ minutes later when Playwright trips over a broken
+      # /map page. The e2e job sets up its own Node further down.
       - name: Setup Node (for JS lint)
         uses: actions/setup-node@v4
         with:

@@ -29,8 +29,8 @@ public class AlarmAudioPolicyTests
     [Arguments(true)]
     public async Task DangerAlarm_DangerCadence_RegardlessOfConnection(bool disconnected)
     {
-        // The case that used to break: a dropped link slowed a grounding
-        // alarm to the 3 s cadence, and the reconnect silenced it.
+        // A dropped link must not slow a grounding alarm to the 3 s
+        // cadence, nor a reconnect silence it.
         await Assert.That(AlarmAudioPolicy.CadenceMs(Alarm(AlarmSeverity.Danger), disconnected))
             .IsEqualTo(AlarmAudioPolicy.DangerCadenceMs);
     }

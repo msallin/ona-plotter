@@ -6,8 +6,7 @@ namespace OnaPlotter.Services;
 /// AIS Type 21 / IALA Region A AtoN type-id catalog. The numeric type
 /// codes broadcast by an AIS AtoN station map to short symbol kinds
 /// that drive icon selection on the map. Encoded here in C# (with
-/// tests) per the dev-philosophy rule that decisions live in C#, not
-/// inline in JS.
+/// tests): decisions live in C#, not in JS.
 /// <para>
 /// Region B (Americas / Japan / Korea / Philippines) inverts the
 /// red/green sense of lateral marks vs Region A. Adding region-aware

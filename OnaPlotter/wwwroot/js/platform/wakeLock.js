@@ -6,8 +6,8 @@
 // Browser support: Chrome / Edge / Safari 16.4+. iOS Safari releases
 // the lock when the tab is hidden (switching apps, background); the
 // visibilitychange handler below re-acquires on return. Nothing to
-// clean up when the feature isn't available - _acquireWakeLock
-// bails silently.
+// clean up when the feature isn't available - _acquire bails
+// silently.
 
 let _sentinel = null;
 let _wanted = false;

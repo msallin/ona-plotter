@@ -5,7 +5,7 @@ using OnaPlotter.Services;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pins the ProcessSelfDelta handling of <c>navigation.course.activeRoute</c>
+/// Pins the SelfDeltaHandler's handling of <c>navigation.course.activeRoute</c>
 /// and <c>navigation.course.nextPoint</c> / <c>.previousPoint</c> for the
 /// parent-OBJECT form that signalk-server v2's course API actually
 /// emits on state change. Without the parent-object branches the

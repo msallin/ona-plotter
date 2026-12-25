@@ -10,7 +10,7 @@ namespace OnaPlotter.Tests.Services.Radar;
 /// <summary>
 /// Integration tests for the manager's orchestration loop - the glue
 /// between <see cref="RadarOverlayAutoToggle.Decide"/>, the host
-/// (Start/Stop/UpdateRange), and the per-radar capability cache.
+/// (<see cref="IRadarOverlayHost"/>), and the per-radar capability cache.
 /// The pure decision rule has its own unit tests; these pin the
 /// behaviour that emerges across multiple polls (sticky-off survives
 /// a transmit -> standby -> transmit cycle, idempotency on repeat
@@ -311,7 +311,7 @@ public class RadarOverlayManagerTests
     public async Task Range_Update_Pushed_Only_When_Changed()
     {
         // The layer recomputes its square on every range
-        // update; pushing on every poll would thrash. PushRange must
+        // update; pushing on every poll would thrash. The manager must
         // diff per radar against the last-known value.
         var (mgr, host, _) = NewManager();
         await mgr.OnRadarListUpdatedAsync(List(Radar("r1", "transmit", range: 1852)));

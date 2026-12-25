@@ -43,20 +43,20 @@ public sealed class MapFrameBuilder
     // the layline field never populates (no work to do).
     public bool LaylinesVisible { get; set; }
 
-    // Helm-configured waypoint arrival radius in metres. Threaded
+    // The waypoint arrival radius in metres. Threaded
     // into FrameCourseLine each tick so the course-line layer can
-    // draw a circle of this radius at the active WP. Settings-sourced
-    // value; the page sets this once per tick from
-    // Settings.WaypointArrivalRadiusMeters.
+    // draw a circle of this radius at the active WP. The page sets it
+    // every tick from the server's navigation.course.arrivalCircle, 0
+    // when there is none.
     public double ArrivalRadiusMeters { get; set; }
 
     // True while a Stop Navigation waits for the server to clear the
-    // course (ActiveRouteController.CourseStopPending); the page sets it
+    // course (StopNavigationFlow.StopInProgress); the page sets it
     // every tick and the course line is drawn dimmed meanwhile.
     public bool CourseStopping { get; set; }
 
     // True when the unified ship-track layer is hidden. The page
-    // sets this from <c>!Settings.ServerTrackVisible</c> on every
+    // sets this from ServerTrackController.Visible on every
     // tick - when the helm toggles the layer off, per-tick local
     // segment emission stops too (the local trail is the live
     // cursor that fills the gap between server-track refetches;
@@ -330,12 +330,10 @@ public readonly record struct FrameSources(
 
 public readonly record struct FrameCourseLine(
     double WpLat, double WpLon,
-    /// <summary>Helm-configured waypoint arrival radius in metres. Drives
+    /// <summary>The server's arrival circle in metres. Drives
     /// the visible circle around the destination so the helm sees what
-    /// distance counts as "arrived" without checking Settings. 0 (or
-    /// negative) suppresses the ring - the route HUD also shows an
-    /// "APPROACH alarm off (radius 0 m)" banner in that case so the
-    /// helm knows the alarm is disabled.</summary>
+    /// distance counts as "arrived". 0 (or negative) when the server
+    /// publishes none: no ring, and the route HUD says so.</summary>
     double ArrivalRadiusMeters,
     /// <summary>A Stop Navigation is pending: every part of the course
     /// line is drawn dimmed until the server clears the course or the

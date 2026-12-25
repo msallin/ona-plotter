@@ -113,7 +113,7 @@ public sealed class MapResourceController
 
     // --- Per-resource redraw (delta-driven path) ---------------------
     //
-    // Map.razor's HandleXxxChangedFromStore handlers call these when a
+    // Map.razor calls these, through a ResourceMirror per type, when a
     // SignalK delta or REST reconcile lands a new / updated entry. The
     // pattern is remove-then-add, not an update in place as for a route:
     // waypoints / notes are single-point markers (no geometry-update

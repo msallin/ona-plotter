@@ -130,8 +130,7 @@ public class AtonTests
     [Test]
     public async Task ApplyEmptyPath_NonObjectValue_IgnoredQuietly()
     {
-        // Old behaviour stashed empty-path non-object deltas under
-        // Properties[""]. That's diagnostic noise: the SignalK spec
+        // Nothing is stored under Properties[""]: the SignalK spec
         // only emits empty-path deltas as identity bundles, so a
         // bare null / number / string on the empty path is a plugin
         // bug we'd rather just drop.

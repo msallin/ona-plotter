@@ -40,14 +40,13 @@ public interface IMapDisplaySettings
     bool LaylinesVisible { get; }
 
     /// <summary>Master gate for own-ship informational lines on the
-    /// chart: COG vector (with tip + time/distance label), tidal
-    /// current arrow, and laylines. Off declutters the chart for
+    /// chart: COG vector (with tip + time/distance label) and tidal
+    /// current arrow. Off declutters the chart for
     /// helms (or for racing) who want to see only the boat icon and
-    /// active-route guidance. Defaults to true so existing installs
-    /// see the indicators they always saw.
-    /// <para>Bearing line + XTE tick are NOT gated by this flag -
-    /// they're navigation guidance, not info, and hiding them mid-
-    /// leg would be a foot-gun. They show automatically when a route
+    /// active-route guidance. Defaults to true.
+    /// <para>The bearing line is NOT gated by this flag -
+    /// it's navigation guidance, not info, and hiding it mid-
+    /// leg would be a foot-gun. It shows automatically when a route
     /// is active.</para></summary>
     bool ShipLinesVisible { get; }
 
@@ -118,17 +117,14 @@ public interface IMapDisplaySettings
     /// up.</summary>
     int ChartBrightnessPercent { get; }
 
-    /// <summary>Chart upscale ("overzoom") master flag. Off by default; see
-    /// design draft for the rationale (helms who don't ask for it shouldn't
-    /// see pixelated tiles past native zoom). When true, the chart
+    /// <summary>Chart upscale ("overzoom") master flag. On by default:
+    /// past a chart's native zoom the helm would see grey. When true, the chart
     /// GPU-upscales a layer's tiles at <c>maxNativeZoom</c> when the helm
     /// zooms past it.</summary>
     bool ChartUpscaleEnabled { get; }
 
-    /// <summary>Chart upscale levels, 0..3. <c>2</c> (4x upscale)
-    /// is the recommended default; <c>3</c> (8x) is here for helms
-    /// who explicitly want more reach despite the quality cliff.
-    /// Limits + clamp live on
+    /// <summary>Chart upscale levels, each one doubling a tile's size.
+    /// Default, limits + clamp live on
     /// <see cref="OnaPlotter.Utilities.ChartUpscale"/>.</summary>
     int ChartUpscaleLevels { get; }
 

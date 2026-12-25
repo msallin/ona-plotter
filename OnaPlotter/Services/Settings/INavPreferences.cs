@@ -14,12 +14,10 @@ public interface INavPreferences
     /// <c>navigation.headingTrue</c>.</summary>
     bool PreferMagneticHeading { get; }
 
-    /// <summary>Back-compat boolean: derived from the True/Magnetic
-    /// axis of <see cref="CogReadoutSource"/>. True when the helm's
-    /// HUD-readout pick is a Magnetic variant. Existing read sites
-    /// (NavigationData.CourseOverGround, AlarmContext) keep using
-    /// this; the new four-way picker writes through to
-    /// <see cref="CogReadoutSource"/> and this property derives.</summary>
+    /// <summary>The True/Magnetic axis of <see cref="CogReadoutSource"/>,
+    /// for readers that only need the reference: true when the helm's
+    /// HUD-readout pick is a Magnetic variant. Derived; set by changing
+    /// that source.</summary>
     bool PreferMagneticCourse { get; }
 
     /// <summary>Helm-picked source for the HUD numerical COG

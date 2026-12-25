@@ -116,8 +116,7 @@ public readonly record struct PlacedLabel(
 ///
 /// <para><b>Latency.</b> A Distress or Danger label appears in the frame whose Tick
 /// first sees its candidate (or the camera that brings it on screen): one
-/// frame, the bound A10a's acceptance can cite as "within 2 frames" with a
-/// frame of slack. A lower label follows within
+/// frame. A lower label follows within
 /// <see cref="DefaultMinPassInterval"/> plus one pass, a pass taking
 /// ceil(candidates / labels per slice) frames when the budget runs out.</para>
 ///

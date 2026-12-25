@@ -22,8 +22,7 @@ namespace OnaPlotter.Utilities;
 /// </list>
 /// Variation is east-positive radians (SignalK
 /// <c>navigation.magneticVariation</c>): true = magnetic + variation.
-/// The chart's own rotation rule is <see cref="ChartRotation"/>; JS labels
-/// apply the <see cref="ShownReference"/> C# resolves.
+/// The chart's own rotation rule is <see cref="ChartRotation"/>.
 /// </summary>
 public static class Directions
 {
@@ -90,8 +89,8 @@ public static class Directions
     /// 95° true, prefer magnetic, variation +10°  -> 85°M
     /// 95° true, prefer magnetic, no variation    -> 95°T
     /// </code>
-    /// JS labels drawn from geometry (measure tool, MOB line, AIS popup)
-    /// get this from C# and only apply it.
+    /// Labels the chart draws from geometry (measure tool, MOB line, AIS
+    /// popup) are given this and only apply it.
     /// </summary>
     public static ShownReference ShownReference(bool preferMagnetic, double? variationRad) =>
         preferMagnetic && variationRad is double v && double.IsFinite(v)

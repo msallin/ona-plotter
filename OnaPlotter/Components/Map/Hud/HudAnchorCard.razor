@@ -93,8 +93,8 @@ else if (Snapshot.Visible)
                        Helm uses it to answer "how close did we get to
                        the alarm threshold?" without remembering the
                        highest live value they happened to glance at.
-                       Only shown when the plugin pushes currentRadius
-                       (manual anchors don't track peak). *@
+                       Only shown once the plugin has pushed a
+                       currentRadius. *@
                     <div>
                         <div class="hud-label">Peak</div>
                         <div class="hud-value route-value">@peak.Magnitude@if (peak.Unit.Length > 0) {<span class="hud-unit">@peak.Unit</span>}</div>
@@ -159,9 +159,8 @@ else if (Snapshot.Visible)
         double? PeakRadius = null,
         // True-north bearing back to the anchor (radians, 0..2pi).
         // Computed client-side via GeoMath.BearingDeg in the parent
-        // (MapHud.BuildAnchorSnapshot) from anchor + own-ship lat/lon
-        // so it works on both the plugin and the JS-only manual flow.
-        // Null when either endpoint is missing (no GPS, no anchor)
+        // (MapHud.BuildAnchorSnapshot) from anchor + own-ship lat/lon.
+        // Null when either endpoint is missing (no live fix, no anchor)
         // - the card uses that as the hide signal.
         double? BearingTrue = null,
         // Anchor dropped without an alarm radius

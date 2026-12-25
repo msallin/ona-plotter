@@ -2,8 +2,8 @@ namespace OnaPlotter.Engine.Map.Ais;
 
 /// <summary>
 /// One vessel's trail as <see cref="AisScene"/> holds it: the points in
-/// world units, oldest first, in a ring buffer, so the wire's "drop
-/// <c>trailTrim</c> from the head, append <c>trailAppend</c>" costs the
+/// world units, oldest first, in a ring buffer, so a push's "drop
+/// <c>TrailTrim</c> from the head, append <c>TrailAppend</c>" costs the
 /// changed points and never shifts the rest.
 ///
 /// <para><b>Numbering.</b> Points are numbered from the first point of
