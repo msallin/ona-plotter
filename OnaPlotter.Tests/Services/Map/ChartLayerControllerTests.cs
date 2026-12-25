@@ -65,6 +65,7 @@ public class ChartLayerControllerTests
         public List<int> MaxZoomCalls { get; } = [];
         public List<double[]?> BoundsCalls { get; } = [];
         public List<bool> OverlayCalls { get; } = [];
+        public List<string?> VectorStyleCalls { get; } = [];
 
         public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
         {
@@ -82,6 +83,7 @@ public class ChartLayerControllerTests
             MaxZoomCalls.Add(maxZoom);
             BoundsCalls.Add(bounds);
             OverlayCalls.Add(overlay);
+            VectorStyleCalls.Add(vectorStyle);
             return AddGates.TryGetValue(id, out var gate) ? gate.Task : Task.CompletedTask;
         }
 
@@ -2701,6 +2703,60 @@ public class ChartLayerControllerTests
         await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo("osm-vector,osm,sk-a,sk-b");
         await Assert.That(js.Added).Contains("osm-vector");
         await Assert.That(errors).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Vector_Base_Map_Is_Drawn_By_Its_Style_From_Zoom_0()
+    {
+        var (ctrl, js, _, _, _) = New(new ChartFakeSettings(enabled: ["osm-vector", "openseamap"]));
+        await ctrl.RestoreAsync([VectorBase(), .. BuiltInCharts.All]);
+
+        await Assert.That(js.Added).IsEquivalentTo(["osm-vector", "openseamap"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(js.VectorStyleCalls).IsEquivalentTo(["osm-base", null], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(js.MinZoomCalls).IsEquivalentTo([0, 1], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task The_Vector_Base_Map_Takes_The_Raster_Ones_Place_And_Gives_It_Back()
+    {
+        // The raster map covers all of the vector one below it.
+        var saved = new ChartFakeSettings(enabled: ["osm", "sk-a"], quickBar: ["osm", "sk-a"], order: ["osm", "sk-a"]);
+        var (ctrl, js, settings, _, errors) = New(saved);
+        List<SignalkChart> list = [.. BuiltInCharts.All, VectorBase(), Chart("sk-a")];
+        await ctrl.RestoreAsync(list);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a"]);
+
+        await ctrl.ToggleAsync(VectorBase(), true);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector", "sk-a"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "osm-vector", "sk-a"]);
+
+        // Its switch in Settings goes off, and on again.
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, Chart("sk-a")]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a"]);
+        await ctrl.RestoreAsync(list);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector", "sk-a"]);
+        // It has no address: better the raster one than none.
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(null), Chart("sk-a")]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a"]);
+        await ctrl.RestoreAsync(list);
+
+        // Off by its chip.
+        await ctrl.ToggleAsync(VectorBase(), false);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a"]);
+        await Assert.That(errors).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Raster_Base_Map_Switched_On_Switches_The_Vector_One_Off()
+    {
+        var (ctrl, _, settings, _, _) = New(new ChartFakeSettings(enabled: ["osm", "osm-vector"]));
+        List<SignalkChart> list = [.. BuiltInCharts.All, VectorBase()];
+        await ctrl.RestoreAsync(list);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector"]);
+
+        await ctrl.ToggleAsync(list[0], true);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm"]);
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm"]);
     }
 
     [Test]
