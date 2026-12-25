@@ -535,7 +535,7 @@ public class MapSessionFuzzTests
                 double radius = _rng.Next(5) == 0 ? double.NaN : 20 + _rng.Next(200);
                 bool incomplete = _rng.Next(3) == 0;
                 a.Clear();
-                a.Add(s => s.Anchor.SetAnchorAsync(lat, lon, radius, incomplete));
+                a.Add(async s => s.Layers.Anchor.SetAnchor(lat, lon, radius, incomplete));
                 Did(S($"anchor at {lat} {lon} radius {radius} incomplete {incomplete}"), "anchor");
                 await a[^1](Session);
                 return;
@@ -544,7 +544,7 @@ public class MapSessionFuzzTests
             {
                 Did("clear anchor");
                 a.Clear();
-                await Session.Anchor.ClearAnchorAsync();
+                Session.Layers.Anchor.ClearAnchor();
                 return;
             }
             bool on = _rng.Next(2) == 0;
@@ -552,11 +552,11 @@ public class MapSessionFuzzTests
             var p = At();
             a.Add(what switch
             {
-                3 => s => s.Anchor.SetAnchorRaisingAsync(on),
-                4 => s => s.Anchor.UpdateAnchorRadiusAsync(r),
-                5 => s => s.Anchor.SetAnchorIncompleteAsync(on),
-                6 => s => s.Anchor.SetAnchorMoveModeAsync(on),
-                _ => s => s.Anchor.SetAnchorPositionAsync(p.Lat, p.Lon),
+                3 => async s => s.Layers.Anchor.SetAnchorRaising(on),
+                4 => async s => s.Layers.Anchor.UpdateAnchorRadius(r),
+                5 => async s => s.Layers.Anchor.SetAnchorIncomplete(on),
+                6 => async s => s.Layers.Anchor.SetAnchorMoveMode(on),
+                _ => async s => s.Layers.Anchor.SetAnchorPosition(p.Lat, p.Lon),
             });
             Did(S($"anchor change {what} on {on} radius {r}"));
             await a[^1](Session);

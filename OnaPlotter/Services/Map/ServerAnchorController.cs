@@ -1,12 +1,12 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Drives the on-map server-anchor visualisation in response to
 /// <c>NavigationData</c> deltas. Owns the diff state needed to keep
-/// JS interop quiet when nothing meaningful changed (anchor not
+/// the chart quiet when nothing meaningful changed (anchor not
 /// drawn yet, position and radius unchanged) and runs the
 /// raise-confirmation watchdog.
 ///
@@ -23,9 +23,8 @@ namespace OnaPlotter.Services.Map;
 /// chart engine has opened; per-tick syncs come from
 /// <c>HandleDataChanged</c>; raised manually via
 /// <see cref="MarkRaisePending"/> when the helm taps the Anchor button so the
-/// watchdog window opens at the same moment as the REST round-trip. Disposal
-/// is implicit - the wrapped <see cref="IMapAnchorJs"/> is marked disposed by
-/// the page, after which interop calls become silent no-ops.
+/// watchdog window opens at the same moment as the REST round-trip. Nothing
+/// to dispose: once the page has left, the chart's layers are silent.
 ///
 /// Threading: Blazor WASM is single-threaded; the controller assumes
 /// every public call runs on the renderer's synchronisation context,
@@ -33,7 +32,7 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public sealed class ServerAnchorController
 {
-    private readonly IMapAnchorJs _anchorJs;
+    private readonly IMapLayerSource _map;
     private readonly Func<bool> _isSignalKConnected;
     private readonly Action<string> _raiseTimeoutWarning;
     private readonly TimeProvider _time;
@@ -86,7 +85,7 @@ public sealed class ServerAnchorController
     /// the server's anchor and MaxRadius (the placeholder while it isn't
     /// armed) and this controller's raise state; null with no anchor. For
     /// the relative-plot fallback, which must show the anchor watch even
-    /// when the chart never took the push (its JS threw, its context is
+    /// when the chart never took the push (it failed, its context is
     /// gone), so it is derived from the wanted state, not from what was
     /// drawn. The radius is the server's, not a SetRadius preview.
     /// </summary>
@@ -102,12 +101,12 @@ public sealed class ServerAnchorController
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 
     public ServerAnchorController(
-        IMapAnchorJs anchorJs,
+        IMapLayerSource map,
         Func<bool> isSignalKConnected,
         Action<string> raiseTimeoutWarning,
         TimeProvider time)
     {
-        _anchorJs = anchorJs ?? throw new ArgumentNullException(nameof(anchorJs));
+        _map = map ?? throw new ArgumentNullException(nameof(map));
         _isSignalKConnected = isSignalKConnected ?? throw new ArgumentNullException(nameof(isSignalKConnected));
         _raiseTimeoutWarning = raiseTimeoutWarning ?? throw new ArgumentNullException(nameof(raiseTimeoutWarning));
         _time = time ?? throw new ArgumentNullException(nameof(time));
@@ -134,7 +133,7 @@ public sealed class ServerAnchorController
 
     /// <summary>
     /// The anchor is gone, and a raise through. Called on the message that says
-    /// so: a new anchor can be here before the next <see cref="SyncAsync"/>,
+    /// so: a new anchor can be here before the next <see cref="Sync"/>,
     /// which is then drawn as one, not as the old one moved.
     /// </summary>
     public void FollowAnchorGone()
@@ -157,15 +156,15 @@ public sealed class ServerAnchorController
 
     /// <summary>
     /// Shows <paramref name="radiusMeters"/> on the ring as a preview (no
-    /// PUT) until <see cref="EndPreviewAsync"/> or a raise. Drawn at once
+    /// PUT) until <see cref="EndPreview"/> or a raise. Drawn at once
     /// when the anchor is on the chart, else with the anchor's first draw;
     /// it stays on top of a server radius change, and is dropped when the
     /// anchor is armed or re-dropped.
     /// </summary>
-    public async Task PreviewRadiusAsync(double radiusMeters)
+    public void PreviewRadius(double radiusMeters)
     {
         _previewRadius = radiusMeters;
-        if (_serverAnchorDrawn) await _anchorJs.UpdateAnchorRadiusAsync(radiusMeters);
+        if (_serverAnchorDrawn) _map.Layers.Anchor.UpdateAnchorRadius(radiusMeters);
     }
 
     /// <summary>
@@ -173,16 +172,16 @@ public sealed class ServerAnchorController
     /// and redraws the server's anchor from <paramref name="data"/> now,
     /// even if nothing changed server-side. No-op without a preview.
     /// </summary>
-    public async Task EndPreviewAsync(NavigationData data)
+    public void EndPreview(NavigationData data)
     {
         if (_previewRadius is null) return;
         _previewRadius = null;
         InvalidateDrawn();
-        await SyncAsync(data);
+        Sync(data);
     }
 
     /// <summary>
-    /// Makes the next <see cref="SyncAsync"/> push the anchor's position,
+    /// Makes the next <see cref="Sync"/> push the anchor's position,
     /// radius and incomplete look even if they match what it pushed last.
     /// For a change the page drew itself (a committed drag) that the
     /// server may answer with the values it already had.
@@ -194,7 +193,7 @@ public sealed class ServerAnchorController
     /// pushes radius updates, and tears the visualisation down when the
     /// server clears the anchor.
     /// </summary>
-    public async Task SyncAsync(NavigationData data)
+    public void Sync(NavigationData data)
     {
         if (data is null) return;
 
@@ -202,7 +201,7 @@ public sealed class ServerAnchorController
         {
             // One picked since FollowAnchorGone is for the new anchor.
             if (!_isDrawnAnchorGone) _previewRadius = null;
-            await _anchorJs.ClearAnchorAsync();
+            _map.Layers.Anchor.ClearAnchor();
             _serverAnchorDrawn = false;
             _isDrawnAnchorGone = false;
             _incompletePushed = false;
@@ -227,7 +226,7 @@ public sealed class ServerAnchorController
             if (!_serverAnchorDrawn)
             {
                 // Server anchor just appeared - draw it on the map.
-                await _anchorJs.SetAnchorAsync(lat, lon, radius, incomplete);
+                _map.Layers.Anchor.SetAnchor(lat, lon, radius, incomplete);
                 _serverAnchorDrawn = true;
                 _incompletePushed = incomplete;
                 _lastPushedRadius = radius;
@@ -243,7 +242,7 @@ public sealed class ServerAnchorController
                 // watches must sit on the server's anchor, not the old one.
                 if (redraw || lat != _lastPushedLat || lon != _lastPushedLon)
                 {
-                    await _anchorJs.SetAnchorPositionAsync(lat, lon);
+                    _map.Layers.Anchor.SetAnchorPosition(lat, lon);
                     _lastPushedLat = lat;
                     _lastPushedLon = lon;
                 }
@@ -258,22 +257,19 @@ public sealed class ServerAnchorController
                 bool radiusPushed = redraw || armingChanged || Math.Abs(radius - _lastPushedRadius) > 0.1;
                 if (radiusPushed)
                 {
-                    // Only update JS if radius actually changed - the JS
-                    // layer recomputes the watch ring on every update and
-                    // we don't want to thrash that on every tick.
-                    await _anchorJs.UpdateAnchorRadiusAsync(radius);
+                    // Only a radius that changed: the layer recomputes the
+                    // watch ring on every update.
+                    _map.Layers.Anchor.UpdateAnchorRadius(radius);
                     _lastPushedRadius = radius;
                 }
 
-                // Diff the incomplete state separately. The JS toggle
-                // is idempotent but the per-tick churn is wasteful, and
-                // diffing makes the wire log easier to read. A redraw
+                // The incomplete state has its own diff. A redraw
                 // re-pushes "incomplete" because that is what hides an
                 // amber preview ring again; re-pushing "armed" would only
                 // restyle the ring and undo a pending raise's dimmed look.
                 if (armingChanged || (redraw && incomplete))
                 {
-                    await _anchorJs.SetAnchorIncompleteAsync(incomplete);
+                    _map.Layers.Anchor.SetAnchorIncomplete(incomplete);
                     _incompletePushed = incomplete;
                 }
                 // A live preview goes back on top of a pushed radius, so the
@@ -282,7 +278,7 @@ public sealed class ServerAnchorController
             }
 
             if (showPreview && _previewRadius is double preview)
-                await _anchorJs.UpdateAnchorRadiusAsync(preview);
+                _map.Layers.Anchor.UpdateAnchorRadius(preview);
         }
         else
         {

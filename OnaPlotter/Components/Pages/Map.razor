@@ -116,7 +116,7 @@
             ActiveRouteDistanceTotal="@(_activeRouteSync?.ActiveRouteDistanceTotal)"
             OnPrevWaypoint="PrevWaypoint"
             OnNextWaypoint="NextWaypoint"
-            OnAdjustAnchor="_anchor.OpenRadiusPanelAsync" />
+            OnAdjustAnchor="_anchor.OpenRadiusPanel" />
 
     <MapControls Follow="follow"
                  OrientationLabel="@mapOrientationLabel"
@@ -250,13 +250,13 @@
                          ShowCloseButton="@anchorPanel.CanClose"
                          CanMove="@(_anchorSync?.ServerAnchorDrawn == true)"
                          MoveActive="@_anchor.IsMoving"
-                         OnToggleMove="_anchor.SetMovingAsync"
+                         OnToggleMove="_anchor.SetMoving"
                          ChainLengthMeters="@((int)Math.Round(Settings.AnchorChainLengthMeters))"
                          OnChainLengthChanged="SetAnchorChainAsync"
                          OnDrop="_anchor.DropAsync"
-                         OnPreviewRadius="_anchor.PreviewRadiusAsync"
+                         OnPreviewRadius="_anchor.PreviewRadius"
                          OnSetRadius="SetAnchorRadiusAsync"
-                         OnCancel="_anchor.CloseAsync" />
+                         OnCancel="_anchor.Close" />
     }
 
     @if (ShapeEditing)
@@ -973,13 +973,15 @@
         catch (ObjectDisposedException) { }
     }
 
-    /// <summary>Renders the page for an event of a service whose state its
-    /// markup reads.</summary>
-    private void Refresh() => HandleOnRenderer(() =>
+    private void HandleOnRenderer(Action work) => HandleOnRenderer(() =>
     {
-        StateHasChanged();
+        work();
         return Task.CompletedTask;
     });
+
+    /// <summary>Renders the page for an event of a service whose state its
+    /// markup reads.</summary>
+    private void Refresh() => HandleOnRenderer(StateHasChanged);
 
     // Layers -> Charts checkbox toggles membership of the quick-bar
     // set (curation). Rendering is controlled by the quick bar itself.
@@ -1218,7 +1220,7 @@
         // Constructed once the chart engine has opened; it ends with the
         // session, which the page marks disposed in
         // DisposeAsync.
-        AttachAnchor(map.Anchor);
+        AttachAnchor(map);
         _routeJs = map.Route;
         // A stop started before the chart opened (another page) dims at once.
         _stopDim = new OnaPlotter.Services.Map.CourseStopDim(StopFlow, _routeJs);
@@ -1889,7 +1891,7 @@
     private void HandleDataChangedThrottled()
     {
         // Not throttled: a raise and a new drop can both come between two ticks.
-        _ = _anchor.FollowMessageAsync();
+        _anchor.FollowMessage();
         _dataThrottle.Request();
     }
 
@@ -1979,7 +1981,7 @@
             // out of the frame because it has its own diff-before-push
             // logic (href / radii) that doesn't map to a plain per-tick
             // snapshot.
-            if (_anchorSync is not null) await _anchorSync.SyncAsync(Data);
+            _anchorSync?.Sync(Data);
 
             await _anchor.FollowServerAsync();
 
@@ -2179,7 +2181,7 @@
     // Also ends the wait for a raise when no message comes.
     private void HandleAisTick()
     {
-        _ = _anchor.FollowMessageAsync();
+        _anchor.FollowMessage();
         _ = PushAisTargets();
     }
 

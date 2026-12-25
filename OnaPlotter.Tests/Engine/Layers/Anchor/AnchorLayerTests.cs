@@ -69,10 +69,10 @@ public class AnchorLayerTests
             return (lat, Projection.NormalizeLongitude(lon));
         }
 
-        public Task Drop(double x, double y, double radius = 40, bool incomplete = false)
+        public void Drop(double x, double y, double radius = 40, bool incomplete = false)
         {
             var (lat, lon) = At(x, y);
-            return Layer.SetAnchorAsync(lat, lon, radius, incomplete);
+            Layer.SetAnchor(lat, lon, radius, incomplete);
         }
 
         public void Boat(double x, double y)
@@ -161,7 +161,7 @@ public class AnchorLayerTests
     public async Task An_Armed_Watch_Is_The_Pin_And_A_Green_Dashed_Circle_Of_Its_Radius()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
@@ -190,7 +190,7 @@ public class AnchorLayerTests
     public async Task The_Circle_Takes_More_Chords_As_It_Grows_On_Screen()
     {
         var rig = new Rig(zoom: 14);
-        await rig.Drop(500, 380, radius: 300);
+        rig.Drop(500, 380, radius: 300);
         rig.Bridge.Settle();
         int far = rig.Lines(rig.F.Ring.Edge);
 
@@ -212,9 +212,9 @@ public class AnchorLayerTests
         // At zoom 5 a 100 m change is a fraction of a pixel; zoomed in it is
         // the whole circle.
         var rig = new Rig(zoom: 5);
-        await rig.Drop(500, 380, radius: 50);
+        rig.Drop(500, 380, radius: 50);
         rig.Bridge.Settle();
-        await rig.Layer.UpdateAnchorRadiusAsync(150);
+        rig.Layer.UpdateAnchorRadius(150);
         rig.Bridge.Settle();
 
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 17, 0), 0);
@@ -227,12 +227,12 @@ public class AnchorLayerTests
     public async Task A_Larger_Radius_Takes_More_Chords_Without_A_Camera_Move()
     {
         var rig = new Rig(zoom: 17);
-        await rig.Drop(500, 380, radius: 30, incomplete: true);
-        await rig.Layer.UpdateAnchorRadiusAsync(30);
+        rig.Drop(500, 380, radius: 30, incomplete: true);
+        rig.Layer.UpdateAnchorRadius(30);
         rig.Bridge.Settle();
         int small = rig.Lines(rig.F.Ring.Edge);
 
-        await rig.Layer.UpdateAnchorRadiusAsync(900);
+        rig.Layer.UpdateAnchorRadius(900);
         rig.Bridge.Settle();
 
         await Assert.That(small).IsEqualTo(CircleFigure.SegmentsFor(rig.Px(30)));
@@ -244,7 +244,7 @@ public class AnchorLayerTests
     public async Task The_Circle_Turns_Red_With_The_Boat_Outside_And_Green_Again_Inside()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         double r = rig.Px(40);
         rig.Boat(500, 380 + r * 0.9);
         rig.Bridge.Settle();
@@ -263,7 +263,7 @@ public class AnchorLayerTests
     public async Task A_Stale_Fix_Keeps_The_Alarm_Look_And_Takes_The_Rode_Line_Off()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         rig.Boat(500, 600);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
@@ -285,7 +285,7 @@ public class AnchorLayerTests
     public async Task With_A_Stale_Fix_A_Smaller_Radius_Or_A_Moved_Anchor_Is_Measured_Against_The_Last_Fix()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 50);
+        rig.Drop(500, 380, radius: 50);
         rig.Boat(500, 380 + rig.Px(30));
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok);
@@ -293,16 +293,16 @@ public class AnchorLayerTests
 
         // The radius set to 15 m while the GPS is out: the last known
         // position is outside it.
-        await rig.Layer.UpdateAnchorRadiusAsync(15);
+        rig.Layer.UpdateAnchorRadius(15);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
 
         // Back to 50 m, then the server moves the anchor far off.
-        await rig.Layer.UpdateAnchorRadiusAsync(50);
+        rig.Layer.UpdateAnchorRadius(50);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok);
         var far = rig.At(100, 100);
-        await rig.Layer.SetAnchorPositionAsync(far.Lat, far.Lon);
+        rig.Layer.SetAnchorPosition(far.Lat, far.Lon);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
     }
@@ -316,13 +316,13 @@ public class AnchorLayerTests
         // Measured while incomplete against the 30 m placeholder, the answer
         // would be the opposite of the armed one.
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: ServerAnchorController.PlaceholderRadiusMeters, incomplete: true);
+        rig.Drop(500, 380, radius: ServerAnchorController.PlaceholderRadiusMeters, incomplete: true);
         rig.Boat(500, 380 + rig.Px(boatMeters));
         rig.Bridge.Settle();
         rig.Layer.SetBoatPosition(null, null);
 
-        await rig.Layer.UpdateAnchorRadiusAsync(armedMeters);
-        await rig.Layer.SetAnchorIncompleteAsync(false);
+        rig.Layer.UpdateAnchorRadius(armedMeters);
+        rig.Layer.SetAnchorIncomplete(false);
         rig.Bridge.Settle();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(outside ? Drag : Ok);
@@ -333,14 +333,14 @@ public class AnchorLayerTests
     {
         // Arming forgets nothing: the last fresh fix still answers.
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         rig.Boat(500, 600);
         rig.Bridge.Settle();
         rig.Layer.SetBoatPosition(null, null);
 
-        await rig.Layer.SetAnchorIncompleteAsync(true);
+        rig.Layer.SetAnchorIncomplete(true);
         rig.Bridge.Settle();
-        await rig.Layer.SetAnchorIncompleteAsync(false);
+        rig.Layer.SetAnchorIncomplete(false);
         rig.Bridge.Settle();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
@@ -350,11 +350,11 @@ public class AnchorLayerTests
     public async Task A_Radius_That_Takes_The_Boat_Outside_Turns_The_Circle_Red_At_Once()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         rig.Boat(500, 380 + rig.Px(40) * 0.8);
         rig.Bridge.Settle();
 
-        await rig.Layer.UpdateAnchorRadiusAsync(20);
+        rig.Layer.UpdateAnchorRadius(20);
         rig.Bridge.Settle();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
@@ -368,7 +368,7 @@ public class AnchorLayerTests
     public async Task An_Anchor_Without_A_Usable_Radius_Is_Drawn_Unarmed_And_A_Bad_Radius_Is_Ignored(double bad)
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: bad);
+        rig.Drop(500, 380, radius: bad);
         rig.Run();
 
         // Never an armed pin without its circle: the incomplete look and label.
@@ -377,11 +377,11 @@ public class AnchorLayerTests
         await Assert.That(rig.Placed.Single().Text).IsEqualTo(AnchorLook.IncompleteText);
 
         // A good radius arms it; a bad one after it changes nothing.
-        await rig.Layer.UpdateAnchorRadiusAsync(40);
+        rig.Layer.UpdateAnchorRadius(40);
         rig.Run();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok);
         await Assert.That(rig.Placed).IsEmpty();
-        await rig.Layer.UpdateAnchorRadiusAsync(bad);
+        rig.Layer.UpdateAnchorRadius(bad);
         rig.Run();
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(rig.Px(40)).Within(0.01);
     }
@@ -391,22 +391,22 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380, incomplete: true);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380, incomplete: true);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Run();
         await Assert.That(rig.Placed).IsNotEmpty();
 
-        await rig.Layer.SetAnchorAsync(double.NaN, Lon, 40, false);
+        rig.Layer.SetAnchor(double.NaN, Lon, 40, false);
         rig.Run();
 
         foreach (var b in new[] { rig.F.Pin, rig.F.Ring.Edge, rig.F.Ring.Fill, rig.F.Line, rig.F.Handle })
             await Assert.That(rig.Has(b)).IsFalse();
         await Assert.That(rig.Placed).IsEmpty();
         await Assert.That(rig.Layer.IsSet).IsFalse();
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
         // A non-finite move of a watch is ignored.
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorPositionAsync(Lat, double.NaN);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorPosition(Lat, double.NaN);
         rig.Run();
         await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
     }
@@ -415,26 +415,26 @@ public class AnchorLayerTests
     public async Task Calls_Before_A_Watch_Are_Ignored()
     {
         var rig = new Rig();
-        await rig.Layer.SetAnchorIncompleteAsync(true);
-        await rig.Layer.UpdateAnchorRadiusAsync(30);
-        await rig.Layer.SetAnchorRaisingAsync(true);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Layer.SetAnchorIncomplete(true);
+        rig.Layer.UpdateAnchorRadius(30);
+        rig.Layer.SetAnchorRaising(true);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Run();
 
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         rig.Run();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok);
         await Assert.That(rig.Placed).IsEmpty();
         await Assert.That(rig.Has(rig.F.Handle)).IsFalse();
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
     }
 
     [Test]
     public async Task The_Rode_Line_Runs_From_The_Boat_To_The_Anchor_Dashed_4_3()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Boat(560, 420);
         rig.Bridge.Settle();
 
@@ -456,7 +456,7 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Bridge.Settle();
         await Assert.That(rig.Layer.Trail.Count).IsEqualTo(1);
         await Assert.That(rig.HasTrail).IsFalse();
@@ -471,7 +471,7 @@ public class AnchorLayerTests
         await Assert.That(rig.LineColor(rig.Trail)).IsEqualTo(Ok.WithOpacity(AnchorLook.TrailOpacity));
         await Assert.That(rig.LineField(rig.Trail, LineRecord.Dash)).IsEqualTo(AnchorLook.TrailDashPx);
 
-        await rig.Layer.ClearAnchorAsync();
+        rig.Layer.ClearAnchor();
         rig.Bridge.Settle();
         foreach (var b in new[] { rig.F.Pin, rig.F.Ring.Edge, rig.F.Ring.Fill, rig.F.Line })
             await Assert.That(rig.Has(b)).IsFalse();
@@ -484,8 +484,8 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Swing(1800);
         rig.Bridge.Settle();
         int chunks = rig.F.Trail.Batch.ChunkCount;
@@ -519,7 +519,7 @@ public class AnchorLayerTests
         // its point to the next in the copy next to the anchor, and its
         // dashes run on from the segment before.
         var rig = new Rig(lat: lat, lon: lon);
-        await rig.Layer.SetAnchorAsync(lat, lon, 60, false);
+        rig.Layer.SetAnchor(lat, lon, 60, false);
         double m = 1 / 111320.0;
         var trail = rig.Layer.Trail;
         var batch = rig.F.Trail.Batch;
@@ -582,7 +582,7 @@ public class AnchorLayerTests
     public async Task The_Trail_Is_Continuous_Across_The_Antimeridian()
     {
         var rig = new Rig(lat: -17, lon: 179.9999);
-        await rig.Layer.SetAnchorAsync(-17, 179.9999, 40, false);
+        rig.Layer.SetAnchor(-17, 179.9999, 40, false);
         rig.Layer.SetBoatPosition(-17, 179.99985);
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
         rig.Layer.SetBoatPosition(-17, -179.99985);
@@ -599,7 +599,7 @@ public class AnchorLayerTests
     public async Task An_Unchanged_Fix_Asks_For_No_Frame()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Boat(560, 420);
         rig.Bridge.Settle();
 
@@ -615,7 +615,7 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380, radius: ServerAnchorController.PlaceholderRadiusMeters, incomplete: true);
+        rig.Drop(500, 380, radius: ServerAnchorController.PlaceholderRadiusMeters, incomplete: true);
         rig.Bridge.Settle();
 
         var pin = rig.SpriteOf(rig.F.Pin);
@@ -638,10 +638,10 @@ public class AnchorLayerTests
     public async Task A_Preview_Shows_The_Amber_Circle_And_Marking_Incomplete_Again_Hides_It()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 30, incomplete: true);
+        rig.Drop(500, 380, radius: 30, incomplete: true);
         rig.Bridge.Settle();
 
-        await rig.Layer.UpdateAnchorRadiusAsync(45);
+        rig.Layer.UpdateAnchorRadius(45);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(AnchorLook.Amber);
         await Assert.That(rig.LineField(rig.F.Ring.Edge, LineRecord.Width)).IsEqualTo(AnchorLook.PreviewRingWidthPx);
@@ -650,8 +650,8 @@ public class AnchorLayerTests
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(rig.Px(45)).Within(0.01);
         await Assert.That(rig.Placed.Single().Text).IsEqualTo(AnchorLook.IncompleteText);
 
-        await rig.Layer.UpdateAnchorRadiusAsync(30);
-        await rig.Layer.SetAnchorIncompleteAsync(true);
+        rig.Layer.UpdateAnchorRadius(30);
+        rig.Layer.SetAnchorIncomplete(true);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.F.Ring.Edge)).IsFalse();
     }
@@ -660,13 +660,13 @@ public class AnchorLayerTests
     public async Task Arming_Restores_The_Watch_And_Colours_It_For_Where_The_Boat_Is()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 30, incomplete: true);
+        rig.Drop(500, 380, radius: 30, incomplete: true);
         rig.Boat(500, 700);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.F.Ring.Edge)).IsFalse();
 
-        await rig.Layer.UpdateAnchorRadiusAsync(40);
-        await rig.Layer.SetAnchorIncompleteAsync(false);
+        rig.Layer.UpdateAnchorRadius(40);
+        rig.Layer.SetAnchorIncomplete(false);
         rig.Bridge.Settle();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Drag);
@@ -685,7 +685,7 @@ public class AnchorLayerTests
         var rig = new Rig();
         var names = new CrowdSource(Projection.ToWorld(rig.At(500, 380).Lat, rig.At(500, 380).Lon), 40);
         rig.Host.AddLabelSource(names);
-        await rig.Drop(500, 380, incomplete: true);
+        rig.Drop(500, 380, incomplete: true);
         rig.Run(40);
 
         var label = rig.Placed.Single();
@@ -700,8 +700,8 @@ public class AnchorLayerTests
     public async Task The_Label_Follows_A_Dragged_Incomplete_Pin_And_An_Armed_Drag_Offers_No_Label()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, incomplete: true);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380, incomplete: true);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Run();
 
         rig.DragFrom(500, 380, 80, 0);
@@ -711,8 +711,8 @@ public class AnchorLayerTests
         await IsAt(at, 580, 380, 0.5);
 
         // Armed: a drag changes no label version.
-        await rig.Layer.SetAnchorIncompleteAsync(false);
-        await rig.Layer.UpdateAnchorRadiusAsync(40);
+        rig.Layer.SetAnchorIncomplete(false);
+        rig.Layer.UpdateAnchorRadius(40);
         rig.Run();
         long version = rig.LabelVersion;
         rig.DragFrom(580, 380, 40, 40);
@@ -737,11 +737,11 @@ public class AnchorLayerTests
     public async Task Raising_Dims_The_Pin_Circle_And_Line_And_A_New_Watch_Is_Not_Dimmed()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 200);
+        rig.Drop(500, 380, radius: 200);
         rig.Boat(560, 420);
         rig.Bridge.Settle();
 
-        await rig.Layer.SetAnchorRaisingAsync(true);
+        rig.Layer.SetAnchorRaising(true);
         rig.Bridge.Settle();
 
         var pin = rig.SpriteOf(rig.F.Pin);
@@ -751,12 +751,12 @@ public class AnchorLayerTests
         await Assert.That(rig.LineField(rig.F.Ring.Edge, LineRecord.Dash)).IsEqualTo(AnchorLook.RaisingRingDashPx);
         await Assert.That(rig.LineColor(rig.F.Line)).IsEqualTo(Ok.WithOpacity(AnchorLook.RaisingLineOpacity));
 
-        await rig.Layer.SetAnchorRaisingAsync(false);
+        rig.Layer.SetAnchorRaising(false);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok);
 
-        await rig.Layer.SetAnchorRaisingAsync(true);
-        await rig.Drop(500, 380, radius: 200);
+        rig.Layer.SetAnchorRaising(true);
+        rig.Drop(500, 380, radius: 200);
         rig.Bridge.Settle();
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok);
     }
@@ -765,15 +765,15 @@ public class AnchorLayerTests
     public async Task Raising_An_Incomplete_Anchor_Dims_Its_Amber_Pin_And_Never_Shows_A_Watch_Circle()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, incomplete: true);
-        await rig.Layer.SetAnchorRaisingAsync(true);
+        rig.Drop(500, 380, incomplete: true);
+        rig.Layer.SetAnchorRaising(true);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.F.Ring.Edge)).IsFalse();
         var pin = rig.SpriteOf(rig.F.Pin);
         await Assert.That(pin.Fill).IsEqualTo(AnchorLook.Amber.WithOpacity(AnchorLook.RaisingPinFillOpacity));
         await Assert.That(pin.Stroked).IsEqualTo(AnchorLook.Amber.WithOpacity(AnchorLook.RaisingPinStrokeOpacity));
 
-        await rig.Layer.SetAnchorRaisingAsync(false);
+        rig.Layer.SetAnchorRaising(false);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.F.Ring.Edge)).IsFalse();
     }
@@ -784,10 +784,10 @@ public class AnchorLayerTests
         // Complete again would be the full circle, but the raise is still
         // pending.
         var rig = new Rig();
-        await rig.Drop(500, 380, incomplete: true);
-        await rig.Layer.SetAnchorRaisingAsync(true);
-        await rig.Layer.UpdateAnchorRadiusAsync(200);
-        await rig.Layer.SetAnchorIncompleteAsync(false);
+        rig.Drop(500, 380, incomplete: true);
+        rig.Layer.SetAnchorRaising(true);
+        rig.Layer.UpdateAnchorRadius(200);
+        rig.Layer.SetAnchorIncomplete(false);
         rig.Bridge.Settle();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(Ok.WithOpacity(AnchorLook.RaisingRingOpacity));
@@ -799,17 +799,17 @@ public class AnchorLayerTests
     public async Task Move_Mode_Shows_The_Handle_And_A_Drag_Moves_The_Watch_Under_The_Finger()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         rig.Boat(560, 420);
         rig.Bridge.Settle();
         double radius = rig.RingRadiusPx();
 
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         await Assert.That(rig.Records(rig.F.Handle).Length).IsEqualTo(3 * QuadRecord.Floats);
         await IsAt(rig.QuadAt(rig.F.Handle), 500, 380);
         // Nothing dragged yet: a Set sends no position.
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
 
         // Taken 5 px off centre, dragged 80 px right and 20 px up: the
         // anchor keeps that offset from the finger, and the chart stays.
@@ -821,7 +821,7 @@ public class AnchorLayerTests
         await IsAt(rig.QuadAt(rig.F.Handle), 580, 360);
         await IsAt(rig.LineEnd(rig.F.Line), 580, 360);
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(radius).Within(0.05);
-        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var moved = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         var want = rig.At(580, 360);
         await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
         await Assert.That(moved.Lon).IsEqualTo(want.Lon).Within(1e-9);
@@ -831,8 +831,8 @@ public class AnchorLayerTests
     public async Task A_Mouse_Drag_Moves_The_Watch_Too()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
 
         rig.DragFrom(500, 380, 30, 10, kind: PointerKind.Mouse);
@@ -844,8 +844,8 @@ public class AnchorLayerTests
     public async Task A_Tap_On_The_Handle_Moves_Nothing_And_Lets_It_Be_Taken_Again()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
 
         rig.Bridge.Pointer(PointerEventType.Down, 7, 500, 380);
@@ -864,8 +864,8 @@ public class AnchorLayerTests
     public async Task A_Second_Finger_On_A_Held_Handle_Neither_Pinches_Nor_Moves_The_Anchor()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         double zoom = rig.Host.Camera.Zoom;
 
@@ -884,14 +884,14 @@ public class AnchorLayerTests
     public async Task A_Drag_On_A_Turned_Chart_Lands_Under_The_Finger()
     {
         var rig = new Rig(bearing: 217);
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
 
         rig.DragFrom(500, 380, -60, 45);
 
         await IsAt(rig.QuadAt(rig.F.Pin), 440, 425);
-        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var moved = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         var want = rig.At(440, 425);
         await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
         await Assert.That(moved.Lon).IsEqualTo(want.Lon).Within(1e-9);
@@ -901,15 +901,15 @@ public class AnchorLayerTests
     public async Task A_Drag_Across_The_Antimeridian_Gives_A_Wrapped_Longitude()
     {
         var rig = new Rig(lat: -17, lon: 179.9995);
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         await Assert.That(rig.Layer.Position.Lon).IsLessThan(180.0);
 
         rig.DragFrom(500, 380, 300, 0);
 
         await IsAt(rig.QuadAt(rig.F.Pin), 800, 380);
-        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var moved = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         await Assert.That(moved.Lon).IsGreaterThanOrEqualTo(-180.0).And.IsLessThan(-179.0);
         await Assert.That(rig.RingRadiusPx()).IsGreaterThan(1.0).And.IsLessThan(1000.0);
 
@@ -925,7 +925,7 @@ public class AnchorLayerTests
     public async Task Without_Move_Mode_A_Press_On_The_Pin_Pans_The_Chart()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Bridge.Settle();
         var before = rig.Layer.Position;
 
@@ -933,7 +933,7 @@ public class AnchorLayerTests
 
         await Assert.That(rig.Layer.Position).IsEqualTo(before);
         await IsAt(rig.QuadAt(rig.F.Pin), 580, 380);
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
         rig.Host.OnCancelInput(rig.Bridge.Clock);
     }
 
@@ -941,8 +941,8 @@ public class AnchorLayerTests
     public async Task A_Press_Beside_The_Handle_Pans_And_Leaves_The_Anchor()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         var before = rig.Layer.Position;
 
@@ -955,27 +955,27 @@ public class AnchorLayerTests
     public async Task A_Cancelled_Drag_Keeps_Where_It_Was_Dragged_And_Leaving_Move_Mode_Puts_The_Anchor_Back()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
 
         rig.DragFrom(500, 380, 40, 0, lift: false);
         rig.Host.OnCancelInput(rig.Bridge.Clock);
         rig.Bridge.Settle();
         await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
-        var dragged = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var dragged = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         await Assert.That(dragged.Lon).IsEqualTo(rig.At(540, 380).Lon).Within(1e-9);
 
         // Move mode off mid-drag (the page reopening its panel): later moves
         // are ignored, the handle and the moved position go, and the anchor
         // is drawn where the page last placed it, not where it was dragged.
         rig.DragFrom(540, 380, 40, 0, lift: false);
-        await rig.Layer.SetAnchorMoveModeAsync(false);
+        rig.Layer.SetAnchorMoveMode(false);
         rig.Bridge.Pointer(PointerEventType.Move, 7, 700, 380);
         rig.Bridge.Frame();
         await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
         await Assert.That(rig.Has(rig.F.Handle)).IsFalse();
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
         rig.Host.OnCancelInput(rig.Bridge.Clock);
     }
 
@@ -983,17 +983,17 @@ public class AnchorLayerTests
     public async Task A_New_Watch_Or_A_Clear_Mid_Drag_Ignores_Later_Moves()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         rig.DragFrom(500, 380, 40, 0, lift: false);
 
-        await rig.Drop(300, 300);
+        rig.Drop(300, 300);
         rig.Bridge.Pointer(PointerEventType.Move, 7, 700, 380);
         rig.Bridge.Frame();
         await IsAt(rig.QuadAt(rig.F.Pin), 300, 300);
 
-        await rig.Layer.ClearAnchorAsync();
+        rig.Layer.ClearAnchor();
         rig.Bridge.Pointer(PointerEventType.Move, 7, 650, 380);
         rig.Bridge.Frame();
         await Assert.That(rig.Has(rig.F.Pin)).IsFalse();
@@ -1006,25 +1006,25 @@ public class AnchorLayerTests
     public async Task A_Committed_Move_Stays_Drawn_In_The_Pages_Order(bool echoLate)
     {
         // CommitAnchorMoveAsync: read the moved position, PUT it, leave move
-        // mode, then the server's echo (SetAnchorPositionAsync), which may also
+        // mode, then the server's echo (SetAnchorPosition), which may also
         // land before the PUT's reply. A finger still on the handle after the
         // read moves nothing, and leaving move mode keeps what was committed.
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         rig.DragFrom(500, 380, 40, 0, lift: false);
 
-        var read = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var read = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         rig.Bridge.Pointer(PointerEventType.Move, 7, 640, 380, atMs: 4);
         rig.Bridge.Frame();
-        if (!echoLate) await rig.Layer.SetAnchorPositionAsync(read.Lat, read.Lon);
-        await rig.Layer.SetAnchorMoveModeAsync(false);
+        if (!echoLate) rig.Layer.SetAnchorPosition(read.Lat, read.Lon);
+        rig.Layer.SetAnchorMoveMode(false);
         rig.Bridge.Frame();
 
         await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         await Assert.That(rig.Layer.Position.Lat).IsEqualTo(read.Lat).Within(1e-12);
-        if (echoLate) await rig.Layer.SetAnchorPositionAsync(read.Lat, read.Lon);
+        if (echoLate) rig.Layer.SetAnchorPosition(read.Lat, read.Lon);
         rig.Bridge.Frame();
         await IsAt(rig.QuadAt(rig.F.Pin), 540, 380);
         rig.Host.OnCancelInput(rig.Bridge.Clock);
@@ -1036,8 +1036,8 @@ public class AnchorLayerTests
         // A lift that never arrived: follow and head-up keep moving the
         // camera, and the anchor must not ride along with it.
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         rig.DragFrom(500, 380, 40, 0, lift: false);
         var at = rig.Layer.Position;
@@ -1047,7 +1047,7 @@ public class AnchorLayerTests
         rig.Bridge.Frame();
 
         await Assert.That(rig.Layer.Position).IsEqualTo(at);
-        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var moved = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         await Assert.That(moved.Lat).IsEqualTo(at.Lat);
         rig.Host.OnCancelInput(rig.Bridge.Clock);
     }
@@ -1065,8 +1065,8 @@ public class AnchorLayerTests
         var host = session.Host!;
         await session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(lat: Lat, lon: Lon));
         await session.Resources.AddWaypointMarkerAsync("mob", Lat, Lon, "MOB", null, true, true);
-        await session.Anchor.SetAnchorAsync(Lat, Lon, 40, false);
-        await session.Anchor.SetAnchorMoveModeAsync(true);
+        session.Layers.Anchor.SetAnchor(Lat, Lon, 40, false);
+        session.Layers.Anchor.SetAnchorMoveMode(true);
         // The MOB's ping keeps the loop running: frames, not a settle.
         for (int i = 0; i < 20; i++) bridge.StrayFrame();
         var pin = host.Camera.WorldToScreen(WorldWrap.NearView(Projection.ToWorld(Lat, Lon), host.Camera));
@@ -1086,7 +1086,7 @@ public class AnchorLayerTests
         bridge.Frame();
 
         await Assert.That(host.Camera.Center).IsEqualTo(camera);
-        var moved = (await session.Anchor.GetAnchorMovedLatLngAsync())!.Value;
+        var moved = session.Layers.Anchor.GetAnchorMovedLatLng()!.Value;
         var want = Projection.ToLatLon(host.Camera.ScreenToWorld(new ScreenPoint(pin.X + 60, pin.Y)));
         await Assert.That(moved.Lon).IsEqualTo(want.Lon).Within(1e-9);
         session.Dispose();
@@ -1096,14 +1096,14 @@ public class AnchorLayerTests
     public async Task Only_A_Drawn_Handle_Is_Hit()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         // Before the frame that draws it, nothing takes the press.
         await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 380), PointerKind.Touch).IsHit).IsFalse();
         rig.Bridge.Settle();
         await Assert.That(rig.Host.HitTest(new ScreenPoint(510, 380), PointerKind.Touch).Target.Batch).IsEqualTo(rig.F.Handle);
 
-        await rig.Layer.SetAnchorMoveModeAsync(false);
+        rig.Layer.SetAnchorMoveMode(false);
         await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 380), PointerKind.Touch).IsHit).IsFalse();
     }
 
@@ -1112,13 +1112,13 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
         rig.Boat(570, 420);
         rig.Bridge.Settle();
 
         var (lat, lon) = rig.At(450, 300);
-        await rig.Layer.SetAnchorPositionAsync(lat, lon);
+        rig.Layer.SetAnchorPosition(lat, lon);
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadAt(rig.F.Pin), 450, 300);
@@ -1136,21 +1136,21 @@ public class AnchorLayerTests
         // moved the anchor under an open move there is none, so that a Set
         // never puts the old anchor back. A drag after it is sent as usual.
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         if (draggedFirst) rig.DragFrom(500, 380, 60, 0);
 
         var server = rig.At(400, 250);
-        await rig.Layer.SetAnchorPositionAsync(server.Lat, server.Lon);
+        rig.Layer.SetAnchorPosition(server.Lat, server.Lon);
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadAt(rig.F.Pin), 400, 250);
         await IsAt(rig.QuadAt(rig.F.Handle), 400, 250);
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
 
         rig.DragFrom(400, 250, 0, 40);
-        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var moved = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         var want = rig.At(400, 290);
         await IsAt(rig.QuadAt(rig.F.Pin), 400, 290);
         await Assert.That(moved.Lat).IsEqualTo(want.Lat).Within(1e-9);
@@ -1160,30 +1160,30 @@ public class AnchorLayerTests
     public async Task A_Server_Move_Is_Not_Undone_By_A_Drag_That_Ended_Before_It()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
 
         var server = rig.At(400, 250);
         rig.DragWithinAFrame(500, 380, 60, 0);
-        await rig.Layer.SetAnchorPositionAsync(server.Lat, server.Lon);
+        rig.Layer.SetAnchorPosition(server.Lat, server.Lon);
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadAt(rig.F.Pin), 400, 250);
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
     }
 
     [Test]
     public async Task Set_Right_After_The_Lift_Reads_Where_The_Drag_Ended()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
 
         rig.DragWithinAFrame(500, 380, 60, 0);
-        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
-        await rig.Layer.SetAnchorMoveModeAsync(false);
+        var moved = (rig.Layer.GetAnchorMovedLatLng())!.Value;
+        rig.Layer.SetAnchorMoveMode(false);
         rig.Bridge.Settle();
 
         var want = rig.At(560, 380);
@@ -1196,12 +1196,12 @@ public class AnchorLayerTests
     public async Task A_Drag_That_Ended_Before_Move_Mode_Went_Off_Is_Put_Back()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
 
         rig.DragWithinAFrame(500, 380, 60, 0);
-        await rig.Layer.SetAnchorMoveModeAsync(false);
+        rig.Layer.SetAnchorMoveMode(false);
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
@@ -1213,14 +1213,14 @@ public class AnchorLayerTests
     public async Task A_Drag_Of_An_Anchor_That_Is_Gone_Since_Does_Not_Pan_The_Chart(bool setAnew)
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Drop(500, 380);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         var center = rig.Host.Camera.Center;
 
         rig.DragWithinAFrame(500, 380, 60, 0);
-        if (setAnew) await rig.Drop(300, 200);
-        else await rig.Layer.ClearAnchorAsync();
+        if (setAnew) rig.Drop(300, 200);
+        else rig.Layer.ClearAnchor();
         rig.Bridge.Settle();
 
         await Assert.That(rig.Host.Camera.Center).IsEqualTo(center);
@@ -1230,18 +1230,18 @@ public class AnchorLayerTests
     public async Task A_Cancelled_Move_Snaps_Back_And_Reads_No_Moved_Position()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         var server = rig.Layer.Position;
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         rig.DragFrom(500, 380, 60, 0);
 
-        await rig.Layer.SetAnchorMoveModeAsync(false);
-        await rig.Layer.SetAnchorPositionAsync(server.Lat, server.Lon);
+        rig.Layer.SetAnchorMoveMode(false);
+        rig.Layer.SetAnchorPosition(server.Lat, server.Lon);
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadAt(rig.F.Pin), 500, 380);
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
     }
 
     // --- World copies ---------------------------------------------------------------------
@@ -1250,7 +1250,7 @@ public class AnchorLayerTests
     public async Task A_Watch_Across_The_Antimeridian_Is_Drawn_Beside_The_Camera_With_A_Short_Rode_Line()
     {
         var rig = new Rig(lat: -17, lon: 179.9999);
-        await rig.Layer.SetAnchorAsync(-17, -179.9999, 40, false);
+        rig.Layer.SetAnchor(-17, -179.9999, 40, false);
         rig.Layer.SetBoatPosition(-17, 179.9998);
         rig.Bridge.Settle();
 
@@ -1272,7 +1272,7 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380, radius: 20);
+        rig.Drop(500, 380, radius: 20);
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
         rig.Boat(570, 430);
         rig.Bridge.Settle();
@@ -1295,7 +1295,7 @@ public class AnchorLayerTests
     public async Task A_Theme_Change_Whose_Frame_Failed_Recolours_The_Watch_In_The_Next()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Bridge.Settle();
         var nightOk = new Rgba(255, 154, 154, 255);
         rig.Bridge.Colors[AnchorLook.OkToken] = nightOk.Packed;
@@ -1314,7 +1314,7 @@ public class AnchorLayerTests
     public async Task A_Theme_The_Atlas_Is_Too_Full_For_Leaves_The_Pin_In_The_Old_One_For_A_Frame()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Bridge.Settle();
         var was = rig.SpriteOf(rig.F.Pin).Fill;
         rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
@@ -1337,7 +1337,7 @@ public class AnchorLayerTests
         rig.Host.Theme.Refresh();
         rig.Run();
 
-        await rig.Drop(500, 380);
+        rig.Drop(500, 380);
         rig.Run();
 
         await Assert.That(rig.LineColor(rig.F.Ring.Edge)).IsEqualTo(nightOk);
@@ -1350,10 +1350,10 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380, radius: 40);
+        rig.Drop(500, 380, radius: 40);
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
         rig.Boat(570, 420);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         double radius = rig.RingRadiusPx();
         rig.DragFrom(500, 380, 60, 0, lift: false);
@@ -1370,7 +1370,7 @@ public class AnchorLayerTests
         await IsAt(rig.QuadAt(rig.F.Handle), 560, 380);
         await Assert.That(rig.RingRadiusPx()).IsEqualTo(radius).Within(0.05);
         await Assert.That(rig.SpriteOf(rig.F.Pin).Fill).IsEqualTo(Ok);
-        var moved = (await rig.Layer.GetAnchorMovedLatLngAsync())!.Value;
+        var moved = (rig.Layer.GetAnchorMovedLatLng())!.Value;
         await Assert.That(moved.Lon).IsEqualTo(rig.At(560, 380).Lon).Within(1e-9);
     }
 
@@ -1378,12 +1378,12 @@ public class AnchorLayerTests
     public async Task A_Restored_Context_Brings_Back_The_Preview_Circle_And_The_Label()
     {
         var rig = new Rig();
-        await rig.Drop(500, 380, radius: 30, incomplete: true);
-        await rig.Layer.UpdateAnchorRadiusAsync(45);
+        rig.Drop(500, 380, radius: 30, incomplete: true);
+        rig.Layer.UpdateAnchorRadius(45);
         rig.Bridge.Settle();
 
         rig.Bridge.LoseContext();
-        await rig.Layer.UpdateAnchorRadiusAsync(50);
+        rig.Layer.UpdateAnchorRadius(50);
         rig.Bridge.ClearLog();
         rig.Bridge.RestoreContext();
         rig.Bridge.Settle();
@@ -1401,7 +1401,7 @@ public class AnchorLayerTests
     {
         var rig = new OwnShipLayerTests.Rig(lat: Lat, lon: Lon, zoom: 17);
         var layer = (AnchorLayer)rig.Session.Layers.Anchor;
-        await rig.Session.Anchor.SetAnchorAsync(Lat + 0.0002, Lon, 40, false);
+        rig.Session.Layers.Anchor.SetAnchor(Lat + 0.0002, Lon, 40, false);
         rig.Apply(OwnShipLayerTests.Frame(lat: Lat, lon: Lon));
         rig.Run();
         await Assert.That(rig.Has(layer.Figures.Line)).IsTrue();
@@ -1420,10 +1420,10 @@ public class AnchorLayerTests
     {
         var rig = new Rig();
         rig.Boat(560, 420);
-        await rig.Drop(500, 380, incomplete: true);
+        rig.Drop(500, 380, incomplete: true);
         rig.Clock.Advance(TimeSpan.FromSeconds(10));
         rig.Boat(570, 420);
-        await rig.Layer.SetAnchorMoveModeAsync(true);
+        rig.Layer.SetAnchorMoveMode(true);
         rig.Bridge.Settle();
         rig.DragFrom(500, 380, 30, 0, lift: false);
 
@@ -1437,8 +1437,8 @@ public class AnchorLayerTests
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Host.Labels!.SourceCount).IsEqualTo(0);
         await Assert.That(rig.Host.HitTest(new ScreenPoint(500, 380), PointerKind.Touch).IsHit).IsFalse();
-        await rig.Drop(400, 300);
+        rig.Drop(400, 300);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
-        await Assert.That(await rig.Layer.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Layer.GetAnchorMovedLatLng()).IsNull();
     }
 }

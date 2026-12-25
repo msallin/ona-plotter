@@ -141,6 +141,68 @@ public interface IRouteLayer
     Task SetActiveRouteStoppingAsync(bool stopping);
 }
 
+/// <summary>The anchor watch: pin, watch circle, swing trail and the move handle.</summary>
+public interface IAnchorLayer
+{
+    /// <summary>Drop the anchor at the given lat/lon with the
+    /// stated swing-watch radius (metres). <paramref name="incomplete"/>
+    /// draws the "radius not set" look in the same call (no ring flash
+    /// when the page opens mid-gap).</summary>
+    void SetAnchor(double lat, double lon, double radiusMeters, bool incomplete);
+
+    /// <summary>Clear the on-map anchor marker, ring, and trail.</summary>
+    void ClearAnchor();
+
+    /// <summary>Visually mark the anchor as "raising" while waiting
+    /// for the server's cleared-anchor delta to land. Dims the
+    /// marker + ring + trail without removing them so the helm sees
+    /// the action took effect before the server confirms.</summary>
+    void SetAnchorRaising(bool raising);
+
+    /// <summary>Update the swing-watch radius (metres) without
+    /// re-dropping the anchor. Used when the helm dials the radius
+    /// up after dropping.</summary>
+    void UpdateAnchorRadius(double radiusMeters);
+
+    /// <summary>Visually mark the anchor as "drop committed but
+    /// radius not yet set" - amber pulsing pin + dashed ring
+    /// placeholder. Mirrors v2.0.0+'s two-step flow: once the helm
+    /// taps Drop, the SK plugin's Incomplete Anchor Alarm starts
+    /// ticking server-side, so the dropped-but-unarmed state needs to
+    /// LOOK incomplete on the chart; otherwise the helm may walk away
+    /// thinking they're done. The AnchorEditPanel
+    /// SetRadius dialog is the helm-facing instruction surface
+    /// during this state.</summary>
+    void SetAnchorIncomplete(bool incomplete);
+
+    /// <summary>Toggle manual-move mode. When enabled, a draggable
+    /// handle is overlaid on the pin; dragging it repositions the
+    /// pin + watch circle + radius line live (visual preview only -
+    /// the PUT happens via <c>IAnchorAlarmApi.SetPositionAsync</c>
+    /// when the helm commits). When disabled, the handle is removed;
+    /// callers that disable without committing also call
+    /// <see cref="SetAnchorPosition"/> to snap the visuals back
+    /// to the server position.</summary>
+    void SetAnchorMoveMode(bool enable);
+
+    /// <summary>Reposition the pin, watch circle and radius line to a
+    /// new anchor position without tearing the overlay down, so the
+    /// swing trail survives (a server move, the move-cancel revert). In
+    /// move mode the handle follows and the drag is dropped, so Set sends
+    /// no position until the helm drags again.</summary>
+    void SetAnchorPosition(double lat, double lon);
+
+    /// <summary>Read the latest dragged position while move mode is
+    /// active, or null when move mode is off / nothing was dragged since
+    /// the pin was last placed.
+    /// The page reads this on Set to decide whether the position
+    /// actually moved before committing a PUT.</summary>
+    AnchorLatLng? GetAnchorMovedLatLng();
+}
+
+/// <summary>Lat/lon pair the anchor's move handle was left at.</summary>
+public readonly record struct AnchorLatLng(double Lat, double Lon);
+
 /// <summary>The radar overlay's display settings, and the overlays
 /// themselves (<see cref="Overlays"/>), which the app's
 /// <see cref="Services.Radar.RadarOverlayHost"/> forwards to.</summary>
@@ -232,7 +294,7 @@ public sealed record MapLayers
     public required IWaypointLayer Waypoints { get; init; }
     public required INotesRegionsLayer NotesRegions { get; init; }
     public required IRouteLayer Routes { get; init; }
-    public required IMapAnchorJs Anchor { get; init; }
+    public required IAnchorLayer Anchor { get; init; }
     public required IMapEditJs Edit { get; init; }
     public required IRadarLayer Radar { get; init; }
     public required IMapStyleLayer Style { get; init; }

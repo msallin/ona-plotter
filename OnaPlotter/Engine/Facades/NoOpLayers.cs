@@ -13,13 +13,12 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="MapLayers.Silent"/>).
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
-    IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IMapAnchorJs, IMapEditJs,
+    IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IMapEditJs,
     IRadarLayer, IMapStyleLayer
 {
     private static readonly Task<bool> Taken = Task.FromResult(true);
     private static readonly Task<bool> NotFound = Task.FromResult(false);
     private static readonly Task<double[]?> NoCenter = Task.FromResult<double[]?>(null);
-    private static readonly Task<AnchorLatLng?> NoAnchorMove = Task.FromResult<AnchorLatLng?>(null);
     private static readonly Task<RouteEditState?> NoRouteEdit = Task.FromResult<RouteEditState?>(null);
     private static readonly Task<double[][]?> NoPolygonEdit = Task.FromResult<double[][]?>(null);
 
@@ -114,14 +113,14 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task SetActiveRouteStoppingAsync(bool stopping) => Task.CompletedTask;
 
     // Anchor.
-    public Task SetAnchorAsync(double lat, double lon, double radiusMeters, bool incomplete) => Task.CompletedTask;
-    public Task ClearAnchorAsync() => Task.CompletedTask;
-    public Task SetAnchorRaisingAsync(bool raising) => Task.CompletedTask;
-    public Task UpdateAnchorRadiusAsync(double radiusMeters) => Task.CompletedTask;
-    public Task SetAnchorIncompleteAsync(bool incomplete) => Task.CompletedTask;
-    public Task SetAnchorMoveModeAsync(bool enable) => Task.CompletedTask;
-    public Task SetAnchorPositionAsync(double lat, double lon) => Task.CompletedTask;
-    public Task<AnchorLatLng?> GetAnchorMovedLatLngAsync() => NoAnchorMove;
+    public void SetAnchor(double lat, double lon, double radiusMeters, bool incomplete) { }
+    public void ClearAnchor() { }
+    public void SetAnchorRaising(bool raising) { }
+    public void UpdateAnchorRadius(double radiusMeters) { }
+    public void SetAnchorIncomplete(bool incomplete) { }
+    public void SetAnchorMoveMode(bool enable) { }
+    public void SetAnchorPosition(double lat, double lon) { }
+    public AnchorLatLng? GetAnchorMovedLatLng() => null;
 
     // Editing and measuring.
     public event Action? DrawingChanged { add { } remove { } }

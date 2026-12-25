@@ -98,7 +98,7 @@ public class MapEngineFactoryTests
         await surfaces.Overlays.ClearServerTrackAsync();
         await surfaces.Resources.ClearNotesAsync();
         await surfaces.Route.ClearCourseLineAsync();
-        await surfaces.Anchor.ClearAnchorAsync();
+        surfaces.Layers.Anchor.ClearAnchor();
         surfaces.Layers.MarinePoi.SetMarinePoisVisible(false);
         await surfaces.Edit.StopRouteEditAsync();
 

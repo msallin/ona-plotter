@@ -234,6 +234,10 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public IReadOnlyList<object?>? LastCall(string function) =>
         Log.LastOrDefault(c => c.Function == function)?.Arguments;
 
+    /// <summary>The calls of this function fail.</summary>
+    public void Fail(string function) =>
+        _recorder.Answers[function] = () => throw new InvalidOperationException("chart broke");
+
     /// <summary>Keeps the calls of this function waiting until the returned
     /// source completes.</summary>
     public TaskCompletionSource Hold(string function) => _recorder.Hold(function);
@@ -246,11 +250,10 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>The helm dragged the anchor's handle to this position, as
     /// the page reads it.</summary>
     public void DragAnchorTo(double lat, double lon) =>
-        _recorder.Answers["GetAnchorMovedLatLng"] = () => Task.FromResult<AnchorLatLng?>(new(lat, lon));
+        _recorder.Answers["GetAnchorMovedLatLng"] = () => new AnchorLatLng(lat, lon);
 
     /// <summary>Reading where the anchor was dragged to fails.</summary>
-    public void FailAnchorDrag() =>
-        _recorder.Answers["GetAnchorMovedLatLng"] = () => Task.FromException<AnchorLatLng?>(new JSException("chart broke"));
+    public void FailAnchorDrag() => Fail("GetAnchorMovedLatLng");
 
     /// <summary>The chart has no drawing for the page any more.</summary>
     public void LoseDrawing()

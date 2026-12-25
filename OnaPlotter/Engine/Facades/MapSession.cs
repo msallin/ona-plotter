@@ -115,7 +115,6 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         Overlays = new GlOverlays(_layers);
         Resources = new GlResources(_layers);
         Route = new GlRoute(_layers);
-        Anchor = new GlAnchor(_layers);
         Edit = new GlEdit(_layers);
     }
 
@@ -124,7 +123,6 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     public IMapOverlaysJs Overlays { get; }
     public IMapResourceJs Resources { get; }
     public IMapRouteJs Route { get; }
-    public IMapAnchorJs Anchor { get; }
     public IMapEditJs Edit { get; }
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;

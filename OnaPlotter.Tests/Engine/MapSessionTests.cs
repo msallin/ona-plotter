@@ -291,7 +291,7 @@ public class MapSessionTests
         // An AIS push is taken, so the controller keeps sending deltas.
         await Assert.That(await rig.Session.Ais.UpdateAisTargetsAsync(new AisUpdatePayload(1, -1, [], []))).IsTrue();
         await Assert.That(await rig.Session.Ais.FocusVesselAsync("urn:mrn:imo:mmsi:1")).IsFalse();
-        await Assert.That(await rig.Session.Anchor.GetAnchorMovedLatLngAsync()).IsNull();
+        await Assert.That(rig.Session.Layers.Anchor.GetAnchorMovedLatLng()).IsNull();
         await Assert.That(await rig.Session.Edit.GetEditRouteStateAsync()).IsNull();
         await Assert.That(await rig.Session.Edit.GetPolygonEditCoordsAsync()).IsNull();
     }
