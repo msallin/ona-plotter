@@ -267,7 +267,8 @@ public sealed class ServerNotificationsAlarmRule : IAlarmRule
             Snoozeable: true,
             Acknowledger: ack,
             Audible: IsAudible(n),
-            Muteable: !IsEmergency(n));
+            Muteable: !IsEmergency(n),
+            Place: AlarmPlace.For(message, n.Location));
     }
 
     /// <summary>Cross-plotter acknowledge / silence handle for a server

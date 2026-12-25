@@ -25,11 +25,17 @@
 //   - "296m S" -> "296" + dimmed "m" + "STBD".
 //   - "1019→" -> "→ 1019 hPa".
 //
+//   - An alarm's place aboard is whole in the banner and in the log,
+//     however long its message; the message is not cut for it.
+//
 // Run with:
 //   BASE_URL=http://localhost:5282/ npx playwright test phone-hud.spec.js
 
 import { test, expect } from './fixtures.js';
-import { atEachViewport, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather } from './helpers.js';
+import {
+    atEachViewport, blockBaseTiles, controllableStream, CORS_HEADERS, expectWeather, mockActiveRoute, mockWeather, stubEmptyServer,
+    waitForMapReady,
+} from './helpers.js';
 
 // The app's service worker controls the page from its second load on, and
 // WebKit does not show a worker's requests to page.route.
@@ -519,5 +525,53 @@ test.describe('rotation fallback chip [phone-384]', () => {
         expect([r.font, r.padding], 'compact chip type and padding').toEqual(['12px', '10px']);
         expect(r.height, 'chip 44 px tall').toBeGreaterThanOrEqual(44);
         await expectNoOverlayOverlaps(page);
+    });
+});
+
+// A phone's banner is the only one it shows, and the place tells which of
+// several like sensors gave the alarm.
+test.describe('where aboard an alarm comes from', () => {
+    const phones = SCENES[0].cases;
+    test.use({ viewport: { width: PHONE_320.width, height: PHONE_320.height }, hasTouch: true, isMobile: true, colorScheme: 'dark' });
+
+    const LONG = 'High water in the bilge, the pump has been running for more than ten minutes without getting the level down';
+    const PLACE = 'Port engine compartment';
+
+    /** The text as laid out, and how much of it the box or the screen cuts. */
+    const layoutOf = box => box.evaluate(el => {
+        const outer = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const lines = [...range.getClientRects()];
+        const place = el.querySelector('.alarm-place').getBoundingClientRect();
+        const within = r => r.left >= outer.left - 1 && r.right <= outer.right + 1
+            && r.top >= outer.top - 1 && r.bottom <= outer.bottom + 1
+            && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
+        const lineHeight = Math.min(...lines.map(r => r.height));
+        return { whole: lines.every(within), placeOnOneLine: place.height < 1.9 * lineHeight };
+    });
+
+    test('is whole after a long message, in the banner and in the log', async ({ page }) => {
+        await blockBaseTiles(page);
+        await stubEmptyServer(page);
+        await controllableStream(page, [{
+            path: 'notifications.electrical.bilge',
+            value: { state: 'alarm', method: ['visual', 'sound'], message: LONG, location: PLACE },
+        }]);
+        await page.goto('map');
+        await waitForMapReady(page);
+        const banner = page.locator('.alarm-banner .alarm-body');
+        await expect(banner).toContainText(`${LONG} · ${PLACE}`, { timeout: 30_000 });
+
+        await atEachViewport(page, phones, async () => {
+            expect(await layoutOf(banner), 'banner').toEqual({ whole: true, placeOnOneLine: true });
+            await page.locator('.alarm-log-btn').click();
+            const row = page.locator('.alarm-log-active .alarm-log-msg');
+            await expect(row).toHaveText(`${LONG} · ${PLACE}`);
+            // Not in motion any more.
+            await page.locator('.alarm-log-panel').evaluate(el => Promise.all(el.getAnimations().map(a => a.finished)));
+            expect(await layoutOf(row), 'log').toEqual({ whole: true, placeOnOneLine: true });
+            await page.locator('.alarm-log-close').click();
+        });
     });
 });

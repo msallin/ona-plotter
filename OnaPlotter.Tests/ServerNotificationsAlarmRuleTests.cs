@@ -106,6 +106,22 @@ public class ServerNotificationsAlarmRuleTests
     }
 
     [Test]
+    [Arguments("Highwater", "Highwater", "Engine Room")]
+    [Arguments("Highwater engine room", "Highwater engine room", null)]
+    // The text shown decides, also when it stands in for a missing one.
+    [Arguments("", "plugin engine room bilge", null)]
+    public async Task BuildAlarmInfo_Places_What_The_Message_Does_Not_And_Leaves_It_As_It_Is(
+        string message, string shown, string? place)
+    {
+        var n = new ServerNotification("notifications.plugin.engineRoom.bilge", "alarm", message, AlarmSeverity.Danger,
+            Location: "Engine Room");
+        var info = ServerNotificationsAlarmRule.BuildAlarmInfo(n, NoopApi(), TestNotificationMonitor.Create());
+
+        await Assert.That(info.Message).IsEqualTo(shown);
+        await Assert.That(info.Place).IsEqualTo(place);
+    }
+
+    [Test]
     public async Task CheckMany_EmptyStore_YieldsNothing()
     {
         var store = new ServerNotificationStore();
