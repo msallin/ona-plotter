@@ -16,12 +16,12 @@ public class RouteStepWatchTests
         public FakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
         public NavigationData Nav { get; }
 
-        public Boat(string autoAdvance = "either")
+        public Boat(string autoAdvance = "either", bool reverse = false)
         {
             Nav = new NavigationData(Time);
             if (autoAdvance.Length > 0) Nav.ApplyString(Course + "autoAdvance", autoAdvance);
             Nav.ApplyString(Course + "activeRoute.href", "/resources/routes/a");
-            Nav.ApplyBool(Course + "activeRoute.reverse", false);
+            Nav.ApplyBool(Course + "activeRoute.reverse", reverse);
             Index(1);
             Point(Lat);
             Nav.Apply(Course + "arrivalCircle", 50);
@@ -203,10 +203,26 @@ public class RouteStepWatchTests
         await Assert.That(b.Nav.LastArrival?.Latitude).IsEqualTo(47.2);
     }
 
-    /// <summary>The setting was off when the boat arrived; the helm switches
-    /// it on there.</summary>
+    /// <summary>The index counts in the direction of travel.</summary>
     [Test]
-    public async Task AnArrivalToldByAFlag_IsNotToldAgainByTheStep()
+    public async Task OnAReversedRoute_AStepIsAnArrivalAsWell()
+    {
+        var b = new Boat(reverse: true);
+        b.Distance(20);
+        b.Index(2);
+        b.Point(NextLat);
+
+        await Assert.That(b.HasArrived).IsTrue();
+    }
+
+    /// <summary>The setting was off when the boat arrived; the helm switches
+    /// it on there, or moves the route on by hand after sailing on across the
+    /// leg, which stays abeam of the waypoint.</summary>
+    [Test]
+    [Arguments(false, true)]
+    [Arguments(true, true)]
+    [Arguments(true, false)]
+    public async Task AnArrivalToldByAFlag_IsNotToldAgainByTheStep(bool sailedOn, bool indexFirst)
     {
         var b = new Boat("off");
         b.Distance(20);
@@ -216,8 +232,38 @@ public class RouteStepWatchTests
 
         b.After(1);
         b.Nav.ApplyString(Course + "autoAdvance", "either");
+        if (sailedOn)
+        {
+            b.Nav.Apply(Course + "calcValues.crossTrackError", 400);
+            b.Distance(402);
+        }
+        if (indexFirst) b.Index(2);
+        b.Point(NextLat);
+        if (!indexFirst) b.Index(2);
+        await Assert.That(b.Nav.LastArrival).IsSameReferenceAs(told);
+    }
+
+    /// <summary>The same first waypoint as on an earlier trip, whose arrival was
+    /// the last one told.</summary>
+    [Test]
+    public async Task ARouteStartedAgain_TellsItsFirstWaypointAgain()
+    {
+        var b = new Boat("off");
+        b.Distance(20);
+        b.Nav.ApplyBool("notifications.navigation.course.arrivalCircleEntered", true);
+        var earlier = b.Nav.LastArrival;
+        b.Nav.ClearCourse();
+        b.After(3600);
+
+        b.Nav.ApplyString(Course + "autoAdvance", "either");
+        b.Nav.ApplyString(Course + "activeRoute.href", "/resources/routes/a");
+        b.Nav.ApplyBool(Course + "activeRoute.reverse", false);
+        b.Index(1);
+        b.Point(Lat);
+        b.Distance(20);
         b.Index(2);
         b.Point(NextLat);
-        await Assert.That(b.Nav.LastArrival).IsSameReferenceAs(told);
+        await Assert.That(b.HasArrived).IsTrue();
+        await Assert.That(b.Nav.LastArrival).IsNotSameReferenceAs(earlier);
     }
 }

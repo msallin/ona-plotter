@@ -754,6 +754,12 @@ public sealed class NavigationData
     /// again.</summary>
     private bool _leftLastArrival;
 
+    /// <summary>An arrival at the next point was told since the course went
+    /// there. Unlike <see cref="_leftLastArrival"/> the boat sailing on does
+    /// not change it: whoever then moves the route on is late, not at the
+    /// waypoint.</summary>
+    private bool _toldAtNextPoint;
+
     /// <summary>The perpendicular was passed when the course was cleared, or
     /// may have been since, the boat being at the waypoint. The server
     /// repeats it after a connect.</summary>
@@ -1222,7 +1228,7 @@ public sealed class NavigationData
                     int? pointIndex = double.IsFinite(value.Value) ? (int)Math.Round(value.Value) : null;
                     if (ActiveRoutePointIndex is not null && ActiveRoutePointIndex != pointIndex) ClearRouteTotals();
                     ActiveRoutePointIndex = pointIndex;
-                    NoteArrivalBehind(isKnown: IsLastArrivalHeld());
+                    NoteArrivalBehind(isKnown: _toldAtNextPoint);
                     _courseRevision++;
                     break;
                 case OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRoutePointTotal:
@@ -1522,11 +1528,9 @@ public sealed class NavigationData
             ? CourseArrivalCircleMeters ?? CourseNextPointDistance ?? 0
             : Math.Max(CourseArrivalCircleMeters ?? 0, CourseNextPointDistance ?? 0);
         _leftLastArrival = false;
+        _toldAtNextPoint = true;
         _perpendicularMayRepeat = false;
     }
-
-    /// <summary><see cref="LastArrival"/> is the one the boat is at.</summary>
-    private bool IsLastArrivalHeld() => !_leftLastArrival && IsLastArrivalNextPoint();
 
     private void NoteDistanceForRouteStep() =>
         _routeSteps.NoteDistance(CourseNextPointDistance, CrossTrackError, CourseArrivalCircleMeters, UtcNow());
@@ -1545,6 +1549,7 @@ public sealed class NavigationData
         _lastArrivalReach = CourseArrivalCircleMeters ?? 0;
         // The course is at another waypoint already.
         _leftLastArrival = true;
+        _toldAtNextPoint = false;
         _perpendicularMayRepeat = false;
     }
 
@@ -1560,7 +1565,7 @@ public sealed class NavigationData
     {
         lock (_lock)
         {
-            bool isArrivalKnown = IsLastArrivalHeld();
+            bool isArrivalKnown = _toldAtNextPoint;
             if (HasActiveCourse
                 && !IsSameWaypoint((CourseNextPointLatitude, CourseNextPointLongitude), (latitude, longitude)))
                 ClearCalculatedToNextPoint();
@@ -1570,6 +1575,7 @@ public sealed class NavigationData
                 || UtcNow() - _courseClearedUtc >= CourseEnded)
             {
                 _leftLastArrival = true;
+                _toldAtNextPoint = false;
                 _perpendicularMayRepeat = false;
             }
             _courseClearedUtc = null;
