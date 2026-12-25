@@ -26,7 +26,7 @@ public class SceneBuffersTests
         var order = Enum.GetValues<SceneSlot>().OrderBy(s => (int)s).ToList();
         await Assert.That(order).IsEquivalentTo(
         [
-            SceneSlot.BaseCharts, SceneSlot.WeatherTiles, SceneSlot.ChartOverlays, SceneSlot.RadarSweep,
+            SceneSlot.BaseCharts, SceneSlot.WeatherTiles, SceneSlot.ChartOverlays, SceneSlot.MapNames, SceneSlot.RadarSweep,
             SceneSlot.Regions, SceneSlot.Tracks, SceneSlot.Routes, SceneSlot.CpaOverlays,
             SceneSlot.Icons, SceneSlot.Labels, SceneSlot.EditHandles, SceneSlot.Measure,
         ], CollectionOrdering.Matching);

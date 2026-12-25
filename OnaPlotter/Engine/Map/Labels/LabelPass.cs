@@ -4,7 +4,8 @@ namespace OnaPlotter.Engine.Map.Labels;
 
 /// <summary>
 /// The budgeted pass of <see cref="LabelPlacer"/> over every label but
-/// Danger: started for one camera, it reads and projects its candidates
+/// Danger (the names of the map have one of their own, <c>MapNamePlacer</c>):
+/// started for one camera, it reads and projects its candidates
 /// once, starts from the Danger stage's obstacles for that camera (symbols,
 /// Danger labels, leaders: <see cref="DangerLabels.AddObstaclesTo"/>), and
 /// places greedily, most important first,
@@ -94,10 +95,10 @@ internal sealed class LabelPass
     private int _invalid;
 
     /// <summary>Starts a pass for <paramref name="camera"/> as it is now, on
-    /// top of the obstacles of <paramref name="danger"/>'s run for the same
+    /// top of <paramref name="obstacles"/>, the Danger stage's run for the same
     /// camera and data, reading candidates in the same order (the ordinals
     /// match).</summary>
-    public void Start(MapCamera camera, List<ILabelSource> sources, ILabelMetrics metrics, DangerLabels danger)
+    public void Start(MapCamera camera, List<ILabelSource> sources, ILabelMetrics metrics, ILabelObstacles obstacles)
     {
         Abort();
         _width = camera.ViewportWidth;
@@ -106,7 +107,7 @@ internal sealed class LabelPass
         IsRunning = true;
         if (!camera.IsVisible) return;
         _grid.Reset(_width, _height);
-        danger.AddObstaclesTo(_grid);
+        obstacles.AddObstaclesTo(_grid);
         Gather(camera, sources, metrics);
         SortByPriority();
     }

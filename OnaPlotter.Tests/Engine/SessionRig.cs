@@ -46,6 +46,7 @@ internal sealed class SessionRig
         byte[] coast = new MvtWriter()
             .Layer("water", l => l.Polygon([TestRings.Rect(100 * (kind % 7), 0, 4096, 2000 + 100 * (kind % 11))], ("class", "ocean")))
             .Layer("transportation", l => l.Line([[0, 3000, 4096, 3100]], ("class", "primary")))
+            .Layer("place", l => l.Points([1000 + 100 * (kind % 5), 1500], ("class", "city"), ("name", "City " + kind), ("rank", 5)))
             .ToArray();
         if (kind % 8 == 2) return [];
         return Bridge.Sources[t.Source] != DamagedTiles ? coast : (kind % 8) switch { 0 => coast[..^7], 1 => [0x1A, 99, 1], _ => coast };

@@ -153,6 +153,26 @@ public class MarinePoiControllerTests
     }
 
     [Test]
+    public async Task TheBaseMapLeavesTheHarboursToThePois_WhileTheyAreOn()
+    {
+        var ctx = NewContext();
+        ctx.Settings.MarinePoiFuelEnabled = true;
+        ctx.Controller.Init();
+        await ctx.ShowAsync(west: -75);
+        await Assert.That(ctx.Layer.HarboursNamed).IsTrue();
+
+        ctx.Settings.MarinePoiHarbourEnabled = true;
+        await ctx.Controller.OnSettingsChangedAsync();
+        await Assert.That(ctx.Layer.HarboursNamed).IsFalse();
+        (ctx.Settings.MarinePoiHarbourEnabled, ctx.Settings.MarinePoiMarinaEnabled) = (false, true);
+        await ctx.Controller.OnSettingsChangedAsync();
+        await Assert.That(ctx.Layer.HarboursNamed).IsFalse();
+        ctx.Settings.MarinePoiMarinaEnabled = false;
+        await ctx.Controller.OnSettingsChangedAsync();
+        await Assert.That(ctx.Layer.HarboursNamed).IsTrue();
+    }
+
+    [Test]
     public async Task ACategorySwitchedBackDuringTheCacheRead_ReachesTheChart()
     {
         var storage = new HeldKv();
@@ -399,7 +419,7 @@ public class MarinePoiControllerTests
         var settings = new FakeSettings();
         var clock = new FakeTimeProvider();
         var controller = new MarinePoiController(
-            service, cache, new FakeMapLayers(MapLayers.Silent with { MarinePoi = layer }), settings,
+            service, cache, new FakeMapLayers(MapLayers.Silent with { MarinePoi = layer, MapNames = layer }), settings,
             NullLogger<MarinePoiController>.Instance, clock);
         return new TestContext(controller, cache, service, layer, settings, clock);
     }
@@ -428,8 +448,10 @@ public class MarinePoiControllerTests
         public override Task<string?> GetAsync(string key, CancellationToken ct = default) => Read.Task;
     }
 
-    private sealed class RecordingPoiLayer : IMarinePoiLayer
+    private sealed class RecordingPoiLayer : IMarinePoiLayer, IMapNamesLayer
     {
+        public bool HarboursNamed { get; private set; } = true;
+        public void SetHarboursNamed(bool named) => HarboursNamed = named;
         public List<MarinePoiPayload[]> PushedSets { get; } = [];
         public List<bool> VisibilityCalls { get; } = [];
         public Exception? SetFailure { get; set; }

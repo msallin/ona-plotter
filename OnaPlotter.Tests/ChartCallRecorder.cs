@@ -40,6 +40,7 @@ internal sealed class ChartCallRecorder
         Aton = Recording(layers.Aton),
         MarinePoi = Recording(layers.MarinePoi),
         Charts = Recording(layers.Charts),
+        MapNames = Recording(layers.MapNames),
         Weather = Recording(layers.Weather),
         Waypoints = Recording(layers.Waypoints),
         NotesRegions = Recording(layers.NotesRegions),

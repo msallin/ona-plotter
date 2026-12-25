@@ -36,10 +36,10 @@ public sealed class SlotColorFilters
     private readonly bool _nightWash;
     private readonly ColorChain _chain = new();
     private readonly float[] _scratch = new float[ColorMatrixLayout.MaxLength];
-    // What each of the four slots (SceneSlot 0..3, NightSlots) was last
-    // sent, and its length.
-    private readonly float[][] _sent = new float[4][];
-    private readonly int[] _sentLength = new int[4];
+    // What each slot was last sent, and its length; of the slots up to the
+    // last of NightSlots, the others included.
+    private readonly float[][] _sent = new float[(int)SceneSlot.RadarSweep + 1][];
+    private readonly int[] _sentLength = new int[(int)SceneSlot.RadarSweep + 1];
 
     /// <param name="host">The chart's engine.</param>
     /// <param name="nightWash">Whether night mode also washes the base
@@ -52,7 +52,6 @@ public sealed class SlotColorFilters
         // The renderer starts every slot at the identity.
         for (int i = 0; i < _sent.Length; i++)
         {
-            System.Diagnostics.Debug.Assert((int)NightSlots[i] < _sent.Length, "the filtered slots are SceneSlot 0..3");
             _sent[i] = new float[ColorMatrixLayout.MaxLength];
             ColorMatrixLayout.Identity.CopyTo(_sent[i]);
             _sentLength[i] = ColorMatrixLayout.Length;

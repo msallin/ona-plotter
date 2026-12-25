@@ -89,7 +89,7 @@ test('the identity is off; any other matrix is on, per slot', () => {
 
 test('a slot outside the scene or a matrix of another length throws', () => {
     const matrices = createSlotMatrices();
-    assert.throws(() => matrices.set(SLOT_COUNT, memoryView(SOME)), /no scene slot 12/);
+    assert.throws(() => matrices.set(SLOT_COUNT, memoryView(SOME)), /no scene slot 13/);
     assert.throws(() => matrices.set(-1, memoryView(SOME)), /no scene slot -1/);
     assert.throws(() => matrices.set(0, memoryView(new Float32Array(16))), /1 to 4 stages of 20 floats, not 16 floats/);
     assert.throws(() => matrices.set(0, memoryView(new Float32Array(30))), /not 30 floats/);

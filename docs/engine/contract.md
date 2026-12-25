@@ -522,8 +522,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   any chunk), so a group's batches are contiguous even when a chunk is
   made after another batch of the same slot and order. Otherwise ties go
   to the order the batches were made in. The slots, bottom to top: BaseCharts, WeatherTiles,
-  ChartOverlays, RadarSweep, Regions, Tracks, Routes, CpaOverlays, Icons,
-  Labels, EditHandles, Measure.
+  ChartOverlays, MapNames, RadarSweep, Regions, Tracks, Routes, CpaOverlays,
+  Icons, Labels, EditHandles, Measure.
 - **Tiles** of every chart in a slot take their `Order` from one scale,
   `ChartOrder.Of(chartZ, tileZoom, part)`: the chart's place in the stack,
   then, for vector tiles, the tile zoom (a tile covers the ancestor that
@@ -586,10 +586,10 @@ The vertex layout per `BatchKind` is in `Render/RecordLayouts.cs`
 `glPrograms.js` and pinned by `RenderPartsTests` (every `BatchKind` has its
 `BATCH_*`). A `RadarPolar` batch holds exactly one `RadarRecord` (one radar
 picture; §10.5) and takes no coverage group. A tile quad names its texture by the
-tile's request id, a sprite by `QuadRecord.AtlasTexture` (-1) and a label by
-`QuadRecord.GlyphTexture` (-2). Both
-atlases stay bound for the frame (units 0 and 2), so sprites and labels
-share one run.
+tile's request id, a sprite by `QuadRecord.AtlasTexture` (-1), a label by
+`QuadRecord.GlyphTexture` (-2) and a name of the map by
+`QuadRecord.MapNameTexture` (-3). The atlases stay bound for the frame (units 0,
+2 and 9), so sprites and labels share one run.
 
 An `IndexedTriangles` batch is one block of floats: two counts, the vertices
 (`TriangleVertex`), then the 16-bit indices. The scene keeps, compares and
@@ -607,11 +607,12 @@ restart. `Set` refuses a block that is not whole.
 | 1 | the tile page of a quad run | per run; the unit left active while batches draw |
 | 2 | the label atlas (§5.3) | for the frame |
 | 3 and up | created textures (§5.4) | 3 for their uploads; the radar program binds its colour table on 3, its spoke origins on 4 and its cell parts on 5 to 8 at draw time |
+| 9 | the atlas of the map's names (§6.4) | for the frame |
 
 Every owner binds on its own unit, whatever unit an upload before left
 active (the tile pool sets unit 1 itself), and the drawer rebinds what it
 samples every frame, so an upload between frames disturbs no draw. Inside
-the draw loop unit 1 stays active: a program that binds units 3 and up must
+the draw loop unit 1 stays active: a program that binds units 3 to 8 must
 set 1 active again before the next batch.
 
 ## 5. Renderer bridge
@@ -766,8 +767,10 @@ set 1 active again before the next batch.
   1 px `--sev-danger` or `--sev-warn` border), `Vector` (the COG vector's
   tip label: 10 px weight 500, padding 2 x 6, a dark pill and light blue
   ink in every theme and size) and `RangeRing` (10 px bold ink, no box, a
-  1 px clear edge so its empty pill has a size). No look has a text halo,
-  letter spacing or a drop shadow. `LabelLooks.For(light, bigType)` gives
+  1 px clear edge so its empty pill has a size). The looks of the map's names
+  (`MapCity`, `MapName`, `WaterName`) have no box but a halo (`HaloPx`, stroked
+  under the letters and part of the measured box), the last in italics; no other
+  look has one, and none letter spacing or a drop shadow. `LabelLooks.For(light, bigType)` gives
   the dark and `.theme-effective-light` tables, each also under
   `.map-container.big-type`. Colours come from the chart's theme
   (`ChartTheme`) at each rebuild. On the chart, `MapStyleLayer` (the
@@ -779,6 +782,11 @@ set 1 active again before the next batch.
   and redraws them in the new colours (`SetLooks`, `ThemeChanged`). Text sits
   on the alphabetic baseline CSS gives it, and runs of spaces collapse as in
   HTML.
+- **Two atlases.** The map's names have a `GlyphAtlas` of their own
+  (`texture: QuadRecord.MapNameTexture`, §6.4), with only the sources added to
+  it. It draws at most `newPerFrame` new labels a frame, the rest in the next
+  ones, and keeps no empty pill of its looks (`LabelLookSet.FirstOfMap`).
+  Everything else here holds for both.
 - **Texts cross** in a small array for a frame's new labels and a large
   one for rebuilds, so an incremental call does not marshal thousands of
   empty slots.
@@ -1082,6 +1090,9 @@ set 1 active again before the next batch.
 - With label metrics, the host owns the placer (`GlEngineHost.Labels`).
   Without them, the map has no labels and `AddLabelSource` throws.
 
+- `Place` and `PlaceMajor` rank below all of these and are the map's names',
+  which the placer does not see (§6.4).
+
 ### 6.3 AIS labels (`AisLayer`)
 
 - The AIS layer's source is `AisLabelCandidates`, rebuilt in its Layers
@@ -1100,6 +1111,45 @@ set 1 active again before the next batch.
   a moving target by a placement pass) and a name fades with the marker
   (`TryResolve`, then `AisScene.Opacities`); a CPA chip stays as placed,
   opaque. Leaders are 1.5 px in the alarm red.
+
+### 6.4 The names of the map (`Engine/Layers/Charts/MapNames`)
+
+The vector base map's names (§8.6). They must never delay, move, hide or crowd
+out another label, so they share nothing with those:
+
+- **An atlas** of their own, so a view full of names takes no room, no rebuild
+  and no `MetricsVersion` of the labels'.
+- **A pass** of their own (`MapNamePlacer`, a `LabelPass`), in the Labels phase
+  after `LabelPlacer.Tick`, around the boxes it has placed and the symbols of its
+  sources. 2 ms of a frame at most, none in a frame in which the placer has
+  labels left, and at most one every 200 ms; it wakes the host as the placer does.
+  The placer does not know of it: what it places is the same in every frame with
+  names and without (`MapNamesTests`).
+- **A slot** of their own (`SceneSlot.MapNames`), over the charts and under
+  everything else. A name that rides under a label until the next pass hides
+  nothing. No slot chain touches it: the names' ink and halo are CSS tokens
+  (`--map-name-*`) that night mode redefines.
+
+**Which names** (`MapNameList`, `OsmBaseNames`): those on the tiles drawn, from
+the zoom of their class on, within a circle a quarter wider than the view; sorted
+by class, rank and, for rivers, the length of their course; one of equal texts
+within the view's shorter side; at most 200, of rivers and of a city's quarters
+only a few. A river's name goes to a piece of it that is in view and clear of
+the names before it. Names whose anchor lies on a tile that a base chart above
+the map draws (`TileLayers.IsCovered`) are left out: not by that chart's bounds,
+as the map shows through where it has no tile.
+
+**When.** The list is made anew in the Layers stage when `TileLayers.BaseVersion`
+(the tiles of a vector layer or a base chart, or their order), the zoom or the
+viewport changed, or the view moved by half the margin; never while
+`GlEngineHost.IsCameraBusy`, whose first frame at rest it asks for, and at most
+every 200 ms, as tiles come in one by one. The list keeps
+its `LabelVersion` when it comes out the same. A frame without a change costs a
+few comparisons, one without a vector layer a check.
+
+**Switches.** They show and hide with the vessels' names (`IMarkNames`: the AIS
+labels toggle and harbour mode). While the marine POIs draw marinas or harbours,
+`MarinePoiController` has them leave those out (`IMapNamesLayer.SetHarboursNamed`).
 
 ## 7. Hit testing
 
@@ -1415,6 +1465,14 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   not drawn, so a pan or a zoom back uploads nothing. A tile seen in two world
   copies has batches for each. The tile's eviction, cancel or source removal
   destroys them.
+- **Names** (`NameReader`) are read of a tile once its geometry is made, in
+  the same steps and time, and kept with its batches: they go with the tile and
+  outlive a lost context. Of a feature only the tags that matter for its name are
+  read, and what is far larger than real tiles have it goes without a name
+  (`NameReader`'s limits). A point, and the middle of a line that comes whole (bays,
+  sounds), belongs to the tile it is in; a river has a name per tile. The text is
+  the place's own name in Latin letters, or the English one where that is several
+  names in one. `MapNames` draws them (§6.4).
 - **The look** (`OsmBaseStyle`) is a nautical chart's: plain land, a dark
   coast line as the clearest line, piers, ferries, and few, faint roads; no
   woods or fields, which were most of the points of heavy inland tiles. The

@@ -284,6 +284,44 @@ public class MapSessionTests
     }
 
     [Test]
+    public async Task The_Names_Of_The_Map_Follow_The_Switches_And_The_Looks_Of_The_Others()
+    {
+        var bridge = new FakeGlBridge
+        {
+            TileFile = _ => new Vector.MvtWriter().Layer("place", l => l.Points([2000, 2000], ("class", "town"), ("name", "Town"))).ToArray(),
+        };
+        var rig = new Rig(bridge);
+        rig.Session.Layers.Charts.AddChartLayer(new ChartSource("base", "v/{z}/{x}/{y}.pbf", 0, 14, null, 0, "", false, "osm-base"));
+        bool Named()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                rig.Host.RequestFrame();
+                bridge.Settle(1000);
+                bridge.Clock += MapFrame.RingSettleMs;
+            }
+            return bridge.Batches.Values.Any(b => b.Slot == SceneSlot.MapNames);
+        }
+        await Assert.That(Named()).IsTrue();
+        rig.Session.Layers.Ais.SetAisLabelsVisible(false);
+        await Assert.That(Named()).IsFalse();
+        rig.Session.Layers.Ais.SetAisLabelsVisible(true);
+        rig.Session.Layers.Ais.SetHarborMode(true);
+        await Assert.That(Named()).IsFalse();
+        rig.Session.Layers.Ais.SetHarborMode(false);
+        await Assert.That(Named()).IsTrue();
+
+        int small = bridge.MapNameSlots[0].H;
+        bridge.ClearLog();
+        rig.Session.Layers.Style.SetNightMode(true);
+        await Assert.That(Named()).IsTrue();
+        await Assert.That(bridge.Log).Contains("drawNames reset").And.Contains("color " + LabelLooks.Dark.MapNameStyle.Text);
+        rig.Session.Layers.Style.SetBigType(true);
+        await Assert.That(Named()).IsTrue();
+        await Assert.That(bridge.MapNameSlots[0].H).IsGreaterThan(small);
+    }
+
+    [Test]
     public async Task Before_The_Engine_Starts_The_Answers_Are_A_Map_Without_The_Feature()
     {
         var rig = new Rig(init: false);
@@ -512,7 +550,7 @@ public class MapSessionTests
             return new MapLayers
             {
                 View = context.Own(notYet), OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet,
-                MarinePoi = notYet, Charts = notYet, Weather = notYet, Waypoints = notYet, NotesRegions = notYet,
+                MarinePoi = notYet, Charts = notYet, MapNames = notYet, Weather = notYet, Waypoints = notYet, NotesRegions = notYet,
                 Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, Style = notYet,
                 Disposables = context.Owned,
             };

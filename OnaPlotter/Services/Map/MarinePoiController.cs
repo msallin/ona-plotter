@@ -227,7 +227,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         _flagsOnChart = current;
         try
         {
-            _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
+            ShowEnabled();
             await RenderFromCacheAsync();
         }
         catch
@@ -248,8 +248,16 @@ public sealed class MarinePoiController : IAsyncDisposable
     public void Init()
     {
         var current = SnapshotFlags();
-        _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
+        ShowEnabled();
         _flagsOnChart = current;
+    }
+
+    // The base map leaves the harbours to the POIs, which have the same ones
+    // with the same names.
+    private void ShowEnabled()
+    {
+        _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
+        _map.Layers.MapNames.SetHarboursNamed(!_settings.MarinePoiMarinaEnabled && !_settings.MarinePoiHarbourEnabled);
     }
 
     /// <summary>Cancel any in-flight debounce / HTTP and tear down.</summary>
