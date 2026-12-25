@@ -15,24 +15,50 @@
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test layout-matrix.spec.js
 
 import { test, expect } from './fixtures.js';
-import { expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork } from './helpers.js';
+import { atEachViewport, expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork } from './helpers.js';
 
 // Each test has a page and a mocked server of its own.
 test.describe.configure({ mode: 'parallel' });
 
-const VIEWPORTS = [
-    { name: 'phone-375',           width: 375,  height: 667,  touch: true },
-    { name: 'phone-390',           width: 390,  height: 844,  touch: true },
-    { name: 'phone-412',           width: 412,  height: 915,  touch: true },
-    { name: 'phone-landscape',     width: 844,  height: 390,  touch: true },
-    { name: 'phone-promax-land',   width: 932,  height: 430,  touch: true },
-    { name: 'ipad-mini-portrait',  width: 744,  height: 1133, touch: true },
-    { name: 'ipad-portrait',       width: 820,  height: 1180, touch: true },
-    { name: 'ipad-landscape',      width: 1180, height: 820,  touch: true },
-    { name: 'notebook-1366',       width: 1366, height: 768,  touch: false },
-    { name: 'notebook-1920',       width: 1920, height: 1080, touch: false },
-    { name: 'helm-1920',           width: 1920, height: 1080, touch: true },
-    { name: 'helm-2560',           width: 2560, height: 1080, touch: true },
+// One app start per device: its viewports share the touch, the text size and
+// the state of the sidebar (a rail of icons under 1024 px) it starts with.
+const DEVICES = [
+    {
+        // Touch with the mobile user agent, in either orientation.
+        name: 'phone', touch: true, mobile: true,
+        viewports: [
+            { name: 'phone-375',         width: 375, height: 667 },
+            { name: 'phone-390',         width: 390, height: 844 },
+            { name: 'phone-412',         width: 412, height: 915 },
+            { name: 'phone-landscape',   width: 844, height: 390 },
+            { name: 'phone-promax-land', width: 932, height: 430 },
+        ],
+    },
+    {
+        name: 'iPad upright', touch: true, mobile: false,
+        viewports: [
+            { name: 'ipad-mini-portrait', width: 744, height: 1133 },
+            { name: 'ipad-portrait',      width: 820, height: 1180 },
+        ],
+    },
+    {
+        name: 'iPad on its side', touch: true, mobile: false,
+        viewports: [{ name: 'ipad-landscape', width: 1180, height: 820 }],
+    },
+    {
+        name: 'notebook', touch: false, mobile: false,
+        viewports: [
+            { name: 'notebook-1366', width: 1366, height: 768 },
+            { name: 'notebook-1920', width: 1920, height: 1080 },
+        ],
+    },
+    {
+        name: 'helm', touch: true, mobile: false,
+        viewports: [
+            { name: 'helm-1920', width: 1920, height: 1080 },
+            { name: 'helm-2560', width: 2560, height: 1080 },
+        ],
+    },
 ];
 
 // Overlays that must not overlap one another. Each selector may match
@@ -64,17 +90,64 @@ function intersects(a, b) {
         && a.y + a.h > b.y + 1 && b.y + b.h > a.y + 1;
 }
 
-for (const vp of VIEWPORTS) {
-    test.describe(vp.name, () => {
-        test.use({
-            viewport: { width: vp.width, height: vp.height },
-            hasTouch: vp.touch,
-            // Phones in either orientation; tablets and the helm are
-            // touch without the mobile user agent.
-            isMobile: vp.touch && Math.min(vp.width, vp.height) < 500,
-        });
+async function expectOverlaysFit(page) {
+    const map = (await boxes(page, ['.map-container']))[0];
+    expect(map, 'map container rendered').toBeTruthy();
 
-        test(`chart overlays fit (${vp.width}x${vp.height})`, async ({ page }) => {
+    const overlays = await boxes(page, OVERLAYS);
+    for (const o of overlays) {
+        expect(o.x >= map.x - 1 && o.y >= map.y - 1
+            && o.x + o.w <= map.x + map.w + 1 && o.y + o.h <= map.y + map.h + 1,
+            `${o.sel} lies inside the map`).toBe(true);
+    }
+    for (let i = 0; i < overlays.length; i++) {
+        for (let j = i + 1; j < overlays.length; j++) {
+            const a = overlays[i], b = overlays[j];
+            expect(intersects(a, b), `${a.sel} overlaps ${b.sel}`).toBe(false);
+        }
+    }
+
+    // MOB is one tap away on every device.
+    await expect(page.locator('.map-controls .ctrl-btn-mob')).toBeVisible();
+}
+
+async function expectTouchTargets(page) {
+    const small = await page.evaluate(() => {
+        const sel = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card';
+        return [...document.querySelectorAll(sel)]
+            .filter(el => el.offsetParent !== null)
+            .map(el => ({ t: (el.textContent || el.getAttribute('aria-label') || '').trim(), r: el.getBoundingClientRect() }))
+            .filter(x => x.r.width > 0 && (x.r.width < 44 || x.r.height < 44))
+            .map(x => `${x.t} ${Math.round(x.r.width)}x${Math.round(x.r.height)}`);
+    });
+    expect(small, 'touch targets under 44 px').toEqual([]);
+}
+
+/** Opens the More menu, measures its rows and closes it again. */
+async function expectTouchSizedMoreMenu(page) {
+    const more = page.locator('.map-controls .ctrl-more-wrap > .ctrl-btn', { hasText: 'More' });
+    const menu = page.locator('.ctrl-more-menu');
+    await more.click();
+    await expect(menu).toBeVisible();
+    const small = await page.evaluate(() =>
+        [...document.querySelectorAll('.ctrl-more-menu .ctrl-more-item')]
+            .filter(el => el.offsetParent !== null)
+            // Layout height: the menu's open animation scales
+            // it, so a bounding box can read short mid-flight.
+            .map(el => ({ t: el.textContent.trim(), h: el.offsetHeight }))
+            .filter(x => x.h < 44)
+            .map(x => `${x.t} ${x.h}`));
+    expect(small, 'More rows under 44 px').toEqual([]);
+    await more.click();
+    await expect(menu).toBeHidden();
+}
+
+for (const { name, touch, mobile, viewports } of DEVICES) {
+    test.describe(name, () => {
+        const [{ width, height }] = viewports;
+        test.use({ viewport: { width, height }, hasTouch: touch, isMobile: mobile });
+
+        test(`chart overlays fit${touch ? ' and are touch-sized' : ''}`, async ({ page }) => {
             // A weather provider and a position, so the bottom-right
             // weather card is on the chart with a real forecast summary.
             await page.clock.install();
@@ -82,57 +155,16 @@ for (const vp of VIEWPORTS) {
             await stubSelfDelta(page, [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }]);
             await page.goto('map');
             await waitForMapReady(page);
-            await expectWeather(page, 'kn');
 
-            const map = (await boxes(page, ['.map-container']))[0];
-            expect(map, 'map container rendered').toBeTruthy();
-
-            const overlays = await boxes(page, OVERLAYS);
-            for (const o of overlays) {
-                expect(o.x >= map.x - 1 && o.y >= map.y - 1
-                    && o.x + o.w <= map.x + map.w + 1 && o.y + o.h <= map.y + map.h + 1,
-                    `${o.sel} lies inside the map`).toBe(true);
-            }
-            for (let i = 0; i < overlays.length; i++) {
-                for (let j = i + 1; j < overlays.length; j++) {
-                    const a = overlays[i], b = overlays[j];
-                    expect(intersects(a, b), `${a.sel} overlaps ${b.sel}`).toBe(false);
+            await atEachViewport(page, viewports, async () => {
+                await expectWeather(page, 'kn');
+                await expectOverlaysFit(page);
+                if (touch) {
+                    await expectTouchTargets(page);
+                    await expectTouchSizedMoreMenu(page);
                 }
-            }
-
-            // MOB is one tap away on every device.
-            await expect(page.locator('.map-controls .ctrl-btn-mob')).toBeVisible();
-
-            if (vp.touch) {
-                const small = await page.evaluate(() => {
-                    const sel = '.map-controls .ctrl-btn, .chart-quick-chip, .harbor-chip, .top-row button, .hud-wx-card';
-                    return [...document.querySelectorAll(sel)]
-                        .filter(el => el.offsetParent !== null)
-                        .map(el => ({ t: (el.textContent || el.getAttribute('aria-label') || '').trim(), r: el.getBoundingClientRect() }))
-                        .filter(x => x.r.width > 0 && (x.r.width < 44 || x.r.height < 44))
-                        .map(x => `${x.t} ${Math.round(x.r.width)}x${Math.round(x.r.height)}`);
-                });
-                expect(small, 'touch targets under 44 px').toEqual([]);
-            }
-        });
-
-        if (vp.touch) {
-            test(`More menu rows are touch-sized (${vp.width}x${vp.height})`, async ({ page }) => {
-                await page.goto('map');
-                await waitForMapReady(page);
-                await page.locator('.map-controls .ctrl-more-wrap > .ctrl-btn', { hasText: 'More' }).click();
-                await expect(page.locator('.ctrl-more-menu')).toBeVisible();
-                const small = await page.evaluate(() =>
-                    [...document.querySelectorAll('.ctrl-more-menu .ctrl-more-item')]
-                        .filter(el => el.offsetParent !== null)
-                        // Layout height: the menu's open animation scales
-                        // it, so a bounding box can read short mid-flight.
-                        .map(el => ({ t: el.textContent.trim(), h: el.offsetHeight }))
-                        .filter(x => x.h < 44)
-                        .map(x => `${x.t} ${x.h}`));
-                expect(small, 'More rows under 44 px').toEqual([]);
             });
-        }
+        });
     });
 }
 

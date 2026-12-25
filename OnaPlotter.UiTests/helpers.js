@@ -1,6 +1,6 @@
 // Shared helpers for Playwright UI tests.
 
-import { expect, popup } from './fixtures.js';
+import { expect, popup, test } from './fixtures.js';
 
 /** Deterministic PRNG so fuzz runs are reproducible. Seed with FUZZ_SEED env. */
 export function seededRandom(seed) {
@@ -251,6 +251,46 @@ export function twoFrames(page) {
     return page.evaluate(async () => {
         for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame);
     });
+}
+
+/**
+ * Runs `check` with the page at each of `viewports` ({ name, width, height }).
+ * `check` starts from a loaded page and leaves it so. When it fails, the
+ * failure names the viewport and `reopen` loads the page for the next one.
+ * Viewports of one call share what a context fixes (touch, mobile, pixel
+ * ratio) and what the app takes from the size it starts at.
+ */
+export async function atEachViewport(page, viewports, check, reopen = () => reload(page)) {
+    // A tap on something covered fails its viewport, not the whole test.
+    page.setDefaultTimeout(10_000);
+    page.setDefaultNavigationTimeout(BOOT_TIMEOUT_MS);
+    for (const vp of viewports) {
+        await test.step(vp.name, async () => {
+            await resizeTo(page, vp);
+            try {
+                await check(vp);
+            } catch (e) {
+                expect.soft(e.stack, `fails at ${vp.name} (${vp.width}x${vp.height})`).toBeUndefined();
+                // Time for the viewports after it.
+                test.setTimeout(test.info().timeout + 30_000);
+                await reopen();
+            }
+        });
+    }
+}
+
+async function reload(page) {
+    await page.reload();
+    await waitForMapReady(page);
+}
+
+/** Sets the viewport and waits until the page is laid out for it: the app
+ * measures its cards after the resize and places others by what it measured. */
+export async function resizeTo(page, { width, height }) {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(([w, h]) => matchMedia(`(width: ${w}px) and (height: ${h}px)`).matches, [width, height]);
+    await twoFrames(page);
+    await twoFrames(page);
 }
 
 /** Makes the chart open on `p` at `zoom`, as saved by the last visit. Call before page.goto. */
