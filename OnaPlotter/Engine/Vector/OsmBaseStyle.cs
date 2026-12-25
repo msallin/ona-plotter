@@ -7,7 +7,9 @@ namespace OnaPlotter.Engine.Vector;
 /// in the OpenMapTiles schema, in the manner of a nautical chart: plain land
 /// with a dark coast line, piers, and few, faint roads. The water is one
 /// greyed colour, for the map knows no depths: neither the white nor the clear
-/// blues that charts give deep and shallow water. No names, no borders, no
+/// blues that charts give deep and shallow water. Tidal flats, banks and rocks
+/// that dry are drawn where OpenStreetMap has them, which is not everywhere:
+/// where none are drawn, that means nothing. No names, no borders, no
 /// woods or fields.
 /// </summary>
 public static class OsmBaseStyle
@@ -28,12 +30,16 @@ public static class OsmBaseStyle
     [
         new("", new("", []), 0, MaxZoom, StylePart.Fill, PaletteColor.Land),
         Cover("landcover", 0, PaletteColor.Ice, "ice"),
-        Cover("landcover", 8, PaletteColor.Sand, "sand"),
-        Cover("landcover", 8, PaletteColor.Wetland, "wetland"),
         Cover("landuse", 9, PaletteColor.BuiltUp, "residential", "commercial", "industrial", "retail"),
         // The sea's shore is the clearest line of the map; other waters have a
         // thinner one where they are narrow.
         Water(new(PaletteColor.Coast, Shore), "ocean"),
+        // The sea reaches to the high water line, so what dries lies in it: tidal
+        // flats in the green of marshes, sandbanks and rocks as pale as beaches.
+        // A lake or a river lies over the marsh around it.
+        Cover("landcover", 7, PaletteColor.Wetland, "wetland"),
+        Cover("landcover", 8, PaletteColor.Sand, "sand"),
+        Cover("landcover", 11, PaletteColor.Sand, "rock"),
         Water(new(PaletteColor.Coast, Shore, FullAtPx: 5)),
         // In the colour of the water: one runs down the middle of every river
         // and basin that is an area as well.
@@ -52,19 +58,19 @@ public static class OsmBaseStyle
     /// <summary>The colours on the page's light theme.</summary>
     public static StylePalette LightPalette { get; } = new(
         Land: Rgb(0xF5EACB), Water: Rgb(0xC1D4DE), Coast: Rgb(0x3F667F), Ice: Rgb(0xF6F5EE), Sand: Rgb(0xFAF4E1),
-        Wetland: Rgb(0xE5E4C1), BuiltUp: Rgb(0xE8DAB0), RoadMajor: Rgb(0xC9B58A), RoadMinor: Rgb(0xDDD1AE), Ferry: Rgb(0x7E9BAE));
+        Wetland: Rgb(0xBFCBA3), BuiltUp: Rgb(0xE8DAB0), RoadMajor: Rgb(0xC9B58A), RoadMinor: Rgb(0xDDD1AE), Ferry: Rgb(0x7E9BAE));
 
     /// <summary>The colours on its dark theme.</summary>
     public static StylePalette DarkPalette { get; } = new(
         Land: Rgb(0x4A4636), Water: Rgb(0x1B2A35), Coast: Rgb(0x8AA9BA), Ice: Rgb(0x585A5A), Sand: Rgb(0x55503F),
-        Wetland: Rgb(0x474A38), BuiltUp: Rgb(0x5A5440), RoadMajor: Rgb(0x7A7260), RoadMinor: Rgb(0x5F5A49), Ferry: Rgb(0x5C7B8D));
+        Wetland: Rgb(0x3D5943), BuiltUp: Rgb(0x5A5440), RoadMajor: Rgb(0x7A7260), RoadMinor: Rgb(0x5F5A49), Ferry: Rgb(0x5C7B8D));
 
     /// <summary>The colours in night mode, whose filter dims them as it does
     /// a chart of images. It leaves hardly any colour and little contrast, so
     /// these are far apart in brightness, for the shore to be seen.</summary>
     public static StylePalette NightPalette { get; } = new(
         Land: Rgb(0xB9A474), Water: Rgb(0x27414F), Coast: Rgb(0xFFF4D6), Ice: Rgb(0xCFC8B2), Sand: Rgb(0xC4B284),
-        Wetland: Rgb(0xAEA67A), BuiltUp: Rgb(0xA8946A), RoadMajor: Rgb(0x8E7C55), RoadMinor: Rgb(0xA09060), Ferry: Rgb(0x5E7D90));
+        Wetland: Rgb(0x748066), BuiltUp: Rgb(0xA8946A), RoadMajor: Rgb(0x8E7C55), RoadMinor: Rgb(0xA09060), Ferry: Rgb(0x5E7D90));
 
     private static StyleRule Cover(string layer, byte minZoom, PaletteColor color, params string[] classes) =>
         new(layer, new("class", classes), minZoom, MaxZoom, StylePart.Fill, color);

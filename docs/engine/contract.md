@@ -1422,6 +1422,12 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   water is one greyed colour, neither the white nor the clear blues that charts
   give deep and shallow water: the tiles have no depths, and no style rule may
   look as if they had.
+- **What dries** lies over the sea, which reaches to the high water line: tidal
+  flats (`wetland`, from zoom 7) in the green of marshes, sandbanks and rocks as
+  pale as beaches. OpenStreetMap has them for some coasts and not for others, so
+  flats that are missing mean nothing: only a nautical chart tells what dries.
+  Other waters lie over the marsh around them, so flats in a lagoon mapped as a
+  lake (Venice) are not seen.
 - **Outlines** (`PolygonOutlines`) run round all the waters of a layer
   together. The sea, a river and a harbour basin are polygons of their own;
   where they meet is no shore, and gets a line in the water's colour that closes
