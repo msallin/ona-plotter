@@ -2,7 +2,8 @@
 // tiles, which the engine decodes and draws as triangles and lines.
 //   - Switched on in Settings and in Layers it is drawn, with its credits, in
 //     the raster OpenStreetMap's place, which comes back with it off;
-//   - a tile as OpenFreeMap has it is drawn too;
+//   - in the manner of a chart: a dark shore, and no woods;
+//   - a tile as OpenFreeMap has it, of a harbour, is drawn too;
 //   - a chart of images lies over it;
 //   - night mode dims it;
 //   - a lost and restored GPU context brings it back without a request, online
@@ -24,7 +25,9 @@ import { PLACES, vectorTile } from './vectorTile.js';
 
 const OSM = [200, 60, 60];
 // OsmBaseStyle.LightPalette.
-const LIGHT = { water: [0xAA, 0xD3, 0xDF], land: [0xF2, 0xEF, 0xE9], wood: [0xC5, 0xDD, 0xB3] };
+const LIGHT = { water: [0xC1, 0xD4, 0xDE], land: [0xF5, 0xEA, 0xCB], builtUp: [0xE8, 0xDA, 0xB0] };
+/** What it shows at the places: a wood is land like any other. */
+const BY_DAY = [LIGHT.water, LIGHT.land, LIGHT.land];
 const TEMPLATE = 'https://tiles.openfreemap.org/planet/test_build/{z}/{x}/{y}.pbf';
 const CENTRE = { latitude: 43.2, longitude: -7.6 };
 // A tile of this zoom is 512 CSS px wide at the camera's.
@@ -113,8 +116,8 @@ test.describe('The vector base map', () => {
         for (const credit of ['OpenFreeMap', 'OpenMapTiles', 'Data from OpenStreetMap']) await expect(credits).toContainText(credit);
         await expect.poll(async () => {
             const [water, land, wood] = await colorsAt(page, map(page), places);
-            return [water, land, wood].every(c => !near(c, OSM, 40)) && !near(water, land, 8) && !near(land, wood, 8);
-        }, { timeout: 30_000, message: 'water, land and wood drawn' }).toBe(true);
+            return [water, land, wood].every(c => !near(c, OSM, 40)) && !near(water, land, 8) && near(land, wood, 2);
+        }, { timeout: 30_000, message: 'water and land drawn' }).toBe(true);
         expect(served.tiles.every(url => url.includes(`/${TILE_ZOOM}/`))).toBe(true);
 
         await page.locator('.chart-quick-chip', { hasText: 'OpenStreetMap vector' }).click();
@@ -122,23 +125,30 @@ test.describe('The vector base map', () => {
         await expect(credits).not.toContainText('OpenFreeMap');
     });
 
+    test('draws a shore darker than what it divides', async ({ page }) => {
+        await openVectorMap(page);
+        await expectColors(page, BY_DAY);
+        const brightness = ([r, g, b]) => r + g + b;
+        const [shore] = await colorsAt(page, map(page), [pointIn(TILE_ZOOM, tile.x, tile.y, 0.5)]);
+        expect(brightness(shore)).toBeLessThan(brightness(LIGHT.water) - 100);
+    });
+
     test('draws a tile of OpenFreeMap\'s', async ({ page }) => {
         const served = await openVectorMap(page);
-        await expectColors(page, Object.values(LIGHT));
-        const file = await readFile(new URL('../OnaPlotter.Tests/fixtures/mvt/14-8478-5867.pbf', import.meta.url));
-        await page.route(/\/14\/8478\/5867\.pbf$/, route =>
+        await expectColors(page, BY_DAY);
+        const file = await readFile(new URL('../OnaPlotter.Tests/fixtures/mvt/14-8588-5270.pbf', import.meta.url));
+        await page.route(/\/14\/8588\/5270\.pbf$/, route =>
             route.fulfill({ status: 200, contentType: 'application/vnd.mapbox-vector-tile', headers: CORS_HEADERS, body: file }));
         const asked = served.tiles.length;
-        await centreOn(page, pointIn(14, 8478, 5867, 0.5), 15);
+        await centreOn(page, pointIn(14, 8588, 5270, 0.5), 15);
         await expect.poll(() => served.tiles.length).toBeGreaterThan(asked);
-        // Mostly woods, a little open land, and none of the water of the tiles
-        // around it.
+        // Cuxhaven's docks and the Elbe.
         const across = [];
-        for (let y = 1; y < 24; y++) for (let x = 1; x < 24; x++) across.push(pointIn(14, 8478, 5867, x / 24, y / 24));
+        for (let y = 1; y < 24; y++) for (let x = 1; x < 24; x++) across.push(pointIn(14, 8588, 5270, x / 24, y / 24));
         await expect.poll(async () => {
             const seen = await colorsAt(page, map(page), across);
             const count = color => seen.filter(c => near(c, color, 2)).length;
-            return [count(LIGHT.wood) > 300, count(LIGHT.land) > 3, count(LIGHT.water) === 0];
+            return [count(LIGHT.water) > 300, count(LIGHT.land) > 40, count(LIGHT.builtUp) > 30];
         }, { timeout: 30_000 }).toEqual([true, true, true]);
     });
 
@@ -155,12 +165,12 @@ test.describe('The vector base map', () => {
             },
         });
         // The upper of two base charts is drawn at 0.45, and only in its bounds.
-        await expectColors(page, [mix(LIGHT.water, '#5a2878', 0.45), LIGHT.land, LIGHT.wood], 3);
+        await expectColors(page, [mix(LIGHT.water, '#5a2878', 0.45), LIGHT.land, LIGHT.land], 3);
     });
 
     test('is dimmed at night', async ({ page }) => {
         await openVectorMap(page);
-        await expectColors(page, Object.values(LIGHT));
+        await expectColors(page, BY_DAY);
         await page.locator('.topbar-night-btn').click();
         const brightness = c => Math.max(...c);
         await expect.poll(async () => {
@@ -173,7 +183,7 @@ test.describe('The vector base map', () => {
         test(`comes back after a lost GPU context without a request, ${offline ? 'offline' : 'online'}`, async ({ page, context, pageErrors }) => {
             if (offline) pageErrors.allow(/internetdisconnected|ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|Load failed/i);
             const served = await openVectorMap(page);
-            await expectColors(page, Object.values(LIGHT));
+            await expectColors(page, BY_DAY);
             // Until the tiles beside the view are here too.
             await expect.poll(async () => {
                 const before = served.tiles.length;
@@ -186,7 +196,7 @@ test.describe('The vector base map', () => {
 
             await loseAndRestoreContext(page);
             await page.addStyleTag({ content: MAP_ONLY });
-            await expectColors(page, Object.values(LIGHT));
+            await expectColors(page, BY_DAY);
             expect(served.tiles.length).toBe(asked);
         });
     }
