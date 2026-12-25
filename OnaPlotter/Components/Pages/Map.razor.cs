@@ -432,7 +432,7 @@ public partial class Map
             leg = leg with { Index = Data.ActiveRoutePointIndex };
         }
 
-        if (!await Toasts.CommandAsync($"Skip to WP {wpNumber}", () => CourseApi.MoveLegAsync(leg, pointIndex))) return;
+        if (!await Toasts.CommandAsync($"Skip to WP {wpNumber}", () => CourseApi.MoveLegAsync(Data, leg, pointIndex))) return;
 
         string done = NextWaypointToast(leg.Index, pointIndex);
         // Undo needs the leg to go back to; without a server pointIndex
@@ -457,7 +457,7 @@ public partial class Map
     // (another plotter, auto-advance), the old index would re-route
     // whatever is active now.
     private Task UndoNextWaypointAsync(RouteLeg madeNext, int undoIndex) =>
-        Toasts.CommandAsync("Undo", () => CourseApi.MoveLegAsync(madeNext, undoIndex),
+        Toasts.CommandAsync("Undo", () => CourseApi.MoveLegAsync(Data, madeNext, undoIndex),
             success: NextWaypointToast(madeNext.Index, undoIndex));
 
     public async Task DeleteRouteById(string id)

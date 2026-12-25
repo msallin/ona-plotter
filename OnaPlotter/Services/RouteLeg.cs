@@ -39,12 +39,14 @@ public static class RouteLegMoves
     /// Success without a change when the server is already there.
     /// </summary>
     /// <param name="course">The server's course.</param>
+    /// <param name="data">Takes what else the answer tells
+    /// (<see cref="CourseQuestions.AskAsync"/>).</param>
     /// <param name="seen">The leg the helm saw; its index is only compared
     /// when known.</param>
     /// <param name="to">0-based waypoint index in the direction of travel.</param>
-    public static async Task<ApiResult> MoveLegAsync(this ICourseApi course, RouteLeg seen, int to)
+    public static async Task<ApiResult> MoveLegAsync(this ICourseApi course, NavigationData data, RouteLeg seen, int to)
     {
-        var asked = await course.GetCourseAsync();
+        var asked = await course.AskAsync(data);
         if (!asked.Success) return ApiResult.Fail(asked.Error, asked.StatusCode);
         if (asked.Value?.Route is not { } point) return ApiResult.Fail(CourseChanged);
         var at = RouteLeg.Of(point);
