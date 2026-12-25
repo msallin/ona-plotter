@@ -18,6 +18,7 @@ public sealed class MapResourceController
 {
     private readonly IMapLayerSource _map;
     private readonly MobRaiseTime _mobRaiseTime;
+    private readonly Action<Exception, string> _report;
     private bool _notesVisible = true;
     private bool _regionsVisible = true;
 
@@ -27,8 +28,10 @@ public sealed class MapResourceController
     /// <summary>Whether the regions layer is currently shown.</summary>
     public bool RegionsVisible => _regionsVisible;
 
-    public MapResourceController(IMapLayerSource map, MobRaiseTime mobRaiseTime)
+    /// <param name="report">Is told of a failure and of what failed.</param>
+    public MapResourceController(IMapLayerSource map, MobRaiseTime mobRaiseTime, Action<Exception, string> report)
     {
+        _report = report ?? throw new ArgumentNullException(nameof(report));
         _map = map ?? throw new ArgumentNullException(nameof(map));
         _mobRaiseTime = mobRaiseTime ?? throw new ArgumentNullException(nameof(mobRaiseTime));
     }
@@ -36,16 +39,24 @@ public sealed class MapResourceController
     /// <summary>
     /// Push a fresh waypoint / note / region batch to the chart.
     /// Used at page init; the CRUD flow on Map.razor.cs pushes
-    /// individual markers as the helm creates / deletes them.
+    /// individual markers as the helm creates / deletes them. One that
+    /// cannot be drawn is reported and does not keep the others off the
+    /// chart: a MOB can be among them.
     /// </summary>
     public void DrawAll(
         IEnumerable<SignalkWaypoint> waypoints,
         IEnumerable<SignalkNote> notes,
         IEnumerable<SignalkRegion> regions)
     {
-        foreach (var wp in waypoints) AddWaypoint(wp);
-        foreach (var n in notes) AddNote(n);
-        foreach (var r in regions) AddRegion(r);
+        foreach (var wp in waypoints) Draw(() => AddWaypoint(wp), "waypoint", wp.Id);
+        foreach (var n in notes) Draw(() => AddNote(n), "note", n.Id);
+        foreach (var r in regions) Draw(() => AddRegion(r), "region", r.Id);
+    }
+
+    private void Draw(Action add, string what, string id)
+    {
+        try { add(); }
+        catch (Exception ex) { _report(ex, $"Show {what} {id}"); }
     }
 
     // Waypoints have nullable lat/lon on the model; guard each even

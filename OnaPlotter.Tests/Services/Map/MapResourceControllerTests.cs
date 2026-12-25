@@ -28,16 +28,39 @@ public class MapResourceControllerTests
         public int RegionClears { get; private set; }
 
         public void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso,
-            bool isMob, bool isActive) => Waypoints.Add((id, createdAtIso, isMob, isActive));
+            bool isMob, bool isActive)
+        {
+            FailIfBroken(id);
+            Waypoints.Add((id, createdAtIso, isMob, isActive));
+        }
+
         public void RemoveWaypointMarker(string id) => WaypointRemoves.Add(id);
 
         public void AddNoteMarker(string id, double lat, double lon, string? title, string? description,
-            string? createdAtIso) => Notes.Add(id);
+            string? createdAtIso)
+        {
+            FailIfBroken(id);
+            Notes.Add(id);
+        }
+
         public void RemoveNoteMarker(string id) => NoteRemoves.Add(id);
         public void ClearNotes() => NoteClears++;
         public void OpenNotePopup(string id) { }
 
-        public void AddRegion(RegionSpec region) => Regions.Add(region.Id);
+        /// <summary>The resource that cannot be drawn.</summary>
+        public string? Broken { get; init; }
+
+        public void AddRegion(RegionSpec region)
+        {
+            FailIfBroken(region.Id);
+            Regions.Add(region.Id);
+        }
+
+        private void FailIfBroken(string id)
+        {
+            if (id == Broken) throw new InvalidOperationException("chart broke");
+        }
+
         public void RemoveRegion(string id) => RegionRemoves.Add(id);
         public void ClearRegions() => RegionClears++;
         public void FocusRegion(string id, OnaPlotter.Engine.FitInsets insets) { }
@@ -61,6 +84,30 @@ public class MapResourceControllerTests
         await Assert.That(layers.RegionRemoves).IsEquivalentTo(new[] { "r1", "r2" });
         await Assert.That(layers.Regions).IsEquivalentTo(new[] { "r1" });
     }
+
+    [Test]
+    [Arguments("w1", "Show waypoint w1")]
+    [Arguments("n1", "Show note n1")]
+    [Arguments("r1", "Show region r1")]
+    public async Task DrawAll_Draws_The_Rest_When_One_Cannot_Be_Drawn(string broken, string told)
+    {
+        var layers = new FakeLayers { Broken = broken };
+        List<string> failures = [];
+        var ctrl = NewController(layers, failures: failures);
+
+        ctrl.DrawAll(
+            [new() { Id = "w1", Latitude = 47, Longitude = 8 }, ActiveMob("mob", createdAt: null)],
+            [Note("n1"), Note("n2")],
+            [Region("r1"), Region("r2")]);
+
+        string[] all = ["w1", "mob", "n1", "n2", "r1", "r2"];
+        await Assert.That(layers.Waypoints.Select(w => w.id).Concat(layers.Notes).Concat(layers.Regions))
+            .IsEquivalentTo(all.Where(id => id != broken));
+        await Assert.That(failures).IsEquivalentTo([told]);
+    }
+
+    private static SignalkNote Note(string id) =>
+        new() { Id = id, Position = new() { Latitude = 47, Longitude = 8 } };
 
     [Test]
     public async Task DrawAll_Pushes_Each_Resource_Type()
@@ -243,12 +290,14 @@ public class MapResourceControllerTests
         utc.ToString("o", System.Globalization.CultureInfo.InvariantCulture);
 
     private static MapResourceController NewController(FakeLayers layers,
-        TimeProvider? clock = null, ServerNotificationStore? notifications = null)
+        TimeProvider? clock = null, ServerNotificationStore? notifications = null,
+        List<string>? failures = null)
     {
         clock ??= new FakeTimeProvider(new DateTimeOffset(Now));
         return new MapResourceController(
             new FakeMapLayers(MapLayers.Silent with { Waypoints = layers, NotesRegions = layers }),
-            new MobRaiseTime(clock, notifications ?? new ServerNotificationStore(clock)));
+            new MobRaiseTime(clock, notifications ?? new ServerNotificationStore(clock)),
+            (_, what) => failures?.Add(what));
     }
 
     private static SignalkWaypoint ActiveMob(string id, DateTime? createdAt) => new()
@@ -339,7 +388,7 @@ public class MapResourceControllerTests
         var clock = new FakeTimeProvider(new DateTimeOffset(Now));
         var store = new ServerNotificationStore(clock);
         var raise = new MobRaiseTime(clock, store);
-        var ctrl = new MapResourceController(new FakeMapLayers(MapLayers.Silent), raise);
+        var ctrl = new MapResourceController(new FakeMapLayers(MapLayers.Silent), raise, (_, _) => { });
         var redraws = new List<string>();
         raise.RaiseTimeChanged += redraws.Add;
         var cleared = ActiveMob("m1", createdAt: null);

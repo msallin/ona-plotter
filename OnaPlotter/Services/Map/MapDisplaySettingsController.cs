@@ -13,8 +13,9 @@ namespace OnaPlotter.Services.Map;
 /// <para><b>Why a single snapshot.</b> <see cref="IAppSettings.OnSettingsChanged"/>
 /// fires for every setting, so each push gates on its own inputs. The
 /// gate compares against what the renderer was actually sent, never a
-/// type default. A push that throws leaves the snapshot as it was, so
-/// the next one sends its values again.</para>
+/// type default. A push that fails is logged and forgets the snapshot, so
+/// the next change sends every value again; what follows the push in the
+/// page's start or in the settings-changed fan-out goes on.</para>
 ///
 /// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAll"/> once
 /// after the chart engine has opened. <see cref="PushChanged"/>
@@ -26,10 +27,11 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public sealed class MapDisplaySettingsController(
     IMapDisplaySettings settings,
-    IMapLayerSource map)
+    IMapLayerSource map,
+    ILogger<MapDisplaySettingsController> logger)
 {
     /// <summary>The values last sent to the renderer; null before the
-    /// first push.</summary>
+    /// first push and after a failed one.</summary>
     private Pushed? _pushed;
 
     /// <summary>The committed chart filter when a slider preview began;
@@ -64,7 +66,25 @@ public sealed class MapDisplaySettingsController(
         // Doubles compare with Equals, not ==: a NaN would otherwise
         // differ from itself and resend on every settings change.
         bool all = everything || last is null;
-        var l = last.GetValueOrDefault();
+        try
+        {
+            Send(now, last.GetValueOrDefault(), all);
+            _pushed = now;
+        }
+        catch (Exception ex) { ForgetPushed(ex); }
+    }
+
+    /// <summary>Which values reached the renderer is not known.</summary>
+    private void ForgetPushed(Exception ex)
+    {
+        logger.LogHandledError("[map] display settings push failed", ex);
+        _pushed = null;
+    }
+
+    /// <summary>Sends the values of <paramref name="now"/> that differ from
+    /// those of <paramref name="l"/>, or <paramref name="all"/>.</summary>
+    private void Send(Pushed now, Pushed l, bool all)
+    {
         var layers = map.Layers;
         if (all || !l.CogVectorMinutes.Equals(now.CogVectorMinutes))
             layers.OwnShip.SetCogVectorMinutes(now.CogVectorMinutes);
@@ -83,7 +103,6 @@ public sealed class MapDisplaySettingsController(
         // The chart draws its own labels, so CSS does not reach them.
         if (all || l.BigType != now.BigType) layers.Style.SetBigType(now.BigType);
         if (all || l.ChartFilter != now.ChartFilter) layers.Charts.SetChartFilter(now.ChartFilter);
-        _pushed = now;
     }
 
     /// <summary>Show a candidate chart filter during a slider drag,
@@ -93,7 +112,12 @@ public sealed class MapDisplaySettingsController(
     public void PreviewChartFilter(int contrastPercent, int saturationPercent, int brightnessPercent)
     {
         var filter = new ChartFilter(contrastPercent, saturationPercent, brightnessPercent);
-        map.Layers.Charts.SetChartFilter(filter);
+        try { map.Layers.Charts.SetChartFilter(filter); }
+        catch (Exception ex)
+        {
+            ForgetPushed(ex);
+            return;
+        }
         if (_pushed is not { } pushed) return;
         _previewBase ??= FilterOf(settings);
         _pushed = pushed with { ChartFilter = filter };

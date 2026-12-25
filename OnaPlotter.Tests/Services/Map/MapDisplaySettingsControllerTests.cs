@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -12,11 +13,13 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class MapDisplaySettingsControllerTests
 {
-    private static (MapDisplaySettingsController sut, FakeSettings settings, ChartCallRecorder chart) New()
+    private static (MapDisplaySettingsController sut, FakeSettings settings, ChartCallRecorder chart) New(
+        ILogger<MapDisplaySettingsController>? logger = null)
     {
         var settings = new FakeSettings();
         var chart = new ChartCallRecorder();
-        return (new MapDisplaySettingsController(settings, new FakeMapLayers(chart.Around(MapLayers.Silent))), settings, chart);
+        return (new MapDisplaySettingsController(settings, new FakeMapLayers(chart.Around(MapLayers.Silent)),
+            logger ?? new RecordingLogger<MapDisplaySettingsController>()), settings, chart);
     }
 
     private static string[] Sent(ChartCallRecorder chart) => [.. chart.Calls.Select(c => c.ToString())];
@@ -327,18 +330,46 @@ public class MapDisplaySettingsControllerTests
     }
 
     [Test]
-    public async Task A_Push_That_Throws_Is_Sent_Again_By_The_Next_Change()
+    public async Task FailedPush_IsLogged_AndTheNextChangeResendsEverything()
     {
-        var (sut, settings, chart) = New();
+        var logger = new RecordingLogger<MapDisplaySettingsController>();
+        var (sut, settings, chart) = New(logger);
         sut.PushAll();
+        int all = chart.Calls.Count;
         chart.Answers["SetAtonsVisible"] = () => throw new InvalidOperationException("no chart");
         settings.AtonsVisible = false;
-        await Assert.That(sut.PushChanged).Throws<InvalidOperationException>();
-        chart.Answers.Clear();
-        chart.Calls.Clear();
 
         sut.PushChanged();
 
-        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { "SetAtonsVisible[false]" });
+        await Assert.That(logger.Entries.Select(e => (e.Level, e.Message)))
+            .IsEquivalentTo([(LogLevel.Error, "[map] display settings push failed")]);
+
+        chart.Answers.Clear();
+        chart.Calls.Clear();
+        settings.BigType = true;
+        sut.PushChanged();
+
+        await Assert.That(chart.Calls.Count).IsEqualTo(all);
+        await Assert.That(Sent(chart)).Contains("SetAtonsVisible[false]");
+    }
+
+    [Test]
+    public async Task FailedPreview_IsLogged_AndTheNextChangeResendsEverything()
+    {
+        var logger = new RecordingLogger<MapDisplaySettingsController>();
+        var (sut, settings, chart) = New(logger);
+        sut.PushAll();
+        int all = chart.Calls.Count;
+        chart.Answers["SetChartFilter"] = () => throw new InvalidOperationException("no chart");
+
+        sut.PreviewChartFilter(120, 100, 100);
+
+        await Assert.That(logger.Entries.Count).IsEqualTo(1);
+
+        chart.Answers.Clear();
+        chart.Calls.Clear();
+        sut.PushChanged();
+
+        await Assert.That(chart.Calls.Count).IsEqualTo(all);
     }
 }

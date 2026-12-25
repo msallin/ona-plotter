@@ -75,33 +75,33 @@ public partial class Map
         _engineRestart?.Dispose();
     }
 
-    private void HandleEngineContextLost() => _ = RunOnPageAsync(() =>
+    private void HandleEngineContextLost() => HandleOnRenderer(() =>
     {
         if (_engineRestart is not { } restart || _disposing) return;
         restart.OnContextLost();
         // The picture at once, from the last frame.
-        UpdateRelativePlot(_lastRotation ?? default, _lastCourse);
+        UpdateRelativePlot();
         StateHasChanged();
     });
 
     /// <summary>The engine draws nothing: the fallback shows, with the
     /// notice over it (<c>ChartUnavailable</c>), until the engine recovers
     /// (<see cref="MapReadyHook"/> renders both).</summary>
-    private void HandleEngineFailed() => _ = RunOnPageAsync(() =>
+    private void HandleEngineFailed() => HandleOnRenderer(() =>
     {
         if (_disposing) return;
-        UpdateRelativePlot(_lastRotation ?? default, _lastCourse);
+        UpdateRelativePlot();
         StateHasChanged();
     });
 
-    private void HandleEngineContextRestored() => _ = RunOnPageAsync(() =>
+    private void HandleEngineContextRestored() => HandleOnRenderer(() =>
     {
         if (_engineRestart is not { } restart || _disposing) return;
         restart.OnContextRestored();
         StateHasChanged();
     });
 
-    private void HandleEngineTilesStalled() => _ = RunOnPageAsync(() =>
+    private void HandleEngineTilesStalled() => HandleOnRenderer(() =>
     {
         if (_engineRestart is not { } restart || _disposing) return;
         ReportReinit(restart.RequestReinit());
@@ -128,15 +128,14 @@ public partial class Map
     /// picture while it shows (only the fallback re-renders), and a deferred
     /// reinit once the edit that held it ended. A failure here is logged once
     /// per streak and never reaches the tick.</summary>
-    private void TickEngineHealth(FrameRotation rotation, FrameCourseLine? course)
+    private void TickEngineHealth()
     {
-        _lastCourse = course;
         if (_engineRestart is null) return;
         try
         {
             if (ChartEngineLost)
             {
-                UpdateRelativePlot(rotation, course);
+                UpdateRelativePlot();
                 if (_fallback is not null) _ = _fallback.RefreshAsync();
             }
             PollDeferredReinit();
@@ -157,26 +156,14 @@ public partial class Map
         if (_engineRestart?.PollDeferred() is { } outcome) ReportReinit(outcome);
     }
 
-    private void UpdateRelativePlot(FrameRotation rotation, FrameCourseLine? course)
+    private void UpdateRelativePlot()
     {
         var plot = RelativePlot;
-        plot.Begin(RelativePlotOwnShip.From(Data, rotation), mapOrientation, Time.GetUtcNow().UtcDateTime);
+        plot.Begin(RelativePlotOwnShip.From(Data, _lastRotation ?? default), mapOrientation, Time.GetUtcNow().UtcDateTime);
         if (_aisController is not null) plot.AddTargets(_aisController.LatestTargets);
         RelativePlotMobs.AddTo(plot, _waypoints.Items, NotificationStore);
-        plot.SetLeg(course);
+        plot.SetLeg(_lastCourse);
         plot.SetAnchor(_anchorSync?.RingFor(Data));
         plot.End();
-    }
-
-    /// <summary>Runs <paramref name="work"/> on the renderer's dispatcher;
-    /// a page going away swallows it.</summary>
-    private async Task RunOnPageAsync(Action work)
-    {
-        try { await InvokeAsync(work); }
-        catch (ObjectDisposedException) { }
-        catch (Exception ex)
-        {
-            Logger.LogHandledError("[map] handling an event of the chart failed", ex);
-        }
     }
 }
