@@ -4,9 +4,9 @@
 // reader, the camera, what the fake scene can cover, and the server state a
 // spec keeps off its page.
 
-import zlib from 'node:zlib';
 import { expect } from './fixtures.js';
 import { CORS_HEADERS, SK_URL, drawnCamera, seedMapView, serverGet } from './helpers.js';
+import { encodePng, TILE_SIZE } from './gridChart.js';
 
 /** Style: only the chart's canvas shows, for the chrome over it would read as drawn. */
 export const CANVAS_ONLY = 'body * { visibility: hidden !important; } canvas.ona-gl-canvas { visibility: visible !important; }';
@@ -123,6 +123,20 @@ export async function drawnAround(page, canvas, center, points, zoom, box, edge,
             return { px, py, drawn, colored, inside: px >= margin && py >= margin && px < width - margin && py < height - margin };
         });
     }, [png, center, points, zoom, box, edge]);
+}
+
+/** The share (0 to 1) of the pixels of `map` that show `rgb`, within `tolerance` on every channel. */
+export async function shareOf(page, map, rgb, tolerance = 6) {
+    const png = (await map.screenshot({ scale: 'css' })).toString('base64');
+    await installPixelReader(page);
+    return page.evaluate(async ([b64, rgb, tolerance]) => {
+        const { d } = await window.__onaSpecPixels.decode(b64);
+        let hits = 0;
+        for (let i = 0; i < d.length; i += 4) {
+            if (rgb.every((v, c) => Math.abs(d[i + c] - v) <= tolerance)) hits++;
+        }
+        return hits / (d.length / 4);
+    }, [png, rgb, tolerance]);
 }
 
 /**
@@ -512,25 +526,14 @@ export function relayStream(ws, keep = withoutWaypointValues) {
 }
 
 /** A 256 px PNG of one RGBA colour, to serve as a chart tile. */
-export function solidPng([r, g, b, a = 255]) {
-    const size = 256;
-    const row = Buffer.alloc(1 + size * 4);
-    for (let x = 0; x < size; x++) row.set([r, g, b, a], 1 + x * 4);
-    const raw = Buffer.concat(Array.from({ length: size }, () => row));
-    const chunk = (type, data) => {
-        const head = Buffer.alloc(8);
-        head.writeUInt32BE(data.length, 0);
-        head.write(type, 4, 'ascii');
-        const crc = Buffer.alloc(4);
-        crc.writeUInt32BE(zlib.crc32(Buffer.concat([head.subarray(4), data])), 0);
-        return Buffer.concat([head, data, crc]);
-    };
-    const ihdr = Buffer.alloc(13);
-    ihdr.writeUInt32BE(size, 0);
-    ihdr.writeUInt32BE(size, 4);
-    ihdr.set([8, 6, 0, 0, 0], 8);
-    return Buffer.concat([
-        Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
-        chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0)),
-    ]);
+export const solidPng = ([r, g, b, a = 255]) => tilePng(() => [r, g, b, a]);
+
+/** A chart tile with its left half in one RGB colour and its right half clear. */
+export const halfPng = (rgb) => tilePng((x) => (x < TILE_SIZE / 2 ? [...rgb, 255] : [0, 0, 0, 0]));
+
+/** The PNG of a chart tile whose column `x` has the RGBA colour `at(x)`. */
+function tilePng(at) {
+    const rgba = Buffer.alloc(TILE_SIZE * TILE_SIZE * 4);
+    for (let i = 0; i < TILE_SIZE * TILE_SIZE; i++) rgba.set(at(i % TILE_SIZE), i * 4);
+    return encodePng(TILE_SIZE, TILE_SIZE, rgba);
 }

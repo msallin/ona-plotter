@@ -7,6 +7,8 @@
 //     the chart, the own vessel, the AIS targets, the AtoNs, the anchor watch's
 //     pin and the MOB pin with its label back, the watch stays armed on the
 //     page, and nothing reaches the console or the error UI;
+//   - without a server: the order of the charts, their filter, night mode, the
+//     rain radar and the active route are back, colour for colour;
 //   - a context that never comes back says so in the map area and offers
 //     Reload; the instruments go on.
 // The canvas has no per-feature DOM, so the spec reads the pixels
@@ -23,11 +25,13 @@
 //     npx playwright test context-loss.spec.js --project chromium
 
 import { test, expect, chromiumOnly, SHORT_RUN } from './fixtures.js';
-import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera } from './helpers.js';
+import { CORS_HEADERS, waitForMapReady, centreOn, drawnCamera, fulfillJson } from './helpers.js';
 import {
-    CANVAS_ONLY, STREAM, drawnAround, freshTargets, loseAndRestoreContext, relayStream, serverAtons, serverVessels,
-    solidPng, startAt, withoutRadar, withoutServerCourse,
+    CANVAS_ONLY, STREAM, drawnAround, freshTargets, halfPng, loseAndRestoreContext, relayStream, serverAtons, serverVessels,
+    shareOf, solidPng, startAt, withoutRadar, withoutServerCourse,
 } from './chartPixels.js';
+import { openLayersAt } from './editScene.js';
+import { LEG_COLOR_NIGHT, ROUTE, expectActiveRoute, mockRoute, openChart } from './routeScene.js';
 
 const ZOOM = 14;
 const EDGE = 16;
@@ -36,6 +40,14 @@ const CYCLES = 3;
 // GlEngineHost.ContextRestoreTimeoutMs.
 const CONTEXT_RESTORE_TIMEOUT_MS = 10_000;
 const CHART_RGB = [0xc8, 0xd7, 0xe6];
+const TOP_RGB = [20, 30, 25];
+const RAIN_RGB = [120, 124, 128];
+// What the canvas shows of the upper chart and of the one below it, through
+// the chart filter, night mode and the rain radar at half opacity. Without
+// one of them, or with the charts the other way round, a colour is off by more
+// than LOOK_TOLERANCE.
+const LOOK = { top: [56, 29, 20], below: [65, 34, 23] };
+const LOOK_TOLERANCE = 2;
 const MOB_ID = 'f4b-mob';
 // Clear of the fake scene's marks, targets and circle (docker/fake-data
 // scene.js: offsets from its centre).
@@ -250,6 +262,50 @@ test.describe('context loss on the chart', () => {
         } finally {
             for (const t of timers) clearInterval(t);
         }
+    });
+
+    test.describe('without a server', () => {
+        // A worker would ask for the tiles itself, past page.route.
+        test.use({ serviceWorkers: 'block' });
+
+        test('the charts in their order and look, the rain radar and the route are back after a loss', async ({ page }) => {
+            const [{ latitude, longitude }] = ROUTE.points;
+            await mockRoute(page);
+            const serve = (pattern, body) => page.route(pattern, (route) =>
+                route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body }));
+            await serve(/tile\.openstreetmap\.org\//, solidPng(CHART_RGB));
+            await serve(/tilecache\.rainviewer\.com\//, solidPng(RAIN_RGB));
+            await serve(/\/signalk\/chart-tiles\/half\//, halfPng(TOP_RGB));
+            // The server's chart covers the left half of each tile of the
+            // built-in one below it, and lets the rest through.
+            await page.route(/\/signalk\/v[12]\/api\/resources\/charts$/, (route) => fulfillJson(route, 200, {
+                half: {
+                    identifier: 'half', name: 'Half', type: 'tilelayer', format: 'png', minzoom: 1, maxzoom: 18,
+                    bounds: [longitude - 5, latitude - 5, longitude + 5, latitude + 5],
+                    tilemapUrl: '/signalk/chart-tiles/half/{z}/{x}/{y}',
+                },
+            }));
+            await page.addInitScript((saved) => {
+                for (const [key, value] of Object.entries(saved)) localStorage.setItem(`ona.${key}.v1`, value);
+            }, {
+                chartsSeeded: 'true', enabledChartIds: 'half\nosm', quickBarChartIds: 'half\nosm', chartOrder: 'osm\nhalf',
+                chartBrightnessPercent: '70', nightMode: 'true',
+            });
+            await openChart(page);
+            await (await openLayersAt(page, 'Misc', 'Rain radar')).locator('input').check();
+            await page.addStyleTag({ content: CANVAS_ONLY });
+            const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+            const everythingDrawn = async (message) => {
+                await expect.poll(async () => Math.min(
+                    await shareOf(page, canvas, LOOK.top, LOOK_TOLERANCE), await shareOf(page, canvas, LOOK.below, LOOK_TOLERANCE)),
+                    { timeout: 20_000, message }).toBeGreaterThan(0.4);
+                await expectActiveRoute(page, LEG_COLOR_NIGHT);
+            };
+
+            await everythingDrawn('before the loss');
+            await loseAndRestoreContext(page);
+            await everythingDrawn('after the restore');
+        });
     });
 
     test('a loss the browser does not mend says so and offers Reload, until the context is back', async ({ page, pageErrors, browserName }) => {
