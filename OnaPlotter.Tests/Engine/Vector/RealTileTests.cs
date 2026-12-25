@@ -49,9 +49,9 @@ public class RealTileTests
     [Test]
     [Arguments(8, 132, 90, 105_892, 2.74, 1)]
     [Arguments(10, 529, 365, 49_077, 4.52, 1)]
-    [Arguments(12, 2127, 1458, 4_315, 6.40, 1)]
-    [Arguments(14, 8478, 5867, 2_297, 0.80, 1)]
-    [Arguments(14, 8509, 5832, 261, 5.2, 1)]
+    [Arguments(12, 2127, 1458, 4_315, 15.9, 1)]
+    [Arguments(14, 8478, 5867, 2_297, 3.49, 1)]
+    [Arguments(14, 8509, 5832, 261, 11.6, 1)]
     [Arguments(14, 8588, 5270, 8_422, 8.4, 1)]
     public async Task A_Real_Tile_Is_Built_Whole_Within_The_Memory_Planned(int z, int x, int y, int points, double bytesPerPoint, int batches)
     {

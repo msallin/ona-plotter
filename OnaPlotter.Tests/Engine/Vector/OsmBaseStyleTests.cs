@@ -20,7 +20,8 @@ public class OsmBaseStyleTests
         ("landcover", "grass", Area, null, null, 0),
         ("landcover", "farmland", Area, null, null, 0),
         ("landcover", "sand", Area, null, PaletteColor.Sand, 8),
-        ("landcover", "wetland", Area, null, PaletteColor.Wetland, 8),
+        ("landcover", "wetland", Area, null, PaletteColor.Wetland, 7),
+        ("landcover", "rock", Area, null, PaletteColor.Sand, 11),
         ("landuse", "residential", Area, null, PaletteColor.BuiltUp, 9),
         ("landuse", "commercial", Area, null, PaletteColor.BuiltUp, 9),
         ("landuse", "industrial", Area, null, PaletteColor.BuiltUp, 9),
@@ -75,9 +76,11 @@ public class OsmBaseStyleTests
     [Test]
     [Arguments(0)]
     [Arguments(5)]
+    [Arguments(7)]
     [Arguments(8)]
     [Arguments(9)]
     [Arguments(10)]
+    [Arguments(11)]
     [Arguments(12)]
     [Arguments(13)]
     [Arguments(14)]
@@ -147,11 +150,11 @@ public class OsmBaseStyleTests
     }
 
     [Test]
-    public async Task Piers_Lie_Over_Water_And_Water_Over_Land_And_Roads_Cross_Both()
+    public async Task Piers_Lie_Over_Water_And_What_Dries_Over_The_Sea_But_Under_Lakes_And_Roads_Cross_All()
     {
         var style = OsmBaseStyle.Style;
         var fills = style.FillWriteOrder.ToArray().Select(i => style.Rules[i].Color);
-        await Assert.That(string.Join(" ", fills)).IsEqualTo("Land Water Water BuiltUp Wetland Sand Ice Land");
+        await Assert.That(string.Join(" ", fills)).IsEqualTo("Land Water Sand Sand Wetland Water BuiltUp Ice Land");
         await Assert.That(style.Rules[style.FillWriteOrder[^1]].Layer).IsEqualTo("");
         var lines = style.LineWriteOrder.ToArray().Select(i => style.Rules[i].Color);
         await Assert.That(string.Join(" ", lines)).IsEqualTo("Coast RoadMajor RoadMajor RoadMajor RoadMinor Ferry Land Water Water Water");

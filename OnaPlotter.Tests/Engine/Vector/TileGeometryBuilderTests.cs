@@ -68,7 +68,7 @@ public class TileGeometryBuilderTests
             .ToArray(), 14);
 
         var fills = built.Triangles.Select(t => t.Color).Aggregate(new List<Rgba>(), (runs, c) => runs.LastOrDefault() == c ? runs : [.. runs, c]);
-        await Assert.That(fills).IsEquivalentTo([Palette.Land, Palette.Water, Palette.BuiltUp, Palette.Wetland, Palette.Sand,
+        await Assert.That(fills).IsEquivalentTo([Palette.Land, Palette.Water, Palette.Sand, Palette.Wetland, Palette.BuiltUp,
             Palette.Ice, Palette.Land], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         // The jetty, motorway, primary, minor, ferry, the pier's outline, river, the lake's shore.
         await Assert.That(string.Join(" ", built.LineSegments.Select(s => s.Width))).IsEqualTo("1.5 1.5 1.25 1 1 1.25 1.25 1.25 1.25 1.5 1.5 1.5 1.5 1.5");
@@ -114,6 +114,46 @@ public class TileGeometryBuilderTests
             .Polygon([Rect(0, 0, 4096, 4096)], ("class", "farmland"))
             .Polygon([Rect(0, 0, 4096, 4096)], ("class", "grass"))), 12);
         await Assert.That(built.RecordBytes).IsEqualTo(LandBytes);
+    }
+
+    // The colour on top at a point, in shares of the tile's side: the first
+    // drawn stays.
+    private static Rgba ColorAt(BuiltTile built, double x, double y)
+    {
+        static double Side(double ax, double ay, double bx, double by, double x, double y) => (bx - ax) * (y - ay) - (by - ay) * (x - ax);
+        return built.Triangles.First(t =>
+        {
+            double a = Side(t.X0, t.Y0, t.X1, t.Y1, x, y), b = Side(t.X1, t.Y1, t.X2, t.Y2, x, y), c = Side(t.X2, t.Y2, t.X0, t.Y0, x, y);
+            return a >= 0 && b >= 0 && c >= 0 || a <= 0 && b <= 0 && c <= 0;
+        }).Color;
+    }
+
+    [Test]
+    public async Task What_Dries_Is_Seen_In_The_Sea_And_A_Lake_In_A_Marsh_Stays_Water()
+    {
+        // Sea in the west half, a flat across its shore, a bank and rocks off it,
+        // and a marsh with a lake in the east.
+        var built = BuiltTile.Of(new MvtWriter()
+            .Layer("landcover", l => l
+                .Polygon([Rect(1024, 0, 2560, 1024)], ("class", "wetland"))
+                .Polygon([Rect(0, 1024, 512, 1536)], ("class", "sand"))
+                .Polygon([Rect(0, 2048, 512, 2560)], ("class", "rock"))
+                .Polygon([Rect(3072, 2048, 4096, 4096)], ("class", "wetland")))
+            .Layer("water", l => l
+                .Polygon([Rect(0, 0, 2048, 4096)], ("class", "ocean"))
+                .Polygon([Rect(3328, 2560, 3840, 3584)], ("class", "lake")))
+            .ToArray(), 11);
+        await Assert.That(ColorAt(built, 0.3, 0.1)).IsEqualTo(Palette.Wetland);
+        await Assert.That(ColorAt(built, 0.6, 0.1)).IsEqualTo(Palette.Wetland);
+        await Assert.That(ColorAt(built, 0.05, 0.3)).IsEqualTo(Palette.Sand);
+        await Assert.That(ColorAt(built, 0.05, 0.55)).IsEqualTo(Palette.Sand);
+        await Assert.That(ColorAt(built, 0.3, 0.9)).IsEqualTo(Palette.Water);
+        await Assert.That(ColorAt(built, 0.77, 0.6)).IsEqualTo(Palette.Wetland);
+        await Assert.That(ColorAt(built, 0.87, 0.7)).IsEqualTo(Palette.Water);
+        // The shore runs on behind the flat, which has none of its own.
+        var shore = built.LineSegments.Where(s => s.X0 < 0.75).ToList();
+        await Assert.That(shore.Single() is { X0: 0.5, X1: 0.5 } line && Math.Abs(line.Y1 - line.Y0) == 1).IsTrue();
+        await Assert.That(built.LineSegments.All(s => s.Color == Palette.Coast)).IsTrue();
     }
 
     [Test]
