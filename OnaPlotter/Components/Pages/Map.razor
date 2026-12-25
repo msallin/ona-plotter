@@ -63,7 +63,6 @@
 @inject ILogger<ActiveRouteController> ActiveRouteLogger
 @inject ILogger<AisLayerController> AisLayerLogger
 @inject ILogger<AtonLayerController> AtonLayerLogger
-@inject ILogger<MapDisplaySettingsController> DisplaySettingsLogger
 @inject ILogger<Map> Logger
 @inject IPageVisibility PageVisibility
 @inject RouteForecastService RouteForecasts
@@ -1245,8 +1244,7 @@
         _marinePoi = new MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
         _weather = new WeatherOverlayController(map, Settings);
-        _displaySettings = new MapDisplaySettingsController(
-            Settings, map, DisplaySettingsLogger);
+        _displaySettings = new MapDisplaySettingsController(Settings, map, ReportFailure);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new ServerTrackController(
