@@ -1012,7 +1012,6 @@ public class GlAisLayerTests
         var batches = new[] { rig.Layer.Markers.Markers, rig.Layer.Lines.Vectors, rig.Layer.Labels.Labels, chunk };
 
         rig.Bridge.LoseContext();
-        rig.Bridge.Batches.Clear();
         rig.Bridge.RestoreContext();
         rig.Run();
 

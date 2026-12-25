@@ -1,28 +1,16 @@
 using System.Globalization;
-using System.Runtime.InteropServices;
-using System.Text;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Engine.Layers;
-using OnaPlotter.Engine.Layers.Ais;
-using OnaPlotter.Engine.Layers.Anchor;
-using OnaPlotter.Engine.Layers.Marks;
-using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Layers.Radar;
-using OnaPlotter.Engine.Layers.Routes;
-using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
-using OnaPlotter.Engine.Map.Labels;
-using OnaPlotter.Engine.Render;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Tests.Engine.Radar;
-using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
 
@@ -86,10 +74,6 @@ public class GlMapEngineSessionFuzzTests
 
     private sealed record Chart(string Url, int MaxZoom, double Opacity, bool Overlay);
 
-    // The address of the vector chart in every other run, which it keeps: of two
-    // editions with holes the past decides which one is drawn.
-    private const string DamagedTiles = "http://charts/chart3/damaged/{z}/{x}/{y}.pbf";
-
     /// <summary>The data the page holds: what a new session is given.</summary>
     private sealed class World
     {
@@ -114,64 +98,6 @@ public class GlMapEngineSessionFuzzTests
         public readonly SortedDictionary<string, Func<GlMapEngineSession, Task>> Settings = new(StringComparer.Ordinal);
     }
 
-    private sealed class Rig
-    {
-        public Rig(MapCamera? like, FakeGlBridge? bridgeLike, double lat, double lon, double zoom)
-        {
-            if (bridgeLike is { } b) (Bridge.Width, Bridge.Height, Bridge.Dpr) = (b.Width, b.Height, b.Dpr);
-            Bridge.ReducedMotion = true;
-            Bridge.TileFile = VectorTile;
-            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
-            Session.InitAsync(TestMapInit.At(lat, lon, (int)zoom, callbacks: new FakeMapPageCallbacks(), edits: Edits, popups: Page))
-                .GetAwaiter().GetResult();
-            if (like is { } c) Host.MoveCamera(static (cam, l) => cam.JumpTo(l.Center, l.Zoom, l.BearingDeg), c);
-        }
-
-        public FakeGlBridge Bridge { get; } = new();
-        public RecordingLogger<GlMapEngineSessionFuzzTests> Log { get; } = new();
-        public List<string> Notices { get; } = [];
-        public FakePopupHost Page { get; } = new();
-        public FakeEditSession Edits { get; } = new();
-        public GlMapEngineSession Session { get; }
-        public Dictionary<int, string> Tiles { get; } = [];
-        public GlEngineHost Host => Session.Host!;
-        public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
-
-        // The same for an address and a tile in every session: a coast or an
-        // empty file; at DamagedTiles also one cut short, or rubbish.
-        private byte[] VectorTile((int Source, int Z, int X, int Y) t)
-        {
-            int kind = t.X + 3 * t.Y + t.Z + Bridge.Sources[t.Source].Sum(c => c);
-            byte[] coast = new MvtWriter()
-                .Layer("water", l => l.Polygon([TestRings.Rect(100 * (kind % 7), 0, 4096, 2000 + 100 * (kind % 11))], ("class", "ocean")))
-                .Layer("transportation", l => l.Line([[0, 3000, 4096, 3100]], ("class", "primary")))
-                .ToArray();
-            if (kind % 8 == 2) return [];
-            return Bridge.Sources[t.Source] != DamagedTiles ? coast : (kind % 8) switch { 0 => coast[..^7], 1 => [0x1A, 99, 1], _ => coast };
-        }
-
-        /// <summary>Runs frames, answers tiles and fires the short wakes until
-        /// nothing is left to do; false when it goes on. The MOB ping never
-        /// rests: with one on the chart it is a fixed run of frames.</summary>
-        public bool Settle(bool pings)
-        {
-            int left = pings ? 150 : 600;
-            for (; left > 0; left--)
-            {
-                if (Bridge.Pending.Count > 0)
-                {
-                    foreach (var (id, t) in Bridge.Pending)
-                        Tiles[id] = string.Create(CultureInfo.InvariantCulture, $"{Bridge.Sources.GetValueOrDefault(t.Source)} {t.Z}/{t.X}/{t.Y}");
-                    Bridge.LoadAll();
-                }
-                else if (Bridge.FrameRequested) Bridge.Frame();
-                else if (Bridge.WakeDueAt is { } due && due - Bridge.Clock <= 1000) Bridge.FireWake();
-                else return true;
-            }
-            return pings;
-        }
-    }
-
     private sealed class Fuzz(int seed, Reached reached)
     {
         private const int DropAfterLoss = 6000;
@@ -179,7 +105,7 @@ public class GlMapEngineSessionFuzzTests
         private readonly Random _rng = new(seed);
         private readonly World _world = new();
         private readonly List<string> _actions = [];
-        private Rig _rig = null!;
+        private SessionRig _rig = null!;
         private GlRadarLayer? _radar;
         private readonly FakeTransport _transport = new();
         private double _baseLat, _baseLon;
@@ -204,7 +130,7 @@ public class GlMapEngineSessionFuzzTests
                 1 => (-78.2, 24.95),
                 _ => (60.15, 24.95),
             };
-            _rig = new Rig(null, null, _baseLat, _baseLon, _rng.Next(11, 16));
+            _rig = new SessionRig(null, null, _baseLat, _baseLon, _rng.Next(11, 16));
             Session.Health.Failed += () => _failed = true;
             try
             {
@@ -755,7 +681,7 @@ public class GlMapEngineSessionFuzzTests
             }
             else _world.ChartOrder.Insert(_rng.Next(_world.ChartOrder.Count + 1), id);
             var chart = new Chart("http://charts/" + id + "/" + _rng.Next(3) + "/{z}/{x}/{y}" + (id == "chart3" ? ".pbf" : ""), _rng.Next(10, 18), 0.3 + 0.7 * _rng.NextDouble(), _rng.Next(3) == 0);
-            if (id == "chart3" && seed % 2 == 0) chart = chart with { Url = DamagedTiles, MaxZoom = 14 };
+            if (id == "chart3" && seed % 2 == 0) chart = chart with { Url = SessionRig.DamagedTiles, MaxZoom = 14 };
             _world.Charts[id] = chart;
             Did(S($"add chart {id} {chart}"), id == "chart3" ? "vector chart" : null);
             await AddChart(Session, id, chart);
@@ -827,9 +753,6 @@ public class GlMapEngineSessionFuzzTests
             Did("context lost", "context");
             _lost = true;
             _lostAt = _rig.Bridge.Clock;
-            // The renderer's copies go with the context.
-            _rig.Bridge.Batches.Clear();
-            _rig.Bridge.Textures.Clear();
             _rig.Bridge.LoseContext();
         }
 
@@ -1020,7 +943,7 @@ public class GlMapEngineSessionFuzzTests
             if (!ok) Fail("the popup shows " + content + ", which the chart does not hold");
         }
 
-        private bool Settle(Rig rig)
+        private bool Settle(SessionRig rig)
         {
             if (rig.Settle(_world.Mobs.Count > 0)) return true;
             Fail("the engine did not come to rest");
@@ -1052,7 +975,7 @@ public class GlMapEngineSessionFuzzTests
             if (_rig.Host.Vectors.UndecodedBytes != 0) Fail("vector tiles wait though the engine rests");
             if (_failure is not null) return;
 
-            var other = new Rig(_rig.Host.Camera, _rig.Bridge, _baseLat, _baseLon, 12);
+            var other = new SessionRig(_rig.Host.Camera, _rig.Bridge, _baseLat, _baseLon, 12);
             // Its sequence numbers are its own.
             int seq = _aisSeq;
             await Push(other.Session, isReset: false);
@@ -1064,9 +987,9 @@ public class GlMapEngineSessionFuzzTests
                 if (level >= LogLevel.Error) Fail("the new session logged: " + message);
 
             reached.Add("compared");
-            var scene = SceneOf.Read(_rig);
+            var scene = SessionScene.Read(_rig);
             if (scene.Keys.Any(k => k.Contains(nameof(BatchKind.IndexedTriangles)))) reached.Add("vector drawn");
-            if (SceneOf.Difference(scene, SceneOf.Read(other)) is { } difference) Fail(difference);
+            if (SessionScene.Difference(scene, SessionScene.Read(other)) is { } difference) Fail(difference);
             await other.Session.TeardownAsync();
         }
 
@@ -1084,200 +1007,6 @@ public class GlMapEngineSessionFuzzTests
             if (b.WakeDueAt is not null) Fail("a wake is armed after the teardown");
             foreach (var (level, message) in _rig.Log.Entries)
                 if (level >= LogLevel.Error) Fail("the teardown logged: " + message);
-        }
-    }
-
-    /// <summary>What the renderer was given, without what may differ between
-    /// two sessions showing the same: batch and texture numbers, the split
-    /// into batches, their origins and the order inside one draw order.</summary>
-    private static class SceneOf
-    {
-        /// <summary>One thing drawn: where (world pixels at the zoom), the
-        /// numbers compared with a tolerance, and what must match exactly.</summary>
-        internal readonly record struct Item(double X, double Y, double A, double B, double C, double D);
-
-        private static readonly float[] NoFilter = [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0];
-
-        public static SortedDictionary<string, List<Item>> Read(Rig rig)
-        {
-            var bridge = rig.Bridge;
-            var layers = rig.Session.Layers;
-            var ais = (GlAisLayer)((ChartNamesTap)layers.Ais).Inner;
-            var waypoints = (WaypointLayer)layers.Waypoints;
-            var anchor = (AnchorLayer)layers.Anchor;
-            var own = (OwnShipLayer)((RadarFrameTap)((ViewFrameTap)layers.OwnShip).Inner).Inner;
-            var skipped = new HashSet<int>
-            {
-                waypoints.Overlay.Pulses.Value, waypoints.Labels.Leaders.Value, ais.Labels.Leaders.Value,
-                anchor.Labels.Leaders.Value, own.Labels.Leaders.Value,
-            };
-            for (long chunk = 0; chunk < anchor.Figures.Trail.Batch.ChunkCount; chunk++)
-                if (anchor.Figures.Trail.Batch.TryGetChunk(chunk, out var trail)) skipped.Add(trail.Value);
-            // A clipped server track runs on outside the view as far as the
-            // view it was last clipped for did.
-            var track = (OwnTrackLayer)layers.Track;
-            var server = new HashSet<int>();
-            for (long chunk = 0; track.Clip is not null && chunk < track.ServerBatch.ChunkCount; chunk++)
-                if (track.ServerBatch.TryGetChunk(chunk, out var part)) server.Add(part.Value);
-            double scale = rig.Host.Camera.Scale;
-            var orders = new Dictionary<int, double>();
-            foreach (ref readonly var batch in rig.Host.Scene.InDrawOrder()) orders[batch.Handle.Value] = batch.Order;
-            var items = new SortedDictionary<string, List<Item>>(StringComparer.Ordinal);
-            foreach (int handle in bridge.DrawOrder)
-            {
-                if (skipped.Contains(handle) || !bridge.Batches.TryGetValue(handle, out var b)) continue;
-                if (b.Slot is SceneSlot.Labels or SceneSlot.RadarSweep) continue;
-                if (b.Slot == SceneSlot.Routes && orders[handle] == RadarPicture.RingsOrder) continue;
-                string batch = string.Create(CultureInfo.InvariantCulture, $"{b.Slot} {b.Kind} {orders.GetValueOrDefault(handle, double.NaN)}");
-                switch (b.Kind)
-                {
-                    case BatchKind.Lines: Lines(items, batch, b, scale, server.Contains(handle) ? rig.Host.Camera : null); break;
-                    case BatchKind.Triangles: Triangles(items, batch, b, b.Records, scale); break;
-                    case BatchKind.IndexedTriangles: Triangles(items, batch, b, IndexedTriangles.Vertices(b.Records), scale); break;
-                    case BatchKind.TexturedQuads: Quads(items, batch, b, scale, rig); break;
-                }
-            }
-            Labels(items, scale, layers.Disposables.OfType<ILabelSource>().Where(s => s is not GlRadarLayer)
-                .Append(ais.Candidates).Append(((AtonLayer)layers.Aton).Set).Append(((MarinePoiLayer)layers.MarinePoi).Set).Distinct());
-            foreach (var (slot, matrix) in bridge.SlotMatrices.Where(m => !m.Value.AsSpan().SequenceEqual(NoFilter)))
-                Add(items, $"filter {slot} {string.Join(' ', matrix)}", default);
-            foreach (string url in bridge.Sources.Values) Add(items, "source " + url, default);
-            // In the order the charts came, which a reset does not repeat.
-            foreach (string credit in (bridge.Attribution ?? "").Split(", ")) Add(items, "attribution " + credit, default);
-            return items;
-        }
-
-        private static void Add(SortedDictionary<string, List<Item>> items, string key, Item item)
-        {
-            if (!items.TryGetValue(key, out var list)) items[key] = list = [];
-            list.Add(item);
-        }
-
-        private static string Hex(float bits) => BitConverter.SingleToInt32Bits(bits).ToString("X8", CultureInfo.InvariantCulture);
-
-        private static void Lines(SortedDictionary<string, List<Item>> items, string batch, FakeGlBridge.Batch b, double scale, MapCamera? onlyInView)
-        {
-            for (int i = 0; i < b.Records.Length; i += LineRecord.Floats)
-            {
-                var r = b.Records.AsSpan(i, LineRecord.Floats);
-                if (onlyInView is { } camera && !(InView(camera, b.Origin.X + r[LineRecord.X0], b.Origin.Y + r[LineRecord.Y0])
-                    && InView(camera, b.Origin.X + r[LineRecord.X1], b.Origin.Y + r[LineRecord.Y1]))) continue;
-                string key = string.Create(CultureInfo.InvariantCulture,
-                    $"{batch} {r[LineRecord.Width]} {r[LineRecord.Dash]} {r[LineRecord.Gap]} {Hex(r[LineRecord.Color])}");
-                Add(items, key, new Item((b.Origin.X + r[LineRecord.X0]) * scale, (b.Origin.Y + r[LineRecord.Y0]) * scale,
-                    (b.Origin.X + r[LineRecord.X1]) * scale, (b.Origin.Y + r[LineRecord.Y1]) * scale,
-                    // Only a dash shows how far along its line it is; a trail
-                    // counts from its first point ever, not the first left.
-                    r[LineRecord.Dash] > 0 && b.Slot != SceneSlot.Tracks ? r[LineRecord.Length] * scale : 0, 0));
-            }
-        }
-
-        // By a pixel, so that rounding does not decide.
-        private static bool InView(MapCamera camera, double x, double y)
-        {
-            var p = camera.WorldToScreen(new WorldPoint(x, y));
-            return p.X > 1 && p.Y > 1 && p.X < camera.ViewportWidth - 1 && p.Y < camera.ViewportHeight - 1;
-        }
-
-        private static void Triangles(SortedDictionary<string, List<Item>> items, string batch, FakeGlBridge.Batch b,
-            ReadOnlySpan<float> vertices, double scale)
-        {
-            for (int i = 0; i < vertices.Length; i += TriangleVertex.Floats)
-            {
-                var r = vertices.Slice(i, TriangleVertex.Floats);
-                Add(items, batch + " " + Hex(r[TriangleVertex.Color]), new Item((b.Origin.X + r[TriangleVertex.X]) * scale,
-                    (b.Origin.Y + r[TriangleVertex.Y]) * scale, 0, 0, 0, 0));
-            }
-        }
-
-        private static void Quads(SortedDictionary<string, List<Item>> items, string batch, FakeGlBridge.Batch b, double scale, Rig rig)
-        {
-            for (int i = 0; i < b.Records.Length; i += QuadRecord.Floats)
-            {
-                var r = b.Records.AsSpan(i, QuadRecord.Floats);
-                int texture = MemoryMarshal.Cast<float, int>(r)[QuadRecord.Texture];
-                if (texture == QuadRecord.GlyphTexture) continue;
-                string what = texture switch
-                {
-                    QuadRecord.AtlasTexture => "sprite " + Sprite(rig.Bridge, r[QuadRecord.U0], r[QuadRecord.V0]),
-                    > 0 => "tile " + rig.Tiles.GetValueOrDefault(texture, "unknown") + string.Create(CultureInfo.InvariantCulture,
-                        $" {r[QuadRecord.U0]:F4} {r[QuadRecord.V0]:F4} {r[QuadRecord.U1]:F4} {r[QuadRecord.V1]:F4}"),
-                    _ => "texture",
-                };
-                string key = string.Create(CultureInfo.InvariantCulture,
-                    $"{batch} {what} {Hex(r[QuadRecord.Color])} {r[QuadRecord.NorthUp]} {r[QuadRecord.OffsetX]:F2} {r[QuadRecord.OffsetY]:F2} {r[QuadRecord.OffsetW]:F2} {r[QuadRecord.OffsetH]:F2}");
-                Add(items, key, new Item((b.Origin.X + r[QuadRecord.X]) * scale, (b.Origin.Y + r[QuadRecord.Y]) * scale,
-                    r[QuadRecord.W] * scale, r[QuadRecord.H] * scale, 100 * r[QuadRecord.Rotation], 0));
-            }
-        }
-
-        // The spec of the sprite the fake atlas put at these corners.
-        private static string Sprite(FakeGlBridge bridge, float u0, float v0)
-        {
-            int entry = (int)(u0 * 32) + 32 * (int)(v0 * 32);
-            var spec = bridge.AtlasSprites.AsSpan(entry * SpriteSpec.Stride, SpriteSpec.Stride);
-            var text = new StringBuilder();
-            foreach (double d in spec) text.Append(CultureInfo.InvariantCulture, $"{d} ");
-            return text.ToString();
-        }
-
-        private static void Labels(SortedDictionary<string, List<Item>> items, double scale, IEnumerable<ILabelSource> sources)
-        {
-            foreach (var source in sources)
-            {
-                foreach (ref readonly var c in source.LabelCandidates)
-                {
-                    if (c.Look is LabelLook.CpaDanger or LabelLook.CpaWarn && source is OnaPlotter.Engine.Map.Ais.AisLabelCandidates) continue;
-                    Add(items, string.Create(CultureInfo.InvariantCulture,
-                        $"label {source.GetType().Name} {c.Text} {c.Look} {c.Priority} {c.Align} {c.OffsetXPx} {c.OffsetYPx} {c.SymbolSizePx}"),
-                        new Item(c.Anchor.X * scale, c.Anchor.Y * scale, 0, 0, 0, 0));
-                }
-            }
-        }
-
-        private static bool Near(in Item a, in Item b)
-        {
-            const double Px = 0.6;
-            return Math.Abs(a.X - b.X) < Px && Math.Abs(a.Y - b.Y) < Px && Math.Abs(a.A - b.A) < Px && Math.Abs(a.B - b.B) < Px
-                && Math.Abs(a.C - b.C) < Px + 1e-3 * Math.Abs(b.C) && Math.Abs(a.D - b.D) < Px;
-        }
-
-        // The first of the nearest: small shapes have corners closer
-        // together than the tolerance.
-        private static int Nearest(List<Item> items, in Item item)
-        {
-            int found = -1;
-            double least = double.PositiveInfinity;
-            for (int i = 0; i < items.Count && least > 1e-3; i++)
-            {
-                var o = items[i];
-                if (!Near(item, o)) continue;
-                double d = Math.Abs(item.X - o.X) + Math.Abs(item.Y - o.Y) + Math.Abs(item.A - o.A) + Math.Abs(item.B - o.B);
-                if (d < least) (found, least) = (i, d);
-            }
-            return found;
-        }
-
-        public static string? Difference(SortedDictionary<string, List<Item>> played, SortedDictionary<string, List<Item>> fresh)
-        {
-            var text = new StringBuilder();
-            foreach (string key in played.Keys.Union(fresh.Keys))
-            {
-                List<Item> onlyPlayed = [];
-                List<Item> onlyFresh = [.. fresh.GetValueOrDefault(key) ?? []];
-                foreach (var item in played.GetValueOrDefault(key) ?? [])
-                {
-                    int found = Nearest(onlyFresh, item);
-                    if (found >= 0) onlyFresh.RemoveAt(found);
-                    else onlyPlayed.Add(item);
-                }
-                if (onlyPlayed.Count > 0)
-                    text.Append(CultureInfo.InvariantCulture, $"\n  {onlyPlayed.Count} only after the pushes: {key} {onlyPlayed[0]}");
-                if (onlyFresh.Count > 0)
-                    text.Append(CultureInfo.InvariantCulture, $"\n  {onlyFresh.Count} only in a new session: {key} {onlyFresh[0]}");
-                if (text.Length > 3000) break;
-            }
-            return text.Length == 0 ? null : "the scene is not a new session's:" + text;
         }
     }
 }

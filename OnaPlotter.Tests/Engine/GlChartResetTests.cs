@@ -61,9 +61,6 @@ public class GlChartResetTests
 
         // The GPU forgets every batch, tile and request.
         bridge.LoseContext();
-        bridge.Batches.Clear();
-        bridge.Textures.Clear();
-        bridge.Pending.Clear();
         int requestsBefore = bridge.Log.Count(e => e == "request");
         bridge.RestoreContext();
         // The page's reset protocol (contract §9.1).
