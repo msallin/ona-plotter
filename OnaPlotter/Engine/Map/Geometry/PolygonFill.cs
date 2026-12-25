@@ -214,8 +214,8 @@ public sealed class PolygonFill
         return points[start..end];
     }
 
-    /// <summary>Twice the area of the first ring less its holes'.</summary>
-    internal static double PolygonArea(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
+    // Twice the area of the first ring less its holes'.
+    private static double PolygonArea(ReadOnlySpan<WorldPoint> points, ReadOnlySpan<int> ringStarts)
     {
         double area = 0;
         for (int r = 0; r <= ringStarts.Length; r++)

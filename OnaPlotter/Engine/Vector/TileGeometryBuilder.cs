@@ -107,6 +107,9 @@ public sealed class TileGeometryBuilder
     private int _pointCount;
     private int[] _ringStarts = [];
     private int _ringCount;
+    // Its size before it was cut at the tile's edge, for a rule whose outline
+    // asks for it.
+    private double _twiceArea, _around;
 
     public TileGeometryBuilder(VectorStyle style, BuilderOptions? options = null)
     {
@@ -329,6 +332,8 @@ public sealed class TileGeometryBuilder
             return 0;
         }
         _pointCount = _ringCount = 0;
+        _twiceArea = _around = 0;
+        bool measures = _style.Rules[_rule].Outline is { FullAtPx: > 0 };
         int read = 0;
         bool thinnedAway = false, ofRoles = _feature.WindingReliable, outside = false;
         int most = ofRoles ? DecodeLimits.MaxPolygonPoints : DecodeLimits.MaxUnsortedPolygonPoints;
@@ -339,6 +344,7 @@ public sealed class TileGeometryBuilder
             // More rings do not make one that is too large smaller.
             if (outside || _pointCount > most) continue;
             read += ring.Length / 2;
+            if (measures) Measure(ring, isHole: _around > 0);
             thinnedAway |= !AddRing(ring);
             outside = ofRoles && _ringCount == 0;
         }
@@ -404,20 +410,27 @@ public sealed class TileGeometryBuilder
     {
         float width = outline.Width.At(_dataZoom);
         if (outline.FullAtPx == 0) return width;
-        double around = 0;
-        for (int r = 0; r < _ringCount; r++)
-        {
-            var ring = PolygonFill.Ring(Points, RingStarts, r);
-            var from = ring[^1];
-            foreach (var to in ring)
-            {
-                around += Math.Sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y));
-                from = to;
-            }
-        }
         // A strip's area over half the way around it.
-        double meanPx = PolygonFill.PolygonArea(Points, RingStarts) / around * _options.DisplayTilePx / _extent;
+        double meanPx = _twiceArea / _around * _options.DisplayTilePx / _extent;
         return width * (float)Math.Clamp(meanPx / outline.FullAtPx, StyleOutline.LeastShare, 1);
+    }
+
+    // Adds a ring as the tile has it to the polygon's size. Not cut at the
+    // tile's edge: a lake would be as narrow as the bit of it in the tile, and
+    // its shore thinner than in the next.
+    private void Measure(ReadOnlySpan<int> ring, bool isHole)
+    {
+        double around = 0;
+        int x = ring[^2], y = ring[^1];
+        for (int i = 0; i < ring.Length; i += 2)
+        {
+            double dx = (double)ring[i] - x, dy = (double)ring[i + 1] - y;
+            around += Math.Sqrt(dx * dx + dy * dy);
+            (x, y) = (ring[i], ring[i + 1]);
+        }
+        double twiceArea = Math.Abs((double)MvtGeometry.ShoelaceTwiceArea(ring));
+        _around += around;
+        _twiceArea += isHole ? -twiceArea : twiceArea;
     }
 
     private bool HasTooManyRecords => _recordBytes + _outlines.EdgesLeft * LineBytes > DecodeLimits.MaxRecordBytes;
