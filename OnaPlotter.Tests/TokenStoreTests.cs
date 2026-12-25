@@ -8,7 +8,7 @@ public class TokenStoreTests
 {
     private const string Server = "http://boat.local:3000";
     private const string OtherServer = "http://boat.local:30001";
-    private const string LoginKey = "auth.login.v2";
+    private const string LoginKey = SettingKeys.Login;
 
     private static (TokenStore store, InMemoryKv kv, FakeTimeProvider time) Build(FakeBaseUrl? baseUrl = null)
     {

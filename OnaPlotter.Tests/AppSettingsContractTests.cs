@@ -163,7 +163,7 @@ public class AppSettingsContractTests
 
     // SettingKeys entries owned by other services; the settings store never
     // reads them.
-    private static readonly HashSet<string> NotOwnedBySettings = new(StringComparer.Ordinal) { "Polar" };
+    private static readonly HashSet<string> NotOwnedBySettings = new(StringComparer.Ordinal) { "Polar", "Login" };
 
     private static object[] Samples(Type t) =>
         t == typeof(bool) ? [true, false]

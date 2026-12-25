@@ -23,10 +23,10 @@ public sealed class TokenStore : ITokenStore
     /// typical helm-tablet vs. server time drift.</summary>
     private static readonly TimeSpan ExpirySkew = TimeSpan.FromSeconds(30);
 
-    /// <summary>localStorage key of the login (<see cref="Login.Stored"/>).
+    /// <summary>The key of the login (<see cref="Login.Stored"/>).
     /// One value, so that two tabs saving at once cannot pair the token of one
     /// server with the address of the other.</summary>
-    private const string KeyLogin = "auth.login.v2";
+    private const string KeyLogin = SettingKeys.Login;
 
     // The token and its expiry as stored without the server; read once.
     private const string LegacyKeyToken = "auth.token.v1";
