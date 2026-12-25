@@ -92,7 +92,9 @@ own `osm` / `openseamap`, and `osm-vector` while the vector base map is
 switched on in Settings (`ChartApi` drops server charts that claim a listed
 one's id). That map (`VectorBaseMap`, `BuiltInCharts.VectorBase`) is the only
 vector chart Ona draws: `SignalkChart.HasVectorStyle` is set in code and never
-read from JSON. `OpenFreeMapSource` keeps its tile address, on an `HttpClient`
+read from JSON. While it is wanted and has a tile address it is drawn in the
+place of the raster `osm`, which would cover it: that one stays saved and comes
+back with the vector map off, and a tap on it switches the vector map off. `OpenFreeMapSource` keeps its tile address, on an `HttpClient`
 of its own because the shared one sends the Signal K login along. Never
 prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
@@ -246,6 +248,13 @@ contract change changes that page in the same commit.
   `RadarOverlayHost`: the session attaches its radar layer once wired and
   detaches it when the page leaves; while none is attached starts report
   false and `RadarOverlayManager` retries quietly.
+- *Vector tiles* (contract §8.5, §8.6). `Engine/Vector` reads Mapbox vector
+  tiles, matches them to a style kept as data (`OsmBaseStyle`: a new layer or
+  class is one line there) and makes triangles and lines of them, in small
+  steps; `VectorTiles` (`Engine/Render`) spends a few milliseconds of each
+  frame on that and draws the tiles as a `TileLayer` like any other. JS only
+  fetches the files and draws the buffers. A tile is uploaded once; pan, zoom
+  and rotation move the camera alone.
 - *DOM hooks.* `glRenderer.js` sets `data-ona-map` on the map once
   canvas, input and chrome are attached; `glChrome.js` marks the
   attribution, and builds the zoom buttons (`data-ona-zoom-in/out`) only

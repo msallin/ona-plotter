@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Settings;
@@ -45,6 +46,13 @@ namespace OnaPlotter.Services.Map;
 /// would draw it blank without an error. A saved id whose chart the list
 /// describes as one is skipped quietly and stays saved, so a later
 /// descriptor (or classifier) that can be drawn brings it back.</para>
+///
+/// <para>One reference map: the vector base map and the built-in
+/// OpenStreetMap show the same, and the raster one would cover the other. So
+/// while the vector map is wanted and can be drawn it takes the raster one's
+/// place, whose choice stays saved and which comes back with the vector map
+/// off, unlisted or without tiles. Switching the raster one on switches the
+/// vector map off.</para>
 ///
 /// <para>Engine reset: <see cref="ResetAsync"/> is the hook for a map
 /// engine that lost every layer (a WebGL context loss); applied state is
@@ -325,6 +333,9 @@ public sealed class ChartLayerController
                 }
             }
             touched = Want(drawable);
+            if (touched.Contains(BuiltInCharts.OsmIdentifier) && !touched.Contains(BuiltInCharts.OsmVectorIdentifier)
+                && VectorBaseTakesOver && _wanted.Remove(BuiltInCharts.OsmVectorIdentifier))
+                touched.Add(BuiltInCharts.OsmVectorIdentifier);
             Kick(touched);
         });
         return PersistAndSettleAsync(touched);
@@ -554,11 +565,16 @@ public sealed class ChartLayerController
     {
         foreach (var id in ids)
         {
-            if (_disposed || _loops.ContainsKey(id)) continue;
-            // A loop whose JS answers synchronously is already done (and
-            // has unregistered itself) when this returns.
-            var loop = ReconcileAsync(id);
-            if (!loop.IsCompleted) _loops[id] = loop;
+            if (_disposed) return;
+            if (!_loops.ContainsKey(id))
+            {
+                // A loop whose JS answers synchronously is already done (and
+                // has unregistered itself) when this returns.
+                var loop = ReconcileAsync(id);
+                if (!loop.IsCompleted) _loops[id] = loop;
+            }
+            // Whether the one is drawn decides about the other.
+            if (id == BuiltInCharts.OsmVectorIdentifier) Kick([BuiltInCharts.OsmIdentifier]);
         }
     }
 
@@ -577,8 +593,12 @@ public sealed class ChartLayerController
         while (_loops.Count > 0) await Task.WhenAll(_loops.Values.ToList());
     }
 
+    /// <summary>The vector base map is drawn in the raster one's place.</summary>
+    private bool VectorBaseTakesOver => Target(BuiltInCharts.OsmVectorIdentifier) is { HasVectorStyle: true };
+
     private SignalkChart? Target(string id) =>
-        _wanted.Contains(id) && _listed.TryGetValue(id, out var chart)
+        id == BuiltInCharts.OsmIdentifier && VectorBaseTakesOver ? null
+        : _wanted.Contains(id) && _listed.TryGetValue(id, out var chart)
             && chart.IsRenderable && chart.GetTileUrl() is not null
             ? chart
             : null;
@@ -877,7 +897,8 @@ public sealed class ChartLayerController
         // chart provider sending negative or zero values would
         // render nothing and make the calibrator's floor misfire.
         // Force a positive int with a sane default.
-        int safeMin = chart.MinZoom is int mn and > 0 ? mn : 1;
+        // The vector base map's descriptor is Ona's own and starts at 0.
+        int safeMin = chart.MinZoom is int mn && (mn > 0 || chart.HasVectorStyle) ? mn : 1;
         int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
         // Attribution lands in the chart's credit line which uses innerHTML -
         // a SK chart provider is an in-scope trust boundary, so untrusted
@@ -891,7 +912,8 @@ public sealed class ChartLayerController
         // ramp, overlays always 1.0).
         await _overlaysJs.AddChartLayerAsync(
             chart.Identifier, tileUrl, safeMin, safeMax,
-            chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay);
+            chart.Opacity, chart.Bounds, upscale, safeAttribution, chart.IsOverlay,
+            chart.HasVectorStyle ? OsmBaseStyle.Id : null);
     }
 
     /// <summary>Saves the draw order and offers it to JS through

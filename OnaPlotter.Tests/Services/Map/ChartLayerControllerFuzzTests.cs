@@ -15,7 +15,8 @@ namespace OnaPlotter.Tests.Services.Map;
 /// clock moving under the retry waits, all overlapping. A model of the
 /// helm tracks the choices; at quiescence the controller must agree with
 /// it. A second run adds a chart whose descriptor flips between a vector
-/// and a raster one (taps on it refused, its saved id kept) and engine
+/// and a raster one (taps on it refused, its saved id kept), the vector base
+/// map coming and going in the raster one's place, and engine
 /// resets that drop every layer. Every run checks that JS never gets a
 /// chart Ona can't draw and never has two calls out for one id. Seeded: a
 /// failure reproduces by its seed.
@@ -156,7 +157,7 @@ public class ChartLayerControllerFuzzTests
         public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity,
             double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
         {
-            if (tileUrl.EndsWith(".pbf", StringComparison.Ordinal)) UndrawableAdds++;
+            if (tileUrl.EndsWith(".pbf", StringComparison.Ordinal) != vectorStyle is not null) UndrawableAdds++;
             return Answer(id, () => { Layers.TryAdd(id, tileUrl); LastAddSeq = ++_seq; }, "add");
         }
 
@@ -225,8 +226,15 @@ public class ChartLayerControllerFuzzTests
         {
             "sk-d" => "Bahamas sea map",
             FlippingId => "Vector sea map",
+            BuiltInCharts.OsmVectorIdentifier => VectorBase.Name,
             _ => id,
         };
+
+    private static readonly SignalkChart VectorBase = BuiltInCharts.VectorBase("https://tiles.example/{z}/{x}/{y}.pbf");
+
+    /// <summary>The vector base map is drawn instead of the raster one.</summary>
+    private static bool VectorBaseTakesOver(List<SignalkChart> listed, HashSet<string> wanted) =>
+        wanted.Contains(VectorBase.Identifier) && listed.Contains(VectorBase);
 
     private static SignalkChart ServerChart(string id, int revision)
     {
@@ -261,7 +269,7 @@ public class ChartLayerControllerFuzzTests
     private static async Task<RunResult> RunAsync(int seed, RunOptions options)
     {
         string[] serverIds = options.Flipping ? [.. ServerIds, FlippingId] : ServerIds;
-        string[] allIds = [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, .. serverIds];
+        string[] allIds = [BuiltInCharts.OsmIdentifier, BuiltInCharts.OpenSeaMapIdentifier, .. serverIds, .. options.Flipping ? [VectorBase.Identifier] : (string[])[]];
         var resets = new Random(seed ^ 0x5EED);
         int resetCount = 0;
         var rng = new Random(seed);
@@ -304,7 +312,17 @@ public class ChartLayerControllerFuzzTests
             }
             // A chart source that publishes its own "osm" now and then.
             if (rng.NextDouble() < 0.15) listed.Add(ServerChart(BuiltInCharts.OsmIdentifier, 99));
+            if (options.Flipping && resets.NextDouble() < 0.6) listed.Add(VectorBase);
             Deliver(listed);
+        }
+
+        // Switched on, a chart gets a chip; the raster base map also takes the
+        // vector one's place.
+        void SwitchOn(string id)
+        {
+            wanted.Add(id);
+            quickBar.Add(id);
+            if (id == BuiltInCharts.OsmIdentifier && VectorBaseTakesOver(listed, wanted)) wanted.Remove(VectorBase.Identifier);
         }
 
         TakeList();
@@ -354,7 +372,7 @@ public class ChartLayerControllerFuzzTests
                 // Chip tap: on gives the chart a chip, off keeps it; on is
                 // refused, changing nothing, for a chart Ona can't draw.
                 bool on = !ctrl.EnabledCharts.Contains(id) || rng.NextDouble() < 0.2;
-                if (on && chart.IsRenderable) { wanted.Add(id); quickBar.Add(id); }
+                if (on && chart.IsRenderable) SwitchOn(id);
                 else if (!on) wanted.Remove(id);
                 calls.Add(ctrl.ToggleAsync(chart, on));
             }
@@ -362,7 +380,7 @@ public class ChartLayerControllerFuzzTests
             {
                 // Layers tick / untick (a tick refused like a chip on).
                 bool tick = rng.NextDouble() < 0.5;
-                if (tick && chart.IsRenderable) { wanted.Add(id); quickBar.Add(id); }
+                if (tick && chart.IsRenderable) SwitchOn(id);
                 else if (!tick) { wanted.Remove(id); quickBar.Remove(id); }
                 calls.Add(ctrl.ToggleQuickBarAsync(chart, tick));
             }
@@ -443,9 +461,9 @@ public class ChartLayerControllerFuzzTests
         await AssertStackInSavedOrder(js, settings, ctrl);
         await Assert.That(js.UndrawableAdds).IsEqualTo(0);
         // The rows to remove are exactly the saved charts that can't be
-        // drawn now.
+        // drawn now; the built-in ones have nothing to say there.
         await Assert.That(ctrl.SavedNotDrawn.Select(r => r.Id))
-            .IsEquivalentTo(wanted.Where(id => !expected.ContainsKey(id)));
+            .IsEquivalentTo(wanted.Where(id => !expected.ContainsKey(id) && !BuiltInCharts.IsBuiltIn(id)));
         await Assert.That(js.Overlaps).IsEqualTo(0);
         // Every refusal named the chart Ona can't draw.
         foreach (var error in errors.Where(e => e.Message == "vector charts are not supported yet"))
@@ -468,15 +486,14 @@ public class ChartLayerControllerFuzzTests
 
     /// <summary>Layers the helm's choices call for: wanted, listed and a
     /// kind Ona draws, at the listed descriptor's URL (the built-in's for a
-    /// reserved id).</summary>
+    /// reserved id), and not the raster base map under the vector one.</summary>
     private static Dictionary<string, string> Expected(List<SignalkChart> listed, HashSet<string> wanted) =>
         listed
             .GroupBy(c => c.Identifier)
             .Select(g => g.First())
             .Where(c => wanted.Contains(c.Identifier) && c.IsRenderable)
-            .ToDictionary(c => c.Identifier, c => BuiltInCharts.IsBuiltIn(c.Identifier)
-                ? BuiltInCharts.All.First(b => b.Identifier == c.Identifier).GetTileUrl()!
-                : c.GetTileUrl()!);
+            .Where(c => c.Identifier != BuiltInCharts.OsmIdentifier || !VectorBaseTakesOver(listed, wanted))
+            .ToDictionary(c => c.Identifier, c => (BuiltInCharts.All.FirstOrDefault(b => b.Identifier == c.Identifier) ?? c).GetTileUrl()!);
 
     private static async Task SettleAsync(Latency latency, TimerAwareFakeTimeProvider time, ChartLayerController ctrl)
     {
