@@ -66,10 +66,9 @@ public class ChartLayersTests
         public void AddVector(string id, string url = Vector, bool overlay = false) =>
             Charts.AddChartLayer(new ChartSource(id, url, 0, 14, null, 0, "credit", overlay, OsmBaseStyle.Id));
 
-        /// <summary>What each batch drawn is of, bottom to top: the zoom of a
-        /// vector tile's part, or the image layer's batch.</summary>
+        /// <summary>What each batch drawn is of, bottom to top.</summary>
         public List<(SceneSlot Slot, int ChartZ, BatchKind Kind)> Stack =>
-            [.. Host.Scene.InDrawOrder().ToArray().Select(b => (b.Slot, b.Order / ChartOrder.Of(1), b.Kind)).Distinct()];
+            [.. Host.Scene.InDrawOrder().ToArray().Select(b => (b.Slot, b.Order / ChartOrder.Of(2), b.Kind)).Distinct()];
 
         /// <summary>Runs the requested frames, answering every request as
         /// loaded, and keeps what was asked for.</summary>
@@ -888,6 +887,83 @@ public class ChartLayersTests
         await Assert.That(rig.Charts.Count).IsEqualTo(1);
         await Assert.That(rig.Host.Tiles.Find(rig.Chart(to))).IsNotNull();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo(toVector ? "credit" : "© raster");
+    }
+
+    /// <summary>The order the controller pushes names both base
+    /// maps.</summary>
+    [Test]
+    [Arguments(true, "vector", "raster", "nautical", "marks")]
+    [Arguments(true, "raster", "vector", "nautical", "marks")]
+    [Arguments(true, "vector", "nautical", "raster", "marks")]
+    [Arguments(true, "nautical", "vector", "raster", "marks")]
+    [Arguments(false, "vector", "raster", "nautical", "marks")]
+    [Arguments(false, "raster", "nautical", "vector", "marks")]
+    public async Task A_Held_Chart_Shows_Only_Through_The_Holes_Of_Its_Successor(bool toVector, params string[] order)
+    {
+        var rig = new Rig();
+        void AddBase(bool vector)
+        {
+            if (vector) rig.AddVector("vector");
+            else rig.Add("raster");
+        }
+        double OpacityOf(string id) => Math.Round(rig.Host.Tiles.Find(rig.Chart(id))!.Opacity, 9);
+        // Each chart once, bottom to top.
+        string[] Painted() => [.. rig.Host.Scene.InDrawOrder().ToArray().Select(b =>
+                b.Slot == SceneSlot.ChartOverlays ? "marks"
+                : b.Kind == BatchKind.IndexedTriangles ? "vector"
+                : b.Order == ChartOrder.Of(rig.Host.Tiles.Find(rig.Chart("nautical"))!.Order) ? "nautical" : "raster").Distinct()];
+        var (from, to) = toVector ? ("raster", "vector") : ("vector", "raster");
+        AddBase(!toVector);
+        rig.Add("nautical", "n/{z}/{x}/{y}");
+        rig.Add("marks", Overlay, overlay: true);
+        rig.Charts.SetChartLayerOrder(order);
+        rig.Settle();
+
+        AddBase(toVector);
+        rig.Charts.RemoveChartLayer(from, coveredBy: to);
+        rig.Charts.SetChartLayerOrder(order);
+        rig.Bridge.Frame();
+        int hole = rig.Bridge.Pending.Keys.Min();
+        foreach (int id in rig.Bridge.Pending.Keys.Where(id => id != hole).ToArray()) rig.Bridge.Load(id);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+
+        // As it will be alone, with the old one right below it.
+        string[] alone = [.. order.Where(id => id != from)];
+        string[] held = [.. alone.SelectMany(id => id == to ? new[] { from, to } : [id])];
+        double[] opacities = [1, ChartStack.TopOpacity, 1];
+        await Assert.That(Painted()).IsEquivalentTo(held, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(alone.Select(OpacityOf)).IsEquivalentTo(opacities, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(OpacityOf(from)).IsEqualTo(OpacityOf(to));
+
+        rig.Bridge.Load(hole);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+        rig.Bridge.WakeFrame();
+        await Assert.That(Painted()).IsEquivalentTo(alone, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(alone.Select(OpacityOf)).IsEquivalentTo(opacities, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task A_Held_Chart_Asked_For_Again_Goes_Back_To_Its_Own_Place()
+    {
+        var rig = new Rig();
+        string[] order = ["vector", "nautical", "raster"];
+        rig.Add("raster");
+        rig.Add("nautical", "n/{z}/{x}/{y}");
+        rig.Charts.SetChartLayerOrder(order);
+        rig.Settle();
+        rig.AddVector("vector");
+        rig.Charts.RemoveChartLayer("raster", coveredBy: "vector");
+        rig.Charts.SetChartLayerOrder(order);
+        rig.Bridge.Frame();
+        await Assert.That(rig.PositionInDrawOrder(rig.Chart("raster"))).IsLessThan(rig.PositionInDrawOrder(rig.Chart("nautical")));
+
+        rig.Charts.RemoveChartLayer("vector", coveredBy: "raster");
+        rig.Add("raster");
+        rig.Settle();
+
+        await Assert.That(rig.PositionInDrawOrder(rig.Chart("raster"))).IsGreaterThan(rig.PositionInDrawOrder(rig.Chart("nautical")));
+        await Assert.That(rig.TintOf(rig.Chart("raster"))).IsEqualTo(Rgba.White.WithOpacity(ChartStack.TopOpacity));
+        await Assert.That(rig.TintOf(rig.Chart("nautical"))).IsEqualTo(Rgba.White);
     }
 
     [Test]

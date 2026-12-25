@@ -50,7 +50,10 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <item><b>One chart in the place of another.</b> A removal that names the
 /// chart taking over (<c>coveredBy</c>) waits until that one covers the view,
 /// so a slow or dead link leaves the old chart, not a blank. Meanwhile the
-/// old one keeps its opacity and credit, and the ramp leaves it out.</item>
+/// old one lies right below its successor with the opacity of that one, so it
+/// fills the holes (and shines through a successor that is translucent over
+/// another chart), and keeps its credit. The ramp leaves it out: the others
+/// look as they will without it.</item>
 /// <item><b>Filter and night.</b> The chart filter and night mode are slot
 /// colour chains (<see cref="SlotColorFilters"/>).</item>
 /// <item><b>Attribution.</b> Each chart's credit is on the map's
@@ -127,7 +130,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         }
         var chart = new Chart(id, want);
         var slot = overlay ? SceneSlot.ChartOverlays : SceneSlot.BaseCharts;
-        chart.Batch = _host.Tiles.Add(tileUrl, SourceOf(want), slot, chart.Z, chart.Opacity,
+        chart.Batch = _host.Tiles.Add(tileUrl, SourceOf(want), slot, chart.Order, chart.Opacity,
             vector ? TileSourceKind.Bytes : TileSourceKind.Texture);
         _charts.Add(chart);
         _byId.Add(id, chart);
@@ -175,10 +178,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         for (int i = 0; i < orderedIds.Length; i++)
         {
             if (orderedIds[i] is not { } id || !_byId.TryGetValue(id, out var chart)) continue;
-            int z = ChartStack.DefaultZIndex + i;
-            if (chart.Z == z) continue;
-            _host.Tiles.SetOrder(chart.Batch, z);
-            chart.Z = z;
+            chart.Z = ChartStack.DefaultZIndex + i;
         }
         Restack();
     }
@@ -218,8 +218,12 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
 
     // Its successor covers the view, or there is none, or that one leaves too.
     private bool MayGo(Chart chart) => chart.Removing
-        && (chart.CoveredBy is not { } id || !_byId.TryGetValue(id, out var next) || next.Removing
-            || _host.Tiles.CoversView(next.Batch));
+        && (SuccessorOf(chart) is not { } next || _host.Tiles.CoversView(next.Batch));
+
+    // The chart that takes the place of a leaving one; null without one, or
+    // when that one leaves too.
+    private Chart? SuccessorOf(Chart chart) =>
+        chart.CoveredBy is { } id && _byId.TryGetValue(id, out var next) && !next.Removing ? next : null;
 
     private void CheckSwaps()
     {
@@ -304,7 +308,7 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
     }
 
     // ChartStack over the held charts, in add order, but for one another
-    // takes the place of; only an opacity that changed rewrites its layer.
+    // takes the place of, which goes right below that one.
     private void Restack()
     {
         if (_stack.Length < _charts.Count)
@@ -319,14 +323,23 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         ChartStack.Opacities(_stack.AsSpan(0, n), _opacities);
         n = 0;
         foreach (var chart in _charts)
+            if (!chart.IsReplaced) Place(chart, Chart.OrderAt(chart.Z), _opacities[n++]);
+        foreach (var chart in _charts)
+            if (chart.IsReplaced && SuccessorOf(chart) is { } next) Place(chart, next.Order - 1, next.Opacity);
+    }
+
+    // Only what changed rewrites the layer.
+    private void Place(Chart chart, int order, double opacity)
+    {
+        if (chart.Order != order)
         {
-            if (chart.IsReplaced) continue;
-            double opacity = _opacities[n++];
-            if (chart.Opacity == opacity) continue;
-            // First: a call that throws may have set the layer's.
-            chart.Opacity = opacity;
-            _host.Tiles.SetOpacity(chart.Batch, opacity);
+            _host.Tiles.SetOrder(chart.Batch, order);
+            chart.Order = order;
         }
+        if (chart.Opacity == opacity) return;
+        // First: a call that throws may have set the layer's.
+        chart.Opacity = opacity;
+        _host.Tiles.SetOpacity(chart.Batch, opacity);
     }
 
     /// <summary>A chart resource's <c>[west, south, east, north]</c>; null
@@ -360,10 +373,15 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         public bool Staged { get; set; }
         public BatchHandle Batch { get; set; }
         public int Z { get; set; } = ChartStack.DefaultZIndex;
+        // The layer's paint order.
+        public int Order { get; set; } = OrderAt(ChartStack.DefaultZIndex);
         public double Opacity { get; set; } = 1;
         public bool Removing { get; set; }
         // The chart that takes this one's place while it leaves; null for none.
         public string? CoveredBy { get; set; }
         public bool IsReplaced => Removing && CoveredBy is not null;
+
+        // Leaves room below each z for the chart that one takes the place of.
+        public static int OrderAt(int z) => 2 * z + 1;
     }
 }
