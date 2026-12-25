@@ -1,9 +1,11 @@
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Hosting;
 
 namespace OnaPlotter.Services;
 
 /// <summary>
-/// Polls the static <c>js/version.g.js</c> on the server every
+/// Polls the static <c>js/version.g.js</c> on the host this page came from
+/// (not the Signal K server, which is another one in standalone mode) every
 /// <see cref="CheckIntervalMinutes"/> minutes. When the published
 /// build hash differs from <see cref="OnaPlotter.BuildInfo.CommitHash"/>
 /// (the hash baked into THIS WASM bundle at compile time), flips
@@ -38,6 +40,9 @@ public sealed class UpdateChecker : IHostedService, IDisposable
     public const int FirstCheckSeconds = 30;
 
     private readonly HttpClient _http;
+    // Below the page's base address, mount path included:
+    // "http://boat.local:3000/signalk-onaplotter/js/version.g.js".
+    private readonly string _versionUrl;
     private ITimer? _timer;
     private readonly string _embeddedHash = OnaPlotter.BuildInfo.CommitHash;
     private bool _disposed;
@@ -68,9 +73,10 @@ public sealed class UpdateChecker : IHostedService, IDisposable
 
     private readonly TimeProvider _time;
 
-    public UpdateChecker(HttpClient http, TimeProvider time)
+    public UpdateChecker(HttpClient http, NavigationManager nav, TimeProvider time)
     {
         _http = http;
+        _versionUrl = nav.BaseUri + "js/version.g.js";
         _time = time;
     }
 
@@ -121,7 +127,7 @@ public sealed class UpdateChecker : IHostedService, IDisposable
             // unless told otherwise, and a stale cache would defeat
             // the whole check. ?_=ticks is opaque to the server but
             // fingerprints the URL so the browser refetches.
-            var url = $"js/version.g.js?_={_time.GetUtcNow().UtcTicks}";
+            var url = $"{_versionUrl}?_={_time.GetUtcNow().UtcTicks}";
             var content = await _http.GetStringAsync(url);
             var serverHash = TryParseHash(content);
             if (serverHash is null) return; // malformed payload; try again next tick
