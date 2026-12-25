@@ -11,7 +11,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="GlChartLayers"/>, <see cref="GlWeatherLayer"/> and
+/// <see cref="ChartLayers"/>, <see cref="WeatherLayer"/> and
 /// <see cref="SlotColorFilters"/> through the engine host and
 /// <see cref="FakeGlBridge"/>: grid tiles land exactly on the Web Mercator
 /// grid, antimeridian charts fetch both sides, the downshift triggers, base
@@ -22,7 +22,7 @@ namespace OnaPlotter.Tests.Engine;
 /// slots' colour filters, the credits follow the layers, and a context loss
 /// keeps every layer.
 /// </summary>
-public class GlChartLayersTests
+public class ChartLayersTests
 {
     // A tile corner near Kiel at zoom 14: x 8653, y 5255.
     private const int Z = 14;
@@ -35,11 +35,11 @@ public class GlChartLayersTests
     private sealed class Rig
     {
         public FakeGlBridge Bridge { get; } = new();
-        public RecordingLogger<GlChartLayersTests> Log { get; } = new();
+        public RecordingLogger<ChartLayersTests> Log { get; } = new();
         public GlEngineHost Host { get; }
         public MapAttribution Attribution { get; }
-        public GlChartLayers Charts { get; }
-        public GlWeatherLayer Weather { get; }
+        public ChartLayers Charts { get; }
+        public WeatherLayer Weather { get; }
         /// <summary>Every tile request seen: id -> (source, z, x, y).</summary>
         public Dictionary<int, (int Source, int Z, int X, int Y)> Requests { get; } = [];
 
@@ -50,8 +50,8 @@ public class GlChartLayersTests
             Host.Mount("map");
             Host.Camera.JumpTo(center ?? Corner, zoom, 0);
             Attribution = new MapAttribution(Bridge);
-            Charts = new GlChartLayers(Host, Attribution, Log);
-            Weather = new GlWeatherLayer(Host, Attribution, Log);
+            Charts = new ChartLayers(Host, Attribution, Log);
+            Weather = new WeatherLayer(Host, Attribution, Log);
             Bridge.Settle();
         }
 
@@ -487,17 +487,17 @@ public class GlChartLayersTests
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap");
 
         rig.Weather.SetWeatherOverlay(Rain, 0.5);
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + GlWeatherLayer.Attribution);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + WeatherLayer.Attribution);
 
         rig.Charts.RemoveChartLayer("osm");
         // Still drawn until the next frame.
         await Assert.That(rig.Bridge.Attribution).StartsWith("© OpenStreetMap");
         rig.Settle();
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenSeaMap, " + GlWeatherLayer.Attribution);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenSeaMap, " + WeatherLayer.Attribution);
 
         // Back on: its first place.
         rig.Add("osm", attribution: "© OpenStreetMap");
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + GlWeatherLayer.Attribution);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap, " + WeatherLayer.Attribution);
         rig.Weather.ClearWeatherOverlay();
         await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OpenStreetMap, © OpenSeaMap");
     }

@@ -69,7 +69,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     // Metres in a flat-earth degree, for the picture's square.
     private const double MetresPerDegree = 111_320;
 
-    private readonly GlRadarLayer _layer;
+    private readonly RadarLayer _layer;
     private readonly GlEngineHost _host;
     private readonly ILogger _logger;
     private readonly RadarFrameProcessor _processor;
@@ -117,7 +117,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private int _textsCount;
     private uint _textsRange;
 
-    public RadarPicture(GlRadarLayer layer, GlEngineHost host, RadarOverlayStartConfig cfg, long labelKeyBase, Uri url,
+    public RadarPicture(RadarLayer layer, GlEngineHost host, RadarOverlayStartConfig cfg, long labelKeyBase, Uri url,
         RadarPolarImage image, bool paused, IRadarSpokeTransport transport, TimeProvider time, ILogger logger)
     {
         _layer = layer;

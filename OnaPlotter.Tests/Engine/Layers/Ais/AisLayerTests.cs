@@ -18,14 +18,14 @@ using static OnaPlotter.Tests.Engine.Map.Ais.AisPayloads;
 namespace OnaPlotter.Tests.Engine.Layers.Ais;
 
 /// <summary>
-/// <see cref="GlAisLayer"/> on the chart session, through
+/// <see cref="AisLayer"/> on the chart session, through
 /// <see cref="FakeGlBridge"/>: the AIS pushes draw markers in their tone,
 /// trails, COG vectors, CPA overlays and the animated alarm ring and
 /// beacons; labels go through the placer, Distress and Danger ones through
 /// every gate; a stale target fades with its name; hits name the vessel; and
 /// a new layer refuses a delta until a full snapshot.
 /// </summary>
-public class GlAisLayerTests
+public class AisLayerTests
 {
     private const double Lat = 60.15, Lon = 24.95;
     private static readonly Rgba Ship = new(30, 60, 200, 255);
@@ -52,9 +52,9 @@ public class GlAisLayerTests
             Bridge.Frame();
         }
 
-        public RecordingLogger<GlAisLayerTests> Log { get; } = new();
+        public RecordingLogger<AisLayerTests> Log { get; } = new();
         public MapSession Session { get; }
-        public GlAisLayer Layer => (GlAisLayer)Session.Layers.Ais;
+        public AisLayer Layer => (AisLayer)Session.Layers.Ais;
         public override GlEngineHost Host => Session.Host!;
 
         public bool Push(AisUpdatePayload update) => Layer.UpdateAisTargets(update);
@@ -577,7 +577,7 @@ public class GlAisLayerTests
         await Assert.That(moved).IsGreaterThan(0);
         var leaders = rig.Records(rig.Layer.Labels.Leaders);
         await Assert.That(leaders.Length).IsEqualTo(moved * LineRecord.Floats);
-        await Assert.That(Rig.Line(leaders, 0)[LineRecord.Width]).IsEqualTo(GlAisLayer.LeaderWidthPx);
+        await Assert.That(Rig.Line(leaders, 0)[LineRecord.Width]).IsEqualTo(AisLayer.LeaderWidthPx);
         await Assert.That(Rgba.FromPacked(MemoryMarshal.Cast<float, int>(Rig.Line(leaders, 0))[LineRecord.Color])).IsEqualTo(AlarmLine);
         var order = rig.Bridge.DrawOrder.ToList();
         await Assert.That(order.IndexOf(rig.Layer.Labels.Leaders.Value)).IsLessThan(order.IndexOf(rig.Layer.Markers.Markers.Value));

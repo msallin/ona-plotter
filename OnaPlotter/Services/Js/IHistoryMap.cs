@@ -24,7 +24,7 @@ public interface IHistoryMapCallbacks
 /// The page that created it disposes it: that removes the map and
 /// releases its renderer, and every call after is a silent no-op.
 /// </summary>
-public interface IHistoryMapJs : IAsyncDisposable
+public interface IHistoryMap : IAsyncDisposable
 {
     /// <summary>Raises <see cref="IMapEngineHealth.FirstFrame"/> once the
     /// map has drawn after <see cref="InitAsync"/>.</summary>

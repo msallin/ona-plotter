@@ -2056,11 +2056,10 @@
         _map?.Layers.View.SetFollow(follow);
     }
 
-    /// <summary>Called from JS when a user interaction (arrow-key pan,
-    /// future mouse-drag) breaks follow-mode. Syncs the Blazor state +
-    /// persists the new value; no round-trip back to JS because JS is
-    /// already the authoritative side of this flip.</summary>
-    public async Task SetFollowFromJs(bool value)
+    /// <summary>The chart turned follow on or off itself (a pan broke it):
+    /// the page takes the value over and saves it. The chart already has
+    /// it.</summary>
+    public async Task SetFollowFromMap(bool value)
     {
         if (follow == value) return;
         follow = value;

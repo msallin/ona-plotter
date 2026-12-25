@@ -16,7 +16,7 @@ using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
 namespace OnaPlotter.Tests.Engine.Layers.Radar;
 
 /// <summary>
-/// <see cref="GlRadarLayer"/> through <see cref="FakeGlBridge"/> and a fake
+/// <see cref="RadarLayer"/> through <see cref="FakeGlBridge"/> and a fake
 /// spoke transport on fake time: a radar overlay opens its socket, its
 /// spokes reach the GPU as R8 rows (straight from the picture, each frame
 /// only the rows that changed) under a premultiplied colour table, the
@@ -25,7 +25,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Radar;
 /// it, a GPU under 8192 px splits an 8192-spoke picture, a context restore
 /// brings it back, and two radars draw side by side.
 /// </summary>
-public class GlRadarLayerTests
+public class RadarLayerTests
 {
     private const double Lat = 54.3233, Lon = 10.1394;
     private const int Spokes = 512, SpokeLength = 256, Cells = 64, Range = 1852;
@@ -35,14 +35,14 @@ public class GlRadarLayerTests
     {
         public FakeGlBridge Bridge { get; } = new();
         public GlEngineHost Host { get; }
-        public GlRadarLayer Layer { get; }
+        public RadarLayer Layer { get; }
         public FakeTransport Transport { get; } = new();
         public FakeTimeProvider Time { get; } = new(TestClock.FixedUtcNow);
         public List<string> States { get; } = [];
 
         public Rig(int maxTextureSize = 4096, double bearing = 0, IPageVisibility? visibility = null)
         {
-            var log = new RecordingLogger<GlRadarLayerTests>();
+            var log = new RecordingLogger<RadarLayerTests>();
             Bridge.MaxTextureSizePx = maxTextureSize;
             var glyphs = new GlyphAtlas(Bridge, log);
             Host = new GlEngineHost(Bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
@@ -51,7 +51,7 @@ public class GlRadarLayerTests
             glyphs.Attach(Host);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), 14, bearing);
-            Layer = new GlRadarLayer(Host, glyphs, log, Transport, Time, visibility);
+            Layer = new RadarLayer(Host, glyphs, log, Transport, Time, visibility);
             Layer.SpokeStreamStateChanged += (id, state) => States.Add($"{id} {state}");
             Bridge.Settle();
         }

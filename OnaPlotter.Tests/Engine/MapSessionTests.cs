@@ -18,7 +18,7 @@ namespace OnaPlotter.Tests.Engine;
 /// tile budget and draws a first frame; every surface reaches the feature
 /// layers; the radar host follows the engine; and teardown and a start that
 /// fails (or has no renderer) follow the History map's rules
-/// (<see cref="GlMapLifetime"/>).
+/// (<see cref="MapLifetime"/>).
 /// </summary>
 public class MapSessionTests
 {
@@ -158,7 +158,7 @@ public class MapSessionTests
     public async Task The_Ais_Surface_Reaches_The_Gl_Ais_Layer()
     {
         var rig = new Rig();
-        var layer = (OnaPlotter.Engine.Layers.Ais.GlAisLayer)rig.Session.Layers.Ais;
+        var layer = (OnaPlotter.Engine.Layers.Ais.AisLayer)rig.Session.Layers.Ais;
 
         await Assert.That(rig.Session.Layers.Ais.UpdateAisTargets(new AisUpdatePayload(1, -1,
             [new AisVesselPayload { Context = "vessels.a", Lat = Lat, Lon = Lon, Static = new AisVesselStatic { Title = "A" } }], [])))
@@ -399,7 +399,7 @@ public class MapSessionTests
         var (lat, lon) = Projection.ToLatLon(cam.Center);
         await Assert.That(center).IsEqualTo((lat, lon));
         // So does the radar its boat, and the ruler its north (EditLayerTests).
-        var radar = (OnaPlotter.Engine.Layers.Radar.GlRadarLayer)rig.Session.Layers.Radar;
+        var radar = (OnaPlotter.Engine.Layers.Radar.RadarLayer)rig.Session.Layers.Radar;
         await Assert.That((radar.BoatLatitude, radar.HeadingRad)).IsEqualTo((60.16, Math.PI / 2));
         // The frame reaches the own-ship layer too: the boat is
         // drawn at the fix, the ring (the frame has no icon angle).
@@ -541,10 +541,10 @@ public class MapSessionTests
         // Before the engine starts: "map not ready".
         await Assert.That(await rig.Radar.StartOverlayAsync(cfg)).IsFalse();
 
-        // Started: the radar layer's own host (GlRadarLayerTests drives its
+        // Started: the radar layer's own host (RadarLayerTests drives its
         // overlays over a fake transport; this one would open a real socket).
         rig.Session.Start(Request());
-        await Assert.That(rig.Session.Layers.Radar.Overlays).IsTypeOf<OnaPlotter.Engine.Layers.Radar.GlRadarLayer>();
+        await Assert.That(rig.Session.Layers.Radar.Overlays).IsTypeOf<OnaPlotter.Engine.Layers.Radar.RadarLayer>();
         await Assert.That(rig.Radar.Inner).IsSameReferenceAs(rig.Session.Layers.Radar.Overlays);
         await Assert.That(await rig.Radar.UpdateRangeAsync("nav1", 3704)).IsTrue();
 

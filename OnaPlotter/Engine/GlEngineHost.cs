@@ -944,7 +944,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     }
 
     /// <summary>
-    /// The page was hidden or shown (<c>GlMapLifetime</c> passes the
+    /// The page was hidden or shown (<c>MapLifetime</c> passes the
     /// browser's <c>visibilitychange</c> on). Shown again, a context still
     /// lost gets a full restore deadline, restore request included; else the
     /// tiles get a full stall window, and the waits after requests that

@@ -68,7 +68,7 @@ public interface IPopupSource
 }
 
 /// <summary>A source that opens popups by itself, not from a tap: a focus
-/// from the layers panel (<see cref="GlAisLayer.FocusVessel"/>).</summary>
+/// from the layers panel (<see cref="AisLayer.FocusVessel"/>).</summary>
 public interface IPopupOpener
 {
     /// <summary>Opens the feature's popup, as a tap on it would.</summary>
@@ -87,7 +87,7 @@ internal static class PopupGaps
 
 /// <summary>The own boat's popup: the last frame's fix when it opened,
 /// following the boat.</summary>
-public sealed class OwnBoatPopups(OwnShipLayer ownShip, GlAisLayer ais) : IPopupSource
+public sealed class OwnBoatPopups(OwnShipLayer ownShip, AisLayer ais) : IPopupSource
 {
     public IPopupFeature? Popup(in HitResult hit, WorldPoint at) =>
         ownShip.IsOwnBoat(hit) && ownShip.LastFix is { } fix
@@ -128,13 +128,13 @@ public sealed class OwnBoatPopups(OwnShipLayer ownShip, GlAisLayer ais) : IPopup
 
 /// <summary>An AIS target's popup, from a tap on its marker, its crosses or
 /// its closest-approach segment, and from
-/// <see cref="GlAisLayer.FocusVessel"/>; live while it shows (the
+/// <see cref="AisLayer.FocusVessel"/>; live while it shows (the
 /// vessel's every push), closed when the vessel leaves.</summary>
 public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
 {
-    private readonly GlAisLayer _ais;
+    private readonly AisLayer _ais;
 
-    public AisPopups(GlAisLayer ais)
+    public AisPopups(AisLayer ais)
     {
         _ais = ais ?? throw new ArgumentNullException(nameof(ais));
         ais.VesselFocused += OnFocused;
@@ -152,7 +152,7 @@ public sealed class AisPopups : IPopupSource, IPopupOpener, IDisposable
             ? new Feature(_ais, context, tapCloses: part == AisHitPart.Marker)
             : null;
 
-    private sealed class Feature(GlAisLayer ais, string context, bool tapCloses) : IPopupFeature
+    private sealed class Feature(AisLayer ais, string context, bool tapCloses) : IPopupFeature
     {
         private AisVesselPayload? _payload;
         private AisVesselStatic? _static;

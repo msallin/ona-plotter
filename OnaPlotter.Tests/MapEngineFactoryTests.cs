@@ -51,7 +51,7 @@ public class MapEngineFactoryTests
 
     private static Func<ILogger, Task<IGlBridge>> Gl(IGlBridge bridge) => _ => Task.FromResult(bridge);
 
-    private static Task InitHistoryAsync(IHistoryMapJs map) =>
+    private static Task InitHistoryAsync(IHistoryMap map) =>
         map.InitAsync("historyMapDiv", 54.3, 10.1, 13, HistoryBaseLayer.Defaults, new NoCallbacks());
 
     // The Map page's or the History page's map, started; why it failed.
@@ -167,7 +167,7 @@ public class MapEngineFactoryTests
         var firstImport = imports.Dequeue();
         var coming = rig.Factory.CreateHistoryMapAsync(MapLog);
         var secondImport = imports.Dequeue();
-        IHistoryMapJs stale, map;
+        IHistoryMap stale, map;
         if (leavingLoadsFirst)
         {
             firstImport.SetResult(first);
@@ -192,7 +192,7 @@ public class MapEngineFactoryTests
         await stale.DisposeAsync();
 
         // The new map keeps the export target, its wake and its frames.
-        await Assert.That(router.Target).IsSameReferenceAs(((GlHistoryMap)map).Host);
+        await Assert.That(router.Target).IsSameReferenceAs(((HistoryMap)map).Host);
         await Assert.That(second.WakeDelayMs).IsNotNull();
         await Assert.That(second.Log).DoesNotContain("unmount");
         int draws = second.Draws;

@@ -216,8 +216,8 @@ contract change changes that page in the same commit.
   the frame time `t` (three clocks, above). A slot colour chain (night
   mode, the chart filter) goes through the host's `SetSlotColorMatrix`,
   which redraws, never straight to the bridge.
-- *Pages.* `GlHistoryMap` (History) and `MapSession` (the
-  chart) share `GlMapLifetime`: start once with
+- *Pages.* `HistoryMap` (History) and `MapSession` (the
+  chart) share `MapLifetime`: start once with
   `TileBudget.For(IsSlowClient)` and the test hooks. `MapEngineFactory`
   makes the renderer and GPU context in its create step, within
   `GlLoadTimeout`, and never throws for a browser that can't: the map then

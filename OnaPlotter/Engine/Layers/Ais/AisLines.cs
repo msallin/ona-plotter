@@ -17,7 +17,7 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// closest-approach segment between the two points (1.6 px at 0.85), red for
 /// an alarm, amber for a warning. With an own CPA point the own boat's
 /// projection to it is drawn too, styled as the target's, from the own fix
-/// the own-ship layer feeds (<see cref="GlAisLayer.SetBoatPosition"/>);
+/// the own-ship layer feeds (<see cref="AisLayer.SetBoatPosition"/>);
 /// without an own CPA point only the target side is drawn.</item>
 /// </list>
 /// Every line starts at the marker's world copy (<see cref="AisMarkers.Drawn"/>)

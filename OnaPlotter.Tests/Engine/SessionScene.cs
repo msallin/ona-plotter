@@ -34,7 +34,7 @@ internal static class SessionScene
     {
         var bridge = rig.Bridge;
         var layers = rig.Session.Layers;
-        var ais = (GlAisLayer)layers.Ais;
+        var ais = (AisLayer)layers.Ais;
         var waypoints = (WaypointLayer)layers.Waypoints;
         var anchor = (AnchorLayer)layers.Anchor;
         var own = (OwnShipLayer)layers.OwnShip;
@@ -73,7 +73,7 @@ internal static class SessionScene
                 case BatchKind.RadarPolar: Radar(items, batch, b, scale, bridge); break;
             }
         }
-        Labels(items, scale, layers.Disposables.OfType<ILabelSource>().Where(s => s is not GlRadarLayer)
+        Labels(items, scale, layers.Disposables.OfType<ILabelSource>().Where(s => s is not RadarLayer)
             .Append(ais.Candidates).Append(((AtonLayer)layers.Aton).Set).Append(((MarinePoiLayer)layers.MarinePoi).Set).Distinct());
         foreach (var (slot, matrix) in bridge.SlotMatrices.Where(m => !m.Value.AsSpan().SequenceEqual(NoFilter)))
             Add(items, $"filter {slot} {string.Join(' ', matrix)}", default);

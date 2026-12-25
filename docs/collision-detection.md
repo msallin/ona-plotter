@@ -422,7 +422,7 @@ same instant from its cache. COLREGS runs only for boats in a band.
 
 ## What the chart draws
 
-The chart layer (`Engine/Layers/Ais/GlAisLayer.cs`) judges nothing: it draws
+The chart layer (`Engine/Layers/Ais/AisLayer.cs`) judges nothing: it draws
 what `AisLayerController` pushes (`AisVesselPayload`): the `CpaThreat`
 band (`Cpa.Threat`), the `CpaOverlay` mode, the CPA points,
 and `SnoozedUntil` for the popup. The marker's pulse, the CPA lines and
@@ -471,7 +471,7 @@ crosses and the chip take their colour from the band.
 | Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |
 | Quiet chip on the map          | `OnaPlotter/Components/Map/CollisionAlertsQuietChip.razor` |
 | Alarm audio cadence            | `OnaPlotter/Services/Alarms/AlarmAudioPolicy.cs`          |
-| Chip rendering + CPA lines     | `OnaPlotter/Engine/Layers/Ais/GlAisLayer.cs`              |
+| Chip rendering + CPA lines     | `OnaPlotter/Engine/Layers/Ais/AisLayer.cs`              |
 | Distance rings (helm scaffold) | `OnaPlotter/Engine/Layers/OwnShip/DistanceRings.cs`       |
 | Settings UI                    | `OnaPlotter/Components/Settings/CpaAlarmCard.razor`       |
 | Tests                          | `OnaPlotter.Tests/CpaScenarioTests.cs` (encounters end to end), `CpaPassageTests.cs`, `CpaZonesTests.cs`, `CpaZonesFuzzTests.cs`, `CpaLimitSelectorTests.cs`, `CpaThreatEvaluatorTests.cs`, `CpaSettingsTests.cs`, `MooredVesselTrackerTests.cs`, `CollisionAlertsPipelineTests.cs`, `DerivedDataCpaTests.cs` |

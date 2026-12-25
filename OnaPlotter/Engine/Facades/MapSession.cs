@@ -49,10 +49,10 @@ public sealed record MapInitRequest(
 /// after the page left. The app's radar host draws on the radar layer while
 /// the engine runs.
 /// <para>The chart places labels: the engine's label atlas
-/// (<see cref="GlMapLifetime.Glyphs"/>) is its label metrics, so a layer
+/// (<see cref="MapLifetime.Glyphs"/>) is its label metrics, so a layer
 /// that labels only adds its source. <see cref="MapStyleLayer"/> keeps every
 /// label in the theme and type size of the page.</para>
-/// <para>Shares its life with the History map (<see cref="GlMapLifetime"/>):
+/// <para>Shares its life with the History map (<see cref="MapLifetime"/>):
 /// a start without a renderer, or one that throws, raises
 /// <see cref="IMapEngineHealth.Failed"/>, and every call after that or after
 /// <see cref="MarkDisposed"/> is a silent no-op.</para>
@@ -70,7 +70,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     /// <summary>The camera's lowest zoom: the whole world.</summary>
     public const double MinZoom = 0;
 
-    private readonly GlMapLifetime _life;
+    private readonly MapLifetime _life;
     private readonly ILogger _logger;
     private readonly RadarOverlayHost _radarHost;
     private readonly Action<string> _notify;
@@ -107,7 +107,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         _wire = wire ?? Wire;
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _radarHost = radarHost ?? throw new ArgumentNullException(nameof(radarHost));
-        _life = new GlMapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
+        _life = new MapLifetime(bridge, logger, "[map]", gridPhaseMs, loadFailure: loadFailure);
     }
 
     public IMapEngineHealth Health => _life.Health;
@@ -178,9 +178,9 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             context.Edits, Interop.BrowserPage.Keyboard(), Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
-        var ais = context.Own(new GlAisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
+        var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs));
-        var radar = context.Own(new GlRadarLayer(context.Host, context.Glyphs, context.Logger,
+        var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger,
             visibility: Interop.BrowserPage.Visibility(context.Logger)));
         var notes = context.Own(new NotesRegionsLayer(context.Host, context.Glyphs, view, context.Logger, context.Notify));
         var anchor = context.Own(new AnchorLayer(context.Host, context.Glyphs));
@@ -205,8 +205,8 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             Ais = ais,
             Aton = atons,
             MarinePoi = pois,
-            Charts = context.Own(new GlChartLayers(context.Host, attribution, context.Logger)),
-            Weather = context.Own(new GlWeatherLayer(context.Host, attribution, context.Logger)),
+            Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger)),
+            Weather = context.Own(new WeatherLayer(context.Host, attribution, context.Logger)),
             Waypoints = waypoints,
             NotesRegions = notes,
             Routes = routes,

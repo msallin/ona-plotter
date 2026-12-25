@@ -221,7 +221,7 @@ public class ContextRestoreTests
     {
         private readonly SessionRig _rig = new(null, null, Lat, Lon, 14);
         private readonly FakeTransport _transport = new();
-        private GlRadarLayer? _radar;
+        private RadarLayer? _radar;
 
         public MapSession Session => _rig.Session;
         public FakeGlBridge Bridge => _rig.Bridge;
@@ -250,7 +250,7 @@ public class ContextRestoreTests
         {
             if (_radar is null)
             {
-                _radar = new GlRadarLayer(_rig.Host, Session.Glyphs!, _rig.Log, _transport, new FakeTimeProvider(TestClock.FixedUtcNow));
+                _radar = new RadarLayer(_rig.Host, Session.Glyphs!, _rig.Log, _transport, new FakeTimeProvider(TestClock.FixedUtcNow));
                 _radar.SetBoat(Lat, Lon, 0);
                 _radar.StartOverlayAsync(new RadarOverlayStartConfig("r1",
                     "ws://boat.local/signalk/v2/api/vessels/self/radars/r1/spokes", 512, 256, 1852, null, 0.75)).GetAwaiter().GetResult();

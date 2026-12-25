@@ -61,7 +61,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// pending and allocates nothing. Not thread safe; the page's calls and
 /// the frame share the one WASM thread.</para>
 /// </summary>
-public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
+public sealed class ChartLayers : IChartLayers, IFrameStage, IDisposable
 {
     private readonly GlEngineHost _host;
     private readonly MapAttribution _attribution;
@@ -79,7 +79,7 @@ public sealed class GlChartLayers : IChartLayers, IFrameStage, IDisposable
     /// <param name="attribution">The map's attribution line, shared with the
     /// weather layer.</param>
     /// <param name="logger">The page's logger.</param>
-    public GlChartLayers(GlEngineHost host, MapAttribution attribution, ILogger logger)
+    public ChartLayers(GlEngineHost host, MapAttribution attribution, ILogger logger)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _attribution = attribution ?? throw new ArgumentNullException(nameof(attribution));
