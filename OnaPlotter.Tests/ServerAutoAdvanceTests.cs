@@ -44,6 +44,20 @@ public class ServerAutoAdvanceTests
         await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
     }
 
+    /// <summary>The course was asked for just before the helm changed the
+    /// setting, and answers after.</summary>
+    [Test]
+    public async Task AnAnswerOlderThanAnAcceptedChange_IsDropped()
+    {
+        var data = new NavigationData();
+        data.ApplyString("navigation.course.autoAdvance", "off");
+        int asked = data.ServerAutoAdvanceRevision;
+        data.AcceptServerAutoAdvance(ServerAutoAdvance.Of(RouteAdvanceMode.Either), data.ServerAutoAdvanceRevision);
+
+        await Assert.That(data.SeedServerAutoAdvance(ServerAutoAdvance.Of(RouteAdvanceMode.Off), asked)).IsFalse();
+        await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
+    }
+
     [Test]
     public async Task AnAnswerOfAConnectionThatEnded_IsDropped()
     {

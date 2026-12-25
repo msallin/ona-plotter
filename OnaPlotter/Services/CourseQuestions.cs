@@ -9,7 +9,10 @@ namespace OnaPlotter.Services;
 public static class CourseQuestions
 {
     /// <summary>Asks for the server's course, and takes from the answer whether
-    /// the server moves routes on by itself.</summary>
+    /// the server moves routes on by itself. No answer changes nothing: a
+    /// question on a bad link says little about the server, and forgetting the
+    /// setting would silence the arrivals it tells by moving on. The read on
+    /// connect decides what still counts of an earlier connection.</summary>
     /// <param name="course">The server's course.</param>
     /// <param name="data">Where it is kept.</param>
     public static async Task<ApiResult<ServerCourse>> AskAsync(this ICourseApi course, NavigationData data)
@@ -31,7 +34,7 @@ public static class CourseQuestions
     {
         int revision = data.ServerAutoAdvanceRevision;
         var r = await course.SetAutoAdvanceAsync(mode);
-        if (r.Success) data.SeedServerAutoAdvance(ServerAutoAdvance.Of(mode), revision);
+        if (r.Success) data.AcceptServerAutoAdvance(ServerAutoAdvance.Of(mode), revision);
         return r;
     }
 }
