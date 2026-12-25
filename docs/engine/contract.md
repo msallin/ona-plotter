@@ -1433,7 +1433,9 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   where they meet is no shore, and gets a line in the water's colour that closes
   the seam. Around all but the sea it is thinner where the water is narrow, so a
   ditch is not a bold line. None runs along a tile's edge, nor along the
-  slits that zoom 6 tiles have in the sea where its pieces were cut.
+  slits that zoom 6 tiles have in the sea where its pieces were cut. The
+  work is done in steps like the rest, and a tile that takes far more of it than
+  real ones do gets its lines round every polygon.
 - **Colours** are the light or the dark palette of `OsmBaseStyle` by the
   page's theme, or its night palette, whose colours are far apart in brightness
   because the night chain (§10.0) dims them as it does images and leaves little

@@ -131,13 +131,38 @@ public class PolygonOutlinesTests
     }
 
     [Test]
-    public async Task A_Tile_Made_To_Do_Harm_Is_All_Outline()
+    public async Task Polygons_That_All_Reach_Across_The_Tile_Are_Outline_And_Sorted_In_Parts()
     {
-        // 4096 edges from top to bottom, in every band, inside other water.
-        int[] comb = [.. Enumerable.Range(0, 4096).SelectMany(i => new[] { i, i % 2 * Extent })];
-        var pieces = PiecesOf([[comb], [Rect(0, 0, Extent, Extent)]]);
-        await Assert.That(pieces.Count).IsEqualTo(4096 + 4);
+        // 3000 triangles as large as the tile, most of them over each other.
+        var rng = new Random(1);
+        List<int[][]> triangles = [.. Enumerable.Range(0, 3000).Select(_ => new[]
+            { new[] { rng.Next(200), rng.Next(200), rng.Next(3900, Extent), rng.Next(Extent), rng.Next(200), rng.Next(3900, Extent) } })];
+        var pieces = PiecesOf(triangles);
+        await Assert.That(pieces.Count).IsEqualTo(3 * 3000);
         await Assert.That(pieces.Any(p => p.IsShared)).IsFalse();
+        // Far fewer are compared.
+        await Assert.That(PiecesOf(triangles.Take(100)).Any(p => p.IsShared)).IsTrue();
+
+        var outlines = new PolygonOutlines();
+        foreach (var triangle in triangles) outlines.Add(0, 1, Points(triangle[0]), [], firstIsExterior: true);
+        outlines.Start(Extent, Reach);
+        int waits = 0;
+        for (long left = 2000; !outlines.Next(ref left, out _); left = 2000) waits++;
+        await Assert.That(waits).IsGreaterThan(10);
+    }
+
+    [Test]
+    [Arguments(long.MaxValue)]
+    [Arguments(5000)]
+    public async Task Too_Many_Polygons_Side_By_Side_Are_Outline_From_Where_The_Comparing_Is_Given_Up(long work)
+    {
+        // 10 000 small triangles in a few rows of the tile, over each other.
+        var rng = new Random(1);
+        var pieces = PiecesOf(Enumerable.Range(0, 10_000).Select(_ => rng.Next(4080)).Select(x => new[] { new[] { x, 100, x + 7, 100, x, 106 } }), work: work);
+        int last = pieces.FindLastIndex(p => p.IsShared);
+        await Assert.That(last).IsBetween(100, pieces.Count - 10_000);
+        await Assert.That(pieces.Count).IsEqualTo(30_000);
+        await Assert.That(pieces.Skip(last + 1).All(p => !p.IsShared)).IsTrue();
     }
 
     [Test]
