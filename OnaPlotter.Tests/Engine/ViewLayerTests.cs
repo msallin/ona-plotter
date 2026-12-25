@@ -693,9 +693,9 @@ public class ViewLayerTests
     public async Task SetRangeScaleHidden_Is_Kept_For_The_Range_Scale()
     {
         var r = new Rig();
-        await r.View.SetRangeScaleHiddenAsync(true);
+        r.View.SetRangeScaleHidden(true);
         await Assert.That(r.View.RangeScaleHidden).IsTrue();
-        await r.View.SetRangeScaleHiddenAsync(false);
+        r.View.SetRangeScaleHidden(false);
         await Assert.That(r.View.RangeScaleHidden).IsFalse();
     }
 
@@ -1189,7 +1189,7 @@ public class ViewLayerTests
         await tap.SetShipLinesVisibleAsync(true);
         await tap.SetDistanceRingsAsync(true, 0.5, 3);
         await tap.SetCogVectorMinutesAsync(6, 12);
-        await tap.ClearCourseLineAsync();
+        tap.ClearCourseLine();
         await tap.SetOwnMmsiAsync("230000000");
         await tap.SetOwnCallsignAsync("OH1234");
 
@@ -1214,7 +1214,7 @@ public class ViewLayerTests
         public Task SetShipLinesVisibleAsync(bool enabled) => Note($"lines {enabled}");
         public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Note($"rings {enabled} {baseNm} {count}");
         public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Note($"cog {ownMinutes} {aisMinutes}");
-        public Task ClearCourseLineAsync() => Note($"clear course");
+        public void ClearCourseLine() => Note($"clear course");
         public Task SetOwnMmsiAsync(string mmsi) => Note($"mmsi {mmsi}");
         public Task SetOwnCallsignAsync(string callsign) => Note($"callsign {callsign}");
     }

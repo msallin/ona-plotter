@@ -485,12 +485,12 @@ public class MapSessionFuzzTests
             {
                 Did("remove route " + id);
                 _world.Routes.Remove(id);
-                await Session.Route.RemoveRouteAsync(id);
+                Session.Layers.Routes.RemoveRoute(id);
                 return;
             }
             var coords = Line(_rng.Next(2, 8));
             string name = "Route " + _rng.Next(100);
-            Func<MapSession, Task> push = s => s.Route.UpdateRouteAsync(id, name, coords, 3.5);
+            Func<MapSession, Task> push = async s => s.Layers.Routes.UpdateRoute(id, name, coords, 3.5, null);
             _world.Routes[id] = new Feature((coords[0][0] + coords[1][0]) / 2, Wrap(coords[0][1] + Near(coords[1][1] - coords[0][1]) / 2), name, push);
             Did(S($"route {id} of {coords.Length}"), "route");
             await push(Session);
@@ -505,7 +505,7 @@ public class MapSessionFuzzTests
                 Did("clear active route");
                 _world.ActiveRoute = null;
                 _world.ActiveRouteId = null;
-                await Session.Route.ClearActiveRouteAsync();
+                Session.Layers.Routes.ClearActiveRoute();
                 return;
             }
             var coords = Line(_rng.Next(2, 8));
@@ -516,8 +516,8 @@ public class MapSessionFuzzTests
                 : coords.Select((_, i) => (RouteWaypointLabel?)new RouteWaypointLabel("full " + i, "s" + i)).ToArray();
             Func<MapSession, Task> push = async s =>
             {
-                await s.Route.SetActiveRouteAsync(coords, wp, id, "Active", 5, stopping);
-                await s.Route.SetActiveRouteWaypointLabelsAsync(labels ?? []);
+                s.Layers.Routes.SetActiveRoute(coords, wp, id, "Active", 5, stopping);
+                s.Layers.Routes.SetActiveRouteWaypointLabels(labels ?? []);
             };
             _world.ActiveRoute = push;
             _world.ActiveRouteId = id;
@@ -810,7 +810,7 @@ public class MapSessionFuzzTests
             {
                 case 0:
                     _edit = "route";
-                    await Session.Route.SetActiveOverlayHiddenAsync(true);
+                    Session.Layers.Routes.SetActiveOverlayHidden(true);
                     await Session.Edit.LoadRouteForEditAsync(Line(_rng.Next(1, 6)));
                     break;
                 case 1:
@@ -832,7 +832,7 @@ public class MapSessionFuzzTests
             {
                 case "route":
                     await Session.Edit.StopRouteEditAsync();
-                    await Session.Route.SetActiveOverlayHiddenAsync(false);
+                    Session.Layers.Routes.SetActiveOverlayHidden(false);
                     // The page pushes what the edit hid again.
                     if (_world.ActiveRoute is { } active) await active(Session);
                     if (_world.Frame is { } frame) await Session.Controls.ApplyFrameAsync(frame);

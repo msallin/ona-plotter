@@ -892,7 +892,7 @@ public class EditLayerTests
     {
         var rig = new PageRig();
         double[][] route = [[60.1501234, 24.9401234], [60.1512345, 24.9612345]];
-        await rig.Session.Route.SetActiveRouteAsync(route, 1, "r", "Harbour run", 1.2, stopping: false);
+        rig.Session.Layers.Routes.SetActiveRoute(route, 1, "r", "Harbour run", 1.2, stopping: false);
         rig.Edits.IsActive = true;
         await (tool switch
         {
@@ -923,16 +923,16 @@ public class EditLayerTests
     {
         var rig = new PageRig();
         double[][] saved = [[60.15, 24.94], [60.15, 24.96]], pushed = [[60.2, 24.9], [60.3, 24.8], [60.4, 24.7]];
-        await rig.Session.Route.UpdateRouteAsync("r", "Harbour run", saved, 1.2, null);
-        await rig.Session.Route.SetActiveRouteAsync(saved, 1, "r", "Harbour run", 1.2, stopping: false);
+        rig.Session.Layers.Routes.UpdateRoute("r", "Harbour run", saved, 1.2, null);
+        rig.Session.Layers.Routes.SetActiveRoute(saved, 1, "r", "Harbour run", 1.2, stopping: false);
         rig.Edits.IsActive = true;
-        await rig.Session.Route.SetActiveOverlayHiddenAsync(true);
+        rig.Session.Layers.Routes.SetActiveOverlayHidden(true);
         await rig.Session.Edit.LoadRouteForEditAsync(saved);
         rig.Run();
         long version = rig.Edit.Route.Version;
 
-        await rig.Session.Route.UpdateRouteAsync("r", "Renamed", pushed, 9, null);
-        await rig.Session.Route.SetActiveRouteAsync(pushed, 2, "r", "Renamed", 9, stopping: false);
+        rig.Session.Layers.Routes.UpdateRoute("r", "Renamed", pushed, 9, null);
+        rig.Session.Layers.Routes.SetActiveRoute(pushed, 2, "r", "Renamed", 9, stopping: false);
         rig.Frame();
 
         await Assert.That(rig.Edit.Route.Version).IsEqualTo(version);

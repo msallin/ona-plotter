@@ -1,7 +1,7 @@
 using System.Net;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
@@ -11,24 +11,23 @@ namespace OnaPlotter.Services.Map;
 /// changes from the SignalK delta stream. Owns:
 /// <list type="bullet">
 /// <item><description>The href / next-WP / pointIndex diff state used
-/// to keep the JS interop quiet when nothing material has changed.</description></item>
+/// to leave the chart alone when nothing material has changed.</description></item>
 /// <item><description>The cached route geometry + total distance so a
 /// leg advance redraws without a fresh HTTP fetch.</description></item>
 /// <item><description>The "regular polyline suppression" id used to
 /// avoid double-stroking the active route's saved polyline beneath the
 /// active overlay.</description></item>
 /// <item><description>The forecast labels on the active route's
-/// waypoints (<see cref="SetWaypointForecastAsync"/>), pushed only when
+/// waypoints (<see cref="SetWaypointForecast"/>), pushed only when
 /// they change and only for the route they were planned on.</description></item>
 /// <item><description>A Stop Navigation belongs to <see cref="StopNavigationFlow"/>; this controller only asks whether one is in progress (no re-route from the chart menu, the route drawn dimmed).</description></item>
 /// </list>
 ///
 /// Lifecycle: the page constructs it once the chart engine has opened,
 /// forwards <see cref="SyncAsync"/> from <c>HandleDataChanged</c>, and
-/// calls <see cref="RedrawAsync"/> when an edit of the active route ends.
-/// Disposal is implicit - the wrapped <see cref="IMapRouteJs"/> is
-/// marked disposed by the page, after which interop becomes a silent
-/// no-op.
+/// calls <see cref="Redraw"/> when an edit of the active route ends.
+/// It has no teardown: once the page has marked the map disposed, the
+/// chart takes its calls silently.
 ///
 /// Threading: Blazor WASM is single-threaded; all public methods run
 /// on the renderer's synchronisation context, so the mutable fields
@@ -36,8 +35,7 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public sealed class ActiveRouteController
 {
-    private readonly IMapRouteJs _routeJs;
-    private readonly IMapControlsJs _controlsJs;
+    private readonly IMapLayerSource _map;
     private readonly IRouteApi _routeApi;
     private readonly Func<bool> _isCourseStopping;
     private readonly TimeProvider _time;
@@ -70,7 +68,7 @@ public sealed class ActiveRouteController
     // _refetchAfterUtc has passed, even when nothing in the course moved.
     private bool _refetchPending;
     // Number of the latest route change or refetch. SyncAsync is not
-    // serialised: a later one can run while an earlier one awaits, and the
+    // serialised: a later one can run while an earlier one fetches, and the
     // earlier one then ends without touching the chart, or a route stopped
     // or switched during its fetch would be drawn as the active one.
     private int _change;
@@ -104,10 +102,6 @@ public sealed class ActiveRouteController
     // The helm was told that the active route cannot be read.
     private bool _missingTold;
     private string? _activeRouteRegularSuppressed;
-    // The saved polyline of the active route may be on the chart. Stays set
-    // until a change gets as far as removing it, so one that ends early
-    // leaves the removal to the next.
-    private bool _hideSavedDue;
     // Former active routes whose saved polyline is to be put back.
     private List<string> _restoreDue = [];
     private DateTime _restoreAfterUtc;
@@ -119,7 +113,7 @@ public sealed class ActiveRouteController
     // A label push or a redraw failed: the layer may hold other labels than
     // _pushedLabels.
     private bool _labelsUnsure;
-    // The arguments of the last SetActiveRouteAsync, kept so RedrawAsync
+    // The arguments of the last SetActiveRoute, kept so Redraw
     // draws the overlay as it stands; references and values the call
     // already had, so keeping them allocates nothing. _drawnCoords is null
     // while no overlay is drawn.
@@ -149,7 +143,7 @@ public sealed class ActiveRouteController
     /// <summary>True when the saved polyline of route <paramref name="id"/>
     /// stays off the chart because the active overlay draws that route.
     /// Only for the route active now: <see cref="ActiveRouteRegularSuppressed"/>
-    /// is still the former one while a change clears the chart.</summary>
+    /// is still the former one after a switch whose chart call failed.</summary>
     public bool SuppressesSavedRoute(string id) =>
         _activeRouteRegularSuppressed == id && id == _activeRouteId;
 
@@ -199,7 +193,7 @@ public sealed class ActiveRouteController
     /// with the suppressed route id; it is only
     /// called for a route that is switched on.
     /// Null in tests that don't care.</summary>
-    public Func<string, Task>? OnRestoreSuppressedRoute { get; set; }
+    public Action<string>? OnRestoreSuppressedRoute { get; set; }
 
     /// <summary>Optional callback fired once when the active route turns out
     /// not to be on the server (deleted while followed) or to have points
@@ -210,15 +204,13 @@ public sealed class ActiveRouteController
     private DateTime UtcNow() => _time.GetUtcNow().UtcDateTime;
 
     public ActiveRouteController(
-        IMapRouteJs routeJs,
-        IMapControlsJs controlsJs,
+        IMapLayerSource map,
         IRouteApi routeApi,
         Func<bool> isCourseStopping,
         TimeProvider time,
         ILogger<ActiveRouteController> logger)
     {
-        _routeJs = routeJs ?? throw new ArgumentNullException(nameof(routeJs));
-        _controlsJs = controlsJs ?? throw new ArgumentNullException(nameof(controlsJs));
+        _map = map ?? throw new ArgumentNullException(nameof(map));
         _routeApi = routeApi ?? throw new ArgumentNullException(nameof(routeApi));
         _isCourseStopping = isCourseStopping ?? throw new ArgumentNullException(nameof(isCourseStopping));
         _time = time ?? throw new ArgumentNullException(nameof(time));
@@ -233,15 +225,15 @@ public sealed class ActiveRouteController
     /// chart once that route's geometry is drawn, and only when they
     /// differ from what it shows.
     /// </summary>
-    public Task SetWaypointForecastAsync(string? href, bool reverse, IReadOnlyList<RouteLegForecast> legs)
+    public void SetWaypointForecast(string? href, bool reverse, IReadOnlyList<RouteLegForecast> legs)
     {
         _forecastHref = href;
         _forecastReverse = reverse;
         _forecastLegs = legs;
-        return PushWaypointLabelsAsync();
+        PushWaypointLabels();
     }
 
-    private async Task PushWaypointLabelsAsync()
+    private void PushWaypointLabels()
     {
         if (_activeRouteCoords is not { Length: > 0 } coords) return;
         var labels = new RouteWaypointLabel?[coords.Length];
@@ -270,7 +262,7 @@ public sealed class ActiveRouteController
         _labelsUnsure = false;
         try
         {
-            await _routeJs.SetActiveRouteWaypointLabelsAsync(labels);
+            _map.Layers.Routes.SetActiveRouteWaypointLabels(labels);
         }
         catch
         {
@@ -281,9 +273,7 @@ public sealed class ActiveRouteController
     }
 
     /// <summary>Forgets the active route's geometry and what was drawn of
-    /// it. Called before the chart is cleared
-    /// (<see cref="ClearActiveOverlayAsync"/>): a tick during that call must
-    /// not draw it again.</summary>
+    /// it.</summary>
     private void ForgetActiveOverlay()
     {
         _drawnCoords = null;
@@ -332,7 +322,7 @@ public sealed class ActiveRouteController
 
     /// <summary>Puts the saved polylines of former active routes back. One
     /// that fails is tried again after <see cref="RefetchRetryDelay"/>.</summary>
-    private async Task RestoreSavedRoutesAsync(IReadOnlySet<string> enabledRoutes)
+    private void RestoreSavedRoutes(IReadOnlySet<string> enabledRoutes)
     {
         if (_restoreDue.Count == 0 || UtcNow() < _restoreAfterUtc) return;
         var due = _restoreDue;
@@ -342,7 +332,7 @@ public sealed class ActiveRouteController
             if (id == _activeRouteId || !enabledRoutes.Contains(id) || OnRestoreSuppressedRoute is null) continue;
             try
             {
-                await OnRestoreSuppressedRoute(id);
+                OnRestoreSuppressedRoute(id);
             }
             catch (Exception ex)
             {
@@ -355,14 +345,14 @@ public sealed class ActiveRouteController
 
     /// <summary>Removes the drawn active route (polyline, next-waypoint
     /// marker, course line and its labels) from the chart.</summary>
-    private async Task ClearActiveOverlayAsync()
+    private void ClearActiveOverlay()
     {
         _clearDue = false;
         _pushedLabels = null;
         try
         {
-            await _routeJs.ClearActiveRouteAsync();
-            await _routeJs.ClearCourseLineAsync();
+            _map.Layers.Routes.ClearActiveRoute();
+            _map.Layers.OwnShip.ClearCourseLine();
         }
         catch
         {
@@ -382,7 +372,7 @@ public sealed class ActiveRouteController
     /// draw that follows sends them. When it throws, the next sync makes up
     /// for it.
     /// </summary>
-    public async Task RedrawAsync()
+    public void Redraw()
     {
         if (_drawnCoords is not { } coords)
         {
@@ -391,10 +381,10 @@ public sealed class ActiveRouteController
         }
         try
         {
-            await _routeJs.SetActiveRouteAsync(coords, _drawnWpIndex, _drawnRouteId, _drawnRouteName, _drawnTotalNm,
+            _map.Layers.Routes.SetActiveRoute(coords, _drawnWpIndex, _drawnRouteId, _drawnRouteName, _drawnTotalNm,
                 _isCourseStopping());
             if (_pushedLabels is { } labels && Array.Exists(labels, static l => l is not null))
-                await _routeJs.SetActiveRouteWaypointLabelsAsync(labels);
+                _map.Layers.Routes.SetActiveRouteWaypointLabels(labels);
         }
         catch
         {
@@ -434,7 +424,7 @@ public sealed class ActiveRouteController
         bool applyDue = force || changed is not null || routeChanged || _resyncDue;
         if (!applyDue && !retryDue && !turned && !_redrawDue && !_clearDue && !IsLegChanged(data))
         {
-            await RestoreSavedRoutesAsync(enabledRoutes);
+            RestoreSavedRoutes(enabledRoutes);
             return;
         }
         _reverse = reverse;
@@ -464,13 +454,9 @@ public sealed class ActiveRouteController
             if (!fetched && !applyDue && !_redrawDue && !_clearDue && !IsLegChanged(data)) return;
             _redrawDue = true;
             // The replaced geometry of a route that stayed active.
-            if (fetched && replaces)
-            {
-                await ClearActiveOverlayAsync();
-                if (change != _change) return;
-            }
+            if (fetched && replaces) ClearActiveOverlay();
         }
-        await DrawAsync(data, availableRoutes);
+        Draw(data, availableRoutes);
     }
 
     /// <summary>
@@ -495,7 +481,8 @@ public sealed class ActiveRouteController
         bool sameRoute = active && !routeChanged;
         bool mayShowFormer = _clearDue || (!sameRoute && _lastActiveRouteHref is not null);
 
-        _hideSavedDue |= routeChanged || _resyncDue;
+        // The saved polyline of the active route may be on the chart.
+        bool hideSaved = routeChanged || _resyncDue;
         _resyncDue = false;
         _refetchPending = false;
         _fetchInFlight = active;
@@ -512,17 +499,12 @@ public sealed class ActiveRouteController
         }
         // Geometry still held is of this route: what is drawn of it stays
         // through the fetch, and the draw makes up for a failed clear.
-        if (mayShowFormer && _activeRouteCoords is null)
-        {
-            await ClearActiveOverlayAsync();
-            if (change != _change) return false;
-        }
+        if (mayShowFormer && _activeRouteCoords is null) ClearActiveOverlay();
 
         // Hide the bottom-centre range-scale chip while a route
         // is active; the route HUD card occupies the same vertical
         // slot. Restored when the route deactivates.
-        await _controlsJs.SetRangeScaleHiddenAsync(active);
-        if (change != _change) return false;
+        _map.Layers.View.SetRangeScaleHidden(active);
 
         // The active route's own drawing would otherwise sit on top of the
         // regular polyline for the same route id, producing a visible
@@ -531,24 +513,16 @@ public sealed class ActiveRouteController
         // one if we suppressed it.
         if (_activeRouteRegularSuppressed is string prev && prev != newActiveId)
         {
-            // Before the call: a switch back to it during the call
-            // hides it again.
             _activeRouteRegularSuppressed = null;
             _restoreDue.Add(prev);
             _restoreAfterUtc = default;
         }
-        await RestoreSavedRoutesAsync(enabledRoutes);
-        if (change != _change) return false;
+        RestoreSavedRoutes(enabledRoutes);
         if (newActiveId is null) return false;
-        if (_hideSavedDue)
+        if (hideSaved)
         {
-            _hideSavedDue = false;
             _activeRouteRegularSuppressed = newActiveId;
-            if (enabledRoutes.Contains(newActiveId))
-            {
-                await _routeJs.RemoveRouteAsync(newActiveId);
-                if (change != _change) return false;
-            }
+            if (enabledRoutes.Contains(newActiveId)) _map.Layers.Routes.RemoveRoute(newActiveId);
         }
 
         ApiResult<RouteGeometry>? fetched = null;
@@ -579,7 +553,7 @@ public sealed class ActiveRouteController
                 _missingTold = true;
                 OnRouteMissing?.Invoke();
             }
-            if (held) await ClearActiveOverlayAsync();
+            if (held) ClearActiveOverlay();
             return false;
         }
         if (fetched?.Value is not { } geometry)
@@ -617,10 +591,10 @@ public sealed class ActiveRouteController
     /// the chart only draws it; precedence is unit-tested in
     /// RouteProgressTests.
     /// </summary>
-    private async Task DrawAsync(NavigationData data, IReadOnlyList<SignalkRoute> availableRoutes)
+    private void Draw(NavigationData data, IReadOnlyList<SignalkRoute> availableRoutes)
     {
         // The course moved to another route, or turned round, while this sync
-        // awaited: the leg is not of the geometry held. The next sync takes
+        // fetched: the leg is not of the geometry held. The next sync takes
         // the change over, or draws if the course is back by then.
         if (!IsHeldRoute(data))
         {
@@ -631,10 +605,7 @@ public sealed class ActiveRouteController
         {
             _drawnCoords = null;
             _drawnRouteHref = null;
-            _redrawDue = true;
-            int change = _change;
-            await ClearActiveOverlayAsync();
-            if (change != _change || !IsHeldRoute(data)) return;
+            ClearActiveOverlay();
         }
         _redrawDue = false;
         _lastNextWpLat = data.CourseNextPointLatitude;
@@ -645,7 +616,7 @@ public sealed class ActiveRouteController
             is not int idx)
         {
             // The leg last drawn stays, but not labels it no longer has.
-            if (ReferenceEquals(_drawnCoords, coords)) await PushWaypointLabelsAsync();
+            if (ReferenceEquals(_drawnCoords, coords)) PushWaypointLabels();
             return;
         }
 
@@ -658,8 +629,6 @@ public sealed class ActiveRouteController
         string routeName = data.ActiveRouteName
             ?? availableRoutes.FirstOrDefault(r => r.Id == routeId)?.Name
             ?? string.Empty;
-        // Recorded before the calls: the overlay may be cleared, or the next
-        // route drawn, during them.
         _drawnCoords = coords;
         _drawnWpIndex = idx;
         _drawnRouteId = routeId;
@@ -673,15 +642,14 @@ public sealed class ActiveRouteController
         _drawnNextIndex = Math.Clamp(idx, 0, coords.Length - 1);
         try
         {
-            await _routeJs.SetActiveRouteAsync(coords, idx, routeId, routeName, _drawnTotalNm, _isCourseStopping());
-            await PushWaypointLabelsAsync();
+            _map.Layers.Routes.SetActiveRoute(coords, idx, routeId, routeName, _drawnTotalNm, _isCourseStopping());
+            PushWaypointLabels();
         }
         catch
         {
             _redrawDue = true;
-            // No press resolves on a leg that may not show; a later draw of
-            // other geometry keeps its own.
-            if (ReferenceEquals(_drawnCoords, coords)) _drawnRouteHref = null;
+            // No press resolves on a leg that may not show.
+            _drawnRouteHref = null;
             throw;
         }
     }

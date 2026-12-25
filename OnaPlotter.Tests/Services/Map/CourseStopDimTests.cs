@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Time.Testing;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 using TUnit.Assertions.Enums;
@@ -15,18 +15,13 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class CourseStopDimTests
 {
-    private sealed class RecordingRouteJs : IMapRouteJs
+    private static (CourseStopDim Dim, ChartCallRecorder Chart) NewDim(StopNavigationFlow flow)
     {
-        public List<bool> Stopping { get; } = [];
-        public Task SetActiveRouteStoppingAsync(bool stopping) { Stopping.Add(stopping); return Task.CompletedTask; }
-        public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null) => Task.CompletedTask;
-        public Task RemoveRouteAsync(string id) => Task.CompletedTask;
-        public Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) => Task.CompletedTask;
-        public Task ClearActiveRouteAsync() => Task.CompletedTask;
-        public Task SetActiveRouteWaypointLabelsAsync(RouteWaypointLabel?[] labels) => Task.CompletedTask;
-        public Task SetActiveOverlayHiddenAsync(bool hidden) => Task.CompletedTask;
-        public Task ClearCourseLineAsync() => Task.CompletedTask;
+        var chart = new ChartCallRecorder();
+        return (new CourseStopDim(flow, new FakeMapLayers(chart.Around(MapLayers.Silent))), chart);
     }
+
+    private static bool[] Stopping(ChartCallRecorder chart) => [.. chart.Calls.Select(c => (bool)c.Arguments[0]!)];
 
     private sealed class ClearingCourseApi : ICourseApi
     {
@@ -53,7 +48,7 @@ public class CourseStopDimTests
         // The helm taps Stop on the Resources page (the app's one flow,
         // the call that page makes), the server has not cleared yet, and
         // they open the chart: the stop is still pending there and the
-        // chart dims as soon as its route JS is up.
+        // chart dims as soon as its map is up.
         var (flow, client, time) = NewFlow();
         client.Data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/r1");
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
@@ -61,21 +56,20 @@ public class CourseStopDimTests
         time.Advance(TimeSpan.FromSeconds(2));
         client.RaiseDataChanged();
 
-        var js = new RecordingRouteJs();
-        var dim = new CourseStopDim(flow, js);
-        await dim.SyncAsync();
+        var (dim, chart) = NewDim(flow);
+        dim.Sync();
 
         await Assert.That(flow.CourseStopPending).IsTrue();
-        await Assert.That(js.Stopping).IsEquivalentTo(new[] { true }, CollectionOrdering.Matching);
+        await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true }, CollectionOrdering.Matching);
 
         // The server confirms: the chart's dim lifts.
         client.Data.ClearCourse();
         client.RaiseDataChanged();
         time.Advance(StopNavigationFlow.ClearSettle);
         client.RaiseDataChanged();
-        await dim.SyncAsync();
+        dim.Sync();
 
-        await Assert.That(js.Stopping).IsEquivalentTo(new[] { true, false }, CollectionOrdering.Matching);
+        await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true, false }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -87,16 +81,15 @@ public class CourseStopDimTests
         var (flow, client, _) = NewFlow();
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
         await flow.RequestStopAsync();
-        var js = new RecordingRouteJs();
-        var dim = new CourseStopDim(flow, js);
-        await dim.SyncAsync();
+        var (dim, chart) = NewDim(flow);
+        dim.Sync();
 
         await flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Ok));
         await flow.RequestStopAsync();
-        await dim.SyncAsync();
+        dim.Sync();
 
         await Assert.That(flow.CourseStopPending).IsTrue();
-        await Assert.That(js.Stopping).IsEquivalentTo(new[] { true, true }, CollectionOrdering.Matching);
+        await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true, true }, CollectionOrdering.Matching);
     }
 
     [Test]
@@ -108,17 +101,16 @@ public class CourseStopDimTests
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
         var api = new GatedCourseApi();
         var flow = new StopNavigationFlow(api, client, _ => { }, new FakeTimeProvider());
-        var js = new RecordingRouteJs();
-        var dim = new CourseStopDim(flow, js);
+        var (dim, chart) = NewDim(flow);
 
         var request = flow.RequestStopAsync();
-        await dim.SyncAsync();
-        await Assert.That(js.Stopping).IsEquivalentTo(new[] { true }, CollectionOrdering.Matching);
+        dim.Sync();
+        await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true }, CollectionOrdering.Matching);
 
         api.Answer.SetResult(ApiResult.Fail("refused"));
         await request;
-        await dim.SyncAsync();
-        await Assert.That(js.Stopping).IsEquivalentTo(new[] { true, false }, CollectionOrdering.Matching);
+        dim.Sync();
+        await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true, false }, CollectionOrdering.Matching);
     }
 
     private sealed class GatedCourseApi : ICourseApi
@@ -136,11 +128,11 @@ public class CourseStopDimTests
     public async Task Chart_Opened_Without_A_Stop_Pushes_Nothing()
     {
         var (flow, _, _) = NewFlow();
-        var js = new RecordingRouteJs();
+        var (dim, chart) = NewDim(flow);
 
-        await new CourseStopDim(flow, js).SyncAsync();
+        dim.Sync();
 
-        await Assert.That(js.Stopping).IsEmpty();
+        await Assert.That(Stopping(chart)).IsEmpty();
     }
 
     [Test]
@@ -148,16 +140,15 @@ public class CourseStopDimTests
     {
         var (flow, client, _) = NewFlow();
         client.Data.ApplyCourseNextPointPosition(54.6, 11.3);
-        var js = new RecordingRouteJs();
-        var dim = new CourseStopDim(flow, js);
+        var (dim, chart) = NewDim(flow);
 
         await flow.RequestStopAsync();
-        await dim.SyncAsync();
-        await dim.SyncAsync();
+        dim.Sync();
+        dim.Sync();
         await flow.SupersedeWithAsync(() => Task.FromResult(ApiResult.Ok));
-        await dim.SyncAsync();
-        await dim.SyncAsync();
+        dim.Sync();
+        dim.Sync();
 
-        await Assert.That(js.Stopping).IsEquivalentTo(new[] { true, false }, CollectionOrdering.Matching);
+        await Assert.That(Stopping(chart)).IsEquivalentTo(new[] { true, false }, CollectionOrdering.Matching);
     }
 }

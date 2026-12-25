@@ -79,10 +79,9 @@ public partial class Map
             // drawing, and point at where they were before it. Only on the
             // chart: the course on the server stays as it is, and so does the
             // href the sync compares, or it would draw them again.
-            if (_routeJs is not null && IsActiveRoute(edit.RouteId))
+            if (IsActiveRoute(edit.RouteId))
             {
-                await _routeJs.SetActiveOverlayHiddenAsync(true);
-                if (!ReferenceEquals(_routeEdit, edit)) return;
+                _map!.Layers.Routes.SetActiveOverlayHidden(true);
             }
             if (coords.Length == 0) await _editJs!.StartRouteEditAsync();
             else await _editJs!.LoadRouteForEditAsync(coords);
@@ -145,11 +144,7 @@ public partial class Map
         // Another edit can have started meanwhile, and keep it hidden. Before
         // the redraw: while it is hidden, the chart ignores the active route
         // it is given.
-        if (_routeJs is not null && !IsActiveRoute(_routeEdit?.RouteId))
-        {
-            try { await _routeJs.SetActiveOverlayHiddenAsync(false); }
-            catch (JSException ex) { Toasts.LogException(ex, "Show the active route again"); }
-        }
+        if (!IsActiveRoute(_routeEdit?.RouteId)) _map?.Layers.Routes.SetActiveOverlayHidden(false);
         _ = RedrawActiveRouteAsync();
     }
 
@@ -162,10 +157,9 @@ public partial class Map
         if (_activeRouteSync is null || Data.ActiveRouteHref is null) return;
         try
         {
-            if (_resourceBootstrapDone.Task.IsCompleted) await _activeRouteSync.RedrawAsync();
+            if (_resourceBootstrapDone.Task.IsCompleted) _activeRouteSync.Redraw();
             else await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items, force: true);
         }
-        catch (JSDisconnectedException) { }
         // The next data tick draws what this did not get to.
         catch (Exception ex) { Logger.LogHandledError("[route-edit] redraw of the active route failed", ex); }
     }

@@ -1,6 +1,6 @@
 using System.Text.Json;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -12,34 +12,31 @@ public class SavedRoutesControllerTests
     private const string Unreadable = "[[8.0,47.0],[8.05,null],[8.1,47.1]]";
 
     /// <summary>The chart as it stands: the lines drawn by route id.</summary>
-    private sealed class ChartJs : IMapRouteJs
+    private sealed class ChartLines : IRouteLayer
     {
         public Dictionary<string, (string? Name, double[][] Points, double Nm, string?[]? Labels)> Lines { get; } = [];
         public Exception? Refuses { get; set; }
 
-        public Task UpdateRouteAsync(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null)
+        public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels = null)
         {
-            if (Refuses is not null) return Task.FromException(Refuses);
+            if (Refuses is not null) throw Refuses;
             Lines[id] = (name, coords, totalNm, pointLabels);
-            return Task.CompletedTask;
         }
 
-        public Task RemoveRouteAsync(string id)
+        public void RemoveRoute(string id)
         {
-            if (Refuses is not null) return Task.FromException(Refuses);
+            if (Refuses is not null) throw Refuses;
             Lines.Remove(id);
-            return Task.CompletedTask;
         }
 
-        public Task SetActiveRouteAsync(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) => throw new NotSupportedException();
-        public Task ClearActiveRouteAsync() => throw new NotSupportedException();
-        public Task SetActiveRouteWaypointLabelsAsync(RouteWaypointLabel?[] labels) => throw new NotSupportedException();
-        public Task SetActiveOverlayHiddenAsync(bool hidden) => throw new NotSupportedException();
-        public Task SetActiveRouteStoppingAsync(bool stopping) => throw new NotSupportedException();
-        public Task ClearCourseLineAsync() => throw new NotSupportedException();
+        public void SetActiveRoute(double[][] coords, int wpIndex, string routeId, string routeName, double totalNm, bool stopping) => throw new NotSupportedException();
+        public void ClearActiveRoute() => throw new NotSupportedException();
+        public void SetActiveRouteWaypointLabels(RouteWaypointLabel?[] labels) => throw new NotSupportedException();
+        public void SetActiveOverlayHidden(bool hidden) => throw new NotSupportedException();
+        public void SetActiveRouteStopping(bool stopping) => throw new NotSupportedException();
     }
 
-    private readonly ChartJs _chart = new();
+    private readonly ChartLines _chart = new();
     private readonly FakeSettings _settings = new();
     private readonly HashSet<string> _drawnAsActive = [];
     private readonly List<string> _told = [];
@@ -48,7 +45,7 @@ public class SavedRoutesControllerTests
     public SavedRoutesControllerTests()
     {
         _settings.EnabledRouteIds = new HashSet<string> { "kept" };
-        _sut = new(_chart, _settings, _drawnAsActive.Contains, r => _told.Add(r.Id));
+        _sut = new(new FakeMapLayers(MapLayers.Silent with { Routes = _chart }), _settings, _drawnAsActive.Contains, r => _told.Add(r.Id));
         _sut.Restore();
     }
 
@@ -92,7 +89,7 @@ public class SavedRoutesControllerTests
     [Test]
     public async Task Switched_Off_It_Leaves_The_Chart_And_The_Settings()
     {
-        await _sut.DrawAsync(Route("kept"));
+        _sut.Draw(Route("kept"));
         await _sut.ToggleAsync(Route("kept"), false);
 
         await Assert.That(_chart.Lines).IsEmpty();
@@ -127,28 +124,28 @@ public class SavedRoutesControllerTests
     public async Task Only_Routes_That_Are_On_And_Not_The_Active_One_Are_Drawn()
     {
         _drawnAsActive.Add("kept");
-        await _sut.DrawAsync(Route("kept"));
-        await _sut.DrawAsync(Route("off"));
+        _sut.Draw(Route("kept"));
+        _sut.Draw(Route("off"));
         await Assert.That(_chart.Lines).IsEmpty();
 
         _drawnAsActive.Clear();
-        await _sut.DrawAsync(Route("kept"));
+        _sut.Draw(Route("kept"));
         await Assert.That(_chart.Lines.Keys).IsEquivalentTo(["kept"]);
     }
 
     [Test]
     public async Task A_Route_That_Cannot_Be_Read_Leaves_The_Chart_And_Is_Told_Once_Until_It_Can_Be_Read_Again()
     {
-        await _sut.DrawAsync(Route("kept"));
-        await _sut.DrawAsync(Route("kept", Unreadable));
-        await _sut.DrawAsync(Route("kept", Unreadable));
+        _sut.Draw(Route("kept"));
+        _sut.Draw(Route("kept", Unreadable));
+        _sut.Draw(Route("kept", Unreadable));
         await Assert.That(_chart.Lines).IsEmpty();
         await Assert.That(_told).IsEquivalentTo(["kept"]);
         await Assert.That(_sut.IsUnreadable("kept")).IsTrue();
 
-        await _sut.DrawAsync(Route("kept"));
+        _sut.Draw(Route("kept"));
         await Assert.That(_sut.IsUnreadable("kept")).IsFalse();
-        await _sut.DrawAsync(Route("kept", Unreadable));
+        _sut.Draw(Route("kept", Unreadable));
         await Assert.That(_told).IsEquivalentTo(["kept", "kept"]);
     }
 
@@ -157,8 +154,8 @@ public class SavedRoutesControllerTests
     [Arguments(false)]
     public async Task An_Unreadable_Route_Is_Told_Of_Again_When_It_Is_Back_Or_Switched_On_Again(bool leftTheStore)
     {
-        await _sut.DrawAsync(Route("kept", Unreadable));
-        if (leftTheStore) await _sut.DropAsync("kept");
+        _sut.Draw(Route("kept", Unreadable));
+        if (leftTheStore) _sut.Drop("kept");
         else await _sut.ToggleAsync(Route("kept", Unreadable), false);
         await _sut.ToggleAsync(Route("kept", Unreadable), true);
 
@@ -168,8 +165,8 @@ public class SavedRoutesControllerTests
     [Test]
     public async Task A_Route_That_Left_The_Store_Goes_Off_The_Chart_And_Stays_In_The_Settings()
     {
-        await _sut.DrawAsync(Route("kept"));
-        await _sut.DropAsync("kept");
+        _sut.Draw(Route("kept"));
+        _sut.Drop("kept");
 
         await Assert.That(_chart.Lines).IsEmpty();
         await Assert.That(_sut.Enabled).IsEmpty();

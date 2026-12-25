@@ -329,7 +329,7 @@ public class OwnShipLayerTests
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsTrue();
 
         await rig.Session.Controls.ApplyFrameAsync(Frame(course: course));
-        await ((IOwnShipLayer)rig.Layer).ClearCourseLineAsync();
+        ((IOwnShipLayer)rig.Layer).ClearCourseLine();
         rig.Run();
         await Assert.That(rig.Has(rig.Layer.Lines.Course)).IsFalse();
     }

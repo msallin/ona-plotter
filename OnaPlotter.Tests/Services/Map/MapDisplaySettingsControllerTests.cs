@@ -74,7 +74,6 @@ public class MapDisplaySettingsControllerTests
         public Task EnableKeyboardShortcutsAsync(string[] keys) => throw new NotSupportedException();
         public Task ApplyFrameAsync(FramePayload frame) => throw new NotSupportedException();
         public Task<double[]?> GetMapCenterAsync() => throw new NotSupportedException();
-        public Task SetRangeScaleHiddenAsync(bool hidden) => throw new NotSupportedException();
         public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => throw new NotSupportedException();
         public Task SetAtonsAsync(AtonPayload[] atons) => throw new NotSupportedException();
         public Task SetOwnMmsiAsync(string mmsi) => throw new NotSupportedException();

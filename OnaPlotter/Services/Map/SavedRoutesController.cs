@@ -1,5 +1,5 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
@@ -11,7 +11,7 @@ namespace OnaPlotter.Services.Map;
 /// own: a second line underneath reads as a stuck progress bar.
 /// </summary>
 internal sealed class SavedRoutesController(
-    IMapRouteJs js, IChartSettings settings, Func<string, bool> isDrawnAsActive, Action<SignalkRoute> onUnreadable)
+    IMapLayerSource map, IChartSettings settings, Func<string, bool> isDrawnAsActive, Action<SignalkRoute> onUnreadable)
 {
     private readonly HashSet<string> _enabled = [];
     private readonly HashSet<string> _unreadable = [];
@@ -31,16 +31,14 @@ internal sealed class SavedRoutesController(
     /// It stays as it was when the chart refuses the change.</summary>
     public async Task ToggleAsync(SignalkRoute route, bool enabled)
     {
-        // Before the call: what the active overlay or a change of the route
-        // does to its line meanwhile goes by this set.
         bool switched = enabled ? _enabled.Add(route.Id) : _enabled.Remove(route.Id);
         try
         {
-            if (enabled) await DrawAsync(route);
+            if (enabled) Draw(route);
             else
             {
                 _unreadable.Remove(route.Id);
-                await js.RemoveRouteAsync(route.Id);
+                map.Layers.Routes.RemoveRoute(route.Id);
             }
         }
         catch when (switched)
@@ -56,7 +54,7 @@ internal sealed class SavedRoutesController(
     /// <summary>Draws the line of a route that is switched on as it is now:
     /// it is added, replaced in place (an open popup stays), or taken off, and
     /// <c>onUnreadable</c> told once, when its points cannot be read.</summary>
-    public async Task DrawAsync(SignalkRoute route)
+    public void Draw(SignalkRoute route)
     {
         if (!_enabled.Contains(route.Id) || isDrawnAsActive(route.Id)) return;
 
@@ -64,24 +62,24 @@ internal sealed class SavedRoutesController(
         if (line.Length == 0)
         {
             if (_unreadable.Add(route.Id)) onUnreadable(route);
-            await js.RemoveRouteAsync(route.Id);
+            map.Layers.Routes.RemoveRoute(route.Id);
             return;
         }
         _unreadable.Remove(route.Id);
 
         double totalNm = RouteProgress.TotalDistanceMeters(line) / Format.MetersPerNm;
-        // Null when no point has a label, so a plain route sends nothing extra.
+        // Null when no point has a label, so a plain route holds nothing extra.
         var labels = RoutePointLabels.Build(RoutePointMetaMerge.ForParsedRoute(route), line.Length);
-        await js.UpdateRouteAsync(route.Id, route.Name, line, totalNm, RoutePointLabels.Any(labels) ? labels : null);
+        map.Layers.Routes.UpdateRoute(route.Id, route.Name, line, totalNm, RoutePointLabels.Any(labels) ? labels : null);
     }
 
     /// <summary>Takes a route that left the store off the chart. The settings
     /// keep it: whether it is gone for good is not known here.</summary>
-    public Task DropAsync(string id)
+    public void Drop(string id)
     {
         _unreadable.Remove(id);
         _enabled.Remove(id);
-        return js.RemoveRouteAsync(id);
+        map.Layers.Routes.RemoveRoute(id);
     }
 
     /// <summary>Switches a route on in the settings, without drawing it.</summary>
