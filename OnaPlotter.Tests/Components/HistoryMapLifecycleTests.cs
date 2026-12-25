@@ -236,7 +236,7 @@ public class HistoryMapLifecycleTests
         // Nothing useful is under it: the only button reloads.
         await Assert.That(cut.FindAll(Notice + " button").Select(b => b.TextContent.Trim())).IsEquivalentTo(["Reload"]);
         await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Trim() == "Table"));
-        await cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").ClickAsync(new());
+        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").ClickAsync(new()));
         await Eventually.Is(() => cut.FindAll(".history-trip-row").Count == 1);
         await Assert.That(nav.History.Any(h => h.Options.ForceLoad)).IsFalse();
     }
@@ -271,7 +271,7 @@ public class HistoryMapLifecycleTests
         var cut = ctx.Render<History>();
         await Eventually.Is(() => cut.FindAll("button").Any(b => b.TextContent.Contains("Charts (")));
 
-        await cut.FindAll("button").Single(b => b.TextContent.Contains("Charts (")).ClickAsync(new());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Contains("Charts (")).ClickAsync(new()));
 
         await Assert.That(cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim()))
             .IsEquivalentTo(["OpenStreetMap", "OpenSeaMap"]);
@@ -286,7 +286,7 @@ public class HistoryMapLifecycleTests
         ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("history?view=table");
         var cut = ctx.Render<History>();
         await Eventually.Is(() => gl.Events is not null && cut.FindAll(".history-trip-row").Count == 1);
-        await cut.Find(".history-trip-row").ClickAsync(new());
+        await cut.InvokeAsync(() => cut.Find(".history-trip-row").ClickAsync(new()));
         IReadOnlyList<TrackPoint> Shown() =>
             cut.FindComponent<Bunit.TestDoubles.Stub<TripDetailPanel>>().Instance.Parameters.Get(p => p.Points);
 
@@ -296,7 +296,7 @@ public class HistoryMapLifecycleTests
         await Assert.That(ReferenceEquals(Shown(), opened)).IsTrue();
 
         api.StartLatitude = 50;
-        await cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new());
+        await cut.InvokeAsync(() => cut.FindAll("button").Single(b => b.TextContent.Trim() == "Load").ClickAsync(new()));
         await Eventually.Is(() => Shown()[0].Latitude == 50);
         await Assert.That(Shown().Count).IsEqualTo(60);
     }
@@ -327,7 +327,7 @@ public class HistoryMapLifecycleTests
         async Task<string> SaveAsync(string name)
         {
             confirmations.AutoPromptValue = name;
-            await cut.FindAll(".trip-action-btn").Single(b => b.TextContent == "Save").ClickAsync(new());
+            await cut.InvokeAsync(() => cut.FindAll(".trip-action-btn").Single(b => b.TextContent == "Save").ClickAsync(new()));
             return toasts.Shown[^1].Message;
         }
 
