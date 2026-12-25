@@ -103,6 +103,8 @@ public sealed class RadarOverlayManager
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly ITokenStore? _tokens;
+    // The server all radars held here are of.
+    private string _server;
 
     private readonly SemaphoreSlim _gate = new(1, 1);
     private int _listSeq;
@@ -203,6 +205,10 @@ public sealed class RadarOverlayManager
         _time = time;
         _logger = logger;
         _tokens = tokens;
+        _server = baseUrl.BaseUrl;
+        // For the manager's lifetime: the address changes on the Settings
+        // page, where no map follows the radars.
+        _baseUrl.OnBaseUrlChanged += HandleServerChanged;
     }
 
     // --- public entry points -------------------------------------------
@@ -637,7 +643,53 @@ public sealed class RadarOverlayManager
     // started; after a sign-in, sign-out or token rotation its socket
     // would keep reconnecting with the old one. Reopen every overlay so
     // it picks up the current token.
-    private void HandleTokenChanged() => _ = RestartOverlaysAsync();
+    // Not when the server changed with it: its overlays end.
+    private void HandleTokenChanged()
+    {
+        if (_server == _baseUrl.BaseUrl) _ = RestartOverlaysAsync();
+    }
+
+    private void HandleServerChanged() => _ = FollowNewServerAsync();
+
+    /// <summary>Another server has other radars, also where the ids are the
+    /// same: closes the overlays, forgets all that was read, and reads the
+    /// new server's list if a map follows the radars (otherwise the next map
+    /// does). What the helm turned off by hand stays off.</summary>
+    private async Task FollowNewServerAsync()
+    {
+        _server = _baseUrl.BaseUrl;
+        // Drops the answers of list reads that are still out.
+        _appliedListSeq = ++_listSeq;
+        var ct = _loopCts?.Token ?? CancellationToken.None;
+        try
+        {
+            await _gate.WaitAsync(ct);
+            try
+            {
+                _radars = [];
+                foreach (var id in _enabled.ToArray()) await DisableAsync(id, ct);
+                _capabilities = new Dictionary<string, RadarCapabilities?>(StringComparer.Ordinal);
+                _capsFetches.Clear();
+                _capsFailedAt.Clear();
+                _fieldTimes.Clear();
+                _mergedEntries.Clear();
+                _missingSince.Clear();
+                _failureToasted.Clear();
+                _listFailedAt = _lastListUtc = _lastListFetchStart = null;
+                _radarsSeen = false;
+                _serverVersion = null;
+                _unsupportedServer = _unsupportedToastShown = false;
+            }
+            finally { _gate.Release(); }
+            RaiseChanged();
+            if (_loopCts is not null) await RefreshAsync(ct);
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Following the radars of another server failed: {Message}", ex.Message);
+        }
+    }
 
     private async Task RestartOverlaysAsync()
     {
@@ -945,6 +997,7 @@ public sealed class RadarOverlayManager
     private async Task PrefetchCapabilitiesAsync(IEnumerable<string> radarIds, bool joinRunning, CancellationToken ct)
     {
         var now = UtcNow();
+        string server = _server;
         var owned = new List<(string Id, Task<RadarCapabilities?> Fetch)>();
         var awaited = new List<(string Id, Task<RadarCapabilities?> Fetch)>();
         foreach (var id in radarIds.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal))
@@ -975,6 +1028,8 @@ public sealed class RadarOverlayManager
                     _capsFetches.Remove(id);
             }
         }
+        // The last server's radar of this id may be another model.
+        if (server != _server) return;
         RecordCapabilities(awaited
             .Where(f => f.Fetch.IsCompletedSuccessfully)
             .Select(f => (f.Id, f.Fetch.Result))
