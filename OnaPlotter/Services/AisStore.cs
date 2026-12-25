@@ -105,10 +105,13 @@ public sealed class AisStore
         if (IsStillLost(context, seen)) return;
         // TryGetValue first: the factory captures `this`, so GetOrAdd with
         // it would allocate a delegate on every value of every frame.
-        if (!_vessels.TryGetValue(context, out var vessel))
+        bool isNew = !_vessels.TryGetValue(context, out var vessel);
+        if (vessel is null)
             vessel = _vessels.GetOrAdd(context, static (ctx, store) => store.CreateVessel(ctx), this);
 
-        if (vessel.Apply(path, value, seen))
+        // That a beacon sends is news, though its first values may all be
+        // "not available".
+        if (vessel.Apply(path, value, seen) || isNew)
             Interlocked.Increment(ref _version);
     }
 

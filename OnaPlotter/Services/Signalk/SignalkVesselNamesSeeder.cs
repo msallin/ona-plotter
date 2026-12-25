@@ -8,7 +8,7 @@ namespace OnaPlotter.Services.Signalk;
 /// REST fetch of <c>/signalk/v1/api/vessels</c> and
 /// <c>/signalk/v1/api/sar</c> (distress beacons), walking the
 /// trees for every target the server knows about and feeding the
-/// static-data leaves (name / mmsi / callsign / ship type / position)
+/// static-data leaves (name / mmsi / callsign / ship type / state / position)
 /// into <see cref="AisStore"/> as if they had arrived on the delta
 /// stream.
 ///
@@ -40,9 +40,8 @@ public sealed class SignalkVesselNamesSeeder
     /// <see cref="AisStore"/>. Best-effort: a failure (logged by
     /// <see cref="ResourceHttp"/>) leaves names to trickle in via live
     /// deltas instead. True when it named a target the store tracked
-    /// without a name; null when the vessels could not be read. The sar
-    /// tree says nothing about that: a server that heard no beacon has none
-    /// (404).
+    /// without a name; null when a tree could not be read. One the server
+    /// does not have (404: it heard no beacon) names nobody.
     /// </summary>
     public async Task<bool?> SeedAsync(CancellationToken ct)
     {
@@ -53,7 +52,9 @@ public sealed class SignalkVesselNamesSeeder
             var sar = SeedTreeAsync("sar", ct);
             var vessels = SeedTreeAsync("vessels", ct);
             await Task.WhenAll(sar, vessels);
-            return await sar == true ? true : await vessels;
+            var (inSar, inVessels) = (await sar, await vessels);
+            if (inSar == true || inVessels == true) return true;
+            return inSar is null || inVessels is null ? null : false;
         }
         catch (OperationCanceledException) { return null; }
     }
@@ -65,6 +66,7 @@ public sealed class SignalkVesselNamesSeeder
     {
         var url = _baseUrl.Combine("/signalk/v1/api/" + root);
         var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static json => json.Clone(), ct);
+        if (result.StatusCode == 404) return false;
         if (!result.Success)
         {
             _logger.LogDebug("AIS tree {Url} failed: {Status} {Error}", url, result.StatusCode, result.Error);
@@ -114,7 +116,7 @@ public sealed class SignalkVesselNamesSeeder
     private bool ApplyRestVesselTree(string context, JsonElement vessel)
     {
         if (vessel.ValueKind != JsonValueKind.Object) return false;
-        var leaves = new List<(string Path, JsonElement Value, DateTime? Timestamp)>(5);
+        var leaves = new List<(string Path, JsonElement Value, DateTime? Timestamp)>(6);
 
         // SignalK wraps leaf values as { "value": ..., "timestamp": ... }
         // - so "name" might be under vessel.name.value or vessel.name
@@ -134,9 +136,12 @@ public sealed class SignalkVesselNamesSeeder
             if (typeVal.ValueKind != JsonValueKind.Undefined && typeVal.ValueKind != JsonValueKind.Null)
                 leaves.Add(("design.aisShipType", typeVal, LeafTimestamp(typeWrap)));
         }
-        if (vessel.TryGetProperty("navigation", out var nav)
-            && nav.ValueKind == JsonValueKind.Object
-            && nav.TryGetProperty("position", out var posWrap))
+        bool hasNavigation = vessel.TryGetProperty("navigation", out var nav) && nav.ValueKind == JsonValueKind.Object;
+        // The server keeps the MMSI without a time, so of a beacon without
+        // a position this alone tells that it was just heard.
+        if (hasNavigation && nav.TryGetProperty("state", out var stateWrap) && LeafTimestamp(stateWrap) is not null)
+            CollectString(leaves, SkPaths.Navigation.State, nav, "state");
+        if (hasNavigation && nav.TryGetProperty("position", out var posWrap))
         {
             var posVal = SignalkDraftSeeder.UnwrapValue(posWrap);
             // A position without a timestamp has no knowable age; live
