@@ -10,13 +10,13 @@ namespace OnaPlotter.Components.Pages;
 /// The page's side of a lost GPU context (contract §9.1): the relative-plot
 /// fallback while the chart engine cannot draw, and a reinit on a tile stall,
 /// deferred while the helm edits. The engine brings the chart back itself.
-/// <see cref="MapEngineReset"/> owns the lost flag and the reinit's rules.
+/// <see cref="MapEngineRestart"/> owns the lost flag and the reinit's rules.
 /// </summary>
 public partial class Map
 {
     [Inject] private ILogger<RelativePlotModel> RelativePlotLogger { get; set; } = null!;
 
-    private MapEngineReset? _engineReset;
+    private MapEngineRestart? _engineRestart;
     private IMapEngineHealth? _engineHealth;
     private RelativePlotModel? _relativePlot;
     // The last frame's course line, for the fallback's first picture.
@@ -32,7 +32,7 @@ public partial class Map
     /// <summary>True while the chart engine has no GPU context, or failed and
     /// has not recovered: the fallback shows and <c>.map-container</c> carries
     /// <c>chart-engine-lost</c>.</summary>
-    private bool ChartEngineLost => _engineReset is { ContextLost: true } || _mapReady.HasFailed;
+    private bool ChartEngineLost => _engineRestart is { ContextLost: true } || _mapReady.HasFailed;
 
     /// <summary>An edit the helm has in progress: a route or polygon edit, a
     /// measurement and, when <paramref name="anchorMove"/> counts too, an
@@ -46,11 +46,11 @@ public partial class Map
             || (anchorMove && page._anchor.IsMoving);
     }
 
-    /// <summary>Hooks the reset to the engine's health, once the map is up
-    /// and the controllers exist.</summary>
-    private void AttachEngineReset(MapSurfaces surfaces)
+    /// <summary>Follows the engine's health, once the map is up and the
+    /// controllers exist.</summary>
+    private void AttachEngineHealth(MapSurfaces surfaces)
     {
-        _engineReset = new MapEngineReset(new PageEdits(this, anchorMove: true), surfaces.Reinit,
+        _engineRestart = new MapEngineRestart(new PageEdits(this, anchorMove: true), surfaces.Reinit,
             () => SignalkClient.IsConnected, Time);
         _engineHealth = surfaces.Health;
         _engineHealth.ContextLost += HandleEngineContextLost;
@@ -61,7 +61,7 @@ public partial class Map
         if (_engineHealth.HasFailed) HandleEngineFailed();
     }
 
-    private void DetachEngineReset()
+    private void DetachEngineHealth()
     {
         if (_engineHealth is { } health)
         {
@@ -71,17 +71,16 @@ public partial class Map
             health.Failed -= HandleEngineFailed;
         }
         _engineHealth = null;
-        _engineReset?.Dispose();
+        _engineRestart?.Dispose();
     }
 
     private void HandleEngineContextLost() => _ = RunOnPageAsync(() =>
     {
-        if (_engineReset is not { } reset || _disposing) return Task.CompletedTask;
-        reset.OnContextLost();
+        if (_engineRestart is not { } restart || _disposing) return;
+        restart.OnContextLost();
         // The picture at once, from the last frame.
         UpdateRelativePlot(_lastRotation ?? default, _lastCourse);
         StateHasChanged();
-        return Task.CompletedTask;
     });
 
     /// <summary>The engine draws nothing: the fallback shows, with the
@@ -89,25 +88,22 @@ public partial class Map
     /// (<see cref="MapReadyHook"/> renders both).</summary>
     private void HandleEngineFailed() => _ = RunOnPageAsync(() =>
     {
-        if (_disposing) return Task.CompletedTask;
+        if (_disposing) return;
         UpdateRelativePlot(_lastRotation ?? default, _lastCourse);
         StateHasChanged();
-        return Task.CompletedTask;
     });
 
     private void HandleEngineContextRestored() => _ = RunOnPageAsync(() =>
     {
-        if (_engineReset is not { } reset || _disposing) return Task.CompletedTask;
-        reset.OnContextRestored();
+        if (_engineRestart is not { } restart || _disposing) return;
+        restart.OnContextRestored();
         StateHasChanged();
-        return Task.CompletedTask;
     });
 
     private void HandleEngineTilesStalled() => _ = RunOnPageAsync(() =>
     {
-        if (_engineReset is not { } reset || _disposing) return Task.CompletedTask;
-        ReportReinit(reset.RequestReinit());
-        return Task.CompletedTask;
+        if (_engineRestart is not { } restart || _disposing) return;
+        ReportReinit(restart.RequestReinit());
     });
 
     private void ReportReinit(MapEngineReinitOutcome outcome)
@@ -128,13 +124,13 @@ public partial class Map
     }
 
     /// <summary>Per data tick, after the chart's own pushes: the fallback's
-    /// picture while it shows (only the fallback re-renders), and
-    /// a deferred reinit once the edit that held it ended. A failure here is
-    /// logged once per streak and never reaches the tick.</summary>
-    private void TickEngineReset(FrameRotation rotation, FrameCourseLine? course)
+    /// picture while it shows (only the fallback re-renders), and a deferred
+    /// reinit once the edit that held it ended. A failure here is logged once
+    /// per streak and never reaches the tick.</summary>
+    private void TickEngineHealth(FrameRotation rotation, FrameCourseLine? course)
     {
         _lastCourse = course;
-        if (_engineReset is null) return;
+        if (_engineRestart is null) return;
         try
         {
             if (ChartEngineLost)
@@ -157,7 +153,7 @@ public partial class Map
     /// data tick and after every render (an edit ends with one).</summary>
     private void PollDeferredReinit()
     {
-        if (_engineReset?.PollDeferred() is { } outcome) ReportReinit(outcome);
+        if (_engineRestart?.PollDeferred() is { } outcome) ReportReinit(outcome);
     }
 
     private void UpdateRelativePlot(FrameRotation rotation, FrameCourseLine? course)
@@ -173,14 +169,14 @@ public partial class Map
 
     /// <summary>Runs <paramref name="work"/> on the renderer's dispatcher;
     /// a page going away swallows it.</summary>
-    private async Task RunOnPageAsync(Func<Task> work)
+    private async Task RunOnPageAsync(Action work)
     {
         try { await InvokeAsync(work); }
         catch (ObjectDisposedException) { }
         catch (Microsoft.JSInterop.JSDisconnectedException) { }
         catch (Exception ex)
         {
-            Logger.LogHandledError("[map] engine reset handler failed", ex);
+            Logger.LogHandledError("[map] engine health handler failed", ex);
         }
     }
 }

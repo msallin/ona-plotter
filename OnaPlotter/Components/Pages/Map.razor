@@ -72,7 +72,7 @@
            (MapReadyHook; UiTests README "DOM hooks"). *@
         <div id="@MapElementId" data-map-ready="@_mapReady.Ready"></div>
         @* Stands in for the chart while it has no GPU context or the
-           engine failed (Map.EngineReset.razor.cs). *@
+           engine failed (Map.EngineHealth.razor.cs). *@
         @if (_surfaces is not null)
         {
             <OnaPlotter.Components.Map.RelativePlotFallback @ref="_fallback" Model="RelativePlot" Visible="ChartEngineLost"
@@ -1463,8 +1463,8 @@
         // engine's health handlers attached after it.
         if (_disposing) return;
         mapInitialized = true;
-        // Context loss and restore, tile stalls: Map.EngineReset.razor.cs.
-        AttachEngineReset(surfaces);
+        // Context loss and restore, tile stalls: Map.EngineHealth.razor.cs.
+        AttachEngineHealth(surfaces);
 
         // Tell the chart where the SignalK server lives so its origin-bound
         // URLs (flag images) target the configured server rather than the
@@ -2272,7 +2272,7 @@
             if (_stopDim is not null) await _stopDim.SyncAsync();
             // The relative plot while the chart has no context; after the
             // chart's own pushes so nothing here can hold them back.
-            TickEngineReset(frame.Rotation, frame.Course);
+            TickEngineHealth(frame.Rotation, frame.Course);
 
             await SyncServerTrackAsync();
 
@@ -3434,7 +3434,7 @@
         _regionEdit = null;
         _routeEdit = null;
         _routeEditHold?.Dispose();
-        DetachEngineReset();
+        DetachEngineHealth();
         MapChrome.Set(false, false);
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();

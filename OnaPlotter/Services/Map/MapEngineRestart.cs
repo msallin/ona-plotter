@@ -1,13 +1,13 @@
 namespace OnaPlotter.Services.Map;
 
-/// <summary>What <see cref="MapEngineReset.RequestReinit"/> did.</summary>
+/// <summary>What <see cref="MapEngineRestart.RequestReinit"/> did.</summary>
 public enum MapEngineReinitOutcome
 {
     /// <summary>The engine is rebuilding: a context loss and restore
     /// follow.</summary>
     Started,
     /// <summary>An edit is in progress; it runs once the edit ends
-    /// (<see cref="MapEngineReset.PollDeferred"/>).</summary>
+    /// (<see cref="MapEngineRestart.PollDeferred"/>).</summary>
     Deferred,
     /// <summary>The context is already lost (its restore rebuilds
     /// everything), or the page is gone.</summary>
@@ -18,7 +18,7 @@ public enum MapEngineReinitOutcome
     /// <summary>The link is down: the tiles stalled for want of a network,
     /// which a rebuild cannot bring back.</summary>
     Offline,
-    /// <summary>A reinit ran less than <see cref="MapEngineReset.ReinitCooldown"/>
+    /// <summary>A reinit ran less than <see cref="MapEngineRestart.ReinitCooldown"/>
     /// ago: a stall that comes back after one is not the engine's.</summary>
     CoolingDown,
 }
@@ -26,8 +26,6 @@ public enum MapEngineReinitOutcome
 /// <summary>
 /// What the Map page keeps about the chart engine's GPU context (contract
 /// §9.1): whether it is lost, and when the engine may be asked to rebuild it.
-/// The engine restores what is on the chart from its own state, so nothing
-/// is pushed again after a loss.
 /// <list type="bullet">
 /// <item><description><see cref="OnContextLost"/>: <see cref="ContextLost"/>
 /// turns true (the page shows the relative plot) and a deferred reinit is
@@ -43,7 +41,7 @@ public enum MapEngineReinitOutcome
 /// <para>Single-threaded, like the page: every call comes through the
 /// page's renderer dispatcher.</para>
 /// </summary>
-public sealed class MapEngineReset : IDisposable
+public sealed class MapEngineRestart : IDisposable
 {
     /// <summary>The least time between two reinits.</summary>
     public static readonly TimeSpan ReinitCooldown = TimeSpan.FromMinutes(5);
@@ -61,7 +59,7 @@ public sealed class MapEngineReset : IDisposable
     /// <param name="linkUp">Whether the network is up (the Signal K
     /// connection).</param>
     /// <param name="time">The reinit cooldown's clock.</param>
-    public MapEngineReset(IEditSessionState edits, Func<bool> reinit, Func<bool> linkUp, TimeProvider time)
+    public MapEngineRestart(IEditSessionState edits, Func<bool> reinit, Func<bool> linkUp, TimeProvider time)
     {
         _edits = edits ?? throw new ArgumentNullException(nameof(edits));
         _reinit = reinit ?? throw new ArgumentNullException(nameof(reinit));
@@ -95,7 +93,8 @@ public sealed class MapEngineReset : IDisposable
     /// Asks the engine to rebuild itself (the page's answer to a tile
     /// stall): only while the link is up and once per
     /// <see cref="ReinitCooldown"/>; deferred while an edit is in progress;
-    /// ignored while the context is lost, whose restore rebuilds everything anyway.
+    /// ignored while the context is lost, whose restore rebuilds everything
+    /// anyway.
     /// </summary>
     public MapEngineReinitOutcome RequestReinit()
     {

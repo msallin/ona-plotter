@@ -4,7 +4,7 @@ namespace OnaPlotter.Services.Map;
 /// An edit the helm has in progress on the chart: a route or polygon
 /// edit, a measurement or an anchor move. While it reports
 /// <see cref="IsActive"/>, the Map page puts off a rebuild of the chart
-/// engine (<see cref="MapEngineReset"/>), so the chart never goes away
+/// engine (<see cref="MapEngineRestart"/>), so the chart never goes away
 /// under the helm's hand. The chart's context menu reads one too (the
 /// edits that own the presses, <c>MapInitRequest.Edits</c>): while it is
 /// active, no long-press, right-click or tap reaches the page.

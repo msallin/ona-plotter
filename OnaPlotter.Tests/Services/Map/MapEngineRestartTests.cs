@@ -5,11 +5,11 @@ using OnaPlotter.Tests.Engine;
 namespace OnaPlotter.Tests.Services.Map;
 
 /// <summary>
-/// <see cref="MapEngineReset"/>: the lost flag from a context loss to its
+/// <see cref="MapEngineRestart"/>: the lost flag from a context loss to its
 /// restore, and that a reinit waits for an edit to end, needs the link and
 /// keeps a cooldown.
 /// </summary>
-public class MapEngineResetTests
+public class MapEngineRestartTests
 {
     private sealed class Harness
     {
@@ -18,22 +18,22 @@ public class MapEngineResetTests
         public int Reinits { get; private set; }
         public bool CanReinit { get; set; } = true;
         public bool LinkUp { get; set; } = true;
-        public MapEngineReset Reset { get; }
+        public MapEngineRestart Restart { get; }
 
-        public Harness() => Reset = new MapEngineReset(Edits, () => { Reinits++; return CanReinit; }, () => LinkUp, Time);
+        public Harness() => Restart = new MapEngineRestart(Edits, () => { Reinits++; return CanReinit; }, () => LinkUp, Time);
     }
 
     [Test]
     public async Task The_Context_Is_Lost_Until_It_Is_Restored()
     {
         var h = new Harness();
-        await Assert.That(h.Reset.ContextLost).IsFalse();
+        await Assert.That(h.Restart.ContextLost).IsFalse();
 
-        h.Reset.OnContextLost();
-        await Assert.That(h.Reset.ContextLost).IsTrue();
+        h.Restart.OnContextLost();
+        await Assert.That(h.Restart.ContextLost).IsTrue();
 
-        h.Reset.OnContextRestored();
-        await Assert.That(h.Reset.ContextLost).IsFalse();
+        h.Restart.OnContextRestored();
+        await Assert.That(h.Restart.ContextLost).IsFalse();
     }
 
     [Test]
@@ -41,15 +41,15 @@ public class MapEngineResetTests
     {
         var h = new Harness();
         h.Edits.IsActive = true;
-        h.Reset.RequestReinit();
+        h.Restart.RequestReinit();
 
-        h.Reset.Dispose();
-        h.Reset.OnContextLost();
+        h.Restart.Dispose();
+        h.Restart.OnContextLost();
         h.Edits.IsActive = false;
 
-        await Assert.That(h.Reset.ContextLost).IsFalse();
-        await Assert.That(h.Reset.PollDeferred()).IsNull();
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Ignored);
+        await Assert.That(h.Restart.ContextLost).IsFalse();
+        await Assert.That(h.Restart.PollDeferred()).IsNull();
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Ignored);
         await Assert.That(h.Reinits).IsEqualTo(0);
     }
 
@@ -58,9 +58,9 @@ public class MapEngineResetTests
     {
         var h = new Harness();
 
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
         await Assert.That(h.Reinits).IsEqualTo(1);
-        await Assert.That(h.Reset.ReinitPending).IsFalse();
+        await Assert.That(h.Restart.ReinitPending).IsFalse();
     }
 
     [Test]
@@ -69,18 +69,18 @@ public class MapEngineResetTests
         var h = new Harness();
         h.Edits.IsActive = true;
 
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Deferred);
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Deferred);
         await Assert.That(h.Reinits).IsEqualTo(0);
-        await Assert.That(h.Reset.ReinitPending).IsTrue();
+        await Assert.That(h.Restart.ReinitPending).IsTrue();
         // Ticks while the edit is open do nothing.
-        await Assert.That(h.Reset.PollDeferred()).IsNull();
+        await Assert.That(h.Restart.PollDeferred()).IsNull();
         await Assert.That(h.Reinits).IsEqualTo(0);
 
         h.Edits.IsActive = false;
-        await Assert.That(h.Reset.PollDeferred()).IsEqualTo(MapEngineReinitOutcome.Started);
+        await Assert.That(h.Restart.PollDeferred()).IsEqualTo(MapEngineReinitOutcome.Started);
         await Assert.That(h.Reinits).IsEqualTo(1);
         // Once.
-        await Assert.That(h.Reset.PollDeferred()).IsNull();
+        await Assert.That(h.Restart.PollDeferred()).IsNull();
         await Assert.That(h.Reinits).IsEqualTo(1);
     }
 
@@ -89,14 +89,14 @@ public class MapEngineResetTests
     {
         var h = new Harness();
         h.Edits.IsActive = true;
-        h.Reset.RequestReinit();
+        h.Restart.RequestReinit();
 
-        h.Reset.OnContextLost();
-        h.Reset.OnContextRestored();
+        h.Restart.OnContextLost();
+        h.Restart.OnContextRestored();
 
-        await Assert.That(h.Reset.ReinitPending).IsFalse();
+        await Assert.That(h.Restart.ReinitPending).IsFalse();
         h.Edits.IsActive = false;
-        await Assert.That(h.Reset.PollDeferred()).IsNull();
+        await Assert.That(h.Restart.PollDeferred()).IsNull();
         await Assert.That(h.Reinits).IsEqualTo(0);
     }
 
@@ -104,9 +104,9 @@ public class MapEngineResetTests
     public async Task Reinit_While_Lost_Is_Ignored()
     {
         var h = new Harness();
-        h.Reset.OnContextLost();
+        h.Restart.OnContextLost();
 
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Ignored);
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Ignored);
         await Assert.That(h.Reinits).IsEqualTo(0);
     }
 
@@ -115,11 +115,11 @@ public class MapEngineResetTests
     {
         var h = new Harness { CanReinit = false };
 
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Unavailable);
-        await Assert.That(h.Reset.ReinitPending).IsFalse();
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Unavailable);
+        await Assert.That(h.Restart.ReinitPending).IsFalse();
         // Nothing happened, so no cooldown either.
         h.CanReinit = true;
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
     }
 
     [Test]
@@ -128,34 +128,34 @@ public class MapEngineResetTests
         // A stall for want of a network: a rebuild brings no tiles back.
         var h = new Harness { LinkUp = false };
 
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Offline);
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Offline);
         await Assert.That(h.Reinits).IsEqualTo(0);
-        await Assert.That(h.Reset.ReinitPending).IsFalse();
+        await Assert.That(h.Restart.ReinitPending).IsFalse();
 
         // Deferred for an edit, then the link went: the poll does nothing.
         h.LinkUp = true;
         h.Edits.IsActive = true;
-        h.Reset.RequestReinit();
+        h.Restart.RequestReinit();
         h.LinkUp = false;
         h.Edits.IsActive = false;
-        await Assert.That(h.Reset.PollDeferred()).IsEqualTo(MapEngineReinitOutcome.Offline);
+        await Assert.That(h.Restart.PollDeferred()).IsEqualTo(MapEngineReinitOutcome.Offline);
         await Assert.That(h.Reinits).IsEqualTo(0);
-        await Assert.That(h.Reset.ReinitPending).IsFalse();
+        await Assert.That(h.Restart.ReinitPending).IsFalse();
     }
 
     [Test]
     public async Task Reinit_Keeps_A_Cooldown_Between_Two()
     {
         var h = new Harness();
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
 
-        h.Time.Advance(MapEngineReset.ReinitCooldown - TimeSpan.FromSeconds(1));
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.CoolingDown);
-        await Assert.That(h.Reset.ReinitPending).IsFalse();
+        h.Time.Advance(MapEngineRestart.ReinitCooldown - TimeSpan.FromSeconds(1));
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.CoolingDown);
+        await Assert.That(h.Restart.ReinitPending).IsFalse();
         await Assert.That(h.Reinits).IsEqualTo(1);
 
         h.Time.Advance(TimeSpan.FromSeconds(1));
-        await Assert.That(h.Reset.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
+        await Assert.That(h.Restart.RequestReinit()).IsEqualTo(MapEngineReinitOutcome.Started);
         await Assert.That(h.Reinits).IsEqualTo(2);
     }
 }

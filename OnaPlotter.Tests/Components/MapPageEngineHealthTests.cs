@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Bunit;
+using OnaPlotter.Components.Map;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Models;
 
@@ -10,7 +11,7 @@ namespace OnaPlotter.Tests.Components;
 /// getting tiles or fails: what it shows instead, what the helm is told, and
 /// that an open edit and the instruments go on.
 /// </summary>
-public class MapPageEngineResetTests
+public class MapPageEngineHealthTests
 {
     private const string Self = "vessels.self";
     private const string Restarting = "Chart tiles stopped loading: restarting the chart";
@@ -77,11 +78,23 @@ public class MapPageEngineResetTests
         await page.Cut.InvokeAsync(() => { });
     }
 
+    private static void FailEngine(MapPageFixture page) => page.Bridge.Events!.OnRendererFailed(page.Bridge.Clock);
+
     private static async Task FailEngineAsync(MapPageFixture page)
     {
-        page.Bridge.Events!.OnRendererFailed(page.Bridge.Clock);
+        FailEngine(page);
         await page.Cut.InvokeAsync(() => { });
     }
+
+    // Whether the relative plot has the own ship as soon as the engine event
+    // was handled: asked in the same turn of the page's dispatcher, where no
+    // data tick can come between and fill the plot.
+    private static Task<bool> PlotHasOwnShipAtOnceAsync(MapPageFixture page, Action engineEvent) =>
+        page.Cut.InvokeAsync(() =>
+        {
+            engineEvent();
+            return page.Cut.FindComponent<RelativePlotFallback>().Instance.Model.HasOwnPosition;
+        });
 
     [Test]
     public async Task The_Relative_Plot_Stands_In_While_The_Context_Is_Lost()
@@ -92,7 +105,7 @@ public class MapPageEngineResetTests
         bool IsMarked() => page.Cut.FindAll(".map-container.chart-engine-lost").Count == 1;
         await Assert.That((Plot(), IsMarked())).IsEqualTo(("hidden", false));
 
-        page.Bridge.LoseContext();
+        await Assert.That(await PlotHasOwnShipAtOnceAsync(page, () => page.Bridge.LoseContext())).IsTrue();
         await page.Until(() => Plot() == "shown" && IsMarked());
 
         page.Bridge.RestoreContext();
@@ -177,9 +190,10 @@ public class MapPageEngineResetTests
     public async Task A_Failed_Engine_Says_So_On_The_Map_And_The_Page_Goes_On()
     {
         await using var page = await GlPageAsync();
+        await page.ReceiveAsync(Self, ("navigation.position", """{"latitude":47,"longitude":8}"""));
         await Assert.That(Notice(page)).IsNull();
 
-        await FailEngineAsync(page);
+        await Assert.That(await PlotHasOwnShipAtOnceAsync(page, () => FailEngine(page))).IsTrue();
         await page.Until(() => Notice(page) is not null);
 
         await Assert.That(Notice(page)).Contains("The chart stopped.").And.Contains("Reload the page")
