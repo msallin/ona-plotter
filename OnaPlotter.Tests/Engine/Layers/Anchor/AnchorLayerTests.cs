@@ -1058,9 +1058,9 @@ public class AnchorLayerTests
         // Through the session: the own boat on the anchor and a MOB on it.
         var bridge = new FakeGlBridge();
         bridge.Colors[AnchorLook.OkToken] = Ok.Packed;
-        var session = new GlMapEngineSession(bridge, new RecordingLogger<AnchorLayerTests>(), new RadarOverlayHost(),
+        var session = new MapSession(bridge, new RecordingLogger<AnchorLayerTests>(), new RadarOverlayHost(),
             _ => { }, gridPhaseMs: 0);
-        await session.InitAsync(TestMapInit.At(Lat, Lon, 17));
+        session.Start(TestMapInit.At(Lat, Lon, 17));
         var layer = (AnchorLayer)session.Layers.Anchor;
         var host = session.Host!;
         await session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(lat: Lat, lon: Lon));
@@ -1089,7 +1089,7 @@ public class AnchorLayerTests
         var moved = (await session.Anchor.GetAnchorMovedLatLngAsync())!.Value;
         var want = Projection.ToLatLon(host.Camera.ScreenToWorld(new ScreenPoint(pin.X + 60, pin.Y)));
         await Assert.That(moved.Lon).IsEqualTo(want.Lon).Within(1e-9);
-        await session.TeardownAsync();
+        session.Dispose();
     }
 
     [Test]
@@ -1410,7 +1410,7 @@ public class AnchorLayerTests
         rig.Apply(OwnShipLayerTests.Frame(lat: Lat, lon: Lon, stale: true));
         rig.Run();
         await Assert.That(rig.Has(layer.Figures.Line)).IsFalse();
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
     }
 
     // --- Costs ----------------------------------------------------------------------------

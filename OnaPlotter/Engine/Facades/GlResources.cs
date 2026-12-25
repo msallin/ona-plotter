@@ -5,11 +5,11 @@ namespace OnaPlotter.Engine.Facades;
 /// <summary>
 /// <see cref="IMapResourceJs"/> on the engine: waypoints go to the waypoint
 /// layer, notes, regions and the circle preview to the notes-and-regions
-/// layer (<see cref="GlMapLayers"/>).
+/// layer (<see cref="MapLayers"/>).
 /// </summary>
-public sealed class GlResources(GlMapLayerRoute layers) : IMapResourceJs
+public sealed class GlResources(MapLayerRoute layers) : IMapResourceJs
 {
-    private GlMapLayers L => layers.Current;
+    private MapLayers L => layers.Current;
 
     public Task AddWaypointMarkerAsync(string id, double? lat, double? lon, string? name, string? createdAtIso, bool isMob,
         bool isActive) =>

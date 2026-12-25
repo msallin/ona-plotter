@@ -19,7 +19,7 @@ using TUnit.Assertions.Enums;
 namespace OnaPlotter.Tests.Engine;
 
 /// <summary>
-/// <see cref="MapPopupLayer"/> on the chart (<see cref="GlMapEngineSession"/>
+/// <see cref="MapPopupLayer"/> on the chart (<see cref="MapSession"/>
 /// through <see cref="FakeGlBridge"/>, the page's host recorded by
 /// <see cref="FakePopupHost"/>): a tap on the own boat, an AIS target (its
 /// marker, crosses or segment), an AtoN, a POI or a waypoint opens that
@@ -58,9 +58,9 @@ public class MapPopupLayerTests
     {
         public Rig()
         {
-            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
-            Session.InitAsync(TestMapInit.At(Lat, Lon, 15,
-                callbacks: PageCalls, edits: EditState, popups: Page)).GetAwaiter().GetResult();
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session.Start(TestMapInit.At(Lat, Lon, 15,
+                callbacks: PageCalls, edits: EditState, popups: Page));
             Bridge.Settle();
         }
 
@@ -68,7 +68,7 @@ public class MapPopupLayerTests
         public FakePopupHost Page { get; } = new();
         public FakeMapPageCallbacks PageCalls { get; } = new();
         public FakeEditSession EditState { get; } = new();
-        public GlMapEngineSession Session { get; }
+        public MapSession Session { get; }
         public override GlEngineHost Host => Session.Host!;
         public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
         public ViewLayer View => (ViewLayer)Session.Layers.View;
@@ -883,7 +883,7 @@ public class MapPopupLayerTests
         var layer = rig.Popups;
         await Assert.That(rig.Page.Control).IsSameReferenceAs(layer);
 
-        await rig.Session.TeardownAsync();
+        rig.Session.Dispose();
 
         await Assert.That(rig.Page.Control).IsNull();
         await Assert.That(rig.Page.Detaches).IsEqualTo(1);

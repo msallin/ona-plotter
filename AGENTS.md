@@ -216,8 +216,8 @@ contract change changes that page in the same commit.
   the frame time `t` (three clocks, above). A slot colour chain (night
   mode, the chart filter) goes through the host's `SetSlotColorMatrix`,
   which redraws, never straight to the bridge.
-- *Pages.* `GlHistoryMap` (History) and `GlMapEngineSession` (the
-  chart's `IMapEngineSession`) share `GlMapLifetime`: start once with
+- *Pages.* `GlHistoryMap` (History) and `MapSession` (the
+  chart) share `GlMapLifetime`: start once with
   `TileBudget.For(IsSlowClient)` and the test hooks. `MapEngineFactory`
   makes the renderer and GPU context in its create step, within
   `GlLoadTimeout`, and never throws for a browser that can't: the map then
@@ -230,13 +230,13 @@ contract change changes that page in the same commit.
 - *Chart features.* Each `IMap*Js` surface is a facade
   (`Engine/Facades/Gl{Controls,Ais,Overlays,Resources,Route,Anchor,MarinePoi,Edit}.cs`)
   that forwards every call to the one feature contract owning it
-  (`GlMapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
+  (`MapLayers.cs`: `IViewLayer`, `IOwnShipLayer`, ... `IRadarLayer`;
   anchor, editing and marine POI are their `IMap*Js` surfaces). The
   facades are pure forwarders: the layer keeps the state, so a lost context
   needs nothing from the page. Before the engine starts and after the
-  page leaves they reach `GlMapLayers.Silent` (`NoOpLayers`, which do
+  page leaves they reach `MapLayers.Silent` (`NoOpLayers`, which do
   nothing). A feature implements its contract and is one line in
-  `GlMapEngineSession.Wire` (over `GlMapLayerContext`,
+  `MapSession.Wire` (over `MapLayerContext`,
   whose `Own` hands the layer's teardown to the session); it never edits
   the facades, except to add its contract to a call several features take
   (night mode: the charts and the track palette). Radar is on the
@@ -498,7 +498,7 @@ task several callers await beside the test.
 
 The map engine's fuzzers (`Engine/**/*FuzzTests.cs`) take
 `ONA_FUZZ_SEEDS` too and name the seed of a failure, most with the
-actions that led to it: `GlMapEngineSessionFuzzTests` (the whole engine on
+actions that led to it: `MapSessionFuzzTests` (the whole engine on
 `FakeGlBridge`), `GestureFuzzTests`, `ResourceDataFuzzTests` (damaged
 regions, routes, marks and tracks), `RadarFrameFuzzTests`,
 `EditSessionFuzzTests` and `RouteEditSessionFuzzTests`,

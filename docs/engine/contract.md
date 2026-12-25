@@ -25,7 +25,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
   namespaces whose job is to meet the app:
   - `.Layers`: layers that draw app data;
   - `.Facades`: the engine behind the app's interfaces (`GlHistoryMap`,
-    `GlMapEngineSession` and its `IMap*Js` facades, `GlMapLifetime`,
+    `MapSession` and its `IMap*Js` facades, `GlMapLifetime`,
     `NoOpLayers`, `GlTestApi`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
 - `EngineLayeringTests` enforces this by reflection over every signature,
@@ -429,7 +429,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   stacks themselves (`HudBands`), to stay clear of them.
 - The range-scale chip, the overlay probe and the measuring cursor find the
   map by the element id the page gave (`MapInitRequest.ElementId`,
-  `GlMapLayerContext.ElementId`).
+  `MapLayerContext.ElementId`).
 - Per gesture frame, animation frame and 1 Hz frame nothing is allocated
   (`ViewLayerTests`).
 
@@ -688,8 +688,8 @@ set 1 active again before the next batch.
   it after the facade's layers and before the host. The chart session
   starts with `placesLabels: true`, so the atlas is the host's label
   metrics and a layer that labels only adds its source; the layers reach it
-  as `GlMapLayerContext.Glyphs`. The History map places no labels (no
-  placer). See `GlMapEngineSessionTests` and `GlHistoryMapTests`.
+  as `MapLayerContext.Glyphs`. The History map places no labels (no
+  placer). See `MapSessionTests` and `GlHistoryMapTests`.
 - **Per frame.** When the source set or a `LabelVersion` changed, it reads
   the placer's sources (and the sources added to it directly, which it
   rasterises without placing): the Danger prefixes' Distress candidates,
@@ -770,8 +770,8 @@ set 1 active again before the next batch.
   letter spacing or a drop shadow. `LabelLooks.For(light, bigType)` gives
   the dark and `.theme-effective-light` tables, each also under
   `.map-container.big-type`. Colours come from the chart's theme
-  (`ChartTheme`) at each rebuild. On the chart, `GlLabelStyle` (the
-  session's `LabelStyle` layer) keeps them in step with the page:
+  (`ChartTheme`) at each rebuild. On the chart, `MapStyleLayer` (the
+  session's `Style` layer) keeps them in step with the page:
   `IMapControlsJs.SetBigTypeAsync`
   (the page pushes `Settings.BigType`; it is recorded and replayed with the
   control state) picks the big-type looks, and a theme change picks the light
@@ -1429,7 +1429,7 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   logged and left out (`TileReply.Unusable`); the frame goes on.
 - **The address.** Five tiles in view missing (404) within 30 s raise
   `AddressDoubted`, at most once in ten minutes. With
-  `GlEngineHost.NetworkOnline` it is what `GlMapEngineSession` has the app
+  `GlEngineHost.NetworkOnline` it is what `MapSession` has the app
   look the tile address up again on; a new one comes as a source swap (§8.4).
 
 ## 9. Context loss
@@ -1564,8 +1564,8 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   while lost. Add it to `ContextRestoreTests.Layers` by hand: the test
   notices a new scene slot that stays empty, but not a new layer in a slot
   that others draw in.
-- **Reinit:** `IMapEngineSession.Reinit` (`MapSurfaces.Reinit`;
-  `GlEngineHost.Reinit` on the live engine, `false` without one) drops the
+- **Reinit:** `MapSession.Reinit` (`GlEngineHost.Reinit` on the live
+  engine, `false` without one) drops the
   context and restores it, so the page goes through the loss and the
   restore above.
   - On `TilesStalled` the page asks `MapEngineRestart.RequestReinit`:
@@ -1714,19 +1714,19 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   new link, rather than up to a whole push interval later (`AisPushTimer`).
 - **Radar:** §10.5. **Deadlines of the engine:** §9, the page hidden.
 
-## 10. The chart page (`GlMapEngineSession`)
+## 10. The chart page (`MapSession`)
 
 - **Facades.** Each `IMap*Js` method forwards to the one feature contract
-  that owns it (`GlMapLayers.cs`), with the surface's own signature (a call
+  that owns it (`MapLayers.cs`), with the surface's own signature (a call
   that several features take, as night mode the charts and the track
   palette, forwards to each in turn); a
   surface that is one feature's alone (anchor, editing, marine POI) is its
   own contract. A feature implements its contract and is one line in
-  `GlMapEngineSession.Wire`, which takes a `GlMapLayerContext` (what
+  `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
-  teardown to the session's `TeardownAsync`). Before the engine starts and
-  after the page leaves the facades reach `GlMapLayers.Silent`: `NoOpLayers`, which
+  teardown to the session's `Dispose`). Before the engine starts and
+  after the page leaves the facades reach `MapLayers.Silent`: `NoOpLayers`, which
   answer as a map without the feature (an AIS push is taken; a vessel, a
   centre or an edit state is not found).
 - **The view** is on the chart (`ViewLayer`, §3.3c).
@@ -1737,7 +1737,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
     buddy, snooze, unsnooze) and the waypoint, note, region and route
     actions, called by the popups.
   - The page hands itself in `MapInitRequest.Callbacks`, with the edits
-    that own the presses in `MapInitRequest.Edits` (§3.3c). `GlMapLayerContext.Page` and `.Edits`
+    that own the presses in `MapInitRequest.Edits` (§3.3c). `MapLayerContext.Page` and `.Edits`
     carry them into the wiring.
   - The page's AIS pushes, the radar and the engine's deadlines each follow
     the tab through `IPageVisibility`.
@@ -1745,11 +1745,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `new ViewFrameTap(view, ownShip)`: the view reads its part of each frame
   (follow, orientation), then the own-ship layer draws it. Without the tap,
   follow and orientation stop.
-  `GlMapEngineSessionTests.The_View_Is_On_The_Chart_And_Reads_The_Pages_Frame`
+  `MapSessionTests.The_View_Is_On_The_Chart_And_Reads_The_Pages_Frame`
   guards it. The range scale reads the view's
   hide flag.
 - **Gating.** Before the start, after a start that failed and after
-  `MarkDisposed` the facades reach `GlMapLayers.Silent`.
+  `MarkDisposed` the facades reach `MapLayers.Silent`.
 - **State.** The facades are pure forwarders: what the page sets is kept by
   the layer that draws it.
 - **Radar** is on the chart (§10.5). The session attaches its radar
@@ -1781,7 +1781,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   Layers stages; the anchor's, the waypoints' and the routes' label writers,
   the edit tools' drawing: Labels stages; the theme colours of §10.8: Input
   stages); steady frames and 1 Hz fixes allocate
-  nothing. See `GlMapEngineSessionTests`,
+  nothing. See `MapSessionTests`,
   `GlAisLayerTests`, `ViewLayerTests`, `OwnShipLayerTests`,
   `RangeScaleLayerTests`, `AnchorLayerTests`, `RegionLayerTests` and
   `NotesAndPinsTests`.
@@ -2323,11 +2323,11 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 ### 10.6 Popups and tooltips (`Engine/Facades/Popups`, `MapPopupHost`)
 
 - **Wiring.** `MapPopupLayer` is one line in `Wire`, after the layers it
-  reads: the page's host (`MapInitRequest.Popups`, `GlMapLayerContext.Popups`),
+  reads: the page's host (`MapInitRequest.Popups`, `MapLayerContext.Popups`),
   the popup frame
   (`BrowserPage.PopupFrame`: `GlPopupFrame` over `js/gl/glPopup.js` in the
   browser, which takes the host in the `.map-viewport` of
-  `GlMapLayerContext.ElementId`; `NoPopupFrame` in tests), the view (its animator and follow
+  `MapLayerContext.ElementId`; `NoPopupFrame` in tests), the view (its animator and follow
   state), the page's edits, and one `IPopupSource` per layer with popups:
   `OwnBoatPopups`, `AisPopups`, `WaypointPopups`, `MarkPopups.Atons`,
   `MarkPopups.MarinePois`, `NotePopups`, `RegionPopups` (§10.8) and
@@ -2495,7 +2495,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   (`RouteWaypointTooltip`); for the next one, what its label may leave out.
 - **Bad data.** A route with a point that is missing or no position (not
   finite, past a pole, half a pair) is not drawn at all, its older drawing
-  goes, and a toast (`GlMapLayerContext.Notify`) and the log say so, once
+  goes, and a toast (`MapLayerContext.Notify`) and the log say so, once
   until it is drawn or taken off: without the point it would show a leg
   nobody planned.
   The page asks for no line of such a route: it takes the
@@ -2576,7 +2576,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   is missing or partial, by name, once per flaw and in one notice for all,
   whichever the map engine, and that the list of regions could not be read;
   the layer itself tells the helm only of a
-  hazard it does not fill (`GlMapLayerContext.Notify`). A region that is
+  hazard it does not fill (`MapLayerContext.Notify`). A region that is
   not read whole is not saved over. A route or note that the server changes
   to data Ona cannot use leaves the chart, and a waypoint, which may be a
   person overboard, stays where it was; `UnusableResourceNotices` tells the

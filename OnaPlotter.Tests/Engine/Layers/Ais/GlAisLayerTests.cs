@@ -47,14 +47,13 @@ public class GlAisLayerTests
             Bridge.Colors[AisColors.AlarmLineToken] = AlarmLine.Packed;
             Bridge.Colors[AisColors.WarnLineToken] = WarnLine.Packed;
             Bridge.Colors[AisColors.AlarmCrossToken] = AlarmCross.Packed;
-            Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
-            Session.InitAsync(TestMapInit.At(Lat, Lon, zoom))
-                .GetAwaiter().GetResult();
+            Session = new MapSession(Bridge, Log, new RadarOverlayHost(), _ => { }, gridPhaseMs: 0);
+            Session.Start(TestMapInit.At(Lat, Lon, zoom));
             Bridge.Frame();
         }
 
         public RecordingLogger<GlAisLayerTests> Log { get; } = new();
-        public GlMapEngineSession Session { get; }
+        public MapSession Session { get; }
         public GlAisLayer Layer => (GlAisLayer)((ChartNamesTap)Session.Layers.Ais).Inner;
         public override GlEngineHost Host => Session.Host!;
 

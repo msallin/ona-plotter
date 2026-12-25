@@ -12,7 +12,7 @@ namespace OnaPlotter.Services.Js;
 /// <summary>
 /// Creates the chart engine of the Map page (<see cref="CreateAsync"/>)
 /// and of the History page (<see cref="CreateHistoryMapAsync"/>), and
-/// publishes the Map page's to <see cref="IMapSurfacesHolder"/> when the
+/// publishes the Map page's to <see cref="IMapSessionHolder"/> when the
 /// page asks (<see cref="Publish"/>).
 /// <para>The renderer and its WebGL2 context are made here, within
 /// <see cref="GlLoadTimeout"/>. A failure or a hang is logged and never
@@ -30,7 +30,7 @@ public sealed class MapEngineFactory
     private readonly ILogger<MapEngineFactory> _logger;
     private readonly NavigationManager _nav;
     private readonly RadarOverlayHost _radarHost;
-    private readonly MapSurfacesHolder _holder;
+    private readonly MapSessionHolder _holder;
     private readonly IClientCapabilities? _clientCaps;
     private readonly Func<ILogger, Task<IGlBridge>> _loadGl;
     private readonly TimeProvider _time;
@@ -45,7 +45,7 @@ public sealed class MapEngineFactory
     /// <param name="vectorAddress">Where the vector base map's tile address
     /// comes from; the chart asks it to look again.</param>
     public MapEngineFactory(IToastService toasts, ILogger<MapEngineFactory> logger, NavigationManager nav,
-        RadarOverlayHost radarHost, MapSurfacesHolder holder,
+        RadarOverlayHost radarHost, MapSessionHolder holder,
         IClientCapabilities? clientCaps = null, Func<ILogger, Task<IGlBridge>>? loadGl = null,
         TimeProvider? time = null, OpenFreeMapSource? vectorAddress = null)
     {
@@ -60,29 +60,29 @@ public sealed class MapEngineFactory
         _vectorAddress = vectorAddress;
     }
 
-    /// <summary>Wraps each Map page session before its surfaces are built;
-    /// tests record the page's calls with it.</summary>
-    internal Func<IMapEngineSession, IMapEngineSession>? Decorate { get; init; }
+    /// <summary>Builds the layers of each Map page session; tests record the
+    /// page's calls with their own.</summary>
+    internal Func<MapLayerContext, MapLayers> Wire { get; init; } = MapSession.Wire;
 
-    /// <summary>Create the Map page's surfaces.</summary>
+    /// <summary>Create the Map page's map.</summary>
     /// <param name="mapLogger">The Map page's logger; the engine logs its
     /// handled errors under it.</param>
     /// <exception cref="JSDisconnectedException">The page goes away.</exception>
-    public async Task<MapSurfaces> CreateAsync(ILogger mapLogger)
+    public async Task<MapSession> CreateAsync(ILogger mapLogger)
     {
         var (bridge, failure) = await TryLoadGlAsync(mapLogger);
-        IMapEngineSession session = new GlMapEngineSession(bridge, mapLogger, _radarHost, _toasts.Warning,
-            loadFailure: failure, refreshVectorAddress: _vectorAddress is { } address ? address.Refresh : null);
-        return new MapSurfaces(Decorate?.Invoke(session) ?? session, _holder.Withdraw);
+        return new MapSession(bridge, mapLogger, _radarHost, _toasts.Warning, loadFailure: failure,
+            refreshVectorAddress: _vectorAddress is { } address ? address.Refresh : null,
+            onRetired: _holder.Withdraw, wire: Wire);
     }
 
-    /// <summary>Make <paramref name="surfaces"/> the map the topbar acts
-    /// on. The page calls this once it knows it is still mounted, so
-    /// surfaces of a page that left during the load never overwrite
-    /// the next page's. Disposed surfaces are ignored.</summary>
-    public void Publish(MapSurfaces surfaces)
+    /// <summary>Make <paramref name="session"/> the map the topbar acts on.
+    /// The page calls this once it knows it is still mounted, so the map of
+    /// a page that left during the load never overwrites the next page's.
+    /// A disposed one is ignored.</summary>
+    public void Publish(MapSession session)
     {
-        if (!surfaces.IsDisposed) _holder.Publish(surfaces);
+        if (!session.IsDisposed) _holder.Publish(session);
     }
 
     /// <summary>Create the History page's map.</summary>

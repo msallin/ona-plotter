@@ -8,9 +8,11 @@ using Microsoft.Extensions.Time.Testing;
 using Microsoft.JSInterop;
 using OnaPlotter.Components.Layout;
 using OnaPlotter.Components.Shared;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
@@ -31,7 +33,7 @@ namespace OnaPlotter.Tests.Components;
 /// change refreshes the map palette once (no topbar use needed), so does
 /// an OS dark / light flip while the theme is "system", any other change
 /// pushes nothing, and the topbar zoom and search act on
-/// <see cref="IMapSurfacesHolder.Current"/> and send nothing to a map
+/// <see cref="IMapSessionHolder.Current"/> and send nothing to a map
 /// that is not published. Also that "Next WP" on a banner of the server
 /// comes and goes with the leg, and that a return from the background
 /// (never the state the page boots in) ages the instruments.
@@ -123,7 +125,7 @@ public class MainLayoutMapTopbarTests
             new AisStore(), new HttpClient(), settings, notifications, new AtonStore(), new RadarStateStore(time, new FakeBaseUrl()), time);
         // As in the app, where the alarms hear of a notification first.
         notifications.OnPathChanged += _ => alarms.Evaluate(signalk.Data, []);
-        var holder = new MapSurfacesHolder();
+        var holder = new MapSessionHolder();
         var auth = new NoAuthApi();
         var page = new FakePageVisibility { Initially = hidden };
         var map = new ChartCallRecorder();
@@ -141,7 +143,7 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton<ILogger<MainLayout>>(NullLogger<MainLayout>.Instance);
         ctx.Services.AddSingleton(new DeadmanTracker(time));
         ctx.Services.AddSingleton(new MapChromeState());
-        ctx.Services.AddSingleton<IMapSurfacesHolder>(holder);
+        ctx.Services.AddSingleton<IMapSessionHolder>(holder);
         ctx.Services.AddSingleton<IPageVisibility>(page);
 
         var nav = ctx.Services.GetRequiredService<NavigationManager>();
@@ -150,10 +152,11 @@ public class MainLayoutMapTopbarTests
         var factory = new MapEngineFactory(toasts, NullLogger<MapEngineFactory>.Instance, nav,
             new RadarOverlayHost(), holder, loadGl: _ => Task.FromResult<IGlBridge>(new FakeGlBridge()))
         {
-            Decorate = engine => new RecordingMapSession(engine, map),
+            Wire = context => map.Around(MapSession.Wire(context)),
         };
-        var surfaces = await factory.CreateAsync(NullLogger.Instance);
-        if (withMap) factory.Publish(surfaces);
+        var session = await factory.CreateAsync(NullLogger.Instance);
+        session.Start(TestMapInit.At(60.1, 24.9));
+        if (withMap) factory.Publish(session);
 
         var cut = ctx.Render<MainLayout>(p => p.Add(l => l.Body, (RenderFragment)(_ => { })));
         return new Rig

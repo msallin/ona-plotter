@@ -219,9 +219,9 @@ builder.Services.AddSingleton<IRadarOverlayHost>(
     sp => sp.GetRequiredService<RadarOverlayHost>());
 // Chart engine seam: the factory builds the Map page's surfaces, the
 // holder publishes them to the topbar.
-builder.Services.AddScoped<OnaPlotter.Services.Js.MapSurfacesHolder>();
-builder.Services.AddScoped<OnaPlotter.Services.Js.IMapSurfacesHolder>(
-    sp => sp.GetRequiredService<OnaPlotter.Services.Js.MapSurfacesHolder>());
+builder.Services.AddScoped<OnaPlotter.Services.Map.MapSessionHolder>();
+builder.Services.AddScoped<OnaPlotter.Services.Map.IMapSessionHolder>(
+    sp => sp.GetRequiredService<OnaPlotter.Services.Map.MapSessionHolder>());
 builder.Services.AddScoped<OnaPlotter.Services.Js.MapEngineFactory>();
 builder.Services.AddSingleton<RadarOverlayManager>();
 // Optional: detects sbender9/signalk-buddylist-plugin at runtime.

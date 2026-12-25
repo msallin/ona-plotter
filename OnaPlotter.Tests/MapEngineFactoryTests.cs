@@ -6,6 +6,7 @@ using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine;
 
@@ -32,14 +33,14 @@ public class MapEngineFactoryTests
     }
 
     private sealed record Rig(MapEngineFactory Factory, FakeToastService Toasts, RecordingLogger<MapEngineFactory> Log,
-        RadarOverlayHost Radar, MapSurfacesHolder Holder);
+        RadarOverlayHost Radar, MapSessionHolder Holder);
 
     private static Rig Make(Func<ILogger, Task<IGlBridge>>? loadGl = null, TimeProvider? time = null)
     {
         var toasts = new FakeToastService();
         var log = new RecordingLogger<MapEngineFactory>();
         var radar = new RadarOverlayHost();
-        var holder = new MapSurfacesHolder();
+        var holder = new MapSessionHolder();
         return new(new(toasts, log, new FakeNav(), radar, holder, loadGl: loadGl, time: time), toasts, log, radar, holder);
     }
 
@@ -62,8 +63,8 @@ public class MapEngineFactoryTests
             await InitHistoryAsync(map);
             return map.Health.Failure;
         }
-        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
-        await surfaces.InitAsync(Init());
+        using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        surfaces.Start(Init());
         return surfaces.Health.Failure;
     }
 
@@ -89,8 +90,8 @@ public class MapEngineFactoryTests
     public async Task The_Pages_Calls_Are_Taken_Without_A_Renderer()
     {
         var rig = Make(_ => throw new InvalidOperationException("no WebGL2"));
-        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
-        await surfaces.InitAsync(Init());
+        using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        surfaces.Start(Init());
 
         await surfaces.Controls.PanToAsync(1, 2);
         await surfaces.Ais.SetHarborModeAsync(true);
@@ -146,7 +147,7 @@ public class MapEngineFactoryTests
         var bridge = new FakeGlBridge();
         var surfaces = await Make(Gl(bridge)).Factory.CreateAsync(MapLog);
 
-        await surfaces.DisposeAsync();
+        surfaces.Dispose();
 
         await Assert.That(surfaces.IsDisposed).IsTrue();
         await Assert.That(bridge.Log).IsEquivalentTo(["unmount"]);
@@ -220,8 +221,8 @@ public class MapEngineFactoryTests
     public async Task What_The_Chart_Cannot_Show_Is_Told_As_A_Toast()
     {
         var rig = Make(Gl(new FakeGlBridge()));
-        await using var surfaces = await rig.Factory.CreateAsync(MapLog);
-        await surfaces.InitAsync(Init());
+        using var surfaces = await rig.Factory.CreateAsync(MapLog);
+        surfaces.Start(Init());
 
         await surfaces.Route.UpdateRouteAsync("a", "Harbour run", [[60.1, 24.9], [91, 24.9]], 1, null);
 
@@ -241,7 +242,7 @@ public class MapEngineFactoryTests
 
         surfaces.MarkDisposed();
         await Assert.That(rig.Holder.Current).IsNull();
-        await surfaces.DisposeAsync();
+        surfaces.Dispose();
     }
 
     [Test]
@@ -253,10 +254,10 @@ public class MapEngineFactoryTests
         var newPage = await rig.Factory.CreateAsync(MapLog);
         rig.Factory.Publish(newPage);
 
-        await oldPage.DisposeAsync();
+        oldPage.Dispose();
 
         await Assert.That(rig.Holder.Current).IsSameReferenceAs(newPage);
-        await newPage.DisposeAsync();
+        newPage.Dispose();
     }
 
     [Test]
@@ -269,10 +270,10 @@ public class MapEngineFactoryTests
         var pageB = await rig.Factory.CreateAsync(MapLog);
         rig.Factory.Publish(pageB);
 
-        await pageA.DisposeAsync();
+        pageA.Dispose();
         rig.Factory.Publish(pageA);
 
         await Assert.That(rig.Holder.Current).IsSameReferenceAs(pageB);
-        await pageB.DisposeAsync();
+        pageB.Dispose();
     }
 }

@@ -19,7 +19,7 @@
 @inject DeadmanTracker Deadman
 @inject OnaPlotter.Services.State.MapChromeState MapChrome
 @inject IPageVisibility PageVisibility
-@inject OnaPlotter.Services.Js.IMapSurfacesHolder MapSurfaces
+@inject OnaPlotter.Services.Map.IMapSessionHolder OpenMap
 @implements IAsyncDisposable
 
 <a href="#main-content" class="skip-link">Skip to content</a>
@@ -897,11 +897,11 @@
         _appliedSystemDark = systemDark;
         await themeModule.InvokeVoidQuietAsync("setTheme", theme);
         await themeModule.InvokeVoidQuietAsync("setNightMode", night);
-        if (MapSurfaces.Current is { } map) await map.Controls.RefreshPaletteAsync();
+        if (OpenMap.Current is { } map) await map.Controls.RefreshPaletteAsync();
     }
 
-    // Topbar zoom and search act on the Map page's live surfaces
-    // (IMapSurfacesHolder), whatever engine runs it. No-op while no Map
+    // Topbar zoom and search act on the Map page's live map
+    // (IMapSessionHolder), whatever engine runs it. No-op while no Map
     // page has a map. The controls wrapper swallows a page going away
     // and logs a JS failure once, so the buttons never throw.
 
@@ -957,10 +957,10 @@
     }
 
     private Task ZoomInAsync() =>
-        MapSurfaces.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: true, 1) : Task.CompletedTask;
+        OpenMap.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: true, 1) : Task.CompletedTask;
 
     private Task ZoomOutAsync() =>
-        MapSurfaces.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: false, 1) : Task.CompletedTask;
+        OpenMap.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: false, 1) : Task.CompletedTask;
 
     /// <summary>
     /// Topbar SearchBox -> picked PlaceResult. Flies the map and drops the
@@ -969,7 +969,7 @@
     /// helm searching a city doesn't end up looking at a continent.
     /// </summary>
     private Task HandlePlacePicked(OnaPlotter.Services.Places.PlaceResult result)
-        => MapSurfaces.Current is { } map
+        => OpenMap.Current is { } map
             ? map.Controls.FlyToSearchResultAsync(result.Lat, result.Lon, null)
             : Task.CompletedTask;
 
@@ -980,7 +980,7 @@
     /// otherwise).
     /// </summary>
     private Task HandlePlaceCleared() =>
-        MapSurfaces.Current is { } map ? map.Controls.ClearSearchPinAsync() : Task.CompletedTask;
+        OpenMap.Current is { } map ? map.Controls.ClearSearchPinAsync() : Task.CompletedTask;
 
     /// <summary>Phone-width place search is expanded over the topbar's
     /// secondary icon buttons. Only honoured on the Map route, where the

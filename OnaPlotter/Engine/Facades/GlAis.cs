@@ -7,11 +7,11 @@ namespace OnaPlotter.Engine.Facades;
 /// <summary>
 /// <see cref="IMapAisJs"/> on the engine: AIS calls go to the AIS layer, AtoN
 /// calls to the AtoN layer and the own boat's identity to the own-ship
-/// layer (<see cref="GlMapLayers"/>). A pure forwarder.
+/// layer (<see cref="MapLayers"/>). A pure forwarder.
 /// </summary>
-public sealed class GlAis(GlMapLayerRoute layers) : IMapAisJs
+public sealed class GlAis(MapLayerRoute layers) : IMapAisJs
 {
-    private GlMapLayers L => layers.Current;
+    private MapLayers L => layers.Current;
 
     public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => L.Ais.UpdateAisTargetsAsync(update);
     public Task SetAtonsAsync(AtonPayload[] atons) => L.Aton.SetAtonsAsync(atons);

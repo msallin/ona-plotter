@@ -4,10 +4,10 @@ using OnaPlotter.Services.Js;
 namespace OnaPlotter.Engine.Facades;
 
 /// <summary><see cref="IMapEditJs"/> on the engine, over the edit layer
-/// (<see cref="GlMapLayers"/>).</summary>
-public sealed class GlEdit(GlMapLayerRoute layers) : IMapEditJs
+/// (<see cref="MapLayers"/>).</summary>
+public sealed class GlEdit(MapLayerRoute layers) : IMapEditJs
 {
-    private GlMapLayers L => layers.Current;
+    private MapLayers L => layers.Current;
 
     public event Action? DrawingChanged
     {
