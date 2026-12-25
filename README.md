@@ -9,8 +9,8 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
 
 ## Features
 
-- **Charts** from any tile source your SignalK server exposes, plus OSM,
-  OpenSeaMap seamarks and rain radar.
+- **Charts** from any tile source your SignalK server exposes, plus OSM
+  (raster or vector), OpenSeaMap seamarks and rain radar.
 - **AIS and collision alarms** based on CPA/TCPA with COLREGS crossing
   classification ([how it works](docs/collision-detection.md)).
 - **Anchor watch** with drag and tide-aware grounding alarms.

@@ -123,7 +123,7 @@ public sealed class AppSettingsService : IAppSettings
         _chartBrightnessPercent,
         _chartUpscaleEnabled,
         _chartUpscaleLevels,
-        _vectorBasePrototype,
+        _vectorBaseSwitch,
         _vectorBaseTileUrl,
         _depthAlarmThreshold,
         _cpaWarnAudible,
@@ -325,8 +325,7 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.ChartUpscaleLevels,
         OnaPlotter.Utilities.ChartUpscale.DefaultLevels,
         normalize: OnaPlotter.Utilities.ChartUpscale.ClampLevels);
-    public bool VectorBasePrototype => _vectorBasePrototype.Value;
-    private readonly Setting<bool> _vectorBasePrototype = Setting.Bool(SettingKeys.VectorBasePrototype, false);
+    private readonly Setting<bool> _vectorBaseSwitch = Setting.Bool(SettingKeys.VectorBaseSwitch, false);
     public string VectorBaseTileUrl => _vectorBaseTileUrl.Value;
     private readonly Setting<string> _vectorBaseTileUrl = Setting.Text(SettingKeys.VectorBaseTileUrl, "");
     /// <summary>In-memory only - never persisted, never restored.
@@ -822,6 +821,7 @@ public sealed class AppSettingsService : IAppSettings
             _cogReadoutSource.Assign(await LoadString(SettingKeys.CogReadoutSource) ?? migratedDefault);
             _ownCogVectorSource.Assign(await LoadString(SettingKeys.OwnCogVectorSource) ?? migratedDefault);
             LoadIdsInto(await LoadString(SettingKeys.EnabledChartIds), _enabledChartIds);
+            ForgetVectorBaseSwitchedOff(_enabledChartIds);
             LoadIdsInto(await LoadString(SettingKeys.EnabledRouteIds), _enabledRouteIds);
             LoadIdsInto(await LoadString(SettingKeys.ChartOrder), _chartOrder);
             LoadIdsInto(await LoadString(SettingKeys.DisabledAlarmRules), _disabledAlarmRules);
@@ -841,6 +841,7 @@ public sealed class AppSettingsService : IAppSettings
             else
             {
                 LoadIdsInto(quickBarRaw, _quickBarChartIds);
+                ForgetVectorBaseSwitchedOff(_quickBarChartIds);
             }
             _initialized = true;
         }
@@ -966,8 +967,6 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetChartUpscaleEnabledAsync(bool value) => SetAsync(_chartUpscaleEnabled, value);
 
     public Task SetChartUpscaleLevelsAsync(int value) => SetAsync(_chartUpscaleLevels, value);
-
-    public Task SetVectorBasePrototypeAsync(bool value) => SetAsync(_vectorBasePrototype, value);
 
     public Task SetVectorBaseTileUrlAsync(string value) => SetQuietAsync(_vectorBaseTileUrl, value);
 
@@ -1344,7 +1343,18 @@ public sealed class AppSettingsService : IAppSettings
         var copy = ids.ToList();
         _enabledChartIds.Clear();
         foreach (var id in copy) _enabledChartIds.Add(id);
+        // Before the choice: one saved without it would be forgotten.
+        if (!_vectorBaseSwitch.Value && _enabledChartIds.Contains(OnaPlotter.Utilities.BuiltInCharts.OsmVectorIdentifier))
+            await SetQuietAsync(_vectorBaseSwitch, true);
         await Save(SettingKeys.EnabledChartIds, string.Join('\n', _enabledChartIds));
+    }
+
+    // The map an older build kept while its switch was off must not come back
+    // by itself (SettingKeys.VectorBaseSwitch). Its place in the draw order
+    // stays, as with any chart switched off.
+    private void ForgetVectorBaseSwitchedOff(HashSet<string> chartIds)
+    {
+        if (!_vectorBaseSwitch.Value) chartIds.Remove(OnaPlotter.Utilities.BuiltInCharts.OsmVectorIdentifier);
     }
 
     public async Task SetEnabledRoutesAsync(IEnumerable<string> ids)

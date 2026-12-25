@@ -18,13 +18,13 @@ internal static class ApiTestHelpers
             return new HttpResponseMessage(status) { Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json") };
         });
 
-    /// <summary>The chart API with the vector base map switched off, or as
+    /// <summary>The chart API with the vector base map without an address, or as
     /// <paramref name="vectorBase"/> has it.</summary>
     public static ChartApi ChartApi(HttpClient http, OnaPlotter.Services.Map.VectorBaseMap? vectorBase = null) =>
         new(http, FixedBaseUrl(), vectorBase ?? VectorBase(new FakeSettings()),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<ChartApi>.Instance);
 
-    /// <summary>The vector base map as <paramref name="settings"/> has it,
+    /// <summary>The vector base map, started as <paramref name="settings"/> have it,
     /// without internet unless <paramref name="http"/> gives it.</summary>
     public static OnaPlotter.Services.Map.VectorBaseMap VectorBase(FakeSettings settings, HttpClient? http = null)
     {

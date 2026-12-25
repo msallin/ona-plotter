@@ -354,6 +354,83 @@ public class AppSettingsServiceTests
         await Assert.That(svc2.EnabledChartIds.Contains("chart_x")).IsTrue();
     }
 
+    // Builds up to v0.14 listed the vector base map by a switch and kept a
+    // choice of it quietly while the switch was off.
+    [Test]
+    [Arguments("true", true, true)]
+    [Arguments("true", false, false)]
+    [Arguments("false", true, false)]
+    [Arguments("false", false, false)]
+    [Arguments(null, true, false)]
+    [Arguments(null, false, false)]
+    public async Task An_Older_Builds_Vector_Base_Map_Stays_Only_Where_It_Was_Drawn(string? oldSwitch, bool chosen, bool drawn)
+    {
+        var kv = new InMemoryKv();
+        await SaveAsOlderBuildAsync(kv, oldSwitch, chosen);
+
+        // The update, and a start after it.
+        for (int start = 0; start < 2; start++)
+        {
+            var svc = await LoadAsync(kv);
+            await Assert.That(svc.EnabledChartIds).IsEquivalentTo(drawn ? new[] { "osm", "osm-vector" } : ["osm"]);
+            await Assert.That(svc.QuickBarChartIds.Contains("osm-vector")).IsEqualTo(oldSwitch == "true");
+            await Assert.That(svc.ChartOrder).IsEquivalentTo(["osm-vector", "osm"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        }
+        // An older build finds its switch as it was.
+        await Assert.That(await kv.GetAsync(SettingKeys.VectorBaseSwitch)).IsEqualTo(oldSwitch);
+    }
+
+    [Test]
+    [Arguments("true", true)]
+    [Arguments("true", false)]
+    [Arguments("false", true)]
+    [Arguments("false", false)]
+    [Arguments(null, true)]
+    [Arguments(null, false)]
+    public async Task The_Vector_Base_Map_Chosen_Now_Stays_Through_An_Older_Build_Until_Switched_Off_There(string? oldSwitch, bool chosen)
+    {
+        var kv = new InMemoryKv();
+        await SaveAsOlderBuildAsync(kv, oldSwitch, chosen);
+        var svc = await LoadAsync(kv);
+        await svc.SetEnabledChartsAsync(["osm", "osm-vector"]);
+        await svc.SetQuickBarChartsAsync(["osm", "osm-vector"]);
+
+        await Assert.That((await LoadAsync(kv)).EnabledChartIds).Contains("osm-vector");
+        // An older build draws it too.
+        await Assert.That(await kv.GetAsync(SettingKeys.VectorBaseSwitch)).IsEqualTo("true");
+
+        // There its switch goes off, the choice stays saved, and Ona is updated again.
+        await kv.SetAsync(SettingKeys.VectorBaseSwitch, "false");
+        var updated = await LoadAsync(kv);
+        await Assert.That(updated.EnabledChartIds).IsEquivalentTo(["osm"]);
+        await Assert.That(updated.QuickBarChartIds).IsEquivalentTo(["osm"]);
+    }
+
+    [Test]
+    public async Task The_Quick_Bar_First_Made_Leaves_Out_A_Vector_Base_Map_Not_Drawn()
+    {
+        var kv = new InMemoryKv();
+        await kv.SetAsync(SettingKeys.EnabledChartIds, "osm\nosm-vector");
+
+        await Assert.That((await LoadAsync(kv)).QuickBarChartIds).IsEquivalentTo(["osm"]);
+    }
+
+    private static async Task SaveAsOlderBuildAsync(InMemoryKv kv, string? oldSwitch, bool chosen)
+    {
+        if (oldSwitch is not null) await kv.SetAsync(SettingKeys.VectorBaseSwitch, oldSwitch);
+        await kv.SetAsync(SettingKeys.EnabledChartIds, chosen ? "osm\nosm-vector" : "osm");
+        // Its chip stays when the map is switched off by it.
+        await kv.SetAsync(SettingKeys.QuickBarChartIds, "osm\nosm-vector");
+        await kv.SetAsync(SettingKeys.ChartOrder, "osm-vector\nosm");
+    }
+
+    private static async Task<AppSettingsService> LoadAsync(InMemoryKv kv)
+    {
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        return svc;
+    }
+
     [Test]
     public async Task EnabledCharts_Empty_LoadsEmpty()
     {

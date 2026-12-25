@@ -137,6 +137,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IPolarService, PolarService>();
 
         s.AddSingleton<IChartApi>(_ => new ChartList(this));
+        s.AddSingleton(_ => ApiTestHelpers.VectorBase(Settings));
         if (_kept.Count == 0)
         {
             s.AddSingleton<IRouteApi>(Routes);

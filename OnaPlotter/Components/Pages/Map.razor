@@ -25,6 +25,7 @@
 @inject AisStore AisStore
 @inject AtonStore Atons
 @inject IChartApi ChartApi
+@inject VectorBaseMap VectorBase
 @inject IRouteApi RouteApi
 @inject ICourseApi CourseApi
 @inject IAutopilotApi AutopilotApi
@@ -1252,7 +1253,8 @@
         _charts = new ChartLayerController(
             map, Settings, Settings, ChartLayerLogger,
             toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
-            toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"))
+            toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"),
+            vectorBaseWanted: VectorBase.SetWanted)
         {
             // Re-sort the page-side availableCharts list when the
             // controller mutates the persisted draw order. The

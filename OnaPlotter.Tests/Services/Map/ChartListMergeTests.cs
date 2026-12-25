@@ -71,8 +71,7 @@ public class ChartListMergeTests
     [Test]
     public async Task Apply_Changed_Built_Ins_Leave_The_Server_Charts_In_Place()
     {
-        // The vector base map is switched on while the server is down, gets
-        // its address, and is switched off again.
+        // The vector base map gets its address while the server is down.
         IReadOnlyList<SignalkChart> held = WithServer("sk-a", "sk-b");
 
         foreach (string? url in new[] { null, "https://tiles.example/{z}/{x}/{y}.pbf" })
@@ -81,14 +80,7 @@ public class ChartListMergeTests
             await Assert.That(string.Join(",", held.Select(c => c.Identifier))).IsEqualTo("osm,openseamap,osm-vector,sk-a,sk-b");
             await Assert.That(held[2].GetTileUrl()).IsEqualTo(url);
         }
-        held = ChartListMerge.Apply(held, BuiltIns());
-
-        await Assert.That(string.Join(",", held.Select(c => c.Identifier))).IsEqualTo("osm,openseamap,sk-a,sk-b");
     }
-
-    [Test]
-    public async Task HoldsServerCharts_A_Server_Chart_Named_Like_The_Vector_Base_Map_Counts() =>
-        await Assert.That(ChartListMerge.HoldsServerCharts([Chart(BuiltInCharts.OsmVectorIdentifier)])).IsTrue();
 
     [Test]
     public async Task Apply_Same_Built_Ins_Keep_The_Current_List()
@@ -150,20 +142,6 @@ public class ChartListMergeTests
         _ => throw new InvalidOperationException(
             $"No changed value for {p.Name} ({p.PropertyType}); extend the test"),
     };
-
-    [Test]
-    public async Task Apply_A_Built_In_Just_Listed_Takes_The_Place_Of_A_Server_Chart_With_Its_Id()
-    {
-        // A server's own "osm-vector" is listed while the vector base map is
-        // off. The panel's rows are keyed by the id.
-        var fetched = new List<SignalkChart>([.. BuiltInCharts.All, BuiltInCharts.VectorBase("https://t.example/{z}/{x}/{y}.pbf")]);
-
-        var held = ChartListMerge.Apply(WithServer("osm-vector", "sk-a"), fetched);
-
-        await Assert.That(held.Select(c => c.Identifier)).IsEquivalentTo(["osm", "openseamap", "osm-vector", "sk-a"],
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(held[2].HasVectorStyle).IsTrue();
-    }
 
     [Test]
     public async Task Apply_Equal_Copy_Keeps_The_Current_List()

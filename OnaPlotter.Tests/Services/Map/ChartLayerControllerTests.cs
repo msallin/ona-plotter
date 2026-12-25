@@ -259,6 +259,8 @@ public class ChartLayerControllerTests
     /// <summary>Info toasts and log entries of the controller under test.</summary>
     private readonly List<(string name, string msg)> _infos = [];
     private readonly RecordingLogger<ChartLayerController> _log = new();
+    /// <summary>Whether the vector base map is wanted, as last told.</summary>
+    private bool? _vectorBaseWanted;
 
     private const string AddFailed = "could not enable (no source); tap the chip to try again";
 
@@ -271,7 +273,8 @@ public class ChartLayerControllerTests
         var errors = new List<(string, string)>();
         var ctrl = new ChartLayerController(
             new FakeMapLayers(MapLayers.Silent with { Charts = layers }), settings, display, _log,
-            (name, msg) => errors.Add((name, msg)), (name, msg) => _infos.Add((name, msg)));
+            (name, msg) => errors.Add((name, msg)), (name, msg) => _infos.Add((name, msg)),
+            wanted => _vectorBaseWanted = wanted);
         return (ctrl, layers, settings, display, errors);
     }
 
@@ -1909,11 +1912,6 @@ public class ChartLayerControllerTests
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector", "sk-a"]);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm", "osm-vector", "sk-a"]);
 
-        // Its switch in Settings goes off, and on again.
-        await ctrl.RestoreAsync([.. BuiltInCharts.All, Chart("sk-a")]);
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a"]);
-        await ctrl.RestoreAsync(list);
-        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector", "sk-a"]);
         // It has no address: better the raster one than none.
         await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(null), Chart("sk-a")]);
         await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm", "sk-a"]);
@@ -1987,37 +1985,71 @@ public class ChartLayerControllerTests
     public async Task The_Vector_Base_Map_Without_An_Address_Is_Kept_And_Drawn_Once_It_Has_One()
     {
         // First start at sea: no internet and no saved address.
-        const string Waiting = "waiting for the internet; it appears once there is a connection";
-        var (ctrl, layers, settings, _, errors) = New();
+        const string Waiting = "looking up its tiles; it appears once the internet answers";
+        var (ctrl, layers, settings, _, errors) = New(new ChartFakeSettings(enabled: ["osm"]));
         await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(null)]);
 
         await ctrl.ToggleQuickBarAsync(VectorBase(null), true);
 
         await Assert.That(_infos).IsEquivalentTo([("OpenStreetMap vector", Waiting)]);
         await Assert.That(errors).IsEmpty();
-        await Assert.That(layers.Added).IsEmpty();
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm"]);
         await Assert.That(settings.EnabledChartIds).Contains("osm-vector");
+        await Assert.That(_vectorBaseWanted).IsTrue();
         await Assert.That(ctrl.SavedNotDrawn).IsEquivalentTo(
             [new ChartLayerController.SavedChart("osm-vector", "OpenStreetMap vector", Waiting)]);
 
         await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase()]);
 
-        await Assert.That(layers.Added).IsEquivalentTo(["osm-vector"]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm-vector"]);
         await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
     }
 
     [Test]
-    public async Task The_Vector_Base_Map_Switched_Off_In_Settings_Keeps_Its_Choice_Quietly()
+    public async Task The_Raster_Base_Map_Switched_On_Ends_The_Wait_For_The_Vector_One()
     {
-        var saved = new ChartFakeSettings(enabled: ["osm-vector"], quickBar: ["osm-vector"], order: ["osm-vector"]);
-        var (ctrl, layers, settings, _, errors) = New(saved);
+        // Else the vector one would replace it whenever the address comes.
+        var (ctrl, _, settings, _, _) = New(new ChartFakeSettings(enabled: ["osm-vector"]));
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase(null)]);
+        await Assert.That(ctrl.SavedNotDrawn.Count).IsEqualTo(1);
 
-        await ctrl.RestoreAsync(BuiltInCharts.All);
+        await ctrl.ToggleAsync(BuiltInCharts.All[0], true);
 
-        await Assert.That(layers.Added).IsEmpty();
+        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm"]);
         await Assert.That(ctrl.SavedNotDrawn).IsEmpty();
-        await Assert.That(errors.Concat(_infos)).IsEmpty();
-        await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["osm-vector"]);
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, VectorBase()]);
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["osm"]);
+    }
+
+    /// <summary>Every way the vector base map is switched off.</summary>
+    public static IEnumerable<(string Name, Func<ChartLayerController, Task> Off)> WaysOff() =>
+    [
+        ("its chip", c => c.ToggleAsync(VectorBase(), false)),
+        ("its Layers tick", c => c.ToggleQuickBarAsync(VectorBase(), false)),
+        ("its saved row", c => c.RemoveSavedAsync("osm-vector")),
+        ("the raster map", c => c.EnableAsync([BuiltInCharts.All[0]])),
+    ];
+
+    [Test]
+    [MethodDataSource(nameof(WaysOff))]
+    public async Task Whether_The_Vector_Base_Map_Is_Wanted_Is_Told_Before_It_Is_Saved(string name, Func<ChartLayerController, Task> off)
+    {
+        var (ctrl, _, settings, _, _) = New();
+        SignalkChart[] list = [.. BuiltInCharts.All, VectorBase()];
+        await ctrl.RestoreAsync(list);
+        await ctrl.SeedDefaultsOnceAsync(list);
+        await Assert.That(_vectorBaseWanted).IsFalse();
+
+        // Storage takes its time.
+        settings.NextEnabledWriteGate = new TaskCompletionSource();
+        var gate = settings.NextEnabledWriteGate;
+        var switchedOn = ctrl.EnableAsync([VectorBase()]);
+        await Assert.That(_vectorBaseWanted).IsTrue();
+        gate.SetResult();
+        await switchedOn;
+
+        await off(ctrl);
+        await Assert.That(_vectorBaseWanted).IsFalse().Because(name);
     }
 
     [Test]

@@ -58,7 +58,8 @@ namespace OnaPlotter.Services.Map;
 /// choice stays saved and which comes back with the vector map off, unlisted,
 /// without tiles or failed. The one that leaves stays on the chart until the
 /// other covers the view. Switching the raster one on switches the vector
-/// map off.</para>
+/// map off, one still waiting for its tile address too, which would else
+/// replace it later.</para>
 ///
 /// <para>Lifecycle: instantiated by Map.razor in <c>OnAfterRenderAsync</c>
 /// once the chart engine has opened. The settings must be
@@ -80,6 +81,7 @@ public sealed class ChartLayerController
     private readonly ILogger<ChartLayerController> _logger;
     private readonly Action<string, string> _toastError;       // (chart names, message)
     private readonly Action<string, string> _toastInfo;        // (chart names, message)
+    private readonly Action<bool> _vectorBaseWanted;
 
     // Desired state.
     private readonly HashSet<string> _wanted = new(StringComparer.Ordinal);
@@ -148,13 +150,17 @@ public sealed class ChartLayerController
     /// <c>availableCharts</c> via <see cref="ApplyOrder"/>.</summary>
     public Action? OnChartOrderChanged { get; set; }
 
+    /// <param name="vectorBaseWanted">Told whether the vector base map is
+    /// wanted, before the choice is saved (<see cref="VectorBaseMap.SetWanted"/>).
+    /// The same may be told again.</param>
     public ChartLayerController(
         IMapLayerSource map,
         IChartSettings settings,
         IMapDisplaySettings display,
         ILogger<ChartLayerController> logger,
         Action<string, string> toastError,
-        Action<string, string> toastInfo)
+        Action<string, string> toastInfo,
+        Action<bool> vectorBaseWanted)
     {
         _map = map ?? throw new ArgumentNullException(nameof(map));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -162,6 +168,7 @@ public sealed class ChartLayerController
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _toastError = toastError ?? throw new ArgumentNullException(nameof(toastError));
         _toastInfo = toastInfo ?? throw new ArgumentNullException(nameof(toastInfo));
+        _vectorBaseWanted = vectorBaseWanted ?? throw new ArgumentNullException(nameof(vectorBaseWanted));
         _wanted.UnionWith(_settings.EnabledChartIds);
         _quickBar.UnionWith(_settings.QuickBarChartIds);
     }
@@ -255,8 +262,11 @@ public sealed class ChartLayerController
             }
             var touched = Want(drawable);
             if (touched.Contains(BuiltInCharts.OsmIdentifier) && !touched.Contains(BuiltInCharts.OsmVectorIdentifier)
-                && VectorBaseTarget is not null && _wanted.Remove(BuiltInCharts.OsmVectorIdentifier))
+                && _wanted.Remove(BuiltInCharts.OsmVectorIdentifier))
+            {
+                _savedNotDrawn = null;
                 touched.Add(BuiltInCharts.OsmVectorIdentifier);
+            }
             Reconcile(touched);
         });
         return PersistAsync();
@@ -400,11 +410,14 @@ public sealed class ChartLayerController
     }
 
     /// <summary>Writes whatever part of desired state differs from the
-    /// saved one. Every write takes the current desired state, so writes
-    /// overlapping at their awaits still end with the latest choice.</summary>
+    /// saved one, and tells whether the vector base map is wanted: every
+    /// change of the wanted set comes through here. Every write takes the
+    /// current desired state, so writes overlapping at their awaits still
+    /// end with the latest choice.</summary>
     private async Task SaveChoiceAsync()
     {
         if (_disposed) return;
+        _vectorBaseWanted(_wanted.Contains(BuiltInCharts.OsmVectorIdentifier));
         if (!_wanted.SetEquals(_settings.EnabledChartIds))
             await _settings.SetEnabledChartsAsync([.. _wanted]);
         if (_disposed) return;
@@ -483,10 +496,8 @@ public sealed class ChartLayerController
                 rows.Add(new SavedChart(id, chart.Name, missing));
         }
         int listedRows = rows.Count;
-        // A built-in the list lacks is one the helm switched off in Settings:
-        // its choice waits there, with nothing to say here.
         foreach (var id in _wanted)
-            if (!_listed.ContainsKey(id) && !BuiltInCharts.IsBuiltIn(id))
+            if (!_listed.ContainsKey(id))
                 rows.Add(new SavedChart(id, id, "not offered by the server right now"));
         rows.Sort(listedRows, rows.Count - listedRows, SavedById.Instance);
         return rows;

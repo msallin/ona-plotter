@@ -7,6 +7,6 @@ namespace OnaPlotter.Tests;
 internal sealed class FakeChartApi(params SignalkChart[] charts) : IChartApi
 {
     public Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default) => Task.FromResult(charts.ToList());
-    public IReadOnlyList<SignalkChart> BuiltIns => [.. charts.Where(OnaPlotter.Utilities.BuiltInCharts.IsBuiltIn)];
+    public IReadOnlyList<SignalkChart> BuiltIns => [.. charts.Where(c => OnaPlotter.Utilities.BuiltInCharts.IsBuiltIn(c.Identifier))];
     public event Action? BuiltInsChanged { add { } remove { } }
 }

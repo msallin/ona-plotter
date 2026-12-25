@@ -34,7 +34,7 @@ public class ChartStackTests
         session.Start(TestMapInit.At(43.2, -7.6));
         var settings = new FakeSettings();
         var controller = new ChartLayerController(session, settings, settings,
-            NullLogger<ChartLayerController>.Instance, (_, _) => { }, (_, _) => { });
+            NullLogger<ChartLayerController>.Instance, (_, _) => { }, (_, _) => { }, _ => { });
         SignalkChart[] listed = [Chart("a"), Chart("b")];
         await controller.RestoreAsync(listed);
         await controller.EnableAsync(listed);

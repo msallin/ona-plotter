@@ -15,7 +15,7 @@ public interface IChartApi
     /// now.</summary>
     IReadOnlyList<SignalkChart> BuiltIns { get; }
 
-    /// <summary><see cref="BuiltIns"/> changed: the vector base map was
-    /// switched on or off, or got another tile address.</summary>
+    /// <summary><see cref="BuiltIns"/> changed: the vector base map got
+    /// another tile address.</summary>
     event Action? BuiltInsChanged;
 }

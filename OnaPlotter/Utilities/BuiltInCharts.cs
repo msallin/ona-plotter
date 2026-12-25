@@ -4,7 +4,7 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Synthesises the OpenStreetMap + OpenSeaMap chart descriptors, and that of
-/// the vector base map, which is listed only while its setting is on
+/// the vector base map, whose tile address changes
 /// (<see cref="OnaPlotter.Services.Map.VectorBaseMap"/>). They flow
 /// through the regular chart pipeline (<c>ChartApi.GetAllAsync</c> →
 /// <c>ChartLayerController.ToggleAsync</c> →
@@ -104,7 +104,7 @@ public static class BuiltInCharts
     {
         Identifier = OsmVectorIdentifier,
         Name = "OpenStreetMap vector",
-        Description = "Experimental reference map from OpenStreetMap. Not a nautical chart.",
+        Description = "Reference map from OpenStreetMap: coastline, land, roads, names. Not a nautical chart: no depths, buoys or lights.",
         // Said outright, so the chart is a vector one without an address too.
         Format = "pbf",
         Url = tileUrl,
@@ -120,16 +120,8 @@ public static class BuiltInCharts
         Opacity = 1.0,
     };
 
-    /// <summary>True when an identifier names one of the synthetic charts,
-    /// listed now or not: the server is never asked again for a saved
-    /// one.</summary>
+    /// <summary>True when an identifier names one of the synthetic
+    /// charts, which are always listed.</summary>
     public static bool IsBuiltIn(string id) =>
         id is OsmIdentifier or OpenSeaMapIdentifier or OsmVectorIdentifier;
-
-    /// <summary>True when <paramref name="chart"/> is one of the synthetic
-    /// charts. A server may list a chart of its own as
-    /// <see cref="OsmVectorIdentifier"/> while the vector base map is off;
-    /// that one is not.</summary>
-    public static bool IsBuiltIn(SignalkChart chart) =>
-        chart.HasVectorStyle || chart.Identifier is OsmIdentifier or OpenSeaMapIdentifier;
 }

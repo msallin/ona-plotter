@@ -17,12 +17,10 @@ public class OpenFreeMapSourceTests
 
     private sealed class SavedAddress(string saved) : IVectorBaseSettings
     {
-        public bool VectorBasePrototype => true;
         public string VectorBaseTileUrl { get; private set; } = saved;
         public int Saves { get; private set; }
         public Exception? Failure { get; init; }
 
-        public Task SetVectorBasePrototypeAsync(bool value) => throw new NotSupportedException();
 
         public Task SetVectorBaseTileUrlAsync(string value)
         {

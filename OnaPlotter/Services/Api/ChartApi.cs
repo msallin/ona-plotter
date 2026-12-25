@@ -26,8 +26,7 @@ public sealed class ChartApi : IChartApi
         _logger = logger;
     }
 
-    public IReadOnlyList<SignalkChart> BuiltIns =>
-        _vectorBase.Chart is { } vector ? [.. BuiltInCharts.All, vector] : BuiltInCharts.All;
+    public IReadOnlyList<SignalkChart> BuiltIns => [.. BuiltInCharts.All, _vectorBase.Chart];
 
     public event Action? BuiltInsChanged
     {
@@ -39,7 +38,7 @@ public sealed class ChartApi : IChartApi
     /// Returns the helm-visible chart list: the built-in
     /// OSM + OpenSeaMap entries first (synthesised from
     /// <see cref="BuiltInCharts.All"/> with internet tile URLs), the vector
-    /// base map while its setting is on, then
+    /// base map, then
     /// every chart published by the SignalK server's charts API. The
     /// built-ins always appear regardless of SK-server reachability so
     /// the helm has a basemap available even on a failed first boot.
@@ -80,10 +79,10 @@ public sealed class ChartApi : IChartApi
         {
             if (string.IsNullOrEmpty(chart.Identifier)) chart.Identifier = key;
 
-            // A listed built-in owns its id: a server chart under it would
-            // be listed twice and could pass for the basemap the helm
-            // switched on.
-            if (builtIns.Any(b => b.Identifier == chart.Identifier))
+            // A built-in owns its id: a server chart under it would be
+            // listed twice and could pass for the basemap the helm switched
+            // on.
+            if (BuiltInCharts.IsBuiltIn(chart.Identifier))
             {
                 _logger.LogWarning("Chart list: ignoring server chart {Id}, the id of a built-in chart", chart.Identifier);
                 continue;
