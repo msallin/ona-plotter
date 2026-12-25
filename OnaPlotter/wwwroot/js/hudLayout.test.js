@@ -5,7 +5,8 @@
 
 import { describe, it, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { bottomStackOffset, sideStackOffset, anchorRightOffset, observeBottomStack, detachBottomStack, measureOverlays } from './hudLayout.js';
+import { bottomStackOffset, sideStackOffset, anchorRightOffset, observeBottomStack, detachBottomStack, measureOverlays,
+    observeOverlays } from './hudLayout.js';
 
 describe('bottomStackOffset', () => {
     it('is zero for an empty stack', () => {
@@ -640,5 +641,83 @@ describe('observeBottomStack', () => {
         observers.mutation[0].cb();
         assert.equal(props['--layers-btn-right'], '380px');
         assert.ok(observers[0].targets.includes(second));
+    });
+});
+
+describe('observeOverlays', () => {
+    let observers;
+    afterEach(() => {
+        observeBottomStack('mapDiv', { getElementById: () => null });
+        for (const name of ['ResizeObserver', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame'])
+            delete globalThis[name];
+    });
+
+    const card = (left, top, right, bottom) =>
+        ({ getBoundingClientRect: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }) });
+
+    // A 1000 x 800 chart with `cards` over it, in one stack: attached, its
+    // boxes reported to `told`.
+    function attached(cards, banners = []) {
+        observers = installObserverStub();
+        const { container } = fakeMap(0);
+        const stack = {};
+        container.getBoundingClientRect = () => ({ left: 0, top: 0, right: 1000, bottom: 800, width: 1000, height: 800 });
+        container.querySelectorAll = (sel) => (sel === ':scope > .hud-stack' ? [stack] : cards);
+        const doc = page(container, banners);
+        const told = [];
+        const generation = observeBottomStack('mapDiv', doc);
+        const [sizes, changes] = [observers.length, observers.mutation.length];
+        observeOverlays('mapDiv', { invokeMethodAsync: (name, boxes) => { told.push([name, ...boxes]); return Promise.reject(new Error('left')); } }, doc);
+        return { container, stack, told, doc, generation, sizes: observers[sizes], changes: observers.mutation[changes] };
+    }
+
+    it('tells the boxes at once, in whole px, and then only a change', () => {
+        const cards = [card(8.2, 8.4, 208.3, 107.8)];
+        const { told, sizes } = attached(cards);
+        assert.deepEqual(told, [['OnOverlays', 1000, 800, 8, 8, 208, 108]]);
+
+        sizes.cb();
+        observers.frames.flush();
+        assert.equal(told.length, 1, 'nothing moved');
+
+        cards.push(card(0, 700, 1000, 800));
+        sizes.cb();
+        sizes.cb();
+        assert.equal(observers.frames.queue.size, 1, 'measured once, with the next frame');
+        observers.frames.flush();
+        assert.deepEqual(told[1], ['OnOverlays', 1000, 800, 8, 8, 208, 108, 0, 700, 1000, 800]);
+        assert.ok(sizes.targets.includes(cards[1]), 'the new card is watched');
+
+        cards.shift();
+        sizes.cb();
+        observers.frames.flush();
+        assert.deepEqual(told[2], ['OnOverlays', 1000, 800, 0, 700, 1000, 800]);
+        assert.equal(sizes.targets.includes(cards[0]), true);
+        assert.equal(sizes.targets.length, 2, 'the chart and the card there');
+    });
+
+    it('watches the chart, the alarm banners, the stacks and what moves them', () => {
+        const banner = card(0, 0, 0, 0);
+        const { container, stack, sizes, changes } = attached([], [banner]);
+        assert.deepEqual(sizes.targets, [container, banner]);
+        assert.deepEqual(changes.targets, [container, stack]);
+        assert.deepEqual(changes.opts.attributeFilter, ['style', 'class']);
+    });
+
+    it('ends with the attachment', () => {
+        const { told, sizes, changes, generation } = attached([card(0, 0, 10, 10)]);
+        sizes.cb();
+        detachBottomStack(generation);
+        observers.frames.flush();
+        assert.equal(told.length, 1);
+        assert.ok(sizes.disconnected && changes.disconnected);
+    });
+
+    it('does nothing without an attachment', () => {
+        const { doc, generation } = attached([]);
+        detachBottomStack(generation);
+        const before = observers.length;
+        observeOverlays('mapDiv', { invokeMethodAsync: () => assert.fail('told') }, doc);
+        assert.equal(observers.length, before);
     });
 });

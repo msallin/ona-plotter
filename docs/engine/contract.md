@@ -334,12 +334,18 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     anew once the course is more than 30° off the one it was placed for.
   - Without a live course the boat goes to the middle, and below 1 kn, until
     1.5 kn.
-  - It keeps 48 px from the edges.
+  - "The middle" is that of the part of the chart the HUD leaves free, and the
+    boat keeps 48 px from its edges. The page reports the HUD's boxes whenever
+    one changes (`observeOverlays` in `hudLayout.js`, then `HudLayout.Boxes`,
+    then `SetHudBoxes`); `HudBoxes` picks the largest free rectangle and stays
+    with one that is still free until another is 1.25 times as large. Where none
+    has 96 px on both sides it is the whole chart.
   - The anchor is worked out with the page's frames, on a mode switch and on a
     settle, never per drawn frame. A new place is a shift (§3.3b), and none
     starts while a gesture runs: the next frame of the page makes up for it.
-    Where follow engages and on a chart of another size the boat is put there
-    at once, so turning the device never leaves it off the chart.
+    Where follow engages, on a chart of another size and once the HUD is
+    measured on it the boat is put there at once, so turning the device never
+    leaves it off the chart.
 - **Commands.**
   - `PanTo` and `FitBounds` use `SetView`. A `PanTo` or an arrow-key pan
     during a zoom, a fit or a fly goes on to the zoom that move lands on,
@@ -449,7 +455,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   panel's anchor; the cards above the edit bar), also while the engine is
   loading or has failed. The page ends only its own attachment (the
   generation `observeBottomStack` answers). The engine publishes no HUD
-  sizes, and is told what a fit has to leave free; the popups read the
+  sizes, and is told what a fit has to leave free and where the HUD lies (the
+  follow anchor); the popups read the
   stacks themselves (`HudBands`), to stay clear of them.
 - The range-scale chip, the overlay probe and the measuring cursor find the
   map by the element id the page gave (`MapInitRequest.ElementId`,

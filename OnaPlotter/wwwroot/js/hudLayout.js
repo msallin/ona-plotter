@@ -36,8 +36,9 @@
 //     map's width changes; both are observed.
 // This module only measures and publishes those sizes as custom
 // properties on .map-container; every layout decision stays in app.css.
-// For a camera fit it also answers, when asked, where the HUD lies over the
-// chart (measureOverlays); C# FreeArea decides what is free.
+// It also tells C# where the HUD lies over the chart: when asked, for a camera
+// fit (measureOverlays), and each time it changes, for a chart that follows the
+// boat (observeOverlays). C# FreeArea decides what is free.
 //
 // A resize publishes on the next animation frame, once per frame. The
 // published sizes resize observed elements (on a short, wide map the
@@ -150,6 +151,10 @@ const OVERLAYS = ['.hud-stack > *', '.map-controls', '.chart-quick-bar', '.hud-s
 // The alarm banners belong to the app's frame, and stay as long as the alarm.
 const ALARM_BANNERS = '.alarm-banner-stack';
 
+function overlayElements(container, doc) {
+    return [...container.querySelectorAll(OVERLAYS), ...doc.querySelectorAll(ALARM_BANNERS)];
+}
+
 /**
  * Where the HUD lies over the chart that holds the element `mapElementId`,
  * as it stands now: the chart's width and height, then left, top, right and
@@ -168,7 +173,7 @@ export function measureOverlays(mapElementId, doc = globalThis.document) {
     if (!container) return [];
     const chart = container.getBoundingClientRect();
     const out = [chart.width, chart.height];
-    for (const el of [...container.querySelectorAll(OVERLAYS), ...doc.querySelectorAll(ALARM_BANNERS)]) {
+    for (const el of overlayElements(container, doc)) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0)
             out.push(r.left - chart.left, r.top - chart.top, r.right - chart.left, r.bottom - chart.top);
@@ -179,8 +184,9 @@ export function measureOverlays(mapElementId, doc = globalThis.document) {
 // The one attachment there is, the chart page's (C# HudLayout, which
 // imports this module on its own; no interop bundle inlines it). `frame`
 // is the pending animation frame of a resize-triggered publish (0: none);
-// `generation` names the latest attachment.
-const hud = { observer: null, mutations: null, frame: 0, generation: 0 };
+// `generation` names the latest attachment; `endOverlays` ends its
+// observeOverlays.
+const hud = { observer: null, mutations: null, frame: 0, generation: 0, endOverlays: null };
 
 /**
  * Start publishing the HUD sizes for the map container that holds the
@@ -314,8 +320,69 @@ export function detachBottomStack(generation) {
     if (generation === hud.generation) detachAll();
 }
 
+/**
+ * Tells `listener` where the HUD lies over the chart of the attachment there
+ * is (measureOverlays, in whole px), at once and each time it changed:
+ * `listener.invokeMethodAsync('OnOverlays', boxes)`. Ends with the attachment.
+ *
+ * What can move a box: its own size or the chart's, one that comes or goes,
+ * the sizes published on the container's style and its classes (the edit mode,
+ * the big type). All of them wait for the next animation frame, so a burst is
+ * measured once, after the layout it led to.
+ *
+ * @param {string} mapElementId  the page's map element, e.g. 'mapDiv'
+ * @param {{ invokeMethodAsync: Function }} listener  C# HudLayout
+ * @param {Document} [doc]  the page
+ */
+export function observeOverlays(mapElementId, listener, doc = globalThis.document) {
+    const container = doc.getElementById(mapElementId)?.closest('.map-container');
+    if (!container || !hud.observer) return;
+    hud.endOverlays?.();
+    let frame = 0;
+    let reported = [];
+    let observed = new Set();
+    const stacks = new Set();
+    const schedule = () => { frame ||= requestAnimationFrame(report); };
+    const sizes = new ResizeObserver(schedule);
+    const changes = new MutationObserver(schedule);
+
+    function report() {
+        frame = 0;
+        watch();
+        const boxes = measureOverlays(mapElementId, doc).map(Math.round);
+        if (boxes.length === reported.length && boxes.every((v, i) => v === reported[i])) return;
+        reported = boxes;
+        // The page may have left: nobody is there to tell.
+        listener.invokeMethodAsync('OnOverlays', boxes).catch(() => {});
+    }
+    // Moves the watches to the elements there now. A watch on a stack that
+    // left goes with its element.
+    function watch() {
+        const now = new Set(overlayElements(container, doc));
+        for (const el of observed) if (!now.has(el)) sizes.unobserve(el);
+        for (const el of now) if (!observed.has(el)) sizes.observe(el);
+        observed = now;
+        for (const stack of container.querySelectorAll(':scope > .hud-stack')) {
+            if (stacks.has(stack)) continue;
+            stacks.add(stack);
+            changes.observe(stack, { childList: true });
+        }
+    }
+
+    sizes.observe(container);
+    changes.observe(container, { childList: true, attributes: true, attributeFilter: ['style', 'class'] });
+    hud.endOverlays = () => {
+        if (frame) cancelAnimationFrame(frame);
+        sizes.disconnect();
+        changes.disconnect();
+        hud.endOverlays = null;
+    };
+    report();
+}
+
 // Ends whatever attachment there is.
 function detachAll() {
+    hud.endOverlays?.();
     if (hud.frame) {
         cancelAnimationFrame(hud.frame);
         hud.frame = 0;
