@@ -8,6 +8,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Services.ServerNotifications;
@@ -114,6 +115,32 @@ public class SignalkClientResumeTests
 
         // The clock stands still, so no backoff ran out.
         await rig.HearsAsync(server, connection: 2);
+    }
+
+    [Test]
+    public async Task A_Beacon_Keeps_Its_One_Alarm_When_The_Server_Comes_Back_With_It_Under_Sar()
+    {
+        await using var server = StreamServer.Started();
+        await using var rig = await Rig.OnLinkAsync(server);
+        await rig.HearsAsync(server, connection: 1, Position("vessels.urn:mrn:imo:mmsi:972611234"));
+        var before = rig.SartAlarm();
+
+        // The server is updated: a new link, and the beacon under sar.
+        await server.CloseAsync(connection: 1);
+        await rig.BacksOffAsync(FirstBackoff);
+        await Assert.That(rig.SartAlarm()).IsEqualTo(before);
+        rig.Clock.Advance(FirstBackoff);
+        await rig.HearsAsync(server, connection: 2, Position("sar.urn:mrn:imo:mmsi:972611234"));
+
+        await Assert.That(before!.Title).IsEqualTo("MOB");
+        await Assert.That(rig.SartAlarm()).IsEqualTo(before);
+        await Assert.That(rig.Ais.GetVessels().Length).IsEqualTo(1);
+        foreach (int connection in new[] { 1, 2 })
+        {
+            await server.Subscribed(connection, "vessels.*");
+            await server.Subscribed(connection, "sar.*");
+            await server.Subscribed(connection, "shore.basestations.*");
+        }
     }
 
     [Test]
@@ -711,6 +738,10 @@ public class SignalkClientResumeTests
             await HearsAsync(server, connection,
                 $$"""{"requestId":"{{await server.QueryIdAsync(connection, query)}}","statusCode":404}""");
 
+        /// <summary>What the SART rule says about the targets now.</summary>
+        public AlarmInfo? SartAlarm() => new AisSartAlarmRule().Check(new AlarmEvaluationContext(
+            Client.Data, Ais.GetVessels(), new FakeSettings(), Clock.GetUtcNow().UtcDateTime, _ => false));
+
         public bool Logged(string part)
         {
             lock (_log.Lines) return _log.Lines.Any(l => l.Contains(part, StringComparison.Ordinal));
@@ -759,6 +790,7 @@ public class SignalkClientResumeTests
         private readonly CancellationTokenSource _stop = new();
         private readonly List<WebSocket?> _sockets = [];
         private readonly List<(int Connection, string Id)> _queries = [];
+        private readonly HashSet<(int Connection, string Context)> _subscriptions = [];
         private int _port;
         private string _path = "";
         private int _hangs;
@@ -842,6 +874,13 @@ public class SignalkClientResumeTests
             return id!;
         }
 
+        /// <summary>The client has subscribed to <paramref name="context"/>
+        /// on that connection.</summary>
+        public Task Subscribed(int connection, string context) => Until(() =>
+        {
+            lock (_subscriptions) return _subscriptions.Contains((connection, context));
+        });
+
         private async Task<WebSocket> SocketAsync(int connection)
         {
             WebSocket? socket = null;
@@ -870,6 +909,8 @@ public class SignalkClientResumeTests
                     } while (!part.EndOfMessage);
                     if (part.MessageType == WebSocketMessageType.Close) return;
                     using var message = JsonDocument.Parse(buffer.AsMemory(0, length));
+                    if (message.RootElement.TryGetProperty("subscribe", out _))
+                        lock (_subscriptions) _subscriptions.Add((connection, message.RootElement.GetProperty("context").GetString()!));
                     if (!message.RootElement.TryGetProperty("query", out var query) || !query.GetBoolean()) continue;
                     lock (_queries) _queries.Add((connection, message.RootElement.GetProperty("requestId").GetString()!));
                 }

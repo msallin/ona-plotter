@@ -1,5 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Engine.Layers.Marks;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Map;
 
 namespace OnaPlotter.Tests;
 
@@ -42,16 +45,17 @@ public class SignalkClientAtonTests
     }}";
 
     [Test]
-    public async Task IsAtonContext_OnlyMatchesAtonsPrefix()
+    public async Task IsAtonContext_OnlyMatchesAtonsAndBaseStations()
     {
-        // Other prefixes (vessels.*, shore.*, aircraft.*, sar.*) MUST
-        // NOT match or atons would steal deltas meant for other
-        // stores. shore.basestations.* would naturally be a sibling
-        // here in a future commit; today the store stays atons-only.
+        // Other prefixes (vessels.*, other shore.*, aircraft.*, sar.*)
+        // MUST NOT match or atons would steal deltas meant for other
+        // stores.
         await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("atons.urn:mrn:imo:mmsi:992111234")).IsTrue();
         await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("atons.")).IsTrue();
         await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("vessels.urn:mrn:imo:mmsi:1")).IsFalse();
-        await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("shore.basestations.foo")).IsFalse();
+        await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("shore.basestations.urn:mrn:imo:mmsi:002442103")).IsTrue();
+        await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("shore.harbour")).IsFalse();
+        await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("sar.urn:mrn:imo:mmsi:970611234")).IsFalse();
         await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext("")).IsFalse();
         await Assert.That(OnaPlotter.Services.Signalk.AtonDeltaHandler.IsAtonContext(null)).IsFalse();
     }
@@ -84,6 +88,64 @@ public class SignalkClientAtonTests
             "navigation.position",
             "{\"latitude\":47.5, \"longitude\":-122.25}"));
         await Assert.That(ais.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("shore.basestations.", false)]   // n2k-signalk; the class need not come
+    [Arguments("shore.basestations.", true)]
+    [Arguments("atons.", true)]                 // nmea0183-signalk
+    public async Task BaseStation_IsDrawnAsOne(string root, bool withClass)
+    {
+        var (c, atons, ais) = NewClient();
+        string context = root + "urn:mrn:imo:mmsi:002442103";
+        c.ProcessMessage(AtonDelta(context, "navigation.position", "{\"latitude\":51.9, \"longitude\":4.5}"));
+        if (withClass) c.ProcessMessage(AtonDelta(context, "sensors.ais.class", "\"BASE\""));
+
+        var drawn = AtonLayerController.BuildSnapshot(atons.GetAtons()).Single();
+        await Assert.That(AtonLayer.ShapeOf(drawn.Symbol, drawn.Side)).IsEqualTo(SpriteShape.AtonBaseStation);
+        await Assert.That(drawn.Title).IsEqualTo("002442103");
+        await Assert.That(drawn.Subtitle).IsEqualTo("AIS base station");
+        await Assert.That(ais.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task BaseStation_UnderBothContexts_IsDrawnOnce()
+    {
+        // A boat with an NMEA 0183 and an NMEA 2000 AIS receiver.
+        var (c, atons, _) = NewClient();
+        foreach (var root in new[] { "atons.", "shore.basestations." })
+        {
+            c.ProcessMessage(AtonDelta(root + "urn:mrn:imo:mmsi:002442103", "navigation.position",
+                "{\"latitude\":51.9, \"longitude\":4.5}"));
+        }
+
+        await Assert.That(AtonLayerController.BuildSnapshot(atons.GetAtons()).Single().Symbol).IsEqualTo("BaseStation");
+    }
+
+    [Test]
+    public async Task BaseStation_SendingTheSameAgain_IsNoChange()
+    {
+        var (c, atons, _) = NewClient();
+        string report = AtonDelta("shore.basestations.urn:mrn:imo:mmsi:002442103", "navigation.position",
+            "{\"latitude\":51.9, \"longitude\":4.5}");
+        c.ProcessMessage(report);
+        int version = atons.Version;
+
+        c.ProcessMessage(report);
+
+        await Assert.That(atons.Version).IsEqualTo(version);
+    }
+
+    [Test]
+    public async Task Aton_WithItsOwnClass_KeepsTheSymbolOfItsType()
+    {
+        var (c, atons, _) = NewClient();
+        const string context = "atons.urn:mrn:imo:mmsi:992111234";
+        c.ProcessMessage(AtonDelta(context, "navigation.position", "{\"latitude\":47.5, \"longitude\":-122.25}"));
+        c.ProcessMessage(AtonDelta(context, "atonType", "{\"id\":9,\"name\":\"Cardinal Mark N\"}"));
+        c.ProcessMessage(AtonDelta(context, "sensors.ais.class", "\"ATON\""));
+
+        await Assert.That(AtonLayerController.BuildSnapshot(atons.GetAtons()).Single().Symbol).IsEqualTo("Cardinal");
     }
 
     [Test]

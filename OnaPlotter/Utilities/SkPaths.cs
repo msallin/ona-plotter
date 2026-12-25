@@ -36,6 +36,12 @@ public static class SkPaths
         }
     }
 
+    public static class Sensors
+    {
+        /// <summary>AIS transmitter class: "A", "B", "ATON", "BASE", "SAR".</summary>
+        public const string AisClass = "sensors.ais.class";
+    }
+
     public static class Navigation
     {
         public const string Position = "navigation.position";

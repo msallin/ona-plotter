@@ -1,13 +1,20 @@
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Signalk;
 
 /// <summary>
-/// Routes AIS Aids-to-Navigation deltas (context
-/// <c>atons.urn:mrn:imo:mmsi:NNN</c>) into <see cref="AtonStore"/>.
+/// Routes the deltas of fixed AIS stations into <see cref="AtonStore"/>,
+/// never into <see cref="AisStore"/>, whose targets the collision alarms
+/// judge: Aids to Navigation (context <c>atons.urn:mrn:imo:mmsi:NNN</c>) and
+/// base stations (<c>shore.basestations.urn:mrn:imo:mmsi:NNN</c>, or
+/// <c>atons.*</c> with the AIS class <c>BASE</c>).
 /// </summary>
 internal sealed class AtonDeltaHandler
 {
+    private const string AtonPrefix = "atons.";
+    private const string BaseStationPrefix = "shore.basestations.";
+
     private readonly AtonStore _atons;
 
     public AtonDeltaHandler(AtonStore atons)
@@ -15,22 +22,35 @@ internal sealed class AtonDeltaHandler
         _atons = atons;
     }
 
-    /// <summary>True when the delta context is an AtoN context. An AtoN
-    /// context never matches the self context, which is only ever set
+    /// <summary>True when the delta context is an AtoN's or a base
+    /// station's. Neither ever matches the self context, which is only ever set
     /// from a <c>vessels.*</c> URN.</summary>
     internal static bool IsAtonContext(string? context) =>
-        !string.IsNullOrEmpty(context) && context.StartsWith("atons.", StringComparison.Ordinal);
+        context is not null
+        && (context.StartsWith(AtonPrefix, StringComparison.Ordinal) || IsBaseStationContext(context));
+
+    private static bool IsBaseStationContext(string context) =>
+        context.StartsWith(BaseStationPrefix, StringComparison.Ordinal);
 
     public void Apply(SignalkDelta delta)
     {
+        // One key for a station that two parsers put under either context,
+        // or the chart would draw it twice:
+        // "shore.basestations.urn:mrn:imo:mmsi:002442103" -> "atons.urn:mrn:imo:mmsi:002442103"
+        string context = delta.Context!;
+        bool isBaseStation = IsBaseStationContext(context);
+        if (isBaseStation) context = string.Concat(AtonPrefix, context.AsSpan(BaseStationPrefix.Length));
+
         foreach (var update in delta.Updates!)
         {
             if (update.Values is null) continue;
             foreach (var val in update.Values)
             {
                 if (val.Path is null) continue;
-                _atons.Apply(delta.Context!, val.Path, val.Value);
+                _atons.Apply(context, val.Path, val.Value);
             }
+            // The context alone says it, whether the class came or not.
+            if (isBaseStation) _atons.Apply(context, SkPaths.Sensors.AisClass, Aton.BaseStationClass);
         }
     }
 

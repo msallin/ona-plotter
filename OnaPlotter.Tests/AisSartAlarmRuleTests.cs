@@ -54,6 +54,20 @@ public class AisSartAlarmRuleTests
     public async Task IsDistressBeacon_MatchesCategory(string? mmsi, string context, bool expected)
         => await Assert.That(AisSart.IsDistressBeacon(mmsi, context)).IsEqualTo(expected);
 
+    [Test]
+    [Arguments("sar.urn:mrn:imo:mmsi:970123456", "vessels.urn:mrn:imo:mmsi:970123456")]
+    [Arguments("sar.urn:mrn:imo:mmsi:979123456", "vessels.urn:mrn:imo:mmsi:979123456")]
+    [Arguments("sar.urn:mrn:imo:mmsi:111232001", null)]
+    [Arguments("sar.urn:mrn:imo:mmsi:97012345", null)]      // 8 digits
+    [Arguments("sar.urn:mrn:imo:mmsi:9701234567", null)]    // 10 digits
+    [Arguments("sar.urn:mrn:imo:mmsi:", null)]
+    [Arguments("sar.helicopter", null)]
+    [Arguments("sar.", null)]
+    [Arguments("vessels.urn:mrn:imo:mmsi:970123456", "vessels.urn:mrn:imo:mmsi:970123456")]
+    [Arguments("vessels.sar.1", "vessels.sar.1")]
+    public async Task TrackedContext_FoldsBeaconsIntoTheVessels_AndDropsTheRestOfSar(string context, string? expected)
+        => await Assert.That(AisSart.TrackedContext(context)).IsEqualTo(expected);
+
     // --- Alarm rule ----------------------------------------------------
 
     private static AisVessel MakeVessel(string context, string? mmsi, double? lat = null, double? lon = null)

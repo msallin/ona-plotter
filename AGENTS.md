@@ -39,7 +39,7 @@ elsewhere. Services that only observe the connection take `ISignalkClient`.
 
 **Subscription tiers.** Single `SubscriptionTier` table near the top of
 `SignalkClient.cs`: `SelfFast`, `SelfFastNotifications`, `SelfSlow`, `Ais`,
-`ServerNotifications`. Each entry: context glob, paths, period, policy
+`Sar`, `ServerNotifications`, `Atons`, `BaseStations`, ... Each entry: context glob, paths, period, policy
 (`ideal` vs `instant`). Adding a path = add it to the matching tier or add a
 new tier entry. Don't sprinkle ad-hoc `subscribe` calls; reconnect replays
 from the table.
@@ -707,6 +707,17 @@ quote them in the body when the change traces back to a verbatim request.
 Never mention AI.
 
 ## Footguns
+
+**A distress beacon has two contexts.** Servers put MMSIs 97xxxxxxx under
+`sar.*`, older ones and some parsers under `vessels.*`.
+`AisSart.TrackedContext` folds both into the `vessels.` one where data comes
+in (`AisDeltaHandler`, `SignalkVesselNamesSeeder`), so nothing behind that
+knows of `sar`: one target, one alarm, one dismissal. A new way in must call
+it too. The rest of `sar.*` is SAR aircraft and is dropped; tell them by
+"not 97x", never by 111, as some send a ship's number. AIS base stations
+(`shore.basestations.*`, or `atons.*` with `sensors.ais.class` `BASE`) go to
+`AtonStore` under one `atons.` key and never to `AisStore`, whose targets CPA
+judges.
 
 **Service-worker cache stickiness.** A Release worker serves its own
 build, and only that build, from `CACHE_NAME`: the document, the loaders

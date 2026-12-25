@@ -74,7 +74,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// <see cref="Tiers"/> registry and issues one Signal K
     /// <c>subscribe</c> message per non-empty tier.
     ///
-    /// Adding a new context (atons.*, notifications.*, aircraft.*) is a
+    /// Adding a new context (aircraft.*, say) is a
     /// new <see cref="SubscriptionTier"/> entry below. Tiers are
     /// always-on today; per-tier opt-out via Settings is a future
     /// extension when a real "I don't care about AIS" use case appears.
@@ -256,7 +256,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         //  stream.)
     ];
 
-    /// <summary>vessels.* (which matches self too) @ 1 Hz. Shared nav
+    /// <summary>vessels.* (which matches self too) and sar.* (distress
+    /// beacons, <see cref="Utilities.AisSart.TrackedContext"/>) @ 1 Hz. Shared nav
     /// fields + AIS-only static data (name, MMSI, callsign, ship type,
     /// buddy). Going via the wildcard means self gets these once AND
     /// every AIS vessel gets them once - no duplication on self.</summary>
@@ -344,7 +345,11 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
     /// time for nothing. 60 s lands well inside the 3-min refresh
     /// window. Anything under the path tree (name, position,
     /// atonType, virtual, communication) lands in
-    /// <see cref="OnaPlotter.Services.AtonStore"/>.</summary>
+    /// <see cref="OnaPlotter.Services.AtonStore"/>. So does what comes
+    /// under shore.basestations.*, AIS base stations. signalk-server
+    /// replays no cached values for that context, as its cache lists
+    /// contexts of two segments: a station shows with its next report, sent
+    /// every 10 s.</summary>
     private static readonly string[] AtonsTierPaths =
     [
         "*",
@@ -406,6 +411,10 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
             Context: "vessels.*",
             Paths: AisTierPaths),
         new SubscriptionTier(
+            Name: "Sar",
+            Context: "sar.*",
+            Paths: AisTierPaths),
+        new SubscriptionTier(
             Name: "ServerNotifications",
             Context: "vessels.self",
             Paths: ServerNotificationsTierPaths),
@@ -418,6 +427,11 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         new SubscriptionTier(
             Name: "Atons",
             Context: "atons.*",
+            Paths: AtonsTierPaths,
+            PeriodMs: AtonsSubscriptionPeriodMs),
+        new SubscriptionTier(
+            Name: "BaseStations",
+            Context: "shore.basestations.*",
             Paths: AtonsTierPaths,
             PeriodMs: AtonsSubscriptionPeriodMs),
         // Resources have no vessel context; the SK server emits

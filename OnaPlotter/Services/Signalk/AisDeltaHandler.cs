@@ -29,9 +29,11 @@ internal sealed class AisDeltaHandler
     /// <inheritdoc cref="AisStore.AgeOf"/>
     public TimeSpan AgeOf(DateTime serverUtc) => _ais.AgeOf(serverUtc);
 
-    /// <summary>Applies a delta whose context is another vessel.</summary>
+    /// <summary>Applies a delta whose context is another vessel or, under
+    /// <c>sar.*</c>, a distress beacon (<see cref="AisSart.TrackedContext"/>).</summary>
     public void Apply(SignalkDelta delta)
     {
+        if (AisSart.TrackedContext(delta.Context!) is not { } context) return;
         foreach (var update in delta.Updates!)
         {
             if (update.Values is null)
@@ -59,7 +61,7 @@ internal sealed class AisDeltaHandler
                     && string.Equals(val.Path, SkPaths.Navigation.ClosestApproach, StringComparison.Ordinal))
                     continue;
 
-                _ais.Apply(delta.Context!, val.Path, val.Value, skTs);
+                _ais.Apply(context, val.Path, val.Value, skTs);
             }
         }
     }

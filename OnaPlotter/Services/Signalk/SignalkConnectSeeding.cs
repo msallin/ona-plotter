@@ -17,8 +17,9 @@ namespace OnaPlotter.Services.Signalk;
 internal sealed class SignalkConnectSeeding
 {
     /// <summary>
-    /// First wait before <c>/signalk/v1/api/vessels</c> is read again for
-    /// the names of unnamed targets. The answer holds every vessel the
+    /// First wait before the server's AIS targets
+    /// (<see cref="SignalkVesselNamesSeeder"/>) are read again for
+    /// the names of unnamed ones. The answer holds every vessel the
     /// server knows, and many small craft never send a name, so each read
     /// that names nobody doubles the wait, up to
     /// <see cref="VesselNamesLongestWait"/>. A read that named a target, or
