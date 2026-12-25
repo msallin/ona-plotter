@@ -196,6 +196,13 @@ export function createTileLoader(deps) {
                 return;
             }
             const isData = entry.kind === SOURCE_BYTES;
+            // The length on the wire, less than the file's when compressed:
+            // the file itself is checked too.
+            if (isData && Number(response.headers?.get('content-length')) > MAX_TILE_BYTES) {
+                response.body?.cancel().catch(ignore);
+                fail(entry, TILE_UNUSABLE);
+                return;
+            }
             const file = isData ? await response.arrayBuffer() : await response.blob();
             if (inflight.get(entry.id) !== entry) return;
             if (isData && file.byteLength > MAX_TILE_BYTES) {
