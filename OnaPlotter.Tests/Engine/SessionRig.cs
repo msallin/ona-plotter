@@ -53,12 +53,12 @@ internal sealed class SessionRig
     }
 
     /// <summary>Runs frames, answers tiles and fires the short wakes until
-    /// nothing is left to do; false when it goes on. The MOB ping never
-    /// rests: with one on the chart it is a fixed run of frames.</summary>
-    public bool Settle(bool pings)
+    /// nothing is left to do; false when it goes on. The ping of an active
+    /// MOB never rests: with one on the chart it is a fixed run of frames,
+    /// at the end of which no tile may be missing.</summary>
+    public bool Settle()
     {
-        int left = pings ? 150 : 600;
-        for (; left > 0; left--)
+        for (int step = 0; step < (HasActiveMob ? 150 : 600); step++)
         {
             if (Bridge.Pending.Count > 0)
             {
@@ -70,6 +70,8 @@ internal sealed class SessionRig
             else if (Bridge.WakeDueAt is { } due && due - Bridge.Clock <= 1000) Bridge.FireWake();
             else return true;
         }
-        return pings;
+        return HasActiveMob && Bridge.Pending.Count == 0;
     }
+
+    private bool HasActiveMob => ((ILabelSource)Session.Layers.Waypoints).DangerCount > 0;
 }

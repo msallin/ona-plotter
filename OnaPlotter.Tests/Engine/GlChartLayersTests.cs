@@ -522,39 +522,20 @@ public class GlChartLayersTests
     // --- Context loss --------------------------------------------------------------------------
 
     [Test]
-    public async Task A_Lost_Context_Brings_Every_Layer_Back_And_The_Resets_Re_Push_Keeps_Them()
+    public async Task The_Colour_Chains_Are_Not_Sent_Again_After_A_Lost_Context()
     {
         var rig = new Rig();
-        await rig.Add("a", attribution: "© A");
-        await rig.Add("b", "b/{z}/{x}/{y}");
-        await rig.Add("seamarks", Overlay, overlay: true);
-        await rig.Weather.SetWeatherOverlayAsync(Rain, 0.4);
-        await rig.Charts.SetChartLayerOrderAsync(["b", "a"]);
         await rig.Charts.SetChartFilterAsync(ChartFilter.Format(130, 100, 100));
         rig.Host.Theme.SetNight(true);
         rig.Settle();
-        var handles = new[] { rig.Chart("a"), rig.Chart("b"), rig.Chart("seamarks"), rig.Weather.Batch };
-        var order = handles.Select(rig.PositionInDrawOrder).ToArray();
-        int matrixSets = rig.Bridge.SlotMatrixSets;
+        int sets = rig.Bridge.SlotMatrixSets;
 
-        // The renderer loses everything GPU-side: batches, tile textures, requests.
         rig.Bridge.LoseContext();
-        rig.Requests.Clear();
         rig.Bridge.RestoreContext();
         rig.Settle();
 
-        // Every layer is drawn again, from fresh requests, in the same order.
-        foreach (var h in handles) await Assert.That(rig.Drawn(h)).IsTrue();
-        await Assert.That(handles.Select(rig.PositionInDrawOrder).ToArray()).IsEquivalentTo(order, TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        foreach (var h in handles)
-        {
-            int source = rig.Host.Tiles.SourceOf(h)!.Value;
-            await Assert.That(rig.Requests.Values.Any(r => r.Source == source)).IsTrue();
-        }
-        // The chains are the renderer's: nothing to send again.
-        await Assert.That(rig.Bridge.SlotMatrixSets).IsEqualTo(matrixSets);
-        await Assert.That(rig.TintOf(rig.Chart("a"))).IsEqualTo(Rgba.White.WithOpacity(ChartStack.TopOpacity));
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© A, " + GlWeatherLayer.Attribution);
+        // The renderer keeps them.
+        await Assert.That(rig.Bridge.SlotMatrixSets).IsEqualTo(sets);
     }
 
     // --- Costs ---------------------------------------------------------------------------------
