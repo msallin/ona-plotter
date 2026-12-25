@@ -102,7 +102,7 @@ public class MapPageStartTests
         await Assert.That(page.Settings.MapViewLat!.Value).IsEqualTo(48.0).Within(0.02);
 
         await FixAsync(page, 48.001);
-        await page.Until(() => page.Calls["ApplyFrame"] > 1);
+        await page.Until(() => DrawnLatitude(page) == 48.001);
         await Assert.That(page.Calls["ShowFirstFix"]).IsEqualTo(1);
     }
 
@@ -113,9 +113,13 @@ public class MapPageStartTests
         await page.Settings.SetMapViewAsync(43, 5, 13);
         await page.RenderAsync();
         await FixAsync(page, 48.0);
-        await page.Until(() => page.Calls.ContainsKey("ApplyFrame"));
+        await page.Until(() => DrawnLatitude(page) == 48.0);
         await Assert.That(page.Calls).DoesNotContainKey("ShowFirstFix");
     }
+
+    // Null while the last frame has no position.
+    private static double? DrawnLatitude(MapPageFixture page) =>
+        ((FramePayload?)page.LastCall("ApplyFrame")?[0])?.Pos?.Lat;
 
     private static Task FixAsync(MapPageFixture page, double latitude) =>
         page.ReceiveAsync("vessels.self", ("navigation.position", $$"""{"latitude":{{latitude}},"longitude":7.85}"""));
