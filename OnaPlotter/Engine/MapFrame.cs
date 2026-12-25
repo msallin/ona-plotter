@@ -257,7 +257,8 @@ public interface IMapFrameSink
 /// frames later. In between such a tile is in flight, so it can be cancelled,
 /// holds the rings and is not asked for again; but its origin has answered, so
 /// a dead link found meanwhile does not drop it, and its decoding says nothing
-/// about the link.</para>
+/// about the link. What outlived a lost GPU context is given back with
+/// <see cref="Restore"/>.</para>
 ///
 /// <para><b>Time and waking.</b> Every entry point that can be late
 /// (<see cref="Tick"/>, the JS replies, <see cref="OnNetworkOnline"/>) takes JS's
@@ -342,7 +343,9 @@ public interface IMapFrameSink
 /// <see cref="Invalidate"/> (and <see cref="CameraExporter.Invalidate"/>)
 /// and <see cref="MapCamera.ReportBounds"/>, then requests a frame: it
 /// re-selects, re-requests, re-uploads and re-exports everything, and
-/// replies from before the loss are stale.</para>
+/// replies from before the loss are stale. Tiles of data whose records or
+/// file the engine still has are given back between the two
+/// (<see cref="Restore"/>) and are not requested.</para>
 /// </summary>
 public sealed class MapFrame
 {
@@ -680,6 +683,9 @@ public sealed class MapFrame
     /// requested, or in flight).</summary>
     internal TileState StateOf(TileKey key) => _retries.StateOf(key);
 
+    /// <summary>The tile a request is for; false for a stale id.</summary>
+    internal bool TryGetRequested(int id, out TileKey key) => _ids.TryGetKey(id, out key) && _inFlight.Contains(key);
+
     /// <summary>The id that names a loaded tile's texture in JS (the id of
     /// the request that loaded it); false for a tile that is not loaded.
     /// The host writes it into the tile's draw record on
@@ -699,8 +705,12 @@ public sealed class MapFrame
     /// <param name="nowMs">JS's <c>performance.now()</c> at the reply.</param>
     public void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
+        // A stale texture is freed whatever its size.
+        if (_ids.TryGetKey(id, out _))
+        {
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
+        }
         OnTileLoaded(id, (long)widthPx * heightPx * 4, page, pageLayers, nowMs);
     }
 
@@ -914,6 +924,43 @@ public sealed class MapFrame
         foreach (var chart in _charts) chart.Invalidate();
         _retainStale = true;
         _invalidated = true;
+    }
+
+    /// <summary>
+    /// Takes back a tile of a <see cref="TileSourceKind.Bytes"/> source that
+    /// outlived the lost context, between <see cref="Invalidate"/> and the next
+    /// <see cref="Tick"/>: it is loaded, or in flight with its file here, under
+    /// a new id and without a request, so it shows also while its origin is
+    /// offline. It counts towards the budget and is evicted like any other.
+    /// </summary>
+    /// <param name="bytes">The memory its records take, in every copy; they
+    /// must be uploaded with the next frame. Null for a tile not decoded
+    /// yet.</param>
+    /// <returns>False when the frame does not want it: its source is gone, or
+    /// there is no room for it.</returns>
+    /// <exception cref="InvalidOperationException">Not after a restore: what
+    /// was uploaded before a loss is no longer there.</exception>
+    public bool Restore(TileKey key, long? bytes, out int id)
+    {
+        ThrowIfInSink();
+        if (!_invalidated) throw new InvalidOperationException("tiles are taken back only after a context restore, before the next tick");
+        id = 0;
+        if (ChartOf(key.Source) is not { Kind: TileSourceKind.Bytes } chart) return false;
+        id = _ids.Acquire(key, out _);
+        _retryWakeMs = null;
+        _retries.OnLoaded(key);
+        _links.ForgetHeld(chart.Origin, key);
+        SwapCoordinator.MarkCheck(chart);
+        if (bytes is not { } records)
+        {
+            _inFlight.Add(key);
+            _arrived.Add(key);
+            return true;
+        }
+        _frees.Clear();
+        foreach (var evicted in _cache.Add(key, records, page: -id, pageLayers: 1)) Retire(evicted, _frees);
+        CallSink(SinkCall.Free, null);
+        return _cache.Contains(key);
     }
 
     /// <summary>Runs the frame's tile work, as the class remarks describe:
