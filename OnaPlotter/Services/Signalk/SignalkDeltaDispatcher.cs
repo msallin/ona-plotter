@@ -110,10 +110,10 @@ internal sealed class SignalkDeltaDispatcher
             // Hello frame, once per connection:
             // {"name":..., "version":..., "self":"vessels.urn:...",
             //  "timestamp":"2025-01-01T12:00:00.000Z"}.
-            // The self scan is skipped once the context is known; the
-            // timestamp is read on every hello so a reconnect refreshes
-            // the server clock offset.
-            bool wantSelf = string.IsNullOrEmpty(_selfContext) && utf8Bytes.IndexOf(SelfKeyUtf8) >= 0;
+            // Both are read on every hello: another boat can answer at the
+            // same address, and its values follow at once under its own
+            // name; the timestamp refreshes the server clock offset.
+            bool wantSelf = utf8Bytes.IndexOf(SelfKeyUtf8) >= 0;
             bool hasTimestamp = utf8Bytes.IndexOf(TimestampKeyUtf8) >= 0;
             if (wantSelf || hasTimestamp)
             {

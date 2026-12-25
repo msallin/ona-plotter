@@ -326,6 +326,26 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(toasts.Warnings).IsEquivalentTo([LastAnchorNotice.Text]);
     }
 
+    /// <summary>The server sends its values right after the hello, under the
+    /// boat's own name and not as "vessels.self".</summary>
+    [Test]
+    public async Task The_Hello_Of_Another_Boat_Makes_The_Values_After_It_Our_Own()
+    {
+        const string next = "vessels.urn:mrn:signalk:uuid:22222222-2222-4222-8222-222222222222";
+        var (r, _) = NewRigAfterAnAnchoredBoat(ByUuid);
+
+        DispatchHello(r, next);
+        Dispatch(r, $$$"""
+            {"context":"{{{next}}}","updates":[{"values":[
+            {"path":"navigation.anchor.position","value":{"latitude":47.3,"longitude":8.5}},
+            {"path":"navigation.anchor.maxRadius","value":40}]}]}
+            """);
+
+        await Assert.That(r.Data.AnchorLatitude).IsEqualTo(47.3);
+        await Assert.That(r.Data.AnchorMaxRadius).IsEqualTo(40);
+        await Assert.That(r.Ais.Count).IsEqualTo(0);
+    }
+
     [Test]
     [Arguments(true)]
     [Arguments(false)]

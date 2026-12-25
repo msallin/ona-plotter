@@ -146,23 +146,4 @@ public class SignalkClientByteParseTests
         c.ProcessMessageBytes(Encoding.UTF8.GetBytes(delta));
         await Assert.That(callCount).IsEqualTo(1);
     }
-
-    [Test]
-    public async Task ProcessMessageBytes_Self_Scan_Skipped_After_Resolution()
-    {
-        // First hello resolves _selfContext. A second hello-looking
-        // payload with a different "self" value must be ignored: the
-        // IndexOf scan is gated on string.IsNullOrEmpty(_selfContext)
-        // so the second one never hits SetSelfContext.
-        var c = NewClient();
-        c.ProcessMessageBytes(Encoding.UTF8.GetBytes(
-            """{"self":"vessels.urn:mrn:imo:mmsi:111111111"}"""));
-        await Assert.That(c.IsSelfContext("vessels.urn:mrn:imo:mmsi:111111111")).IsTrue();
-
-        c.ProcessMessageBytes(Encoding.UTF8.GetBytes(
-            """{"self":"vessels.urn:mrn:imo:mmsi:222222222"}"""));
-        // Original self stays pinned.
-        await Assert.That(c.IsSelfContext("vessels.urn:mrn:imo:mmsi:111111111")).IsTrue();
-        await Assert.That(c.IsSelfContext("vessels.urn:mrn:imo:mmsi:222222222")).IsFalse();
-    }
 }
