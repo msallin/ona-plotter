@@ -9,6 +9,12 @@ public sealed class GlEdit(GlMapLayerRoute layers) : IMapEditJs
 {
     private GlMapLayers L => layers.Current;
 
+    public event Action? DrawingChanged
+    {
+        add => L.Edit.DrawingChanged += value;
+        remove => L.Edit.DrawingChanged -= value;
+    }
+
     public Task StartRouteEditAsync() => L.Edit.StartRouteEditAsync();
     public Task StopRouteEditAsync() => L.Edit.StopRouteEditAsync();
     public Task LoadRouteForEditAsync(double[][] coords) => L.Edit.LoadRouteForEditAsync(coords);

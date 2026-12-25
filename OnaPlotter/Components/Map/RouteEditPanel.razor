@@ -6,12 +6,11 @@
    with the first waypoint, when the list and the markers show what a
    tap does.
 
-   The list is a mirror of the JS routeEditCoords array (plus each
-   point's name / description from the route, PointLabels); the parent
-   polls getEditRouteState on a timer (same one that updates Stats)
-   and re-renders this panel with the new Coords array. Per-row remove
-   buttons round-trip through the parent back to JS so numbering stays
-   consistent.
+   The list is a mirror of the drawing on the chart (plus each point's
+   name / description from the route, PointLabels); the parent
+   re-renders this panel with new Coords and Stats when the drawing
+   changes. A remove button goes through the parent to the drawing and
+   comes back with it, so numbering stays consistent.
 
    The list header is a clickable toggle that collapses the panel to
    just the header chip. On a compact map (phone) the list starts

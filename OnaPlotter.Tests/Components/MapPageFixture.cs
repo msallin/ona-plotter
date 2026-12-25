@@ -336,8 +336,8 @@ internal sealed class MapPageFixture : IAsyncDisposable
         PassDataTick();
     }
 
-    /// <summary>Lets the page's data tick run that is held back because one
-    /// ran just before.</summary>
+    /// <summary>Lets the page's data tick, or its look at an edited drawing,
+    /// run that is held back because one ran just before.</summary>
     public void PassDataTick() => Time.Advance(TimeSpan.FromMilliseconds(150));
 
     /// <summary>Ticks or clears the checkbox row <paramref name="name"/> of

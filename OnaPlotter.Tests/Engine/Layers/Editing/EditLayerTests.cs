@@ -573,6 +573,38 @@ public class EditLayerTests
     }
 
     [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Changed_Drawing_Is_Told_Once_A_Frame_And_The_Last_Change_Always(bool route)
+    {
+        var rig = new Rig();
+        var path = rig.Path((200, 300), (500, 300), (700, 500));
+        rig.Do(e => route ? e.LoadRouteForEditAsync(path) : e.LoadPolygonForEditAsync(path));
+        // The dragged vertex, as each frame that tells of a change has it.
+        List<ScreenPoint> told = [];
+        rig.Edit.DrawingChanged += () => told.Add(route ? OnRoute(rig, 1)
+            : rig.On(rig.Polygon.Vertices[1].Lat, rig.Polygon.Vertices[1].Lon));
+
+        rig.Down(500, 300);
+        for (int x = 520; x <= 540; x += 10) rig.Move(x, 300);
+        await Assert.That(told.Count).IsEqualTo(3);
+        await IsAt(told[^1], 540, 300);
+        // The drag ends where the last frame before the lift has not been yet.
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 570, 300, atMs: 4);
+        rig.Bridge.Pointer(PointerEventType.Move, 1, 600, 300, atMs: 8);
+        rig.Up(600, 300);
+        await Assert.That(told.Count).IsEqualTo(4);
+        await IsAt(told[^1], 600, 300);
+
+        // A pan and the ruler leave the drawing as it is.
+        rig.Drag((350, 600), (450, 650));
+        rig.Do(e => e.SetMeasureModeAsync(true));
+        rig.Tap(300, 600);
+        await Assert.That(rig.Measure.Count).IsEqualTo(1);
+        await Assert.That(told.Count).IsEqualTo(4);
+    }
+
+    [Test]
     public async Task A_Polygon_Opened_And_Saved_Is_The_Same_To_The_Bit()
     {
         var rig = new Rig(lat: -17, lon: 179.99, zoom: 10);

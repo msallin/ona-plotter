@@ -29,6 +29,10 @@ namespace OnaPlotter.Engine.Layers.Editing;
 /// <para><b>Nothing else moves the geometry</b>: no server update reaches a
 /// session, and a lost WebGL context only cancels a drag. The one thing that
 /// follows the boat is the ruler's vessel point.</para>
+///
+/// <para><b><see cref="DrawingChanged"/></b> comes with the frame that draws a
+/// change of the route or the polygon, so once however many moves of a drag
+/// the frame took in.</para>
 /// </summary>
 public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IFrameStage, IDisposable
 {
@@ -53,6 +57,8 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     private int _heldIndex;
     private ScreenPoint _heldOffset;
     private bool _crosshairShown;
+    // The versions DrawingChanged told of last.
+    private long _toldRoute, _toldPolygon;
     private bool _disposed;
 
     /// <param name="host">The engine.</param>
@@ -102,6 +108,8 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     }
 
     // --- The page ---------------------------------------------------------------------------
+
+    public event Action? DrawingChanged;
 
     public Task StartRouteEditAsync() => Edit(static l => l._route.Start());
 
@@ -300,6 +308,10 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
             tool.Place();
             tool.OfferLabels();
         }
+        if (_route.Version == _toldRoute && _polygon.Version == _toldPolygon) return;
+        _toldRoute = _route.Version;
+        _toldPolygon = _polygon.Version;
+        DrawingChanged?.Invoke();
     }
 
     // After the glyph atlas took this frame's texts.

@@ -1,6 +1,5 @@
 using System.Text.Json;
 using Microsoft.JSInterop;
-using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
@@ -31,14 +30,13 @@ public partial class Map
     private bool routeEditMode => _routeEdit is not null;
     private string routeEditName = "";
     private string routeEditStats = "0 WP / 0 nm";
-    // The drawing as of the last stats poll.
+    // The drawing as the panel shows it.
     private double[][] routeEditCoords = [];
     // Which point of the source route each one of them is; null before the
-    // first poll.
+    // first read.
     private int[]? _routeEditOrigins;
-    private System.Threading.Timer? routeStatsTimer;
     // Per-row text of the edit panel's waypoint list: the source meta
-    // mapped onto the live geometry, refreshed by the stats poll. Null
+    // mapped onto the live geometry, refreshed with the drawing. Null
     // when the route carries no point names / descriptions.
     private string?[]? routeEditPointLabels;
 
@@ -75,7 +73,7 @@ public partial class Map
         _routeEditOrigins = null;
         routeEditPointLabels = null;
         routeEditStats = RouteStats(coords);
-        bool isOpen = await OpenDrawingAsync("route", () => ReferenceEquals(_routeEdit, edit), async () =>
+        return await OpenDrawingAsync("route", () => ReferenceEquals(_routeEdit, edit), async () =>
         {
             // The active route's leg line and next waypoint would lie over the
             // drawing, and point at where they were before it. Only on the
@@ -89,12 +87,6 @@ public partial class Map
             if (coords.Length == 0) await _editJs!.StartRouteEditAsync();
             else await _editJs!.LoadRouteForEditAsync(coords);
         }, EndRouteEditAsync);
-        if (!isOpen) return false;
-        routeStatsTimer = new System.Threading.Timer(
-            _ => _ = MirrorRouteAsync(), null,
-            RouteStatsPollIntervalMs, RouteStatsPollIntervalMs);
-        await MirrorRouteAsync();
-        return ReferenceEquals(_routeEdit, edit);
     }
 
     /// <summary>Ends the open edit, which asks the helm when that loses
@@ -102,7 +94,7 @@ public partial class Map
     private async Task<bool> CancelRouteEdit()
     {
         if (_routeEdit is not { } edit) return true;
-        if (!await MayEndEditAsync("route", RouteSaves, () => _routeEdit, MirrorRouteAsync,
+        if (!await MayEndEditAsync("route", RouteSaves, () => _routeEdit,
                 () => edit.IsUnsaved(routeEditName, routeEditCoords),
                 () => $"{routeEditCoords.Length} waypoints")) return false;
         if (!ReferenceEquals(_routeEdit, edit)) return true;
@@ -144,8 +136,7 @@ public partial class Map
         routeEditCoords = [];
         _routeEditOrigins = null;
         routeEditPointLabels = null;
-        routeStatsTimer?.Dispose();
-        routeStatsTimer = null;
+        StopFollowingDrawing();
         try
         {
             if (_editJs is not null) await _editJs.StopRouteEditAsync();
@@ -296,20 +287,17 @@ public partial class Map
     private static string RouteStats(double[][] coords) =>
         $"{coords.Length} WP / {RouteProgress.TotalDistanceMeters(coords) / Format.MetersPerNm:F1} nm";
 
-    /// <summary>Reads the drawing into the panel. False when it cannot be
-    /// read, or its edit has ended. It keeps no draft: twice a second would be
-    /// wasteful, and an edit the helm never tried to save would be offered at
-    /// the next start.</summary>
-    private async Task<bool> MirrorRouteAsync()
+    /// <summary>Reads the drawing into the panel. It keeps no draft: that
+    /// would be a write for every move of a waypoint, and an edit the helm
+    /// never tried to save would be offered at the next start.</summary>
+    private async Task MirrorRouteAsync()
     {
-        if (_editJs is null || _routeEdit is not { } edit) return false;
-        RouteEditState? state;
-        try { state = await _editJs.GetEditRouteStateAsync(); }
-        catch (JSException) { return false; }   // the next poll reads it again
-        if (state is null || !ReferenceEquals(_routeEdit, edit)) return false;
+        if (_editJs is null || _routeEdit is not { } edit) return;
+        var state = await _editJs.GetEditRouteStateAsync();
+        if (state is null || !ReferenceEquals(_routeEdit, edit)) return;
         bool isMoved = !StoredPoints.Same(state.Coords, routeEditCoords);
         bool isReordered = _routeEditOrigins is null || !state.Origins.AsSpan().SequenceEqual(_routeEditOrigins);
-        if (!isMoved && !isReordered) return true;
+        if (!isMoved && !isReordered) return;
         if (isMoved)
         {
             routeEditCoords = state.Coords;
@@ -324,15 +312,14 @@ public partial class Map
                 ? labels
                 : null;
         await InvokeAsync(StateHasChanged);
-        return true;
     }
 
     private Task RemoveRouteWaypoint(int index) =>
-        ChangeDrawingAsync("route", js => js.RemoveRouteEditWaypointAsync(index), MirrorRouteAsync);
+        ChangeDrawingAsync("route", js => js.RemoveRouteEditWaypointAsync(index));
 
     /// <summary>Reverses the order of the waypoints.</summary>
     private Task ReverseEditRoute() =>
-        ChangeDrawingAsync("route", static js => js.ReverseEditRouteAsync(), MirrorRouteAsync);
+        ChangeDrawingAsync("route", static js => js.ReverseEditRouteAsync());
 
     // Save & Go is a save that starts the navigation afterwards. A copy is a
     // new route: the drawing lands beside the original, which stays as it is.
@@ -365,20 +352,9 @@ public partial class Map
         string? existingId = asCopy ? null : edit.RouteId;
         var destination = CourseDestination;
 
-        RouteEditState? drawn;
-        try { drawn = await _editJs.GetEditRouteStateAsync(); }
-        catch (JSException ex)
-        {
-            Toasts.LogException(ex, "Read route");
-            return;
-        }
+        var drawn = await _editJs.GetEditRouteStateAsync();
         // Given up, or its edit was ended: there is nothing to save.
-        if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return;
-        if (drawn is null)
-        {
-            Toasts.Error("The drawing could not be read, so nothing was saved");
-            return;
-        }
+        if (drawn is null || ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return;
         double[][] coords = drawn.Coords;
         if (coords.Length < 2)
         {
@@ -574,9 +550,9 @@ public partial class Map
     private async Task<string?> CloseSavedRouteEditAsync(RouteEdit edit, CancellationToken ct)
     {
         if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
-        bool isRead = await MirrorRouteAsync();
+        await MirrorRouteAsync();
         if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
-        if (!isRead || edit.IsChanged(routeEditName, routeEditCoords)) return ChangedWhileSaving("route", isRead);
+        if (edit.IsChanged(routeEditName, routeEditCoords)) return ChangedWhileSaving("route");
         await EndRouteEditAsync();
         return null;
     }

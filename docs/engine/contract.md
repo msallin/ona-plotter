@@ -2638,6 +2638,12 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `Engine/Map/Editing`); an `EditTool` each draws one and tests its hits. The
   page reads a session back as coordinates with their origins, and as null
   when the tool is off.
+- **`DrawingChanged`** tells the page of a changed route or polygon, not of
+  the ruler: from the frame that draws the change, so at most once per frame.
+  The edit panel takes the first change at once and further ones every
+  150 ms, the last one always; a render of the page in every frame would slow
+  the drag down. Save, Cancel and leaving the page read the drawing
+  themselves. The page listens while an edit is open.
 - **What moves the geometry:** the helm's gestures and the page's edit
   calls. No server update reaches a session, and a lost context only
   cancels a drag (§9.1). The one thing that follows the boat is the ruler's
@@ -2697,10 +2703,10 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   with what the helm drew and entered, to correct or to save again; so does
   one with fewer than three vertices. Only a stored region ends the edit,
   and not that either when the helm changed something while it was being
-  saved, or when the drawing cannot be read again to tell: the edit goes on
-  from what was stored. Neither Cancel nor Esc ends an edit, of a region or
-  a route, while it is being saved; the helm is told so. The circle's dialog
-  can be closed, which does not take back what was sent.
+  saved: the edit goes on from what was stored. Neither Cancel nor Esc ends
+  an edit, of a region or a route, while it is being saved; the helm is told
+  so. The circle's dialog can be closed, which does not take back what was
+  sent.
 - **A route save that fails keeps the edit open** too, and only
   a stored route with nothing changed since ends it. A save first keeps the
   route as a draft in the browser (`IRouteDraftStore`), one per edit, until
