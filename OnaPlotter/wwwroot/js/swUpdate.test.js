@@ -48,6 +48,12 @@ class FakeRegistration extends EventTarget {
         this.startInstall();
         this.finishInstall();
     }
+    /** The installing worker fails, whether or not it could say why. */
+    failInstall() {
+        const worker = this.installing;
+        this.installing = null;
+        worker.become('redundant');
+    }
 }
 
 class FakeContainer extends EventTarget {
@@ -127,23 +133,23 @@ describe('poll', () => {
         const reg = new FakeRegistration();
         await watch(ref, new FakeContainer(reg));
         reg.waiting = new FakeWorker('installed');
-        await poll(false);
+        await poll(null);
         assert.deepEqual(ref.calls, [['OnUpdateReady']]);
         assert.equal(reg.updates, 0, 'no fetch without a new build on the host');
     });
 
     it('asks for the new worker while the host has a new build and none waits', async () => {
-        // A failed or interrupted install is retried on every tick.
+        // Offline, or a host whose worker is not there yet: asking costs nothing.
         const ref = dotNet();
         const reg = new FakeRegistration();
         await watch(ref, new FakeContainer(reg));
-        await poll(true);
-        await poll(true);
+        await poll('b1');
+        await poll('b1');
         assert.equal(reg.updates, 2);
         reg.onUpdate = () => { reg.waiting = new FakeWorker('installed'); };
-        await poll(true);
+        await poll('b1');
         assert.deepEqual(ref.calls, [['OnUpdateReady']]);
-        await poll(true);
+        await poll('b1');
         assert.equal(reg.updates, 3, 'not once a build waits');
     });
 
@@ -152,22 +158,72 @@ describe('poll', () => {
         const container = new FakeContainer(new FakeRegistration());
         await watch(dotNet(), container);
         container.dispatchEvent(new MessageEvent('message', { data: { type: 'INSTALL_FAILED', reason: 'QuotaExceededError' } }));
-        await poll(true);
+        await poll('b1');
         assert.equal(container.registration.updates, 0);
+    });
 
-        // A dropped link is retried on the next tick.
-        const retried = new FakeContainer(new FakeRegistration());
-        await watch(dotNet(), retried);
-        retried.dispatchEvent(new MessageEvent('message', { data: { type: 'INSTALL_FAILED', reason: 'TypeError' } }));
-        await poll(true);
-        assert.equal(retried.registration.updates, 1);
+    /** A page whose host has builds that never install to the end. */
+    async function failing() {
+        const ref = dotNet();
+        const reg = new FakeRegistration();
+        reg.onUpdate = () => { reg.startInstall(); reg.failInstall(); };
+        await watch(ref, new FakeContainer(reg));
+        return { ref, reg };
+    }
+
+    it('tries an install that keeps failing ever more rarely, 11 times in a day', async () => {
+        // Each try may download megabytes. A poll is five minutes.
+        const { reg } = await failing();
+        const triedAt = [];
+        for (let i = 0; i < 24 * 12; i++) {
+            const before = reg.updates;
+            await poll('b1');
+            if (reg.updates > before) triedAt.push(i);
+        }
+        assert.deepEqual(triedAt, [0, 1, 3, 7, 15, 31, 63, 111, 159, 207, 255]);
+    });
+
+    it('offers the update once a retry succeeds, after an outage too', async () => {
+        const { ref, reg } = await failing();
+        for (let i = 0; i < 4; i++) await poll('b1');
+        const fail = reg.update;
+        // The link is gone: no install starts, so none fails either.
+        reg.update = () => Promise.reject(new TypeError('offline'));
+        for (let i = 0; i < 10; i++) await poll('b1');
+        reg.update = fail;
+        reg.onUpdate = () => reg.install();
+        await poll('b1');
+        assert.deepEqual(ref.calls, [['OnUpdateReady']]);
+    });
+
+    it('tries another build of the host at once, but not one it had before', async () => {
+        const { reg } = await failing();
+        for (let i = 0; i < 4; i++) await poll('b1');
+        assert.equal(reg.updates, 3);
+        await poll('b2');
+        assert.equal(reg.updates, 4);
+        // Two hosts behind one address answer in turns.
+        await poll('b1');
+        await poll('b2');
+        await poll('b1');
+        assert.equal(reg.updates, 6, 'as after the first and the second failure of one build');
+    });
+
+    it('counts an install the page did not start', async () => {
+        // Another tab's, or the browser's own check.
+        const { reg } = await failing();
+        await poll('b1');
+        reg.startInstall();
+        reg.failInstall();
+        await poll('b1');
+        assert.equal(reg.updates, 1);
     });
 
     it('leaves an install under way alone', async () => {
         const reg = new FakeRegistration();
         await watch(dotNet(), new FakeContainer(reg));
         reg.startInstall();
-        await poll(true);
+        await poll('b1');
         assert.equal(reg.updates, 0);
     });
 
@@ -175,7 +231,7 @@ describe('poll', () => {
         const reg = new FakeRegistration();
         reg.update = () => Promise.reject(new TypeError('offline'));
         await watch(dotNet(), new FakeContainer(reg));
-        await poll(true);
+        await poll('b1');
     });
 });
 
@@ -191,7 +247,7 @@ describe('stopWatching', () => {
         reg.finishInstall();
         reg.install();
         container.dispatchEvent(new MessageEvent('message', { data: { type: 'INSTALL_FAILED', reason: 'TypeError' } }));
-        await poll(true);
+        await poll('b1');
         assert.deepEqual(ref.calls, []);
         assert.equal(installing.state, 'installed');
     });

@@ -15,6 +15,14 @@
 let registration = null;
 let notifyIfWaiting = () => {};
 let lastFailure = null;
+// Installs of a host's build are retried further and further apart: each one
+// that fails may have downloaded megabytes, over a satellite link too. Counted
+// in polls, five minutes each: 1, 2, 4, ... and at most 48 (4 hours).
+const MAX_RETRY_POLLS = 48;
+let failures = 0;
+let pollsToRetry = 0;
+// The host's builds seen so far. One that is new here is tried at once.
+const seenBuilds = new Set();
 // Removes every listener watchForUpdate attached (stopWatching).
 let detach = () => {};
 
@@ -35,6 +43,9 @@ export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, conta
     detach();
     registration = reg;
     lastFailure = null;
+    failures = 0;
+    pollsToRetry = 0;
+    seenBuilds.clear();
     let notified = false;
     let watching = true;
     // C# may have disposed its reference by the time a callback fires;
@@ -49,10 +60,15 @@ export async function watchForUpdate(dotNetRef, readyMethod, failedMethod, conta
         notified = true;
         call(readyMethod);
     };
-    const onStateChange = (event) => {
-        if (event.target.state === 'installed') notifyIfWaiting();
-    };
     const watched = new Set();
+    // An installing worker ends as 'installed' or, when its install failed
+    // or the browser ended it, as 'redundant'.
+    const onStateChange = ({ target: worker }) => {
+        worker.removeEventListener('statechange', onStateChange);
+        watched.delete(worker);
+        if (worker.state === 'installed') notifyIfWaiting();
+        else pollsToRetry = Math.min(2 ** failures++, MAX_RETRY_POLLS);
+    };
     const watchInstalling = (worker) => {
         if (!worker) return;
         watched.add(worker);
@@ -86,16 +102,23 @@ export function stopWatching() {
 
 /**
  * One update check (every UpdateChecker tick): reports a waiting build,
- * and while the host has a new build and none is waiting yet, asks the
- * browser to fetch the new worker again (a failed or interrupted install
- * is retried on the next tick). After an install failed for lack of
- * storage it is not retried until the next launch: each try downloads
- * the whole build again only to fail. Offline the update simply fails.
+ * and while the host has a new one (newBuild, its hash; otherwise null) and
+ * none is waiting yet, asks the browser to fetch the new worker. After a
+ * failed install it asks again ever more rarely (MAX_RETRY_POLLS), but at
+ * once for a build the host did not have before. After an install failed
+ * for lack of storage it does not ask until the next launch. Offline
+ * the update simply fails; that downloads nothing and delays nothing.
  */
-export async function poll(hostHasNewBuild) {
+export async function poll(newBuild) {
     notifyIfWaiting();
-    if (!hostHasNewBuild || !registration || registration.waiting || registration.installing) return;
+    if (!newBuild || !registration || registration.waiting || registration.installing) return;
     if (lastFailure === 'QuotaExceededError') return;
+    if (!seenBuilds.has(newBuild)) {
+        seenBuilds.add(newBuild);
+        failures = 0;
+        pollsToRetry = 0;
+    }
+    if (--pollsToRetry > 0) return;
     try { await registration.update(); } catch { /* offline or host gone */ }
     notifyIfWaiting();
 }
