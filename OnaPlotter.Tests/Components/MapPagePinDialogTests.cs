@@ -127,6 +127,30 @@ public class MapPagePinDialogTests
     }
 
     [Test]
+    [Arguments("waypoints", "Waypoints", "name", "Edit name + description", "Waypoint description",
+        """{"name":"Dock","description":"Shallow","feature":{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[8,47]}}}""")]
+    [Arguments("notes", "Notes", "title", "Edit title + description", "Note description",
+        """{"title":"Dock","description":"Shallow","position":{"latitude":47,"longitude":8}}""")]
+    public async Task An_Edit_Writes_Only_What_Was_Changed(
+        string type, string section, string nameField, string edit, string label, string stored)
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        var server = page.Kept(type);
+        server.Server["x1"] = JsonNode.Parse(stored)!;
+        await page.RenderAsync();
+        await page.ClickInLayersAsync(section, "Dock", edit);
+        // Another client renames it meanwhile.
+        server.Server["x1"]![nameField] = "Quay";
+
+        await EnterAsync(page, label, "Deep");
+        await page.ClickAsync("Save", Dialog);
+
+        var (id, sent) = server.Sent.Single();
+        await Assert.That((id, sent[nameField]!.GetValue<string>(), sent["description"]!.GetValue<string>()))
+            .IsEqualTo(("x1", "Quay", "Deep"));
+    }
+
+    [Test]
     public async Task Of_A_Note_That_Is_Gone_The_Next_Save_Makes_A_New_One_In_Its_Place()
     {
         await using var page = new MapPageFixture(keepsResources: true);
@@ -151,7 +175,7 @@ public class MapPagePinDialogTests
     }
 
     [Test]
-    public async Task A_Waypoint_That_Becomes_A_Mob_One_Is_Neither_Edited_Nor_Deleted_In_The_Middle_Of_Either()
+    public async Task A_Waypoint_That_Becomes_A_Mob_One_Is_Neither_Edited_Nor_Deleted_In_The_Middle_Of_Either_Nor_Afterwards()
     {
         static JsonNode Buoy(string properties) => JsonNode.Parse(
             $$"""{"name":"Buoy","feature":{"type":"Feature","properties":{{properties}},"geometry":{"type":"Point","coordinates":[8,47]} } }""")!;
@@ -175,5 +199,8 @@ public class MapPagePinDialogTests
         await Assert.That(page.Confirmations.CallCount).IsEqualTo(1);
         await Assert.That(page.Told).Contains(m => m.StartsWith("MOB waypoint 'Buoy' cannot be deleted"));
         await Assert.That(waypoints.Writes).IsEqualTo(0);
+        // Its row stays, without the buttons for either.
+        await page.Until(() => page.Cut.FindAll("button[title='Edit name + description'], button[title='Delete waypoint']").Count == 0);
+        await Assert.That(page.Cut.FindAll("button[title='Center the map on this waypoint']")).Count().IsEqualTo(1);
     }
 }
