@@ -239,12 +239,11 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     /// MOB's raise time (ISO 8601, UTC unless it says otherwise); without
     /// one it is the time this id was first raised, else now.
     /// </summary>
-    public Task AddWaypointMarkerAsync(string id, double? lat, double? lon, string? name, string? createdAtIso, bool isMob,
+    public void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,
         bool isActive)
     {
         ArgumentNullException.ThrowIfNull(id);
-        if (_disposed || lat is not double la || lon is not double lo || !double.IsFinite(la) || !double.IsFinite(lo))
-            return Task.CompletedTask;
+        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         if (_byId.TryGetValue(id, out var pin)) Unlist(pin);
         else
         {
@@ -253,9 +252,9 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             _byKey.Add(pin.Key, pin);
         }
         pin.Kind = !isMob ? PinKind.Waypoint : isActive ? PinKind.ActiveMob : PinKind.ClearedMob;
-        pin.Lat = la;
-        pin.Lon = lo;
-        var world = Projection.ToWorld(la, lo);
+        pin.Lat = lat;
+        pin.Lon = lon;
+        var world = Projection.ToWorld(lat, lon);
         pin.World = new WorldPoint(Projection.WrapX(world.X), world.Y);
         pin.Drawn = WorldWrap.NearView(pin.World, _host.Camera);
         _copies.Add(pin.Drawn.X);
@@ -269,7 +268,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             var now = _clock.GetUtcNow();
             pin.RaisedAt = raised;
             pin.Clock = MobText.ClockOf(raised, _clock.LocalTimeZone);
-            pin.Position = Format.LatLonDms(la, lo);
+            pin.Position = Format.LatLonDms(lat, lon);
             pin.ShownSeconds = ShownSeconds(pin, now);
             pin.PinText = MobText.Pin(pin.Clock, pin.ShownSeconds, pin.Position);
             UpdateLineText(pin);
@@ -277,19 +276,17 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
         else if (isMob) _raisedAt.Remove(id);
         List(pin);
         Changed();
-        return Task.CompletedTask;
     }
 
     /// <summary>Takes the waypoint <paramref name="id"/> off the chart; an
     /// id not drawn is ignored.</summary>
-    public Task RemoveWaypointMarkerAsync(string id)
+    public void RemoveWaypointMarker(string id)
     {
         ArgumentNullException.ThrowIfNull(id);
-        if (_disposed || !_byId.Remove(id, out var pin)) return Task.CompletedTask;
+        if (_disposed || !_byId.Remove(id, out var pin)) return;
         _byKey.Remove(pin.Key);
         Unlist(pin);
         Changed();
-        return Task.CompletedTask;
     }
 
     /// <summary>

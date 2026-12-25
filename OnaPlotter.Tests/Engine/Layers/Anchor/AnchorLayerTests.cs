@@ -1064,7 +1064,7 @@ public class AnchorLayerTests
         var layer = (AnchorLayer)session.Layers.Anchor;
         var host = session.Host!;
         await session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(lat: Lat, lon: Lon));
-        await session.Resources.AddWaypointMarkerAsync("mob", Lat, Lon, "MOB", null, true, true);
+        session.Layers.Waypoints.AddWaypointMarker("mob", Lat, Lon, "MOB", null, true, true);
         session.Layers.Anchor.SetAnchor(Lat, Lon, 40, false);
         session.Layers.Anchor.SetAnchorMoveMode(true);
         // The MOB's ping keeps the loop running: frames, not a settle.

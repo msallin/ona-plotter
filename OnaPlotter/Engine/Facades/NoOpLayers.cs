@@ -86,22 +86,22 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task ClearWeatherOverlayAsync() => Task.CompletedTask;
 
     // Waypoints, notes, regions.
-    public Task AddWaypointMarkerAsync(string id, double? lat, double? lon, string? name, string? createdAtIso, bool isMob,
-        bool isActive) => Task.CompletedTask;
-    public Task RemoveWaypointMarkerAsync(string id) => Task.CompletedTask;
-    public Task AddNoteMarkerAsync(string id, double lat, double lon, string? title, string? description,
-        string? createdAtIso) => Task.CompletedTask;
-    public Task RemoveNoteMarkerAsync(string id) => Task.CompletedTask;
-    public Task ClearNotesAsync() => Task.CompletedTask;
-    public Task OpenNotePopupAsync(string id) => Task.CompletedTask;
-    public Task AddRegionAsync(string id, IReadOnlyList<double[][]> rings, string? title, string? description,
+    public void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,
+        bool isActive) { }
+    public void RemoveWaypointMarker(string id) { }
+    public void AddNoteMarker(string id, double lat, double lon, string? title, string? description,
+        string? createdAtIso) { }
+    public void RemoveNoteMarker(string id) { }
+    public void ClearNotes() { }
+    public void OpenNotePopup(string id) { }
+    public void AddRegion(string id, IReadOnlyList<double[][]> rings, string? title, string? description,
         bool isHazard, double areaSqM, double? centerLat, double? centerLon, double? radiusMeters,
-        string? createdAtIso) => Task.CompletedTask;
-    public Task RemoveRegionAsync(string id) => Task.CompletedTask;
-    public Task ClearRegionsAsync() => Task.CompletedTask;
-    public Task FocusRegionAsync(string id, double[][] firstRing, FitInsets insets) => Task.CompletedTask;
-    public Task SetCirclePreviewAsync(double lat, double lon, double radiusMeters) => Task.CompletedTask;
-    public Task ClearCirclePreviewAsync() => Task.CompletedTask;
+        string? createdAtIso) { }
+    public void RemoveRegion(string id) { }
+    public void ClearRegions() { }
+    public void FocusRegion(string id, FitInsets insets) { }
+    public void SetCirclePreview(double lat, double lon, double radiusMeters) { }
+    public void ClearCirclePreview() { }
 
     // Routes.
     public void UpdateRoute(string id, string? name, double[][] coords, double totalNm, string?[]? pointLabels) { }

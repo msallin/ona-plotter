@@ -609,7 +609,7 @@ public class RouteLayerTests
         var rig = new Rig();
         rig.Activate(Three(rig));
         var at = rig.At(800, 400);
-        await rig.Session.Resources.AddWaypointMarkerAsync("w", at[0], at[1], "Pier", null, false, false);
+        rig.Session.Layers.Waypoints.AddWaypointMarker("w", at[0], at[1], "Pier", null, false, false);
         rig.Run();
 
         rig.Tap(800, 400);

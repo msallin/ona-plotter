@@ -147,7 +147,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     }
 
     /// <summary>Shows a region (see
-    /// <see cref="Facades.INotesRegionsLayer.AddRegionAsync"/>); ignored
+    /// <see cref="Facades.INotesRegionsLayer.AddRegion"/>); ignored
     /// while its id shows already.</summary>
     public void Add(string id, IReadOnlyList<double[][]> rings, string? title, string? description, bool isHazard,
         double areaSqM, double? centerLat, double? centerLon, double? radiusMeters, string? createdAtIso)

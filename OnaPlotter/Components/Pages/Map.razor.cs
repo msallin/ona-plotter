@@ -170,25 +170,24 @@ public partial class Map
 
     private async Task FocusNote(SignalkNote note)
     {
-        if (_controlsJs is null || _resourceJs is null || note.Position is null) return;
+        if (_controlsJs is null || _map is null || note.Position is null) return;
         chartPanelOpen = false;
         // Un-hide first so the pin's popup actually has something to open -
         // hidden notes have no marker on the chart and opening its popup
         // would silently do nothing.
         if (!notesVisible)
         {
-            await ToggleNotesVisible(true);
+            ToggleNotesVisible(true);
         }
         await DisableFollowAsync();
         await _controlsJs.PanToAsync(note.Position.Latitude, note.Position.Longitude);
-        await _resourceJs.OpenNotePopupAsync(note.Id);
+        _map.Layers.NotesRegions.OpenNotePopup(note.Id);
     }
 
-    private async Task ToggleNotesVisible(bool visible)
+    private void ToggleNotesVisible(bool visible)
     {
         notesVisible = visible;
-        if (_resources is null) return;
-        await _resources.SetNotesVisibleAsync(visible, _notes.Items);
+        _resources?.SetNotesVisible(visible, _notes.Items);
     }
 
     // ---- Region (create, save, delete, focus, show/hide) -------------
@@ -226,7 +225,7 @@ public partial class Map
         (3_704, "2 nm"),
     ];
 
-    private async Task CreateRegionHere()
+    private void CreateRegionHere()
     {
         contextMenuVisible = false;
         regionDialogVisible = true;
@@ -239,44 +238,37 @@ public partial class Map
         // Default mode is the last pick (newRegionMode persists within the
         // session); draw the preview immediately if circle is the choice
         // so the user sees the real size before touching a radius chip.
-        if (newRegionMode == "circle") await UpdateCirclePreview();
+        if (newRegionMode == "circle") UpdateCirclePreview();
     }
 
     // Mode switch from the dialog toggle. Clears the preview when the
     // user flips to Polygon because the polygon flow doesn't use it.
-    private async Task SetRegionMode(string mode)
+    private void SetRegionMode(string mode)
     {
         newRegionMode = mode;
-        if (mode == "circle") await UpdateCirclePreview();
-        else await ClearCirclePreview();
+        if (mode == "circle") UpdateCirclePreview();
+        else ClearCirclePreview();
     }
 
     // Radius chip click. Persist the pick via newRegionRadiusMeters and
     // refresh the preview so the user can tune the size visually.
-    private async Task PickRegionRadius(double meters)
+    private void PickRegionRadius(double meters)
     {
         newRegionRadiusMeters = meters;
-        await UpdateCirclePreview();
+        UpdateCirclePreview();
     }
 
-    private async Task UpdateCirclePreview()
-    {
-        if (_resourceJs is null) return;
-        await _resourceJs.SetCirclePreviewAsync(_newRegionAt.Lat, _newRegionAt.Lon, newRegionRadiusMeters);
-    }
+    private void UpdateCirclePreview() =>
+        _map?.Layers.NotesRegions.SetCirclePreview(_newRegionAt.Lat, _newRegionAt.Lon, newRegionRadiusMeters);
 
-    private async Task ClearCirclePreview()
-    {
-        if (_resourceJs is null) return;
-        await _resourceJs.ClearCirclePreviewAsync();
-    }
+    private void ClearCirclePreview() => _map?.Layers.NotesRegions.ClearCirclePreview();
 
     // Cancel button path. Close the dialog AND clear the preview so we
     // don't leave a ghost circle floating over the map.
-    private async Task CancelRegionDialog()
+    private void CancelRegionDialog()
     {
         regionDialogVisible = false;
-        await ClearCirclePreview();
+        ClearCirclePreview();
     }
 
     private Task SaveRegion() => RegionSaves.RunAsync(SaveRegionInner);
@@ -311,7 +303,7 @@ public partial class Map
         // The helm may have closed the dialog meanwhile, and opened it anew.
         // Once the save was given up the dialog is the helm's again.
         if (ct.IsCancellationRequested || !regionDialogVisible || _newRegionId != id) return;
-        if (EnteredCircle() == entered) await CancelRegionDialog();
+        if (EnteredCircle() == entered) CancelRegionDialog();
         else
         {
             // The next save writes it over this one, at the same id.
@@ -543,11 +535,11 @@ public partial class Map
         // runs; otherwise Focus is a silent no-op which is confusing.
         if (!regionsVisible)
         {
-            await ToggleRegionsVisible(true);
+            ToggleRegionsVisible(true);
         }
         await DisableFollowAsync();
         var free = await FreeAreaAsync();
-        if (_resourceJs is not null) await _resourceJs.FocusRegionAsync(region.Id, region.OuterRings[0], free);
+        _map?.Layers.NotesRegions.FocusRegion(region.Id, free);
     }
 
     /// <summary>
@@ -566,11 +558,10 @@ public partial class Map
         if (_controlsJs is not null) await _controlsJs.SetFollowAsync(false);
     }
 
-    private async Task ToggleRegionsVisible(bool visible)
+    private void ToggleRegionsVisible(bool visible)
     {
         regionsVisible = visible;
-        if (_resources is null) return;
-        await _resources.SetRegionsVisibleAsync(visible, _regions.Items);
+        _resources?.SetRegionsVisible(visible, _regions.Items);
     }
 
 }

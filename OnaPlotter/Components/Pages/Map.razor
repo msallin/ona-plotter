@@ -743,7 +743,6 @@
     // Map.razor.cs because they share the dialog state with the page;
     // the controller takes care of init batch-pushes + visibility
     // toggles.
-    private OnaPlotter.Services.Js.IMapResourceJs? _resourceJs;
     private OnaPlotter.Services.Map.MapResourceController? _resources;
 
     // Imperative-map-state + edit-mode wrappers. The page-lifecycle
@@ -1282,8 +1281,7 @@
             // a retry, a slow JS answer): re-render the chips then.
             OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
-        _resourceJs = map.Resources;
-        _resources = new OnaPlotter.Services.Map.MapResourceController(_resourceJs, MobRaiseTime);
+        _resources = new OnaPlotter.Services.Map.MapResourceController(map, MobRaiseTime);
         _editJs = map.Edit;
 
         // Without a saved view or a position the chart opens on the world
@@ -1387,7 +1385,7 @@
             // Batch-push markers via the resource controller. The
             // mirrors hold the lists; the controller is the rendering
             // facade.
-            await _resources!.DrawAllAsync(_waypoints.Items, _notes.Items, _regions.Items);
+            _resources!.DrawAll(_waypoints.Items, _notes.Items, _regions.Items);
         }
         finally
         {
@@ -2237,7 +2235,7 @@
     {
         fabMenuOpen = false;
         if (!await SetTargetToMapCenterAsync()) return;
-        await CreateRegionHere();
+        CreateRegionHere();
     }
 
     // Called from the Add Region dialog when the user picks Polygon and
@@ -2251,7 +2249,7 @@
         regionDialogVisible = false;
         await StartPolygonEdit(
             new NewRegion(_newRegionId, newRegionTitle.Trim(), newRegionDescription, newRegionIsHazard));
-        await ClearCirclePreview();  // user picked polygon, kill the circle ghost
+        ClearCirclePreview();  // user picked polygon, kill the circle ghost
     }
 
     // Route + polygon edit methods live in Map.Editing.razor.cs,
@@ -2615,17 +2613,18 @@
     public Map()
     {
         void Report(Exception ex, string action) => Toasts.LogException(ex, action);
+        static Func<T, Task> Now<T>(Action<T> redraw) => item => { redraw(item); return Task.CompletedTask; };
         var bootstrapped = _resourceBootstrapDone.Task;
         _routes = new("route", r => r.Id, id => ResourceStore.GetRoute(id),
-            RedrawRouteAsync, DropRouteAsync, ShowRoutesAsync, Report, bootstrapped);
+            RedrawRouteAsync, DropRoute, ShowRoutesAsync, Report, bootstrapped);
         _waypoints = new("waypoint", w => w.Id, id => ResourceStore.GetWaypoint(id),
-            w => _resources!.RedrawWaypointAsync(w), id => _resources!.DropWaypointAsync(id),
+            Now<SignalkWaypoint>(w => _resources!.RedrawWaypoint(w)), id => _resources!.DropWaypoint(id),
             ShowResourcesAsync, Report, bootstrapped);
         _notes = new("note", n => n.Id, id => ResourceStore.GetNote(id),
-            n => _resources!.RedrawNoteAsync(n), id => _resources!.DropNoteAsync(id),
+            Now<SignalkNote>(n => _resources!.RedrawNote(n)), id => _resources!.DropNote(id),
             ShowResourcesAsync, Report, bootstrapped);
         _regions = new("region", r => r.Id, id => ResourceStore.GetRegion(id),
-            r => _resources!.RedrawRegionAsync(r), id => _resources!.DropRegionAsync(id),
+            Now<SignalkRegion>(r => _resources!.RedrawRegion(r)), id => _resources!.DropRegion(id),
             ShowResourcesAsync, Report, bootstrapped);
     }
 
@@ -2653,11 +2652,10 @@
         _savedRoutes?.Draw(route);
     }
 
-    private Task DropRouteAsync(string id)
+    private void DropRoute(string id)
     {
         _activeRouteSync?.KeepChanged(id, null);
         _savedRoutes?.Drop(id);
-        return Task.CompletedTask;
     }
 
     private async Task ShowRoutesAsync(IReadOnlyCollection<string> gone)

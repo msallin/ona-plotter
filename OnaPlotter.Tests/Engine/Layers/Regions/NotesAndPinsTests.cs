@@ -256,7 +256,7 @@ public class NotesAndPinsTests
     public async Task A_Theme_Change_Recolours_The_Circle_Preview()
     {
         var rig = new AnnotationRig();
-        await rig.Layer.SetCirclePreviewAsync(AnnotationRig.Lat, AnnotationRig.Lon, 200);
+        rig.Layer.SetCirclePreview(AnnotationRig.Lat, AnnotationRig.Lon, 200);
         rig.Bridge.Settle();
         var night = new Rgba(80, 30, 10, 255);
         rig.Bridge.Colors[CirclePreviewLayer.ColorToken] = night.Packed;

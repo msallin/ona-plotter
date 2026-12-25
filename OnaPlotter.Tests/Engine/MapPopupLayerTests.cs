@@ -386,9 +386,9 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         await rig.Session.Ais.SetOwnMmsiAsync("230000000");
-        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", "2026-12-20T10:00:00Z", false, false);
-        await rig.Waypoints.AddWaypointMarkerAsync("mob1", Lat - 0.003, Lon - 0.004, "MOB", "2026-12-20T11:00:00Z", true, false);
-        await rig.Waypoints.AddWaypointMarkerAsync("mob2", Lat - 0.003, Lon + 0.004, "MOB", "2026-12-21T11:59:00Z", true, true);
+        rig.Waypoints.AddWaypointMarker("wp1", Lat + 0.003, Lon + 0.004, "Buoy", "2026-12-20T10:00:00Z", false, false);
+        rig.Waypoints.AddWaypointMarker("mob1", Lat - 0.003, Lon - 0.004, "MOB", "2026-12-20T11:00:00Z", true, false);
+        rig.Waypoints.AddWaypointMarker("mob2", Lat - 0.003, Lon + 0.004, "MOB", "2026-12-21T11:59:00Z", true, true);
         rig.Run();
 
         rig.Tap(rig.ScreenOf(Lat + 0.003, Lon + 0.004), PointerKind.Mouse);
@@ -416,7 +416,7 @@ public class MapPopupLayerTests
         await Assert.That(((MobPopup)rig.Page.Last.Content).OwnMmsi).IsEqualTo("230000001");
 
         // A removal closes it.
-        await rig.Waypoints.RemoveWaypointMarkerAsync("mob2");
+        rig.Waypoints.RemoveWaypointMarker("mob2");
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).Contains(id);
@@ -426,8 +426,8 @@ public class MapPopupLayerTests
     public async Task The_Mouse_Over_A_Waypoint_Shows_Its_Tooltip_But_Not_Over_An_Active_Mob()
     {
         var rig = new Rig();
-        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
-        await rig.Waypoints.AddWaypointMarkerAsync("mob2", Lat - 0.003, Lon + 0.004, "MOB", null, true, true);
+        rig.Waypoints.AddWaypointMarker("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Waypoints.AddWaypointMarker("mob2", Lat - 0.003, Lon + 0.004, "MOB", null, true, true);
         rig.Run();
 
         rig.Hover(rig.ScreenOf(Lat + 0.003, Lon + 0.004));
@@ -452,7 +452,7 @@ public class MapPopupLayerTests
     public async Task A_Fingers_Tap_Opens_The_Tooltip_Along_With_The_Popup_And_The_Next_Tap_Closes_Both()
     {
         var rig = new Rig();
-        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Waypoints.AddWaypointMarker("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
         rig.Run();
         var pin = rig.ScreenOf(Lat + 0.003, Lon + 0.004);
 
@@ -484,7 +484,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         const double lat = Lat + 0.003, lon = Lon + 0.004;
-        await rig.Notes.AddNoteMarkerAsync("n1", lat, lon, "Rock", "Below LAT", "2026-01-01T00:00:00Z");
+        rig.Notes.AddNoteMarker("n1", lat, lon, "Rock", "Below LAT", "2026-01-01T00:00:00Z");
         rig.Run();
 
         // On the pin, which stands over its position.
@@ -503,26 +503,26 @@ public class MapPopupLayerTests
 
         // The page's redraw of an unchanged note leaves it open; new text is
         // shown in the same box.
-        await rig.Notes.RemoveNoteMarkerAsync("n1");
-        await rig.Notes.AddNoteMarkerAsync("n1", lat, lon, "Rock", "Below LAT", "2026-01-01T00:00:00Z");
+        rig.Notes.RemoveNoteMarker("n1");
+        rig.Notes.AddNoteMarker("n1", lat, lon, "Rock", "Below LAT", "2026-01-01T00:00:00Z");
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
-        await rig.Notes.RemoveNoteMarkerAsync("n1");
-        await rig.Notes.AddNoteMarkerAsync("n1", lat, lon, "Rock", "Moved buoy", "2026-01-01T00:00:00Z");
+        rig.Notes.RemoveNoteMarker("n1");
+        rig.Notes.AddNoteMarker("n1", lat, lon, "Rock", "Moved buoy", "2026-01-01T00:00:00Z");
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Shown).Contains((id, (MapAnchored)(expected with { Description = "Moved buoy" })));
 
-        await rig.Notes.ClearNotesAsync();
+        rig.Notes.ClearNotes();
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).Contains(id);
 
         // The panel's "show on chart", in the call that follows the add.
-        await rig.Notes.AddNoteMarkerAsync("n2", Lat, Lon + 0.004, null, null, null);
-        await rig.Notes.OpenNotePopupAsync("n2");
-        await rig.Notes.OpenNotePopupAsync("gone");
+        rig.Notes.AddNoteMarker("n2", Lat, Lon + 0.004, null, null, null);
+        rig.Notes.OpenNotePopup("n2");
+        rig.Notes.OpenNotePopup("gone");
         rig.Run();
         await rig.Calls();
         await Assert.That(((NotePopup)rig.Page.Last.Content).Id).IsEqualTo("n2");
@@ -533,8 +533,8 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
-        Task Add(string title) => rig.Notes.AddRegionAsync("r1", [ring], title, "No anchoring", true, 1234, null, null, null, null);
-        await Add("Cables");
+        void Add(string title) => rig.Notes.AddRegion("r1", [ring], title, "No anchoring", true, 1234, null, null, null, null);
+        Add("Cables");
         rig.Run();
 
         rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.004));
@@ -544,8 +544,8 @@ public class MapPopupLayerTests
         await Assert.That((popup.Id, popup.Title, popup.IsHazard, popup.AreaSqM, popup.VertexCount)).IsEqualTo(("r1", "Cables", true, 1234d, 4));
         await Assert.That(popup.CentroidLat!.Value).IsEqualTo(Lat + 0.0025).Within(1e-9);
 
-        await rig.Notes.RemoveRegionAsync("r1");
-        await Add("Pipes");
+        rig.Notes.RemoveRegion("r1");
+        Add("Pipes");
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Last.Id).IsEqualTo(id);
@@ -558,14 +558,14 @@ public class MapPopupLayerTests
         await Assert.That(rig.Page.Last.Id).IsNotEqualTo(id);
         int second = rig.Page.Last.Id;
 
-        await rig.Notes.RemoveRegionAsync("r1");
+        rig.Notes.RemoveRegion("r1");
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Hidden).Contains(second);
 
         // From the panel: fitted no closer than zoom 14, the popup at its focus.
-        await Add("Pipes");
-        await rig.Notes.FocusRegionAsync("r1", ring, default);
+        Add("Pipes");
+        rig.Notes.FocusRegion("r1", default);
         rig.Run(200);
         await rig.Calls();
         await Assert.That(rig.Camera.Zoom).IsEqualTo(NotesRegionsLayer.FocusMaxZoom);
@@ -575,7 +575,7 @@ public class MapPopupLayerTests
         await Assert.That(middle.X).IsEqualTo(rig.Camera.ViewportWidth / 2).Within(1);
 
         int shown = rig.Page.Shown.Count;
-        await rig.Notes.FocusRegionAsync("gone", ring, default);
+        rig.Notes.FocusRegion("gone", default);
         rig.Run();
         await rig.Calls();
         await Assert.That(rig.Page.Shown.Count).IsEqualTo(shown);
@@ -587,7 +587,7 @@ public class MapPopupLayerTests
         var rig = new Rig();
         var (layer, page, frame) = rig.Placing(new RegionPopups(rig.Notes));
         double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
-        await rig.Notes.AddRegionAsync("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
+        rig.Notes.AddRegion("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
         rig.Run();
         async Task PointsAt(double lat, double lon)
         {
@@ -602,7 +602,7 @@ public class MapPopupLayerTests
 
         rig.Tap(rig.ScreenOf(Lat + 0.002, Lon + 0.004));
         await PointsAt(Lat + 0.002, Lon + 0.004);
-        await rig.Notes.FocusRegionAsync("r1", ring, default);
+        rig.Notes.FocusRegion("r1", default);
         rig.Run(200);
         await PointsAt(Lat + 0.0025, Lon + 0.005);
     }
@@ -615,7 +615,7 @@ public class MapPopupLayerTests
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(0, 0), 1, 0), 0);
         // Tapped near its far end, whose nearest copy is west of the centre
         // while the region is drawn east of it.
-        await rig.Notes.AddRegionAsync("r1", [[[-20, 60], [-20, -130], [20, -130], [20, 60]]], null, null, false, 1, null, null, null, null);
+        rig.Notes.AddRegion("r1", [[[-20, 60], [-20, -130], [20, -130], [20, 60]]], null, null, false, 1, null, null, null, null);
         rig.Run();
         var tap = rig.Camera.WorldToScreen(Projection.ToWorld(0, 220));
         rig.Tap(tap);
@@ -633,8 +633,8 @@ public class MapPopupLayerTests
     public async Task The_Tooltip_Asked_For_Again_Over_One_Pin_Is_The_Same_One()
     {
         var rig = new Rig();
-        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
-        await rig.Waypoints.AddWaypointMarkerAsync("wp2", Lat - 0.003, Lon + 0.004, "Cove", null, false, false);
+        rig.Waypoints.AddWaypointMarker("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Waypoints.AddWaypointMarker("wp2", Lat - 0.003, Lon + 0.004, "Cove", null, false, false);
         rig.Run();
         var source = new WaypointPopups(rig.Waypoints, rig.OwnShip);
         var over = rig.Host.HitTest(rig.ScreenOf(Lat + 0.003, Lon + 0.004), PointerKind.Mouse);
@@ -650,7 +650,7 @@ public class MapPopupLayerTests
     public async Task A_Lost_Context_Takes_The_Tooltip_Down()
     {
         var rig = new Rig();
-        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Waypoints.AddWaypointMarker("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
         rig.Run();
         rig.Hover(rig.ScreenOf(Lat + 0.003, Lon + 0.004));
         await rig.Calls();
@@ -1201,7 +1201,7 @@ public class MapPopupLayerTests
     public async Task A_Tooltip_The_Page_Closed_Shows_Again_When_The_Mouse_Is_Over_The_Pin_Again()
     {
         var rig = new Rig();
-        await rig.Waypoints.AddWaypointMarkerAsync("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
+        rig.Waypoints.AddWaypointMarker("wp1", Lat + 0.003, Lon + 0.004, "Buoy", null, false, false);
         rig.Run();
         var pin = rig.ScreenOf(Lat + 0.003, Lon + 0.004);
         rig.Hover(pin);
@@ -1249,14 +1249,14 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         double[][] ring = [[Lat + 0.001, Lon + 0.002], [Lat + 0.001, Lon + 0.008], [Lat + 0.004, Lon + 0.008], [Lat + 0.004, Lon + 0.002]];
-        await rig.Notes.AddRegionAsync("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
+        rig.Notes.AddRegion("r1", [ring], "Cables", null, false, 1234, null, null, null, null);
         rig.Run();
         var inside = rig.ScreenOf(Lat + 0.002, Lon + 0.004);
         rig.Tap(inside);
         await rig.Calls();
         int id = rig.Page.Last.Id;
 
-        await rig.Notes.ClearRegionsAsync();
+        rig.Notes.ClearRegions();
         rig.Run();
         rig.Tap(inside);
         await rig.Calls();

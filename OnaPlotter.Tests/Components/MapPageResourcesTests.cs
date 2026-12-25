@@ -177,26 +177,6 @@ public class MapPageResourcesTests
             page.Cut.InvokeAsync(() => page.Log.Last(c => c.Function == function).ToString());
     }
 
-    [Test]
-    public async Task A_Waypoint_Deleted_While_The_Page_Draws_Its_First_Snapshot_Is_Taken_Off_After_It()
-    {
-        await using var page = new MapPageFixture();
-        foreach (var id in new[] { "w1", "w2" })
-            page.Waypoints.Waypoints.Add(new() { Id = id, Name = id, Latitude = 47, Longitude = 8 });
-        var drawing = page.Hold("AddWaypointMarker");
-        var rendered = page.RenderAsync();
-        await page.Until(() => page.CallsFor("w1").Count == 1);
-
-        await page.Cut.InvokeAsync(() => Delete(page, "waypoints", "w2"));
-        await page.Cut.InvokeAsync(() => drawing.SetResult());
-        await rendered;
-
-        await page.Until(() => page.CallsFor("w2") is [.., "RemoveWaypointMarker"]);
-        await Assert.That(await page.Cut.InvokeAsync(() => page.CallsFor("w2")))
-            .IsEquivalentTo(["AddWaypointMarker", "RemoveWaypointMarker"],
-                TUnit.Assertions.Enums.CollectionOrdering.Matching);
-    }
-
     private static async Task<MapPageFixture> WithOneOfEachAsync()
     {
         var page = new MapPageFixture();
