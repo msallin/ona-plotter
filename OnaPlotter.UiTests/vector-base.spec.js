@@ -1,0 +1,203 @@
+// The vector base map (Settings, "Vector base map"): OpenStreetMap as vector
+// tiles, which the engine decodes and draws as triangles and lines.
+//   - Switched on in Settings and in Layers it is drawn, with its credits, in
+//     the raster OpenStreetMap's place, which comes back with it off;
+//   - a tile as OpenFreeMap has it is drawn too;
+//   - a chart of images lies over it;
+//   - night mode dims it;
+//   - a lost and restored GPU context brings it back without a request, online
+//     and offline;
+//   - with the setting off nothing is asked of OpenFreeMap, whatever was
+//     chosen before.
+// The tiles come from this spec (vectorTile.js, and one of the C# tests'
+// fixtures), never from the internet. No SignalK server.
+//
+//   BASE_URL=http://localhost:5282/ npx playwright test vector-base.spec.js
+
+import { readFile } from 'node:fs/promises';
+import { test, expect } from './fixtures.js';
+import { CORS_HEADERS, centreOn, openChartWithoutServer, waitForMapReady } from './helpers.js';
+import { openLayersAt, toggleLayers } from './editScene.js';
+import { MAP_ONLY, colorsAt, loseAndRestoreContext, mix, near, solidPng, startAt } from './chartPixels.js';
+import { tileOf } from './gridChart.js';
+import { PLACES, vectorTile } from './vectorTile.js';
+
+const OSM = [200, 60, 60];
+// OsmBaseStyle.LightPalette.
+const LIGHT = { water: [0xAA, 0xD3, 0xDF], land: [0xF2, 0xEF, 0xE9], wood: [0xC5, 0xDD, 0xB3] };
+const TEMPLATE = 'https://tiles.openfreemap.org/planet/test_build/{z}/{x}/{y}.pbf';
+const CENTRE = { latitude: 43.2, longitude: -7.6 };
+// A tile of this zoom is 512 CSS px wide at the camera's.
+const ZOOM = 14;
+const TILE_ZOOM = ZOOM - 1;
+
+/** A point in the tile (x, y) of zoom z, in shares of its side. */
+function pointIn(z, x, y, dx, dy = 0.5) {
+    const n = 2 ** z;
+    return {
+        latitude: Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + dy) / n))) * 180 / Math.PI,
+        longitude: (x + dx) / n * 360 - 180,
+    };
+}
+
+const tile = tileOf(CENTRE.latitude, CENTRE.longitude, TILE_ZOOM);
+/** Water, land and wood in the tile in the middle. */
+const places = Object.keys(PLACES).map(what => pointIn(TILE_ZOOM, tile.x, tile.y, PLACES[what]));
+const middle = pointIn(TILE_ZOOM, tile.x, tile.y, 0.5);
+
+const map = page => page.locator('[data-ona-map]');
+
+/** Waits until the chart shows these colours at the water, the land and the wood. */
+async function expectColors(page, colors, tolerance = 2) {
+    await expect.poll(async () => {
+        const seen = await colorsAt(page, map(page), places);
+        return seen.every((c, i) => near(c, colors[i], tolerance)) ? 'as expected' : JSON.stringify(seen);
+    }, { timeout: 30_000, message: `the colours ${JSON.stringify(colors)}` }).toBe('as expected');
+}
+
+/** Serves OpenFreeMap and the raster base map; `served` has what was asked of OpenFreeMap. */
+async function serveMaps(page) {
+    const served = { tiles: [], requests: 0, offline: false };
+    const file = vectorTile();
+    await page.route(/tiles\.openfreemap\.org\//, (route) => {
+        const url = route.request().url();
+        served.requests++;
+        if (served.offline) return route.abort('internetdisconnected');
+        if (!url.endsWith('.pbf')) return route.fulfill({ json: { tiles: [TEMPLATE] }, headers: CORS_HEADERS });
+        served.tiles.push(url);
+        return route.fulfill({ status: 200, contentType: 'application/vnd.mapbox-vector-tile', headers: CORS_HEADERS, body: file });
+    });
+    await page.route(/tile\.openstreetmap\.org\//, route =>
+        route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng(OSM) }));
+    await page.route(/tiles\.openseamap\.org\//, route => route.abort());
+    return served;
+}
+
+/** Saves the setting and the charts chosen, as a visit before would have. */
+const choose = (page, on, charts) => page.addInitScript(([setting, ids]) => {
+    localStorage.setItem('ona.theme.v1', 'light');
+    localStorage.setItem('ona.vectorBasePrototype.v1', setting);
+    localStorage.setItem('ona.chartsSeeded.v1', 'true');
+    for (const key of ['enabledChartIds', 'quickBarChartIds', 'chartOrder']) localStorage.setItem(`ona.${key}.v1`, ids);
+}, [String(on), charts.join('\n')]);
+
+async function openVectorMap(page, charts = {}) {
+    const served = await serveMaps(page);
+    await choose(page, true, ['osm-vector', ...Object.keys(charts)]);
+    await startAt(page, middle, ZOOM);
+    await openChartWithoutServer(page, charts);
+    await centreOn(page, middle, ZOOM);
+    return served;
+}
+
+test.describe('The vector base map', () => {
+    // A worker would ask for the tiles itself, past page.route.
+    test.use({ serviceWorkers: 'block' });
+
+    test('is switched on in Settings and Layers and takes the raster map\'s place', async ({ page }) => {
+        const served = await serveMaps(page);
+        await startAt(page, middle, ZOOM);
+        await openChartWithoutServer(page);
+        await centreOn(page, middle, ZOOM);
+        await expectColors(page, [OSM, OSM, OSM]);
+        expect(served.requests).toBe(0);
+
+        await page.goto('settings');
+        await page.getByLabel('Vector base map (experimental)').check();
+        await page.goto('map');
+        await waitForMapReady(page);
+        await (await openLayersAt(page, 'Charts', 'OpenStreetMap vector')).locator('input').check();
+        await toggleLayers(page);
+        await centreOn(page, middle, ZOOM);
+        const credits = page.locator('[data-ona-attribution]');
+        for (const credit of ['OpenFreeMap', 'OpenMapTiles', 'Data from OpenStreetMap']) await expect(credits).toContainText(credit);
+        await expect.poll(async () => {
+            const [water, land, wood] = await colorsAt(page, map(page), places);
+            return [water, land, wood].every(c => !near(c, OSM, 40)) && !near(water, land, 8) && !near(land, wood, 8);
+        }, { timeout: 30_000, message: 'water, land and wood drawn' }).toBe(true);
+        expect(served.tiles.every(url => url.includes(`/${TILE_ZOOM}/`))).toBe(true);
+
+        await page.locator('.chart-quick-chip', { hasText: 'OpenStreetMap vector' }).click();
+        await expectColors(page, [OSM, OSM, OSM]);
+        await expect(credits).not.toContainText('OpenFreeMap');
+    });
+
+    test('draws a tile of OpenFreeMap\'s', async ({ page }) => {
+        const served = await openVectorMap(page);
+        await expectColors(page, Object.values(LIGHT));
+        const file = await readFile(new URL('../OnaPlotter.Tests/fixtures/mvt/14-8478-5867.pbf', import.meta.url));
+        await page.route(/\/14\/8478\/5867\.pbf$/, route =>
+            route.fulfill({ status: 200, contentType: 'application/vnd.mapbox-vector-tile', headers: CORS_HEADERS, body: file }));
+        const asked = served.tiles.length;
+        await centreOn(page, pointIn(14, 8478, 5867, 0.5), 15);
+        await expect.poll(() => served.tiles.length).toBeGreaterThan(asked);
+        // Mostly woods, a little open land, and none of the water of the tiles
+        // around it.
+        const across = [];
+        for (let y = 1; y < 24; y++) for (let x = 1; x < 24; x++) across.push(pointIn(14, 8478, 5867, x / 24, y / 24));
+        await expect.poll(async () => {
+            const seen = await colorsAt(page, map(page), across);
+            const count = color => seen.filter(c => near(c, color, 2)).length;
+            return [count(LIGHT.wood) > 300, count(LIGHT.land) > 3, count(LIGHT.water) === 0];
+        }, { timeout: 30_000 }).toEqual([true, true, true]);
+    });
+
+    test('lies under a chart of images', async ({ page }) => {
+        const CHART = [90, 40, 120];
+        const west = pointIn(TILE_ZOOM, tile.x, tile.y, 0, 1), east = pointIn(TILE_ZOOM, tile.x, tile.y, 0.5, 0);
+        await page.route(/\/signalk\/chart-tiles\//, route =>
+            route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: solidPng(CHART) }));
+        await openVectorMap(page, {
+            harbour: {
+                identifier: 'harbour', name: 'Harbour', type: 'tilelayer', format: 'png', minzoom: 1, maxzoom: 18,
+                bounds: [west.longitude + 1e-7, west.latitude + 1e-7, east.longitude - 1e-7, east.latitude - 1e-7],
+                tilemapUrl: '/signalk/chart-tiles/harbour/{z}/{x}/{y}',
+            },
+        });
+        // The upper of two base charts is drawn at 0.45, and only in its bounds.
+        await expectColors(page, [mix(LIGHT.water, '#5a2878', 0.45), LIGHT.land, LIGHT.wood], 3);
+    });
+
+    test('is dimmed at night', async ({ page }) => {
+        await openVectorMap(page);
+        await expectColors(page, Object.values(LIGHT));
+        await page.locator('.topbar-night-btn').click();
+        const brightness = c => Math.max(...c);
+        await expect.poll(async () => {
+            const seen = await colorsAt(page, map(page), places);
+            return Math.max(...seen.map(brightness)) < 130 && !near(seen[0], seen[1], 5);
+        }, { timeout: 10_000, message: 'a dark map with its shores' }).toBe(true);
+    });
+
+    for (const offline of [false, true]) {
+        test(`comes back after a lost GPU context without a request, ${offline ? 'offline' : 'online'}`, async ({ page, context, pageErrors }) => {
+            if (offline) pageErrors.allow(/internetdisconnected|ERR_INTERNET_DISCONNECTED|Failed to fetch|NetworkError|Load failed/i);
+            const served = await openVectorMap(page);
+            await expectColors(page, Object.values(LIGHT));
+            // Until the tiles beside the view are here too.
+            await expect.poll(async () => {
+                const before = served.tiles.length;
+                await page.waitForTimeout(1_000);
+                return served.tiles.length === before;
+            }, { timeout: 30_000 }).toBe(true);
+            const asked = served.tiles.length;
+            served.offline = offline;
+            if (offline) await context.setOffline(true);
+
+            await loseAndRestoreContext(page);
+            await page.addStyleTag({ content: MAP_ONLY });
+            await expectColors(page, Object.values(LIGHT));
+            expect(served.tiles.length).toBe(asked);
+        });
+    }
+
+    test('asks for nothing while its setting is off', async ({ page }) => {
+        const served = await serveMaps(page);
+        await choose(page, false, ['osm-vector', 'osm']);
+        await startAt(page, middle, ZOOM);
+        await openChartWithoutServer(page);
+        await centreOn(page, middle, ZOOM);
+        await expectColors(page, [OSM, OSM, OSM]);
+        expect(served.requests).toBe(0);
+    });
+});
