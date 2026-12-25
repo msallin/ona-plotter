@@ -266,8 +266,8 @@ export async function atEachViewport(page, viewports, check, reopen = () => relo
     page.setDefaultNavigationTimeout(BOOT_TIMEOUT_MS);
     for (const vp of viewports) {
         await test.step(vp.name, async () => {
-            await resizeTo(page, vp);
             try {
+                await resizeTo(page, vp);
                 await check(vp);
             } catch (e) {
                 expect.soft(e.stack, `fails at ${vp.name} (${vp.width}x${vp.height})`).toBeUndefined();

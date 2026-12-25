@@ -197,8 +197,11 @@ test.describe('on a phone', () => {
         await test.step('Dashboard on a 375 px phone', async () => {
             await resizeTo(page, { width: 375, height: 667 });
             await goToDashboard(page);
-            // Phones start with the Weather section folded.
-            await page.locator('.dashboard-section-summary', { hasText: 'Weather' }).click();
+            // Phones start with the Weather section folded, but only once the
+            // page knows it is on one: a click before that would close it.
+            const summary = page.locator('.dashboard-section-summary', { hasText: 'Weather' });
+            await expect(page.locator('details:not([open])', { has: summary })).toHaveCount(1);
+            await summary.click();
             const table = page.locator('.dash-weather .wx-table').first();
             await expect(table.locator('.wx-row')).toHaveCount(8);
 
