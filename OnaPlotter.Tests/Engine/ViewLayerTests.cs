@@ -852,6 +852,24 @@ public class ViewLayerTests
     }
 
     [Test]
+    public async Task A_Banner_That_Came_And_Went_Leaves_The_Boat_Where_It_Was()
+    {
+        var r = UnderWay(90, OrientationMode.Course);
+        double[] cards = [W, H, 0, H - 168, W, H], banner = [.. cards, 0, 0, W, 60];
+        r.View.SetHudBoxes(cards);
+        var before = BoatAt(r);
+        r.View.SetHudBoxes(banner);
+        r.Bridge.Settle(200);
+        r.View.SetHudBoxes(cards);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsNotEqualTo(before);
+
+        r.Time.Advance(FollowAnchor.HudSettles);
+        r.Bridge.Settle(200);
+        await Assert.That(BoatAt(r)).IsEqualTo(before);
+    }
+
+    [Test]
     public async Task On_A_Turned_Device_The_Boat_Waits_For_The_Hud_In_The_Whole_Chart()
     {
         var r = UnderWay(90, OrientationMode.Course);

@@ -342,7 +342,9 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     boat keeps 48 px from its edges. The page reports the HUD's boxes whenever
     one changes (`observeOverlays` in `hudLayout.js`, then `HudLayout.Boxes`,
     then `SetHudBoxes`); `HudBoxes` picks the largest free rectangle and stays
-    with one that is still free until another is 1.25 times as large. Where none
+    with one that is still free until another is 1.25 times as large, or, once
+    the HUD has been still for 10 s, holds all of it. The Layers panel counts as
+    HUD here, not for a fit, which comes as the panel closes. Where none
     has 96 px on both sides it is the whole chart.
   - The anchor is worked out with the page's frames, on a mode switch and on a
     settle, never per drawn frame. A new place is a shift (§3.3b), and none

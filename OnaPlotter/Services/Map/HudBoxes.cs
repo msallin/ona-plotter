@@ -8,7 +8,9 @@ namespace OnaPlotter.Services.Map;
 /// <para>The free part is the largest free rectangle (<see cref="FreeArea"/>),
 /// but one that is still free stays until another is
 /// <see cref="BetterBy"/> times as large: a readout that grows by a digit must
-/// not send the boat from one side of a card to the other and back.</para>
+/// not send the boat from one side of a card to the other and back. Once the HUD
+/// has been still for a while (<see cref="Settle"/>), one that holds all of it
+/// takes its place too: a banner that came and went leaves no trace.</para>
 /// </summary>
 public sealed class HudBoxes
 {
@@ -21,6 +23,8 @@ public sealed class HudBoxes
 
     // As FreeArea.Find takes it.
     private double[] _measured = [];
+    // The largest free part of that measurement.
+    private FitInsets _largest;
 
     /// <summary>What the HUD covers at the chart's edges; none where no free
     /// rectangle holds the boat with its margin
@@ -34,13 +38,26 @@ public sealed class HudBoxes
         if (measured.Length < 2)
         {
             _measured = [];
-            Covered = default;
+            Covered = _largest = default;
             return;
         }
-        var found = FreeArea.Find(measured, 2 * LookAhead.MarginPx);
+        _largest = FreeArea.Find(measured, 2 * LookAhead.MarginPx);
         bool resized = !IsFor(measured[0], measured[1]);
         _measured = measured;
-        if (resized || !FreeArea.IsFree(measured, Covered) || Area(found) >= BetterBy * Area(Covered)) Covered = found;
+        if (resized || !FreeArea.IsFree(measured, Covered) || Area(_largest) >= BetterBy * Area(Covered)) Covered = _largest;
+    }
+
+    /// <summary>Whether the free part can grow where it is
+    /// (<see cref="Settle"/>).</summary>
+    public bool CanSettle => _largest != Covered
+        && _largest.Left <= Covered.Left && _largest.Top <= Covered.Top
+        && _largest.Right <= Covered.Right && _largest.Bottom <= Covered.Bottom;
+
+    /// <summary>The HUD has been still for a while: the free part grows to the
+    /// largest there is, when that holds all of it.</summary>
+    public void Settle()
+    {
+        if (CanSettle) Covered = _largest;
     }
 
     /// <summary>Whether the measurement is of a chart of this size; until the

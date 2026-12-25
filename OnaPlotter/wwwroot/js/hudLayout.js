@@ -148,11 +148,14 @@ const SIDE_STACKS = Object.freeze([
 // which goes by itself.
 const OVERLAYS = ['.hud-stack > *', '.map-controls', '.chart-quick-bar', '.hud-safety-strip',
     '.route-edit-bar', '.route-edit-hint', '.route-edit-list'].map(sel => `:scope > ${sel}`).join(', ');
+// A followed boat keeps clear of the Layers panel too, which stays open for as
+// long as the helm looks through it.
+const LAYERS_PANEL = ':scope > .chart-panel';
 // The alarm banners belong to the app's frame, and stay as long as the alarm.
 const ALARM_BANNERS = '.alarm-banner-stack';
 
-function overlayElements(container, doc) {
-    return [...container.querySelectorAll(OVERLAYS), ...doc.querySelectorAll(ALARM_BANNERS)];
+function overlayElements(container, doc, selectors = OVERLAYS) {
+    return [...container.querySelectorAll(selectors), ...doc.querySelectorAll(ALARM_BANNERS)];
 }
 
 /**
@@ -170,10 +173,14 @@ function overlayElements(container, doc) {
  */
 export function measureOverlays(mapElementId, doc = globalThis.document) {
     const container = doc.getElementById(mapElementId)?.closest('.map-container');
-    if (!container) return [];
+    return container ? boxesOver(container, overlayElements(container, doc)) : [];
+}
+
+// measureOverlays for these elements.
+function boxesOver(container, elements) {
     const chart = container.getBoundingClientRect();
     const out = [chart.width, chart.height];
-    for (const el of overlayElements(container, doc)) {
+    for (const el of elements) {
         const r = el.getBoundingClientRect();
         if (r.width > 0 && r.height > 0)
             out.push(r.left - chart.left, r.top - chart.top, r.right - chart.left, r.bottom - chart.top);
@@ -321,8 +328,8 @@ export function detachBottomStack(generation) {
 }
 
 /**
- * Tells `listener` where the HUD lies over the chart of the attachment there
- * is (measureOverlays, in whole px), at once and each time it changed:
+ * Tells `listener` where the HUD and the Layers panel lie over the chart of the
+ * attachment there is (as measureOverlays, in whole px), at once and each time it changed:
  * `listener.invokeMethodAsync('OnOverlays', boxes)`. Ends with the attachment.
  *
  * What can move a box: its own size or the chart's, one that comes or goes,
@@ -348,8 +355,9 @@ export function observeOverlays(mapElementId, listener, doc = globalThis.documen
 
     function report() {
         frame = 0;
-        watch();
-        const boxes = measureOverlays(mapElementId, doc).map(Math.round);
+        const elements = overlayElements(container, doc, `${OVERLAYS}, ${LAYERS_PANEL}`);
+        watch(elements);
+        const boxes = boxesOver(container, elements).map(Math.round);
         if (boxes.length === reported.length && boxes.every((v, i) => v === reported[i])) return;
         reported = boxes;
         // The page may have left: nobody is there to tell.
@@ -357,8 +365,8 @@ export function observeOverlays(mapElementId, listener, doc = globalThis.documen
     }
     // Moves the watches to the elements there now. A watch on a stack that
     // left goes with its element.
-    function watch() {
-        const now = new Set(overlayElements(container, doc));
+    function watch(elements) {
+        const now = new Set(elements);
         for (const el of observed) if (!now.has(el)) sizes.unobserve(el);
         for (const el of now) if (!observed.has(el)) sizes.observe(el);
         observed = now;
