@@ -1030,7 +1030,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         _health.RaiseFailed(MapEngineFailure.Stopped);
     }
 
-    void IMapFrameSink.SourceAdded(int source, string urlTemplate) => _bridge.AddSource(source, urlTemplate);
+    void IMapFrameSink.SourceAdded(int source, string urlTemplate, TileSourceKind kind) => _bridge.AddSource(source, urlTemplate);
 
     void IMapFrameSink.SourceRemoved(int source)
     {

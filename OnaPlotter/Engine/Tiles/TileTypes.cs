@@ -43,13 +43,34 @@ public readonly record struct PlacedTile(TileId Id, int UnwrappedX)
     public double Size => 1.0 / Id.Dimension;
 }
 
-/// <summary>Residency of one tile's texture, as the host tracks it.</summary>
+/// <summary>What a source's tiles are, and so what the renderer does with
+/// one.</summary>
+public enum TileSourceKind
+{
+    /// <summary>Images: the renderer decodes and uploads them.</summary>
+    Texture,
+    /// <summary>Data (vector tiles): the renderer hands the file to the
+    /// engine as it came.</summary>
+    Bytes,
+}
+
+/// <summary>Replies to a tile request (<see cref="MapFrame.OnTileFailed"/>)
+/// that are no HTTP status.</summary>
+public static class TileReply
+{
+    /// <summary>The server's tile cannot be used: too large, or not what it
+    /// should be. Another request would bring the same.</summary>
+    public const int Unusable = -1;
+}
+
+/// <summary>Residency of one tile, as the host tracks it.</summary>
 public enum TileState : byte
 {
     /// <summary>Requested or not yet requested; an ancestor or loaded
     /// children stand in for it.</summary>
     Pending,
-    /// <summary>The texture is resident.</summary>
+    /// <summary>It can be drawn: its texture or its records are
+    /// resident.</summary>
     Loaded,
     /// <summary>The request failed. Treated as done: the tile draws nothing
     /// and nothing stands in for it, so a blank stays blank rather than

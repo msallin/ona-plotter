@@ -131,7 +131,7 @@ public class MapFrameTests
     private sealed class CountingSink : IMapFrameSink
     {
         public int Draws, Requests, Frees, Cancels;
-        public void SourceAdded(int source, string urlTemplate) { }
+        public void SourceAdded(int source, string urlTemplate, TileSourceKind kind) { }
         public void SourceRemoved(int source) { }
         public void SourceSwapped(int old, int next) { }
         public void RequestTiles(ReadOnlySpan<int> requests) => Requests += requests.Length / TileRequest.Stride;

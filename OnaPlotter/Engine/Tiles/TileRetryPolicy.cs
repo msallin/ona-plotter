@@ -37,8 +37,9 @@ internal sealed class TileRetryPolicy
     public const double RetryMaxMs = 30_000;
 
     private readonly TileCache _cache;
-    // 404s: value true for a visible tile's (drawn as Failed), false for
-    // a ring prefetch's (not re-requested while it stays a ring tile).
+    // 404s and unusable tiles: value true for a visible tile's (drawn as
+    // Failed), false for a ring prefetch's (not re-requested while it stays a
+    // ring tile).
     private readonly Dictionary<TileKey, bool> _notFound = [];
     private readonly Dictionary<TileKey, TileRetry> _retries = [];
     // Scratch keys (entries to forget, waits to pull in, waits due).
@@ -131,6 +132,16 @@ internal sealed class TileRetryPolicy
         if (!visible || !freshness) return;
         int refreshes = hadRetry ? previous.Refreshes + 1 : 1;
         Set(key, new TileRetry(GridDue(nowMs, RefreshInterval(refreshes)), 0, refreshes, origin));
+    }
+
+    /// <summary>The server has the tile, but it cannot be used
+    /// (<see cref="TileReply.Unusable"/>): Failed, also in the ring, and not
+    /// asked again while it is retained, as the next answer would be the
+    /// same.</summary>
+    public void OnUnusable(TileKey key)
+    {
+        _retries.Remove(key);
+        _notFound[key] = true;
     }
 
     /// <summary>The network is back: every wait after a transient failure

@@ -43,7 +43,10 @@ public interface IMapFrameSink
     /// <summary>A tile source exists from now on: JS keeps its URL
     /// template (with <c>{z}</c>, <c>{x}</c>, <c>{y}</c>) under the handle.
     /// Sent once per source, from <see cref="MapFrame.AddChart"/>.</summary>
-    void SourceAdded(int source, string urlTemplate);
+    /// <param name="kind">What JS does with a tile: uploads it and replies
+    /// <see cref="MapFrame.OnTileLoaded(int, int, int, int, int, double)"/>, or
+    /// hands its bytes over (<see cref="MapFrame.OnTileArrived"/>).</param>
+    void SourceAdded(int source, string urlTemplate, TileSourceKind kind);
 
     /// <summary>The source is gone: JS drops its template, and the host
     /// removes the chart's batch in the same frame. Its textures and
@@ -193,6 +196,10 @@ public interface IMapFrameSink
 ///   <c>performance.now()</c> JS reports it with), never by a wall clock;
 ///   once the doubling reaches <see cref="TileRetryPolicy.RetryMaxMs"/> the retry is due
 ///   at the next <see cref="TileRetryPolicy.RetryMaxMs"/> point of the wake grid.</item>
+///   <item><see cref="TileReply.Unusable"/> (the server's tile is damaged or
+///   too large) marks the tile failed too, a ring tile as well, and it is not
+///   requested again while it stays retained. It says nothing about the
+///   pyramid, so it never downshifts.</item>
 /// </list>
 /// <b>The wake grid.</b> Every long wait (a capped retry, a refresh, a
 /// link probe) is due at the next point after the failure of a grid of
@@ -243,6 +250,14 @@ public interface IMapFrameSink
 /// set, so the tile is requested afresh when it comes back. A failure
 /// reported for a tile already out of the retained set is not recorded
 /// at all.</para>
+///
+/// <para><b>Tiles of data</b> (<see cref="TileSourceKind.Bytes"/>). Their
+/// files reach the engine as they came (<see cref="OnTileArrived"/>) and are
+/// loaded once decoded (<see cref="OnTileLoaded(int, long, double)"/>), some
+/// frames later. In between such a tile is in flight, so it can be cancelled,
+/// holds the rings and is not asked for again; but its origin has answered, so
+/// a dead link found meanwhile does not drop it, and its decoding says nothing
+/// about the link.</para>
 ///
 /// <para><b>Time and waking.</b> Every entry point that can be late
 /// (<see cref="Tick"/>, the JS replies, <see cref="OnNetworkOnline"/>) takes JS's
@@ -362,6 +377,8 @@ public sealed class MapFrame
     // The drawn / staged / queued chains and when a swap goes through.
     private readonly SwapCoordinator _swaps;
     private readonly HashSet<TileKey> _inFlight = [];
+    // Those of _inFlight whose bytes are here and wait to be decoded.
+    private readonly HashSet<TileKey> _arrived = [];
     private readonly List<TileKey> _retainKeys = [];
     private readonly List<int> _requests = [];
     private readonly List<int> _cancels = [];
@@ -373,7 +390,7 @@ public sealed class MapFrame
     private readonly Func<TileId, TileState> _stateOf;
     private readonly Predicate<TileKey> _cancelIfNotRetained;
     private readonly Predicate<TileKey> _cancelIfOfRemoved;
-    private readonly Predicate<TileKey> _cancelAny;
+    private readonly Predicate<TileKey> _cancelIfNotArrived;
     private readonly Predicate<TileKey> _notRetained;
     // The chart _stateOf answers for during its Update; the source being
     // removed for _cancelIfOfRemoved.
@@ -423,8 +440,9 @@ public sealed class MapFrame
             Cancel(key);
             return true;
         };
-        _cancelAny = key =>
+        _cancelIfNotArrived = key =>
         {
+            if (_arrived.Contains(key)) return false;
             Cancel(key);
             return true;
         };
@@ -456,8 +474,7 @@ public sealed class MapFrame
     /// <summary>Retain passes run (tests).</summary>
     internal long RetainCount { get; private set; }
 
-    /// <summary>GPU memory of the tile textures, by whole texture
-    /// pages.</summary>
+    /// <summary>What the tiles take, textures by whole pages.</summary>
     internal long TextureBytes => _cache.AllocatedBytes;
 
     /// <summary>Textures resident.</summary>
@@ -543,14 +560,15 @@ public sealed class MapFrame
     /// <param name="policy">When its replacements may take over:
     /// <see cref="SwapPolicy.Coverage"/> for charts,
     /// <see cref="SwapPolicy.Freshness"/> for weather frames.</param>
+    /// <param name="kind">What its tiles are, and its replacements'.</param>
     /// <exception cref="ArgumentException">The handle is in use.</exception>
     public ChartTiles AddChart(int source, ChartTileSource chart, int rings, string urlTemplate,
-        SwapPolicy policy = SwapPolicy.Coverage)
+        SwapPolicy policy = SwapPolicy.Coverage, TileSourceKind kind = TileSourceKind.Texture)
     {
         ThrowIfInSink();
         ArgumentNullException.ThrowIfNull(urlTemplate);
         if (ChartOf(source) is not null) throw new ArgumentException($"source {source} is already a chart", nameof(source));
-        var tiles = new ChartTiles(source, chart, rings, urlTemplate, policy) { Origin = _links.IdOf(urlTemplate) };
+        var tiles = new ChartTiles(source, chart, rings, urlTemplate, policy, kind) { Origin = _links.IdOf(urlTemplate) };
         _charts.Add(tiles);
         CallSink(SinkCall.SourceAdded, tiles);
         return tiles;
@@ -608,7 +626,7 @@ public sealed class MapFrame
         var old = ChartOf(current);
         if (old is null || old.IsStaged) throw new ArgumentException($"source {current} is not a drawn chart", nameof(current));
         if (_swaps.DrawnChartOf(next) is not null) throw new ArgumentException($"source {next} is already a chart", nameof(next));
-        var tiles = new ChartTiles(next, chart ?? old.Chart, old.Rings, urlTemplate, old.Policy) { Origin = _links.IdOf(urlTemplate) };
+        var tiles = new ChartTiles(next, chart ?? old.Chart, old.Rings, urlTemplate, old.Policy, old.Kind) { Origin = _links.IdOf(urlTemplate) };
         // While one is staged, it keeps loading and this waits behind it.
         if (!SwapCoordinator.Queue(old, tiles)) StageBehind(old, tiles);
         return tiles;
@@ -655,6 +673,9 @@ public sealed class MapFrame
         _retainStale = true;
     }
 
+    /// <summary>Whether the tile is on screen, not only near it.</summary>
+    public bool IsVisible(TileKey key) => ChartOf(key.Source) is { } chart && chart.Selection.IsVisible(key.Tile);
+
     /// <summary>A tile's residency: loaded, failed, or pending (not yet
     /// requested, or in flight).</summary>
     internal TileState StateOf(TileKey key) => _retries.StateOf(key);
@@ -678,6 +699,23 @@ public sealed class MapFrame
     /// <param name="nowMs">JS's <c>performance.now()</c> at the reply.</param>
     public void OnTileLoaded(int id, int widthPx, int heightPx, int page, int pageLayers, double nowMs)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(widthPx);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(heightPx);
+        OnTileLoaded(id, (long)widthPx * heightPx * 4, page, pageLayers, nowMs);
+    }
+
+    /// <summary>The tile of request <paramref name="id"/>, of a
+    /// <see cref="TileSourceKind.Bytes"/> source, is decoded and can be drawn
+    /// from the next <see cref="Tick"/> on. A stale id is freed, as for a
+    /// texture.</summary>
+    /// <param name="bytes">The memory its records take, in every copy; 0 for
+    /// one with nothing to draw.</param>
+    /// <param name="nowMs">Frame time.</param>
+    // Counted as a page of its own: JS numbers its pages from 1.
+    public void OnTileLoaded(int id, long bytes, double nowMs) => OnTileLoaded(id, bytes, page: -id, pageLayers: 1, nowMs);
+
+    private void OnTileLoaded(int id, long bytes, int page, int pageLayers, double nowMs)
+    {
         ThrowIfInSink();
         Advance(nowMs);
         _frees.Clear();
@@ -688,10 +726,12 @@ public sealed class MapFrame
             return;
         }
         _retryWakeMs = null;
-        if (ChartOf(key.Source) is { } answered) LinkAnswered(answered.Origin, key);
+        _arrived.Remove(key);
+        // Decoded data says nothing about the link: its file did, when it came.
+        if (ChartOf(key.Source) is { Kind: TileSourceKind.Texture } answered) LinkAnswered(answered.Origin, key);
         else _links.ForgetProbe(key, _nowMs);
         _retries.OnLoaded(key);
-        foreach (var evicted in _cache.Add(key, widthPx, heightPx, page, pageLayers)) Retire(evicted, _frees);
+        foreach (var evicted in _cache.Add(key, bytes, page, pageLayers)) Retire(evicted, _frees);
         if (ChartOf(key.Source) is { } chart)
         {
             chart.OnTileLoaded(key.Tile);
@@ -701,8 +741,27 @@ public sealed class MapFrame
         CallSink(SinkCall.Free, null);
     }
 
+    /// <summary>The file of request <paramref name="id"/>, of a
+    /// <see cref="TileSourceKind.Bytes"/> source, is here: its origin answers,
+    /// and the tile stays in flight until
+    /// <see cref="OnTileLoaded(int, long, double)"/> or
+    /// <see cref="OnTileFailed"/>. False for a stale id, whose bytes nobody
+    /// wants.</summary>
+    /// <param name="key">The tile it is of.</param>
+    /// <param name="nowMs">JS's <c>performance.now()</c> at the reply.</param>
+    public bool OnTileArrived(int id, out TileKey key, double nowMs)
+    {
+        ThrowIfInSink();
+        Advance(nowMs);
+        if (!_ids.TryGetKey(id, out key) || !_inFlight.Contains(key)) return false;
+        if (_arrived.Add(key) && ChartOf(key.Source) is { } chart) LinkAnswered(chart.Origin, key);
+        _retryWakeMs = null;
+        return true;
+    }
+
     /// <summary>Request <paramref name="id"/> failed with HTTP
-    /// <paramref name="httpStatus"/> (0 for a network failure); see the
+    /// <paramref name="httpStatus"/> (0 for a network failure,
+    /// <see cref="TileReply.Unusable"/> for a tile that is no use); see the
     /// class remarks for what each status does. Its id is retired. A tile
     /// the frame no longer retains is not marked: pruning would have
     /// forgotten the failure, and a mark that outlived the tile's return
@@ -716,6 +775,7 @@ public sealed class MapFrame
         if (!_ids.TryGetKey(id, out var key) || !_inFlight.Remove(key)) return;
         _retryWakeMs = null;
         _ids.Release(key, out _);
+        bool arrived = _arrived.Remove(key);
         // Every request in flight is retained: requests come only from the
         // current selections, and every retain cancels (retires) those
         // whose tile left. A reply for a tile that left is therefore stale.
@@ -729,16 +789,15 @@ public sealed class MapFrame
             _links.ForgetProbe(key, _nowMs);
             return;
         }
-        if (httpStatus == 0)
-        {
-            if (_links.OnZeroFailure(chart.Origin, key, _nowMs))
-            {
-                CancelQueued(chart.Origin);
-                LinkChanged(chart.Origin);
-            }
-        }
-        else LinkAnswered(chart.Origin, key);
+        // For a file that came, the link was told then.
+        if (!arrived) TellLink(chart.Origin, key, httpStatus);
         SwapCoordinator.MarkCheck(chart);
+        if (httpStatus == TileReply.Unusable)
+        {
+            _retries.OnUnusable(key);
+            chart.MarkTileChanged(key.Tile);
+            return;
+        }
         if (httpStatus != 404)
         {
             _retries.OnTransientFailure(key, chart.Origin, _nowMs);
@@ -748,6 +807,16 @@ public sealed class MapFrame
         _retries.OnNotFound(key, visible, chart.Policy == SwapPolicy.Freshness, chart.Origin, _nowMs);
         if (visible) chart.MarkTileChanged(key.Tile);
         chart.OnTileFailed(key.Tile, httpStatus, visible);
+    }
+
+    private void TellLink(int origin, TileKey key, int httpStatus)
+    {
+        if (httpStatus != 0) LinkAnswered(origin, key);
+        else if (_links.OnZeroFailure(origin, key, _nowMs))
+        {
+            CancelQueued(origin);
+            LinkChanged(origin);
+        }
     }
 
     // A load or an HTTP answer from an origin: its link works.
@@ -776,7 +845,7 @@ public sealed class MapFrame
     {
         _originIds.Clear();
         foreach (var key in _inFlight)
-            if (ChartOf(key.Source) is { } chart && chart.Origin == origin && _ids.TryGetId(key, out int id)) _originIds.Add(id);
+            if (!_arrived.Contains(key) && ChartOf(key.Source) is { } chart && chart.Origin == origin && _ids.TryGetId(key, out int id)) _originIds.Add(id);
         if (_originIds.Count <= FetchesPerOrigin) return;
         _originIds.Sort();
         _cancels.Clear();
@@ -810,7 +879,7 @@ public sealed class MapFrame
         _retries.PullTransientIn(_nowMs);
         if (_inFlight.Count == 0) return;
         _cancels.Clear();
-        _inFlight.RemoveWhere(_cancelAny);
+        _inFlight.RemoveWhere(_cancelIfNotArrived);
         CallSink(SinkCall.Cancel, null);
         foreach (var chart in _charts) chart.RequestsStale = true;
         _resumeRequests = true;
@@ -826,6 +895,7 @@ public sealed class MapFrame
         _cache.Clear();
         _ids.Clear();
         _inFlight.Clear();
+        _arrived.Clear();
         // The link state survives: the context is the GPU's, not the network's.
         _links.LoseProbes(_nowMs);
         // The view's tiles come back pending, and the failures are
@@ -1094,6 +1164,7 @@ public sealed class MapFrame
     // at the next 30 s point).
     private void Cancel(TileKey key)
     {
+        _arrived.Remove(key);
         _links.ForgetProbe(key, _nowMs);
         Retire(key, _cancels);
     }
@@ -1122,7 +1193,7 @@ public sealed class MapFrame
         {
             switch (call)
             {
-                case SinkCall.SourceAdded: _sink.SourceAdded(chart!.Source, chart.UrlTemplate); break;
+                case SinkCall.SourceAdded: _sink.SourceAdded(chart!.Source, chart.UrlTemplate, chart.Kind); break;
                 case SinkCall.SourceRemoved: _sink.SourceRemoved(chart!.Source); break;
                 case SinkCall.SourceSwapped: _sink.SourceSwapped(old!.Source, chart!.Source); break;
                 case SinkCall.Request: _sink.RequestTiles(CollectionsMarshal.AsSpan(_requests)); break;

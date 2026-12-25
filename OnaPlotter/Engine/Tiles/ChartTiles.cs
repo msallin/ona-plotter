@@ -60,9 +60,10 @@ public sealed class ChartTiles
     /// <param name="rings">Off-screen rings (<see cref="TileBudget.RingsFor"/>).</param>
     /// <param name="urlTemplate">The source's tile URL template.</param>
     internal ChartTiles(int source, ChartTileSource chart, int rings, string urlTemplate = "",
-        SwapPolicy policy = SwapPolicy.Coverage)
+        SwapPolicy policy = SwapPolicy.Coverage, TileSourceKind kind = TileSourceKind.Texture)
     {
         Policy = policy;
+        Kind = kind;
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentOutOfRangeException.ThrowIfNegative(rings);
         Source = source;
@@ -91,6 +92,9 @@ public sealed class ChartTiles
 
     /// <summary>When a replacement of this source may take over.</summary>
     public SwapPolicy Policy { get; }
+
+    /// <summary>What its tiles are; a replacement's are the same.</summary>
+    public TileSourceKind Kind { get; }
 
     // While staged, the drawn chart this one replaces; and on that chart,
     // its staged replacement.
