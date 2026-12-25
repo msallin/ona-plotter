@@ -131,7 +131,7 @@ internal sealed class FakeSettings : IAppSettings
     public void InvokeOnSettingsChanged() => OnSettingsChanged?.Invoke();
 
     public Task InitializeAsync() => Task.CompletedTask;
-    public Task SetNightModeAsync(bool v) => Task.CompletedTask;
+    public Task SetNightModeAsync(bool v) { NightMode = v; InvokeOnSettingsChanged(); return Task.CompletedTask; }
     public Task MarkManualNightToggleAsync(string? sunCluster)
     {
         LastManualNightOverrideSunCluster = sunCluster switch
