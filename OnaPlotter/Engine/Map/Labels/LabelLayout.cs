@@ -44,6 +44,7 @@ internal static class LabelLayout
         && c.Text is not null
         && double.IsFinite(c.Anchor.X) && double.IsFinite(c.Anchor.Y)
         && float.IsFinite(c.OffsetXPx) && float.IsFinite(c.OffsetYPx)
+        && float.IsFinite(c.AsideYPx) && c.AsideYPx >= 0
         && float.IsFinite(c.SymbolSizePx) && c.SymbolSizePx >= 0
         && (c.Text.Length > 0 || c.SymbolSizePx > 0);
 

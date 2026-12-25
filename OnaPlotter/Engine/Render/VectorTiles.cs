@@ -172,6 +172,9 @@ public sealed class VectorTiles
         PlanRings(layer);
     }
 
+    /// <summary>Whether tiles in view are here and still being decoded.</summary>
+    internal bool IsDecodingView => _store.HasVisibleUndecoded;
+
     /// <summary>The names on a tile; none for one that is not
     /// decoded.</summary>
     internal ReadOnlySpan<TileName> NamesOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Names : [];

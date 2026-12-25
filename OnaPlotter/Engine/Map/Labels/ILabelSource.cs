@@ -176,6 +176,12 @@ public readonly record struct LabelCandidate(
     /// The source offers it again when it draws it in another copy.</summary>
     public bool AnchorIsPlaced { get; init; }
 
+    /// <summary>For a lower label without a symbol of its own: where a label
+    /// placed before this pass has its place, it goes so many CSS px up, or down if
+    /// that is taken too, before it is dropped; 0 for a label that has one
+    /// place.</summary>
+    public float AsideYPx { get; init; }
+
     /// <summary>A symbol-only candidate (see the remarks): no text, no
     /// offset, the symbol of <paramref name="symbolSizePx"/> at
     /// <paramref name="anchor"/>.</summary>
