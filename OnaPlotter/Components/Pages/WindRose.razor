@@ -11,6 +11,7 @@
 @inject IAppSettings Settings
 @inject INavigationAverages Avg
 @inject ITrackApi TrackApi
+@inject ILogger<WindRose> Logger
 
 <PageTitle>Wind</PageTitle>
 
@@ -766,6 +767,7 @@
             await InvokeAsync(StateHasChanged);
         }
         catch (ObjectDisposedException) { }
+        catch (Exception ex) { Logger.LogHandledError("[wind] data tick failed", ex); }
     }
 
     /// <summary>Pulls the latest AWA / AWS + TWD / TWS values from the
