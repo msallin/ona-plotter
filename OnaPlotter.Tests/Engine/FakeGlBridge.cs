@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Interop;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -64,8 +65,14 @@ internal sealed class FakeGlBridge : IGlBridge
     public Dictionary<int, Batch> Batches { get; } = [];
     public int[] DrawOrder { get; private set; } = [];
     public Dictionary<int, string> Sources { get; } = [];
+    public Dictionary<int, TileSourceKind> SourceKinds { get; } = [];
     /// <summary>Requests not yet answered or cancelled: id -> (source, z, x, y).</summary>
     public Dictionary<int, (int Source, int Z, int X, int Y)> Pending { get; } = [];
+    /// <summary>Files of data the renderer holds until the engine takes
+    /// them, by request id.</summary>
+    public Dictionary<int, byte[]> TileFiles { get; } = [];
+    /// <summary>The length of the span of every <see cref="TakeTileBytes"/>.</summary>
+    public List<int> TileFileSpans { get; } = [];
     public List<int> Cancelled { get; } = [];
     public List<int> Freed { get; } = [];
     public HashSet<int> Textures { get; } = [];
@@ -269,9 +276,10 @@ internal sealed class FakeGlBridge : IGlBridge
         Log.Add("clearWake");
     }
 
-    public void AddSource(int source, string urlTemplate)
+    public void AddSource(int source, string urlTemplate, TileSourceKind kind)
     {
         Sources[source] = urlTemplate;
+        SourceKinds[source] = kind;
         Log.Add("addSource " + source.ToString(CultureInfo.InvariantCulture));
     }
 
@@ -293,6 +301,7 @@ internal sealed class FakeGlBridge : IGlBridge
         foreach (int id in ids)
         {
             Pending.Remove(id);
+            TileFiles.Remove(id);
             Cancelled.Add(id);
         }
         Log.Add("cancel");
@@ -306,6 +315,14 @@ internal sealed class FakeGlBridge : IGlBridge
             Freed.Add(id);
         }
         Log.Add("free");
+    }
+
+    public bool TakeTileBytes(int id, Span<byte> into)
+    {
+        TileFileSpans.Add(into.Length);
+        if (!TileFiles.Remove(id, out var file) || into.Length != file.Length) return false;
+        file.CopyTo(into);
+        return true;
     }
 
     public int MaxAtlasSize() => MaxAtlasSizePx;
@@ -544,6 +561,8 @@ internal sealed class FakeGlBridge : IGlBridge
             // glRenderer.js forgets every created texture with the context.
             IsLost = true;
             CreatedTextures.Clear();
+            // And drops the files it holds.
+            TileFiles.Clear();
             Events?.OnContextLost(Clock);
         }
         return true;
@@ -668,6 +687,15 @@ internal sealed class FakeGlBridge : IGlBridge
             Textures.Add(id);
             Events!.OnTileLoaded(id, 256, 256, Clock);
         }
+    }
+
+    /// <summary>The file of a pending request of a source of data comes
+    /// in.</summary>
+    public void BringBytes(int id, byte[] file)
+    {
+        Pending.Remove(id);
+        TileFiles[id] = file;
+        Events!.OnTileBytesReady(id, file.Length, Clock);
     }
 
     /// <summary>Answers every pending request as failed with <paramref name="status"/>.</summary>

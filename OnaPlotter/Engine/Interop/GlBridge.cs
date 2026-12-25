@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Engine.Interop;
 
@@ -125,7 +126,7 @@ internal sealed partial class GlBridge : IGlBridge
 
     public void ClearWake() => ClearWakeJs(_renderer);
 
-    public void AddSource(int source, string urlTemplate) => AddSourceJs(_renderer, source, urlTemplate);
+    public void AddSource(int source, string urlTemplate, TileSourceKind kind) => AddSourceJs(_renderer, source, urlTemplate, (int)kind);
 
     public void RemoveSource(int source) => RemoveSourceJs(_renderer, source);
 
@@ -134,6 +135,8 @@ internal sealed partial class GlBridge : IGlBridge
     public void CancelTiles(ReadOnlySpan<int> ids) => CancelTilesJs(_renderer, Writable(ids));
 
     public void FreeTiles(ReadOnlySpan<int> ids) => FreeTilesJs(_renderer, Writable(ids));
+
+    public bool TakeTileBytes(int id, Span<byte> into) => TakeTileBytesJs(_renderer, id, into);
 
     public bool BuildSprites(double devicePixelRatio, bool reset, ReadOnlySpan<double> sprites, Span<double> rectsOut) =>
         BuildSpritesJs(_renderer, devicePixelRatio, reset, Writable(sprites), rectsOut);
@@ -236,7 +239,7 @@ internal sealed partial class GlBridge : IGlBridge
     private static partial void ClearWakeJs(int renderer);
 
     [JSImport("addSource", ModuleName)]
-    private static partial void AddSourceJs(int renderer, int source, string urlTemplate);
+    private static partial void AddSourceJs(int renderer, int source, string urlTemplate, int kind);
 
     [JSImport("removeSource", ModuleName)]
     private static partial void RemoveSourceJs(int renderer, int source);
@@ -249,6 +252,9 @@ internal sealed partial class GlBridge : IGlBridge
 
     [JSImport("freeTiles", ModuleName)]
     private static partial void FreeTilesJs(int renderer, [JSMarshalAs<JSType.MemoryView>] Span<int> ids);
+
+    [JSImport("takeTileBytes", ModuleName)]
+    private static partial bool TakeTileBytesJs(int renderer, int id, [JSMarshalAs<JSType.MemoryView>] Span<byte> into);
 
     [JSImport("buildSprites", ModuleName)]
     private static partial bool BuildSpritesJs(int renderer, double devicePixelRatio, bool reset,
@@ -441,6 +447,13 @@ public static partial class GlExports
     {
         try { Target?.OnTileFailed(id, httpStatus, nowMs); }
         catch (Exception ex) { Fail(nameof(TileFailed), ex); }
+    }
+
+    [JSExport]
+    public static void TileBytesReady(int id, int length, double nowMs)
+    {
+        try { Target?.OnTileBytesReady(id, length, nowMs); }
+        catch (Exception ex) { Fail(nameof(TileBytesReady), ex); }
     }
 
     [JSExport]

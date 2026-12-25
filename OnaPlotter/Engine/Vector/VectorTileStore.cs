@@ -99,8 +99,12 @@ public sealed class VectorTileStore
     public long UndecodedBytes { get; private set; }
 
     /// <summary>A buffer of at least <paramref name="length"/> for a tile
-    /// that comes in; it goes back with <see cref="Enqueue"/>.</summary>
+    /// that comes in; it goes back with <see cref="Enqueue"/>, or with
+    /// <see cref="Return"/> when the tile did not come after all.</summary>
     public byte[] Rent(int length) => _pool.Rent(length);
+
+    /// <summary>Gives back a buffer that no tile was queued with.</summary>
+    public void Return(byte[] bytes) => _pool.Return(bytes);
 
     /// <summary>Queues a tile. False when the key or the id is held already:
     /// the tile held stays, and the buffer goes back.</summary>

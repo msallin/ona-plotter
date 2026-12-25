@@ -5,14 +5,16 @@
 // decode that finishes later dropped), the fetch timeout (abort and
 // status 0), the bound of fetches under way per origin and the queue
 // behind it, HTTP failures (status, body cancelled, no Error), a failing
-// upload, free, and reset on context loss. Fetch, decode and timers are
+// upload, free, and reset on context loss; and tiles of data, held until C#
+// takes them. Fetch, decode and timers are
 // fakes the test resolves.
 // Run with: node --test OnaPlotter/wwwroot/js/__tests__/glTiles.test.mjs
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { memoryView } from './fakeWebGl2.mjs';
 import {
-    createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, MAX_DECODED, FRAME_UPLOAD_BYTES, FRAME_UPLOAD_MS, MAX_FETCHES, OFFLINE_HEADER,
+    SOURCE_BYTES, MAX_TILE_BYTES, TILE_UNUSABLE, createTileLoader, compileTemplate, tileUrl, FETCH_TIMEOUT_MS, MAX_DECODED, FRAME_UPLOAD_BYTES, FRAME_UPLOAD_MS, MAX_FETCHES, OFFLINE_HEADER,
 } from '../gl/glTiles.js';
 
 function deferred() {
@@ -55,6 +57,7 @@ function rig({ uploadThrows = false, uploadMs = 0, size = 256, noContext = false
         release: (id) => released.push(id),
         onReady: () => { frames++; },
         onLoaded: (id, w, h, page, t) => replies.push(['loaded', id, w, h, page, t]),
+        onBytes: (id, length, t) => replies.push(['bytes', id, length, t]),
         onFailed: (id, status, t) => replies.push(['failed', id, status, t]),
         now: () => now,
         setTimeout: (fn, ms, arg) => { const h = nextTimer++; timers.set(h, { fn, ms, arg }); return h; },
@@ -436,4 +439,115 @@ test('destroy releases and aborts; a removed source fetches nothing more', async
     assert.deepEqual(r.released, [5]);
     assert.equal(r.fetches[1].init.signal.aborted, true);
     assert.equal(r.fetches.length, 2);
+});
+
+// --- tiles of data ---------------------------------------------------------------
+
+const DATA = 2;
+
+function dataRig() {
+    const r = rig();
+    r.loader.addSource(DATA, 'https://v.example/{z}/{x}/{y}.pbf', SOURCE_BYTES);
+    return r;
+}
+
+const file = (bytes, headers) => ({
+    ok: true, status: 200, headers, arrayBuffer: async () => Uint8Array.from(bytes).buffer, blob: () => { throw new Error('not an image'); },
+});
+
+function take(r, id, length) {
+    const into = new Uint8Array(length);
+    return [r.loader.takeBytes(id, memoryView(into)), Array.from(into)];
+}
+
+test('a tile of data is told of with its length, held until it is taken, and is no texture', async () => {
+    const r = dataRig();
+    r.request([5, DATA, 8, 132, 90]);
+    assert.equal(r.fetches[0].url, 'https://v.example/8/132/90.pbf');
+    r.setNow(300);
+    r.fetches[0].resolve(file([1, 2, 3]));
+    await flush();
+
+    assert.deepEqual(r.replies, [['bytes', 5, 3, 300]]);
+    assert.equal(r.timers.size, 0, 'the timeout is the fetch\'s');
+    assert.equal(r.decodes, 0);
+    assert.equal(r.loader.inflight, 1);
+
+    assert.deepEqual(take(r, 5, 3), [true, [1, 2, 3]]);
+    assert.equal(r.loader.inflight, 0);
+    assert.equal(r.loader.holds(5), false);
+    assert.deepEqual(take(r, 5, 3), [false, [0, 0, 0]], 'only once');
+});
+
+test('nothing is handed over for an unknown tile, one still loading, an image, or a view of another length', async () => {
+    const r = dataRig();
+    r.request([5, DATA, 8, 0, 0], [6, 1, 8, 0, 0]);
+    assert.equal(take(r, 99, 3)[0], false);
+    assert.equal(take(r, 5, 3)[0], false);
+    r.fetches[1].resolve(r.ok());
+    r.fetches[0].resolve(file([1, 2, 3]));
+    await flush();
+    assert.equal(take(r, 6, 3)[0], false);
+    r.loader.uploadReady(200);
+    assert.ok(r.loader.holds(6), 'the image loads all the same');
+    // C# asks for nothing of a tile it no longer wants: the file goes.
+    assert.deepEqual(take(r, 5, 0), [false, []]);
+    assert.equal(r.loader.inflight, 0);
+});
+
+test('cancel, reset and destroy drop a file that waits', async () => {
+    for (const drop of [(l) => l.cancel(Int32Array.of(5), 1), (l) => l.reset(), (l) => l.destroy()]) {
+        const r = dataRig();
+        r.request([5, DATA, 8, 0, 0]);
+        r.fetches[0].resolve(file([1]));
+        await flush();
+        drop(r.loader);
+        assert.equal(r.loader.inflight, 0);
+        assert.equal(take(r, 5, 1)[0], false);
+        assert.equal(r.replies.length, 1);
+    }
+});
+
+test('a tile of data cancelled while its body comes in replies nothing', async () => {
+    const r = dataRig();
+    const body = deferred();
+    r.request([5, DATA, 8, 0, 0]);
+    r.fetches[0].resolve({ ok: true, status: 200, arrayBuffer: () => body.promise });
+    await flush();
+    r.loader.cancel(Int32Array.of(5), 1);
+    body.resolve(new ArrayBuffer(4));
+    await flush();
+    assert.deepEqual(r.replies, []);
+    assert.equal(r.loader.inflight, 0);
+});
+
+test('a tile of data fails as an image does: timeout, status, the service worker\'s offline answer', async () => {
+    const r = dataRig();
+    r.request([1, DATA, 8, 0, 0], [2, DATA, 8, 1, 0], [3, DATA, 8, 2, 0]);
+    r.fetches[0].resolve(failedResponse(503));
+    r.fetches[1].resolve(file([1], new Map([[OFFLINE_HEADER, '1']])));
+    await flush();
+    r.fireTimers();
+    assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 1, 503], ['failed', 2, 0], ['failed', 3, 0]]);
+    assert.equal(r.loader.inflight, 0);
+});
+
+test('a tile of data over the limit is no use, one at it is handed over', async () => {
+    const r = dataRig();
+    r.request([1, DATA, 8, 0, 0], [2, DATA, 8, 1, 0]);
+    r.fetches[0].resolve({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(MAX_TILE_BYTES + 1) });
+    r.fetches[1].resolve({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(MAX_TILE_BYTES) });
+    await flush();
+    assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 1, TILE_UNUSABLE], ['bytes', 2, MAX_TILE_BYTES]]);
+    assert.equal(r.loader.inflight, 1);
+    assert.equal(r.timers.size, 0);
+});
+
+test('a file that waits to be taken keeps no fetch from the next tile', async () => {
+    const r = dataRig();
+    r.request(...Array.from({ length: MAX_FETCHES + 1 }, (_, i) => [i + 1, DATA, 8, i, 0]));
+    assert.equal(r.fetches.length, MAX_FETCHES);
+    r.fetches[0].resolve(file([1]));
+    await flush();
+    assert.equal(r.fetches.length, MAX_FETCHES + 1);
 });

@@ -1,0 +1,123 @@
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
+
+namespace OnaPlotter.Tests.Engine;
+
+/// <summary>
+/// <see cref="GlEngineHost"/> with a source of data on
+/// <see cref="FakeGlBridge"/>: it takes a tile's file from the renderer into
+/// the vector tile store, and drops it with the request.
+/// </summary>
+public class GlEngineHostBytesTests
+{
+    private sealed class Rig
+    {
+        public Rig()
+        {
+            Host = new GlEngineHost(Bridge, new MapEngineHealth(), TileBudget.For(false), Logger, 0, 20, gridPhaseMs: 0);
+            Host.Mount("map");
+            Host.Camera.JumpTo(new WorldPoint(132.5 / 256, 90.5 / 256), 9, 0);
+            Host.Frame.AddChart(7, new ChartTileSource(0, 14, 4, tileSizePx: 512, zoomOffset: -1), 0, "https://t.example/{z}/{x}/{y}.pbf", kind: TileSourceKind.Bytes);
+            Host.RequestFrame();
+            Bridge.Frame();
+        }
+
+        public FakeGlBridge Bridge { get; } = new();
+        public RecordingLogger<GlEngineHostBytesTests> Logger { get; } = new();
+        public GlEngineHost Host { get; }
+
+        public TileKey Pending(int id) => Bridge.Pending[id] is var (source, z, x, y) ? new TileKey(source, new TileId(z, x, y)) : default;
+    }
+
+    [Test]
+    public async Task A_File_Goes_From_The_Renderer_Into_The_Store()
+    {
+        var rig = new Rig();
+        await Assert.That(rig.Bridge.SourceKinds[7]).IsEqualTo(TileSourceKind.Bytes);
+        int id = rig.Bridge.Pending.Keys.First();
+        var key = rig.Pending(id);
+        byte[] file = [1, 2, 3, 4, 5];
+
+        rig.Bridge.BringBytes(id, file);
+
+        await Assert.That(rig.Bridge.TileFileSpans.Single()).IsEqualTo(5);
+        await Assert.That(rig.Bridge.TileFiles).IsEmpty();
+        await Assert.That(rig.Bridge.FrameRequested).IsTrue();
+        await Assert.That(rig.Host.Vectors.UndecodedBytes).IsEqualTo(5);
+        var entry = rig.Host.Vectors.PickNext(cameraBusy: false)!;
+        await Assert.That(entry.Key).IsEqualTo(key);
+        await Assert.That(entry.Id).IsEqualTo(id);
+        await Assert.That(entry.Bytes.AsSpan(0, entry.ByteLength).SequenceEqual(file)).IsTrue();
+
+        // Decoded, it is loaded; freed with its source, it is forgotten.
+        rig.Host.Vectors.MarkReady(key, 1000);
+        rig.Host.Frame.OnTileLoaded(id, 2000, rig.Bridge.Clock);
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(2000);
+        rig.Host.Frame.RemoveChart(7);
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Cancelled_Tile_Leaves_The_Store_And_A_File_Nobody_Wants_Is_Let_Go()
+    {
+        var rig = new Rig();
+        int[] ids = [.. rig.Bridge.Pending.Keys];
+        rig.Bridge.BringBytes(ids[0], [1, 2, 3]);
+        rig.Host.Camera.JumpTo(new WorldPoint(0.2, 0.4), 9, 0);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
+        await Assert.That(rig.Bridge.Cancelled).Contains(ids[0]);
+
+        rig.Bridge.BringBytes(ids[1], [1, 2, 3]);
+        await Assert.That(rig.Bridge.TileFiles).IsEmpty();
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_File_The_Renderer_Does_Not_Have_After_All_Is_Asked_For_Again()
+    {
+        var rig = new Rig();
+        int id = rig.Bridge.Pending.Keys.First();
+        var key = rig.Pending(id);
+        rig.Bridge.Pending.Clear();
+        rig.Bridge.Events!.OnTileBytesReady(id, 100, rig.Bridge.Clock);
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(0);
+        await Assert.That(rig.Host.Frame.StateOf(key)).IsEqualTo(TileState.Pending);
+        rig.Bridge.Frame();
+        rig.Bridge.FireWake();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.Pending.Keys.Select(rig.Pending)).IsEquivalentTo([key]);
+    }
+
+    [Test]
+    public async Task An_Oversized_Tile_Is_Logged_Once_And_A_Hole()
+    {
+        var rig = new Rig();
+        int id = rig.Bridge.Pending.Keys.First();
+        var key = rig.Pending(id);
+        rig.Bridge.Events!.OnTileFailed(id, TileReply.Unusable, rig.Bridge.Clock);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.Frame.StateOf(key)).IsEqualTo(TileState.Failed);
+        await Assert.That(rig.Logger.Entries.Count(e => e.Message.Contains("left out"))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task After_A_Lost_Context_Every_Tile_Is_Asked_For_Again_And_Comes_In()
+    {
+        var rig = new Rig();
+        int[] ids = [.. rig.Bridge.Pending.Keys];
+        var keys = ids.Select(rig.Pending).ToList();
+        rig.Bridge.BringBytes(ids[0], [1, 2, 3]);
+        rig.Bridge.LoseContext();
+        rig.Bridge.Pending.Clear();
+        rig.Bridge.RestoreContext();
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.Pending.Keys.Select(rig.Pending)).IsEquivalentTo(keys);
+        await Assert.That(rig.Bridge.Pending.Keys.Intersect(ids)).IsEmpty();
+        foreach (int id in rig.Bridge.Pending.Keys.ToList()) rig.Bridge.BringBytes(id, [1, 2, 3]);
+        await Assert.That(rig.Host.Vectors.Count).IsEqualTo(keys.Count);
+    }
+}

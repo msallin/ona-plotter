@@ -1,8 +1,9 @@
-// The tile loader: fetches the tiles C# requests (MapFrame),
-// decodes them off the main thread with createImageBitmap, uploads each
-// into the tile pool (glTilePool.js) as the layer of its request id, and
-// replies. JS decides nothing about which tiles: it builds the URL from
-// the source's template and z/x/y and reports what happened.
+// The tile loader: fetches the tiles C# requests (MapFrame) and replies. An
+// image it decodes off the main thread with createImageBitmap and uploads
+// into the tile pool (glTilePool.js) as the layer of its request id; a tile
+// of a source of data (SOURCE_BYTES) it hands to C# as it came. JS decides
+// nothing about which tiles: it builds the URL from the source's template and
+// z/x/y and reports what happened.
 //
 //   request  [id, source, z, x, y] records, fetched in the order they
 //            come, at most MAX_FETCHES per origin at a time; the others
@@ -14,7 +15,11 @@
 //            status 0 on a later task, never inside the call;
 //   upload   a burst of tiles (a warm cache) must not stall a gesture, so
 //            decoded tiles queue and each frame uploads a few of them;
-//   cancel   aborts, drops the tile from either queue, replies nothing;
+//   bytes    a file of data is held until C# takes it (takeBytes), which it
+//            is told to in the reply; one over MAX_TILE_BYTES is dropped and
+//            fails as TILE_UNUSABLE;
+//   cancel   aborts, drops the tile from either queue or its file, replies
+//            nothing;
 //   free     releases a tile's layer (an id it does not hold is a no-op);
 //   reset    the context is gone: abort everything, forget every tile
 //            without releasing it, reply nothing (C# treats every earlier
@@ -37,6 +42,15 @@
 // (OFFLINE_HEADER) replies status 0, as a failed fetch does.
 
 export const FETCH_TIMEOUT_MS = 15_000;
+
+/** What a source's tiles are (C#'s TileSourceKind). */
+export const SOURCE_TEXTURE = 0;
+export const SOURCE_BYTES = 1;
+
+/** The largest file of data handed over (C#'s DecodeLimits.MaxBytes). */
+export const MAX_TILE_BYTES = 8388608;
+/** The status of a tile that is no use (C#'s TileReply.Unusable). */
+export const TILE_UNUSABLE = -1;
 
 /** Fetches under way at a time per origin, so a server that hangs does not
  *  keep another's tiles waiting. */
@@ -91,16 +105,18 @@ const ignore = () => {};
  *   fetch(url, init) -> Promise<Response>, decode(blob) -> Promise<ImageBitmap>,
  *   upload(id, bitmap) -> page | null (no context), release(id),
  *   onReady() (a tile waits for uploadReady),
- *   onLoaded(id, w, h, page, now), onFailed(id, status, now), now() -> ms,
+ *   onLoaded(id, w, h, page, now), onBytes(id, length, now),
+ *   onFailed(id, status, now), now() -> ms,
  *   setTimeout(fn, ms, id) -> handle, clearTimeout(handle)
  * }
  */
 export function createTileLoader(deps) {
-    // source -> { parts, lane }, and origin -> lane: the fetches under way
-    // there and the entries that wait for one, in the order they came.
+    // source -> { parts, lane, kind }, and origin -> lane: the fetches under
+    // way there and the entries that wait for one, in the order they came.
     const sources = new Map();
     const lanes = new Map();
-    // Every request not yet answered, the queued ones included.
+    // Every request not yet answered, the queued ones included, and those
+    // whose file C# has not taken yet.
     const inflight = new Map();
     const resident = new Set();
     // Entries whose file waits to be decoded, and whose bitmap waits to be
@@ -179,17 +195,23 @@ export function createTileLoader(deps) {
                 fail(entry, offline ? 0 : response.status);
                 return;
             }
-            const file = await response.blob();
+            const isData = entry.kind === SOURCE_BYTES;
+            const file = isData ? await response.arrayBuffer() : await response.blob();
             if (inflight.get(entry.id) !== entry) return;
+            if (isData && file.byteLength > MAX_TILE_BYTES) {
+                fail(entry, TILE_UNUSABLE);
+                return;
+            }
             endFetch(entry);
             entry.file = file;
-            fetched.add(entry);
+            if (!isData) fetched.add(entry);
         } catch {
             fail(entry, 0);
             return;
         }
         fetchNext(entry.lane);
-        decodeNext();
+        if (entry.kind === SOURCE_BYTES) deps.onBytes(entry.id, entry.file.byteLength, deps.now());
+        else decodeNext();
     }
 
     function decodeNext() {
@@ -270,7 +292,7 @@ export function createTileLoader(deps) {
         get resident() { return resident.size; },
         holds(id) { return resident.has(id); },
 
-        addSource(source, template) { sources.set(source, { parts: compileTemplate(template), lane: laneOf(template) }); },
+        addSource(source, template, kind) { sources.set(source, { parts: compileTemplate(template), lane: laneOf(template), kind }); },
         removeSource(source) { sources.delete(source); },
 
         /** `records` is an Int32Array of [id, source, z, x, y] records. */
@@ -281,7 +303,7 @@ export function createTileLoader(deps) {
                 const source = sources.get(records[i + 1]);
                 const entry = {
                     id, z: records[i + 2], x: records[i + 3], y: records[i + 4],
-                    parts: source?.parts ?? null, lane: source?.lane ?? null,
+                    parts: source?.parts ?? null, lane: source?.lane ?? null, kind: source?.kind ?? SOURCE_TEXTURE,
                     fetching: false, ctrl: null, timer: 0, file: null, bitmap: null,
                 };
                 inflight.set(id, entry);
@@ -292,6 +314,18 @@ export function createTileLoader(deps) {
                 entry.lane.queue.add(entry);
                 fetchNext(entry.lane);
             }
+        },
+
+        /** Copies the file of a tile of data into `view` (a MemoryView of a
+         *  Span<byte>) and lets it go; false, with nothing copied, for a tile
+         *  it holds no file of and for a view of another length. */
+        takeBytes(id, view) {
+            const entry = inflight.get(id);
+            if (!entry || entry.kind !== SOURCE_BYTES || entry.file === null) return false;
+            inflight.delete(id);
+            if (view.length !== entry.file.byteLength) return false;
+            view.set(new Uint8Array(entry.file));
+            return true;
         },
 
         /** Uploads tiles from the queue and replies loaded at `now`, up to

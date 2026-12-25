@@ -174,6 +174,7 @@ export function createGlRenderer(env, net) {
         upload: (id, bitmap) => (lost ? null : pool.add(id, bitmap)),
         release: (id) => { if (!lost) pool.free(id); },
         onLoaded: (id, w, h, page, t) => net.TileLoaded(id, w, h, page.id, page.layers, t),
+        onBytes: (id, length, t) => net.TileBytesReady(id, length, t),
         onFailed: (id, status, t) => net.TileFailed(id, status, t),
         // A hidden page runs no frames, and has none an upload could hold up.
         onReady: () => {
@@ -505,13 +506,14 @@ export function createGlRenderer(env, net) {
         },
         clearWake,
 
-        addSource(source, template) { loader.addSource(source, template); },
+        addSource(source, template, kind) { loader.addSource(source, template, kind); },
         removeSource(source) { loader.removeSource(source); },
         requestTiles(view) {
             if (!lost) loader.request(readIds(view), view.length);
         },
         cancelTiles(view) { loader.cancel(readIds(view), view.length); },
         freeTiles(view) { loader.free(readIds(view), view.length); },
+        takeTileBytes(id, view) { return loader.takeBytes(id, view); },
 
         /**
          * Sprites into the sprite atlas, their rects into outView (see
