@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Map.Ais;
@@ -135,7 +134,7 @@ public sealed class AisScene
     private AisLabel[] _label = [];
     private bool[] _hasVector = [];
     private WorldPoint[] _vectorEnd = [];
-    private AisCpaBand[] _cpaBand = [];
+    private Cpa.Threat[] _cpaBand = [];
     private AisCpaOverlay[] _cpaOverlay = [];
     private WorldPoint[] _cpaPoint = [];
     private bool[] _hasOwnCpaPoint = [];
@@ -167,7 +166,6 @@ public sealed class AisScene
         NullContext,
         NullRemoval,
         UndefinedEnum,
-        UnknownBand,
         Position,
         TrailPoint,
     }
@@ -191,7 +189,7 @@ public sealed class AisScene
         public WorldPoint Position;
         public double Rotation;
         public float Opacity;
-        public AisCpaBand Band;
+        public Cpa.Threat Band;
         public AisCpaOverlay Overlay;
         public bool HasVector;
         public WorldPoint VectorEnd;
@@ -324,7 +322,7 @@ public sealed class AisScene
 
     /// <summary>The CPA threat band; it drives label priority, and may be
     /// raised with no overlay drawn.</summary>
-    public ReadOnlySpan<AisCpaBand> CpaBands => _cpaBand.AsSpan(0, SlotCount);
+    public ReadOnlySpan<Cpa.Threat> CpaBands => _cpaBand.AsSpan(0, SlotCount);
 
     /// <summary>Closing-encounter overlay drawn: red for
     /// <see cref="AisCpaOverlay.Alarm"/>, amber for
@@ -417,9 +415,9 @@ public sealed class AisScene
 
     private static Prepared Prepare(AisVesselPayload v)
     {
-        if (!IsDefined(v.MarkerTone) || !IsDefined(v.VectorTone) || !IsDefined(v.CpaOverlay))
+        if (!IsDefined(v.MarkerTone) || !IsDefined(v.VectorTone) || !IsDefined(v.CpaOverlay)
+            || !IsDefined(v.CpaThreat))
             return new Prepared { Defect = EntryDefect.UndefinedEnum };
-        if (!AisCpaBandWire.TryParse(v.CpaThreat, out var band)) return new Prepared { Defect = EntryDefect.UnknownBand };
         if (!double.IsFinite(v.Lat) || !double.IsFinite(v.Lon)) return new Prepared { Defect = EntryDefect.Position };
         // Only the trail data the renderer would apply: a whole trail
         // makes the append and trim moot.
@@ -429,8 +427,8 @@ public sealed class AisScene
         {
             Position = Projection.ToWorld(v.Lat, v.Lon),
             Rotation = v.RotationRad is double r && double.IsFinite(r) ? r : double.NaN,
-            Opacity = Opacity(v.Opacity),
-            Band = band,
+            Opacity = v.Opacity is >= 0 and <= 1 ? (float)v.Opacity : 1f,
+            Band = v.CpaThreat,
         };
         // Both ends or no vector, as the renderer draws it.
         if (TryWorld(v.VectorEndLat, v.VectorEndLon, out var vectorEnd))
@@ -454,12 +452,14 @@ public sealed class AisScene
     // Range checks rather than Enum.IsDefined, which runs for every entry
     // of every push: no reflection and no allocation. Enum.IsDefined can
     // allocate: it re-creates the enum's cached metadata when another
-    // caller replaced it (248 bytes a call, seen beside other tests). Both
+    // caller replaced it (248 bytes a call, seen beside other tests). The
     // enums run from 0 without gaps; AisSceneTests pins these against
     // Enum.IsDefined.
     internal static bool IsDefined(AisTone tone) => (uint)tone <= (uint)AisTone.Radar;
 
     internal static bool IsDefined(AisCpaOverlay overlay) => (uint)overlay <= (uint)AisCpaOverlay.Warn;
+
+    internal static bool IsDefined(Cpa.Threat band) => (uint)band <= (uint)Cpa.Threat.Alarm;
 
     /// <summary>The point when both coordinates are there and finite.</summary>
     private static bool TryWorld(double? lat, double? lon, out WorldPoint point)
@@ -472,15 +472,6 @@ public sealed class AisScene
         point = default;
         return false;
     }
-
-    // The wire text is StalenessOpacity's two-decimal value, e.g. "0.55"
-    // -> 0.55f; null means fresh, and text that is not a number in 0..1
-    // draws opaque rather than hide a target.
-    private static float Opacity(string? text) =>
-        text is not null && float.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out float opacity)
-            && opacity >= 0f && opacity <= 1f
-            ? opacity
-            : 1f;
 
     // A trailing odd element is never read, so it is not checked either.
     private static bool AllFinite(double[] latLon)

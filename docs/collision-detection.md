@@ -424,7 +424,7 @@ same instant from its cache. COLREGS runs only for boats in a band.
 
 The chart layer (`Engine/Layers/Ais/GlAisLayer.cs`) judges nothing: it draws
 what `AisLayerController` pushes (`AisVesselPayload`): the `CpaThreat`
-band (`none` / `warn` / `alarm`), the `CpaOverlay` mode, the CPA points,
+band (`Cpa.Threat`), the `CpaOverlay` mode, the CPA points,
 and `SnoozedUntil` for the popup. The marker's pulse, the CPA lines and
 crosses and the chip take their colour from the band.
 
@@ -465,7 +465,7 @@ crosses and the chip take their colour from the band.
 | Server plugin alarms           | `OnaPlotter/Services/Alarms/CollisionAlertsAlarmRule.cs`  |
 | Which boats the plugin covers  | `OnaPlotter/Services/Alarms/CollisionAlertSource.cs`      |
 | Banner text (both sources)     | `OnaPlotter/Services/Alarms/CpaAlarmFormat.cs`            |
-| Chart chip                     | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `CapForSnooze`, `ThreatToWireString`) |
+| Chart chip                     | `OnaPlotter/Services/Map/AisLayerController.cs` (`ComputeVesselThreat`, `CombineWithPlugin`, `CapForSnooze`) |
 | Vessel list                    | `OnaPlotter/Services/Map/VesselListBuilder.cs`            |
 | Harbor mode switch, ends off when the chart refuses it | `OnaPlotter/Services/Map/HarborModeFlow.cs` |
 | Harbor mode pauses the plugin  | `OnaPlotter/Services/Alarms/CollisionAlertsPauseService.cs` |

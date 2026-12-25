@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
@@ -321,8 +320,8 @@ public sealed class RelativePlotModel
         if (_targetCount == _targets.Length) Array.Resize(ref _targets, _targets.Length * 2);
         _targets[_targetCount++] = new RelativePlotTarget(
             payload.Context, x, y, distance, rotation, payload.MarkerTone,
-            AisLayerController.ThreatFromWireString(payload.CpaThreat),
-            ParseOpacity(payload.Opacity), Pinned: false);
+            payload.CpaThreat,
+            payload.Opacity, Pinned: false);
     }
 
     /// <summary>Adds every target of the AIS controller's latest build and
@@ -627,15 +626,6 @@ public sealed class RelativePlotModel
             | (t.Pinned ? RelativePlotLayout.CodePinned : 0)
             | (t.RotationRad is not null ? RelativePlotLayout.CodeHasRotation : 0);
     }
-
-    /// <summary>The chart marker's staleness fade as
-    /// <c>StalenessOpacity</c> wrote it; null (fresh) is full opacity.
-    /// <code>null -> 1, "0.25" -> 0.25</code></summary>
-    private static double ParseOpacity(string? opacity) =>
-        opacity is not null && double.TryParse(opacity, NumberStyles.Float, CultureInfo.InvariantCulture, out double o)
-            && o is >= 0 and <= 1
-            ? o
-            : 1.0;
 
     /// <summary>Screen metres, distance and true bearing of a position
     /// relative to own boat.</summary>

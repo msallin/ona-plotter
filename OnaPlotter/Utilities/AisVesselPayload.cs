@@ -133,10 +133,9 @@ public sealed record AisVesselPayload
     /// <summary>CPA-alarm pulse ring around the marker.</summary>
     public bool Pulse { get; init; }
 
-    /// <summary>Inline marker opacity from
-    /// <see cref="StalenessOpacity"/>, or null for full
-    /// opacity (fresh targets, SART beacons, buddies).</summary>
-    public string? Opacity { get; init; }
+    /// <summary>Marker opacity 0..1 from <see cref="StalenessOpacity"/>;
+    /// 1 for fresh targets, SART beacons and buddies.</summary>
+    public double Opacity { get; init; } = 1;
 
     /// <summary>Name label.</summary>
     public AisLabel Label { get; init; }
@@ -146,8 +145,13 @@ public sealed record AisVesselPayload
     public double? VectorEndLat { get; init; }
     public double? VectorEndLon { get; init; }
 
-    /// <summary>"none" / "warn" / "alarm" threat band.</summary>
-    public string CpaThreat { get; init; } = "none";
+    /// <summary>The threat band as <c>AisLayerController</c> decided it:
+    /// the local classification combined with a server plugin's alarm and
+    /// capped by a snooze. It can be <see cref="Cpa.Threat.Alarm"/> with no
+    /// <see cref="CpaOverlay"/> drawn, for example a plugin alarm while the
+    /// own fix is lost, so label priority follows the band, not the
+    /// overlay.</summary>
+    public Cpa.Threat CpaThreat { get; init; }
 
     public AisCpaOverlay CpaOverlay { get; init; }
 

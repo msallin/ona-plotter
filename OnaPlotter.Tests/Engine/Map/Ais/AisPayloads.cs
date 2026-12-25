@@ -63,7 +63,7 @@ internal static class AisPayloads
         double cpaNm = 0.12, double tcpaMin = 9) => v with
     {
         CpaOverlay = overlay,
-        CpaThreat = overlay == AisCpaOverlay.Alarm ? "alarm" : "warn",
+        CpaThreat = overlay == AisCpaOverlay.Alarm ? Cpa.Threat.Alarm : Cpa.Threat.Warn,
         CpaNm = cpaNm,
         TcpaMin = tcpaMin,
         CpaPointLat = cpaLat,

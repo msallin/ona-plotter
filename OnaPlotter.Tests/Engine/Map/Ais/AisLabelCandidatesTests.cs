@@ -246,12 +246,12 @@ public class AisLabelCandidatesTests
     {
         var v = Vessel(A, identity: Identity("Freya"));
         // A plugin alarm while the own fix is lost: no CPA point, no overlay.
-        yield return () => v with { CpaThreat = "alarm", MarkerTone = AisTone.Danger, Pulse = true };
+        yield return () => v with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true };
         // An overlay without the own CPA point: the target side only.
         yield return () => Threat(v, AisCpaOverlay.Alarm, ownLat: null, ownLon: null);
         // The band held by hysteresis past TCPA: not closing, so no overlay
         // and no figures.
-        yield return () => v with { CpaThreat = "alarm", MarkerTone = AisTone.Danger, Pulse = true, TcpaMin = null, CpaNm = null };
+        yield return () => v with { CpaThreat = Cpa.Threat.Alarm, MarkerTone = AisTone.Danger, Pulse = true, TcpaMin = null, CpaNm = null };
     }
 
     [Test]
@@ -275,7 +275,7 @@ public class AisLabelCandidatesTests
         // marker is still reserved.
         var (scene, labels) = Build(Vessel(A, identity: Identity()) with
         {
-            CpaThreat = "alarm", Pulse = true, Label = AisLabel.Hidden,
+            CpaThreat = Cpa.Threat.Alarm, Pulse = true, Label = AisLabel.Hidden,
         });
         var all = Candidates(labels, Open);
         var symbol = all.Single();
@@ -320,9 +320,9 @@ public class AisLabelCandidatesTests
     }
 
     [Test]
-    [Arguments("alarm", LabelPriority.Danger)]
-    [Arguments("warn", LabelPriority.Warn)]
-    public async Task Name_PriorityFollowsTheBand_EvenWithoutAnOverlay(string band, LabelPriority expected)
+    [Arguments(Cpa.Threat.Alarm, LabelPriority.Danger)]
+    [Arguments(Cpa.Threat.Warn, LabelPriority.Warn)]
+    public async Task Name_PriorityFollowsTheBand_EvenWithoutAnOverlay(Cpa.Threat band, LabelPriority expected)
     {
         // A Collision Alerts alarm while the own fix is lost: no CPA point,
         // so no overlay and no chip, and the name is the only label the

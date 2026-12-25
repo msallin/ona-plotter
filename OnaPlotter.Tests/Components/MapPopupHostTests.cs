@@ -100,7 +100,7 @@ public class MapPopupHostTests
     public async Task The_Ais_Popup_Shows_The_Vessels_Numbers()
     {
         using var rig = new Rig();
-        var box = rig.Show(new AisPopup(Vessel(v => v with { CpaNm = 0.42, TcpaMin = 7.4, CpaThreat = "alarm" }),
+        var box = rig.Show(new AisPopup(Vessel(v => v with { CpaNm = 0.42, TcpaMin = 7.4, CpaThreat = Cpa.Threat.Alarm }),
             Identity(), "http://sk:3000/"));
 
         await Assert.That(box.GetAttribute("data-ona-popup")).IsEqualTo("ais");

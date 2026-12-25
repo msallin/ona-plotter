@@ -5,13 +5,11 @@ namespace OnaPlotter.Utilities;
 /// targets are fresh (full opacity), drifting stale (mid-fade), or
 /// almost certainly gone (heavily faded). The threshold and the
 /// linear interpolation are the decision; <c>AisLayerController</c> stamps
-/// the result on each vessel payload and the JS renderer writes it to
-/// <c>style.opacity</c> verbatim.
+/// the result on each vessel payload and the chart draws the marker with it.
 ///
 /// <para>Schedule (with the default 300 s faded threshold):
 /// <list type="bullet">
-///   <item>0-30 s old: full opacity (returns null - caller leaves
-///   the element's inline opacity unset so CSS defaults apply).</item>
+///   <item>0-30 s old: full opacity.</item>
 ///   <item>30 s up to the faded threshold: linear fade from 1.0 down
 ///   to 0.35, in steps of 0.05.</item>
 ///   <item>At or past the faded threshold: floored at 0.25 ("too long
@@ -48,33 +46,22 @@ public static class StalenessOpacity
     private const int StepsPerUnit = 20;
 
     /// <summary>
-    /// Returns the opacity for a marker of the given age, as text, or
-    /// <c>null</c> when the marker is fresh and fully opaque.
+    /// Returns the opacity for a marker of the given age, 1 when it is fresh.
     /// </summary>
     /// <param name="ageSeconds">Seconds since the last AIS evidence.</param>
     /// <param name="fadedSeconds">Age at which the marker pins at the
     /// floor. A value at or below <see cref="FreshSeconds"/> (or
     /// non-finite) would make the linear segment vanish or invert, so
     /// anything past the fresh edge pins at the floor in that case.</param>
-    public static string? Compute(double ageSeconds, double fadedSeconds = StaleSeconds)
+    public static double Compute(double ageSeconds, double fadedSeconds = StaleSeconds)
     {
-        if (ageSeconds < FreshSeconds) return null;
+        if (ageSeconds < FreshSeconds) return 1;
         double faded = double.IsFinite(fadedSeconds) && fadedSeconds > FreshSeconds
             ? fadedSeconds
             : FreshSeconds + 1;
         double op = ageSeconds >= faded
             ? StaleOpacity
             : 1.0 - FadeSpan * (ageSeconds - FreshSeconds) / (faded - FreshSeconds);
-        return OpacityText[(int)Math.Round(Math.Clamp(op, 0, 1) * StepsPerUnit, MidpointRounding.AwayFromZero)];
-    }
-
-    private static readonly string[] OpacityText = BuildOpacityText();
-
-    private static string[] BuildOpacityText()
-    {
-        var text = new string[StepsPerUnit + 1];
-        for (int i = 0; i < text.Length; i++)
-            text[i] = (i / (double)StepsPerUnit).ToString("F2", System.Globalization.CultureInfo.InvariantCulture);
-        return text;
+        return Math.Round(Math.Clamp(op, 0, 1) * StepsPerUnit, MidpointRounding.AwayFromZero) / StepsPerUnit;
     }
 }
