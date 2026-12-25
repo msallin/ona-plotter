@@ -126,20 +126,20 @@ public class AppUpdateServiceTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task PollAsync_Passes_Whether_The_Host_Has_A_New_Build(bool hostHasNewBuild)
+    [Arguments("abc1234")]
+    [Arguments(null)]
+    public async Task PollAsync_Passes_The_Hosts_New_Build(string? newBuild)
     {
         using var ctx = new BunitContext();
         var (service, module) = Create(ctx);
         module.SetupVoid("poll", _ => true).SetVoidResult();
         await service.StartAsync();
 
-        await service.PollAsync(hostHasNewBuild);
+        await service.PollAsync(newBuild);
 
         var polls = module.Invocations["poll"];
         await Assert.That(polls.Count).IsEqualTo(1);
-        await Assert.That(polls[0].Arguments[0]).IsEqualTo(hostHasNewBuild);
+        await Assert.That(polls[0].Arguments[0]).IsEqualTo(newBuild);
     }
 
     [Test]

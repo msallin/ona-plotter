@@ -716,8 +716,10 @@ the helm to tap the topbar "Update ready" chip (`UpdateChip`,
 `AppUpdateService`, `js/platform/swUpdate.js`), which reloads that window
 only. Each `UpdateChecker` tick re-checks for a waiting worker and, while
 the host has a new build and none waits, asks the browser to fetch it
-again (a failed install is retried, after "storage full" only at the next
-launch; the Settings build stamp shows the last failure). Never reload
+again. A failed install is retried after 5 minutes, then ever more rarely (at
+most 4 hours apart) as each try costs a download, at once when the host gets
+yet another build, and after "storage full" only at the next launch; the
+Settings build stamp shows the last failure. Never reload
 unattended at the helm. Each window is served from the build it
 loaded (the worker records it per window; a window recorded under a
 minute ago counts as open, since `clients.matchAll()` lists it only once
