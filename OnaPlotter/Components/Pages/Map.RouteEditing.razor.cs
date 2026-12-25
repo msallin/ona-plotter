@@ -1,6 +1,5 @@
 using System.Text.Json;
 using OnaPlotter.Models;
-using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
 using OnaPlotter.Utilities;

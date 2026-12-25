@@ -41,8 +41,8 @@ always the `t` from JS `performance.now()`, in milliseconds.
   `IMapEngineHealth`/`MapEngineHealth`, `RadarStreamState`,
   `RouteEditState`, the radar legend (`RadarLegend`, `LegendPixel`,
   `RadarColor`) and `RadarOverlayLimits`. The engine logs handled errors through
-  `EngineLogging.LogHandledError` (Error level, never Critical), and the
-  app's `HandledErrorLogging` forwards to it.
+  `LogHandledError` (Error level, never Critical) of `HandledErrorLogging`,
+  which the app uses too and which belongs to neither side.
 - `GlBridge.cs` is browser-only and never referenced from the tests, which
   use `IGlBridge` fakes (`FakeGlBridge`).
 

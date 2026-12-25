@@ -45,14 +45,14 @@ public class EngineLayeringTests
     [Test]
     public async Task The_Scan_Sees_References_Wherever_The_Compiler_Puts_Them()
     {
-        // The detector itself: a type that names Services only in a method
+        // The detector itself: a type that names the app only in a method
         // body (a call, a closure), in an attribute's typeof, on a parameter
         // or in a generic constraint is caught, so a clean result above is
         // not a blind scanner.
         var closures = typeof(ScanProbe<>).GetNestedTypes(BindingFlags.NonPublic);
         await Assert.That(closures.Length).IsGreaterThan(0);
         var refs = ReferencedTypes(typeof(ScanProbe<>)).Concat(closures.SelectMany(ReferencedTypes)).Select(t => t.FullName).ToHashSet();
-        await Assert.That(refs).Contains(typeof(OnaPlotter.Services.HandledErrorLogging).FullName);
+        await Assert.That(refs).Contains(typeof(OnaPlotter.HandledErrorLogging).FullName);
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.Map.TickFailureReporter).FullName);
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.ToastService).FullName);
         await Assert.That(refs).Contains(typeof(OnaPlotter.Services.IToastService).FullName);
@@ -254,7 +254,7 @@ file sealed class ScanProbe<T> where T : OnaPlotter.Services.IToastService
     public string Probe(Microsoft.Extensions.Logging.ILogger logger, [Probe(typeof(OnaPlotter.Services.Js.MapEngineFactory))] int x)
     {
         Func<string> late = () => typeof(OnaPlotter.Services.Map.TickFailureReporter).Name + x;
-        OnaPlotter.Services.HandledErrorLogging.LogHandledError(logger, "probe");
+        OnaPlotter.HandledErrorLogging.LogHandledError(logger, "probe");
         return late();
     }
 }

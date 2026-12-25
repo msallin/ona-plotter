@@ -1,7 +1,9 @@
-namespace OnaPlotter.Services;
+namespace OnaPlotter;
 
 /// <summary>
-/// The one way to log an error the app has caught and recovered from.
+/// The one way to log an error the app has caught and recovered from. It
+/// sits above both the engine and the app's Services, so either can use it
+/// without knowing the other.
 ///
 /// In Blazor WebAssembly every write to stderr (<c>Console.Error</c>, an
 /// <c>ILogger</c> at Critical level) goes to the runtime's error hook,
@@ -19,5 +21,5 @@ public static class HandledErrorLogging
     /// summary. The exception's type, message and stack follow the
     /// message in the browser console and the relayed entry.</summary>
     public static void LogHandledError(this ILogger logger, string message, Exception? exception = null)
-        => Engine.EngineLogging.LogHandledError(logger, message, exception);
+        => logger.LogError(exception, "{HandledError}", message);
 }
