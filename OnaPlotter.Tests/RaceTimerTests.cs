@@ -51,11 +51,11 @@ public class RaceTimerTests
         await using var timer = New();
         timer.Toggle();
         _clock.Advance(TimeSpan.FromSeconds(90));
-        timer.Toggle();
         _shown.Clear();
+        timer.Toggle();
         _clock.Advance(TimeSpan.FromSeconds(10));
         await Assert.That(timer.Active).IsFalse();
-        await Assert.That(_shown).IsEmpty();
+        await Assert.That(_shown).IsEquivalentTo([""]);
 
         timer.Toggle();
         await Assert.That(timer.Label).IsEqualTo("5:00");

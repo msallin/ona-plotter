@@ -1,7 +1,7 @@
 namespace OnaPlotter.Services;
 
 /// <summary>The countdown to the start of a race. <paramref name="tick"/>
-/// is called at the start and every second while it runs: the
+/// is called at the start, every second while it runs and at the end: the
 /// <see cref="Label"/> has moved on.</summary>
 internal sealed class RaceTimer(TimeProvider time, Action tick) : IAsyncDisposable
 {
@@ -32,6 +32,7 @@ internal sealed class RaceTimer(TimeProvider time, Action tick) : IAsyncDisposab
         {
             _start = null;
             _timer?.Dispose();
+            tick();
         }
         else
         {
