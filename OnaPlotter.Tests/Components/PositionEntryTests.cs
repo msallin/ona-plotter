@@ -66,7 +66,7 @@ public class PositionEntryTests
         await Assert.That(entry.IsInvalid(Lat) || entry.IsInvalid(Lon)).IsFalse();
 
         // Leaving the field.
-        entry.SplitPair();
+        entry.Settle();
         await Assert.That((entry.Text(Lat), entry.Text(Lon))).IsEqualTo(("48°36.741'N", "004°30.000'W"));
         await Assert.That(entry.Value).IsEqualTo((48.61234567, -4.5));
     }
@@ -127,7 +127,6 @@ public class PositionEntryTests
     [Test]
     [Arguments("47,38", "Can be read in more than one way. Add N or S and E or W")]
     [Arguments("47 38.25 N", "This is not a latitude and a longitude")]
-    [Arguments("", "Latitude is missing")]
     public async Task A_Paste_That_Is_No_Clear_Pair_Leaves_Nothing_Of_The_Old_Position(string text, string reason)
     {
         var entry = NewEntry();
@@ -137,6 +136,58 @@ public class PositionEntryTests
         // The latitude corrected: the longitude is still asked for.
         entry.Enter(Lat, "47 38 N");
         await Assert.That((entry.Value, entry.Reason)).IsEqualTo((null, "Longitude is missing"));
+    }
+
+    [Test]
+    public async Task A_Refused_Paste_Stays_Refused_When_It_Is_Typed_Again()
+    {
+        var entry = NewEntry();
+        entry.Paste("47,38");
+        entry.Enter(Lat, "47,3");
+        entry.Enter(Lat, "47,38");
+        await Assert.That((entry.Value, entry.Reason))
+            .IsEqualTo((null, "Can be read in more than one way. Add N or S and E or W"));
+        entry.Enter(Lat, "47,38 N");
+        entry.Enter(Lon, "3 E");
+        await Assert.That(entry.Value).IsEqualTo((47.38, 3));
+    }
+
+    [Test]
+    [Arguments("47 38", "47°38.000'N")]
+    [Arguments("47,38", "47°22.800'N")]
+    public async Task A_Text_That_Could_Be_A_Pair_Is_The_Fields_Half_When_Typed_And_Refused_When_Pasted(string text, string read)
+    {
+        var entry = NewEntry();
+        entry.Enter(Lat, text);
+        await Assert.That(entry.ReadAsHalf).IsEqualTo(Lat);
+        entry.Settle();
+        await Assert.That((entry.Text(Lat), entry.Value!.Value.Lon)).IsEqualTo((read, s_at.Lon));
+        await Assert.That(entry.ReadAsHalf).IsNull();
+
+        entry.Enter(Lat, text, isPasted: true);
+        await Assert.That((entry.Value, entry.Reason, entry.Text(Lat)))
+            .IsEqualTo((null, "Can be read in more than one way. Add N or S and E or W", text));
+    }
+
+    [Test]
+    [Arguments("47 38.25 N", 47.6375)]
+    [Arguments("47°38.25", 47.6375)]
+    [Arguments("47.6375", 47.6375)]
+    public async Task A_Half_That_Can_Be_Nothing_Else_Is_Taken_From_A_Paste(string text, double expected)
+    {
+        var entry = NewEntry();
+        entry.Enter(Lat, text, isPasted: true);
+        await Assert.That((entry.Value, entry.ReadAsHalf)).IsEqualTo(((expected, s_at.Lon), null));
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments(" \n")]
+    public async Task An_Empty_Paste_Changes_Nothing(string text)
+    {
+        var entry = NewEntry();
+        await Assert.That(entry.Paste(text)).IsFalse();
+        await Assert.That(entry.Value).IsEqualTo(s_at);
     }
 
     [Test]

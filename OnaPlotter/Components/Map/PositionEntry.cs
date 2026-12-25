@@ -9,7 +9,7 @@ namespace OnaPlotter.Components.Map;
 /// position behind that text, not for the rounded one it shows, so opening a
 /// dialog or changing the format never moves anything.</para>
 /// <para>A field may hold a whole pair, <c>47.6375, -3.5</c>. It then counts
-/// for both and the other field shows its half; <see cref="SplitPair"/> moves
+/// for both and the other field shows its half; <see cref="Settle"/> moves
 /// the halves to their fields once the helm is done typing.</para>
 /// </summary>
 public sealed class PositionEntry
@@ -63,55 +63,82 @@ public sealed class PositionEntry
     /// <summary>The field's text cannot be read.</summary>
     public bool IsInvalid(CoordinateAxis axis) => _pair is null && FieldOf(axis).Value is null;
 
-    /// <summary>The helm typed: the field's whole text now.</summary>
-    public void Enter(CoordinateAxis axis, string? text)
+    /// <summary>The one half that was read from a text that a whole position
+    /// could be as well: <c>47 38</c> in the latitude field is 47°38', not 47°
+    /// north and 38° east. Null for any other text.</summary>
+    public CoordinateAxis? ReadAsHalf { get; private set; }
+
+    /// <summary>The helm typed or pasted: the field's whole text now. A pasted
+    /// one must have a single reading, for it may be more than the helm took it
+    /// for; a typed one goes by the field it is typed in.</summary>
+    public void Enter(CoordinateAxis axis, string? text, bool isPasted = false)
     {
         var field = FieldOf(axis);
-        if (_pair is { } other && other.In != field) SplitPair();
+        if (_pair is { } other && other.In != field) Settle();
         Version++;
         _pair = null;
+        ReadAsHalf = null;
         field.Text = text ?? "";
-        if (field.Read() || !CoordinateParser.MayBePair(field.Error)) return;
+        bool isRead = field.Read();
+        if (field.IsAsShown || (!isRead && !CoordinateParser.MayBePair(field.Error))) return;
         if (CoordinateParser.TryParsePair(field.Text, out double lat, out double lon, out var error)) _pair = (field, lat, lon);
-        else if (error != CoordinateError.NoPair) field.Error = error;
+        else if (!isRead)
+        {
+            if (error != CoordinateError.NoPair) field.Error = error;
+        }
+        else if (error == CoordinateError.Ambiguous)
+        {
+            if (isPasted) field.Refuse(field.Text, error);
+            else ReadAsHalf = axis;
+        }
     }
 
     /// <summary>Takes a whole position from the clipboard. One that cannot be
     /// read as a pair, or in more than one way, is put in the latitude field to
     /// be corrected, and the longitude is emptied: half of it must not be saved
     /// with the other half of the old position.</summary>
-    public void Paste(string text)
+    /// <returns>False, and nothing changed, for a text with nothing in
+    /// it.</returns>
+    public bool Paste(string text)
     {
+        if (string.IsNullOrWhiteSpace(text)) return false;
         // As much as shows what it is; the parser refuses the rest anyway.
         if (text.Length > CoordinateParser.MaxLength) text = text[..(CoordinateParser.MaxLength + 1)];
         Version++;
         _pair = null;
+        ReadAsHalf = null;
         if (CoordinateParser.TryParsePair(text, out double lat, out double lon, out var error))
         {
             Show(lat, lon);
-            return;
+            return true;
         }
         _latitude.Refuse(text.Trim(), error);
         _longitude.Refuse("", CoordinateError.Empty);
+        return true;
     }
 
-    /// <summary>Puts the halves of a pair in their fields. Nothing without a
-    /// pair.</summary>
-    public void SplitPair()
+    /// <summary>Writes what the fields were read as into them, in the
+    /// <see cref="Format"/>, the halves of a pair each into its own: for when
+    /// the helm is done typing. The position stays, and so does a text that
+    /// cannot be read.</summary>
+    public void Settle()
     {
-        if (_pair is not { } pair) return;
-        _pair = null;
-        Show(pair.Lat, pair.Lon);
+        ReadAsHalf = null;
+        if (_pair is { } pair)
+        {
+            _pair = null;
+            Show(pair.Lat, pair.Lon);
+            return;
+        }
+        if (_latitude.Value is { } lat) _latitude.Show(lat, Format);
+        if (_longitude.Value is { } lon) _longitude.Show(lon, Format);
     }
 
-    /// <summary>Writes what can be read in another format. The position stays,
-    /// and so does a text that cannot be read.</summary>
+    /// <summary>Settles in another format.</summary>
     public void SetFormat(CoordinateFormat format)
     {
         Format = format;
-        SplitPair();
-        if (_latitude.Value is { } lat) _latitude.Show(lat, format);
-        if (_longitude.Value is { } lon) _longitude.Show(lon, format);
+        Settle();
     }
 
     private void Show(double lat, double lon)
@@ -128,6 +155,11 @@ public sealed class PositionEntry
         private string _shown = "";
         private double? _exact;
 
+        // A text that was refused as a paste. It is not accepted a moment later
+        // because the same characters are typed.
+        private string? _refusedPaste;
+        private CoordinateError _refusal;
+
         public string Text { get; set; } = "";
         public double? Value { get; private set; }
 
@@ -141,9 +173,15 @@ public sealed class PositionEntry
             Error = CoordinateError.None;
         }
 
+        /// <summary>It has the text it was given.</summary>
+        public bool IsAsShown => _exact is not null && Text == _shown;
+
+        /// <summary>Refuses a pasted text, also when it is entered
+        /// again.</summary>
         public void Refuse(string text, CoordinateError error)
         {
-            Text = text;
+            Text = _refusedPaste = text;
+            _refusal = error;
             Value = null;
             Error = error;
         }
@@ -151,11 +189,17 @@ public sealed class PositionEntry
         /// <summary>Reads <see cref="Text"/>.</summary>
         public bool Read()
         {
-            if (_exact is not null && Text == _shown)
+            if (IsAsShown)
             {
                 Value = _exact;
                 Error = CoordinateError.None;
                 return true;
+            }
+            if (_refusedPaste is { Length: > 0 } refused && Text.Trim() == refused.Trim())
+            {
+                Value = null;
+                Error = _refusal;
+                return false;
             }
             bool isRead = CoordinateParser.TryParse(Text, axis, out double degrees, out var error);
             Value = isRead ? degrees : null;
