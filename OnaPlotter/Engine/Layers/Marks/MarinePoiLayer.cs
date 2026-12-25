@@ -25,13 +25,15 @@ namespace OnaPlotter.Engine.Layers.Marks;
 /// <see cref="TryResolveHit"/> gives the payload a hit landed on, with its
 /// OSM id and tags.
 /// </summary>
-public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IDisposable
+public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IHarbourNames, IDisposable
 {
     /// <summary>Draw order of the marks in <see cref="SceneSlot.Icons"/> and
     /// their names in <see cref="SceneSlot.Labels"/>: under the AtoNs'.</summary>
     public const int Order = -20;
 
     private readonly MarkSet<MarinePoiPayload> _set;
+    private bool _marinas;
+    private bool _harbours;
 
     /// <param name="host">The chart's engine, which places labels.</param>
     /// <param name="glyphs">The label atlas attached to it.</param>
@@ -50,6 +52,8 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IDisposable
     public void SetMarinePois(MarinePoiPayload[] pois)
     {
         ArgumentNullException.ThrowIfNull(pois);
+        _marinas = Array.Exists(pois, static p => p is { Category: MarinePoiCategory.Marina, Name.Length: > 0 });
+        _harbours = Array.Exists(pois, static p => p is { Category: MarinePoiCategory.Harbour, Name.Length: > 0 });
         _set.Replace(pois);
     }
 
@@ -60,6 +64,10 @@ public sealed class MarinePoiLayer : IMarinePoiLayer, IMarkNames, IDisposable
     }
 
     public void SetNamesShown(bool shown) => _set.SetNamesShown(shown);
+
+    public bool NamesMarinas => _marinas && _set.ShowsNames;
+
+    public bool NamesHarbours => _harbours && _set.ShowsNames;
 
     /// <summary>The POI a hit landed on; false for anything else.</summary>
     public bool TryResolveHit(in HitResult hit, out MarinePoiPayload poi) => _set.TryResolve(hit, out poi);

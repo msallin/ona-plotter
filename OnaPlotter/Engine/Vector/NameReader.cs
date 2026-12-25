@@ -59,6 +59,10 @@ public sealed class NameReader
     private int _layer;
     private int _nextFeature;
     private bool _bound;
+    private readonly RiverAreas _areas = new();
+    // All names are read, and the rivers among them are being told from the
+    // brooks.
+    private bool _read;
 
     // The bound layer: its rules and keys, and for each value the first rule it
     // fits, looked up when a feature has it: most values are translations.
@@ -80,7 +84,7 @@ public sealed class NameReader
     {
         _tile = tile;
         _layer = _nextFeature = 0;
-        _bound = false;
+        _bound = _read = false;
         _names.Clear();
     }
 
@@ -93,6 +97,19 @@ public sealed class NameReader
     public bool Continue(ReadOnlySpan<byte> tile, MvtTileIndex index, int workQuantum)
     {
         ArgumentNullException.ThrowIfNull(index);
+        if (!_read)
+        {
+            if (!ReadNames(tile, index, workQuantum)) return false;
+            _read = true;
+            _areas.Start(_tile, Names);
+        }
+        if (!_areas.Continue(tile, index, workQuantum)) return false;
+        _areas.Apply(_names);
+        return true;
+    }
+
+    private bool ReadNames(ReadOnlySpan<byte> tile, MvtTileIndex index, int workQuantum)
+    {
         int work = 0;
         for (; _layer < index.LayerCount; _layer++, _bound = false)
         {

@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Charts;
+using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
@@ -28,22 +29,31 @@ public class MapNamesTests
     {
         /// <param name="slow">Every look at the clock takes a millisecond, so
         /// labels are placed over many frames.</param>
-        public Rig(double zoom = 13, bool vector = true, bool slow = false)
+        public Rig(double zoom = 13, bool vector = true, bool slow = false, IHarbourNames? others = null, Action<GlEngineHost>? before = null,
+            bool decodesSlowly = false)
         {
             Bridge.TileFile = File;
             var step = TimeSpan.FromMilliseconds(slow ? 1 : 0.001);
             Labels = new GlyphAtlas(Bridge, Log);
             Host = new GlEngineHost(Bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), Log, 0, 22,
                 gridPhaseMs: 0, labelMetrics: Labels, labelBudgetClock: new SteppingTimeProvider(step),
-                tileBudgetClock: new SteppingTimeProvider(TimeSpan.Zero));
+                tileBudgetClock: new SteppingTimeProvider(decodesSlowly ? TimeSpan.FromMilliseconds(20) : TimeSpan.Zero));
             Labels.Attach(Host);
             Host.Mount("map");
             Host.Camera.JumpTo(Center, zoom, 0);
-            Names = new MapNames(Host, Log, new SteppingTimeProvider(step));
+            before?.Invoke(Host);
+            Names = new MapNames(Host, Log, others ?? Others, new SteppingTimeProvider(step));
             Charts = new ChartLayers(Host, new MapAttribution(Bridge), Log);
             if (vector) Charts.AddChartLayer(new ChartSource("base", "https://v/{z}/{x}/{y}.pbf", 0, 14, null, 0, "", false, OsmBaseStyle.Id));
         }
 
+        public sealed class Harbours : IHarbourNames
+        {
+            public bool NamesMarinas { get; set; }
+            public bool NamesHarbours { get; set; }
+        }
+
+        public Harbours Others { get; } = new();
         public FakeGlBridge Bridge { get; } = new();
         public RecordingLogger<MapNamesTests> Log { get; } = new();
         public GlyphAtlas Labels { get; }
@@ -72,9 +82,11 @@ public class MapNamesTests
             return this;
         }
 
-        public Rig WithRiver(string name, double x0, double y0, double x1, double y1, string kind = "river")
+        /// <param name="wide">Whether it has banks on the map.</param>
+        public Rig WithRiver(string name, double x0, double y0, double x1, double y1, string kind = "river", bool wide = true)
         {
             World.Add(new("waterway", kind, name, At(x0, y0), To: At(x1, y1)));
+            if (wide) World.Add(new("water", "river", name, At(x0, y0), To: At(x1, y1)));
             return this;
         }
 
@@ -92,7 +104,10 @@ public class MapNamesTests
                     foreach (var w in layer)
                     {
                         (string, object)[] tags = [(w.Key, w.Kind), ("name", w.Name), ("rank", w.Rank)];
-                        if (w.To is { } to) l.Line([[X(w.At), Y(w.At), X(to), Y(to)]], tags);
+                        // An area as wide as 200 units.
+                        if (w is { Layer: "water", To: { } end })
+                            l.Polygon([[X(w.At) - 100, Y(w.At) - 100, X(end) + 100, Y(end) - 100, X(end) + 100, Y(end) + 100, X(w.At) - 100, Y(w.At) + 100]], tags);
+                        else if (w.To is { } to) l.Line([[X(w.At), Y(w.At), X(to), Y(to)]], tags);
                         else if (X(w.At) is > -64 and < 4160 && Y(w.At) is > -64 and < 4160) l.Points([X(w.At), Y(w.At)], tags);
                     }
                 });
@@ -248,28 +263,33 @@ public class MapNamesTests
     // --- Rivers and bays -----------------------------------------------------------------------
 
     [Test]
-    public async Task A_River_Through_Many_Tiles_Has_Its_Name_Once_And_Where_No_Town_Is_In_The_Way()
+    public async Task A_River_Through_Many_Tiles_Has_Its_Name_Once_Nearest_The_Middle_Where_No_Town_Is_In_The_Way()
     {
         var rig = new Rig().WithRiver("Elbe", -3000, 10, 3000, 10).Settle();
         var layer = rig.Host.Tiles.Layers[0];
         await Assert.That(layer.Tiles.Selection.Draw.ToArray().Count(t => rig.Host.VectorTiles.NamesOf(new TileKey(layer.Source, t.Id)).Length == 1)).IsGreaterThan(1);
         await Assert.That(rig.Drawn).IsEquivalentTo(["Elbe"]);
-        double first = rig.Boxes(rig.Names.Placed)[0].Min.X;
+        double Middle(Rig r) => r.Boxes(r.Names.Placed).Select((b, i) => (b, i)).Where(x => r.Names.Placed[x.i].Text == "Elbe").Select(x => (x.b.Min.X + x.b.Max.X) / 2).Single();
+        double first = Middle(rig);
+        await Assert.That(Math.Abs(first - 512)).IsLessThanOrEqualTo(257);
 
         var town = new Rig().WithRiver("Elbe", -3000, 10, 3000, 10);
-        town.World.Add(new("place", "town", "Stadt", town.Host.Camera.ScreenToWorld(new ScreenPoint(first + 10, 384 + 10))));
+        town.World.Add(new("place", "town", "Stadt", town.Host.Camera.ScreenToWorld(new ScreenPoint(first, 384 + 10))));
         town.Settle();
         await Assert.That(town.Drawn).IsEquivalentTo(["Elbe", "Stadt"]);
+        await Assert.That(Math.Abs(Middle(town) - first)).IsGreaterThan(400);
     }
 
     [Test]
-    public async Task Brooks_Do_Not_Crowd_Out_The_River_Through_Them()
+    public async Task Brooks_Have_Names_Close_Up_And_Go_After_The_River()
     {
         var rig = new Rig().WithRiver("Elbe", -3000, 0, 3000, 0);
         // Each longer within its tile than the river.
-        for (int i = 0; i < 20; i++) rig.WithRiver("Brook " + i, -500 + 40 * i, -370, -500 + 40 * i + 250, 370);
+        for (int i = 0; i < 20; i++) rig.WithRiver("Brook " + i, -500 + 40 * i, 40, -500 + 40 * i + 250, 370, wide: false);
         rig.Settle();
-        await Assert.That(rig.Offered.Count).IsEqualTo(OsmBaseNames.Of(NameClass.River).Most);
+        await Assert.That(rig.Offered).IsEquivalentTo(["Elbe"]);
+        rig.Look(0, 0, 14);
+        await Assert.That(rig.Offered.Count).IsEqualTo(1 + OsmBaseNames.Of(NameClass.Brook).Most);
         await Assert.That(rig.Offered[0]).IsEqualTo("Elbe");
     }
 
@@ -389,6 +409,37 @@ public class MapNamesTests
     }
 
     [Test]
+    public async Task Tiles_In_View_That_Are_Being_Decoded_Are_Waited_For_But_Not_For_Long()
+    {
+        // The decoder takes a tile in every frame.
+        var rig = new Rig(decodesSlowly: true);
+        for (int i = 0; i < 40; i++) rig.With("village", "Village " + i, -480 + i % 5 * 220, -360 + i / 5 * 90);
+        rig.Bridge.Frame();
+        double from = rig.Bridge.Clock;
+        rig.Bridge.LoadAll();
+        var counts = new List<int>();
+        while (rig.Host.VectorTiles.IsDecodingView)
+        {
+            rig.Bridge.Frame();
+            if (counts.LastOrDefault() != rig.Offered.Count) counts.Add(rig.Offered.Count);
+        }
+        rig.Bridge.Settle(5000);
+        await Assert.That(counts).IsEmpty();
+        await Assert.That(rig.Offered.Count).IsEqualTo(40);
+        await Assert.That(rig.Bridge.Clock - from).IsLessThan(MapNames.LongestWaitMs);
+
+        // On a machine that takes long over them they come before the last tile.
+        var slow = new Rig(decodesSlowly: true);
+        slow.World.AddRange(rig.World);
+        slow.Bridge.Frame();
+        slow.Bridge.LoadAll();
+        double start = slow.Bridge.Clock;
+        while (slow.Offered.Count == 0) slow.Bridge.Frame(700);
+        await Assert.That(slow.Host.VectorTiles.IsDecodingView).IsTrue();
+        await Assert.That(slow.Bridge.Clock - start).IsBetween(MapNames.LongestWaitMs, MapNames.LongestWaitMs + 1500);
+    }
+
+    [Test]
     public async Task A_View_Full_Of_New_Names_Draws_Them_Over_Several_Frames()
     {
         var rig = new Rig().With("town", "First").Settle();
@@ -432,25 +483,24 @@ public class MapNamesTests
         await Assert.That(boxes.All(b => b.Min.X > 0 && b.Max.X < 1024)).IsTrue();
     }
 
-    // --- Switches ------------------------------------------------------------------------------
+    // --- With and without it ------------------------------------------------------------------------------
 
     [Test]
-    public async Task The_Chart_Wide_Switch_For_Names_And_The_Poi_Layer_Take_Theirs_Off()
+    public async Task Harbours_Another_Layer_Names_Are_Left_To_It()
     {
-        var rig = new Rig(16).With("town", "Town").WithPoi("marina", "Marina", 0, 10).WithPoi("dock", "Dock", 0, 20)
-            .WithPoi("ferry_terminal", "Ferry", 0, 30).Settle();
-        await Assert.That(rig.Drawn.Count).IsEqualTo(4);
-        rig.Names.SetHarboursNamed(false);
+        var rig = new Rig(16).With("town", "Town").WithPoi("marina", "Marina", 0, 10).WithPoi("harbour", "Harbour", 0, 20).WithPoi("dock", "Dock", 0, 30)
+            .WithPoi("ferry_terminal", "Ferry", 0, 40).Settle();
+        await Assert.That(rig.Drawn.Count).IsEqualTo(5);
+        rig.Others.NamesMarinas = true;
         rig.Settle();
-        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "Ferry"]);
-        rig.Names.SetNamesShown(false);
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "Harbour", "Dock", "Ferry"]);
+        (rig.Others.NamesMarinas, rig.Others.NamesHarbours) = (false, true);
         rig.Settle();
-        await Assert.That(rig.Drawn).IsEmpty();
-        rig.Names.SetHarboursNamed(true);
-        rig.Names.SetNamesShown(true);
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "Marina", "Dock", "Ferry"]);
+        rig.Others.NamesHarbours = false;
         int draws = rig.Bridge.MapNameDraws.Count;
         rig.Settle();
-        await Assert.That(rig.Drawn.Count).IsEqualTo(4);
+        await Assert.That(rig.Drawn.Count).IsEqualTo(5);
         await Assert.That(rig.Bridge.MapNameDraws.Count).IsEqualTo(draws);
     }
 
@@ -492,9 +542,95 @@ public class MapNamesTests
         var rig = new Rig().With("town", "Town").Settle();
         rig.Names.Dispose();
         rig.Names.Dispose();
-        rig.Names.SetNamesShown(false);
         rig.Settle();
         await Assert.That(rig.Bridge.Batches.Values.Any(b => b.Slot == SceneSlot.MapNames)).IsFalse();
+    }
+
+    // --- When it fails -------------------------------------------------------------------------
+
+    private static async Task CheckNamesAreOffAndTheChartIsNot(Rig rig, FakeLabelSource vessels)
+    {
+        // The names alone are gone, for good, and it is said once.
+        for (int i = 0; i < 10; i++)
+        {
+            vessels.Set(Vessel(1, Rig.At(100 + i, 100), text: "Freya " + i));
+            rig.Host.MoveCamera(static (camera, n) => camera.PanByScreen(n % 2 == 0 ? 40 : -40, 0), i);
+            rig.Bridge.Frame(250);
+            rig.Bridge.LoadAll();
+            await Assert.That(rig.Host.Labels!.Placed.ToArray().Select(p => p.Text)).IsEquivalentTo(["Freya " + i]);
+        }
+        await Assert.That(rig.Drawn).IsEmpty();
+        await Assert.That(rig.Host.Health.HasFailed).IsFalse();
+        await Assert.That(rig.Bridge.Batches.Values.Count(b => b.Slot == SceneSlot.BaseCharts)).IsGreaterThan(0);
+        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("names of the map failed", StringComparison.Ordinal))).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Renderer_That_Cannot_Draw_Names_Costs_The_Names_Alone(bool measuring)
+    {
+        var rig = new Rig().With("town", "Town").Settle();
+        var vessels = new FakeLabelSource(Vessel(1, Rig.At(100, 100)));
+        rig.Host.AddLabelSource(vessels);
+        rig.Settle();
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Town"]);
+
+        if (measuring) rig.Bridge.ThrowOnMeasureMapNames = true;
+        else rig.Bridge.ThrowOnDrawMapNames = true;
+        rig.With("village", "Village", 0, 100).Look(0, 0, 14);
+        await Assert.That(rig.Drawn).IsEmpty();
+        await CheckNamesAreOffAndTheChartIsNot(rig, vessels);
+
+        // It works again, and they stay off until the map is switched on anew.
+        rig.Bridge.ThrowOnMeasureMapNames = rig.Bridge.ThrowOnDrawMapNames = false;
+        rig.Look(0, 0, 14);
+        await Assert.That(rig.Drawn).IsEmpty();
+        rig.Charts.RemoveChartLayer("base");
+        rig.Settle();
+        rig.Charts.AddChartLayer(new ChartSource("base", "https://v/{z}/{x}/{y}.pbf", 0, 14, null, 0, "", false, OsmBaseStyle.Id));
+        rig.Settle();
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "Village"]);
+    }
+
+    /// <summary>Throws for whoever reads it after the placer.</summary>
+    private sealed class FaultySource : ILabelSource
+    {
+        public bool Faulty { get; set; }
+        public long LabelVersion => 1;
+        public ReadOnlySpan<LabelCandidate> LabelCandidates => Faulty ? throw new InvalidOperationException("a faulty source") : [];
+        public int DangerCount => 0;
+    }
+
+    [Test]
+    public async Task A_Source_Or_A_Layer_That_Fails_While_The_Names_Are_Made_Costs_The_Names_Alone()
+    {
+        foreach (bool atList in new[] { true, false })
+        {
+            var source = new FaultySource();
+            bool on = false;
+            var others = new FaultyHarbours();
+            // Before the names' own stage, and after it.
+            var rig = new Rig(others: others, before: host => host.AddStage(FramePhase.Labels, new ActionStage(_ => source.Faulty = on)));
+            rig.Host.AddStage(FramePhase.Labels, new ActionStage(_ => source.Faulty = false));
+            rig.With("town", "Town");
+            var vessels = new FakeLabelSource(Vessel(1, Rig.At(100, 100)));
+            rig.Host.AddLabelSource(vessels);
+            rig.Host.AddLabelSource(source);
+            rig.Settle();
+            await Assert.That(rig.Drawn).IsEquivalentTo(["Town"]);
+            if (atList) others.Faulty = true;
+            else on = true;
+            rig.Look(50, 0);
+            await CheckNamesAreOffAndTheChartIsNot(rig, vessels);
+        }
+    }
+
+    private sealed class FaultyHarbours : IHarbourNames
+    {
+        public bool Faulty { get; set; }
+        public bool NamesMarinas => Faulty ? throw new InvalidOperationException("a faulty layer") : false;
+        public bool NamesHarbours => false;
     }
 
     // --- Beside the labels the helm steers by --------------------------------------------------
@@ -535,6 +671,50 @@ public class MapNamesTests
     }
 
     [Test]
+    public async Task A_Town_Whose_Place_An_Alarm_Takes_Moves_Aside_And_A_Village_Goes()
+    {
+        foreach (var (kind, stays) in new[] { ("town", true), ("village", false) })
+        {
+            var rig = new Rig().With(kind, "Cuxhaven").Settle();
+            double y = rig.Boxes(rig.Names.Placed)[0].Min.Y;
+            var alarm = new FakeLabelSource(new LabelCandidate(1, Rig.At(-20, 2), 0, 0, LabelAlign.Right, LabelPriority.Distress, LabelLook.Name, "201°T / 0.46 nm", 0));
+            rig.Host.AddLabelSource(alarm);
+            rig.Settle();
+            await Assert.That(rig.Drawn.Count).IsEqualTo(stays ? 1 : 0);
+            if (!stays) continue;
+            await Assert.That(rig.Boxes(rig.Names.Placed)[0].Min.Y).IsEqualTo(y - MapNameList.AsidePx).Within(0.1);
+
+            // Up is taken too, then every place.
+            alarm.Set([.. alarm.LabelCandidates, alarm.LabelCandidates[0] with { Key = 2, OffsetYPx = -28, Priority = LabelPriority.NamedVessel }]);
+            rig.Settle();
+            await Assert.That(rig.Boxes(rig.Names.Placed)[0].Min.Y).IsEqualTo(y + MapNameList.AsidePx).Within(0.1);
+            alarm.Set([.. alarm.LabelCandidates, alarm.LabelCandidates[0] with { Key = 3, OffsetYPx = 28, Priority = LabelPriority.NamedVessel }]);
+            rig.Settle();
+            await Assert.That(rig.Drawn).IsEmpty();
+            alarm.Set();
+            rig.Settle();
+            await Assert.That(rig.Boxes(rig.Names.Placed)[0].Min.Y).IsEqualTo(y).Within(0.1);
+        }
+    }
+
+    [Test]
+    public async Task Hours_Of_Panning_Do_Not_Make_The_Texture_Grow_Past_Its_Limit()
+    {
+        var rig = new Rig();
+        rig.Bridge.Dpr = 3;
+        rig.Host.OnResize(rig.Bridge.Width, rig.Bridge.Height, 3);
+        int tallest = 0;
+        for (int i = 0; i < 6000; i++) rig.With("town", "A place of a long name " + i, -500 + i % 60 * 400, -370 + i / 60 * 30);
+        for (int i = 0; i < 24; i++)
+        {
+            rig.Look(i * 900, i * 80);
+            tallest = Math.Max(tallest, rig.Bridge.MapNameTexture.Height);
+            await Assert.That(rig.Drawn.Count).IsGreaterThan(20);
+        }
+        await Assert.That(tallest).IsEqualTo(MapNames.MaxAtlasHeightPx);
+    }
+
+    [Test]
     [Arguments(false)]
     [Arguments(true)]
     public async Task With_And_Without_Names_Every_Other_Label_Is_The_Same_In_Every_Frame(bool slow)
@@ -543,7 +723,7 @@ public class MapNamesTests
         // that move and come, a CPA alarm, someone overboard, a pan, a zoom, a
         // turn. With a slow clock the labels take many frames to place.
         Rig with = Crowded(slow), without = Crowded(slow);
-        without.Names.SetNamesShown(false);
+        without.Names.Dispose();
         var rng = new Random(7);
         var start = Enumerable.Range(1, 120).Select(i => Rig.At(rng.Next(-520, 520), rng.Next(-380, 380))).ToArray();
         var sources = new[] { with, without }.Select(r =>

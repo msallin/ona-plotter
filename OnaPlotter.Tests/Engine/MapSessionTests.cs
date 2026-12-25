@@ -284,7 +284,7 @@ public class MapSessionTests
     }
 
     [Test]
-    public async Task The_Names_Of_The_Map_Follow_The_Switches_And_The_Looks_Of_The_Others()
+    public async Task The_Names_Of_The_Map_Stay_Without_The_Vessels_And_Have_The_Pages_Looks()
     {
         var bridge = new FakeGlBridge
         {
@@ -303,12 +303,9 @@ public class MapSessionTests
             return bridge.Batches.Values.Any(b => b.Slot == SceneSlot.MapNames);
         }
         await Assert.That(Named()).IsTrue();
+        // A helm who hides the vessels' names still wants the harbour's.
         rig.Session.Layers.Ais.SetAisLabelsVisible(false);
-        await Assert.That(Named()).IsFalse();
-        rig.Session.Layers.Ais.SetAisLabelsVisible(true);
         rig.Session.Layers.Ais.SetHarborMode(true);
-        await Assert.That(Named()).IsFalse();
-        rig.Session.Layers.Ais.SetHarborMode(false);
         await Assert.That(Named()).IsTrue();
 
         int small = bridge.MapNameSlots[0].H;
@@ -550,7 +547,7 @@ public class MapSessionTests
             return new MapLayers
             {
                 View = context.Own(notYet), OwnShip = notYet, Track = notYet, Ais = notYet, Aton = notYet,
-                MarinePoi = notYet, Charts = notYet, MapNames = notYet, Weather = notYet, Waypoints = notYet, NotesRegions = notYet,
+                MarinePoi = notYet, Charts = notYet, Weather = notYet, Waypoints = notYet, NotesRegions = notYet,
                 Routes = notYet, Anchor = notYet, Edit = notYet, Radar = notYet, Style = notYet,
                 Disposables = context.Owned,
             };

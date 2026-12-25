@@ -9,8 +9,9 @@ namespace OnaPlotter.Engine.Vector;
 // look in OsmBaseNames.
 public enum NameClass : byte
 {
-    /// <summary>A marina or a harbour with moorings.</summary>
     Marina,
+    /// <summary>Another harbour.</summary>
+    Harbour,
     /// <summary>A city that is on small-scale charts too.</summary>
     MajorCity,
     City,
@@ -22,14 +23,19 @@ public enum NameClass : byte
     Strait,
     /// <summary>A dock or a quay.</summary>
     Dock,
+    /// <summary>A river with banks on the map.</summary>
     River,
     Village,
     /// <summary>A part of a town.</summary>
     Suburb,
-    /// <summary>A canal, or a harbour basin mapped as one.</summary>
+    /// <summary>A canal, or a harbour basin mapped as one, with banks on the
+    /// map.</summary>
     Canal,
     Hamlet,
     FerryTerminal,
+    /// <summary>A river or a canal that is a mere line on the map
+    /// (<see cref="RiverAreas"/>).</summary>
+    Brook,
     /// <summary>A lake, a harbour basin or a pond: the tiles do not tell them
     /// apart.</summary>
     Lake,
@@ -51,7 +57,7 @@ public readonly record struct TileName(long Key, long TextKey, WorldPoint Anchor
 {
     /// <summary>A piece of a river or a canal, which has its name in every tile
     /// it runs through.</summary>
-    public bool IsPiece => Class is NameClass.River or NameClass.Canal;
+    public bool IsPiece => Class is NameClass.River or NameClass.Canal or NameClass.Brook;
 }
 
 /// <summary>Which features of a tile have a name worth showing.</summary>

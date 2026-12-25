@@ -52,6 +52,23 @@ public class MarinePoiLayerTests
     }
 
     [Test]
+    public async Task It_Names_The_Kinds_Of_Harbour_That_Are_Shown_With_A_Name()
+    {
+        var rig = new MarkRig();
+        (bool, bool) Named() => (rig.Pois.NamesMarinas, rig.Pois.NamesHarbours);
+        rig.Pois.SetMarinePois([Poi(rig, "n1", 300, 300, name: "Marina Ona"), Poi(rig, "n2", 400, 300, MarinePoiCategory.Harbour),
+            Poi(rig, "n3", 500, 300, MarinePoiCategory.Fuel, "Fuel")]);
+        await Assert.That(Named()).IsEqualTo((false, false));
+        rig.Pois.SetMarinePoisVisible(true);
+        await Assert.That(Named()).IsEqualTo((true, false));
+        rig.Pois.SetMarinePois([Poi(rig, "n2", 400, 300, MarinePoiCategory.Harbour, "Ona Harbour")]);
+        await Assert.That(Named()).IsEqualTo((false, true));
+        // The vessels' names are off, and the marks' with them.
+        rig.Pois.SetNamesShown(false);
+        await Assert.That(Named()).IsEqualTo((false, false));
+    }
+
+    [Test]
     public async Task Pois_Are_Hidden_Until_A_Category_Is_On_And_Hiding_Keeps_Them()
     {
         var rig = new MarkRig();

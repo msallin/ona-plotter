@@ -14,7 +14,7 @@ namespace OnaPlotter.Engine.Facades;
 /// (<see cref="MapLayers.Silent"/>).
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
-    IChartLayers, IMapNamesLayer, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
+    IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
     IRadarLayer, IMapStyleLayer
 {
 
@@ -36,9 +36,6 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task EnableKeyboardShortcutsAsync(string[] keys) => Task.CompletedTask;
     public (double Lat, double Lon)? GetMapCenter() => null;
     public void SetRangeScaleHidden(bool hidden) { }
-
-    // Map names
-    public void SetHarboursNamed(bool named) { }
 
     // Style
     public void SetBigType(bool enabled) { }

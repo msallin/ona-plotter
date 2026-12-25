@@ -177,8 +177,8 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             context.Edits, Interop.BrowserPage.Keyboard(), Interop.BrowserPage.Overlay(context.ElementId, context.Logger)));
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
-        var names = context.Own(new MapNames(context.Host, context.Logger));
-        var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois, names]));
+        var names = context.Own(new MapNames(context.Host, context.Logger, pois));
+        var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs));
         var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger,
             visibility: Interop.BrowserPage.Visibility(context.Logger)));
@@ -206,7 +206,6 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             Aton = atons,
             MarinePoi = pois,
             Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger)),
-            MapNames = names,
             Weather = context.Own(new WeatherLayer(context.Host, attribution, context.Logger)),
             Waypoints = waypoints,
             NotesRegions = notes,

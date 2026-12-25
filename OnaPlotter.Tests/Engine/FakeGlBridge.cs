@@ -130,6 +130,9 @@ internal sealed class FakeGlBridge : IGlBridge
     /// <summary>How many entries each draw call into it had.</summary>
     public List<int> MapNameDraws { get; } = [];
     public bool ThrowOnMeasureLabels { get; set; }
+    /// <summary>The same for the names of the map alone, by their looks.</summary>
+    public bool ThrowOnMeasureMapNames { get; set; }
+    public bool ThrowOnDrawMapNames { get; set; }
     public bool ThrowOnDrawLabels { get; set; }
     public Dictionary<string, int> Colors { get; } = [];
     public int ContextRestores { get; private set; }
@@ -420,6 +423,7 @@ internal sealed class FakeGlBridge : IGlBridge
         ReadOnlySpan<double> lookOf, int count, Span<double> sizesOut)
     {
         if (ThrowOnMeasureLabels) throw new InvalidOperationException("measure failed");
+        if (ThrowOnMeasureMapNames && lookOf[0] >= LabelLookSet.FirstOfMap) throw new InvalidOperationException("measure names failed");
         MeasureCalls++;
         for (int i = 0; i < count; i++)
         {
@@ -454,6 +458,7 @@ internal sealed class FakeGlBridge : IGlBridge
         if (ThrowOnDrawLabels) throw new InvalidOperationException("draw labels failed");
         if (IsLost) return;
         bool names = atlas == QuadRecord.MapNameTexture;
+        if (names && ThrowOnDrawMapNames) throw new InvalidOperationException("draw names failed");
         if (!names && atlas != QuadRecord.GlyphTexture) throw new ArgumentOutOfRangeException(nameof(atlas), atlas, "no label atlas");
         var slots = names ? MapNameSlots : LabelSlots;
         if (reset)

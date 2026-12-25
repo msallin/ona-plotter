@@ -784,8 +784,10 @@ set 1 active again before the next batch.
   HTML.
 - **Two atlases.** The map's names have a `GlyphAtlas` of their own
   (`texture: QuadRecord.MapNameTexture`, §6.4), with only the sources added to
-  it. It draws at most `newPerFrame` new labels a frame, the rest in the next
-  ones, and keeps no empty pill of its looks (`LabelLookSet.FirstOfMap`).
+  it. It adds at most `newPerFrame` (14) new labels in a frame, the rest in the
+  next ones (a rebuild draws all there are in one), is at most `maxHeightPx` (1024)
+  tall however long the chart is panned, and keeps no empty pill of its looks
+  (`LabelLookSet.FirstOfMap`).
   Everything else here holds for both.
 - **Texts cross** in a small array for a frame's new labels and a large
   one for rebuilds, so an incremental call does not marshal thousands of
@@ -1133,23 +1135,34 @@ out another label, so they share nothing with those:
 **Which names** (`MapNameList`, `OsmBaseNames`): those on the tiles drawn, from
 the zoom of their class on, within a circle a quarter wider than the view; sorted
 by class, rank and, for rivers, the length of their course; one of equal texts
-within the view's shorter side; at most 200, of rivers and of a city's quarters
-only a few. A river's name goes to a piece of it that is in view and clear of
-the names before it. Names whose anchor lies on a tile that a base chart above
-the map draws (`TileLayers.IsCovered`) are left out: not by that chart's bounds,
-as the map shows through where it has no tile.
+within the view's shorter side; at most 200, of a city's quarters and of brooks only
+a few. A river's name goes to the piece of it that is nearest the middle of the view
+and clear of the names before it. Names whose anchor lies on a tile that a base
+chart above the map draws (`TileLayers.IsCovered`) are left out: not by that chart's
+bounds, as the map shows through where it has no tile. A tile that stands in for
+others while they load counts, so a name in a hole of the chart is away until the
+hole is known. The names are drawn opaque, whatever the opacity of the map's layer.
 
-**When.** The list is made anew in the Layers stage when `TileLayers.BaseVersion`
-(the tiles of a vector layer or a base chart, or their order), the zoom or the
-viewport changed, or the view moved by half the margin; never while
-`GlEngineHost.IsCameraBusy`, whose first frame at rest it asks for, and at most
-every 200 ms, as tiles come in one by one. The list keeps
-its `LabelVersion` when it comes out the same. A frame without a change costs a
-few comparisons, one without a vector layer a check.
+A city, town, island or harbour whose place another layer's label takes goes one step
+up or down (`LabelCandidate.AsideYPx`) before it is dropped; it does not make way so
+for another name of the map.
 
-**Switches.** They show and hide with the vessels' names (`IMarkNames`: the AIS
-labels toggle and harbour mode). While the marine POIs draw marinas or harbours,
-`MarinePoiController` has them leave those out (`IMapNamesLayer.SetHarboursNamed`).
+**When.** They are on the chart whenever the vector map is; the AIS labels switch and
+harbour mode, which hide the names of vessels and marks, do not touch them. The list
+is made anew in the Layers stage when `TileLayers.BaseVersion` (the tiles of a vector
+layer or a base chart, or their order), the zoom or the viewport changed, or the view
+moved by half the margin; never while `GlEngineHost.IsCameraBusy`, whose first frame
+at rest it asks for, and at most every 200 ms. For tiles alone it waits while others in
+view are being decoded, up to 1.5 s (`LongestWaitMs`). The list keeps its
+`LabelVersion` when it comes out the same. A frame without a change costs a few
+comparisons, one without a vector layer a check.
+
+**Harbours twice.** While the marine POI layer shows marinas or harbours with their
+names (`IHarbourNames`), the map leaves out that kind; docks it always has.
+
+**A failure** in the list, the names' atlas or the pass is caught (`MapNames.Guard`)
+and logged once: a stage that throws would fail the frame, and three of those the
+chart (§2.2). The names go, and come back when the vector map is next switched on.
 
 ## 7. Hit testing
 
@@ -1470,9 +1483,10 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   outlive a lost context. Of a feature only the tags that matter for its name are
   read, and what is far larger than real tiles have it goes without a name
   (`NameReader`'s limits). A point, and the middle of a line that comes whole (bays,
-  sounds), belongs to the tile it is in; a river has a name per tile. The text is
-  the place's own name in Latin letters, or the English one where that is several
-  names in one. `MapNames` draws them (§6.4).
+  sounds), belongs to the tile it is in; a river has a name per tile, and is a
+  brook without an area of water round that name (`RiverAreas`, from tile zoom 9 on).
+  The text is the place's own name in Latin letters, or the English one where that is
+  several names in one. `MapNames` draws them (§6.4).
 - **The look** (`OsmBaseStyle`) is a nautical chart's: plain land, a dark
   coast line as the clearest line, piers, ferries, and few, faint roads; no
   woods or fields, which were most of the points of heavy inland tiles. The

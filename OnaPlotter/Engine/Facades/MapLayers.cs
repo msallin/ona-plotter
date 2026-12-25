@@ -232,14 +232,6 @@ public interface IChartLayers
     void SetChartFilter(ChartFilter filter);
 }
 
-/// <summary>The names of the vector base map.</summary>
-public interface IMapNamesLayer
-{
-    /// <summary>Whether they include harbours, marinas and docks: not while
-    /// another layer names those.</summary>
-    void SetHarboursNamed(bool named);
-}
-
 /// <summary>The weather radar tiles.</summary>
 public interface IWeatherLayer
 {
@@ -626,7 +618,6 @@ public sealed record MapLayers
     public required IAtonLayer Aton { get; init; }
     public required IMarinePoiLayer MarinePoi { get; init; }
     public required IChartLayers Charts { get; init; }
-    public required IMapNamesLayer MapNames { get; init; }
     public required IWeatherLayer Weather { get; init; }
     public required IWaypointLayer Waypoints { get; init; }
     public required INotesRegionsLayer NotesRegions { get; init; }
@@ -646,7 +637,7 @@ public sealed record MapLayers
     private static MapLayers All(NoOpLayers layers) => new()
     {
         View = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
-        Charts = layers, MapNames = layers, Weather = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
+        Charts = layers, Weather = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
         Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };
 }
