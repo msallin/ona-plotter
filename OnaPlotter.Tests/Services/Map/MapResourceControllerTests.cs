@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Js;
@@ -38,9 +39,7 @@ public class MapResourceControllerTests
         public void ClearNotes() => NoteClears++;
         public void OpenNotePopup(string id) { }
 
-        public void AddRegion(string id, IReadOnlyList<double[][]> rings, string? title, string? description,
-            bool isHazard, double areaSqM, double? centerLat, double? centerLon, double? radiusMeters,
-            string? createdAtIso) => Regions.Add(id);
+        public void AddRegion(RegionSpec region) => Regions.Add(region.Id);
         public void RemoveRegion(string id) => RegionRemoves.Add(id);
         public void ClearRegions() => RegionClears++;
         public void FocusRegion(string id, OnaPlotter.Engine.FitInsets insets) { }

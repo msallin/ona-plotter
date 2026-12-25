@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Mob;
 
@@ -77,12 +78,11 @@ public sealed class MapResourceController
     private void AddRegion(SignalkRegion r)
     {
         if (!_regionsVisible || r.OuterRings.Count == 0) return;
-        _map.Layers.NotesRegions.AddRegion(
-            r.Id, r.OuterRings, r.Name, r.Description,
-            r.IsHazard,
-            OnaPlotter.Utilities.PolygonGeometry.AreaSquareMeters(r.OuterRings[0]),
+        _map.Layers.NotesRegions.AddRegion(new RegionSpec(
+            r.Id, r.OuterRings, OnaPlotter.Utilities.PolygonGeometry.AreaSquareMeters(r.OuterRings[0]),
+            r.Name, r.Description, r.IsHazard,
             r.CenterLat, r.CenterLon, r.RadiusMeters,
-            FormatCreatedAt(r.CreatedAt));
+            FormatCreatedAt(r.CreatedAt)));
     }
 
     /// <summary>The time a waypoint marker shows: an active MOB's raise

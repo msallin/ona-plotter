@@ -149,14 +149,13 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
     /// <summary>Shows a region (see
     /// <see cref="Facades.INotesRegionsLayer.AddRegion"/>); ignored
     /// while its id shows already.</summary>
-    public void Add(string id, IReadOnlyList<double[][]> rings, string? title, string? description, bool isHazard,
-        double areaSqM, double? centerLat, double? centerLon, double? radiusMeters, string? createdAtIso)
+    public void Add(RegionSpec spec)
     {
-        ArgumentNullException.ThrowIfNull(id);
-        ArgumentNullException.ThrowIfNull(rings);
+        ArgumentNullException.ThrowIfNull(spec);
+        string id = spec.Id;
         if (_disposed || _byId.TryGetValue(id, out var region) && region.Listed) return;
-        _rings.Read(rings);
-        Report(id, rings.Count);
+        _rings.Read(spec.Rings);
+        Report(id, spec.Rings.Count);
         if (region is not null && !region.HasShape(_rings))
         {
             Forget(region);
@@ -169,7 +168,7 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
             region = Create(id);
         }
         region.Listed = true;
-        Describe(region, title, description, isHazard, areaSqM, centerLat, centerLon, radiusMeters, createdAtIso);
+        Describe(region, spec);
         _host.RequestFrame();
     }
 
@@ -289,9 +288,9 @@ internal sealed class RegionLayer : IFrameStage, IHitSource, IDisposable
 
     // Takes a region's text and kind, making its popup anew only when a
     // field changed.
-    private void Describe(Region region, string? title, string? description, bool isHazard, double areaSqM,
-        double? centerLat, double? centerLon, double? radiusMeters, string? createdAtIso)
+    private void Describe(Region region, RegionSpec spec)
     {
+        var (_, _, areaSqM, title, description, isHazard, centerLat, centerLon, radiusMeters, createdAtIso) = spec;
         bool circle = centerLat is double a && centerLon is double b && double.IsFinite(a) && double.IsFinite(b);
         if (!circle) centerLat = centerLon = radiusMeters = null;
         var was = region.Popup;

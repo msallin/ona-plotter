@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Interop;
@@ -224,10 +225,11 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <see cref="Log"/>.</summary>
     public Dictionary<string, int> Calls => Log.CountBy(c => c.Function).ToDictionary();
 
-    /// <summary>The functions called with <paramref name="id"/> as their
-    /// first argument, oldest first.</summary>
+    /// <summary>The functions called for the object with this id, oldest
+    /// first.</summary>
     public IReadOnlyList<string> CallsFor(string id) =>
-        [.. Log.Where(c => c.Arguments.Count > 0 && Equals(c.Arguments[0], id)).Select(c => c.Function)];
+        [.. Log.Where(c => c.Arguments is [var first, ..] && (first is RegionSpec region ? region.Id : first) is string s && s == id)
+            .Select(c => c.Function)];
 
     /// <summary>The arguments of the last call of this function; null before
     /// the first.</summary>

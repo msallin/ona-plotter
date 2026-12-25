@@ -70,7 +70,7 @@ internal sealed class AnnotationRig : ChartRig
 
     /// <summary>A region of one ring.</summary>
     public void Add(string id, double[][] ring, bool hazard = false, string? title = "Area", string? description = null) =>
-        Regions.Add(id, [ring], title, description, hazard, 1000, null, null, null, null);
+        Regions.Add(new RegionSpec(id, [ring], 1000, title, description, hazard));
 
     public ScreenPoint[] Corners(BatchHandle edge) => Points(edge, LineRecord.Floats, LineRecord.X0);
 

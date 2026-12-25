@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine.Layers.Charts;
+using OnaPlotter.Engine.Layers.Regions;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Radar;
@@ -467,8 +468,9 @@ public class MapSessionFuzzTests
             bool hazard = _rng.Next(2) == 0;
             string title = "Region " + _rng.Next(100);
             double? radius = _rng.Next(4) == 0 ? 200 : null;
-            Action<MapSession> push = s => s.Layers.NotesRegions.AddRegion(id, rings, title, null, hazard, 1000,
-                radius is null ? null : lat, radius is null ? null : lon, radius, null);
+            Action<MapSession> push = s => s.Layers.NotesRegions.AddRegion(new RegionSpec(id, rings, 1000, title, IsHazard: hazard,
+                CenterLat: radius is null ? null : lat,
+                CenterLon: radius is null ? null : lon, RadiusMeters: radius));
             // Between the rings.
             _world.Regions[id] = new Feature((2 * lat + 3 * ring[0][0]) / 5, Wrap(lon + 0.6 * Near(ring[0][1] - lon)), title, push);
             Did(S($"region {id} at {lat} {lon} size {size} corners {corners} rings {rings.Length} hazard {hazard}"), "region");
