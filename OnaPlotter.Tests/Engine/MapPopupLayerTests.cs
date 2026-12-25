@@ -320,7 +320,7 @@ public class MapPopupLayerTests
         var rig = new Rig();
         rig.Session.Layers.OwnShip.SetOwnMmsi("230000000");
         rig.Session.Layers.OwnShip.SetOwnCallsign("OH1234");
-        await rig.Session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(Lat, Lon, sog: 3.1));
+        rig.Session.Layers.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(Lat, Lon, sog: 3.1));
         rig.Bridge.Settle();
 
         rig.Tap(rig.ScreenOf(Lat, Lon));
@@ -860,13 +860,13 @@ public class MapPopupLayerTests
     public async Task A_Mobs_Go_While_Following_The_Boat_Lets_Go_Of_It_And_Stays_On_The_Mob()
     {
         var rig = new Rig();
-        await rig.Session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(Lat, Lon));
-        await rig.Session.Controls.SetFollowAsync(true);
+        rig.Session.Layers.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(Lat, Lon));
+        rig.Session.Layers.View.SetFollow(true);
         rig.Bridge.Settle(200);
 
         rig.Page.Control!.ShowPosition(Lat + 0.01, Lon + 0.01, 15);
         rig.Bridge.Settle(200);
-        await rig.Session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(Lat + 0.0005, Lon));
+        rig.Session.Layers.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(Lat + 0.0005, Lon));
         rig.Bridge.Settle(200);
 
         var centre = Projection.ToLatLon(rig.Camera.Center);
@@ -990,7 +990,7 @@ public class MapPopupLayerTests
         // Following the boat, the chart stays: the popup opens where it can.
         var follow = new Rig();
         var (fLayer, fPage, fFrame) = follow.Placing();
-        await follow.Session.Controls.SetFollowAsync(true);
+        follow.Session.Layers.View.SetFollow(true);
         follow.PushVessel(Vessel());
         follow.Bridge.Settle(200);
         var fAt = follow.ScreenOf(Lat + 0.002, Lon);
@@ -1065,7 +1065,7 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         var (layer, page, frame) = rig.Placing();
-        await rig.Session.Controls.SetFollowAsync(true);
+        rig.Session.Layers.View.SetFollow(true);
         rig.PushVessel(Vessel());
         rig.Bridge.Settle(200);
         // 284 px between the padded bands: the box fits, not beside the centre.

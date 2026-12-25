@@ -322,7 +322,7 @@ public class GestureFuzzTests
             _actions.Add($"follow {on}");
             // Switched on, it stops what moves the chart.
             if (on && !_view.IsFollowing) _commanded = false;
-            _ = _view.SetFollowAsync(on);
+            _view.SetFollow(on);
             Check(_view.IsFollowing == on, "the follow set does not show");
             if (on && _fix is not null) CheckAnchor();
         }
@@ -355,7 +355,7 @@ public class GestureFuzzTests
             _mode = (OrientationMode)_rng.Next(3);
             string mode = _mode switch { OrientationMode.North => "north", OrientationMode.Course => "course", _ => "head" };
             _actions.Add("orient " + mode);
-            _ = _view.SetMapOrientationAsync(mode);
+            _view.SetMapOrientation(mode);
             _mode = _view.Orientation;
         }
 
@@ -367,11 +367,11 @@ public class GestureFuzzTests
             bool wasFollowing = _view.IsFollowing;
             switch (op)
             {
-                case 0: _ = _view.PanToAsync(lat, lon); break;
-                case 1: _ = _view.ZoomByStepAsync(_rng.Next(2) == 0); break;
-                case 2: _ = _view.ZoomByLevelsAsync(_rng.Next(2) == 0, _rng.Next(1, 7)); break;
-                case 3: _ = _view.FitBoundsAsync(lat, lon, lat + 0.1, lon + 0.1, default); break;
-                case 4: _ = _view.FlyToSearchResultAsync(lat, lon, _rng.Next(2) == 0 ? null : 14); break;
+                case 0: _view.PanTo(lat, lon); break;
+                case 1: _view.ZoomByStep(_rng.Next(2) == 0); break;
+                case 2: _view.ZoomByLevels(_rng.Next(2) == 0, _rng.Next(1, 7)); break;
+                case 3: _view.FitBounds(lat, lon, lat + 0.1, lon + 0.1, default); break;
+                case 4: _view.FlyToSearchResult(lat, lon, _rng.Next(2) == 0 ? null : 14); break;
                 default: _host.OnZoomButton(_rng.Next(2) == 0 ? 1 : -1); break;
             }
             // Those that move the centre pan the chart, at once or on their way.

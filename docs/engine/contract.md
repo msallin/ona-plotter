@@ -25,7 +25,7 @@ always the `t` from JS `performance.now()`, in milliseconds.
   namespaces whose job is to meet the app:
   - `.Layers`: layers that draw app data;
   - `.Facades`: the engine behind the app's interfaces (`GlHistoryMap`,
-    `MapSession` and its `IMap*Js` facades, `GlMapLifetime`,
+    `MapSession` with its `MapLayers`, `GlMapLifetime`,
     `NoOpLayers`, `GlTestApi`);
   - `.Interop`: the browser (`GlBridge`, `[JSImport]`/`[JSExport]`).
 - `EngineLayeringTests` enforces this by reflection over every signature,
@@ -332,8 +332,8 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     free rectangle has 200 px on both sides, the fit takes the whole chart,
     with 40 px on all sides, and the HUD may cover part of it. A card that
     comes later moves nothing.
-  - The zoom steps are ± the camera's step (`ZoomByStepAsync`, 0.5 on the
-    chart) and ± levels (`ZoomByLevelsAsync`), snapped to the step. They pivot
+  - The zoom steps are ± the camera's step (`ZoomByStep`, 0.5 on the
+    chart) and ± levels (`ZoomByLevels`), snapped to the step. They pivot
     on the centre, or the anchor while following. A press during a zoom
     steps on from its target.
   - The place search flies 600 ms to at least zoom 12.
@@ -341,7 +341,7 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
   - The chart opens on the saved view, else at the boat at zoom 14, else on
     the world (0, 0 at zoom 3).
   - From the world it goes to the boat at the first fix
-    (`ShowFirstFixAsync`), at once and at zoom 14, with follow on or off.
+    (`ShowFirstFix`), at once and at zoom 14, with follow on or off.
     A waiting follow then puts the boat on its anchor.
   - A view moved before that fix stays, whether the helm moved it or a link
     did, and also when the move has only been asked for. Follow and a resize
@@ -772,7 +772,7 @@ set 1 active again before the next batch.
   `.map-container.big-type`. Colours come from the chart's theme
   (`ChartTheme`) at each rebuild. On the chart, `MapStyleLayer` (the
   session's `Style` layer) keeps them in step with the page:
-  `IMapControlsJs.SetBigTypeAsync`
+  `IMapStyleLayer.SetBigType`
   (the page pushes `Settings.BigType`; it is recorded and replayed with the
   control state) picks the big-type looks, and a theme change picks the light
   or dark ones (`IGlBridge.IsLightTheme`, the `theme-effective-light` class)
@@ -1358,7 +1358,7 @@ Nothing allocates per call. Spans are valid only during the call.
 - A `ReplaceSource` while another is staged is queued. `IsSwapStalled` is
   true when the staged source is past its deadline, cannot take over, and
   nothing is in flight or retrying under 5 failures.
-- **Facade rules:**
+- **Rules for its callers:**
   - Label the step or edition from the drawn handle.
   - Step weather only while no swap is pending.
   - Check `IsOffline` before re-staging a stalled swap.
@@ -1716,21 +1716,22 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ## 10. The chart page (`MapSession`)
 
-- **Facades.** Each `IMap*Js` method forwards to the one feature contract
-  that owns it (`MapLayers.cs`), with the surface's own signature (a call
-  that several features take, as night mode the charts and the track
-  palette, forwards to each in turn); a
-  surface that is one feature's alone (editing) is its
-  own contract. The marine POIs, the anchor watch, the routes, the waypoints,
-  the notes and regions, the charts, the weather, the tracks, the AIS targets and the
-  AtoNs have no facade: the page and its controllers call the layer through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
+- **Layers.** The page and its controllers call the feature that draws, as
+  `Layers.X.Method(...)` on the session (`IMapLayerSource`, the contracts in
+  `MapLayers.cs`). A call takes effect at once and gives its answer
+  directly; what goes wrong is thrown at the call. A feature implements its
+  contract and is one line in
   `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
-  teardown to the session's `Dispose`). Before the engine starts and
-  after the page leaves the facades reach `MapLayers.Silent`: `NoOpLayers`, which
+  teardown to the session's `Dispose`).
+- **Silent layers.** Before the start, after a start that failed and after
+  `MarkDisposed`, `Layers` is `MapLayers.Silent`: `NoOpLayers`, which
   answer as a map without the feature (an AIS push is taken; a vessel, a
-  centre or an edit state is not found).
+  centre or an edit state is not found). So a caller reads `Layers` at each
+  call and never keeps a layer.
+- **Editing** still goes through a facade, `GlEdit` (`IMapEditJs`), which
+  forwards to `Layers.Edit`.
 - **The view** is on the chart (`ViewLayer`, §3.3c).
 - **Page callbacks** (`IMapPageCallbacks`, `Map.EngineCallbacks.razor.cs`).
   - They are what the chart reports to the Map page, which implements them
@@ -1750,10 +1751,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   `MapSessionTests.The_View_Is_On_The_Chart_And_Reads_The_Pages_Frame`
   guards it. The range scale reads the view's
   hide flag.
-- **Gating.** Before the start, after a start that failed and after
-  `MarkDisposed` the facades reach `MapLayers.Silent`.
-- **State.** The facades are pure forwarders: what the page sets is kept by
-  the layer that draws it.
+- **State.** What the page sets is kept by the layer that draws it.
 - **Radar** is on the chart (§10.5). The session attaches its radar
   layer to the app's `RadarOverlayHost` while the engine runs.
 - **Chrome.** The chart page sets no zoom-button state, so `glChrome.js`
@@ -2154,7 +2152,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 ### 10.5 Radar (`Engine/Layers/Radar`)
 
 - **Wiring.** `GlRadarLayer` is the chart's `IRadarLayer` (the helm's
-  radar settings through `GlControls`) and its `IRadarOverlayHost`
+  radar settings) and its `IRadarOverlayHost`
   (`IRadarLayer.Overlays`). The app's one `RadarOverlayHost`, which
   `RadarOverlayManager` drives for the app's life, forwards to it: the
   session attaches the wired layer's `Overlays` after the layers open and
@@ -2613,8 +2611,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   under the system's reduced motion), asking for its next step (`RequestPulseFrame`,
   §2.1) only while it pulses on screen, then rests.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
-  page's colours and of night mode on a chart: `RefreshPaletteAsync` (after
-  a theme flip) and `SetNightModeAsync` of `GlControls`, and
+  page's colours and of night mode on a chart: `RefreshPalette` (after
+  a theme flip) and `SetNightMode` of `IMapStyleLayer`, and
   `SetNightModeAsync` of `GlHistoryMap`, tell it, and it
   tells nobody but the host and the label looks. It counts its changes
   (`Version`) and reads each CSS colour from the page once per version,

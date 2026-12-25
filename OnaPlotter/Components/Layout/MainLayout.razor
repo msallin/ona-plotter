@@ -199,12 +199,12 @@
             @if (IsMapRoute)
             {
                 <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-zoom-btn"
-                        @onclick="ZoomInAsync" data-ona-zoom-in
+                        @onclick="ZoomIn" data-ona-zoom-in
                         title="Zoom in" aria-label="Zoom in">
                     @((MarkupString)OnaPlotter.Utilities.Icons.Small.Plus)
                 </button>
                 <button class="btn btn-sm btn-outline-secondary topbar-icon-btn topbar-zoom-btn"
-                        @onclick="ZoomOutAsync" data-ona-zoom-out
+                        @onclick="ZoomOut" data-ona-zoom-out
                         title="Zoom out" aria-label="Zoom out">
                     @((MarkupString)OnaPlotter.Utilities.Icons.Small.Minus)
                 </button>
@@ -897,13 +897,11 @@
         _appliedSystemDark = systemDark;
         await themeModule.InvokeVoidQuietAsync("setTheme", theme);
         await themeModule.InvokeVoidQuietAsync("setNightMode", night);
-        if (OpenMap.Current is { } map) await map.Controls.RefreshPaletteAsync();
+        OpenMap.Current?.Layers.Style.RefreshPalette();
     }
 
     // Topbar zoom and search act on the Map page's live map
-    // (IMapSessionHolder), whatever engine runs it. No-op while no Map
-    // page has a map. The controls wrapper swallows a page going away
-    // and logs a JS failure once, so the buttons never throw.
+    // (IMapSessionHolder). No-op while no Map page has a map.
 
     /// <summary>Optional JS wiring failed in JS (typically an import
     /// that WebKit aborts with "Importing a module script failed" while
@@ -956,11 +954,11 @@
         catch (JSException ex) { ReportSafetyWiringFailed("Deadman tracking", ex, WireDeadmanAsync); }
     }
 
-    private Task ZoomInAsync() =>
-        OpenMap.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: true, 1) : Task.CompletedTask;
+    private void ZoomIn() =>
+        OpenMap.Current?.Layers.View.ZoomByLevels(zoomIn: true, 1);
 
-    private Task ZoomOutAsync() =>
-        OpenMap.Current is { } map ? map.Controls.ZoomByLevelsAsync(zoomIn: false, 1) : Task.CompletedTask;
+    private void ZoomOut() =>
+        OpenMap.Current?.Layers.View.ZoomByLevels(zoomIn: false, 1);
 
     /// <summary>
     /// Topbar SearchBox -> picked PlaceResult. Flies the map and drops the
@@ -968,10 +966,8 @@
     /// current zoom but lifts it to a sensible minimum (12) so a world-zoom
     /// helm searching a city doesn't end up looking at a continent.
     /// </summary>
-    private Task HandlePlacePicked(OnaPlotter.Services.Places.PlaceResult result)
-        => OpenMap.Current is { } map
-            ? map.Controls.FlyToSearchResultAsync(result.Lat, result.Lon, null)
-            : Task.CompletedTask;
+    private void HandlePlacePicked(OnaPlotter.Services.Places.PlaceResult result) =>
+        OpenMap.Current?.Layers.View.FlyToSearchResult(result.Lat, result.Lon, null);
 
     /// <summary>
     /// Topbar SearchBox -> helm cleared the input. Tear down the
@@ -979,8 +975,8 @@
     /// dropdown is gone (helm reads "no active search" but the pin says
     /// otherwise).
     /// </summary>
-    private Task HandlePlaceCleared() =>
-        OpenMap.Current is { } map ? map.Controls.ClearSearchPinAsync() : Task.CompletedTask;
+    private void HandlePlaceCleared() =>
+        OpenMap.Current?.Layers.View.ClearSearchPin();
 
     /// <summary>Phone-width place search is expanded over the topbar's
     /// secondary icon buttons. Only honoured on the Map route, where the

@@ -1063,7 +1063,7 @@ public class AnchorLayerTests
         session.Start(TestMapInit.At(Lat, Lon, 17));
         var layer = (AnchorLayer)session.Layers.Anchor;
         var host = session.Host!;
-        await session.Controls.ApplyFrameAsync(OwnShipLayerTests.Frame(lat: Lat, lon: Lon));
+        session.Layers.OwnShip.ApplyFrame(OwnShipLayerTests.Frame(lat: Lat, lon: Lon));
         session.Layers.Waypoints.AddWaypointMarker("mob", Lat, Lon, "MOB", null, true, true);
         session.Layers.Anchor.SetAnchor(Lat, Lon, 40, false);
         session.Layers.Anchor.SetAnchorMoveMode(true);

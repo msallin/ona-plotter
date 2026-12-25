@@ -14,16 +14,16 @@ public sealed class RadarFrameTap(GlRadarLayer radar, IOwnShipLayer inner) : IOw
     /// <summary>The own-ship layer behind the tap.</summary>
     public IOwnShipLayer Inner => inner;
 
-    public Task ApplyFrameAsync(FramePayload frame)
+    public void ApplyFrame(FramePayload frame)
     {
         if (frame.Pos is { } pos)
             radar.SetBoat(pos.PositionStale ? null : pos.Lat, pos.PositionStale ? null : pos.Lon, pos.HeadingTrueRad);
-        return inner.ApplyFrameAsync(frame);
+        inner.ApplyFrame(frame);
     }
 
-    public Task SetShipLinesVisibleAsync(bool enabled) => inner.SetShipLinesVisibleAsync(enabled);
-    public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => inner.SetDistanceRingsAsync(enabled, baseNm, count);
-    public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => inner.SetCogVectorMinutesAsync(ownMinutes, aisMinutes);
+    public void SetShipLinesVisible(bool enabled) => inner.SetShipLinesVisible(enabled);
+    public void SetDistanceRings(bool enabled, double baseNm, int count) => inner.SetDistanceRings(enabled, baseNm, count);
+    public void SetCogVectorMinutes(double minutes) => inner.SetCogVectorMinutes(minutes);
     public void ClearCourseLine() => inner.ClearCourseLine();
     public void SetOwnMmsi(string mmsi) => inner.SetOwnMmsi(mmsi);
     public void SetOwnCallsign(string callsign) => inner.SetOwnCallsign(callsign);

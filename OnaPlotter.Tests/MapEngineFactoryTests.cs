@@ -93,7 +93,7 @@ public class MapEngineFactoryTests
         using var surfaces = await rig.Factory.CreateAsync(MapLog);
         surfaces.Start(Init());
 
-        await surfaces.Controls.PanToAsync(1, 2);
+        surfaces.Layers.View.PanTo(1, 2);
         surfaces.Layers.Ais.SetHarborMode(true);
         surfaces.Layers.Track.ClearServerTrack();
         surfaces.Layers.NotesRegions.ClearNotes();

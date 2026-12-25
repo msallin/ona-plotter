@@ -358,7 +358,7 @@ public class RouteLayerTests
         var wp = rig.At(500, 400);
         var course = new FrameCourseLine(wp[0], wp[1], 0, false);
         var frame = OwnShip.OwnShipLayerTests.Frame(course: course);
-        await rig.Session.Controls.ApplyFrameAsync(frame);
+        rig.Session.Layers.OwnShip.ApplyFrame(frame);
         rig.Run();
         await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsTrue();
 
@@ -367,7 +367,7 @@ public class RouteLayerTests
         await Assert.That(rig.Has(rig.Active.Marker)).IsTrue();
 
         rig.Session.Layers.Routes.ClearActiveRoute();
-        await rig.Session.Controls.ApplyFrameAsync(frame);
+        rig.Session.Layers.OwnShip.ApplyFrame(frame);
         rig.Run();
         await Assert.That(rig.Has(rig.Active.Marker)).IsFalse();
         await Assert.That(rig.Has(rig.OwnShip.Destination.Batch)).IsTrue();
@@ -960,7 +960,7 @@ public class RouteLayerTests
         rig.Bridge.Colors[RouteLayer.RouteToken] = red.Packed;
         rig.Bridge.Colors[OwnShipColors.BearingToken] = red.Packed;
 
-        await rig.Session.Controls.RefreshPaletteAsync();
+        rig.Session.Layers.Style.RefreshPalette();
         rig.Run();
 
         await Assert.That(ColorOf(rig.Line(rig.Saved.Lines), LineRecord.Color)).IsEqualTo(red.WithOpacity(0.8));
@@ -972,7 +972,7 @@ public class RouteLayerTests
     {
         var rig = new Rig();
         rig.Activate(Three(rig), next: 1);
-        await rig.Session.Controls.ApplyFrameAsync(OwnShip.OwnShipLayerTests.Frame());
+        rig.Session.Layers.OwnShip.ApplyFrame(OwnShip.OwnShipLayerTests.Frame());
         rig.Run();
         await Assert.That(Markers()).DoesNotContain("");
 
@@ -983,7 +983,7 @@ public class RouteLayerTests
         // Twice: a look that did not fit at first is no look to keep.
         for (int i = 0; i < 2; i++)
         {
-            await rig.Session.Controls.RefreshPaletteAsync();
+            rig.Session.Layers.Style.RefreshPalette();
             rig.Bridge.Frame();
             await Assert.That(Markers()).DoesNotContain("");
             rig.Run();

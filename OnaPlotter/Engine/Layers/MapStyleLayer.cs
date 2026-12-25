@@ -30,23 +30,20 @@ public sealed class MapStyleLayer : IMapStyleLayer
         theme.Changed += OnThemeChanged;
     }
 
-    public Task SetBigTypeAsync(bool enabled)
+    public void SetBigType(bool enabled)
     {
         _bigType = enabled;
         Apply();
-        return Task.CompletedTask;
     }
 
-    public Task SetNightModeAsync(bool enabled)
+    public void SetNightMode(bool enabled)
     {
         _theme.SetNight(enabled);
-        return Task.CompletedTask;
     }
 
-    public Task RefreshPaletteAsync()
+    public void RefreshPalette()
     {
         _theme.Refresh();
-        return Task.CompletedTask;
     }
 
     private void OnThemeChanged()

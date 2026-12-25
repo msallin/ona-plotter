@@ -285,7 +285,7 @@ public class GlAisLayerTests
 
         // The own fix arrives with the page's frame (the own-ship layer feeds it).
         var frame = OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests.Frame(lat: Lat - 0.006, lon: Lon);
-        await rig.Session.Controls.ApplyFrameAsync(frame);
+        rig.Session.Layers.OwnShip.ApplyFrame(frame);
         rig.Run();
 
         var lines = rig.Records(rig.Layer.Lines.Overlays);
@@ -306,14 +306,14 @@ public class GlAisLayerTests
             OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests.Frame(lat: Lat - 0.006, lon: Lon + 0.0001),
             OnaPlotter.Tests.Engine.Layers.OwnShip.OwnShipLayerTests.Frame(lat: Lat - 0.006, lon: Lon),
         ];
-        await rig.Session.Controls.ApplyFrameAsync(fixes[0]);
+        rig.Session.Layers.OwnShip.ApplyFrame(fixes[0]);
         rig.Run();
         batch = rig.Bridge.Batches[rig.Layer.Lines.Overlays.Value];
         own = Rig.Line(rig.Records(rig.Layer.Lines.Overlays), 1);
         await Assert.That((At(own, LineRecord.X0, LineRecord.Y0) - rig.ScreenOf(Lat - 0.006, Lon + 0.0001)).Length).IsLessThan(0.01);
         // A fix rewrites the lines alone: the markers stand.
         rig.Bridge.ClearLog();
-        await rig.Session.Controls.ApplyFrameAsync(fixes[1]);
+        rig.Session.Layers.OwnShip.ApplyFrame(fixes[1]);
         rig.Run();
         await Assert.That(rig.Bridge.Log).Contains("upload " + rig.Layer.Lines.Overlays.Value);
         await Assert.That(rig.Bridge.Log).DoesNotContain("upload " + rig.Layer.Markers.Markers.Value);
@@ -1013,7 +1013,7 @@ public class GlAisLayerTests
         var night = new Rgba(255, 74, 74, 255);
         rig.Bridge.Colors[AisColors.DangerToken] = night.Packed;
 
-        await rig.Session.Controls.RefreshPaletteAsync();
+        rig.Session.Layers.Style.RefreshPalette();
         rig.Run();
 
         await Assert.That(rig.SpriteOf(Rig.Quad(rig.Records(rig.Layer.Markers.Markers), 0))).IsEqualTo((SpriteShape.Chevron, night));

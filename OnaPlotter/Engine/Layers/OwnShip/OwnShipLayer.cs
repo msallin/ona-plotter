@@ -192,24 +192,23 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
 
     // --- IOwnShipLayer -----------------------------------------------------------------------
 
-    public Task ApplyFrameAsync(FramePayload frame)
+    public void ApplyFrame(FramePayload frame)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         Step(PosStep, frame);
         Step(TrackStep, frame);
         Step(CourseStep, frame);
         Step(CurrentStep, frame);
         Step(LaylinesStep, frame);
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>The ship-lines toggle: the COG vector (with its tip and
     /// label) and the current arrow. Off takes them off at once; on draws them
     /// again from the last frame.</summary>
-    public Task SetShipLinesVisibleAsync(bool enabled)
+    public void SetShipLinesVisible(bool enabled)
     {
-        if (_disposed || enabled == _shipLines) return Task.CompletedTask;
+        if (_disposed || enabled == _shipLines) return;
         _shipLines = enabled;
         if (enabled)
         {
@@ -224,27 +223,24 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
             _vectorDirty = _currentDirty = _candidatesDirty = true;
         }
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
-    public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count)
+    public void SetDistanceRings(bool enabled, double baseNm, int count)
     {
-        if (_disposed || !_rings.Set(enabled, baseNm, count)) return Task.CompletedTask;
+        if (_disposed || !_rings.Set(enabled, baseNm, count)) return;
         _ringsDirty = _candidatesDirty = true;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>The COG vector's look-ahead; a value that is not positive and
     /// finite keeps the last one. The AIS vectors' is the AIS
     /// controller's.</summary>
-    public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes)
+    public void SetCogVectorMinutes(double minutes)
     {
-        if (_disposed || !double.IsFinite(ownMinutes) || ownMinutes <= 0 || ownMinutes == _cogMinutes) return Task.CompletedTask;
-        _cogMinutes = ownMinutes;
+        if (_disposed || !double.IsFinite(minutes) || minutes <= 0 || minutes == _cogMinutes) return;
+        _cogMinutes = minutes;
         UpdateVector();
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     public void ClearCourseLine()

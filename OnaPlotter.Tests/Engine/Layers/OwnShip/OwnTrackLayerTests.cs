@@ -105,11 +105,11 @@ public class OwnTrackLayerTests
         rig.Session.Layers.Track.SetColoredTrack([Run(1, [Lat, Lon], [Lat + 0.001, Lon])]);
         rig.Run();
 
-        await rig.Session.Controls.SetNightModeAsync(true);
+        rig.Session.Layers.Style.SetNightMode(true);
         rig.Run();
         await Assert.That(ColorOf(Records(rig, track.TrailBatch).Single(), LineRecord.Color))
             .IsEqualTo(new Rgba(201, 50, 50, 255).WithOpacity(OwnTrackLayer.Opacity));
-        await rig.Session.Controls.SetNightModeAsync(false);
+        rig.Session.Layers.Style.SetNightMode(false);
         rig.Run();
         await Assert.That(ColorOf(Records(rig, track.TrailBatch).Single(), LineRecord.Color)).IsEqualTo(Day(1));
     }
@@ -167,7 +167,7 @@ public class OwnTrackLayerTests
         int splits = track.SplitCount;
 
         // A pan far east animates over several frames: no split until it rests.
-        await rig.Session.Controls.PanToAsync(Lat, Lon + 0.3);
+        rig.Session.Layers.View.PanTo(Lat, Lon + 0.3);
         int frames = 0;
         while (rig.Bridge.FrameRequested && frames++ < 200)
         {

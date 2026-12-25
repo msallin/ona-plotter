@@ -1,6 +1,4 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
 
@@ -15,28 +13,23 @@ namespace OnaPlotter.Services.Map;
 /// <para><b>Why a single snapshot.</b> <see cref="IAppSettings.OnSettingsChanged"/>
 /// fires for every setting, so each push gates on its own inputs. The
 /// gate compares against what the renderer was actually sent, never a
-/// type default. A null snapshot means the renderer's state is unknown
-/// (nothing sent yet, a faulted call), and the next push sends every
-/// value.</para>
+/// type default. A push that throws leaves the snapshot as it was, so
+/// the next one sends its values again.</para>
 ///
-/// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAllAsync"/> once
-/// after the chart engine has opened. <see cref="PushChangedAsync"/>
+/// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAll"/> once
+/// after the chart engine has opened. <see cref="PushChanged"/>
 /// runs from the settings-changed fan-out,
-/// <see cref="PreviewChartFilter"/> from the chart-filter slider drag. A
-/// JS failure is logged and forgets the snapshot, never thrown:
-/// the callers fire and forget, and a failed visibility push must not
-/// stop the page's init.</para>
+/// <see cref="PreviewChartFilter"/> from the chart-filter slider drag.</para>
 ///
 /// <para>When adding a value: add it to <see cref="Pushed"/> and
-/// <see cref="Pushed.Of"/>, then push it in <see cref="PushChangedAsync"/>.</para>
+/// <see cref="Pushed.Of"/>, then push it in <see cref="Push"/>.</para>
 /// </summary>
 public sealed class MapDisplaySettingsController(
     IMapDisplaySettings settings,
-    IMapControlsJs controls,
-    IMapLayerSource map,
-    ILogger logger)
+    IMapLayerSource map)
 {
-    /// <summary>The values last sent to the renderer; null when unknown.</summary>
+    /// <summary>The values last sent to the renderer; null before the
+    /// first push.</summary>
     private Pushed? _pushed;
 
     /// <summary>The committed chart filter when a slider preview began;
@@ -50,15 +43,12 @@ public sealed class MapDisplaySettingsController(
 
     /// <summary>Send every value, whatever was sent before. A chart filter
     /// being previewed goes as previewed.</summary>
-    public Task PushAllAsync() => PushAsync(everything: true);
+    public void PushAll() => Push(everything: true);
 
-    /// <summary>Send the values that differ from the last push. Every
-    /// call is issued before the first await, so overlapping calls reach
-    /// the renderer in the order the settings changed and the newest
-    /// value lands last.</summary>
-    public Task PushChangedAsync() => PushAsync(everything: false);
+    /// <summary>Send the values that differ from the last push.</summary>
+    public void PushChanged() => Push(everything: false);
 
-    private Task PushAsync(bool everything)
+    private void Push(bool everything)
     {
         var now = Pushed.Of(settings);
         var last = _pushed;
@@ -69,44 +59,31 @@ public sealed class MapDisplaySettingsController(
             else
                 _previewBase = null;
         }
-        if (!everything && last is { } unchanged && unchanged.Equals(now)) return Task.CompletedTask;
+        if (!everything && last is { } unchanged && unchanged.Equals(now)) return;
+
+        // Doubles compare with Equals, not ==: a NaN would otherwise
+        // differ from itself and resend on every settings change.
+        bool all = everything || last is null;
+        var l = last.GetValueOrDefault();
+        var layers = map.Layers;
+        if (all || !l.CogVectorMinutes.Equals(now.CogVectorMinutes))
+            layers.OwnShip.SetCogVectorMinutes(now.CogVectorMinutes);
+        if (all || l.RadarRangeRings != now.RadarRangeRings)
+            layers.Radar.SetRadarRangeRings(now.RadarRangeRings.Enabled, now.RadarRangeRings.Count);
+        if (all || !l.DistanceRings.Equals(now.DistanceRings))
+            layers.OwnShip.SetDistanceRings(now.DistanceRings.Enabled, now.DistanceRings.BaseNm, now.DistanceRings.Count);
+        if (all || l.RadarUseWireBearing != now.RadarUseWireBearing)
+            layers.Radar.SetRadarUseWireBearing(now.RadarUseWireBearing);
+        if (all || l.RadarClutterFilter != now.RadarClutterFilter)
+            layers.Radar.SetRadarClutterFilter(now.RadarClutterFilter);
+        if (all || !l.RadarBearingCorrection.Equals(now.RadarBearingCorrection))
+            layers.Radar.SetRadarBearingCorrection(now.RadarBearingCorrection);
+        if (all || l.AtonsVisible != now.AtonsVisible) layers.Aton.SetAtonsVisible(now.AtonsVisible);
+        if (all || l.AisLabelsVisible != now.AisLabelsVisible) layers.Ais.SetAisLabelsVisible(now.AisLabelsVisible);
+        // The chart draws its own labels, so CSS does not reach them.
+        if (all || l.BigType != now.BigType) layers.Style.SetBigType(now.BigType);
+        if (all || l.ChartFilter != now.ChartFilter) SendChartFilter(now.ChartFilter);
         _pushed = now;
-
-        try
-        {
-            // Doubles compare with Equals, not ==: a NaN would otherwise
-            // differ from itself and resend on every settings change.
-            bool all = everything || last is null;
-            var l = last.GetValueOrDefault();
-            var cog = !all && l.CogVector.Equals(now.CogVector) ? Task.CompletedTask
-                : controls.SetCogVectorMinutesAsync(now.CogVector.Own, now.CogVector.Ais);
-            var radarRings = !all && l.RadarRangeRings.Equals(now.RadarRangeRings) ? Task.CompletedTask
-                : controls.SetRadarRangeRingsAsync(now.RadarRangeRings.Enabled, now.RadarRangeRings.Count);
-            var distanceRings = !all && l.DistanceRings.Equals(now.DistanceRings) ? Task.CompletedTask
-                : controls.SetDistanceRingsAsync(now.DistanceRings.Enabled, now.DistanceRings.BaseNm, now.DistanceRings.Count);
-            var wireBearing = !all && l.RadarUseWireBearing == now.RadarUseWireBearing ? Task.CompletedTask
-                : controls.SetRadarUseWireBearingAsync(now.RadarUseWireBearing);
-            var clutter = !all && l.RadarClutterFilter == now.RadarClutterFilter ? Task.CompletedTask
-                : controls.SetRadarClutterFilterAsync(now.RadarClutterFilter);
-            var bearingCorrection = !all && l.RadarBearingCorrection.Equals(now.RadarBearingCorrection) ? Task.CompletedTask
-                : controls.SetRadarBearingCorrectionAsync(now.RadarBearingCorrection);
-            if (all || l.AtonsVisible != now.AtonsVisible) map.Layers.Aton.SetAtonsVisible(now.AtonsVisible);
-            if (all || l.AisLabelsVisible != now.AisLabelsVisible) map.Layers.Ais.SetAisLabelsVisible(now.AisLabelsVisible);
-            // The chart draws its own labels, so CSS does not reach them.
-            var bigType = !all && l.BigType == now.BigType ? Task.CompletedTask
-                : controls.SetBigTypeAsync(now.BigType);
-            if (all || l.ChartFilter != now.ChartFilter) SendChartFilter(now.ChartFilter);
-
-            return AwaitAsync(Task.WhenAll(cog, radarRings, distanceRings, wireBearing, clutter,
-                bearingCorrection, bigType));
-        }
-        catch (JSException ex)
-        {
-            // A wrapper that throws before returning its task leaves the
-            // calls after it unsent.
-            Forget(ex);
-            return Task.CompletedTask;
-        }
     }
 
     /// <summary>Show a candidate chart filter during a slider drag,
@@ -116,48 +93,18 @@ public sealed class MapDisplaySettingsController(
     public void PreviewChartFilter(int contrastPercent, int saturationPercent, int brightnessPercent)
     {
         var filter = (contrastPercent, saturationPercent, brightnessPercent);
-        if (_pushed is { } pushed)
-        {
-            _previewBase ??= (settings.ChartContrastPercent, settings.ChartSaturationPercent, settings.ChartBrightnessPercent);
-            _pushed = pushed with { ChartFilter = filter };
-        }
-        try
-        {
-            SendChartFilter(filter);
-        }
-        catch (JSException ex)
-        {
-            Forget(ex);
-        }
+        SendChartFilter(filter);
+        if (_pushed is not { } pushed) return;
+        _previewBase ??= (settings.ChartContrastPercent, settings.ChartSaturationPercent, settings.ChartBrightnessPercent);
+        _pushed = pushed with { ChartFilter = filter };
     }
 
     private void SendChartFilter((int Contrast, int Saturation, int Brightness) filter) =>
         map.Layers.Charts.SetChartFilter(ChartFilter.Format(filter.Contrast, filter.Saturation, filter.Brightness));
 
-    private async Task AwaitAsync(Task sends)
-    {
-        try
-        {
-            await sends;
-        }
-        catch (JSException ex)
-        {
-            Forget(ex);
-        }
-    }
-
-    /// <summary>A failed call leaves the renderer holding either value,
-    /// so the next push sends everything.</summary>
-    private void Forget(JSException ex)
-    {
-        _pushed = null;
-        _previewBase = null;
-        logger.LogHandledError("[map] display settings push failed", ex);
-    }
-
     /// <summary>One push's worth of display settings, as sent.</summary>
     private readonly record struct Pushed(
-        (double Own, double Ais) CogVector,
+        double CogVectorMinutes,
         (bool Enabled, int Count) RadarRangeRings,
         (bool Enabled, double BaseNm, int Count) DistanceRings,
         bool RadarUseWireBearing,
@@ -169,7 +116,7 @@ public sealed class MapDisplaySettingsController(
         (int Contrast, int Saturation, int Brightness) ChartFilter)
     {
         public static Pushed Of(IMapDisplaySettings s) => new(
-            (s.OwnCogVectorMinutes, s.AisCogVectorMinutes),
+            s.OwnCogVectorMinutes,
             (s.RadarRangeRingsEnabled, s.RadarRangeRingsCount),
             (s.DistanceRingsEnabled, s.DistanceRingsBaseNm, s.DistanceRingsCount),
             s.RadarUseWireBearing,

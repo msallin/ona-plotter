@@ -592,7 +592,7 @@ public class GlRadarLayerTests
         // Four parts, a quarter turn of trim: spoke 0's echo lies east.
         var rig = new Rig(maxTextureSize: 2048);
         var p = await rig.Start(spokes: 8192);
-        await rig.Layer.SetRadarBearingCorrectionAsync(90);
+        rig.Layer.SetRadarBearingCorrection(90);
         // Five spokes an echo: one is thinner here than the origins' steps.
         for (uint k = 0; k < 5; k++)
         {
@@ -920,7 +920,7 @@ public class GlRadarLayerTests
         rig.Bridge.Settle();
         int cellUploads = rig.Texture(p.Parts[0]).Uploads.Count;
 
-        await rig.Layer.SetRadarBearingCorrectionAsync(-1.3);
+        rig.Layer.SetRadarBearingCorrection(-1.3);
         rig.Bridge.Settle();
         await Assert.That(rig.Record(p)[RadarRecord.TrimSpokes]).IsEqualTo((float)RadarSpokeMath.BearingTrimSpokes(-1.3, Spokes));
         await Assert.That(rig.Texture(p.Parts[0]).Uploads.Count).IsEqualTo(cellUploads);
@@ -929,7 +929,7 @@ public class GlRadarLayerTests
         // once; the stored cell stays.
         var lut = rig.Texture(p.Lut!);
         await Assert.That(lut.Bytes[2 * 4 + 3]).IsEqualTo((byte)0xff);
-        await rig.Layer.SetRadarClutterFilterAsync(true);
+        rig.Layer.SetRadarClutterFilter(true);
         rig.Bridge.Settle();
         await Assert.That(lut.Bytes[2 * 4 + 3]).IsEqualTo((byte)0);
         await Assert.That(p.Image.Row(0)[25]).IsEqualTo((byte)2);
@@ -974,10 +974,10 @@ public class GlRadarLayerTests
         await Assert.That(labels[^1].Anchor.Y).IsEqualTo(top).Within(1e-9);
         await Assert.That(labels[^1].Anchor.X).IsEqualTo(centre.X).Within(1e-12);
 
-        await rig.Layer.SetRadarRangeRingsAsync(true, 2);
+        rig.Layer.SetRadarRangeRings(true, 2);
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Batches[p.Rings.Value].Records.Length).IsEqualTo(2 * RadarRings.Segments * LineRecord.Floats);
-        await rig.Layer.SetRadarRangeRingsAsync(false, 2);
+        rig.Layer.SetRadarRangeRings(false, 2);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(p.Rings)).IsFalse();
         await Assert.That(source.LabelCandidates.Length).IsEqualTo(0);
@@ -1089,7 +1089,7 @@ public class GlRadarLayerTests
             UseWireBearing: true));
         var p = rig.Picture;
         await Assert.That(p.Processor.UseWireBearing).IsTrue();
-        await rig.Layer.SetRadarUseWireBearingAsync(false);
+        rig.Layer.SetRadarUseWireBearing(false);
         await Assert.That(p.Processor.UseWireBearing).IsFalse();
     }
 
@@ -1222,7 +1222,7 @@ public class GlRadarLayerTests
     {
         var rig = new Rig(maxTextureSize: maxTexture);
         var p = await rig.Start(spokes: spokes, length: 256);
-        await rig.Layer.SetRadarBearingCorrectionAsync(-3);
+        rig.Layer.SetRadarBearingCorrection(-3);
         var random = new Random(12);
         const int frames = 40;
         int perFrame = Math.Max(8, spokes / 64);

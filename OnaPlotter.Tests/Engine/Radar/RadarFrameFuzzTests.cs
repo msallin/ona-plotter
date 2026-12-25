@@ -661,22 +661,22 @@ public class RadarFrameFuzzTests
                 case 16:
                     double trim = _rng.Next(5) == 0 ? double.NaN : _rng.Next(-200, 200);
                     Note($"trim {trim}");
-                    await _layer.SetRadarBearingCorrectionAsync(trim);
+                    _layer.SetRadarBearingCorrection(trim);
                     break;
                 case 17:
                     int rings = _rng.Next(-1, 8);
                     Note($"rings {rings}");
-                    await _layer.SetRadarRangeRingsAsync(_rng.Next(4) != 0, rings);
+                    _layer.SetRadarRangeRings(_rng.Next(4) != 0, rings);
                     break;
                 case 18:
                     bool filter = _rng.Next(2) == 0;
                     Note($"filter {filter}");
-                    await _layer.SetRadarClutterFilterAsync(filter);
+                    _layer.SetRadarClutterFilter(filter);
                     break;
                 case 19:
                     bool bearing = _rng.Next(2) == 0;
                     Note($"wire bearing {bearing}");
-                    await _layer.SetRadarUseWireBearingAsync(bearing);
+                    _layer.SetRadarUseWireBearing(bearing);
                     break;
                 case 20:
                     int range = _rng.Next(4) == 0 ? int.MaxValue : _rng.Next(-1, 5000);

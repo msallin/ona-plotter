@@ -1,7 +1,4 @@
-using System.Globalization;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Engine;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
@@ -15,112 +12,36 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class MapDisplaySettingsControllerTests
 {
-    /// <summary>Records every display call the controller makes, in
-    /// issue order, as "name:args". Calls the controller never makes
-    /// throw so a stray call fails the test. <see cref="Gate"/>, when
-    /// set, holds every call open until the test completes it;
-    /// <see cref="FailNext"/> makes the next call fault, and
-    /// <see cref="ThrowNext"/> makes it throw before returning a task.</summary>
-    private sealed class RecordingMapJs : IMapControlsJs, IAisLayer, IAtonLayer, IChartLayers
-    {
-        public List<string> Calls { get; } = [];
-        public TaskCompletionSource? Gate { get; set; }
-        public bool FailNext { get; set; }
-        public bool ThrowNext { get; set; }
-
-        private Task Record(string call)
-        {
-            if (ThrowNext)
-            {
-                ThrowNext = false;
-                throw new Microsoft.JSInterop.JSException("simulated synchronous JS failure");
-            }
-            Calls.Add(call);
-            if (FailNext)
-            {
-                FailNext = false;
-                return Task.FromException(new Microsoft.JSInterop.JSException("simulated JS failure"));
-            }
-            return Gate?.Task ?? Task.CompletedTask;
-        }
-
-        private static string F(double v) => v.ToString(CultureInfo.InvariantCulture);
-
-        public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Record($"cog:{F(ownMinutes)},{F(aisMinutes)}");
-        public Task SetRadarRangeRingsAsync(bool enabled, int count) => Record($"radarRings:{enabled},{count}");
-        public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Record($"distanceRings:{enabled},{F(baseNm)},{count}");
-        public Task SetRadarUseWireBearingAsync(bool value) => Record($"wireBearing:{value}");
-        public Task SetRadarClutterFilterAsync(bool enabled) => Record($"clutter:{enabled}");
-        public Task SetRadarBearingCorrectionAsync(double degrees) => Record($"bearingCorrection:{F(degrees)}");
-        public void SetAtonsVisible(bool visible) => Now($"atons:{visible}");
-        public void SetAisLabelsVisible(bool visible) => Now($"aisLabels:{visible}");
-        public Task SetBigTypeAsync(bool enabled) => Record($"bigType:{enabled}");
-        public void SetChartFilter(string cssFilter) => Now($"chartFilter:{cssFilter}");
-
-        private void Now(string call)
-        {
-            if (Record(call) is { IsFaulted: true } failed) failed.GetAwaiter().GetResult();
-        }
-
-        public void SetSignalKBaseUrl(string url) => throw new NotSupportedException();
-        public Task SetMapOrientationAsync(string mode) => throw new NotSupportedException();
-        public Task SetFollowAsync(bool follow) => throw new NotSupportedException();
-        public Task SetShipLinesVisibleAsync(bool enabled) => throw new NotSupportedException();
-        public Task SetNightModeAsync(bool enabled) => throw new NotSupportedException();
-        public Task SetGuardZoneAsync(double radiusNm, double lookaheadMin, double outerRingMultiplier) => throw new NotSupportedException();
-        public Task PanToAsync(double lat, double lon) => throw new NotSupportedException();
-        public Task ZoomToBoatAsync() => throw new NotSupportedException();
-        public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets) => throw new NotSupportedException();
-        public Task ClearSearchPinAsync() => throw new NotSupportedException();
-        public Task FlyToSearchResultAsync(double lat, double lon, double? zoom) => throw new NotSupportedException();
-        public Task RefreshPaletteAsync() => throw new NotSupportedException();
-        public Task ShowFirstFixAsync(double lat, double lon, double zoom) => throw new NotSupportedException();
-        public Task ZoomByLevelsAsync(bool zoomIn, double levels) => throw new NotSupportedException();
-        public Task ZoomByStepAsync(bool zoomIn) => throw new NotSupportedException();
-        public Task EnableKeyboardShortcutsAsync(string[] keys) => throw new NotSupportedException();
-        public Task ApplyFrameAsync(FramePayload frame) => throw new NotSupportedException();
-        public Task<double[]?> GetMapCenterAsync() => throw new NotSupportedException();
-        public bool UpdateAisTargets(AisUpdatePayload update) => throw new NotSupportedException();
-        public void SetAtons(AtonPayload[] atons) => throw new NotSupportedException();
-        public void SetHarborMode(bool enabled) => throw new NotSupportedException();
-        public bool FocusVessel(string context) => throw new NotSupportedException();
-        public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => throw new NotSupportedException();
-        public void RemoveChartLayer(string id) => throw new NotSupportedException();
-        public void SetChartLayerOrder(string[] orderedIds) => throw new NotSupportedException();
-    }
-
-    private static (MapDisplaySettingsController sut, FakeSettings settings, RecordingMapJs js) New() =>
-        New(new RecordingLogger<MapDisplaySettingsController>());
-
-    private static (MapDisplaySettingsController sut, FakeSettings settings, RecordingMapJs js) New(
-        RecordingLogger<MapDisplaySettingsController> logger)
+    private static (MapDisplaySettingsController sut, FakeSettings settings, ChartCallRecorder chart) New()
     {
         var settings = new FakeSettings();
-        var js = new RecordingMapJs();
-        return (new MapDisplaySettingsController(settings, js, new FakeMapLayers(MapLayers.Silent with { Ais = js, Aton = js, Charts = js }), logger), settings, js);
+        var chart = new ChartCallRecorder();
+        return (new MapDisplaySettingsController(settings, new FakeMapLayers(chart.Around(MapLayers.Silent))), settings, chart);
     }
 
+    private static string[] Sent(ChartCallRecorder chart) => [.. chart.Calls.Select(c => c.ToString())];
+
     private static string Filter(int contrast, int saturation, int brightness) =>
-        "chartFilter:" + ChartFilter.Format(contrast, saturation, brightness);
+        new ChartCall("SetChartFilter", [ChartFilter.Format(contrast, saturation, brightness)]).ToString();
 
     [Test]
     public async Task PushAll_SendsEveryValue_InOrder()
     {
-        var (sut, _, js) = New();
+        var (sut, _, chart) = New();
 
-        await sut.PushAllAsync();
+        sut.PushAll();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[]
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[]
         {
-            "cog:10,10",
-            "radarRings:True,4",
-            "distanceRings:False,0.5,4",
-            "wireBearing:False",
-            "clutter:False",
-            "bearingCorrection:0",
-            "atons:True",
-            "aisLabels:True",
-            "bigType:False",
+            "SetCogVectorMinutes[10]",
+            "SetRadarRangeRings[true,4]",
+            "SetDistanceRings[false,0.5,4]",
+            "SetRadarUseWireBearing[false]",
+            "SetRadarClutterFilter[false]",
+            "SetRadarBearingCorrection[0]",
+            "SetAtonsVisible[true]",
+            "SetAisLabelsVisible[true]",
+            "SetBigType[false]",
             Filter(100, 100, 100),
         }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
@@ -129,25 +50,25 @@ public class MapDisplaySettingsControllerTests
     public async Task PushChanged_BeforePushAll_SendsEveryValue()
     {
         // Nothing has been sent yet, so the renderer's state is unknown.
-        var (sut, _, js) = New();
+        var (sut, _, chart) = New();
 
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(10);
+        await Assert.That(chart.Calls.Count).IsEqualTo(10);
     }
 
     [Test]
     public async Task UnrelatedSettingsChange_SendsNothing()
     {
         // OnSettingsChanged fires for every setting (units, tide, ...).
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
+        chart.Calls.Clear();
 
         settings.TideVisible = !settings.TideVisible;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEmpty();
+        await Assert.That(Sent(chart)).IsEmpty();
     }
 
     // The first helm change after the chart opens, for each value whose
@@ -155,79 +76,78 @@ public class MapDisplaySettingsControllerTests
     // 0-tuple): a snapshot seeded from type defaults would swallow it.
 
     [Test]
-    [Arguments("atons:False")]
-    [Arguments("aisLabels:False")]
-    [Arguments("bigType:True")]
-    [Arguments("wireBearing:False")]
-    [Arguments("clutter:False")]
-    [Arguments("bearingCorrection:0")]
-    [Arguments("radarRings:False,0")]
-    [Arguments("cog:0,0")]
+    [Arguments("SetAtonsVisible[false]")]
+    [Arguments("SetAisLabelsVisible[false]")]
+    [Arguments("SetBigType[true]")]
+    [Arguments("SetRadarUseWireBearing[false]")]
+    [Arguments("SetRadarClutterFilter[false]")]
+    [Arguments("SetRadarBearingCorrection[0]")]
+    [Arguments("SetRadarRangeRings[false,0]")]
+    [Arguments("SetCogVectorMinutes[0]")]
     public async Task The_First_Change_Reaches_The_Chart(string call)
     {
-        var (sut, settings, js) = New();
+        var (sut, settings, chart) = New();
         settings.RadarUseWireBearing = true;
         settings.RadarClutterFilter = true;
         settings.RadarBearingCorrectionDeg = 5;
         settings.RadarRangeRingsCount = 0;
-        settings.OwnCogVectorMinutes = 0;
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+                sut.PushAll();
+        chart.Calls.Clear();
 
-        switch (call.Split(':')[0])
+        switch (call.Split('[')[0])
         {
-            case "atons": settings.AtonsVisible = false; break;
-            case "aisLabels": settings.AisLabelsVisible = false; break;
-            case "bigType": settings.BigType = true; break;
-            case "wireBearing": settings.RadarUseWireBearing = false; break;
-            case "clutter": settings.RadarClutterFilter = false; break;
-            case "bearingCorrection": settings.RadarBearingCorrectionDeg = 0; break;
-            case "radarRings": settings.RadarRangeRingsEnabled = false; break;
-            case "cog": settings.AisCogVectorMinutes = 0; break;
+            case "SetAtonsVisible": settings.AtonsVisible = false; break;
+            case "SetAisLabelsVisible": settings.AisLabelsVisible = false; break;
+            case "SetBigType": settings.BigType = true; break;
+            case "SetRadarUseWireBearing": settings.RadarUseWireBearing = false; break;
+            case "SetRadarClutterFilter": settings.RadarClutterFilter = false; break;
+            case "SetRadarBearingCorrection": settings.RadarBearingCorrectionDeg = 0; break;
+            case "SetRadarRangeRings": settings.RadarRangeRingsEnabled = false; break;
+            case "SetCogVectorMinutes": settings.OwnCogVectorMinutes = 0; break;
         }
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { call });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { call });
     }
 
     [Test]
     public async Task DistanceRingsChange_SendsTheTriple()
     {
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
+        chart.Calls.Clear();
 
         settings.DistanceRingsEnabled = true;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "distanceRings:True,0.5,4" });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { "SetDistanceRings[true,0.5,4]" });
     }
 
     [Test]
     public async Task ChartFilterChange_SendsTheFormattedFilter()
     {
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
+        chart.Calls.Clear();
 
         settings.ChartContrastPercent = 150;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(150, 100, 100) });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { Filter(150, 100, 100) });
     }
 
     [Test]
     public async Task OnlyTheChangedValues_AreSent()
     {
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
+        chart.Calls.Clear();
 
         settings.RadarClutterFilter = true;
         settings.AisLabelsVisible = false;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "clutter:True", "aisLabels:False" },
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { "SetRadarClutterFilter[true]", "SetAisLabelsVisible[false]" },
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -235,27 +155,27 @@ public class MapDisplaySettingsControllerTests
     public async Task NaNBearingCorrection_IsSentOnce()
     {
         // NaN != NaN; a != gate would resend it on every settings change.
-        var (sut, settings, js) = New();
+        var (sut, settings, chart) = New();
         settings.RadarBearingCorrectionDeg = double.NaN;
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        sut.PushAll();
+        chart.Calls.Clear();
 
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEmpty();
+        await Assert.That(Sent(chart)).IsEmpty();
     }
 
     [Test]
     public async Task PushAll_AfterEarlierPushes_ResendsEverything()
     {
         // The engine's context came back: whatever was sent before it went.
-        var (sut, _, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        var (sut, _, chart) = New();
+        sut.PushAll();
+        chart.Calls.Clear();
 
-        await sut.PushAllAsync();
+        sut.PushAll();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(10);
+        await Assert.That(chart.Calls.Count).IsEqualTo(10);
     }
 
     [Test]
@@ -263,15 +183,15 @@ public class MapDisplaySettingsControllerTests
     {
         // Slider drag: preview ticks reach the chart; the release commits
         // the value already showing.
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
+        chart.Calls.Clear();
 
         sut.PreviewChartFilter(150, 100, 100);
         settings.ChartContrastPercent = 150;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(150, 100, 100) });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { Filter(150, 100, 100) });
     }
 
     [Test]
@@ -279,44 +199,44 @@ public class MapDisplaySettingsControllerTests
     {
         // The 30 s auto-night check (or any other setting) fires while the
         // helm still holds the slider: the chart stays on the drag.
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
         sut.PreviewChartFilter(150, 100, 100);
-        js.Calls.Clear();
+        chart.Calls.Clear();
 
         settings.TideVisible = !settings.TideVisible;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEmpty();
+        await Assert.That(Sent(chart)).IsEmpty();
     }
 
     [Test]
     public async Task OtherChange_DuringADrag_SendsOnlyThatValue()
     {
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
         sut.PreviewChartFilter(150, 100, 100);
-        js.Calls.Clear();
+        chart.Calls.Clear();
 
         settings.AtonsVisible = false;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { "atons:False" });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { "SetAtonsVisible[false]" });
     }
 
     [Test]
     public async Task SeveralPreviewTicks_ThenCommit_SendsNothingMore()
     {
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
+        chart.Calls.Clear();
 
         sut.PreviewChartFilter(120, 100, 100);
         sut.PreviewChartFilter(160, 100, 100);
         settings.ChartContrastPercent = 160;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(120, 100, 100), Filter(160, 100, 100) },
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { Filter(120, 100, 100), Filter(160, 100, 100) },
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -325,15 +245,15 @@ public class MapDisplaySettingsControllerTests
     {
         // The setting stores a different value from the last preview tick
         // (the reset button pressed mid-drag, a clamp).
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
         sut.PreviewChartFilter(150, 100, 100);
-        js.Calls.Clear();
+        chart.Calls.Clear();
 
         settings.ChartSaturationPercent = 120;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(100, 120, 100) });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { Filter(100, 120, 100) });
     }
 
     [Test]
@@ -341,37 +261,37 @@ public class MapDisplaySettingsControllerTests
     {
         // The commit ends the preview: a later unrelated change sends
         // nothing, a later filter change sends the filter.
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
         sut.PreviewChartFilter(150, 100, 100);
         settings.ChartContrastPercent = 150;
-        await sut.PushChangedAsync();
-        js.Calls.Clear();
+        sut.PushChanged();
+        chart.Calls.Clear();
 
         settings.TideVisible = !settings.TideVisible;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
         settings.ChartContrastPercent = 100;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(100, 100, 100) });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { Filter(100, 100, 100) });
     }
 
     [Test]
     public async Task DragReleasedWhereItStarted_LeavesTheCommittedFilterShowing()
     {
         // No commit fires; the last preview tick is the committed value.
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
         sut.PreviewChartFilter(150, 100, 100);
         sut.PreviewChartFilter(100, 100, 100);
-        js.Calls.Clear();
+        chart.Calls.Clear();
 
         settings.TideVisible = !settings.TideVisible;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
         settings.ChartContrastPercent = 130;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(130, 100, 100) });
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { Filter(130, 100, 100) });
     }
 
     [Test]
@@ -379,125 +299,46 @@ public class MapDisplaySettingsControllerTests
     {
         // The engine's context comes back while the helm holds the slider:
         // the chart keeps the filter it showed, and the release ends it.
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
+        var (sut, settings, chart) = New();
+        sut.PushAll();
         sut.PreviewChartFilter(150, 100, 100);
-        js.Calls.Clear();
+        chart.Calls.Clear();
 
-        await sut.PushAllAsync();
-        await Assert.That(js.Calls.Count).IsEqualTo(10);
-        await Assert.That(js.Calls[^1]).IsEqualTo(Filter(150, 100, 100));
+        sut.PushAll();
+        await Assert.That(chart.Calls.Count).IsEqualTo(10);
+        await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(150, 100, 100));
 
-        js.Calls.Clear();
+        chart.Calls.Clear();
         settings.ChartContrastPercent = 120;
-        await sut.PushChangedAsync();
-        await Assert.That(js.Calls).IsEquivalentTo(new[] { Filter(120, 100, 100) });
+        sut.PushChanged();
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { Filter(120, 100, 100) });
     }
 
     [Test]
     public async Task Preview_BeforePushAll_IsSentAndPushAllStillSendsEverything()
     {
-        var (sut, _, js) = New();
+        var (sut, _, chart) = New();
 
         sut.PreviewChartFilter(150, 100, 100);
-        await sut.PushAllAsync();
+        sut.PushAll();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(11);
-        await Assert.That(js.Calls[^1]).IsEqualTo(Filter(100, 100, 100));
+        await Assert.That(chart.Calls.Count).IsEqualTo(11);
+        await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(100, 100, 100));
     }
 
     [Test]
-    public async Task FailedPush_IsLogged_AndTheNextChangeResendsEverything()
+    public async Task A_Push_That_Throws_Is_Sent_Again_By_The_Next_Change()
     {
-        // A faulted call leaves the renderer's state unknown. The callers
-        // fire and forget, so the failure is logged, never thrown.
-        var logger = new RecordingLogger<MapDisplaySettingsController>();
-        var (sut, settings, js) = New(logger);
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-
+        var (sut, settings, chart) = New();
+        sut.PushAll();
+        chart.Answers["SetAtonsVisible"] = () => throw new InvalidOperationException("no chart");
         settings.AtonsVisible = false;
-        js.FailNext = true;
-        await sut.PushChangedAsync();
-        js.Calls.Clear();
+        await Assert.That(sut.PushChanged).Throws<InvalidOperationException>();
+        chart.Answers.Clear();
+        chart.Calls.Clear();
 
-        settings.TideVisible = !settings.TideVisible;
-        await sut.PushChangedAsync();
+        sut.PushChanged();
 
-        await Assert.That(js.Calls.Count).IsEqualTo(10);
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
-        await Assert.That(logger.Entries[0].Level).IsEqualTo(Microsoft.Extensions.Logging.LogLevel.Error);
-    }
-
-    [Test]
-    public async Task SynchronousThrow_IsLogged_AndTheNextChangeResendsEverything()
-    {
-        // A wrapper that throws before returning its task leaves the
-        // calls after it unsent.
-        var logger = new RecordingLogger<MapDisplaySettingsController>();
-        var (sut, _, js) = New(logger);
-        js.ThrowNext = true;
-
-        await sut.PushAllAsync();
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls.Count).IsEqualTo(10);
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task FailedPreview_IsLogged_AndTheNextChangeResendsEverything()
-    {
-        var logger = new RecordingLogger<MapDisplaySettingsController>();
-        var (sut, settings, js) = New(logger);
-        await sut.PushAllAsync();
-        js.FailNext = true;
-        sut.PreviewChartFilter(150, 100, 100);
-        js.Calls.Clear();
-
-        settings.TideVisible = !settings.TideVisible;
-        await sut.PushChangedAsync();
-
-        await Assert.That(js.Calls.Count).IsEqualTo(10);
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task SynchronousThrowInPreview_IsLogged()
-    {
-        var logger = new RecordingLogger<MapDisplaySettingsController>();
-        var (sut, _, js) = New(logger);
-        await sut.PushAllAsync();
-        js.ThrowNext = true;
-
-        sut.PreviewChartFilter(150, 100, 100);
-
-        await Assert.That(logger.Entries.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    public async Task OverlappingChanges_IssueEveryCallBeforeAwaiting_SoTheNewestValueLandsLast()
-    {
-        // Two settings changes in quick succession while the first push is
-        // still in flight: the renderer must end on the newest filter.
-        var (sut, settings, js) = New();
-        await sut.PushAllAsync();
-        js.Calls.Clear();
-        js.Gate = new TaskCompletionSource();
-
-        settings.ChartContrastPercent = 120;
-        settings.AtonsVisible = false;
-        var first = sut.PushChangedAsync();
-        settings.ChartContrastPercent = 140;
-        var second = sut.PushChangedAsync();
-        js.Gate.SetResult();
-        await Task.WhenAll(first, second);
-
-        await Assert.That(js.Calls).IsEquivalentTo(new[]
-        {
-            "atons:False",
-            Filter(120, 100, 100),
-            Filter(140, 100, 100),
-        }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(Sent(chart)).IsEquivalentTo(new[] { "SetAtonsVisible[false]" });
     }
 }

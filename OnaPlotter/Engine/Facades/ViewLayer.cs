@@ -63,7 +63,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
     /// <summary>The place search's fly.</summary>
     public const double SearchFlyMs = 600;
 
-    /// <summary>The least zoom <see cref="ZoomToBoatAsync"/> shows the boat
+    /// <summary>The least zoom <see cref="ZoomToBoat"/> shows the boat
     /// at.</summary>
     public const double BoatMinZoom = 13;
 
@@ -160,20 +160,19 @@ public sealed class ViewLayer : IViewLayer, IDisposable
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
     }
 
-    public Task SetMapOrientationAsync(string mode)
+    public void SetMapOrientation(string mode)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         bool turnedBefore = _orientation.Mode != OrientationMode.North;
         _orientation.SetMode(ChartOrientation.Parse(mode));
         if (_orientation.Update(_frame.Up, out double bearing)) _animator.TurnTo(bearing);
         // The kind of bounds changed (the viewport's or every bearing's).
         if (turnedBefore != (_orientation.Mode != OrientationMode.North)) ReportBounds();
-        return Task.CompletedTask;
     }
 
-    public Task SetFollowAsync(bool follow)
+    public void SetFollow(bool follow)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _follow = follow;
         if (follow)
         {
@@ -186,75 +185,69 @@ public sealed class ViewLayer : IViewLayer, IDisposable
             _camera.StopFollowing();
             _host.RequestFrame();
         }
-        return Task.CompletedTask;
     }
 
-    public Task PanToAsync(double lat, double lon)
+    public void PanTo(double lat, double lon)
     {
-        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return Task.CompletedTask;
+        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         var target = Near(Projection.ToWorld(lat, lon));
-        if (_camera.IsFollowing && IsOnAnchor(target)) return Task.CompletedTask;
+        if (_camera.IsFollowing && IsOnAnchor(target)) return;
         _animator.PanTo(target);
-        return Task.CompletedTask;
     }
 
-    public Task ShowFirstFixAsync(double lat, double lon, double zoom)
+    public void ShowFirstFix(double lat, double lon, double zoom)
     {
         // A move that has only been asked for counts as one too.
         bool moved = _animator.IsMoving || _camera.Center != _openedAt || _camera.Zoom != _openedZoom;
-        if (_disposed || moved || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(zoom)) return Task.CompletedTask;
+        if (_disposed || moved || !double.IsFinite(lat) || !double.IsFinite(lon) || !double.IsFinite(zoom)) return;
         _host.MoveCamera(static (camera, to) => camera.JumpTo(to.At, to.Zoom), (At: Near(Projection.ToWorld(lat, lon)), Zoom: zoom));
-        return Task.CompletedTask;
     }
 
-    public Task ZoomToBoatAsync()
+    public void ZoomToBoat()
     {
-        if (_disposed || !_frame.HasFix) return Task.CompletedTask;
+        if (_disposed || !_frame.HasFix) return;
         double zoom = Math.Max(_animator.TargetZoom, BoatMinZoom);
         // Following, the boat is on the anchor already: zoom about it and
         // keep follow.
         if (_camera.IsFollowing) _animator.ZoomAbout(zoom, _camera.FollowAnchor);
         else _animator.SetView(Near(Projection.ToWorld(_frame.Lat, _frame.Lon)), zoom);
-        return Task.CompletedTask;
     }
 
-    public Task ZoomByStepAsync(bool zoomIn) => ZoomBy(zoomIn ? _camera.ZoomStep : -_camera.ZoomStep);
+    public void ZoomByStep(bool zoomIn) => ZoomBy(zoomIn ? _camera.ZoomStep : -_camera.ZoomStep);
 
-    public Task ZoomByLevelsAsync(bool zoomIn, double levels) =>
-        double.IsFinite(levels) && levels > 0 ? ZoomBy(zoomIn ? levels : -levels) : Task.CompletedTask;
+    public void ZoomByLevels(bool zoomIn, double levels)
+    {
+        if (double.IsFinite(levels) && levels > 0) ZoomBy(zoomIn ? levels : -levels);
+    }
 
-    public Task FitBoundsAsync(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets)
+    public void FitBounds(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets)
     {
         if (!_disposed) Fit(minLat, minLon, maxLat, maxLon, insets);
-        return Task.CompletedTask;
     }
 
-    public Task FlyToSearchResultAsync(double lat, double lon, double? zoom)
+    public void FlyToSearchResult(double lat, double lon, double? zoom)
     {
-        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return Task.CompletedTask;
+        if (_disposed || !double.IsFinite(lat) || !double.IsFinite(lon)) return;
         var target = Near(Projection.ToWorld(lat, lon));
         double z = zoom is { } given && double.IsFinite(given) ? given : Math.Max(_animator.TargetZoom, SearchMinZoom);
         _animator.FlyTo(target, z, SearchFlyMs);
         SetSearchPin(target);
-        return Task.CompletedTask;
     }
 
-    public Task ClearSearchPinAsync()
+    public void ClearSearchPin()
     {
         if (!_disposed && SearchPin is not null) SetSearchPin(null);
-        return Task.CompletedTask;
     }
 
     /// <summary>The keys reach the page through its
     /// <see cref="IMapPageCallbacks"/>.</summary>
-    public Task EnableKeyboardShortcutsAsync(string[] keys) =>
-        _keyboard.EnableAsync(keys);
+    public Task EnableKeyboardShortcutsAsync(string[] keys) => _keyboard.EnableAsync(keys);
 
-    public Task<double[]?> GetMapCenterAsync()
+    public (double Lat, double Lon)? GetMapCenter()
     {
-        if (_disposed) return Task.FromResult<double[]?>(null);
+        if (_disposed) return null;
         var (lat, lon) = Projection.ToLatLon(_camera.Center);
-        return Task.FromResult<double[]?>([lat, Projection.NormalizeLongitude(lon)]);
+        return (lat, Projection.NormalizeLongitude(lon));
     }
 
     /// <summary>Hides or shows the range-scale chip; the range scale
@@ -307,11 +300,9 @@ public sealed class ViewLayer : IViewLayer, IDisposable
         _keyboard.Dispose();
     }
 
-    private Task ZoomBy(double delta)
+    private void ZoomBy(double delta)
     {
-        if (_disposed) return Task.CompletedTask;
-        _animator.ZoomAbout(_camera.Snap(_animator.TargetZoom + delta), _camera.ViewportCenter);
-        return Task.CompletedTask;
+        if (!_disposed) _animator.ZoomAbout(_camera.Snap(_animator.TargetZoom + delta), _camera.ViewportCenter);
     }
 
     private void Fit(double minLat, double minLon, double maxLat, double maxLon, FitInsets insets)
@@ -320,7 +311,7 @@ public sealed class ViewLayer : IViewLayer, IDisposable
         Fit(Projection.ToWorld(minLat, minLon), Projection.ToWorld(maxLat, maxLon), FitMaxZoom, insets);
     }
 
-    /// <summary>Fits a box of world points, as <see cref="FitBoundsAsync"/>
+    /// <summary>Fits a box of world points, as <see cref="FitBounds"/>
     /// does, stopping at <paramref name="maxZoom"/>. The box may run past the
     /// antimeridian; it is shown in the world copy nearest the camera.</summary>
     internal void Fit(WorldPoint a, WorldPoint b, double maxZoom, FitInsets insets)

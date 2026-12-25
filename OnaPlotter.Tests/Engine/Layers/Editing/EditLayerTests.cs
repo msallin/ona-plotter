@@ -75,7 +75,7 @@ public class EditLayerTests
 
         public void Do(Func<EditLayer, Task> call)
         {
-            call(Edit).GetAwaiter().GetResult();
+            call(Edit);
             Run();
         }
 
@@ -845,8 +845,8 @@ public class EditLayerTests
 
         public void Frame(bool stale = false, ShownReference north = default)
         {
-            Session.Controls.ApplyFrameAsync(new FramePayload(new FramePos(Lat, Lon, 0, null, null, 0, default, stale), null, null, null, null,
-                north, new FrameRotation(null, null))).GetAwaiter().GetResult();
+            Session.Layers.OwnShip.ApplyFrame(new FramePayload(new FramePos(Lat, Lon, 0, null, null, 0, default, stale), null, null, null, null,
+                north, new FrameRotation(null, null)));
             Run();
         }
 

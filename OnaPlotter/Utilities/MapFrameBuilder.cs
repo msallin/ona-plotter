@@ -4,7 +4,7 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Builds the per-tick frame payload for
-/// <see cref="OnaPlotter.Services.Js.IMapControlsJs.ApplyFrameAsync"/>.
+/// <see cref="OnaPlotter.Engine.Facades.IOwnShipLayer.ApplyFrame"/>.
 /// Lives outside Map.razor's <c>HandleDataChanged</c> so the decision tree
 /// (which figures belong on the chart now) is unit-testable without the
 /// page.
@@ -250,7 +250,7 @@ public sealed class MapFrameBuilder
 
 /// <summary>
 /// One frame of the own ship and what is drawn from it
-/// (<see cref="OnaPlotter.Services.Js.IMapControlsJs.ApplyFrameAsync"/>).
+/// (<see cref="OnaPlotter.Engine.Facades.IOwnShipLayer.ApplyFrame"/>).
 /// A null course, current or laylines is not on the chart.
 /// Record-struct so tests get structural equality for free.
 /// </summary>

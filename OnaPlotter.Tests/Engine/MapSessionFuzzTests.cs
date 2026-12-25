@@ -70,7 +70,7 @@ public class MapSessionFuzzTests
         public override string ToString() => string.Join(", ", _counts.Select(c => c.Key + " " + c.Value));
     }
 
-    private sealed record Feature(double Lat, double Lon, object? Content, Func<MapSession, Task>? Push);
+    private sealed record Feature(double Lat, double Lon, object? Content, Action<MapSession>? Push);
 
     private sealed record Chart(string Url, int MaxZoom, double Opacity, bool Overlay);
 
@@ -88,14 +88,14 @@ public class MapSessionFuzzTests
         public readonly Dictionary<string, Chart> Charts = [];
         public List<string> ChartOrder = [];
         // The calls since the anchor was set, in their order.
-        public readonly List<Func<MapSession, Task>> Anchor = [];
-        public Func<MapSession, Task>? ActiveRoute;
+        public readonly List<Action<MapSession>> Anchor = [];
+        public Action<MapSession>? ActiveRoute;
         public string? ActiveRouteId;
-        public Func<MapSession, Task>? ServerTrack;
+        public Action<MapSession>? ServerTrack;
         public bool Clip;
         public readonly List<double[]> Track = [];
         public FramePayload? Frame;
-        public readonly SortedDictionary<string, Func<MapSession, Task>> Settings = new(StringComparer.Ordinal);
+        public readonly SortedDictionary<string, Action<MapSession>> Settings = new(StringComparer.Ordinal);
     }
 
     private sealed class Fuzz(int seed, Reached reached)
@@ -144,7 +144,7 @@ public class MapSessionFuzzTests
                     if (_failure is null && _rng.Next(30) == 0) await Compare();
                 }
                 if (_failure is null) await Compare();
-                if (_failure is null) await Teardown();
+                if (_failure is null) Teardown();
             }
             catch (Exception ex) when (ex is not OutOfMemoryException)
             {
@@ -215,19 +215,19 @@ public class MapSessionFuzzTests
             }
             switch (_rng.Next(29))
             {
-                case 0 or 1 or 2: await AisPush(); break;
-                case 3: await Atons(); break;
-                case 4: await Pois(); break;
-                case 5 or 6: await Waypoint(); break;
-                case 7: await Note(); break;
-                case 8 or 9: await Region(); break;
-                case 10: await Route(); break;
-                case 11: await ActiveRoute(); break;
-                case 12 or 13: await Anchor(); break;
-                case 14 or 15 or 16: await Fix(); break;
-                case 17: await Tracks(); break;
-                case 18 or 19: await Charts(); break;
-                case 20 or 21: await Settings(); break;
+                case 0 or 1 or 2: AisPush(); break;
+                case 3: Atons(); break;
+                case 4: Pois(); break;
+                case 5 or 6: Waypoint(); break;
+                case 7: Note(); break;
+                case 8 or 9: Region(); break;
+                case 10: Route(); break;
+                case 11: ActiveRoute(); break;
+                case 12 or 13: Anchor(); break;
+                case 14 or 15 or 16: Fix(); break;
+                case 17: Tracks(); break;
+                case 18 or 19: Charts(); break;
+                case 20 or 21: Settings(); break;
                 case 22: Page(); break;
                 case 23: Context(); break;
                 case 24: Camera(); break;
@@ -265,7 +265,7 @@ public class MapSessionFuzzTests
         private static AisVesselPayload Whole((AisVesselPayload Vessel, List<double> Trail) v) =>
             v.Vessel with { Trail = [.. v.Trail], TrailAppend = null, TrailTrim = 0 };
 
-        private async Task AisPush()
+        private void AisPush()
         {
             if (_aisSeq == 0 || _rng.Next(8) == 0)
             {
@@ -276,7 +276,7 @@ public class MapSessionFuzzTests
                     _world.Vessels[context] = (RandomVessel(context, RandomIdentity(context)), RandomTrail(_rng.Next(6)));
                 }
                 Did(S($"ais full {string.Join(' ', _world.Vessels.Keys)}"));
-                await PushAis(Session);
+                PushAis(Session);
                 return;
             }
             if (_rng.Next(10) == 0)
@@ -286,7 +286,7 @@ public class MapSessionFuzzTests
                 if (Session.Layers.Ais.UpdateAisTargets(AisPayloads.Delta(_aisSeq + 5, _aisSeq + 4, [])))
                     Fail("a delta on an unknown base was taken");
                 // Which the page answers with a snapshot.
-                await PushAis(Session);
+                PushAis(Session);
                 return;
             }
             var changed = new List<AisVesselPayload>();
@@ -337,13 +337,13 @@ public class MapSessionFuzzTests
             return trail;
         }
 
-        private async Task PushAis(MapSession session)
+        private void PushAis(MapSession session)
         {
             if (!session.Layers.Ais.UpdateAisTargets(AisPayloads.Full(++_aisSeq, [.. _world.Vessels.Values.Select(Whole)])))
                 Fail("the AIS layer refused a snapshot");
         }
 
-        private async Task Atons()
+        private void Atons()
         {
             var old = _world.Atons.ToDictionary();
             _world.Atons.Clear();
@@ -365,7 +365,7 @@ public class MapSessionFuzzTests
             Session.Layers.Aton.SetAtons([.. _world.Atons.Values]);
         }
 
-        private async Task Pois()
+        private void Pois()
         {
             _world.Pois.Clear();
             for (int i = _rng.Next(5); i > 0; i--)
@@ -382,7 +382,7 @@ public class MapSessionFuzzTests
             Session.Layers.MarinePoi.SetMarinePoisVisible(true);
         }
 
-        private async Task Waypoint()
+        private void Waypoint()
         {
             string id = Id("wp");
             var kinds = _rng.Next(4) == 0 ? _world.Mobs : _world.Waypoints;
@@ -399,15 +399,15 @@ public class MapSessionFuzzTests
             bool mob = _rng.Next(4) == 0, active = ReferenceEquals(kinds, _world.Mobs);
             string name = "Wp " + id + _rng.Next(3);
             // Raised in the far future: a constant 0:00 on the pin.
-            Func<MapSession, Task> push = async s =>
+            Action<MapSession> push = s =>
                 s.Layers.Waypoints.AddWaypointMarker(id, lat, lon, name, "2999-01-01T00:00:00Z", mob || active, active);
             other.Remove(id);
             kinds[id] = new Feature(lat, lon, name, push);
             Did(S($"waypoint {id} at {lat} {lon} mob {mob} active {active}"));
-            await push(Session);
+            push(Session);
         }
 
-        private async Task Note()
+        private void Note()
         {
             string id = Id("note");
             if (_rng.Next(6) == 0)
@@ -426,16 +426,16 @@ public class MapSessionFuzzTests
             {
                 var (lat, lon) = At();
                 string title = "Note " + _rng.Next(100);
-                Func<MapSession, Task> push = async s => s.Layers.NotesRegions.AddNoteMarker(id, lat, lon, title, "text", null);
+                Action<MapSession> push = s => s.Layers.NotesRegions.AddNoteMarker(id, lat, lon, title, "text", null);
                 Did(S($"note {id} at {lat} {lon}"));
                 if (_world.Notes.ContainsKey(id)) Session.Layers.NotesRegions.RemoveNoteMarker(id);
                 _world.Notes[id] = new Feature(lat, lon, title, push);
-                await push(Session);
+                push(Session);
                 if (_rng.Next(3) == 0) Session.Layers.NotesRegions.OpenNotePopup(id);
             }
         }
 
-        private async Task Region()
+        private void Region()
         {
             string id = Id("region");
             if (_rng.Next(8) == 0)
@@ -466,19 +466,19 @@ public class MapSessionFuzzTests
             bool hazard = _rng.Next(2) == 0;
             string title = "Region " + _rng.Next(100);
             double? radius = _rng.Next(4) == 0 ? 200 : null;
-            Func<MapSession, Task> push = async s => s.Layers.NotesRegions.AddRegion(id, rings, title, null, hazard, 1000,
+            Action<MapSession> push = s => s.Layers.NotesRegions.AddRegion(id, rings, title, null, hazard, 1000,
                 radius is null ? null : lat, radius is null ? null : lon, radius, null);
             // Between the rings.
             _world.Regions[id] = new Feature((2 * lat + 3 * ring[0][0]) / 5, Wrap(lon + 0.6 * Near(ring[0][1] - lon)), title, push);
             Did(S($"region {id} at {lat} {lon} size {size} corners {corners} rings {rings.Length} hazard {hazard}"), "region");
-            await push(Session);
+            push(Session);
         }
 
         private static double Wrap(double lon) => lon > 180 ? lon - 360 : lon;
 
         private static double Near(double dLon) => dLon > 180 ? dLon - 360 : dLon < -180 ? dLon + 360 : dLon;
 
-        private async Task Route()
+        private void Route()
         {
             string id = Id("route", 4);
             if (_rng.Next(3) == 0)
@@ -490,13 +490,13 @@ public class MapSessionFuzzTests
             }
             var coords = Line(_rng.Next(2, 8));
             string name = "Route " + _rng.Next(100);
-            Func<MapSession, Task> push = async s => s.Layers.Routes.UpdateRoute(id, name, coords, 3.5, null);
+            Action<MapSession> push = s => s.Layers.Routes.UpdateRoute(id, name, coords, 3.5, null);
             _world.Routes[id] = new Feature((coords[0][0] + coords[1][0]) / 2, Wrap(coords[0][1] + Near(coords[1][1] - coords[0][1]) / 2), name, push);
             Did(S($"route {id} of {coords.Length}"), "route");
-            await push(Session);
+            push(Session);
         }
 
-        private async Task ActiveRoute()
+        private void ActiveRoute()
         {
             // The page pushes no active route while its overlay is hidden for an edit.
             if (_edit == "route") return;
@@ -514,7 +514,7 @@ public class MapSessionFuzzTests
             string id = Id("route", 4);
             var labels = _rng.Next(2) == 0 ? null
                 : coords.Select((_, i) => (RouteWaypointLabel?)new RouteWaypointLabel("full " + i, "s" + i)).ToArray();
-            Func<MapSession, Task> push = async s =>
+            Action<MapSession> push = s =>
             {
                 s.Layers.Routes.SetActiveRoute(coords, wp, id, "Active", 5, stopping);
                 s.Layers.Routes.SetActiveRouteWaypointLabels(labels ?? []);
@@ -522,10 +522,10 @@ public class MapSessionFuzzTests
             _world.ActiveRoute = push;
             _world.ActiveRouteId = id;
             Did(S($"active route {id} of {coords.Length} to {wp} stopping {stopping} labels {labels is not null}"), "active route");
-            await push(Session);
+            push(Session);
         }
 
-        private async Task Anchor()
+        private void Anchor()
         {
             var a = _world.Anchor;
             int what = _rng.Next(8);
@@ -535,9 +535,9 @@ public class MapSessionFuzzTests
                 double radius = _rng.Next(5) == 0 ? double.NaN : 20 + _rng.Next(200);
                 bool incomplete = _rng.Next(3) == 0;
                 a.Clear();
-                a.Add(async s => s.Layers.Anchor.SetAnchor(lat, lon, radius, incomplete));
+                a.Add(s => s.Layers.Anchor.SetAnchor(lat, lon, radius, incomplete));
                 Did(S($"anchor at {lat} {lon} radius {radius} incomplete {incomplete}"), "anchor");
-                await a[^1](Session);
+                a[^1](Session);
                 return;
             }
             if (what == 2)
@@ -552,17 +552,17 @@ public class MapSessionFuzzTests
             var p = At();
             a.Add(what switch
             {
-                3 => async s => s.Layers.Anchor.SetAnchorRaising(on),
-                4 => async s => s.Layers.Anchor.UpdateAnchorRadius(r),
-                5 => async s => s.Layers.Anchor.SetAnchorIncomplete(on),
-                6 => async s => s.Layers.Anchor.SetAnchorMoveMode(on),
-                _ => async s => s.Layers.Anchor.SetAnchorPosition(p.Lat, p.Lon),
+                3 => s => s.Layers.Anchor.SetAnchorRaising(on),
+                4 => s => s.Layers.Anchor.UpdateAnchorRadius(r),
+                5 => s => s.Layers.Anchor.SetAnchorIncomplete(on),
+                6 => s => s.Layers.Anchor.SetAnchorMoveMode(on),
+                _ => s => s.Layers.Anchor.SetAnchorPosition(p.Lat, p.Lon),
             });
             Did(S($"anchor change {what} on {on} radius {r}"));
-            await a[^1](Session);
+            a[^1](Session);
         }
 
-        private async Task Fix()
+        private void Fix()
         {
             var (lat, lon) = At(0.008);
             var (wpLat, wpLon) = At();
@@ -585,10 +585,10 @@ public class MapSessionFuzzTests
                 new FrameRotation(heading ?? 0, heading ?? 0, heading is null, stale));
             _world.Frame = frame with { Track = null };
             Did(S($"fix {lat} {lon} stale {stale} course {frame.Course is not null} current {frame.Current is not null} laylines {frame.Laylines is not null} track {track is not null}"));
-            await Session.Controls.ApplyFrameAsync(frame);
+            Session.Layers.OwnShip.ApplyFrame(frame);
         }
 
-        private async Task Tracks()
+        private void Tracks()
         {
             switch (_rng.Next(3))
             {
@@ -600,9 +600,9 @@ public class MapSessionFuzzTests
                     break;
                 case 1:
                     double[][] coords = [.. Line(_rng.Next(2, 20)).Select(p => (double[])[p[0], p[1], _rng.Next(3)])];
-                    _world.ServerTrack = async s => s.Layers.Track.SetServerTrack(coords, _world.Clip);
+                    _world.ServerTrack = s => s.Layers.Track.SetServerTrack(coords, _world.Clip);
                     Did(S($"server track of {coords.Length} clip {_world.Clip}"));
-                    await _world.ServerTrack(Session);
+                    _world.ServerTrack(Session);
                     break;
                 default:
                     Did("clear server track");
@@ -634,7 +634,7 @@ public class MapSessionFuzzTests
             session.Layers.Charts.AddChartLayer(id, c.Url, 0, c.MaxZoom, c.Opacity, null, 2, "chart " + c.Url, c.Overlay,
                 c.Url.EndsWith(".pbf", StringComparison.Ordinal) ? OnaPlotter.Engine.Vector.OsmBaseStyle.Id : null);
 
-        private async Task Charts()
+        private void Charts()
         {
             string id = Id("chart", 4);
             int what = _rng.Next(8);
@@ -643,7 +643,7 @@ public class MapSessionFuzzTests
                 string filter = _rng.Next(3) == 0 ? "" : ChartFilter.Format(50 + _rng.Next(100), 50 + _rng.Next(100), 50 + _rng.Next(100));
                 Set("filter", s => s.Layers.Charts.SetChartFilter(filter));
                 Did("chart filter " + filter, "filter");
-                await _world.Settings["filter"](Session);
+                _world.Settings["filter"](Session);
                 return;
             }
             if (what == 1)
@@ -656,7 +656,7 @@ public class MapSessionFuzzTests
                     if (on) s.Layers.Weather.SetWeatherOverlay(url, opacity); else s.Layers.Weather.ClearWeatherOverlay();
                 });
                 Did(S($"weather {(on ? url : "off")} {opacity}"));
-                await _world.Settings["weather"](Session);
+                _world.Settings["weather"](Session);
                 return;
             }
             if (_world.Charts.Remove(id))
@@ -680,47 +680,39 @@ public class MapSessionFuzzTests
             Session.Layers.Charts.SetChartLayerOrder([.. _world.ChartOrder]);
         }
 
-        private void Set(string key, Func<MapSession, Task> push) => _world.Settings[key] = push;
+        private void Set(string key, Action<MapSession> push) => _world.Settings[key] = push;
 
-        private void Set(string key, Action<MapSession> push) => Set(key, Later(push));
-
-        private static Func<MapSession, Task> Later(Action<MapSession> push) => s =>
-        {
-            push(s);
-            return Task.CompletedTask;
-        };
-
-        private async Task Settings()
+        private void Settings()
         {
             bool on = _rng.Next(2) == 0;
             int n = _rng.Next(1, 5);
-            (string key, Func<MapSession, Task> push) = _rng.Next(13) switch
+            (string key, Action<MapSession> push) = _rng.Next(13) switch
             {
-                0 => ("night", s => s.Controls.SetNightModeAsync(on)),
-                1 => ("big type", s => s.Controls.SetBigTypeAsync(on)),
-                2 => ("ship lines", s => s.Controls.SetShipLinesVisibleAsync(on)),
-                3 => ("distance rings", s => s.Controls.SetDistanceRingsAsync(on, 0.25 * n, n)),
-                4 => ("vectors", s => s.Controls.SetCogVectorMinutesAsync(3 * n, 2 * n)),
-                5 => ("ais labels", async s => s.Layers.Ais.SetAisLabelsVisible(on)),
-                6 => ("harbor", async s => s.Layers.Ais.SetHarborMode(on)),
-                7 => ("atons visible", async s => s.Layers.Aton.SetAtonsVisible(on)),
-                8 => ("pois visible", async s => s.Layers.MarinePoi.SetMarinePoisVisible(on)),
-                9 => ("mmsi", async s => s.Layers.OwnShip.SetOwnMmsi(on ? "211999999" : "")),
-                10 => ("clip", async s => s.Layers.Track.SetServerTrackClipToBounds(_world.Clip)),
-                11 => ("circle", async s => { if (on) s.Layers.NotesRegions.SetCirclePreview(_baseLat, _baseLon, 100 * n); else s.Layers.NotesRegions.ClearCirclePreview(); }),
-                _ => ("orientation", (Func<MapSession, Task>)(s => s.Controls.SetMapOrientationAsync(on ? "head-up" : "north-up"))),
+                0 => ("night", s => s.Layers.Style.SetNightMode(on)),
+                1 => ("big type", s => s.Layers.Style.SetBigType(on)),
+                2 => ("ship lines", s => s.Layers.OwnShip.SetShipLinesVisible(on)),
+                3 => ("distance rings", s => s.Layers.OwnShip.SetDistanceRings(on, 0.25 * n, n)),
+                4 => ("vectors", s => s.Layers.OwnShip.SetCogVectorMinutes(3 * n)),
+                5 => ("ais labels", s => s.Layers.Ais.SetAisLabelsVisible(on)),
+                6 => ("harbor", s => s.Layers.Ais.SetHarborMode(on)),
+                7 => ("atons visible", s => s.Layers.Aton.SetAtonsVisible(on)),
+                8 => ("pois visible", s => s.Layers.MarinePoi.SetMarinePoisVisible(on)),
+                9 => ("mmsi", s => s.Layers.OwnShip.SetOwnMmsi(on ? "211999999" : "")),
+                10 => ("clip", s => s.Layers.Track.SetServerTrackClipToBounds(_world.Clip)),
+                11 => ("circle", s => { if (on) s.Layers.NotesRegions.SetCirclePreview(_baseLat, _baseLon, 100 * n); else s.Layers.NotesRegions.ClearCirclePreview(); }),
+                _ => ("orientation", (Action<MapSession>)(s => s.Layers.View.SetMapOrientation(on ? "head-up" : "north-up"))),
             };
             Did(S($"{key} {on} {n}"));
             if (key == "clip") _world.Clip = on;
             if (key == "orientation")
             {
                 // The camera's, which a comparison copies.
-                await push(Session);
-                await Session.Controls.SetFollowAsync(_rng.Next(2) == 0);
+                push(Session);
+                Session.Layers.View.SetFollow(_rng.Next(2) == 0);
                 return;
             }
             Set(key, push);
-            await push(Session);
+            push(Session);
         }
 
         private void Page()
@@ -837,8 +829,8 @@ public class MapSessionFuzzTests
                     await Session.Edit.StopRouteEditAsync();
                     Session.Layers.Routes.SetActiveOverlayHidden(false);
                     // The page pushes what the edit hid again.
-                    if (_world.ActiveRoute is { } active) await active(Session);
-                    if (_world.Frame is { } frame) await Session.Controls.ApplyFrameAsync(frame);
+                    if (_world.ActiveRoute is { } active) active(Session);
+                    if (_world.Frame is { } frame) Session.Layers.OwnShip.ApplyFrame(frame);
                     break;
                 case "polygon": await Session.Edit.StopPolygonEditAsync(); break;
                 case "measure": await Session.Edit.SetMeasureModeAsync(false); break;
@@ -877,21 +869,21 @@ public class MapSessionFuzzTests
         // --- A new session's data -----------------------------------------------------------------
 
         // Everything the page holds.
-        private async Task Push(MapSession s)
+        private void Push(MapSession s)
         {
-            foreach (var mob in _world.Mobs.Values) await mob.Push!(s);
-            await PushAis(s);
-            foreach (var setting in _world.Settings.Values) await setting(s);
+            foreach (var mob in _world.Mobs.Values) mob.Push!(s);
+            PushAis(s);
+            foreach (var setting in _world.Settings.Values) setting(s);
             if (_world.Track.Count > 0) PushTrack(s);
-            if (_world.Frame is { } frame) await s.Controls.ApplyFrameAsync(frame);
-            foreach (var route in _world.Routes.Values) await route.Push!(s);
-            if (_world.ActiveRoute is { } active && _edit != "route") await active(s);
+            if (_world.Frame is { } frame) s.Layers.OwnShip.ApplyFrame(frame);
+            foreach (var route in _world.Routes.Values) route.Push!(s);
+            if (_world.ActiveRoute is { } active && _edit != "route") active(s);
             foreach (var kind in (Dictionary<string, Feature>[])[_world.Waypoints, _world.Notes, _world.Regions])
-                foreach (var f in kind.Values) await f.Push!(s);
+                foreach (var f in kind.Values) f.Push!(s);
             s.Layers.Aton.SetAtons([.. _world.Atons.Values]);
             s.Layers.MarinePoi.SetMarinePois([.. _world.Pois.Values]);
-            foreach (var call in _world.Anchor) await call(s);
-            if (_world.ServerTrack is { } server) await server(s);
+            foreach (var call in _world.Anchor) call(s);
+            if (_world.ServerTrack is { } server) server(s);
             foreach (string id in _world.ChartOrder) AddChart(s, id, _world.Charts[id]);
             s.Layers.Charts.SetChartLayerOrder([.. _world.ChartOrder]);
         }
@@ -958,7 +950,7 @@ public class MapSessionFuzzTests
             }
             // The page's next frame: a cleared active route leaves the
             // destination's marker to it.
-            if (_world.Frame is { } frame) await Session.Controls.ApplyFrameAsync(frame);
+            if (_world.Frame is { } frame) Session.Layers.OwnShip.ApplyFrame(frame);
             if (!Settle(_rig)) return;
             await Check();
             CheckPopup();
@@ -968,7 +960,7 @@ public class MapSessionFuzzTests
             var other = new SessionRig(_rig.Host.Camera, _rig.Bridge, _baseLat, _baseLon, 12);
             // Its sequence numbers are its own.
             int seq = _aisSeq;
-            await Push(other.Session);
+            Push(other.Session);
             _aisSeq = seq;
             if (!Settle(other)) return;
             other.Host.MoveCamera(static (cam, l) => cam.JumpTo(l.Center, l.Zoom, l.BearingDeg), _rig.Host.Camera);
@@ -983,7 +975,7 @@ public class MapSessionFuzzTests
             other.Session.Dispose();
         }
 
-        private async Task Teardown()
+        private void Teardown()
         {
             _radar?.Dispose();
             var host = _rig.Host;
