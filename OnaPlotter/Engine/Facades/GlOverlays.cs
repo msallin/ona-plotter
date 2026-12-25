@@ -14,8 +14,8 @@ public sealed class GlOverlays(GlMapLayerRoute layers) : IMapOverlaysJs
     internal GlMapLayers L => layers.Current;
 
     public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay) =>
-        L.Charts.AddChartLayerAsync(id, tileUrl, minZoom, maxZoom, opacity, bounds, upscaleLevels, attribution, overlay);
+        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) =>
+        L.Charts.AddChartLayerAsync(id, tileUrl, minZoom, maxZoom, opacity, bounds, upscaleLevels, attribution, overlay, vectorStyle);
 
     public Task RemoveChartLayerAsync(string id) => L.Charts.RemoveChartLayerAsync(id);
     public Task SetChartLayerOrderAsync(string[] orderedIds) => L.Charts.SetChartLayerOrderAsync(orderedIds);

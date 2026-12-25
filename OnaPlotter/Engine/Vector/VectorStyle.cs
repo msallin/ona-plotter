@@ -16,7 +16,8 @@ public enum StylePart : byte
 /// <summary>A colour a style names; <see cref="StylePalette"/> has its
 /// value.</summary>
 // A new colour also needs its place in StylePalette and in both palettes of
-// OsmBaseStyle.
+// OsmBaseStyle. The colours of a palette all differ: tiles are painted anew by
+// exchanging one palette's for the other's.
 public enum PaletteColor : byte
 {
     Land, Water, Wood, Grass, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMajorCasing, RoadMinor, Path,
@@ -42,6 +43,17 @@ public readonly record struct StylePalette(Rgba Land, Rgba Water, Rgba Wood, Rgb
         PaletteColor.Path => Path,
         _ => throw new ArgumentOutOfRangeException(nameof(color), color, "not a palette colour"),
     };
+
+    /// <summary>How many colours there are.</summary>
+    public static int Count { get; } = Enum.GetValues<PaletteColor>().Length;
+
+    /// <summary>Writes every colour as records have it
+    /// (<see cref="Rgba.Packed"/>), in the order of
+    /// <see cref="PaletteColor"/>.</summary>
+    public void CopyPacked(Span<int> into)
+    {
+        for (int i = 0; i < Count; i++) into[i] = this[(PaletteColor)i].Packed;
+    }
 
     /// <summary>Every alpha multiplied by <paramref name="opacity"/>, for a
     /// chart drawn see-through.</summary>

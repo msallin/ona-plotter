@@ -40,4 +40,17 @@ public class VectorStyleTests
         await Assert.That(string.Join(",", style.FillWriteOrder.ToArray())).IsEqualTo("3,1,0");
         await Assert.That(string.Join(",", style.LineWriteOrder.ToArray())).IsEqualTo("4,2,1");
     }
+
+    [Test]
+    public async Task The_Colours_Of_A_Palette_All_Differ()
+    {
+        // Tiles are painted anew by exchanging one palette's colours for the
+        // other's.
+        foreach (var palette in (StylePalette[])[OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.LightPalette.WithOpacity(0)])
+        {
+            var colors = new int[StylePalette.Count];
+            palette.CopyPacked(colors);
+            await Assert.That(colors.Distinct().Count()).IsEqualTo(StylePalette.Count);
+        }
+    }
 }

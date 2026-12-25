@@ -22,6 +22,7 @@ using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Radar;
 using OnaPlotter.Tests.Engine.Map.Ais;
 using OnaPlotter.Tests.Engine.Radar;
+using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 using static OnaPlotter.Tests.Engine.Radar.RadarStreamStateMachineTests;
 
@@ -31,7 +32,7 @@ namespace OnaPlotter.Tests.Engine;
 /// The whole <see cref="GlMapEngineSession"/> on <see cref="FakeGlBridge"/>
 /// under a random mix of what the page and the renderer do to it: AIS, AtoN,
 /// POI, region, route, note, waypoint, anchor, own-ship and radar pushes,
-/// charts and their filter, the layer switches, edits, taps, resizes to
+/// charts, one of them of vector tiles sound and damaged, and their filter, the layer switches, edits, taps, resizes to
 /// nothing and back, device pixel ratios, a hidden page, a lost context and a
 /// page reset. Invariants:
 /// <list type="bullet">
@@ -63,7 +64,7 @@ public class GlMapEngineSessionFuzzTests
 
         string counts = reached.ToString();
         foreach (string what in (string[])["ais delta", "ais refused", "aton", "region", "route", "active route", "anchor", "radar",
-            "chart swap", "filter", "zero size", "dpr", "hidden", "context", "reset", "edit", "compared", "popup", "popup gone",
+            "chart swap", "vector chart", "vector drawn", "filter", "zero size", "dpr", "hidden", "context", "reset", "edit", "compared", "popup", "popup gone",
             "MobPopup", "AisPopup", "RegionPopup", "RoutePopup", "NotePopup", "AtonPopup", "MarinePoiPopup", "WaypointPopup",
             "OwnBoatPopup"])
             await Assert.That(reached[what]).IsGreaterThan(0).Because(what + " in " + counts);
@@ -84,6 +85,10 @@ public class GlMapEngineSessionFuzzTests
     private sealed record Feature(double Lat, double Lon, object? Content, Func<GlMapEngineSession, Task>? Push);
 
     private sealed record Chart(string Url, int MaxZoom, double Opacity, bool Overlay);
+
+    // The address of the vector chart in every other run, which it keeps: of two
+    // editions with holes the past decides which one is drawn.
+    private const string DamagedTiles = "http://charts/chart3/damaged/{z}/{x}/{y}.pbf";
 
     /// <summary>The data the page holds: what a new session is given.</summary>
     private sealed class World
@@ -115,6 +120,7 @@ public class GlMapEngineSessionFuzzTests
         {
             if (bridgeLike is { } b) (Bridge.Width, Bridge.Height, Bridge.Dpr) = (b.Width, b.Height, b.Dpr);
             Bridge.ReducedMotion = true;
+            Bridge.TileFile = VectorTile;
             Session = new GlMapEngineSession(Bridge, Log, new RadarOverlayHost(), Notices.Add, gridPhaseMs: 0);
             Session.InitAsync(TestMapInit.At(lat, lon, (int)zoom, callbacks: new FakeMapPageCallbacks(), edits: Edits, popups: Page))
                 .GetAwaiter().GetResult();
@@ -130,6 +136,19 @@ public class GlMapEngineSessionFuzzTests
         public Dictionary<int, string> Tiles { get; } = [];
         public GlEngineHost Host => Session.Host!;
         public MapPopupLayer Popups => Session.Layers.Disposables.OfType<MapPopupLayer>().Single();
+
+        // The same for an address and a tile in every session: a coast or an
+        // empty file; at DamagedTiles also one cut short, or rubbish.
+        private byte[] VectorTile((int Source, int Z, int X, int Y) t)
+        {
+            int kind = t.X + 3 * t.Y + t.Z + Bridge.Sources[t.Source].Sum(c => c);
+            byte[] coast = new MvtWriter()
+                .Layer("water", l => l.Polygon([TestRings.Rect(100 * (kind % 7), 0, 4096, 2000 + 100 * (kind % 11))], ("class", "ocean")))
+                .Layer("transportation", l => l.Line([[0, 3000, 4096, 3100]], ("class", "primary")))
+                .ToArray();
+            if (kind % 8 == 2) return [];
+            return Bridge.Sources[t.Source] != DamagedTiles ? coast : (kind % 8) switch { 0 => coast[..^7], 1 => [0x1A, 99, 1], _ => coast };
+        }
 
         /// <summary>Runs frames, answers tiles and fires the short wakes until
         /// nothing is left to do; false when it goes on. The MOB ping never
@@ -697,7 +716,8 @@ public class GlMapEngineSessionFuzzTests
         }
 
         private static Task AddChart(GlMapEngineSession session, string id, Chart c) =>
-            session.Overlays.AddChartLayerAsync(id, c.Url, 0, c.MaxZoom, c.Opacity, null, 2, "chart " + c.Url, c.Overlay);
+            session.Overlays.AddChartLayerAsync(id, c.Url, 0, c.MaxZoom, c.Opacity, null, 2, "chart " + c.Url, c.Overlay,
+                c.Url.EndsWith(".pbf", StringComparison.Ordinal) ? OnaPlotter.Engine.Vector.OsmBaseStyle.Id : null);
 
         private async Task Charts()
         {
@@ -734,9 +754,10 @@ public class GlMapEngineSessionFuzzTests
                 }
             }
             else _world.ChartOrder.Insert(_rng.Next(_world.ChartOrder.Count + 1), id);
-            var chart = new Chart("http://charts/" + id + "/" + _rng.Next(3) + "/{z}/{x}/{y}", _rng.Next(10, 18), 0.3 + 0.7 * _rng.NextDouble(), _rng.Next(3) == 0);
+            var chart = new Chart("http://charts/" + id + "/" + _rng.Next(3) + "/{z}/{x}/{y}" + (id == "chart3" ? ".pbf" : ""), _rng.Next(10, 18), 0.3 + 0.7 * _rng.NextDouble(), _rng.Next(3) == 0);
+            if (id == "chart3" && seed % 2 == 0) chart = chart with { Url = DamagedTiles, MaxZoom = 14 };
             _world.Charts[id] = chart;
-            Did(S($"add chart {id} {chart}"));
+            Did(S($"add chart {id} {chart}"), id == "chart3" ? "vector chart" : null);
             await AddChart(Session, id, chart);
             await Session.Overlays.SetChartLayerOrderAsync([.. _world.ChartOrder]);
         }
@@ -1028,6 +1049,7 @@ public class GlMapEngineSessionFuzzTests
             if (!Settle(_rig)) return;
             await Check();
             CheckPopup();
+            if (_rig.Host.Vectors.UndecodedBytes != 0) Fail("vector tiles wait though the engine rests");
             if (_failure is not null) return;
 
             var other = new Rig(_rig.Host.Camera, _rig.Bridge, _baseLat, _baseLon, 12);
@@ -1042,7 +1064,9 @@ public class GlMapEngineSessionFuzzTests
                 if (level >= LogLevel.Error) Fail("the new session logged: " + message);
 
             reached.Add("compared");
-            if (SceneOf.Difference(SceneOf.Read(_rig), SceneOf.Read(other)) is { } difference) Fail(difference);
+            var scene = SceneOf.Read(_rig);
+            if (scene.Keys.Any(k => k.Contains(nameof(BatchKind.IndexedTriangles)))) reached.Add("vector drawn");
+            if (SceneOf.Difference(scene, SceneOf.Read(other)) is { } difference) Fail(difference);
             await other.Session.TeardownAsync();
         }
 
@@ -1054,6 +1078,7 @@ public class GlMapEngineSessionFuzzTests
             await Session.TeardownAsync();
             var b = _rig.Bridge;
             if (host.Scene.HandleCount != 0) Fail(S($"{host.Scene.HandleCount} batches left after the teardown"));
+            if (host.Vectors.Count != 0) Fail(S($"{host.Vectors.Count} vector tiles left after the teardown"));
             if (b.CreatedTextures.Count != 0) Fail(S($"textures {string.Join(' ', b.CreatedTextures.Keys)} left after the teardown"));
             if (b.Sources.Count != 0) Fail(S($"tile sources {string.Join(' ', b.Sources.Values)} left after the teardown"));
             if (b.WakeDueAt is not null) Fail("a wake is armed after the teardown");
@@ -1107,7 +1132,8 @@ public class GlMapEngineSessionFuzzTests
                 switch (b.Kind)
                 {
                     case BatchKind.Lines: Lines(items, batch, b, scale, server.Contains(handle) ? rig.Host.Camera : null); break;
-                    case BatchKind.Triangles: Triangles(items, batch, b, scale); break;
+                    case BatchKind.Triangles: Triangles(items, batch, b, b.Records, scale); break;
+                    case BatchKind.IndexedTriangles: Triangles(items, batch, b, IndexedTriangles.Vertices(b.Records), scale); break;
                     case BatchKind.TexturedQuads: Quads(items, batch, b, scale, rig); break;
                 }
             }
@@ -1153,11 +1179,12 @@ public class GlMapEngineSessionFuzzTests
             return p.X > 1 && p.Y > 1 && p.X < camera.ViewportWidth - 1 && p.Y < camera.ViewportHeight - 1;
         }
 
-        private static void Triangles(SortedDictionary<string, List<Item>> items, string batch, FakeGlBridge.Batch b, double scale)
+        private static void Triangles(SortedDictionary<string, List<Item>> items, string batch, FakeGlBridge.Batch b,
+            ReadOnlySpan<float> vertices, double scale)
         {
-            for (int i = 0; i < b.Records.Length; i += TriangleVertex.Floats)
+            for (int i = 0; i < vertices.Length; i += TriangleVertex.Floats)
             {
-                var r = b.Records.AsSpan(i, TriangleVertex.Floats);
+                var r = vertices.Slice(i, TriangleVertex.Floats);
                 Add(items, batch + " " + Hex(r[TriangleVertex.Color]), new Item((b.Origin.X + r[TriangleVertex.X]) * scale,
                     (b.Origin.Y + r[TriangleVertex.Y]) * scale, 0, 0, 0, 0));
             }

@@ -78,7 +78,7 @@ public interface IAtonLayer
 public interface IChartLayers
 {
     Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay);
+        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null);
     Task RemoveChartLayerAsync(string id);
     Task SetChartLayerOrderAsync(string[] orderedIds);
     Task SetChartFilterAsync(string cssFilter);

@@ -77,7 +77,7 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
 
     // Charts, weather.
     public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
-        int upscaleLevels, string attribution, bool overlay) => Task.CompletedTask;
+        int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => Task.CompletedTask;
     public Task RemoveChartLayerAsync(string id) => Task.CompletedTask;
     public Task SetChartLayerOrderAsync(string[] orderedIds) => Task.CompletedTask;
     public Task SetChartFilterAsync(string cssFilter) => Task.CompletedTask;

@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Engine.Render;
@@ -5,7 +6,8 @@ namespace OnaPlotter.Engine.Render;
 /// <summary>
 /// The tile layers in the scene (base maps, charts, weather): one
 /// <see cref="MapFrame"/> chart and one <see cref="BatchKind.TexturedQuads"/>
-/// batch each. This is the one place that handles the frame's source
+/// batch each. A vector layer is one too, but its batch is only its key: its
+/// tiles have batches of their own (<see cref="VectorTiles"/>). This is the one place that handles the frame's source
 /// events: it builds a layer's batch on <see cref="OnDrawChanged"/>,
 /// re-keys the layer on <see cref="OnSourceSwapped"/> (same chart, new
 /// handle, same batch) and drops it on <see cref="OnSourceRemoved"/>.
@@ -32,16 +34,19 @@ public sealed class TileLayers
     private readonly MapCamera _camera;
     private readonly TileBudget _budget;
     private readonly Action _requestFrame;
+    private readonly VectorTiles _vectors;
     private readonly List<TileLayer> _layers = [];
     private float[] _records = NewRecords();
     private int _lastSource;
     private bool _ringsStale;
     private bool _activeStale;
 
+    /// <param name="vectors">Draws the vector layers.</param>
     /// <param name="requestFrame">Asks the host for a frame; every mutator
     /// calls it, so a facade cannot forget to.</param>
-    public TileLayers(MapFrame frame, SceneBuffers scene, MapCamera camera, TileBudget budget, Action requestFrame)
+    public TileLayers(MapFrame frame, SceneBuffers scene, MapCamera camera, TileBudget budget, VectorTiles vectors, Action requestFrame)
     {
+        _vectors = vectors ?? throw new ArgumentNullException(nameof(vectors));
         _requestFrame = requestFrame ?? throw new ArgumentNullException(nameof(requestFrame));
         _frame = frame ?? throw new ArgumentNullException(nameof(frame));
         _scene = scene ?? throw new ArgumentNullException(nameof(scene));
@@ -50,6 +55,9 @@ public sealed class TileLayers
     }
 
     public int Count => _layers.Count;
+
+    /// <summary>Whether any layer is a vector one.</summary>
+    internal bool HasVector { get; private set; }
 
     /// <summary>
     /// Adds a tile layer and returns its batch, the key the layer keeps
@@ -63,22 +71,30 @@ public sealed class TileLayers
     /// <see cref="SwapPolicy.Freshness"/> for weather frames).</param>
     public BatchHandle Add(string urlTemplate, double minZoom, double maxNativeZoom, int upscaleLevels, GeoBounds? bounds,
         SceneSlot slot, int order, double opacity, int tileSizePx = ChartTileSource.StandardTileSizePx,
-        SwapPolicy policy = SwapPolicy.Coverage)
+        SwapPolicy policy = SwapPolicy.Coverage) =>
+        Add(urlTemplate, new ChartTileSource(minZoom, maxNativeZoom, upscaleLevels, bounds, tileSizePx), slot, order, opacity, policy: policy);
+
+    /// <summary><see cref="Add(string, double, double, int, GeoBounds?, SceneSlot, int, double, int, SwapPolicy)"/>
+    /// for a pyramid of any kind.</summary>
+    /// <param name="kind"><see cref="TileSourceKind.Bytes"/> makes a vector
+    /// layer; its pyramid is of <see cref="VectorTiles.SourceOf"/>.</param>
+    public BatchHandle Add(string urlTemplate, ChartTileSource source, SceneSlot slot, int order, double opacity,
+        TileSourceKind kind = TileSourceKind.Texture, SwapPolicy policy = SwapPolicy.Coverage)
     {
         ArgumentNullException.ThrowIfNull(urlTemplate);
         if (!SceneBuffers.IsTileSlot(slot)) throw new ArgumentOutOfRangeException(nameof(slot), slot, "not a tile slot");
         // First, as it may throw: a caller without the batch could never
         // remove the layer.
         _requestFrame();
-        var source = new ChartTileSource(minZoom, maxNativeZoom, upscaleLevels, bounds, tileSizePx);
         int handle = ++_lastSource;
-        var tiles = _frame.AddChart(handle, source, rings: 0, urlTemplate, policy);
+        var tiles = _frame.AddChart(handle, source, rings: 0, urlTemplate, policy, kind);
         var batch = _scene.Create(slot, BatchKind.TexturedQuads);
         _layers.Add(new TileLayer
         {
             Batch = batch, Source = handle, Slot = slot, Order = order,
             Opacity = opacity, Tint = Rgba.White.WithOpacity(opacity), Tiles = tiles,
         });
+        HasVector |= kind == TileSourceKind.Bytes;
         _ringsStale = true;
         _activeStale = true;
         return batch;
@@ -115,6 +131,23 @@ public sealed class TileLayers
         foreach (var layer in _layers)
             if (layer.Batch == batch) return layer;
         return null;
+    }
+
+    /// <summary>The layer a source is drawn in, or will be once it takes over;
+    /// null for none.</summary>
+    internal TileLayer? OfSource(int source)
+    {
+        foreach (var layer in _layers)
+            if (layer.Source == source || layer.Tiles.ReplacedBy?.Source == source) return layer;
+        return null;
+    }
+
+    /// <summary>The page's theme changed, whose colours the vector layers
+    /// have.</summary>
+    internal void OnThemeChanged()
+    {
+        foreach (var layer in _layers)
+            if (layer.IsVector) _vectors.Draw(layer);
     }
 
     /// <summary>The drawn source handle of a layer, or null.</summary>
@@ -212,6 +245,11 @@ public sealed class TileLayers
         var layer = BySource(chart.Source);
         if (layer is null) return;
         layer.Tiles = chart;
+        if (layer.IsVector)
+        {
+            _vectors.Draw(layer);
+            return;
+        }
         var draw = chart.Selection.Draw;
         if (draw.Length == 0)
         {
@@ -235,12 +273,12 @@ public sealed class TileLayers
             n++;
         }
         if (n == 0) SetEmpty(layer);
-        else _scene.Set(layer.Batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), layer.Order);
+        else _scene.Set(layer.Batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), ChartOrder.Of(layer.Order));
     }
 
     private void SetEmpty(TileLayer layer)
     {
-        if (_scene.Contains(layer.Batch)) _scene.Set(layer.Batch, default, [], layer.Order);
+        if (_scene.Contains(layer.Batch)) _scene.Set(layer.Batch, default, [], ChartOrder.Of(layer.Order));
     }
 
     /// <summary><see cref="IMapFrameSink.SourceSwapped"/>: the layer and its
@@ -266,6 +304,8 @@ public sealed class TileLayers
         _layers.Remove(layer);
         _scene.Destroy(layer.Batch);
         if (_layers.Count == 0) _records = NewRecords();
+        HasVector = false;
+        foreach (var other in _layers) HasVector |= other.IsVector;
         _ringsStale = true;
         _activeStale = true;
     }
@@ -296,7 +336,15 @@ public sealed class TileLayer
     // replaces it).
     internal ChartTileSource? RingsFor;
 
+    // The tile zoom a vector layer's rings were last priced at
+    // (VectorTiles).
+    internal int? RingsPricedAtZoom;
+
     public BatchHandle Batch { get; internal set; }
+
+    /// <summary>Its tiles are data, drawn by <see cref="VectorTiles"/>;
+    /// <see cref="Batch"/> then only names the layer.</summary>
+    public bool IsVector => Tiles.Kind == TileSourceKind.Bytes;
 
     /// <summary>The drawn source handle; changes on a swap.</summary>
     public int Source { get; internal set; }

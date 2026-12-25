@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Services.Js;
@@ -169,7 +170,7 @@ public class TileLayersTests
         bridge.Frame();
 
         var batch = host.Scene.InDrawOrder()[0];
-        await Assert.That(batch.Order).IsEqualTo(7);
+        await Assert.That(batch.Order).IsEqualTo(ChartOrder.Of(7));
         var tint = Rgba.FromPacked(MemoryMarshal.Cast<float, int>(batch.Vertices.ToArray())[QuadRecord.Color]);
         await Assert.That(tint).IsEqualTo(Rgba.White.WithOpacity(0.45));
         var layer = host.Tiles.Find(id)!;

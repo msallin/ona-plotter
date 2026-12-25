@@ -56,13 +56,11 @@ public sealed class VectorTileEntry
 /// It decides which tile is decoded next. The records are not here: the scene
 /// has them.
 ///
-/// <para>When the GPU context is lost the map frame forgets its request ids
-/// and asks for its tiles again under new ones, while the store's bytes and
-/// the scene's records are still good: <see cref="ForgetIds"/>, then
-/// <see cref="Rekey"/> for each tile asked for, which spares its fetch, and
-/// <see cref="FreeUnclaimed"/> for those it did not ask for any more. A
-/// replaced source needs none of this: its tiles are asked for under their
-/// own key from the start.</para>
+/// <para>When the GPU context is lost the map frame forgets its request ids,
+/// while the store's bytes and the scene's records are still good:
+/// <see cref="ForgetIds"/>, then <see cref="Rekey"/> for each tile the frame
+/// takes back (<see cref="MapFrame.Restore"/>). A replaced source needs none of
+/// this: its tiles are asked for under their own key from the start.</para>
 ///
 /// <para>The map frame may drop a tile at any time
 /// (<see cref="Cancel"/>, <see cref="Free"/>), also the one in work; what is
@@ -94,6 +92,9 @@ public sealed class VectorTileStore
 
     /// <summary>The tiles held, in any state.</summary>
     public int Count => _byKey.Count;
+
+    /// <summary>Their keys, in no particular order.</summary>
+    public Dictionary<TileKey, VectorTileEntry>.KeyCollection Keys => _byKey.Keys;
 
     /// <summary>The bytes of the tiles not decoded yet.</summary>
     public long UndecodedBytes { get; private set; }
@@ -212,9 +213,8 @@ public sealed class VectorTileStore
         }
     }
 
-    /// <summary>The frame asked for a tile under a new id. False for one it
-    /// does not have, which must be fetched, and for an id another tile
-    /// has.</summary>
+    /// <summary>The frame knows a tile by a new id. False for a tile the store
+    /// does not have, and for an id another tile has.</summary>
     public bool Rekey(TileKey key, int id)
     {
         if (id == NoId || !_byKey.TryGetValue(key, out var entry)) return false;
@@ -223,16 +223,6 @@ public sealed class VectorTileStore
         entry.Id = id;
         _byId.Add(id, entry);
         return true;
-    }
-
-    /// <summary>Forgets the tiles still without an id and adds their keys to
-    /// <paramref name="freed"/>, for their records to go too.</summary>
-    public void FreeUnclaimed(List<TileKey> freed)
-    {
-        ArgumentNullException.ThrowIfNull(freed);
-        int from = freed.Count;
-        foreach (var entry in _byKey.Values) if (entry.Id == NoId) freed.Add(entry.Key);
-        for (int i = from; i < freed.Count; i++) Free(freed[i]);
     }
 
     public bool TryGet(TileKey key, [MaybeNullWhen(false)] out VectorTileEntry entry) => _byKey.TryGetValue(key, out entry);

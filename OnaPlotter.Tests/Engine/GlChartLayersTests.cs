@@ -5,6 +5,7 @@ using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine;
@@ -29,6 +30,7 @@ public class GlChartLayersTests
     private const string Grid = "grid/{z}/{x}/{y}";
     private const string Overlay = "seamark/{z}/{x}/{y}";
     private const string Rain = "rain/{z}/{x}/{y}";
+    private const string Vector = "https://v1/{z}/{x}/{y}.pbf";
 
     private sealed class Rig
     {
@@ -58,6 +60,16 @@ public class GlChartLayersTests
         public Task Add(string id, string url = Grid, bool overlay = false, int min = 1, int max = 18, double[]? bounds = null,
             string attribution = "", int upscale = 0) =>
             Charts.AddChartLayerAsync(id, url, min, max, 0.8, bounds, upscale, attribution, overlay);
+
+        /// <summary>A chart of vector tiles, as the controller adds
+        /// it.</summary>
+        public Task AddVector(string id, string url = Vector, bool overlay = false) =>
+            Charts.AddChartLayerAsync(id, url, 0, 14, 1, null, 0, "credit", overlay, OsmBaseStyle.Id);
+
+        /// <summary>What each batch drawn is of, bottom to top: the zoom of a
+        /// vector tile's part, or the image layer's batch.</summary>
+        public List<(SceneSlot Slot, int ChartZ, BatchKind Kind)> Stack =>
+            [.. Host.Scene.InDrawOrder().ToArray().Select(b => (b.Slot, b.Order / ChartOrder.Of(1), b.Kind)).Distinct()];
 
         /// <summary>Runs the requested frames, answering every request as
         /// loaded, and keeps what was asked for.</summary>
@@ -726,5 +738,84 @@ public class GlChartLayersTests
             await Assert.That(rig.TintOf(rig.Chart($"c{i}")))
                 .IsEqualTo(Rgba.White.WithOpacity(1 - (1 - ChartStack.TopOpacity) * i / (count - 1)))
                 .Because($"chart {i} from the bottom");
+    }
+
+    // --- Vector charts ---------------------------------------------------------------------------
+
+    [Test]
+    public async Task Charts_Of_Both_Kinds_Draw_In_Their_Stack_Order()
+    {
+        var rig = new Rig();
+        await rig.AddVector("top");
+        await rig.Add("nautical");
+        await rig.AddVector("base");
+        await rig.Add("marks", overlay: true);
+        await rig.Charts.SetChartLayerOrderAsync(["base", "nautical", "top", "marks"]);
+        rig.Settle();
+        // An empty vector tile is all land: areas alone.
+        await Assert.That(rig.Stack).IsEquivalentTo([
+            (SceneSlot.BaseCharts, 50, BatchKind.IndexedTriangles),
+            (SceneSlot.BaseCharts, 51, BatchKind.TexturedQuads),
+            (SceneSlot.BaseCharts, 52, BatchKind.IndexedTriangles),
+            (SceneSlot.ChartOverlays, 53, BatchKind.TexturedQuads)], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // The cache keeps the top base chart's tiles first, of either kind.
+        await Assert.That(rig.Host.Frame.ActiveSource).IsEqualTo(rig.Host.Tiles.SourceOf(rig.Chart("top")));
+
+        await rig.Charts.SetChartLayerOrderAsync(["top", "base", "nautical", "marks"]);
+        rig.Settle();
+        await Assert.That(rig.Stack.Select(s => s.Kind)).IsEquivalentTo(
+            [BatchKind.IndexedTriangles, BatchKind.IndexedTriangles, BatchKind.TexturedQuads, BatchKind.TexturedQuads], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rig.Host.Frame.ActiveSource).IsEqualTo(rig.Host.Tiles.SourceOf(rig.Chart("nautical")));
+    }
+
+    [Test]
+    public async Task A_Vector_Chart_Shows_From_Half_Zoom_To_Four_Zooms_Past_Its_Data()
+    {
+        var rig = new Rig();
+        await rig.AddVector("base");
+        foreach (var (zoom, tile) in ((double, int?)[])[(0.5, 0), (9, 8), (15, 14), (19.4, 14), (19.6, null)])
+        {
+            rig.Host.MoveCamera(static (c, z) => c.JumpTo(c.Center, z), zoom);
+            rig.Settle();
+            var drawn = rig.Host.Tiles.Find(rig.Chart("base"))!.Tiles.Selection.Draw.ToArray();
+            await Assert.That(drawn.Select(t => (int?)t.Id.Z).Distinct()).IsEquivalentTo(tile is null ? Array.Empty<int?>() : [tile]);
+        }
+    }
+
+    [Test]
+    public async Task A_Vector_Chart_Takes_A_New_Address_Behind_The_Old_And_Leaves_With_All_It_Has()
+    {
+        var rig = new Rig();
+        await rig.AddVector("base");
+        rig.Settle();
+        int drawn = rig.Bridge.DrawOrder.Length;
+        await rig.Charts.RemoveChartLayerAsync("base");
+        await rig.AddVector("base", "https://v2/{z}/{x}/{y}.pbf");
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.DrawOrder.Length).IsEqualTo(drawn);
+        rig.Settle();
+        await Assert.That(rig.Bridge.Sources.Values).IsEquivalentTo(["https://v2/{z}/{x}/{y}.pbf"]);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("credit");
+
+        // Changed into a chart of images, and off.
+        await rig.Charts.RemoveChartLayerAsync("base");
+        await rig.Add("base");
+        rig.Settle();
+        await Assert.That(rig.Stack.Select(s => s.Kind)).IsEquivalentTo([BatchKind.TexturedQuads]);
+        await rig.Charts.RemoveChartLayerAsync("base");
+        rig.Settle();
+        await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(0);
+        await Assert.That(rig.Host.Frame.TextureBytes).IsEqualTo(0);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
+    }
+
+    [Test]
+    public async Task A_Style_Ona_Does_Not_Have_Draws_Nothing()
+    {
+        var rig = new Rig();
+        await rig.Charts.AddChartLayerAsync("enc", Vector, 0, 14, 1, null, 0, "", false, "s-57");
+        rig.Settle();
+        await Assert.That(rig.Charts.Count).IsEqualTo(0);
+        await Assert.That(rig.Warnings).IsEqualTo(1);
     }
 }

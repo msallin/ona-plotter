@@ -235,6 +235,11 @@ public static class IndexedTriangles
     public static int Floats(int vertices, int indices) =>
         HeaderFloats + vertices * TriangleVertex.Floats + (indices + 1) / 2;
 
+    /// <summary>The <see cref="TriangleVertex"/>es of a batch.</summary>
+    /// <param name="batch">A batch whose counts are written.</param>
+    public static Span<float> Vertices(Span<float> batch) =>
+        batch.Slice(HeaderFloats, MemoryMarshal.Cast<float, int>(batch)[VertexCount] * TriangleVertex.Floats);
+
     /// <summary>The indices of a batch, to read or to write.</summary>
     /// <param name="batch">A batch whose counts are written.</param>
     public static Span<ushort> Indices(Span<float> batch)

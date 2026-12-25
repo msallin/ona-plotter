@@ -104,7 +104,7 @@ public class GlEngineHostBytesTests
     }
 
     [Test]
-    public async Task After_A_Lost_Context_Every_Tile_Is_Asked_For_Again_And_Comes_In()
+    public async Task After_A_Lost_Context_Only_What_Had_Not_Come_Is_Asked_For_Again()
     {
         var rig = new Rig();
         int[] ids = [.. rig.Bridge.Pending.Keys];
@@ -115,7 +115,7 @@ public class GlEngineHostBytesTests
         rig.Bridge.RestoreContext();
         rig.Bridge.Frame();
 
-        await Assert.That(rig.Bridge.Pending.Keys.Select(rig.Pending)).IsEquivalentTo(keys);
+        await Assert.That(rig.Bridge.Pending.Keys.Select(rig.Pending)).IsEquivalentTo(keys.Skip(1));
         await Assert.That(rig.Bridge.Pending.Keys.Intersect(ids)).IsEmpty();
         foreach (int id in rig.Bridge.Pending.Keys.ToList()) rig.Bridge.BringBytes(id, [1, 2, 3]);
         await Assert.That(rig.Host.Vectors.Count).IsEqualTo(keys.Count);

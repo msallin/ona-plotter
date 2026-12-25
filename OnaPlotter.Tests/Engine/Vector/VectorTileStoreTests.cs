@@ -211,10 +211,9 @@ public class VectorTileStoreTests
         rig.Store.MarkDecoding(Key(3));
         await Assert.That(rig.Next()).IsEqualTo(13);
 
-        // Nobody asked for the fourth again.
-        var freed = new List<TileKey> { Key(9) };
-        rig.Store.FreeUnclaimed(freed);
-        await Assert.That(freed).IsEquivalentTo([Key(9), Key(4)]);
+        // The frame did not take the fourth back.
+        await Assert.That(rig.Store.Keys).IsEquivalentTo([Key(1), Key(2), Key(3), Key(4)]);
+        await Assert.That(rig.Store.Free(Key(4))).IsTrue();
 
         await Assert.That(rig.Store.Cancel(11) && rig.Store.Cancel(12) && rig.Store.Cancel(13)).IsTrue();
         await Assert.That(rig.Store.Count).IsEqualTo(0);

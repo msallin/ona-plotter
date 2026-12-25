@@ -66,7 +66,7 @@ public class ChartLayerControllerTests
         public List<double[]?> BoundsCalls { get; } = [];
         public List<bool> OverlayCalls { get; } = [];
 
-        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay)
+        public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null)
         {
             SingleThreadedExecutor.RequireOneThread();
             AddAttempts++;
