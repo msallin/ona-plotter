@@ -90,8 +90,8 @@ vector chart Ona draws: `SignalkChart.HasVectorStyle` is set in code and never
 read from JSON. While it is wanted and has a tile address it is drawn in the
 place of the raster `osm`, which would cover it: that one stays saved and comes
 back with the vector map off, and a tap on it switches the vector map off. On a
-switch the old one stays drawn until the new one covers the view, and when the
-new one fails. `OpenFreeMapSource` keeps its tile address, on an `HttpClient`
+switch the old one stays drawn until the new one has every tile of the view, and
+when the new one fails. `OpenFreeMapSource` keeps its tile address, on an `HttpClient`
 of its own because the shared one sends the Signal K login along. Never
 prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
@@ -370,7 +370,9 @@ token (`compact` or empty, published on the map's children;
   catches and logs `Exception`, since what leaves it ends the runtime and
   the alarms with it. The Map page goes through `HandleOnRenderer`, and
   guards each step on its own (`Attempt`, `AttemptAsync`, the data tick's
-  `TickFailureReporter`): one thing the chart cannot draw stops nothing else.
+  `TickFailureReporter`), as do the map controllers that send several things, which
+  report through its `ReportFailure`: one thing the chart cannot draw stops nothing
+  else.
 - **Calls and dispose on an existing module reference go through the
   quiet helpers.** The `InvokeVoidQuietAsync` / `DisposeQuietlyAsync`
   extensions swallow `JSDisconnectedException` /
@@ -1074,6 +1076,13 @@ position. `AnchorPanelReopenPolicy` reopens the Set-radius panel on the
 page-local first sighting of that state and remembers a Close per pin for
 this Map page visit only (not persisted: coming back to the chart reopens
 it, a deliberate bias towards not forgetting step 2).
+The pin, radius and peak outlive a lost link. On a connection to another server
+address they go at once, as that may be another boat's, and `LastAnchorNotice`
+tells the helm when a watch was on; a server that has an anchor sends it with the
+subscription. At the same address they stay, also when the server only names the
+boat in another form (uuid, `vessels.self`, MMSI); two different MMSIs prove
+another boat and count as another address
+(`SignalkDeltaDispatcher.SetSelfContext`).
 `AnchorDropFlow` (app-wide) owns our own drop until its position is on the
 stream: one drop at a time, on any page. In between, "no anchor" doesn't
 read as "raised elsewhere": the panel stays, Set works, and the Anchor
