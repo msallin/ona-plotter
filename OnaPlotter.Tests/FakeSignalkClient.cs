@@ -28,7 +28,9 @@ internal sealed class FakeSignalkClient : ISignalkClient
     /// <summary>True while anything listens for connection edges, so a
     /// test can pin that an owner unsubscribed.</summary>
     public bool HasConnectionListeners => OnConnectionChanged is not null;
-    public event Action<string, string, JsonElement>? OnResourceDelta;
+
+    /// <summary>No test sends resource deltas through this fake.</summary>
+    public event Action<string, string, JsonElement>? OnResourceDelta { add { } remove { } }
 
     public void Connect()
     {
@@ -48,7 +50,4 @@ internal sealed class FakeSignalkClient : ISignalkClient
         : SelfContext is null ? null : context == SelfContext;
 
     public void RaiseDataChanged() => OnDataChanged?.Invoke();
-
-    public void RaiseResourceDelta(string type, string id, JsonElement value) =>
-        OnResourceDelta?.Invoke(type, id, value);
 }

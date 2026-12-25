@@ -11,7 +11,6 @@
          dead weight. Saves ~500 KB brotli / 2 MB raw on first load,
          a meaningful chunk of cold-start on marine 4G. -->
     <InvariantGlobalization>true</InvariantGlobalization>
-    <BlazorWebAssemblyLoadAllGlobalizationData>false</BlazorWebAssemblyLoadAllGlobalizationData>
     <!-- The [JSImport] / [JSExport] generator (Engine/Interop/GlBridge.cs)
          emits unsafe marshalling stubs. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>

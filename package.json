@@ -2,17 +2,21 @@
   "name": "ona-plotter-lint",
   "version": "0.0.0",
   "private": true,
-  "description": "Repo-root lint harness for OnaPlotter's hand-written JS (wwwroot/js interop layer, the service worker, deploy/ plugin shim, scripts/ build helpers, docker/fake-radar and docker/fake-data dev feeds, OnaPlotter.UiTests Playwright specs). Catches the TDZ / no-undef class of bug ESLint surfaces statically. The Blazor build depends on node_modules only for esbuild in Release publish; CI runs npm run lint as a gate before the test step.",
+  "description": "Repo-root lint harness for OnaPlotter's hand-written JS (wwwroot/js interop layer, the service worker, npm/ plugin shim, scripts/ build helpers, docker/fake-radar and docker/fake-data dev feeds, OnaPlotter.UiTests Playwright specs). Catches the TDZ / no-undef class of bug ESLint surfaces statically. The Blazor build depends on node_modules only for esbuild in Release publish; bootstrap and purgecss regenerate the committed Bootstrap subset (npm run bootstrap:subset); CI runs npm run lint as a gate before the test step.",
   "type": "module",
   "engines": {
     "node": ">=22.2"
   },
   "scripts": {
-    "lint": "eslint OnaPlotter/wwwroot/js OnaPlotter/wwwroot/service-worker.js deploy scripts docker/fake-radar docker/fake-data OnaPlotter.UiTests"
+    "lint": "eslint OnaPlotter/wwwroot/js OnaPlotter/wwwroot/service-worker.js npm scripts docker/fake-radar docker/fake-data OnaPlotter.UiTests",
+    "bootstrap:subset": "purgecss --config scripts/purge-bootstrap.config.mjs --output OnaPlotter/wwwroot/css/bootstrap"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.4",
+    "bootstrap": "5.3.3",
     "esbuild": "^0.24.0",
     "eslint": "^9.17.0",
-    "globals": "^15.14.0"
+    "globals": "^15.14.0",
+    "purgecss": "9.1.0"
   }
 }

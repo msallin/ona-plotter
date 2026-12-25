@@ -49,12 +49,6 @@ public interface IAlarmThresholds
     /// alarm tier always sounds.</summary>
     bool CpaWarnAudible { get; }
 
-    /// <summary>True once after the CPA settings moved to sailing areas
-    /// while the helm had custom limits: the app tells them once to review
-    /// Settings &gt; Alarms. <see cref="AcknowledgeCpaModelNoticeAsync"/>
-    /// clears it for good.</summary>
-    bool CpaModelNoticePending { get; }
-
     /// <summary>Wind-shift alarm threshold (degrees). Triggers when
     /// the running mean wind direction has shifted by more than this
     /// amount over <see cref="WindShiftLookbackMinutes"/>.</summary>
@@ -160,7 +154,6 @@ public interface IAlarmThresholds
     Task SetCpaWarnNmAsync(double value);
     Task SetTcpaWarnMinAsync(double value);
     Task SetCpaWarnAudibleAsync(bool value);
-    Task AcknowledgeCpaModelNoticeAsync();
     Task SetWindShiftAlarmThresholdAsync(double value);
     Task SetWindShiftLookbackMinutesAsync(double value);
     Task SetWindShiftMinTrueWindSpeedAsync(double value);

@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
@@ -26,7 +27,7 @@ public class AisPaletteCssParityTests
 
         // Expected: C# constant -> CSS token name. Add to this dict
         // when a new AisPalette entry earns a legend swatch.
-        var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+        var expected = new Dictionary<Rgba, string>
         {
             { AisPalette.Sailing,    "--map-ais-sail" },
             { AisPalette.Fishing,    "--map-ais-fish" },
@@ -43,7 +44,7 @@ public class AisPaletteCssParityTests
                 .IsTrue()
                 .Because($"CSS token {token} not found in app.css");
             string cssHex = m.Groups[1].Value.ToLowerInvariant();
-            string paletteHex = palette.ToLowerInvariant();
+            string paletteHex = $"#{palette.R:x2}{palette.G:x2}{palette.B:x2}";
             await Assert.That(cssHex)
                 .IsEqualTo(paletteHex)
                 .Because($"{token} in app.css ({cssHex}) drifted from " +

@@ -3,8 +3,11 @@
   <Project Path="OnaPlotter.Server/OnaPlotter.Server.csproj" />
   <Project Path="OnaPlotter.Tests/OnaPlotter.Tests.csproj" />
   <Folder Name="/docs/">
+    <File Path="AGENTS.md" />
     <File Path="README.md" />
     <File Path="docs/collision-detection.md" />
-    <File Path="docs/weather-routing.md" />
+    <File Path="docs/engine/contract.md" />
+    <File Path="docs/index.md" />
+    <File Path="docs/signalk-collision-alerts.md" />
   </Folder>
 </Solution>

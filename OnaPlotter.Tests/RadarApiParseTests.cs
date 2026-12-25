@@ -6,80 +6,78 @@ using OnaPlotter.Services.Api;
 namespace OnaPlotter.Tests;
 
 /// <summary>
-/// Pinning tests for the Radar API response parser. Two input shapes
-/// matter to us: the spec's dict-keyed-by-id form and the
-/// reference-implementation's plain-array form. Capabilities +
-/// controls follow the documented schemas verbatim, so
+/// Pinning tests for the Radar API response parser: the radar list in
+/// its versioned envelope, keyed by id or listed with inline ids.
+/// Capabilities + controls follow the documented schemas verbatim, so
 /// we just verify our DTOs round-trip a sample drawn from the spec.
 /// </summary>
 public class RadarApiParseTests
 {
+    private static RadarList Parse(string json) => RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+
     [Test]
-    public async Task ParseRadarList_DictShape_ExtractsIdFromKey()
+    public async Task ParseRadarList_KeyedById_ExtractsIdFromKey()
     {
-        // Exact example from docs/develop/rest-api/radar_api.md.
+        // The example of docs/develop/rest-api/radar_api.md, in its envelope.
         const string json = """
             {
-              "nav1034A": {
-                "brand": "AcmeRadar",
-                "model": "R200",
-                "name": "R200 A",
-                "radarIpAddress": "192.168.1.50",
-                "spokeDataUrl": "ws://host/signalk/v2/api/vessels/self/radars/nav1034A/spokes",
-                "streamUrl": "ws://host/signalk/v1/stream"
-              },
-              "nav1034B": {
-                "brand": "AcmeRadar",
-                "model": "R200",
-                "name": "R200 B",
-                "radarIpAddress": "192.168.1.50",
-                "spokeDataUrl": "ws://host/signalk/v2/api/vessels/self/radars/nav1034B/spokes",
-                "streamUrl": "ws://host/signalk/v1/stream"
+              "version": "3.4.0",
+              "radars": {
+                "nav1034A": {
+                  "brand": "AcmeRadar",
+                  "model": "R200",
+                  "name": "R200 A",
+                  "radarIpAddress": "192.168.1.50",
+                  "spokeDataUrl": "ws://host/signalk/v2/api/vessels/self/radars/nav1034A/spokes",
+                  "streamUrl": "ws://host/signalk/v1/stream"
+                },
+                "nav1034B": {
+                  "brand": "AcmeRadar",
+                  "model": "R200",
+                  "name": "R200 B",
+                  "radarIpAddress": "192.168.1.50",
+                  "spokeDataUrl": "ws://host/signalk/v2/api/vessels/self/radars/nav1034B/spokes",
+                  "streamUrl": "ws://host/signalk/v1/stream"
+                }
               }
             }
             """;
 
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
+        var list = Parse(json);
 
-        await Assert.That(list.Count).IsEqualTo(2);
-        await Assert.That(list[0].Id).IsEqualTo("nav1034A");
-        await Assert.That(list[0].Brand).IsEqualTo("AcmeRadar");
-        await Assert.That(list[0].Model).IsEqualTo("R200");
-        await Assert.That(list[0].SpokeDataUrl).Contains("nav1034A/spokes");
-        await Assert.That(list[1].Id).IsEqualTo("nav1034B");
+        await Assert.That(list.Version).IsEqualTo("3.4.0");
+        await Assert.That(list.Radars.Count).IsEqualTo(2);
+        await Assert.That(list.Radars[0].Id).IsEqualTo("nav1034A");
+        await Assert.That(list.Radars[0].Brand).IsEqualTo("AcmeRadar");
+        await Assert.That(list.Radars[0].Model).IsEqualTo("R200");
+        await Assert.That(list.Radars[0].SpokeDataUrl).Contains("nav1034A/spokes");
+        await Assert.That(list.Radars[1].Id).IsEqualTo("nav1034B");
     }
 
     [Test]
-    public async Task ParseRadarList_ArrayShape_UsesInlineId()
+    public async Task ParseRadarList_Listed_UsesInlineId()
     {
-        // Shape emitted by mayara-server today (what openplotter.local
-        // actually serves). Missing spokeDataUrl / streamUrl on this
-        // box - our DTO keeps them nullable so the parser doesn't
-        // throw.
+        // No spokeDataUrl / streamUrl: the DTO keeps them nullable so the
+        // parser doesn't throw.
         const string json = """
-            [
-              {
-                "id": "nav0231A",
-                "name": "R200 31 A",
-                "brand": "AcmeRadar",
-                "status": "standby",
-                "spokesPerRevolution": 2048,
-                "maxSpokeLen": 1024,
-                "range": 22224
-              },
-              {
-                "id": "nav0231B",
-                "name": "R200 31 B",
-                "brand": "AcmeRadar",
-                "status": "standby",
-                "spokesPerRevolution": 2048,
-                "maxSpokeLen": 1024,
-                "range": 22224
-              }
-            ]
+            {
+              "version": "3.4.0",
+              "radars": [
+                {
+                  "id": "nav0231A",
+                  "name": "R200 31 A",
+                  "brand": "AcmeRadar",
+                  "status": "standby",
+                  "spokesPerRevolution": 2048,
+                  "maxSpokeLen": 1024,
+                  "range": 22224
+                },
+                { "id": "nav0231B", "name": "R200 31 B" }
+              ]
+            }
             """;
 
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
+        var list = Parse(json).Radars;
 
         await Assert.That(list.Count).IsEqualTo(2);
         await Assert.That(list[0].Id).IsEqualTo("nav0231A");
@@ -90,60 +88,12 @@ public class RadarApiParseTests
     }
 
     [Test]
-    public async Task ParseRadarList_WrappedShape_UnwrapsVersionEnvelope()
+    public async Task ParseRadarList_KeyedById_SkipsNonObjectValues()
     {
-        // Spec envelope: { version, radars: {...} }, the shape
-        // signalk-server serves for Radar API 3.4.0.
         const string json = """
-            {
-              "version": "3.1.0",
-              "radars": {
-                "nav1": { "name": "R200 A", "brand": "AcmeRadar" },
-                "nav2": { "name": "R200 B", "brand": "AcmeRadar" }
-              }
-            }
+            { "version": "3.4.0", "radars": { "count": 1, "nav1": { "name": "R200 A" } } }
             """;
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
-        await Assert.That(list.Count).IsEqualTo(2);
-        await Assert.That(list[0].Id).IsEqualTo("nav1");
-        await Assert.That(list[1].Id).IsEqualTo("nav2");
-    }
-
-    [Test]
-    public async Task ParseRadarList_WrappedShape_UnwrapsArrayPayload()
-    {
-        // Wrapper + inner array is also plausible. Must still yield
-        // the entries.
-        const string json = """
-            {
-              "version": "3.1.0",
-              "radars": [
-                { "id": "nav0231A", "name": "R200 A", "brand": "AcmeRadar" }
-              ]
-            }
-            """;
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
-        await Assert.That(list.Count).IsEqualTo(1);
-        await Assert.That(list[0].Id).IsEqualTo("nav0231A");
-    }
-
-    [Test]
-    public async Task ParseRadarList_DictShape_SkipsNonObjectValues()
-    {
-        // A server that shoves a version string into the same object
-        // as radar entries (poor taste, but observed in the wild)
-        // would otherwise cause Deserialize to fail on the string;
-        // we skip non-object entries silently.
-        const string json = """
-            {
-              "version": "3.1.0",
-              "nav1": { "name": "R200 A", "brand": "AcmeRadar" }
-            }
-            """;
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement).Radars;
-        // Note: "version" is not a "radars" property so the unwrap
-        // branch doesn't fire; the outer object has one radar-shape
-        // entry plus one string-valued entry which we skip.
+        var list = Parse(json).Radars;
         await Assert.That(list.Count).IsEqualTo(1);
         await Assert.That(list[0].Id).IsEqualTo("nav1");
     }
@@ -171,46 +121,61 @@ public class RadarApiParseTests
     }
 
     [Test]
-    public async Task ParseRadarList_WrappedShape_CarriesVersion()
-    {
-        const string json = """{ "version": "3.4.0", "radars": { "nav1": { "name": "A" } } }""";
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
-        await Assert.That(list.Version).IsEqualTo("3.4.0");
-        await Assert.That(list.Radars.Count).IsEqualTo(1);
-    }
-
-    [Test]
-    [Arguments("""{ "nav1": { "name": "A" } }""")]
-    [Arguments("""[ { "id": "nav1" } ]""")]
+    [Arguments("""{ "radars": { "nav1": { "name": "A" } } }""")]
     [Arguments("""{ "version": 3.4, "radars": { "nav1": { "name": "A" } } }""")]
     public async Task ParseRadarList_NoStringVersion_ReadsAsNull(string json)
     {
-        // Pre-envelope shapes (and a mistyped version) carry no version:
-        // the overlay treats such a server as older than Radar API 3.4.0.
-        var list = RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement);
+        // The overlay treats such a server as older than Radar API 3.4.0.
+        var list = Parse(json);
         await Assert.That(list.Version).IsNull();
         await Assert.That(list.Radars.Count).IsEqualTo(1);
     }
 
     [Test]
-    public async Task ParseRadarList_EmptyInputs_ReturnEmptyList()
+    [Arguments("""{ "version": "3.4.0", "radars": {} }""")]
+    [Arguments("""{ "version": "3.4.0", "radars": [] }""")]
+    public async Task ParseRadarList_NoRadars_ReturnsEmptyList(string json)
     {
-        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("[]").RootElement).Radars.Count).IsEqualTo(0);
-        await Assert.That(RadarApi.ParseRadarList(JsonDocument.Parse("{}").RootElement).Radars.Count).IsEqualTo(0);
+        await Assert.That(Parse(json).Radars.Count).IsEqualTo(0);
+    }
+
+    [Test]
+    [Arguments("""{ "nav1": { "name": "A" } }""")]
+    [Arguments("""[ { "id": "nav1" } ]""")]
+    public async Task ParseRadarList_PreEnvelopeList_NamesRadarsWithoutReadingThem(string json)
+    {
+        // A server older than Radar API 3.4.0 answers a bare dict or list.
+        // Its radars are not read; the overlay says the server is too old.
+        var list = Parse(json);
+        await Assert.That(list.Radars).IsEmpty();
+        await Assert.That(list.PreEnvelopeRadars).IsTrue();
+        await Assert.That(list.Version).IsNull();
+    }
+
+    [Test]
+    [Arguments("{}")]
+    [Arguments("[]")]
+    public async Task ParseRadarList_EmptyPreEnvelopeList_HasNoRadars(string json)
+    {
+        var list = Parse(json);
+        await Assert.That(list.NamesRadars).IsFalse();
     }
 
     [Test]
     [Arguments("null")]
     [Arguments("\"nope\"")]
     [Arguments("42")]
-    public async Task ParseRadarList_ScalarBody_IsMalformed(string json)
+    [Arguments("[ 1 ]")]
+    [Arguments("""[ { "id": "nav1" }, "x" ]""")]
+    [Arguments("""{ "error": "busy" }""")]
+    [Arguments("""{ "version": "3.4.0", "radars": null }""")]
+    public async Task ParseRadarList_NotARadarList_IsMalformed(string json)
     {
-        // Wrong shape entirely says nothing about the radars. A malformed
-        // body (ResourceHttp turns the JsonException into a failed read,
-        // no toast) keeps the radars the manager has; an empty list
-        // would prune them.
-        await Assert.That(() => RadarApi.ParseRadarList(JsonDocument.Parse(json).RootElement))
-            .Throws<JsonException>();
+        // A wrong shape says nothing about the radars. A malformed body
+        // (ResourceHttp turns the JsonException into a failed read, no
+        // toast) keeps the radars the manager has; an empty list would
+        // prune them.
+        await Assert.That(() => Parse(json)).Throws<JsonException>();
     }
 
     [Test]

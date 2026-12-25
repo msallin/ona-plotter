@@ -125,7 +125,7 @@ public class DistressBeaconPipelineTests
         await Assert.That(alarms).IsEquivalentTo(old.Alarms());
 
         var drawn = now.Drawn().Single();
-        await Assert.That(drawn.Static!.SartCategory).IsEqualTo(category);
+        await Assert.That(AisSart.Name(drawn.Static!.Beacon)).IsEqualTo(category);
         await Assert.That(drawn.Label).IsEqualTo(AisLabel.Always);
         await Assert.That(JsonSerializer.Serialize(drawn)).IsEqualTo(JsonSerializer.Serialize(old.Drawn().Single()));
     }

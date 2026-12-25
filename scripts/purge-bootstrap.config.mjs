@@ -1,31 +1,53 @@
 /**
  * PurgeCSS config that cuts Bootstrap down to the rules OnaPlotter uses.
  *
- * The full bootstrap.min.css is ~230 KB and the app touches a few
- * percent of its classes. The output, OnaPlotter/wwwroot/css/
- * bootstrap/bootstrap.min.css, is committed and loaded by index.html in
- * place of the full one (scripts/vendor/bootstrap, not published), so the
- * .NET build needs no Node step.
+ * The full bootstrap.min.css (the bootstrap devDependency, pinned in
+ * package.json) is ~230 KB and the app touches a few percent of its
+ * classes. The output, OnaPlotter/wwwroot/css/bootstrap/
+ * bootstrap.min.css, is committed and loaded by index.html in place of
+ * the full one, so the .NET build needs no Node step.
  *
  * Regenerate after adding a Bootstrap class to any .razor / .cs / .js
- * file, or after updating the vendor Bootstrap (from the repo root):
- *   npx purgecss@9.1.0 --config scripts/purge-bootstrap.config.mjs --output OnaPlotter/wwwroot/css/bootstrap
+ * file, or after updating the bootstrap devDependency (from the repo
+ * root, after `npm ci`):
+ *   npm run bootstrap:subset
  *
- * Classes assembled at runtime from fragments (e.g. "btn-" + kind) are
- * invisible to the extractor; add a pattern to `safelist` when you
- * introduce one.
+ * Only code counts: comments are dropped before the words are read, so a
+ * comment that says "row" or "active" keeps no rule. Classes assembled at
+ * runtime from fragments (e.g. "btn-" + kind) are invisible to the
+ * extractor; add a pattern to `safelist` when you introduce one.
  */
+
+import { fileURLToPath } from 'node:url';
+
+// Comments in C#, Razor, JS and HTML: /* */, Razor @* *@, <!-- --> and a
+// line comment (C#'s /// included) that does not follow a ':' or a quote,
+// so "https://..." and "//" strings stay.
+//   class="btn" // the row's action    -> class="btn"
+//   "https://boat.local/"              -> unchanged
+const COMMENT = /\/\*[\s\S]*?\*\/|@\*[\s\S]*?\*@|<!--[\s\S]*?-->|(^|[^:"'\\])\/\/.*$/gm;
+
+/** The words of `content` outside its comments. */
+export const codeWords = (content) => content.replace(COMMENT, '$1').match(/[\w-]+/g) ?? [];
+
+// Paths from the repo root, wherever PurgeCSS runs.
+const root = fileURLToPath(new URL('../', import.meta.url)).replaceAll('\\', '/');
+
 export default {
-    css: ['scripts/vendor/bootstrap/bootstrap.min.css'],
+    css: [`${root}node_modules/bootstrap/dist/css/bootstrap.min.css`],
     content: [
-        'OnaPlotter/**/*.razor',
-        'OnaPlotter/**/*.cs',
-        'OnaPlotter/wwwroot/index.html',
-        'OnaPlotter/wwwroot/js/**/*.js',
+        `${root}OnaPlotter/**/*.razor`,
+        `${root}OnaPlotter/**/*.cs`,
+        `${root}OnaPlotter/wwwroot/index.html`,
+        `${root}OnaPlotter/wwwroot/js/**/*.js`,
     ],
-    // Custom properties are cheap and Bootstrap rules reference them
-    // indirectly (--bs-*), so keep every variable and keyframe.
-    variables: false,
+    // Build output and tests: they style nothing the helm sees.
+    skippedContentGlobs: [`${root}OnaPlotter/bin/**`, `${root}OnaPlotter/obj/**`,
+        `${root}OnaPlotter/wwwroot/js/**/*.test.js`],
+    extractors: [{ extractor: codeWords, extensions: ['razor', 'cs', 'html', 'js'] }],
+    // Drop the custom properties no kept rule reads. app.css reads
+    // --bs-font-monospace itself.
+    variables: true,
     keyframes: false,
     fontFace: false,
     safelist: {
@@ -34,10 +56,9 @@ export default {
             // Focus / validation / toggle states set at runtime.
             'is-invalid', 'show', 'active', 'disabled',
         ],
-        // Theme attribute set by index.html / themeApply.js.
-        greedy: [/data-bs-theme/],
+        variables: ['--bs-font-monospace'],
     },
-    // Component names that are also ordinary words in the C# and the
-    // comments the extractor reads; the app has its own components.
+    // Component names that are also ordinary words in the C# the
+    // extractor reads; the app has its own components.
     blocklist: [/^\.?(accordion|carousel|modal|navbar|popover|toast)/],
 };

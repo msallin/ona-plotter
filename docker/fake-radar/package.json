@@ -8,8 +8,5 @@
     "signalk-node-server-plugin"
   ],
   "signalk-plugin-enabled-by-default": true,
-  "scripts": {
-    "test": "node --test"
-  },
   "dependencies": {}
 }

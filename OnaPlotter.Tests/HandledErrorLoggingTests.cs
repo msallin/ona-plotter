@@ -10,20 +10,10 @@ namespace OnaPlotter.Tests;
 /// </summary>
 public class HandledErrorLoggingTests
 {
-    private sealed class CapturingLogger : ILogger
-    {
-        public List<(LogLevel Level, string Message, Exception? Exception)> Entries { get; } = [];
-        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-        public bool IsEnabled(LogLevel logLevel) => true;
-        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state,
-            Exception? exception, Func<TState, Exception?, string> formatter) =>
-            Entries.Add((logLevel, formatter(state, exception), exception));
-    }
-
     [Test]
     public async Task LogHandledError_LogsAtErrorWithTheException()
     {
-        var logger = new CapturingLogger();
+        var logger = new RecordingLogger<HandledErrorLoggingTests>();
         var ex = new InvalidOperationException("boom");
 
         logger.LogHandledError("[history] init failed", ex);
@@ -39,7 +29,7 @@ public class HandledErrorLoggingTests
     {
         // A message that carries braces (a route name, a JSON snippet)
         // is logged verbatim, not parsed as a structured template.
-        var logger = new CapturingLogger();
+        var logger = new RecordingLogger<HandledErrorLoggingTests>();
 
         logger.LogHandledError("Save route '{Leg 1}' failed");
 

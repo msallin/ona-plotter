@@ -1,7 +1,6 @@
 @* Polar plot of apparent wind angle vs speed from track history. *@
 
 @page "/wind"
-@using OnaPlotter.Services
 @using OnaPlotter.Services.Api
 @using OnaPlotter.Models
 @using OnaPlotter.Components.Wind
@@ -178,14 +177,9 @@
             <div class="wind-rose-canvas">
                 @if (!HasAnyWind)
                 {
-                    @* State-aware empty state. Three diagnoses: no
-                       SignalK feed; feed up but cold-start; feed up
-                       but stale. *@
-                    var emptyState = ResolveEmptyState();
-                    <div class="instrument-empty-state" role="status">
-                        <strong>@emptyState.Title</strong>
-                        @emptyState.Detail
-                    </div>
+                    <InstrumentEmptyState Connected="SignalkClient.IsConnected" Stale="SignalkClient.IsDataStale"
+                                          LiveTitle="Awaiting wind sensor"
+                                          LiveDetail="Connected. No environment.wind.* data yet; check the sensor or SK paths." />
                 }
                 <svg class="wind-rose-svg" viewBox="0 0 @WindRoseScale.Size @WindRoseScale.Size">
         <WindRoseDial />
@@ -799,29 +793,6 @@
     }
 
     private void EvictStaleSamples() => _dots.EvictBefore(DateTime.UtcNow - PolarRetention);
-
-    /// <summary>
-    /// Picks a state-aware empty-state message for the rose overlay.
-    /// Three diagnoses:
-    ///   * <c>NoFeed</c>: SignalK websocket is not connected.
-    ///   * <c>Stale</c>: connected but no message in &gt; 5 s
-    ///     (SignalkClient.IsDataStale).
-    ///   * <c>Cold</c>: connected and live but no wind sample yet (the
-    ///     server isn't publishing environment.wind.* paths). The
-    ///     helm needs to go check the sensor / SK paths config.
-    /// Returns <c>null</c> Detail when there's nothing helpful to add.
-    /// </summary>
-    private (string Title, string Detail) ResolveEmptyState()
-    {
-        if (!SignalkClient.IsConnected)
-            return ("No SignalK feed",
-                    "Check the server URL or wait while the client reconnects.");
-        if (SignalkClient.IsDataStale)
-            return ("SignalK feed stale",
-                    "Connected, but no message has arrived for several seconds.");
-        return ("Awaiting wind sensor",
-                "Connected. No environment.wind.* data yet; check the sensor or SK paths.");
-    }
 
     /// <summary>Uses a style fill rather than the fill attribute so callers
     /// can pass CSS var() tokens.</summary>

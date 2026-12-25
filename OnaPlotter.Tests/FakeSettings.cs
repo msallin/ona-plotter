@@ -59,7 +59,6 @@ internal sealed class FakeSettings : IAppSettings
     public CpaZones.ZoneSet CpaZoneSet
         => CpaZones.ForArea(CpaSailingArea, CpaWarnNm, TcpaWarnMin, CpaAlarmNm, TcpaAlarmMin);
     public bool CpaWarnAudible { get; set; }
-    public bool CpaModelNoticePending { get; set; }
     public double WindShiftAlarmThreshold { get; set; } = 15.0;
     public double WindShiftLookbackMinutes { get; set; } = 5.0;
     public double WindShiftMinTrueWindSpeed { get; set; } = 3.0;
@@ -203,7 +202,6 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetCpaWarnNmAsync(double v) { CpaWarnNm = v; CpaSailingArea = CpaSailingArea.Custom; return Task.CompletedTask; }
     public Task SetTcpaWarnMinAsync(double v) { TcpaWarnMin = v; CpaSailingArea = CpaSailingArea.Custom; return Task.CompletedTask; }
     public Task SetCpaWarnAudibleAsync(bool v) { CpaWarnAudible = v; return Task.CompletedTask; }
-    public Task AcknowledgeCpaModelNoticeAsync() { CpaModelNoticePending = false; return Task.CompletedTask; }
     public Task SetWindShiftAlarmThresholdAsync(double v) => Task.CompletedTask;
     public Task SetWindShiftLookbackMinutesAsync(double v) => Task.CompletedTask;
     public Task SetWindShiftMinTrueWindSpeedAsync(double v) { WindShiftMinTrueWindSpeed = v; return Task.CompletedTask; }

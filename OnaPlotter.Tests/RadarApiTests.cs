@@ -168,13 +168,13 @@ public class RadarApiTests
     [Test]
     public async Task ListWithEmbeddedStatus_MakesNoStateCall()
     {
-        // Older providers embed status + range in the list entry; the
+        // A provider that embeds status + range in the list entry: the
         // extra round-trip would only repeat what's already there.
         const string embedded = """
-            [
+            { "version": "3.4.0", "radars": [
               { "id": "nav0231A", "name": "HALO A", "status": "transmit", "range": 1852 },
               { "id": "nav0231B", "name": "HALO B", "status": "standby", "range": 22224 }
-            ]
+            ] }
             """;
         var (api, log) = NewApi(new() { [RadarsUrl] = () => Json(embedded) });
 
@@ -188,8 +188,8 @@ public class RadarApiTests
     [Test]
     public async Task EntryWithoutId_MakesNoStateCall()
     {
-        // An array entry missing its id has no /state URL to build.
-        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json("""[ { "name": "anonymous" } ]""") });
+        // A listed entry missing its id has no /state URL to build.
+        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json("""{ "version": "3.4.0", "radars": [ { "name": "anonymous" } ] }""") });
 
         var radars = (await api.GetAllAsync())!.Radars;
 
@@ -227,6 +227,20 @@ public class RadarApiTests
         var (api, log) = NewApi(new() { [RadarsUrl] = () => Json(body, status) });
 
         await Assert.That(await api.GetAllAsync()).IsNull();
+        await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
+    }
+
+    [Test]
+    public async Task PreEnvelopeList_ReadsNoRadarAndNoState()
+    {
+        // A server older than Radar API 3.4.0: its radars are not read, so
+        // no /state is fetched either.
+        var (api, log) = NewApi(new() { [RadarsUrl] = () => Json("""[ { "id": "nav1" } ]""") });
+
+        var list = await api.GetAllAsync();
+
+        await Assert.That(list!.PreEnvelopeRadars).IsTrue();
+        await Assert.That(list.Radars).IsEmpty();
         await Assert.That(log).IsEquivalentTo(new[] { RadarsUrl });
     }
 

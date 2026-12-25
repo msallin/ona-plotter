@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
@@ -17,17 +18,6 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class AisLayerControllerTests
 {
-    /// <summary>Mutable time provider for the harbor-mode dwell test.
-    /// Avoids dragging in <c>Microsoft.Extensions.Time.Testing</c> for
-    /// a single Advance() call.</summary>
-    private sealed class FakeTime : TimeProvider
-    {
-        private DateTimeOffset _now;
-        public FakeTime(DateTime utc) { _now = new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)); }
-        public override DateTimeOffset GetUtcNow() => _now;
-        public void Advance(TimeSpan delta) => _now = _now.Add(delta);
-    }
-
     private static AisLayerController NewService(
         AisStore store,
         FakeAisLayer layer,
@@ -46,7 +36,7 @@ public class AisLayerControllerTests
         new(layer.Chart, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(),
             source ?? FakeCollisionAlertSource.None, notifications ?? new ServerNotificationStore(),
             snoozes ?? FakeSnoozeLedger.None,
-            time ?? new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc)),
+            time ?? new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)),
             NullLogger<AisLayerController>.Instance);
 
     /// <summary>A target 1000 m north of own ship (heading north at
@@ -110,7 +100,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.1, 8.1, sog: 5.0);
 
         var settings = new FakeSettings { HarborMode = true };
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         var tracker = new MooredVesselTracker();
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, settings, tracker, time);
@@ -136,7 +126,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.001, sog: 0.05, name: "Pontoon");
 
         var settings = new FakeSettings { HarborMode = true };
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, settings, new MooredVesselTracker(), time);
 
@@ -310,6 +300,28 @@ public class AisLayerControllerTests
     }
 
     [Test]
+    public async Task A_Point_Or_Angle_That_Is_Not_A_Number_Is_Left_Out_And_The_Target_Drawn()
+    {
+        // A finite but absurd speed projects the COG vector to no point, and
+        // a heading that is not a number turns nothing: the payload holds
+        // finite numbers only, so the chart takes it as it comes.
+        var store = new AisStore();
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, sog: 1e308);
+        SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, sog: null, cog: null);
+        store.GetVessels().First(v => v.Context.EndsWith("222")).Heading = double.NaN;
+
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
+        svc.Push(new NavigationData());
+
+        var sent = layer.V(0).OrderBy(v => v.Context).ToArray();
+        await Assert.That(sent.Length).IsEqualTo(2);
+        await Assert.That(sent[0].RotationRad).IsEqualTo(1.5);
+        await Assert.That(sent[0].VectorEndLat is null && sent[0].VectorEndLon is null).IsTrue();
+        await Assert.That(sent[1].RotationRad).IsNull();
+    }
+
+    [Test]
     public async Task A_Failed_Push_Does_Not_Commit_The_Cache_And_The_Next_Tick_Retries()
     {
         // Cache-commit ordering: if the skip-when-unchanged cache
@@ -407,7 +419,7 @@ public class AisLayerControllerTests
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
         var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, time: new FakeTime(now));
+        var svc = NewService(store, layer, time: new FakeTimeProvider(new DateTimeOffset(now)));
 
         svc.Push(nav);
 
@@ -563,7 +575,7 @@ public class AisLayerControllerTests
         var tracker = new MooredVesselTracker();
         var evaluator = new CpaThreatEvaluator(tracker);
         var rule = TestCpaRule.Create(tracker: tracker, evaluator: evaluator);
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         var store = new AisStore(time);
         var layer = new FakeAisLayer();
         var settings = new FakeSettings();
@@ -776,7 +788,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.001, 8.0, sog: 0.05);
         var notifications = new ServerNotificationStore();
         notifications.Apply(PluginPath, "alarm", "m");
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         var layer = new FakeAisLayer();
         var svc = NewService(store, layer, new FakeSettings { HarborMode = true }, new MooredVesselTracker(), time,
             notifications: notifications);
@@ -871,13 +883,13 @@ public class AisLayerControllerTests
 
         var settings = new FakeSettings { AisInactiveMinutes = 5 };
         var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, settings, time: new FakeTime(now));
+        var svc = NewService(store, layer, settings, time: new FakeTimeProvider(new DateTimeOffset(now)));
         svc.Push(new NavigationData());
         await Assert.That(layer.V(0)[0].Opacity).IsEqualTo(0.8);
 
         settings.AisInactiveMinutes = 1;
         var js2 = new FakeAisLayer();
-        NewService(store, js2, settings, time: new FakeTime(now)).Push(new NavigationData());
+        NewService(store, js2, settings, time: new FakeTimeProvider(new DateTimeOffset(now))).Push(new NavigationData());
         await Assert.That(js2.V(0)[0].Opacity).IsEqualTo(0.25);
     }
 
@@ -890,7 +902,7 @@ public class AisLayerControllerTests
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddSeconds(-5));
         var layer = new FakeAisLayer();
-        NewService(store, layer, time: new FakeTime(now)).Push(new NavigationData());
+        NewService(store, layer, time: new FakeTimeProvider(new DateTimeOffset(now))).Push(new NavigationData());
         await Assert.That(layer.V(0)[0].Opacity).IsEqualTo(1);
     }
 
@@ -926,7 +938,7 @@ public class AisLayerControllerTests
     {
         // Nothing moved: the skip gate elides the build inside the
         // window, and past it the diff is empty, so no push.
-        var time = new FakeTime(DateTime.UtcNow);
+        var time = new FakeTimeProvider(new DateTimeOffset(DateTime.UtcNow));
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
         var layer = new FakeAisLayer();
@@ -943,7 +955,7 @@ public class AisLayerControllerTests
     [Test]
     public async Task FadingVessel_IsSentAgain_OnceItsOpacityMakesAStep()
     {
-        var time = new FakeTime(DateTime.UtcNow);
+        var time = new FakeTimeProvider(new DateTimeOffset(DateTime.UtcNow));
         var store = new AisStore();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, time.GetUtcNow().UtcDateTime.AddSeconds(-83));
@@ -1181,7 +1193,7 @@ public class AisLayerControllerTests
         store.UpdateBuddies(new[] { "vessels.urn:mrn:imo:mmsi:222" });
         var settings = new FakeSettings { AisInactiveMinutes = 2 };
         var layer = new FakeAisLayer();
-        NewService(store, layer, settings, time: new FakeTime(now)).Push(new NavigationData());
+        NewService(store, layer, settings, time: new FakeTimeProvider(new DateTimeOffset(now))).Push(new NavigationData());
 
         var ghost = layer.V(0).First(v => v.Context.EndsWith("111"));
         var buddy = layer.V(0).First(v => v.Context.EndsWith("222"));
@@ -1202,7 +1214,7 @@ public class AisLayerControllerTests
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddMinutes(-3));
         var settings = new FakeSettings { AisInactiveMinutes = 10 };
         var layer = new FakeAisLayer();
-        var svc = NewService(store, layer, settings, time: new FakeTime(now));
+        var svc = NewService(store, layer, settings, time: new FakeTimeProvider(new DateTimeOffset(now)));
         svc.Push(new NavigationData());
 
         settings.AisInactiveMinutes = 2;
@@ -1262,7 +1274,7 @@ public class AisLayerControllerTests
     private static (string Context, Cpa.Threat Band, bool Beacon)[] Latest(AisLayerController svc)
     {
         var list = new List<(string, Cpa.Threat, bool)>();
-        foreach (var t in svc.LatestTargets) list.Add((t.Payload.Context, t.Payload.CpaThreat, t.Static.SartCategory is not null));
+        foreach (var t in svc.LatestTargets) list.Add((t.Payload.Context, t.Payload.CpaThreat, t.Static.IsBeacon));
         return [.. list.OrderBy(x => x.Item1)];
     }
 
@@ -1276,7 +1288,7 @@ public class AisLayerControllerTests
         double ownLat = 47.0, ownLon = 8.0;
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.2, 8.2, name: "Far");
         var layer = new FakeAisLayer();
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         var svc = NewService(store, layer, time: time);
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(0);
         svc.Push(OwnAt(ownLat, ownLon));
@@ -1303,7 +1315,7 @@ public class AisLayerControllerTests
         var store = new AisStore();
         for (int i = 0; i < 20; i++) SeedVessel(store, $"vessels.urn:mrn:imo:mmsi:{100 + i}", 47 + i * 0.001, 8.0);
         var layer = new FakeAisLayer();
-        var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero));
         var svc = NewService(store, layer, time: time);
         layer.Refusals = 1;
         svc.Push(new NavigationData());
@@ -1322,7 +1334,7 @@ public class AisLayerControllerTests
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
         var layer = new FakeAisLayer();
         var start = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
-        var time = new FakeTime(start);
+        var time = new FakeTimeProvider(new DateTimeOffset(start));
         var svc = NewService(store, layer, time: time);
         await Assert.That(svc.LatestTargets.BuiltAtUtc).IsNull();
 

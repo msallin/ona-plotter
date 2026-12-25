@@ -38,7 +38,7 @@ public readonly record struct AisLabelView(bool HarborMode, bool LabelsVisible, 
 /// name, and passes the chart-wide gates (harbour mode off, the labels
 /// setting on, zoom at least <see cref="MinLabelZoom"/>). Two kinds of
 /// name skip the gates, because the helm must be able to read them:
-/// a distress beacon's (<see cref="AisSymbols.IsBeacon"/>: SART, MOB,
+/// a distress beacon's (<see cref="AisVesselStatic.Beacon"/>: SART, MOB,
 /// EPIRB), which also ignores the sender's visibility and reads as its
 /// category when it has no name ("AIS-MOB"); and the name of a target in
 /// the CPA alarm band that has no chip on the chart (a plugin alarm with
@@ -134,15 +134,6 @@ public sealed class AisLabelCandidates : ILabelSource
     private double[] _chipCpaNm = [];
     private double[] _chipTcpaMin = [];
 
-    // Per slot: whether the vessel is a beacon, its category and what a
-    // nameless one reads as, worked out for the identity record
-    // _beaconFor[slot] (the classification can allocate, so it runs once
-    // per identity).
-    private AisVesselStatic?[] _beaconFor = [];
-    private bool[] _beacon = [];
-    private string?[] _beaconCategory = [];
-    private string?[] _beaconText = [];
-
     private bool _hasBuilt;
     private long _builtSceneVersion;
     private AisLabelView _builtView;
@@ -218,7 +209,7 @@ public sealed class AisLabelCandidates : ILabelSource
             var payload = _scene.Payload(slot);
             var band = bands[slot];
             var overlay = overlays[slot];
-            bool beacon = Beacon(slot, identity);
+            bool beacon = identity.IsBeacon;
             double range = payload.RangeNm is double r && double.IsFinite(r) ? r : double.PositiveInfinity;
 
             bool chip = false;
@@ -251,8 +242,8 @@ public sealed class AisLabelCandidates : ILabelSource
             }
 
             bool alarmBand = band == Cpa.Threat.Alarm;
-            string? text = NameText(identity, beacon ? _beaconText[slot] : null, labels[slot] != AisLabel.Hidden);
-            float symbol = AisSymbols.SymbolPx(identity, beacon, pulses[slot]);
+            string? text = NameText(identity, labels[slot] != AisLabel.Hidden);
+            float symbol = AisSymbols.SymbolPx(identity, pulses[slot]);
             if (text is not null && (names || beacon || labels[slot] == AisLabel.Always || (alarmBand && !chip)))
             {
                 var priority = NamePriority(beacon, band);
@@ -263,7 +254,7 @@ public sealed class AisLabelCandidates : ILabelSource
                     _ => TierName,
                 };
                 Add(ref n, new LabelCandidate(KeyOf(slot, generation, AisLabelKind.Name), positions[slot],
-                    AisSymbols.IconPx(identity, beacon) / 2 + NameGapPx, 0, LabelAlign.Right, priority, LabelLook.Name, text, symbol),
+                    AisSymbols.IconPx(identity) / 2 + NameGapPx, 0, LabelAlign.Right, priority, LabelLook.Name, text, symbol),
                     new OrderKey(tier, range, slot, AisLabelKind.Name));
             }
             // A beacon always has a text (its category at least); it stays in
@@ -310,27 +301,6 @@ public sealed class AisLabelCandidates : ILabelSource
     }
 
     /// <summary>
-    /// Whether the vessel in <paramref name="slot"/> is a distress beacon
-    /// (<see cref="AisSymbols.IsBeacon"/>, the test its name label follows),
-    /// and its category ("SART", "MOB", "EPIRB", or null when the beacon test
-    /// knows none). The marker layer draws a beacon's bullseye from these, so
-    /// the label and the marker never disagree. Worked out once per identity
-    /// record and shared with <see cref="Rebuild"/>; allocation free after
-    /// that.
-    /// </summary>
-    /// <exception cref="ArgumentOutOfRangeException">The slot holds no vessel.</exception>
-    public bool IsBeacon(int slot, out string? category)
-    {
-        var identity = _scene.Static(slot);
-        EnsureSlots(_scene.SlotCount);
-        int generation = _scene.Generation(slot);
-        if (_stateGeneration[slot] != generation) ResetSlot(slot, generation);
-        bool beacon = Beacon(slot, identity);
-        category = _beaconCategory[slot];
-        return beacon;
-    }
-
-    /// <summary>
     /// Chip placement with hysteresis: above the segment (true) under
     /// <see cref="ChipCompactEnterPx"/>, on it over
     /// <see cref="ChipCompactLeavePx"/>, the previous placement in between,
@@ -346,30 +316,14 @@ public sealed class AisLabelCandidates : ILabelSource
     }
 
     /// <summary>The name a target shows, or null for none: a beacon's
-    /// display name, else its category (<paramref name="beaconText"/>,
+    /// display name, else its kind (<see cref="AisSymbols.BeaconText"/>,
     /// "AIS-MOB"), whatever the sender's visibility; any other target's
     /// display name while the sender shows it.</summary>
-    private static string? NameText(AisVesselStatic identity, string? beaconText, bool visible)
+    private static string? NameText(AisVesselStatic identity, bool visible)
     {
         string? name = string.IsNullOrEmpty(identity.DisplayName) ? null : identity.DisplayName;
-        if (beaconText is not null) return name ?? beaconText;
+        if (identity.IsBeacon) return name ?? AisSymbols.BeaconText(identity.Beacon);
         return visible ? name : null;
-    }
-
-    /// <summary>Whether the slot's vessel is a beacon, classified again only
-    /// when its identity record changes.</summary>
-    private bool Beacon(int slot, AisVesselStatic identity)
-    {
-        if (ReferenceEquals(_beaconFor[slot], identity)) return _beacon[slot];
-        string context = _scene.Context(slot);
-        // The category of the same classification names a nameless beacon
-        // and picks its bullseye.
-        bool beacon = AisSymbols.IsBeacon(identity, context, out string? category);
-        _beaconFor[slot] = identity;
-        _beacon[slot] = beacon;
-        _beaconCategory[slot] = beacon ? category : null;
-        _beaconText[slot] = category is null ? null : AisSymbols.BeaconText(category);
-        return beacon;
     }
 
     /// <summary>The chip's two lines, e.g. "Freya\n0.12nm  T -9′",
@@ -430,7 +384,6 @@ public sealed class AisLabelCandidates : ILabelSource
         _compact[slot] = PlacementUnknown;
         _chipText[slot] = null;
         _chipTitle[slot] = null;
-        _beaconFor[slot] = null;
     }
 
     private void EnsureSlots(int slots)
@@ -445,9 +398,5 @@ public sealed class AisLabelCandidates : ILabelSource
         Array.Resize(ref _chipTitle, capacity);
         Array.Resize(ref _chipCpaNm, capacity);
         Array.Resize(ref _chipTcpaMin, capacity);
-        Array.Resize(ref _beaconFor, capacity);
-        Array.Resize(ref _beacon, capacity);
-        Array.Resize(ref _beaconCategory, capacity);
-        Array.Resize(ref _beaconText, capacity);
     }
 }

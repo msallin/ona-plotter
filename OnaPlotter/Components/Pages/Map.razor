@@ -1819,7 +1819,7 @@
     /// helm sees their active route silently disappear on every page
     /// reload. Calling <see cref="HandleDataChanged"/> once after the
     /// subscription lands catches up; the diff-based logic in
-    /// <c>ActiveRouteController.SyncAsync</c> keeps it a no-op when the seed
+    /// <see cref="ActiveRouteController.SyncAsync"/> keeps it a no-op when the seed
     /// hasn't landed yet, and the seed's own <c>OnDataChanged</c> (now
     /// subscribed) handles the late case.
     /// </summary>

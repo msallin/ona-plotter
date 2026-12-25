@@ -1,10 +1,12 @@
-// Small DOM helpers for MainLayout: viewport shape and the alarm-log
-// dialog's focus trap.
-//
-// 600 px is the same breakpoint as Bootstrap's `sm` and matches the
-// existing @media (max-width: 600px) responsive rules in app.css,
-// so the JS-side and CSS-side notions of "mobile" stay in sync.
+// Small DOM helpers: the viewport probes MainLayout and the Dashboard
+// read once at first render, and the alarm-log dialog's focus trap.
 
+/**
+ * True up to 600 px wide: the width half of app.css's compact-device
+ * query, `@media (max-width: 600px), (max-height: 500px) and (pointer:
+ * coarse)`. A phone in landscape matches only the other half, so it is
+ * not "mobile" here.
+ */
 export function isMobile() {
     return window.matchMedia('(max-width: 600px)').matches;
 }

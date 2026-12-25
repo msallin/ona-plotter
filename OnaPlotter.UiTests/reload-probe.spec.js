@@ -1,23 +1,12 @@
 // index.html's onaReloadWouldFail tells whether a reload would end on an
 // error page: the Reload of the chart notice asks it first
 // (module-import-failure.spec.js). The repository's worker and index.html's
-// script, on a server of this spec's own (no app, no Signal K).
+// script, on a server of the spec's own (workerHost.js).
 
 import { test, expect } from './fixtures.js';
-import { readFileSync } from 'node:fs';
-import http from 'node:http';
+import { openUnderWorker, startWorkerHost } from './workerHost.js';
 
-const read = (name) => readFileSync(new URL(`../OnaPlotter/wwwroot/${name}`, import.meta.url), 'utf8');
-// Installed like a published build: its page comes from the worker's cache.
-const WORKER = read('service-worker.js').replace('const PUBLISHED_ASSETS = [];', "const PUBLISHED_ASSETS = ['app.js'];");
-const PAGE_SCRIPT = read('index.html').match(/<script>(?:(?!<\/script>)[\s\S])*serviceWorker\.register[\s\S]*?<\/script>/)[0];
-/** Type and body of a file as a host of the app sends it. The worker installs
- *  nothing else (service-worker.js, fetchGood): the page boots the app, the
- *  config is JSON, and no other file is HTML. */
-const fileOf = (url) => url === '/' ? ['text/html', `<!doctype html><title>chart</title>${PAGE_SCRIPT}<!-- _framework/blazor.webassembly.js -->`]
-    : ['application/octet-stream', url === '/appsettings.json' ? '{}' : ''];
-
-let server;
+let host;
 let isDown;
 let hasWorker;
 
@@ -28,22 +17,16 @@ test.beforeEach(({ pageErrors }) => pageErrors.allow(/./));
 
 test.beforeEach(async () => {
     isDown = false;
-    server = http.createServer((request, response) => {
+    host = await startWorkerHost((request, response) => {
         // A server that is gone: the connection breaks.
-        if (isDown) return void request.socket.destroy();
-        const isWorker = request.url === '/service-worker.js';
-        if (isWorker && !hasWorker) return void response.writeHead(404).end();
-        const [type, body] = isWorker ? ['text/javascript', WORKER] : fileOf(request.url);
-        response.setHeader('content-type', type);
-        response.end(body);
+        if (isDown) request.socket.destroy();
+        else if (request.url === '/service-worker.js' && !hasWorker) response.writeHead(404).end();
+        else return false;
+        return true;
     });
-    await new Promise((listening) => { server.listen(0, listening); });
 });
 
-test.afterEach(() => {
-    server.closeAllConnections();
-    server.close();
-});
+test.afterEach(() => host.close());
 
 const wouldFail = (page) => page.evaluate(() => window.onaReloadWouldFail());
 /** WebKit can fail the first request after broken connections. */
@@ -51,12 +34,8 @@ const answersAgain = (page) => expect.poll(() => wouldFail(page), { timeout: 10_
 
 async function open(page, { worker }) {
     hasWorker = worker;
-    const url = `http://localhost:${server.address().port}/`;
-    await page.goto(url);
-    if (!worker) return;
-    await page.evaluate(() => navigator.serviceWorker.ready);
-    await page.reload();
-    expect(await page.evaluate(() => navigator.serviceWorker.controller !== null)).toBe(true);
+    if (worker) await openUnderWorker(page, host.url);
+    else await page.goto(host.url);
 }
 
 /** Takes the page out of the worker's cache; `into` another build's. */

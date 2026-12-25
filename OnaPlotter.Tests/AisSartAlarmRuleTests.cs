@@ -10,11 +10,14 @@ public class AisSartAlarmRuleTests
     // --- AisSart classifier --------------------------------------------
 
     [Test]
-    [Arguments("970123456", "SART")]
-    [Arguments("972987654", "MOB")]
-    [Arguments("974111222", "EPIRB")]
-    public async Task Category_DistressRanges(string mmsi, string expected)
-        => await Assert.That(AisSart.Category(mmsi)).IsEqualTo(expected);
+    [Arguments("970123456", BeaconKind.Sart, "SART")]
+    [Arguments("972987654", BeaconKind.Mob, "MOB")]
+    [Arguments("974111222", BeaconKind.Epirb, "EPIRB")]
+    public async Task Category_DistressRanges(string mmsi, BeaconKind expected, string name)
+    {
+        await Assert.That(AisSart.Category(mmsi)).IsEqualTo(expected);
+        await Assert.That(AisSart.Name(expected)).IsEqualTo(name);
+    }
 
     [Test]
     [Arguments("211234567")]     // German flag (21x) - normal vessel
@@ -24,12 +27,16 @@ public class AisSartAlarmRuleTests
     [Arguments("")]              // empty
     [Arguments("97012345")]      // only 8 digits
     [Arguments("9701234567")]    // 10 digits
-    public async Task Category_NonDistress_ReturnsNull(string mmsi)
-        => await Assert.That(AisSart.Category(mmsi)).IsNull();
+    public async Task Category_NonDistress_ReturnsNone(string mmsi)
+        => await Assert.That(AisSart.Category(mmsi)).IsEqualTo(BeaconKind.None);
 
     [Test]
-    public async Task Category_Null_ReturnsNull()
-        => await Assert.That(AisSart.Category(null)).IsNull();
+    public async Task Category_Null_ReturnsNone()
+        => await Assert.That(AisSart.Category(null)).IsEqualTo(BeaconKind.None);
+
+    [Test]
+    public async Task Name_OfNoBeacon_Throws()
+        => await Assert.That(() => AisSart.Name(BeaconKind.None)).Throws<ArgumentOutOfRangeException>();
 
     [Test]
     public async Task CategoryFromAny_UsesContextWhenMmsiMissing()
@@ -39,7 +46,7 @@ public class AisSartAlarmRuleTests
         // arrives before the MMSI, so we want SART detection to kick in
         // on the first position fix, not on the second delta.
         var cat = AisSart.CategoryFromAny(null, "vessels.urn:mrn:imo:mmsi:972111222");
-        await Assert.That(cat).IsEqualTo("MOB");
+        await Assert.That(cat).IsEqualTo(BeaconKind.Mob);
     }
 
     [Test]

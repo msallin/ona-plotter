@@ -85,7 +85,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     private readonly Action<GestureEvent> _onGesture;
     private readonly Action<ScreenPoint?> _onHover;
 
-    private LogGate _malformed = LogGate.UntilRecovered();
+    private LogGate _failed = LogGate.UntilRecovered();
     private readonly IMarkNames[] _marks;
     private bool _harborMode;
     private bool _labelsVisible = true;
@@ -113,19 +113,17 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     /// <param name="host">The chart's engine.</param>
     /// <param name="glyphs">The engine's label atlas, which draws the labels.</param>
     /// <param name="animator">The chart's camera animations, which a focus glides by.</param>
-    /// <param name="logger">Where refused pushes and skipped entries are reported.</param>
-    /// <param name="time">The clock of the scene's data ages; the system
-    /// clock when null.</param>
+    /// <param name="logger">Where pushes that fail are reported.</param>
     /// <param name="marks">The marks whose names the labels toggle and harbour
     /// mode hide with the vessels'.</param>
-    public AisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger, TimeProvider? time = null,
+    public AisLayer(GlEngineHost host, GlyphAtlas glyphs, CameraAnimator animator, ILogger logger,
         IReadOnlyList<IMarkNames>? marks = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _animator = animator ?? throw new ArgumentNullException(nameof(animator));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _marks = marks is null ? [] : [.. marks];
-        Scene = new AisScene(time ?? TimeProvider.System, logger);
+        Scene = new AisScene();
         Candidates = new AisLabelCandidates(Scene);
         _colors = new AisColors(host, OnColors);
         _markers = new AisMarkers(host.Scene, host.Atlas);
@@ -169,28 +167,26 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
 
     /// <summary>Applies the push to the scene (<see cref="AisScene.Apply"/>)
     /// and answers whether it was taken; false (a delta on a base the scene
-    /// does not hold, a vessel unknown to it, a malformed update) makes the
-    /// controller send a full snapshot. Never throws: a push that fails is
-    /// logged once until one is taken again.</summary>
+    /// does not hold, a push that breaks the protocol) makes the controller
+    /// send a full snapshot. Never throws: a push that fails is logged once
+    /// until one is taken again.</summary>
     public bool UpdateAisTargets(AisUpdatePayload update)
     {
         if (_disposed || update is null) return false;
-        AisUpdateResult result;
+        bool applied;
         try
         {
-            result = Scene.Apply(update);
+            applied = Scene.Apply(update);
         }
         catch (Exception ex)
         {
             // A push must never take the page down; the snapshot that
             // answers a refusal starts the picture afresh.
-            if (_malformed.ShouldLog()) _logger.LogWarning(ex, "[map] AIS update {Seq} refused: {Reason}", update.Seq, ex.Message);
+            if (_failed.ShouldLog()) _logger.LogWarning(ex, "[map] AIS update {Seq} refused: {Reason}", update.Seq, ex.Message);
             return false;
         }
-        if (result == AisUpdateResult.UnknownVessel && _malformed.ShouldLog())
-            _logger.LogWarning("[map] AIS update {Seq} refused: a vessel the chart does not hold came without its identity", update.Seq);
-        if (result != AisUpdateResult.Accepted) return false;
-        _malformed.Recover();
+        if (!applied) return false;
+        _failed.Recover();
         _markers.ReducedMotion = _host.Bridge.PrefersReducedMotion();
         _host.RequestFrame();
         return true;
@@ -326,7 +322,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         long sprites = _host.Atlas.Version;
         if (_geometryDirty || sprites != _spriteVersion)
         {
-            _markers.Write(Scene, Candidates, _colors, camera, _origin.Value);
+            _markers.Write(Scene, _colors, camera, _origin.Value);
             _lines.Write(Scene, _markers.Drawn, _colors, _origin.Value, _boat);
             // The labels ride on the markers just written.
             _labels.Invalidate();

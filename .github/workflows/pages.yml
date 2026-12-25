@@ -48,18 +48,10 @@ jobs:
       - name: Publish OnaPlotter (Release + AOT)
         run: dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o publish
 
-      # "auto" resolves to the page origin, which has no SignalK server;
-      # the user points the app at their server via Standalone mode.
-      # The SDK precompressed index.html and appsettings.json before
-      # these patches, and Pages compresses on its own, so every
-      # .br/.gz sibling goes.
+      # ServerUrl "auto" resolves to the page origin, which has no SignalK
+      # server; the user points the app at their server via Standalone mode.
       - name: Configure the app for the Pages subpath
-        run: |
-          set -euo pipefail
-          sed -i "s|<base href=\"/\" />|<base href=\"$APP_BASE\" />|" publish/wwwroot/index.html
-          grep -q "<base href=\"$APP_BASE\" />" publish/wwwroot/index.html
-          printf '{ "SignalK": { "ServerUrl": "auto" } }\n' > publish/wwwroot/appsettings.json
-          find publish/wwwroot \( -name '*.br' -o -name '*.gz' \) -delete
+        run: scripts/stage-webapp.sh pages publish/wwwroot "$APP_BASE"
 
       - name: Configure Pages
         uses: actions/configure-pages@v5

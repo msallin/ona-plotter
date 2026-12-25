@@ -28,7 +28,7 @@ namespace OnaPlotter.Tests.Engine.Layers.Ais;
 public class AisLayerTests
 {
     private const double Lat = 60.15, Lon = 24.95;
-    private static readonly Rgba Ship = new(30, 60, 200, 255);
+    private static readonly Rgba Ship = ShipBlue;
     private static readonly Rgba DangerTone = new(200, 20, 20, 255);
     private static readonly Rgba BuddyTone = new(230, 190, 100, 255);
     private static readonly Rgba RadarTone = new(170, 140, 90, 255);
@@ -40,7 +40,6 @@ public class AisLayerTests
     {
         public Rig(int zoom = 14, FakeGlBridge? bridge = null) : base(bridge)
         {
-            Bridge.Colors["#3b82f6"] = Ship.Packed;
             Bridge.Colors[AisColors.DangerToken] = DangerTone.Packed;
             Bridge.Colors[AisColors.BuddyToken] = BuddyTone.Packed;
             Bridge.Colors[AisColors.RadarToken] = RadarTone.Packed;
@@ -166,7 +165,7 @@ public class AisLayerTests
         var rig = new Rig();
         rig.Push(Full(1,
             Target(A, Lat, Lon) with { MarkerTone = AisTone.Danger, RotationRad = null },
-            Target(B, Lat + 0.004, Lon, "Mate", Identity("Mate") with { Buddy = true, GlyphCategory = "sail" }) with { MarkerTone = AisTone.Buddy }));
+            Target(B, Lat + 0.004, Lon, "Mate", Identity("Mate") with { Buddy = true, GlyphCategory = ShipCategory.Sail }) with { MarkerTone = AisTone.Buddy }));
         rig.Run();
 
         var markers = rig.Records(rig.Layer.Markers.Markers);
@@ -186,10 +185,9 @@ public class AisLayerTests
         // A tone with a colour the atlas has not built yet: the marker keeps
         // its old sprite for the frame the atlas needs, then takes the new one.
         var rig = new Rig();
-        rig.Bridge.Colors["#10b981"] = new Rgba(16, 185, 129, 255).Packed;
         rig.Push(Full(1, Target(A, Lat, Lon)));
         rig.Run();
-        rig.Push(Delta(2, 1, [Target(A, Lat, Lon, identity: Identity(shipColor: "#10b981"))]));
+        rig.Push(Delta(2, 1, [Target(A, Lat, Lon, identity: Identity(shipColor: new Rgba(16, 185, 129, 255)))]));
 
         rig.Run(1);
         await Assert.That(rig.Quads(rig.Layer.Markers.Markers)).IsEqualTo(1);
@@ -352,7 +350,7 @@ public class AisLayerTests
         var rig = new Rig();
         // Far east of the viewport at zoom 14.
         var target = Target(A, Lat, Lon + 0.5) with { Pulse = !beacon, MarkerTone = AisTone.Danger };
-        rig.Push(Full(1, beacon ? target with { Static = Identity("Raft", sart: "SART"), RotationRad = null } : target));
+        rig.Push(Full(1, beacon ? target with { Static = Identity("Raft", beacon: BeaconKind.Sart), RotationRad = null } : target));
         rig.Bridge.Settle();
         var animated = rig.Layer.Markers.Animated;
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -396,7 +394,7 @@ public class AisLayerTests
         var rig = new Rig(bridge: bridge);
         rig.Push(Full(1,
             Target(A, Lat, Lon) with { Pulse = true, MarkerTone = AisTone.Danger },
-            Target(B, Lat + 0.004, Lon, "Raft", Identity("Raft", sart: "SART")) with { RotationRad = null }));
+            Target(B, Lat + 0.004, Lon, "Raft", Identity("Raft", beacon: BeaconKind.Sart)) with { RotationRad = null }));
         rig.Bridge.Settle();
 
         var animated = rig.Records(rig.Layer.Markers.Animated);
@@ -477,8 +475,8 @@ public class AisLayerTests
         rig.Layer.SetHarborMode(true);
         rig.Layer.SetAisLabelsVisible(false);
         rig.Push(Full(1,
-            Target(A, Lat, Lon, "Liferaft 3", Identity("Liferaft 3", sart: "SART")) with { RotationRad = null, Label = AisLabel.Hidden },
-            Target(B, Lat + 0.02, Lon, "", Identity("", sart: "MOB") with { DisplayName = null }) with { RotationRad = null },
+            Target(A, Lat, Lon, "Liferaft 3", Identity("Liferaft 3", beacon: BeaconKind.Sart)) with { RotationRad = null, Label = AisLabel.Hidden },
+            Target(B, Lat + 0.02, Lon, "", Identity("", beacon: BeaconKind.Mob) with { DisplayName = null }) with { RotationRad = null },
             Target(C, Lat - 0.02, Lon, "Alma")));
         rig.Run();
 
@@ -897,12 +895,12 @@ public class AisLayerTests
         rig.Push(Full(1, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon)))));
         rig.Run();
 
-        // A vessel in a colour not met yet, which the page cannot resolve.
+        // A vessel with a name not met yet, which the page cannot measure.
         rig.Push(Full(2, Target(A, Lat, Lon, trail: Wire((Lat, Lon), (Lat + 0.001, Lon))),
-            Target(B, Lat + 0.004, Lon, "Bodil", Identity("Bodil", shipColor: "#22c55e"), Wire((Lat, Lon), (Lat, Lon + 0.001)))));
-        rig.Bridge.ThrowOnResolveColor = true;
+            Target(B, Lat + 0.004, Lon, "Bodil", Identity("Bodil"), Wire((Lat, Lon), (Lat, Lon + 0.001)))));
+        rig.Bridge.ThrowOnMeasureLabels = true;
         await Assert.That(() => rig.Bridge.Frame()).Throws<InvalidOperationException>();
-        rig.Bridge.ThrowOnResolveColor = false;
+        rig.Bridge.ThrowOnMeasureLabels = false;
         rig.Host.RequestFrame();
         rig.Run();
 
@@ -920,7 +918,7 @@ public class AisLayerTests
         rig.Push(Full(1,
             Threat(Target(A, Lat, Lon), AisCpaOverlay.Alarm, cpaLat: Lat + 0.004, cpaLon: Lon + 0.02, ownLat: Lat - 0.004, ownLon: Lon + 0.02)
                 with { Pulse = false },
-            Target(B, Lat + 0.004, Lon - 0.02, "Liferaft", Identity("Liferaft", sart: "SART")) with { RotationRad = null }));
+            Target(B, Lat + 0.004, Lon - 0.02, "Liferaft", Identity("Liferaft", beacon: BeaconKind.Sart)) with { RotationRad = null }));
         rig.Run();
 
         async Task Expect(ScreenPoint at, PointerKind pointer, string context, AisHitPart part, SceneSlot slot)
@@ -1055,7 +1053,7 @@ public class AisLayerTests
         AisVesselPayload At(int i, int s, bool full)
         {
             double lat = Lat - 0.02 + 0.002 * (i / 20) + 0.00001 * s, lon = Lon - 0.04 + 0.004 * (i % 20);
-            var v = Vessel(Ctx(i), lat, lon, full ? Identity($"Boat {i}", sart: i == 7 ? "SART" : null) : null) with { RotationRad = 0.5 };
+            var v = Vessel(Ctx(i), lat, lon, full ? Identity($"Boat {i}", beacon: i == 7 ? BeaconKind.Sart : BeaconKind.None) : null) with { RotationRad = 0.5 };
             if (full)
             {
                 var trail = new double[60 * 2];

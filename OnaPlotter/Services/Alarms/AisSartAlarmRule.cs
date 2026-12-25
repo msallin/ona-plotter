@@ -30,13 +30,13 @@ public sealed class AisSartAlarmRule : IAlarmRule
         // closest distress beacon (there's usually one, but if two
         // SARTs are broadcasting we should show the nearer).
         AisVessel? nearest = null;
-        string? nearestCategory = null;
+        var nearestCategory = BeaconKind.None;
         double nearestNm = double.MaxValue;
 
         foreach (var v in ctx.Vessels)
         {
             var category = AisSart.CategoryFromAny(v.Mmsi, v.Context);
-            if (category is null) continue;
+            if (category == BeaconKind.None) continue;
 
             double distNm = DistanceNm(ctx.Data, v);
             // `nearest is null` covers the case where we don't have
@@ -51,7 +51,7 @@ public sealed class AisSartAlarmRule : IAlarmRule
             }
         }
 
-        if (nearest is null || nearestCategory is null) return null;
+        if (nearest is null) return null;
 
         string name = nearest.Name ?? nearest.Mmsi ?? "beacon";
         string distStr = double.IsFinite(nearestNm) && nearestNm < double.MaxValue
@@ -60,7 +60,7 @@ public sealed class AisSartAlarmRule : IAlarmRule
 
         return new AlarmInfo(
             RuleId: Id,
-            Title: nearestCategory,
+            Title: AisSart.Name(nearestCategory),
             Message: $"{name}{distStr}",
             Severity: AlarmSeverity.Danger,
             TargetKey: nearest.Context,
@@ -69,25 +69,13 @@ public sealed class AisSartAlarmRule : IAlarmRule
             TimeToEventMinutes: 0);              // a beacon is live, not pending
     }
 
-    /// <summary>Equirectangular approximation, fine for at-a-glance
-    /// distance display. Returns <c>double.MaxValue</c> when either
-    /// side lacks a position so the caller can still pick a target.
-    /// <para>The longitude delta is the short way round
-    /// so a SART beacon near the dateline doesn't read as ~21580 nm
-    /// (own at 179.9, beacon at -179.9 raw = -359.8 deg). Pacific-
-    /// passage life-safety beacons are exactly the case where this
-    /// matters, even though the helm-friendly distance display
-    /// itself is the secondary concern after the alarm firing.</para>
-    /// </summary>
+    /// <summary>Great-circle distance, short way round the dateline: a
+    /// beacon on a Pacific passage must not read as ~21580 nm. Returns
+    /// <c>double.MaxValue</c> when either side lacks a position so the
+    /// caller can still pick a target.</summary>
     private static double DistanceNm(NavigationData own, AisVessel v)
-    {
-        if (own.Latitude is not double ownLat || own.Longitude is not double ownLon
-            || v.Latitude is not double vLat || v.Longitude is not double vLon)
-            return double.MaxValue;
-        const double NmPerDegLat = 60.0;
-        double dLonDeg = GeoMath.LongitudeDelta(ownLon, vLon);
-        double dLat = (vLat - ownLat) * NmPerDegLat;
-        double dLon = dLonDeg * NmPerDegLat * Math.Cos((ownLat + vLat) * 0.5 * Math.PI / 180);
-        return Math.Sqrt(dLat * dLat + dLon * dLon);
-    }
+        => own.Latitude is double ownLat && own.Longitude is double ownLon
+            && v.Latitude is double vLat && v.Longitude is double vLon
+            ? GeoMath.HaversineMeters(ownLat, ownLon, vLat, vLon) / Format.MetersPerNm
+            : double.MaxValue;
 }

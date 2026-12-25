@@ -85,14 +85,17 @@ public class RenderPartsTests
     [Test]
     public async Task The_Renderer_Reads_The_Same_Layouts()
     {
-        // glPrograms.js: strides and the byte offsets of each attribute.
+        // glPrograms.js: strides and each attribute's first float.
         var js = ReadJs("glPrograms.js");
         int Const(string name) => int.Parse(Regex.Match(js, $@"export const {name} = (-?\d+);").Groups[1].Value);
-        int Offset(string attr) => int.Parse(Regex.Matches(js, $@"\['{attr}', \d, \w+, \w+, (\d+)\]")[0].Groups[1].Value);
+        int Offset(string attr)
+        {
+            var field = Regex.Matches(js, $@"\['{attr}', \d, \w+, \w+, (\w+)\]")[0].Groups[1].Value;
+            return int.TryParse(field, out var index) ? index : Const(field);
+        }
 
         await Assert.That(Const("QUAD_FLOATS")).IsEqualTo(QuadRecord.Floats);
         await Assert.That(Const("QUAD_TEXTURE")).IsEqualTo(QuadRecord.Texture);
-        await Assert.That(Const("QUAD_COLOR")).IsEqualTo(QuadRecord.Color);
         await Assert.That(Const("ATLAS_TEXTURE")).IsEqualTo(QuadRecord.AtlasTexture);
         await Assert.That(Const("LINE_FLOATS")).IsEqualTo(LineRecord.Floats);
         await Assert.That(Const("TRI_FLOATS")).IsEqualTo(TriangleVertex.Floats);
@@ -116,17 +119,17 @@ public class RenderPartsTests
         await Assert.That(Const("RADAR_ORIGINS")).IsEqualTo(RadarRecord.Origins);
         await Assert.That(Const("RADAR_EXTENT")).IsEqualTo(RadarRecord.Extent);
         await Assert.That(Const("RADAR_MAX_PARTS")).IsEqualTo(RadarRecord.MaxParts);
-        await Assert.That(Offset("a_rect")).IsEqualTo(RadarRecord.X0 * 4);
-        await Assert.That(Offset("a_geo")).IsEqualTo(QuadRecord.X * 4);
-        await Assert.That(Offset("a_px")).IsEqualTo(QuadRecord.OffsetX * 4);
-        await Assert.That(Offset("a_rot")).IsEqualTo(QuadRecord.Rotation * 4);
-        await Assert.That(Offset("a_uv")).IsEqualTo(QuadRecord.U0 * 4);
-        await Assert.That(Offset("a_seg")).IsEqualTo(LineRecord.X0 * 4);
-        await Assert.That(Offset("a_len")).IsEqualTo(LineRecord.Length * 4);
-        await Assert.That(Offset("a_style")).IsEqualTo(LineRecord.Width * 4);
-        await Assert.That(Offset("a_pos")).IsEqualTo(TriangleVertex.X * 4);
+        await Assert.That(Offset("a_rect")).IsEqualTo(RadarRecord.X0);
+        await Assert.That(Offset("a_geo")).IsEqualTo(QuadRecord.X);
+        await Assert.That(Offset("a_px")).IsEqualTo(QuadRecord.OffsetX);
+        await Assert.That(Offset("a_rot")).IsEqualTo(QuadRecord.Rotation);
+        await Assert.That(Offset("a_uv")).IsEqualTo(QuadRecord.U0);
+        await Assert.That(Offset("a_seg")).IsEqualTo(LineRecord.X0);
+        await Assert.That(Offset("a_len")).IsEqualTo(LineRecord.Length);
+        await Assert.That(Offset("a_style")).IsEqualTo(LineRecord.Width);
+        await Assert.That(Offset("a_pos")).IsEqualTo(TriangleVertex.X);
         var colors = Regex.Matches(js, @"\['a_color', 4, UNSIGNED_BYTE, true, (\d+)\]").Select(m => int.Parse(m.Groups[1].Value)).ToArray();
-        await Assert.That(colors).IsEquivalentTo([QuadRecord.Color * 4, LineRecord.Color * 4, TriangleVertex.Color * 4], CollectionOrdering.Matching);
+        await Assert.That(colors).IsEquivalentTo([QuadRecord.Color, LineRecord.Color, TriangleVertex.Color], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -224,7 +227,7 @@ public class RenderPartsTests
         var atlas = new SpriteAtlas();
         var bridge = new FakeGlBridge();
         var own = new SpriteSpec(SpriteShape.Chevron, 28, 0, Rgba.White, Rgba.White, SpriteVariant.Own);
-        var fisher = own with { Variant = SpriteVariant.Target, Category = SpriteSpec.CategoryOf("fish") };
+        var fisher = own with { Variant = SpriteVariant.Target, Category = ShipCategory.Fish };
 
         int a = atlas.Sprite(own);
         int b = atlas.Sprite(fisher);
@@ -234,18 +237,6 @@ public class RenderPartsTests
         await Assert.That(bridge.AtlasSprites.Skip(SpriteSpec.Stride).ToArray()).IsEquivalentTo(
             new double[] { 2, 28, 0, Rgba.White.Packed, Rgba.White.Packed, 0, (int)ShipCategory.Fish }, CollectionOrdering.Matching);
         await Assert.That(bridge.AtlasSprites[5]).IsEqualTo((double)SpriteVariant.Own);
-    }
-
-    [Test]
-    [Arguments("sail", ShipCategory.Sail)]
-    [Arguments("fish", ShipCategory.Fish)]
-    [Arguments("commercial", ShipCategory.Commercial)]
-    [Arguments("service", ShipCategory.Service)]
-    [Arguments(null, ShipCategory.None)]
-    [Arguments("Sail", ShipCategory.None)]
-    public async Task Ship_Categories_Map_From_AisPalette(string? category, ShipCategory expected)
-    {
-        await Assert.That(SpriteSpec.CategoryOf(category)).IsEqualTo(expected);
     }
 
     private static SpriteSpec Dot(double sizePx, Rgba? fill = null) =>

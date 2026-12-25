@@ -1,0 +1,20 @@
+@* An instrument page's empty state. The feed's own diagnosis comes first,
+   so the helm sees the right next step rather than "check the sensor"
+   when SignalK is simply offline: no feed, a stale feed, and only then
+   the page's message for a live feed without its readings. *@
+
+<div class="instrument-empty-state" role="status">
+    <strong>@(!Connected ? "No SignalK feed" : Stale ? "SignalK feed stale" : LiveTitle)</strong>
+    @(!Connected ? "Check the server URL or wait while the client reconnects."
+        : Stale ? "Connected, but no message has arrived for several seconds."
+        : LiveDetail)
+</div>
+
+@code {
+    [Parameter, EditorRequired] public bool Connected { get; set; }
+    [Parameter, EditorRequired] public bool Stale { get; set; }
+    /// <summary>The message when the feed is live but the page's readings
+    /// haven't arrived.</summary>
+    [Parameter, EditorRequired] public string LiveTitle { get; set; } = "";
+    [Parameter, EditorRequired] public string LiveDetail { get; set; } = "";
+}

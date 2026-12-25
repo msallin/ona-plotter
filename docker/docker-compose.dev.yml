@@ -6,9 +6,8 @@
 #   docker compose -f docker/docker-compose.dev.yml down         # stop
 #   docker compose -f docker/docker-compose.dev.yml logs -f sk   # follow
 #
-# Then point OnaPlotter at http://localhost:3000 by editing
-# OnaPlotter/wwwroot/appsettings.json:
-#   "SignalK": { "ServerUrl": "http://localhost:3000" }
+# `dotnet run --project OnaPlotter` talks to it: OnaPlotter/wwwroot/appsettings.json
+# names http://localhost:3000.
 #
 # The fake-data container posts deltas on a fixed loop so position,
 # wind, depth, and a handful of AIS targets are always live.

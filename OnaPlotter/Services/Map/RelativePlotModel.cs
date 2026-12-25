@@ -64,7 +64,7 @@ public readonly record struct RelativePlotTarget(
 
 /// <summary>An AIS distress beacon (SART, AIS-MOB, EPIRB): as important as
 /// a MOB, never capped or dropped. <see cref="Category"/> is
-/// <c>AisSart</c>'s "SART" / "MOB" / "EPIRB". Only a <see cref="Placed"/>
+/// <see cref="AisSart.Name"/>: "SART", "MOB" or "EPIRB". Only a <see cref="Placed"/>
 /// beacon (an own fix to place it against) has meaningful relative
 /// fields.</summary>
 public readonly record struct RelativePlotBeacon(
@@ -296,7 +296,7 @@ public sealed class RelativePlotModel
     }
 
     /// <summary>Adds one target as the AIS controller built it. A distress
-    /// beacon (<see cref="AisVesselStatic.SartCategory"/>) goes to
+    /// beacon (<see cref="AisVesselStatic.Beacon"/>) goes to
     /// <see cref="Beacons"/>.</summary>
     public void AddTarget(AisVesselPayload payload, AisVesselStatic identity)
     {
@@ -304,14 +304,14 @@ public sealed class RelativePlotModel
         ArgumentNullException.ThrowIfNull(identity);
         EnsureBuilding();
         bool known = double.IsFinite(payload.Lat) && double.IsFinite(payload.Lon);
-        if (identity.SartCategory is { } category)
+        if (identity.IsBeacon)
         {
             // Listed before the first own fix too, like a MOB: unplaced.
             bool placed = known && HasOwnPosition;
             var (bx, by, bDistance, bBearing) = placed ? Place(payload.Lat, payload.Lon) : default;
             if (_beaconCount == _beacons.Length) Array.Resize(ref _beacons, _beacons.Length * 2);
             _beacons[_beaconCount++] = new RelativePlotBeacon(
-                category, bx, by, bDistance, bBearing, placed, Pinned: false);
+                AisSart.Name(identity.Beacon), bx, by, bDistance, bBearing, placed, Pinned: false);
             return;
         }
         if (!HasOwnPosition || !known) return;

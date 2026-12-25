@@ -43,8 +43,7 @@ public class MapFrameBuilderTests
 
     /// <summary>A boat whose instruments publish magnetic only (fluxgate
     /// compass, magnetic COG) plus the variation, with the helm reading
-    /// magnetic: the settings a helm who prefers magnetic ends up with
-    /// (the legacy magnetic-course flag migrates both COG sources).</summary>
+    /// magnetic, on both COG sources.</summary>
     private static (NavigationData Nav, FrameSources Sources) MagneticBoat(double? variationDeg)
     {
         var nav = NavAt(47.4, 8.5, sogMs: 3.0);

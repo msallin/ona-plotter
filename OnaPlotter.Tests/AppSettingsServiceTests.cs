@@ -29,7 +29,6 @@ public class AppSettingsServiceTests
         await Assert.That(svc.TcpaWarnMin).IsEqualTo(12.0);
         await Assert.That(svc.CpaZoneSet).IsEqualTo(OnaPlotter.Utilities.CpaZones.Coastal);
         await Assert.That(svc.CpaWarnAudible).IsFalse();
-        await Assert.That(svc.CpaModelNoticePending).IsFalse();
         await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
     }
 
@@ -47,56 +46,6 @@ public class AppSettingsServiceTests
         await Assert.That(svc.NightMode).IsTrue();
         await Assert.That(svc.MapOrientation).IsEqualTo("course");
         await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(5.5);
-    }
-
-    [Test]
-    public async Task UpgradingHelm_KeepsValuesStoredUnderUnversionedKeys()
-    {
-        // A helm upgrading from a build that persisted these settings
-        // without the ".v1" suffix: every tuned value must survive, the
-        // legacy keys must be gone, and the values must sit under the new
-        // keys so the next boot reads them directly.
-        var kv = new InMemoryKv();
-        await kv.SetAsync("nightMode", "true");
-        await kv.SetAsync("theme", "high-contrast");
-        await kv.SetAsync("mapOrientation", "course");
-        await kv.SetAsync("followBoat", "false");
-        await kv.SetAsync("laylinesVisible", "true");
-        await kv.SetAsync("depthAlarmThreshold", "4.5");
-        await kv.SetAsync("windShiftAlarmThreshold", "20.0");
-        await kv.SetAsync("windShiftLookbackMinutes", "5.0");
-        await kv.SetAsync("anchorTideSafetyMargin", "1.25");
-        await kv.SetAsync("sailingMode", "race");
-        await kv.SetAsync("enabledChartIds", "OSM\nNOAA");
-        await kv.SetAsync("enabledRouteIds", "route-a");
-
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.NightMode).IsTrue();
-        await Assert.That(svc.Theme).IsEqualTo("high-contrast");
-        await Assert.That(svc.MapOrientation).IsEqualTo("course");
-        await Assert.That(svc.FollowBoat).IsFalse();
-        await Assert.That(svc.LaylinesVisible).IsTrue();
-        await Assert.That(svc.DepthAlarmThreshold).IsEqualTo(4.5);
-        await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(20.0);
-        await Assert.That(svc.WindShiftLookbackMinutes).IsEqualTo(5.0);
-        await Assert.That(svc.AnchorTideSafetyMargin).IsEqualTo(1.25);
-        await Assert.That(svc.SailingMode).IsEqualTo("race");
-        await Assert.That(svc.EnabledChartIds.OrderBy(x => x)).IsEquivalentTo(new[] { "NOAA", "OSM" });
-        await Assert.That(svc.EnabledRouteIds).IsEquivalentTo(new[] { "route-a" });
-
-        foreach (var (legacy, current) in SettingKeys.Renamed)
-        {
-            await Assert.That(await kv.GetAsync(legacy)).IsNull();
-            await Assert.That(await kv.GetAsync(current)).IsNotNull();
-        }
-
-        // Second boot reads the migrated keys only.
-        var again = new AppSettingsService(kv);
-        await again.InitializeAsync();
-        await Assert.That(again.DepthAlarmThreshold).IsEqualTo(4.5);
-        await Assert.That(again.SailingMode).IsEqualTo("race");
     }
 
     [Test]
@@ -298,27 +247,22 @@ public class AppSettingsServiceTests
     public async Task LoadDouble_AcceptsInvariantDot_RegardlessOfStoredFormat()
     {
         // Pin the LOAD direction (the SetCpaAlarmNmAsync test above
-        // already pins the SAVE direction). A user on de-CH / fr-FR
-        // running an older buggy build might have a "0,5" in
-        // localStorage; the loader uses InvariantCulture and
-        // must fall back to the default rather than parse a comma as
-        // a thousands separator and produce a nonsense threshold.
-        // The legacy keys (cpaAlarmThreshold, guardZoneLookaheadMinutes)
-        // are read where the current ones are missing
-        // (LoadCpaAsync), so an upgrade keeps the helm's values.
+        // already pins the SAVE direction). The loader uses
+        // InvariantCulture: a "12,5" (de-CH / fr-FR) falls back to the
+        // default rather than parse the comma as a thousands separator
+        // and produce a nonsense threshold.
         var kv = new InMemoryKv();
-        await kv.SetAsync("cpaAlarmThreshold", "0.42");          // canonical (legacy key)
-        await kv.SetAsync("guardZoneLookaheadMinutes", "12,5");  // comma locale (legacy key)
+        await kv.SetAsync(SettingKeys.CpaSailingArea, "custom");
+        await kv.SetAsync(SettingKeys.CpaAlarmNm, "0.42");                  // canonical
+        await kv.SetAsync(SettingKeys.TcpaAlarmMin, "12,5");               // comma locale
         await kv.SetAsync(SettingKeys.WindShiftAlarmThreshold, "garbage"); // corrupt
 
         var svc = new AppSettingsService(kv);
         await svc.InitializeAsync();
 
-        // Legacy cpaAlarmThreshold migrates into CpaAlarmNm.
         await Assert.That(svc.CpaAlarmNm).IsEqualTo(0.42);
-        // Comma-formatted legacy value rejected -> default applied
-        // (30 min for the new TcpaAlarmMin tier).
-        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(30.0);
+        // Comma-formatted value rejected -> default applied
+        await Assert.That(svc.TcpaAlarmMin).IsEqualTo(6.0);
         // Garbage rejected -> default applied
         await Assert.That(svc.WindShiftAlarmThreshold).IsEqualTo(30.0);
     }
@@ -404,15 +348,6 @@ public class AppSettingsServiceTests
         var updated = await LoadAsync(kv);
         await Assert.That(updated.EnabledChartIds).IsEquivalentTo(["osm"]);
         await Assert.That(updated.QuickBarChartIds).IsEquivalentTo(["osm"]);
-    }
-
-    [Test]
-    public async Task The_Quick_Bar_First_Made_Leaves_Out_A_Vector_Base_Map_Not_Drawn()
-    {
-        var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.EnabledChartIds, "osm\nosm-vector");
-
-        await Assert.That((await LoadAsync(kv)).QuickBarChartIds).IsEquivalentTo(["osm"]);
     }
 
     private static async Task SaveAsOlderBuildAsync(InMemoryKv kv, string? oldSwitch, bool chosen)
@@ -880,25 +815,6 @@ public class AppSettingsServiceTests
         await Assert.That(svc2.KeepScreenAwake).IsFalse();
     }
 
-    // --- Keys of older versions ----------------------------------------
-
-    [Test]
-    public async Task The_Chart_Engine_An_Older_Version_Stored_Is_Ignored_And_The_Rest_Loads()
-    {
-        var kv = new InMemoryKv();
-        await kv.SetAsync("mapEngine.v1", "leaflet");
-        await kv.SetAsync("mapEngine.bootAttempts.v1", "garbage");
-        await kv.SetAsync(SettingKeys.KeepScreenAwake, "false");
-        await kv.SetAsync(SettingKeys.MapOrientation, "course");
-        var svc = new AppSettingsService(kv);
-
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.KeepScreenAwake).IsFalse();
-        await Assert.That(svc.MapOrientation).IsEqualTo("course");
-        await Assert.That(await kv.GetAsync("mapEngine.v1")).IsEqualTo("leaflet");
-    }
-
     // --- MapView persistence ------------------------------------------
 
     [Test]
@@ -1133,35 +1049,12 @@ public class AppSettingsServiceTests
         await Assert.That(svc.SidebarCollapsed).IsFalse();
     }
 
-    // --- QuickBarChartIds: seeded on first load, persisted thereafter ---
-
-    [Test]
-    public async Task QuickBarChartIds_AbsentKey_SeededFromEnabledCharts()
-    {
-        // First-load-after-upgrade migration: the quickBarChartIds.v1
-        // key didn't exist in older builds. The loader must seed it
-        // from EnabledChartIds so existing users keep their chart
-        // shortcuts in the quick bar; without the seed every helm
-        // would land on an empty quick bar after the upgrade.
-        var kv = new InMemoryKv();
-        await kv.SetAsync(SettingKeys.EnabledChartIds, "OSM\nOpenSeaMap");
-        // Note: no quickBarChartIds.v1 key.
-
-        var svc = new AppSettingsService(kv);
-        await svc.InitializeAsync();
-
-        await Assert.That(svc.QuickBarChartIds.Count).IsEqualTo(2);
-        await Assert.That(svc.QuickBarChartIds.Contains("OSM")).IsTrue();
-        await Assert.That(svc.QuickBarChartIds.Contains("OpenSeaMap")).IsTrue();
-        // The seed should also be persisted so a subsequent load
-        // doesn't re-seed (which would silently un-do user removals).
-        await Assert.That(await kv.GetAsync("quickBarChartIds.v1")).IsNotNull();
-    }
+    // --- QuickBarChartIds: independent of EnabledChartIds ---
 
     [Test]
     public async Task QuickBarChartIds_PresentKey_LoadsAsIs_EvenIfDifferentFromEnabled()
     {
-        // After the migration has run, the quick bar is independent.
+        // The quick bar is independent of the enabled charts.
         // A user who removed a chart from the quick bar but kept it
         // enabled overall must see that choice respected on next load.
         var kv = new InMemoryKv();
@@ -1179,8 +1072,7 @@ public class AppSettingsServiceTests
     public async Task QuickBarChartIds_PresentEmptyKey_StaysEmpty()
     {
         // Boundary: a user who explicitly cleared the quick bar
-        // persists an empty value. The loader must not "helpfully"
-        // re-seed from EnabledChartIds and undo the clear.
+        // persists an empty value, which loads as empty.
         var kv = new InMemoryKv();
         await kv.SetAsync(SettingKeys.EnabledChartIds, "OSM\nOpenSeaMap");
         await kv.SetAsync("quickBarChartIds.v1", "");

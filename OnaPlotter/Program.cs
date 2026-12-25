@@ -80,7 +80,7 @@ builder.Services.AddSingleton<IVectorBaseSettings>(
 builder.Services.AddSingleton<ITabHolds, TabHolds>();
 builder.Services.AddSingleton<IRouteDraftStore, RouteDraftStore>();
 // Detected once per session (navigator.hardwareConcurrency + UA).
-// Drives renderer / tile-prefetch decisions; no user-facing knob.
+// Sizes the chart's tile budget; no user-facing knob.
 builder.Services.AddSingleton<IClientCapabilities, ClientCapabilitiesService>();
 
 // Domain state.

@@ -46,7 +46,7 @@
     // SignalK plugin mount, so /log doesn't exist) and would
     // otherwise fail the browser tests, which collect errors. In
     // production (PWA mounted under /signalk-onaplotter/) /log is
-    // wired up by deploy/index.js and this stays false.
+    // wired up by npm/index.js and this stays false.
     var relayDisabled = false;
 
     function resolveRelayUrl() {

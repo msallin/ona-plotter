@@ -45,10 +45,6 @@ public readonly struct GeoPosition : IEquatable<GeoPosition>
     public override bool Equals(object? obj) => obj is GeoPosition other && Equals(other);
 
     public override int GetHashCode() => HashCode.Combine(Lat, Lon);
-
-    public static bool operator ==(GeoPosition left, GeoPosition right) => left.Equals(right);
-
-    public static bool operator !=(GeoPosition left, GeoPosition right) => !left.Equals(right);
 }
 
 /// <summary>A straight line between two world points: straight on the

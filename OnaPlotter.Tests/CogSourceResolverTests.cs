@@ -101,8 +101,7 @@ public class CogSourceResolverTests
     [Test]
     public async Task ResolveTrue_MagneticPick_IsCorrectedByVariation()
     {
-        // Helm on magnetic COG (the migrated preferMagneticCourse
-        // default): magnetic mean 100°, variation 5° west -> 95° true.
+        // Helm on smoothed magnetic COG: magnetic mean 100°, variation 5° west -> 95° true.
         var d = NewNav(cogMag: Rad(101), variation: Rad(-5));
         await Assert.That(Deg(CogSourceResolver.ResolveTrue(CogSource.MagneticSmoothed, d, null, Rad(100))!.Value))
             .IsEqualTo(95).Within(1e-9);

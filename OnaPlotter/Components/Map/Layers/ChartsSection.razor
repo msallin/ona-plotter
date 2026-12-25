@@ -270,10 +270,9 @@
     // expands only the sections they need.
     private bool expanded = false;
 
-    // Enablement reads directly from the iteration order above; do not
-    // re-introduce a separate "active stack" projection - having both
-    // the z-stack and the visible-list as separate state lets them drift
-    // and breaks the reorder arrows.
+    // Enablement reads directly from the iteration order above, with no
+    // separate "active stack" projection: the z-stack and a visible-list
+    // kept as separate state would drift and break the reorder arrows.
 
     // ---- Slider local-display state -------------------------------------
     // Why this exists: the slider uses the @oninput / @onchange split so
@@ -282,7 +281,7 @@
     // doesn't change until commit, so if we bound `value="@ContrastPercent"`
     // every parent re-render during a drag would snap the slider knob
     // back to the committed value while the user is still pulling it.
-    // The fix: keep a private _displayX field that the input binds to,
+    // So the input binds to a private _displayX field instead,
     // updated locally on each oninput. OnParametersSet syncs from the
     // parameter only when the parameter ACTUALLY changes (commit landed,
     // or external reset), never on a render-pass-through. Net effect:

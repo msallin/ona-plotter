@@ -1,5 +1,18 @@
 namespace OnaPlotter.Utilities;
 
+/// <summary>The kind of an AIS distress beacon (<see cref="AisSart"/>), or
+/// <see cref="None"/> for every other target.</summary>
+public enum BeaconKind : byte
+{
+    None,
+    /// <summary>AIS SART, MMSI 970xxxxxx.</summary>
+    Sart,
+    /// <summary>AIS MOB, MMSI 972xxxxxx.</summary>
+    Mob,
+    /// <summary>AIS EPIRB, MMSI 974xxxxxx.</summary>
+    Epirb,
+}
+
 /// <summary>
 /// Classifies AIS MMSI numbers in the ITU-reserved ranges for distress
 /// transmitters. An MMSI starting with 970 / 972 / 974 is not a vessel;
@@ -47,26 +60,37 @@ public static class AisSart
     private static bool IsBeaconRange(string? mmsi) =>
         mmsi is { Length: 9 } && mmsi.StartsWith("97", StringComparison.Ordinal);
 
-    /// <summary>SART category name (SART / MOB / EPIRB) or null for a
-    /// regular AIS MMSI.</summary>
-    public static string? Category(string? mmsi)
+    /// <summary>The beacon kind of an MMSI, <see cref="BeaconKind.None"/>
+    /// for a regular one.</summary>
+    public static BeaconKind Category(string? mmsi)
     {
-        if (!IsBeaconRange(mmsi)) return null;
+        if (!IsBeaconRange(mmsi)) return BeaconKind.None;
         return mmsi![2] switch
         {
-            '0' => "SART",
-            '2' => "MOB",
-            '4' => "EPIRB",
-            _ => null,
+            '0' => BeaconKind.Sart,
+            '2' => BeaconKind.Mob,
+            '4' => BeaconKind.Epirb,
+            _ => BeaconKind.None,
         };
     }
+
+    /// <summary>The kind's short name: "SART", "MOB" or "EPIRB".</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is
+    /// <see cref="BeaconKind.None"/>.</exception>
+    public static string Name(BeaconKind kind) => kind switch
+    {
+        BeaconKind.Sart => "SART",
+        BeaconKind.Mob => "MOB",
+        BeaconKind.Epirb => "EPIRB",
+        _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "not a beacon"),
+    };
 
     /// <summary>True for a distress beacon (SART, AIS-MOB, EPIRB): the one
     /// check behind every beacon rule on the chart (the label shown
     /// always, harbour mode never hiding it, no rotation, full opacity).
     /// Same lookup as <see cref="CategoryFromAny"/>.</summary>
     public static bool IsDistressBeacon(string? mmsi, string context) =>
-        CategoryFromAny(mmsi, context) is not null;
+        CategoryFromAny(mmsi, context) != BeaconKind.None;
 
     /// <summary>Looks up the category for an MMSI, falling back to
     /// extracting the MMSI from a SignalK <c>vessels.urn:mrn:imo:mmsi:NNN</c>
@@ -77,17 +101,17 @@ public static class AisSart
     /// belongs to a regular MMSI (~99% of vessels). The "mmsi:9"
     /// fast-path skips the allocation when no 97x SART/MOB/EPIRB
     /// MMSI can be hiding in the context.</para></summary>
-    public static string? CategoryFromAny(string? mmsi, string context)
+    public static BeaconKind CategoryFromAny(string? mmsi, string context)
     {
         var fromMmsi = Category(mmsi);
-        if (fromMmsi is not null) return fromMmsi;
+        if (fromMmsi != BeaconKind.None) return fromMmsi;
         // Cheap span-level prefilter: SART/MOB/EPIRB MMSIs all start
         // with "97" (970, 972, 974), so the context substring after
         // the "mmsi:" anchor must start with '9'. The full prefix
         // "mmsi:9" is what we look for; if absent, no SART can be
         // hiding here and we skip the allocation that ExtractMmsi
         // would do.
-        if (context.IndexOf("mmsi:9", StringComparison.Ordinal) < 0) return null;
+        if (context.IndexOf("mmsi:9", StringComparison.Ordinal) < 0) return BeaconKind.None;
         return Category(OnaPlotter.Models.AisVessel.ExtractMmsi(context));
     }
 }

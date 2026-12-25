@@ -1,10 +1,7 @@
 @* History playback: replay past track data on the map. *@
 
 @page "/history"
-@using OnaPlotter.Services
 @using OnaPlotter.Models
-@using OnaPlotter.Utilities
-@using Microsoft.JSInterop
 @using System.Globalization
 @implements IAsyncDisposable
 @implements OnaPlotter.Services.Map.IHistoryMapCallbacks
@@ -23,7 +20,6 @@
 @inject ILogger<History> Logger
 @inject MapEngineFactory MapEngines
 @inject IAppSettings Settings
-@using OnaPlotter.Services.Js
 
 <PageTitle>History</PageTitle>
 

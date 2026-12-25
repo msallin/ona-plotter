@@ -33,8 +33,8 @@ public class VectorGeometryTests
     {
         var p = new GeoPosition(54.3, 10.15);
         await Assert.That(p.World).IsEqualTo(Projection.ToWorld(54.3, 10.15));
-        await Assert.That(new GeoPosition(0.0, 10) == new GeoPosition(-0.0, 10)).IsTrue();
-        await Assert.That(new GeoPosition(54.3, 10.15) != new GeoPosition(54.3, 10.16)).IsTrue();
+        await Assert.That(new GeoPosition(0.0, 10).Equals(new GeoPosition(-0.0, 10))).IsTrue();
+        await Assert.That(new GeoPosition(54.3, 10.15).Equals(new GeoPosition(54.3, 10.16))).IsFalse();
         await Assert.That(p.Equals((object)new GeoPosition(54.3, 10.15))).IsTrue();
         await Assert.That(p.GetHashCode()).IsEqualTo(new GeoPosition(54.3, 10.15).GetHashCode());
     }

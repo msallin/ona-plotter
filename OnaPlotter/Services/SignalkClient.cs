@@ -127,12 +127,9 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // surface lives at navigation.course.*; the course-provider
         // plugin derives per-leg numbers under
         // navigation.course.calcValues.* (bearing, distance, TTG, VMG,
-        // XTE, route totals). v2 is the only subscribed surface; the
-        // v1 subtrees (navigation.courseGreatCircle.*,
-        // navigation.courseRhumbline.*) are not requested.
-        // NavigationData.Apply still recognises the v1 case labels
-        // as a safety net for any plugin that pushes them outside the
-        // subscription list.
+        // XTE, route totals). v2 is the only surface read; the v1
+        // subtrees (navigation.courseGreatCircle.*,
+        // navigation.courseRhumbline.*) are neither requested nor read.
         Utilities.SkPaths.Navigation.Course.ActiveRoute,
         Utilities.SkPaths.Navigation.Course.ActiveRouteHref,
         Utilities.SkPaths.Navigation.Course.ActiveRouteName,
@@ -248,12 +245,8 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // Settings the plugin is installed. Absent without the plugin.
         Utilities.SkPaths.Navigation.CollisionAlerts.Paused,
         Utilities.SkPaths.Navigation.CollisionAlerts.Status,
-        // (Route-total progress: the v2 equivalents live at
-        //  navigation.course.calcValues.route.* on the fast tier; the
-        //  legacy v1 aggregates (courseGreatCircle.activeRoute.*) and
-        //  v1 per-leg paths are not subscribed. NavigationData.Apply
-        //  still handles v1 values if a server emits them on the fast
-        //  stream.)
+        // (Route-total progress lives at
+        //  navigation.course.calcValues.route.* on the fast tier.)
     ];
 
     /// <summary>vessels.* (which matches self too) and sar.* (distress

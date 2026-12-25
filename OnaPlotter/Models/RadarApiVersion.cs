@@ -5,8 +5,10 @@ namespace OnaPlotter.Models;
 /// <summary>
 /// Gate for the radar overlay: the spoke socket path, the lean radar
 /// list and the <c>/state</c> endpoint the overlay relies on are Radar
-/// API 3.4.0. A server that reports an older version, or none at all
-/// (pre-envelope list shapes), is not supported for the overlay.
+/// API 3.4.0. A server that reports an older version, or none at all,
+/// is not supported for the overlay. A server whose list has no
+/// envelope at all is older still: its radars are not read, and it is
+/// unsupported as one without a version (<c>RadarApi.ParseRadarList</c>).
 /// </summary>
 public static class RadarApiVersion
 {

@@ -203,9 +203,6 @@ public readonly struct DeltaValue : IEquatable<DeltaValue>
 
     public override int GetHashCode() => HashCode.Combine(Kind, _a, _b, _string);
 
-    public static bool operator ==(DeltaValue left, DeltaValue right) => left.Equals(right);
-    public static bool operator !=(DeltaValue left, DeltaValue right) => !left.Equals(right);
-
     /// <summary>True when every property is a number or null, i.e. the
     /// object could be a position and nothing structured is lost by
     /// reducing it to one.</summary>

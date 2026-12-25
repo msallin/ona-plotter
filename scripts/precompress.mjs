@@ -3,7 +3,7 @@
 // Writes brotli (.br) and gzip (.gz) siblings for the text assets under
 // the given directories. Runs on the Release publish after the scripts
 // and stylesheets were minified, bundled and stamped, so the siblings
-// match the bytes on disk; the SignalK plugin shim (deploy/index.js)
+// match the bytes on disk; the SignalK plugin shim (npm/index.js)
 // serves them to clients that accept the encoding.
 //
 //   node precompress.mjs <dir> [<dir> ...]

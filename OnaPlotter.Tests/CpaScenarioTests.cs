@@ -19,7 +19,7 @@ namespace OnaPlotter.Tests;
 /// straight tracks from their start positions (metres north / east of an
 /// origin in the English Channel); speeds in knots. Coastal limits unless
 /// stated: warning 0.5 nm / 12 min, alarm 0.25 nm / 6 min, passing 50 m.
-/// The settings migration matrix lives in <see cref="CpaSettingsTests"/>.
+/// The settings themselves are tested in <see cref="CpaSettingsTests"/>.
 /// </summary>
 public class CpaScenarioTests
 {

@@ -4,5 +4,7 @@
 **/bin/
 **/obj/
 **/node_modules/
-deploy/publish/
-deploy/staging/
+# The local Release publish and its staged npm package (AGENTS.md,
+# "Staged bundle"): build outputs too.
+npm/publish/
+npm/staging/

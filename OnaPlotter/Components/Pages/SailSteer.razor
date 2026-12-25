@@ -8,7 +8,6 @@
    stays screen-upright at any heading and keeps an even gap to its ring at every angle. *@
 
 @page "/sailsteer"
-@using OnaPlotter.Services
 @using OnaPlotter.Models
 @implements IDisposable
 @inject SignalkClient SignalkClient
@@ -19,15 +18,9 @@
 <div class="sailsteer-container">
     @if (!HasAnyInstrument)
     {
-        @* State-aware empty state: mirrors WindRose's NoFeed / Stale /
-           Cold dispatch so the helm sees the right next step rather
-           than "connect a wind sensor" when SignalK is simply offline
-           - wrong layer to troubleshoot. *@
-        var emptyState = ResolveEmptyState();
-        <div class="instrument-empty-state" role="status">
-            <strong>@emptyState.Title</strong>
-            @emptyState.Detail
-        </div>
+        var live = LiveEmptyState();
+        <InstrumentEmptyState Connected="SignalkClient.IsConnected" Stale="SignalkClient.IsDataStale"
+                              LiveTitle="@live.Title" LiveDetail="@live.Detail" />
     }
     <svg class="sailsteer-dial" viewBox="0 0 500 500" xmlns="http://www.w3.org/2000/svg">
         @{
@@ -813,26 +806,12 @@
         || Data.WindAngleApparent is not null
         || Data.WindSpeedTrue is not null;
 
-    /// <summary>
-    /// Picks a state-aware empty-state message for the SailSteer overlay.
-    /// Three diagnoses parallel to WindRose:
-    ///   * NoFeed: SignalK websocket is not connected - check server.
-    ///   * Stale: connected but no message in &gt; 5 s.
-    ///   * Cold: connected and live but no wind / heading sample yet.
-    /// Without this dispatch the page would suggest "connect a wind
-    /// sensor" even when SignalK is offline, sending the helm to fix
-    /// the wrong layer.
-    /// </summary>
-    private (string Title, string Detail) ResolveEmptyState()
+    /// <summary>The empty state's message for a live feed
+    /// (<see cref="OnaPlotter.Components.Shared.InstrumentEmptyState"/>).</summary>
+    private (string Title, string Detail) LiveEmptyState()
     {
-        if (!SignalkClient.IsConnected)
-            return ("No SignalK feed",
-                    "Check the server URL or wait while the client reconnects.");
-        if (SignalkClient.IsDataStale)
-            return ("SignalK feed stale",
-                    "Connected, but no message has arrived for several seconds.");
-        // Connected + live, but the wind / heading paths haven't
-        // landed. Two flavours, distinguished by whether ANY non-wind
+        // The wind / heading paths haven't landed. Two flavours,
+        // distinguished by whether ANY non-wind
         // navigation data has arrived: if position / SOG / COG are
         // present but wind isn't, the server is feeding - the wind
         // sensor itself is the missing piece. A vague

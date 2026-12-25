@@ -24,8 +24,7 @@ Thumbs.db
 
 ## Build outputs
 publish/
-deploy/publish/
-deploy/staging/
+npm/staging/
 
 # Dev-only Blazor config overlay. Used to point at a real SignalK
 # server (openplotter.local, a boat's box, etc.) without polluting

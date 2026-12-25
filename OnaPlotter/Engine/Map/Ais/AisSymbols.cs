@@ -5,7 +5,7 @@ namespace OnaPlotter.Engine.Map.Ais;
 /// <summary>
 /// What an AIS marker looks like on screen, in one place for the label
 /// source and the sprites that draw the markers: the icon sizes, the
-/// CPA-alarm pulse ring, and which targets are distress beacons.
+/// CPA-alarm pulse ring, and what a beacon reads as.
 /// </summary>
 public static class AisSymbols
 {
@@ -25,41 +25,20 @@ public static class AisSymbols
     /// the end of the pulse, so 44.8 px.</summary>
     public const float PulseRingPx = 14 * 3.2f;
 
-    /// <summary>
-    /// A SART, MOB or EPIRB beacon: the controller's own classification
-    /// (<see cref="AisSart"/>, the one that also sets
-    /// <see cref="AisVesselStatic.SartCategory"/> and raises the SART
-    /// alarm) applied to the vessel's MMSI and context. Its name passes
-    /// every chart-wide label gate and ranks Danger. The one beacon test
-    /// of the GL AIS layer; it allocates only for a context with a 9xx
-    /// MMSI and no MMSI field, so callers cache it per identity.
-    /// </summary>
-    /// <param name="category">"SART", "MOB" or "EPIRB"; null for a vessel
-    /// that is not a beacon.</param>
-    public static bool IsBeacon(AisVesselStatic identity, string context, out string? category)
-    {
-        category = AisSart.CategoryFromAny(identity.Mmsi, context);
-        return category is not null;
-    }
-
-    /// <summary>The marker icon's size: the bullseye for a beacon, the
-    /// triangle for a radar target, else the chevron.</summary>
-    public static float IconPx(AisVesselStatic identity, bool beacon) =>
-        beacon ? BeaconIconPx : identity.Radar ? RadarIconPx : AisIconPx;
+    /// <summary>The marker icon's size: the bullseye for a distress beacon
+    /// (<see cref="AisVesselStatic.Beacon"/>), the triangle for a radar
+    /// target, else the chevron.</summary>
+    public static float IconPx(AisVesselStatic identity) =>
+        identity.IsBeacon ? BeaconIconPx : identity.Radar ? RadarIconPx : AisIconPx;
 
     /// <summary>The square the marker covers: its icon, or the pulse ring
     /// when the target pulses and the ring is the larger.</summary>
-    public static float SymbolPx(AisVesselStatic identity, bool beacon, bool pulse) =>
-        pulse ? Math.Max(IconPx(identity, beacon), PulseRingPx) : IconPx(identity, beacon);
+    public static float SymbolPx(AisVesselStatic identity, bool pulse) =>
+        pulse ? Math.Max(IconPx(identity), PulseRingPx) : IconPx(identity);
 
-    /// <summary>What a nameless beacon reads as: its category as the helm
-    /// knows it ("SART", "AIS-MOB", "EPIRB"), or the category as given for
-    /// one this list does not know.</summary>
-    public static string BeaconText(string category) => category switch
-    {
-        "SART" => "SART",
-        "MOB" => "AIS-MOB",
-        "EPIRB" => "EPIRB",
-        _ => category,
-    };
+    /// <summary>What a nameless beacon reads as: its kind as the helm knows
+    /// it ("SART", "AIS-MOB", "EPIRB").</summary>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="kind"/> is
+    /// <see cref="BeaconKind.None"/>.</exception>
+    public static string BeaconText(BeaconKind kind) => kind == BeaconKind.Mob ? "AIS-MOB" : AisSart.Name(kind);
 }

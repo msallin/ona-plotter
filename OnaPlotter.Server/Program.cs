@@ -48,14 +48,6 @@ var app = builder.Build();
 // surprise of stale files when the deployer flips an env var.
 ApplyRuntimeConfig(app.Environment.WebRootPath, app.Logger);
 
-if (!app.Environment.IsDevelopment())
-{
-    // Brotli-precompressed .wasm / .js are shipped by the Blazor
-    // publish; the framework files middleware below picks them up
-    // automatically when the client advertises Accept-Encoding: br.
-    // Nothing additional needed here.
-}
-
 // UseStaticFiles rather than MapStaticAssets: MapStaticAssets serves
 // from the build-time endpoint manifest (ETag, Content-Length and the
 // .br/.gz variants of each file), but ApplyRuntimeConfig rewrites

@@ -33,8 +33,6 @@ Install **OnaPlotter** from the App Store in the SignalK server admin UI
 (npm package [`signalk-onaplotter`](https://www.npmjs.com/package/signalk-onaplotter)),
 restart the server, and open it from the *Webapps* page.
 
-To deploy a local build instead, see [`deploy/README.md`](deploy/README.md).
-
 ## Optional plugins
 
 OnaPlotter works without these; each one adds features when installed. The

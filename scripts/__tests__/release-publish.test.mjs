@@ -1,0 +1,180 @@
+// Tests for the Release publish as a whole: the real wwwroot through the
+// real bundle (bundle-interop.mjs) and stamp (stamp-cache-name.mjs) steps,
+// read back through the real service worker's install, and the MSBuild
+// and Docker wiring that runs those steps. Run via:
+//   node --test scripts/__tests__/release-publish.test.mjs
+
+import { after, before, describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, posix, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { bundleInterop, csharpModuleImports } from '../bundle-interop.mjs';
+import { stampServiceWorker } from '../stamp-cache-name.mjs';
+import { dispatch, loadWorker } from '../../OnaPlotter/wwwroot/js/__tests__/serviceWorkerHarness.mjs';
+
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const APP = join(REPO, 'OnaPlotter');
+const read = (rel) => readFileSync(join(REPO, rel), 'utf8');
+
+describe('Release publish precache', () => {
+    // A publish with no dotnet: _framework/ is a stand-in. The service
+    // worker it produces must precache every module the app can load at
+    // runtime, or an update installed online leaves that module missing
+    // offline once activate has deleted the previous cache.
+    const scope = 'http://boat.local:3000/signalk-onaplotter/';
+    const srcRoot = join(APP, 'wwwroot');
+    let out;
+    let cached;
+
+    /** Copies the source wwwroot the way the SDK publishes it (tests
+     *  excluded, see OnaPlotter.csproj), bundles, adds a _framework/
+     *  stand-in and stamps. Returns the published wwwroot. */
+    async function publish() {
+        const dir = mkdtempSync(join(tmpdir(), 'ona-pub-'));
+        const isTest = (p) => /\.test\.m?js$/.test(p) || p.split(sep).includes('__tests__');
+        cpSync(srcRoot, dir, { recursive: true, filter: (p) => !isTest(p) });
+        await bundleInterop(join(srcRoot, 'js'), join(dir, 'js'));
+        mkdirSync(join(dir, '_framework'), { recursive: true });
+        for (const name of ['blazor.webassembly.js', 'dotnet.js', 'dotnet.native.l9w6gmu0b1.wasm',
+                            'dotnet.native.l9w6gmu0b1.wasm.br', 'OnaPlotter.fs8ygj2sr2.wasm']) {
+            writeFileSync(join(dir, '_framework', name), `/* ${name} */`);
+        }
+        // The SDK bundles the components' scoped CSS into this file.
+        writeFileSync(join(dir, 'OnaPlotter.styles.css'), '/* scoped css */');
+        stampServiceWorker(join(dir, 'service-worker.js'));
+        return dir;
+    }
+
+    /** Paths relative to the scope that the stamped worker's install precaches. */
+    async function precached(dir) {
+        // A first install on a host that serves every file.
+        const w = loadWorker(scope, {
+            source: readFileSync(join(dir, 'service-worker.js'), 'utf8'),
+            fetch: async (request) => new Response(request.url === scope ? readFileSync(join(dir, 'index.html'))
+                : request.url.endsWith('appsettings.json') ? '{}' : 'x'),
+        });
+        await dispatch(w, 'install');
+        const build = await w.caches.open(w.constant('CACHE_NAME'));
+        return new Set((await build.keys()).map(({ url }) => url.slice(scope.length)));
+    }
+
+    /** Modules C# imports, as wwwroot paths ("js/platform/audioAlert.js").
+     *  Not the names the build generates ("js/version.g.js"): UpdateChecker
+     *  reads that one as text, and before the first build it is not there. */
+    const csharpImports = () => new Set(csharpModuleImports(APP)
+        .filter((m) => !m.endsWith('.g.js')).map((m) => `js/${m}`));
+
+    /** Closes a set of published modules over their imports:
+     *  `import('../glInterop.7HD2KQ1M.js' + hash)`, minified
+     *  `from"./glCamera.js"`, `import("./x.js")` and `import "./x.js"`. */
+    function withImports(modules) {
+        const all = new Set(modules);
+        for (const rel of all) {
+            const code = readFileSync(join(out, rel), 'utf8');
+            for (const m of code.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*["'](\.{1,2}\/[^"']+)["']/g)) {
+                all.add(posix.normalize(posix.join(posix.dirname(rel), m[1])));
+            }
+        }
+        return all;
+    }
+
+    // One publish for the suite: the tests only read it.
+    before(async () => {
+        out = await publish();
+        cached = await precached(out);
+    });
+    after(() => rmSync(out, { recursive: true, force: true }));
+
+    it('precaches every module the app imports at runtime and what those import', () => {
+        const entries = csharpImports();
+        // Sanity: the scan sees the chart, its popups' and the layout's imports.
+        for (const rel of ['js/gl/glInterop.js', 'js/gl/glPopup.js', 'js/deadman.js']) {
+            assert.ok(entries.has(rel), `C# import scan found ${[...entries]}`);
+        }
+        for (const rel of entries) assert.ok(existsSync(join(out, rel)), `C# imports missing ${rel}`);
+
+        const runtime = withImports(entries);
+        const bundles = [...runtime].filter((rel) => /^js\/glInterop\.[A-Z0-9]{8}\.js$/.test(rel));
+        assert.equal(bundles.length, 1, 'the published glInterop.js re-exports its hashed bundle');
+        for (const rel of runtime) assert.ok(cached.has(rel), `${rel} is imported at runtime but not precached`);
+    });
+
+    it('precaches every hashed bundle, the boot scripts and the runtime', () => {
+        const hashed = readdirSync(join(out, 'js')).filter((f) => /\.[A-Z0-9]{8}\.js$/.test(f));
+        assert.equal(hashed.filter((f) => /^glInterop\./.test(f)).length, 1, 'one hashed glInterop bundle');
+        for (const name of hashed) assert.ok(cached.has(`js/${name}`), name);
+        for (const rel of ['', 'js/errorRelayBoot.js', 'js/gl/glInterop.js', 'OnaPlotter.styles.css',
+                           '_framework/blazor.webassembly.js', '_framework/dotnet.js',
+                           '_framework/dotnet.native.l9w6gmu0b1.wasm', '_framework/OnaPlotter.fs8ygj2sr2.wasm']) {
+            assert.ok(cached.has(rel), rel);
+        }
+        assert.ok(!cached.has('_framework/dotnet.native.l9w6gmu0b1.wasm.br'), 'precompressed siblings stay out');
+        assert.ok(!cached.has('js/gl/glRenderer.js'), 'a module the bundle inlines is not shipped on its own');
+    });
+});
+
+describe('MSBuild and Docker wiring', () => {
+    // The image publishes OnaPlotter.Server, which copies the client's
+    // wwwroot without running the client's Publish target. The pipeline
+    // must run in that publish too, and the image build must refuse a
+    // worker it did not stamp.
+    const targets = 'OnaPlotter/OnaPlotter.PublishAssets.targets';
+
+    it('runs the client pipeline after either project\'s Publish', () => {
+        assert.match(read('OnaPlotter/OnaPlotter.csproj'),
+            /<Import Project="OnaPlotter\.PublishAssets\.targets" \/>/);
+        assert.match(read('OnaPlotter.Server/OnaPlotter.Server.csproj'),
+            /<Import Project="\.\.\\OnaPlotter\\OnaPlotter\.PublishAssets\.targets" \/>/);
+        const xml = read(targets);
+        assert.match(xml, /<Target Name="MinifyPublishedJs"\s+AfterTargets="Publish"/);
+        assert.match(xml, /<Target Name="StampPublishedServiceWorker"/);
+        // Imported by the Server, so the client's sources and the scripts
+        // resolve from the targets file, not from the importing project
+        // (only the publish folder is the importing project's).
+        const execs = [...xml.matchAll(/<Exec Command="([^"]*)"/g)].map((m) => m[1]);
+        assert.ok(execs.length >= 4);
+        for (const command of execs) assert.doesNotMatch(command, /\$\(MSBuildProjectDirectory\)/);
+        assert.match(xml, /bundle-interop\.mjs&quot; &quot;\$\(MSBuildThisFileDirectory\)wwwroot\/js&quot;/);
+    });
+
+    it('empties the published wwwroot before the SDK copies a build into it', () => {
+        // A republish into the same folder must not keep (and precache)
+        // files the new build dropped.
+        const target = read(targets).match(/<Target Name="CleanPublishedWwwroot"[\s\S]*?<\/Target>/)?.[0];
+        assert.ok(target, 'CleanPublishedWwwroot target');
+        assert.match(target, /BeforeTargets="PrepareForPublish"/);
+        assert.match(target, /Condition="'\$\(Configuration\)' == 'Release'"/);
+        assert.match(target, /<_OnaPublishedWwwroot>\$\(\[MSBuild\]::NormalizeDirectory\('\$\(MSBuildProjectDirectory\)', '\$\(PublishDir\)', 'wwwroot'\)\)<\/_OnaPublishedWwwroot>/);
+        assert.match(target, /<RemoveDir Directories="\$\(_OnaPublishedWwwroot\)" \/>/);
+        // Never the source tree: the guard comes before the delete.
+        assert.ok(target.indexOf('<Error ') < target.indexOf('<RemoveDir '));
+        assert.match(target, /'\$\(_OnaPublishedWwwroot\)' == '\$\(_OnaSourceWwwroot\)'/);
+    });
+
+    it('builds the image with the pipeline\'s inputs and verifies the published worker', () => {
+        const docker = read('Dockerfile');
+        const at = (re) => {
+            const m = re.exec(docker);
+            assert.ok(m, `Dockerfile lacks ${re}`);
+            return m.index;
+        };
+        // Both csproj import the targets file, so the restore needs it.
+        const restoreCopy = at(/^COPY OnaPlotter\/OnaPlotter\.csproj OnaPlotter\/OnaPlotter\.PublishAssets\.targets OnaPlotter\/$/m);
+        const restore = at(/^RUN dotnet workload install wasm-tools[^\n]*\\\n\s*&& dotnet restore /m);
+        const scriptsCopy = at(/^COPY scripts\/ scripts\/$/m);
+        const publish = at(/^RUN dotnet publish OnaPlotter\.Server\/OnaPlotter\.Server\.csproj \\\n\s*-c Release \\\n\s*-o \/app\/publish$/m);
+        const verify = at(/^RUN node scripts\/stamp-cache-name\.mjs --verify \/app\/publish\/wwwroot\/service-worker\.js$/m);
+        assert.ok(restoreCopy < restore && scriptsCopy < publish && publish < verify);
+    });
+
+    it('builds the image on the SDK global.json pins', () => {
+        // global.json disables roll-forward, so the floating sdk:11.0 tag
+        // breaks the image build as soon as it carries a newer patch.
+        const pinned = JSON.parse(read('global.json')).sdk.version;
+        const docker = read('Dockerfile');
+        assert.match(docker, new RegExp(`^ARG DOTNET_SDK_VERSION=${pinned.replaceAll('.', '\\.')}$`, 'm'));
+        assert.match(docker, /^FROM mcr\.microsoft\.com\/dotnet\/sdk:\$\{DOTNET_SDK_VERSION\}-resolute AS build$/m);
+    });
+});

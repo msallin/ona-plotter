@@ -1,4 +1,4 @@
-// Captures the SignalK App Store screenshots into deploy/screenshots/.
+// Captures the SignalK App Store screenshots into npm/screenshots/.
 // Run through `npm run screenshots` (playwright.screenshots.config.js)
 // against the dev SignalK stack moved onto open water and a local
 // OnaPlotter pointed at it:
@@ -14,7 +14,7 @@
 // shown, the first is the hero image. JPEG keeps chart tiles small.
 //
 // When adding, removing or renaming a shot, update signalk.screenshots
-// in deploy/package.json (same order: the first entry is the hero).
+// in npm/package.json (same order: the first entry is the hero).
 
 import { test, POPUP } from './fixtures.js';
 import { fileURLToPath } from 'node:url';
@@ -22,7 +22,7 @@ import { dirname, join } from 'node:path';
 import { mkdirSync } from 'node:fs';
 import { scene, tapUntilOpen, waitForMapReady } from './helpers.js';
 
-const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'deploy', 'screenshots');
+const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'npm', 'screenshots');
 mkdirSync(OUT_DIR, { recursive: true });
 
 /** Tile loads and the AIS fan-in settle within this on the dev stack. */

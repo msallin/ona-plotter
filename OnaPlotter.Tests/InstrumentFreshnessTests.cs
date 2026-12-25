@@ -728,15 +728,4 @@ public class InstrumentFreshnessTests
         nav.Apply(SkPaths.Navigation.Anchor.CurrentRadius, 40.0, 5, "anchoralarm");
         await Assert.That(nav.AnchorPeakRadius).IsEqualTo(8.0);
     }
-
-    /// <summary>A clock whose wall time and monotonic time move
-    /// independently, as on a tablet whose clock is stepped or suspended.</summary>
-    private sealed class SplitClock : TimeProvider
-    {
-        public DateTime Wall = TestClock.FixedUtcNow;
-        public TimeSpan Monotonic = TimeSpan.FromHours(1);
-        public override DateTimeOffset GetUtcNow() => new(Wall);
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Monotonic.Ticks;
-    }
 }

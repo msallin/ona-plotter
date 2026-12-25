@@ -158,6 +158,8 @@ public class AisVesselPresentationTests
         await Assert.That(AisVesselPresentation.RotationRad(false, null, 2.0)).IsEqualTo(2.0);
         await Assert.That(AisVesselPresentation.RotationRad(false, null, null)).IsNull();
         await Assert.That(AisVesselPresentation.RotationRad(true, 1.0, 2.0)).IsNull();
+        await Assert.That(AisVesselPresentation.RotationRad(false, null, double.NaN)).IsNull();
+        await Assert.That(AisVesselPresentation.RotationRad(false, null, double.PositiveInfinity)).IsNull();
     }
 
 

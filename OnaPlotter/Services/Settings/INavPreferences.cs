@@ -24,8 +24,7 @@ public interface INavPreferences
     /// readout. Persisted as <c>cogReadoutSource.v1</c>; persisted
     /// strings are <c>"trueSmoothed"</c> / <c>"trueRealtime"</c> /
     /// <c>"magneticSmoothed"</c> / <c>"magneticRealtime"</c>. Default
-    /// <c>"trueSmoothed"</c> matches the helm-friendly steady number
-    /// the HUD has shown for a while. See
+    /// <c>"trueSmoothed"</c>: the steady number a helm steers by. See
     /// <see cref="OnaPlotter.Utilities.CogSourceResolver"/>.</summary>
     string CogReadoutSource { get; }
 

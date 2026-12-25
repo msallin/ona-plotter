@@ -493,11 +493,12 @@ public sealed class RadarOverlayManager
         // Radars of an unsupported server stay published through the
         // prune grace, and stay blocked until a list confirms a
         // supported version.
-        if (list.Radars.Count == 0 && _unsupportedServer && _radars.Count > 0) return;
+        if (!list.NamesRadars && _unsupportedServer && _radars.Count > 0) return;
         _serverVersion = list.Version;
         // No radars, no verdict: a server without any radar must not
-        // toast about the radar overlay.
-        bool unsupported = list.Radars.Count > 0 && !RadarApiVersion.IsSupported(list.Version);
+        // toast about the radar overlay. A pre-3.4.0 list names radars
+        // without a version, so it is unsupported.
+        bool unsupported = list.NamesRadars && !RadarApiVersion.IsSupported(list.Version);
         _unsupportedServer = unsupported;
         if (!unsupported) return;
         if (!_unsupportedToastShown)

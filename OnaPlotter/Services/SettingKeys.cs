@@ -7,8 +7,8 @@ namespace OnaPlotter.Services;
 /// Naming: "&lt;camelCaseName&gt;.vN", where N is the schema version of the
 /// stored value. Bump N on a breaking format change (bool to enum string,
 /// scalar to struct) so a stale value reads as "missing, use default"
-/// instead of a parse failure. A renamed key keeps its old spelling as a
-/// <c>Legacy*</c> constant and gets a row in <see cref="Renamed"/>.
+/// instead of a parse failure. Settings are not migrated: a renamed key or
+/// a new format starts from the default.
 /// </para>
 /// </summary>
 public static class SettingKeys
@@ -50,7 +50,6 @@ public static class SettingKeys
     public const string CpaWarnNm = "cpaWarnNm.v1";
     public const string TcpaWarnMin = "tcpaWarnMin.v1";
     public const string CpaWarnAudible = "cpaWarnAudible.v1";
-    public const string CpaModelNoticeShown = "cpaModelNoticeShown.v1";
     public const string WindShiftAlarmThreshold = "windShiftAlarmThreshold.v1";
     public const string WindShiftLookbackMinutes = "windShiftLookbackMinutes.v1";
     public const string WindShiftMinTrueWindSpeed = "windShiftMinTrueWindSpeed.v1";
@@ -118,53 +117,7 @@ public static class SettingKeys
     public const string Login = "auth.login.v2";
     public const string Polar = "polar.v1";
 
-    // Pre-convention spellings. Each is moved to its ".v1" successor on
-    // first load (Renamed below; the polar pair by PolarService).
-    public const string LegacyNightMode = "nightMode";
-    public const string LegacyTheme = "theme";
-    public const string LegacyMapOrientation = "mapOrientation";
-    public const string LegacyFollowBoat = "followBoat";
-    public const string LegacyLaylinesVisible = "laylinesVisible";
-    public const string LegacyDepthAlarmThreshold = "depthAlarmThreshold";
-    public const string LegacyWindShiftAlarmThreshold = "windShiftAlarmThreshold";
-    public const string LegacyWindShiftLookbackMinutes = "windShiftLookbackMinutes";
-    public const string LegacyAnchorTideSafetyMargin = "anchorTideSafetyMargin";
-    public const string LegacySailingMode = "sailingMode";
-    public const string LegacyEnabledChartIds = "enabledChartIds";
-    public const string LegacyEnabledRouteIds = "enabledRouteIds";
-    public const string LegacyPolar = "polar";
-
-    // Older keys read once as a fallback seed for a successor setting
-    // whose value format differs; never written.
-    public const string LegacyCpaAlarmThreshold = "cpaAlarmThreshold";
-    public const string LegacyGuardZoneLookaheadMinutes = "guardZoneLookaheadMinutes";
-    public const string LegacyPreferMagneticCourse = "preferMagneticCourse.v1";
-    // The two-tier CPA model's outer tier; read once into the sailing-area
-    // model (AppSettingsService.LoadCpaAsync), then removed.
-    public const string LegacyCpaAwarenessNm = "cpaAwarenessNm.v1";
-    public const string LegacyTcpaAwarenessMin = "tcpaAwarenessMin.v1";
     // The password without its server. Never read, only removed: it may be
     // the password of a server used before the current one.
     public const string LegacyStandalonePassword = "standalonePassword.v1";
-
-    /// <summary>
-    /// (legacy, current) pairs migrated by <see cref="AppSettingsService"/>
-    /// before its first load. Same value format on both sides; only the
-    /// key spelling changed.
-    /// </summary>
-    public static readonly IReadOnlyList<(string Legacy, string Current)> Renamed =
-    [
-        (LegacyNightMode, NightMode),
-        (LegacyTheme, Theme),
-        (LegacyMapOrientation, MapOrientation),
-        (LegacyFollowBoat, FollowBoat),
-        (LegacyLaylinesVisible, LaylinesVisible),
-        (LegacyDepthAlarmThreshold, DepthAlarmThreshold),
-        (LegacyWindShiftAlarmThreshold, WindShiftAlarmThreshold),
-        (LegacyWindShiftLookbackMinutes, WindShiftLookbackMinutes),
-        (LegacyAnchorTideSafetyMargin, AnchorTideSafetyMargin),
-        (LegacySailingMode, SailingMode),
-        (LegacyEnabledChartIds, EnabledChartIds),
-        (LegacyEnabledRouteIds, EnabledRouteIds),
-    ];
 }

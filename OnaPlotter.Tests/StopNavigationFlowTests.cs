@@ -290,7 +290,7 @@ public class StopNavigationFlowTests
     {
         // iPad asleep 30 s with no timers or frames: on resume the first
         // frame must not count the sleep toward the watchdog.
-        var time = new SleepingTimeProvider();
+        var time = new ClockWithoutTimers();
         var client = new FakeSignalkClient();
         client.Connect();
         var warnings = new List<string>();
@@ -310,7 +310,7 @@ public class StopNavigationFlowTests
     }
 
     /// <summary>A clock whose timers never fire: the app is asleep.</summary>
-    private sealed class SleepingTimeProvider : TimeProvider
+    private sealed class ClockWithoutTimers : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
         public override DateTimeOffset GetUtcNow() => Now;

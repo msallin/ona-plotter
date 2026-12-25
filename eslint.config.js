@@ -4,7 +4,7 @@
 // undefined global) are caught at review time, not on a freshly
 // loaded helm tablet.
 //
-// Scope: OnaPlotter/wwwroot/js, the service worker, the deploy/ plugin shim, the
+// Scope: OnaPlotter/wwwroot/js, the service worker, the npm/ plugin shim, the
 // scripts/ build helpers, the docker/fake-radar dev radar, the
 // docker/fake-data delta pump and the OnaPlotter.UiTests Playwright
 // specs. The Razor-managed WASM runtime and node_modules are outside
@@ -108,59 +108,28 @@ export default [
         },
     },
     {
-        // The SignalK plugin shim runs in Node as CommonJS (loaded by
-        // signalk-server), not in the browser.
-        files: ['deploy/**/*.js'],
+        // Node ESM: the build helpers the MSBuild targets in
+        // OnaPlotter.PublishAssets.targets run (interop bundle, CACHE_NAME
+        // stamp, precompression) and their node:test suites, the fake
+        // radar's modules and the fake-data delta pump ("type": "module"
+        // in its package.json, .js and .mjs alike).
+        files: ['scripts/**/*.mjs', 'docker/fake-radar/**/*.mjs',
+            'docker/fake-data/**/*.js', 'docker/fake-data/**/*.mjs'],
+        languageOptions: {
+            ecmaVersion: 2022,
+            sourceType: 'module',
+            globals: {
+                ...globals.node,
+            },
+        },
+    },
+    {
+        // Node CommonJS, loaded by signalk-server: the SignalK plugin shim
+        // and the fake radar's plugin entry.
+        files: ['npm/**/*.js', 'docker/fake-radar/**/*.js'],
         languageOptions: {
             ecmaVersion: 2022,
             sourceType: 'commonjs',
-            globals: {
-                ...globals.node,
-            },
-        },
-    },
-    {
-        // Build helpers invoked by MSBuild targets in
-        // OnaPlotter.PublishAssets.targets (interop bundle, CACHE_NAME stamp,
-        // precompression) plus their node:test suites. Node ESM.
-        files: ['scripts/**/*.mjs'],
-        languageOptions: {
-            ecmaVersion: 2022,
-            sourceType: 'module',
-            globals: {
-                ...globals.node,
-            },
-        },
-    },
-    {
-        // The fake radar (docker/fake-radar): Node ESM modules and
-        // tests, plus the CommonJS shim signalk-server requires.
-        files: ['docker/fake-radar/**/*.mjs'],
-        languageOptions: {
-            ecmaVersion: 2022,
-            sourceType: 'module',
-            globals: {
-                ...globals.node,
-            },
-        },
-    },
-    {
-        files: ['docker/fake-radar/**/*.js'],
-        languageOptions: {
-            ecmaVersion: 2022,
-            sourceType: 'commonjs',
-            globals: {
-                ...globals.node,
-            },
-        },
-    },
-    {
-        // The fake-data delta pump (docker/fake-data): Node ESM
-        // ("type": "module" in its package.json), .js and .mjs alike.
-        files: ['docker/fake-data/**/*.js', 'docker/fake-data/**/*.mjs'],
-        languageOptions: {
-            ecmaVersion: 2022,
-            sourceType: 'module',
             globals: {
                 ...globals.node,
             },
@@ -194,6 +163,10 @@ export default [
             'OnaPlotter.UiTests/test-results/**',
             'OnaPlotter.UiTests/playwright-report/**',
             'OnaPlotter.UiTests/.auth/**',
+            // The local Release publish and its staged npm package
+            // (AGENTS.md, "Staged bundle"): built, minified output.
+            'npm/publish/**',
+            'npm/staging/**',
         ],
     },
 ];

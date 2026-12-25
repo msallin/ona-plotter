@@ -42,10 +42,9 @@ jobs:
       - name: Build
         run: dotnet build OnaPlotter.slnx --no-restore --configuration Release
 
-      # JS lint runs on the build job (not e2e) so a TDZ-class bug
-      # (a ReferenceError on load) fails CI as soon as the PR opens,
-      # not 10+ minutes later when Playwright trips over a broken
-      # /map page. The e2e job sets up its own Node further down.
+      # Lint here, so a TDZ-class bug (a ReferenceError at module load)
+      # fails CI within minutes, not when Playwright meets a broken /map
+      # page on the e2e legs.
       - name: Setup Node (for JS lint)
         uses: actions/setup-node@v4
         with:
@@ -58,11 +57,8 @@ jobs:
       - name: Lint (JS)
         run: npm run lint
 
-      # `dotnet test` can dispatch through VSTest depending on SDK config,
-      # which Microsoft.Testing.Platform refuses. TUnit is MTP-native and
-      # runs as an executable, so invoking the test project directly is
-      # the cleanest route. `--no-build` reuses the Release artefacts from
-      # the step above. A non-zero exit propagates a red CI.
+      # TUnit runs as an executable; `--no-build` reuses the Release build
+      # above. A non-zero exit propagates a red CI.
       - name: Test (C# unit + bUnit component)
         run: dotnet run --project OnaPlotter.Tests --configuration Release --no-build
         env:
@@ -71,7 +67,7 @@ jobs:
           ONA_FUZZ_SEEDS: '600'
 
       # All JS unit tests: wwwroot/js interop modules (plus their
-      # __tests__/*.test.mjs ES-module suites), the deploy/ plugin shim,
+      # __tests__/*.test.mjs ES-module suites), the npm/ plugin shim,
       # the scripts/ build helpers, the docker/fake-data scene and the
       # docker/fake-radar provider. Pure Node, no server dependency.
       # Unquoted globs: bash expands them into a concrete file list, so
@@ -82,18 +78,59 @@ jobs:
           node --test
           OnaPlotter/wwwroot/js/*.test.js
           OnaPlotter/wwwroot/js/__tests__/*.test.mjs
-          deploy/*.test.js
+          npm/*.test.js
           scripts/__tests__/*.test.mjs
           docker/fake-data/*.test.mjs
           docker/fake-radar/*.test.mjs
 
+  # The Release build every e2e leg runs, built once. Neither it nor the
+  # legs wait for the build job: running both side by side makes the PR
+  # wall time the longer of the two instead of their sum. A red build job
+  # still fails the run.
+  #
+  # `dotnet run --no-build` on a leg needs what this build left: bin/ and
+  # obj/, the build stamp written into wwwroot/js, and the NuGet packages.
+  # The static web asset manifests and obj/'s restore files name them by
+  # absolute path, the same on every runner, so the workspace-local package
+  # folder holds this project's packages alone and ships with the rest.
+  e2e-build:
+    runs-on: ubuntu-24.04
+    env:
+      NUGET_PACKAGES: ${{ github.workspace }}/.nuget/packages
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+
+      - name: Install workloads
+        run: dotnet workload install wasm-tools
+
+      - name: Build OnaPlotter (Release)
+        run: dotnet build OnaPlotter/OnaPlotter.csproj --configuration Release
+
+      # A tar keeps the file modes and the hidden package folder, which the
+      # artifact upload would not.
+      - name: Pack the build
+        run: >-
+          tar -cf e2e-app.tar
+          OnaPlotter/bin/Release OnaPlotter/obj OnaPlotter/wwwroot/js/version.g.js
+          .nuget/packages
+
+      - name: Upload the build
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-app
+          path: e2e-app.tar
+          if-no-files-found: error
+          retention-days: 1
+
   # End-to-end job: runs OnaPlotter + the dev SignalK stack from
   # docker/docker-compose.dev.yml and drives the Map page via Playwright.
   # Separate job so a pure-unit failure still reports quickly, and so
-  # docker setup doesn't slow down the C# build's feedback loop. It
-  # builds its own Release output and does not wait for the build job:
-  # running both side by side makes the PR wall time the longer of the
-  # two instead of their sum. A red build job still fails the run.
+  # docker setup doesn't slow down the C# build's feedback loop.
   #
   # One leg per browser.
   #
@@ -102,6 +139,7 @@ jobs:
   # tests side by side run into the time limits of the app and the specs.
   e2e:
     name: e2e (${{ matrix.browser }}, ${{ matrix.shard }}/3)
+    needs: e2e-build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -111,22 +149,11 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
+      # The SDK runs the build; running it needs no workload.
       - name: Setup .NET
         uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
-
-      # Package downloads only: restore still resolves the floating
-      # versions against nuget.org, so a stale cache can't pin them.
-      - name: Cache NuGet packages
-        uses: actions/cache@v4
-        with:
-          path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Build.props', 'global.json') }}
-          restore-keys: nuget-${{ runner.os }}-
-
-      - name: Install workloads
-        run: dotnet workload install wasm-tools
 
       - name: Setup Node
         uses: actions/setup-node@v4
@@ -165,8 +192,13 @@ jobs:
           docker compose -f docker/docker-compose.dev.yml logs
           exit 1
 
-      - name: Build OnaPlotter (Release)
-        run: dotnet build OnaPlotter/OnaPlotter.csproj --configuration Release
+      - name: Download the build
+        uses: actions/download-artifact@v4
+        with:
+          name: e2e-app
+
+      - name: Unpack the build
+        run: tar -xf e2e-app.tar && rm e2e-app.tar
 
       # The app finds the compose'd server by its own appsettings.json, which
       # names http://localhost:3000.
@@ -195,7 +227,8 @@ jobs:
       # skip themselves on WebKit.
       #
       # The CHROMIUM specs run there alone: WebKit takes many minutes for the
-      # layout, and hung-tiles counts on Chromium's connection limit.
+      # layout, hung-tiles counts on Chromium's connection limit, and only that
+      # leg's stack has the radar.
       #
       # Fuzz skips itself without FUZZ_CLICKS, which only a run started by hand
       # has. It logs its seed, so a failure reproduces on a dev machine.
@@ -222,10 +255,12 @@ jobs:
             first-fix measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
             ais aton charts popups anchor notes-regions
-            history context-loss radar radar-resume night-overlays
+            history context-loss night-overlays
             indexed-triangles vector-base vector-names
             fuzz
-          CHROMIUM: hud-layout layout-matrix weather hung-tiles
+          CHROMIUM: >-
+            hud-layout layout-matrix weather hung-tiles
+            radar radar-resume
           BROWSER: ${{ matrix.browser }}
           SHARD: ${{ matrix.shard }}/3
         run: |
@@ -274,8 +309,8 @@ jobs:
 
   # Packages the Release build as the SignalK-webapp NPM shape and
   # uploads it as an artifact so a maintainer can download, sanity-
-  # check, and then publish manually. Mirrors deploy/deploy.ps1's
-  # staging so the shape the kiosk gets is the shape CI builds.
+  # check, and then publish manually. scripts/stage-webapp.sh stages it,
+  # as it does for publish.yml and the local test server.
   # Actual publish lives in publish.yml and is only wired on a tag.
   package:
     runs-on: ubuntu-latest
@@ -312,55 +347,12 @@ jobs:
       - name: Publish OnaPlotter (Release + AOT)
         run: dotnet publish OnaPlotter/OnaPlotter.csproj -c Release -o publish
 
-      # SignalK webapps expect <base href="/{webapp-name}/"> so the
-      # Blazor router resolves correctly when the app is served from
-      # /signalk/apps/<webapp-name>/ on the SK server. See deploy.ps1
-      # for the matching local patch.
-      - name: Patch index.html base href
-        run: |
-          sed -i 's|<base href="/" />|<base href="/signalk-onaplotter/" />|' publish/wwwroot/index.html
-          grep '<base href' publish/wwwroot/index.html
-
-      # Runtime ServerUrl = "auto" tells SignalkClient to use the page
-      # origin, which IS the SignalK host when the app is served as a
-      # webapp. Dev / local builds override this locally.
-      - name: Set appsettings ServerUrl to auto
-        run: |
-          cat > publish/wwwroot/appsettings.json <<'EOF'
-          { "SignalK": { "ServerUrl": "auto" } }
-          EOF
-
-      # The SDK precompressed index.html and appsettings.json before the
-      # two patches above. SignalK server serves .br/.gz siblings of webapp
-      # files, so stale siblings would boot the app with base href "/".
-      - name: Drop stale precompressed siblings of patched files
-        run: rm -f publish/wwwroot/{index.html,appsettings.json}.{br,gz}
-
-      # Stage the SignalK-webapp layout:
-      #   signalk-onaplotter/
-      #     package.json   (deploy/package.json, version stamped)
-      #     index.js       (plugin shim: SPA fallback, error relay, br/gzip)
-      #     index.test.js  (the shim's tests; the App Store runs npm test)
-      #     screenshots/   (App Store images, signalk.screenshots)
-      #     public/        (Blazor wwwroot)
-      # Version = 0.0.0-ci.<run> so artifacts from different CI runs
-      # don't collide. Real publish rewrites with the tag version.
+      # Version 0.0.0-ci.<run>, so artifacts of different runs don't
+      # collide; publish.yml stages with the tag's version.
       - name: Stage SignalK webapp bundle
-        run: |
-          set -euo pipefail
-          stage=staging/signalk-onaplotter
-          mkdir -p "$stage"
-          version="0.0.0-ci.${{ github.run_number }}"
-          cp deploy/package.json deploy/index.js deploy/index.test.js "$stage/"
-          (cd "$stage" && npm pkg set version="$version")
-          cp -r deploy/screenshots "$stage/screenshots"
-          cp deploy/README.npm.md "$stage/README.md"
-          cp LICENSE "$stage/LICENSE"
-          cp -r publish/wwwroot "$stage/public"
-          echo "--- package.json ---"
-          cat "$stage/package.json"
-          echo "--- staging tree ---"
-          find "$stage" -maxdepth 2 -type d | sort
+        run: >-
+          scripts/stage-webapp.sh webapp publish/wwwroot
+          staging/signalk-onaplotter "0.0.0-ci.${{ github.run_number }}"
 
       # Pre-flight: make sure the staged folder would actually pack
       # cleanly. --dry-run doesn't touch the registry but surfaces

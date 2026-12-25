@@ -1,7 +1,5 @@
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Map.Ais;
 using OnaPlotter.Utilities;
 
@@ -19,21 +17,21 @@ internal static class AisPayloads
     public const string B = "vessels.urn:mrn:imo:mmsi:211000002";
     public const string C = "vessels.urn:mrn:imo:mmsi:211000003";
 
-    /// <summary>A scene on a fake clock at <see cref="TestClock.FixedUtcNow"/>,
-    /// logging nowhere unless a logger is given.</summary>
-    public static AisScene NewScene(TimeProvider? time = null, ILogger<AisScene>? logger = null) =>
-        new(time ?? new FakeTimeProvider(TestClock.FixedUtcNow), logger ?? NullLogger<AisScene>.Instance);
+    /// <summary>The ship colour <see cref="Identity"/> gives by default.</summary>
+    public static readonly Rgba ShipBlue = new(0x3b, 0x82, 0xf6, 255);
 
-    public static AisVesselStatic Identity(string name = "Freya", string? sart = null, bool radar = false,
-        string shipColor = "#3b82f6", string? title = null) => new()
+    public static AisScene NewScene() => new();
+
+    public static AisVesselStatic Identity(string name = "Freya", BeaconKind beacon = BeaconKind.None, bool radar = false,
+        Rgba? shipColor = null, string? title = null) => new()
     {
         Name = name,
         // A beacon's MMSI is in its ITU range, as the controller's
-        // classification (AisSart) needs.
-        Mmsi = sart switch { "SART" => "970000001", "MOB" => "972000001", "EPIRB" => "974000001", _ => "211000001" },
+        // classification (AisSart) gives.
+        Mmsi = beacon switch { BeaconKind.Sart => "970000001", BeaconKind.Mob => "972000001", BeaconKind.Epirb => "974000001", _ => "211000001" },
         Radar = radar,
-        SartCategory = sart,
-        ShipColor = shipColor,
+        Beacon = beacon,
+        ShipColor = shipColor ?? ShipBlue,
         DisplayName = name,
         Title = title ?? name,
     };

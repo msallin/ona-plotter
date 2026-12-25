@@ -4,13 +4,12 @@
 #   http://localhost:3000/signalk-onaplotter/
 # alongside the SK admin UI on the same instance.
 #
-# Usage (PowerShell or bash):
-#   pwsh ./deploy/stage-only.ps1   # stages deploy/publish into deploy/staging/signalk-onaplotter
+# Usage, after a publish to npm/publish (AGENTS.md, "Staged bundle"):
+#   scripts/stage-webapp.sh webapp npm/publish/wwwroot npm/staging/signalk-onaplotter
 #   docker compose -f docker/docker-compose.dev.yml -f docker/docker-compose.testing.yml up -d
 #   docker compose -f docker/docker-compose.dev.yml -f docker/docker-compose.testing.yml down
 #
-# Re-deploy a fresh build:
-#   pwsh ./deploy/stage-only.ps1
+# Re-deploy a fresh build: publish, stage as above, then
 #   docker compose -f docker/docker-compose.dev.yml -f docker/docker-compose.testing.yml restart sk
 #
 # The mount is read-only from the container's perspective; the helm
@@ -20,8 +19,8 @@
 # SignalK auto-discovers webapps at startup by scanning
 # node_modules for packages with the "signalk-webapp" keyword. Our
 # staged bundle has package.json with both signalk-webapp + plugin
-# keywords (see deploy/package.json), so the SK admin UI
-# shows OnaPlotter under Webapps and the SPA fallback (deploy/index.js)
+# keywords (see npm/package.json), so the SK admin UI
+# shows OnaPlotter under Webapps and the SPA fallback (npm/index.js)
 # is wired automatically.
 
 services:
@@ -31,4 +30,4 @@ services:
       # /home/node/.signalk/node_modules. SK's standard webapp scan
       # picks it up on startup; the plugin half adds the Blazor SPA
       # fallback for client-routed deep links.
-      - ../deploy/staging/signalk-onaplotter:/home/node/.signalk/node_modules/signalk-onaplotter:ro
+      - ../npm/staging/signalk-onaplotter:/home/node/.signalk/node_modules/signalk-onaplotter:ro

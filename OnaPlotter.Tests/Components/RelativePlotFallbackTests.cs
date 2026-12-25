@@ -370,7 +370,7 @@ public class RelativePlotFallbackTests
         Fill(model, more: m =>
         {
             var (lat, lon) = GeoMath.DestPoint(54.3, 10.9, 45 * Math.PI / 180, 600);
-            m.AddTarget(new AisVesselPayload { Context = "sart", Lat = lat, Lon = lon }, new AisVesselStatic { SartCategory = "SART" });
+            m.AddTarget(new AisVesselPayload { Context = "sart", Lat = lat, Lon = lon }, new AisVesselStatic { Beacon = BeaconKind.Sart });
             m.AddMob(null, null, Now.AddSeconds(-30));
         });
         var cut = rig.Render(model, visible: true);
@@ -387,7 +387,7 @@ public class RelativePlotFallbackTests
         using var rig = MakeRig();
         var model = new RelativePlotModel(new RecordingLogger<RelativePlotModel>());
         Fill(model, ownFix: false, more: m =>
-            m.AddTarget(new AisVesselPayload { Context = "mob", Lat = 54.31, Lon = 10.9 }, new AisVesselStatic { SartCategory = "MOB" }));
+            m.AddTarget(new AisVesselPayload { Context = "mob", Lat = 54.31, Lon = 10.9 }, new AisVesselStatic { Beacon = BeaconKind.Mob }));
         var cut = rig.Render(model, visible: true);
 
         await Assert.That(cut.Find(".relative-plot-mob").TextContent).IsEqualTo("AIS-MOB · position unknown relative to own boat");

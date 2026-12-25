@@ -9,9 +9,8 @@
 #   scripts/dev-sk.sh restart    # stop + up
 #   scripts/dev-sk.sh status     # ps
 #
-# After `up`, the server is on http://localhost:3000. Point OnaPlotter
-# at it by editing OnaPlotter/wwwroot/appsettings.json:
-#   "SignalK": { "ServerUrl": "http://localhost:3000" }
+# After `up`, the server is on http://localhost:3000, where
+# OnaPlotter/wwwroot/appsettings.json points `dotnet run --project OnaPlotter`.
 
 set -euo pipefail
 

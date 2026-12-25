@@ -7,7 +7,7 @@ name: SignalK Plugin CI
 # unpinned @master reference included) when it scores the package, so
 # it runs on every push to master, which is where release tags are cut.
 #
-# deploy/ is the package root: deploy/package.json is the published
+# npm/ is the package root: npm/package.json is the published
 # manifest and index.js the plugin entry. The Blazor bundle (public/)
 # is added at staging time and is not needed for these checks; start()
 # reports a plugin error without it and stays inert.
@@ -26,4 +26,4 @@ jobs:
   plugin-ci:
     uses: SignalK/signalk-server/.github/workflows/plugin-ci.yml@master
     with:
-      working-directory: deploy
+      working-directory: npm
