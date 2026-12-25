@@ -70,7 +70,7 @@ test.describe('Notes and regions on the chart', () => {
         await startAt(page, BOAT, ZOOM);
         await page.goto('map');
         await waitForMapReady(page);
-        canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+        canvas = page.locator('[data-ona-map] canvas');
         await expect(canvas).toBeVisible({ timeout: 30_000 });
         await centreOn(page, BOAT, ZOOM);
     });

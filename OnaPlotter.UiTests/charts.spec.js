@@ -81,7 +81,7 @@ async function openOnCorner(page, saved = {}) {
         return route.fulfill({ status: 200, contentType: 'image/png', headers: CORS_HEADERS, body: tilePng(tz, tx, ty) });
     });
     await page.goto('map');
-    const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+    const canvas = page.locator('[data-ona-map] canvas');
     await expect(canvas).toBeVisible({ timeout: 30_000 });
     // Only the canvas shows: the chrome over it is not the chart.
     await page.addStyleTag({ content: CANVAS_ONLY });

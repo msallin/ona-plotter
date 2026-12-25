@@ -94,6 +94,7 @@ public class WeatherOverlayControllerTests
     }
 
     [Test]
+    [TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
     public async Task A_Toggle_During_Another_Ones_Push_Reaches_The_Chart()
     {
         var js = new FakeOverlaysJs();

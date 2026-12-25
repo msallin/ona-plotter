@@ -77,7 +77,7 @@ test.describe('The History map', () => {
         chromiumOnly(browserName, 'a lost canvas goes blank only without the preserved buffer of fixtures.js');
         await page.goto('history');
 
-        const canvas = page.locator('#historyMapDiv canvas.ona-gl-canvas');
+        const canvas = page.locator('[data-ona-map] canvas');
         await expect(canvas).toBeVisible({ timeout: 30_000 });
         // The renderer's own element inside the page's is the map
         // container of the DOM hooks.

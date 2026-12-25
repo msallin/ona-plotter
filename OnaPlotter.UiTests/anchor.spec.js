@@ -67,7 +67,7 @@ test.describe('The anchor watch on the chart', () => {
         await startAt(page, view, ZOOM);
         await page.goto('map');
         await waitForMapReady(page);
-        const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+        const canvas = page.locator('[data-ona-map] canvas');
         await expect(canvas).toBeVisible({ timeout: 30_000 });
         // A MOB another spec raised would put its banner over the controls.
         await page.addStyleTag({ content: NO_ALARM_BANNERS });

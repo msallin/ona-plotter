@@ -66,7 +66,7 @@ test.describe('AtoNs on the chart', () => {
         await startAt(page, center, ZOOM);
         await page.goto('map');
 
-        const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+        const canvas = page.locator('[data-ona-map] canvas');
         await expect(canvas).toBeVisible({ timeout: 30_000 });
         await centreOn(page, center, ZOOM);
 
