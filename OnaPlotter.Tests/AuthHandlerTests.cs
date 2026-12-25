@@ -6,6 +6,8 @@ namespace OnaPlotter.Tests;
 
 public class AuthHandlerTests
 {
+    private const string Server = "http://t.local:3000";
+
     [Test]
     public async Task Bearer_Header_Attached_When_Token_Valid()
     {
@@ -15,7 +17,7 @@ public class AuthHandlerTests
                 persist: false));
 
         using var client = new HttpClient(handler);
-        var response = await client.GetAsync("http://t.local/api");
+        var response = await client.GetAsync("http://t.local:3000/api");
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.OK);
         await Assert.That(captured.LastRequest!.Headers.Authorization?.Scheme).IsEqualTo("Bearer");
@@ -32,7 +34,7 @@ public class AuthHandlerTests
         var (handler, captured) = BuildHandler(tokenSetup: null);
 
         using var client = new HttpClient(handler);
-        await client.GetAsync("http://t.local/api");
+        await client.GetAsync("http://t.local:3000/api");
 
         await Assert.That(captured.LastRequest!.Headers.Authorization).IsNull();
     }
@@ -50,7 +52,7 @@ public class AuthHandlerTests
                 persist: false));
 
         using var client = new HttpClient(handler);
-        await client.GetAsync("http://t.local/api");
+        await client.GetAsync("http://t.local:3000/api");
 
         await Assert.That(captured.LastRequest!.Headers.Authorization).IsNull();
     }
@@ -68,7 +70,7 @@ public class AuthHandlerTests
                 persist: false));
 
         using var client = new HttpClient(handler);
-        var req = new HttpRequestMessage(HttpMethod.Get, "http://t.local/api");
+        var req = new HttpRequestMessage(HttpMethod.Get, "http://t.local:3000/api");
         req.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Basic", "abc");
         await client.SendAsync(req);
 
@@ -86,10 +88,10 @@ public class AuthHandlerTests
             time.GetUtcNow().UtcDateTime.AddHours(1), persist: true);
 
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
-        var handler = new AuthHandler(store) { InnerHandler = inner };
+        var handler = new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = inner };
 
         using var client = new HttpClient(handler);
-        var response = await client.GetAsync("http://t.local/api");
+        var response = await client.GetAsync("http://t.local:3000/api");
 
         await Assert.That(response.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
         // Server invalidated the session: stale local token wiped so
@@ -117,8 +119,8 @@ public class AuthHandlerTests
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         });
 
-        using var client = new HttpClient(new AuthHandler(store) { InnerHandler = inner });
-        await client.GetAsync("http://t.local/api");
+        using var client = new HttpClient(new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = inner });
+        await client.GetAsync("http://t.local:3000/api");
 
         await Assert.That(inner.LastRequest!.Headers.Authorization?.Parameter).IsEqualTo(sentWith);
         await Assert.That(store.Token).IsEqualTo("jwt-new");
@@ -135,10 +137,64 @@ public class AuthHandlerTests
         time.Advance(TimeSpan.FromHours(2));
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
 
-        using var client = new HttpClient(new AuthHandler(store) { InnerHandler = inner });
-        await client.GetAsync("http://t.local/api");
+        using var client = new HttpClient(new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = inner });
+        await client.GetAsync("http://t.local:3000/api");
 
         await Assert.That(store.Token).IsNull();
+    }
+
+    // Place search and marine services share the client.
+    [Test]
+    [Arguments("https://photon.komoot.io/api/?q=x")]
+    [Arguments("https://t.local:3000/api")]
+    [Arguments("http://t.local/api")]
+    [Arguments("http://t.local.example:3000/api")]
+    [Arguments("http://t.local:3000@example.org/api")]
+    public async Task Another_Origin_Never_Gets_The_Token_And_Cannot_Log_Out(string url)
+    {
+        var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var store = new TokenStore(new InMemoryKv(), time);
+        await store.SetAsync("jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
+        var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+        using var client = new HttpClient(new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = inner });
+        await client.GetAsync(url);
+
+        await Assert.That(inner.LastRequest!.Headers.Authorization).IsNull();
+        await Assert.That(store.Token).IsEqualTo("jwt-good");
+    }
+
+    [Test]
+    public async Task A_Server_Changed_In_Settings_Is_No_Longer_Sent_The_Token()
+    {
+        var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var store = new TokenStore(new InMemoryKv(), time);
+        await store.SetAsync("jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
+        var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+        var server = new FakeBaseUrl(Server);
+        using var client = new HttpClient(new AuthHandler(store, server) { InnerHandler = inner });
+        await client.GetAsync("http://t.local:3000/api");
+        await Assert.That(inner.LastRequest!.Headers.Authorization).IsNotNull();
+
+        server.BaseUrl = "http://other.local:3000";
+        await client.GetAsync("http://t.local:3000/api");
+        await Assert.That(inner.LastRequest!.Headers.Authorization).IsNull();
+    }
+
+    [Test]
+    [Arguments("https://boat.example", "https://BOAT.example:443/api")]
+    [Arguments("http://boat.example:80", "http://boat.example/api")]
+    public async Task The_Server_Is_Known_However_Its_Address_Is_Written(string server, string url)
+    {
+        var time = new FakeTimeProvider(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
+        var store = new TokenStore(new InMemoryKv(), time);
+        await store.SetAsync("jwt-good", time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
+        var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
+
+        using var client = new HttpClient(new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(server)) { InnerHandler = inner });
+        await client.GetAsync(url);
+
+        await Assert.That(inner.LastRequest!.Headers.Authorization?.Parameter).IsEqualTo("jwt-good");
     }
 
     [Test]
@@ -151,10 +207,10 @@ public class AuthHandlerTests
             time.GetUtcNow().UtcDateTime.AddHours(1), persist: false);
 
         var inner = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.InternalServerError));
-        var handler = new AuthHandler(store) { InnerHandler = inner };
+        var handler = new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = inner };
 
         using var client = new HttpClient(handler);
-        await client.GetAsync("http://t.local/api");
+        await client.GetAsync("http://t.local:3000/api");
 
         await Assert.That(store.Token).IsEqualTo("jwt-good");
     }
@@ -166,7 +222,7 @@ public class AuthHandlerTests
         var store = new TokenStore(new InMemoryKv(), time);
         if (tokenSetup is not null) tokenSetup(store, time).GetAwaiter().GetResult();
         var captured = new CapturingHandler(_ => new HttpResponseMessage(HttpStatusCode.OK));
-        var handler = new AuthHandler(store) { InnerHandler = captured };
+        var handler = new AuthHandler(store, ApiTestHelpers.FixedBaseUrl(Server)) { InnerHandler = captured };
         return (handler, captured);
     }
 
