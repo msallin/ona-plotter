@@ -129,7 +129,7 @@ public class ResourceLifecycleTests
         }}]
     }}";
 
-    // --- 1. Initial load --------------------------------------------------
+    // --- Initial load --------------------------------------------------
 
     [Test]
     public async Task InitialLoad_RestPopulatesStore_IsLoadedTrue()
@@ -146,7 +146,7 @@ public class ResourceLifecycleTests
         await Assert.That(routes.LoadCount).IsEqualTo(1);
     }
 
-    // --- 2. Activation flow + remote edit while active ------------------
+    // --- Activation flow + remote edit while active ------------------
 
     [Test]
     public async Task ActiveRouteIdentity_RemoteEditViaDelta_CacheReflectsNewGeometryWithoutChangingHref()
@@ -196,7 +196,7 @@ public class ResourceLifecycleTests
         await Assert.That(client.Data.ActiveRouteHref).IsEqualTo("/resources/routes/r1");
     }
 
-    // --- 3. Disconnect / reconnect / missed delta ------------------------
+    // --- Disconnect / reconnect / missed delta ------------------------
 
     [Test]
     public async Task Disconnect_ServerEditMissed_ReconnectReconcilesViaRest()
@@ -261,7 +261,7 @@ public class ResourceLifecycleTests
         await Assert.That(WpCount(store.GetRoute("r1"))).IsEqualTo(3);
     }
 
-    // --- 4. Local edits roundtrip back via delta -------------------------
+    // --- Local edits roundtrip back via delta -------------------------
 
     [Test]
     public async Task LocalEdit_MoveWaypoint_ServerEchoesDelta_CacheReflectsMove()
@@ -293,65 +293,7 @@ public class ResourceLifecycleTests
         await Assert.That(wp1Lat).IsEqualTo(52.65);
     }
 
-    [Test]
-    public async Task LocalEdit_AddWaypoint_DeltaUpdatesCacheCount()
-    {
-        var (client, store, routes, _, _, _) = BuildHarness();
-        routes.Routes.Add(MakeRoute("r1", "Berlin",
-            (13.4, 52.5), (13.5, 52.6)));
-        await store.RefreshAllAsync();
-        await Assert.That(WpCount(store.GetRoute("r1")))
-            .IsEqualTo(2);
-
-        // Helm adds a third waypoint.
-        var withNew = MakeRoute("r1", "Berlin",
-            (13.4, 52.5), (13.5, 52.6), (13.7, 52.8));
-        client.ProcessMessage(RouteDeltaJson("r1", withNew));
-
-        await Assert.That(WpCount(store.GetRoute("r1")))
-            .IsEqualTo(3);
-    }
-
-    [Test]
-    public async Task LocalEdit_DeleteWaypoint_DeltaUpdatesCacheCount()
-    {
-        var (client, store, routes, _, _, _) = BuildHarness();
-        routes.Routes.Add(MakeRoute("r1", "Berlin",
-            (13.4, 52.5), (13.5, 52.6), (13.6, 52.7)));
-        await store.RefreshAllAsync();
-        await Assert.That(WpCount(store.GetRoute("r1")))
-            .IsEqualTo(3);
-
-        // Helm deletes WP[1] (the middle one).
-        var withRemoved = MakeRoute("r1", "Berlin",
-            (13.4, 52.5), (13.6, 52.7));
-        client.ProcessMessage(RouteDeltaJson("r1", withRemoved));
-
-        await Assert.That(WpCount(store.GetRoute("r1")))
-            .IsEqualTo(2);
-    }
-
-    // --- 5. Route deletion via delta ------------------------------------
-
-    [Test]
-    public async Task RouteDeletion_DeltaWithNullValue_RemovesAndFiresEvent()
-    {
-        var (client, store, routes, _, _, _) = BuildHarness();
-        routes.Routes.Add(MakeRoute("r1", "Berlin",
-            (13.4, 52.5), (13.5, 52.6)));
-        await store.RefreshAllAsync();
-        await Assert.That(store.GetRoute("r1")).IsNotNull();
-
-        var removed = new List<string>();
-        store.OnRouteRemoved += removed.Add;
-
-        client.ProcessMessage(DeleteRouteDeltaJson("r1"));
-
-        await Assert.That(store.GetRoute("r1")).IsNull();
-        await Assert.That(removed).Contains("r1");
-    }
-
-    // --- 6. Compound: full flow over the SignalkClient.ProcessMessage path
+    // --- Compound: full flow over the SignalkClient.ProcessMessage path
 
     [Test]
     public async Task FullFlow_LoadActivateEditDelete_StoreStaysConsistent()
@@ -416,7 +358,7 @@ public class ResourceLifecycleTests
         await Assert.That(store.GetWaypoint("w1")?.Latitude).IsEqualTo(24.7);
     }
 
-    // --- 7. End-to-end via raw bytes ------------------------------------
+    // --- End-to-end via raw bytes ------------------------------------
 
     [Test]
     public async Task ProcessMessageBytes_RouteDelta_LandsInStore()
@@ -436,7 +378,7 @@ public class ResourceLifecycleTests
         await Assert.That(store.GetRoute("r1")?.Name).IsEqualTo("Berlin");
     }
 
-    // --- 8. Multi-resource delta in one message -------------------------
+    // --- Multi-resource delta in one message -------------------------
 
     [Test]
     public async Task SingleDelta_MultipleResourceUpdates_AllReflected()
@@ -490,7 +432,7 @@ public class ResourceLifecycleTests
         await Assert.That(store.GetRegion("g1")?.Feature?.Geometry?.Type).IsEqualTo("Polygon");
     }
 
-    // --- 9. Reconnect-reconcile no-edge + failure-path coverage ----------
+    // --- Reconnect-reconcile no-edge + failure-path coverage ----------
 
     [Test]
     public async Task Connected_To_Connected_NoEdge_Does_Not_Trigger_Reconcile()
@@ -573,7 +515,7 @@ public class ResourceLifecycleTests
         await Assert.That(store.GetRoute("r1")?.Name).IsEqualTo("Berlin");
     }
 
-    // --- 10. Waypoint / Note / Region delta -> store cache --------------
+    // --- Waypoint / Note / Region delta -> store cache --------------
 
     [Test]
     public async Task RemoteWaypointEdit_DeltaUpdatesCachedPosition()

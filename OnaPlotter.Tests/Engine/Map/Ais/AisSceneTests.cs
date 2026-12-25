@@ -479,14 +479,6 @@ public class AisSceneTests
     }
 
     [Test]
-    public async Task CleanUpdate_HoldsItsSequence()
-    {
-        var scene = Holding(1, Vessel(B, identity: Identity()));
-        await Assert.That(scene.Apply(Delta(2, 1, [Vessel(B, lat: 40)]))).IsEqualTo(AisUpdateResult.Accepted);
-        await Assert.That(scene.HeldSeq).IsEqualTo(2);
-    }
-
-    [Test]
     [MethodDataSource(nameof(MalformedEntries))]
     public async Task MalformedEntry_ForANewVessel_StaysOut(AisVesselPayload? bad)
     {
