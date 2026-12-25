@@ -1162,12 +1162,9 @@
         // Initial-render setup is a long sequence of awaits
         // (the chart, REST seeds, settings restores). If the
         // helm navigates AWAY mid-load, DisposeAsync runs concurrently
-        // and disposes the map; an await that
-        // resumes after that throws ObjectDisposedException, which
-        // bubbled out of OnAfterRenderAsync as an unhandled render
-        // exception and tripped the Blazor error boundary. Wrapping the
-        // whole body keeps a navigate-away-during-load benign instead of
-        // crashing the renderer.
+        // and disposes the map; an await that resumes after that may
+        // throw ObjectDisposedException. Catching it round the whole body
+        // keeps a page left during its load from ending in the error UI.
         try
         {
         // Not awaited: the chart does not wait for the HUD's measuring,
@@ -1281,16 +1278,13 @@
         // The slow-client flag first, so the engine's tile and frame
         // choices come from the source the page's own perf gates use.
         await ClientCaps.InitializeAsync();
-        // A quick tap to another page during the awaits above removes
-        // #mapDiv, which the init mounts into.
+        // A quick tap to another page during the await above removes
+        // #mapDiv, which the start mounts into.
         if (_disposing) return;
         map.Start(new MapInitRequest(
             MapElementId, opening.Lat, opening.Lon, opening.Zoom,
             ClientCaps.IsSlowClient, ChartUpscale.MapMaxZoom,
             Callbacks: this, Edits: new PageEdits(this, anchorMove: false), Popups: _popups!));
-        // Left during the init: DisposeAsync ran and must not find the
-        // engine's health handlers attached after it.
-        if (_disposing) return;
         mapInitialized = true;
         // Context loss and restore, tile stalls: Map.EngineHealth.razor.cs.
         AttachEngineHealth(map);
@@ -1507,11 +1501,10 @@
         // UI tests' data-map-ready.
         _mapReady.MarkPageReady();
         }
-        catch (JSDisconnectedException) { /* the page is going away */ }
         catch (ObjectDisposedException) { /* navigated away during load */ }
-        // The page left while a bootstrap call was in flight, so the
-        // DOM it targets is gone. Any JSException while the page is
-        // still mounted is a real bug and keeps surfacing.
+        // The page left while a browser call was in flight, so the DOM it
+        // targets is gone. While the page is mounted a JSException is a
+        // real bug and surfaces.
         catch (JSException) when (_disposing) { }
     }
 
@@ -2739,20 +2732,15 @@
         _map.Layers.View.PanTo(lat, lon);
     }
 
-    /// <summary>Set at the top of <see cref="DisposeAsync"/>; lets the
-    /// first-render bootstrap stop (and swallow the resulting
-    /// JSException) once the page has been navigated away from.</summary>
+    /// <summary>Set at the top of <see cref="DisposeAsync"/>: work that
+    /// waits for something then stops at its next check.</summary>
     private bool _disposing;
 
     public async ValueTask DisposeAsync()
     {
-        // Flip mapInitialized FIRST so any HandleDataChanged / Sync*Async
-        // that's currently parked between awaits bails at its next check
-        // instead of drawing on a chart that is being torn down. The
-        // unsubscribe below stops NEW invocations, but an in-flight one
-        // that's already past its entry guard (fetching route coords,
-        // waiting on an HTTP round-trip, etc.) would otherwise carry on
-        // for a page that has left.
+        // First, so a data tick or a load that is waiting for a server
+        // answer stops at its next check. The unsubscribe below only stops
+        // new ones.
         mapInitialized = false;
         _disposing = true;
         // A save that is under way goes on, but its edit is over: it starts no
@@ -2790,12 +2778,11 @@
         // Cancelled, not disposed: a scheduled radar refresh may still
         // read the token after teardown.
         _radarCts.Cancel();
-        // Mark the map as disposed so any in-flight Sync* calls
-        // that are parked between awaits become silent no-ops instead of
-        // hitting the about-to-be-disposed engine. The engine itself is
-        // released once below, after the timers stop. The chart catalog
-        // stops fetching and the chart controller's loops stop with them:
-        // nothing may reach the chart or persist after.
+        // From here the map takes every call in silence, so work that comes
+        // back from a server answer draws nothing; the engine is released
+        // below, after the timers stop. The chart catalog stops fetching and
+        // the chart controller stops: nothing may reach the chart or persist
+        // after.
         _catalog?.Dispose();
         _charts?.MarkDisposed();
         _map?.MarkDisposed();
