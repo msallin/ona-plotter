@@ -152,7 +152,7 @@ test.describe('radar on the chart', () => {
         await prepareChart(page);
     });
 
-    test('a 1011 and a lost link clear the picture and reopen in 3 s; a 1008 keeps it and reopens at once', async ({ page }) => {
+    test('a 1011 and a lost link clear the picture and reopen; a 1008 keeps it and reopens at once', async ({ page }) => {
         await page.clock.install();
         const relay = await relaySpokes(page);
         const { sockets } = relay;

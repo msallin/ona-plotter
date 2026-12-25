@@ -4,19 +4,18 @@
 //   - a new link to the server is open;
 //   - an AIS target that moved meanwhile is drawn where it is now;
 //   - the chart whose tiles failed, or were still being asked for, is drawn.
-// A link that lives is kept through a resume, one that is still connecting is
-// closed when it is given up, and a route another device
-// activated during the sleep is drawn after one that replaced the link, and
-// again after a lost GPU context. How
-// soon each of this happens is for the unit tests on a fake clock
-// (StreamWatchdogTests, SignalkClientResumeTests, AisPushTimerTests).
+// A link that lives is kept through a resume; one that is still connecting is
+// closed once it is given up. A route that another device activated during the
+// sleep is drawn after a resume that replaced the link, and again after a lost
+// GPU context. How soon each of this happens is for the unit tests on a fake
+// clock (StreamWatchdogTests, SignalkClientResumeTests, AisPushTimerTests).
 //
 // The page's visibility is emulated (document.hidden and the event): its
 // timers and frames run on while "asleep", unlike on a frozen iPad, whose
-// order of events at the wake only a device shows. The
-// stream is the server's, plus one target of this spec's own, clear of the
-// scene. The built-in OSM chart is served one flat colour, so what is drawn
-// over it can be told apart; OpenSeaMap is served empty.
+// order of events at the wake only a device shows. The stream is the server's,
+// plus one target of this spec's own, clear of the scene. The built-in OSM
+// chart is served one flat colour, so what is drawn over it can be told apart;
+// OpenSeaMap is served empty.
 //
 //   BASE_URL=http://localhost:5282/ SK_URL=http://localhost:3000 \
 //     npx playwright test background-resume.spec.js

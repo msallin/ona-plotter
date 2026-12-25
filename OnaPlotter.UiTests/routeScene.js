@@ -123,7 +123,7 @@ export function waypointAt(page, n) {
 }
 
 /** Page point halfway along the leg from waypoint `n` to the next. */
-export async function legAt(page, n) {
+async function legAt(page, n) {
     const [a, b] = [await waypointAt(page, n), await waypointAt(page, n + 1)];
     return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }

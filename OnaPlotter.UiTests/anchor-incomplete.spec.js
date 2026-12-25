@@ -2,9 +2,9 @@
 // forgot step 2 must not see a working anchor watch. A stubbed stream
 // gives the boat a position and an anchor pin with no maxRadius, the
 // state a reload during the gap between Drop and Set radius lands in.
-// What the panel does with every answer and every change on the server, and
-// what the button and the card say, is in MapPageAnchorTests. No SignalK server needed; CI runs it on Chromium and
-// WebKit.
+// What the panel, the button and the card say and do is in the unit tests
+// (MapPageAnchorTests, MapControlsTests, HudAnchorCardTests, MapHudTests).
+// No SignalK server needed; CI runs it on Chromium and WebKit.
 //
 // Run with: BASE_URL=http://localhost:5282/ npx playwright test anchor-incomplete.spec.js
 
