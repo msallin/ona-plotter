@@ -102,9 +102,9 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IDisposable
         {
             _batch = _host.Tiles.Add(tileUrl, 0, MaxNativeZoom, MaxZoom - MaxNativeZoom, null, SceneSlot.WeatherTiles, 0,
                 _opacity, policy: SwapPolicy.Freshness);
-            _attribution.Add(Attribution);
             _drawnUrl = tileUrl;
             _refresh.Change(RefreshInterval, RefreshInterval);
+            _attribution.Add(Attribution);
             return;
         }
         if (_stagedUrl is null) StageIfNew();
@@ -122,10 +122,11 @@ public sealed class WeatherLayer : IWeatherLayer, IFrameStage, IDisposable
     {
         if (_disposed || _batch.IsNone) return;
         _refresh.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        _host.Tiles.Remove(_batch);
-        _attribution.Remove(Attribution);
+        var batch = _batch;
         _batch = BatchHandle.None;
         _url = _stagedUrl = _drawnUrl = null;
+        try { _host.Tiles.Remove(batch); }
+        finally { _attribution.Remove(Attribution); }
     }
 
     /// <summary>The <see cref="FramePhase.Layers"/> stage: a staged frame

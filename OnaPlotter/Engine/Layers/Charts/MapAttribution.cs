@@ -85,7 +85,7 @@ public sealed class MapAttribution
             first = false;
         }
         if (string.Equals(line, _shown, StringComparison.Ordinal)) return;
-        _shown = line;
         _bridge.SetAttribution(line);
+        _shown = line;
     }
 }

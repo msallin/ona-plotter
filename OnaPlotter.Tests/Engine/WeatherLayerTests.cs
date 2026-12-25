@@ -88,6 +88,36 @@ public class WeatherLayerTests
     }
 
     [Test]
+    public async Task A_Credit_That_Cannot_Be_Shown_Leaves_The_Layer_Working()
+    {
+        var rig = new Rig();
+        rig.Bridge.ThrowOnAttribution = true;
+        await Assert.That(() => rig.Weather.SetWeatherOverlay(Frame1, 0.5)).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnAttribution = false;
+        rig.Bridge.Settle();
+
+        // The frame it draws is known: the same one again fetches nothing.
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Drawn).IsTrue();
+        await Assert.That(rig.Bridge.Sources.Count).IsEqualTo(1);
+
+        rig.Weather.ClearWeatherOverlay();
+        rig.Weather.SetWeatherOverlay(Frame2, 0.5);
+        rig.Bridge.Settle();
+        rig.Bridge.ThrowOnAttribution = true;
+        await Assert.That(() => rig.Weather.ClearWeatherOverlay()).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnAttribution = false;
+
+        // Gone all the same, and it can come back.
+        await Assert.That(rig.Weather.Coverage).IsNull();
+        rig.Weather.SetWeatherOverlay(Frame1, 0.5);
+        rig.Bridge.Settle();
+        await Assert.That(rig.Drawn).IsTrue();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(WeatherLayer.Attribution);
+    }
+
+    [Test]
     public async Task A_New_Frame_Is_Staged_Behind_The_Drawn_One_And_Swaps_Without_A_Blank()
     {
         var rig = new Rig();

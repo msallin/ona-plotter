@@ -120,8 +120,9 @@ public sealed class TileLayers
     {
         var layer = Find(batch);
         if (layer is null) return false;
-        _frame.ReplaceSource(layer.Source, ++_lastSource, urlTemplate, nowMs, chart);
+        // First, as it may throw: the caller then takes nothing for staged.
         _requestFrame();
+        _frame.ReplaceSource(layer.Source, ++_lastSource, urlTemplate, nowMs, chart);
         return true;
     }
 

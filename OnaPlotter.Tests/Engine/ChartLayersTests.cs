@@ -342,6 +342,51 @@ public class ChartLayersTests
     }
 
     [Test]
+    public async Task A_Chart_Whose_Credit_Cannot_Be_Shown_Is_Not_Drawn_And_Can_Be_Added_Again()
+    {
+        var rig = new Rig();
+        rig.Add("osm", attribution: "© OSM");
+        rig.Settle();
+        rig.Bridge.ThrowOnAttribution = true;
+
+        // The caller takes the chart for not drawn.
+        await Assert.That(() => rig.Add("sk", "sk/{z}/{x}/{y}", attribution: "© SK")).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnAttribution = false;
+        rig.Settle();
+        await Assert.That(rig.Charts.Count).IsEqualTo(1);
+        await Assert.That(rig.Host.Tiles.Count).IsEqualTo(1);
+        await Assert.That(rig.TintOf(rig.Chart("osm"))).IsEqualTo(Rgba.White);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OSM");
+
+        rig.Add("sk", "sk/{z}/{x}/{y}", attribution: "© SK");
+        rig.Settle();
+        await Assert.That(rig.Drawn(rig.Chart("sk"))).IsTrue();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© OSM, © SK");
+    }
+
+    [Test]
+    public async Task A_Rebuild_That_Throws_Takes_The_Chart_Off_And_It_Can_Be_Added_Again()
+    {
+        var rig = new Rig();
+        rig.Add("a", "a/v1/{z}/{x}/{y}", attribution: "© v1");
+        rig.Settle();
+        rig.Bridge.ThrowOnAttribution = true;
+
+        // Taken off and not added again, for the caller.
+        await Assert.That(() => Rebuild(rig, "a", "a/v2/{z}/{x}/{y}", "© v2")).Throws<InvalidOperationException>();
+        rig.Bridge.ThrowOnAttribution = false;
+        rig.Settle();
+        await Assert.That(rig.Charts.Count).IsEqualTo(0);
+        await Assert.That(rig.Host.Tiles.Count).IsEqualTo(0);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("");
+
+        rig.Add("a", "a/v2/{z}/{x}/{y}", attribution: "© v2");
+        rig.Settle();
+        await Assert.That(rig.Drawn(rig.Chart("a"))).IsTrue();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© v2");
+    }
+
+    [Test]
     public async Task A_New_Edition_Is_Staged_Behind_The_Drawn_One_And_Swaps_Without_A_Blank()
     {
         var rig = new Rig();
