@@ -72,7 +72,7 @@ public sealed class ToastService : IToastService
         _toasts.Add(t);
         OnChanged?.Invoke();
 
-        ScheduleAutoDismiss(t.Id, durationSec);
+        ScheduleAutoDismiss(t.Id, TimeSpan.FromSeconds(durationSec));
     }
 
     public void Success(string message) => Show(message, ToastLevel.Success);
@@ -94,7 +94,7 @@ public sealed class ToastService : IToastService
             UtcNow().AddSeconds(durationSec), actionLabel, action);
         _toasts.Add(t);
         OnChanged?.Invoke();
-        ScheduleAutoDismiss(t.Id, durationSec);
+        ScheduleAutoDismiss(t.Id, TimeSpan.FromSeconds(durationSec));
         return t.Id;
     }
 
@@ -177,17 +177,13 @@ public sealed class ToastService : IToastService
     /// so Show / ShowAction share one body. Pinned toasts skip this
     /// path entirely (no auto-dismiss).
     /// <para>
-    /// ExpiresAt re-check is the load-bearing detail: Show()'s dedup
-    /// branch refreshes the toast's ExpiresAt without cancelling this
-    /// timer (the Id is preserved, so we can't tell from out here
-    /// that a refresh happened). If the original timer fires while
-    /// the refreshed expiry is still in the future, we MUST NOT
-    /// remove the toast - the helm sees the latest occurrence's
-    /// dwell time, not the first occurrence's. An id-only RemoveAll
-    /// would silently defeat the dedup-refresh in exactly the
-    /// flaky-transport scenario the feature exists for.
+    /// Show()'s dedup branch moves a toast's ExpiresAt without touching
+    /// this timer. A timer that finds the toast not yet expired therefore
+    /// waits for what is left: removing it would cut the latest occurrence
+    /// short, and giving up would leave it on screen until something else
+    /// redraws. An earlier expiry shows only when the timer runs out.
     /// </para></summary>
-    private void ScheduleAutoDismiss(Guid id, int durationSec)
+    private void ScheduleAutoDismiss(Guid id, TimeSpan delay)
     {
         // Scheduled on the injected clock (like the ExpiresAt stamps) so
         // a fake clock drives the dismissal as well as the expiry. The
@@ -198,7 +194,7 @@ public sealed class ToastService : IToastService
         // done before Advance returns). It matches the awaited
         // Task.Delay(..., TimeProvider) sites, whose continuations already
         // run inline on the completing thread; don't drop the options.
-        _ = Task.Delay(TimeSpan.FromSeconds(durationSec), _time).ContinueWith(_ =>
+        _ = Task.Delay(delay, _time).ContinueWith(_ =>
         {
             // Swallow ObjectDisposedException explicitly: app shutdown
             // can fire OnChanged against an already-disposed
@@ -206,18 +202,17 @@ public sealed class ToastService : IToastService
             // to propagate to TaskScheduler.UnobservedTaskException.
             try
             {
-                // The !IsPinned guard is defense-in-depth - this
-                // helper is only ever called from Show / ShowAction
-                // (neither creates a pinned toast) and Toast is a
-                // record so IsPinned can't flip after construction
-                // without a `with` expression. If a future caller
-                // does start scheduling auto-dismiss for pinned
-                // toasts, this guard prevents the obvious bug and
-                // forces the question "should this even be scheduled?"
-                _toasts.RemoveAll(x => x.Id == id
-                                       && !x.IsPinned
-                                       && x.ExpiresAt <= UtcNow());
-                OnChanged?.Invoke();
+                if (_toasts.Find(x => x.Id == id) is { } toast
+                    && toast.ExpiresAt - UtcNow() is var left && left > TimeSpan.Zero)
+                {
+                    // Whole milliseconds, rounded up: Task.Delay cuts a
+                    // fraction off, and a delay of 0 completes at once.
+                    ScheduleAutoDismiss(id, TimeSpan.FromMilliseconds(Math.Ceiling(left.TotalMilliseconds)));
+                    return;
+                }
+                // Announced also when Active has swept the toast already:
+                // the card may still be on screen.
+                Dismiss(id);
             }
             catch (ObjectDisposedException) { /* tear-down race */ }
         }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);

@@ -38,36 +38,25 @@ public class ToastServiceTests
     }
 
     [Test]
-    public async Task Show_DedupRefreshSurvivesOriginalAutoDismissTick()
+    public async Task Show_RefreshedToast_LeavesTheScreenAtItsNewExpiry()
     {
-        // Guards against the "stale-timer kills refreshed toast" race.
-        // Sequence:
-        //   t=0   Show with durationSec=1 -> timer scheduled at t=1
-        //   t=0.6 Show same payload -> dedup-refreshes ExpiresAt to t=1.6
-        //   t=1   ORIGINAL timer fires; if it removes by Id only, the
-        //         toast is gone even though current ExpiresAt is t=1.6
-        // Pin: after the original timer fires the toast must STILL be
-        // present because its refreshed expiry hasn't elapsed yet.
+        // The screen draws what is active when a change is announced, and
+        // only then: a toast nobody announces as gone stays there.
         var clock = TestClock.New();
         var svc = new ToastService(clock);
+        int onScreen = 0;
+        svc.OnChanged += () => onScreen = svc.Active.Count;
+
         svc.Show("Repeating", ToastLevel.Error, durationSec: 1);
         clock.Advance(TimeSpan.FromMilliseconds(600));
-        // Refresh: bumps ExpiresAt to t=1.6.
-        svc.Show("Repeating", ToastLevel.Error, durationSec: 1);
+        svc.Show("Repeating", ToastLevel.Error, durationSec: 1); // now until 1.6 s
 
-        // The auto-dismiss sweep runs as a thread-pool continuation of
-        // the timer and announces itself through OnChanged; wait for
-        // it so the assertion sees the post-sweep list.
-        var swept = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        svc.OnChanged += () => swept.TrySetResult();
-        // Step past the ORIGINAL 1s deadline but before the refreshed
-        // one (t=1.6).
         clock.Advance(TimeSpan.FromMilliseconds(500));
-        await swept.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(onScreen).IsEqualTo(1)
+            .Because("the first showing's expiry (1 s) no longer counts");
 
-        await Assert.That(svc.Active.Count)
-            .IsEqualTo(1)
-            .Because("dedup-refresh must outlive the original auto-dismiss timer");
+        clock.Advance(TimeSpan.FromMilliseconds(500));
+        await Assert.That(onScreen).IsEqualTo(0);
     }
 
     [Test]
