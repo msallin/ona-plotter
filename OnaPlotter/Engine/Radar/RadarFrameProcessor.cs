@@ -59,10 +59,11 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
     /// <see cref="RadarSpokeMath.ComputeSpokeIndex"/>).</summary>
     public double? HeadingRad { get; set; }
 
-    /// <summary>The boat's true heading, in radians, that the last frame's
-    /// spokes were painted by while <see cref="HeadingRad"/> was unknown:
-    /// their bearing less their angle. Null when it painted none so.</summary>
-    public double? WireHeadingRad { get; private set; }
+    /// <summary>Told the boat's true heading, in radians, that a frame's
+    /// spokes carry (their bearing less their angle) while
+    /// <see cref="HeadingRad"/> is unknown: once per frame, before its first
+    /// spoke with a bearing is painted.</summary>
+    public Action<double>? WireHeadingRead { get; set; }
 
     /// <summary>The helm trusts the wire bearing over own heading.</summary>
     public bool UseWireBearing { get; set; }
@@ -96,7 +97,6 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
 
     public RadarFrameOutcome HandleFrame(ReadOnlySpan<byte> frame, ref RadarSocketStats stats)
     {
-        WireHeadingRad = null;
         var error = _decoder.Decode(frame);
         if (error != RadarDecodeError.None)
         {
@@ -112,6 +112,7 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
 
         // Heading is read, and turned into its spoke offset, once per frame.
         int? headingOffset = RadarSpokeMath.HeadingOffset(HeadingRad, Image.Spokes);
+        bool tellWireHeading = headingOffset is null && WireHeadingRead is not null;
         bool accepted = false;
         bool painted = false;
         foreach (ref readonly RadarSpoke spoke in spokes)
@@ -136,14 +137,17 @@ public sealed class RadarFrameProcessor : IRadarFrameHandler
                 // the new range count for its outcome.
                 painted = false;
             }
+            if (tellWireHeading && spoke.Bearing is uint bearing)
+            {
+                WireHeadingRead!(((long)bearing - spoke.Angle) * 2 * Math.PI / Image.Spokes);
+                tellWireHeading = false;
+            }
             if (!Image.PaintSpoke(spoke.Angle, spoke.Bearing, spoke.Data(frame), headingOffset, UseWireBearing, AlignmentSpokes))
             {
                 stats.NoteReject(RadarRejectReason.NoHeading);
                 continue;
             }
             painted = true;
-            if (headingOffset is null && spoke.Bearing is uint bearing)
-                WireHeadingRad = ((long)bearing - spoke.Angle) * 2 * Math.PI / Image.Spokes;
         }
         if (!accepted) return RadarFrameOutcome.Refused;
         return painted ? RadarFrameOutcome.Painted : RadarFrameOutcome.Unplaced;

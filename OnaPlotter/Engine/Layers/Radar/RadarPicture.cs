@@ -131,6 +131,7 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         {
             UseWireBearing = cfg.UseWireBearing,
             HeadingRad = layer.HeadingRad,
+            WireHeadingRead = OnWireHeading,
         };
         Picture = host.Scene.Create(SceneSlot.RadarSweep, BatchKind.RadarPolar);
         Rings = host.Scene.Create(SceneSlot.Routes, BatchKind.Lines);
@@ -215,6 +216,13 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         CorrectAntenna();
     }
 
+    // The spokes about to be painted are sent from where it turns the antenna.
+    private void OnWireHeading(double heading)
+    {
+        TurnAntenna(heading);
+        FollowFix();
+    }
+
     // The antenna swings about the GPS.
     private void TurnAntenna(double heading)
     {
@@ -250,7 +258,6 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
         // The echoes placed at the old fix do not mix with the ones to come.
         if (noFix && _holdsPlace) ClearPicture();
         var outcome = _processor.HandleFrame(frame, ref stats);
-        if (_processor.WireHeadingRad is double heading) TurnAntenna(heading);
         if (outcome == RadarFrameOutcome.Painted)
         {
             // No fix first: an unplaced picture is not drawn whatever the

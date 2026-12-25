@@ -214,14 +214,23 @@ export function createFakeRadar(cfg, io) {
     // and no heading (spokes without a bearing) while they are unknown.
     function ownVessel() {
         const position = ownPosition();
-        const heading = valueOf(io.getSelfPath('navigation.headingTrue'));
-        const headingRad = Number.isFinite(heading) ? heading : null;
+        const headingRad = trueHeading();
         const at = position && antennaPosition(position, headingRad);
         return {
             position: at,
             local: at ? toLocalMetres(cfg.centre, at) : { east: 0, north: 0 },
             headingRad,
         };
+    }
+
+    // True heading, else magnetic plus variation, as mayara and Ona read
+    // it; null while neither is known.
+    function trueHeading() {
+        const heading = valueOf(io.getSelfPath('navigation.headingTrue'));
+        if (Number.isFinite(heading)) return heading;
+        const magnetic = valueOf(io.getSelfPath('navigation.headingMagnetic'));
+        const variation = valueOf(io.getSelfPath('navigation.magneticVariation'));
+        return Number.isFinite(magnetic) && Number.isFinite(variation) ? magnetic + variation : null;
     }
 
     // The spokes come from the antenna, as mayara's do.

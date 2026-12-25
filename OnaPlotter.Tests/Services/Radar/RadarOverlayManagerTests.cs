@@ -431,11 +431,13 @@ public class RadarOverlayManagerTests
     }
 
     [Test]
-    public async Task An_Antenna_Offset_Not_Taken_For_A_Covered_Radar_Is_Pushed_Again_By_The_Poll()
+    [Arguments(null)]          // still polled: /state never answered
+    [Arguments("transmit")]    // no longer polled: only the push is left to do
+    public async Task An_Antenna_Offset_Not_Taken_For_A_Covered_Radar_Is_Pushed_Again_By_The_Poll(string? listed)
     {
         var r = NewRig();
         r.Store.ApplyPower("nav1", 2);
-        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: null)));
+        await r.Mgr.OnRadarListUpdatedAsync(List(Radar("nav1", status: listed)));
         using var page = new CancellationTokenSource();
         r.Mgr.Start(page.Token);
         r.Host.OffsetResult = false;
@@ -447,6 +449,7 @@ public class RadarOverlayManagerTests
         await Assert.That(r.Host.Offsets.Count).IsEqualTo(2);
         await PollTick(r, 2);
         await Assert.That(r.Host.Offsets.Count).IsEqualTo(2);
+        await Assert.That(r.Api.StateCalls).IsEqualTo(listed is null ? 2 : 0);
         page.Cancel();
     }
 
