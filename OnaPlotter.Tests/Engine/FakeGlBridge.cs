@@ -124,7 +124,6 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool ThrowOnMeasureLabels { get; set; }
     public bool ThrowOnDrawLabels { get; set; }
     public Dictionary<string, int> Colors { get; } = [];
-    public int ContextLosses { get; private set; }
     public int ContextRestores { get; private set; }
     public int Reinits { get; private set; }
     /// <summary>Whether the renderer has the lose-context extension.</summary>
@@ -557,9 +556,9 @@ internal sealed class FakeGlBridge : IGlBridge
         Log.Add("zoomButtons");
     }
 
+    /// <summary>The browser takes the context away.</summary>
     public bool LoseContext()
     {
-        ContextLosses++;
         Log.Add("loseContext");
         if (!CanLoseContext) return false;
         if (RaisesContextEvents)

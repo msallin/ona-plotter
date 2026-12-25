@@ -203,11 +203,9 @@ public interface IGlBridge
     /// <summary>Shows the zoom buttons, enabled per direction.</summary>
     void SetZoomButtons(bool canZoomIn, bool canZoomOut);
 
-    /// <summary>Drops and restores the GPU context
-    /// (<c>WEBGL_lose_context</c>; tests). False when the browser
-    /// has no such extension and nothing happens.</summary>
-    bool LoseContext();
-
+    /// <summary>Asks for a lost GPU context back
+    /// (<c>WEBGL_lose_context</c>). False when the browser has no such
+    /// extension and nothing happens.</summary>
     bool RestoreContext();
 
     /// <summary>Drops the context and restores it after the loss event

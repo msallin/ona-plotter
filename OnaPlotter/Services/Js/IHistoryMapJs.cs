@@ -20,7 +20,7 @@ public interface IHistoryMapCallbacks
 /// <summary>
 /// Typed C# contract over the History page's map: base layers, chart
 /// layers, the trip segments, the boat and playback markers and the
-/// viewport read-back, plus the engine's health and context-loss hooks.
+/// viewport read-back, plus the engine's health.
 /// The page that created it disposes it: that removes the map and
 /// releases its renderer, and every call after is a silent no-op.
 /// </summary>
@@ -29,9 +29,6 @@ public interface IHistoryMapJs : IAsyncDisposable
     /// <summary>Raises <see cref="IMapEngineHealth.FirstFrame"/> once the
     /// map has drawn after <see cref="InitAsync"/>.</summary>
     IMapEngineHealth Health { get; }
-
-    /// <summary>Forced context loss, for tests.</summary>
-    IMapTestApi TestApi { get; }
 
     /// <summary>Mount the map in <paramref name="elementId"/>.
     /// <paramref name="callbacks"/> receives viewport-change and

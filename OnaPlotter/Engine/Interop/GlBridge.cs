@@ -181,8 +181,6 @@ internal sealed partial class GlBridge : IGlBridge
 
     public void SetZoomButtons(bool canZoomIn, bool canZoomOut) => SetZoomButtonsJs(_renderer, canZoomIn, canZoomOut);
 
-    public bool LoseContext() => LoseContextJs(_renderer);
-
     public bool RestoreContext() => RestoreContextJs(_renderer);
 
     public bool Reinit() => ReinitJs(_renderer);
@@ -316,9 +314,6 @@ internal sealed partial class GlBridge : IGlBridge
 
     [JSImport("setZoomButtons", ModuleName)]
     private static partial void SetZoomButtonsJs(int renderer, bool canZoomIn, bool canZoomOut);
-
-    [JSImport("loseContext", ModuleName)]
-    private static partial bool LoseContextJs(int renderer);
 
     [JSImport("restoreContext", ModuleName)]
     private static partial bool RestoreContextJs(int renderer);

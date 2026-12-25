@@ -553,22 +553,6 @@ public class MapSessionTests
         await Assert.That(await rig.Radar.StartOverlayAsync(cfg)).IsFalse();
     }
 
-    // --- Test hooks ---------------------------------------------------------------------
-
-    [Test]
-    public async Task The_Test_Api_Drops_And_Restores_The_Context()
-    {
-        var rig = new Rig();
-        rig.Bridge.Frame();
-
-        await rig.Session.TestApi.LoseContextAsync();
-        await Assert.That(rig.Host.IsContextLost).IsTrue();
-        await rig.Session.TestApi.RestoreContextAsync();
-
-        await Assert.That(rig.Host.IsContextLost).IsFalse();
-        await Assert.That(rig.Bridge.ContextRestores).IsEqualTo(1);
-    }
-
     // --- Teardown ----------------------------------------------------------------------------
 
     [Test]

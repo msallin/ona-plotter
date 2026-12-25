@@ -111,7 +111,6 @@ public sealed class MapSession : IMapLayerSource, IDisposable
     }
 
     public IMapEngineHealth Health => _life.Health;
-    public IMapTestApi TestApi => _life.TestApi;
 
     /// <summary>True once <see cref="MarkDisposed"/> (or a dispose) ran.</summary>
     public bool IsDisposed => _life.IsDisposed;
