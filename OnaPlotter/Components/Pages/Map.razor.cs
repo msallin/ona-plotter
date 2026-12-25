@@ -383,7 +383,7 @@ public partial class Map
             if (!ok) return;
         }
 
-        await NavigateRouteInternal(route);
+        await NavigateRoute(route);
     }
 
     /// <summary>
@@ -488,8 +488,8 @@ public partial class Map
     /// </summary>
     public Task DeactivateActiveRoute() => StopNavigation();
 
-    // Thin wrapper around the private NavigateRoute logic so popup
-    // activation can reuse it without duplicating the try/catch.
+    // Activates a saved route on the SignalK server. The course stream then
+    // drives the route HUD card leg by leg, and the approach alarm.
     //
     // Note on anchor / route relationship: route activation does NOT
     // auto-raise the anchor. The reverse direction stays (dropping the
@@ -501,7 +501,7 @@ public partial class Map
     // the next leg while still on the hook. Auto-raising on activate
     // would be wrong for that workflow and surprise users who aren't
     // ready to leave.
-    private async Task NavigateRouteInternal(SignalkRoute route)
+    private async Task NavigateRoute(SignalkRoute route)
     {
         if (!await Toasts.CommandAsync("Start route",
                 () => SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(route.Id)),

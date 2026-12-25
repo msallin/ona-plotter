@@ -121,7 +121,7 @@
     <MapControls Follow="follow"
                  OrientationLabel="@mapOrientationLabel"
                  NightMode="nightMode"
-                 AnchorActive="AnchorButtonActive"
+                 AnchorActive="Data.AnchorActive"
                  AnchorIncomplete="Data.AnchorIncomplete"
                  AnchorDropping="AnchorDrop.InProgress"
                  RouteNavigating="SignalkClient.Data.HasActiveCourse"
@@ -521,7 +521,7 @@
                      OnFocusNote="FocusNote"
                      OnNavigateToNote="NavigateToNote"
                      OnEditNote="OpenNoteEditDialog"
-                     OnDeleteNote="DeleteNoteFromLayers"
+                     OnDeleteNote="(n) => DeleteNote(n.Id)"
                      LoadedRegions="_regions.Items"
                      RegionsVisible="@(_resources?.RegionsVisible ?? true)"
                      OnFocusRegion="FocusRegion"
@@ -566,10 +566,10 @@
                      OnToggleRadar="OnToggleRadarCallback"
                      OnSetRadarPower="(t) => SetRadarPowerAsync(t.radar.Id, t.power)"
                      OnSetRadarRange="(t) => SetRadarRangeAsync(t.radar.Id, t.rangeMeters)"
-                     OnToggleRoute="OnToggleRouteCallback"
+                     OnToggleRoute="(t) => ToggleRoute(t.route, t.enabled)"
                      OnEditRoute="EditRoute"
                      OnNavigateRoute="NavigateRoute"
-                     OnDeleteRoute="DeleteRouteFromLayers"
+                     OnDeleteRoute="(r) => DeleteRouteById(r.Id)"
                      OnNavigateToWaypoint="NavigateToWaypoint"
                      OnEditWaypoint="OpenWaypointEditDialog"
                      OnDeleteWaypoint="DeleteWaypointFromLayers"
@@ -581,8 +581,8 @@
                      OnToggleWeatherOverlay="@(v => _weather?.ToggleAsync(v) ?? Task.CompletedTask)"
                      OnWeatherOpacityPreview="@(p => _weather?.PreviewOpacityAsync(p) ?? Task.CompletedTask)"
                      OnWeatherOpacityCommit="@(p => _weather?.CommitOpacityAsync(p) ?? Task.CompletedTask)"
-                     OnToggleAtonsVisible="ToggleAtonsVisible"
-                     OnToggleAisLabelsVisible="ToggleAisLabelsVisible"
+                     OnToggleAtonsVisible="Settings.SetAtonsVisibleAsync"
+                     OnToggleAisLabelsVisible="Settings.SetAisLabelsVisibleAsync"
                      OnToggleRouteForecastLabels="ToggleRouteForecastLabels"
                      MarinePoiFuelEnabled="Settings.MarinePoiFuelEnabled"
                      MarinePoiMarinaEnabled="Settings.MarinePoiMarinaEnabled"
@@ -624,7 +624,6 @@
 </div>
 
 @code {
-    // Timing constants. Implementation details; not user-configurable.
     /// <summary>Below this drift (m/s) the tidal current arrow is suppressed (~0.1 kn).</summary>
     private const double MinCurrentDriftMs = 0.05;
 
@@ -711,7 +710,6 @@
     // Misc-section overlay controllers (weather radar tiles, server
     // track polyline). Each owns its slice of state + interop and the
     // page binds the Layers panel against their public properties.
-    private OnaPlotter.Services.Js.IMapOverlaysJs? _overlaysJs;
     private OnaPlotter.Services.Map.WeatherOverlayController? _weather;
     private OnaPlotter.Services.Map.ServerTrackController? _serverTrack;
     private OnaPlotter.Services.Map.ShipTrack? _shipTrack;
@@ -796,7 +794,8 @@
         TimeProvider = Time,
     };
     private string mapOrientation = "north"; // "north", "course", "head"
-    private string mapOrientationLabel = "N\u2191";
+    private string mapOrientationLabel =>
+        mapOrientation switch { "course" => "C\u2191", "head" => "H\u2191", _ => "N\u2191" };
     // Route editing state.
     // Route + polygon edit state lives in Map.Editing.razor.cs -
     // both edit modes share the same shape and nav guard, so keeping
@@ -909,12 +908,6 @@
         }
     }
 
-    // Delete-route + delete/rename-waypoint entry points from the
-    // Layers panel. DeleteRouteById already handles the full flow
-    // (delete + enabled-set scrub + toast); wrap it so the
-    // callback signature matches what RoutesSection fires.
-    private Task DeleteRouteFromLayers(SignalkRoute r) => DeleteRouteById(r.Id);
-
     private Task DeleteWaypointFromLayers(SignalkWaypoint wp)
         => string.IsNullOrEmpty(wp.Id) ? Task.CompletedTask : DeleteWaypointCore(wp.Id, wp);
 
@@ -946,12 +939,6 @@
             () => SetOwnCourseAsync(() => CourseApi.SetDestinationPositionAsync(at.Latitude, at.Longitude)),
             success: $"Navigating to {(string.IsNullOrWhiteSpace(n.Title) ? "note" : n.Title)}");
     }
-
-    /// <summary>Layers-panel "Delete" button for notes. The confirmation
-    /// prompt lives in <see cref="OnaPlotter.Components.Map.Layers.NotesSection"/>; this is the wrapper that
-    /// re-uses the existing <see cref="DeleteNote"/> body so the delete +
-    /// toast flow stays in one place.</summary>
-    private Task DeleteNoteFromLayers(SignalkNote n) => DeleteNote(n.Id);
 
     // The radar overlay's session state, the auto-toggle policy, and
     // the calls on the chart's radar host all live in
@@ -1027,9 +1014,6 @@
         await _charts.RemoveSavedAsync(id);
         await InvokeAsync(StateHasChanged);
     }
-
-    private Task OnToggleRouteCallback((SignalkRoute route, bool enabled) t) =>
-        ToggleRoute(t.route, t.enabled);
 
     /// <summary>Layers-panel vessel list, cached on quantised inputs
     /// (see <see cref="OnaPlotter.Services.Map.VesselListBuilder"/>). The
@@ -1125,8 +1109,6 @@
 
     // Anchor state: server-driven only (signalk-anchoralarm-plugin
     // v2.0.0+ is required; there is no JS-only manual fallback).
-    private bool AnchorButtonActive => Data.AnchorActive;
-
     // Anchor alarm: red when current radius exceeds max radius.
     private bool AnchorDragging => Data.AnchorActive
         && Data.AnchorCurrentRadius is not null
@@ -1281,21 +1263,21 @@
         _marinePoiJs = surfaces.MarinePoi;
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
             MarinePois, MarinePoiCache, _marinePoiJs, Settings, MarinePoiLogger, Time);
-        _overlaysJs = surfaces.Overlays;
-        _weather = new OnaPlotter.Services.Map.WeatherOverlayController(_overlaysJs, Settings);
+        var overlays = surfaces.Overlays;
+        _weather = new OnaPlotter.Services.Map.WeatherOverlayController(overlays, Settings);
         _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
-            Settings, _controlsJs, _aisJs, _overlaysJs, Logger);
+            Settings, _controlsJs, _aisJs, overlays, Logger);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new OnaPlotter.Services.Map.ServerTrackController(
-            _overlaysJs, TrackApi, Time, msg => Toasts.Info(msg),
+            overlays, TrackApi, Time, msg => Toasts.Info(msg),
             initialDuration: Settings.ServerTrackDuration,
             initialResolution: Settings.ServerTrackResolution,
             initialWithinBounds: Settings.ServerTrackWithinBounds);
         _shipTrack = new OnaPlotter.Services.Map.ShipTrack(
-            _serverTrack, _overlaysJs, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
+            _serverTrack, overlays, TrackBuffer, _frameBuilder, Time, AisStore.AgeOf);
         _charts = new OnaPlotter.Services.Map.ChartLayerController(
-            _overlaysJs, Settings, Settings, Time, ChartLayerLogger,
+            overlays, Settings, Settings, Time, ChartLayerLogger,
             toastError: (charts, msg) => Toasts.Error($"Chart {charts}: {msg}"),
             toastInfo: (charts, msg) => Toasts.Info($"Chart {charts}: {msg}"))
         {
@@ -1457,7 +1439,6 @@
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
         mapOrientation = Settings.MapOrientation;
-        mapOrientationLabel = mapOrientation switch { "course" => "C\u2191", "head" => "H\u2191", _ => "N\u2191" };
 
         // The engine opens in day colours, so only a helm in night mode
         // needs the push.
@@ -1873,12 +1854,6 @@
         CourseStopping: CourseStopping,
         ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal);
 
-    // What the chart has of our identity. The MMSI comes with the
-    // server's hello, and may be another one, or none, after a server
-    // change.
-    private string _lastPushedOwnMmsi = "";
-    private string? _lastPushedOwnCallsign;
-
     /// <summary>
     /// Closes the seed-vs-subscribe race in <c>OnAfterRenderAsync</c>:
     /// <see cref="SignalkClient.SeedSelfCourseFromRestAsync"/> fires its
@@ -1938,26 +1913,12 @@
             // Keep the sticky last-heading field current for the HUD compass needle.
             if (Data.HeadingReading is { } headingReading) lastHeading = headingReading;
 
-            // Push own MMSI to the chart once the SignalK hello resolves
-            // it so the own boat's popup can fetch the country flag from the
-            // signalk-flags plugin (same endpoint as AIS markers).
-            var mmsi = SignalkClient.OwnMmsi ?? "";
-            if (mmsi != _lastPushedOwnMmsi && _aisJs is not null)
+            // For the own boat's popup. The MMSI comes with the server's hello,
+            // and may be another one, or none, after a server change.
+            if (_aisJs is not null)
             {
-                await _aisJs.SetOwnMmsiAsync(mmsi);
-                // After the call: one that failed is made again next tick.
-                _lastPushedOwnMmsi = mmsi;
-            }
-            // Push own callsign once the SK feed has delivered it so
-            // the ownship popup can show MMSI + callsign together.
-            // Re-pushable: an SK feed might re-publish callsignVhf on
-            // a sensor swap, so we don't latch.
-            if (SignalkClient.OwnCallsign is string callsign
-                && callsign != _lastPushedOwnCallsign
-                && _aisJs is not null)
-            {
-                await _aisJs.SetOwnCallsignAsync(callsign);
-                _lastPushedOwnCallsign = callsign;
+                await _aisJs.SetOwnMmsiAsync(SignalkClient.OwnMmsi ?? "");
+                if (SignalkClient.OwnCallsign is { } callsign) await _aisJs.SetOwnCallsignAsync(callsign);
             }
 
             // A change comes back through HandleSettingsChanged. Must sit
@@ -2165,12 +2126,6 @@
             "north" => "course",
             "course" => "head",
             _ => "north"
-        };
-        mapOrientationLabel = mapOrientation switch
-        {
-            "course" => "C\u2191",
-            "head" => "H\u2191",
-            _ => "N\u2191"
         };
         await Settings.SetMapOrientationAsync(mapOrientation);
         if (_controlsJs is not null)
@@ -2570,13 +2525,6 @@
             success: $"Navigating to {wp.Name ?? "waypoint"}");
     }
 
-    /// <summary>
-    /// Activates a saved multi-waypoint route on the SignalK server. From
-    /// that point on the course delta stream drives the active-route HUD
-    /// card leg-by-leg, and the APPROACH alarm fires at each waypoint.
-    /// </summary>
-    private Task NavigateRoute(SignalkRoute route) => NavigateRouteInternal(route);
-
     /// <summary>The &gt; button of the route HUD card.</summary>
     private Task NextWaypoint() => StepWaypointAsync(+1, "Next waypoint");
 
@@ -2591,24 +2539,6 @@
         if (leg.Index + step is not int to || to < 0
             || Data.ActiveRoutePointTotal is not int total || to >= total) return;
         await Toasts.CommandAsync(action, () => CourseApi.MoveLegAsync(leg, to));
-    }
-
-    private async Task ToggleAtonsVisible(bool enabled)
-    {
-        // Settings.SetAtonsVisibleAsync fires OnSettingsChanged; the
-        // handler in HandleSettingsChanged forwards the new value to
-        // the chart. Persist via Settings so the helm's choice survives
-        // reload.
-        await Settings.SetAtonsVisibleAsync(enabled);
-    }
-
-    private async Task ToggleAisLabelsVisible(bool enabled)
-    {
-        // Persist via Settings; HandleSettingsChanged pushes the new
-        // value to the chart, which shows labels only while harbor mode
-        // is off too: harbor mode suppresses them while it's on, and
-        // toggling it off doesn't resurrect labels the helm hid here.
-        await Settings.SetAisLabelsVisibleAsync(enabled);
     }
 
     /// <summary>
