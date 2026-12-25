@@ -393,7 +393,7 @@
     @if (_pinDraft is { } pin)
     {
         <HoldsChart />
-        <PinDialog @key="pin" Draft="pin" BoatPosition="LiveFix" Saving="PinSaves.InFlight"
+        <PinDialog @key="pin" Draft="pin" Saving="PinSaves.InFlight"
                    OnSave="SavePinAsync" OnCancel="CancelPinDialog" />
     }
 

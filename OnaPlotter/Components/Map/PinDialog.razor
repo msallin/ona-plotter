@@ -39,8 +39,13 @@
                            @bind:event="oninput" @onpaste="OnPaste" @onchange="entry.SplitPair" />
                 </label>
             }
-            <div class="position-reading @(entry.Reason is null ? "" : "position-refused")" id="position-reading" role="status">
-                @(entry.Value is { } at ? PositionReading.Text(at, entry.Format, BoatPosition) : entry.Reason)
+            @* What is said aloud leaves out the part that changes as the boat moves. *@
+            <div class="position-reading @(entry.Reason is null ? "" : "position-refused")">
+                <span id="position-reading" role="status">@(entry.Value is { } at ? CoordinateText.Position(at.Lat, at.Lon, entry.Format) : entry.Reason)</span>
+                @if (entry.Value is { } place)
+                {
+                    <OffsetFromBoat Latitude="place.Lat" Longitude="place.Lon" />
+                }
             </div>
         </div>
     }
@@ -70,10 +75,6 @@
     /// <summary>What is entered. A dialog is for one draft: give it the draft
     /// as its key.</summary>
     [Parameter, EditorRequired] public PinDraft Draft { get; set; } = default!;
-
-    /// <summary>The boat's live fix, which the position is described from; null
-    /// without one.</summary>
-    [Parameter] public (double Lat, double Lon)? BoatPosition { get; set; }
 
     /// <summary>A save is under way.</summary>
     [Parameter] public bool Saving { get; set; }

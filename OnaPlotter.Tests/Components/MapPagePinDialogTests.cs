@@ -194,6 +194,30 @@ public class MapPagePinDialogTests
     }
 
     [Test]
+    public async Task The_Offset_Follows_The_Boat_And_Goes_With_Its_Fix()
+    {
+        var (page, _) = await EditDockAsync();
+        await using var _1 = page;
+        Task FixAsync(string lat) => page.ReceiveAsync("vessels.self",
+            ("navigation.position", $$"""{"latitude":{{lat}},"longitude":8}"""));
+        string Reading() => page.Cut.Find(".position-reading").TextContent;
+        await TypeAsync(page, "Latitude", "48 N");
+        await TypeAsync(page, "Longitude", "8 E");
+        await Assert.That(Reading()).DoesNotContain("boat");
+
+        await FixAsync("47.99");
+        await page.Until(() => Reading().Contains("0.60 nm N of the boat"));
+        page.Time.Advance(TimeSpan.FromSeconds(1));
+        await FixAsync("48.01");
+        await page.Until(() => Reading().Contains("0.60 nm S of the boat"));
+
+        // No fix any more: no distance from where the boat was.
+        page.Time.Advance(InstrumentFreshness.PositionStaleAfter + TimeSpan.FromSeconds(1));
+        await page.Until(() => !Reading().Contains("boat"));
+        await Assert.That(Reading()).Contains("48°00.000'N 008°00.000'E");
+    }
+
+    [Test]
     public async Task A_Position_That_Cannot_Be_Read_Is_Not_Saved_And_The_Dialog_Says_Why()
     {
         var (page, server) = await EditDockAsync();

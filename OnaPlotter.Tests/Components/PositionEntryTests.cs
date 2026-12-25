@@ -167,14 +167,10 @@ public class PositionEntryTests
     }
 
     [Test]
-    [Arguments(48.0, -3.5, "48°00.000'N 003°30.000'W · 30.02 nm N of the boat")]
-    [Arguments(47.51, -3.485, "47°30.600'N 003°29.100'W · 0.85 nm NE of the boat")]
-    [Arguments(47.4995, -3.5, "47°29.970'N 003°30.000'W · 56 m S of the boat")]
-    [Arguments(47.50005, -3.5, "47°30.003'N 003°30.000'W · at the boat")]
-    public async Task The_Reading_Says_Where_It_Is_From_The_Boat(double lat, double lon, string expected) =>
-        await Assert.That(PositionReading.Text((lat, lon), CoordinateFormat.Ddm, (47.5, -3.5))).IsEqualTo(expected);
-
-    [Test]
-    public async Task Without_A_Fix_The_Reading_Is_The_Position() =>
-        await Assert.That(PositionReading.Text((48, -3.5), CoordinateFormat.Dd, null)).IsEqualTo("48.00000°N 003.50000°W");
+    [Arguments(48.0, -3.5, "30.02 nm N of the boat")]
+    [Arguments(47.51, -3.485, "0.85 nm NE of the boat")]
+    [Arguments(47.4995, -3.5, "56 m S of the boat")]
+    [Arguments(47.50005, -3.5, "at the boat")]
+    public async Task The_Offset_Says_Where_It_Is_From_The_Boat(double lat, double lon, string expected) =>
+        await Assert.That(BoatOffset.Text((lat, lon), (47.5, -3.5))).IsEqualTo(expected);
 }

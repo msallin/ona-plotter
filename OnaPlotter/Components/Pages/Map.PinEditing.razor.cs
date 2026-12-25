@@ -21,10 +21,6 @@ public partial class Map
     private SaveGuard PinSaves => _pinSaves ??= NewSaveGuard(() =>
         "No answer to the save. It may have been saved; saving again writes over it");
 
-    // For the dialog to say where a position is from the boat.
-    private (double Lat, double Lon)? LiveFix =>
-        !Data.IsPositionStale && Data.Latitude is { } lat && Data.Longitude is { } lon ? (lat, lon) : null;
-
     private void CreateWaypointHere() => OpenPinDialog(PinDraft.NewWaypoint(contextMenuLat, contextMenuLon, Settings.PositionFormat));
 
     private void CreateNoteHere() => OpenPinDialog(PinDraft.NewNote(contextMenuLat, contextMenuLon));
