@@ -829,11 +829,13 @@ public class ChartLayersTests
     }
 
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task A_Chart_Stays_Until_The_One_In_Its_Place_Covers_The_View(bool toVector)
+    [Arguments(true, Z)]
+    [Arguments(false, Z)]
+    [Arguments(true, 18)] // Past the vector tiles' own zooms.
+    public async Task A_Chart_Stays_Until_The_One_In_Its_Place_Covers_The_View(bool toVector, double zoom)
     {
-        var rig = new Rig();
+        // The vector files come empty, as where the server has no data.
+        var rig = new Rig(zoom);
         void AddBase(bool vector)
         {
             if (vector) rig.AddVector("vector");
@@ -865,7 +867,9 @@ public class ChartLayersTests
     }
 
     [Test]
-    public async Task A_Chart_Whose_Successor_Has_No_Tiles_Stays_And_Leaves_With_It()
+    [Arguments(0)]
+    [Arguments(1)]
+    public async Task A_Chart_Whose_Successor_Misses_Tiles_Stays_And_Leaves_With_It(int loaded)
     {
         var rig = new Rig();
         rig.Add("raster");
@@ -873,6 +877,7 @@ public class ChartLayersTests
         rig.AddVector("vector");
         rig.Charts.RemoveChartLayer("raster", coveredBy: "vector");
         rig.Bridge.Frame();
+        foreach (int id in rig.Bridge.Pending.Keys.Order().Take(loaded).ToArray()) rig.Bridge.Load(id);
         rig.Bridge.FailAll(404);
         while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
         await Assert.That(rig.Drawn(rig.Chart("raster"))).IsTrue();
