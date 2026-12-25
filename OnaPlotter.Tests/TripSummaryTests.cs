@@ -24,11 +24,11 @@ public class TripSummaryTests
             sogAvgMs: 5.0, sogMinMs: 0.5, sogMaxMs: 7.0,
             depthMinM: 4.2);
 
-        var text = TripSummary.Build("Trip 2026-05-13 14:30", s);
+        var text = TripSummary.Build("Trip 2026-05-13 14:30", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).Contains("Trip 2026-05-13 14:30");
-        await Assert.That(text).Contains("From: 47.40000°N 8.50000°E");
-        await Assert.That(text).Contains("To: 47.60000°N 8.70000°E");
+        await Assert.That(text).Contains("From: 47°24.000'N 008°30.000'E");
+        await Assert.That(text).Contains("To: 47°36.000'N 008°42.000'E");
         // 5000m -> 2.70nm (Format.Nm: under 10 nm => 2 decimals)
         await Assert.That(text).Contains("Distance: 2.70 nm");
         await Assert.That(text).Contains("Duration: 2h15m");
@@ -41,7 +41,7 @@ public class TripSummaryTests
     public async Task Build_StartsWithName_FollowedByBlankLine()
     {
         var s = MakeSegment();
-        var text = TripSummary.Build("My Trip", s);
+        var text = TripSummary.Build("My Trip", s, CoordinateFormat.Ddm);
 
         // Header on its own paragraph so chat apps that auto-link the
         // first line don't smear it into the next stat row.
@@ -53,7 +53,7 @@ public class TripSummaryTests
     public async Task Build_NoSogSamples_OmitsSogLine()
     {
         var s = MakeSegment(sogAvgMs: null, sogMinMs: null, sogMaxMs: null);
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).DoesNotContain("SOG:");
     }
@@ -62,7 +62,7 @@ public class TripSummaryTests
     public async Task Build_NoDepthSamples_OmitsMinDepthLine()
     {
         var s = MakeSegment(depthMinM: null);
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).DoesNotContain("Min depth:");
     }
@@ -73,7 +73,7 @@ public class TripSummaryTests
         // Realistic real-world variant: a feed dropped min mid-trip
         // so the segmenter only carries avg + max.
         var s = MakeSegment(sogAvgMs: 5.0, sogMinMs: null, sogMaxMs: 7.0);
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).Contains("SOG: avg 9.7 kn, max 13.6 kn");
         // "min " must not appear inside the SOG line; assert it's
@@ -86,7 +86,7 @@ public class TripSummaryTests
     {
         // 30000 m ~= 16.2 nm; Format.Nm switches to one decimal at 10.
         var s = MakeSegment(distanceM: 30_000);
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).Contains("Distance: 16.2 nm");
     }
@@ -96,7 +96,7 @@ public class TripSummaryTests
     {
         // 5m30s is Format.TimeToGo's sub-hour shape.
         var s = MakeSegment(duration: TimeSpan.FromMinutes(5) + TimeSpan.FromSeconds(30));
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).Contains("Duration: 5m30s");
     }
@@ -107,10 +107,10 @@ public class TripSummaryTests
         var s = MakeSegment(
             startLat: -33.86, startLon: -151.20,  // off Sydney
             endLat:   -34.00, endLon:   -151.50);
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
-        await Assert.That(text).Contains("From: 33.86000°S 151.20000°W");
-        await Assert.That(text).Contains("To: 34.00000°S 151.50000°W");
+        await Assert.That(text).Contains("From: 33°51.600'S 151°12.000'W");
+        await Assert.That(text).Contains("To: 34°00.000'S 151°30.000'W");
     }
 
     [Test]
@@ -124,7 +124,7 @@ public class TripSummaryTests
             twdAvgRad: 3 * Math.PI / 2,    // 270° = westerly
             awsAvgMs: 9.0,                  // ~17.5 kn
             awsMaxMs: 12.0);                // ~23.3 kn
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).Contains("TWS: avg 15.0 kn, max 20.0 kn");
         await Assert.That(text).Contains("Avg TWD: 270°T");
@@ -140,7 +140,7 @@ public class TripSummaryTests
         var s = MakeSegment(
             twsAvgMs: null, twsMaxMs: null, twdAvgRad: null,
             awsAvgMs: null, awsMaxMs: null);
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).DoesNotContain("TWS:");
         await Assert.That(text).DoesNotContain("AWS:");
@@ -157,7 +157,7 @@ public class TripSummaryTests
         var s = MakeSegment(
             twsAvgMs: null, twsMaxMs: null, twdAvgRad: null,
             awsAvgMs: 5.0, awsMaxMs: 8.0);   // 9.7 kn / 15.6 kn
-        var text = TripSummary.Build("Trip", s);
+        var text = TripSummary.Build("Trip", s, CoordinateFormat.Ddm);
 
         await Assert.That(text).DoesNotContain("TWS:");
         await Assert.That(text).DoesNotContain("TWD:");

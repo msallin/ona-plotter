@@ -20,13 +20,13 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class TripSummary
 {
-    public static string Build(string name, TrackSegment s)
+    public static string Build(string name, TrackSegment s, CoordinateFormat positions)
     {
         var sb = new StringBuilder();
         sb.AppendLine(name);
         sb.AppendLine();
-        sb.Append("From: ").AppendLine(Format.LatLonDms(s.StartLat, s.StartLon));
-        sb.Append("To: ").AppendLine(Format.LatLonDms(s.EndLat, s.EndLon));
+        sb.Append("From: ").AppendLine(CoordinateText.Position(s.StartLat, s.StartLon, positions));
+        sb.Append("To: ").AppendLine(CoordinateText.Position(s.EndLat, s.EndLon, positions));
         sb.Append("Distance: ").Append(Format.Nm(s.DistanceMetres)).AppendLine(" nm");
         sb.Append("Duration: ").AppendLine(Format.TimeToGo(s.Duration.TotalSeconds));
 

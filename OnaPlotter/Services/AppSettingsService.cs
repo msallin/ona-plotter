@@ -141,6 +141,7 @@ public sealed class AppSettingsService : IAppSettings
         _deadmanNightMinutes,
         _snoozeDurationMinutes,
         _bigType,
+        _positionFormat,
         _expandAllHud,
         _sailingMode,
         _ownVesselType,
@@ -439,6 +440,10 @@ public sealed class AppSettingsService : IAppSettings
         SettingKeys.SnoozeDurationMinutes, 10, normalize: v => Math.Clamp(v, 1, 120));
     public bool BigType => _bigType.Value;
     private readonly Setting<bool> _bigType = Setting.Bool(SettingKeys.BigType, false);
+    public CoordinateFormat PositionFormat => _positionFormat.Value;
+    private readonly Setting<CoordinateFormat> _positionFormat = new(SettingKeys.PositionFormat,
+        CoordinateFormats.Default, CoordinateFormats.Parse, CoordinateFormats.ToSetting,
+        normalize: v => Enum.IsDefined(v) ? v : CoordinateFormats.Default);
     public bool ExpandAllHud => _expandAllHud.Value;
     private readonly Setting<bool> _expandAllHud = Setting.Bool(SettingKeys.ExpandAllHud, false);
     public string SailingMode => _sailingMode.Value;
@@ -1211,6 +1216,8 @@ public sealed class AppSettingsService : IAppSettings
     public Task SetDeadmanNightMinutesAsync(double value) => SetAsync(_deadmanNightMinutes, value);
 
     public Task SetSnoozeDurationMinutesAsync(int value) => SetAsync(_snoozeDurationMinutes, value);
+
+    public Task SetPositionFormatAsync(CoordinateFormat value) => SetAsync(_positionFormat, value);
 
     public Task SetBigTypeAsync(bool value)
     {

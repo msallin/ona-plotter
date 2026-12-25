@@ -1937,7 +1937,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   state: a context restore, and a pin added while the context is lost,
   are drawn in the first frame after it. The own boat's fix reaches it
   through `WaypointLayer.SetBoatPosition` (`IOwnPositionListener`), which
-  the own-ship layer feeds with every fix. See `WaypointLayerTests`.
+  the own-ship layer feeds with every fix. The position on a MOB's label is in
+  the helm's format (`SetPositionFormat`). See `WaypointLayerTests`.
 - **Per frame** the session runs the feature
   layers' stages (the view's: its animator, an Input stage; the own ship's,
   its track's, the range scale's, the anchor's, the routes', the regions',
@@ -2553,8 +2554,8 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   content is one view per kind (`AisPopupView`,
   `OwnBoatPopupView`, `WaypointPopupView`, `MobPopupView`,
   `RoutePopupView`, `NotePopupView`, `RegionPopupView`, `MarkPopupView`),
-  its texts from `PopupText` and `Format` (`LatLonDms`, `LatDms`,
-  `LonDms`). Actions are the page's `IMapPageCallbacks`; a destructive one
+  its texts from `PopupText` and its positions from `CoordinateText`, in the
+  helm's format (`MapPopupHost.PositionFormat`). Actions are the page's `IMapPageCallbacks`; a destructive one
   asks twice within 3 s (`PopupConfirmButton`); Activate closes after the
   call, Deactivate and Edit before it; a failing action is logged, never
   thrown. A MOB's GO is `IMapPopupControl.ShowPosition` (centre at zoom 15 or

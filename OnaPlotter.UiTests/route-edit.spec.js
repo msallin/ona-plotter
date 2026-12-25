@@ -114,8 +114,10 @@ test.describe('Editing on the chart', () => {
         const texts = editPoints(page);
         await expect.poll(async () => {
             const shown = (await texts.allTextContents()).map(t => {
-                const [, lat, ns, lon, ew] = /([\d.]+)°\s*([NS])\D*?([\d.]+)°\s*([EW])/.exec(t);
-                return at(ns === 'N' ? +lat : -lat, ew === 'E' ? +lon : -lon);
+                // 48°00.180'N 007°50.760'E
+                const [lat, lon] = [...t.matchAll(/(\d+)°([\d.]+)'([NSEW])/g)]
+                    .map(([, degrees, minutes, side]) => ('NE'.includes(side) ? 1 : -1) * (+degrees + minutes / 60));
+                return at(lat, lon);
             });
             return shown.length === points.length && shown.every((s, i) => near(s, points[i]));
         }, { message: `the list to show ${JSON.stringify(points)}` }).toBe(true);

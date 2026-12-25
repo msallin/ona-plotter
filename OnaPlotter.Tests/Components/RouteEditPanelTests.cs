@@ -185,7 +185,7 @@ public class RouteEditPanelTests
         await Assert.That(badges[2].TextContent.Trim()).IsEqualTo("3");
 
         // Coord formatting uses the hemisphere suffix, not signed degrees.
-        await Assert.That(cut.Markup).Contains("48.2144");
+        await Assert.That(cut.Markup).Contains("48°12.864'N");
         await Assert.That(cut.Markup).Contains("N");
         await Assert.That(cut.Markup).Contains("E");
 
@@ -282,9 +282,9 @@ public class RouteEditPanelTests
         var cut = ctx.Render<RouteEditPanel>(p => p.Add(x => x.Coords, coords));
 
         var coord = cut.Find(".route-edit-wp-coord").TextContent;
-        await Assert.That(coord).Contains("33.8688");
+        await Assert.That(coord).Contains("33°52.128'S");
         await Assert.That(coord).Contains("S");
-        await Assert.That(coord).Contains("151.2093");
+        await Assert.That(coord).Contains("151°12.558'W");
         await Assert.That(coord).Contains("W");
         await Assert.That(coord.Contains('-')).IsFalse();
     }

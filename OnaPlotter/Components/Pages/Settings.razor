@@ -618,6 +618,28 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
+                <SettingField Name="Position format" For="position-format">
+                    <ChildContent>
+                        <select class="form-select form-select-sm" id="position-format"
+                                value="@CoordinateFormats.ToSetting(AppSettings.PositionFormat)"
+                                @onchange="OnPositionFormatChanged">
+                            @foreach (var format in CoordinateFormats.All)
+                            {
+                                <option value="@CoordinateFormats.ToSetting(format)">@format.Label() - @CoordinateText.Position(47.6375, -3.5, format)</option>
+                            }
+                        </select>
+                    </ChildContent>
+                    <Hint>
+                        For every position on screen. You can type and paste positions in any of them.
+                    </Hint>
+                </SettingField>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-sm-6">
+        <div class="card">
+            <div class="card-body">
                 <SettingField Name="Keep screen awake">
                     <Head>
                         <label class="form-check form-switch m-0">
@@ -2211,6 +2233,9 @@
 
     private Task OnTideVisibleChanged(ChangeEventArgs e)
         => AppSettings.SetTideVisibleAsync(IsOn(e));
+
+    private Task OnPositionFormatChanged(ChangeEventArgs e)
+        => SetTextAsync(e, v => AppSettings.SetPositionFormatAsync(CoordinateFormats.Parse(v)));
 
     private Task OnBigTypeChanged(ChangeEventArgs e)
         => AppSettings.SetBigTypeAsync(IsOn(e));

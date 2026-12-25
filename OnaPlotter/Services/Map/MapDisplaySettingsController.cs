@@ -6,8 +6,9 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Pushes the display settings the chart renderer holds as state (COG
-/// vector length, follow look-ahead and resume, radar and distance rings, radar bearing options, AtoN
-/// and AIS-label visibility, big type, chart CSS filter) and skips the ones that
+/// vector length, follow look-ahead and resume, radar and distance rings,
+/// radar bearing options, AtoN and AIS-label visibility, big type, position
+/// format, chart CSS filter) and skips the ones that
 /// have not changed since the last push.
 ///
 /// <para><b>Why a single snapshot.</b> <see cref="IAppSettings.OnSettingsChanged"/>
@@ -104,6 +105,8 @@ public sealed class MapDisplaySettingsController(
         // The chart draws its own labels, so CSS does not reach them.
         Set(l.BigType != now.BigType, "Set the chart's text size",
             () => layers.Style.SetBigType(now.BigType));
+        Set(l.PositionFormat != now.PositionFormat, "Set the position format",
+            () => layers.Waypoints.SetPositionFormat(now.PositionFormat));
         Set(l.ChartFilter != now.ChartFilter, SetFilter,
             () => layers.Charts.SetChartFilter(now.ChartFilter));
         return sent;
@@ -158,6 +161,7 @@ public sealed class MapDisplaySettingsController(
         bool AtonsVisible,
         bool AisLabelsVisible,
         bool BigType,
+        CoordinateFormat PositionFormat,
         ChartFilter ChartFilter)
     {
         public static Pushed Of(IMapDisplaySettings s) => new(
@@ -172,6 +176,7 @@ public sealed class MapDisplaySettingsController(
             s.AtonsVisible,
             s.AisLabelsVisible,
             s.BigType,
+            s.PositionFormat,
             FilterOf(s));
     }
 }

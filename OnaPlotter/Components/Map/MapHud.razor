@@ -55,7 +55,7 @@
 
 @* === Top-Left: Speed (primary), Course, Position ===
    Click to expand with STW (when a paddlewheel publishes it) and a
-   DMS-formatted position below the decimal one. The panel stays docked
+   button for the position's format. The panel stays docked
    in its corner; only its height grows, which avoids shoving the map
    controls around. Gated by ShowDefaultHud so a helm running an
    external instrument cluster can declutter the chart. *@
@@ -88,10 +88,10 @@
         @* lat/lon stays on a single horizontal line. Stacking them
            would keep the card narrow but cramps SOG/COG - the wider
            single-line position lets the hero numbers above breathe.
-           Expanded view adds the DMS-formatted row underneath. *@
+           The expanded view adds a button for the format underneath. *@
         @* A stale fix stays readable (a radio call, MOB) but struck
            through and badged, never as a live position. *@
-        <div class="hud-position @(Data.IsPositionStale ? "hud-value-dead" : "")">@NauticalFormat.FormatPosition(Data.Latitude, Data.Longitude)</div>
+        <div class="hud-position @(Data.IsPositionStale ? "hud-value-dead" : "")">@CoordinateText.Position(Data.Latitude, Data.Longitude, PositionFormat)</div>
         @if (Data.IsPositionStale)
         {
             <div class="hud-label">@StaleBadges.Position(Data)</div>
@@ -106,13 +106,14 @@
                         <span class="hud-extra-v">@Format.Speed(Data.SpeedThroughWater)<span class="hud-unit">kn</span>@StaleBadges.For(Data, InstrumentChannel.SpeedThroughWater)</span>
                     </div>
                 }
-                @if (PositionDms is not null)
-                {
-                    <div class="hud-extra-row">
-                        <span class="hud-extra-k">DMS</span>
-                        <span class="hud-extra-v @(Data.IsPositionStale ? "hud-value-dead" : "")">@PositionDms</span>
-                    </div>
-                }
+                @{ var nextFormat = PositionFormat.Next().Label(); }
+                <button type="button" class="hud-extra-row hud-position-format"
+                        title="@($"Show positions as {nextFormat}")"
+                        aria-label="@($"Positions are shown as {PositionFormat.Label()}. Show them as {nextFormat}")"
+                        @onclick="OnNextPositionFormat" @onclick:stopPropagation @onkeydown:stopPropagation>
+                    <span class="hud-extra-k">Position as</span>
+                    <span class="hud-extra-v">@PositionFormat.Label() &#8250; @nextFormat</span>
+                </button>
             </div>
         }
     </div>
@@ -1074,6 +1075,12 @@
     /// same in both).</summary>
     [Parameter] public bool BigType { get; set; }
 
+    /// <summary>How the position is written.</summary>
+    [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
+
+    /// <summary>The helm asks for the next position format.</summary>
+    [Parameter] public EventCallback OnNextPositionFormat { get; set; }
+
     /// <summary>Helm's "Show tide" toggle. AND-s with the data
     /// presence in <see cref="HasTideData"/> so the depth-card tide
     /// row + extras only render when both the data is published AND
@@ -1162,30 +1169,6 @@
     }
 
     // --- Expanded-panel data helpers --------------------------------
-    // Position in degrees-minutes-seconds. Complements the decimal
-    // format shown in the compact view - some captains prefer DMS.
-    private string? PositionDms
-    {
-        get
-        {
-            if (Data.Latitude is not double lat || Data.Longitude is not double lon) return null;
-            return $"{ToDms(lat, true)} / {ToDms(lon, false)}";
-        }
-    }
-
-    private static string ToDms(double value, bool isLatitude)
-    {
-        double abs = Math.Abs(value);
-        int deg = (int)abs;
-        double rem = (abs - deg) * 60;
-        int min = (int)rem;
-        double sec = (rem - min) * 60;
-        string hemisphere = isLatitude
-            ? (value >= 0 ? "N" : "S")
-            : (value >= 0 ? "E" : "W");
-        return $"{deg}\u00B0{min:D2}\u2032{sec:F1}\u2033 {hemisphere}";
-    }
-
     // A stale reading reads null (NavigationData), so its number already
     // shows "--"; its row stays, and StaleBadges says why: the sensor
     // went silent, as opposed to a boat that has no such sensor.

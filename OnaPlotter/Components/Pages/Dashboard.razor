@@ -252,8 +252,8 @@
                    than noticeably bolder than the rest of the grid. *@
                 @* A stale fix stays readable (radio call, MOB) but struck
                    through, as on the chart HUD. *@
-                <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@NauticalFormat.FormatLat(Data.Latitude)</p>
-                <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@NauticalFormat.FormatLon(Data.Longitude)</p>
+                <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@CoordinateText.Lat(Data.Latitude, DisplaySettings.PositionFormat)</p>
+                <p class="card-text display-6 mb-0 dash-position @(Data.IsPositionStale ? "dash-stale" : "")">@CoordinateText.Lon(Data.Longitude, DisplaySettings.PositionFormat)</p>
             </div>
         </div>
     </div>

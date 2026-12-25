@@ -14,12 +14,13 @@ public sealed record HudLiveInputs(
     double? DepthTrendMetersPerMinute,
     double WaypointArrivalRadiusMeters,
     bool CourseStopping,
-    double? ActiveRouteDistanceTotal);
+    double? ActiveRouteDistanceTotal,
+    CoordinateFormat PositionFormat);
 
 /// <summary>
 /// Everything the HUD displays, quantised to just below what the helm can
-/// see: angles to ~0.6 deg (0.01 rad), speeds to 0.1 m/s, positions to
-/// the displayed 0.001', distances to the displayed precision. Equal
+/// see: angles to ~0.6 deg (0.01 rad), speeds to 0.1 m/s, positions and
+/// distances to the displayed precision. Equal
 /// snapshots mean an identical HUD, so <see cref="MapHud"/> repaints only
 /// when this changes; sensor noise (a fluxgate compass wobbling 0.1 deg,
 /// GPS SOG jitter at rest) doesn't. Every value MapHud or its child cards
@@ -48,7 +49,7 @@ public readonly record struct HudSnapshot(
         // (Directions), so each change repaints.
         long CogTrue, long CogMagnetic, bool PreferMagneticCourse, long Variation,
         long Hdg, long HdgTrue, long HdgMagnetic, bool PreferMagneticHeading,
-        long LatMinutes, long LonMinutes, bool PositionStale, bool HeadingStale);
+        CoordinateFormat PositionFormat, long Lat, long Lon, bool PositionStale, bool HeadingStale);
 
     public readonly record struct WindPart(
         long Awa, long AwaMean, long Aws, long AwsMean,
@@ -102,6 +103,9 @@ public readonly record struct HudSnapshot(
             ? nowUtc.Ticks / TimeSpan.TicksPerMinute
             : 0;
 
+        long Shown(double? degrees) =>
+            degrees is double d && double.IsFinite(d) ? CoordinateText.ShownUnits(d, live.PositionFormat) : long.MinValue;
+
         return new(
             new MotionPart(
                 Q(data.SpeedOverGround, 1), Q(avg.SogMean30Sec, 1), Q(data.SpeedThroughWater, 1),
@@ -110,7 +114,7 @@ public readonly record struct HudSnapshot(
                 data.PreferMagneticCourse, Q(data.MagneticVariation, 3),
                 Q(data.Heading, 2), Q(data.HeadingTrue, 2), Q(data.HeadingMagnetic, 2),
                 data.PreferMagneticHeading,
-                Q(data.Latitude * 60, 3), Q(data.Longitude * 60, 3),
+                live.PositionFormat, Shown(data.Latitude), Shown(data.Longitude),
                 data.IsPositionStale, data.IsHeadingStale),
             new WindPart(
                 Q(data.WindAngleApparent, 2), Q(avg.AwaMean30Sec, 2),

@@ -39,7 +39,7 @@ public class MapPageNavigateTests
     }
 
     [Test]
-    [Arguments("here", "Navigating to 47.0000, 8.0000", "Navigate failed")]
+    [Arguments("here", "Navigating to 47°00.000'N 008°00.000'E", "Navigate failed")]
     [Arguments("waypoint", "Navigating to Buoy", "Navigate failed")]
     [Arguments("note", "Navigating to Reef", "Navigate failed")]
     [Arguments("route", "Navigating route 'Harbour run'", "Start route failed")]

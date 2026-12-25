@@ -104,23 +104,6 @@ public static class Format
             : eta.ToString("dd.MM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Formats a lat/lon pair as DMS with hemisphere
-    /// indicators: "47.50000°N 8.50000°W". Five decimals on
-    /// the degrees ~= 1m precision. <paramref name="separator"/>
-    /// goes between the two (the popups' <c>", "</c>).</summary>
-    public static string LatLonDms(double lat, double lon, string separator = " ") =>
-        LatDms(lat) + separator + LonDms(lon);
-
-    /// <summary>The latitude half of <see cref="LatLonDms"/>:
-    /// "47.50000°N".</summary>
-    public static string LatDms(double lat) =>
-        $"{Math.Abs(lat).ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}°{(lat >= 0 ? 'N' : 'S')}";
-
-    /// <summary>The longitude half of <see cref="LatLonDms"/>:
-    /// "8.50000°W".</summary>
-    public static string LonDms(double lon) =>
-        $"{Math.Abs(lon).ToString("F5", System.Globalization.CultureInfo.InvariantCulture)}°{(lon >= 0 ? 'E' : 'W')}";
-
     /// <summary>
     /// Cross-track error as magnitude, unit and side, the side spelled
     /// the way the HUD names sides elsewhere ("35° STBD"), so it can't be
@@ -166,22 +149,6 @@ public static class Format
     /// next to the number, so the shallow-water signal doesn't rely on
     /// hue alone.</summary>
     public static bool IsShallow(double? depth) => depth is < 8;
-
-    /// <summary>Decimal-degree position with hemisphere letters, as the
-    /// route and polygon edit panels list vertices. Input is a
-    /// <c>[lat, lon, ...]</c> pair; empty when it has fewer than two
-    /// elements.
-    /// <para>Example: <c>[48.21444, -11.57532]</c> becomes
-    /// <c>"48.2144° N, 11.5753° W"</c>.</para></summary>
-    public static string CoordDecimal(double[]? latLon)
-    {
-        if (latLon is not { Length: >= 2 }) return "";
-        double lat = latLon[0], lon = latLon[1];
-        string ns = lat >= 0 ? "N" : "S";
-        string ew = lon >= 0 ? "E" : "W";
-        return string.Create(CultureInfo.InvariantCulture,
-            $"{Math.Abs(lat):F4}\u00B0 {ns}, {Math.Abs(lon):F4}\u00B0 {ew}");
-    }
 
     /// <summary>Radar range label from metres. Short ranges read better
     /// in metres ("250 m" vs "0.1 nm"); from 1000 m up, nautical miles

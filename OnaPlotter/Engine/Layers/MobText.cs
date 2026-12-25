@@ -66,7 +66,7 @@ public static class MobText
         TimeZoneInfo.ConvertTime(raisedAt, localZone).ToString("HH:mm:ss", CultureInfo.InvariantCulture);
 
     /// <summary>The pin label: the bold title line (raised, elapsed), then
-    /// the casualty's position (<see cref="Format.LatLonDms"/>).</summary>
+    /// the casualty's position (<see cref="CoordinateText.Position"/>).</summary>
     public static string Pin(string clock, long shownSeconds, string position) =>
         string.Create(CultureInfo.InvariantCulture, $"MOB {clock} {Elapsed(shownSeconds)}\n{position}");
 

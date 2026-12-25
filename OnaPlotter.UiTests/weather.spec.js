@@ -144,7 +144,7 @@ test('provider: HUD card, Forecast here and Dashboard show the forecast, no WEAT
 
     await test.step('Forecast here opens the forecast for the tapped position', async () => {
         const sheet = await openForecastHere(page);
-        await expect(sheet.locator('.wx-card-title')).toContainText('°N');
+        await expect(sheet.locator('.wx-card-title')).toContainText("'N");
         await expectArrowsBesideSpeeds(sheet);
         // The sheet stays on the chart, whatever the table's width.
         await expectSheetInsideMap(page, sheet);

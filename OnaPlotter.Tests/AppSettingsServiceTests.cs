@@ -1,4 +1,5 @@
 using OnaPlotter.Services;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -1440,6 +1441,21 @@ public class AppSettingsServiceTests
         var svc3 = new AppSettingsService(kv);
         await svc3.InitializeAsync();
         await Assert.That(svc3.AutoAdvanceWaypoints).IsFalse();
+    }
+
+    [Test]
+    public async Task PositionFormat_Is_The_Charts_By_Default_And_Is_Kept()
+    {
+        var kv = new InMemoryKv();
+        var svc = new AppSettingsService(kv);
+        await svc.InitializeAsync();
+        await Assert.That(svc.PositionFormat).IsEqualTo(CoordinateFormat.Ddm);
+
+        await svc.SetPositionFormatAsync(CoordinateFormat.Dms);
+
+        var next = new AppSettingsService(kv);
+        await next.InitializeAsync();
+        await Assert.That(next.PositionFormat).IsEqualTo(CoordinateFormat.Dms);
     }
 
     [Test]

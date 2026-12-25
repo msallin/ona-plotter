@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using OnaPlotter.Components.Map.Popups;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Map;
 
@@ -23,6 +24,9 @@ public partial class MapPopupHost
     /// <summary>The page's callbacks: the popups' actions.</summary>
     [Parameter, EditorRequired] public IMapPageCallbacks Callbacks { get; set; } = null!;
 
+    /// <summary>How the popups and the tooltip write a position.</summary>
+    [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
+
     [Inject] private ILogger<MapPopupHost> Logger { get; set; } = null!;
 
     private IMapPopupControl? _control;
@@ -30,6 +34,7 @@ public partial class MapPopupHost
     private Shown<MapTooltip>? _tooltip;
     private bool _disposed;
     private bool _dirty = true;
+    private CoordinateFormat _drawnFormat;
 
     /// <summary>The id of the popup shown, or null: an action that closes its
     /// popup once done takes it first (<see cref="ClosePopup(int?)"/>).</summary>
@@ -116,6 +121,13 @@ public partial class MapPopupHost
     }
 
     public void Dispose() => _disposed = true;
+
+    protected override void OnParametersSet()
+    {
+        if (PositionFormat == _drawnFormat) return;
+        _drawnFormat = PositionFormat;
+        _dirty = true;
+    }
 
     // Only its own changes render the host: the page renders on every data
     // tick and passes the same callbacks, which would re-render an open

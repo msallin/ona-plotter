@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Services.Settings;
 
 /// <summary>
@@ -148,6 +150,11 @@ public interface IMapDisplaySettings
     /// <summary>Big-type mode: scales corner HUD values up for
     /// across-cockpit readability.</summary>
     bool BigType { get; }
+
+    /// <summary>How every readout writes a position. Default
+    /// <see cref="CoordinateFormat.Ddm"/>, as on the paper chart and the
+    /// VHF.</summary>
+    CoordinateFormat PositionFormat { get; }
 
     /// <summary>When true, every corner HUD panel renders expanded
     /// regardless of click.</summary>
@@ -307,6 +314,7 @@ public interface IMapDisplaySettings
     Task SetChartUpscaleLevelsAsync(int value);
     Task SetHarborModeAsync(bool value);
     Task SetBigTypeAsync(bool value);
+    Task SetPositionFormatAsync(CoordinateFormat value);
     Task SetExpandAllHudAsync(bool value);
     Task SetShowAutopilotHudAsync(bool value);
     Task SetShowRadarHudAsync(bool value);

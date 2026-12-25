@@ -50,6 +50,7 @@ public class AppSettingsContractTests
         : t == typeof(string) ? "x"
         : t == typeof(IEnumerable<string>) ? new[] { "a" }
         : t == typeof(OnaPlotter.Utilities.CpaSailingArea) ? OnaPlotter.Utilities.CpaSailingArea.Harbour
+        : t == typeof(OnaPlotter.Utilities.CoordinateFormat) ? OnaPlotter.Utilities.CoordinateFormat.Dms
         : throw new NotSupportedException(t.Name);
 
     [Test]
@@ -171,6 +172,8 @@ public class AppSettingsContractTests
         : t == typeof(IEnumerable<string>) ? [new[] { "a", "b" }]
         : t == typeof(OnaPlotter.Utilities.CpaSailingArea)
             ? Enum.GetValues<OnaPlotter.Utilities.CpaSailingArea>().Cast<object>().Append((OnaPlotter.Utilities.CpaSailingArea)99).ToArray()
+        : t == typeof(OnaPlotter.Utilities.CoordinateFormat)
+            ? Enum.GetValues<OnaPlotter.Utilities.CoordinateFormat>().Cast<object>().Append((OnaPlotter.Utilities.CoordinateFormat)99).ToArray()
         : throw new NotSupportedException(t.Name);
 
     /// <summary>Every persisted (key, stored text) pair each setter writes

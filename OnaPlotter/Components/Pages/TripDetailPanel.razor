@@ -161,18 +161,18 @@
                     var pos = AveragePosition;
                     <div>
                         <span class="trip-stat-label">Avg</span>
-                        <span><code>@(pos is null ? "—" : Format.LatLonDms(pos.Value.Lat, pos.Value.Lon))</code></span>
+                        <span><code>@CoordinateText.Position(pos?.Lat, pos?.Lon, PositionFormat)</code></span>
                     </div>
                 }
                 else
                 {
                     <div>
                         <span class="trip-stat-label">Start</span>
-                        <span><code>@Format.LatLonDms(Segment.StartLat, Segment.StartLon)</code></span>
+                        <span><code>@CoordinateText.Position(Segment.StartLat, Segment.StartLon, PositionFormat)</code></span>
                     </div>
                     <div>
                         <span class="trip-stat-label">End</span>
-                        <span><code>@Format.LatLonDms(Segment.EndLat, Segment.EndLon)</code></span>
+                        <span><code>@CoordinateText.Position(Segment.EndLat, Segment.EndLon, PositionFormat)</code></span>
                     </div>
                 }
             </div>
@@ -198,6 +198,9 @@
     /// <summary>Headline segment driving the title + stats grid.
     /// Required.</summary>
     [Parameter, EditorRequired] public TrackSegment Segment { get; set; } = default!;
+
+    /// <summary>How positions are written.</summary>
+    [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
 
     /// <summary>Slice of <c>TrackPoint</c>s belonging to the segment.
     /// Used by the heading-distribution histogram. Empty list is

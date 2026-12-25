@@ -26,6 +26,7 @@
 
     [Parameter, EditorRequired] public double Latitude { get; set; }
     [Parameter, EditorRequired] public double Longitude { get; set; }
+    [Parameter, EditorRequired] public OnaPlotter.Utilities.CoordinateFormat PositionFormat { get; set; }
     [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }
 
     private readonly CancellationTokenSource _cts = new();
@@ -51,7 +52,7 @@
 
     private WeatherForecastView Build(WeatherPointForecast? forecast, WeatherFailure? failure, string? message) =>
         WeatherForecastView.Build(
-            OnaPlotter.Utilities.Format.LatLonDms(Latitude, Longitude),
+            OnaPlotter.Utilities.CoordinateText.Position(Latitude, Longitude, PositionFormat),
             WeatherAvailability.Available, Store.ProviderName, forecast, failure, message,
             Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Rows, Step);
 
