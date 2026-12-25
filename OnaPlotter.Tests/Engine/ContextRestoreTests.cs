@@ -28,84 +28,84 @@ public class ContextRestoreTests
     /// there, and every mode that changes how it is drawn.
     /// <paramref name="v"/> is 0 or 1: two states that differ in nearly every
     /// one of them.</summary>
-    private static IEnumerable<(string Name, Func<Chart, Task> Push)> Layers(int v)
+    private static IEnumerable<(string Name, Action<Chart> Push)> Layers(int v)
     {
         double d = 0.0005 * v;
-        yield return ("raster charts", async c =>
+        yield return ("raster charts", c =>
         {
             c.AddChart("a", v);
             c.AddChart("b", v);
         });
-        yield return ("chart order", async c => c.Session.Layers.Charts.SetChartLayerOrder(v == 0 ? ["b", "a"] : ["a", "b"]));
-        yield return ("vector base map", async c => c.AddChart("base", v, vector: true));
-        yield return ("chart overlay", async c => c.AddChart("seamarks", v, overlay: true));
-        yield return ("weather", async c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
-        yield return ("chart filter", async c => c.Session.Layers.Charts.SetChartFilter(ChartFilter.Format(120 + v, 100, 100)));
+        yield return ("chart order", c => c.Session.Layers.Charts.SetChartLayerOrder(v == 0 ? ["b", "a"] : ["a", "b"]));
+        yield return ("vector base map", c => c.AddChart("base", v, vector: true));
+        yield return ("chart overlay", c => c.AddChart("seamarks", v, overlay: true));
+        yield return ("weather", c => c.Session.Layers.Weather.SetWeatherOverlay($"/rain{v}/{{z}}/{{x}}/{{y}}", 0.5));
+        yield return ("chart filter", c => c.Session.Layers.Charts.SetChartFilter(ChartFilter.Format(120 + v, 100, 100)));
         yield return ("radar", c => c.Radar(v));
-        yield return ("radar range rings", async c => c.RadarRings(3 + v));
-        yield return ("region", async c =>
+        yield return ("radar range rings", c => c.RadarRings(3 + v));
+        yield return ("region", c =>
         {
             c.Session.Layers.NotesRegions.RemoveRegion("region");
             c.Session.Layers.NotesRegions.AddRegion("region", [[[Lat + d, Lon], [Lat + 0.003, Lon], [Lat, Lon + 0.004]]],
                 "Reef", null, true, 1000, null, null, null, null);
         });
-        yield return ("circle preview", async c => c.Session.Layers.NotesRegions.SetCirclePreview(Lat, Lon - 0.004, 100 + v));
-        yield return ("local track", async c => c.Session.Layers.Track.SetColoredTrack(
+        yield return ("circle preview", c => c.Session.Layers.NotesRegions.SetCirclePreview(Lat, Lon - 0.004, 100 + v));
+        yield return ("local track", c => c.Session.Layers.Track.SetColoredTrack(
             [new TrackPolylineRun { Bucket = 1, Coords = [[Lat - 0.004, Lon + d], [Lat - 0.002, Lon], [Lat, Lon]] }]));
-        yield return ("server track", async c => c.Session.Layers.Track.SetServerTrack([[Lat - 0.004, Lon - 0.003 + d, 1], [Lat, Lon - 0.003, 2]], false));
-        yield return ("saved route", async c => c.Session.Layers.Routes.UpdateRoute("saved", "Saved", [[Lat + d, Lon + 0.005], [Lat + 0.003, Lon + 0.006]], 3, null));
-        yield return ("active route", async c =>
+        yield return ("server track", c => c.Session.Layers.Track.SetServerTrack([[Lat - 0.004, Lon - 0.003 + d, 1], [Lat, Lon - 0.003, 2]], false));
+        yield return ("saved route", c => c.Session.Layers.Routes.UpdateRoute("saved", "Saved", [[Lat + d, Lon + 0.005], [Lat + 0.003, Lon + 0.006]], 3, null));
+        yield return ("active route", c =>
         {
             c.Session.Layers.Routes.SetActiveRoute([[Lat, Lon], [Lat + 0.002 + d, Lon - 0.002], [Lat + 0.004, Lon - 0.004]], 1, "active", "Active", 4, false);
             c.Session.Layers.Routes.SetActiveRouteWaypointLabels([null, new RouteWaypointLabel("full", "eta " + v), null]);
         });
-        yield return ("own ship, course line, current, laylines", async c => c.Frame(v));
-        yield return ("distance rings", async c => c.Session.Layers.OwnShip.SetDistanceRings(true, 0.05 * (1 + v), 3));
-        yield return ("anchor watch", async c => c.Session.Layers.Anchor.SetAnchor(Lat - 0.002 + d, Lon + 0.003, 80, false));
-        yield return ("anchor move handle", async c => c.Session.Layers.Anchor.SetAnchorMoveMode(true));
-        yield return ("AIS", async c => c.Session.Layers.Ais.UpdateAisTargets(AisPayloads.Full(1 + v,
+        yield return ("own ship, course line, current, laylines", c => c.Frame(v));
+        yield return ("distance rings", c => c.Session.Layers.OwnShip.SetDistanceRings(true, 0.05 * (1 + v), 3));
+        yield return ("anchor watch", c => c.Session.Layers.Anchor.SetAnchor(Lat - 0.002 + d, Lon + 0.003, 80, false));
+        yield return ("anchor move handle", c => c.Session.Layers.Anchor.SetAnchorMoveMode(true));
+        yield return ("AIS", c => c.Session.Layers.Ais.UpdateAisTargets(AisPayloads.Full(1 + v,
             AisPayloads.Vessel(AisPayloads.B, Lat - 0.002, Lon + 0.001 + d, AisPayloads.Identity("Skadi")),
             AisPayloads.Threat(AisPayloads.Vessel(AisPayloads.A, Lat + 0.001 + d, Lon + 0.002, AisPayloads.Identity("Freya"),
                 [Lat, Lon + 0.002, Lat + 0.001, Lon + 0.002]) with { VectorEndLat = Lat + 0.002, VectorEndLon = Lon + 0.002 },
                 AisCpaOverlay.Alarm, Lat + 0.002, Lon + 0.002, Lat + 0.002, Lon + 0.001))));
-        yield return ("AtoN", async c => c.Session.Layers.Aton.SetAtons([new AtonPayload("aton", Lat + d, Lon + 0.004, "Cardinal", "North", false, "Aton", "a mark", "MMSI", "Buoy")]));
-        yield return ("POI", async c =>
+        yield return ("AtoN", c => c.Session.Layers.Aton.SetAtons([new AtonPayload("aton", Lat + d, Lon + 0.004, "Cardinal", "North", false, "Aton", "a mark", "MMSI", "Buoy")]));
+        yield return ("POI", c =>
         {
             c.Session.Layers.MarinePoi.SetMarinePois([new MarinePoiPayload("poi", MarinePoiCategory.Marina, Lat + d, Lon - 0.005, "Marina", new Dictionary<string, string>())]);
             c.Session.Layers.MarinePoi.SetMarinePoisVisible(true);
         });
-        yield return ("waypoint", async c => c.Session.Layers.Waypoints.AddWaypointMarker("wp", Lat - 0.001 + d, Lon - 0.004, "Wp", null, false, false));
+        yield return ("waypoint", c => c.Session.Layers.Waypoints.AddWaypointMarker("wp", Lat - 0.001 + d, Lon - 0.004, "Wp", null, false, false));
         // Raised in the far future: a constant 0:00 on the pin.
-        yield return ("MOB", async c => c.Session.Layers.Waypoints.AddWaypointMarker("mob", Lat - 0.003 + d, Lon - 0.004, "MOB", "2999-01-01T00:00:00Z", true, true));
-        yield return ("note", async c =>
+        yield return ("MOB", c => c.Session.Layers.Waypoints.AddWaypointMarker("mob", Lat - 0.003 + d, Lon - 0.004, "MOB", "2999-01-01T00:00:00Z", true, true));
+        yield return ("note", c =>
         {
             c.Session.Layers.NotesRegions.RemoveNoteMarker("note");
             c.Session.Layers.NotesRegions.AddNoteMarker("note", Lat - 0.003 + d, Lon - 0.001, "Note", "text", null);
         });
-        yield return ("search pin", async c => c.Session.Layers.View.FlyToSearchResult(Lat, Lon + 0.001 + d, null));
-        yield return ("route edit", c => c.Session.Edit.LoadRouteForEditAsync([[Lat - 0.001 + d, Lon], [Lat - 0.002, Lon + 0.002]]));
-        yield return ("polygon edit", c => c.Session.Edit.LoadPolygonForEditAsync([[Lat + d, Lon + 0.001], [Lat + 0.001, Lon + 0.001], [Lat, Lon + 0.003]]));
-        yield return ("measure tool", async c =>
+        yield return ("search pin", c => c.Session.Layers.View.FlyToSearchResult(Lat, Lon + 0.001 + d, null));
+        yield return ("route edit", c => c.Session.Layers.Edit.LoadRouteForEdit([[Lat - 0.001 + d, Lon], [Lat - 0.002, Lon + 0.002]]));
+        yield return ("polygon edit", c => c.Session.Layers.Edit.LoadPolygonForEdit([[Lat + d, Lon + 0.001], [Lat + 0.001, Lon + 0.001], [Lat, Lon + 0.003]]));
+        yield return ("measure tool", c =>
         {
-            await c.Session.Edit.SetMeasureModeAsync(true);
-            await c.Session.Edit.MeasureFromPointAsync(Lat - 0.004 + d, Lon);
-            await c.Session.Edit.MeasureFromVesselToAsync(Lat - 0.004 + d, Lon);
+            c.Session.Layers.Edit.SetMeasureMode(true);
+            c.Session.Layers.Edit.MeasureFromPoint(Lat - 0.004 + d, Lon);
+            c.Session.Layers.Edit.MeasureFromVesselTo(Lat - 0.004 + d, Lon);
         });
-        yield return ("night mode", async c => c.Session.Layers.Style.SetNightMode(v == 0));
-        yield return ("big type", async c => c.Session.Layers.Style.SetBigType(v == 0));
-        yield return ("ship lines off", async c => c.Session.Layers.OwnShip.SetShipLinesVisible(v == 1));
+        yield return ("night mode", c => c.Session.Layers.Style.SetNightMode(v == 0));
+        yield return ("big type", c => c.Session.Layers.Style.SetBigType(v == 0));
+        yield return ("ship lines off", c => c.Session.Layers.OwnShip.SetShipLinesVisible(v == 1));
         // Each takes the AIS names off, so one of them only at a time.
-        yield return ("label visibility, harbour mode", async c =>
+        yield return ("label visibility, harbour mode", c =>
         {
             c.Session.Layers.Ais.SetAisLabelsVisible(v == 1);
             c.Session.Layers.Ais.SetHarborMode(v == 0);
         });
-        yield return ("follow", async c =>
+        yield return ("follow", c =>
         {
             c.Session.Layers.View.SetFollow(true);
             c.Frame(v);
         });
-        yield return ("orientation", async c => c.Session.Layers.View.SetMapOrientation(v == 0 ? "head" : "course"));
+        yield return ("orientation", c => c.Session.Layers.View.SetMapOrientation(v == 0 ? "head" : "course"));
     }
 
     [Test]
@@ -115,7 +115,7 @@ public class ContextRestoreTests
         var before = chart.Settled();
         foreach (var (name, push) in Layers(0))
         {
-            await push(chart);
+            push(chart);
             var after = chart.Settled();
             await Assert.That(SessionScene.Difference(before, after)).IsNotNull().Because(name + " is on the chart");
             before = after;
@@ -136,12 +136,17 @@ public class ContextRestoreTests
     public async Task What_The_Page_Sends_While_The_Context_Is_Lost_Is_On_The_Chart_After_It(bool chartWasFilled)
     {
         Chart live = new(), lost = new();
-        if (chartWasFilled) await Task.WhenAll(live.Fill(0), lost.Fill(0));
+        if (chartWasFilled)
+        {
+            live.Fill(0);
+            lost.Fill(0);
+        }
         live.Settled();
         lost.Settled();
 
         lost.Bridge.LoseContext();
-        await Task.WhenAll(live.Fill(1), lost.Fill(1));
+        live.Fill(1);
+        lost.Fill(1);
         lost.Bridge.RestoreContext();
 
         await Assert.That(SessionScene.Difference(live.Settled(), lost.Settled())).IsNull();
@@ -155,11 +160,11 @@ public class ContextRestoreTests
         // A boat once fixed stays on the chart.
         Chart boat = new(), chart = new();
         boat.Frame(0);
-        await chart.Fill(0);
+        chart.Fill(0);
         chart.Settled();
 
         chart.Bridge.LoseContext();
-        await chart.Clear();
+        chart.Clear();
         chart.Bridge.RestoreContext();
 
         await Assert.That(SessionScene.Difference(boat.Settled(), chart.Settled())).IsNull();
@@ -171,7 +176,7 @@ public class ContextRestoreTests
     public async Task Losses_In_A_Row_Cost_Nothing()
     {
         var chart = new Chart();
-        await chart.Fill(1);
+        chart.Fill(1);
         var before = chart.Settled();
 
         chart.Bridge.LoseContext();
@@ -219,9 +224,9 @@ public class ContextRestoreTests
         public MapSession Session => _rig.Session;
         public FakeGlBridge Bridge => _rig.Bridge;
 
-        public async Task Fill(int v)
+        public void Fill(int v)
         {
-            foreach (var (_, push) in Layers(v)) await push(this);
+            foreach (var (_, push) in Layers(v)) push(this);
         }
 
         public void AddChart(string id, int v, bool vector = false, bool overlay = false) =>
@@ -239,14 +244,14 @@ public class ContextRestoreTests
                 default, new FrameRotation(1, 2, false, false)));
         }
 
-        public async Task Radar(int v)
+        public void Radar(int v)
         {
             if (_radar is null)
             {
                 _radar = new GlRadarLayer(_rig.Host, Session.Glyphs!, _rig.Log, _transport, new FakeTimeProvider(TestClock.FixedUtcNow));
                 _radar.SetBoat(Lat, Lon, 0);
-                await _radar.StartOverlayAsync(new RadarOverlayStartConfig("r1",
-                    "ws://boat.local/signalk/v2/api/vessels/self/radars/r1/spokes", 512, 256, 1852, null, 0.75));
+                _radar.StartOverlayAsync(new RadarOverlayStartConfig("r1",
+                    "ws://boat.local/signalk/v2/api/vessels/self/radars/r1/spokes", 512, 256, 1852, null, 0.75)).GetAwaiter().GetResult();
                 _transport.Last.Open();
             }
             _transport.Last.Frame(RadarFrames.Encode([new TestSpoke((uint)(10 + v), 1852, RadarFrames.Cells(256, (100, 10)))]));
@@ -254,7 +259,7 @@ public class ContextRestoreTests
 
         public void RadarRings(int count) => _radar!.SetRadarRangeRings(true, count);
 
-        public async Task Clear()
+        public void Clear()
         {
             var s = Session;
             foreach (string id in (string[])["a", "b", "base", "seamarks"]) s.Layers.Charts.RemoveChartLayer(id);
@@ -276,9 +281,9 @@ public class ContextRestoreTests
             s.Layers.Waypoints.RemoveWaypointMarker("mob");
             s.Layers.NotesRegions.ClearNotes();
             s.Layers.View.ClearSearchPin();
-            await s.Edit.StopRouteEditAsync();
-            await s.Edit.StopPolygonEditAsync();
-            await s.Edit.SetMeasureModeAsync(false);
+            s.Layers.Edit.StopRouteEdit();
+            s.Layers.Edit.StopPolygonEdit();
+            s.Layers.Edit.SetMeasureMode(false);
             s.Layers.Style.SetNightMode(false);
             s.Layers.Style.SetBigType(false);
             s.Layers.OwnShip.SetShipLinesVisible(true);

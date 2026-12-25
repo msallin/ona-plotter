@@ -1730,8 +1730,6 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   answer as a map without the feature (an AIS push is taken; a vessel, a
   centre or an edit state is not found). So a caller reads `Layers` at each
   call and never keeps a layer.
-- **Editing** still goes through a facade, `GlEdit` (`IMapEditJs`), which
-  forwards to `Layers.Edit`.
 - **The view** is on the chart (`ViewLayer`, §3.3c).
 - **Page callbacks** (`IMapPageCallbacks`, `Map.EngineCallbacks.razor.cs`).
   - They are what the chart reports to the Map page, which implements them
@@ -2639,7 +2637,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 
 ### 10.9 Editing and measuring (`Engine/Layers/Editing`)
 
-- **`EditLayer`** is the chart's `IMapEditJs`: route editing, polygon editing
+- **`EditLayer`** is the chart's `IEditLayer`: route editing, polygon editing
   and the ruler. The geometry is in three sessions without drawing
   (`RouteEditSession`, `PolygonEditSession`, `MeasureSession`,
   `Engine/Map/Editing`); an `EditTool` each draws one and tests its hits. The

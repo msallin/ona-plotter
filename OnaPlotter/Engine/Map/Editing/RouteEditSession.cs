@@ -247,7 +247,7 @@ public sealed class RouteEditSession : IEditSession
 
     /// <summary>
     /// A copy of the vertices and their origins in one read, the shape of
-    /// <c>IMapEditJs.GetEditRouteStateAsync</c>, so a geometry is never
+    /// <c>IEditLayer.GetEditRouteState</c>, so a geometry is never
     /// paired with the origins of a different edit step.
     /// </summary>
     public RouteEditState ToEditState()

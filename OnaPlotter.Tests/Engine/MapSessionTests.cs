@@ -292,8 +292,8 @@ public class MapSessionTests
         await Assert.That(rig.Session.Layers.Ais.UpdateAisTargets(new AisUpdatePayload(1, -1, [], []))).IsTrue();
         await Assert.That(rig.Session.Layers.Ais.FocusVessel("urn:mrn:imo:mmsi:1")).IsFalse();
         await Assert.That(rig.Session.Layers.Anchor.GetAnchorMovedLatLng()).IsNull();
-        await Assert.That(await rig.Session.Edit.GetEditRouteStateAsync()).IsNull();
-        await Assert.That(await rig.Session.Edit.GetPolygonEditCoordsAsync()).IsNull();
+        await Assert.That(rig.Session.Layers.Edit.GetEditRouteState()).IsNull();
+        await Assert.That(rig.Session.Layers.Edit.GetPolygonEditCoords()).IsNull();
     }
 
     [Test]

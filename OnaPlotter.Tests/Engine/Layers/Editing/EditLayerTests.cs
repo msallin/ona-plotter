@@ -73,10 +73,17 @@ public class EditLayerTests
 
         public double[][] Path(params (double X, double Y)[] points) => [.. points.Select(p => At(p.X, p.Y))];
 
-        public void Do(Func<EditLayer, Task> call)
+        public void Do(Action<EditLayer> call)
         {
             call(Edit);
             Run();
+        }
+
+        /// <summary>Opens the route or the polygon.</summary>
+        public void Load(bool route, double[][] path)
+        {
+            if (route) Do(e => e.LoadRouteForEdit(path));
+            else Do(e => e.LoadPolygonForEdit(path));
         }
 
         public ScreenPoint On(double lat, double lon) =>
@@ -151,7 +158,7 @@ public class EditLayerTests
     public async Task Taps_Add_Route_Points_And_A_Tap_On_The_Line_Inserts_One(PointerKind kind, double bearing)
     {
         var rig = new Rig(bearing: bearing);
-        rig.Do(e => e.StartRouteEditAsync());
+        rig.Do(e => e.StartRouteEdit());
 
         rig.Tap(200, 300, kind);
         rig.Tap(600, 300, kind);
@@ -176,7 +183,7 @@ public class EditLayerTests
     public async Task A_Dragged_Handle_Follows_The_Pointer_From_Where_It_Was_Taken(PointerKind kind, double bearing)
     {
         var rig = new Rig(bearing: bearing);
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300), (700, 500))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300), (700, 500))));
         var centre = rig.Host.Camera.Center;
 
         rig.Down(506, 303, kind);
@@ -202,7 +209,7 @@ public class EditLayerTests
     public async Task A_Press_On_A_Handle_Without_A_Drag_Changes_Nothing()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300))));
         var before = rig.Route.ToEditState();
 
         rig.Tap(503, 302, PointerKind.Touch);
@@ -214,7 +221,7 @@ public class EditLayerTests
     public async Task The_Handle_On_Top_Is_The_One_Dragged()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300), (500, 300))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300), (500, 300))));
 
         rig.Drag((500, 300), (500, 500));
 
@@ -227,7 +234,7 @@ public class EditLayerTests
     {
         var rig = new Rig();
         double[][] path = rig.Path((200, 300), (500, 300));
-        rig.Do(e => e.LoadRouteForEditAsync(path));
+        rig.Do(e => e.LoadRouteForEdit(path));
         var centre = rig.Host.Camera.Center;
 
         rig.Drag((350, 500), (450, 550));
@@ -244,7 +251,7 @@ public class EditLayerTests
     {
         var rig = new Rig();
         double[][] path = rig.Path((200, 300), (500, 300));
-        rig.Do(e => e.LoadRouteForEditAsync(path));
+        rig.Do(e => e.LoadRouteForEdit(path));
 
         rig.Down(500, 300, PointerKind.Touch);
         rig.Move(600, 400, PointerKind.Touch);
@@ -271,11 +278,11 @@ public class EditLayerTests
     public async Task An_Edit_From_The_Page_Ends_The_Drag_And_The_Pointer_Moves_Nothing_More()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300), (700, 500))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300), (700, 500))));
 
         rig.Down(500, 300);
         rig.Move(600, 400);
-        rig.Do(e => e.RemoveRouteEditWaypointAsync(0));
+        rig.Do(e => e.RemoveRouteEditWaypoint(0));
         var held = rig.Route.ToEditState();
         rig.Move(100, 100);
         rig.Up(100, 100);
@@ -290,15 +297,15 @@ public class EditLayerTests
     public async Task A_Page_Call_That_Does_Not_Touch_The_Dragged_Shape_Ends_Its_Drag_Too(bool route)
     {
         // The ruler turned on, or a removal of a point that is not there.
-        foreach (var call in new Func<EditLayer, Task>[]
+        foreach (var call in new Action<EditLayer>[]
                  {
-                     e => e.SetMeasureModeAsync(true),
-                     e => route ? e.RemoveRouteEditWaypointAsync(9) : e.RemovePolygonEditVertexAsync(9),
+                     e => e.SetMeasureMode(true),
+                     e => { if (route) e.RemoveRouteEditWaypoint(9); else e.RemovePolygonEditVertex(9); },
                  })
         {
             var rig = new Rig();
             double[][] path = rig.Path((200, 300), (500, 300), (700, 500));
-            rig.Do(e => route ? e.LoadRouteForEditAsync(path) : e.LoadPolygonForEditAsync(path));
+            rig.Load(route, path);
             IEditSession session = route ? rig.Route : rig.Polygon;
 
             rig.Down(500, 300);
@@ -318,7 +325,7 @@ public class EditLayerTests
     public async Task The_Second_Tap_Of_A_Double_Tap_Adds_Nothing_And_Zooms_Nothing_While_Editing()
     {
         var rig = new Rig();
-        rig.Do(e => e.StartRouteEditAsync());
+        rig.Do(e => e.StartRouteEdit());
         double zoom = rig.Host.Camera.Zoom;
 
         rig.Tap(300, 300, PointerKind.Touch);
@@ -327,7 +334,7 @@ public class EditLayerTests
         await Assert.That(rig.Route.Count).IsEqualTo(1);
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(zoom);
 
-        rig.Do(e => e.StopRouteEditAsync());
+        rig.Do(e => e.StopRouteEdit());
         rig.Tap(300, 300, PointerKind.Touch);
         rig.Tap(300, 300, PointerKind.Touch, after: 50);
         rig.Bridge.Settle(200);
@@ -339,11 +346,11 @@ public class EditLayerTests
     {
         var rig = new Rig(lat: -17, lon: 179.99, zoom: 10);
         double[][] path = [[-17.000000000000004, 179.95000000000002], [-17.1, -179.97], [-16.900000000000002, -180], [-17, 180]];
-        rig.Do(e => e.LoadRouteForEditAsync(path));
+        rig.Do(e => e.LoadRouteForEdit(path));
         rig.Tap(5, 5, PointerKind.Touch);
-        rig.Do(e => e.RemoveRouteEditWaypointAsync(4));
+        rig.Do(e => e.RemoveRouteEditWaypoint(4));
 
-        var state = (await rig.Edit.GetEditRouteStateAsync())!;
+        var state = (rig.Edit.GetEditRouteState())!;
 
         await Assert.That(EditTestRoutes.Flat(state.Coords)).IsEquivalentTo(EditTestRoutes.Flat(path), CollectionOrdering.Matching);
         await Assert.That(state.Origins).IsEquivalentTo([0, 1, 2, 3], CollectionOrdering.Matching);
@@ -353,7 +360,7 @@ public class EditLayerTests
     public async Task Over_The_Date_Line_A_Route_Is_One_Line_And_Taps_Land_On_It()
     {
         var rig = new Rig(lat: -17, lon: 179.99, zoom: 12);
-        rig.Do(e => e.LoadRouteForEditAsync([[-17, 179.95], [-17, -179.95]]));
+        rig.Do(e => e.LoadRouteForEdit([[-17, 179.95], [-17, -179.95]]));
         var (from, to) = (rig.LineStart(rig.Edit.RouteTool.LineBatch), rig.LineEnd(rig.Edit.RouteTool.LineBatch));
         await Assert.That(to.X - from.X).IsGreaterThan(0).And.IsLessThan(400);
 
@@ -373,12 +380,12 @@ public class EditLayerTests
     {
         var rig = new Rig(lat: 0, lon: 179.9999, zoom: 14);
         double[][] ring = [[0.004, 179.993], [-0.004, 179.993], [-0.004, -179.993], [0.004, -179.993]];
-        rig.Do(e => e.LoadPolygonForEditAsync(ring));
+        rig.Do(e => e.LoadPolygonForEdit(ring));
         var (from, to) = (rig.On(0.004, 179.993), rig.On(0.006, -179.998));
 
         rig.Drag((from.X, from.Y), (to.X, to.Y));
 
-        var edited = (await rig.Edit.GetPolygonEditCoordsAsync())!;
+        var edited = (rig.Edit.GetPolygonEditCoords())!;
         await Assert.That(edited[0][0]).IsEqualTo(0.006).Within(1e-9);
         await Assert.That(edited[0][1]).IsEqualTo(-179.998).Within(1e-9);
         await Assert.That(EditTestRoutes.Flat(edited[1..])).IsEquivalentTo(EditTestRoutes.Flat(ring[1..]), CollectionOrdering.Matching);
@@ -388,7 +395,7 @@ public class EditLayerTests
     public async Task A_Vertex_Dragged_Off_The_Maps_Edge_Stays_On_It()
     {
         var rig = new Rig(lat: 84.9, lon: 0, zoom: 3);
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((512, 384), (600, 420))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((512, 384), (600, 420))));
 
         rig.Drag((512, 384), (512, 5));
 
@@ -399,12 +406,12 @@ public class EditLayerTests
     public async Task A_Reversed_Route_Is_Numbered_From_Its_New_Start()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300), (500, 500))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300), (500, 500))));
 
-        rig.Do(e => e.ReverseEditRouteAsync());
+        rig.Do(e => e.ReverseEditRoute());
 
         await IsAt(rig.LineStart(rig.Edit.RouteTool.LineBatch), 500, 500);
-        await Assert.That((await rig.Edit.GetEditRouteStateAsync())!.Origins).IsEquivalentTo([2, 1, 0], CollectionOrdering.Matching);
+        await Assert.That((rig.Edit.GetEditRouteState())!.Origins).IsEquivalentTo([2, 1, 0], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -413,12 +420,12 @@ public class EditLayerTests
         var rig = new Rig();
         double[][] bad = [[60, 24], [double.NaN, 24]];
 
-        await Assert.That(() => rig.Edit.LoadRouteForEditAsync(bad)).Throws<ArgumentException>();
-        await Assert.That(() => rig.Edit.LoadPolygonForEditAsync(bad)).Throws<ArgumentException>();
+        await Assert.That(() => rig.Edit.LoadRouteForEdit(bad)).Throws<ArgumentException>();
+        await Assert.That(() => rig.Edit.LoadPolygonForEdit(bad)).Throws<ArgumentException>();
 
         // No state, so a save has nothing to replace the route with.
-        await Assert.That(await rig.Edit.GetEditRouteStateAsync()).IsNull();
-        await Assert.That(await rig.Edit.GetPolygonEditCoordsAsync()).IsNull();
+        await Assert.That(rig.Edit.GetEditRouteState()).IsNull();
+        await Assert.That(rig.Edit.GetPolygonEditCoords()).IsNull();
         await Assert.That(rig.Host.Gestures.DoubleTapZoomEnabled).IsTrue();
     }
 
@@ -427,7 +434,7 @@ public class EditLayerTests
     {
         var rig = new Rig(lat: 60, lon: 23.4, zoom: 17);
         double[][] path = EditTestRoutes.Along(300);
-        rig.Do(e => e.LoadRouteForEditAsync(path));
+        rig.Do(e => e.LoadRouteForEdit(path));
 
         int marks = rig.Records(rig.Edit.RouteTool.MarkBatch).Length / QuadRecord.Floats;
         await Assert.That(rig.Lines(rig.Edit.RouteTool)).IsEqualTo(299);
@@ -448,7 +455,7 @@ public class EditLayerTests
     public async Task Too_Many_Handles_In_View_Are_Not_Numbered(int points, int numbers)
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path([.. Enumerable.Range(0, points).Select(i => (100.0 + i, 300.0))])));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path([.. Enumerable.Range(0, points).Select(i => (100.0 + i, 300.0))])));
 
         await Assert.That(Rig.Texts(rig.Edit.RouteTool, LabelLook.EditNumber).Length).IsEqualTo(numbers);
         await Assert.That(rig.Lines(rig.Edit.RouteTool)).IsEqualTo(points - 1);
@@ -461,7 +468,7 @@ public class EditLayerTests
     public async Task Labels_Stand_On_A_Leg_Right_Of_A_Ruler_Point_And_Above_A_Dragged_One()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300))));
         var leg = Label(rig.Edit.RouteTool, k: 2);   // after the two numbers
         await IsAt(leg.Anchor, 350, 300);
         await Assert.That(leg.Left).IsEqualTo(-leg.Width / 2);
@@ -475,7 +482,7 @@ public class EditLayerTests
         await Assert.That(distance.Top + distance.Height).IsEqualTo(-24).Within(0.01f);
         rig.Up(500, 400);
 
-        rig.Do(e => e.SetMeasureModeAsync(true));
+        rig.Do(e => e.SetMeasureMode(true));
         rig.Tap(200, 500);
         rig.Tap(400, 500);
         var reading = Label(rig.Edit.RulerTool, k: 0);
@@ -499,15 +506,15 @@ public class EditLayerTests
     public async Task An_Edit_Stopped_Draws_Nothing_And_Takes_No_Taps()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300))));
 
-        rig.Do(e => e.StopRouteEditAsync());
+        rig.Do(e => e.StopRouteEdit());
         rig.Tap(300, 300);
 
         var tool = rig.Edit.RouteTool;
         foreach (var batch in new[] { tool.LineBatch, tool.GuideBatch, tool.MarkBatch })
             await Assert.That(rig.Records(batch)).IsEmpty();
-        await Assert.That(await rig.Edit.GetEditRouteStateAsync()).IsNull();
+        await Assert.That(rig.Edit.GetEditRouteState()).IsNull();
         await Assert.That(rig.Host.HitTest(new ScreenPoint(200, 300), PointerKind.Mouse).IsHit).IsFalse();
     }
 
@@ -518,7 +525,7 @@ public class EditLayerTests
     {
         var rig = new Rig(bearing: 40);
         var tool = (PolygonEditTool)rig.Edit.PolygonTool;
-        rig.Do(e => e.StartPolygonEditAsync());
+        rig.Do(e => e.StartPolygonEdit());
 
         rig.Tap(200, 300, PointerKind.Touch);
         rig.Tap(500, 300, PointerKind.Touch);
@@ -527,7 +534,7 @@ public class EditLayerTests
         // On the line too: the next vertex, not one between.
         rig.Tap(350, 300, PointerKind.Touch);
         await Assert.That(rig.Polygon.Count).IsEqualTo(3);
-        rig.Do(e => e.UndoLastPolygonVertexAsync());
+        rig.Do(e => e.UndoLastPolygonVertex());
         rig.Tap(500, 600, PointerKind.Touch);
 
         await Assert.That(rig.Lines(tool)).IsEqualTo(3);
@@ -536,7 +543,7 @@ public class EditLayerTests
         rig.Drag((500, 600), (400, 650), PointerKind.Touch);
         var last = rig.Polygon.Vertices[2];
         await IsAt(rig.On(last.Lat, last.Lon), 400, 650);
-        rig.Do(e => e.RemovePolygonEditVertexAsync(0));
+        rig.Do(e => e.RemovePolygonEditVertex(0));
         await Assert.That(rig.Records(tool.FillBatch)).IsEmpty();
     }
 
@@ -544,14 +551,14 @@ public class EditLayerTests
     public async Task Save_Right_After_The_Lift_Has_The_Vertex_Where_The_Drag_Ended()
     {
         var route = new Rig();
-        route.Do(e => e.LoadRouteForEditAsync(route.Path((300, 300), (500, 300))));
+        route.Do(e => e.LoadRouteForEdit(route.Path((300, 300), (500, 300))));
         route.DragWithinAFrame((500, 300), (560, 400));
-        var saved = (await route.Edit.GetEditRouteStateAsync())!.Coords;
+        var saved = (route.Edit.GetEditRouteState())!.Coords;
 
         var polygon = new Rig();
-        polygon.Do(e => e.LoadPolygonForEditAsync(polygon.Path((300, 300), (500, 300), (400, 500))));
+        polygon.Do(e => e.LoadPolygonForEdit(polygon.Path((300, 300), (500, 300), (400, 500))));
         polygon.DragWithinAFrame((500, 300), (560, 400));
-        var ring = (await polygon.Edit.GetPolygonEditCoordsAsync())!;
+        var ring = (polygon.Edit.GetPolygonEditCoords())!;
 
         await IsAt(route.On(saved[1][0], saved[1][1]), 560, 400);
         await IsAt(polygon.On(ring[1][0], ring[1][1]), 560, 400);
@@ -561,7 +568,7 @@ public class EditLayerTests
     public async Task A_Read_Has_The_Tap_Before_It_Also_When_Another_Handler_Of_The_Tap_Fails()
     {
         var rig = new Rig();
-        rig.Do(e => e.StartRouteEditAsync());
+        rig.Do(e => e.StartRouteEdit());
         rig.Host.Gesture += e =>
         {
             if (e.Kind == GestureKind.Tap) throw new InvalidOperationException("gesture");
@@ -569,7 +576,7 @@ public class EditLayerTests
         rig.Bridge.Pointer(PointerEventType.Down, 1, 400, 300);
         rig.Bridge.Pointer(PointerEventType.Up, 1, 400, 300, buttons: 0, atMs: 50);
 
-        var drawn = await rig.Edit.GetEditRouteStateAsync();
+        var drawn = rig.Edit.GetEditRouteState();
 
         await Assert.That(drawn!.Coords.Length).IsEqualTo(1);
         await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("a gesture handler failed"))).IsEqualTo(1);
@@ -580,13 +587,13 @@ public class EditLayerTests
     {
         // The other way round the press finds no vertex and adds one.
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((300, 300), (500, 300))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((300, 300), (500, 300))));
 
         rig.DragWithinAFrame((500, 300), (560, 400));
-        rig.Do(e => e.RemoveRouteEditWaypointAsync(1));
+        rig.Do(e => e.RemoveRouteEditWaypoint(1));
 
         await Assert.That(rig.Route.Count).IsEqualTo(1);
-        var left = (await rig.Edit.GetEditRouteStateAsync())!.Coords[0];
+        var left = (rig.Edit.GetEditRouteState())!.Coords[0];
         await IsAt(rig.On(left[0], left[1]), 300, 300);
     }
 
@@ -597,7 +604,7 @@ public class EditLayerTests
     {
         var rig = new Rig();
         var path = rig.Path((200, 300), (500, 300), (700, 500));
-        rig.Do(e => route ? e.LoadRouteForEditAsync(path) : e.LoadPolygonForEditAsync(path));
+        rig.Load(route, path);
         // The dragged vertex, as each frame that tells of a change has it.
         List<ScreenPoint> told = [];
         rig.Edit.DrawingChanged += () => told.Add(route ? OnRoute(rig, 1)
@@ -616,7 +623,7 @@ public class EditLayerTests
 
         // A pan and the ruler leave the drawing as it is.
         rig.Drag((350, 600), (450, 650));
-        rig.Do(e => e.SetMeasureModeAsync(true));
+        rig.Do(e => e.SetMeasureMode(true));
         rig.Tap(300, 600);
         await Assert.That(rig.Measure.Count).IsEqualTo(1);
         await Assert.That(told.Count).IsEqualTo(4);
@@ -628,11 +635,11 @@ public class EditLayerTests
         var rig = new Rig(lat: -17, lon: 179.99, zoom: 10);
         double[][] ring = [[-17.000000000000004, 179.95000000000002], [-17.1, -179.97], [-16.900000000000002, -180]];
 
-        rig.Do(e => e.LoadPolygonForEditAsync(ring));
+        rig.Do(e => e.LoadPolygonForEdit(ring));
 
-        await Assert.That(EditTestRoutes.Flat((await rig.Edit.GetPolygonEditCoordsAsync())!)).IsEquivalentTo(EditTestRoutes.Flat(ring), CollectionOrdering.Matching);
-        rig.Do(e => e.StopPolygonEditAsync());
-        await Assert.That(await rig.Edit.GetPolygonEditCoordsAsync()).IsNull();
+        await Assert.That(EditTestRoutes.Flat((rig.Edit.GetPolygonEditCoords())!)).IsEquivalentTo(EditTestRoutes.Flat(ring), CollectionOrdering.Matching);
+        rig.Do(e => e.StopPolygonEdit());
+        await Assert.That(rig.Edit.GetPolygonEditCoords()).IsNull();
         await Assert.That(rig.Records(((PolygonEditTool)rig.Edit.PolygonTool).FillBatch)).IsEmpty();
     }
 
@@ -649,7 +656,7 @@ public class EditLayerTests
         saved.Read([ring]);
 
         // Point by point, as it is drawn: the way it is read changes on the way.
-        rig.Do(e => e.StartPolygonEditAsync());
+        rig.Do(e => e.StartPolygonEdit());
         foreach (var p in ring)
         {
             rig.Polygon.Add(p[0], p[1]);
@@ -673,7 +680,7 @@ public class EditLayerTests
     public async Task The_Ruler_Reads_Bearing_Length_And_Total_At_Each_Leg()
     {
         var rig = new Rig();
-        rig.Do(e => e.SetMeasureModeAsync(true));
+        rig.Do(e => e.SetMeasureMode(true));
         rig.Tap(200, 384);
         rig.Tap(500, 384);
         rig.Tap(500, 200);
@@ -693,10 +700,10 @@ public class EditLayerTests
     public async Task The_Ruler_Has_The_Crosshair_And_A_Long_Press_Or_Right_Click_Clears_It_And_Leaves_It_On()
     {
         var rig = new Rig();
-        rig.Do(e => e.SetMeasureModeAsync(true));
-        rig.Do(e => e.SetMeasureModeAsync(true));
+        rig.Do(e => e.SetMeasureMode(true));
+        rig.Do(e => e.SetMeasureMode(true));
 
-        rig.Do(e => e.MeasureFromPointAsync(Lat, Lon));
+        rig.Do(e => e.MeasureFromPoint(Lat, Lon));
         rig.LongPress(300, 300);
         await Assert.That(rig.Measure.Count).IsEqualTo(0);
         rig.Tap(300, 300);
@@ -707,7 +714,7 @@ public class EditLayerTests
         await Assert.That(rig.Measure.Count).IsEqualTo(0);
         await Assert.That(rig.Measure.IsActive).IsTrue();
         await Assert.That(rig.Records(rig.Edit.RulerTool.MarkBatch)).IsEmpty();
-        rig.Do(e => e.SetMeasureModeAsync(false));
+        rig.Do(e => e.SetMeasureMode(false));
         await Assert.That(rig.Crosshairs).IsEquivalentTo([true, false], CollectionOrdering.Matching);
     }
 
@@ -715,8 +722,8 @@ public class EditLayerTests
     public async Task While_The_Ruler_Is_On_Taps_And_Drags_Are_Its_Own()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300))));
-        rig.Do(e => e.SetMeasureModeAsync(true));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300))));
+        rig.Do(e => e.SetMeasureMode(true));
         var route = rig.Route.ToEditState();
 
         rig.Tap(200, 300);     // on the route's handle
@@ -737,7 +744,7 @@ public class EditLayerTests
     {
         var rig = new Rig();
         double[] mark = rig.At(700, 384), moved = rig.At(400, 500);
-        rig.Do(e => e.MeasureFromVesselToAsync(mark[0], mark[1]));
+        rig.Do(e => e.MeasureFromVesselTo(mark[0], mark[1]));
         await Assert.That(rig.Notices).IsEquivalentTo([EditLayer.NoFixNotice]);
         // The ruler is on, as the page shows it, and starts at the point.
         await Assert.That(rig.Crosshairs).IsEquivalentTo([true]);
@@ -746,7 +753,7 @@ public class EditLayerTests
         await Assert.That(rig.Lines(rig.Edit.RulerTool)).IsEqualTo(1);
 
         rig.Edit.SetBoatPosition(Lat, Lon);
-        rig.Do(e => e.MeasureFromVesselToAsync(mark[0], mark[1]));
+        rig.Do(e => e.MeasureFromVesselTo(mark[0], mark[1]));
         var tool = rig.Edit.RulerTool;
         float opacity = rig.Line(tool.LineBatch)[LineRecord.Color];
         await IsAt(rig.LineStart(tool.LineBatch), 512, 384);
@@ -771,7 +778,7 @@ public class EditLayerTests
     public async Task A_New_Theme_Colours_The_Line_And_Its_Points()
     {
         var rig = new Rig();
-        rig.Do(e => e.LoadRouteForEditAsync(rig.Path((200, 300), (500, 300))));
+        rig.Do(e => e.LoadRouteForEdit(rig.Path((200, 300), (500, 300))));
         float before = rig.Line(rig.Edit.RouteTool.LineBatch)[LineRecord.Color];
 
         rig.Bridge.Colors[EditLook.RouteToken] = unchecked((int)0xff102030);
@@ -782,7 +789,7 @@ public class EditLayerTests
         await Assert.That(rig.Line(rig.Edit.RouteTool.LineBatch)[LineRecord.Color]).IsNotEqualTo(before);
 
         // The ruler's dots are sprites, drawn anew once they are in the atlas.
-        rig.Do(e => e.MeasureFromPointAsync(Lat, Lon));
+        rig.Do(e => e.MeasureFromPoint(Lat, Lon));
         var dot = Dot();
         rig.Bridge.Colors[EditLook.MeasureToken] = unchecked((int)0xff102030);
         rig.Host.Theme.Refresh();
@@ -802,7 +809,7 @@ public class EditLayerTests
     public async Task Disposed_It_Leaves_Nothing_Behind()
     {
         var rig = new Rig();
-        rig.Do(e => e.SetMeasureModeAsync(true));
+        rig.Do(e => e.SetMeasureMode(true));
         rig.Tap(200, 300);
         rig.Tap(400, 300);
 
@@ -810,12 +817,12 @@ public class EditLayerTests
         rig.Edit.Dispose();
         rig.Run();
         rig.Tap(500, 500);
-        await rig.Edit.SetMeasureModeAsync(true);
+        rig.Edit.SetMeasureMode(true);
 
         await Assert.That(rig.Bridge.Batches).IsEmpty();
         await Assert.That(rig.Host.Gestures.DoubleTapZoomEnabled).IsTrue();
         await Assert.That(rig.Crosshairs).IsEquivalentTo([true, false], CollectionOrdering.Matching);
-        await Assert.That(await rig.Edit.GetEditRouteStateAsync()).IsNull();
+        await Assert.That(rig.Edit.GetEditRouteState()).IsNull();
     }
 
     // --- On the page's chart ----------------------------------------------------------------
@@ -869,7 +876,7 @@ public class EditLayerTests
         await Assert.That(ownShip.LastFix).IsNotNull();
         var at = rig.Session.Host!.Camera.WorldToScreen(Projection.ToWorld(Lat, Lon));
         rig.Edits.IsActive = true;
-        await rig.Session.Edit.SetMeasureModeAsync(true);
+        rig.Session.Layers.Edit.SetMeasureMode(true);
 
         rig.Tap(at.X, at.Y);
         rig.Tap(at.X, at.Y);
@@ -894,12 +901,12 @@ public class EditLayerTests
         double[][] route = [[60.1501234, 24.9401234], [60.1512345, 24.9612345]];
         rig.Session.Layers.Routes.SetActiveRoute(route, 1, "r", "Harbour run", 1.2, stopping: false);
         rig.Edits.IsActive = true;
-        await (tool switch
+        switch (tool)
         {
-            "ruler" => rig.Session.Edit.SetMeasureModeAsync(true),
-            "route" => rig.Session.Edit.StartRouteEditAsync(),
-            _ => rig.Session.Edit.StartPolygonEditAsync(),
-        });
+            case "ruler": rig.Session.Layers.Edit.SetMeasureMode(true); break;
+            case "route": rig.Session.Layers.Edit.StartRouteEdit(); break;
+            default: rig.Session.Layers.Edit.StartPolygonEdit(); break;
+        }
         rig.Run();
 
         foreach (var wp in route)
@@ -927,7 +934,7 @@ public class EditLayerTests
         rig.Session.Layers.Routes.SetActiveRoute(saved, 1, "r", "Harbour run", 1.2, stopping: false);
         rig.Edits.IsActive = true;
         rig.Session.Layers.Routes.SetActiveOverlayHidden(true);
-        await rig.Session.Edit.LoadRouteForEditAsync(saved);
+        rig.Session.Layers.Edit.LoadRouteForEdit(saved);
         rig.Run();
         long version = rig.Edit.Route.Version;
 
@@ -936,7 +943,7 @@ public class EditLayerTests
         rig.Frame();
 
         await Assert.That(rig.Edit.Route.Version).IsEqualTo(version);
-        await Assert.That(EditTestRoutes.Flat((await rig.Session.Edit.GetEditRouteStateAsync())!.Coords)).IsEquivalentTo(EditTestRoutes.Flat(saved), CollectionOrdering.Matching);
+        await Assert.That(EditTestRoutes.Flat((rig.Session.Layers.Edit.GetEditRouteState())!.Coords)).IsEquivalentTo(EditTestRoutes.Flat(saved), CollectionOrdering.Matching);
         var active = ((RouteLayer)rig.Session.Layers.Routes).Active;
         await Assert.That(rig.Bridge.Batches.ContainsKey(active.Planned.Value)).IsFalse();
         // A tap on the edited route's own waypoint skips the pilot nowhere.

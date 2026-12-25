@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -5,13 +6,9 @@ using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Facades;
 
-// The chart page's features on the engine, one contract per feature. The
-// facade (GlEdit) forward each IMap*Js call to the one
-// feature that owns it, with the surface's own signature and meaning (see
-// the IMap*Js documentation), so bringing a feature to the GL
-// chart is an implementation of its contract and one line of
-// MapSession's wiring. A surface that is one feature's alone
-// (anchor, editing) is its own contract.
+// The chart page's features on the engine, one contract per feature. Bringing
+// a feature to the chart is an implementation of its contract and one line of
+// MapSession's wiring.
 
 /// <summary>Camera, follow, orientation, the keyboard and the range
 /// scale.</summary>
@@ -522,6 +519,87 @@ public interface IMapStyleLayer
     void RefreshPalette();
 }
 
+/// <summary>The drawing of a route or a polygon the helm edits on the chart,
+/// and the ruler. Coordinates are <c>[lat, lon]</c> pairs.</summary>
+public interface IEditLayer
+{
+    /// <summary>The route or the polygon being edited has changed, by the
+    /// helm on the chart or by a call. Raised within the frame that draws the
+    /// change, at most once per frame: read the drawing after it, not in the
+    /// handler. The ruler does not raise it.</summary>
+    event Action? DrawingChanged;
+
+    /// <summary>Enter route-edit mode (fresh route). Hooks click-to-add
+    /// + drag-to-reposition handlers on the map.</summary>
+    void StartRouteEdit();
+
+    /// <summary>Exit route-edit mode. Removes the edit overlay + click
+    /// handlers; safe to call when not in edit mode.</summary>
+    void StopRouteEdit();
+
+    /// <summary>Seed the route-edit overlay with an existing route's
+    /// vertices so the user can mutate in place.</summary>
+    void LoadRouteForEdit(double[][] coords);
+
+    /// <summary>Remove the waypoint at the given 0-based index from
+    /// the route-edit overlay.</summary>
+    void RemoveRouteEditWaypoint(int index);
+
+    /// <summary>Flip the route-edit waypoint order in place.</summary>
+    void ReverseEditRoute();
+
+    /// <summary>Returns the current route-edit vertices together with
+    /// each vertex's index in the route as loaded (-1 when added during
+    /// the edit), read in one call so the two always describe the same
+    /// edit step. Null when no route is being edited, and once the
+    /// chart is torn down. The page derives the stats (count + total
+    /// NM) from the coords via <c>RouteProgress.TotalDistanceMeters</c>; the
+    /// origins feed <c>RoutePointMetaMerge.Apply</c>.</summary>
+    RouteEditState? GetEditRouteState();
+
+    /// <summary>Enter polygon-edit mode (fresh region). Hooks
+    /// click-to-add-vertex + drag-to-reposition handlers.</summary>
+    void StartPolygonEdit();
+
+    /// <summary>Seed the polygon-edit overlay with an existing region's
+    /// outer ring so the user can mutate vertices in place. Caller
+    /// drops the closing duplicate vertex first.</summary>
+    void LoadPolygonForEdit(double[][] coords);
+
+    /// <summary>Exit polygon-edit mode. Removes the edit overlay +
+    /// click handlers.</summary>
+    void StopPolygonEdit();
+
+    /// <summary>Drop the most-recently-added vertex from the
+    /// polygon-edit overlay. Bound to the Undo button on the edit
+    /// bar.</summary>
+    void UndoLastPolygonVertex();
+
+    /// <summary>Remove the vertex at the given 0-based index from the
+    /// polygon-edit overlay.</summary>
+    void RemovePolygonEditVertex(int index);
+
+    /// <summary>Returns the current polygon-edit vertices (open ring -
+    /// no closing duplicate). Null when no polygon is being edited, and
+    /// when the chart has torn down.</summary>
+    double[][]? GetPolygonEditCoords();
+
+    /// <summary>Toggle the bearing-line measure tool. While active,
+    /// taps drop ruler points and the map renders a multi-leg
+    /// polyline with leg-distance labels.</summary>
+    void SetMeasureMode(bool active);
+
+    /// <summary>Drop a fresh two-point measurement: own boat as the
+    /// moving anchor, the given lat/lon as the fixed endpoint.</summary>
+    void MeasureFromVesselTo(double lat, double lon);
+
+    /// <summary>Activate the measure tool and seed a single fixed
+    /// point at the given lat/lon. The helm's next tap on the chart
+    /// adds the second point and the running tooltip kicks in. Used
+    /// by "Measure from here" in the map context menu.</summary>
+    void MeasureFromPoint(double lat, double lon);
+}
+
 /// <summary>
 /// What <see cref="MapSession"/>'s wiring builds the layers from:
 /// the started engine, the id of the page's element it draws in
@@ -560,10 +638,10 @@ public sealed record MapLayerContext(GlEngineHost Host, string ElementId, ILogge
 }
 
 /// <summary>
-/// The feature layers of one chart, which the facades forward to. Built
-/// once per session (<see cref="MapSession"/>'s wiring, one line
-/// per feature); <see cref="Silent"/> stands in before the engine starts
-/// and after the page leaves. <see cref="Disposables"/> are what the
+/// The feature layers of one chart, built once per session
+/// (<see cref="MapSession"/>'s wiring, one line per feature);
+/// <see cref="Silent"/> stands in before the engine starts and after the
+/// page leaves. <see cref="Disposables"/> are what the
 /// wiring <see cref="MapLayerContext.Own">owned</see>; the session's
 /// teardown drains them.
 /// </summary>
@@ -584,7 +662,7 @@ public sealed record MapLayers
     public required INotesRegionsLayer NotesRegions { get; init; }
     public required IRouteLayer Routes { get; init; }
     public required IAnchorLayer Anchor { get; init; }
-    public required IMapEditJs Edit { get; init; }
+    public required IEditLayer Edit { get; init; }
     public required IRadarLayer Radar { get; init; }
     public required IMapStyleLayer Style { get; init; }
 

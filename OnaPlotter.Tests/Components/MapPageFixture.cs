@@ -258,8 +258,8 @@ internal sealed class MapPageFixture : IAsyncDisposable
     /// <summary>The chart has no drawing for the page any more.</summary>
     public void LoseDrawing()
     {
-        _recorder.Answers["GetEditRouteState"] = () => Task.FromResult<RouteEditState?>(null);
-        _recorder.Answers["GetPolygonEditCoords"] = () => Task.FromResult<double[][]?>(null);
+        _recorder.Answers["GetEditRouteState"] = () => null;
+        _recorder.Answers["GetPolygonEditCoords"] = () => null;
     }
 
     /// <summary>Where the page reloaded the app to, oldest first.</summary>

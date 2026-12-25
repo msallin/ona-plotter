@@ -1,7 +1,7 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Render;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Editing;
@@ -34,7 +34,7 @@ namespace OnaPlotter.Engine.Layers.Editing;
 /// change of the route or the polygon, so once however many moves of a drag
 /// the frame took in.</para>
 /// </summary>
-public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IFrameStage, IDisposable
+public sealed class EditLayer : IEditLayer, IOwnPositionListener, IHitSource, IFrameStage, IDisposable
 {
     internal const string NoFixNotice = "No position fix: cannot measure from the boat";
 
@@ -111,42 +111,42 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
 
     public event Action? DrawingChanged;
 
-    public Task StartRouteEditAsync() => Edit(static l => l._route.Start());
+    public void StartRouteEdit() => Edit(static l => l._route.Start());
 
-    public Task StopRouteEditAsync() => Edit(static l => l._route.Stop());
+    public void StopRouteEdit() => Edit(static l => l._route.Stop());
 
-    public Task LoadRouteForEditAsync(double[][] coords) =>
+    public void LoadRouteForEdit(double[][] coords) =>
         Load(coords, static (l, c) => l._route.Load(c), static l => l._route.Stop());
 
-    public Task RemoveRouteEditWaypointAsync(int index) => Edit(l => l._route.Remove(index));
+    public void RemoveRouteEditWaypoint(int index) => Edit(l => l._route.Remove(index));
 
-    public Task ReverseEditRouteAsync() => Edit(static l => l._route.Reverse());
+    public void ReverseEditRoute() => Edit(static l => l._route.Reverse());
 
-    public Task<RouteEditState?> GetEditRouteStateAsync() =>
-        Task.FromResult(Read(static l => l._route.IsActive ? l._route.ToEditState() : null));
+    public RouteEditState? GetEditRouteState() =>
+        Read(static l => l._route.IsActive ? l._route.ToEditState() : null);
 
-    public Task StartPolygonEditAsync() => Edit(static l => l._polygon.Start());
+    public void StartPolygonEdit() => Edit(static l => l._polygon.Start());
 
-    public Task LoadPolygonForEditAsync(double[][] coords) =>
+    public void LoadPolygonForEdit(double[][] coords) =>
         Load(coords, static (l, c) => l._polygon.Load(c), static l => l._polygon.Stop());
 
-    public Task StopPolygonEditAsync() => Edit(static l => l._polygon.Stop());
+    public void StopPolygonEdit() => Edit(static l => l._polygon.Stop());
 
-    public Task UndoLastPolygonVertexAsync() => Edit(static l => l._polygon.UndoLastVertex());
+    public void UndoLastPolygonVertex() => Edit(static l => l._polygon.UndoLastVertex());
 
-    public Task RemovePolygonEditVertexAsync(int index) => Edit(l => l._polygon.Remove(index));
+    public void RemovePolygonEditVertex(int index) => Edit(l => l._polygon.Remove(index));
 
-    public Task<double[][]?> GetPolygonEditCoordsAsync() =>
-        Task.FromResult(Read(static l => l._polygon.IsActive ? l._polygon.ToCoords() : null));
+    public double[][]? GetPolygonEditCoords() =>
+        Read(static l => l._polygon.IsActive ? l._polygon.ToCoords() : null);
 
-    public Task SetMeasureModeAsync(bool active) => Edit(l => l._measure.SetActive(active));
+    public void SetMeasureMode(bool active) => Edit(l => l._measure.SetActive(active));
 
-    public Task MeasureFromVesselToAsync(double lat, double lon) => Edit(l =>
+    public void MeasureFromVesselTo(double lat, double lon) => Edit(l =>
     {
         if (!l._measure.FromVesselTo(lat, lon)) l._notify(NoFixNotice);
     });
 
-    public Task MeasureFromPointAsync(double lat, double lon) => Edit(l => l._measure.FromPoint(lat, lon));
+    public void MeasureFromPoint(double lat, double lon) => Edit(l => l._measure.FromPoint(lat, lon));
 
     /// <summary>The own boat's fix, null for a stale one: the ruler's legs
     /// at the boat are then no longer measured.</summary>
@@ -175,9 +175,9 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
     // One edit: the page's, or a gesture's that clears. It ends a drag, also
     // one of another session or when it changes nothing, with the vertex
     // where it is.
-    private Task Edit(Action<EditLayer> edit)
+    private void Edit(Action<EditLayer> edit)
     {
-        if (_disposed) return Task.CompletedTask;
+        if (_disposed) return;
         _host.TakeInput();
         var held = _held;
         _held = null;
@@ -190,13 +190,12 @@ public sealed class EditLayer : IMapEditJs, IOwnPositionListener, IHitSource, IF
             held?.Session.EndDrag();
             Refresh();
         }
-        return Task.CompletedTask;
     }
 
     // Rows that are no positions stop the session: with an empty one on, the
     // helm's save would replace the route with nothing. The page tells the
     // helm.
-    private Task Load(double[][] coords, Action<EditLayer, double[][]> load, Action<EditLayer> stop) => Edit(l =>
+    private void Load(double[][] coords, Action<EditLayer, double[][]> load, Action<EditLayer> stop) => Edit(l =>
     {
         try { load(l, coords); }
         catch (ArgumentException)

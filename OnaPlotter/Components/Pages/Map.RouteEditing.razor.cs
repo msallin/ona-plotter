@@ -1,5 +1,4 @@
 using System.Text.Json;
-using Microsoft.JSInterop;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
@@ -13,7 +12,7 @@ namespace OnaPlotter.Components.Pages;
 /// <see cref="StartRouteEdit"/> (a new one, from the Add menu),
 /// <see cref="EditRoute"/> (Layers panel, popup) or
 /// <see cref="RestoreRouteDraftAsync"/>, all through
-/// <see cref="OpenRouteEditAsync"/>, and ends with a save that got through or
+/// <see cref="OpenRouteEdit"/>, and ends with a save that got through or
 /// <see cref="CancelRouteEdit"/>. What a save writes decides
 /// <see cref="RouteEdit"/>; what it shares with the edit of a region is in
 /// <c>Map.Editing.razor.cs</c>.
@@ -50,7 +49,7 @@ public partial class Map
         // Prefilled instead of a placeholder: the helm sees the name before
         // the tap on Save, and can edit it in place.
         string name = DefaultRouteName();
-        await OpenRouteEditAsync(new RouteEdit(name), name, []);
+        OpenRouteEdit(new RouteEdit(name), name, []);
     }
 
     /// <summary>Today's date, which sorts the list by day, with a suffix when
@@ -62,8 +61,8 @@ public partial class Map
 
     /// <summary>Opens <paramref name="edit"/> with these points; call it once
     /// <see cref="EnterEditAsync"/> has made room. False when the chart could
-    /// not open the drawing, or the edit has ended meanwhile.</summary>
-    private async Task<bool> OpenRouteEditAsync(RouteEdit edit, string name, double[][] coords)
+    /// not open the drawing.</summary>
+    private bool OpenRouteEdit(RouteEdit edit, string name, double[][] coords)
     {
         chartPanelOpen = false;
         _routeEdit = edit;
@@ -73,19 +72,16 @@ public partial class Map
         _routeEditOrigins = null;
         routeEditPointLabels = null;
         routeEditStats = RouteStats(coords);
-        return await OpenDrawingAsync("route", () => ReferenceEquals(_routeEdit, edit), async () =>
+        return OpenDrawing("route", () =>
         {
             // The active route's leg line and next waypoint would lie over the
             // drawing, and point at where they were before it. Only on the
             // chart: the course on the server stays as it is, and so does the
             // href the sync compares, or it would draw them again.
-            if (IsActiveRoute(edit.RouteId))
-            {
-                _map!.Layers.Routes.SetActiveOverlayHidden(true);
-            }
-            if (coords.Length == 0) await _editJs!.StartRouteEditAsync();
-            else await _editJs!.LoadRouteForEditAsync(coords);
-        }, EndRouteEditAsync);
+            if (IsActiveRoute(edit.RouteId)) _map!.Layers.Routes.SetActiveOverlayHidden(true);
+            if (coords.Length == 0) _map!.Layers.Edit.StartRouteEdit();
+            else _map!.Layers.Edit.LoadRouteForEdit(coords);
+        }, EndRouteEdit);
     }
 
     /// <summary>Ends the open edit, which asks the helm when that loses
@@ -110,7 +106,7 @@ public partial class Map
     private async Task EndRouteEditForGoodAsync(RouteEdit edit)
     {
         using var held = RouteDraftStore.Hold(edit.DraftId);
-        await EndRouteEditAsync();
+        EndRouteEdit();
         if (!edit.HasDraft) return;
         edit.DraftDropped();
         await ClearRouteDraftAsync(edit.DraftId);
@@ -127,7 +123,7 @@ public partial class Map
     /// <summary>Ends the open route edit without a question: its drawing and
     /// panel go, and the active route is drawn again, which this does not
     /// wait for: another edit can start right away.</summary>
-    private async Task EndRouteEditAsync()
+    private void EndRouteEdit()
     {
         if (_routeEdit is null) return;
         _routeEdit = null;
@@ -136,15 +132,10 @@ public partial class Map
         _routeEditOrigins = null;
         routeEditPointLabels = null;
         StopFollowingDrawing();
-        try
-        {
-            if (_editJs is not null) await _editJs.StopRouteEditAsync();
-        }
-        catch (JSException ex) { Toasts.LogException(ex, "Close the route drawing"); }
-        // Another edit can have started meanwhile, and keep it hidden. Before
-        // the redraw: while it is hidden, the chart ignores the active route
-        // it is given.
-        if (!IsActiveRoute(_routeEdit?.RouteId)) _map?.Layers.Routes.SetActiveOverlayHidden(false);
+        _map?.Layers.Edit.StopRouteEdit();
+        // Before the redraw: while it is hidden, the chart ignores the active
+        // route it is given.
+        _map?.Layers.Routes.SetActiveOverlayHidden(false);
         _ = RedrawActiveRouteAsync();
     }
 
@@ -233,7 +224,7 @@ public partial class Map
     {
         if (!await EnterEditAsync()) return;
         // When the route it was an edit of is gone, its save says so.
-        if (await OpenRouteEditAsync(new RouteEdit(draft), draft.Name ?? "", draft.Coords))
+        if (OpenRouteEdit(new RouteEdit(draft), draft.Name ?? "", draft.Coords))
             Toasts.Success($"Restored route draft ({draft.Coords.Length} waypoints)");
     }
 
@@ -261,7 +252,7 @@ public partial class Map
             : 0;
         if (unreadable > 0)
             Toasts.Warning($"Route '{RouteLabel(route)}' has {unreadable} invalid waypoint(s); they are left out and Save removes them");
-        await OpenRouteEditAsync(new RouteEdit(route, coords, leavesOut: unreadable > 0), route.Name ?? "", coords);
+        OpenRouteEdit(new RouteEdit(route, coords, leavesOut: unreadable > 0), route.Name ?? "", coords);
     }
 
     /// <summary>Whether a route can be edited: an empty editor would read as
@@ -284,11 +275,9 @@ public partial class Map
     /// <summary>Reads the drawing into the panel. It keeps no draft: that
     /// would be a write for every move of a waypoint, and an edit the helm
     /// never tried to save would be offered at the next start.</summary>
-    private async Task MirrorRouteAsync()
+    private void MirrorRoute()
     {
-        if (_editJs is null || _routeEdit is not { } edit) return;
-        var state = await _editJs.GetEditRouteStateAsync();
-        if (state is null || !ReferenceEquals(_routeEdit, edit)) return;
+        if (_routeEdit is not { } edit || _map?.Layers.Edit.GetEditRouteState() is not { } state) return;
         bool isMoved = !StoredPoints.Same(state.Coords, routeEditCoords);
         bool isReordered = _routeEditOrigins is null || !state.Origins.AsSpan().SequenceEqual(_routeEditOrigins);
         if (!isMoved && !isReordered) return;
@@ -305,15 +294,13 @@ public partial class Map
             && RoutePointLabels.Any(labels)
                 ? labels
                 : null;
-        await InvokeAsync(StateHasChanged);
+        StateHasChanged();
     }
 
-    private Task RemoveRouteWaypoint(int index) =>
-        ChangeDrawingAsync("route", js => js.RemoveRouteEditWaypointAsync(index));
+    private void RemoveRouteWaypoint(int index) => ChangeDrawing(edit => edit.RemoveRouteEditWaypoint(index));
 
     /// <summary>Reverses the order of the waypoints.</summary>
-    private Task ReverseEditRoute() =>
-        ChangeDrawingAsync("route", static js => js.ReverseEditRouteAsync());
+    private void ReverseEditRoute() => ChangeDrawing(static edit => edit.ReverseEditRoute());
 
     // Save & Go is a save that starts the navigation afterwards. A copy is a
     // new route: the drawing lands beside the original, which stays as it is.
@@ -336,20 +323,17 @@ public partial class Map
     private async Task SaveRouteCoreInner(bool activate, bool asCopy, CancellationToken ct)
     {
         if (_routeEdit is not { } edit) return;
-        if (_editJs is null)
+        if (_map is null)
         {
             Toasts.Error(ChartNotReady);
             return;
         }
-        // Of this edit, whatever is open once the drawing is read.
+        // Of this edit, whatever is open once the save has its answer.
         string entered = routeEditName;
         string? existingId = asCopy ? null : edit.RouteId;
         var destination = CourseDestination;
 
-        var drawn = await _editJs.GetEditRouteStateAsync();
-        // Given up, or its edit was ended: there is nothing to save.
-        if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return;
-        if (drawn is null)
+        if (_map.Layers.Edit.GetEditRouteState() is not { } drawn)
         {
             Toasts.Error(DrawingUnread);
             return;
@@ -475,7 +459,7 @@ public partial class Map
             // Before the edit closes, so that no former line is left on the
             // chart as the current one.
             await ShowSavedRouteAsync(route, isNew: existingId is null);
-            string? goesOn = isLate ? null : await CloseSavedRouteEditAsync(edit, ct);
+            string? goesOn = isLate ? null : CloseSavedRouteEdit(edit, ct);
 
             if (activate && !isLate && goesOn is null && !StoredPoints.Same(points, coords))
                 Toasts.Warning("Route saved, but navigation was not started: its waypoints were changed on another plotter. Look at them, and start it in Layers");
@@ -545,13 +529,12 @@ public partial class Map
     /// still the open one. Not when the helm changed the drawing meanwhile:
     /// the edit goes on then, and what to tell the helm is returned. Nor once
     /// the save was given up: the helm knows, and may be saving again.</summary>
-    private async Task<string?> CloseSavedRouteEditAsync(RouteEdit edit, CancellationToken ct)
+    private string? CloseSavedRouteEdit(RouteEdit edit, CancellationToken ct)
     {
         if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
-        await MirrorRouteAsync();
-        if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return null;
+        MirrorRoute();
         if (edit.IsChanged(routeEditName, routeEditCoords)) return ChangedWhileSaving("route");
-        await EndRouteEditAsync();
+        EndRouteEdit();
         return null;
     }
 

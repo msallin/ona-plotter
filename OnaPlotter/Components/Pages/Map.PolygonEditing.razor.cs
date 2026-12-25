@@ -1,4 +1,3 @@
-using Microsoft.JSInterop;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
@@ -34,8 +33,8 @@ public partial class Map
     /// <summary>Starts the drawing of <paramref name="region"/>; its name and
     /// hazard flag can still be changed in the bar. Call it once
     /// <see cref="EnterEditAsync"/> has made room.</summary>
-    private Task StartPolygonEdit(NewRegion region) =>
-        OpenPolygonEditAsync(new RegionEditSession(region.Id, region.Description), region.Name, region.IsHazard);
+    private void StartPolygonEdit(NewRegion region) =>
+        OpenPolygonEdit(new RegionEditSession(region.Id, region.Description), region.Name, region.IsHazard);
 
     /// <summary>Opens the first outline of a region for editing.</summary>
     private async Task EditRegion(SignalkRegion region)
@@ -47,7 +46,7 @@ public partial class Map
         if (!CanEditRegion(region)) return;
         if (region.OuterRings.Count > 1)
             Toasts.Warning("Editing the first ring only (multi-ring not yet supported)");
-        await OpenPolygonEditAsync(new RegionEditSession(region), region.Name ?? "", region.IsHazard);
+        OpenPolygonEdit(new RegionEditSession(region), region.Name ?? "", region.IsHazard);
     }
 
     /// <summary>Whether a save of an edit of <paramref name="region"/> would be
@@ -61,7 +60,7 @@ public partial class Map
         return false;
     }
 
-    private async Task OpenPolygonEditAsync(RegionEditSession edit, string name, bool isHazard)
+    private void OpenPolygonEdit(RegionEditSession edit, string name, bool isHazard)
     {
         // Close the Layers panel so the chart is visible while editing.
         chartPanelOpen = false;
@@ -70,9 +69,11 @@ public partial class Map
         polygonEditIsHazard = isHazard;
         polygonEditCoords = edit.OpenedOutline;
         polygonEditStats = RegionStats(polygonEditCoords);
-        await OpenDrawingAsync("region", () => ReferenceEquals(_regionEdit, edit),
-                () => edit.IsNew ? _editJs!.StartPolygonEditAsync() : _editJs!.LoadPolygonForEditAsync(edit.OpenedOutline),
-                EndPolygonEditAsync);
+        OpenDrawing("region", () =>
+        {
+            if (edit.IsNew) _map!.Layers.Edit.StartPolygonEdit();
+            else _map!.Layers.Edit.LoadPolygonForEdit(edit.OpenedOutline);
+        }, EndPolygonEdit);
     }
 
     /// <summary>Ends the open edit, which asks the helm when that loses
@@ -83,35 +84,30 @@ public partial class Map
         if (!await MayEndEditAsync("region", RegionSaves, () => _regionEdit,
                 () => _regionEdit!.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords),
                 () => $"{polygonEditCoords.Length} vertices")) return false;
-        if (ReferenceEquals(_regionEdit, edit)) await EndPolygonEditAsync();
+        if (ReferenceEquals(_regionEdit, edit)) EndPolygonEdit();
         return true;
     }
 
     /// <summary>Ends the open region edit without a question.</summary>
-    private async Task EndPolygonEditAsync()
+    private void EndPolygonEdit()
     {
         _regionEdit = null;
         polygonEditCoords = [];
         polygonEditIsHazard = false;
         StopFollowingDrawing();
-        if (_editJs is null) return;
-        try { await _editJs.StopPolygonEditAsync(); }
-        catch (JSException ex) { Toasts.LogException(ex, "Close the region drawing"); }
+        _map?.Layers.Edit.StopPolygonEdit();
     }
 
-    private Task UndoLastPolygonVertex() =>
-        ChangeDrawingAsync("region", static js => js.UndoLastPolygonVertexAsync());
+    private void UndoLastPolygonVertex() => ChangeDrawing(static edit => edit.UndoLastPolygonVertex());
 
     /// <summary>Reads the drawing into the panel.</summary>
-    private async Task MirrorRegionAsync()
+    private void MirrorRegion()
     {
-        if (_editJs is null || _regionEdit is not { } edit) return;
-        var coords = await _editJs.GetPolygonEditCoordsAsync();
-        if (coords is null || !ReferenceEquals(_regionEdit, edit)) return;
+        if (!polygonEditMode || _map?.Layers.Edit.GetPolygonEditCoords() is not { } coords) return;
         if (StoredPoints.Same(coords, polygonEditCoords)) return;
         polygonEditCoords = coords;
         polygonEditStats = RegionStats(coords);
-        await InvokeAsync(StateHasChanged);
+        StateHasChanged();
     }
 
     private static string RegionStats(double[][] coords) => coords.Length < 3
@@ -128,8 +124,7 @@ public partial class Map
         return $"{squareMeters / 1_000_000:F2} km\u00B2";
     }
 
-    private Task RemovePolygonVertex(int index) =>
-        ChangeDrawingAsync("region", js => js.RemovePolygonEditVertexAsync(index));
+    private void RemovePolygonVertex(int index) => ChangeDrawing(edit => edit.RemovePolygonEditVertex(index));
 
     private Task SavePolygonRegion() => RegionSaves.RunAsync(SavePolygonRegionInner);
 
@@ -138,7 +133,7 @@ public partial class Map
     private async Task SavePolygonRegionInner(CancellationToken ct)
     {
         if (_regionEdit is not { } edit) return;
-        if (_editJs is null)
+        if (_map is null)
         {
             Toasts.Error(ChartNotReady);
             return;
@@ -150,11 +145,7 @@ public partial class Map
         ResourceWriteResult<SignalkRegion> r;
         try
         {
-            var drawn = await _editJs.GetPolygonEditCoordsAsync();
-            ct.ThrowIfCancellationRequested();
-            // Cancelled meanwhile: there is nothing to save.
-            if (!ReferenceEquals(_regionEdit, edit)) return;
-            if (drawn is null)
+            if (_map.Layers.Edit.GetPolygonEditCoords() is not { } drawn)
             {
                 Toasts.Error(DrawingUnread);
                 return;
@@ -176,7 +167,7 @@ public partial class Map
                 if (changes.IsEmpty)
                 {
                     Toasts.Info("Nothing was changed on the region");
-                    await EndPolygonEditAsync();
+                    EndPolygonEdit();
                     return;
                 }
                 edit.Sending(changes);
@@ -207,7 +198,7 @@ public partial class Map
         // The chart and the panel took changes while the save was under way.
         // Once it was given up the helm goes on with the edit, or has saved
         // it again; which outlines the server may have, it knows.
-        if (isOpen && !ct.IsCancellationRequested) await MirrorRegionAsync();
+        if (isOpen && !ct.IsCancellationRequested) MirrorRegion();
         // Only now: until here the save can be given up, which says that it
         // may have been saved.
         Toasts.Success($"{(edit.IsNew ? "Saved" : "Updated")} region '{r.Value.DisplayName}' ({coords.Length} vertices){RegionsHiddenNote}");
@@ -216,7 +207,7 @@ public partial class Map
         var saved = edit.AfterSaving(name, isHazard, coords);
         if (!saved.IsUnsaved(polygonEditName, polygonEditIsHazard, polygonEditCoords))
         {
-            await EndPolygonEditAsync();
+            EndPolygonEdit();
             return;
         }
         _regionEdit = saved;
