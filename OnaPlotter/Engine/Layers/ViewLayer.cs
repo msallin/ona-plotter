@@ -1,8 +1,8 @@
-using OnaPlotter.Engine.Layers;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
 
-namespace OnaPlotter.Engine.Facades;
+namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
 /// The chart's view (<see cref="IViewLayer"/>): the camera commands, follow,

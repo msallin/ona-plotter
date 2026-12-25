@@ -193,7 +193,7 @@ public interface ILabelSource
     /// may hold others (they cost a longer scan). The stage reads nothing
     /// after it, so a busy harbour's names cost it nothing; a protected
     /// candidate after it is counted invalid
-    /// (<see cref="Map.LabelPlacer.InvalidCount"/>) and not placed. Changes
+    /// (<see cref="LabelPlacer.InvalidCount"/>) and not placed. Changes
     /// with <see cref="LabelVersion"/>.
     /// </summary>
     int DangerCount { get; }

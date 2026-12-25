@@ -1,8 +1,7 @@
 using OnaPlotter.Engine.Map.Geometry;
-using OnaPlotter.Engine.Map.Labels;
 using static OnaPlotter.Engine.Map.Labels.LabelLayout;
 
-namespace OnaPlotter.Engine.Map;
+namespace OnaPlotter.Engine.Map.Labels;
 
 /// <summary>
 /// A label <see cref="LabelPlacer"/> shows, positioned relative to its

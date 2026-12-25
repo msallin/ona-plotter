@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.JavaScript;
 using System.Runtime.Versioning;
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers;
 
 namespace OnaPlotter.Engine.Interop;
 

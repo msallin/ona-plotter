@@ -1,4 +1,6 @@
-namespace OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Facades;
+
+namespace OnaPlotter.Engine.Layers;
 
 /// <summary>
 /// The page's keydown listener (<c>js/gl/glKeyboard.js</c> in the browser,
