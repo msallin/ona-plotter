@@ -25,6 +25,9 @@ self-signed cert.
 
 ## What's here
 
+- `mvt/`: real vector tiles, with a README of their own for the source and
+  the licence.
+
 - `capture-sk.mjs` — the capture utility above
 - `sk2.31-collision-alerts-and-derived-data.jsonl`,
   `sk2.31-derived-data-only.jsonl` — 25 s from signalk-server 2.31.0 with

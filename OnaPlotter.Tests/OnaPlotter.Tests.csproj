@@ -61,6 +61,8 @@
     <!-- Chromium's CSS filter functions on a cube of colours
          (ColorChainTests; OnaPlotter.UiTests/css-filter-oracle.mjs). -->
     <None Include="fixtures/css-filter/*.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Real vector tiles (RealTileTests; their README has the licence). -->
+    <None Include="fixtures/mvt/*.pbf" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>
