@@ -1,5 +1,6 @@
 using OnaPlotter.Services.Map;
 using TUnit.Assertions.Enums;
+using TUnit.Core.Executors;
 
 namespace OnaPlotter.Tests.Services.Map;
 
@@ -10,14 +11,24 @@ public class ResourceMirrorTests
     private readonly Dictionary<string, Item> _store = [];
     private readonly List<string> _chart = [];
     private readonly List<string> _reports = [];
+    private readonly List<string> _gone = [];
+    private int _batches;
+    private readonly TaskCompletionSource _start = new();
     private readonly ResourceMirror<Item> _mirror;
     /// <summary>Ids the chart neither draws nor drops.</summary>
     private readonly HashSet<string> _refused = [];
 
-    public ResourceMirrorTests() => _mirror = new("buoy", i => i.Id,
+    public ResourceMirrorTests() => _mirror = new("buoy", i => i.Id, _store.GetValueOrDefault,
         redraw: i => OnChart(i.Id, $"draw {i.Id} {i.Name}"),
         drop: id => OnChart(id, $"drop {id}"),
-        report: (_, action) => _reports.Add(action));
+        applied: gone =>
+        {
+            _batches++;
+            _gone.AddRange(gone);
+            return Task.CompletedTask;
+        },
+        report: (_, action) => _reports.Add(action),
+        startAfter: _start.Task);
 
     /// <summary>What happens while the chart is still at a call.</summary>
     private readonly Dictionary<string, Func<Task>> _then = [];
@@ -48,7 +59,7 @@ public class ResourceMirrorTests
         Load(new("a", "A"), new("b", "B"));
         Store(new("b", "B2"), new("c", "C"));
 
-        await _mirror.ApplyChangedAsync(["b", "gone", "c"], _store.GetValueOrDefault);
+        await _mirror.ApplyChangedAsync(["b", "gone", "c"]);
 
         await Assert.That(Names).IsEqualTo("A,B2,C");
         await Assert.That(_mirror.Find("b")).IsEqualTo(new Item("b", "B2"));
@@ -62,11 +73,11 @@ public class ResourceMirrorTests
         _store.Remove("a");
         _store.Remove("c");
 
-        var gone = await _mirror.ApplyRemovedAsync(["a", "c"], _store.GetValueOrDefault);
+        await _mirror.ApplyRemovedAsync(["a", "c"]);
 
         await Assert.That(Names).IsEqualTo("B");
         await Assert.That(_chart).IsEquivalentTo(["drop a", "drop c"], CollectionOrdering.Matching);
-        await Assert.That(gone).IsEquivalentTo(["a", "c"]);
+        await Assert.That(_gone).IsEquivalentTo(["a", "c"]);
     }
 
     [Test]
@@ -74,13 +85,13 @@ public class ResourceMirrorTests
     {
         Load(new Item("a", "A"));
         Store(new Item("a", "A2"));
-        await _mirror.ApplyChangedAsync(["a"], _store.GetValueOrDefault);
+        await _mirror.ApplyChangedAsync(["a"]);
 
-        var gone = await _mirror.ApplyRemovedAsync(["a"], _store.GetValueOrDefault);
+        await _mirror.ApplyRemovedAsync(["a"]);
 
         await Assert.That(Names).IsEqualTo("A2");
         await Assert.That(_chart).IsEquivalentTo(["draw a A2"], CollectionOrdering.Matching);
-        await Assert.That(gone).IsEmpty();
+        await Assert.That((_batches, _gone.Count)).IsEqualTo((1, 0));
     }
 
     [Test]
@@ -91,14 +102,14 @@ public class ResourceMirrorTests
         _then["drop a"] = () =>
         {
             Store(new Item("b", "B2"));
-            return _mirror.ApplyChangedAsync(["b"], _store.GetValueOrDefault);
+            return _mirror.ApplyChangedAsync(["b"]);
         };
 
-        var gone = await _mirror.ApplyRemovedAsync(["a", "b"], _store.GetValueOrDefault);
+        await _mirror.ApplyRemovedAsync(["a", "b"]);
 
         await Assert.That(Names).IsEqualTo("B2");
         await Assert.That(_chart).IsEquivalentTo(["drop a", "draw b B2"], CollectionOrdering.Matching);
-        await Assert.That(gone).IsEquivalentTo(["a"]);
+        await Assert.That(_gone).IsEquivalentTo(["a"]);
     }
 
     [Test]
@@ -109,9 +120,9 @@ public class ResourceMirrorTests
         var drawing = new TaskCompletionSource();
         _then["draw a A2"] = () => drawing.Task;
 
-        var changes = _mirror.ApplyChangedAsync(["a", "b"], _store.GetValueOrDefault);
+        var changes = _mirror.ApplyChangedAsync(["a", "b"]);
         _store.Remove("a");
-        await _mirror.ApplyRemovedAsync(["a"], _store.GetValueOrDefault);
+        await _mirror.ApplyRemovedAsync(["a"]);
         drawing.SetResult();
         await changes;
 
@@ -126,12 +137,61 @@ public class ResourceMirrorTests
         Load(new("a", "A"), new("b", "B"));
         _refused.Add("a");
 
-        await _mirror.ApplyChangedAsync(["a", "b"], _store.GetValueOrDefault);
+        await _mirror.ApplyChangedAsync(["a", "b"]);
         _store.Clear();
-        await _mirror.ApplyRemovedAsync(["a", "b"], _store.GetValueOrDefault);
+        await _mirror.ApplyRemovedAsync(["a", "b"]);
 
         await Assert.That(_chart).IsEquivalentTo(["draw b B", "drop b"], CollectionOrdering.Matching);
         await Assert.That(_reports).IsEquivalentTo(["Apply buoy change a", "Drop buoy a"], CollectionOrdering.Matching);
         await Assert.That(_mirror.Items).IsEmpty();
+    }
+
+    [Test, TestExecutor<SingleThreadedExecutor>]
+    public async Task A_Burst_Waits_For_The_Start_And_Is_One_Batch()
+    {
+        Load(new Item("a", "A"));
+        Store(new("a", "A2"), new("b", "B"));
+
+        _mirror.Changed("a");
+        _mirror.Changed("b");
+        _mirror.Changed("a");
+        var applied = _mirror.WhenChangedAsync();
+        await Task.Yield();
+        await Task.Yield();
+        await Assert.That(_chart).IsEmpty();
+
+        _start.SetResult();
+        await applied;
+        await Assert.That(Names).IsEqualTo("A2,B");
+        await Assert.That((_batches, _chart.Count)).IsEqualTo((1, 2));
+    }
+
+    [Test, TestExecutor<SingleThreadedExecutor>]
+    public async Task A_Removal_From_The_Store_Is_Applied()
+    {
+        Load(new("a", "A"), new("b", "B"));
+        _start.SetResult();
+        _store.Remove("a");
+        var dropped = new TaskCompletionSource();
+        _then["drop a"] = () => { dropped.SetResult(); return Task.CompletedTask; };
+
+        _mirror.Removed("a");
+        await dropped.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        await Assert.That(Names).IsEqualTo("B");
+    }
+
+    [Test, TestExecutor<SingleThreadedExecutor>]
+    public async Task A_Stopped_One_Leaves_The_Chart_Alone()
+    {
+        Load(new Item("a", "A"));
+        _mirror.Changed("a");
+        _mirror.Stop();
+        _start.SetResult();
+        await _mirror.WhenChangedAsync();
+        _store.Clear();
+        await _mirror.ApplyRemovedAsync(["a"]);
+
+        await Assert.That((_batches, _chart.Count, Names)).IsEqualTo((0, 0, "A"));
     }
 }
