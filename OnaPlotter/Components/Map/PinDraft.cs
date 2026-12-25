@@ -13,6 +13,9 @@ public sealed class PinDraft
     private string? _shownName, _shownDescription;
     private (double Lat, double Lon)? _shownAt;
 
+    // Where the helm knows an edited one to be on the server.
+    private readonly List<(double Lat, double Lon)?> _knownAt = [];
+
     // Where a note is, which the dialog does not change.
     private (double Lat, double Lon)? _noteAt;
 
@@ -65,19 +68,24 @@ public sealed class PinDraft
         note.Position is { } at ? (at.Latitude, at.Longitude) : null, null, note.Title, note.Description);
 
     private static PinDraft Edit(bool isWaypoint, string id, (double, double)? at, PositionEntry? position,
-        string? name, string? description) => new()
+        string? name, string? description)
     {
-        IsWaypoint = isWaypoint,
-        Id = id,
-        IsEdit = true,
-        Position = position,
-        _noteAt = isWaypoint ? null : at,
-        _shownAt = at,
-        Name = name ?? "",
-        Description = description ?? "",
-        _shownName = name ?? "",
-        _shownDescription = description ?? "",
-    };
+        var draft = new PinDraft
+        {
+            IsWaypoint = isWaypoint,
+            Id = id,
+            IsEdit = true,
+            Position = position,
+            Name = name ?? "",
+            Description = description ?? "",
+            _noteAt = isWaypoint ? null : at,
+            _shownAt = at,
+            _shownName = name ?? "",
+            _shownDescription = description ?? "",
+        };
+        draft._knownAt.Add(at);
+        return draft;
+    }
 
     /// <summary>What a save writes.</summary>
     /// <param name="defaultName">For a name left blank.</param>
@@ -93,7 +101,24 @@ public sealed class PinDraft
     {
         if (sent.Name is not null) _shownName = null;
         if (sent.Description is not null) _shownDescription = null;
-        if (sent.At is not null) _shownAt = null;
+        if (sent.At is null) return;
+        _shownAt = null;
+        _knownAt.Add(sent.At);
+    }
+
+    /// <summary>The move of an edit to where the helm entered; null when it was
+    /// not moved.</summary>
+    public WaypointMove? MoveTo(PinChanges entered) =>
+        entered.At is { } to ? new WaypointMove(to.Lat, to.Lon, [.. _knownAt]) : null;
+
+    /// <summary>The helm was told that another client moved it. The next save
+    /// moves it from there.</summary>
+    /// <param name="at">Where it is now; null without a readable
+    /// position.</param>
+    public void WasMoved((double Lat, double Lon)? at)
+    {
+        _shownAt = null;
+        _knownAt.Add(at);
     }
 
     /// <summary>Makes the edit of one that is gone from the server a new one.
