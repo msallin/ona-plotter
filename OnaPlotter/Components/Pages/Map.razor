@@ -2053,17 +2053,8 @@
         : _lastPageSnapshot.AnchorDragging ? "dragging"
         : "holding";
 
-    /// <summary>Last frame sent to the chart and when. A depth delta, say,
-    /// produces an identical frame, and every frame sent makes the chart
-    /// draw. An identical one is skipped, but only for up to
-    /// <see cref="FrameResendInterval"/>: what the chart took off by itself
-    /// comes back with the next frame (e.g. the course line once its route
-    /// is no longer edited, the destination marker once the active route no
-    /// longer draws its own).</summary>
-    private OnaPlotter.Utilities.FramePayload? _lastSentFrame;
-
     /// <summary>What the chart turns by in course-up / head-up, from the
-    /// last frame built, sent or not; null before the first.</summary>
+    /// last frame; null before the first.</summary>
     private OnaPlotter.Utilities.FrameRotation? _lastRotation;
 
     /// <summary>Course-up / head-up showing north up for want of a true
@@ -2071,20 +2062,6 @@
     /// orientation switch updates it at once.</summary>
     private OnaPlotter.Utilities.ChartRotationFallback RotationFallback =>
         OnaPlotter.Utilities.ChartRotation.FallbackFor(mapOrientation, _lastRotation);
-    private DateTimeOffset _lastFrameSentAt;
-    private static readonly TimeSpan FrameResendInterval = TimeSpan.FromSeconds(1);
-
-    private bool ShouldSendFrame(OnaPlotter.Utilities.FramePayload frame)
-    {
-        var now = Time.GetUtcNow();
-        if (frame.Track is null
-            && _lastSentFrame is { } last && frame.Equals(last)
-            && now - _lastFrameSentAt < FrameResendInterval)
-            return false;
-        _lastSentFrame = frame;
-        _lastFrameSentAt = now;
-        return true;
-    }
 
     private OnaPlotter.Components.Map.HudLiveInputs BuildHudLive() => new(
         LastHeading: lastHeading,
@@ -2240,7 +2217,7 @@
                     throw;
                 }
             }
-            if (_controlsJs is not null && ShouldSendFrame(frame)) await _controlsJs.ApplyFrameAsync(frame);
+            if (_controlsJs is not null) await _controlsJs.ApplyFrameAsync(frame);
 
             // Sync server-side anchor alarm to map visualization. Kept
             // out of the frame because it has its own diff-before-push
