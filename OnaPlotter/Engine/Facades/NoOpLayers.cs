@@ -16,8 +16,6 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IMapEditJs,
     IRadarLayer, IMapStyleLayer
 {
-    private static readonly Task<bool> Taken = Task.FromResult(true);
-    private static readonly Task<bool> NotFound = Task.FromResult(false);
     private static readonly Task<double[]?> NoCenter = Task.FromResult<double[]?>(null);
     private static readonly Task<RouteEditState?> NoRouteEdit = Task.FromResult<RouteEditState?>(null);
     private static readonly Task<double[][]?> NoPolygonEdit = Task.FromResult<double[][]?>(null);
@@ -52,8 +50,8 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Task.CompletedTask;
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Task.CompletedTask;
     public void ClearCourseLine() { }
-    public Task SetOwnMmsiAsync(string mmsi) => Task.CompletedTask;
-    public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
+    public void SetOwnMmsi(string mmsi) { }
+    public void SetOwnCallsign(string callsign) { }
 
     // Tracks.
     public void SetColoredTrack(TrackPolylineRun[] runs) { }
@@ -63,15 +61,15 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
 
     // AIS: a push is taken, so the controller sends deltas rather than a
     // full snapshot every tick to a layer that draws neither.
-    public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => Taken;
-    public Task SetAisLabelsVisibleAsync(bool visible) => Task.CompletedTask;
-    public Task SetHarborModeAsync(bool enabled) => Task.CompletedTask;
-    public Task<bool> FocusVesselAsync(string context) => NotFound;
-    public Task SetSignalKBaseUrlAsync(string url) => Task.CompletedTask;
+    public bool UpdateAisTargets(AisUpdatePayload update) => true;
+    public void SetAisLabelsVisible(bool visible) { }
+    public void SetHarborMode(bool enabled) { }
+    public bool FocusVessel(string context) => false;
+    public void SetSignalKBaseUrl(string url) { }
 
     // AtoN, marine POI.
-    public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
-    public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
+    public void SetAtons(AtonPayload[] atons) { }
+    public void SetAtonsVisible(bool visible) { }
     public void SetMarinePois(MarinePoiPayload[] pois) { }
     public void SetMarinePoisVisible(bool visible) { }
 

@@ -6,7 +6,7 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Facades;
 
 // The chart page's features on the engine, one contract per feature. The
-// facades (GlControls, GlAis, ...) forward each IMap*Js call to the one
+// facades (GlControls, GlEdit) forward each IMap*Js call to the one
 // feature that owns it, with the surface's own signature and meaning (see
 // the IMap*Js documentation), so bringing a feature to the GL
 // chart is an implementation of its contract and one line of
@@ -46,8 +46,15 @@ public interface IOwnShipLayer
     /// <summary>Clears the next-leg course line (the bearing / XTE tick to
     /// the next waypoint), which <see cref="ApplyFrameAsync"/> draws.</summary>
     void ClearCourseLine();
-    Task SetOwnMmsiAsync(string mmsi);
-    Task SetOwnCallsignAsync(string callsign);
+    /// <summary>The own vessel's MMSI, once the SignalK hello resolves it:
+    /// the own boat's popup fetches the country flag with it, from the
+    /// endpoint the AIS markers use.</summary>
+    void SetOwnMmsi(string mmsi);
+
+    /// <summary>The own vessel's VHF callsign, for the own boat's popup: the
+    /// helm reads MMSI and callsign onto the VHF in distress without leaving
+    /// the chart.</summary>
+    void SetOwnCallsign(string callsign);
 }
 
 /// <summary>The speed-coloured own track and the server track.</summary>
@@ -81,18 +88,46 @@ public interface ITrackLayer
 /// flag images.</summary>
 public interface IAisLayer
 {
-    Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update);
-    Task SetAisLabelsVisibleAsync(bool visible);
-    Task SetHarborModeAsync(bool enabled);
-    Task<bool> FocusVesselAsync(string context);
-    Task SetSignalKBaseUrlAsync(string url);
+    /// <summary>Takes an AIS update (full snapshot or versioned delta,
+    /// see <see cref="AisUpdatePayload"/>).
+    /// Returns false when the layer refused it (it doesn't hold the
+    /// delta's base), in which case the caller must resend a full
+    /// snapshot.</summary>
+    bool UpdateAisTargets(AisUpdatePayload update);
+
+    /// <summary>Shows or hides the AIS vessel name labels, the helm's
+    /// lasting preference. Harbor mode hides labels on its own; a label
+    /// shows when both let it.</summary>
+    void SetAisLabelsVisible(bool visible);
+
+    /// <summary>Hides the name labels that yield to the declutter while
+    /// Harbor mode is on (the AtoN and marine POI names too); labels that
+    /// always show stay. Moored vessels and the local CPA band are left out
+    /// of <see cref="UpdateAisTargets"/>'s payload, not by this call.</summary>
+    void SetHarborMode(bool enabled);
+
+    /// <summary>Pan to the AIS marker for the given vessel context and
+    /// open its popup. Returns false when the marker isn't on the map
+    /// (vessel aged out, AIS filter hid it, etc.) so the caller can
+    /// surface a "vessel no longer on the chart" toast.</summary>
+    bool FocusVessel(string context);
+
+    /// <summary>Tell the chart where the SignalK server lives so its
+    /// origin-bound URLs (flag images) target the configured server rather
+    /// than the page origin.</summary>
+    void SetSignalKBaseUrl(string url);
 }
 
 /// <summary>Aids to navigation.</summary>
 public interface IAtonLayer
 {
-    Task SetAtonsAsync(AtonPayload[] atons);
-    Task SetAtonsVisibleAsync(bool visible);
+    /// <summary>Draws the AtoN snapshot, each entry a buoy or beacon
+    /// symbol.</summary>
+    void SetAtons(AtonPayload[] atons);
+
+    /// <summary>Shows or hides the layer. The markers stay, so a re-show
+    /// needs no push.</summary>
+    void SetAtonsVisible(bool visible);
 }
 
 /// <summary>Marine points of interest.</summary>

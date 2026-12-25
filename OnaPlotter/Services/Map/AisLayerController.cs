@@ -1,7 +1,7 @@
 using System.Globalization;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Alarms;
-using OnaPlotter.Services.Js;
 using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Utilities;
 
@@ -9,7 +9,7 @@ namespace OnaPlotter.Services.Map;
 
 /// <summary>
 /// Builds the rendered AIS-target state from an <see cref="AisStore"/>
-/// snapshot and pushes what changed through <see cref="IMapAisJs"/>.
+/// snapshot and pushes what changed to <see cref="IAisLayer"/>.
 /// Owns every presentation decision so the chart only draws them:
 /// <list type="bullet">
 /// <item><description>CPA + COLREGS classification (<c>Utilities.Cpa</c>,
@@ -36,7 +36,7 @@ namespace OnaPlotter.Services.Map;
 /// <see cref="AisUpdatePayload"/>.</para>
 ///
 /// Lifecycle: instantiated by Map.razor once the chart engine has
-/// opened. The page kicks <see cref="PushAsync"/> on a 3 s timer;
+/// opened. The page calls <see cref="Push"/> on a 3 s timer;
 /// tests drive it directly.
 ///
 /// Threading: Blazor WASM is single-threaded; assumes every call runs on
@@ -44,7 +44,7 @@ namespace OnaPlotter.Services.Map;
 /// </summary>
 public sealed class AisLayerController
 {
-    private readonly IMapAisJs _aisJs;
+    private readonly IMapLayerSource _map;
     private readonly AisStore _aisStore;
     private readonly IMooredVesselTracker _mooredTracker;
     private readonly ICpaThreatEvaluator _evaluator;
@@ -89,10 +89,6 @@ public sealed class AisLayerController
     /// <summary>True until the renderer has accepted a full snapshot, and
     /// again after any failed or refused push.</summary>
     private bool _needsFull = true;
-    /// <summary>A push is awaiting the renderer. A timer tick that lands
-    /// meanwhile is skipped: a second delta built on the same base would
-    /// be refused and force a full resend.</summary>
-    private bool _inFlight;
 
     /// <summary>Inputs of the last successful push; when all are unchanged
     /// and <see cref="MaxSkipInterval"/> hasn't elapsed the tick is a
@@ -118,7 +114,7 @@ public sealed class AisLayerController
     internal static readonly TimeSpan MaxSkipInterval = TimeSpan.FromSeconds(5);
 
     public AisLayerController(
-        IMapAisJs aisJs,
+        IMapLayerSource map,
         AisStore aisStore,
         IMooredVesselTracker mooredTracker,
         ICpaThreatEvaluator evaluator,
@@ -129,7 +125,7 @@ public sealed class AisLayerController
         TimeProvider time,
         ILogger<AisLayerController> logger)
     {
-        _aisJs = aisJs ?? throw new ArgumentNullException(nameof(aisJs));
+        _map = map ?? throw new ArgumentNullException(nameof(map));
         _aisStore = aisStore ?? throw new ArgumentNullException(nameof(aisStore));
         _mooredTracker = mooredTracker ?? throw new ArgumentNullException(nameof(mooredTracker));
         _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
@@ -173,7 +169,7 @@ public sealed class AisLayerController
         /// <summary>The instant of the build, null before the first. Builds
         /// run on every AIS tick that changed something and at least every
         /// <see cref="MaxSkipInterval"/>; an older one means pushes stopped
-        /// (a push hanging on a dead renderer, the page's timer gone).</summary>
+        /// (the page's timer gone).</summary>
         public DateTime? BuiltAtUtc { get; }
 
         public Enumerator GetEnumerator() => new(_map.Values.GetEnumerator());
@@ -193,25 +189,11 @@ public sealed class AisLayerController
     /// <summary>
     /// Builds and pushes the current AIS state. A failed push is
     /// caught and logged so a hot-path bug doesn't take down the Blazor
-    /// render pass; the next tick resends a full snapshot. A tick that
-    /// lands while a push is in flight is skipped.
+    /// render pass; the next tick resends a full snapshot.
     /// </summary>
-    public async Task PushAsync(NavigationData ownship)
+    public void Push(NavigationData ownship)
     {
-        if (ownship is null || _inFlight) return;
-        _inFlight = true;
-        try
-        {
-            await PushOnceAsync(ownship);
-        }
-        finally
-        {
-            _inFlight = false;
-        }
-    }
-
-    private async Task PushOnceAsync(NavigationData ownship)
-    {
+        if (ownship is null) return;
         int storeVersion = _aisStore.Version;
         bool harbor = _settings.HarborMode;
         bool localCpaOff = LocalCpaOff(ownship);
@@ -246,13 +228,13 @@ public sealed class AisLayerController
 
         try
         {
-            bool accepted = await BuildAndSendAsync(ownship, nowUtc, full: _needsFull);
+            bool accepted = BuildAndSend(ownship, nowUtc, full: _needsFull);
             if (!accepted && !_needsFull)
             {
                 // The chart does not hold the base this delta applies to: it
                 // skipped a malformed entry of the last push. Answer with a
                 // full snapshot straight away.
-                accepted = await BuildAndSendAsync(ownship, nowUtc, full: true);
+                accepted = BuildAndSend(ownship, nowUtc, full: true);
             }
             _needsFull = !accepted;
             if (!accepted) return;
@@ -317,7 +299,7 @@ public sealed class AisLayerController
     /// <see cref="_sent"/> (unless <paramref name="full"/>), and sends.
     /// Returns whether the renderer accepted it; on acceptance
     /// <see cref="_sent"/> becomes the new state.</summary>
-    private async Task<bool> BuildAndSendAsync(NavigationData ownship, DateTime nowUtc, bool full)
+    private bool BuildAndSend(NavigationData ownship, DateTime nowUtc, bool full)
     {
         var tick = BuildTickContext(ownship, nowUtc);
         FillPluginAlarms();
@@ -413,7 +395,7 @@ public sealed class AisLayerController
             BaseSeq: full ? AisUpdatePayload.FullSnapshot : _seq,
             Vessels: changed.ToArray(),
             Removed: removed);
-        bool accepted = await _aisJs.UpdateAisTargetsAsync(update);
+        bool accepted = _map.Layers.Ais.UpdateAisTargets(update);
         if (accepted)
         {
             _seq = seq;

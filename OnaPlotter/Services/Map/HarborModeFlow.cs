@@ -1,5 +1,5 @@
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Alarms;
-using OnaPlotter.Services.Js;
 
 namespace OnaPlotter.Services.Map;
 
@@ -8,9 +8,7 @@ namespace OnaPlotter.Services.Map;
 /// all its places: the setting (mutes the CPA alarm, hides moored vessels),
 /// the chart (name labels) and the server's Collision Alerts plugin.
 /// <para>Safety: a switch the chart refuses must not leave the alarms muted,
-/// whichever way it went. Harbor mode is then off and the helm told. A chart
-/// that refuses the setting when its page starts is only logged there;
-/// Harbor mode stays on.</para>
+/// whichever way it went. Harbor mode is then off and the helm told.</para>
 /// </summary>
 public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseService pause,
     IToastService toasts, ILogger<HarborModeFlow> logger)
@@ -24,10 +22,10 @@ public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseSe
     /// which takes the setting when it starts.</param>
     /// <param name="onApplied">Runs once the chart has the switch, before
     /// the plugin's answer is waited for.</param>
-    public async Task SetAsync(bool on, IMapAisJs? chart, Action onApplied)
+    public async Task SetAsync(bool on, IMapLayerSource? chart, Action onApplied)
     {
         await settings.SetHarborModeAsync(on);
-        bool taken = await ChartTakesAsync(chart);
+        bool taken = ChartTakes(chart);
         if (taken)
         {
             onApplied();
@@ -41,21 +39,21 @@ public sealed class HarborModeFlow(IAppSettings settings, CollisionAlertsPauseSe
         await pause.HarborModeChangedAsync(settings.HarborMode);
         // A refused switch may still have marked the chart (and the state
         // replayed into a new one). Best effort: a second refusal is only logged.
-        if (!taken) await ChartTakesAsync(chart);
+        if (!taken) ChartTakes(chart);
     }
 
-    // A chart whose page is closing doesn't refuse; the wrapper absorbs that.
-    private async Task<bool> ChartTakesAsync(IMapAisJs? chart)
+    // A chart whose page has closed takes every call.
+    private bool ChartTakes(IMapLayerSource? chart)
     {
         if (chart is null) return true;
         try
         {
-            await chart.SetHarborModeAsync(settings.HarborMode);
+            chart.Layers.Ais.SetHarborMode(settings.HarborMode);
             return true;
         }
         catch (Exception ex)
         {
-            logger.LogHandledError("[interop] setHarborMode failed", ex);
+            logger.LogHandledError("[map] the Harbor switch failed", ex);
             return false;
         }
     }

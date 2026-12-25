@@ -25,6 +25,6 @@ public sealed class RadarFrameTap(GlRadarLayer radar, IOwnShipLayer inner) : IOw
     public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => inner.SetDistanceRingsAsync(enabled, baseNm, count);
     public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => inner.SetCogVectorMinutesAsync(ownMinutes, aisMinutes);
     public void ClearCourseLine() => inner.ClearCourseLine();
-    public Task SetOwnMmsiAsync(string mmsi) => inner.SetOwnMmsiAsync(mmsi);
-    public Task SetOwnCallsignAsync(string callsign) => inner.SetOwnCallsignAsync(callsign);
+    public void SetOwnMmsi(string mmsi) => inner.SetOwnMmsi(mmsi);
+    public void SetOwnCallsign(string callsign) => inner.SetOwnCallsign(callsign);
 }

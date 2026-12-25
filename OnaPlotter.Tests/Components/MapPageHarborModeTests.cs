@@ -38,12 +38,9 @@ public class MapPageHarborModeTests
             page.Time.Advance(TimeSpan.FromSeconds(1));
             return page.Calls.ContainsKey("UpdateAisTargets");
         });
-        await PluginReportsAsync(page);
+        await page.ReceiveAsync(Self, ("navigation.collisionAlerts.status", """{"evaluating":true}"""));
         return page;
     }
-
-    private static Task PluginReportsAsync(MapPageFixture page) =>
-        page.ReceiveAsync(Self, ("navigation.collisionAlerts.status", """{"evaluating":true}"""));
 
     private static Task ToggleAsync(MapPageFixture page) =>
         page.Cut.InvokeAsync(() => page.Cut.FindComponent<MapControls>().Instance.OnToggleHarborMode.InvokeAsync());
@@ -77,18 +74,12 @@ public class MapPageHarborModeTests
     {
         List<string> paused = [];
         await using var page = await PageAsync(paused, Task.FromResult(HttpStatusCode.OK));
-        var chart = page.Hold("SetHarborMode");
+        page.Fail("SetHarborMode");
 
-        var toggle = ToggleAsync(page);
-        // The plugin's next report finds Harbor mode on: it is paused.
-        await PluginReportsAsync(page);
-        await page.Until(() => paused.Count == 1);
-        chart.SetException(new JSException("chart broken"));
-        await toggle;
+        await ToggleAsync(page);
 
         await Assert.That(page.Settings.HarborMode).IsFalse();
-        await Assert.That(paused).IsEquivalentTo(["""{"value":1}""", """{"value":0}"""],
-            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(paused).IsEmpty();
         await Assert.That(page.Toasts.Active.Select(t => (t.Message, t.Level)))
             .IsEquivalentTo([("The chart did not follow the Harbor switch. Harbor mode is off.", ToastLevel.Error)]);
     }

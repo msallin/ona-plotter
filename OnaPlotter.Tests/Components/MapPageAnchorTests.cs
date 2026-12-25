@@ -508,26 +508,6 @@ public class MapPageAnchorTests
     }
 
     [Test]
-    public async Task A_Raise_Without_An_Answer_Is_Given_Up_Though_The_Data_Tick_Hangs()
-    {
-        var (page, writes) = await AdjustAsync(new() { [Position] = NoAnswer });
-        await using var _ = page;
-        await PickAsync(page, 75);
-        page.Hold("SetOwnCallsign");
-        await page.ReceiveAsync(Self, ("communication.callsignVhf", "\"HB1234\""), ("environment.depth.belowTransducer", "7.7"));
-        await page.Until(() => page.LastCall("SetOwnCallsign") is ["HB1234"]);
-        await await RaiseAsync(page);
-
-        page.Time.Advance(TimeSpan.FromSeconds(6));
-        await page.ReceiveAsync(Self, Boat);
-        await PressAsync(page, ".anchor-edit-set");
-
-        await Assert.That(Messages(page)).Contains("Anchor raise not confirmed by server - still anchored");
-        await Assert.That(page.LastCall("SetAnchorRaising")!).IsEquivalentTo(new object?[] { false });
-        await Assert.That(writes[^1]).EndsWith(MaxRadius + """ {"value":75}""");
-    }
-
-    [Test]
     public async Task A_Raise_Is_Sent_And_Answered_Though_The_Chart_Fails()
     {
         var (page, writes) = await PageAsync([], Boat, Pin, Radius("50"));

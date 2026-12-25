@@ -1190,8 +1190,8 @@ public class ViewLayerTests
         await tap.SetDistanceRingsAsync(true, 0.5, 3);
         await tap.SetCogVectorMinutesAsync(6, 12);
         tap.ClearCourseLine();
-        await tap.SetOwnMmsiAsync("230000000");
-        await tap.SetOwnCallsignAsync("OH1234");
+        tap.SetOwnMmsi("230000000");
+        tap.SetOwnCallsign("OH1234");
 
         await Assert.That(Px(r.Cam.WorldToScreen(Projection.ToWorld(54.4, 10.2)), r.Cam.FollowAnchor)).IsLessThan(1e-6);
         await Assert.That(inner.Calls).IsEquivalentTo([
@@ -1215,7 +1215,7 @@ public class ViewLayerTests
         public Task SetDistanceRingsAsync(bool enabled, double baseNm, int count) => Note($"rings {enabled} {baseNm} {count}");
         public Task SetCogVectorMinutesAsync(double ownMinutes, double aisMinutes) => Note($"cog {ownMinutes} {aisMinutes}");
         public void ClearCourseLine() => Note($"clear course");
-        public Task SetOwnMmsiAsync(string mmsi) => Note($"mmsi {mmsi}");
-        public Task SetOwnCallsignAsync(string callsign) => Note($"callsign {callsign}");
+        public void SetOwnMmsi(string mmsi) => Note($"mmsi {mmsi}");
+        public void SetOwnCallsign(string callsign) => Note($"callsign {callsign}");
     }
 }

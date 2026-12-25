@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Js;
 using OnaPlotter.Services.Map;
@@ -14,30 +15,25 @@ namespace OnaPlotter.Tests.Services.Map;
 /// </summary>
 public class AtonLayerControllerTests
 {
-    private sealed class FakeAisJs : IMapAisJs
+    private sealed class FakeAtonLayer : IAtonLayer
     {
         public List<AtonPayload[]> AtonPushes { get; } = [];
         public bool ThrowNext;
+        public IMapLayerSource Chart { get; }
 
-        public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => Task.FromResult(true);
+        public FakeAtonLayer() => Chart = new FakeMapLayers(MapLayers.Silent with { Aton = this });
 
-        public Task SetAtonsAsync(AtonPayload[] atons)
+        public void SetAtons(AtonPayload[] atons)
         {
             if (ThrowNext)
             {
                 ThrowNext = false;
-                throw new Microsoft.JSInterop.JSException("simulated JS failure");
+                throw new InvalidOperationException("simulated chart failure");
             }
             AtonPushes.Add(atons);
-            return Task.CompletedTask;
         }
 
-        public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetAisLabelsVisibleAsync(bool visible) => Task.CompletedTask;
-        public Task SetOwnMmsiAsync(string mmsi) => Task.CompletedTask;
-        public Task SetOwnCallsignAsync(string callsign) => Task.CompletedTask;
-        public Task SetHarborModeAsync(bool enabled) => Task.CompletedTask;
-        public Task<bool> FocusVesselAsync(string context) => Task.FromResult(false);
+        public void SetAtonsVisible(bool visible) { }
     }
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement;
@@ -50,13 +46,13 @@ public class AtonLayerControllerTests
     public async Task Empty_Store_Pushes_Empty_Array()
     {
         var store = new AtonStore();
-        var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
-        await svc.PushAsync();
+        svc.Push();
 
-        await Assert.That(js.AtonPushes.Count).IsEqualTo(1);
-        await Assert.That(js.AtonPushes[0].Length).IsEqualTo(0);
+        await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
+        await Assert.That(chart.AtonPushes[0].Length).IsEqualTo(0);
     }
 
     [Test]
@@ -65,12 +61,12 @@ public class AtonLayerControllerTests
         var store = new AtonStore();
         store.Apply("atons.urn:mrn:imo:mmsi:1", "name", Parse("\"NO_POS\""));
         SeedAton(store, "atons.urn:mrn:imo:mmsi:2", 47.0, 8.0);
-        var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
-        await svc.PushAsync();
+        svc.Push();
 
-        await Assert.That(js.AtonPushes[0].Length).IsEqualTo(1);
+        await Assert.That(chart.AtonPushes[0].Length).IsEqualTo(1);
     }
 
     [Test]
@@ -80,12 +76,12 @@ public class AtonLayerControllerTests
         SeedAton(store, "atons.urn:mrn:imo:mmsi:111", 47.0, 8.0);
         store.Apply("atons.urn:mrn:imo:mmsi:111", "atonType",
             Parse("{\"id\":1,\"name\":\"Reference\"}"));
-        var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
-        await svc.PushAsync();
+        svc.Push();
 
-        var entry = js.AtonPushes[0][0];
+        var entry = chart.AtonPushes[0][0];
         var info = AtonTypeCatalog.Lookup(1);
         await Assert.That(entry.Context).IsEqualTo("atons.urn:mrn:imo:mmsi:111");
         await Assert.That(entry.Lat).IsEqualTo(47.0);
@@ -128,28 +124,28 @@ public class AtonLayerControllerTests
         // A reconnect replays every AtoN as separate deltas. Each marks
         // the service dirty; the AIS tick then pushes once.
         var store = new AtonStore();
-        var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
         store.OnAtonsUpdated += svc.MarkDirty;
 
         for (int i = 0; i < 50; i++) SeedAton(store, $"atons.urn:mrn:imo:mmsi:{i}", 47 + i * 0.001, 8.0);
-        await svc.PushIfDirtyAsync();
-        await svc.PushIfDirtyAsync();
+        svc.PushIfDirty();
+        svc.PushIfDirty();
 
-        await Assert.That(js.AtonPushes.Count).IsEqualTo(1);
-        await Assert.That(js.AtonPushes[0].Length).IsEqualTo(50);
+        await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
+        await Assert.That(chart.AtonPushes[0].Length).IsEqualTo(50);
     }
 
     [Test]
     public async Task PushIfDirty_NotDirty_DoesNothing()
     {
         var store = new AtonStore();
-        var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
-        await svc.PushIfDirtyAsync();
+        svc.PushIfDirty();
 
-        await Assert.That(js.AtonPushes.Count).IsEqualTo(0);
+        await Assert.That(chart.AtonPushes.Count).IsEqualTo(0);
     }
 
     [Test]
@@ -157,14 +153,14 @@ public class AtonLayerControllerTests
     {
         var store = new AtonStore();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
-        var js = new FakeAisJs();
-        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
+        var chart = new FakeAtonLayer();
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
-        await svc.PushAsync();
+        svc.Push();
         svc.MarkDirty();
-        await svc.PushIfDirtyAsync();
+        svc.PushIfDirty();
 
-        await Assert.That(js.AtonPushes.Count).IsEqualTo(1);
+        await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -172,12 +168,12 @@ public class AtonLayerControllerTests
     {
         var store = new AtonStore();
         SeedAton(store, "atons.urn:mrn:imo:mmsi:1", 47.0, 8.0);
-        var js = new FakeAisJs { ThrowNext = true };
-        var svc = new AtonLayerController(js, store, NullLogger<AtonLayerController>.Instance);
+        var chart = new FakeAtonLayer { ThrowNext = true };
+        var svc = new AtonLayerController(chart.Chart, store, NullLogger<AtonLayerController>.Instance);
 
-        await svc.PushAsync();
-        await svc.PushIfDirtyAsync();
+        svc.Push();
+        svc.PushIfDirty();
 
-        await Assert.That(js.AtonPushes.Count).IsEqualTo(1);
+        await Assert.That(chart.AtonPushes.Count).IsEqualTo(1);
     }
 }

@@ -18,25 +18,25 @@ public sealed class ChartNamesTap(IAisLayer inner, AtonLayer atons, MarinePoiLay
     /// <summary>The AIS layer behind the tap.</summary>
     public IAisLayer Inner => inner;
 
-    public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => inner.UpdateAisTargetsAsync(update);
+    public bool UpdateAisTargets(AisUpdatePayload update) => inner.UpdateAisTargets(update);
 
-    public Task SetAisLabelsVisibleAsync(bool visible)
+    public void SetAisLabelsVisible(bool visible)
     {
         _labelsVisible = visible;
         Apply();
-        return inner.SetAisLabelsVisibleAsync(visible);
+        inner.SetAisLabelsVisible(visible);
     }
 
-    public Task SetHarborModeAsync(bool enabled)
+    public void SetHarborMode(bool enabled)
     {
         _harborMode = enabled;
         Apply();
-        return inner.SetHarborModeAsync(enabled);
+        inner.SetHarborMode(enabled);
     }
 
-    public Task<bool> FocusVesselAsync(string context) => inner.FocusVesselAsync(context);
+    public bool FocusVessel(string context) => inner.FocusVessel(context);
 
-    public Task SetSignalKBaseUrlAsync(string url) => inner.SetSignalKBaseUrlAsync(url);
+    public void SetSignalKBaseUrl(string url) => inner.SetSignalKBaseUrl(url);
 
     private void Apply()
     {

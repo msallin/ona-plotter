@@ -5,7 +5,7 @@ namespace OnaPlotter.Services.Js;
 
 /// <summary>
 /// The chart's "imperative map state" surface. Covers the global map flags
-/// (follow / orientation / night mode / SK base URL), the camera moves (pan,
+/// (follow / orientation / night mode), the camera moves (pan,
 /// fit bounds, zoom to the boat), the keyboard-shortcut bridge, the per-tick
 /// frame channel, and the MOB pin. These are the calls a helm wires from a
 /// button or settings flip; they mutate global map state rather than draw a
@@ -13,11 +13,6 @@ namespace OnaPlotter.Services.Js;
 /// </summary>
 public interface IMapControlsJs
 {
-    /// <summary>Tell the chart where the SignalK server lives so its
-    /// origin-bound URLs (flag images) target the configured server rather
-    /// than the page origin.</summary>
-    Task SetSignalKBaseUrlAsync(string url);
-
     /// <summary>Set the map orientation: <c>"north"</c> / <c>"course"</c>
     /// / <c>"head"</c>. North-up is the default; the other two rotate
     /// the chart so the boat icon stays pointing up.</summary>

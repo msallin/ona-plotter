@@ -21,7 +21,7 @@ public class MapDisplaySettingsControllerTests
     /// set, holds every call open until the test completes it;
     /// <see cref="FailNext"/> makes the next call fault, and
     /// <see cref="ThrowNext"/> makes it throw before returning a task.</summary>
-    private sealed class RecordingMapJs : IMapControlsJs, IMapAisJs, IChartLayers
+    private sealed class RecordingMapJs : IMapControlsJs, IAisLayer, IAtonLayer, IChartLayers
     {
         public List<string> Calls { get; } = [];
         public TaskCompletionSource? Gate { get; set; }
@@ -52,15 +52,17 @@ public class MapDisplaySettingsControllerTests
         public Task SetRadarUseWireBearingAsync(bool value) => Record($"wireBearing:{value}");
         public Task SetRadarClutterFilterAsync(bool enabled) => Record($"clutter:{enabled}");
         public Task SetRadarBearingCorrectionAsync(double degrees) => Record($"bearingCorrection:{F(degrees)}");
-        public Task SetAtonsVisibleAsync(bool visible) => Record($"atons:{visible}");
-        public Task SetAisLabelsVisibleAsync(bool visible) => Record($"aisLabels:{visible}");
+        public void SetAtonsVisible(bool visible) => Now($"atons:{visible}");
+        public void SetAisLabelsVisible(bool visible) => Now($"aisLabels:{visible}");
         public Task SetBigTypeAsync(bool enabled) => Record($"bigType:{enabled}");
-        public void SetChartFilter(string cssFilter)
+        public void SetChartFilter(string cssFilter) => Now($"chartFilter:{cssFilter}");
+
+        private void Now(string call)
         {
-            if (Record($"chartFilter:{cssFilter}") is { IsFaulted: true } failed) failed.GetAwaiter().GetResult();
+            if (Record(call) is { IsFaulted: true } failed) failed.GetAwaiter().GetResult();
         }
 
-        public Task SetSignalKBaseUrlAsync(string url) => throw new NotSupportedException();
+        public void SetSignalKBaseUrl(string url) => throw new NotSupportedException();
         public Task SetMapOrientationAsync(string mode) => throw new NotSupportedException();
         public Task SetFollowAsync(bool follow) => throw new NotSupportedException();
         public Task SetShipLinesVisibleAsync(bool enabled) => throw new NotSupportedException();
@@ -78,12 +80,10 @@ public class MapDisplaySettingsControllerTests
         public Task EnableKeyboardShortcutsAsync(string[] keys) => throw new NotSupportedException();
         public Task ApplyFrameAsync(FramePayload frame) => throw new NotSupportedException();
         public Task<double[]?> GetMapCenterAsync() => throw new NotSupportedException();
-        public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => throw new NotSupportedException();
-        public Task SetAtonsAsync(AtonPayload[] atons) => throw new NotSupportedException();
-        public Task SetOwnMmsiAsync(string mmsi) => throw new NotSupportedException();
-        public Task SetOwnCallsignAsync(string callsign) => throw new NotSupportedException();
-        public Task SetHarborModeAsync(bool enabled) => throw new NotSupportedException();
-        public Task<bool> FocusVesselAsync(string context) => throw new NotSupportedException();
+        public bool UpdateAisTargets(AisUpdatePayload update) => throw new NotSupportedException();
+        public void SetAtons(AtonPayload[] atons) => throw new NotSupportedException();
+        public void SetHarborMode(bool enabled) => throw new NotSupportedException();
+        public bool FocusVessel(string context) => throw new NotSupportedException();
         public void AddChartLayer(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds, int upscaleLevels, string attribution, bool overlay, string? vectorStyle = null) => throw new NotSupportedException();
         public void RemoveChartLayer(string id) => throw new NotSupportedException();
         public void SetChartLayerOrder(string[] orderedIds) => throw new NotSupportedException();
@@ -97,7 +97,7 @@ public class MapDisplaySettingsControllerTests
     {
         var settings = new FakeSettings();
         var js = new RecordingMapJs();
-        return (new MapDisplaySettingsController(settings, js, js, new FakeMapLayers(MapLayers.Silent with { Charts = js }), logger), settings, js);
+        return (new MapDisplaySettingsController(settings, js, new FakeMapLayers(MapLayers.Silent with { Ais = js, Aton = js, Charts = js }), logger), settings, js);
     }
 
     private static string Filter(int contrast, int saturation, int brightness) =>

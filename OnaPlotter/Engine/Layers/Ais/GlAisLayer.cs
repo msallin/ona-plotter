@@ -8,8 +8,8 @@ using OnaPlotter.Utilities;
 namespace OnaPlotter.Engine.Layers.Ais;
 
 /// <summary>
-/// The AIS targets on the chart (<see cref="IAisLayer"/>, behind
-/// <see cref="GlAis"/>): <see cref="OnaPlotter.Services.Map.AisLayerController"/>'s pushes go to an
+/// The AIS targets on the chart (<see cref="IAisLayer"/>):
+/// <see cref="OnaPlotter.Services.Map.AisLayerController"/>'s pushes go to an
 /// <see cref="AisScene"/>, which keeps the protocol (a full
 /// snapshot always applies, a delta only on the sequence held, and a refusal
 /// answers false so the controller resends a snapshot), and the scene is
@@ -69,9 +69,6 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
 
     /// <summary>A leader's width, CSS px.</summary>
     public const float LeaderWidthPx = 1.5f;
-
-    private static readonly Task<bool> Taken = Task.FromResult(true);
-    private static readonly Task<bool> Refused = Task.FromResult(false);
 
     private readonly GlEngineHost _host;
     private readonly CameraAnimator _animator;
@@ -168,9 +165,9 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
     /// does not hold, a vessel unknown to it, a malformed update) makes the
     /// controller send a full snapshot. Never throws: a push that fails is
     /// logged once until one is taken again.</summary>
-    public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update)
+    public bool UpdateAisTargets(AisUpdatePayload update)
     {
-        if (_disposed || update is null) return Refused;
+        if (_disposed || update is null) return false;
         AisUpdateResult result;
         try
         {
@@ -181,45 +178,43 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
             // A push must never take the page down; the snapshot that
             // answers a refusal starts the picture afresh.
             if (_malformed.ShouldLog()) _logger.LogWarning(ex, "[map] AIS update {Seq} refused: {Reason}", update.Seq, ex.Message);
-            return Refused;
+            return false;
         }
         if (result == AisUpdateResult.UnknownVessel && _malformed.ShouldLog())
             _logger.LogWarning("[map] AIS update {Seq} refused: a vessel the chart does not hold came without its identity", update.Seq);
-        if (result != AisUpdateResult.Accepted) return Refused;
+        if (result != AisUpdateResult.Accepted) return false;
         _malformed.Recover();
         _markers.ReducedMotion = _host.Bridge.PrefersReducedMotion();
         _host.RequestFrame();
-        return Taken;
+        return true;
     }
 
-    public Task SetAisLabelsVisibleAsync(bool visible)
+    public void SetAisLabelsVisible(bool visible)
     {
         _labelsVisible = visible;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
-    public Task SetHarborModeAsync(bool enabled)
+    public void SetHarborMode(bool enabled)
     {
         _harborMode = enabled;
         _host.RequestFrame();
-        return Task.CompletedTask;
     }
 
     /// <summary>Centres the camera on the vessel and raises
     /// <see cref="VesselFocused"/> (its popup opens); false when the chart does not hold it.</summary>
-    public Task<bool> FocusVesselAsync(string context)
+    public bool FocusVessel(string context)
     {
-        if (_disposed || context is null || !Scene.TryGetSlot(context, out int slot)) return Refused;
+        if (_disposed || context is null || !Scene.TryGetSlot(context, out int slot)) return false;
         // Through the animator: it eases to a near vessel, and lands on the
         // zoom a running move goes to, where a jump would stop between two
         // zoom steps.
         _animator.PanTo(WorldWrap.NearView(Scene.Positions[slot], _host.Camera));
         VesselFocused?.Invoke(context);
-        return Taken;
+        return true;
     }
 
-    /// <summary>A vessel was focused (<see cref="FocusVesselAsync"/>): the
+    /// <summary>A vessel was focused (<see cref="FocusVessel"/>): the
     /// popup host opens its popup.</summary>
     public event Action<string>? VesselFocused;
 
@@ -250,10 +245,9 @@ public sealed class GlAisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource
         return false;
     }
 
-    public Task SetSignalKBaseUrlAsync(string url)
+    public void SetSignalKBaseUrl(string url)
     {
         SignalKBaseUrl = url;
-        return Task.CompletedTask;
     }
 
     // --- Hits --------------------------------------------------------------------------------

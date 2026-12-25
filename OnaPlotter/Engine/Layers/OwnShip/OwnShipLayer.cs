@@ -254,16 +254,14 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _host.RequestFrame();
     }
 
-    public Task SetOwnMmsiAsync(string mmsi)
+    public void SetOwnMmsi(string mmsi)
     {
         OwnMmsi = string.IsNullOrEmpty(mmsi) ? null : mmsi;
-        return Task.CompletedTask;
     }
 
-    public Task SetOwnCallsignAsync(string callsign)
+    public void SetOwnCallsign(string callsign)
     {
         OwnCallsign = string.IsNullOrEmpty(callsign) ? null : callsign;
-        return Task.CompletedTask;
     }
 
     /// <summary>

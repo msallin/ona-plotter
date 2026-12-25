@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Map;
@@ -82,7 +83,7 @@ public class AtonLayerTests
     public async Task An_Aton_Is_Its_Symbol_Where_The_Server_Puts_It_Dashed_When_Virtual()
     {
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([
+        rig.Atons.SetAtons([
             Aton(rig, "atons.n", 300, 200),
             Aton(rig, "atons.v", 600, 400, "IsolatedDanger", "None", isVirtual: true),
         ]);
@@ -110,7 +111,7 @@ public class AtonLayerTests
     {
         var rig = new MarkRig();
 
-        await rig.Atons.SetAtonsAsync([new AtonPayload("atons.x", lat, lon, "Special", "None", false, "X", null, null)]);
+        rig.Atons.SetAtons([new AtonPayload("atons.x", lat, lon, "Special", "None", false, "X", null, null)]);
 
         await Assert.That(rig.Atons.Set.Count).IsEqualTo(0);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
@@ -121,7 +122,7 @@ public class AtonLayerTests
     {
         var rig = new MarkRig();
         rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(Projection.ToWorld(MarkRig.Lat, 179.999), 16, 0), 0);
-        await rig.Atons.SetAtonsAsync([new AtonPayload("atons.d", MarkRig.Lat, -179.999, "SafeWater", "None", false, "D", null, null)]);
+        rig.Atons.SetAtons([new AtonPayload("atons.d", MarkRig.Lat, -179.999, "SafeWater", "None", false, "D", null, null)]);
         rig.Bridge.Frame();
         var at = rig.QuadPoints(rig.Atons.Set.Batch).Single();
         await Assert.That(at.X).IsGreaterThan(512.0).And.IsLessThan(1024.0);
@@ -139,12 +140,12 @@ public class AtonLayerTests
     public async Task A_Snapshot_Adds_Moves_And_Removes_By_Id()
     {
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.a", 100, 100), Aton(rig, "atons.b", 200, 100), Aton(rig, "atons.c", 300, 100)]);
+        rig.Atons.SetAtons([Aton(rig, "atons.a", 100, 100), Aton(rig, "atons.b", 200, 100), Aton(rig, "atons.c", 300, 100)]);
         rig.Bridge.Settle();
 
         // b moves and turns into a port mark, c leaves, d arrives; a later
         // entry with an id already in the snapshot wins.
-        await rig.Atons.SetAtonsAsync([
+        rig.Atons.SetAtons([
             Aton(rig, "atons.a", 100, 100), Aton(rig, "atons.b", 250, 300, "Lateral", "Port"), Aton(rig, "atons.d", 400, 100),
             Aton(rig, "atons.d", 500, 500),
         ]);
@@ -161,7 +162,7 @@ public class AtonLayerTests
         await Assert.That(at.Any(p => Math.Abs(p.X - 300) < 1e-3 && Math.Abs(p.Y - 100) < 1e-3)).IsFalse();
 
         // An empty snapshot takes every mark off.
-        await rig.Atons.SetAtonsAsync([]);
+        rig.Atons.SetAtons([]);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Atons.Set.Batch)).IsFalse();
     }
@@ -175,18 +176,18 @@ public class AtonLayerTests
             Aton(rig, "atons.a", 100, 100), Aton(rig, "atons.b", 200, 100), Aton(rig, "atons.c", 300, 100),
             Aton(rig, "atons.b", 250, 100),
         };
-        await rig.Atons.SetAtonsAsync(snapshot);
+        rig.Atons.SetAtons(snapshot);
         rig.Bridge.Settle();
         // In snapshot order, b at its later entry's place and turn (the
         // controllers never send a duplicate; the later entry wins).
         await Assert.That(rig.QuadPoints(rig.Atons.Set.Batch).Select(p => Math.Round(p.X))).IsEquivalentTo([100.0, 300.0, 250.0],
             CollectionOrdering.Matching);
 
-        await rig.Atons.SetAtonsAsync(snapshot);
+        rig.Atons.SetAtons(snapshot);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
 
         // a leaves, d arrives: the rest keep their order, the newest on top.
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.d", 50, 100), snapshot[2], snapshot[3]]);
+        rig.Atons.SetAtons([Aton(rig, "atons.d", 50, 100), snapshot[2], snapshot[3]]);
         rig.Bridge.Settle();
         await Assert.That(rig.QuadPoints(rig.Atons.Set.Batch).Select(p => Math.Round(p.X))).IsEquivalentTo([300.0, 250.0, 50.0],
             CollectionOrdering.Matching);
@@ -198,14 +199,14 @@ public class AtonLayerTests
         var rig = new MarkRig();
         var first = new AtonPayload[200];
         for (int i = 0; i < first.Length; i++) first[i] = Aton(rig, "atons." + i, 20 + i % 20 * 50, 20 + i / 20 * 70, name: "Mark " + i);
-        await rig.Atons.SetAtonsAsync(first);
+        rig.Atons.SetAtons(first);
         rig.Bridge.Settle();
 
         // AtonLayerController sends every AtoN again when one changes.
         var again = first.Select(a => a with { }).ToArray();
         rig.Bridge.ClearLog();
-        await rig.Atons.SetAtonsAsync(again);
-        await rig.Atons.SetAtonsAsync(first);
+        rig.Atons.SetAtons(again);
+        rig.Atons.SetAtons(first);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
         // The set holds the new records: a popup reads the latest.
         var hit = rig.Host.HitTest(rig.Host.Camera.WorldToScreen(Projection.ToWorld(first[0].Lat, first[0].Lon)), PointerKind.Touch);
@@ -217,11 +218,11 @@ public class AtonLayerTests
     public async Task A_Restored_Context_Draws_Every_Aton_Again_And_One_Pushed_While_It_Was_Lost()
     {
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.a", 200, 200, name: "Alpha")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.a", 200, 200, name: "Alpha")]);
         rig.Bridge.Settle();
 
         rig.Bridge.LoseContext();
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.a", 200, 200, name: "Alpha"), Aton(rig, "atons.b", 600, 300, name: "Bravo")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.a", 200, 200, name: "Alpha"), Aton(rig, "atons.b", 600, 300, name: "Bravo")]);
         rig.Bridge.ClearLog();
         rig.Bridge.RestoreContext();
         rig.Bridge.Settle();
@@ -241,9 +242,9 @@ public class AtonLayerTests
             DeltaValue.FromPosition(lat, lon));
         store.Apply("atons.urn:mrn:imo:mmsi:992000001", "atonType", DeltaValue.FromElement(System.Text.Json.JsonDocument.Parse("""{"id":28,"name":"Isolated danger"}""").RootElement));
         store.Apply("atons.urn:mrn:imo:mmsi:992000001", "name", DeltaValue.FromString("Wreck"));
-        var controller = new AtonLayerController(new GlAisAtons(rig.Atons), store, NullLogger<AtonLayerController>.Instance);
+        var controller = new AtonLayerController(new FakeMapLayers(MapLayers.Silent with { Aton = rig.Atons }), store, NullLogger<AtonLayerController>.Instance);
 
-        await controller.PushAsync();
+        controller.Push();
         rig.Bridge.Settle();
 
         await IsAt(rig.QuadPoints(rig.Atons.Set.Batch).Single(), 400, 300);
@@ -257,11 +258,11 @@ public class AtonLayerTests
     public async Task Hiding_Takes_The_Marks_Labels_And_Hits_Off_And_Showing_Brings_Them_Back_Without_A_Push()
     {
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.a", 300, 300, name: "Alpha")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.a", 300, 300, name: "Alpha")]);
         rig.Bridge.Settle();
         await Assert.That(rig.PlacedFor(rig.Atons.Set).Length).IsEqualTo(1);
 
-        await rig.Atons.SetAtonsVisibleAsync(false);
+        rig.Atons.SetAtonsVisible(false);
         rig.Bridge.Settle();
         await Assert.That(rig.Has(rig.Atons.Set.Batch)).IsFalse();
         await Assert.That(rig.PlacedFor(rig.Atons.Set)).IsEmpty();
@@ -270,7 +271,7 @@ public class AtonLayerTests
         rig.Pan(100, 50);
         rig.Bridge.Settle();
 
-        await rig.Atons.SetAtonsVisibleAsync(true);
+        rig.Atons.SetAtonsVisible(true);
         // Shown, but not drawn yet: nothing to hit where it was before.
         await Assert.That(rig.Host.HitTest(new ScreenPoint(300, 300), PointerKind.Touch).IsHit).IsFalse();
         rig.Bridge.Settle();
@@ -285,7 +286,7 @@ public class AtonLayerTests
     public async Task Named_Atons_Are_Labelled_From_Vessel_Name_Zoom_The_Danger_Marks_First()
     {
         var rig = new MarkRig(zoom: 11);
-        await rig.Atons.SetAtonsAsync([
+        rig.Atons.SetAtons([
             // Near the centre, so all are on screen once zoomed in.
             Aton(rig, "atons.port", 450, 350, "Lateral", "Port", name: "Red 3"),
             Aton(rig, "atons.wreck", 560, 330, "IsolatedDanger", "None", name: "Wreck"),
@@ -328,7 +329,7 @@ public class AtonLayerTests
     public async Task No_Name_Covers_Another_Aton_Named_Or_Not(string? neighbour)
     {
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([
+        rig.Atons.SetAtons([
             Aton(rig, "atons.wreck", 400, 300, "IsolatedDanger", "None", name: "Wreck"),
             Aton(rig, "atons.near", 440, 300, "Lateral", "Port", name: neighbour),
         ]);
@@ -344,7 +345,7 @@ public class AtonLayerTests
         // A CPA alarm in a buoyed channel: its chip over a cardinal is placed
         // where it asked, with no leader.
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.north", 400, 300, "Cardinal", "North", name: "North Rock")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.north", 400, 300, "Cardinal", "North", name: "North Rock")]);
         var alarm = new FakeLabelSource(new LabelCandidate(1, rig.Host.Camera.ScreenToWorld(new ScreenPoint(400, 300)), 0, 0,
             LabelAlign.Center, LabelPriority.Danger, LabelLook.CpaDanger, "Freya\n0.1 nm", 0));
         rig.Host.AddLabelSource(alarm);
@@ -359,7 +360,7 @@ public class AtonLayerTests
     public async Task A_Danger_Marks_Name_Stays_Placed_As_The_Chart_Pans_By_Fractions_Of_A_Pixel()
     {
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.wreck", 400, 300, "IsolatedDanger", "None", name: "Wreck")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.wreck", 400, 300, "IsolatedDanger", "None", name: "Wreck")]);
         rig.Bridge.Settle();
 
         for (int i = 0; i < 200; i++)
@@ -374,7 +375,7 @@ public class AtonLayerTests
     public async Task The_Chart_Name_Switch_Hides_And_Restores_The_Names()
     {
         var rig = new MarkRig();
-        await rig.Atons.SetAtonsAsync([Aton(rig, "atons.a", 300, 300, name: "Alpha")]);
+        rig.Atons.SetAtons([Aton(rig, "atons.a", 300, 300, name: "Alpha")]);
         rig.Bridge.Settle();
 
         rig.Atons.SetNamesShown(false);
@@ -397,7 +398,7 @@ public class AtonLayerTests
         var atons = new AtonPayload[100];
         for (int i = 0; i < atons.Length; i++)
             atons[i] = Aton(rig, $"atons.{i}", 40 + (i % 5) * 200, 20 + (i / 5) * 36, name: $"Buoy {i}");
-        await rig.Atons.SetAtonsAsync(atons);
+        rig.Atons.SetAtons(atons);
         rig.Bridge.Settle();
         int named = rig.PlacedFor(rig.Atons.Set).Length;
         int measures = rig.Bridge.MeasureCalls, draws = rig.Bridge.LabelDrawCalls;
@@ -427,7 +428,7 @@ public class AtonLayerTests
     {
         var rig = new MarkRig();
         var aton = Aton(rig, "atons.a", 400, 300, name: "Alpha");
-        await rig.Atons.SetAtonsAsync([aton]);
+        rig.Atons.SetAtons([aton]);
         // Not drawn yet: nothing to hit.
         await Assert.That(rig.Host.HitTest(new ScreenPoint(400, 300), PointerKind.Touch).IsHit).IsFalse();
         rig.Bridge.Settle();
@@ -444,7 +445,7 @@ public class AtonLayerTests
         await Assert.That(rig.Host.HitTest(new ScreenPoint(423, 300), PointerKind.Touch).IsHit).IsFalse();
 
         // An AtoN that left resolves to nothing.
-        await rig.Atons.SetAtonsAsync([]);
+        rig.Atons.SetAtons([]);
         await Assert.That(rig.Atons.TryResolveHit(hit, out _)).IsFalse();
         await Assert.That(rig.Atons.TryResolveHit(HitResult.Miss, out _)).IsFalse();
     }
@@ -463,18 +464,5 @@ public class AtonLayerTests
 
         await Assert.That(snapshot.Single(a => a.Context.EndsWith('1')).Name).IsNull();
         await Assert.That(snapshot.Single(a => a.Context.EndsWith('2')).Name).IsEqualTo("Fairway");
-    }
-
-    // The AtoN calls of IMapAisJs on the layer, as GlAis forwards them.
-    private sealed class GlAisAtons(AtonLayer layer) : OnaPlotter.Services.Js.IMapAisJs
-    {
-        public Task SetAtonsAsync(AtonPayload[] atons) => layer.SetAtonsAsync(atons);
-        public Task SetAtonsVisibleAsync(bool visible) => layer.SetAtonsVisibleAsync(visible);
-        public Task<bool> UpdateAisTargetsAsync(AisUpdatePayload update) => throw new NotSupportedException();
-        public Task SetAisLabelsVisibleAsync(bool visible) => throw new NotSupportedException();
-        public Task SetOwnMmsiAsync(string mmsi) => throw new NotSupportedException();
-        public Task SetOwnCallsignAsync(string callsign) => throw new NotSupportedException();
-        public Task SetHarborModeAsync(bool enabled) => throw new NotSupportedException();
-        public Task<bool> FocusVesselAsync(string context) => throw new NotSupportedException();
     }
 }

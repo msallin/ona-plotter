@@ -9,8 +9,7 @@ using static OnaPlotter.Services.AtonTypeCatalog;
 namespace OnaPlotter.Engine.Layers.Marks;
 
 /// <summary>
-/// The aids to navigation on the chart (<see cref="IAtonLayer"/>, behind
-/// <see cref="GlAis"/>): every
+/// The aids to navigation on the chart (<see cref="IAtonLayer"/>): every
 /// <see cref="AtonPayload"/> of <see cref="AtonLayerController"/>'s
 /// snapshots is a mark (<see cref="MarkSet{T}"/>) drawn with the symbol of
 /// its <see cref="AtonTypeCatalog"/> kind and side in the IALA Region A
@@ -59,18 +58,16 @@ public sealed class AtonLayer : IAtonLayer, IDisposable
     internal MarkSet<AtonPayload> Set => _set;
 
     /// <summary>Draws the snapshot: the AtoNs it holds, as it holds them.</summary>
-    public Task SetAtonsAsync(AtonPayload[] atons)
+    public void SetAtons(AtonPayload[] atons)
     {
         ArgumentNullException.ThrowIfNull(atons);
         _set.Replace(atons);
-        return Task.CompletedTask;
     }
 
     /// <summary>Shows or hides every AtoN, keeping the set.</summary>
-    public Task SetAtonsVisibleAsync(bool visible)
+    public void SetAtonsVisible(bool visible)
     {
         _set.SetVisible(visible);
-        return Task.CompletedTask;
     }
 
     /// <summary>Whether the chart shows names at all (see
