@@ -558,6 +558,24 @@ public class EditLayerTests
     }
 
     [Test]
+    public async Task A_Read_Has_The_Tap_Before_It_Also_When_Another_Handler_Of_The_Tap_Fails()
+    {
+        var rig = new Rig();
+        rig.Do(e => e.StartRouteEditAsync());
+        rig.Host.Gesture += e =>
+        {
+            if (e.Kind == GestureKind.Tap) throw new InvalidOperationException("gesture");
+        };
+        rig.Bridge.Pointer(PointerEventType.Down, 1, 400, 300);
+        rig.Bridge.Pointer(PointerEventType.Up, 1, 400, 300, buttons: 0, atMs: 50);
+
+        var drawn = await rig.Edit.GetEditRouteStateAsync();
+
+        await Assert.That(drawn!.Coords.Length).IsEqualTo(1);
+        await Assert.That(rig.Log.Entries.Count(e => e.Message.Contains("a gesture handler failed"))).IsEqualTo(1);
+    }
+
+    [Test]
     public async Task An_Edit_By_The_Page_Comes_After_A_Drag_That_Ended_Before_It()
     {
         // The other way round the press finds no vertex and adds one.
