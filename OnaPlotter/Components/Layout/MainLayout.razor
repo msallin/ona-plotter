@@ -734,7 +734,7 @@
     /// once a build waits.</summary>
     private void PollAppUpdate()
     {
-        if (AppUpdates.HasServiceWorker) _ = AppUpdates.PollAsync(Updates.IsUpdateAvailable ? Updates.LatestHash : null);
+        if (AppUpdates.HasServiceWorker) _ = AppUpdates.PollAsync(Updates.HostBuild);
     }
 
     /// <summary>The helm tapped the update chip: hand over to the waiting

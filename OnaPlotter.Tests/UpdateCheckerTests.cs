@@ -46,18 +46,20 @@ public class UpdateCheckerTests
 
         await checker.CheckAsync();
         await Assert.That(checker.IsUpdateAvailable).IsFalse();
+        await Assert.That(checker.HostBuild).IsNull();
 
         hash = "other99";
         await checker.CheckAsync();
         await checker.CheckAsync();
         await Assert.That(checker.IsUpdateAvailable).IsTrue();
-        await Assert.That(checker.LatestHash).IsEqualTo("other99");
+        await Assert.That(checker.HostBuild).IsEqualTo("other99");
         await Assert.That(changes).IsEqualTo(2);
 
-        // One of several hosts still has the old build.
+        // One of several hosts still has the old build: nothing to fetch there.
         hash = BuildInfo.CommitHash;
         await checker.CheckAsync();
         await Assert.That(checker.IsUpdateAvailable).IsTrue();
+        await Assert.That(checker.HostBuild).IsNull();
     }
 
     // The service worker's update state is re-checked on this cadence
