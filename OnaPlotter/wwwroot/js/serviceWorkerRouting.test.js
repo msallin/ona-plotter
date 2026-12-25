@@ -165,7 +165,7 @@ describe('install', () => {
 
     it('keeps the configuration in its own cache, not the build\'s', async () => {
         const w = await installed();
-        assert.equal(await w.caches.text('ona-plotter-config-v1', `${SUB}appsettings.json`),
+        assert.equal(await w.caches.text('ona-plotter-config-v2', `${SUB}appsettings.json`),
             '{"host":"N"}');
         assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}appsettings.json`), undefined);
     });
@@ -269,7 +269,7 @@ describe('install', () => {
             for (const answer of [signIn, isText ? () => signIn('text/plain') : () => redirected(new Response('x'))]) {
                 const browser = newBrowser();
                 await browser.caches.seed('ona-plotter-previous', { [SUB]: 'previous index' });
-                await browser.caches.seed('ona-plotter-config-v1', { [`${SUB}appsettings.json`]: '{"previous":1}' });
+                await browser.caches.seed('ona-plotter-config-v2', { [`${SUB}appsettings.json`]: '{"previous":1}' });
                 const w = loadWorker(SUB, {
                     publishedAssets: PUBLISHED, browser,
                     fetch: async (request) => (request.url === `${SUB}${p}` ? answer() : host('N')(request)),
@@ -277,7 +277,7 @@ describe('install', () => {
                 await assert.rejects(dispatch(w, 'install'), undefined, p);
                 assert.equal(await w.caches.has(cacheNameOf(w)), false, p);
                 assert.equal(await w.caches.text('ona-plotter-previous', SUB), 'previous index');
-                assert.equal(await w.caches.text('ona-plotter-config-v1', `${SUB}appsettings.json`), '{"previous":1}');
+                assert.equal(await w.caches.text('ona-plotter-config-v2', `${SUB}appsettings.json`), '{"previous":1}');
 
                 w.fetchImpl = host('N');
                 await dispatch(w, 'install');
@@ -294,8 +294,8 @@ describe('install', () => {
         assert.equal(await w.caches.text(cacheNameOf(w), `${SUB}${RUNTIME}`), bodyOf('N1', PAGE + RUNTIME));
     });
 
-    it('takes a configuration with comments, as .NET does', async () => {
-        const text = '\uFEFF// staging\n/* the boat\'s\n server */ { "SignalK": { "ServerUrl": "auto", } }';
+    for (const [name, end] of [['\\n', '\n'], ['\\r\\n', '\r\n'], ['\\r', '\r']]) it(`takes a configuration with comments, as .NET does, its lines ending in ${name}`, async () => {
+        const text = `\uFEFF// staging${end}/* the boat's${end} server */ { "SignalK": { "ServerUrl": "auto", } }`;
         const w = loadWorker(SUB, {
             publishedAssets: PUBLISHED,
             fetch: async (request) => (request.url.endsWith('appsettings.json') ? new Response(text) : host('N')(request)),
@@ -413,7 +413,7 @@ describe('serving a published build', () => {
         const w = await installed('N');
         w.fetchImpl = async () => new Response('{"SignalK":{"ServerUrl":"auto"}}');
         assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"SignalK":{"ServerUrl":"auto"}}');
-        assert.equal(await w.caches.text('ona-plotter-config-v1', `${SUB}appsettings.json`),
+        assert.equal(await w.caches.text('ona-plotter-config-v2', `${SUB}appsettings.json`),
             '{"SignalK":{"ServerUrl":"auto"}}');
     });
 
@@ -423,6 +423,13 @@ describe('serving a published build', () => {
             w.fetchImpl = fetch;
             assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N"}');
         }
+    });
+
+    it('does not take over the copy an old worker may have stored a sign-in page in', async () => {
+        const w = await installed('N');
+        await w.caches.seed('ona-plotter-config-v1', { [`${SUB}appsettings.json`]: '<html>Sign in</html>' });
+        w.fetchImpl = () => Promise.reject(new TypeError('offline'));
+        assert.equal(await (await fetchEvent(w, 'appsettings.json')).text(), '{"host":"N"}');
     });
 
     it('answers the configuration from its cache offline', async () => {
@@ -629,7 +636,7 @@ describe('updates', () => {
         await openWindow(n1, 'new-tab');
         assert.equal(await has(n1, 'n'), false);
         assert.equal(await has(n1, 'n1'), true);
-        assert.equal(await n1.caches.has('ona-plotter-config-v1'), true);
+        assert.equal(await n1.caches.has('ona-plotter-config-v2'), true);
         assert.equal(await n1.caches.has('ona-plotter-meta-v1'), true);
         assert.deepEqual((await meta(n1)).activated, ['ona-plotter-n1']);
     });
