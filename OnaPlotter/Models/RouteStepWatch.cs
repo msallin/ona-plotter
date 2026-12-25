@@ -138,6 +138,15 @@ internal sealed class RouteStepWatch
         return Complete(nowUtc);
     }
 
+    /// <summary>The index of the next point held; null while it is not known: no
+    /// route, or a point that came just now ahead of any index. The index held is
+    /// then that of the waypoint before, unless it was an edit.</summary>
+    public int? IndexOfPoint(DateTime nowUtc)
+    {
+        if (_left is { HasStep: false } left && Within(Together, left.Utc, nowUtc)) return null;
+        return IsStepAhead(nowUtc) ? _step!.Value.From : _index;
+    }
+
     /// <summary>The route has ended.</summary>
     public void Forget()
     {

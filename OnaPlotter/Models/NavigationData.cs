@@ -1522,7 +1522,7 @@ public sealed class NavigationData
         _arrivalLacksWaypoint = CourseNextPointLatitude is null || CourseNextPointLongitude is null;
         if (CourseNextPointLatitude is not { } lat || CourseNextPointLongitude is not { } lon) return;
         if (insideCircle && IsFarOutsideCircle()) return;
-        LastArrival = new(lat, lon, UtcNow(), ActiveRoutePointIndex);
+        LastArrival = new(lat, lon, UtcNow(), _routeSteps.IndexOfPoint(UtcNow()));
         _lastArrivalReach = insideCircle
             ? CourseArrivalCircleMeters ?? CourseNextPointDistance ?? 0
             : Math.Max(CourseArrivalCircleMeters ?? 0, CourseNextPointDistance ?? 0);
