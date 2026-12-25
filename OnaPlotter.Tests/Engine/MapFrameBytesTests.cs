@@ -133,6 +133,20 @@ public class MapFrameBytesTests
     }
 
     [Test]
+    public async Task Missing_Tiles_Do_Not_Lower_The_Known_Native_Zoom()
+    {
+        var r = new Rig();
+        r.Cam.JumpTo(new WorldPoint(0.51234, 0.35678), 15, 0);
+        r.Tick();
+        var missing = r.Take().Where(q => q.Key.Tile.Z == 14).ToList();
+        await Assert.That(missing.Count).IsGreaterThan(1);
+        foreach (var (id, _) in missing) r.Frame.OnTileFailed(id, 404, r.Now);
+        r.Tick();
+        await Assert.That(r.Chart.Chart.MaxNativeZoom).IsEqualTo(14);
+        await Assert.That(r.Chart.Selection.TileZoom).IsEqualTo(14);
+    }
+
+    [Test]
     public async Task An_Unusable_Ring_Tile_Is_Not_Asked_For_When_It_Comes_Into_View()
     {
         var r = new Rig(rings: 1);

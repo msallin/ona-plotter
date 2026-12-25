@@ -1275,7 +1275,8 @@ Nothing allocates per call. Spans are valid only during the call.
   Pending tile borrows an ancestor.
 - **A 404 on a visible tile** marks it Failed, with no fallback.
   - Under Coverage it is not asked again while retained. Two visible 404s
-    at the cap, with no load at the cap in between, downshift the chart.
+    at the cap, with no load at the cap in between, downshift the chart (not
+    a source of data, whose zooms are known).
   - Under Freshness it is asked again `RefreshBaseMs` (30 s) after the
     404, doubling up to `RefreshMaxMs` (480 s).
 - **A 404 on a ring tile** stays Pending.
@@ -1399,8 +1400,9 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   always four zooms past the last with data (`OverzoomLevels`): shapes do not
   blur, so the helm's upscale setting has no say.
 - **Decoding** (`VectorTileDecoder`) takes 10 ms of a frame, 3 ms under a
-  gesture or an animated move (by the `tileBudgetClock`, §2.4), a step of
-  well under a millisecond at a time. One tile is in work and is never broken
+  gesture or an animated move (by the `tileBudgetClock`, §2.4), a step at a
+  time: mostly well under a millisecond, a few for indexing a large file and
+  for one large polygon. One tile is in work and is never broken
   off for another; `VectorTileStore.PickNext` chooses the next, those in view
   first. At a polygon of more than 5000 points it waits for the camera to
   rest, and the others with it. Following the boat and turning are no such

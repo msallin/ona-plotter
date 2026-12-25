@@ -203,10 +203,11 @@ public sealed class ChartTiles
 
     // A request failed; under Coverage a visible 404 at the cap counts
     // towards a downshift, which this applies at once (the next Update
-    // re-selects). Under Freshness a 404 is "no data", never a cap.
+    // re-selects). Under Freshness a 404 is "no data", never a cap, and the
+    // zooms of a source of data are known, not guessed.
     internal void OnTileFailed(TileId tile, int httpStatus, bool wasVisible)
     {
-        if (Policy == SwapPolicy.Freshness) return;
+        if (Policy == SwapPolicy.Freshness || Kind == TileSourceKind.Bytes) return;
         if (_calibrator.OnTileFailed(tile.Z, httpStatus, wasVisible))
             _chart = _chart.WithMaxNativeZoom(_calibrator.MaxNativeZoom);
     }

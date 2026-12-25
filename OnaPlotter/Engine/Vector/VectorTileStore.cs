@@ -15,8 +15,6 @@ public enum VectorTileState : byte
     Parked,
     /// <summary>Its records are with the scene.</summary>
     Ready,
-    /// <summary>It cannot be drawn.</summary>
-    Failed,
 }
 
 /// <summary>One tile of <see cref="VectorTileStore"/>.</summary>
@@ -39,15 +37,13 @@ public sealed class VectorTileEntry
     public VectorTileState State { get; internal set; }
 
     /// <summary>The tile as it came, in the first <see cref="ByteLength"/>
-    /// bytes of a pooled buffer; null once ready or failed.</summary>
+    /// bytes of a pooled buffer; null once ready.</summary>
     public byte[]? Bytes { get; internal set; }
 
     public int ByteLength { get; }
 
     /// <summary>The size of its records, once ready.</summary>
     public long RecordBytes { get; internal set; }
-
-    public DecodeFailure Failure { get; internal set; }
 }
 
 /// <summary>
@@ -63,7 +59,7 @@ public sealed class VectorTileEntry
 /// this: its tiles are asked for under their own key from the start.</para>
 ///
 /// <para>The map frame may drop a tile at any time
-/// (<see cref="Cancel"/>, <see cref="Free"/>), also the one in work; what is
+/// (<see cref="Free"/>), also the one in work; what is
 /// reported about it afterwards is ignored. Not thread safe.</para>
 /// </summary>
 public sealed class VectorTileStore
@@ -184,21 +180,14 @@ public sealed class VectorTileStore
         entry.RecordBytes = recordBytes;
     }
 
-    /// <summary>The tile cannot be drawn; its buffer goes back.</summary>
-    public void MarkFailed(TileKey key, DecodeFailure failure)
-    {
-        if (!TryGetUndecoded(key, out var entry)) return;
-        ReturnBytes(entry);
-        entry.State = VectorTileState.Failed;
-        entry.Failure = failure;
-    }
-
-    /// <summary>Forgets the tile of a request; false for one it does not
-    /// have.</summary>
-    public bool Cancel(int id) => _byId.TryGetValue(id, out var entry) && Forget(entry);
-
     /// <summary>Forgets a tile; false for one it does not have.</summary>
-    public bool Free(TileKey key) => _byKey.TryGetValue(key, out var entry) && Forget(entry);
+    public bool Free(TileKey key)
+    {
+        if (!_byKey.Remove(key, out var entry)) return false;
+        _byId.Remove(entry.Id);
+        ReturnBytes(entry);
+        return true;
+    }
 
     /// <summary>The frame forgot its ids: every tile stays, with
     /// <see cref="NoId"/>. The one in work goes back to the queue, so the
@@ -231,14 +220,6 @@ public sealed class VectorTileStore
 
     private bool TryGetUndecoded(TileKey key, [MaybeNullWhen(false)] out VectorTileEntry entry) =>
         _byKey.TryGetValue(key, out entry) && entry.Bytes is not null;
-
-    private bool Forget(VectorTileEntry entry)
-    {
-        _byKey.Remove(entry.Key);
-        _byId.Remove(entry.Id);
-        ReturnBytes(entry);
-        return true;
-    }
 
     private void ReturnBytes(VectorTileEntry entry)
     {
