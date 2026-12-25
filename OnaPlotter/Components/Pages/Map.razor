@@ -731,6 +731,7 @@
         _ = _catalog.StartAsync();
         CreateAnchorFlow();
         _raceTimer = new RaceTimer(Time, Refresh);
+        _autoNight = new AutoNight(Settings, Time);
     }
 
     // OSM marine-POI overlay (Layers > Marine services). JS bridge +
@@ -819,6 +820,7 @@
     // map lifecycle and layout.
     private bool shortcutsVisible;
     private RaceTimer _raceTimer = default!;
+    private AutoNight _autoNight = default!;
     // Weather overlay + server track state lives in their controllers
     // (_weather / _serverTrack); markup binds against their Visible /
     // Duration / WithinBounds properties.
@@ -1789,10 +1791,9 @@
         // Wake-lock toggles are handled by MainLayout's OnSettingsChanged
         // handler; the Map page doesn't relay them.
 
-        // Night-mode: if the user toggled it from Settings (not from
-        // the Map page's own button) we hold a stale local `nightMode`
-        // field and, crucially, the chart's night tint never gets
-        // applied. Resync both when Settings differs from our copy.
+        // Night mode changes by the Night button, "n", the Settings page
+        // and AutoNight. The chart reads its colours again at every push,
+        // so it is told only of a change.
         if (Settings.NightMode != nightMode)
         {
             nightMode = Settings.NightMode;
@@ -2146,11 +2147,10 @@
                 _lastPushedOwnCallsign = callsign;
             }
 
-            // Auto-flip Night mode near / past civil twilight if enabled.
-            // Throttled to once per 30 s because sun altitude changes slowly.
-            // Must sit after the mapInitialized guard: before it there is
-            // no chart to push the night mode to.
-            await CheckAutoNightAsync();
+            // A change comes back through HandleSettingsChanged. Must sit
+            // after the mapInitialized guard: before it there is no chart
+            // to push the night mode to.
+            await _autoNight.FollowAsync(Data.SunState);
 
             // Build the per-tick frame via the extracted builder: one
             // record for the position, track segment, course line,
@@ -3127,61 +3127,6 @@
     // handler resyncs the local `nightMode` mirror and pushes the tile
     // filter to JS.
     private Task ToggleNightMode() => NightToggle.ToggleAsync(Settings, Data.SunState);
-
-    // Auto-night plumbing. Dormant unless the user opts in via Settings
-    // AND the server publishes environment.sun as one of
-    // "day" / "dawn" / "dusk" / "night". The plugin knows about
-    // civil-twilight cutoffs so we don't reimplement them. Manual
-    // toggles capture the env.sun cluster at toggle time; auto-night
-    // suppresses while the current cluster matches that override
-    // and clears the override (= resumes auto-night) when env.sun
-    // transitions to a different cluster - "until the next day/
-    // night change in between", per helm-feedback. Persisted in
-    // Settings.LastManualNightOverrideSunCluster so the override
-    // survives navigation / reload.
-    private DateTime _lastAutoNightCheckUtc = DateTime.MinValue;
-
-    private async Task CheckAutoNightAsync()
-    {
-        if (!Settings.NightModeAuto) return;
-
-        // Dusk / night => night on. Day / dawn => night off. Any
-        // other value (empty, unknown, plugin not installed) skips
-        // the flip entirely.
-        bool? wantNightNullable = Data.SunState switch
-        {
-            "night" or "dusk" => true,
-            "day" or "dawn" => false,
-            _ => null,
-        };
-        if (wantNightNullable is not bool wantNight) return;
-
-        var now = DateTime.UtcNow;
-        // 30 s throttle - sun altitude changes at ~0.004 rad/min so we
-        // don't need sub-minute responsiveness.
-        if ((now - _lastAutoNightCheckUtc).TotalSeconds < 30) return;
-        _lastAutoNightCheckUtc = now;
-
-        // Cluster-suppression: if the helm manually toggled while
-        // env.sun was in cluster X and env.sun is STILL in cluster
-        // X, leave the override in place. When env.sun transitions
-        // to the other cluster, clear the override - helm's choice
-        // applied to "this cycle"; the next cycle starts fresh.
-        var currentCluster = NightToggle.SunCluster(Data.SunState);
-        if (Settings.LastManualNightOverrideSunCluster is string overrideCluster)
-        {
-            if (overrideCluster == currentCluster) return;
-            await Settings.ClearManualNightOverrideAsync();
-        }
-
-        if (wantNight == nightMode) return;
-
-        nightMode = wantNight;
-        await Settings.SetNightModeAsync(nightMode);
-        if (_controlsJs is not null)
-            await _controlsJs.SetNightModeAsync(nightMode);
-        await InvokeAsync(StateHasChanged);
-    }
 
     // MOB clear confirmation lives on MapControls (OnMobClicked) as a
     // two-tap pattern matching Stop-Navigation; ToggleMob is called

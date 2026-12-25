@@ -135,6 +135,19 @@ public class MapPageStartTests
         await page.Until(() => page.Calls["ApplyFrame"] > frames);
     }
 
+    [Test]
+    public async Task Night_That_Falls_Reaches_The_Chart_And_The_Button_Once()
+    {
+        await using var page = new MapPageFixture { Settings = { NightModeAuto = true } };
+        await page.RenderAsync();
+        await page.ReceiveAsync("vessels.self", ("environment.sun", "\"dusk\""));
+        await page.Until(() => page.Calls.ContainsKey("SetNightMode"));
+        await page.ReceiveAsync("vessels.self", ("environment.sun", "\"night\""));
+
+        await Assert.That(page.Log.Where(c => c.Function == "SetNightMode").Select(c => c.Arguments[0])).IsEquivalentTo([(object?)true]);
+        await page.Until(() => page.Cut.FindComponent<OnaPlotter.Components.Map.MapControls>().Instance.NightMode);
+    }
+
     // Null while the last frame has no position.
     private static double? DrawnLatitude(MapPageFixture page) =>
         ((FramePayload?)page.LastCall("ApplyFrame")?[0])?.Pos?.Lat;

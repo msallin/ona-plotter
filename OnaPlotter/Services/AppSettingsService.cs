@@ -879,7 +879,7 @@ public sealed class AppSettingsService : IAppSettings
     public async Task MarkManualNightToggleAsync(string? sunCluster)
     {
         // Cluster suppression: store the env.sun cluster (day / night)
-        // at toggle time so CheckAutoNightAsync can suppress until
+        // at toggle time so AutoNight can suppress until
         // the next sun-state transition. null when env.sun is unknown
         // - in that case auto-night isn't running anyway and the
         // override has nothing to fight.
@@ -889,7 +889,7 @@ public sealed class AppSettingsService : IAppSettings
     }
 
     /// <summary>Clear the manual-override cluster. Called when
-    /// CheckAutoNightAsync sees env.sun transition out of the
+    /// AutoNight sees env.sun transition out of the
     /// override cluster - the override has done its job and
     /// auto-night can resume.</summary>
     public async Task ClearManualNightOverrideAsync()
