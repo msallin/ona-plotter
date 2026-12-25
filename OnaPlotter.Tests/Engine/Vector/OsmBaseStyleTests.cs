@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Vector;
 
 namespace OnaPlotter.Tests.Engine.Vector;
@@ -8,41 +9,48 @@ namespace OnaPlotter.Tests.Engine.Vector;
 /// </summary>
 public class OsmBaseStyleTests
 {
+    private const MvtGeometryType Area = MvtGeometryType.Polygon, Way = MvtGeometryType.LineString;
+
     // Every class the style draws, by layer, with its colour and the first
     // zoom it shows at; and some it leaves out.
-    private static readonly (string Layer, string Class, string? Brunnel, PaletteColor? Color, int From)[] Features =
+    private static readonly (string Layer, string Class, MvtGeometryType Type, string? Brunnel, PaletteColor? Color, int From)[] Features =
     [
-        ("landcover", "ice", null, PaletteColor.Ice, 0),
-        ("landcover", "wood", null, PaletteColor.Wood, 4),
-        ("landcover", "grass", null, PaletteColor.Grass, 6),
-        ("landcover", "farmland", null, PaletteColor.Grass, 6),
-        ("landcover", "sand", null, PaletteColor.Sand, 8),
-        ("landcover", "wetland", null, PaletteColor.Wetland, 8),
-        ("landcover", "rock", null, null, 0),
-        ("landuse", "residential", null, PaletteColor.BuiltUp, 8),
-        ("landuse", "commercial", null, PaletteColor.BuiltUp, 8),
-        ("landuse", "industrial", null, PaletteColor.BuiltUp, 8),
-        ("landuse", "retail", null, PaletteColor.BuiltUp, 8),
-        ("landuse", "cemetery", null, null, 0),
-        ("water", "ocean", null, PaletteColor.Water, 0),
-        ("water", "lake", "bridge", PaletteColor.Water, 0),
-        ("water", "river", "tunnel", null, 0),
-        ("waterway", "river", null, PaletteColor.Water, 8),
-        ("waterway", "canal", null, PaletteColor.Water, 8),
-        ("waterway", "ditch", null, null, 0),
-        ("transportation", "motorway", null, PaletteColor.RoadMajor, 5),
-        ("transportation", "trunk", "tunnel", PaletteColor.RoadMajor, 5),
-        ("transportation", "primary", null, PaletteColor.RoadMajor, 8),
-        ("transportation", "secondary", null, PaletteColor.RoadMajor, 8),
-        ("transportation", "tertiary", null, PaletteColor.RoadMajor, 8),
-        ("transportation", "minor", null, PaletteColor.RoadMinor, 12),
-        ("transportation", "service", null, PaletteColor.RoadMinor, 12),
-        ("transportation", "track", null, PaletteColor.RoadMinor, 12),
-        ("transportation", "path", null, PaletteColor.Path, 12),
-        ("transportation", "minor", "tunnel", null, 0),
-        ("transportation", "path", "tunnel", null, 0),
-        ("transportation", "rail", null, null, 0),
-        ("place", "wood", null, null, 0),
+        ("landcover", "ice", Area, null, PaletteColor.Ice, 0),
+        ("landcover", "wood", Area, null, null, 0),
+        ("landcover", "grass", Area, null, null, 0),
+        ("landcover", "farmland", Area, null, null, 0),
+        ("landcover", "sand", Area, null, PaletteColor.Sand, 8),
+        ("landcover", "wetland", Area, null, PaletteColor.Wetland, 8),
+        ("landuse", "residential", Area, null, PaletteColor.BuiltUp, 9),
+        ("landuse", "commercial", Area, null, PaletteColor.BuiltUp, 9),
+        ("landuse", "industrial", Area, null, PaletteColor.BuiltUp, 9),
+        ("landuse", "retail", Area, null, PaletteColor.BuiltUp, 9),
+        ("landuse", "cemetery", Area, null, null, 0),
+        ("water", "ocean", Area, null, PaletteColor.Water, 0),
+        ("water", "lake", Area, "bridge", PaletteColor.Water, 0),
+        ("water", "dock", Area, null, PaletteColor.Water, 0),
+        ("water", "river", Area, "tunnel", null, 0),
+        ("water", "swimming_pool", Area, null, null, 0),
+        ("waterway", "river", Way, null, PaletteColor.Water, 9),
+        ("waterway", "canal", Way, null, PaletteColor.Water, 9),
+        ("waterway", "ditch", Way, null, null, 0),
+        ("transportation", "motorway", Way, null, PaletteColor.RoadMajor, 5),
+        ("transportation", "trunk", Way, "bridge", PaletteColor.RoadMajor, 5),
+        ("transportation", "trunk", Way, "tunnel", null, 0),
+        ("transportation", "primary", Way, null, PaletteColor.RoadMajor, 8),
+        ("transportation", "secondary", Way, null, PaletteColor.RoadMajor, 10),
+        ("transportation", "tertiary", Way, null, PaletteColor.RoadMajor, 10),
+        ("transportation", "minor", Way, null, PaletteColor.RoadMinor, 13),
+        ("transportation", "service", Way, null, PaletteColor.RoadMinor, 13),
+        ("transportation", "minor", Way, "tunnel", null, 0),
+        ("transportation", "track", Way, null, null, 0),
+        ("transportation", "path", Way, null, null, 0),
+        ("transportation", "path", Area, null, null, 0),
+        ("transportation", "rail", Way, null, null, 0),
+        ("transportation", "pier", Area, null, PaletteColor.Land, 12),
+        ("transportation", "pier", Way, null, PaletteColor.Coast, 12),
+        ("transportation", "ferry", Way, null, PaletteColor.Ferry, 8),
+        ("place", "wood", Area, null, null, 0),
     ];
 
     private static byte[] Tile()
@@ -56,7 +64,8 @@ public class OsmBaseStyleTests
                 {
                     List<(string, object)> tags = [("rank", 3L), ("class", feature.Class)];
                     if (feature.Brunnel is { } brunnel) tags.Add(("brunnel", brunnel));
-                    l.Line([[0, 0, 9, 9]], [.. tags]);
+                    if (feature.Type == Area) l.Polygon([[0, 0, 9, 0, 9, 9]], [.. tags]);
+                    else l.Line([[0, 0, 9, 9]], [.. tags]);
                 }
             });
         }
@@ -67,7 +76,10 @@ public class OsmBaseStyleTests
     [Arguments(0)]
     [Arguments(5)]
     [Arguments(8)]
+    [Arguments(9)]
+    [Arguments(10)]
     [Arguments(12)]
+    [Arguments(13)]
     [Arguments(14)]
     [Arguments(15)]
     public async Task Each_Feature_Is_Drawn_By_Its_Rule_From_The_Rules_First_Zoom(int zoom)
@@ -104,8 +116,8 @@ public class OsmBaseStyleTests
     public async Task A_Layer_No_Rule_Can_Match_Is_Not_Bound()
     {
         byte[] tile = new MvtWriter()
-            .Layer("landcover", l => l.Polygon([[0, 0, 9, 0, 9, 9]], ("subclass", "wood")))
-            .Layer("poi", l => l.Points([1, 1], ("class", "wood")))
+            .Layer("landcover", l => l.Polygon([[0, 0, 9, 0, 9, 9]], ("subclass", "sand")))
+            .Layer("poi", l => l.Points([1, 1], ("class", "sand")))
             // Rules for the water layer take features without any tag.
             .Layer("water", l => l.Polygon([[0, 0, 9, 0, 9, 9]]))
             .ToArray();
@@ -127,30 +139,63 @@ public class OsmBaseStyleTests
         foreach (var rule in OsmBaseStyle.Style.Rules.ToArray())
         {
             await Assert.That(rule.MinZoom <= rule.MaxZoom).IsTrue();
-            if (rule.Part == StylePart.Fill) continue;
-            var width = rule.Width;
+            if (!rule.DrawsLines) continue;
+            var width = rule.Outline?.Width ?? rule.Width;
             await Assert.That(width.Zoom0 >= rule.MinZoom && width.Zoom0 < width.Zoom1 && width.Zoom1 <= rule.MaxZoom).IsTrue().Because($"{rule}");
             await Assert.That(width.Width0 > 0 && width.Width1 >= width.Width0).IsTrue().Because($"{rule}");
         }
     }
 
     [Test]
-    public async Task Fills_Lie_Over_Each_Other_As_The_Land_Does_And_Roads_Cross_Water()
+    public async Task Piers_Lie_Over_Water_And_Water_Over_Land_And_Roads_Cross_Both()
     {
         var style = OsmBaseStyle.Style;
         var fills = style.FillWriteOrder.ToArray().Select(i => style.Rules[i].Color);
-        await Assert.That(string.Join(" ", fills)).IsEqualTo("Water BuiltUp Wetland Sand Wood Grass Ice Land");
+        await Assert.That(string.Join(" ", fills)).IsEqualTo("Land Water Water BuiltUp Wetland Sand Ice Land");
         await Assert.That(style.Rules[style.FillWriteOrder[^1]].Layer).IsEqualTo("");
         var lines = style.LineWriteOrder.ToArray().Select(i => style.Rules[i].Color);
-        await Assert.That(string.Join(" ", lines)).IsEqualTo("RoadMajor RoadMajor RoadMinor Path Water Water");
+        await Assert.That(string.Join(" ", lines)).IsEqualTo("Coast RoadMajor RoadMajor RoadMajor RoadMinor Ferry Land Water Water Water");
     }
 
     [Test]
-    public async Task Both_Palettes_Are_Opaque()
+    public async Task The_Palettes_Are_Opaque()
     {
-        foreach (var palette in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette })
+        foreach (var palette in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.NightPalette })
         {
             await Assert.That(Enum.GetValues<PaletteColor>().All(c => palette[c].A == 255)).IsTrue();
         }
+    }
+
+    // How bright a colour is, 0 to 1, as WCAG has it.
+    private static double Luminance(Rgba c)
+    {
+        static double Linear(byte v) => v / 255.0 is var s && s <= 0.04045 ? s / 12.92 : Math.Pow((s + 0.055) / 1.055, 2.4);
+        return 0.2126 * Linear(c.R) + 0.7152 * Linear(c.G) + 0.0722 * Linear(c.B);
+    }
+
+    private static double Contrast(Rgba a, Rgba b)
+    {
+        double la = Luminance(a), lb = Luminance(b);
+        return (Math.Max(la, lb) + 0.05) / (Math.Min(la, lb) + 0.05);
+    }
+
+    [Test]
+    public async Task The_Shore_Is_The_Clearest_Line_On_Land_And_On_Water()
+    {
+        foreach (var p in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette })
+        {
+            foreach (var under in new[] { p.Land, p.Water })
+            {
+                double shore = Contrast(p.Coast, under);
+                await Assert.That(shore).IsGreaterThanOrEqualTo(3);
+                await Assert.That(new[] { p.RoadMajor, p.RoadMinor, p.Ferry }.All(line => Contrast(line, under) < shore)).IsTrue();
+            }
+        }
+        // By night the filter leaves brightness only: water darkest, shore
+        // brightest.
+        var night = OsmBaseStyle.NightPalette;
+        var others = Enum.GetValues<PaletteColor>().Where(c => c is not (PaletteColor.Water or PaletteColor.Coast)).Select(c => Luminance(night[c])).ToList();
+        await Assert.That(Luminance(night.Water)).IsLessThan(others.Min());
+        await Assert.That(Luminance(night.Coast)).IsGreaterThan(others.Max());
     }
 }

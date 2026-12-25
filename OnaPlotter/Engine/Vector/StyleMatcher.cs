@@ -14,10 +14,11 @@ public sealed class StyleMatcher
     private const int Absent = -1;
 
     // A rule's values as places in _texts.
-    private readonly record struct RuleTexts(int[] AnyOf, int Exclude);
+    private readonly record struct RuleTexts(int[] AnyOf, int[] Except);
 
-    // A rule for the bound layer, with its keys' places in the layer's table.
-    private readonly record struct BoundRule(int Rule, int Key, int ExcludeKey);
+    // A rule for the bound layer, with its key's place in the layer's table;
+    // those of the tags it excepts are in _exceptKeys, from FirstExcept on.
+    private readonly record struct BoundRule(int Rule, MvtGeometryType Geometry, int Key, int FirstExcept);
 
     private readonly VectorStyle _style;
     // Every value a rule names, once, and which each rule names.
@@ -26,6 +27,7 @@ public sealed class StyleMatcher
 
     private readonly BoundRule[] _bound;
     private int _boundCount;
+    private readonly int[] _exceptKeys;
     // For each value of the bound layer its place in _texts.
     private int[] _textOfValue = [];
 
@@ -38,10 +40,11 @@ public sealed class StyleMatcher
         for (int i = 0; i < _ruleTexts.Length; i++)
         {
             var match = style.Rules[i].Match;
-            _ruleTexts[i] = new RuleTexts([.. match.AnyOf.Select(Place)], match.ExcludeValue is { } value ? Place(value) : Absent);
+            _ruleTexts[i] = new RuleTexts([.. match.AnyOf.Select(Place)], [.. match.Except.Select(tag => Place(tag.Value))]);
         }
         _texts = [.. texts];
         _bound = new BoundRule[style.Rules.Length];
+        _exceptKeys = new int[_ruleTexts.Sum(rule => rule.Except.Length)];
 
         int Place(string text)
         {
@@ -59,6 +62,7 @@ public sealed class StyleMatcher
     {
         ArgumentNullException.ThrowIfNull(index);
         _boundCount = 0;
+        int excepts = 0;
         for (int i = 0; i < _style.Rules.Length; i++)
         {
             ref readonly var rule = ref _style.Rules[i];
@@ -66,28 +70,34 @@ public sealed class StyleMatcher
                 || rule.Layer.Length == 0 || !index.LayerNamed(tile, layer, rule.Layer)) continue;
             int key = rule.Match.AnyOf.Length == 0 ? Absent : index.KeyIndex(tile, layer, rule.Match.Key);
             if (key == Absent && rule.Match.AnyOf.Length > 0) continue;
-            int exclude = rule.Match.ExcludeKey is { } name ? index.KeyIndex(tile, layer, name) : Absent;
-            _bound[_boundCount++] = new BoundRule(i, key, exclude);
+            _bound[_boundCount++] = new BoundRule(i, rule.Part == StylePart.Fill ? MvtGeometryType.Polygon : MvtGeometryType.LineString, key, excepts);
+            foreach (var tag in rule.Match.Except) _exceptKeys[excepts++] = index.KeyIndex(tile, layer, tag.Key);
         }
         if (_boundCount == 0) return false;
         BindValues(tile, index, layer);
         return true;
     }
 
-    /// <summary>The first rule that matches a feature of the bound layer; -1
-    /// for none.</summary>
+    /// <summary>The first rule that matches a feature of the bound layer and
+    /// draws geometry of its type; -1 for none.</summary>
     public int Match(MvtFeatureBuffer feature)
     {
         ArgumentNullException.ThrowIfNull(feature);
         foreach (ref readonly var bound in _bound.AsSpan(0, _boundCount))
         {
             ref readonly var texts = ref _ruleTexts[bound.Rule];
-            if (texts.Exclude != Absent && TextOf(feature, bound.ExcludeKey) == texts.Exclude) continue;
+            if (bound.Geometry != feature.Type || IsExcepted(feature, texts.Except, bound.FirstExcept)) continue;
             if (texts.AnyOf.Length == 0) return bound.Rule;
             int text = TextOf(feature, bound.Key);
             if (text != Absent && texts.AnyOf.AsSpan().Contains(text)) return bound.Rule;
         }
         return -1;
+    }
+
+    private bool IsExcepted(MvtFeatureBuffer feature, int[] except, int firstKey)
+    {
+        for (int i = 0; i < except.Length; i++) if (TextOf(feature, _exceptKeys[firstKey + i]) == except[i]) return true;
+        return false;
     }
 
     private void BindValues(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer)

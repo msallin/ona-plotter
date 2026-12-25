@@ -18,8 +18,8 @@ public sealed record BuilderOptions(
 
 /// <summary>
 /// Turns one indexed tile into what the renderer draws: batches of
-/// <see cref="IndexedTriangles"/> and two streams of <see cref="LineRecord"/>s,
-/// in world units from the tile's north-west corner. Every feature with a rule
+/// <see cref="IndexedTriangles"/> and a stream of <see cref="LineRecord"/>s, in
+/// world units from the tile's north-west corner. Every feature with a rule
 /// is decoded, cut at the tile's edge, thinned and written; polygons go
 /// through <see cref="PolygonFill"/>.
 ///
@@ -39,8 +39,15 @@ public sealed record BuilderOptions(
 /// </summary>
 public sealed class TileGeometryBuilder
 {
-    // Of a fill's outline.
-    private const float OutlinePx = 1;
+    // Of the line that closes the seam between two polygons.
+    private const float SeamPx = 1;
+
+    // Where the sea is cut inside the tiles, and from which share of a tile's
+    // side on an edge there is a cut and not a bit of coast.
+    private const int CutTilesZoom = 6;
+    private const double LeastCutShare = 1.0 / 64;
+
+    private const long LineBytes = LineRecord.Floats * sizeof(float);
 
     // The vertices ear cutting may look at per polygon, about 2 ms on a
     // desktop: it is not broken off. No polygon of the heaviest real tiles
@@ -56,9 +63,10 @@ public sealed class TileGeometryBuilder
     // their records.
     private const int KeptPoints = 100_000;
     private const long KeptRecordBytes = 18 * 1024 * 1024;
+    private const long KeptOutlineBytes = 8 * 1024 * 1024;
 
     // What the next step does.
-    private enum Step : byte { Idle, Layer, Feature, Lines, Polygon, StartFill, Fill, Join, Done }
+    private enum Step : byte { Idle, Layer, Feature, Lines, Polygon, StartFill, Fill, Outline, Join, Done }
 
     private readonly VectorStyle _style;
     private PolygonFill _fill = new(EarWork);
@@ -70,7 +78,7 @@ public sealed class TileGeometryBuilder
     private readonly FillPieces[] _ruleFills;
     private readonly RecordStream<float>[] _ruleLines;
     private readonly TileFills _fills = new();
-    private readonly RecordStream<float> _casings = new(), _lines = new();
+    private readonly RecordStream<float> _lines = new();
 
     // The tile.
     private Step _step;
@@ -90,6 +98,8 @@ public sealed class TileGeometryBuilder
     private int _nextFeature;
     private int _nextPart;
     private int _rule;
+    // The polygons of the layer whose rules have outlines.
+    private readonly PolygonOutlines _outlines = new();
 
     // The polygon or line in work, in tile units: its points, and where each
     // ring after the first starts.
@@ -129,16 +139,12 @@ public sealed class TileGeometryBuilder
         return _fills[batch];
     }
 
-    /// <summary><see cref="LineRecord"/>s to be drawn under
-    /// <see cref="Lines"/>.</summary>
-    public ReadOnlySpan<float> Casings => _step == Step.Done ? _casings.Items : [];
-
     /// <summary><see cref="LineRecord"/>s, outlines of fills
     /// included.</summary>
     public ReadOnlySpan<float> Lines => _step == Step.Done ? _lines.Items : [];
 
-    /// <summary>The size of the fills, casings and lines together.</summary>
-    public long RecordBytes => _step == Step.Done ? sizeof(float) * ((long)_fills.Floats + _casings.Count + _lines.Count) : 0;
+    /// <summary>The size of the fills and lines together.</summary>
+    public long RecordBytes => _step == Step.Done ? sizeof(float) * ((long)_fills.Floats + _lines.Count) : 0;
 
     /// <summary>The polygons left out because they cross themselves too
     /// often, have more points than <see cref="DecodeLimits"/> allows or are
@@ -203,12 +209,13 @@ public sealed class TileGeometryBuilder
         _pointsDecoded = _layer = _nextFeature = _nextPart = 0;
         _recordBytes = 0;
         ClearRecords();
+        _outlines.Clear();
         GiveUpPolygonRoom();
     }
 
     private void ClearRecords()
     {
-        long room = _fills.Capacity + _casings.Capacity + _lines.Capacity;
+        long room = _fills.Capacity + _lines.Capacity;
         foreach (var fills in _ruleFills) room += fills.Capacity;
         foreach (var lines in _ruleLines) room += lines.Capacity;
         if (room <= KeptRecordBytes)
@@ -216,20 +223,19 @@ public sealed class TileGeometryBuilder
             foreach (var fills in _ruleFills) fills.Clear();
             foreach (var lines in _ruleLines) lines.Clear();
             _fills.Clear();
-            _casings.Clear();
             _lines.Clear();
             return;
         }
         foreach (var fills in _ruleFills) fills.Release();
         foreach (var lines in _ruleLines) lines.Release();
         _fills.Release();
-        _casings.Release();
         _lines.Release();
     }
 
-    // The fill's buffers are as large as the polygons it had.
+    // The buffers of fills and outlines are as large as the polygons they had.
     private void GiveUpPolygonRoom()
     {
+        if (_outlines.Capacity > KeptOutlineBytes) _outlines.Release();
         if (_points.Length <= KeptPoints) return;
         _points = [];
         _fill = new PolygonFill(EarWork);
@@ -250,6 +256,7 @@ public sealed class TileGeometryBuilder
                 _step = Step.Fill;
                 return _pointCount;
             case Step.Fill: return ContinueFill(workLeft);
+            case Step.Outline: return ContinueOutline(workLeft);
             case Step.Join: return Join();
             default: throw new InvalidOperationException($"no step to take: {_step}");
         }
@@ -279,9 +286,10 @@ public sealed class TileGeometryBuilder
     {
         if (_nextFeature == index.Layer(_layer).FeatureCount)
         {
-            _layer++;
-            _step = Step.Layer;
-            return 0;
+            // Two polygons with a border in common are thinned each on its
+            // own, so their edges may lie this far apart.
+            _step = Step.Outline;
+            return _outlines.Start(_extent, _minDistance);
         }
         var failure = MvtGeometry.Decode(tile, index, _layer, _nextFeature++, _feature);
         _pointsDecoded += _feature.PointCount;
@@ -290,10 +298,8 @@ public sealed class TileGeometryBuilder
         _rule = _matcher.Match(_feature);
         if (_rule >= 0)
         {
-            bool fills = _style.Rules[_rule].Part == StylePart.Fill;
             _nextPart = 0;
-            if (fills && _feature.Type == MvtGeometryType.Polygon) _step = Step.Polygon;
-            else if (!fills && _feature.Type == MvtGeometryType.LineString) _step = Step.Lines;
+            _step = _style.Rules[_rule].Part == StylePart.Fill ? Step.Polygon : Step.Lines;
         }
         return 1 + _feature.PointCount;
     }
@@ -386,34 +392,74 @@ public sealed class TileGeometryBuilder
         _recordBytes += _fill.Corners.IsEmpty || _pointCount > IndexedTriangles.MaxVertices
             ? _ruleFills[_rule].AddTriangles(_fill.Triangles, _scale, color)
             : _ruleFills[_rule].AddPolygon(Points, _fill.Corners, _scale, color);
-        if (!rule.Outline) return;
-        for (int r = 0; r < _ringCount; r++) WriteOutline(PolygonFill.Ring(Points, RingStarts, r), color);
+        if (rule.Outline is { } outline) _outlines.Add(_rule, OutlineWidth(outline), Points, RingStarts, firstIsExterior: _feature.WindingReliable);
     }
 
-    private bool HasTooManyRecords => _recordBytes > DecodeLimits.MaxRecordBytes;
-
-    // Room in one of the streams the features are written to, counted.
-    private Span<float> Append(RecordStream<float> stream, int floats)
+    // The line's width around the polygon.
+    private float OutlineWidth(StyleOutline outline)
     {
-        _recordBytes += (long)floats * sizeof(float);
-        return stream.Append(floats);
-    }
-
-    // The ring's edges but those along the tile's own: there the shape goes
-    // on in the next tile.
-    private void WriteOutline(ReadOnlySpan<WorldPoint> ring, Rgba color)
-    {
-        var stream = _ruleLines[_rule];
-        var from = ring[^1];
-        foreach (var to in ring)
+        float width = outline.Width.At(_dataZoom);
+        if (outline.FullAtPx == 0) return width;
+        double around = 0;
+        for (int r = 0; r < _ringCount; r++)
         {
-            if (!IsAlongEdge(from.X, to.X) && !IsAlongEdge(from.Y, to.Y))
+            var ring = PolygonFill.Ring(Points, RingStarts, r);
+            var from = ring[^1];
+            foreach (var to in ring)
             {
-                WorldPoint a = _scale.ToWorld(from), b = _scale.ToWorld(to);
-                LineRecord.Write(Append(stream, LineRecord.Floats), (float)a.X, (float)a.Y, (float)b.X, (float)b.Y, 0, OutlinePx, 0, 0, color);
+                around += Math.Sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y));
+                from = to;
             }
-            from = to;
         }
+        // A strip's area over half the way around it.
+        double meanPx = PolygonFill.PolygonArea(Points, RingStarts) / around * _options.DisplayTilePx / _extent;
+        return width * (float)Math.Clamp(meanPx / outline.FullAtPx, StyleOutline.LeastShare, 1);
+    }
+
+    private bool HasTooManyRecords => _recordBytes + _outlines.EdgesLeft * LineBytes > DecodeLimits.MaxRecordBytes;
+
+    // Every polygon of the layer is filled: writes the lines around them, then
+    // goes on to the next layer. None is written along the tile's own edges,
+    // where the shape goes on in the next tile.
+    private long ContinueOutline(int workLeft)
+    {
+        long left = workLeft;
+        while (_outlines.Next(ref left, out var piece))
+        {
+            if (IsAlongEdge(piece.From.X, piece.To.X) || IsAlongEdge(piece.From.Y, piece.To.Y)) continue;
+            var rule = _style.Rules[piece.Rule];
+            // Where two polygons meet, triangles leave gaps of a pixel here and
+            // there: a line in their own colour closes them.
+            var (color, width) = piece.IsShared || IsAlongCut(piece.From, piece.To) ? (rule.Color, SeamPx) : (rule.Outline!.Color, piece.WidthPx);
+            WorldPoint a = _scale.ToWorld(piece.From), b = _scale.ToWorld(piece.To);
+            LineRecord.Write(_ruleLines[piece.Rule].Append(LineRecord.Floats), (float)a.X, (float)a.Y, (float)b.X, (float)b.Y, 0, width, 0, 0, _palette[color]);
+            _recordBytes += LineBytes;
+        }
+        if (HasTooManyRecords) Fail(DecodeFailure.TooManyRecords);
+        else if (_outlines.IsDone)
+        {
+            _outlines.Clear();
+            _layer++;
+            _step = Step.Layer;
+        }
+        return workLeft - left;
+    }
+
+    // OpenStreetMap's sea is made from pieces cut along the borders of the zoom 7
+    // tiles, and at zoom 6 a slit is left here and there: up to a unit wide,
+    // from the coast far out to sea. A long edge along the middle of a zoom 6
+    // tile, or a unit from its border, is one side of it and no shore.
+    private bool IsAlongCut(WorldPoint from, WorldPoint to)
+    {
+        if (_dataZoom != CutTilesZoom) return false;
+        double least = _extent * LeastCutShare;
+        return IsNearCut(from.X, to.X) && Math.Abs(to.Y - from.Y) >= least || IsNearCut(from.Y, to.Y) && Math.Abs(to.X - from.X) >= least;
+    }
+
+    private bool IsNearCut(double from, double to)
+    {
+        double half = _extent / 2.0, cut = Math.Round(from / half) * half;
+        return Math.Abs(from - cut) <= 1 && Math.Abs(to - cut) <= 1;
     }
 
     private bool IsAlongEdge(double from, double to) => from == to && (from == 0 || from == _extent);
@@ -457,13 +503,9 @@ public sealed class TileGeometryBuilder
         if (left < 2 || left == 2 && points[0] == points[1]) return;
         foreach (ref var p in points) p = _scale.ToWorld(p);
         var rule = _style.Rules[_rule];
-        float width = rule.Width.At(_dataZoom);
-        WriteLine(points, _ruleLines[_rule], width, rule, rule.Color);
-        if (rule.Part == StylePart.Casing) WriteLine(points, _casings, width + rule.CasingExtraPx, rule, rule.CasingColor);
+        _recordBytes += (left - 1) * LineBytes;
+        Polylines.WriteRecords(points, default, rule.Width.At(_dataZoom), rule.DashPx, rule.GapPx, _palette[rule.Color], _ruleLines[_rule].Append((left - 1) * LineRecord.Floats));
     }
-
-    private void WriteLine(ReadOnlySpan<WorldPoint> points, RecordStream<float> into, float width, in StyleRule rule, PaletteColor color) =>
-        Polylines.WriteRecords(points, default, width, rule.DashPx, rule.GapPx, _palette[color], Append(into, (points.Length - 1) * LineRecord.Floats));
 
     // Joins the rules' records to the tile's streams, top first.
     private int Join()

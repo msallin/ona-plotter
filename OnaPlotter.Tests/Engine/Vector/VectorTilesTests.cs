@@ -109,12 +109,12 @@ public class VectorTilesTests
 
         var tiles = rig.Selected;
         await Assert.That(tiles.Count).IsGreaterThan(3);
-        // All areas, then all casings, then all lines: a road's round end is
-        // not cut off by the next tile.
-        BatchKind[] kinds = [BatchKind.IndexedTriangles, BatchKind.Lines, BatchKind.Lines];
+        // All areas, then all lines: a road's round end is not cut off by the
+        // next tile.
+        BatchKind[] kinds = [BatchKind.IndexedTriangles, BatchKind.Lines];
         await Assert.That(rig.Drawn.Select(b => b.Kind)).IsEquivalentTo(kinds.SelectMany(k => Enumerable.Repeat(k, tiles.Count)));
         await Assert.That(rig.Scene.Select(b => b.Order).Distinct()).IsEquivalentTo([
-            ChartOrder.Of(50, 8), ChartOrder.Of(50, 8, ChartTilePart.Casings), ChartOrder.Of(50, 8, ChartTilePart.Lines)]);
+            ChartOrder.Of(50, 8), ChartOrder.Of(50, 8, ChartTilePart.Lines)]);
         foreach (var part in rig.Drawn.Chunk(tiles.Count))
             await Assert.That(part.Select(b => b.Origin)).IsEquivalentTo(tiles.Select(t => t.Origin));
         // Both copies of the records count.
@@ -169,10 +169,10 @@ public class VectorTilesTests
         await Assert.That(fills.Select(b => b.Origin)).IsEquivalentTo(rig.Selected.Select(t => t.Origin));
         await Assert.That(rig.Bridge.Log.Count(l => l == "request")).IsGreaterThan(0);
 
-        // Out of view the second ones go for good. Roads start at zoom 5.
+        // Out of view the second ones go for good.
         rig.Jump(0, 0, 9);
         rig.Settle();
-        await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(1 + rig.Host.Vectors.Keys.Sum(k => k.Tile.Z < 5 ? 2 : 3));
+        await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(1 + 2 * rig.Host.Vectors.Count);
     }
 
     // --- Looks ---------------------------------------------------------------------------------
@@ -190,7 +190,7 @@ public class VectorTilesTests
         return colors;
     }
 
-    private static Rgba[] CoastIn(StylePalette p) => [p.Land, p.Water, p.RoadMajor, p.RoadMajorCasing];
+    private static Rgba[] CoastIn(StylePalette p) => [p.Land, p.Water, p.Coast, p.RoadMajor];
 
     [Test]
     public async Task Tiles_Take_The_Theme_And_The_Opacity_When_They_Change()

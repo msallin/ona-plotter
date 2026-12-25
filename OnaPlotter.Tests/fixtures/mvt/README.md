@@ -11,11 +11,12 @@ builds them.
 
 | File | Where | Why |
 |---|---|---|
-| `8-132-90.pbf` | Lake Geneva, the Jura and the Alps | the heaviest of 20 sampled: 106 000 points, two batches |
+| `8-132-90.pbf` | Lake Geneva, the Jura and the Alps | much land cover: 106 000 points |
 | `10-529-365.pbf` | Annecy | lakes, towns and much land cover |
 | `12-2127-1458.pbf` | Mont Blanc | rock and ice, hardly anything else |
 | `14-8478-5867.pbf` | Savoy | a village: roads, buildings, names |
 | `14-8509-5832.pbf` | Argentière glacier | nearly empty |
+| `14-8588-5270.pbf` | Cuxhaven | a harbour: basins against the sea, piers, ferries |
 
 ## Licence
 
