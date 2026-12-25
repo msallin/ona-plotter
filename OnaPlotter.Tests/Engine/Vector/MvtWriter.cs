@@ -183,3 +183,13 @@ internal sealed class MvtLayerWriter
         }
     }
 }
+
+/// <summary>Decodes a feature whole.</summary>
+internal static class MvtDecoding
+{
+    public static DecodeFailure Decode(ReadOnlySpan<byte> tile, MvtTileIndex index, int layer, int feature, MvtFeatureBuffer into)
+    {
+        var failure = MvtGeometry.DecodeTags(tile, index, layer, feature, into);
+        return failure == DecodeFailure.None ? MvtGeometry.DecodePoints(tile, into) : failure;
+    }
+}

@@ -100,7 +100,7 @@ public class OsmBaseStyleTests
             int at = 0;
             foreach (var feature in group)
             {
-                MvtGeometry.Decode(tile, index, layer, at++, buffer);
+                MvtDecoding.Decode(tile, index, layer, at++, buffer);
                 int match = matcher.Match(buffer);
                 PaletteColor? expected = zoom is <= 14 && zoom >= feature.From ? feature.Color : null;
                 PaletteColor? color = match < 0 ? null : OsmBaseStyle.Style.Rules[match].Color;
@@ -128,7 +128,7 @@ public class OsmBaseStyleTests
         MvtReader.Index(tile, index);
         var matcher = new StyleMatcher(OsmBaseStyle.Style);
         var buffer = new MvtFeatureBuffer();
-        MvtGeometry.Decode(tile, index, 2, 0, buffer);
+        MvtDecoding.Decode(tile, index, 2, 0, buffer);
 
         await Assert.That(matcher.BindLayer(tile, index, 0, 14)).IsFalse();
         await Assert.That(matcher.BindLayer(tile, index, 1, 14)).IsFalse();

@@ -33,7 +33,7 @@ public class RealTileTests
         {
             for (int i = 0; i < index.Layer(layer).FeatureCount; i++)
             {
-                await Assert.That(MvtGeometry.Decode(tile, index, layer, i, feature)).IsEqualTo(DecodeFailure.None);
+                await Assert.That(MvtDecoding.Decode(tile, index, layer, i, feature)).IsEqualTo(DecodeFailure.None);
                 points[layer] += feature.PointCount;
                 largest = Math.Max(largest, feature.PointCount);
             }

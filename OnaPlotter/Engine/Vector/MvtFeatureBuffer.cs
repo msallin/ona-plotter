@@ -4,7 +4,7 @@ namespace OnaPlotter.Engine.Vector;
 public enum MvtGeometryType : byte { Unknown = 0, Point = 1, LineString = 2, Polygon = 3 }
 
 /// <summary>
-/// One decoded feature, filled by <see cref="MvtGeometry.Decode"/> and reused
+/// One decoded feature, filled by <see cref="MvtGeometry"/> and reused
 /// for the next: it allocates only while its buffers grow. The spans are
 /// valid until then.
 /// </summary>
