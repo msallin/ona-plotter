@@ -546,7 +546,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     {
         _drawAhead = true;
         // Input: the records gathered since the last frame, the tick, hover.
-        TakeInput();
+        ProcessInput();
         Gestures.Tick(t);
         if (_hoverChanged)
         {
@@ -620,8 +620,16 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     /// <summary>Takes the pointer records gathered since the last frame now
     /// instead of in the next one. A page call that reads or sets what a
     /// drag moves asks for it first: the helm's drag came before the call,
-    /// and would otherwise be missing from it or be played over it.</summary>
+    /// and would otherwise be missing from it or be played over it. A gesture
+    /// handler that throws is logged: the call goes on with what the input
+    /// did until then.</summary>
     public void TakeInput()
+    {
+        try { ProcessInput(); }
+        catch (Exception ex) { _logger.LogHandledError("[gl] a gesture handler failed on the input before a page call", ex); }
+    }
+
+    private void ProcessInput()
     {
         var batch = _pointers.AsSpan(0, _pointerLength);
         var hovers = batch[_hoverFrom..];
@@ -850,7 +858,7 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
     // goes, ending the interaction (settle, InteractionEnd).
     private void CancelGestures(double nowMs)
     {
-        try { TakeInput(); }
+        try { ProcessInput(); }
         finally { Gestures.CancelAll(nowMs); }
     }
 
