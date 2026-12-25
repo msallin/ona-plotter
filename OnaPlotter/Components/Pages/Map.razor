@@ -734,10 +734,9 @@
         _autoNight = new AutoNight(Settings, Time);
     }
 
-    // OSM marine-POI overlay (Layers > Marine services). JS bridge +
-    // controller; the controller owns the cache-first render loop and
-    // the debounced Overpass fetch on viewport change.
-    private OnaPlotter.Services.Js.IMapMarinePoiJs? _marinePoiJs;
+    // OSM marine-POI overlay (Layers > Marine services): owns the
+    // cache-first render loop and the debounced Overpass fetch on
+    // viewport change.
     private OnaPlotter.Services.Map.MarinePoiController? _marinePoi;
 
     // Marker-rendering facade for the user-placed resources
@@ -1259,9 +1258,8 @@
         _aisController = new OnaPlotter.Services.Map.AisLayerController(
             _aisJs, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
         _atonController = new OnaPlotter.Services.Map.AtonLayerController(_aisJs, Atons, AtonLayerLogger);
-        _marinePoiJs = map.MarinePoi;
         _marinePoi = new OnaPlotter.Services.Map.MarinePoiController(
-            MarinePois, MarinePoiCache, _marinePoiJs, Settings, MarinePoiLogger, Time);
+            MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
         var overlays = map.Overlays;
         _weather = new OnaPlotter.Services.Map.WeatherOverlayController(overlays, Settings);
         _displaySettings = new OnaPlotter.Services.Map.MapDisplaySettingsController(
@@ -1503,13 +1501,10 @@
         _ = _atonController!.PushAsync();
 
         // Marine-POI overlay: push initial visibility (= "any category
-        // enabled?") so the JS master gate matches the helm's
+        // enabled?") so the layer matches the helm's
         // persisted choice. The first OnMapBoundsChanged below will
         // fire the cache-render / fetch path when the map settles.
-        if (_marinePoi is not null)
-        {
-            await _marinePoi.InitAsync();
-        }
+        _marinePoi?.Init();
         // No resource-poll timer here. ResourceStore subscribes
         // to resources.* SK deltas at startup and reconciles via REST
         // on every reconnect, so waypoints / routes / notes / regions

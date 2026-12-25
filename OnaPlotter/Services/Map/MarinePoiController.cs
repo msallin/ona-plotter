@@ -1,7 +1,7 @@
 using System.Collections.Immutable;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Pois;
 using OnaPlotter.Services.Settings;
 
@@ -24,7 +24,7 @@ public sealed record MarinePoiPayload(
 /// per-category enable mask threaded from <see cref="IMarinePoiSettings"/>.
 ///
 /// <para><b>Lifecycle</b>. Instantiated by Map.razor in
-/// <c>OnAfterRenderAsync</c> once the chart's surfaces exist. Map.razor
+/// <c>OnAfterRenderAsync</c> once the chart exists. Map.razor
 /// calls <see cref="OnBoundsChangedAsync"/> from its existing
 /// <c>OnMapBoundsChanged</c> and
 /// <see cref="OnSettingsChangedAsync"/> from the
@@ -79,7 +79,7 @@ public sealed class MarinePoiController : IAsyncDisposable
 
     private readonly IMarinePoiService _service;
     private readonly MarinePoiCache _cache;
-    private readonly IMapMarinePoiJs _js;
+    private readonly IMapLayerSource _map;
     private readonly IMarinePoiSettings _settings;
     private readonly ILogger<MarinePoiController> _logger;
     private readonly TimeProvider _time;
@@ -114,14 +114,14 @@ public sealed class MarinePoiController : IAsyncDisposable
     public MarinePoiController(
         IMarinePoiService service,
         MarinePoiCache cache,
-        IMapMarinePoiJs js,
+        IMapLayerSource map,
         IMarinePoiSettings settings,
         ILogger<MarinePoiController> logger,
         TimeProvider time)
     {
         _service = service;
         _cache = cache;
-        _js = js;
+        _map = map;
         _settings = settings;
         _logger = logger;
         _time = time;
@@ -227,7 +227,7 @@ public sealed class MarinePoiController : IAsyncDisposable
         _flagsOnChart = current;
         try
         {
-            await _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
+            _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
             await RenderFromCacheAsync();
         }
         catch
@@ -245,10 +245,10 @@ public sealed class MarinePoiController : IAsyncDisposable
     /// after init doesn't false-trigger a re-render on a non-marine-POI
     /// flag change.
     /// </summary>
-    public async Task InitAsync()
+    public void Init()
     {
         var current = SnapshotFlags();
-        await _js.SetMarinePoisVisibleAsync(AnyCategoryEnabled);
+        _map.Layers.MarinePoi.SetMarinePoisVisible(AnyCategoryEnabled);
         _flagsOnChart = current;
     }
 
@@ -270,11 +270,11 @@ public sealed class MarinePoiController : IAsyncDisposable
         {
             // Nothing to show - push an empty list so any leftover
             // markers from a previous category-set drop off.
-            await _js.SetMarinePoisAsync([]);
+            _map.Layers.MarinePoi.SetMarinePois([]);
             return;
         }
         var pois = await _cache.QueryAsync(_south, _west, _north, _east, enabled);
-        await _js.SetMarinePoisAsync(ToPayloads(pois));
+        _map.Layers.MarinePoi.SetMarinePois(ToPayloads(pois));
     }
 
     /// <summary>

@@ -368,9 +368,9 @@ public class MapPopupLayerTests
     {
         var rig = new Rig();
         var tags = new Dictionary<string, string> { ["operator"] = "Port of Kiel" };
-        await rig.Pois.SetMarinePoisAsync([new MarinePoiPayload("n42", MarinePoiCategory.Fuel, Lat + 0.001, Lon - 0.003,
+        rig.Pois.SetMarinePois([new MarinePoiPayload("n42", MarinePoiCategory.Fuel, Lat + 0.001, Lon - 0.003,
             "Kiel Fuel", tags)]);
-        await rig.Pois.SetMarinePoisVisibleAsync(true);
+        rig.Pois.SetMarinePoisVisible(true);
         rig.Bridge.Settle();
 
         rig.Tap(rig.ScreenOf(Lat + 0.001, Lon - 0.003));

@@ -2,7 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Engine;
 using OnaPlotter.Models;
-using OnaPlotter.Services.Js;
+using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Services.Pois;
 
@@ -130,16 +130,16 @@ public class MarinePoiControllerTests
     public async Task ACategoryWhosePushFailed_IsPushedOnTheNextSettingsChange(bool failsOnTheSet)
     {
         var ctx = NewContext();
-        await ctx.Controller.InitAsync();
+        ctx.Controller.Init();
         await ctx.Cache.MergeAsync([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)]);
         await ctx.ShowAsync(west: -75);
 
         ctx.Settings.MarinePoiMarinaEnabled = true;
-        var failure = Task.FromException(new InvalidOperationException("no chart"));
-        if (failsOnTheSet) ctx.Js.SetAnswer = failure;
-        else ctx.Js.VisibilityAnswer = failure;
+        var failure = new InvalidOperationException("no chart");
+        if (failsOnTheSet) ctx.Js.SetFailure = failure;
+        else ctx.Js.VisibilityFailure = failure;
         await Assert.That(ctx.Controller.OnSettingsChangedAsync).Throws<InvalidOperationException>();
-        ctx.Js.SetAnswer = ctx.Js.VisibilityAnswer = Task.CompletedTask;
+        ctx.Js.SetFailure = ctx.Js.VisibilityFailure = null;
         int sets = ctx.Js.PushedSets.Count;
 
         await ctx.Controller.OnSettingsChangedAsync();
@@ -153,23 +153,22 @@ public class MarinePoiControllerTests
     }
 
     [Test]
-    public async Task ACategorySwitchedBackDuringThePush_ReachesTheChart()
+    public async Task ACategorySwitchedBackDuringTheCacheRead_ReachesTheChart()
     {
-        var ctx = NewContext();
-        await ctx.Controller.InitAsync();
+        var storage = new HeldKv();
+        var ctx = NewContext(storage);
+        ctx.Controller.Init();
         await ctx.ShowAsync(west: -75);
 
+        // Waits for the stored POIs.
         ctx.Settings.MarinePoiMarinaEnabled = true;
-        var held = new TaskCompletionSource();
-        ctx.Js.VisibilityAnswer = held.Task;
         var on = ctx.Controller.OnSettingsChangedAsync();
-        ctx.Js.VisibilityAnswer = Task.CompletedTask;
         ctx.Settings.MarinePoiMarinaEnabled = false;
         await ctx.Controller.OnSettingsChangedAsync();
         await Assert.That(ctx.Js.VisibilityCalls[^1]).IsFalse();
 
         // The first one ends last: the chart shows what the second one sent.
-        held.SetResult();
+        storage.Read.SetResult(null);
         await on;
         ctx.Settings.MarinePoiMarinaEnabled = true;
         await ctx.Controller.OnSettingsChangedAsync();
@@ -392,16 +391,15 @@ public class MarinePoiControllerTests
         Tags: new Dictionary<string, string>(),
         LastSeenUtc: new DateTime(2026, 5, 7, 12, 0, 0, DateTimeKind.Utc));
 
-    private static TestContext NewContext()
+    private static TestContext NewContext(InMemoryKv? storage = null)
     {
-        var kv = new InMemoryKv();
-        var cache = new MarinePoiCache(kv, NullLogger<MarinePoiCache>.Instance);
+        var cache = new MarinePoiCache(storage ?? new InMemoryKv(), NullLogger<MarinePoiCache>.Instance);
         var service = new RecordingService();
         var js = new RecordingJs();
         var settings = new FakeSettings();
         var clock = new FakeTimeProvider();
         var controller = new MarinePoiController(
-            service, cache, js, settings,
+            service, cache, new FakeMapLayers(MapLayers.Silent with { MarinePoi = js }), settings,
             NullLogger<MarinePoiController>.Instance, clock);
         return new TestContext(controller, cache, service, js, settings, clock);
     }
@@ -423,23 +421,30 @@ public class MarinePoiControllerTests
         }
     }
 
-    private sealed class RecordingJs : IMapMarinePoiJs
+    private sealed class HeldKv : InMemoryKv
+    {
+        public TaskCompletionSource<string?> Read { get; } = new();
+
+        public override Task<string?> GetAsync(string key, CancellationToken ct = default) => Read.Task;
+    }
+
+    private sealed class RecordingJs : IMarinePoiLayer
     {
         public List<MarinePoiPayload[]> PushedSets { get; } = [];
         public List<bool> VisibilityCalls { get; } = [];
-        public Task SetAnswer { get; set; } = Task.CompletedTask;
-        public Task VisibilityAnswer { get; set; } = Task.CompletedTask;
+        public Exception? SetFailure { get; set; }
+        public Exception? VisibilityFailure { get; set; }
 
-        public Task SetMarinePoisAsync(MarinePoiPayload[] pois)
+        public void SetMarinePois(MarinePoiPayload[] pois)
         {
             PushedSets.Add(pois);
-            return SetAnswer;
+            if (SetFailure is not null) throw SetFailure;
         }
 
-        public Task SetMarinePoisVisibleAsync(bool visible)
+        public void SetMarinePoisVisible(bool visible)
         {
             VisibilityCalls.Add(visible);
-            return VisibilityAnswer;
+            if (VisibilityFailure is not null) throw VisibilityFailure;
         }
     }
 

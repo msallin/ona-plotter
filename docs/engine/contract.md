@@ -1720,8 +1720,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   that owns it (`MapLayers.cs`), with the surface's own signature (a call
   that several features take, as night mode the charts and the track
   palette, forwards to each in turn); a
-  surface that is one feature's alone (anchor, editing, marine POI) is its
-  own contract. A feature implements its contract and is one line in
+  surface that is one feature's alone (anchor, editing) is its
+  own contract. The page's marine POI controller calls its layer without a
+  facade, through `IMapLayerSource.Layers`. A feature implements its contract and is one line in
   `MapSession.Wire`, which takes a `MapLayerContext` (what
   the session gives every layer: the host, the map's element id, the logger
   and the rest its record lists, and `Own(layer)`, which hands the layer's
@@ -1927,7 +1928,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 ### 10.2 AtoNs and marine POIs (`Engine/Layers/Marks`)
 
 - `AtonLayer` is the chart's `IAtonLayer` and `MarinePoiLayer` its
-  `IMapMarinePoiJs`. Both read their payloads (`AtonPayload`,
+  `IMarinePoiLayer`. Both read their payloads (`AtonPayload`,
   `MarinePoiPayload`) into a `MarkSet`: one sprite per mark, in
   `SceneSlot.Icons`, written relative to a `CameraOrigin`, each mark in the
   world copy the camera shows and upright on screen. In `Wire` the AIS line

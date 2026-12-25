@@ -62,7 +62,7 @@ public sealed record MapInitRequest(
 /// no-ops while the page stops its timers), then <see cref="Dispose"/> (the
 /// engine is released). <see cref="Dispose"/> alone does both.</para>
 /// </summary>
-public sealed class MapSession : IDisposable
+public sealed class MapSession : IMapLayerSource, IDisposable
 {
     /// <summary>The chart's zoom step: gestures, buttons and fitting land on
     /// half zoom levels.</summary>
@@ -116,7 +116,6 @@ public sealed class MapSession : IDisposable
         Resources = new GlResources(_layers);
         Route = new GlRoute(_layers);
         Anchor = new GlAnchor(_layers);
-        MarinePoi = new GlMarinePoi(_layers);
         Edit = new GlEdit(_layers);
     }
 
@@ -126,7 +125,6 @@ public sealed class MapSession : IDisposable
     public IMapResourceJs Resources { get; }
     public IMapRouteJs Route { get; }
     public IMapAnchorJs Anchor { get; }
-    public IMapMarinePoiJs MarinePoi { get; }
     public IMapEditJs Edit { get; }
     public IMapEngineHealth Health => _life.Health;
     public IMapTestApi TestApi => _life.TestApi;
@@ -144,8 +142,8 @@ public sealed class MapSession : IDisposable
     /// with (tests).</summary>
     internal TileBudget? Budget => _life.Budget;
 
-    /// <summary>The layers the facades reach now (tests).</summary>
-    internal MapLayers Layers => _layers.Current;
+    /// <inheritdoc/>
+    public MapLayers Layers => _layers.Current;
 
     /// <summary>Mounts the canvas into the page's element at its view, with
     /// <see cref="TileBudget.For"/> the page's slow-client flag, and asks for

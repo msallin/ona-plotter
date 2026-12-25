@@ -375,11 +375,11 @@ public class MapSessionFuzzTests
                 _world.Pois[id] = new MarinePoiPayload(id, (MarinePoiCategory)_rng.Next(5), lat, lon, "Poi " + id, new Dictionary<string, string>());
             }
             Did(S($"pois {string.Join(' ', _world.Pois.Keys)}"));
-            await Session.MarinePoi.SetMarinePoisAsync([.. _world.Pois.Values]);
+            Session.Layers.MarinePoi.SetMarinePois([.. _world.Pois.Values]);
             // Hidden, and out of a tap's reach, until switched on.
             if (_rng.Next(6) == 0) return;
-            Set("pois visible", static s => s.MarinePoi.SetMarinePoisVisibleAsync(true));
-            await Session.MarinePoi.SetMarinePoisVisibleAsync(true);
+            Set("pois visible", static s => s.Layers.MarinePoi.SetMarinePoisVisible(true));
+            Session.Layers.MarinePoi.SetMarinePoisVisible(true);
         }
 
         private async Task Waypoint()
@@ -679,6 +679,14 @@ public class MapSessionFuzzTests
 
         private void Set(string key, Func<MapSession, Task> push) => _world.Settings[key] = push;
 
+        private void Set(string key, Action<MapSession> push) => Set(key, Later(push));
+
+        private static Func<MapSession, Task> Later(Action<MapSession> push) => s =>
+        {
+            push(s);
+            return Task.CompletedTask;
+        };
+
         private async Task Settings()
         {
             bool on = _rng.Next(2) == 0;
@@ -693,7 +701,7 @@ public class MapSessionFuzzTests
                 5 => ("ais labels", s => s.Ais.SetAisLabelsVisibleAsync(on)),
                 6 => ("harbor", s => s.Ais.SetHarborModeAsync(on)),
                 7 => ("atons visible", s => s.Ais.SetAtonsVisibleAsync(on)),
-                8 => ("pois visible", s => s.MarinePoi.SetMarinePoisVisibleAsync(on)),
+                8 => ("pois visible", Later(s => s.Layers.MarinePoi.SetMarinePoisVisible(on))),
                 9 => ("mmsi", s => s.Ais.SetOwnMmsiAsync(on ? "211999999" : "")),
                 10 => ("clip", s => s.Overlays.SetServerTrackClipToBoundsAsync(_world.Clip)),
                 11 => ("circle", s => on ? s.Resources.SetCirclePreviewAsync(_baseLat, _baseLon, 100 * n) : s.Resources.ClearCirclePreviewAsync()),
@@ -878,7 +886,7 @@ public class MapSessionFuzzTests
             foreach (var kind in (Dictionary<string, Feature>[])[_world.Waypoints, _world.Notes, _world.Regions])
                 foreach (var f in kind.Values) await f.Push!(s);
             await s.Ais.SetAtonsAsync([.. _world.Atons.Values]);
-            await s.MarinePoi.SetMarinePoisAsync([.. _world.Pois.Values]);
+            s.Layers.MarinePoi.SetMarinePois([.. _world.Pois.Values]);
             foreach (var call in _world.Anchor) await call(s);
             if (_world.ServerTrack is { } server) await server(s);
             foreach (string id in _world.ChartOrder) await AddChart(s, id, _world.Charts[id]);

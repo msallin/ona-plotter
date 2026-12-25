@@ -12,7 +12,7 @@ namespace OnaPlotter.Engine.Facades;
 /// before the engine starts and after the page leaves
 /// (<see cref="MapLayers.Silent"/>).
 /// </summary>
-public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMapMarinePoiJs,
+public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
     IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IMapAnchorJs, IMapEditJs,
     IRadarLayer, IMapStyleLayer
 {
@@ -73,8 +73,8 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     // AtoN, marine POI.
     public Task SetAtonsAsync(AtonPayload[] atons) => Task.CompletedTask;
     public Task SetAtonsVisibleAsync(bool visible) => Task.CompletedTask;
-    public Task SetMarinePoisAsync(MarinePoiPayload[] pois) => Task.CompletedTask;
-    public Task SetMarinePoisVisibleAsync(bool visible) => Task.CompletedTask;
+    public void SetMarinePois(MarinePoiPayload[] pois) { }
+    public void SetMarinePoisVisible(bool visible) { }
 
     // Charts, weather.
     public Task AddChartLayerAsync(string id, string tileUrl, int minZoom, int maxZoom, double opacity, double[]? bounds,
