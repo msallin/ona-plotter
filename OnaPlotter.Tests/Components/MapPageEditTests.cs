@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Bunit;
 using OnaPlotter.Services;
@@ -66,6 +67,9 @@ public class MapPageEditTests
     /// <summary>The route or region that <paramref name="name"/> is, on the
     /// server.</summary>
     private static FakeResourceServer ServerOf(MapPageFixture page, string name) => page.Kept(name == Reef ? "regions" : "routes");
+
+    /// <summary>The coordinates of the route or region sent.</summary>
+    private static string OutlineOf(JsonNode sent) => sent["feature"]!["geometry"]!["coordinates"]!.ToJsonString();
 
     private static string What(string name) => name == Reef ? "region" : "route";
 
@@ -159,7 +163,7 @@ public class MapPageEditTests
             return ReadLater(request);
         };
         await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", id,
-            System.Text.Json.JsonSerializer.SerializeToElement(Route("North leg", "[[8.0,47.2],[8.1,47.3]]"))));
+            JsonSerializer.SerializeToElement(Route("North leg", "[[8.0,47.2],[8.1,47.3]]"))));
         answerCopy.SetResult();
         await page.Until(() => isReading);
         await page.ClickAsync("Stop waiting", Bar);
@@ -451,12 +455,45 @@ public class MapPageEditTests
         await using var page = await NewPage().RenderAsync();
         await EditAsync(page, Harbour);
         await NameAsync(page, "Changed");
+        await page.ClickAsync("Reverse waypoint order", Bar);
         await page.ClickAsync("Cancel", Bar);
 
         await EditAsync(page, Harbour);
-
         await Assert.That(OpenName(page)).IsEqualTo(Harbour);
-        await Assert.That(page.Kept("routes").Writes).IsEqualTo(0);
+        await NameAsync(page, "Night run");
+        await page.ClickAsync("Save", Bar);
+
+        await Assert.That(OutlineOf(page.Kept("routes").Sent.Single().Body)).IsEqualTo("[[8.0,47.0],[8.1,47.1]]");
+    }
+
+    [Test]
+    public async Task A_New_Region_After_A_Cancelled_Edit_Has_An_Id_And_An_Outline_Of_Its_Own()
+    {
+        await using var page = await NewPage().RenderAsync();
+        var regions = page.Kept("regions");
+        await EditAsync(page, Reef);
+        await NameAsync(page, "Changed");
+        await page.ClickAsync("Remove vertex 1");
+        await page.ClickAsync("Cancel", Bar);
+
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Region");
+        await page.ClickAsync("Polygon");
+        await page.ClickAsync("Start drawing");
+        await Assert.That(OpenName(page)).IsEqualTo("");
+        foreach (var (x, y) in new[] { (200, 200), (400, 200), (400, 400) })
+            await page.TapChartAsync(x, y);
+        // The panel follows the taps by its poll (500 ms, real time).
+        await page.Until(() => page.Cut.Find(".route-edit-stats").TextContent.StartsWith("3 vertices"));
+        await page.ClickAsync("Save", Bar);
+
+        var (id, region) = regions.Sent.Single();
+        await Assert.That(id).IsNotEqualTo("g1");
+        // The three taps, closed: one to the right of the first, one below that.
+        var ring = region["feature"]!["geometry"]!["coordinates"]![0].Deserialize<double[][]>()!;
+        await Assert.That(ring.Length).IsEqualTo(4);
+        await Assert.That((ring[1][1], ring[2][0])).IsEqualTo((ring[0][1], ring[1][0]));
+        await Assert.That(ring[3]).IsEquivalentTo(ring[0]);
     }
 
     [Test]
@@ -475,11 +512,12 @@ public class MapPageEditTests
         await page.ClickAsync("Save", Bar);
 
         await Assert.That(OpenName(page)).IsNull();
+        await Assert.That(OutlineOf(regions.Sent[0].Body)).IsEqualTo("[[[[8.1,47.0],[8.1,47.1],[8.0,47.1],[8.1,47.0]]]]");
         await Assert.That(regions.Sent[1].Body.ToJsonString()).IsEqualTo(regions.Sent[0].Body.ToJsonString());
     }
 
     [Test]
-    public async Task A_Shown_Route_That_Cannot_Be_Read_Any_More_Is_Told_Of_And_Again_When_It_Is_Switched_On()
+    public async Task A_Shown_Route_That_Cannot_Be_Read_Any_More_Leaves_The_Chart_And_Is_Told_Of_And_Again_When_It_Is_Switched_On()
     {
         await using var page = NewPage();
         page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
@@ -488,8 +526,9 @@ public class MapPageEditTests
         await Assert.That(page.Told).DoesNotContain(unread);
 
         await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "r1",
-            System.Text.Json.JsonSerializer.SerializeToElement(Route(Harbour, "[[8.0,47.0],[8.05,null],[8.1,47.1]]"))));
+            JsonSerializer.SerializeToElement(Route(Harbour, "[[8.0,47.0],[8.05,null],[8.1,47.1]]"))));
         await page.Until(() => page.Told.Contains(unread));
+        await page.Until(() => page.CallsFor("r1") is [.., "RemoveRoute"]);
         page.Toasts.Dismiss(page.Toasts.Active.Single(t => t.Message == unread).Id);
 
         await page.ToggleLayerAsync("Routes", Harbour, false);
