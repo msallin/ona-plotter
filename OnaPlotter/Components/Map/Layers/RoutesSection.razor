@@ -37,7 +37,7 @@
 
 @code {
     [Parameter, EditorRequired] public IReadOnlyList<SignalkRoute> Routes { get; set; } = [];
-    [Parameter, EditorRequired] public HashSet<string> Enabled { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlySet<string> Enabled { get; set; } = new HashSet<string>();
     [Parameter] public EventCallback<(SignalkRoute route, bool enabled)> OnToggle { get; set; }
     [Parameter] public EventCallback<SignalkRoute> OnEdit { get; set; }
 

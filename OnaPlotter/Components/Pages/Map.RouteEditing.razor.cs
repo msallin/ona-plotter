@@ -163,7 +163,7 @@ public partial class Map
         try
         {
             if (_resourceBootstrapDone.Task.IsCompleted) await _activeRouteSync.RedrawAsync();
-            else await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items, force: true);
+            else await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items, force: true);
         }
         catch (JSDisconnectedException) { }
         // The next data tick draws what this did not get to.
@@ -532,10 +532,9 @@ public partial class Map
         if (_disposing) return;
         try
         {
-            if (isNew)
+            if (isNew && _savedRoutes is not null)
             {
-                enabledRoutes.Add(route.Id);
-                await Settings.SetEnabledRoutesAsync(enabledRoutes);
+                await _savedRoutes.EnableAsync(route.Id);
                 // It may have been taken from there before it was switched on.
                 _routeChanges.Enqueue(route.Id);
             }

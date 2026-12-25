@@ -531,7 +531,7 @@
                      Vessels="@BuildVesselList()"
                      Buddies="loadedBuddies"
                      EnabledCharts="@(_charts?.EnabledCharts ?? new HashSet<string>())"
-                     EnabledRoutes="enabledRoutes"
+                     EnabledRoutes="EnabledRoutes"
                      QuickBarCharts="@(_charts?.QuickBarCharts ?? new HashSet<string>())"
                      AvailableRadars="RadarOverlay.Radars"
                      EnabledRadars="RadarOverlay.EnabledRadarIds"
@@ -698,6 +698,7 @@
     // a few read-only views (ActiveRouteDistanceTotal
     // / ActiveRouteRegularSuppressed) for HUD bindings.
     private OnaPlotter.Services.Js.IMapRouteJs? _routeJs;
+    private OnaPlotter.Services.Map.SavedRoutesController? _savedRoutes;
     private OnaPlotter.Services.Map.ActiveRouteController? _activeRouteSync;
 
     // AIS / AtoN payload builders + pushers. Page kicks PushAsync
@@ -844,7 +845,8 @@
     // Chart enable / quick-bar / draw-order state lives in
     // ChartLayerController (_charts); markup binds against
     // _charts.EnabledCharts / .QuickBarCharts.
-    private readonly HashSet<string> enabledRoutes = [];
+    private IReadOnlySet<string> EnabledRoutes =>
+        _savedRoutes?.Enabled ?? System.Collections.Frozen.FrozenSet<string>.Empty;
     private string layerFilter = "";
     // What the chart shows, once it told.
     private OnaPlotter.Engine.GeoBounds? _view;
@@ -856,10 +858,6 @@
     private bool chartsShowAll;
 
     private OnaPlotter.Services.Map.LayerLists _layerLists = default!;
-
-    /// <summary>Ids of the shown routes whose points cannot be read and that
-    /// the helm was told of.</summary>
-    private readonly HashSet<string> _undrawnRoutes = [];
 
     private void OnLayerFilterChanged(string v)
     {
@@ -1257,6 +1255,12 @@
         // bottom-centre range scale while the route HUD card sits
         // in that slot. Other wrappers stay in their current order.
         _controlsJs = surfaces.Controls;
+        _savedRoutes = new OnaPlotter.Services.Map.SavedRoutesController(
+            _routeJs,
+            Settings,
+            isDrawnAsActive: id => _activeRouteSync?.SuppressesSavedRoute(id) == true,
+            onUnreadable: route => Toasts.Warning(
+                $"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read."));
         _activeRouteSync = new OnaPlotter.Services.Map.ActiveRouteController(
             _routeJs,
             _controlsJs,
@@ -1267,12 +1271,11 @@
         {
             // When the active route changes, restore the previously-
             // suppressed regular polyline if it's still enabled. The
-            // page owns the available-routes list + AddRouteToMap helper
-            // so the controller calls back through here.
+            // page has the routes, so the controller calls back through here.
             OnRestoreSuppressedRoute = async id =>
             {
                 var prevRoute = _routes.Find(id);
-                if (prevRoute is not null) await AddRouteToMap(prevRoute);
+                if (prevRoute is not null) await _savedRoutes!.DrawAsync(prevRoute);
             },
             OnRouteMissing = () => Toasts.Warning(
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
@@ -1393,7 +1396,7 @@
             // Settings init is idempotent (SettingsBootstrap runs it at the
             // app's start), so this call is essentially free.
             await Settings.InitializeAsync();
-            enabledRoutes.UnionWith(Settings.EnabledRouteIds);
+            _savedRoutes?.Restore();
             _routes.Load(ResourceStore.Routes);
             _waypoints.Load(ResourceStore.Waypoints);
             _notes.Load(ResourceStore.Notes);
@@ -1454,9 +1457,9 @@
         // queue drains between these awaits and upserts into that list,
         // which would fault an enumerator; the lookup also takes the
         // latest geometry and skips a route deleted meanwhile.
-        foreach (var routeId in enabledRoutes.ToArray())
-            if (enabledRoutes.Contains(routeId) && _routes.Find(routeId) is { } route)
-                await DrawEnabledRouteAsync(route);
+        foreach (var routeId in EnabledRoutes.ToArray())
+            if (_routes.Find(routeId) is { } route && _savedRoutes is not null)
+                await _savedRoutes.DrawAsync(route);
 
         follow = Settings.FollowBoat;
         nightMode = Settings.NightMode;
@@ -2040,7 +2043,7 @@
 
             // Sync active route visualization (href-diff -> fetch + draw).
             if (_activeRouteSync is not null)
-                await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items);
+                await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items);
             // The drawn route's stop dim, kept in line every tick (pushes
             // only a change) so no missed Changed can leave it wrong.
             if (_stopDim is not null) await _stopDim.SyncAsync();
@@ -2747,75 +2750,9 @@
         StateHasChanged();
     }
 
-    private async Task ToggleRoute(SignalkRoute route, bool enabled)
-    {
-        if (_routeJs is null) return;
-        // The Layers list can hold it as it was before a change.
-        route = _routes.Find(route.Id) ?? route;
-
-        // Before the call: what the active overlay or a change of the route
-        // does to its line meanwhile goes by this set.
-        bool switched = enabled ? enabledRoutes.Add(route.Id) : enabledRoutes.Remove(route.Id);
-        try
-        {
-            if (!enabled)
-            {
-                _undrawnRoutes.Remove(route.Id);
-                await _routeJs.RemoveRouteAsync(route.Id);
-            }
-            else await DrawEnabledRouteAsync(route);
-        }
-        catch when (switched)
-        {
-            _undrawnRoutes.Remove(route.Id);
-            if (enabled) enabledRoutes.Remove(route.Id);
-            else enabledRoutes.Add(route.Id);
-            throw;
-        }
-        await Settings.SetEnabledRoutesAsync(enabledRoutes);
-    }
-
-    /// <summary>Draws the line of a route that is switched on, unless the
-    /// active route's overlay draws that route: a second line underneath reads
-    /// as a stuck progress bar.</summary>
-    private Task DrawEnabledRouteAsync(SignalkRoute route) =>
-        _activeRouteSync?.SuppressesSavedRoute(route.Id) == true ? Task.CompletedTask : AddRouteToMap(route);
-
-    /// <summary>Draws a saved route on the chart as it is now: its line is
-    /// added, replaced in place (an open popup stays), or taken off, and the
-    /// helm told once, when its points cannot be read.</summary>
-    private async Task AddRouteToMap(SignalkRoute route)
-    {
-        if (_routeJs is null) return;
-
-        var coordsArr = OnaPlotter.Services.Map.RouteShape.Of(route).Line;
-        if (coordsArr.Length == 0)
-        {
-            if (_undrawnRoutes.Add(route.Id))
-                Toasts.Warning($"Route '{RouteLabel(route)}' is not on the chart: its points cannot be read.");
-            await _routeJs.RemoveRouteAsync(route.Id);
-            return;
-        }
-        _undrawnRoutes.Remove(route.Id);
-
-        // Compute the route's total distance C#-side via the shared
-        // haversine sum so the JS render path doesn't re-derive it.
-        // RouteProgress.TotalDistanceMeters is the canonical source;
-        // dividing by metres-per-NM keeps one conversion site.
-        double totalNm = OnaPlotter.Utilities.RouteProgress.TotalDistanceMeters(coordsArr) / Format.MetersPerNm;
-        await _routeJs.UpdateRouteAsync(route.Id, route.Name, coordsArr, totalNm, SavedRoutePointLabels(route, coordsArr.Length));
-    }
-
-    /// <summary>Per-dot tooltip labels for a saved route (point names
-    /// and descriptions from its coordinatesMeta), lined up with
-    /// the line. Null when no point has one, so
-    /// plain routes ship nothing extra over interop.</summary>
-    private static string?[]? SavedRoutePointLabels(SignalkRoute route, int count)
-    {
-        var labels = OnaPlotter.Utilities.RoutePointLabels.Build(
-            OnaPlotter.Utilities.RoutePointMetaMerge.ForParsedRoute(route), count);
-        return OnaPlotter.Utilities.RoutePointLabels.Any(labels) ? labels : null;
-    }
+    // The Layers list can hold the route as it was before a change.
+    private Task ToggleRoute(SignalkRoute route, bool enabled) =>
+        _savedRoutes?.ToggleAsync(_routes.Find(route.Id) ?? route, enabled) ?? Task.CompletedTask;
 
     // ResourceStore -> Map adapters for delta-driven resource updates.
     // The store fires Changed / Removed per id on every SK delta AND once
@@ -2893,22 +2830,19 @@
         if (!IsActiveRoute(route.Id)) _activeRouteSync?.KeepChanged(route.Id, route);
         else if (_activeRouteSync is not null)
         {
-            try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items, changed: route); }
+            try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items, changed: route); }
             catch (Exception ex) { Logger.LogHandledError("[map] redraw of the changed active route failed", ex); }
         }
 
-        // The saved line, when it is switched on and the active overlay does
-        // not draw the route instead. After the overlay: a push that fails
-        // must not keep the change from the line the helm steers by.
-        if (enabledRoutes.Contains(route.Id)) await DrawEnabledRouteAsync(route);
+        // After the overlay: a push that fails must not keep the change from
+        // the line the helm steers by.
+        if (_savedRoutes is not null) await _savedRoutes.DrawAsync(route);
     }
 
-    private async Task DropRouteAsync(string id)
+    private Task DropRouteAsync(string id)
     {
-        _undrawnRoutes.Remove(id);
-        enabledRoutes.Remove(id);
         _activeRouteSync?.KeepChanged(id, null);
-        if (_routeJs is not null) await _routeJs.RemoveRouteAsync(id);
+        return _savedRoutes?.DropAsync(id) ?? Task.CompletedTask;
     }
 
     private async Task DrainRouteRemovalsAsync(string[] ids)
@@ -2922,7 +2856,7 @@
         // tick.
         if (_activeRouteSync is not null && gone.Any(IsActiveRoute))
         {
-            try { await _activeRouteSync.SyncAsync(Data, enabledRoutes, _routes.Items); }
+            try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items); }
             catch (Exception ex) { Logger.LogHandledError("[map] taking the removed active route off the chart failed", ex); }
         }
 
@@ -3029,13 +2963,13 @@
     {
         if (_controlsJs is null) return;
         chartPanelOpen = false;
-        if (!enabledRoutes.Contains(route.Id))
+        if (!EnabledRoutes.Contains(route.Id))
         {
             await ToggleRoute(route, true);
         }
         if (OnaPlotter.Services.Map.RouteShape.Of(route).Bounds is not { } bounds)
         {
-            if (!_undrawnRoutes.Contains(route.Id)) Toasts.Warning("Route has no mappable geometry");
+            if (_savedRoutes?.IsUnreadable(route.Id) != true) Toasts.Warning("Route has no mappable geometry");
             return;
         }
         await DisableFollowAsync();
