@@ -1,3 +1,4 @@
+using OnaPlotter.Services.Map;
 using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
@@ -156,7 +157,7 @@ public partial class Map
 
     private bool IsActiveRoute(string? id) =>
         !string.IsNullOrEmpty(id) && Data.ActiveRouteHref is { } href
-        && OnaPlotter.Services.Api.SignalKUrls.ExtractRouteId(href) == id;
+        && SignalKUrls.ExtractRouteId(href) == id;
 
     /// <summary>At the start of the page, offers every draft that is still
     /// kept, newest first: the save it was made for did not get through, or
@@ -260,7 +261,7 @@ public partial class Map
     /// <param name="coords">Its readable points, each <c>[lat, lon]</c>.</param>
     private bool HasPointsToEdit(SignalkRoute route, out double[][] coords)
     {
-        coords = OnaPlotter.Services.Map.RouteShape.ReadablePoints(route);
+        coords = RouteShape.ReadablePoints(route);
         if (coords.Length >= 2) return true;
         Toasts.Error($"Route '{RouteLabel(route)}' has no readable geometry; can't edit it");
         return false;
@@ -449,7 +450,7 @@ public partial class Map
             else if (isLate && asCopy && edit.KeptDraft is { } kept)
                 await KeepRouteDraftAsync(edit, kept, CancellationToken.None);
 
-            var points = OnaPlotter.Services.Map.RouteShape.ReadablePoints(route);
+            var points = RouteShape.ReadablePoints(route);
             Toasts.Success((isLate ? "The save that got no answer went through after all: route" : "Saved route")
                 + $" '{RouteLabel(route)}' ({points.Length} waypoints)"
                 + (_disposing && existingId is null ? "; switch it on in Layers" : ""));

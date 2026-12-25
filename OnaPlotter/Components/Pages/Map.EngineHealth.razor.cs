@@ -1,3 +1,4 @@
+using OnaPlotter.Components.Map;
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
@@ -23,7 +24,7 @@ public partial class Map
     private FrameCourseLine? _lastCourse;
     // An engine that cannot rebuild itself is said once per page.
     private bool _reinitUnavailableSaid;
-    private OnaPlotter.Components.Map.RelativePlotFallback? _fallback;
+    private RelativePlotFallback? _fallback;
 
     /// <summary>The one model the fallback draws; built every tick while
     /// the fallback shows.</summary>

@@ -161,7 +161,7 @@ public partial class Map
             // radius holds through the whole stay it covers; the plain
             // published low when the window holds none (no timeLow, or
             // a short look-ahead), as the radius always used it.
-            TideHeightLow: OnaPlotter.Utilities.TidePrediction.LowestLowWater(
+            TideHeightLow: TidePrediction.LowestLowWater(
                 Data.TideHeightLow, Data.TideTimeLow, Data.TideForecast,
                 Time.GetUtcNow().UtcDateTime, Settings.AnchorTideHorizonHours)?.Level
                 ?? Data.TideHeightLow));
