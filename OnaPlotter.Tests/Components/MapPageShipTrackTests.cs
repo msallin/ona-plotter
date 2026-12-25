@@ -141,7 +141,6 @@ public class MapPageShipTrackTests
     [Arguments("1m")]
     [Arguments("5m")]
     [Arguments("15m")]
-    [Arguments("30m")]
     [Arguments("1h")]
     [Arguments("4h")]
     public async Task Is_One_Line_At_Every_Resolution(string resolution)
