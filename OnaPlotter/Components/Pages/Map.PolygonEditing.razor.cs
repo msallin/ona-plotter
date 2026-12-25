@@ -153,7 +153,12 @@ public partial class Map
             var drawn = await _editJs.GetPolygonEditCoordsAsync();
             ct.ThrowIfCancellationRequested();
             // Cancelled meanwhile: there is nothing to save.
-            if (drawn is null || !ReferenceEquals(_regionEdit, edit)) return;
+            if (!ReferenceEquals(_regionEdit, edit)) return;
+            if (drawn is null)
+            {
+                Toasts.Error(DrawingUnread);
+                return;
+            }
             coords = drawn;
             if (coords.Length < 3)
             {

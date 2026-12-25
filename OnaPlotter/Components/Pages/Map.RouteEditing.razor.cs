@@ -354,7 +354,12 @@ public partial class Map
 
         var drawn = await _editJs.GetEditRouteStateAsync();
         // Given up, or its edit was ended: there is nothing to save.
-        if (drawn is null || ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return;
+        if (ct.IsCancellationRequested || !ReferenceEquals(_routeEdit, edit)) return;
+        if (drawn is null)
+        {
+            Toasts.Error(DrawingUnread);
+            return;
+        }
         double[][] coords = drawn.Coords;
         if (coords.Length < 2)
         {
