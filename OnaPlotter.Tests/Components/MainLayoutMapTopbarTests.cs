@@ -46,7 +46,7 @@ public class MainLayoutMapTopbarTests
             StatusProbes++;
             return Task.FromResult<LoginStatus?>(null);
         }
-        public Task<LoginResult?> LoginAsync(string username, string password, CancellationToken ct = default)
+        public Task<LoginResult?> LoginAsync(string server, string username, string password, CancellationToken ct = default)
             => Task.FromResult<LoginResult?>(null);
         public Task LogoutAsync(CancellationToken ct = default) => Task.CompletedTask;
     }

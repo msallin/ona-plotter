@@ -30,6 +30,7 @@ public class AuthSessionTests
         await Assert.That(ok).IsTrue();
         await Assert.That(store.Token).IsEqualTo("jwt");
         await Assert.That(store.LastSetServer).IsEqualTo(Server);
+        await Assert.That(api.LastServer).IsEqualTo(Server);
         await Assert.That(settings.StoredUsername).IsEqualTo("ona");
         // rememberPassword=false: password NOT persisted, RememberPassword
         // explicitly cleared (so a previous opt-in doesn't leak forward).
@@ -122,6 +123,7 @@ public class AuthSessionTests
         await Assert.That(ok).IsTrue();
         await Assert.That(store.Token).IsEqualTo("jwt-fresh");
         await Assert.That(api.LoginCallCount).IsEqualTo(1);
+        await Assert.That(api.LastServer).IsEqualTo(Server);
         await Assert.That(api.LastUsername).IsEqualTo("ona");
         await Assert.That(api.LastPassword).IsEqualTo("pwd");
     }
@@ -211,15 +213,17 @@ public class AuthSessionTests
         public TaskCompletionSource<LoginResult?>? LoginGate { get; set; }
         public int LoginCallCount { get; private set; }
         public int LogoutCallCount { get; private set; }
+        public string? LastServer { get; private set; }
         public string? LastUsername { get; private set; }
         public string? LastPassword { get; private set; }
 
         public Task<LoginStatus?> GetLoginStatusAsync(CancellationToken ct = default)
             => Task.FromResult<LoginStatus?>(null);
 
-        public Task<LoginResult?> LoginAsync(string username, string password, CancellationToken ct = default)
+        public Task<LoginResult?> LoginAsync(string server, string username, string password, CancellationToken ct = default)
         {
             LoginCallCount++;
+            LastServer = server;
             LastUsername = username;
             LastPassword = password;
             return LoginGate?.Task ?? Task.FromResult(NextLogin);

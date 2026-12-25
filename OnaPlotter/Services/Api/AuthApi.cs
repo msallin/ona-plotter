@@ -60,10 +60,10 @@ public sealed class AuthApi : IAuthApi
         return await SendAsync("probe", token => _http.SendAsync(request, token), OnaJsonContext.Default.LoginStatus, ct);
     }
 
-    public async Task<LoginResult?> LoginAsync(string username, string password,
+    public async Task<LoginResult?> LoginAsync(string server, string username, string password,
         CancellationToken ct = default)
     {
-        var url = _baseUrl.Combine("/signalk/v1/auth/login");
+        var url = server + "/signalk/v1/auth/login";
         // Hand-rolled JSON body so we don't have to add the request
         // shape to OnaJsonContext (it's only used here, and only with
         // two fields). System.Text.Json escapes the values for us.
