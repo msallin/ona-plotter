@@ -89,7 +89,9 @@ one's id). That map (`VectorBaseMap`, `BuiltInCharts.VectorBase`) is the only
 vector chart Ona draws: `SignalkChart.HasVectorStyle` is set in code and never
 read from JSON. While it is wanted and has a tile address it is drawn in the
 place of the raster `osm`, which would cover it: that one stays saved and comes
-back with the vector map off, and a tap on it switches the vector map off. `OpenFreeMapSource` keeps its tile address, on an `HttpClient`
+back with the vector map off, and a tap on it switches the vector map off. On a
+switch the old one stays drawn until the new one covers the view, and when the
+new one fails. `OpenFreeMapSource` keeps its tile address, on an `HttpClient`
 of its own because the shared one sends the Signal K login along. Never
 prune saved ids against a fetched list: `ChartApi` answers a server
 that is down, or a charts plugin still scanning its MBTiles (its list
@@ -363,8 +365,12 @@ token (`compact` or empty, published on the map's children;
   outside `keyValueStore.js`, which is that store's own implementation.
   Keys end in `.v1` so schemas can migrate.
 - **`async void` only on Blazor event handlers**, body wrapped in
-  `try/catch (ObjectDisposedException)`. Page switches tear down the
-  SynchronizationContext mid-render.
+  `try/catch (ObjectDisposedException)`: page switches tear down the
+  SynchronizationContext mid-render. One that does more than render also
+  catches and logs `Exception`, since what leaves it ends the runtime and
+  the alarms with it. The Map page goes through `HandleOnRenderer`, and
+  guards each step on its own (`Attempt`, `AttemptAsync`, the data tick's
+  `TickFailureReporter`): one thing the chart cannot draw stops nothing else.
 - **Calls and dispose on an existing module reference go through the
   quiet helpers.** The `InvokeVoidQuietAsync` / `DisposeQuietlyAsync`
   extensions swallow `JSDisconnectedException` /
@@ -664,7 +670,8 @@ yesterday's WASM with today's HTML.
 
 - `Components/Pages/*.razor` + code-behind. `Map.razor.cs` is the resource
   CRUD + routing; the `Map.RouteEditing` / `Map.PolygonEditing` /
-  `Map.Editing` / `Map.FirstRun` partials split out the rest.
+  `Map.Editing` / `Map.FirstRun` / `Map.EngineHealth` / `Map.Failures`
+  partials split out the rest.
 - `Components/Map/*` - HUD, controls, per-resource `*Section.razor` rows in
   LayersPanel.
 - `Services/Api/*Api.cs` - one HTTP client per SignalK resource.
