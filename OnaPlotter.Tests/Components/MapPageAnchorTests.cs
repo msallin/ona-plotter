@@ -322,6 +322,32 @@ public class MapPageAnchorTests
     private static Task EndsAsync(Task command) => command.WaitAsync(TimeSpan.FromSeconds(10));
 
     [Test]
+    public async Task A_Raise_Without_An_Answer_Is_Given_Up_Though_The_Data_Tick_Hangs()
+    {
+        var (page, writes) = await AdjustAsync(new() { [Position] = NoAnswer });
+        await using var _ = page;
+        await PickAsync(page, 75);
+        var asked = new TaskCompletionSource();
+        page.Routes.GeometryHook = () =>
+        {
+            asked.TrySetResult();
+            return new TaskCompletionSource().Task;
+        };
+        await page.ReceiveAsync(Self, ("navigation.course.activeRoute",
+            """{"href":"/resources/routes/away","pointIndex":0,"pointTotal":2,"reverse":false}"""));
+        await page.Until(() => asked.Task.IsCompleted);
+        await await RaiseAsync(page);
+
+        page.Time.Advance(TimeSpan.FromSeconds(6));
+        await page.ReceiveAsync(Self, Boat);
+        await page.Until(() => Says(page, "Anchor raise not confirmed by server - still anchored"));
+        await PressAsync(page, ".anchor-edit-set");
+
+        await Assert.That(page.LastCall("SetAnchorRaising")!).IsEquivalentTo(new object?[] { false });
+        await Assert.That(writes[^1]).EndsWith(MaxRadius + """ {"value":75}""");
+    }
+
+    [Test]
     public async Task A_Raise_Stops_A_Move_That_Is_Out_And_Its_Radius()
     {
         var move = new TaskCompletionSource<HttpResponseMessage>();

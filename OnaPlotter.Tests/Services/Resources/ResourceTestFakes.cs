@@ -28,10 +28,15 @@ internal sealed class FakeRouteApi : IRouteApi
         if (LoadHook is { } hook) await hook();
         return Routes.ToList();
     }
-    public Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
-        => Task.FromResult(Routes.Find(r => r.Id == SignalKUrls.ExtractRouteId(href)) is { } route
+    /// <summary>Runs before a geometry is answered.</summary>
+    public Func<Task>? GeometryHook { get; set; }
+    public async Task<ApiResult<RouteGeometry>> GetGeometryAsync(string href, CancellationToken ct = default)
+    {
+        if (GeometryHook is { } hook) await hook();
+        return Routes.Find(r => r.Id == SignalKUrls.ExtractRouteId(href)) is { } route
             ? RouteGeometry.Of(route)
-            : ApiResult<RouteGeometry>.Fail("no geometry"));
+            : ApiResult<RouteGeometry>.Fail("no geometry");
+    }
     /// <summary>The server's answer to a create, by id and name.</summary>
     public Func<string, string, ResourceWriteResult<SignalkRoute>>? CreateHook { get; set; }
     public Task<ResourceWriteResult<SignalkRoute>> CreateAsync(string id, string name, double[][] coordsLatLon,
