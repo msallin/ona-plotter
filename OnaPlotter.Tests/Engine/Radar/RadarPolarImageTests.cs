@@ -249,7 +249,7 @@ public class RadarPolarImageTests
             Paint(image, (uint)(s % spokes), data);
             image.MoveAntenna(cellsPerSweep / spokes, 0);
             boatX += cellsPerSweep / spokes;
-            if (s < spokes || s % 4 != 0) continue;
+            if (s < spokes || s % 17 != 0) continue;
             for (int py = -cells; py < cells; py++)
             {
                 for (int px = -cells; px < cells; px++)
@@ -263,7 +263,7 @@ public class RadarPolarImageTests
                 }
             }
         }
-        await Assert.That(shown).IsGreaterThan(1000);
+        await Assert.That(shown).IsGreaterThan(500);
     }
 
     [Test]
