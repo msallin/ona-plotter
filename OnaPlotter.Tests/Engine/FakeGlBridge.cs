@@ -149,6 +149,9 @@ internal sealed class FakeGlBridge : IGlBridge
     public bool ThrowOnResolveColor { get; set; }
     public bool ThrowOnRequestFrame { get; set; }
     public bool ThrowOnAttribution { get; set; }
+
+    /// <summary>Runs once an attribution line was taken.</summary>
+    public Action? AfterAttribution { get; set; }
     /// <summary>When the armed wake is due, on <see cref="Clock"/>.</summary>
     public double? WakeDueAt { get; private set; }
 
@@ -551,6 +554,7 @@ internal sealed class FakeGlBridge : IGlBridge
         if (ThrowOnAttribution) throw new InvalidOperationException("setAttribution failed");
         Attribution = html;
         Log.Add("attribution");
+        AfterAttribution?.Invoke();
     }
 
     public void SetZoomButtons(bool canZoomIn, bool canZoomOut)

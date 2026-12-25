@@ -138,10 +138,19 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
         }
         catch
         {
-            // The caller takes a chart whose add threw for not drawn.
-            RemoveNow(chart);
+            TakeBack(chart);
             throw;
         }
+    }
+
+    // The caller takes a chart whose add threw for not drawn, and the others
+    // are ranked without it. What fails here must not hide why the add did.
+    private void TakeBack(Chart chart)
+    {
+        try { RemoveNow(chart); }
+        catch (Exception ex) { _logger.LogHandledError("[chart] taking a chart back failed", ex); }
+        try { Restack(); }
+        catch (Exception ex) { _logger.LogHandledError("[chart] setting the opacities again failed", ex); }
     }
 
     /// <summary>Removes chart <paramref name="id"/> in the next frame, or
@@ -314,8 +323,9 @@ public sealed class ChartLayers : IChartLayers, IFrameStage, IWakeSource, IDispo
             if (chart.IsReplaced) continue;
             double opacity = _opacities[n++];
             if (chart.Opacity == opacity) continue;
-            _host.Tiles.SetOpacity(chart.Batch, opacity);
+            // First: a call that throws may have set the layer's.
             chart.Opacity = opacity;
+            _host.Tiles.SetOpacity(chart.Batch, opacity);
         }
     }
 
