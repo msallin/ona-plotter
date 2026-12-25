@@ -280,18 +280,23 @@ public class TileGeometryBuilderTests
     }
 
     [Test]
-    public async Task At_Most_1_000_000_Points_A_Tile()
+    [Arguments("river", DecodeFailure.TooManyPoints)]
+    [Arguments("ditch", DecodeFailure.None)]
+    public async Task At_Most_1_000_000_Points_Drawn_A_Tile(string kind, DecodeFailure expected)
     {
-        // Points of a layer the style draws, two bytes each, over the limit
-        // by one.
-        byte[] most = new ProtoWriter().Varint(3, 1).Bytes(4, [.. new ProtoWriter()
-            .Varint(MvtWriter.Command(1, DecodeLimits.MaxFeaturePoints)).ToArray(), .. new byte[2 * DecodeLimits.MaxFeaturePoints]]).ToArray();
-        byte[] Points(int more) => Tile("water", l =>
+        // Lines to and fro by a unit, two bytes a point, and one line more than
+        // the limit has room for.
+        int points = DecodeLimits.MaxFeaturePoints;
+        byte[] most = new ProtoWriter().Packed(2, [0, 0]).Varint(3, 2).Bytes(4, [
+            .. new ProtoWriter().Varint(MvtWriter.Command(1, 1)).ToArray(), 100, 100,
+            .. new ProtoWriter().Varint(MvtWriter.Command(2, points - 1)).ToArray(),
+            .. Enumerable.Range(0, points - 1).SelectMany(i => new byte[] { (byte)(2 - i % 2), 0 })]).ToArray();
+        byte[] tile = Tile("waterway", l =>
         {
-            for (int i = 0; i < DecodeLimits.MaxPoints / DecodeLimits.MaxFeaturePoints; i++) l.Message(most);
-            l.Points(new int[2 * more]);
+            l.Tag("class", kind);
+            for (int i = 0; i <= DecodeLimits.MaxPoints / points; i++) l.Message(most);
         });
-        await Assert.That(BuiltTile.Of(Points(1), 8).Failure).IsEqualTo(DecodeFailure.TooManyPoints);
+        await Assert.That(BuiltTile.Of(tile, 9).Failure).IsEqualTo(expected);
     }
 
     [Test]

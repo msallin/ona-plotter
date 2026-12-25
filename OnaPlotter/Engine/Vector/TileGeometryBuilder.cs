@@ -291,11 +291,14 @@ public sealed class TileGeometryBuilder
             _step = Step.Outline;
             return _outlines.Start(_extent, _minDistance);
         }
-        var failure = MvtGeometry.Decode(tile, index, _layer, _nextFeature++, _feature);
+        // The points only of what is drawn: most tiles have more of woods and
+        // paths than of anything else.
+        var failure = MvtGeometry.DecodeTags(tile, index, _layer, _nextFeature++, _feature);
+        _rule = failure == DecodeFailure.None ? _matcher.Match(_feature) : -1;
+        if (_rule >= 0) failure = MvtGeometry.DecodePoints(tile, _feature);
         _pointsDecoded += _feature.PointCount;
         if (failure == DecodeFailure.None && _pointsDecoded > DecodeLimits.MaxPoints) failure = DecodeFailure.TooManyPoints;
         if (failure != DecodeFailure.None) return Fail(failure);
-        _rule = _matcher.Match(_feature);
         if (_rule >= 0)
         {
             _nextPart = 0;

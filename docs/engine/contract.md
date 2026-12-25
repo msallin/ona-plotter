@@ -1404,7 +1404,8 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   time: mostly well under a millisecond, a few for indexing a large file and
   for one large polygon. One tile is in work and is never broken
   off for another; `VectorTileStore.PickNext` chooses the next, those in view
-  first. At a polygon of more than 5000 points it waits for the camera to
+  first. Of a feature no style rule draws only the tags are read. At a polygon
+  of more than 5000 points it waits for the camera to
   rest, and the others with it. Following the boat and turning are no such
   move.
 - **No stall.** Tiles being decoded, or waiting for a gesture to end, are in
