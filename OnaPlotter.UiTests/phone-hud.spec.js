@@ -563,6 +563,9 @@ test.describe('where aboard an alarm comes from', () => {
         const banner = page.locator('.alarm-banner .alarm-body');
         await expect(banner).toContainText(`${LONG} · ${PLACE}`, { timeout: 30_000 });
 
+        // All of it is the name of what a hold dismisses.
+        await expect(banner).toHaveAccessibleName(`BILGE ${LONG} · ${PLACE} hold to dismiss`);
+
         await atEachViewport(page, phones, async () => {
             expect(await layoutOf(banner), 'banner').toEqual({ whole: true, placeOnOneLine: true });
             await page.locator('.alarm-log-btn').click();

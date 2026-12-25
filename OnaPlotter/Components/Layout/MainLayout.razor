@@ -296,10 +296,11 @@
                                double-tap; the captain has to mean it.
                                Keyboard parity: Space-held on a focused
                                banner runs the same hold. Mirrors the
-                               autopilot engage pattern. *@
+                               autopilot engage pattern. No aria-label:
+                               it would stand in for the alarm's text, for
+                               a screen reader and the live region. *@
                             <div class="alarm-body alarm-body-hold @(HoldingAlarmKey == AlarmKeyOf(a) ? "alarm-holding" : "")"
                                  role="button" tabindex="0"
-                                 aria-label="@($"{a.Title} alarm - hold to dismiss")"
                                  @onpointerdown="() => StartAlarmHold(a)"
                                  @onpointerup="EndAlarmHold"
                                  @onpointerleave="EndAlarmHold"
