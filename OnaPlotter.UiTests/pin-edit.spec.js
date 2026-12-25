@@ -62,4 +62,79 @@ test.describe('Waypoints, notes and circles', () => {
             await toggleLayers(page);
         }
     });
+
+    /** Opens the dialog for a new waypoint where the chart is pressed. */
+    async function createWaypoint(page) {
+        await page.goto('map');
+        await waitForMapReady(page);
+        await centreOn(page, BOAT, ZOOM);
+        await clickAt(page, at(48.003, 7.846), { button: 'right' });
+        await page.locator('.ctx-menu-item', { hasText: 'Create Waypoint' }).click();
+        return page.locator('.waypoint-dialog');
+    }
+
+    const save = dialog => dialog.getByRole('button', { name: 'Save', exact: true });
+
+    /** Pastes `text` as the browser does, from a selection on the page. */
+    async function paste(page, field, text) {
+        await page.evaluate(value => {
+            const source = document.body.appendChild(document.createElement('textarea'));
+            source.id = 'paste-source';
+            source.value = value;
+            source.select();
+        }, text);
+        await page.keyboard.press('ControlOrMeta+c');
+        await page.evaluate(() => document.getElementById('paste-source').remove());
+        await field.click();
+        await page.keyboard.press('ControlOrMeta+v');
+    }
+
+    test('a waypoint is stored where its position was typed', async ({ page }) => {
+        const dialog = await createWaypoint(page);
+        await dialog.getByLabel('Latitude').fill('47°38.25\'N');
+        await dialog.getByLabel('Longitude').fill('003°30\'W');
+        await expect(dialog.locator('.position-reading')).toContainText('47°38.250\'N 003°30.000\'W');
+        await expect(dialog.locator('.position-reading')).toContainText('W of the boat');
+        await save(dialog).click();
+        await expect(dialog).toHaveCount(0);
+
+        const [longitude, latitude] = Object.values(stored.waypoints)[0].feature.geometry.coordinates;
+        expect(latitude).toBeCloseTo(47.6375, 9);
+        expect(longitude).toBeCloseTo(-3.5, 9);
+    });
+
+    test('a pair pasted into one field replaces it and fills both', async ({ page }) => {
+        const dialog = await createWaypoint(page);
+        await paste(page, dialog.getByLabel('Latitude'), '47.6375, -3.5');
+        await expect(dialog.getByLabel('Latitude')).toHaveValue('47°38.250\'N');
+        await expect(dialog.getByLabel('Longitude')).toHaveValue('003°30.000\'W');
+        await expect(save(dialog)).toBeEnabled();
+
+        // The same position again: the text the browser put there goes too.
+        await paste(page, dialog.getByLabel('Latitude'), '47.6375, -3.5');
+        await expect(dialog.getByLabel('Latitude')).toHaveValue('47°38.250\'N');
+    });
+
+    test('a position that cannot be read says why and is not saved', async ({ page }) => {
+        const dialog = await createWaypoint(page);
+        await dialog.getByLabel('Latitude').fill('91, 3.5');
+        await expect(dialog.locator('.position-refused')).toHaveText('Latitude goes up to 90°, longitude up to 180°');
+        await expect(save(dialog)).toBeDisabled();
+    });
+
+    test('an edit moves a waypoint', async ({ page }) => {
+        stored.waypoints.w1 = {
+            name: 'Dock',
+            feature: { type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [7.846, 48.003] } },
+        };
+        await page.goto('map');
+        await waitForMapReady(page);
+        await openLayersAt(page, 'Waypoints', 'Dock');
+        await page.getByTitle('Edit name, position and description').click();
+        const dialog = page.locator('.waypoint-dialog');
+        await dialog.getByLabel('Longitude').fill('7 51 E');
+        await save(dialog).click();
+        await expect(dialog).toHaveCount(0);
+        expect(stored.waypoints.w1.feature.geometry.coordinates).toEqual([7.85, 48.003]);
+    });
 });

@@ -135,6 +135,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<MapChromeState>();
         s.AddSingleton<ChartHold>();
         s.AddSingleton<ShareService>();
+        s.AddSingleton<OnaPlotter.Services.Js.ClipboardReader>();
         s.AddSingleton<IPolarService, PolarService>();
 
         s.AddSingleton<IChartApi>(_ => new ChartList(this));
@@ -213,6 +214,9 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public ChartHold Hold => _ctx.Services.GetRequiredService<ChartHold>();
     public ResourceStore Resources => _ctx.Services.GetRequiredService<ResourceStore>();
     public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
+
+    /// <summary>The page's JavaScript, for what a test wants an answer of.</summary>
+    public BunitJSInterop JSInterop => _ctx.JSInterop;
 
     /// <summary>The resources of this type on the server.</summary>
     public FakeResourceServer Kept(string type) => _kept[type];

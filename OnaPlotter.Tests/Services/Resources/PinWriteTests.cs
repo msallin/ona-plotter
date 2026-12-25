@@ -6,6 +6,7 @@ using OnaPlotter.Components.Map;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Resources;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Services.Resources;
 
@@ -77,6 +78,29 @@ public class PinWriteTests
         var (wp, note) = (waypoints.Store.GetWaypoint(Id)!, notes.Store.GetNote(Id)!);
         await Assert.That((wp.Name, wp.Description)).IsEqualTo(("Mark", "Unlit"));
         await Assert.That((note.Title, note.Description)).IsEqualTo(("Quay", "Deep"));
+    }
+
+    [Test]
+    public async Task AMovedWaypoint_HasTheNewPoint_AndKeepsEverythingElse()
+    {
+        await using var boat = await Boat.LoadedAsync("waypoints", """
+            { "name": "Buoy", "description": "Green", "createdAt": "2026-05-17T11:42:13Z", "feature": { "type": "Feature",
+              "bbox": [8.5, 47.4, 8.5, 47.4],
+              "geometry": { "type": "Point", "coordinates": [8.5, 47.4, 12] }, "properties": { "skIcon": "buoy" } } }
+            """);
+
+        await boat.Store.UpdateWaypointAsync(Id, null, null, (47.123456789, -3.5));
+
+        var expected = JsonNode.Parse("""
+            { "name": "Buoy", "description": "Green", "createdAt": "2026-05-17T11:42:13Z", "feature": { "type": "Feature",
+              "geometry": { "type": "Point", "coordinates": [-3.5, 47.123456789] }, "properties": { "skIcon": "buoy" } } }
+            """);
+        await Assert.That(JsonNode.DeepEquals(boat.Server[Id], expected)).IsTrue().Because(boat.Server[Id].ToJsonString());
+        var shown = boat.Store.GetWaypoint(Id)!;
+        await Assert.That((shown.Latitude, shown.Longitude)).IsEqualTo((47.123456789, -3.5));
+
+        var refused = await boat.Store.UpdateWaypointAsync(Id, null, null, (90.1, -3.5));
+        await Assert.That((refused.Outcome, boat.Writes)).IsEqualTo((WriteOutcome.Refused, 1));
     }
 
     [Test]
@@ -189,19 +213,30 @@ public class PinWriteTests
     [Test]
     public async Task TheDialog_SavesWhatTheHelmChanged_AndWhatASaveMayHaveStored()
     {
-        var draft = PinDraft.Of(new SignalkWaypoint { Id = Id, Name = "Buoy", Description = "Green" });
-        await Assert.That(draft.Entered("WPT")).IsEqualTo((null, null));
+        (double, double) at = (47.123456789, 8.5), moved = (47.5, 8.5);
+        var draft = PinDraft.Of(new SignalkWaypoint
+        {
+            Id = Id, Name = "Buoy", Description = "Green", Latitude = 47.123456789, Longitude = 8.5,
+        }, CoordinateFormat.Ddm);
+        await Assert.That(draft.Entered("WPT").IsNone).IsTrue();
 
         draft.Description = " Unlit ";
-        await Assert.That(draft.Entered("WPT")).IsEqualTo((null, "Unlit"));
-        draft.MayBeStored(null, "Unlit");
+        await Assert.That(draft.Entered("WPT")).IsEqualTo(new PinChanges(null, "Unlit", null));
+        draft.MayBeStored(new(null, "Unlit", null));
         // Put back: the server may have the other text. The name is untouched,
         // another client may have changed it.
         draft.Description = "Green";
-        await Assert.That(draft.Entered("WPT")).IsEqualTo((null, "Green"));
+        await Assert.That(draft.Entered("WPT")).IsEqualTo(new PinChanges(null, "Green", null));
 
         draft.Name = " ";
-        await Assert.That(draft.Entered("WPT")).IsEqualTo(("WPT", "Green"));
+        await Assert.That(draft.Entered("WPT")).IsEqualTo(new PinChanges("WPT", "Green", null));
+
+        string shown = draft.Position!.Text(CoordinateAxis.Latitude);
+        draft.Position.Enter(CoordinateAxis.Latitude, "47 30 N");
+        await Assert.That(draft.Entered("WPT").At).IsEqualTo(moved);
+        draft.MayBeStored(new(null, null, moved));
+        draft.Position.Enter(CoordinateAxis.Latitude, shown);
+        await Assert.That(draft.Entered("WPT").At).IsEqualTo(at);
     }
 
     [Test]
@@ -214,8 +249,8 @@ public class PinWriteTests
 
         await Assert.That(draft.TryMakeNew()).IsTrue();
 
-        await Assert.That((draft.IsEdit, draft.At, draft.Entered("Note"))).IsEqualTo((false, (47.4, 8.5), ("Dock", "")));
+        await Assert.That((draft.IsEdit, draft.At, draft.Entered("Note"))).IsEqualTo((false, (47.4, 8.5), new PinChanges("Dock", "", (47.4, 8.5))));
         await Assert.That(draft.Id).IsNotEqualTo(Id);
-        await Assert.That(PinDraft.Of(new SignalkWaypoint { Id = Id }).TryMakeNew()).IsFalse();
+        await Assert.That(PinDraft.Of(new SignalkWaypoint { Id = Id }, CoordinateFormat.Ddm).TryMakeNew()).IsFalse();
     }
 }

@@ -2409,7 +2409,7 @@ public class MobServiceTests
             => throw new NotSupportedException();
 
         public Task<ResourceWriteResult<SignalkWaypoint>> UpdateAsync(
-            SignalkWaypoint waypoint, string? name, string? description, CancellationToken ct = default)
+            SignalkWaypoint waypoint, string? name, string? description, (double Lat, double Lon)? position = null, CancellationToken ct = default)
             => throw new NotSupportedException();
 
         public Task<ApiResult> DeleteAsync(string id, CancellationToken ct = default)

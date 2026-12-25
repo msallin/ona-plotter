@@ -132,6 +132,13 @@ public static class Directions
         };
     }
 
+    private static readonly string[] s_compassPoints = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+    /// <summary>The nearest of the eight points of the compass:
+    /// <c>47 -> "NE"</c>, <c>340 -> "N"</c>.</summary>
+    /// <param name="degrees">A bearing from 0 to 360.</param>
+    public static string CompassPoint(double degrees) => s_compassPoints[(int)Math.Round(degrees / 45) % 8];
+
     /// <summary>A direction with its reference, or null for null input:
     /// for a value whose north is known from its path (an autopilot
     /// target published as headingTrue / headingMagnetic).</summary>

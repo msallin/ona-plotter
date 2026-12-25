@@ -63,7 +63,7 @@ public class WaypointsSectionTests
 
     [Test]
     [Arguments("Navigate to this waypoint", "navigate w1 Harbor")]
-    [Arguments("Edit name + description", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
+    [Arguments("Edit name, position and description", "edit w1 Harbor")] // the page opens its dialog: no JS prompt
     [Arguments("Center the map on this waypoint", "focus w1 Harbor")]
     public async Task ActionButtons_FireWithTheSameWaypoint(string title, string expected)
     {

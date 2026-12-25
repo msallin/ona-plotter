@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Components.Map;
 
@@ -10,6 +11,10 @@ public sealed class PinDraft
     // What an edit showed at first; null for one that a save has to write
     // whether the helm changed it or not.
     private string? _shownName, _shownDescription;
+    private (double Lat, double Lon)? _shownAt;
+
+    // Where a note is, which the dialog does not change.
+    private (double Lat, double Lon)? _noteAt;
 
     private PinDraft() { }
 
@@ -26,54 +31,69 @@ public sealed class PinDraft
     /// <summary>It is an edit of one that is on the server.</summary>
     public bool IsEdit { get; private set; }
 
+    /// <summary>The position of a waypoint as it is entered; null for a
+    /// note.</summary>
+    public PositionEntry? Position { get; private init; }
+
     /// <summary>Where it is; null for an edited one without a readable
-    /// position.</summary>
-    public (double Lat, double Lon)? At { get; private init; }
+    /// position, and while the one entered cannot be read.</summary>
+    public (double Lat, double Lon)? At => Position is { } entry ? entry.Value : _noteAt;
+
+    /// <summary>It can be saved: there is no position entered that cannot be
+    /// read.</summary>
+    public bool IsComplete => Position is null || Position.Value is not null;
 
     /// <summary>The name of the waypoint, the title of the note.</summary>
     public string Name { get; set; } = "";
 
     public string Description { get; set; } = "";
 
-    /// <summary>A new one at a place on the chart.</summary>
-    public static PinDraft New(bool isWaypoint, double lat, double lon) =>
-        new() { IsWaypoint = isWaypoint, Id = ResourceId.New(), At = (lat, lon) };
+    /// <summary>A new waypoint, at a place on the chart to begin with.</summary>
+    public static PinDraft NewWaypoint(double lat, double lon, CoordinateFormat format) =>
+        new() { IsWaypoint = true, Id = ResourceId.New(), Position = new PositionEntry((lat, lon), format) };
 
-    public static PinDraft Of(SignalkWaypoint wp) => Edit(true, wp.Id,
-        wp.Latitude is { } lat && wp.Longitude is { } lon ? (lat, lon) : null, wp.Name, wp.Description);
+    /// <summary>A new note at a place on the chart.</summary>
+    public static PinDraft NewNote(double lat, double lon) => new() { Id = ResourceId.New(), _noteAt = (lat, lon) };
+
+    public static PinDraft Of(SignalkWaypoint wp, CoordinateFormat format)
+    {
+        (double, double)? at = wp.Latitude is { } lat && wp.Longitude is { } lon ? (lat, lon) : null;
+        return Edit(true, wp.Id, at, new PositionEntry(at, format), wp.Name, wp.Description);
+    }
 
     public static PinDraft Of(SignalkNote note) => Edit(false, note.Id,
-        note.Position is { } at ? (at.Latitude, at.Longitude) : null, note.Title, note.Description);
+        note.Position is { } at ? (at.Latitude, at.Longitude) : null, null, note.Title, note.Description);
 
-    private static PinDraft Edit(bool isWaypoint, string id, (double, double)? at, string? name, string? description) => new()
+    private static PinDraft Edit(bool isWaypoint, string id, (double, double)? at, PositionEntry? position,
+        string? name, string? description) => new()
     {
         IsWaypoint = isWaypoint,
         Id = id,
         IsEdit = true,
-        At = at,
+        Position = position,
+        _noteAt = isWaypoint ? null : at,
+        _shownAt = at,
         Name = name ?? "",
         Description = description ?? "",
         _shownName = name ?? "",
         _shownDescription = description ?? "",
     };
 
-    /// <summary>What a save writes: the name and the description, null for one
-    /// that an edit left as it was, so that it does not undo what another
-    /// client made of that one meanwhile.</summary>
+    /// <summary>What a save writes.</summary>
     /// <param name="defaultName">For a name left blank.</param>
-    public (string? Name, string? Description) Entered(string defaultName) => (
+    public PinChanges Entered(string defaultName) => new(
         Name == _shownName ? null : string.IsNullOrWhiteSpace(Name) ? defaultName : Name,
-        Description == _shownDescription ? null : Description.Trim());
+        Description == _shownDescription ? null : Description.Trim(),
+        At == _shownAt ? null : At);
 
-    /// <summary>The server may have the text that a save sent, so the next save
-    /// writes that one again, also when the helm put it back to what the dialog
-    /// showed at first.</summary>
-    /// <param name="name">The name sent, null for none.</param>
-    /// <param name="description">The description sent, null for none.</param>
-    public void MayBeStored(string? name, string? description)
+    /// <summary>The server may have what a save sent, so the next save writes
+    /// that again, also when the helm put it back to what the dialog showed at
+    /// first.</summary>
+    public void MayBeStored(PinChanges sent)
     {
-        if (name is not null) _shownName = null;
-        if (description is not null) _shownDescription = null;
+        if (sent.Name is not null) _shownName = null;
+        if (sent.Description is not null) _shownDescription = null;
+        if (sent.At is not null) _shownAt = null;
     }
 
     /// <summary>Makes the edit of one that is gone from the server a new one.
@@ -84,6 +104,20 @@ public sealed class PinDraft
         Id = ResourceId.New();
         IsEdit = false;
         _shownName = _shownDescription = null;
+        _shownAt = null;
         return true;
     }
+}
+
+/// <summary>What a save of a waypoint or a note writes; null for what an edit
+/// left as it was, so that it does not undo what another client made of it
+/// meanwhile.</summary>
+/// <param name="Name">The name of the waypoint, the title of the note.</param>
+/// <param name="Description">The description.</param>
+/// <param name="At">The position. An edited note has none to write: it does
+/// not move.</param>
+public readonly record struct PinChanges(string? Name, string? Description, (double Lat, double Lon)? At)
+{
+    /// <summary>Nothing was changed.</summary>
+    public bool IsNone => this == default;
 }

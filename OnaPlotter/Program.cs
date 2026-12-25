@@ -90,6 +90,7 @@ builder.Services.AddSingleton<AisStore>();
 // UI services.
 builder.Services.AddSingleton<IToastService, ToastService>();
 builder.Services.AddSingleton<ShareService>();
+builder.Services.AddSingleton<OnaPlotter.Services.Js.ClipboardReader>();
 builder.Services.AddSingleton<IConfirmationService, ConfirmationService>();
 builder.Services.AddSingleton<IPolarService, PolarService>();
 builder.Services.AddSingleton<UpdateChecker>();

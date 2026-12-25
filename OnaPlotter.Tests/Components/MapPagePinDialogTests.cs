@@ -1,9 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using AngleSharp.Dom;
 using Bunit;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Tests.Services.Resources;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -127,7 +130,7 @@ public class MapPagePinDialogTests
     }
 
     [Test]
-    [Arguments("waypoints", "Waypoints", "name", "Edit name + description", "Waypoint description",
+    [Arguments("waypoints", "Waypoints", "name", "Edit name, position and description", "Waypoint description",
         """{"name":"Dock","description":"Shallow","feature":{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[8,47]}}}""")]
     [Arguments("notes", "Notes", "title", "Edit title + description", "Note description",
         """{"title":"Dock","description":"Shallow","position":{"latitude":47,"longitude":8}}""")]
@@ -148,6 +151,131 @@ public class MapPagePinDialogTests
         var (id, sent) = server.Sent.Single();
         await Assert.That((id, sent[nameField]!.GetValue<string>(), sent["description"]!.GetValue<string>()))
             .IsEqualTo(("x1", "Quay", "Deep"));
+    }
+
+    private const string StoredDock =
+        """{"name":"Dock","description":"Shallow","feature":{"type":"Feature","properties":{},"geometry":{"type":"Point","coordinates":[8.123456789,47.987654321]}}}""";
+
+    private static async Task<(MapPageFixture Page, FakeResourceServer Server)> EditDockAsync()
+    {
+        var page = new MapPageFixture(keepsResources: true);
+        var server = page.Kept("waypoints");
+        server.Server["w1"] = JsonNode.Parse(StoredDock)!;
+        await page.RenderAsync();
+        await page.ClickInLayersAsync("Waypoints", "Dock", "Edit name, position and description");
+        return (page, server);
+    }
+
+    private static IElement Field(MapPageFixture page, string axis) =>
+        page.Cut.FindAll($"{Dialog} .position-field").Single(f => f.TextContent.Trim() == axis).QuerySelector("input")!;
+
+    private static Task TypeAsync(MapPageFixture page, string axis, string text) =>
+        page.Cut.InvokeAsync(() => Field(page, axis).InputAsync(new() { Value = text }));
+
+    [Test]
+    public async Task A_New_Waypoint_Is_Saved_Where_The_Helm_Typed_It()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        NewWaypoint? saved = null;
+        page.Waypoints.CreateHook = wp =>
+        {
+            saved = wp;
+            return ResourceWriteResult<SignalkWaypoint>.Stored(new() { Id = wp.Id, Name = wp.Name, Latitude = wp.Latitude, Longitude = wp.Longitude });
+        };
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Create Waypoint");
+
+        await TypeAsync(page, "Latitude", "50 45.5 N");
+        await TypeAsync(page, "Longitude", "1 17,25 W");
+        await Assert.That(page.Cut.Find(".position-reading").TextContent.Trim()).StartsWith("50°45.500'N 001°17.250'W");
+        await page.ClickAsync("Save", Dialog);
+
+        await Assert.That((saved!.Latitude, saved.Longitude)).IsEqualTo((50 + 45.5 / 60, -(1 + 17.25 / 60)));
+    }
+
+    [Test]
+    public async Task A_Position_That_Cannot_Be_Read_Is_Not_Saved_And_The_Dialog_Says_Why()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+
+        await TypeAsync(page, "Latitude", "91, 3.5");
+
+        await Assert.That(page.Cut.Find(".position-refused").TextContent.Trim()).IsEqualTo("Latitude goes up to 90°, longitude up to 180°");
+        await Assert.That(Field(page, "Latitude").ClassList).Contains("is-invalid");
+        await Assert.That(page.Cut.FindAll($"{Dialog} .dialog-actions button")[0].HasAttribute("disabled")).IsTrue();
+        await Assert.That(server.Writes).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task A_Pair_Typed_In_One_Field_Is_Divided_When_The_Helm_Leaves_It_And_Moves_The_Waypoint()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+
+        await TypeAsync(page, "Latitude", "47.6375, -3.5");
+        await Assert.That(Field(page, "Longitude").GetAttribute("value")).IsEqualTo("003°30.000'W");
+        await page.Cut.InvokeAsync(() => Field(page, "Latitude").ChangeAsync(new() { Value = "47.6375, -3.5" }));
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("47°38.250'N");
+        await page.ClickAsync("Save", Dialog);
+
+        var (_, sent) = server.Sent.Single();
+        await Assert.That(sent["feature"]!["geometry"]!.ToJsonString()).IsEqualTo("""{"type":"Point","coordinates":[-3.5,47.6375]}""");
+        await Assert.That(sent["name"]!.GetValue<string>()).IsEqualTo("Dock");
+    }
+
+    [Test]
+    public async Task A_New_Name_Leaves_The_Position_To_The_Last_Digit_Also_After_Looking_At_Every_Format()
+    {
+        var (page, server) = await EditDockAsync();
+        await using var _ = page;
+        string stored = server.Server["w1"]!["feature"]!["geometry"]!.ToJsonString();
+
+        foreach (string format in new[] { "DMS", "DD", "DDM" }) await page.ClickAsync(format, Dialog);
+        await EnterAsync(page, "Waypoint name", "Pier");
+        await page.ClickAsync("Save", Dialog);
+
+        var (_, sent) = server.Sent.Single();
+        await Assert.That(sent["feature"]!["geometry"]!.ToJsonString()).IsEqualTo(stored);
+        await Assert.That(page.Settings.PositionFormat).IsEqualTo(CoordinateFormat.Ddm);
+    }
+
+    [Test]
+    public async Task The_Paste_Button_Takes_A_Whole_Position_Unless_The_Helm_Typed_Meanwhile()
+    {
+        await using var page = new MapPageFixture(keepsResources: true);
+        page.Kept("waypoints").Server["w1"] = JsonNode.Parse(StoredDock)!;
+        var clipboard = page.JSInterop.SetupModule("./js/platform/clipboard.js");
+        clipboard.Mode = JSRuntimeMode.Loose;
+        clipboard.Setup<bool>("canReadText").SetResult(true);
+        var read = clipboard.Setup<string>("readText");
+        await page.RenderAsync();
+        await page.ClickInLayersAsync("Waypoints", "Dock", "Edit name, position and description");
+        await page.Until(() => page.Cut.FindAll(".position-paste").Count == 1);
+
+        var late = page.ClickAsync("Paste", Dialog);
+        await TypeAsync(page, "Latitude", "10 N");
+        await page.Cut.InvokeAsync(() => read.SetResult("47 38.25 N 3 30 W"));
+        await late;
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("10 N");
+
+        await page.ClickAsync("Paste", Dialog);
+        await Assert.That((Field(page, "Latitude").GetAttribute("value"), Field(page, "Longitude").GetAttribute("value")))
+            .IsEqualTo(("47°38.250'N", "003°30.000'W"));
+
+        read.SetResult(null!);
+        await page.ClickAsync("Paste", Dialog);
+        await Assert.That(page.Told).Contains("The browser did not allow reading the clipboard");
+        await Assert.That(Field(page, "Latitude").GetAttribute("value")).IsEqualTo("47°38.250'N");
+    }
+
+    [Test]
+    public async Task A_Note_Has_No_Position_To_Enter()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
+        await page.ClickAsync("Add Note");
+        await Assert.That(page.Cut.FindAll(".position-entry")).IsEmpty();
     }
 
     [Test]
@@ -183,7 +311,7 @@ public class MapPagePinDialogTests
         var waypoints = page.Kept("waypoints");
         waypoints.Server["w1"] = Buoy("{}");
         await page.RenderAsync();
-        await page.ClickInLayersAsync("Waypoints", "Buoy", "Edit name + description");
+        await page.ClickInLayersAsync("Waypoints", "Buoy", "Edit name, position and description");
         await EnterAsync(page, "Waypoint name", "Mark");
         waypoints.Server["w1"] = Buoy("""{"isMob":true}""");
         await page.ClickAsync("Save", Dialog);
@@ -200,7 +328,7 @@ public class MapPagePinDialogTests
         await Assert.That(page.Told).Contains(m => m.StartsWith("MOB waypoint 'Buoy' cannot be deleted"));
         await Assert.That(waypoints.Writes).IsEqualTo(0);
         // Its row stays, without the buttons for either.
-        await page.Until(() => page.Cut.FindAll("button[title='Edit name + description'], button[title='Delete waypoint']").Count == 0);
+        await page.Until(() => page.Cut.FindAll("button[title='Edit name, position and description'], button[title='Delete waypoint']").Count == 0);
         await Assert.That(page.Cut.FindAll("button[title='Center the map on this waypoint']")).Count().IsEqualTo(1);
     }
 }
