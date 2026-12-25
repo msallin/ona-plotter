@@ -13,9 +13,9 @@ namespace OnaPlotter.Services.Map;
 /// <para><b>Why a single snapshot.</b> <see cref="IAppSettings.OnSettingsChanged"/>
 /// fires for every setting, so each push gates on its own inputs. The
 /// gate compares against what the renderer was actually sent, never a
-/// type default. A push that fails is logged and forgets the snapshot, so
-/// the next change sends every value again; what follows the push in the
-/// page's start or in the settings-changed fan-out goes on.</para>
+/// type default. A value that cannot be sent is reported and keeps none of
+/// the others back; it forgets the snapshot, so the next change of any
+/// setting sends every value again.</para>
 ///
 /// <para><b>Lifecycle.</b> Map.razor calls <see cref="PushAll"/> once
 /// after the chart engine has opened. <see cref="PushChanged"/>
@@ -23,12 +23,13 @@ namespace OnaPlotter.Services.Map;
 /// <see cref="PreviewChartFilter"/> from the chart-filter slider drag.</para>
 ///
 /// <para>When adding a value: add it to <see cref="Pushed"/> and
-/// <see cref="Pushed.Of"/>, then push it in <see cref="Push"/>.</para>
+/// <see cref="Pushed.Of"/>, then send it in <see cref="Send"/>.</para>
 /// </summary>
+/// <param name="report">Is told of a failure and of what failed.</param>
 public sealed class MapDisplaySettingsController(
     IMapDisplaySettings settings,
     IMapLayerSource map,
-    ILogger<MapDisplaySettingsController> logger)
+    Action<Exception, string> report)
 {
     /// <summary>The values last sent to the renderer; null before the
     /// first push and after a failed one.</summary>
@@ -66,43 +67,58 @@ public sealed class MapDisplaySettingsController(
         // Doubles compare with Equals, not ==: a NaN would otherwise
         // differ from itself and resend on every settings change.
         bool all = everything || last is null;
-        try
-        {
-            Send(now, last.GetValueOrDefault(), all);
-            _pushed = now;
-        }
-        catch (Exception ex) { ForgetPushed(ex); }
-    }
-
-    /// <summary>Which values reached the renderer is not known.</summary>
-    private void ForgetPushed(Exception ex)
-    {
-        logger.LogHandledError("[map] display settings push failed", ex);
-        _pushed = null;
+        _pushed = Send(now, last.GetValueOrDefault(), all) ? now : null;
     }
 
     /// <summary>Sends the values of <paramref name="now"/> that differ from
-    /// those of <paramref name="l"/>, or <paramref name="all"/>.</summary>
-    private void Send(Pushed now, Pushed l, bool all)
+    /// those of <paramref name="l"/>, or <paramref name="all"/>. False when one
+    /// could not be sent.</summary>
+    private bool Send(Pushed now, Pushed l, bool all)
     {
         var layers = map.Layers;
-        if (all || !l.CogVectorMinutes.Equals(now.CogVectorMinutes))
-            layers.OwnShip.SetCogVectorMinutes(now.CogVectorMinutes);
-        if (all || l.RadarRangeRings != now.RadarRangeRings)
-            layers.Radar.SetRadarRangeRings(now.RadarRangeRings.Enabled, now.RadarRangeRings.Count);
-        if (all || !l.DistanceRings.Equals(now.DistanceRings))
-            layers.OwnShip.SetDistanceRings(now.DistanceRings.Enabled, now.DistanceRings.BaseNm, now.DistanceRings.Count);
-        if (all || l.RadarUseWireBearing != now.RadarUseWireBearing)
-            layers.Radar.SetRadarUseWireBearing(now.RadarUseWireBearing);
-        if (all || l.RadarClutterFilter != now.RadarClutterFilter)
-            layers.Radar.SetRadarClutterFilter(now.RadarClutterFilter);
-        if (all || !l.RadarBearingCorrection.Equals(now.RadarBearingCorrection))
-            layers.Radar.SetRadarBearingCorrection(now.RadarBearingCorrection);
-        if (all || l.AtonsVisible != now.AtonsVisible) layers.Aton.SetAtonsVisible(now.AtonsVisible);
-        if (all || l.AisLabelsVisible != now.AisLabelsVisible) layers.Ais.SetAisLabelsVisible(now.AisLabelsVisible);
+        bool sent = true;
+        void Set(bool changed, string action, Action send)
+        {
+            if (all || changed) sent &= Try(action, send);
+        }
+        Set(!l.CogVectorMinutes.Equals(now.CogVectorMinutes), "Set the COG vector",
+            () => layers.OwnShip.SetCogVectorMinutes(now.CogVectorMinutes));
+        Set(l.RadarRangeRings != now.RadarRangeRings, "Set the radar range rings",
+            () => layers.Radar.SetRadarRangeRings(now.RadarRangeRings.Enabled, now.RadarRangeRings.Count));
+        Set(!l.DistanceRings.Equals(now.DistanceRings), "Set the distance rings",
+            () => layers.OwnShip.SetDistanceRings(now.DistanceRings.Enabled, now.DistanceRings.BaseNm, now.DistanceRings.Count));
+        Set(l.RadarUseWireBearing != now.RadarUseWireBearing, "Set the radar's bearing source",
+            () => layers.Radar.SetRadarUseWireBearing(now.RadarUseWireBearing));
+        Set(l.RadarClutterFilter != now.RadarClutterFilter, "Set the radar clutter filter",
+            () => layers.Radar.SetRadarClutterFilter(now.RadarClutterFilter));
+        Set(!l.RadarBearingCorrection.Equals(now.RadarBearingCorrection), "Set the radar bearing correction",
+            () => layers.Radar.SetRadarBearingCorrection(now.RadarBearingCorrection));
+        Set(l.AtonsVisible != now.AtonsVisible, "Show or hide the AtoNs",
+            () => layers.Aton.SetAtonsVisible(now.AtonsVisible));
+        Set(l.AisLabelsVisible != now.AisLabelsVisible, "Show or hide the AIS labels",
+            () => layers.Ais.SetAisLabelsVisible(now.AisLabelsVisible));
         // The chart draws its own labels, so CSS does not reach them.
-        if (all || l.BigType != now.BigType) layers.Style.SetBigType(now.BigType);
-        if (all || l.ChartFilter != now.ChartFilter) layers.Charts.SetChartFilter(now.ChartFilter);
+        Set(l.BigType != now.BigType, "Set the chart's text size",
+            () => layers.Style.SetBigType(now.BigType));
+        Set(l.ChartFilter != now.ChartFilter, SetFilter,
+            () => layers.Charts.SetChartFilter(now.ChartFilter));
+        return sent;
+    }
+
+    private const string SetFilter = "Set the chart filter";
+
+    private bool Try(string action, Action send)
+    {
+        try
+        {
+            send();
+            return true;
+        }
+        catch (Exception ex)
+        {
+            report(ex, action);
+            return false;
+        }
     }
 
     /// <summary>Show a candidate chart filter during a slider drag,
@@ -112,10 +128,9 @@ public sealed class MapDisplaySettingsController(
     public void PreviewChartFilter(int contrastPercent, int saturationPercent, int brightnessPercent)
     {
         var filter = new ChartFilter(contrastPercent, saturationPercent, brightnessPercent);
-        try { map.Layers.Charts.SetChartFilter(filter); }
-        catch (Exception ex)
+        if (!Try(SetFilter, () => map.Layers.Charts.SetChartFilter(filter)))
         {
-            ForgetPushed(ex);
+            _pushed = null;
             return;
         }
         if (_pushed is not { } pushed) return;
