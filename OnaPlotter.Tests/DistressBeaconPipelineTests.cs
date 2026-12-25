@@ -232,6 +232,20 @@ public class DistressBeaconPipelineTests
     }
 
     [Test]
+    public async Task ABeaconWithoutAFix_WhoseFirstValueIsNotAvailable_RaisesTheAlarm()
+    {
+        // The server sends each value in a delta of its own.
+        var rig = new Rig();
+        rig.Alarms();
+        rig.Client.ProcessMessage($$"""
+            {"context":"sar.urn:mrn:imo:mmsi:972611234","updates":[{"timestamp":"{{rig.Time.GetUtcNow():yyyy-MM-ddTHH:mm:ss.fffZ}}","values":[
+              {"path":"navigation.speedOverGround","value":null}]}]}
+            """);
+
+        await Assert.That(rig.Alarms().Single().Title).IsEqualTo("MOB");
+    }
+
+    [Test]
     public async Task ABeaconWithoutAFix_ThatFallsSilent_ClearsItsAlarm()
     {
         var rig = new Rig();
@@ -302,7 +316,8 @@ public class DistressBeaconPipelineTests
     {
         var rig = new Rig();
         await SeedAsync(rig, "{}", """
-            {"urn:mrn:imo:mmsi:972611234":{"mmsi":{"value":"972611234","timestamp":"2025-01-01T11:59:30Z"} } }
+            {"urn:mrn:imo:mmsi:972611234":{"mmsi":"972611234","navigation":{
+              "state":{"value":"ais-sart","timestamp":"2025-01-01T11:59:30Z"} } } }
             """);
 
         await Assert.That(rig.Alarms().Single().Message).IsEqualTo("972611234, no position yet");
@@ -347,7 +362,7 @@ public class DistressBeaconPipelineTests
     public async Task ABeaconInTheSarSnapshot_RaisesTheAlarm_AlsoWhenTheVesselsCannotBeRead()
     {
         var rig = new Rig();
-        await SeedAsync(rig, vessels: null, Snapshot("974611234", 47.01, "2025-01-01T11:59:30Z"));
+        await SeedAsync(rig, "not JSON", Snapshot("974611234", 47.01, "2025-01-01T11:59:30Z"));
 
         await Assert.That(rig.Alarms().Single().Title).IsEqualTo("EPIRB");
     }
@@ -389,6 +404,8 @@ public class DistressBeaconPipelineTests
         await Assert.That(await SeedAsync(rig, "{}", sar: null)).IsFalse();
         await Assert.That(await SeedAsync(rig,
             """{"urn:mrn:imo:mmsi:211234567":{"name":"Salty Breeze"} }""", sar: null)).IsTrue();
-        await Assert.That(await SeedAsync(rig, vessels: null, sar: "{}")).IsNull();
+        // An answer that is no JSON tells nothing about the names.
+        await Assert.That(await SeedAsync(rig, "not JSON", "{}")).IsNull();
+        await Assert.That(await SeedAsync(rig, "{}", "not JSON")).IsNull();
     }
 }
