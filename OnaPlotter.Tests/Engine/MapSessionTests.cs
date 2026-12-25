@@ -419,17 +419,20 @@ public class MapSessionTests
         await Assert.That(rig.Session.Layers.View).IsTypeOf<ViewLayer>();
 
         // Follow and head-up through the controls, from the page's frame.
+        rig.Session.Layers.View.SetFollowLookAhead(0.25);
         rig.Session.Layers.View.SetFollow(true);
         rig.Session.Layers.View.SetMapOrientation(OrientationMode.Head);
         rig.Session.Layers.OwnShip.ApplyFrame(
             new OnaPlotter.Utilities.FramePayload(
-                new OnaPlotter.Utilities.FramePos(60.16, 24.96, null, null, null, Math.PI / 2, default), null, null, null, null, default,
-                new OnaPlotter.Utilities.FrameRotation(Math.PI / 2, null)));
+                new OnaPlotter.Utilities.FramePos(60.16, 24.96, null, 1.4, 3, Math.PI / 2, default), null, null, null, null, default,
+                new OnaPlotter.Utilities.FrameRotation(Math.PI / 2, 1.4)));
         rig.Bridge.Settle(200);
 
         var cam = rig.Host.Camera;
         await Assert.That(cam.BearingDeg).IsEqualTo(90.0).Within(1e-9);
         await Assert.That((cam.WorldToScreen(Projection.ToWorld(60.16, 24.96)) - cam.FollowAnchor).Length).IsLessThan(1e-6);
+        // Under way, so the boat is a quarter of the height below the middle.
+        await Assert.That(cam.FollowOffset).IsEqualTo(new ScreenPoint(0, cam.ViewportHeight / 4));
         var center = rig.Session.Layers.View.GetMapCenter();
         var (lat, lon) = Projection.ToLatLon(cam.Center);
         await Assert.That(center).IsEqualTo((lat, lon));

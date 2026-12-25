@@ -296,12 +296,14 @@ public class MapCameraTests
     [Test]
     public async Task Follow_TargetSitsOnAnchor_ThroughZoomBearingAndResize()
     {
-        // Own boat 10 % of the height above centre, as following places it.
         var cam = new MapCamera(IpadW, IpadH);
         var boat = Projection.ToWorld(54.3233, 10.1394);
-        cam.Follow(boat, MapCamera.DefaultFollowOffsetFraction);
-        await Assert.That(cam.FollowAnchor.X).IsEqualTo(IpadW / 2);
-        await Assert.That(cam.FollowAnchor.Y).IsEqualTo(IpadH / 2 - 0.1 * IpadH).Within(1e-9);
+        cam.Follow(boat);
+        await Assert.That(cam.FollowAnchor).IsEqualTo(cam.ViewportCenter);
+        await AssertOnAnchor(cam, boat);
+        // Below and left of the centre, as on a north-easterly course.
+        cam.SetFollowOffset(new ScreenPoint(-120, 90));
+        await Assert.That(cam.FollowAnchor).IsEqualTo(new ScreenPoint(IpadW / 2 - 120, IpadH / 2 + 90));
         await AssertOnAnchor(cam, boat);
 
         cam.ZoomAround(new ScreenPoint(50, 900), 15.3); // off-centre pinch
@@ -312,13 +314,11 @@ public class MapCameraTests
         await AssertOnAnchor(cam, boat);
 
         cam.SetViewport(1024, 1366, 2); // rotated to portrait
-        // The anchor stays 10 % of the new height above centre.
-        await Assert.That(cam.FollowAnchor.X).IsEqualTo(512.0);
-        await Assert.That(cam.FollowAnchor.Y).IsEqualTo(683 - 136.6).Within(1e-9);
+        await Assert.That(cam.FollowAnchor).IsEqualTo(new ScreenPoint(512 - 120, 683 + 90));
         await AssertOnAnchor(cam, boat);
 
         var moved = Projection.ToWorld(54.33, 10.15);
-        cam.Follow(moved, MapCamera.DefaultFollowOffsetFraction);
+        cam.Follow(moved);
         await AssertOnAnchor(cam, moved);
         await Assert.That(cam.IsFollowing).IsTrue();
     }
@@ -376,7 +376,7 @@ public class MapCameraTests
     {
         var cam = new MapCamera(800, 600);
         await Assert.That(() => cam.Follow(new WorldPoint(double.NaN, 0.5))).Throws<ArgumentOutOfRangeException>();
-        await Assert.That(() => cam.Follow(new WorldPoint(0.5, 0.5), double.PositiveInfinity)).Throws<ArgumentOutOfRangeException>();
+        await Assert.That(() => cam.SetFollowOffset(new ScreenPoint(0, double.PositiveInfinity))).Throws<ArgumentOutOfRangeException>();
     }
 
     [Test]
@@ -478,9 +478,13 @@ public class MapCameraTests
         cam.StopFollowing();
         await Assert.That(cam.IsFollowing).IsFalse();
         await Assert.That(cam.Version).IsEqualTo(v + 1);
-        // A different offset does move the picture.
-        cam.Follow(boat, 0.2);
+        // An offset moves it only while following.
+        cam.SetFollowOffset(new ScreenPoint(0, 100));
+        await Assert.That(cam.Version).IsEqualTo(v + 1);
+        cam.Follow(boat);
         await Assert.That(cam.Version).IsEqualTo(v + 2);
+        cam.SetFollowOffset(new ScreenPoint(0, 50));
+        await Assert.That(cam.Version).IsEqualTo(v + 3);
     }
 
     [Test]
@@ -660,17 +664,6 @@ public class MapCameraTests
     // --- Follow options ----------------------------------------------------------
 
     [Test]
-    public async Task Follow_OffsetFraction_IsClampedInsideTheViewport()
-    {
-        var cam = new MapCamera(800, 600);
-        cam.Follow(new WorldPoint(0.5, 0.5), -3);
-        await Assert.That(cam.FollowOffsetFraction).IsEqualTo(-MapCamera.MaxFollowOffsetFraction);
-        await Assert.That(cam.FollowAnchor.Y).IsGreaterThan(0.0);
-        cam.Follow(new WorldPoint(0.5, 0.5), 2);
-        await Assert.That(cam.FollowAnchor.Y).IsLessThan(600.0);
-    }
-
-    [Test]
     public async Task FollowEngaged_RaisedOnEngageNotOnEveryFix()
     {
         var cam = new MapCamera(800, 600);
@@ -691,7 +684,7 @@ public class MapCameraTests
     {
         var cam = new MapCamera(800, 600);
         cam.JumpTo(new WorldPoint(3.25, 0.4), 6, 40);
-        cam.Follow(new WorldPoint(3.25, 0.4), 0);
+        cam.Follow(new WorldPoint(3.25, 0.4));
         var shifts = new List<double>();
         cam.WorldRebased += shifts.Add;
         var screenBefore = cam.WorldToScreen(new WorldPoint(3.26, 0.41));

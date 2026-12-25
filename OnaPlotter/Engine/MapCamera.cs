@@ -71,10 +71,9 @@ public static class CameraExport
 ///
 /// <para><b>Follow mode.</b> While <see cref="FollowTarget"/> is set the
 /// centre is derived: the target sits at the <see cref="FollowAnchor"/>,
-/// the viewport centre moved down the screen by
-/// <see cref="FollowOffsetFraction"/> of the viewport height (screen
-/// axes, so the boat stays "above centre" in course-up too, and the
-/// anchor follows a resize). Every zoom and turn pivots on that anchor
+/// the viewport centre plus <see cref="FollowOffset"/> (CSS px along the
+/// screen axes; where that is best is <see cref="LookAhead"/>'s rule, not the
+/// camera's). Every zoom and turn pivots on that anchor
 /// regardless of where the pinch or the cursor is, otherwise the next
 /// fix would yank the view back and the helm sees the chart jump. A pan
 /// breaks follow and raises <see cref="FollowDisengaged"/>, so the helm can
@@ -124,15 +123,6 @@ public sealed class MapCamera
     /// buttons land on; pinch is free while the fingers move and snaps on
     /// release.</summary>
     public const double ZoomSnap = 0.5;
-
-    /// <summary>The default follow offset: the boat 10 % of the viewport
-    /// height above centre, so more chart lies ahead than astern.</summary>
-    public const double DefaultFollowOffsetFraction = -0.1;
-
-    /// <summary>Largest follow offset either way, as a fraction of the
-    /// viewport height: the boat stays at least 5 % of the height inside
-    /// the top or bottom edge.</summary>
-    public const double MaxFollowOffsetFraction = 0.45;
 
     /// <summary><see cref="Settle"/> re-bases the centre once its X is
     /// further than this many worlds from 0.</summary>
@@ -239,14 +229,9 @@ public sealed class MapCamera
     public WorldPoint? FollowTarget { get; private set; }
 
     /// <summary>Where the follow target sits relative to the viewport
-    /// centre, as a fraction of the viewport height down the screen
-    /// (negative is above centre), clamped to
-    /// ±<see cref="MaxFollowOffsetFraction"/>.</summary>
-    public double FollowOffsetFraction { get; private set; }
-
-    /// <summary><see cref="FollowOffsetFraction"/> in CSS pixels for the
-    /// current viewport (screen axes).</summary>
-    public ScreenPoint FollowOffset => new(0, FollowOffsetFraction * ViewportHeight);
+    /// centre, CSS px along the screen axes (<see cref="SetFollowOffset"/>).
+    /// Kept while not following, and by a resize.</summary>
+    public ScreenPoint FollowOffset { get; private set; }
 
     /// <summary>The follow target owns the centre.</summary>
     public bool IsFollowing => FollowTarget.HasValue;
@@ -452,26 +437,32 @@ public sealed class MapCamera
 
     /// <summary>
     /// Enters follow mode (or moves the target while already in it): the
-    /// target is placed at the viewport centre plus
-    /// <paramref name="offsetFraction"/> of the viewport height down the
-    /// screen (clamped to ±<see cref="MaxFollowOffsetFraction"/>).
-    /// Example: <see cref="DefaultFollowOffsetFraction"/> puts the boat
-    /// 10 % of the height above centre.
+    /// target is placed on the <see cref="FollowAnchor"/>.
     /// </summary>
-    public void Follow(WorldPoint target, double offsetFraction = DefaultFollowOffsetFraction)
+    public void Follow(WorldPoint target)
     {
         if (!double.IsFinite(target.X) || !double.IsFinite(target.Y)) throw new ArgumentOutOfRangeException(nameof(target), "follow target must be finite");
-        if (!double.IsFinite(offsetFraction)) throw new ArgumentOutOfRangeException(nameof(offsetFraction), offsetFraction, "follow offset must be finite");
         bool engaging = !IsFollowing;
         var before = Capture();
         // Keep the target continuous with the camera across the antimeridian.
         var unwrapped = new WorldPoint(Projection.UnwrapNear(target.X, _center.X), Math.Clamp(target.Y, 0.0, 1.0));
         FollowTarget = unwrapped;
         IsFollowArmed = false;
-        FollowOffsetFraction = Math.Clamp(offsetFraction, -MaxFollowOffsetFraction, MaxFollowOffsetFraction);
         _center = CenterForAnchor(unwrapped, FollowAnchor);
         Commit(before);
         if (engaging) FollowEngaged?.Invoke();
+    }
+
+    /// <summary>Moves the follow anchor to <paramref name="offset"/> CSS px
+    /// from the viewport centre, and while following the target with it. The
+    /// next <see cref="Follow"/> uses it otherwise.</summary>
+    public void SetFollowOffset(ScreenPoint offset)
+    {
+        if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y)) throw new ArgumentOutOfRangeException(nameof(offset), offset, "follow offset must be finite");
+        var before = Capture();
+        FollowOffset = offset;
+        if (FollowTarget is { } target) _center = CenterForAnchor(target, FollowAnchor);
+        Commit(before);
     }
 
     /// <summary>Leaves follow mode without moving the camera. Does not

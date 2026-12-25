@@ -32,6 +32,13 @@ public interface IMapDisplaySettings
     /// <summary>When true, the map auto-pans to follow the boat.</summary>
     bool FollowBoat { get; }
 
+    /// <summary>How far a followed boat is moved astern from the middle of
+    /// the free chart, percent of its height or width, so that more chart lies
+    /// ahead; one of
+    /// <see cref="OnaPlotter.Utilities.FollowChoices.LookAheadPercents"/>, 0 is
+    /// off. Default 25.</summary>
+    int FollowLookAheadPercent { get; }
+
     /// <summary>Layline overlay visibility. Independent toggle from
     /// <see cref="ShipLinesVisible"/> - helms who motor never want
     /// laylines, helms who race want them visible without losing the
@@ -276,6 +283,7 @@ public interface IMapDisplaySettings
     Task SetMapOrientationAsync(string value);
     Task SetShipOrientationSourceAsync(string value);
     Task SetFollowBoatAsync(bool value);
+    Task SetFollowLookAheadPercentAsync(int value);
     Task SetLaylinesVisibleAsync(bool value);
     Task SetShipLinesVisibleAsync(bool value);
     Task SetServerTrackVisibleAsync(bool value);

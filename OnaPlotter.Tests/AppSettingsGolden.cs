@@ -119,6 +119,9 @@ SetExpandAllHudAsync(True) => expandAllHud.v1=true;
 SetExpandAllHudAsync(False) => expandAllHud.v1=false;
 SetFollowBoatAsync(True) => followBoat.v1=true;
 SetFollowBoatAsync(False) => followBoat.v1=false;
+SetFollowLookAheadPercentAsync(3) => followLookAheadPercent.v1=25;
+SetFollowLookAheadPercentAsync(-5) => followLookAheadPercent.v1=25;
+SetFollowLookAheadPercentAsync(99999) => followLookAheadPercent.v1=25;
 SetHarborModeAsync(True) =>
 SetHarborModeAsync(False) =>
 SetKeepScreenAwakeAsync(True) => keepScreenAwake.v1=true;

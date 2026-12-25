@@ -21,6 +21,7 @@ internal sealed class FakeSettings : IAppSettings
     public string WindHeroMode { get; set; } = "apparent";
     public string MapOrientation { get; set; } = "north";
     public string ShipOrientationSource { get; set; } = "headingTrue";
+    public int FollowLookAheadPercent { get; set; } = 25;
     public bool FollowBoat { get; set; } = true;
     public bool LaylinesVisible { get; set; }
     public bool ShipLinesVisible { get; set; } = true;
@@ -156,6 +157,7 @@ internal sealed class FakeSettings : IAppSettings
     public Task SetThemeAsync(string v) => Task.CompletedTask;
     public Task SetWindHeroModeAsync(string v) { WindHeroMode = v; return Task.CompletedTask; }
     public Task SetMapOrientationAsync(string v) => Task.CompletedTask;
+    public Task SetFollowLookAheadPercentAsync(int v) { FollowLookAheadPercent = v; return Task.CompletedTask; }
     public Task SetShipOrientationSourceAsync(string v) { ShipOrientationSource = v; return Task.CompletedTask; }
     public Task SetFollowBoatAsync(bool v) => Task.CompletedTask;
     public Task SetLaylinesVisibleAsync(bool v) { LaylinesVisible = v; return Task.CompletedTask; }

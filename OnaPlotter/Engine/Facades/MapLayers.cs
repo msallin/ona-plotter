@@ -24,6 +24,11 @@ public interface IViewLayer
     /// update re-centres the chart on own boat.</summary>
     void SetFollow(bool follow);
 
+    /// <summary>How much further ahead than astern a followed boat sees: the
+    /// part of the free chart it is moved astern from the middle, 0 for
+    /// none (<see cref="LookAhead"/>).</summary>
+    void SetFollowLookAhead(double fraction);
+
     /// <summary>One-shot pan to the given lat/lon at the current zoom
     /// level. Distinct from <see cref="SetFollow"/>, which
     /// continuously re-centres.</summary>
