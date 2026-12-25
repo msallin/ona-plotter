@@ -543,6 +543,22 @@ test('a tile of data over the limit is no use, one at it is handed over', async 
     assert.equal(r.timers.size, 0);
 });
 
+test('a tile of data said to be over the limit is not read', async () => {
+    const r = dataRig();
+    let cancelled = 0;
+    const answer = (length) => ({
+        ...file([1, 2], new Map([['content-length', String(length)]])),
+        body: { cancel: async () => { cancelled++; } },
+    });
+    r.request([1, DATA, 8, 0, 0], [2, DATA, 8, 1, 0]);
+    r.fetches[0].resolve({ ...answer(MAX_TILE_BYTES + 1), arrayBuffer: () => { throw new Error('read'); } });
+    r.fetches[1].resolve(answer(2));
+    await flush();
+    assert.deepEqual(r.replies.map((x) => x.slice(0, 3)), [['failed', 1, TILE_UNUSABLE], ['bytes', 2, 2]]);
+    assert.equal(cancelled, 1);
+    assert.equal(r.timers.size, 0);
+});
+
 test('a file that waits to be taken keeps no fetch from the next tile', async () => {
     const r = dataRig();
     r.request(...Array.from({ length: MAX_FETCHES + 1 }, (_, i) => [i + 1, DATA, 8, i, 0]));

@@ -31,7 +31,7 @@ test.beforeEach(async ({ page }) => {
     await page.goto(`http://localhost:${server.address().port}/`);
 });
 
-test.afterEach(() => { server.close(); });
+test.afterEach(() => { server?.close(); });
 
 /** Draws the fills in each way, before and after the context is lost, and returns [name, RGBA bytes] per picture. */
 const pictures = (page, size) => page.evaluate(async (side) => {
