@@ -56,8 +56,8 @@ public class MainLayoutMapTopbarTests
     private sealed class FakeCourseApi : ICourseApi
     {
         public ActiveRoutePoint? ActiveRoute { get; set; }
-        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default)
-            => Task.FromResult(ApiResult<ActiveRoutePoint?>.Ok(ActiveRoute));
+        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default)
+            => Task.FromResult(ApiResult<ServerCourse>.Ok(new(ActiveRoute, ServerAutoAdvance.Absent)));
         private static readonly Task<ApiResult> Ok = Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> SetDestinationAsync(string waypointId, CancellationToken ct = default) => Ok;
         public Task<ApiResult> SetDestinationPositionAsync(double latitude, double longitude, CancellationToken ct = default) => Ok;

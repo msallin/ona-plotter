@@ -25,7 +25,7 @@ public class CourseStopDimTests
 
     private sealed class ClearingCourseApi : ICourseApi
     {
-        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Task.FromResult(ApiResult.Ok);
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();
         public Task<ApiResult> SetDestinationPositionAsync(double lat, double lon, CancellationToken ct = default) => throw new NotImplementedException();
@@ -115,7 +115,7 @@ public class CourseStopDimTests
 
     private sealed class GatedCourseApi : ICourseApi
     {
-        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public TaskCompletionSource<ApiResult> Answer { get; } = new();
         public Task<ApiResult> ClearAsync(CancellationToken ct = default) => Answer.Task;
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default) => throw new NotImplementedException();

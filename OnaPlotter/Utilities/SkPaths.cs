@@ -102,6 +102,9 @@ public static class SkPaths
             // server's "you've arrived" boundary instead of the helm-
             // configured fallback drifting from it.
             public const string ArrivalCircle = "navigation.course.arrivalCircle";
+            // When the server moves the route on by itself; servers without
+            // the setting never send it.
+            public const string AutoAdvance = "navigation.course.autoAdvance";
 
             public static class CalcValues
             {

@@ -24,7 +24,7 @@ public class StopNavigationFlowTests
     /// delta landing before its answer), or hold the clear open.</summary>
     private sealed class FakeCourseApi : ICourseApi
     {
-        public Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public int ClearCalls { get; private set; }
         public ApiResult ClearResult { get; set; } = ApiResult.Ok;
         public Exception? ClearThrows { get; set; }

@@ -260,11 +260,12 @@ public class WaypointCourseApiTests
     }
 
     [Test]
-    [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":3,"reverse":true}}""", true, 3, true)]
-    [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":0}}""", true, 0, false)]
-    [Arguments("""{"activeRoute":null}""", false, null, false)]
-    [Arguments("""{"activeRoute":{"href":"/resources/routes/a"}}""", true, null, false)]
-    public async Task CourseApi_GetActiveRoute_ReadsTheServersLeg(string body, bool active, int? index, bool reverse)
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":3,"reverse":true},"autoAdvance":"off"}""", true, 3, true, "off")]
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":0}}""", true, 0, false, null)]
+    [Arguments("""{"activeRoute":null,"autoAdvance":"either"}""", false, null, false, "either")]
+    [Arguments("""{"activeRoute":{"href":"/resources/routes/a"}}""", true, null, false, null)]
+    public async Task CourseApi_GetCourse_ReadsTheServersLegAndItsRouteAdvance(string body, bool active, int? index, bool reverse,
+        string? autoAdvance)
     {
         var http = ApiTestHelpers.MockClient(req =>
             req.RequestUri!.AbsolutePath == "/signalk/v2/api/vessels/self/navigation/course"
@@ -272,10 +273,11 @@ public class WaypointCourseApiTests
                 : new HttpResponseMessage(HttpStatusCode.NotFound));
         var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
 
-        var r = await api.GetActiveRouteAsync();
+        var r = await api.GetCourseAsync();
 
         await Assert.That(r.Success).IsTrue();
-        await Assert.That(r.Value).IsEqualTo(active ? new ActiveRoutePoint("/resources/routes/a", index, reverse) : null);
+        await Assert.That(r.Value!.AutoAdvance!.Raw).IsEqualTo(autoAdvance);
+        await Assert.That(r.Value.Route).IsEqualTo(active ? new ActiveRoutePoint("/resources/routes/a", index, reverse) : null);
     }
 
     [Test]

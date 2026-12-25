@@ -1,5 +1,7 @@
 namespace OnaPlotter.Services.Api;
 
+using OnaPlotter.Models;
+
 /// <summary>The server's place on the active route.</summary>
 /// <param name="Href">The route's resource path.</param>
 /// <param name="PointIndex">0-based index of the next waypoint in the
@@ -7,6 +9,11 @@ namespace OnaPlotter.Services.Api;
 /// last stored point. Null when the server does not tell it.</param>
 /// <param name="Reverse">The route is followed from its end.</param>
 public sealed record ActiveRoutePoint(string Href, int? PointIndex, bool Reverse);
+
+/// <summary>The server's course, as far as this app asks for it.</summary>
+/// <param name="Route">Null when no route is active.</param>
+/// <param name="AutoAdvance">Null when the answer is no course at all.</param>
+public sealed record ServerCourse(ActiveRoutePoint? Route, ServerAutoAdvance? AutoAdvance);
 
 /// <summary>
 /// Controls the active navigation course: set destination to a waypoint,
@@ -42,9 +49,9 @@ public interface ICourseApi
     /// calcValues for the new leg.</summary>
     Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default);
 
-    /// <summary>The leg the server is on; a success with a null value when
-    /// no route is active.</summary>
-    Task<ApiResult<ActiveRoutePoint?>> GetActiveRouteAsync(CancellationToken ct = default);
+    /// <summary>The leg the server is on, and whether it moves the route on
+    /// by itself.</summary>
+    Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default);
 
     Task<ApiResult> ClearAsync(CancellationToken ct = default);
 }

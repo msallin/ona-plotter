@@ -144,6 +144,7 @@ public sealed class SignalkClient : ISignalkClient, OnaPlotter.Services.Startup.
         // server's arrivalCircleEntered boundary instead of drifting
         // from the helm-configured fallback.
         Utilities.SkPaths.Navigation.Course.ArrivalCircle,
+        Utilities.SkPaths.Navigation.Course.AutoAdvance,
         Utilities.SkPaths.Navigation.Course.CalcValues.Distance,
         Utilities.SkPaths.Navigation.Course.CalcValues.BearingTrue,
         Utilities.SkPaths.Navigation.Course.CalcValues.TimeToGo,

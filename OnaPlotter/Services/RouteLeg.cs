@@ -44,9 +44,9 @@ public static class RouteLegMoves
     /// <param name="to">0-based waypoint index in the direction of travel.</param>
     public static async Task<ApiResult> MoveLegAsync(this ICourseApi course, RouteLeg seen, int to)
     {
-        var asked = await course.GetActiveRouteAsync();
+        var asked = await course.GetCourseAsync();
         if (!asked.Success) return ApiResult.Fail(asked.Error, asked.StatusCode);
-        if (asked.Value is not { } point) return ApiResult.Fail(CourseChanged);
+        if (asked.Value?.Route is not { } point) return ApiResult.Fail(CourseChanged);
         var at = RouteLeg.Of(point);
         if (at == seen with { Index = to }) return ApiResult.Ok;
         if (at != seen with { Index = seen.Index ?? at.Index })

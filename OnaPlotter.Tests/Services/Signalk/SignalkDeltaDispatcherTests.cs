@@ -152,6 +152,7 @@ public class SignalkDeltaDispatcherTests
             ("environment.tide.heightNow", 1.0), ("environment.tide.heightHigh", 2.0), ("environment.tide.heightLow", 0.5),
             ("environment.tide.timeHigh", "2025-01-01T15:00:00Z"), ("environment.tide.timeLow", "2025-01-01T21:00:00Z"),
             ("environment.tide.stationName", "Kiel"), ("environment.sun", "night"),
+            ("navigation.course.autoAdvance", "either"),
             ("navigation.anchor.position", new { latitude = 54.1, longitude = 11.2 }),
             ("navigation.anchor.maxRadius", 30), ("navigation.anchor.currentRadius", 12));
         r.Data.ApplyTideForecast(new TideForecast("MLLW", "Kiel", []));
@@ -174,6 +175,7 @@ public class SignalkDeltaDispatcherTests
         await Assert.That(r.Data.TideStationName).IsNull();
         await Assert.That(r.Data.TideForecast).IsNull();
         await Assert.That(r.Data.SunState).IsNull();
+        await Assert.That(r.Data.ServerAutoAdvance).IsNull();
         await Assert.That(r.Data.AnchorActive).IsFalse();
         await Assert.That(r.Data.AnchorMaxRadius).IsNull();
         await Assert.That(r.Data.AnchorPeakRadius).IsNull();

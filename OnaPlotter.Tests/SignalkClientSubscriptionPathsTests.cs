@@ -156,6 +156,7 @@ public class SignalkClientSubscriptionPathsTests
         await Assert.That(SignalkClient.SelfPaths).Contains("navigation.course.activeRoute.pointTotal");
         await Assert.That(SignalkClient.SelfPaths).Contains("navigation.course.nextPoint.position");
         await Assert.That(SignalkClient.SelfPaths).Contains("navigation.course.previousPoint.position");
+        await Assert.That(SignalkClient.SelfPaths).Contains("navigation.course.autoAdvance");
         await Assert.That(SignalkClient.SelfPaths).Contains("navigation.course.calcValues.distance");
         await Assert.That(SignalkClient.SelfPaths).Contains("navigation.course.calcValues.bearingTrue");
         await Assert.That(SignalkClient.SelfPaths).Contains("navigation.course.calcValues.timeToGo");
