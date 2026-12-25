@@ -536,10 +536,10 @@ public partial class Map
             {
                 await _savedRoutes.EnableAsync(route.Id);
                 // It may have been taken from there before it was switched on.
-                _routeChanges.Enqueue(route.Id);
+                _routes.Changed(route.Id);
             }
-            // Until the page has drawn its first resources the queue waits.
-            if (_resourceBootstrapDone.Task.IsCompleted) await _routeChanges.WhenIdleAsync();
+            // Until the page has drawn its first resources the change waits.
+            if (_resourceBootstrapDone.Task.IsCompleted) await _routes.WhenChangedAsync();
         }
         catch (Exception ex)
         {

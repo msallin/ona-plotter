@@ -1349,29 +1349,28 @@
         // Wire ResourceStore subscriptions BEFORE we read the
         // snapshot below so a delta / startup-load completion that
         // lands between the read and the subscribe doesn't fall on
-        // the floor. The per-id handlers go through CoalescingIdQueue
-        // so a Replace that fires 50+ Changed events still coalesces to
-        // one drain pass; they hold until the snapshot is drawn
+        // the floor. The mirrors fold a Replace that fires 50+ Changed
+        // events into one batch, and hold it until the snapshot is drawn
         // (_resourceBootstrapDone).
         // A page left during the awaits above has already unsubscribed;
         // subscribing now would leave these handlers behind for good.
         if (_disposing) return;
-        ResourceStore.OnRouteChanged += _routeChanges.Enqueue;
-        ResourceStore.OnRouteRemoved += _routeRemovals.Enqueue;
-        ResourceStore.OnWaypointChanged += _waypointChanges.Enqueue;
+        ResourceStore.OnRouteChanged += _routes.Changed;
+        ResourceStore.OnRouteRemoved += _routes.Removed;
+        ResourceStore.OnWaypointChanged += _waypoints.Changed;
         // A MOB's server raise stamp landing after its pin was drawn
-        // redraws the pin through the same queue.
-        MobRaiseTime.RaiseTimeChanged += _waypointChanges.Enqueue;
-        ResourceStore.OnWaypointRemoved += _waypointRemovals.Enqueue;
-        ResourceStore.OnNoteChanged += _noteChanges.Enqueue;
-        ResourceStore.OnNoteRemoved += _noteRemovals.Enqueue;
-        ResourceStore.OnRegionChanged += _regionChanges.Enqueue;
-        ResourceStore.OnRegionRemoved += _regionRemovals.Enqueue;
+        // redraws the pin the same way.
+        MobRaiseTime.RaiseTimeChanged += _waypoints.Changed;
+        ResourceStore.OnWaypointRemoved += _waypoints.Removed;
+        ResourceStore.OnNoteChanged += _notes.Changed;
+        ResourceStore.OnNoteRemoved += _notes.Removed;
+        ResourceStore.OnRegionChanged += _regions.Changed;
+        ResourceStore.OnRegionRemoved += _regions.Removed;
 
         // try/finally: a throw before or during the draw must not park
-        // the queues for the rest of the page's life (an unhandled
-        // render exception does not unmount the page). Opened after a
-        // teardown, the drains are no-ops: they bail on !mapInitialized.
+        // the mirrors for the rest of the page's life (an unhandled
+        // render exception does not unmount the page). After a teardown
+        // they apply nothing: DisposeAsync stopped them.
         try
         {
             // Resources (routes / waypoints / notes / regions) come from
@@ -1603,12 +1602,12 @@
         switch (kind)
         {
             case "route":
-                if (await DrawnAsync(kind, _routes, _routeChanges, id) is not { } route) { NotThere(kind); break; }
+                if (await DrawnAsync(kind, _routes, id) is not { } route) { NotThere(kind); break; }
                 if (editFlow) await EditRoute(route);
                 else await FocusRoute(route);
                 break;
             case "waypoint":
-                if (await DrawnAsync(kind, _waypoints, _waypointChanges, id) is not { } wp) { NotThere(kind); break; }
+                if (await DrawnAsync(kind, _waypoints, id) is not { } wp) { NotThere(kind); break; }
                 if (wp.Latitude is double lat && wp.Longitude is double lon
                     && _controlsJs is not null)
                 {
@@ -1617,11 +1616,11 @@
                 }
                 break;
             case "note":
-                if (await DrawnAsync(kind, _notes, _noteChanges, id) is not { } n) { NotThere(kind); break; }
+                if (await DrawnAsync(kind, _notes, id) is not { } n) { NotThere(kind); break; }
                 await FocusNote(n);
                 break;
             case "region":
-                if (await DrawnAsync(kind, _regions, _regionChanges, id) is not { } reg) { NotThere(kind); break; }
+                if (await DrawnAsync(kind, _regions, id) is not { } reg) { NotThere(kind); break; }
                 if (editFlow) await EditRegion(reg);
                 else await FocusRegion(reg);
                 break;
@@ -1640,11 +1639,11 @@
     /// <summary>The resource with this id, once it is on the chart. Right after
     /// the app's start the store may still be reading that list: waits for
     /// it. Null without such a resource, or once the page is left.</summary>
-    private async Task<T?> DrawnAsync<T>(string kind, ResourceMirror<T> mirror, CoalescingIdQueue changes, string id) where T : class
+    private async Task<T?> DrawnAsync<T>(string kind, ResourceMirror<T> mirror, string id) where T : class
     {
         if (mirror.Find(id) is null) await ResourceStore.ReadOnceAsync(kind + "s");
         // A batch that failed keeps nobody from what is drawn.
-        await changes.WhenIdleAsync().ConfigureAwait(
+        await mirror.WhenChangedAsync().ConfigureAwait(
             ConfigureAwaitOptions.SuppressThrowing | ConfigureAwaitOptions.ContinueOnCapturedContext);
         return _disposing ? null : mirror.Find(id);
     }
@@ -2686,29 +2685,13 @@
     private Task ToggleRoute(SignalkRoute route, bool enabled) =>
         _savedRoutes?.ToggleAsync(_routes.Find(route.Id) ?? route, enabled) ?? Task.CompletedTask;
 
-    // ResourceStore -> Map adapters for delta-driven resource updates.
-    // The store fires Changed / Removed per id on every SK delta AND once
-    // per cached entry during a reconnect-edge reconcile, so a 90-route
-    // boat raises 90 events back to back. Each event type has a
-    // CoalescingIdQueue that folds a same-tick burst into one serialised
-    // drain, so only one redraw is in flight at a time and the interop
-    // count follows the distinct ids touched, not the event count.
-    private readonly CoalescingIdQueue _routeChanges;
-    private readonly CoalescingIdQueue _routeRemovals;
-    private readonly CoalescingIdQueue _waypointChanges;
-    private readonly CoalescingIdQueue _waypointRemovals;
-    private readonly CoalescingIdQueue _noteChanges;
-    private readonly CoalescingIdQueue _noteRemovals;
-    private readonly CoalescingIdQueue _regionChanges;
-    private readonly CoalescingIdQueue _regionRemovals;
-
     // The store's resources as the chart was last given them.
     private readonly ResourceMirror<SignalkRoute> _routes;
     private readonly ResourceMirror<SignalkWaypoint> _waypoints;
     private readonly ResourceMirror<SignalkNote> _notes;
     private readonly ResourceMirror<SignalkRegion> _regions;
 
-    /// <summary>Holds every resource queue until the first-render
+    /// <summary>Holds every mirror until the first-render
     /// bootstrap has drawn the resource snapshot. Changes that arrive
     /// meanwhile stay queued and apply on top of it. Opened in a finally, so
     /// a failed draw doesn't freeze marker updates.</summary>
@@ -2718,39 +2701,24 @@
     public Map()
     {
         void Report(Exception ex, string action) => Toasts.LogException(ex, action);
-        _routes = new("route", r => r.Id, RedrawRouteAsync, DropRouteAsync, Report);
-        _waypoints = new("waypoint", w => w.Id,
-            w => _resources!.RedrawWaypointAsync(w), id => _resources!.DropWaypointAsync(id), Report);
-        _notes = new("note", n => n.Id,
-            n => _resources!.RedrawNoteAsync(n), id => _resources!.DropNoteAsync(id), Report);
-        _regions = new("region", r => r.Id,
-            r => _resources!.RedrawRegionAsync(r), id => _resources!.DropRegionAsync(id), Report);
-
         var bootstrapped = _resourceBootstrapDone.Task;
-        _routeChanges = new(ids => DrainChangesAsync(_routes, ids, ResourceStore.GetRoute), startAfter: bootstrapped);
-        _routeRemovals = new(DrainRouteRemovalsAsync, startAfter: bootstrapped);
-        _waypointChanges = new(ids => DrainChangesAsync(_waypoints, ids, ResourceStore.GetWaypoint), startAfter: bootstrapped);
-        _waypointRemovals = new(ids => DrainRemovalsAsync(_waypoints, ids, ResourceStore.GetWaypoint), startAfter: bootstrapped);
-        _noteChanges = new(ids => DrainChangesAsync(_notes, ids, ResourceStore.GetNote), startAfter: bootstrapped);
-        _noteRemovals = new(ids => DrainRemovalsAsync(_notes, ids, ResourceStore.GetNote), startAfter: bootstrapped);
-        _regionChanges = new(ids => DrainChangesAsync(_regions, ids, ResourceStore.GetRegion), startAfter: bootstrapped);
-        _regionRemovals = new(ids => DrainRemovalsAsync(_regions, ids, ResourceStore.GetRegion), startAfter: bootstrapped);
+        _routes = new("route", r => r.Id, id => ResourceStore.GetRoute(id),
+            RedrawRouteAsync, DropRouteAsync, ShowRoutesAsync, Report, bootstrapped);
+        _waypoints = new("waypoint", w => w.Id, id => ResourceStore.GetWaypoint(id),
+            w => _resources!.RedrawWaypointAsync(w), id => _resources!.DropWaypointAsync(id),
+            ShowResourcesAsync, Report, bootstrapped);
+        _notes = new("note", n => n.Id, id => ResourceStore.GetNote(id),
+            n => _resources!.RedrawNoteAsync(n), id => _resources!.DropNoteAsync(id),
+            ShowResourcesAsync, Report, bootstrapped);
+        _regions = new("region", r => r.Id, id => ResourceStore.GetRegion(id),
+            r => _resources!.RedrawRegionAsync(r), id => _resources!.DropRegionAsync(id),
+            ShowResourcesAsync, Report, bootstrapped);
     }
 
-    private async Task DrainChangesAsync<T>(ResourceMirror<T> mirror, string[] ids, Func<string, T?> lookup) where T : class
+    private Task ShowResourcesAsync(IReadOnlyCollection<string> gone)
     {
-        if (!mapInitialized) return;
-        await mirror.ApplyChangedAsync(ids, lookup);
         UpdateLayerLists();
-        await InvokeAsync(StateHasChanged);
-    }
-
-    private async Task DrainRemovalsAsync<T>(ResourceMirror<T> mirror, string[] ids, Func<string, T?> lookup) where T : class
-    {
-        if (!mapInitialized) return;
-        if ((await mirror.ApplyRemovedAsync(ids, lookup)).Count == 0) return;
-        UpdateLayerLists();
-        await InvokeAsync(StateHasChanged);
+        return InvokeAsync(StateHasChanged);
     }
 
     private async Task RedrawRouteAsync(SignalkRoute route)
@@ -2777,11 +2745,8 @@
         return _savedRoutes?.DropAsync(id) ?? Task.CompletedTask;
     }
 
-    private async Task DrainRouteRemovalsAsync(string[] ids)
+    private async Task ShowRoutesAsync(IReadOnlyCollection<string> gone)
     {
-        if (!mapInitialized) return;
-        var gone = await _routes.ApplyRemovedAsync(ids, ResourceStore.GetRoute);
-        if (gone.Count == 0) return;
         UpdateLayerLists();
 
         // The active route goes off the chart now, not with the next data
@@ -2951,6 +2916,10 @@
         _routeEditHold?.Dispose();
         DetachEngineHealth();
         MapChrome.Set(false, false);
+        _routes.Stop();
+        _waypoints.Stop();
+        _notes.Stop();
+        _regions.Stop();
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
         _dataThrottleInstance?.Dispose();
         _chartsDrawnThrottleInstance?.Dispose();
@@ -2959,15 +2928,15 @@
         StopFlow.Changed -= HandleStopChanged;
         CollisionPause.Changed -= Refresh;
         RouteForecasts.Changed -= HandleRouteForecastChanged;
-        ResourceStore.OnRouteChanged -= _routeChanges.Enqueue;
-        ResourceStore.OnRouteRemoved -= _routeRemovals.Enqueue;
-        ResourceStore.OnWaypointChanged -= _waypointChanges.Enqueue;
-        MobRaiseTime.RaiseTimeChanged -= _waypointChanges.Enqueue;
-        ResourceStore.OnWaypointRemoved -= _waypointRemovals.Enqueue;
-        ResourceStore.OnNoteChanged -= _noteChanges.Enqueue;
-        ResourceStore.OnNoteRemoved -= _noteRemovals.Enqueue;
-        ResourceStore.OnRegionChanged -= _regionChanges.Enqueue;
-        ResourceStore.OnRegionRemoved -= _regionRemovals.Enqueue;
+        ResourceStore.OnRouteChanged -= _routes.Changed;
+        ResourceStore.OnRouteRemoved -= _routes.Removed;
+        ResourceStore.OnWaypointChanged -= _waypoints.Changed;
+        MobRaiseTime.RaiseTimeChanged -= _waypoints.Changed;
+        ResourceStore.OnWaypointRemoved -= _waypoints.Removed;
+        ResourceStore.OnNoteChanged -= _notes.Changed;
+        ResourceStore.OnNoteRemoved -= _notes.Removed;
+        ResourceStore.OnRegionChanged -= _regions.Changed;
+        ResourceStore.OnRegionRemoved -= _regions.Removed;
         Atons.OnAtonsUpdated -= HandleAtonsUpdated;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
         RadarOverlay.OnChanged -= Refresh;
