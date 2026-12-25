@@ -705,7 +705,7 @@
     private OnaPlotter.Services.Map.AtonLayerController? _atonController;
 
     // Misc-section overlay controllers (weather radar tiles, server
-    // track polyline). Each owns its slice of state + interop and the
+    // track polyline). Each owns its slice of state and the
     // page binds the Layers panel against their public properties.
     private OnaPlotter.Services.Map.WeatherOverlayController? _weather;
     private OnaPlotter.Services.Map.ServerTrackController? _serverTrack;
@@ -737,16 +737,15 @@
     // viewport change.
     private OnaPlotter.Services.Map.MarinePoiController? _marinePoi;
 
-    // Marker-rendering facade for the user-placed resources
-    // (waypoints / notes / regions). The CRUD flows live on
+    // Draws the user-placed resources (waypoints / notes / regions). The CRUD flows live on
     // Map.razor.cs because they share the dialog state with the page;
-    // the controller takes care of init batch-pushes + visibility
-    // toggles.
+    // the controller draws the lists and shows or hides
+    // each kind.
     private OnaPlotter.Services.Map.MapResourceController? _resources;
 
     // Master gate for own-ship informational chart lines (COG vector,
     // tidal current arrow). Driven by Settings.ShipLinesVisible and
-    // pushed to JS on init + on toggle from the Layers panel "Own ship"
+    // sent to the chart on init + on toggle from the Layers panel "Own ship"
     // section. Laylines have their own toggle there.
     private bool measureActive;
     private bool fabMenuOpen;
@@ -762,8 +761,8 @@
     /// Backdrop click + Close button both flip this back to false.</summary>
     private bool colregsHelpOpen;
 
-    /// <summary>Invoked from the AIS popup "?" link in JS via the
-    /// delegated handler. Opens the COLREGS quick-reference modal
+    /// <summary>Invoked from the AIS popup's "?" link.
+    /// Opens the COLREGS quick-reference modal
     /// in-app instead of navigating to the standalone help page
     /// (which broke under the SK plugin mount + would have lost the
     /// helm's map context). Sync method; the modal flag is read on
@@ -1106,7 +1105,7 @@
     }
 
     // Anchor state: server-driven only (signalk-anchoralarm-plugin
-    // v2.0.0+ is required; there is no JS-only manual fallback).
+    // v2.0.0+ is required; there is no manual fallback).
     // Anchor alarm: red when current radius exceeds max radius.
     private bool AnchorDragging => Data.AnchorActive
         && Data.AnchorCurrentRadius is not null
@@ -1164,10 +1163,10 @@
         PollDeferredReinit();
         if (!firstRender) return;
 
-        // Initial-render setup is a long sequence of JS interop calls
-        // (the chart, REST seeds, marker pushes, settings restores). If the
+        // Initial-render setup is a long sequence of awaits
+        // (the chart, REST seeds, settings restores). If the
         // helm navigates AWAY mid-load, DisposeAsync runs concurrently
-        // and disposes the map; any in-flight interop call that
+        // and disposes the map; an await that
         // resumes after that throws ObjectDisposedException, which
         // bubbled out of OnAfterRenderAsync as an unhandled render
         // exception and tripped the Blazor error boundary. Wrapping the
@@ -1213,7 +1212,7 @@
         }
 
         // Per-tick / per-event sync controllers. Each owns a slice of
-        // the "diff state + interop pipeline" so the page stays a thin
+        // what it has drawn so the page stays a thin
         // wiring layer that forwards data + UI events.
         // Constructed once the chart engine has opened; it ends with the
         // session, which the page marks disposed in
@@ -1275,7 +1274,7 @@
             // re-sort propagates without an extra render call.
             OnChartOrderChanged = ReSortAvailableCharts,
             // Layers land after the calls that set them off (a seeded add,
-            // a retry, a slow JS answer): re-render the chips then.
+            // a retry): re-render the chips then.
             OnDrawnChanged = _chartsDrawnThrottle.Request,
         };
         _resources = new OnaPlotter.Services.Map.MapResourceController(map, MobRaiseTime);
@@ -1379,8 +1378,7 @@
             await Task.Yield();
 
             // Batch-push markers via the resource controller. The
-            // mirrors hold the lists; the controller is the rendering
-            // facade.
+            // mirrors hold the lists; the controller draws them.
             _resources!.DrawAll(_waypoints.Items, _notes.Items, _regions.Items);
         }
         finally
@@ -1542,7 +1540,7 @@
         // focus/edit deep link is also present.
         if (Map.ShouldForceShowFromUri(Nav.Uri))
         {
-            // forceLoad: false keeps the JS map alive across the
+            // forceLoad: false keeps the map alive across the
             // navigation; replace: true rewrites history so the
             // back button doesn't loop.
             Nav.NavigateTo("map", forceLoad: false, replace: true);
@@ -1617,7 +1615,7 @@
     // Fire-and-forget on the settings-changed event, which fires for
     // ANY setting (font size, night mode preset, harbor mode, ...). The
     // display-settings controller sends only what changed since its last
-    // push. CPA / TCPA threshold changes don't need a JS push - the chip
+    // push. CPA / TCPA threshold changes don't need a push - the chip
     // classifier runs C# side and the next AIS tick picks up the new
     // thresholds through Settings.* reads inside
     // AisLayerController.BuildSnapshot.
@@ -2153,7 +2151,7 @@
     // The FAB gives keyboard / mouse-only users a discoverable route
     // into the same actions the right-click / long-press context menu
     // offers. The actions reuse the Create*Here handlers; before
-    // delegating, we ask JS for the current map center and stash it in
+    // delegating, we ask the chart for its center and stash it in
     // contextMenuLat/Lon so the existing handlers don't need to know
     // whether they were invoked from a tap or the FAB.
 
@@ -2543,7 +2541,7 @@
         // reconciler pushes the saved ChartOrder once they are in. The
         // restore takes the list at once (so the Layers rows, the "saved,
         // not drawn" ones included, follow it) and can take a while to
-        // settle when JS refuses a layer and the reconciler retries, so
+        // settle when the chart refuses a layer and the reconciler retries, so
         // the new list shows before it does.
         var restore = _charts.RestoreAsync(_catalog.Charts);
         StateHasChanged();
@@ -2631,13 +2629,13 @@
         await InvokeAsync(StateHasChanged);
     }
 
-    // ServerTrackController owns the server-track state + interop;
+    // ServerTrackController owns the server track;
     // wired in OnAfterRenderAsync.
 
     // The Night button in the More menu and the keyboard "n" shortcut
     // both land here. The settings change raises OnSettingsChanged, whose
     // handler resyncs the local `nightMode` mirror and pushes the tile
-    // filter to JS.
+    // filter to the chart.
     private Task ToggleNightMode() => NightToggle.ToggleAsync(Settings, Data.SunState);
 
     // MOB clear confirmation lives on MapControls (OnMobClicked) as a
@@ -2645,7 +2643,7 @@
     // only after the user has already armed + confirmed.
 
     /// <summary>Re-entry guard for the MOB drop / clear path. A slow
-    /// JS interop on the alarm pipeline shouldn't let a second tap
+    /// alarm pipeline shouldn't let a second tap
     /// fire RaiseAsync / ClearAllAsync before the first finished -
     /// helm would see two MOB notifications or a clear-then-set race.</summary>
     private bool _mobOpInFlight;

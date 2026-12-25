@@ -223,7 +223,7 @@ public class SignalkClientCourseTests
     public async Task SeedFromRest_SubscriberAddedAfterSeed_StillSeesActiveCourse()
     {
         // The Map page subscribes to OnDataChanged late (after a slow
-        // sequence of REST seeds and JS interop). If the SignalK seed
+        // sequence of REST seeds and chart setup). If the SignalK seed
         // races ahead and fires before the page subscribes, the
         // subscriber misses the event - but it still must be able to
         // observe the seeded state on Data when its own kick runs.

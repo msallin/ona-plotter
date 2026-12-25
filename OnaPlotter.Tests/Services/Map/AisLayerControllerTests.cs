@@ -30,20 +30,20 @@ public class AisLayerControllerTests
 
     private static AisLayerController NewService(
         AisStore store,
-        FakeAisLayer js,
+        FakeAisLayer layer,
         IAppSettings? settings = null,
         IMooredVesselTracker? tracker = null,
         TimeProvider? time = null,
         ICollisionAlertSource? source = null,
         ServerNotificationStore? notifications = null,
         ISnoozeLedger? snoozes = null) =>
-        NewServiceWith(store, js, settings, tracker ?? new MooredVesselTracker(), time, source, notifications, snoozes);
+        NewServiceWith(store, layer, settings, tracker ?? new MooredVesselTracker(), time, source, notifications, snoozes);
 
     private static AisLayerController NewServiceWith(
-        AisStore store, FakeAisLayer js, IAppSettings? settings, IMooredVesselTracker tracker,
+        AisStore store, FakeAisLayer layer, IAppSettings? settings, IMooredVesselTracker tracker,
         TimeProvider? time, ICollisionAlertSource? source, ServerNotificationStore? notifications,
         ISnoozeLedger? snoozes, ICpaThreatEvaluator? evaluator = null) =>
-        new(js.Chart, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(),
+        new(layer.Chart, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(),
             source ?? FakeCollisionAlertSource.None, notifications ?? new ServerNotificationStore(),
             snoozes ?? FakeSnoozeLedger.None,
             time ?? new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc)),
@@ -73,13 +73,13 @@ public class AisLayerControllerTests
     public async Task Push_With_No_Vessels_Sends_Empty_Array()
     {
         var store = new AisStore();
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
 
         svc.Push(new NavigationData());
 
-        await Assert.That(js.Updates.Count).IsEqualTo(1);
-        await Assert.That(js.V(0).Length).IsEqualTo(0);
+        await Assert.That(layer.Updates.Count).IsEqualTo(1);
+        await Assert.That(layer.V(0).Length).IsEqualTo(0);
     }
 
     [Test]
@@ -91,12 +91,12 @@ public class AisLayerControllerTests
         var store = new AisStore();
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "name", "Ghost");
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.0, 8.0, name: "Real");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
 
         svc.Push(new NavigationData());
 
-        await Assert.That(js.V(0).Length).IsEqualTo(1);
+        await Assert.That(layer.V(0).Length).IsEqualTo(1);
     }
 
     [Test]
@@ -112,8 +112,8 @@ public class AisLayerControllerTests
         var settings = new FakeSettings { HarborMode = true };
         var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
         var tracker = new MooredVesselTracker();
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, settings, tracker, time);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, settings, tracker, time);
 
         svc.Push(new NavigationData());
         time.Advance(TimeSpan.FromSeconds(75));      // past dwell
@@ -121,8 +121,8 @@ public class AisLayerControllerTests
 
         // The moored vessel drops on the second push; the active one
         // stays and, being unchanged, isn't resent.
-        await Assert.That(js.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:111" });
-        await Assert.That(js.V(1).Any(v => v.Context.EndsWith("222"))).IsFalse();
+        await Assert.That(layer.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:111" });
+        await Assert.That(layer.V(1).Any(v => v.Context.EndsWith("222"))).IsFalse();
     }
 
     [Test]
@@ -137,8 +137,8 @@ public class AisLayerControllerTests
 
         var settings = new FakeSettings { HarborMode = true };
         var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, settings, new MooredVesselTracker(), time);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, settings, new MooredVesselTracker(), time);
 
         svc.Push(new NavigationData());
         time.Advance(TimeSpan.FromSeconds(61));      // past the 60 s dwell
@@ -146,8 +146,8 @@ public class AisLayerControllerTests
 
         // The delta drops the hull only; the unchanged beacon keeps the
         // label it was sent with.
-        await Assert.That(js.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:111" });
-        var beacon = js.V(0).First(v => v.Context.EndsWith("972123456"));
+        await Assert.That(layer.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:111" });
+        var beacon = layer.V(0).First(v => v.Context.EndsWith("972123456"));
         await Assert.That(beacon.Label).IsEqualTo(AisLabel.Always);
     }
 
@@ -160,10 +160,10 @@ public class AisLayerControllerTests
     {
         var store = new AisStore();
         SeedVessel(store, context, 47.0, 8.0);
-        var js = new FakeAisLayer();
-        NewService(store, js, new FakeSettings()).Push(new NavigationData());
+        var layer = new FakeAisLayer();
+        NewService(store, layer, new FakeSettings()).Push(new NavigationData());
 
-        await Assert.That(js.V(0)[0].Label).IsEqualTo(expected);
+        await Assert.That(layer.V(0)[0].Label).IsEqualTo(expected);
     }
 
     [Test]
@@ -174,8 +174,8 @@ public class AisLayerControllerTests
         // AIS Type 5 / 24 static delivers it on a subsequent delta. This
         // pins the C# side of that transition - if `name` later stops
         // overriding `mmsi` in the displayName fallback chain (rename,
-        // bug, future refactor), this test catches it before the JS
-        // layer sees the broken payload.
+        // bug, future refactor), this test catches it before the
+        // chart sees the broken payload.
         var store = new AisStore();
         const string ctx = "vessels.urn:mrn:imo:mmsi:211234567";
 
@@ -183,16 +183,16 @@ public class AisLayerControllerTests
         // AIS target before the static message arrives).
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply(ctx, "navigation.position", pos);
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
         svc.Push(new NavigationData());
-        var firstName = js.V(0)[0].Static!.DisplayName;
+        var firstName = layer.V(0)[0].Static!.DisplayName;
 
         // Tick 2: name delta arrives (AIS Type 5 static). MUST override
         // the MMSI fallback on the next push.
         store.Apply(ctx, "name", "Salty Breeze");
         svc.Push(new NavigationData());
-        var secondName = js.V(1)[0].Static!.DisplayName;
+        var secondName = layer.V(1)[0].Static!.DisplayName;
 
         await Assert.That(firstName).IsEqualTo("211234567");
         await Assert.That(secondName).IsEqualTo("Salty Breeze");
@@ -204,13 +204,13 @@ public class AisLayerControllerTests
         // One vessel with the fields the chart draws from.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Test Boat");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
 
         svc.Push(new NavigationData());
 
         // A representative subset of the fields.
-        var entry = js.V(0)[0];
+        var entry = layer.V(0)[0];
         await Assert.That(entry.Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
         await Assert.That(entry.Lat).IsEqualTo(47.0);
         await Assert.That(entry.Lon).IsEqualTo(8.0);
@@ -242,11 +242,11 @@ public class AisLayerControllerTests
         nav.Apply("navigation.courseOverGroundTrue", 2.0);
         nav.ApplyAnchorPosition(ownLat, ownLon);
         nav.Apply("navigation.anchor.maxRadius", 60.0);
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
 
-        NewService(store, js).Push(nav);
+        NewService(store, layer).Push(nav);
 
-        var byCtx = js.V(0).ToDictionary(v => v.Context, v => v.CpaThreat);
+        var byCtx = layer.V(0).ToDictionary(v => v.Context, v => v.CpaThreat);
         await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:111"]).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(byCtx["vessels.urn:mrn:imo:mmsi:222"]).IsEqualTo(Cpa.Threat.None);
     }
@@ -258,12 +258,12 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Friend");
         store.UpdateBuddies(new[] { "vessels.urn:mrn:imo:mmsi:111" });
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
 
         svc.Push(new NavigationData());
 
-        var entry = js.V(0)[0];
+        var entry = layer.V(0)[0];
         await Assert.That(entry.Static!.DisplayName).IsEqualTo("★ Friend");
         await Assert.That(entry.Static.Title).IsEqualTo("★ Friend");
         await Assert.That(entry.MarkerTone).IsEqualTo(AisTone.Buddy);
@@ -277,8 +277,7 @@ public class AisLayerControllerTests
     // b) a single bad vessel record blowing up the whole tick
     // c) the cache committing before the work succeeds, swallowing
     //    failed pushes and freezing the map on stale data
-    // A failing JS-side push (rare but real - radar-overlay leak)
-    // must not empty the chart for the rest of the session.
+    // A failing push must not empty the chart for the rest of the session.
 
     [Test]
     [Arguments(double.NaN, 1.0)]
@@ -301,13 +300,13 @@ public class AisLayerControllerTests
         bad.Latitude = latitude;
         bad.SpeedOverGround = sog;
 
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
         svc.Push(new NavigationData());
 
         // Only the good vessel survives.
-        await Assert.That(js.V(0).Length).IsEqualTo(1);
-        await Assert.That(js.V(0)[0].Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
+        await Assert.That(layer.V(0).Length).IsEqualTo(1);
+        await Assert.That(layer.V(0)[0].Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
     }
 
     [Test]
@@ -322,9 +321,9 @@ public class AisLayerControllerTests
         // pre-push state so the next tick retries.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
-        var js = new FakeAisLayer();
-        js.Answer = _ => js.Updates.Count > 1 ? true : throw new InvalidOperationException("simulated failure of one push");
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        layer.Answer = _ => layer.Updates.Count > 1 ? true : throw new InvalidOperationException("simulated failure of one push");
+        var svc = NewService(store, layer);
         var nav = new NavigationData();
         nav.ApplyPosition(47.0, 8.0);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
@@ -332,15 +331,15 @@ public class AisLayerControllerTests
 
         // First push: throws inside Update. The outer catch swallows.
         svc.Push(nav);
-        await Assert.That(js.Updates.Count).IsEqualTo(1);
+        await Assert.That(layer.Updates.Count).IsEqualTo(1);
 
         // Second push: identical inputs. If the cache had committed,
         // the skip-optimisation would short-circuit to 0 calls. With
         // the deferred commit, the real push runs.
         svc.Push(nav);
-        await Assert.That(js.Updates.Count).IsEqualTo(2)
+        await Assert.That(layer.Updates.Count).IsEqualTo(2)
             .Because("a failed push must NOT poison the skip cache");
-        await Assert.That(js.Updates[1].IsFull).IsTrue()
+        await Assert.That(layer.Updates[1].IsFull).IsTrue()
             .Because("after a failure the renderer's state is unknown");
     }
 
@@ -351,20 +350,20 @@ public class AisLayerControllerTests
         // UI and empty the chart.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
-        var js = new FakeAisLayer { Answer = _ => throw new InvalidOperationException("simulated") };
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer { Answer = _ => throw new InvalidOperationException("simulated") };
+        var svc = NewService(store, layer);
 
         // Must not throw out. The handled-and-recovered diagnostic
         // goes to Console.WriteLine; this assertion just pins the
         // no-throw contract.
         svc.Push(new NavigationData());
-        await Assert.That(js.Updates.Count).IsEqualTo(1);
+        await Assert.That(layer.Updates.Count).IsEqualTo(1);
     }
 
     // --- Threat-band integration pins ---------------------------------
     // The bands are unit-tested in CpaZonesTests / CpaThreatEvaluatorTests;
     // these tests pin that the plumbing through BuildSnapshot ends up
-    // writing the right wire-string into the JS-bound payload.
+    // writing the right value into the payload.
 
     [Test]
     public async Task BuildSnapshot_UsesTrueOwnCourse_WhenHelmPrefersMagnetic()
@@ -381,12 +380,12 @@ public class AisLayerControllerTests
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.courseOverGroundMagnetic", 20 * Math.PI / 180);
         nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -407,12 +406,12 @@ public class AisLayerControllerTests
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, time: new FakeTime(now));
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, time: new FakeTime(now));
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -431,12 +430,12 @@ public class AisLayerControllerTests
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
     }
 
     [Test]
@@ -459,14 +458,14 @@ public class AisLayerControllerTests
         nav.ApplyPosition(ownLat, ownLon);
         nav.Apply("navigation.courseOverGroundTrue", 0.0);
         nav.Apply("navigation.speedOverGround", 5.0);
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
-        await Assert.That(js.V(0)[0].ColregsLabel).IsNull();
-        await Assert.That(js.V(0)[0].ColregsRole).IsNull();
+        await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.None);
+        await Assert.That(layer.V(0)[0].ColregsLabel).IsNull();
+        await Assert.That(layer.V(0)[0].ColregsRole).IsNull();
     }
 
     // --- chips follow the Collision Alerts plugin ----------------------
@@ -510,10 +509,10 @@ public class AisLayerControllerTests
                 status: new NotificationStatus(false, acknowledged, true, true));
         var source = new FakeCollisionAlertSource();
         if (covered) source.Covered.Add(PluginTarget);
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, settings: settings, source: source, notifications: notifications);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, settings: settings, source: source, notifications: notifications);
         svc.Push(nav);
-        return js.V(0)[0].CpaThreat;
+        return layer.V(0)[0].CpaThreat;
     }
 
     [Test]
@@ -566,9 +565,9 @@ public class AisLayerControllerTests
         var rule = TestCpaRule.Create(tracker: tracker, evaluator: evaluator);
         var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
         var store = new AisStore(time);
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var settings = new FakeSettings();
-        var svc = NewServiceWith(store, js, settings, tracker, time, null, null, null, evaluator);
+        var svc = NewServiceWith(store, layer, settings, tracker, time, null, null, null, evaluator);
         var nav = OwnAt(ownLat, ownLon);
         var mismatches = new List<string>();
         var banners = new List<Cpa.Threat>();
@@ -582,7 +581,7 @@ public class AisLayerControllerTests
             svc.Push(nav);
             Cpa.Threat banner = alarms.Count == 0 ? Cpa.Threat.None : alarms[0].Severity == AlarmSeverity.Danger ? Cpa.Threat.Alarm : Cpa.Threat.Warn;
             // Deltas carry only changed vessels: the newest one sent.
-            Cpa.Threat chip = js.Updates.SelectMany(u => u.Vessels).Last().CpaThreat;
+            Cpa.Threat chip = layer.Updates.SelectMany(u => u.Vessels).Last().CpaThreat;
             banners.Add(banner);
             if (banner != chip) mismatches.Add($"{aheadNm[i]} nm: banner {banner}, chip {chip}");
         }
@@ -602,10 +601,10 @@ public class AisLayerControllerTests
         var until = new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc);
         var snoozes = new FakeSnoozeLedger();
         snoozes.Snooze(PluginTarget, until);
-        var js = new FakeAisLayer();
-        NewService(store, js, snoozes: snoozes).Push(nav);
+        var layer = new FakeAisLayer();
+        NewService(store, layer, snoozes: snoozes).Push(nav);
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(v.Pulse).IsFalse();
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Ship);
@@ -622,10 +621,10 @@ public class AisLayerControllerTests
         notifications.Apply(PluginPath, "alarm", "Collision risk");
         var snoozes = new FakeSnoozeLedger();
         snoozes.Snooze(PluginTarget, new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
-        var js = new FakeAisLayer();
-        NewService(store, js, notifications: notifications, snoozes: snoozes).Push(nav);
+        var layer = new FakeAisLayer();
+        NewService(store, layer, notifications: notifications, snoozes: snoozes).Push(nav);
 
-        await Assert.That(js.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Warn);
+        await Assert.That(layer.V(0)[0].CpaThreat).IsEqualTo(Cpa.Threat.Warn);
     }
 
     [Test]
@@ -635,10 +634,10 @@ public class AisLayerControllerTests
         store.UpdateBuddies(new[] { PluginTarget });
         var snoozes = new FakeSnoozeLedger();
         snoozes.Snooze(PluginTarget, new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
-        var js = new FakeAisLayer();
-        NewService(store, js, snoozes: snoozes).Push(nav);
+        var layer = new FakeAisLayer();
+        NewService(store, layer, snoozes: snoozes).Push(nav);
 
-        await Assert.That(js.V(0)[0].SnoozedUntil).IsNull();
+        await Assert.That(layer.V(0)[0].SnoozedUntil).IsNull();
     }
 
     [Test]
@@ -647,15 +646,15 @@ public class AisLayerControllerTests
         var (store, nav) = PluginScene(headOn: true);
         var snoozes = new FakeSnoozeLedger();
         snoozes.Snooze(PluginTarget, new DateTime(2026, 1, 1, 12, 10, 0, DateTimeKind.Utc));
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, snoozes: snoozes);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, snoozes: snoozes);
         svc.Push(nav);
         snoozes.Unsnooze(PluginTarget);
         svc.Push(nav);
 
-        await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1)[0].CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
-        await Assert.That(js.V(1)[0].Snoozable).IsTrue();
+        await Assert.That(layer.Updates.Count).IsEqualTo(2);
+        await Assert.That(layer.V(1)[0].CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(layer.V(1)[0].Snoozable).IsTrue();
     }
 
     [Test]
@@ -695,10 +694,10 @@ public class AisLayerControllerTests
         notifications.Apply(ClosestApproachPublishers.OtherPublisherKey(PluginPath, "derived-data"), state,
             "Crossing vessel", status: new NotificationStatus(false, acknowledged, true, true),
             targetRef: PluginTarget, source: "derived-data");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, settings: settings, source: new FakeCollisionAlertSource(), notifications: notifications);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, settings: settings, source: new FakeCollisionAlertSource(), notifications: notifications);
         svc.Push(nav);
-        return js.V(0)[0].CpaThreat;
+        return layer.V(0)[0].CpaThreat;
     }
 
     [Test]
@@ -741,12 +740,12 @@ public class AisLayerControllerTests
         nav.ApplyPosition(ownLat, ownLon);
         var notifications = new ServerNotificationStore();
         notifications.Apply(CollisionAlertData.NotificationPathPrefix + "radar:nav1-17", "alarm", "m");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, notifications: notifications);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, notifications: notifications);
 
         svc.Push(nav);
 
-        await Assert.That(js.V(0).Single(v => v.Context == "radar.nav1.17").CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(layer.V(0).Single(v => v.Context == "radar.nav1.17").CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -756,15 +755,15 @@ public class AisLayerControllerTests
         // still notice a plugin alarm arming.
         var (store, nav) = PluginScene(headOn: false);
         var notifications = new ServerNotificationStore();
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, notifications: notifications);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, notifications: notifications);
         svc.Push(nav);
 
         notifications.Apply(PluginPath, "alarm", "m");
         svc.Push(nav);
 
-        await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(layer.Updates.Count).IsEqualTo(2);
+        await Assert.That(layer.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -778,19 +777,19 @@ public class AisLayerControllerTests
         var notifications = new ServerNotificationStore();
         notifications.Apply(PluginPath, "alarm", "m");
         var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, new FakeSettings { HarborMode = true }, new MooredVesselTracker(), time,
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, new FakeSettings { HarborMode = true }, new MooredVesselTracker(), time,
             notifications: notifications);
 
         svc.Push(new NavigationData());
         time.Advance(TimeSpan.FromSeconds(75));      // past the moored dwell
         svc.Push(new NavigationData());
 
-        await Assert.That(js.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:222" });
+        await Assert.That(layer.Updates[1].Removed).IsEquivalentTo(new[] { "vessels.urn:mrn:imo:mmsi:222" });
 
         notifications.Clear(PluginPath);              // risk over: hidden again
         svc.Push(new NavigationData());
-        await Assert.That(js.Updates[2].Removed).IsEquivalentTo(new[] { PluginTarget });
+        await Assert.That(layer.Updates[2].Removed).IsEquivalentTo(new[] { PluginTarget });
     }
 
     [Test]
@@ -801,17 +800,17 @@ public class AisLayerControllerTests
         var (store, nav) = PluginScene(headOn: true);
         var source = new FakeCollisionAlertSource();
         source.Covered.Add(PluginTarget);
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, source: source);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, source: source);
         svc.Push(nav);
-        await Assert.That(js.V(0).Single().CpaThreat).IsEqualTo(Cpa.Threat.Warn);
+        await Assert.That(layer.V(0).Single().CpaThreat).IsEqualTo(Cpa.Threat.Warn);
 
         source.Covered.Clear();
         source.Quiet = CollisionAlertsQuiet.Paused;
         svc.Push(nav);
 
-        await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
+        await Assert.That(layer.Updates.Count).IsEqualTo(2);
+        await Assert.That(layer.V(1).Single().CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
     }
 
     [Test]
@@ -845,12 +844,12 @@ public class AisLayerControllerTests
             JsonSerializer.SerializeToElement(6.2));
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.1, 8.1);
 
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
         svc.Push(new NavigationData());
 
         // Payload order is store-determined; locate by context.
-        var entries = js.V(0);
+        var entries = layer.V(0);
         var dims = entries.First(e => e.Context == "vessels.urn:mrn:imo:mmsi:111");
         var bare = entries.First(e => e.Context == "vessels.urn:mrn:imo:mmsi:222");
 
@@ -871,10 +870,10 @@ public class AisLayerControllerTests
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddSeconds(-120));
 
         var settings = new FakeSettings { AisInactiveMinutes = 5 };
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, settings, time: new FakeTime(now));
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, settings, time: new FakeTime(now));
         svc.Push(new NavigationData());
-        await Assert.That(js.V(0)[0].Opacity).IsEqualTo(0.8);
+        await Assert.That(layer.V(0)[0].Opacity).IsEqualTo(0.8);
 
         settings.AisInactiveMinutes = 1;
         var js2 = new FakeAisLayer();
@@ -890,9 +889,9 @@ public class AisLayerControllerTests
         var store = new AisStore();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddSeconds(-5));
-        var js = new FakeAisLayer();
-        NewService(store, js, time: new FakeTime(now)).Push(new NavigationData());
-        await Assert.That(js.V(0)[0].Opacity).IsEqualTo(1);
+        var layer = new FakeAisLayer();
+        NewService(store, layer, time: new FakeTime(now)).Push(new NavigationData());
+        await Assert.That(layer.V(0)[0].Opacity).IsEqualTo(1);
     }
 
     // --- Wire protocol: full snapshot, then versioned deltas ----------
@@ -911,10 +910,10 @@ public class AisLayerControllerTests
     {
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new FakeAisLayer();
-        NewService(store, js).Push(new NavigationData());
+        var layer = new FakeAisLayer();
+        NewService(store, layer).Push(new NavigationData());
 
-        var u = js.Updates[0];
+        var u = layer.Updates[0];
         await Assert.That(u.IsFull).IsTrue();
         await Assert.That(u.Seq).IsEqualTo(1);
         await Assert.That(u.V0().Static).IsNotNull();
@@ -926,19 +925,19 @@ public class AisLayerControllerTests
     public async Task UnchangedTick_SendsNothing_EvenAfterSkipWindow()
     {
         // Nothing moved: the skip gate elides the build inside the
-        // window, and past it the diff is empty, so no interop call.
+        // window, and past it the diff is empty, so no push.
         var time = new FakeTime(DateTime.UtcNow);
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, time: time);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, time: time);
 
         svc.Push(new NavigationData());
         svc.Push(new NavigationData());
         time.Advance(AisLayerController.MaxSkipInterval + TimeSpan.FromSeconds(1));
         svc.Push(new NavigationData());
 
-        await Assert.That(js.Updates.Count).IsEqualTo(1);
+        await Assert.That(layer.Updates.Count).IsEqualTo(1);
     }
 
     [Test]
@@ -948,17 +947,17 @@ public class AisLayerControllerTests
         var store = new AisStore();
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, time.GetUtcNow().UtcDateTime.AddSeconds(-83));
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, time: time);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, time: time);
 
         svc.Push(new NavigationData());
         time.Advance(TimeSpan.FromSeconds(17));
         svc.Push(new NavigationData());
-        await Assert.That(js.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85]);
+        await Assert.That(layer.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85]);
 
         time.Advance(TimeSpan.FromSeconds(17));
         svc.Push(new NavigationData());
-        await Assert.That(js.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85, 0.8]);
+        await Assert.That(layer.Updates.Select(u => u.V0().Opacity)).IsEquivalentTo([0.85, 0.8]);
     }
 
     [Test]
@@ -967,16 +966,16 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, name: "B");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
         svc.Push(new NavigationData());
 
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0);
         svc.Push(new NavigationData());
 
-        var u = js.Updates[1];
+        var u = layer.Updates[1];
         await Assert.That(u.IsFull).IsFalse();
-        await Assert.That(u.BaseSeq).IsEqualTo(js.Updates[0].Seq);
+        await Assert.That(u.BaseSeq).IsEqualTo(layer.Updates[0].Seq);
         await Assert.That(u.Vessels.Length).IsEqualTo(1);
         var v = u.V0();
         await Assert.That(v.Context).IsEqualTo("vessels.urn:mrn:imo:mmsi:111");
@@ -993,14 +992,14 @@ public class AisLayerControllerTests
     {
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "Old");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
         svc.Push(new NavigationData());
 
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "name", "New");
         svc.Push(new NavigationData());
 
-        await Assert.That(js.Updates[1].V0().Static!.Title).IsEqualTo("New");
+        await Assert.That(layer.Updates[1].V0().Static!.Title).IsEqualTo("New");
     }
 
     [Test]
@@ -1011,19 +1010,19 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:222", 47.5, 8.5, name: "B");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
         svc.Push(new NavigationData());
 
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0);
-        js.Refusals = 1;
+        layer.Refusals = 1;
         svc.Push(new NavigationData());
 
-        await Assert.That(js.Updates.Count).IsEqualTo(3);
-        await Assert.That(js.Updates[1].IsFull).IsFalse();
-        await Assert.That(js.Updates[2].IsFull).IsTrue();
-        await Assert.That(js.Updates[2].Vessels.Length).IsEqualTo(2);
-        await Assert.That(js.Updates[2].Vessels.All(v => v.Static is not null && v.Trail is not null)).IsTrue();
+        await Assert.That(layer.Updates.Count).IsEqualTo(3);
+        await Assert.That(layer.Updates[1].IsFull).IsFalse();
+        await Assert.That(layer.Updates[2].IsFull).IsTrue();
+        await Assert.That(layer.Updates[2].Vessels.Length).IsEqualTo(2);
+        await Assert.That(layer.Updates[2].Vessels.All(v => v.Static is not null && v.Trail is not null)).IsTrue();
     }
 
     [Test]
@@ -1033,14 +1032,14 @@ public class AisLayerControllerTests
         // the full snapshot; the next tick must not fall back to a delta.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js);
-        js.Refusals = 1;
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer);
+        layer.Refusals = 1;
         svc.Push(new NavigationData());
         svc.Push(new NavigationData());
 
-        await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.Updates[1].IsFull).IsTrue();
+        await Assert.That(layer.Updates.Count).IsEqualTo(2);
+        await Assert.That(layer.Updates[1].IsFull).IsTrue();
     }
 
     [Test]
@@ -1051,10 +1050,10 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var js = new FakeAisLayer();
-        NewService(store, js).Push(OwnAt(ownLat, ownLon));
+        var layer = new FakeAisLayer();
+        NewService(store, layer).Push(OwnAt(ownLat, ownLon));
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Alarm);
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
         await Assert.That(v.MarkerTone).IsEqualTo(AisTone.Danger);
@@ -1085,13 +1084,13 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var own = OwnAt(ownLat, ownLon);
         own.PreferMagneticCourse = true;
         own.Apply("navigation.magneticVariation", 10 * Math.PI / 180);
-        NewService(store, js).Push(own);
+        NewService(store, layer).Push(own);
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.CogText).IsEqualTo("170°M");
         await Assert.That(v.BearingText).IsEqualTo("350°M");
         await Assert.That(v.HeadingText).IsEqualTo("--°");
@@ -1104,12 +1103,12 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var own = OwnAt(ownLat, ownLon);
         own.PreferMagneticCourse = true;
-        NewService(store, js).Push(own);
+        NewService(store, layer).Push(own);
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.CogText).IsEqualTo("180°T");
         await Assert.That(v.BearingText).IsEqualTo("0°T");
     }
@@ -1123,16 +1122,16 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var own = OwnAt(ownLat, ownLon);
         own.PreferMagneticCourse = true;
-        var service = NewService(store, js);
+        var service = NewService(store, layer);
         service.Push(own);
         own.Apply("navigation.magneticVariation", 10 * Math.PI / 180);
         service.Push(own);
 
-        await Assert.That(js.Updates.Count).IsEqualTo(2);
-        var last = js.V(1);
+        await Assert.That(layer.Updates.Count).IsEqualTo(2);
+        var last = layer.V(1);
         await Assert.That(last.Single().CogText).IsEqualTo("170°M");
     }
 
@@ -1144,10 +1143,10 @@ public class AisLayerControllerTests
         const double ownLat = 47.0, ownLon = 8.0;
         var store = new AisStore();
         SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:111", ownLat, ownLon, aheadM: 700);
-        var js = new FakeAisLayer();
-        NewService(store, js).Push(OwnAt(ownLat, ownLon));
+        var layer = new FakeAisLayer();
+        NewService(store, layer).Push(OwnAt(ownLat, ownLon));
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.CpaThreat).IsEqualTo(Cpa.Threat.Warn);
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Warn);
         await Assert.That(v.Pulse).IsFalse();
@@ -1160,10 +1159,10 @@ public class AisLayerControllerTests
     {
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0);
-        var js = new FakeAisLayer();
-        NewService(store, js).Push(new NavigationData());
+        var layer = new FakeAisLayer();
+        NewService(store, layer).Push(new NavigationData());
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.RangeNm).IsNull();
         await Assert.That(v.BearingText).IsNull();
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.None);
@@ -1181,11 +1180,11 @@ public class AisLayerControllerTests
         store.Apply("vessels.urn:mrn:imo:mmsi:222", "navigation.position", pos, now.AddMinutes(-3));
         store.UpdateBuddies(new[] { "vessels.urn:mrn:imo:mmsi:222" });
         var settings = new FakeSettings { AisInactiveMinutes = 2 };
-        var js = new FakeAisLayer();
-        NewService(store, js, settings, time: new FakeTime(now)).Push(new NavigationData());
+        var layer = new FakeAisLayer();
+        NewService(store, layer, settings, time: new FakeTime(now)).Push(new NavigationData());
 
-        var ghost = js.V(0).First(v => v.Context.EndsWith("111"));
-        var buddy = js.V(0).First(v => v.Context.EndsWith("222"));
+        var ghost = layer.V(0).First(v => v.Context.EndsWith("111"));
+        var buddy = layer.V(0).First(v => v.Context.EndsWith("222"));
         await Assert.That(ghost.Label).IsEqualTo(AisLabel.Hidden);
         await Assert.That(ghost.Opacity).IsEqualTo(0.25);
         await Assert.That(buddy.Label).IsEqualTo(AisLabel.Declutter);
@@ -1202,15 +1201,15 @@ public class AisLayerControllerTests
         var pos = JsonSerializer.SerializeToElement(new { latitude = 47.0, longitude = 8.0 });
         store.Apply("vessels.urn:mrn:imo:mmsi:111", "navigation.position", pos, now.AddMinutes(-3));
         var settings = new FakeSettings { AisInactiveMinutes = 10 };
-        var js = new FakeAisLayer();
-        var svc = NewService(store, js, settings, time: new FakeTime(now));
+        var layer = new FakeAisLayer();
+        var svc = NewService(store, layer, settings, time: new FakeTime(now));
         svc.Push(new NavigationData());
 
         settings.AisInactiveMinutes = 2;
         svc.Push(new NavigationData());
 
-        await Assert.That(js.Updates.Count).IsEqualTo(2);
-        await Assert.That(js.V(1)[0].Label).IsEqualTo(AisLabel.Hidden);
+        await Assert.That(layer.Updates.Count).IsEqualTo(2);
+        await Assert.That(layer.V(1)[0].Label).IsEqualTo(AisLabel.Hidden);
     }
 
     [Test]
@@ -1224,14 +1223,14 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var own = new NavigationData();
         own.ApplyPosition(ownLat, ownLon);
         own.Apply("navigation.courseOverGroundMagnetic", 0.0);
         own.Apply("navigation.speedOverGround", 5.0);
-        NewService(store, js).Push(own);
+        NewService(store, layer).Push(own);
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.CpaOverlay).IsEqualTo(AisCpaOverlay.Alarm);
         await Assert.That(v.OwnCpaPointLat).IsNull();
         await Assert.That(v.ColregsLabel).IsNull();
@@ -1245,15 +1244,15 @@ public class AisLayerControllerTests
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111",
             ownLat + 555.6 / 111320.0, ownLon, sog: 5.0, cog: Math.PI, name: "Closer");
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var own = new NavigationData();
         own.ApplyPosition(ownLat, ownLon);
         own.Apply("navigation.courseOverGroundMagnetic", 0.0);
         own.Apply("navigation.magneticVariation", 0.0);
         own.Apply("navigation.speedOverGround", 5.0);
-        NewService(store, js).Push(own);
+        NewService(store, layer).Push(own);
 
-        var v = js.V(0)[0];
+        var v = layer.V(0)[0];
         await Assert.That(v.OwnCpaPointLat).IsNotNull();
         await Assert.That(v.ColregsGiveWay).IsTrue();
     }
@@ -1276,15 +1275,15 @@ public class AisLayerControllerTests
         var store = new AisStore();
         double ownLat = 47.0, ownLon = 8.0;
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.2, 8.2, name: "Far");
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var svc = NewService(store, js, time: time);
+        var svc = NewService(store, layer, time: time);
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(0);
         svc.Push(OwnAt(ownLat, ownLon));
         await Assert.That(Latest(svc)).IsEquivalentTo([("vessels.urn:mrn:imo:mmsi:111", Cpa.Threat.None, false)]);
 
         // Refused from now on.
-        js.Refusals = 10;
+        layer.Refusals = 10;
         time.Advance(TimeSpan.FromSeconds(10));
         SeedCrosserAhead(store, "vessels.urn:mrn:imo:mmsi:222", ownLat, ownLon, aheadM: 50);
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:972000001", 47.001, 8.001);
@@ -1303,10 +1302,10 @@ public class AisLayerControllerTests
     {
         var store = new AisStore();
         for (int i = 0; i < 20; i++) SeedVessel(store, $"vessels.urn:mrn:imo:mmsi:{100 + i}", 47 + i * 0.001, 8.0);
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var time = new FakeTime(new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc));
-        var svc = NewService(store, js, time: time);
-        js.Refusals = 1;
+        var svc = NewService(store, layer, time: time);
+        layer.Refusals = 1;
         svc.Push(new NavigationData());
         await Assert.That(svc.LatestTargets.Count).IsEqualTo(20);
         time.Advance(TimeSpan.FromSeconds(10));
@@ -1321,17 +1320,17 @@ public class AisLayerControllerTests
         // The relative plot names an AIS picture that stopped updating.
         var store = new AisStore();
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.0, 8.0, name: "A");
-        var js = new FakeAisLayer();
+        var layer = new FakeAisLayer();
         var start = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         var time = new FakeTime(start);
-        var svc = NewService(store, js, time: time);
+        var svc = NewService(store, layer, time: time);
         await Assert.That(svc.LatestTargets.BuiltAtUtc).IsNull();
 
         svc.Push(new NavigationData());
         await Assert.That(svc.LatestTargets.BuiltAtUtc).IsEqualTo(start);
 
         // Refused builds count: the targets are that fresh.
-        js.Refusals = 2;
+        layer.Refusals = 2;
         time.Advance(TimeSpan.FromSeconds(10));
         SeedVessel(store, "vessels.urn:mrn:imo:mmsi:111", 47.001, 8.0, name: "A");
         svc.Push(new NavigationData());

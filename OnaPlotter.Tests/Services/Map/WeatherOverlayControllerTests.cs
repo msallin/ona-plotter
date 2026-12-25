@@ -39,28 +39,28 @@ public class WeatherOverlayControllerTests
     [Test]
     public async Task Toggle_On_Pushes_Tile_Url_With_Persisted_Opacity()
     {
-        var js = new FakeWeather();
+        var layer = new FakeWeather();
         var settings = new FakeSettings { WeatherOverlayOpacity = 0.6 };
-        var ctrl = New(js, settings);
+        var ctrl = New(layer, settings);
 
         ctrl.Toggle(true);
 
-        await Assert.That(js.WeatherSets.Count).IsEqualTo(1);
-        await Assert.That(js.WeatherSets[0].opacity).IsEqualTo(0.6);
-        await Assert.That(js.WeatherSets[0].url).Contains("rainviewer");
+        await Assert.That(layer.WeatherSets.Count).IsEqualTo(1);
+        await Assert.That(layer.WeatherSets[0].opacity).IsEqualTo(0.6);
+        await Assert.That(layer.WeatherSets[0].url).Contains("rainviewer");
         await Assert.That(ctrl.Visible).IsTrue();
     }
 
     [Test]
     public async Task Toggle_Off_Clears_Layer()
     {
-        var js = new FakeWeather();
-        var ctrl = New(js, new FakeSettings());
+        var layer = new FakeWeather();
+        var ctrl = New(layer, new FakeSettings());
         ctrl.Toggle(true);
 
         ctrl.Toggle(false);
 
-        await Assert.That(js.WeatherClears).IsEqualTo(1);
+        await Assert.That(layer.WeatherClears).IsEqualTo(1);
         await Assert.That(ctrl.Visible).IsFalse();
     }
 
@@ -69,15 +69,15 @@ public class WeatherOverlayControllerTests
     [Arguments(false)]
     public async Task A_Toggle_That_Fails_Leaves_The_State_As_The_Chart_Has_It(bool enabled)
     {
-        var js = new FakeWeather();
-        var ctrl = New(js, new FakeSettings());
+        var layer = new FakeWeather();
+        var ctrl = New(layer, new FakeSettings());
         ctrl.Toggle(!enabled);
-        js.Failure = new InvalidOperationException("no chart");
+        layer.Failure = new InvalidOperationException("no chart");
 
         await Assert.That(() => ctrl.Toggle(enabled)).Throws<InvalidOperationException>();
         await Assert.That(ctrl.Visible).IsEqualTo(!enabled);
 
-        js.Failure = null;
+        layer.Failure = null;
         ctrl.Toggle(enabled);
         await Assert.That(ctrl.Visible).IsEqualTo(enabled);
     }
@@ -87,12 +87,12 @@ public class WeatherOverlayControllerTests
     {
         // Slider preview should never push when the overlay is off -
         // there's no layer to update.
-        var js = new FakeWeather();
-        var ctrl = New(js, new FakeSettings());
+        var layer = new FakeWeather();
+        var ctrl = New(layer, new FakeSettings());
 
         ctrl.PreviewOpacity(75);
 
-        await Assert.That(js.OpacityUpdates).IsEmpty();
+        await Assert.That(layer.OpacityUpdates).IsEmpty();
     }
 
     [Test]
@@ -101,14 +101,14 @@ public class WeatherOverlayControllerTests
         // Slider drag tick: live update only. Persistence happens on
         // CommitOpacityAsync; the FakeSettings test double records
         // SetWeatherOverlayOpacityAsync calls via the property setter.
-        var js = new FakeWeather();
+        var layer = new FakeWeather();
         var settings = new FakeSettings { WeatherOverlayOpacity = 0.5 };
-        var ctrl = New(js, settings);
+        var ctrl = New(layer, settings);
         ctrl.Toggle(true);
 
         ctrl.PreviewOpacity(75);
 
-        await Assert.That(js.OpacityUpdates).IsEquivalentTo([0.75]);
+        await Assert.That(layer.OpacityUpdates).IsEquivalentTo([0.75]);
         // Persisted value still the original 0.5.
         await Assert.That(settings.WeatherOverlayOpacity).IsEqualTo(0.5);
     }
@@ -116,9 +116,9 @@ public class WeatherOverlayControllerTests
     [Test]
     public async Task Commit_Persists_Final_Value()
     {
-        var js = new FakeWeather();
+        var layer = new FakeWeather();
         var settings = new FakeSettings { WeatherOverlayOpacity = 0.5 };
-        var ctrl = New(js, settings);
+        var ctrl = New(layer, settings);
 
         await ctrl.CommitOpacityAsync(80);
 

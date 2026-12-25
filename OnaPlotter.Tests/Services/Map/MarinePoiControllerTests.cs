@@ -51,8 +51,8 @@ public class MarinePoiControllerTests
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
         // Cache push fires once on the bounds change; an empty payload
         // is the no-categories rendering of an empty cache.
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(1);
-        await Assert.That(ctx.Js.PushedSets[0].Length).IsEqualTo(0);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(1);
+        await Assert.That(ctx.Layer.PushedSets[0].Length).IsEqualTo(0);
         await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
     }
 
@@ -71,8 +71,8 @@ public class MarinePoiControllerTests
 
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
 
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(1);
-        await Assert.That(ctx.Js.PushedSets[0].Length).IsEqualTo(1);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(1);
+        await Assert.That(ctx.Layer.PushedSets[0].Length).IsEqualTo(1);
     }
 
     [Test]
@@ -85,7 +85,7 @@ public class MarinePoiControllerTests
         ctx.Settings.MarinePoiMarinaEnabled = true;
         await ctx.Controller.OnBoundsChangedAsync(7.0, 43.5, 7.0, 43.5, 14);
 
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(0);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(0);
         await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
     }
 
@@ -99,7 +99,7 @@ public class MarinePoiControllerTests
         ctx.Settings.MarinePoiMarinaEnabled = true;
         await ctx.Controller.OnSettingsChangedAsync();
 
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(0);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(0);
         await Assert.That(ctx.Service.FetchCallCount).IsEqualTo(0);
     }
 
@@ -111,17 +111,17 @@ public class MarinePoiControllerTests
         // visible) and re-renders the cache through the new mask.
         var ctx = NewContext();
         await ctx.Controller.OnBoundsChangedAsync(-75, 40, -74, 41, 12);
-        var pushesBefore = ctx.Js.PushedSets.Count;
-        var visibilityCallsBefore = ctx.Js.VisibilityCalls.Count;
+        var pushesBefore = ctx.Layer.PushedSets.Count;
+        var visibilityCallsBefore = ctx.Layer.VisibilityCalls.Count;
 
         ctx.Settings.MarinePoiMarinaEnabled = true;
         await ctx.Controller.OnSettingsChangedAsync();
 
         // Visibility gate flipped to true (any-category-enabled).
-        await Assert.That(ctx.Js.VisibilityCalls.Count).IsEqualTo(visibilityCallsBefore + 1);
-        await Assert.That(ctx.Js.VisibilityCalls[^1]).IsTrue();
+        await Assert.That(ctx.Layer.VisibilityCalls.Count).IsEqualTo(visibilityCallsBefore + 1);
+        await Assert.That(ctx.Layer.VisibilityCalls[^1]).IsTrue();
         // Re-rendered the cache through the new mask.
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(pushesBefore + 1);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(pushesBefore + 1);
     }
 
     [Test]
@@ -136,20 +136,20 @@ public class MarinePoiControllerTests
 
         ctx.Settings.MarinePoiMarinaEnabled = true;
         var failure = new InvalidOperationException("no chart");
-        if (failsOnTheSet) ctx.Js.SetFailure = failure;
-        else ctx.Js.VisibilityFailure = failure;
+        if (failsOnTheSet) ctx.Layer.SetFailure = failure;
+        else ctx.Layer.VisibilityFailure = failure;
         await Assert.That(ctx.Controller.OnSettingsChangedAsync).Throws<InvalidOperationException>();
-        ctx.Js.SetFailure = ctx.Js.VisibilityFailure = null;
-        int sets = ctx.Js.PushedSets.Count;
+        ctx.Layer.SetFailure = ctx.Layer.VisibilityFailure = null;
+        int sets = ctx.Layer.PushedSets.Count;
 
         await ctx.Controller.OnSettingsChangedAsync();
-        await Assert.That(ctx.Js.VisibilityCalls[^1]).IsTrue();
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(sets + 1);
-        await Assert.That(ctx.Js.PushedSets[^1].Length).IsEqualTo(1);
+        await Assert.That(ctx.Layer.VisibilityCalls[^1]).IsTrue();
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(sets + 1);
+        await Assert.That(ctx.Layer.PushedSets[^1].Length).IsEqualTo(1);
 
         // On the chart now: a change of another setting sends nothing.
         await ctx.Controller.OnSettingsChangedAsync();
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(sets + 1);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(sets + 1);
     }
 
     [Test]
@@ -165,14 +165,14 @@ public class MarinePoiControllerTests
         var on = ctx.Controller.OnSettingsChangedAsync();
         ctx.Settings.MarinePoiMarinaEnabled = false;
         await ctx.Controller.OnSettingsChangedAsync();
-        await Assert.That(ctx.Js.VisibilityCalls[^1]).IsFalse();
+        await Assert.That(ctx.Layer.VisibilityCalls[^1]).IsFalse();
 
         // The first one ends last: the chart shows what the second one sent.
         storage.Read.SetResult(null);
         await on;
         ctx.Settings.MarinePoiMarinaEnabled = true;
         await ctx.Controller.OnSettingsChangedAsync();
-        await Assert.That(ctx.Js.VisibilityCalls[^1]).IsTrue();
+        await Assert.That(ctx.Layer.VisibilityCalls[^1]).IsTrue();
     }
 
     private static TestContext WithMarinas()
@@ -191,7 +191,7 @@ public class MarinePoiControllerTests
         await ctx.ShowAsync(west: -75);
 
         await Assert.That(ctx.Service.Fetched).IsEquivalentTo([new GeoBounds(39.5, -75.5, 41.5, -73.5)]);
-        await Assert.That(ctx.Js.PushedSets[^1].Length).IsEqualTo(1);
+        await Assert.That(ctx.Layer.PushedSets[^1].Length).IsEqualTo(1);
     }
 
     [Test]
@@ -310,7 +310,7 @@ public class MarinePoiControllerTests
         ctx.Service.Answer = Task.FromResult<MarinePoiAnswer?>(
             new([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)], Complete: false));
         await ctx.ShowAsync(west: -75);
-        await Assert.That(ctx.Js.PushedSets[^1].Length).IsEqualTo(1);
+        await Assert.That(ctx.Layer.PushedSets[^1].Length).IsEqualTo(1);
 
         ctx.Service.Answer = Found();
         ctx.Clock.Advance(MarinePoiController.FetchDebounce);
@@ -360,12 +360,12 @@ public class MarinePoiControllerTests
         var answer = new TaskCompletionSource<MarinePoiAnswer?>();
         ctx.Service.Answer = answer.Task;
         await ctx.ShowAsync(west: -75);
-        int before = ctx.Js.PushedSets.Count;
+        int before = ctx.Layer.PushedSets.Count;
 
         await ctx.Controller.DisposeAsync();
         answer.SetResult(new([Poi("n1", 40.5, -74.5, MarinePoiCategory.Marina)], Complete: true));
 
-        await Assert.That(ctx.Js.PushedSets.Count).IsEqualTo(before);
+        await Assert.That(ctx.Layer.PushedSets.Count).IsEqualTo(before);
     }
 
     [Test]
@@ -395,20 +395,20 @@ public class MarinePoiControllerTests
     {
         var cache = new MarinePoiCache(storage ?? new InMemoryKv(), NullLogger<MarinePoiCache>.Instance);
         var service = new RecordingService();
-        var js = new RecordingJs();
+        var layer = new RecordingPoiLayer();
         var settings = new FakeSettings();
         var clock = new FakeTimeProvider();
         var controller = new MarinePoiController(
-            service, cache, new FakeMapLayers(MapLayers.Silent with { MarinePoi = js }), settings,
+            service, cache, new FakeMapLayers(MapLayers.Silent with { MarinePoi = layer }), settings,
             NullLogger<MarinePoiController>.Instance, clock);
-        return new TestContext(controller, cache, service, js, settings, clock);
+        return new TestContext(controller, cache, service, layer, settings, clock);
     }
 
     private sealed record TestContext(
         MarinePoiController Controller,
         MarinePoiCache Cache,
         RecordingService Service,
-        RecordingJs Js,
+        RecordingPoiLayer Layer,
         FakeSettings Settings,
         FakeTimeProvider Clock)
     {
@@ -428,7 +428,7 @@ public class MarinePoiControllerTests
         public override Task<string?> GetAsync(string key, CancellationToken ct = default) => Read.Task;
     }
 
-    private sealed class RecordingJs : IMarinePoiLayer
+    private sealed class RecordingPoiLayer : IMarinePoiLayer
     {
         public List<MarinePoiPayload[]> PushedSets { get; } = [];
         public List<bool> VisibilityCalls { get; } = [];

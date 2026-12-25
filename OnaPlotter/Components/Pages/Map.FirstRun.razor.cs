@@ -40,7 +40,7 @@ public partial class Map
 
     /// <summary>
     /// Surface the welcome card AT INIT time, before the long
-    /// chain of REST seeds + JS interop init in OnAfterRenderAsync
+    /// chain of REST seeds + chart setup in OnAfterRenderAsync
     /// runs. Waiting until after those complete would let any
     /// "Couldn't reach SignalK" toast paint on top of the welcome
     /// card during the same tick - helms see the card half-covered

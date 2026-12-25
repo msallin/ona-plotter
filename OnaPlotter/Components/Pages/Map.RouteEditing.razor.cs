@@ -227,7 +227,7 @@ public partial class Map
             Toasts.Success($"Restored route draft ({draft.Coords.Length} waypoints)");
     }
 
-    /// <summary>JS-invokable entry point for the "Edit" button on the
+    /// <summary>Entry point for the "Edit" button on the
     /// route popup (click on a route polyline -> Edit). Looks up the
     /// route by id and routes through the existing <see cref="EditRoute"/>
     /// flow so the popup path behaves identically to the Layers-panel

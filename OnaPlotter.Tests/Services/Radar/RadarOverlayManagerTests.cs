@@ -1320,7 +1320,7 @@ public class RadarOverlayManagerTests
     [Test]
     public async Task Start_Reporting_Not_Ready_Is_Not_Recorded_And_Retried()
     {
-        // The map isn't up yet: JS answers false. The overlay must not be
+        // The map isn't up yet: the host answers false. The overlay must not be
         // counted as running, or the next pass would skip it.
         var r = NewRig();
         var warnings = new List<string>();
