@@ -139,7 +139,7 @@ function legPixels(page, color = LEG_COLOR) {
         color,
         tolerance: LEG_TOLERANCE,
     }));
-    return withoutChrome(page, () => drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null, legs, null, 6, 0));
+    return withoutChrome(page, () => drawnAround(page, page.locator('[data-ona-map] canvas'), null, legs, null, 6, 0));
 }
 
 /** Waits until every leg of the active route is drawn at full strength, in

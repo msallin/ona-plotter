@@ -142,7 +142,7 @@ test.describe('context loss on the chart', () => {
         try {
             await page.goto('map');
             await waitForMapReady(page);
-            const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+            const canvas = page.locator('[data-ona-map] canvas');
             await expect(canvas).toBeVisible({ timeout: 30_000 });
             await expect(page.locator('.map-container')).toHaveAttribute('data-anchor-state', 'holding', { timeout: 30_000 });
             await expect(page.locator('.alarm-banner').first()).toBeVisible({ timeout: 30_000 });
@@ -294,7 +294,7 @@ test.describe('context loss on the chart', () => {
             await openChart(page);
             await (await openLayersAt(page, 'Misc', 'Rain radar')).locator('input').check();
             await page.addStyleTag({ content: CANVAS_ONLY });
-            const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+            const canvas = page.locator('[data-ona-map] canvas');
             const everythingDrawn = async (message) => {
                 await expect.poll(async () => Math.min(
                     await shareOf(page, canvas, LOOK.top, LOOK_TOLERANCE), await shareOf(page, canvas, LOOK.below, LOOK_TOLERANCE)),

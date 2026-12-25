@@ -92,7 +92,7 @@ test.describe('AIS on the chart', () => {
         await startAt(page, start.self, ZOOM);
         await page.goto('map');
         await waitForMapReady(page);
-        const canvas = page.locator('#mapDiv canvas.ona-gl-canvas');
+        const canvas = page.locator('[data-ona-map] canvas');
         await expect(canvas).toBeVisible();
 
         // Only the canvas shows: the chrome over it would read as drawn.

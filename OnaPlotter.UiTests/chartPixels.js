@@ -9,7 +9,7 @@ import { CORS_HEADERS, SK_URL, drawnCamera, seedMapView, serverGet } from './hel
 import { encodePng, TILE_SIZE } from './gridChart.js';
 
 /** Style: only the chart's canvas shows, for the chrome over it would read as drawn. */
-export const CANVAS_ONLY = 'body * { visibility: hidden !important; } canvas.ona-gl-canvas { visibility: visible !important; }';
+export const CANVAS_ONLY = 'body * { visibility: hidden !important; } [data-ona-map] canvas { visibility: visible !important; }';
 
 /** Style: only the chart page's map shows. */
 export const MAP_ONLY = 'body * { visibility: hidden !important; } #mapDiv, #mapDiv * { visibility: visible !important; }';

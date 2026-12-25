@@ -75,7 +75,7 @@ export const between = (a, b) => ({
 export async function pixelsAt(page, places, color, half, tolerance = POINT_TOLERANCE) {
     const { longitude: centre } = await drawnCamera(page);
     const inView = longitude => longitude - 360 * Math.round((longitude - centre) / 360);
-    const found = await withoutChrome(page, () => drawnAround(page, page.locator('#mapDiv canvas.ona-gl-canvas'), null,
+    const found = await withoutChrome(page, () => drawnAround(page, page.locator('[data-ona-map] canvas'), null,
         places.map(({ latitude, longitude }) => ({ latitude, longitude: inView(longitude), color, tolerance })), null, half, 0));
     return found.map(f => f.colored);
 }
