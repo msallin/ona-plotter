@@ -713,7 +713,9 @@ Never mention AI.
 `AisSart.TrackedContext` folds both into the `vessels.` one where data comes
 in (`AisDeltaHandler`, `SignalkVesselNamesSeeder`), so nothing behind that
 knows of `sar`: one target, one alarm, one dismissal. A new way in must call
-it too. The rest of `sar.*` is SAR aircraft and is dropped; tell them by
+it too. A beacon without a GPS fix alarms as well: the rules get
+`AisStore.GetAlarmTargets()`, which has it, while the chart and the lists take
+`GetVessels()`, whose targets all have a position. The rest of `sar.*` is SAR aircraft and is dropped; tell them by
 "not 97x", never by 111, as some send a ship's number. AIS base stations
 (`shore.basestations.*`, or `atons.*` with `sensors.ais.class` `BASE`) go to
 `AtonStore` under one `atons.` key and never to `AisStore`, whose targets CPA

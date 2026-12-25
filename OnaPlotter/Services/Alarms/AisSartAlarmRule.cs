@@ -6,8 +6,8 @@ namespace OnaPlotter.Services.Alarms;
 /// <summary>
 /// SART / MOB / EPIRB: fires the moment an AIS target with a
 /// distress-transmitter MMSI appears on the net. Doesn't care about
-/// distance, heading, CPA, or buddy status - the beacon's existence
-/// IS the alarm. Cannot be snoozed (life-safety). Auto-clears when
+/// distance, heading, CPA, buddy status, or whether it has a GPS fix
+/// yet - the beacon's existence IS the alarm. Cannot be snoozed (life-safety). Auto-clears when
 /// the target drops off AIS (beacon switched off or out of range).
 ///
 /// <para>MMSI ranges (ITU-R M.585-9):
@@ -56,7 +56,7 @@ public sealed class AisSartAlarmRule : IAlarmRule
         string name = nearest.Name ?? nearest.Mmsi ?? "beacon";
         string distStr = double.IsFinite(nearestNm) && nearestNm < double.MaxValue
             ? $" {nearestNm:F2}nm"
-            : "";
+            : nearest.Latitude is null || nearest.Longitude is null ? ", no position yet" : "";
 
         return new AlarmInfo(
             RuleId: Id,
