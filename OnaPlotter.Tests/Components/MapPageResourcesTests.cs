@@ -30,6 +30,9 @@ public class MapPageResourcesTests
         return route;
     }
 
+    private static void Delete(MapPageFixture page, string type, string id) =>
+        page.Resources.HandleResourceDelta(type, id, JsonDocument.Parse("null").RootElement);
+
     // Shows 7.9 to 8.2 degrees east of the chart.
     private static void Pan(MapPageFixture page) => page.Cut.Instance.OnMapBoundsChanged(7.9, 46.9, 8.2, 47.2, 47.05, 8.05, 12);
 
@@ -119,8 +122,7 @@ public class MapPageResourcesTests
         await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
         int cleared = await page.Cut.InvokeAsync(() => page.Calls.GetValueOrDefault("ClearActiveRoute"));
 
-        await page.Cut.InvokeAsync(() =>
-            page.Resources.HandleResourceDelta("routes", "r1", JsonDocument.Parse("null").RootElement));
+        await page.Cut.InvokeAsync(() => Delete(page, "routes", "r1"));
         page.PassDataTick();
 
         await page.Until(() => page.Calls.GetValueOrDefault("ClearActiveRoute") > cleared);
@@ -185,8 +187,7 @@ public class MapPageResourcesTests
         var rendered = page.RenderAsync();
         await page.Until(() => page.CallsFor("w1").Count == 1);
 
-        await page.Cut.InvokeAsync(() =>
-            page.Resources.HandleResourceDelta("waypoints", "w2", JsonDocument.Parse("null").RootElement));
+        await page.Cut.InvokeAsync(() => Delete(page, "waypoints", "w2"));
         await page.Cut.InvokeAsync(() => drawing.SetResult());
         await rendered;
 
@@ -194,5 +195,54 @@ public class MapPageResourcesTests
         await Assert.That(await page.Cut.InvokeAsync(() => page.CallsFor("w2")))
             .IsEquivalentTo(["AddWaypointMarker", "RemoveWaypointMarker"],
                 TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    private static async Task<MapPageFixture> WithOneOfEachAsync()
+    {
+        var page = new MapPageFixture();
+        page.Routes.Routes.Add(Route("r1", "Harbour", 8.0));
+        page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
+        page.Waypoints.Waypoints.Add(new() { Id = "w1", Name = "Buoy", Latitude = 47, Longitude = 8 });
+        page.Notes.Notes.Add(new() { Id = "n1", Title = "Shop", Position = new() { Latitude = 47, Longitude = 8 } });
+        page.Regions.Regions.Add(new() { Id = "g1", Name = "Reef", OuterRings = [[[47, 8], [47, 8.1], [47.1, 8.1]]] });
+        await page.RenderAsync();
+        await page.Until(() => new[] { "r1", "w1", "n1", "g1" }.All(id => page.CallsFor(id).Count > 0));
+        return page;
+    }
+
+    [Test]
+    [Arguments("routes", "r1", "RemoveRoute")]
+    [Arguments("waypoints", "w1", "RemoveWaypointMarker")]
+    [Arguments("notes", "n1", "RemoveNoteMarker")]
+    [Arguments("regions", "g1", "RemoveRegion")]
+    public async Task What_Is_Deleted_Elsewhere_Leaves_The_Chart(string type, string id, string removal)
+    {
+        await using var page = await WithOneOfEachAsync();
+
+        await page.Cut.InvokeAsync(() => Delete(page, type, id));
+
+        await page.Until(() => page.CallsFor(id)[^1] == removal);
+    }
+
+    [Test]
+    public async Task A_Page_Left_Right_After_A_Deletion_Does_Not_Touch_The_Chart()
+    {
+        await using var page = await WithOneOfEachAsync();
+        var left = Task.CompletedTask;
+        int drawn = 0;
+
+        await page.Cut.InvokeAsync(() =>
+        {
+            Delete(page, "routes", "r1");
+            Delete(page, "waypoints", "w1");
+            Delete(page, "notes", "n1");
+            Delete(page, "regions", "g1");
+            drawn = page.Log.Count;
+            left = page.LeaveAsync();
+        });
+        await left;
+        await page.Cut.InvokeAsync(() => { });
+
+        await Assert.That(page.Log.Skip(drawn).Select(c => c.Function)).IsEmpty();
     }
 }
