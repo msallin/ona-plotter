@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Facades;
+using OnaPlotter.Engine.Layers.Forecast;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Weather;
@@ -85,6 +86,8 @@ public sealed class WindOverlayController : ForecastOverlay
     private bool _anyMissing;
     private bool _anyOnItsWay;
     private bool _anyGivenUp;
+    // A point of the view has no barb.
+    private bool _anyBlank;
     private DateTime? _oldest;
     private DateTime? _nextRetry;
 
@@ -211,13 +214,22 @@ public sealed class WindOverlayController : ForecastOverlay
     private void Draw()
     {
         _symbols.Clear();
+        _anyBlank = false;
         // A provider that is gone takes its forecast with it.
         if (!HasNoProvider)
         {
             for (int i = 0; i < _points.Count; i++)
             {
-                if (_windOfCell[_cellOfPoint[i]] is not { WindSpeedMs: { } speed } wind) continue;
-                _symbols.Add(new FlowSymbol(_points[i].Lat, _points[i].Lon, (float)speed, (float)(wind.WindDirectionRad ?? double.NaN)));
+                if (_windOfCell[_cellOfPoint[i]] is { WindSpeedMs: { } speed } wind)
+                {
+                    var symbol = new FlowSymbol(_points[i].Lat, _points[i].Lon, (float)speed, (float)(wind.WindDirectionRad ?? double.NaN));
+                    if (FlowLayer.IsDrawn(symbol, WindBarbs.Look, out _))
+                    {
+                        _symbols.Add(symbol);
+                        continue;
+                    }
+                }
+                _anyBlank = true;
             }
         }
         _map.Layers.Wind.Set(_symbols);
@@ -328,6 +340,6 @@ public sealed class WindOverlayController : ForecastOverlay
         if (_symbols.Count == 0) return new(_anyMissing || _cells.Count == 0 ? ForecastState.NotLoaded : ForecastState.NoForecast, _oldest);
         bool old = NowUtc - _oldest > StaleAfter;
         if (stuck || old) return new(ForecastState.Stale, _oldest);
-        return new(_anyGivenUp ? ForecastState.Incomplete : ForecastState.Ready, _oldest);
+        return new(_anyGivenUp || _anyBlank ? ForecastState.Incomplete : ForecastState.Ready, _oldest);
     }
 }

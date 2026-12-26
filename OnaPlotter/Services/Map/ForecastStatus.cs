@@ -20,7 +20,7 @@ public enum ForecastState
     /// one.</summary>
     Stale,
     /// <summary>On the chart and recent, but for some places that could not
-    /// be had.</summary>
+    /// be had or that there is nothing to draw for.</summary>
     Incomplete,
     /// <summary>Nothing on the chart, and it could not be had.</summary>
     NotLoaded,
