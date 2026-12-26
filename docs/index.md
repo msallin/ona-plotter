@@ -74,6 +74,12 @@ and enter your SignalK server's URL. Two requirements on the server side:
   alongside AIS.
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
   replay, passage stats, live SignalK path inventory.
+- **Units**: every reading, entry and alarm text in the units of the server's
+  preset (*Server*, *Settings*, *Unit Preferences* in its admin UI), your own if
+  you are signed in, or in a set you pick on the device (*Settings*,
+  *Display*): knots, km/h, mph, m/s; nautical miles, km, miles; metres, feet,
+  fathoms; hPa, inHg, mmHg. Without a preference on the server: knots, nautical
+  miles, metres and hPa. Alarm limits stay the same when the units change.
 - **Alarms** for depth, CPA, wind shift, anchor drag, anchor not armed,
   hazardous regions, position lost, deadman, waypoint approach and weather
   warnings, stacked by severity and time-to-event, merged with server-side

@@ -122,6 +122,20 @@ Whatever must age while the device sleeps compares `ClockMoment`s.
 - `ChartRotation` decides head-up and course-up. Without a live angle the chart
   shows north up and says so; it never holds the last angle.
 
+### Units
+
+- Everything but the screen is in the units it is stored in: SI from Signal K,
+  the unit in a setting's name or doc comment for the settings (`CpaAlarmNm`).
+  Alarm rules, requests and exports never see the helm's units.
+- `Unit` is the one place that converts, `UnitSystem` the units of the helm. A
+  component takes them as a cascading parameter, a service reads
+  `IUnitPreferences.Current`, an alarm rule `ctx.Units`, for its text only. Never
+  write a unit's symbol or factor into a readout.
+- A value the helm enters goes through `UnitInput`, which hands over the stored
+  unit. Its setting is stored with every digit: 10 ft is 3.048 m.
+- The server's preference is read, never written. A failed read keeps the last
+  one.
+
 ### CSS
 
 - Stacking uses the `--z-*` tiers, safe areas `--safe-*`, `--app-height` and
@@ -181,7 +195,7 @@ change touches.
 | Surface | Where | For |
 |---|---|---|
 | Unit (TUnit) | `OnaPlotter.Tests/*.cs` | logic, services, math, stores |
-| Component (bUnit) | `OnaPlotter.Tests/Components/` | UX you would describe in helm words |
+| Component (bUnit) | `OnaPlotter.Tests/Components/` | UX you would describe in helm words; other units with `ShowIn` |
 | Fuzz (C#) | `**/*FuzzTests.cs` | invariants a hand-picked case would miss |
 | API contract | `*ApiTests.cs`, `ApiTestHelpers.MockClient` | URL, method and body of every call |
 | JS (node:test) | `js/*.test.js`, `npm/`, `scripts/`, `docker/` | renderer, page helpers, service worker |

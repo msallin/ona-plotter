@@ -255,7 +255,7 @@ jobs:
             first-fix follow measure-tool background-resume hazard-notice route-edit
             region-edit route-save route-fit pin-edit
             ais aton charts popups anchor notes-regions
-            history context-loss night-overlays
+            history context-loss night-overlays units
             indexed-triangles vector-base vector-names
             fuzz
           CHROMIUM: >-
