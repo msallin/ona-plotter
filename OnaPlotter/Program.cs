@@ -101,6 +101,7 @@ builder.Services.AddSingleton<IPageVisibility>(
 builder.Services.AddSingleton<StatsPageState>();
 builder.Services.AddSingleton<HistoryPageState>();
 builder.Services.AddSingleton<MapChromeState>();
+builder.Services.AddSingleton<ChartHold>();
 builder.Services.AddSingleton<ServerNotificationStore>();
 builder.Services.AddSingleton<AtonStore>();
 // Alarm rules are DI-registered; AlarmManager picks them up via

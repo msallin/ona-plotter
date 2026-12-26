@@ -375,8 +375,10 @@ There are three clocks, one per kind of work, never mixed (AGENTS.md,
     chart for longer than the helm chose, and the boat is what they look for.
     `SetFollowWaiting` tells the page while it is armed (the dot on Free).
 - **Hold.** While the helm edits, measures, moves the anchor, reads a popup
-  (`SetPopupOpen`, from `MapPopupLayer`) or has a menu, panel or dialog open
-  (`SetHelmBusy`, after each render of the page), nothing here moves the chart:
+  (`SetPopupOpen`, from `MapPopupLayer`) or has a menu, panel, drawer or dialog
+  open, on the page or in the layout around it (`SetHelmBusy`; each has
+  `<HoldsChart />` in its markup, which counts in `ChartHold`), nothing here
+  moves the chart:
   the resume stands still and starts anew after it, and the follow anchor stays
   where it is, a shift under way included. Two things still do: follow keeps the
   boat on its anchor as it sails, and a boat that would be hidden (a HUD box

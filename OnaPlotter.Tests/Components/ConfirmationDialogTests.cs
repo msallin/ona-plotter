@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Shared;
 using OnaPlotter.Services;
+using OnaPlotter.Services.State;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -15,6 +16,8 @@ public class ConfirmationDialogTests
         using var ctx = new Bunit.BunitContext();
         var confirmations = new ConfirmationService();
         ctx.Services.AddSingleton<IConfirmationService>(confirmations);
+        var chart = new ChartHold();
+        ctx.Services.AddSingleton(chart);
         var navigation = ctx.Services.GetRequiredService<NavigationManager>();
         navigation.NavigateTo("map");
         ctx.Render<ConfirmationDialog>();
@@ -23,9 +26,11 @@ public class ConfirmationDialogTests
         // The page's own query leaves it open.
         navigation.NavigateTo("map?focus=route:r1");
         await Assert.That(confirmations.IsPending).IsTrue();
+        await Assert.That(chart.IsHeld).IsTrue();
 
         navigation.NavigateTo("resources");
         await Assert.That(await asked).IsNull();
         await Assert.That(confirmations.IsPending).IsFalse();
+        await Assert.That(chart.IsHeld).IsFalse();
     }
 }

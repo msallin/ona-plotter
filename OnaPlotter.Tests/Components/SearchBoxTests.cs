@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Layout;
 using OnaPlotter.Services.Places;
+using OnaPlotter.Services.State;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -48,6 +49,7 @@ public class SearchBoxTests
         List<bool>? expandedLog = null)
     {
         ctx.Services.AddSingleton<IPlaceSearchService>(search);
+        ctx.Services.AddSingleton<ChartHold>();
         var onExpanded = expandedLog is null
             ? EventCallback<bool>.Empty
             : EventCallback.Factory.Create<bool>(new object(), expandedLog.Add);
@@ -108,6 +110,8 @@ public class SearchBoxTests
             new() { Value = "ber" });
 
         await Assert.That(search.CallCount).IsEqualTo(1);
+        // The chart stays put while the helm reads them.
+        await Assert.That(ctx.Services.GetRequiredService<ChartHold>().IsHeld).IsTrue();
         await Assert.That(search.LastQuery).IsEqualTo("ber");
 
         var rows = cut.FindAll(".topbar-search-row");
