@@ -10442,23 +10442,24 @@ div.chart-notice-chip { cursor: default; }
     .map-container.editing .forecast-bar-time { margin-left: auto; }
 }
 /* Short, wide map: above the edit bar there is no room between the
-   waypoint list and a safety chip, so the time takes the bottom corner
-   left of the control bar (four buttons, 250 px), which editing leaves
-   free. An anchor drag alarm shares the stack and keeps its place. */
+   waypoint list, a safety chip and an anchor drag alarm, so the time takes
+   the bottom corner left of the control bar (four buttons, 250 px), which
+   editing leaves free. The stack spans the map for that: the alarm card
+   stays in its middle, and --bc-stack-h counts the card alone. */
 @container map (max-height: 440px) and (min-width: 560px) {
-    .map-container.editing > .hud-stack.hud-stack-bc:not(:has(> .anchor-alarm)) {
-        left: max(var(--hud-edge), var(--safe-left));
-        bottom: var(--ctrl-bar-offset);
+    .map-container.editing > .hud-stack.hud-stack-bc {
+        left: 0;
+        right: 0;
+        width: auto;
+        max-width: none;
         transform: none;
-        align-items: flex-start;
-        max-width: calc(50% - 125px - var(--hud-edge) - var(--hud-gap));
     }
-    /* Nothing is left above the edit bar for the others to clear. */
-    .map-container.editing:not(:has(> .hud-stack-bc > .anchor-alarm)) > * {
-        --bc-stack-h: 0px;
-    }
-    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) > .forecast-bar {
+    .map-container.editing > .hud-stack-bc > .forecast-bar {
+        position: absolute;
+        left: max(var(--hud-edge), var(--safe-left));
+        bottom: calc(var(--ctrl-bar-offset) - var(--panel-bottom) - var(--edit-bar-h, 0px));
         width: max-content;
+        max-width: calc(50% - 125px - var(--hud-edge) - var(--hud-gap));
         min-height: var(--ctrl-bar-height);
         flex-direction: column;
         flex-wrap: nowrap;
@@ -10466,28 +10467,37 @@ div.chart-notice-chip { cursor: default; }
         justify-content: center;
         padding-block: 4px;
     }
-    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar-head {
+    .map-container.editing > .hud-stack-bc .forecast-bar-head {
         flex: 0 0 auto;
         flex-direction: column;
         align-items: flex-start;
         gap: 0;
         white-space: normal;
     }
-    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar-time {
+    .map-container.editing > .hud-stack-bc .forecast-bar-time {
         margin-left: 0;
         white-space: nowrap;
     }
-    /* What is wrong stands in for the name, small: the corner is narrow.
-       It goes above the time, so that what does not fit goes under the edit
-       bar and the time stays in the corner. */
-    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar:has(.forecast-bar-problem) .hud-card-name {
+    /* What is wrong stands in for the name and for loading, small: the
+       corner is as high as the control bar. It goes above the time, which
+       stays where it is. Two problems get a line each, one gets two; the
+       rest of the text is there when the edit ends. */
+    .map-container.editing > .hud-stack-bc .forecast-bar:has(.forecast-bar-problem) :is(.hud-card-name, .forecast-bar-loading) {
         display: none;
     }
-    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar-problem {
+    .map-container.editing > .hud-stack-bc .forecast-bar-problem {
         order: -1;
         flex: 0 0 auto;
+        max-width: 100%;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
         font-size: 0.7rem;
         line-height: 1.15;
+    }
+    .map-container.editing > .hud-stack-bc .forecast-bar:has(.forecast-bar-problem ~ .forecast-bar-problem) .forecast-bar-problem {
+        -webkit-line-clamp: 1;
     }
 }
 

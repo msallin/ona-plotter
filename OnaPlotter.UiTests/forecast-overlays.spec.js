@@ -6,7 +6,8 @@
 
 import { test, expect } from './fixtures.js';
 import {
-    fulfillJson, mockCurrents, mockWeather, mockWeatherAbsent, resizeTo, stubEmptyServer, stubSelfDelta, waitForMapReady, weatherForecast,
+    controllableStream, fulfillJson, mockCurrents, mockWeather, mockWeatherAbsent, resizeTo, stubEmptyServer, stubSelfDelta, waitForMapReady,
+    weatherForecast,
 } from './helpers.js';
 import { darkChart, editBar, openLayersAt, toggleLayers } from './editScene.js';
 import { shareOf, startAt, withoutChrome } from './chartPixels.js';
@@ -28,12 +29,21 @@ const bar = page => page.locator('.forecast-bar');
 const time = page => bar(page).locator('.forecast-bar-time');
 const slider = page => bar(page).getByRole('slider', { name: 'Forecast time' });
 
-/** Opens the chart; `weather` puts the stub of the Weather API on the page. */
-async function openChart(page, weather) {
+/** 60 m from an anchor with a 30 m alarm radius. */
+const DRAGGING = [
+    { path: 'navigation.anchor.position', value: { latitude: 43.2005, longitude: -7.6 } },
+    { path: 'navigation.anchor.maxRadius', value: 30 },
+    { path: 'navigation.anchor.currentRadius', value: 60 },
+];
+const ROUTE = { name: 'Harbour run', feature: { type: 'Feature', properties: {},
+    geometry: { type: 'LineString', coordinates: [[-7.7, 43.2], [-7.6, 43.25], [-7.5, 43.2]] } } };
+
+/** Opens the chart; `weather` puts the stub of the Weather API on the page, `stream` the Signal K one. */
+async function openChart(page, weather, stream = () => stubSelfDelta(page, [{ path: 'navigation.position', value: HERE }])) {
     await darkChart(page);
     await stubEmptyServer(page);
     const stub = await weather();
-    await stubSelfDelta(page, [{ path: 'navigation.position', value: HERE }]);
+    await stream();
     // Not following the boat: that chart moves when a panel closes, and a view
     // that moved asks for more forecasts.
     await startAt(page, HERE, 9);
@@ -47,6 +57,13 @@ async function switchForecast(page, name, on) {
     await toggleLayers(page);
     await expect(page.locator('.chart-panel')).toBeHidden();
 }
+
+async function editRoute(page) {
+    await (await openLayersAt(page, 'Routes', ROUTE.name)).locator('button[title^="Edit r"]').click();
+    await expect(editBar(page)).toBeVisible();
+}
+
+const stubRoute = page => page.route(/\/api\/resources\/routes$/, r => fulfillJson(r, 200, { r1: ROUTE }));
 
 const switchWind = (page, on) => switchForecast(page, 'Wind forecast', on);
 const switchCurrent = (page, on) => switchForecast(page, 'Tidal current', on);
@@ -170,19 +187,16 @@ test.describe('while a route is edited', () => {
     test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
 
     test('the time stays clear of the edit tools and a safety chip, and the slider where there is room', async ({ page }) => {
-        const route = { name: 'Harbour run', feature: { type: 'Feature', properties: {},
-            geometry: { type: 'LineString', coordinates: [[-7.7, 43.2], [-7.6, 43.25], [-7.5, 43.2]] } } };
         await openChart(page, async () => {
             await mockWeather(page, { forecast: NORTHERLY });
-            await page.route(/\/api\/resources\/routes$/, r => fulfillJson(r, 200, { r1: route }));
+            await stubRoute(page);
         });
         await switchWind(page, true);
         await slider(page).fill('6');
         await page.locator('.map-controls .ctrl-btn', { hasText: 'More' }).click();
         await page.locator('.ctrl-more-item:has(.ctrl-harbor-label)').click();
         await expect(page.locator('.chart-quick-bar > .harbor-chip')).toBeVisible();
-        await (await openLayersAt(page, 'Routes', route.name)).locator('button[title^="Edit r"]').click();
-        await expect(editBar(page)).toBeVisible();
+        await editRoute(page);
 
         const list = page.locator('.route-edit-list');
         const header = list.locator('.route-edit-list-header');
@@ -201,6 +215,28 @@ test.describe('while a route is edited', () => {
             }
         }
     });
+
+    test('the time and what is wrong stay clear under an anchor drag alarm', async ({ page }) => {
+        await openChart(page, async () => {
+            await mockWeatherAbsent(page);
+            await mockCurrents(page, null);
+            await stubRoute(page);
+        }, () => controllableStream(page, [{ path: 'navigation.position', value: HERE }, ...DRAGGING]));
+        await switchWind(page, true);
+        await switchCurrent(page, true);
+        const problems = bar(page).locator('.forecast-bar-problem');
+        await expect(problems).toHaveCount(2, { timeout: 25_000 });
+        await expect(page.locator('.alarm-banner-stack')).toContainText('ANCHOR DRAG');
+        await editRoute(page);
+        await expect(page.locator('.hud-stack-bc > .anchor-alarm')).toBeVisible();
+
+        for (const [width, height] of [[390, 844], [844, 390], [667, 375], [568, 320]]) {
+            await resizeTo(page, { width, height });
+            for (const text of [time(page), problems.first(), problems.last()])
+                await expect(text).toBeInViewport({ ratio: 1 });
+            await expect.poll(() => covering(page), { message: `over the time bar, ${width}x${height}` }).toEqual([]);
+        }
+    });
 });
 
 /** What overlaps the time bar. */
@@ -208,7 +244,7 @@ function covering(page) {
     return page.evaluate(() => {
         const bar = document.querySelector('.forecast-bar').getBoundingClientRect();
         const others = '.route-edit-bar, .map-controls, .route-edit-list, .chart-quick-bar > .harbor-chip, '
-            + '.hud-safety-strip';
+            + '.hud-safety-strip, .hud-stack-bc > .anchor-alarm, .alarm-banner-stack > *';
         return [...document.querySelectorAll(others)].filter(el => {
             const b = el.getBoundingClientRect();
             return b.width > 0 && b.height > 0 && bar.left < b.right - 1 && b.left < bar.right - 1
