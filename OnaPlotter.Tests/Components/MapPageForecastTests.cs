@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text;
 using Bunit;
@@ -6,8 +7,9 @@ using OnaPlotter.Models;
 
 namespace OnaPlotter.Tests.Components;
 
-/// <summary>The forecast wind on the Map page: switched in the Layers panel,
-/// kept for the next visit, its time chosen in the bar over the chart.</summary>
+/// <summary>The forecast wind and the tidal current on the Map page: switched in
+/// the Layers panel, kept for the next visit, their time chosen in the bar over
+/// the chart.</summary>
 public class MapPageForecastTests
 {
     // A server whose forecast is n m/s in the nth hour from now.
@@ -131,5 +133,81 @@ public class MapPageForecastTests
             page.Signalk.RaiseConnectionChanged();
         });
         await page.Until(() => page.Cut.FindAll(".forecast-bar-problem").Count == 0);
+    }
+
+    // A server with the plugin, whose current is in the middle of what it is
+    // asked for; or with the answer of one without.
+    private static async Task<MapPageFixture> OpenWithCurrentsAsync(HttpStatusCode status, bool on = false)
+    {
+        var page = new MapPageFixture();
+        page.Settings.TidalCurrentVisible = on;
+        AnswerCurrents(page, status);
+        return await page.RenderAsync();
+    }
+
+    private static void AnswerCurrents(MapPageFixture page, HttpStatusCode status) =>
+        page.Answer = request =>
+        {
+            if (!request.RequestUri!.AbsolutePath.EndsWith("/currents/grid", StringComparison.Ordinal)) return null;
+            double[] box = [.. request.RequestUri.Query.Split("bbox=")[1].Split('&')[0].Split(',').Select(d => double.Parse(d, CultureInfo.InvariantCulture))];
+            string body = string.Create(CultureInfo.InvariantCulture,
+                $$$"""{"points":[{"latitude":{{{(box[1] + box[3]) / 2}}},"longitude":{{{(box[0] + box[2]) / 2}}},"u":0.5,"v":0}]}""");
+            return Task.FromResult(new HttpResponseMessage(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") });
+        };
+
+    [Test]
+    public async Task The_Tidal_Current_Has_A_Switch_Of_Its_Own_And_The_Same_Bar()
+    {
+        await using var page = await OpenWithCurrentsAsync(HttpStatusCode.OK);
+
+        await page.ToggleLayerAsync("Weather", "Tidal current", true);
+        await page.Until(() => Bar(page) && Shown(page) is [{ SpeedMs: 0.5f }] && page.Cut.FindAll(".forecast-bar-loading").Count == 0);
+        await Assert.That(page.Cut.Find(".forecast-bar .hud-card-name").TextContent).IsEqualTo("Tidal current");
+        await Assert.That(Covers(page)).IsEqualTo((RangeScaleCover.ForecastBar, true));
+        await Assert.That(page.Settings.TidalCurrentVisible).IsTrue();
+
+        await page.ToggleLayerAsync("Weather", "Tidal current", false);
+        await page.Until(() => !Bar(page));
+        await Assert.That(Covers(page)).IsEqualTo((RangeScaleCover.ForecastBar, false));
+        await Assert.That(page.Told).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.NotFound, 1)]
+    [Arguments(HttpStatusCode.ServiceUnavailable, 0)]
+    public async Task Without_Its_Plugin_The_Switch_Names_It_Once(HttpStatusCode status, int told)
+    {
+        await using var page = await OpenWithCurrentsAsync(status);
+
+        await page.ToggleLayerAsync("Weather", "Tidal current", true);
+        await page.Until(() => page.Cut.FindAll(".forecast-bar-problem").Count == 1);
+        await Assert.That(page.Told.Count(t => t.Contains("signalk-tidal-currents plugin v0.4.0+", StringComparison.Ordinal))).IsEqualTo(told);
+
+        // That toast is gone by then, and no retry brings another.
+        await page.Cut.InvokeAsync(() => page.Time.Advance(TimeSpan.FromMinutes(20)));
+        await Assert.That(page.Told).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(HttpStatusCode.InternalServerError)]
+    [Arguments(HttpStatusCode.Unauthorized)]
+    public async Task A_Failure_That_Says_Nothing_Of_The_Plugin_Leaves_Its_Name_For_Later(HttpStatusCode first)
+    {
+        await using var page = await OpenWithCurrentsAsync(first);
+        await page.ToggleLayerAsync("Weather", "Tidal current", true);
+        await page.Until(() => page.Cut.FindAll(".forecast-bar-problem").Count == 1);
+        await Assert.That(page.Told.Any(t => t.Contains("signalk-tidal-currents", StringComparison.Ordinal))).IsFalse();
+
+        AnswerCurrents(page, HttpStatusCode.NotFound);
+        await page.Cut.InvokeAsync(page.Signalk.RaiseConnectionChanged);
+        await page.Until(() => page.Told.Any(t => t.Contains("signalk-tidal-currents plugin v0.4.0+", StringComparison.Ordinal)));
+    }
+
+    [Test]
+    public async Task A_Visit_With_The_Current_On_Says_In_The_Bar_Alone_That_The_Plugin_Is_Gone()
+    {
+        await using var page = await OpenWithCurrentsAsync(HttpStatusCode.NotFound, on: true);
+        await page.Until(() => page.Cut.FindAll(".forecast-bar-problem").Count == 1);
+        await Assert.That(page.Told).IsEmpty();
     }
 }

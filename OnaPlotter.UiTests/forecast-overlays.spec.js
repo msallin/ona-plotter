@@ -1,12 +1,12 @@
-// The wind forecast on the chart, against a stubbed Weather API: the switch,
-// the barbs, the time bar, and that a time on the slider asks the server
-// nothing. No SignalK server.
+// The wind and the tidal current on the chart, against a stubbed Weather API
+// and currents plugin: the switches, the barbs and arrows, the time bar, and
+// what a time on the slider asks the server for. No SignalK server.
 //
 //   BASE_URL=http://localhost:5282/ npx playwright test forecast-overlays.spec.js
 
 import { test, expect } from './fixtures.js';
 import {
-    fulfillJson, mockWeather, mockWeatherAbsent, resizeTo, stubEmptyServer, stubSelfDelta, waitForMapReady, weatherForecast,
+    fulfillJson, mockCurrents, mockWeather, mockWeatherAbsent, resizeTo, stubEmptyServer, stubSelfDelta, waitForMapReady, weatherForecast,
 } from './helpers.js';
 import { darkChart, editBar, openLayersAt, toggleLayers } from './editScene.js';
 import { shareOf, startAt, withoutChrome } from './chartPixels.js';
@@ -14,6 +14,8 @@ import { shareOf, startAt, withoutChrome } from './chartPixels.js';
 const HERE = { latitude: 43.2, longitude: -7.6 };
 /** --map-wind by day. */
 const INK = [30, 58, 138];
+/** --map-current-ink by day. */
+const CURRENT_INK = [109, 40, 217];
 /** 15 kn from the north at every hour: a barb that is turned has no pixel of the plain ink. */
 const NORTHERLY = weatherForecast(50).map(record => ({ ...record, wind: { speedTrue: 7.7, directionTrue: 0 } }));
 const FORECAST_REQUEST = '/weather/forecasts/point';
@@ -40,17 +42,22 @@ async function openChart(page, weather) {
     return stub;
 }
 
-async function switchWind(page, on) {
-    await (await openLayersAt(page, 'Weather', 'Wind forecast')).locator('input').setChecked(on);
+async function switchForecast(page, name, on) {
+    await (await openLayersAt(page, 'Weather', name)).locator('input').setChecked(on);
     await toggleLayers(page);
     await expect(page.locator('.chart-panel')).toBeHidden();
 }
 
-/** The part of the chart in the ink of the barbs. */
-const ink = page => withoutChrome(page, () => shareOf(page, page.locator('[data-ona-map] canvas'), INK));
+const switchWind = (page, on) => switchForecast(page, 'Wind forecast', on);
+const switchCurrent = (page, on) => switchForecast(page, 'Tidal current', on);
+
+/** The part of the chart in the ink of the barbs, or in another one. */
+const ink = (page, color = INK) => withoutChrome(page, () => shareOf(page, page.locator('[data-ona-map] canvas'), color));
 
 const expectBarbs = page => expect.poll(() => ink(page), { message: 'barbs on the chart', timeout: 20_000 }).toBeGreaterThan(0.0001);
 const expectNoBarbs = page => expect.poll(() => ink(page), { message: 'no barbs on the chart' }).toBe(0);
+const expectArrows = page => expect.poll(() => ink(page, CURRENT_INK), { message: 'arrows on the chart', timeout: 20_000 }).toBeGreaterThan(0.0001);
+const expectNoArrows = page => expect.poll(() => ink(page, CURRENT_INK), { message: 'no arrows on the chart' }).toBe(0);
 
 test('the wind is off until switched on, and each hour comes from the same forecast', async ({ page }) => {
     let asked = 0;
@@ -105,6 +112,58 @@ test('without a weather provider the bar says what is missing', async ({ page })
     await expect(bar(page).getByRole('status')).toHaveText('Wind needs a weather provider plugin', { timeout: 25_000 });
     await expectNoBarbs(page);
     expect(unexpected, 'forecasts asked of a server without a provider').toEqual([]);
+});
+
+test('the current shares the time of the wind, and is asked for the hour the slider ends on', async ({ page }) => {
+    // It runs only now, so arrows at a later hour would be those of another one.
+    let asked;
+    await openChart(page, async () => {
+        await mockWeather(page, { forecast: NORTHERLY });
+        asked = await mockCurrents(page, time => time > Date.now() ? { u: 0, v: 0 } : { u: 0.8, v: 0 });
+    });
+    await expectNoArrows(page);
+    await switchCurrent(page, true);
+    await expect(bar(page).locator('.hud-card-name')).toHaveText('Tidal current');
+    await expectArrows(page);
+    await expect(bar(page).locator('.forecast-bar-problem')).toHaveCount(0);
+
+    await switchWind(page, true);
+    await expect(bar(page).locator('.hud-card-name')).toHaveText('Wind and current');
+    await expectBarbs(page);
+
+    await expect(bar(page).locator('.forecast-bar-loading')).toHaveCount(0, { timeout: 25_000 });
+    const before = asked.length;
+    // In one go, as a slow machine may take longer between two steps than the
+    // app waits for the next one.
+    await slider(page).evaluate(input => {
+        for (const step of [2, 3, 4, 5]) {
+            input.value = step;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+    });
+    await expect(slider(page)).toHaveValue('5');
+    await expect.poll(() => asked.length).toBe(before + 1);
+    const ahead = asked.at(-1) - Date.now();
+    expect(ahead, 'the 5th full hour').toBeGreaterThan(3.9 * 3600_000);
+    expect(ahead).toBeLessThan(5.01 * 3600_000);
+    await expect(bar(page).locator('.forecast-bar-loading')).toHaveCount(0);
+    await expect(bar(page).locator('.forecast-bar-problem')).toHaveCount(0);
+
+    await switchWind(page, false);
+    await expectNoBarbs(page);
+    await bar(page).getByRole('button', { name: 'Now', exact: true }).click();
+    await expectArrows(page);
+    await switchCurrent(page, false);
+    await expect(bar(page)).toHaveCount(0);
+    await expectNoArrows(page);
+});
+
+test('without the currents plugin the switch and the bar say so', async ({ page }) => {
+    await openChart(page, () => mockCurrents(page, null));
+    await switchCurrent(page, true);
+    await expect(page.getByText('needs the signalk-tidal-currents plugin v0.4.0+')).toBeVisible();
+    await expect(bar(page).getByRole('status')).toBeVisible();
+    await expectNoArrows(page);
 });
 
 test.describe('while a route is edited', () => {

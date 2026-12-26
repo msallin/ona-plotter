@@ -215,6 +215,7 @@ public class ChartLayerControllerTests
         public bool ShowWeatherHud => true;
         public bool RouteForecastLabels => true;
         public bool WindForecastVisible => false;
+        public bool TidalCurrentVisible => false;
         public bool ShowDefaultHud => true;
         public double OwnCogVectorMinutes => 10.0;
         public double AisCogVectorMinutes => 10.0;
@@ -259,6 +260,7 @@ public class ChartLayerControllerTests
         public Task SetShowWeatherHudAsync(bool v) => Task.CompletedTask;
         public Task SetRouteForecastLabelsAsync(bool v) => Task.CompletedTask;
         public Task SetWindForecastVisibleAsync(bool v) => Task.CompletedTask;
+        public Task SetTidalCurrentVisibleAsync(bool v) => Task.CompletedTask;
         public Task SetShowDefaultHudAsync(bool v) => Task.CompletedTask;
         public Task SetOwnCogVectorMinutesAsync(double v) => Task.CompletedTask;
         public Task SetAisCogVectorMinutesAsync(double v) => Task.CompletedTask;

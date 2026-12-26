@@ -16,7 +16,7 @@
 
 import { test, expect } from './fixtures.js';
 import {
-    atEachViewport, expectWeather, layoutWired, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork, weatherForecast,
+    atEachViewport, expectWeather, layoutWired, mockCurrents, mockWeather, stubSelfDelta, waitForMapReady, watchNetwork, weatherForecast,
 } from './helpers.js';
 
 // The app's service worker controls the page from its second load on, and
@@ -157,17 +157,22 @@ for (const { name, touch, mobile, viewports } of DEVICES) {
         test(`chart overlays fit${touch ? ' and are touch-sized' : ''}`, async ({ page }) => {
             // A weather provider and a position, so the bottom-right
             // weather card is on the chart with a real forecast summary.
-            // The wind forecast is on, for its time bar.
-            await page.addInitScript(() => localStorage.setItem('ona.windForecastVisible.v1', 'true'));
+            // Both forecasts are on, for their time bar at its tallest: one
+            // of them says what is wrong.
+            await page.addInitScript(() => {
+                localStorage.setItem('ona.windForecastVisible.v1', 'true');
+                localStorage.setItem('ona.tidalCurrentVisible.v1', 'true');
+            });
             await page.clock.install();
             await mockWeather(page, { forecast: weatherForecast(50) });
+            await mockCurrents(page, null);
             await stubSelfDelta(page, [{ path: 'navigation.position', value: { latitude: 43.2, longitude: -7.6 } }]);
             await page.goto('map');
             await waitForMapReady(page);
 
             await atEachViewport(page, viewports, async () => {
                 await expectWeather(page, 'kn');
-                await expect(page.locator('.forecast-bar')).toBeVisible();
+                await expect(page.locator('.forecast-bar-problem')).toBeVisible();
                 await expectOverlaysFit(page);
                 if (touch) {
                     await expectTouchTargets(page);

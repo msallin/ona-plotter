@@ -78,6 +78,7 @@ public static class SettingKeys
     public const string ShowWeatherHud = "showWeatherHud.v1";
     public const string RouteForecastLabels = "routeForecastLabels.v1";
     public const string WindForecastVisible = "windForecastVisible.v1";
+    public const string TidalCurrentVisible = "tidalCurrentVisible.v1";
     public const string ShowDefaultHud = "showDefaultHud.v1";
     public const string OwnCogVectorMinutes = "ownCogVectorMinutes.v1";
     public const string AisCogVectorMinutes = "aisCogVectorMinutes.v1";

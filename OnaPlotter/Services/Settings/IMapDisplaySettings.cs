@@ -186,6 +186,10 @@ public interface IMapDisplaySettings
     /// that chooses its time.</summary>
     bool WindForecastVisible { get; }
 
+    /// <summary>When true, the chart shows the tidal current, for the time of
+    /// the same bar.</summary>
+    bool TidalCurrentVisible { get; }
+
     /// <summary>When true, the four corner HUD cards (top-left
     /// SOG/COG/Pos, top-right Wind, bottom-left Depth, bottom-right
     /// Heading) are rendered on the map. Defaults to true so the
@@ -332,6 +336,7 @@ public interface IMapDisplaySettings
     Task SetShowWeatherHudAsync(bool value);
     Task SetRouteForecastLabelsAsync(bool value);
     Task SetWindForecastVisibleAsync(bool value);
+    Task SetTidalCurrentVisibleAsync(bool value);
     Task SetShowDefaultHudAsync(bool value);
     Task SetOwnCogVectorMinutesAsync(double value);
     Task SetAisCogVectorMinutesAsync(double value);

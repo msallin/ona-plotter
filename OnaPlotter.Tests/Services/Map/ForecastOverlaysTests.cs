@@ -20,6 +20,7 @@ namespace OnaPlotter.Tests.Services.Map;
 [TUnit.Core.Executors.TestExecutor<SingleThreadedExecutor>]
 public class ForecastOverlaysTests
 {
+    private const double Zoom = 9;
     private static readonly GeoBounds View = new(54, 9.5, 54.6, 10.7);
     private static readonly GeoBounds Harbour = new(54.31, 10.09, 54.32, 10.11);
     private static readonly TimeSpan Refresh = WindOverlayController.RefreshAfter;
@@ -61,7 +62,7 @@ public class ForecastOverlaysTests
             if (provider) Weather.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
             // The wind of hour n after the start is n m/s from n / 10 rad.
             Api.Forecast = (_, _, count) => Hours(count);
-            Overlays = new ForecastOverlays(new FakeMapLayers(MapLayers.Silent with { Wind = Layer }), Source, Weather, Page,
+            Overlays = new ForecastOverlays(new FakeMapLayers(MapLayers.Silent with { Wind = Layer }), Source, Weather, new TidalCurrentSource(new FakeCurrentsApi(), new FakeBaseUrl(), Clock), Page,
                 Clock, NullLogger<ForecastOverlays>.Instance);
             Overlays.Wind.StatusChanged += () => Statuses.Add(Overlays.Wind.Status);
         }
@@ -75,7 +76,7 @@ public class ForecastOverlaysTests
 
         public Rig On(GeoBounds? view = null)
         {
-            Overlays.SetView(view ?? View);
+            Overlays.SetView(view ?? View, Zoom);
             Overlays.SetWind(true);
             return this;
         }
@@ -155,11 +156,11 @@ public class ForecastOverlaysTests
         await Assert.That(rig.Layer.Shown).IsEmpty();
         await Assert.That((rig.State, rig.Overlays.AnyEnabled)).IsEqualTo((ForecastState.Off, false));
         int sets = rig.Layer.Sets;
-        rig.Overlays.SetView(Harbour);
+        rig.Overlays.SetView(Harbour, Zoom);
         rig.Clock.Advance(TimeSpan.FromMinutes(20));
         await Assert.That(rig.Layer.Sets).IsEqualTo(sets);
 
-        rig.Overlays.SetView(View);
+        rig.Overlays.SetView(View, Zoom);
         rig.Overlays.SetWind(true);
         await Assert.That(rig.Layer.Shown.Length).IsEqualTo(shown);
         await Assert.That((rig.Overlays.Time.Step, rig.Asked)).IsEqualTo((0, asked));
@@ -173,7 +174,7 @@ public class ForecastOverlaysTests
         var rig = new Rig().On();
         int asked = rig.Asked;
 
-        rig.Overlays.SetView(View with { West = View.West + 0.2, East = View.East + 0.2 });
+        rig.Overlays.SetView(View with { West = View.West + 0.2, East = View.East + 0.2 }, Zoom);
 
         await Assert.That(rig.Asked).IsBetween(asked + 1, asked + asked / 2);
         await Assert.That(rig.Api.ForecastCalls.Skip(asked).All(c => c.Lon > View.East)).IsTrue();
@@ -191,7 +192,7 @@ public class ForecastOverlaysTests
 
         // Far away: what is on its way lands in the cache, the rest is not asked for.
         var away = new GeoBounds(40, 3, 40.6, 4);
-        rig.Overlays.SetView(away);
+        rig.Overlays.SetView(away, Zoom);
         await Assert.That(rig.Asked).IsEqualTo(WindOverlayController.MaxInFlight);
         rig.Api.Pending = null;
         answer.SetResult();
@@ -270,7 +271,7 @@ public class ForecastOverlaysTests
         rig.Clock.Advance(TimeSpan.FromSeconds(1));
         await Assert.That(rig.Asked).IsEqualTo(few + 1);
         // A pan does not ask sooner.
-        rig.Overlays.SetView(View with { East = View.East + 0.1 });
+        rig.Overlays.SetView(View with { East = View.East + 0.1 }, Zoom);
         rig.Clock.Advance(WindOverlayController.BackoffMin);
         await Assert.That((rig.Asked, rig.State)).IsEqualTo((few + 1, ForecastState.NotLoaded));
 
@@ -295,7 +296,7 @@ public class ForecastOverlaysTests
         await Assert.That(rig.Layer.Shown).IsNotEmpty();
 
         rig.Fail();
-        rig.Overlays.SetView(new GeoBounds(40, 3, 40.6, 4));
+        rig.Overlays.SetView(new GeoBounds(40, 3, 40.6, 4), Zoom);
         int asked = rig.Asked;
         rig.Clock.Advance(WindOverlayController.BackoffMin);
         await Assert.That(rig.Asked).IsGreaterThan(asked);
@@ -585,7 +586,7 @@ public class ForecastOverlaysTests
     {
         var rig = new Rig().On();
         rig.Overlays.Time.Choose(3);
-        rig.Overlays.SetView(View);
+        rig.Overlays.SetView(View, Zoom);
         await Assert.That(rig.Statuses.Zip(rig.Statuses.Skip(1)).All(s => s.First != s.Second)).IsTrue();
         await Assert.That(rig.Statuses[^1].State).IsEqualTo(ForecastState.Ready);
 
