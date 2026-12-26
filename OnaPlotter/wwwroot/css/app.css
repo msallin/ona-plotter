@@ -3762,14 +3762,27 @@ html, body {
     text-align: right;
 }
 .setting-hint { margin-top: 0.25rem; }
-/* Four words and two limits in a row are too much for a phone: there the
-   first words have a line of their own, so that a limit can be read whole
-   ("0.288") and stays beside its unit. */
-@media (max-width: 575.98px) {
-    .cpa-tier-alarm > .input-group-text:first-child,
-    .cpa-tier-warn > .input-group-text:first-child { flex: 1 0 100%; }
-    .cpa-tier-alarm > *,
-    .cpa-tier-warn > * { padding-inline: 0.5rem; }
+/* "Alarm within | 0.288 nm | ahead in 6 min": each limit is a group that stays
+   whole, with room for all its digits; where a card is too narrow for both, a
+   group goes to the next line. */
+.cpa-tier {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem 0.5rem;
+    margin-top: 0.5rem;
+}
+.cpa-tier > .input-group {
+    flex: 1 1 auto;
+    flex-wrap: nowrap;
+    width: auto;
+}
+.cpa-tier .form-control { width: 0; min-width: calc(6ch + 1.5rem); }
+/* "Remove after | 30 | min" on the narrowest phones: the words give way, not the
+   number. */
+@media (max-width: 359.98px) {
+    .app-page .input-group > * { padding-inline: 0.5rem; }
+    .app-page .btn-group > .btn { padding-inline: 0.25rem; }
 }
 .setting-details {
     margin-top: 0.5rem;

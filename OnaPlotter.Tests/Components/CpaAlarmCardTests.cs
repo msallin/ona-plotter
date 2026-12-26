@@ -64,7 +64,7 @@ public class CpaAlarmCardTests
         {
             CpaSailingArea = CpaSailingArea.Custom, CpaAlarmNm = 0.03, CpaWarnNm = 0.3,
         });
-        await Assert.That(cut.Find(".cpa-tier-alarm").TextContent).Contains("nm (56 m) ahead in");
+        await Assert.That(cut.Find("#cpa-alarm-nm + .input-group-text").TextContent.Trim()).IsEqualTo("nm (56 m)");
         await Assert.That(cut.Find(".cpa-tier-warn").TextContent).DoesNotContain(" m)");
     }
 
