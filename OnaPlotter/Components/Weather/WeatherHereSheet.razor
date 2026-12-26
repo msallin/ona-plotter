@@ -34,6 +34,11 @@
 
     protected override void OnInitialized() => _view = Build(null, null, null);
 
+    // The helm may change the format while the sheet is open.
+    protected override void OnParametersSet() => _view = _view with { Title = Title };
+
+    private string Title => OnaPlotter.Utilities.CoordinateText.Position(Latitude, Longitude, PositionFormat);
+
     protected override async Task OnInitializedAsync()
     {
         try
@@ -52,7 +57,7 @@
 
     private WeatherForecastView Build(WeatherPointForecast? forecast, WeatherFailure? failure, string? message) =>
         WeatherForecastView.Build(
-            OnaPlotter.Utilities.CoordinateText.Position(Latitude, Longitude, PositionFormat),
+            Title,
             WeatherAvailability.Available, Store.ProviderName, forecast, failure, message,
             Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Rows, Step);
 
