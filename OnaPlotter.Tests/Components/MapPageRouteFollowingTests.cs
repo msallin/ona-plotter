@@ -104,6 +104,20 @@ public class MapPageRouteFollowingTests
         await Assert.That(_course.ActiveId).IsEqualTo(confirmed ? "r1" : "other");
     }
 
+    /// <summary>A course to a point is as much somebody's.</summary>
+    [Test]
+    public async Task A_Go_To_Is_Replaced_Only_After_A_Question()
+    {
+        _course.Go((48.0, 8.0));
+        await using var page = await OpenAsync();
+        page.Confirmations.AutoConfirm = false;
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.ActivateRouteById("r1"));
+
+        await Assert.That(page.Confirmations.LastMessage).IsEqualTo("Replace the active course with 'Route r1'?");
+        await Assert.That(_course.Next).IsEqualTo((48.0, 8.0));
+    }
+
     [Test]
     public async Task A_Route_Changed_While_The_Helm_Was_Asked_Is_Not_Started_At_That_Number()
     {

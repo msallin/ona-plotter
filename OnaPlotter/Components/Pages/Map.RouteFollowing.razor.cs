@@ -168,12 +168,12 @@ public partial class Map
     {
         string label = _routes.Find(id) is { } route ? RouteLabel(route) : id;
         var replaced = SeenLeg.Of(Data);
-        // If a DIFFERENT route is already the active course, don't
-        // silently switch - one stray tap on the route-popup Activate
-        // button would drop whatever navigation is running. Prompt so
-        // the intent is explicit. No prompt when nothing is active, or
-        // this exact route is.
-        if (Data.HasActiveCourse && !string.IsNullOrEmpty(Data.ActiveRouteHref) && !IsActiveRoute(id))
+        // If there is another course already, a route or a go-to, of this
+        // plotter or another, don't silently switch - one stray tap on the
+        // route-popup Activate button would drop whatever navigation is
+        // running. Prompt so the intent is explicit. No prompt when nothing
+        // is active, or this exact route is.
+        if (Data.HasActiveCourse && !IsActiveRoute(id))
         {
             var prompt = !string.IsNullOrEmpty(Data.ActiveRouteName)
                 ? $"Replace active course '{Data.ActiveRouteName}' with '{label}'?"
@@ -198,7 +198,7 @@ public partial class Map
     // would be wrong for that workflow and surprise users who aren't
     // ready to leave.
     private Task NavigateRoute(SignalkRoute route) =>
-        NavigateRouteAsync(route.Id, RouteLabel(route), RouteShape.PointsOf(route), 0, SeenLeg.Of(Data));
+        StartRouteAsync(route.Id, RouteShape.PointsOf(route), 0);
 
     private async Task NavigateRouteAsync(string id, string label, RoutePoints? seen, int pointIndex, SeenLeg replaced)
     {
