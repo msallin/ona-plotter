@@ -18,7 +18,7 @@ public class RouteStepBackTests
     private readonly Dictionary<string, SignalkRoute> _stored = [];
 
     private static SignalkRoute Read(string id, string json) =>
-        ResourceNormalizer.Route(id, ResourceNormalizer.Read<SignalkRoute>(JsonElement.Parse(json))!)!;
+        ResourceNormalizer.Route(id, ResourceNormalizer.ReadRoute(JsonElement.Parse(json))!)!;
 
     private void Store(string id, string? name, params double[] latitudes) => _stored[id] = Read(id, $$$"""
         {"name":{{{JsonSerializer.Serialize(name)}}},"feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString",

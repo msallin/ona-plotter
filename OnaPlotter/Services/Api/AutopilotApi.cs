@@ -1,3 +1,5 @@
+using System.Text.Json.Nodes;
+
 namespace OnaPlotter.Services.Api;
 
 /// <summary>Thin HTTP client for the SignalK v2 autopilot API
@@ -19,11 +21,11 @@ public sealed class AutopilotApi : IAutopilotApi
 
     public Task<ApiResult> SetStateAsync(string state, CancellationToken ct = default) =>
         ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.AutopilotStatePath),
-            new { value = state }, ct);
+            new() { ["value"] = state }, ct);
 
     public Task<ApiResult> AdjustHeadingAsync(double deltaDeg, CancellationToken ct = default)
     {
-        var body = new { value = deltaDeg * Math.PI / 180.0 };
+        var body = new JsonObject { ["value"] = deltaDeg * Math.PI / 180.0 };
         return ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.AutopilotAdjustHeadingPath), body, ct);
     }
 }

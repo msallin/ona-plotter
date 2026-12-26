@@ -29,8 +29,9 @@ public sealed class BuddyListApi : IBuddyListApi
     {
         // The plugin returns an object keyed by URN:
         //   { "urn:mrn:imo:mmsi:1234": { "name": "Friend boat" }, ... }
-        var result = await ResourceHttp.GetJsonAsync<Dictionary<string, JsonElement>>(
-            _http, _baseUrl.Combine(SignalKUrls.BuddiesPath), _logger, ct, JsonSerializerOptions.Web);
+        var result = await ResourceHttp.GetJsonAsync(
+            _http, _baseUrl.Combine(SignalKUrls.BuddiesPath), _logger,
+            Json.SignalkJsonContext.Default.DictionaryStringJsonElement, ct);
         if (!result.Success) return null;
         if (result.Value is null) return Array.Empty<SignalkBuddy>();
 
@@ -52,7 +53,7 @@ public sealed class BuddyListApi : IBuddyListApi
     public async Task<ApiResult> AddAsync(string urn, string name, CancellationToken ct = default)
     {
         var result = await ResourceHttp.PostAsync(
-            _http, _baseUrl.Combine(SignalKUrls.BuddiesPath), new { urn, name }, ct);
+            _http, _baseUrl.Combine(SignalKUrls.BuddiesPath), new() { ["urn"] = urn, ["name"] = name }, ct);
         return MapWriteResult(result, "add");
     }
 

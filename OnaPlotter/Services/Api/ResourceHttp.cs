@@ -1,5 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Components.WebAssembly.Http;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Services.Api;
 
@@ -21,28 +24,10 @@ namespace OnaPlotter.Services.Api;
 /// </summary>
 internal static class ResourceHttp
 {
-    /// <summary>SignalK uses camelCase JSON property names; our DTO
-    /// records are Pascal-case (no [JsonPropertyName] attributes
-    /// for terseness). Default System.Text.Json options are
-    /// case-sensitive, so the deserialiser would silently
-    /// drop every camelCased value and the caller would see
-    /// `default` for every property (MOB recovery on reload, for
-    /// example, would get a null State on every entry and skip
-    /// them all). Setting PropertyNameCaseInsensitive once here
-    /// covers every GetDict caller without per-DTO attribute
-    /// churn; existing [JsonPropertyName] attributes still take
-    /// priority where they exist. The WebSocket resource deltas read
-    /// with the same options, so a resource parses alike on both
-    /// paths.</summary>
-    internal static readonly JsonSerializerOptions JsonOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-    };
-
     /// <summary>
     /// GETs a SignalK resource collection (<c>{ id: resource }</c>) and
-    /// reads each entry with <see cref="ResourceNormalizer.Read{T}"/>
-    /// (which keeps its JSON), or <paramref name="read"/> in its place, and
+    /// reads each entry with <paramref name="read"/> (one of
+    /// <see cref="ResourceNormalizer"/>'s, which keep its JSON) and
     /// <paramref name="normalize"/>. An entry
     /// that cannot be read or used is left out, named in
     /// <see cref="ResourceList{T}.Unusable"/>, and the rest load:
@@ -52,11 +37,10 @@ internal static class ResourceHttp
     /// and MOB mark off the chart.
     /// </summary>
     public static async Task<List<T>> GetResourcesAsync<T>(
-        HttpClient http, string url, ILogger logger, Func<string, T, T?> normalize,
-        CancellationToken ct = default, Func<JsonElement, T?>? read = null) where T : class, Models.IStoredResource
+        HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, Func<string, T, T?> normalize,
+        CancellationToken ct = default) where T : class, Models.IStoredResource
     {
-        read ??= ResourceNormalizer.Read<T>;
-        var dict = await GetDictAsync<JsonElement>(http, url, logger, ct)
+        var dict = await GetDictAsync(http, url, logger, SignalkJsonContext.Default.DictionaryStringJsonElement, ct)
             ?? throw new HttpRequestException($"{url} could not be read");
         var resources = new ResourceList<T>(dict.Count);
         foreach (var (id, value) in dict)
@@ -84,12 +68,13 @@ internal static class ResourceHttp
     /// returned map to <c>Dictionary&lt;string, T&gt;</c>. Null on any
     /// failure (non-2xx, transport error, timeout, malformed body) so
     /// callers can early-return with an empty list. Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>'s.
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>'s.
     /// </summary>
     public static async Task<Dictionary<string, T>?> GetDictAsync<T>(
-        HttpClient http, string url, ILogger logger, CancellationToken ct = default, TimeSpan? timeout = null)
+        HttpClient http, string url, ILogger logger, JsonTypeInfo<Dictionary<string, T>> type,
+        CancellationToken ct = default, TimeSpan? timeout = null)
     {
-        var result = await GetJsonAsync<Dictionary<string, T>>(http, url, logger, ct, timeout: timeout);
+        var result = await GetJsonAsync(http, url, logger, type, ct, timeout);
         return result.Success ? result.Value : null;
     }
 
@@ -109,24 +94,22 @@ internal static class ResourceHttp
     ///   <item>caller-initiated cancellation: rethrown, so a deliberate
     ///   cancel surfaces as a cancel.</item>
     /// </list>
-    /// Defaults to case-insensitive property matching; pass
-    /// <paramref name="options"/> to override (e.g.
-    /// <see cref="JsonSerializerOptions.Web"/> for DTOs that rely on the
-    /// <c>System.Net.Http.Json</c> defaults). With <paramref name="revalidate"/>
-    /// the browser asks the server before it answers from its HTTP cache.
+    /// <paramref name="type"/> says how the body is read; it comes from a
+    /// source-generated context (<see cref="SignalkJsonContext"/>). With
+    /// <paramref name="revalidate"/> the browser asks the server before it
+    /// answers from its HTTP cache.
     /// </summary>
     public static Task<ApiResult<T>> GetJsonAsync<T>(
-        HttpClient http, string url, ILogger logger, CancellationToken ct = default,
-        JsonSerializerOptions? options = null, TimeSpan? timeout = null, bool revalidate = false)
+        HttpClient http, string url, ILogger logger, JsonTypeInfo<T> type, CancellationToken ct = default,
+        TimeSpan? timeout = null, bool revalidate = false)
     {
         return GetCoreAsync(http, url, logger,
-            static async (content, opts, token) =>
-                await content.ReadFromJsonAsync<T>(opts, token),
-            options ?? JsonOptions, ct, timeout, revalidate);
+            static (content, typeInfo, token) => content.ReadFromJsonAsync(typeInfo, token),
+            type, ct, timeout, revalidate);
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>
     /// for bodies whose shape needs hand parsing (multi-shape payloads,
     /// positional history rows). <paramref name="parse"/> runs against
     /// the root element of a document that is disposed afterwards, so
@@ -148,7 +131,7 @@ internal static class ResourceHttp
     }
 
     /// <summary>
-    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>
+    /// Same policy as <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>
     /// for endpoints whose body is not reliably JSON (e.g.
     /// <c>/signalk/v1/api/self</c>, which some servers answer with a
     /// bare, unquoted URN). Returns the raw body text.
@@ -256,9 +239,9 @@ internal static class ResourceHttp
 
     /// <summary><paramref name="body"/> as it goes to the server; a failure
     /// when it cannot be written.</summary>
-    public static ApiResult<JsonElement> Body(object body)
+    public static ApiResult<JsonElement> Body(JsonObject body)
     {
-        try { return ApiResult<JsonElement>.Ok(JsonSerializer.SerializeToElement(body, JsonSerializerOptions.Web)); }
+        try { return ApiResult<JsonElement>.Ok(JsonSerializer.SerializeToElement(body, SignalkJsonContext.Default.JsonObject)); }
         catch (Exception ex) when (IsUnwritable(ex)) { return ApiResult<JsonElement>.Fail(Unwritable(ex)); }
     }
 
@@ -281,29 +264,28 @@ internal static class ResourceHttp
     /// that returns the id the server gave what it created.
     /// </summary>
     public static Task<ApiResult> PostAsync(
-        HttpClient http, string url, object body, CancellationToken ct = default, TimeSpan? timeout = null)
-        => SendAsync(token => http.PostAsJsonAsync(url, body, token), ct, timeout);
+        HttpClient http, string url, JsonObject body, CancellationToken ct = default, TimeSpan? timeout = null)
+        => SendAsync(token => http.PostAsJsonAsync(url, body, SignalkJsonContext.Default.JsonObject, token), ct, timeout);
 
-    /// <summary>
-    /// PUTs a JSON body. <paramref name="options"/> overrides the
-    /// <c>System.Net.Http.Json</c> web defaults for bodies that need
-    /// e.g. null-omission.
-    /// </summary>
+    /// <summary>PUTs a JSON body.</summary>
     public static Task<ApiResult> PutAsync(
-        HttpClient http, string url, object body, CancellationToken ct = default,
-        JsonSerializerOptions? options = null)
-        => SendAsync(token => options is null
-            ? http.PutAsJsonAsync(url, body, token)
-            : http.PutAsync(url, JsonContent.Create(body, body.GetType(), options: options), token), ct);
+        HttpClient http, string url, JsonObject body, CancellationToken ct = default)
+        => PutAsync(http, url, body, SignalkJsonContext.Default.JsonObject, ct);
+
+    /// <summary>PUTs a body of a type of its own, written as
+    /// <paramref name="type"/> says.</summary>
+    public static Task<ApiResult> PutAsync<T>(
+        HttpClient http, string url, T body, JsonTypeInfo<T> type, CancellationToken ct = default)
+        => SendAsync(token => http.PutAsJsonAsync(url, body, type, token), ct);
 
     /// <summary>GETs one resource. <paramref name="read"/> makes it of the
     /// answer; null, or a <see cref="JsonException"/>, when it cannot be one.
     /// Failure policy is
-    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, CancellationToken, JsonSerializerOptions?, TimeSpan?, bool)"/>'s.</summary>
+    /// <see cref="GetJsonAsync{T}(HttpClient, string, ILogger, JsonTypeInfo{T}, CancellationToken, TimeSpan?, bool)"/>'s.</summary>
     public static async Task<ApiResult<T>> GetResourceAsync<T>(
         HttpClient http, string url, ILogger logger, Func<JsonElement, T?> read, CancellationToken ct) where T : class
     {
-        var r = await GetJsonAsync<JsonElement>(http, url, logger, ct);
+        var r = await GetJsonAsync(http, url, logger, SignalkJsonContext.Default.JsonElement, ct);
         if (!r.Success) return ApiResult<T>.Fail(r.Error, r.StatusCode);
         T? resource = null;
         try { resource = read(r.Value); }
@@ -323,7 +305,7 @@ internal static class ResourceHttp
     /// <param name="ct">Gives the request up. It may have got through, so the
     /// outcome is an unknown one then.</param>
     public static async Task<ResourceWriteResult<T>> PutResourceAsync<T>(
-        HttpClient http, string url, object body, Func<JsonElement, T?> read, CancellationToken ct) where T : class
+        HttpClient http, string url, JsonObject body, Func<JsonElement, T?> read, CancellationToken ct) where T : class
     {
         var made = Body(body);
         if (!made.Success) return ResourceWriteResult<T>.Refused(made.Error!);
@@ -331,7 +313,7 @@ internal static class ResourceHttp
             return ResourceWriteResult<T>.Refused("it would have no usable position");
         try
         {
-            var r = await PutAsync(http, url, made.Value, ct);
+            var r = await PutAsync(http, url, made.Value, SignalkJsonContext.Default.JsonElement, ct);
             return r.Success
                 ? ResourceWriteResult<T>.Stored(written)
                 : ResourceWriteResult<T>.Failed(written, r.Error, r.StatusCode);
@@ -350,9 +332,9 @@ internal static class ResourceHttp
     /// do anything with.
     /// </summary>
     public static Task<ApiResult<string>> PostCreateAsync(
-        HttpClient http, string url, object body, CancellationToken ct = default, TimeSpan? timeout = null)
+        HttpClient http, string url, JsonObject body, CancellationToken ct = default, TimeSpan? timeout = null)
         => SendCoreAsync(
-            token => http.PostAsJsonAsync(url, body, token),
+            token => http.PostAsJsonAsync(url, body, SignalkJsonContext.Default.JsonObject, token),
             async (response, token) =>
             {
                 var id = ParseCreatedId(await response.Content.ReadAsStringAsync(token));

@@ -1,6 +1,8 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
@@ -32,7 +34,7 @@ public sealed class RegionApi : IRegionApi
     public Task<List<SignalkRegion>> GetAllAsync(CancellationToken ct = default) =>
         ResourceHttp.GetResourcesAsync<SignalkRegion>(
             _http, _baseUrl.Combine(SignalKUrls.RegionsPath), _logger,
-            ResourceNormalizer.Region, ct, ResourceNormalizer.ReadRegion);
+            ResourceNormalizer.ReadRegion, ResourceNormalizer.Region, ct);
 
     public Task<ApiResult<SignalkRegion>> GetAsync(string id, CancellationToken ct = default) =>
         ResourceHttp.GetResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Region(id)), _logger,
@@ -64,7 +66,7 @@ public sealed class RegionApi : IRegionApi
             createdAt: _time.GetUtcNow().UtcDateTime), ct);
     }
 
-    private Task<ResourceWriteResult<SignalkRegion>> PutAsync(string id, object body, CancellationToken ct) =>
+    private Task<ResourceWriteResult<SignalkRegion>> PutAsync(string id, JsonObject body, CancellationToken ct) =>
         ResourceHttp.PutResourceAsync(_http, _baseUrl.Combine(SignalKUrls.Region(id)), body,
             json => ResourceNormalizer.Region(id, ResourceNormalizer.ReadRegion(json)), ct);
 
@@ -84,7 +86,7 @@ public sealed class RegionApi : IRegionApi
             return Refused("region id required");
         if (!stored.IsEditable)
             return Refused("part of it on the server could not be read");
-        object? geometry = null;
+        JsonObject? geometry = null;
         if (edit.Vertices is { } vertices)
         {
             if (FlawOf(vertices) is { } flaw)
@@ -95,7 +97,8 @@ public sealed class RegionApi : IRegionApi
             if (!PolygonGeometry.SameRing(stored.OuterRings[polygon], vertices))
                 geometry = EditedGeometry(stored, polygon, vertices);
         }
-        var body = ResourceBodyMerge.Merge(stored, GeoJsonBuilder.RegionEditBody(edit.Name, geometry, edit.IsHazard));
+        var body = ResourceBodyMerge.Merge(stored, GeoJsonBuilder.RegionEditBody(edit.Name, geometry, edit.IsHazard),
+            SignalkJsonContext.Default.SignalkRegion);
         // A circle whose vertices were moved is a freeform polygon now:
         // its centre / radius would describe a shape that is gone.
         if (geometry is not null)
@@ -130,7 +133,7 @@ public sealed class RegionApi : IRegionApi
     /// ring of the polygon at <paramref name="index"/>; a vertex that stayed
     /// keeps its stored position.
     /// <c>MultiPolygon [[A, hole], [B]], 0, A' -> MultiPolygon [[A', hole], [B]]</c></summary>
-    private static object EditedGeometry(SignalkRegion region, int index, double[][] vertices)
+    private static JsonObject EditedGeometry(SignalkRegion region, int index, double[][] vertices)
     {
         // Every outline was read, so there is a geometry and its polygons are
         // the outer rings one for one.
@@ -139,11 +142,14 @@ public sealed class RegionApi : IRegionApi
         var polygon = several ? stored.Coordinates[index] : stored.Coordinates;
         var kept = StoredPoints.At(polygon[0], StoredPoints.Match(region.OuterRings[index], vertices));
         var ring = GeoJsonBuilder.Coordinates(vertices, kept);
-        object[] rings = [(object[])[.. ring, ring[0]], .. polygon.EnumerateArray().Skip(1).Cast<object>()];
+        ring.Add(ring[0]!.DeepClone()); // closed
+        // The stored arrays with one item replaced, so the rest stays as it is.
+        var rings = JsonArray.Create(polygon)!;
+        rings[0] = ring;
         if (!several) return GeoJsonBuilder.Polygon(rings);
-        var polygons = stored.Coordinates.EnumerateArray().Cast<object>().ToArray();
+        var polygons = JsonArray.Create(stored.Coordinates)!;
         polygons[index] = rings;
-        return new { type = "MultiPolygon", coordinates = polygons };
+        return GeoJsonBuilder.MultiPolygon(polygons);
     }
 
     /// <summary>Why these vertices ([lat, lon] pairs, open) cannot be an

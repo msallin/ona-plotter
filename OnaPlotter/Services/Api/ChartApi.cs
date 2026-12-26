@@ -1,4 +1,3 @@
-using System.Text.Json;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Map;
 using OnaPlotter.Utilities;
@@ -49,8 +48,8 @@ public sealed class ChartApi : IChartApi
     public async Task<List<SignalkChart>> GetAllAsync(CancellationToken ct = default)
     {
         var url = _baseUrl.Combine(SignalKUrls.ChartsPath);
-        var result = await ResourceHttp.GetJsonAsync<Dictionary<string, SignalkChart>>(
-            _http, url, _logger, ct, JsonSerializerOptions.Web);
+        var result = await ResourceHttp.GetJsonAsync(
+            _http, url, _logger, Json.SignalkWebJsonContext.Default.DictionaryStringSignalkChart, ct);
 
         // Built-ins go first so they show up at the top of the Layers
         // panel and the quick-bar, matching the visual convention of

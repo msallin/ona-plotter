@@ -4,51 +4,28 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Services.Json;
 
 /// <summary>
-/// Source-generated <see cref="JsonSerializerContext"/> for the named
-/// DTO types and primitive shapes used at hot or trim-sensitive
-/// JSON call sites. Each type listed here gets a compile-time-
-/// generated converter pair; calls of the form
-/// <c>JsonSerializer.Deserialize(span, OnaJsonContext.Default.SignalkDelta)</c>
-/// skip reflection entirely.
+/// Source-generated <see cref="JsonSerializerContext"/> for what the app
+/// reads and writes besides the Signal K REST API
+/// (<see cref="SignalkJsonContext"/>) and the GeoJSON it exports
+/// (<see cref="OnaGeoJsonContext"/>, indented): the WebSocket messages, the
+/// login, what is kept in localStorage, and other services' answers. Compact,
+/// and a null member is written.
 ///
 /// <para>
 /// <b>Adding a new type</b> (the common contributor task): drop a
 /// <c>[JsonSerializable(typeof(T))]</c> line below and use
 /// <c>OnaJsonContext.Default.T</c> (where <c>T</c> is the property
-/// name the analyser generates) at the call site. The compile fails
-/// with a clear message when a type is referenced in a typed
-/// Deserialize but not registered here. Also add a round-trip case
-/// to <c>OnaJsonContextTests</c> so a silent regression on the
-/// converter (e.g. a future analyser upgrade dropping a property
+/// name the generator gives it) at the call site. Also add a round-trip
+/// case to <c>OnaJsonContextTests</c> so a silent regression on the
+/// converter (e.g. a future generator upgrade dropping a property
 /// attribute) surfaces in CI.
 /// </para>
 ///
 /// <para>
-/// <b>Why this exists</b> (the longer story):
+/// The compile-time converters need no reflection, so the app stays
+/// trimmable, and <see cref="SignalkDelta"/>, read once per WebSocket
+/// frame, costs no metadata lookup.
 /// </para>
-/// <list type="number">
-///   <item><description><b>Hot path</b>:
-///     <see cref="SignalkDelta"/> is deserialised once per WebSocket
-///     frame (every SK delta on a steady feed). The runtime
-///     reflection serializer's per-type metadata cache is fast on
-///     warm runs but still costs allocation; the source-gen
-///     converter is a hand-written switch on property name, no
-///     reflection.</description></item>
-///   <item><description><b>Trim-readiness</b>: enabling
-///     <c>TrimMode=full</c> (see OnaPlotter.csproj) requires
-///     every <c>Serialize&lt;T&gt;</c> / <c>Deserialize&lt;T&gt;</c>
-///     to either move to source-gen or carry a
-///     <c>[DynamicDependency]</c> hint. This context covers
-///     the DTOs listed below (compact output) and primitive shapes
-///     used at JS-interop
-///     literal-embed sites; <see cref="OnaGeoJsonContext"/> covers
-///     the helm-facing GeoJSON exports + share blobs (indented
-///     output). REST reads and most REST request bodies use
-///     reflection.</description></item>
-///   <item><description><b>Bundle size</b>: source-gen lets the
-///     linker drop large parts of <c>System.Text.Json.Reflection</c>
-///     once <c>TrimMode=full</c> ships, an estimated ~50 KB.</description></item>
-/// </list>
 /// </summary>
 // PropertyNameCaseInsensitive: AuthApi needs it so a server that
 // capitalises LoginStatus fields still parses. Other types in the
@@ -84,6 +61,8 @@ namespace OnaPlotter.Services.Json;
 // MarinePoiCache.
 [JsonSerializable(typeof(OnaPlotter.Services.Pois.OverpassResponse))]
 [JsonSerializable(typeof(OnaPlotter.Models.MarinePoi[]))]
-internal partial class OnaJsonContext : JsonSerializerContext
+// The vector base map's tile address.
+[JsonSerializable(typeof(OnaPlotter.Services.Map.OpenFreeMapTileJson))]
+internal sealed partial class OnaJsonContext : JsonSerializerContext
 {
 }

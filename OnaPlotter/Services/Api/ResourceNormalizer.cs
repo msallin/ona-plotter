@@ -1,5 +1,7 @@
 using System.Text.Json;
+using System.Text.Json.Serialization.Metadata;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Json;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Api;
@@ -14,21 +16,30 @@ namespace OnaPlotter.Services.Api;
 /// </summary>
 internal static class ResourceNormalizer
 {
-    /// <summary>Deserialises one resource object with the shared
-    /// <see cref="ResourceHttp.JsonOptions"/> and keeps
+    /// <summary>Deserialises one resource object and keeps
     /// <paramref name="value"/> as its <see cref="IStoredResource.Stored"/>
     /// JSON, so an edit can write back what the typed view leaves out.
     /// <paramref name="value"/> must outlive the model: pass an element
     /// the caller owns (a deserialised <see cref="JsonElement"/>
     /// or a <see cref="JsonElement.Clone"/>). Throws
     /// <see cref="JsonException"/> for a value that is
-    /// not the model's shape.</summary>
-    public static T? Read<T>(JsonElement value) where T : class, IStoredResource
+    /// not the model's shape. The REST reads and the WebSocket deltas both
+    /// come through here, so a resource parses alike on both paths.</summary>
+    public static T? Read<T>(JsonElement value, JsonTypeInfo<T> type) where T : class, IStoredResource
     {
-        var model = JsonSerializer.Deserialize<T>(value, ResourceHttp.JsonOptions);
+        var model = value.Deserialize(type);
         if (model is not null) model.Stored = value;
         return model;
     }
+
+    /// <summary><see cref="Read{T}"/> for a route.</summary>
+    public static SignalkRoute? ReadRoute(JsonElement value) => Read(value, SignalkJsonContext.Default.SignalkRoute);
+
+    /// <summary><see cref="Read{T}"/> for a waypoint.</summary>
+    public static SignalkWaypoint? ReadWaypoint(JsonElement value) => Read(value, SignalkJsonContext.Default.SignalkWaypoint);
+
+    /// <summary><see cref="Read{T}"/> for a note.</summary>
+    public static SignalkNote? ReadNote(JsonElement value) => Read(value, SignalkJsonContext.Default.SignalkNote);
 
     /// <summary>Stamps the id; only LineString routes are rendered.</summary>
     public static SignalkRoute? Route(string id, SignalkRoute route)
@@ -90,7 +101,7 @@ internal static class ResourceNormalizer
     {
         try
         {
-            if (Read<SignalkRegion>(value) is { } whole) return whole;
+            if (Read(value, SignalkJsonContext.Default.SignalkRegion) is { } whole) return whole;
         }
         catch (JsonException) { }
         var region = new SignalkRegion { Stored = value, IsHazard = true };

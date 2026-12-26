@@ -557,5 +557,5 @@ public class RouteRequestsTests
     }
 
     private static SignalkRoute Read(string id, JsonNode route) =>
-        ResourceNormalizer.Route(id, ResourceNormalizer.Read<SignalkRoute>(System.Text.Json.JsonElement.Parse(route.ToJsonString()))!)!;
+        ResourceNormalizer.Route(id, ResourceNormalizer.ReadRoute(System.Text.Json.JsonElement.Parse(route.ToJsonString()))!)!;
 }

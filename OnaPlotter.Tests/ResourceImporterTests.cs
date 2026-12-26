@@ -622,7 +622,7 @@ public class ResourceImporterTests
 
         // Same route body as a file without point names.
         string Body(RoutePointMeta?[]? meta) => System.Text.Json.JsonSerializer.Serialize(
-            OnaPlotter.Utilities.GeoJsonBuilder.RouteFeatureBody("R", new { type = "LineString" }, 4, 1000, null, meta));
+            OnaPlotter.Utilities.GeoJsonBuilder.RouteFeatureBody("R", new System.Text.Json.Nodes.JsonObject { ["type"] = "LineString" }, 4, 1000, null, meta));
         await Assert.That(Body(route.PointMeta)).IsEqualTo(Body(null));
     }
 

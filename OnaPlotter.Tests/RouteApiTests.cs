@@ -270,7 +270,7 @@ public class RouteApiTests
     [Test]
     public async Task Create_ACopy_KeepsWhatTheEditDoesNotWrite_ButNotTheIdentity()
     {
-        var stored = ResourceNormalizer.Read<SignalkRoute>(System.Text.Json.JsonElement.Parse("""
+        var stored = ResourceNormalizer.ReadRoute(System.Text.Json.JsonElement.Parse("""
             { "id": "r1", "createdAt": "2026-01-01T00:00:00Z", "timestamp": "2026-01-02T00:00:00Z", "name": "Home", "color": "red",
               "feature": { "id": "r1", "type": "Feature",
                 "geometry": { "type": "LineString", "coordinates": [[8,47,12],[9,48,13]] },
@@ -310,7 +310,7 @@ public class RouteApiTests
     public async Task ARouteWithTextThatCannotBeWritten_IsRefused_AndNotSent(bool isCopy)
     {
         // Half a surrogate pair, which another client may have left there.
-        var stored = ResourceNormalizer.Route("r1", ResourceNormalizer.Read<SignalkRoute>(System.Text.Json.JsonElement.Parse("""
+        var stored = ResourceNormalizer.Route("r1", ResourceNormalizer.ReadRoute(System.Text.Json.JsonElement.Parse("""
             { "name": "Home", "plannedBy": "\ud800",
               "feature": { "type": "Feature", "geometry": { "type": "LineString", "coordinates": [[8,47],[9,48]] } } }
             """))!)!;

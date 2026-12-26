@@ -17,5 +17,5 @@ public sealed class CollisionAlertsApi : ICollisionAlertsApi
         // booleans: {value: true} would be a 400.
         ResourceHttp.PutAsync(_http,
             _baseUrl.Combine(SignalKUrls.CollisionAlertsPausedPath),
-            new { value = paused ? 1 : 0 }, ct);
+            new() { ["value"] = paused ? 1 : 0 }, ct);
 }

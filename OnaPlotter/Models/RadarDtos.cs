@@ -201,9 +201,7 @@ public sealed class ControlValue
     /// </summary>
     public static ControlValue ForRange(int meters) => new()
     {
-        // Source-generated int converter: avoids the reflection-resolved
-        // JsonSerializer.SerializeToElement<T>(value) overload that
-        // would otherwise emit a trim warning under TrimMode=full.
+        // With the generated int converter: the overload without one reflects.
         Value = JsonSerializer.SerializeToElement(meters, OnaJsonContext.Default.Int32),
     };
 

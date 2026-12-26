@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Tests;
 
@@ -18,11 +20,14 @@ public class ResourceBodyMergeTests
     internal static T Read<T>(string json) where T : class, IStoredResource
     {
         using var doc = JsonDocument.Parse(json);
-        return ResourceNormalizer.Read<T>(doc.RootElement.Clone())!;
+        return ResourceNormalizer.Read(doc.RootElement.Clone(), Info<T>())!;
     }
 
-    private static JsonObject Merge(IStoredResource stored, object edit) =>
-        ResourceBodyMerge.Merge(stored, edit);
+    private static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)SignalkJsonContext.Default.GetTypeInfo(typeof(T))!;
+
+    // The edit as an anonymous object, nulls included, for brevity.
+    private static JsonObject Merge<T>(T stored, object edit) where T : IStoredResource =>
+        ResourceBodyMerge.Merge(stored, (JsonObject)JsonSerializer.SerializeToNode(edit, JsonSerializerOptions.Web)!, Info<T>());
 
     [Test]
     public async Task FieldsTheEditDoesNotWrite_AreKept()

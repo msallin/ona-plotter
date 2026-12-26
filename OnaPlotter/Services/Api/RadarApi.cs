@@ -1,5 +1,6 @@
 using System.Text.Json;
 using OnaPlotter.Models;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Services.Api;
 
@@ -30,16 +31,6 @@ public sealed class RadarApi : IRadarApi
     private readonly ILogger<RadarApi> _logger;
     private readonly TimeSpan _stateCallTimeout;
     private readonly TimeSpan _capabilitiesCallTimeout;
-
-    // One reusable options bag. The legend-color converter is
-    // registered on the DTOs via attribute; no options-level setup
-    // required. WhenWritingNull because Mayara rejects a PUT body with
-    // null fields with HTTP 400.
-    private static readonly JsonSerializerOptions s_json = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-    };
 
     public RadarApi(HttpClient http, ISignalKBaseUrl baseUrl, ILogger<RadarApi> logger)
         : this(http, baseUrl, logger, StateCallTimeout, CapabilitiesCallTimeout)
@@ -163,7 +154,7 @@ public sealed class RadarApi : IRadarApi
             case JsonValueKind.Array:
                 foreach (var el in radars.EnumerateArray())
                 {
-                    var info = el.Deserialize<RadarInfo>(s_json);
+                    var info = el.Deserialize(SignalkJsonContext.Default.RadarInfo);
                     if (info is null) continue;
                     list.Add(info);
                 }
@@ -175,7 +166,7 @@ public sealed class RadarApi : IRadarApi
                 {
                     if (prop.Value.ValueKind != JsonValueKind.Object) continue;
                     RadarInfo? info;
-                    try { info = prop.Value.Deserialize<RadarInfo>(s_json); }
+                    try { info = prop.Value.Deserialize(SignalkJsonContext.Default.RadarInfo); }
                     catch (JsonException) { continue; }
                     if (info is null) continue;
                     if (string.IsNullOrEmpty(info.Id)) info.Id = prop.Name;
@@ -218,8 +209,9 @@ public sealed class RadarApi : IRadarApi
     public async Task<RadarCapabilities?> GetCapabilitiesAsync(string radarId, CancellationToken ct = default)
     {
         if (string.IsNullOrEmpty(radarId)) return null;
-        var result = await ResourceHttp.GetJsonAsync<RadarCapabilities>(
-            _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger, ct, s_json, _capabilitiesCallTimeout);
+        var result = await ResourceHttp.GetJsonAsync(
+            _http, _baseUrl.Combine(SignalKUrls.RadarCapabilities(radarId)), _logger,
+            SignalkJsonContext.Default.RadarCapabilities, ct, _capabilitiesCallTimeout);
         return result.Success ? result.Value : null;
     }
 
@@ -235,7 +227,7 @@ public sealed class RadarApi : IRadarApi
         if (string.IsNullOrEmpty(radarId) || string.IsNullOrEmpty(controlId))
             return ApiResult.Fail("missing radar or control id");
         var url = _baseUrl.Combine(SignalKUrls.RadarControl(radarId, controlId));
-        var result = await ResourceHttp.PutAsync(_http, url, value, ct, s_json);
+        var result = await ResourceHttp.PutAsync(_http, url, value, SignalkJsonContext.Default.ControlValue, ct);
         return result.Success ? result : ApiResult.Fail(WriteErrorText(result.Error, result.StatusCode), result.StatusCode);
     }
 

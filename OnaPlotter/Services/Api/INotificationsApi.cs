@@ -133,9 +133,9 @@ public sealed record NotificationPositionDto(
     double Longitude);
 
 /// <summary>
-/// JSON shape for <see cref="INotificationsApi.RaiseAsync"/>. Mirrors
-/// the SignalK v2 wire payload so we don't need a separate DTO layer
-/// - camelCase serialisation is the default for Blazor JsonOptions.
+/// What <see cref="INotificationsApi.RaiseAsync"/> raises. It is not
+/// serialised: <c>NotificationsApi</c> writes the names of the wire itself,
+/// so a new member has to be added there too.
 /// </summary>
 /// <param name="State">SignalK state vocab: <c>emergency</c> /
 /// <c>alarm</c> / <c>warn</c> / <c>alert</c>. Lowercase. The server

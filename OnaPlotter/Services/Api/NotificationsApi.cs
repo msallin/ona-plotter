@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace OnaPlotter.Services.Api;
 
@@ -47,7 +48,7 @@ public sealed class NotificationsApi : INotificationsApi
     // The server expects a body even for an action without arguments; an
     // empty object is the documented shape.
     private Task<ApiResult> PostActionAsync(string path, CancellationToken ct) =>
-        ResourceHttp.PostAsync(_http, _baseUrl.Combine(path), new { }, ct, CallTimeout);
+        ResourceHttp.PostAsync(_http, _baseUrl.Combine(path), [], ct, CallTimeout);
 
     /// <inheritdoc/>
     public Task<ApiResult<string>> RaiseAsync(string path, NotificationPayload body, CancellationToken ct = default)
@@ -61,9 +62,20 @@ public sealed class NotificationsApi : INotificationsApi
         // a clean Fail rather than a half-applied state.
         // The server puts the boat's own fix in `position` and ignores one
         // sent there; `data` comes back as it was sent.
-        object envelope = body.Position is { } position
-            ? new { path, state = body.State, method = body.Method, message = body.Message, data = new { position } }
-            : new { path, state = body.State, method = body.Method, message = body.Message };
+        var envelope = new JsonObject
+        {
+            ["path"] = path,
+            ["state"] = body.State,
+            ["method"] = new JsonArray([.. body.Method]),
+            ["message"] = body.Message,
+        };
+        if (body.Position is { } position)
+        {
+            envelope["data"] = new JsonObject
+            {
+                ["position"] = new JsonObject { ["latitude"] = position.Latitude, ["longitude"] = position.Longitude },
+            };
+        }
         return ResourceHttp.PostCreateAsync(_http, _baseUrl.Combine(SignalKUrls.NotificationsPath), envelope, ct, CallTimeout);
     }
 
@@ -77,7 +89,7 @@ public sealed class NotificationsApi : INotificationsApi
         // Body shape: empty when message is null, otherwise { message }.
         // The server still expects an application/json content-type so
         // we always send an object literal.
-        object body = message is null ? new { } : new { message };
+        JsonObject body = message is null ? [] : new() { ["message"] = message };
         return ResourceHttp.PostCreateAsync(_http, _baseUrl.Combine(SignalKUrls.NotificationMobRaise), body, ct, CallTimeout);
     }
 
@@ -98,8 +110,9 @@ public sealed class NotificationsApi : INotificationsApi
     {
         try
         {
-            return await ResourceHttp.GetDictAsync<ServerNotificationEnvelope>(
-                _http, _baseUrl.Combine(SignalKUrls.NotificationsPath), _logger, ct, CallTimeout);
+            return await ResourceHttp.GetDictAsync(
+                _http, _baseUrl.Combine(SignalKUrls.NotificationsPath), _logger,
+                Json.SignalkJsonContext.Default.DictionaryStringServerNotificationEnvelope, ct, CallTimeout);
         }
         // A caller that gave up has no list either.
         catch (OperationCanceledException) { return null; }

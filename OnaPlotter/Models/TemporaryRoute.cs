@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Models;
 
@@ -75,7 +76,7 @@ public static class TemporaryRoute
     {
         [CopyOf] = sourceName,
         [CopyOfId] = sourceId,
-        [Content] = ContentOf(JsonSerializer.SerializeToElement(body)),
+        [Content] = ContentOf(JsonSerializer.SerializeToElement(body, SignalkJsonContext.Default.JsonObject)),
     };
 
     /// <summary>Makes the route an ordinary one, also for Freeboard, which

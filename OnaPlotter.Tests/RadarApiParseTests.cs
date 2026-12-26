@@ -2,6 +2,7 @@ using System.Text.Json;
 using OnaPlotter.Engine.Radar;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Tests;
 
@@ -110,8 +111,7 @@ public class RadarApiParseTests
             { "type": "normal", "color": { "r": { "nested": 5 }, "g": 128, "b": 64 } }
             """;
 
-        var p = JsonSerializer.Deserialize<LegendPixel>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var p = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.LegendPixel);
 
         await Assert.That(p).IsNotNull();
         // r clamped to 0 (unparseable); g + b must still land.
@@ -188,8 +188,7 @@ public class RadarApiParseTests
             { "type": "normal", "color": { "r": 0, "g": 0, "b": 51, "a": 255 } }
             """;
 
-        var p = JsonSerializer.Deserialize<LegendPixel>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var p = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.LegendPixel);
 
         await Assert.That(p).IsNotNull();
         await Assert.That(p!.Type).IsEqualTo("normal");
@@ -214,7 +213,8 @@ public class RadarApiParseTests
     public async Task LegendPixel_Color_AcceptsHexStringForm(string color, int r, int g, int b, int a)
     {
         // Spec-documented form.
-        var p = JsonSerializer.Deserialize<LegendPixel>($$"""{ "type": "normal", "color": "{{color}}" }""");
+        var p = JsonSerializer.Deserialize(
+            $$"""{ "type": "normal", "color": "{{color}}" }""", SignalkJsonContext.Default.LegendPixel);
         await Assert.That(p!.Color).IsEqualTo(new RadarColor((byte)r, (byte)g, (byte)b, (byte)a));
     }
 
@@ -226,8 +226,7 @@ public class RadarApiParseTests
     [Arguments("""{ "type": "normal", "color": 16711680 }""")]
     public async Task LegendPixel_Color_OfAnotherShape_IsTransparent(string json)
     {
-        var p = JsonSerializer.Deserialize<LegendPixel>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var p = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.LegendPixel);
         await Assert.That(p).IsNotNull();
         await Assert.That(p!.Color).IsEqualTo(default(RadarColor));
     }
@@ -259,8 +258,7 @@ public class RadarApiParseTests
               ]
             }
             """;
-        var leg = JsonSerializer.Deserialize<RadarLegend>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var leg = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.RadarLegend);
         await Assert.That(leg).IsNotNull();
         await Assert.That(leg!.MediumReturn).IsEqualTo(5);
         await Assert.That(leg.Pixels.Length).IsEqualTo(1);
@@ -305,8 +303,7 @@ public class RadarApiParseTests
               "controls": {}
             }
             """;
-        var caps = JsonSerializer.Deserialize<RadarCapabilities>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var caps = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.RadarCapabilities);
         await Assert.That(caps).IsNotNull();
         await Assert.That(caps!.Legend).IsNotNull();
         await Assert.That(caps.Legend!.MediumReturn).IsEqualTo(5);
@@ -349,8 +346,7 @@ public class RadarApiParseTests
             }
             """;
 
-        var cap = JsonSerializer.Deserialize<RadarCapabilities>(json,
-            new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+        var cap = JsonSerializer.Deserialize(json, SignalkJsonContext.Default.RadarCapabilities);
 
         await Assert.That(cap).IsNotNull();
         await Assert.That(cap!.SpokesPerRevolution).IsEqualTo(2048);

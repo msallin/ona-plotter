@@ -21,7 +21,7 @@ public class TemporaryRouteSweeperTests
     private void StoreCopy(string id)
     {
         var route = ResourceNormalizer.Route("r1",
-            ResourceNormalizer.Read<SignalkRoute>(JsonSerializer.SerializeToElement(_server.Routes["r1"]))!)!;
+            ResourceNormalizer.ReadRoute(JsonSerializer.SerializeToElement(_server.Routes["r1"]))!)!;
         _server.Change(id, TemporaryRouteCopy.Of(route, RouteGeometry.Of(route).Value!.Coords, false, 1, 1, null));
     }
 
