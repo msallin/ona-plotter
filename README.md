@@ -25,6 +25,8 @@ a jacket pocket. It runs as a SignalK webapp or standalone in any browser.
 - **Weather** forecasts at any position and along the active route.
 - **Radar overlay** and radar targets from Mayara.
 - **Instruments**, **alarms** and **night modes**.
+- **Units** as your SignalK server is set to, or a set of your own on each
+  device.
 
 The [documentation](https://msallin.github.io/ona-plotter/#features) has
 the full list.
