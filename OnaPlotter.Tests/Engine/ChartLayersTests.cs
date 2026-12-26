@@ -693,6 +693,50 @@ public class ChartLayersTests
     }
 
     [Test]
+    public async Task A_Stalled_Edition_Is_Staged_Again_At_The_Next_Sign_That_It_May_Load()
+    {
+        // The controller takes the new edition for drawn and never asks again.
+        var rig = new Rig();
+        rig.Add("a", "a/v1/{z}/{x}/{y}", attribution: "© v1");
+        rig.Settle();
+        var batch = rig.Chart("a");
+        await Rebuild(rig, "a", "a/v2/{z}/{x}/{y}", "© v2");
+        StallTheStaged(rig, batch);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsFalse();
+
+        rig.Host.OnNetworkOnline(rig.Bridge.Clock);
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo("© v2");
+    }
+
+    [Test]
+    public async Task A_Move_Stages_A_Stalled_Edition_Again_Only_After_Its_Wait()
+    {
+        var rig = new Rig();
+        rig.Add("a", "a/v1/{z}/{x}/{y}");
+        rig.Settle();
+        var batch = rig.Chart("a");
+        await Rebuild(rig, "a", "a/v2/{z}/{x}/{y}");
+        StallTheStaged(rig, batch);
+        rig.Bridge.Frame();
+
+        void ZoomOut()
+        {
+            rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, cam.Zoom - 1, 0), 0);
+            rig.Bridge.Frame();
+        }
+        ZoomOut();
+        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsFalse();
+
+        rig.Bridge.Clock += StalledAddress.FirstWaitMs;
+        ZoomOut();
+        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
+    }
+
+    [Test]
     public async Task A_Rebuild_Back_To_The_Drawn_Edition_Drops_The_Staged_One()
     {
         var rig = new Rig();

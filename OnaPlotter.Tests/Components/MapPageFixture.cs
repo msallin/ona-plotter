@@ -139,6 +139,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<INavigationAverages, NavigationAverages>();
         s.AddSingleton<MapChromeState>();
         s.AddSingleton<ChartHold>();
+        s.AddSingleton<PageTheme>();
         s.AddSingleton<ShareService>();
         s.AddSingleton<OnaPlotter.Services.Js.ClipboardReader>();
         s.AddSingleton<IPolarService, PolarService>();
@@ -221,6 +222,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public MapSession Session => _ctx.Services.GetRequiredService<MapSessionHolder>().Current!;
     public WeatherForecastStore Weather => _ctx.Services.GetRequiredService<WeatherForecastStore>();
     public ChartHold Hold => _ctx.Services.GetRequiredService<ChartHold>();
+    public PageTheme Theme => _ctx.Services.GetRequiredService<PageTheme>();
     public ResourceStore Resources => _ctx.Services.GetRequiredService<ResourceStore>();
     public AisStore Ais => _ctx.Services.GetRequiredService<AisStore>();
 

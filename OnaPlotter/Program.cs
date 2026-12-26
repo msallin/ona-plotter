@@ -170,6 +170,7 @@ builder.Services.AddSingleton(sp => new OnaPlotter.Services.Map.OpenFreeMapSourc
     sp.GetRequiredService<ILogger<OnaPlotter.Services.Map.OpenFreeMapSource>>(),
     sp.GetRequiredService<TimeProvider>()));
 builder.Services.AddSingleton<OnaPlotter.Services.Map.VectorBaseMap>();
+builder.Services.AddSingleton<OnaPlotter.Services.Map.PageTheme>();
 builder.Services.AddSingleton<IRouteApi, RouteApi>();
 builder.Services.AddSingleton<IWaypointApi, WaypointApi>();
 builder.Services.AddSingleton<INoteApi, NoteApi>();

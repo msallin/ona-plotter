@@ -28,6 +28,7 @@
 @inject AtonStore Atons
 @inject IChartApi ChartApi
 @inject VectorBaseMap VectorBase
+@inject OnaPlotter.Services.Map.PageTheme PageTheme
 @inject IRouteApi RouteApi
 @inject CourseQueue Course
 @inject IAutopilotApi AutopilotApi
@@ -1241,6 +1242,7 @@
             return;
         }
         _map = map;
+        PageTheme.Applied += RefreshMapPalette;
         _mapReady.Attach(map.Health, () => _ = InvokeAsync(StateHasChanged));
         MapEngines.Publish(map);
 
@@ -1703,6 +1705,9 @@
         await Settings.SetChartBrightnessPercentAsync(
             ChartFilter.DefaultPercent);
     }
+
+    // The layout has set the theme's classes: the chart's colours are read again.
+    private void RefreshMapPalette() => _map?.Layers.Style.RefreshPalette();
 
     public async Task OnKeyShortcut(string key)
     {
@@ -2878,6 +2883,7 @@
         ResourceStore.OnRegionRemoved -= _regions.Removed;
         Atons.OnAtonsUpdated -= HandleAtonsUpdated;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
+        PageTheme.Applied -= RefreshMapPalette;
         RadarOverlay.OnChanged -= Refresh;
         // Cancelled, not disposed: a scheduled radar refresh may still
         // read the token after teardown.

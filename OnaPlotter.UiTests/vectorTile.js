@@ -43,5 +43,8 @@ function named({ layer, kind, name, at, to }) {
 export const vectorTile = (names = []) => Buffer.from(
     [...band('water', 'ocean', 0, 0.5), ...band('landcover', 'wood', 0.75, 1), ...names.flatMap(named)]);
 
+/** A tile that is water from edge to edge. */
+export const waterTile = () => Buffer.from(band('water', 'ocean', 0, 1));
+
 /** Where a tile shows what, in shares of its width. */
 export const PLACES = Object.freeze({ water: 0.25, land: 0.625, wood: 0.875 });

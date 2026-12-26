@@ -1,3 +1,5 @@
+using OnaPlotter.Tests.Engine.Vector;
+using OnaPlotter.Engine.Map.Labels;
 using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Extensions.Time.Testing;
@@ -51,16 +53,21 @@ public class HistoryMapTests
 
     }
 
+    private const string VectorUrl = "https://vector.test/{z}/{x}/{y}.pbf";
+
+    private static string[] BaseUrls => [VectorUrl, HistoryBaseLayer.For(null).Single(b => b.Overlay).Url];
+
     private sealed class Rig
     {
         public Rig()
         {
             Map = new HistoryMap(Bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
-                Log);
-            Map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, Page);
+                Log, refreshVectorAddress: () => Doubts++);
+            Map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(VectorUrl), Page);
             Bridge.Frame();
         }
 
+        public int Doubts { get; private set; }
         public FakeGlBridge Bridge { get; } = new();
         public RecordingLogger<HistoryMapTests> Log { get; } = new();
         public Page Page { get; } = new();
@@ -73,7 +80,7 @@ public class HistoryMapTests
         public ScreenPoint Screen(double lat, double lon) => Host.Camera.WorldToScreen(Projection.ToWorld(lat, lon));
 
         public IEnumerable<FakeGlBridge.Batch> Tracks => Bridge.DrawOrder.Select(h => Bridge.Batches[h])
-            .Where(b => b.Kind != BatchKind.TexturedQuads || b.Group == SceneBatch.NoCoverage);
+            .Where(b => b.Slot != SceneSlot.BaseCharts && (b.Kind != BatchKind.TexturedQuads || b.Group == SceneBatch.NoCoverage));
     }
 
     // A moving trip, a dwell and another trip, east of the start.
@@ -95,14 +102,15 @@ public class HistoryMapTests
         var rig = new Rig();
 
         await Assert.That(rig.Bridge.MountedIn).IsEqualTo("historyMapDiv");
-        await Assert.That(rig.Bridge.Sources.Values).IsEquivalentTo(HistoryBaseLayer.Defaults.Select(b => b.Url), CollectionOrdering.Matching);
-        await Assert.That(rig.Bridge.Attribution).IsEqualTo(string.Join(", ", HistoryBaseLayer.Defaults.Select(b => b.Attribution)));
+        await Assert.That(rig.Bridge.Sources.Values.Order()).IsEquivalentTo(BaseUrls.Order(), CollectionOrdering.Matching);
+        await Assert.That(rig.Bridge.Attribution).IsEqualTo(string.Join(", ", HistoryBaseLayer.For(VectorUrl).Where(b => !b.StandIn).Select(b => b.Attribution)));
         await Assert.That(rig.Bridge.ZoomButtons).IsEqualTo((true, true));
-        await Assert.That(rig.Host.Camera.MaxZoom).IsEqualTo(19.0);
+        // As deep as the chart page: the vector map draws there too.
+        await Assert.That(rig.Host.Camera.MaxZoom).IsEqualTo((double)ChartUpscale.MapMaxZoom);
         await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(13.0);
         await Assert.That(rig.Map.Health.HasDrawnFirstFrame).IsTrue();
-        // The History map places no labels.
-        await Assert.That(rig.Host.Labels).IsNull();
+        // For the names of the base map.
+        await Assert.That(rig.Host.Labels).IsNotNull();
     }
 
     [Test]
@@ -111,7 +119,7 @@ public class HistoryMapTests
         var bridge = new FakeGlBridge();
         var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
 
-        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
+        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
 
         await Assert.That(bridge.Draws).IsEqualTo(0);
         await Assert.That(bridge.ZoomButtons).IsEqualTo((true, true));
@@ -155,13 +163,296 @@ public class HistoryMapTests
     }
 
     [Test]
-    public async Task The_Base_Layers_Are_The_Built_In_Charts()
+    public async Task The_Base_Layers_Are_The_Raster_Stand_In_The_Vector_Map_And_The_Seamarks_Over_Them()
     {
-        var layers = HistoryBaseLayer.Defaults;
+        var layers = HistoryBaseLayer.For(null);
 
-        await Assert.That(layers.Select(l => l.Url)).IsEquivalentTo(BuiltInCharts.All.Select(c => c.Url!), CollectionOrdering.Matching);
-        await Assert.That(layers.All(l => l.Url.StartsWith("https://", StringComparison.Ordinal))).IsTrue();
+        await Assert.That(layers.Select(l => (l.StandIn, l.Vector, l.Overlay)))
+            .IsEquivalentTo([(true, false, false), (false, true, false), (false, false, true)], CollectionOrdering.Matching);
+        await Assert.That(layers[0].Url).StartsWith("https://tile.openstreetmap.org/");
+        await Assert.That(layers[1].Url).IsEqualTo("");
+        await Assert.That(layers[1].Attribution).IsEqualTo(BuiltInCharts.VectorBase(null).Attribution);
+        await Assert.That(layers[2].Url).StartsWith("https://tiles.openseamap.org/");
         await Assert.That(layers.All(l => l.Opacity is > 0 and <= 1)).IsTrue();
+    }
+
+    // --- The vector base map -----------------------------------------------------------------
+
+    private static (HistoryMap Map, FakeGlBridge Bridge, RecordingLogger<HistoryMapTests> Log) WithoutAddress()
+    {
+        var bridge = new FakeGlBridge();
+        var log = new RecordingLogger<HistoryMapTests>();
+        var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), log);
+        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
+        return (map, bridge, log);
+    }
+
+    [Test]
+    public async Task The_Raster_Map_Stands_In_Until_The_Vector_Map_Covers_The_View()
+    {
+        var (map, bridge, _) = WithoutAddress();
+        using var held = map;
+        var layers = HistoryBaseLayer.For(null);
+        bridge.Settle();
+        await Assert.That(bridge.Sources.Values).Contains(layers[0].Url);
+        await Assert.That(bridge.Attribution).Contains(layers[0].Attribution);
+
+        map.SetVectorTileUrl(VectorUrl);
+        bridge.Frame();
+        // Both while the vector tiles are on their way.
+        await Assert.That(bridge.Sources.Values).Contains(layers[0].Url);
+        bridge.Settle(5000);
+
+        await Assert.That(bridge.Sources.Values).DoesNotContain(layers[0].Url);
+        await Assert.That(bridge.Sources.Values).Contains(VectorUrl);
+        await Assert.That(bridge.Attribution).DoesNotContain(layers[0].Attribution);
+        await Assert.That(bridge.Attribution).Contains(layers[1].Attribution);
+    }
+
+    [Test]
+    public async Task A_Newer_Address_Replaces_The_Staged_One_So_What_Is_Drawn_Stays_Known()
+    {
+        var rig = new Rig();
+        rig.Bridge.Settle(5000);
+        const string second = "https://vector.test/2/{z}/{x}/{y}.pbf", third = "https://vector.test/3/{z}/{x}/{y}.pbf";
+
+        rig.Map.SetVectorTileUrl(second);
+        rig.Bridge.Frame();
+        rig.Map.SetVectorTileUrl(third);
+
+        await Assert.That(rig.Bridge.Sources.Values.Where(u => u.StartsWith("https://vector.", StringComparison.Ordinal)))
+            .IsEquivalentTo([VectorUrl, third]);
+        // Back to the drawn one: nothing is staged.
+        rig.Map.SetVectorTileUrl(VectorUrl);
+        await Assert.That(rig.Bridge.Sources.Values.Where(u => u.StartsWith("https://vector.", StringComparison.Ordinal)))
+            .IsEquivalentTo([VectorUrl]);
+    }
+
+    private const string Next = "https://vector.test/next/{z}/{x}/{y}.pbf";
+
+    // Asks for another address whose every tile fails with that status, until
+    // it is given up.
+    private static void Stall(Rig rig, int status = 404)
+    {
+        rig.Bridge.Settle(5000);
+        rig.Map.SetVectorTileUrl(Next);
+        GiveUp(rig, status);
+    }
+
+    private static void GiveUp(Rig rig, int status = 404)
+    {
+        for (int i = 0; i < 200 && rig.Bridge.Sources.Values.Contains(Next); i++)
+        {
+            if (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+            else rig.Bridge.FireWake();
+            rig.Bridge.FailAll(status);
+        }
+    }
+
+    private static void ZoomOut(Rig rig)
+    {
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, cam.Zoom - 1, 0), 0);
+        rig.Bridge.Frame();
+    }
+
+    [Test]
+    public async Task A_Stalled_Address_Is_Dropped_With_A_Warning()
+    {
+        var rig = new Rig();
+
+        Stall(rig);
+
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+        await Assert.That(rig.Bridge.Sources.Values).Contains(VectorUrl);
+        await Assert.That(rig.Log.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning)).IsEqualTo(1);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task A_Stalled_Address_Is_Staged_Again_When_The_Network_Comes_Back_Or_The_Map_Has_Moved(bool network)
+    {
+        var rig = new Rig();
+        Stall(rig);
+
+        if (network)
+        {
+            rig.Host.OnNetworkOnline(rig.Bridge.Clock);
+            rig.Bridge.Frame();
+        }
+        else
+        {
+            rig.Bridge.Clock += StalledAddress.FirstWaitMs;
+            ZoomOut(rig);
+        }
+
+        await Assert.That(rig.Bridge.Sources.Values).Contains(Next);
+    }
+
+    [Test]
+    public async Task Moves_Ask_For_A_Stalled_Address_Ever_More_Rarely_And_It_Is_Logged_Once()
+    {
+        var rig = new Rig();
+        Stall(rig);
+
+        ZoomOut(rig);
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+        rig.Bridge.Clock += StalledAddress.FirstWaitMs;
+        ZoomOut(rig);
+        await Assert.That(rig.Bridge.Sources.Values).Contains(Next);
+
+        // It stalls again, so the next wait is twice as long.
+        GiveUp(rig);
+        rig.Bridge.Clock += StalledAddress.FirstWaitMs;
+        ZoomOut(rig);
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+        rig.Bridge.Clock += StalledAddress.FirstWaitMs;
+        ZoomOut(rig);
+        await Assert.That(rig.Bridge.Sources.Values).Contains(Next);
+        await Assert.That(rig.Log.Entries.Count(e => e.Level == Microsoft.Extensions.Logging.LogLevel.Warning)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Doubted_Address_Stages_A_Stalled_One_At_Once()
+    {
+        var rig = new Rig();
+        // Server errors, which are no missing tiles: no doubt yet.
+        Stall(rig, status: 500);
+        rig.Host.Camera.SetViewport(2400, 1600, 1);
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, 14, 0), 0);
+        await Assert.That(rig.Doubts).IsEqualTo(0);
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+
+        for (int i = 0; i < 20 && rig.Doubts == 0; i++)
+        {
+            rig.Host.RequestFrame();
+            rig.Bridge.Frame(100);
+            rig.Bridge.FailAll(404);
+        }
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Doubts).IsEqualTo(1);
+        await Assert.That(rig.Bridge.Sources.Values).Contains(Next);
+    }
+
+    [Test]
+    public async Task A_Stalled_Address_Waits_While_Its_Link_Is_Down()
+    {
+        var rig = new Rig();
+        Stall(rig, status: 0);
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+        await Assert.That(rig.Host.Tiles.IsOffline(Next)).IsTrue();
+
+        ZoomOut(rig);
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+
+        rig.Host.OnNetworkOnline(rig.Bridge.Clock);
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.Sources.Values).Contains(Next);
+    }
+
+    [Test]
+    public async Task A_Stalled_Address_Is_Forgotten_Once_The_Drawn_One_Is_Asked_For()
+    {
+        var rig = new Rig();
+        Stall(rig);
+
+        rig.Map.SetVectorTileUrl(VectorUrl);
+        ZoomOut(rig);
+
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(Next);
+    }
+
+    [Test]
+    public async Task A_Network_That_Comes_Back_Or_Missing_Tiles_Put_The_Address_In_Doubt()
+    {
+        var rig = new Rig();
+
+        rig.Host.OnNetworkOnline(rig.Bridge.Clock);
+        await Assert.That(rig.Doubts).IsEqualTo(1);
+
+        rig.Host.Camera.SetViewport(2400, 1600, 1);
+        rig.Host.Camera.JumpTo(rig.Host.Camera.Center, 14, 0);
+        for (int i = 0; i < 20 && rig.Doubts == 1; i++)
+        {
+            rig.Host.RequestFrame();
+            rig.Bridge.Frame(1000);
+            rig.Bridge.FailAll(404);
+        }
+        await Assert.That(rig.Doubts).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task A_Name_Of_The_Base_Map_Is_Drawn_And_Follows_The_Theme_And_The_Big_Type()
+    {
+        var rig = new Rig();
+        var at = Projection.ToWorld(Lat, Lon);
+        rig.Bridge.TileFile = t =>
+        {
+            int x = (int)Math.Round((at.X * (1 << t.Z) - t.X) * 4096), y = (int)Math.Round((at.Y * (1 << t.Z) - t.Y) * 4096);
+            var tile = new MvtWriter();
+            if (x is >= 0 and < 4096 && y is >= 0 and < 4096) tile.Layer("place", l => l.Points([x, y], ("class", "town"), ("name", "Testhafen")));
+            return tile.ToArray();
+        };
+
+        void Settle()
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                rig.Host.RequestFrame();
+                rig.Bridge.Settle(5000);
+                rig.Bridge.Clock += MapFrame.RingSettleMs;
+            }
+        }
+        Settle();
+
+        await Assert.That(rig.Bridge.MapNameSlots.Select(s => s.Text)).Contains("Testhafen");
+        await Assert.That(rig.Map.Names!.Placed.ToArray().Select(p => p.Text)).IsEquivalentTo(["Testhafen"]);
+        float height = rig.Map.Names!.Placed[0].Height;
+
+        rig.Bridge.LightTheme = true;
+        rig.Map.RefreshPalette();
+        await Assert.That(rig.Map.Names!.Glyphs.Looks).IsSameReferenceAs(LabelLooks.Light);
+
+        rig.Map.SetBigType(true);
+        Settle();
+        await Assert.That(rig.Map.Names!.Glyphs.Looks).IsSameReferenceAs(LabelLooks.LightBigType);
+        await Assert.That(rig.Map.Names!.Placed[0].Height).IsGreaterThan(height);
+    }
+
+    [Test]
+    [Arguments(0.0)]
+    [Arguments(0.00002)]
+    public async Task A_Fit_Of_A_Dwell_Or_A_Tiny_Track_Goes_No_Closer_Than_Charts_Do(double size)
+    {
+        var rig = new Rig();
+        List<HistorySegmentRender.SegmentPayload> dwell =
+        [
+            new(0, [[Lat, Lon], [Lat + size, Lon + size]], HistorySegmentRender.StyleStationaryDot,
+                HistorySegmentRender.StationaryColor, "<b>Stationary</b>", null, Unit.Meters),
+        ];
+
+        rig.Map.RenderSegments(dwell, fitBounds: true);
+        await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(HistoryMap.MaxFitZoom);
+        rig.Host.Camera.JumpTo(rig.Host.Camera.Center, 10, 0);
+        rig.Map.FitSegment(0);
+        await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(HistoryMap.MaxFitZoom);
+    }
+
+    [Test]
+    public async Task A_Start_That_Fails_After_The_Names_Were_Made_Releases_Them()
+    {
+        var bridge = new FakeGlBridge();
+        var log = new RecordingLogger<HistoryMapTests>();
+        var map = new HistoryMap(bridge, TileBudget.For(false), log);
+        // The names are made, then their theme is read, which fails.
+        bridge.ThrowOnIsLightTheme = true;
+
+        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(VectorUrl), new Page());
+
+        await Assert.That(map.Health.HasFailed).IsTrue();
+        await Assert.That(map.Names!.IsDisposed).IsTrue();
+        map.Dispose();
     }
 
     [Test]
@@ -171,10 +462,13 @@ public class HistoryMapTests
         rig.Bridge.LoadAll();
         rig.Bridge.Frame();
 
+        // The vector map's triangles and lines below, the seamarks' images above.
         var tiles = rig.Bridge.DrawOrder.Select(h => rig.Bridge.Batches[h]).Where(b => b.Group != SceneBatch.NoCoverage).ToArray();
-        await Assert.That(tiles.Length).IsEqualTo(2);
-        var alphas = tiles.Select(b => (int)Rgba.FromPacked(MemoryMarshal.Cast<float, int>(b.Records)[QuadRecord.Color]).A).ToArray();
-        await Assert.That(alphas).IsEquivalentTo(HistoryBaseLayer.Defaults.Select(l => (int)Math.Round(255 * l.Opacity)), CollectionOrdering.Matching);
+        await Assert.That(tiles.Select(b => b.Slot).Distinct()).IsEquivalentTo([SceneSlot.BaseCharts, SceneSlot.ChartOverlays], CollectionOrdering.Matching);
+        var seamarks = tiles.Single(b => b.Slot == SceneSlot.ChartOverlays);
+        var overlay = HistoryBaseLayer.For(null).Single(b => b.Overlay);
+        await Assert.That((int)Rgba.FromPacked(MemoryMarshal.Cast<float, int>(seamarks.Records)[QuadRecord.Color]).A)
+            .IsEqualTo((int)Math.Round(255 * overlay.Opacity));
     }
 
     // --- Segments --------------------------------------------------------------------------
@@ -548,14 +842,14 @@ public class HistoryMapTests
     public async Task Zoom_Buttons_Step_Whole_Levels_And_Grey_Out_At_The_Limit()
     {
         var rig = new Rig();
-        rig.Host.Camera.JumpTo(zoom: 17.5);
+        rig.Host.Camera.JumpTo(zoom: ChartUpscale.MapMaxZoom - 1.5);
 
         rig.Host.OnZoomButton(1);
-        await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(19.0);
+        await Assert.That(rig.Host.Camera.Zoom).IsEqualTo((double)ChartUpscale.MapMaxZoom);
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.ZoomButtons).IsEqualTo((false, true));
         rig.Host.OnZoomButton(-1);
-        await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(18.0);
+        await Assert.That(rig.Host.Camera.Zoom).IsEqualTo(ChartUpscale.MapMaxZoom - 1.0);
         await rig.CallbacksRun();
         await Assert.That(rig.Page.Count("viewport")).IsEqualTo(2);
     }
@@ -650,10 +944,10 @@ public class HistoryMapTests
         rig.Bridge.Settle();
 
         var charts = rig.Host.Frame.Charts;
-        var overlay = HistoryBaseLayer.Defaults.Single(b => b.Overlay);
+        var overlay = HistoryBaseLayer.For(null).Single(b => b.Overlay);
         await Assert.That(charts.Single(c => c.Policy == SwapPolicy.Freshness).Chart.MaxZoom).IsEqualTo(overlay.MaxZoom);
         await Assert.That(charts.Count(c => c.Policy == SwapPolicy.Coverage)).IsEqualTo(1);
-        var slots = rig.Host.Scene.InDrawOrder().ToArray().Where(b => b.Kind == BatchKind.TexturedQuads).Select(b => b.Slot).ToArray();
+        var slots = rig.Host.Scene.InDrawOrder().ToArray().Select(b => b.Slot).Where(slot => slot is SceneSlot.BaseCharts or SceneSlot.ChartOverlays).Distinct().ToArray();
         await Assert.That(slots).IsEquivalentTo([SceneSlot.BaseCharts, SceneSlot.ChartOverlays], CollectionOrdering.Matching);
     }
 
@@ -703,7 +997,7 @@ public class HistoryMapTests
         var logger = new RecordingLogger<HistoryMapTests>();
         var bridge = new FakeGlBridge();
         var map = new HistoryMap(bridge, new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1), logger);
-        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
+        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
         bridge.Settle();
         bridge.ThrowOnResolveColor = true;
         bridge.ThrowOnRequestFrame = true;
@@ -729,7 +1023,7 @@ public class HistoryMapTests
         var bridge = new FakeGlBridge { ThrowOnMount = true };
         var map = new HistoryMap(bridge, TileBudget.For(false), new RecordingLogger<HistoryMapTests>());
 
-        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.Defaults, new Page());
+        map.Init("historyMapDiv", Lat, Lon, 13, HistoryBaseLayer.For(null), new Page());
         map.Dispose();
 
         await Assert.That(map.Health.HasFailed).IsTrue();

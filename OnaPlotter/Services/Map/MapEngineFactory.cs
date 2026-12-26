@@ -41,7 +41,7 @@ public sealed class MapEngineFactory
     /// <param name="time">The clock of <see cref="GlLoadTimeout"/>; the
     /// system's when null.</param>
     /// <param name="vectorAddress">Where the vector base map's tile address
-    /// comes from; the chart asks it to look again.</param>
+    /// comes from; its maps ask it to look again.</param>
     public MapEngineFactory(IToastService toasts, ILogger<MapEngineFactory> logger, NavigationManager nav,
         RadarOverlayHost radarHost, MapSessionHolder holder,
         IClientCapabilities? clientCaps = null, Func<ILogger, Task<IGlBridge>>? loadGl = null,
@@ -88,7 +88,8 @@ public sealed class MapEngineFactory
     {
         var (bridge, failure) = await TryLoadGlAsync(pageLogger);
         return new HistoryMap(bridge, TileBudget.For(_clientCaps?.IsSlowClient ?? false), pageLogger,
-            loadFailure: failure);
+            loadFailure: failure,
+            refreshVectorAddress: _vectorAddress is { } address ? address.Refresh : null);
     }
 
     // No renderer when it did not load or the browser gives it no fitting

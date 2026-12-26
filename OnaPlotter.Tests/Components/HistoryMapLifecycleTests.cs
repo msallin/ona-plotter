@@ -46,7 +46,7 @@ public class HistoryMapLifecycleTests
     /// <summary>A History page rig that draws on what <paramref name="loadGl"/>
     /// gives (null: a renderer that did not load).</summary>
     private static BunitContext NewContext(Func<Task<IGlBridge>> loadGl, ITrackApi trackApi, IChartApi chartApi,
-        FakeSettings? settings = null, IRouteApi? routes = null)
+        FakeSettings? settings = null, IRouteApi? routes = null, VectorBaseMap? vectorBase = null, PageTheme? pageTheme = null)
     {
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
@@ -62,6 +62,8 @@ public class HistoryMapLifecycleTests
             new RadarStateStore(time, new FakeBaseUrl()), time);
 
         ctx.Services.AddSingleton<IAppSettings>(settings);
+        ctx.Services.AddSingleton(vectorBase ?? ApiTestHelpers.VectorBase(settings));
+        ctx.Services.AddSingleton(pageTheme ?? new PageTheme());
         ctx.Services.AddSingleton(trackApi);
         ctx.Services.AddSingleton(chartApi);
         ctx.Services.AddSingleton(new ResourceStore(routes ?? new FakeRouteApi(), new FakeWaypointApi(), new FakeNoteApi(),
@@ -264,7 +266,7 @@ public class HistoryMapLifecycleTests
     [Test]
     public async Task The_Vector_Base_Map_Is_Not_Offered()
     {
-        // History draws raster tiles only.
+        // It is the page's base layer already.
         var gl = new FakeGlBridge();
         await using var ctx = NewContext(Loaded(gl), new OneTripApi(),
             new FakeChartApi([.. OnaPlotter.Utilities.BuiltInCharts.All,
@@ -276,6 +278,115 @@ public class HistoryMapLifecycleTests
 
         await Assert.That(cut.FindAll(".history-charts-item").Select(row => row.TextContent.Trim()))
             .IsEquivalentTo(["OpenStreetMap", "OpenSeaMap"]);
+    }
+
+    [Test]
+    public async Task The_Map_Reads_Its_Colours_Again_Once_The_Page_Has_Its_Theme_Classes()
+    {
+        var gl = new FakeGlBridge();
+        var theme = new PageTheme();
+        await using var ctx = NewContext(Loaded(gl), new NoTrackApi(), new FakeChartApi(), pageTheme: theme);
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null);
+        int Reads() => gl.Log.Count(c => c == "isLightTheme");
+
+        int before = Reads();
+        await cut.InvokeAsync(theme.Announce);
+        await Assert.That(Reads()).IsGreaterThan(before);
+
+        await ctx.DisposeComponentsAsync();
+        int left = Reads();
+        theme.Announce();
+        await Assert.That(Reads()).IsEqualTo(left);
+    }
+
+    [Test]
+    public async Task The_Names_Take_The_Big_Type_At_The_Start_And_On_Each_Change()
+    {
+        var settings = new FakeSettings { BigType = true };
+        // Where the page opens without a position of the boat.
+        var at = OnaPlotter.Engine.Projection.ToWorld(47.4, 8.5);
+        var gl = new FakeGlBridge
+        {
+            TileFile = t =>
+            {
+                int x = (int)Math.Round((at.X * (1 << t.Z) - t.X) * 4096), y = (int)Math.Round((at.Y * (1 << t.Z) - t.Y) * 4096);
+                var tile = new Engine.Vector.MvtWriter();
+                if (x is >= 0 and < 4096 && y is >= 0 and < 4096)
+                    tile.Layer("place", l => l.Points([x, y], ("class", "city"), ("rank", 1), ("name", "Zug")));
+                return tile.ToArray();
+            },
+        };
+        var vector = ApiTestHelpers.VectorBase(settings, ApiTestHelpers.MockClient(_ => new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+        {
+            Content = new System.Net.Http.StringContent("""{"tiles":["https://tiles.example/{z}/{x}/{y}.pbf"]}"""),
+        }));
+        await using var ctx = NewContext(Loaded(gl), new NoTrackApi(), new FakeChartApi(), settings, vectorBase: vector);
+        var cut = ctx.Render<History>();
+        // The name's height once drawn anew.
+        async Task<int> Height(int but = 0)
+        {
+            int height = but;
+            await Eventually.Is(() =>
+            {
+                if (gl.Events is null) return false;
+                gl.Settle(5000);
+                gl.Clock += OnaPlotter.Engine.MapFrame.RingSettleMs;
+                if (gl.FrameRequested) gl.Frame();
+                height = gl.MapNameSlots.LastOrDefault(s => s.Text == "Zug").H;
+                return height != 0 && height != but;
+            });
+            return height;
+        }
+
+        int big = await Height();
+        await cut.InvokeAsync(() => { settings.BigType = false; settings.InvokeOnSettingsChanged(); });
+        await Assert.That(await Height(big)).IsLessThan(big);
+    }
+
+    [Test]
+    public async Task A_Map_That_Failed_To_Start_Asks_For_No_Address()
+    {
+        var settings = new FakeSettings();
+        int requests = 0;
+        var vector = ApiTestHelpers.VectorBase(settings, ApiTestHelpers.MockClient(_ =>
+        {
+            requests++;
+            throw new System.Net.Http.HttpRequestException("no internet");
+        }));
+        await using var ctx = NewContext(Loaded(new FakeGlBridge { ThrowOnMount = true }), new OneTripApi(), new FakeChartApi(),
+            settings, vectorBase: vector);
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => cut.FindAll("#historyMapDiv[data-map-ready]").Count == 1 || cut.Markup.Contains("unavailable", StringComparison.OrdinalIgnoreCase));
+
+        await Assert.That(requests).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task The_Page_Draws_The_Vector_Base_Map_And_Asks_For_Its_Address_Only_While_It_Is_There()
+    {
+        var gl = new FakeGlBridge();
+        var settings = new FakeSettings();
+        int requests = 0;
+        var vector = ApiTestHelpers.VectorBase(settings, ApiTestHelpers.MockClient(_ =>
+        {
+            requests++;
+            return new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            {
+                Content = new System.Net.Http.StringContent("""{"tiles":["https://tiles.example/{z}/{x}/{y}.pbf"]}"""),
+            };
+        }));
+        await using (var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi(), settings, vectorBase: vector))
+        {
+            ctx.Render<History>();
+
+            await Eventually.Is(() => gl.Sources.Values.Contains("https://tiles.example/{z}/{x}/{y}.pbf"));
+            await Assert.That(requests).IsEqualTo(1);
+            await ctx.DisposeComponentsAsync();
+        }
+        // The chart has it switched off, so nothing asks any more: a new hold
+        // starts over.
+        using (vector.Hold()) await Eventually.Is(() => requests == 2);
     }
 
     [Test]
