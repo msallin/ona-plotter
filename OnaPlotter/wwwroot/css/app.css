@@ -3762,6 +3762,15 @@ html, body {
     text-align: right;
 }
 .setting-hint { margin-top: 0.25rem; }
+/* Four words and two limits in a row are too much for a phone: there the
+   first words have a line of their own, so that a limit can be read whole
+   ("0.288") and stays beside its unit. */
+@media (max-width: 575.98px) {
+    .cpa-tier-alarm > .input-group-text:first-child,
+    .cpa-tier-warn > .input-group-text:first-child { flex: 1 0 100%; }
+    .cpa-tier-alarm > *,
+    .cpa-tier-warn > * { padding-inline: 0.5rem; }
+}
 .setting-details {
     margin-top: 0.5rem;
     padding-left: 0.75rem;
@@ -8575,7 +8584,9 @@ div.rotation-fallback-chip { cursor: default; }
 }
 .anchor-edit-chips {
     display: flex;
-    flex: 0 0 auto;
+    /* Radii in feet are a digit longer: on a phone the last goes below. */
+    flex: 0 1 auto;
+    flex-wrap: wrap;
     gap: 4px;
     align-items: center;
 }

@@ -35,7 +35,7 @@ public class CpaAlarmCardTests
         var (cut, _) = Render(ctx);
         await Assert.That(cut.Find("#cpa-area-coastal").HasAttribute("checked")).IsTrue();
         await Assert.That(cut.Find("#cpa-area-harbour").HasAttribute("checked")).IsFalse();
-        await Assert.That(cut.FindAll("input[type=number]").Count).IsEqualTo(0)
+        await Assert.That(cut.FindAll(".input-group").Count).IsEqualTo(0)
             .Because("a preset is read as words; Custom makes it editable");
         await Assert.That(cut.Find(".cpa-summary .cpa-tier-alarm").TextContent.Trim())
             .IsEqualTo("Alarm within 0.25 nm ahead in 6 min");

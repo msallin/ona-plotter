@@ -72,7 +72,9 @@ public sealed class AppSettingsService : IAppSettings
             v => v ? "true" : "false", null);
 
         /// <summary><paramref name="format"/> is a numeric format string
-        /// ("F1", "F2"); null stores the shortest round-trip text.</summary>
+        /// ("F1", "F2"); null stores the shortest round-trip text. A value
+        /// that is entered in the helm's units takes none: 10 ft is 3.048 m,
+        /// and a limit must not change by being stored.</summary>
         public static Setting<double> Number(string key, double @default,
             Func<double, double>? normalize = null, string? format = null) => new(key, @default,
             s => ParseNumber(s, @default),
@@ -359,7 +361,7 @@ public sealed class AppSettingsService : IAppSettings
     //                           TWD is noisy.
     public double DepthAlarmThreshold => _depthAlarmThreshold.Value;
     private readonly Setting<double> _depthAlarmThreshold = Setting.Number(
-        SettingKeys.DepthAlarmThreshold, 2.0, format: "F1");
+        SettingKeys.DepthAlarmThreshold, 2.0);
     /// <summary>CPA sailing area; Coastal until the helm picks another.</summary>
     public CpaSailingArea CpaSailingArea { get; private set; } = CpaSailingArea.Coastal;
     public double CpaAlarmNm { get; private set; } = 0.25;
@@ -384,12 +386,12 @@ public sealed class AppSettingsService : IAppSettings
     // user who sets 50 kn has effectively disabled the alarm, which
     // is a legitimate choice.
     private readonly Setting<double> _windShiftMinTrueWindSpeed = Setting.Number(
-        SettingKeys.WindShiftMinTrueWindSpeed, 5.0, normalize: v => Math.Max(0, v), format: "F1");
+        SettingKeys.WindShiftMinTrueWindSpeed, 5.0, normalize: v => Math.Max(0, v));
     // Boat draft is read from SignalK (design.draft.current / .maximum)
     // via NavigationData.DraftFromSignalK; no manual override here.
     public double AnchorTideSafetyMargin => _anchorTideSafetyMargin.Value;
     private readonly Setting<double> _anchorTideSafetyMargin = Setting.Number(
-        SettingKeys.AnchorTideSafetyMargin, 0.5, format: "F2");
+        SettingKeys.AnchorTideSafetyMargin, 0.5);
     public double AnchorTideHorizonHours => _anchorTideHorizonHours.Value;
     // Whole hours, as the Settings input steps. Below 1 h the alarm
     // would miss a low it is about to reach; past 168 h the tides
@@ -408,7 +410,7 @@ public sealed class AppSettingsService : IAppSettings
     // purpose of the pad. Helm input box should already cap
     // at sensible ranges; this is the model-level guard.
     private readonly Setting<double> _anchorAutoRadiusSafetyMargin = Setting.Number(
-        SettingKeys.AnchorAutoRadiusSafetyMargin, 5.0, normalize: v => Math.Max(0, v), format: "F1");
+        SettingKeys.AnchorAutoRadiusSafetyMargin, 5.0, normalize: v => Math.Max(0, v));
     /// <summary>Helm-entered deployed rode length (metres). 0 = not
     /// entered; the Auto radius then ignores the chain term.</summary>
     public double AnchorChainLengthMeters => _anchorChainLengthMeters.Value;
@@ -416,7 +418,7 @@ public sealed class AppSettingsService : IAppSettings
     // feed a NaN into the chain projection's sqrt. The helm input
     // is a length, so 0 ("none entered") is the floor.
     private readonly Setting<double> _anchorChainLengthMeters = Setting.Number(
-        SettingKeys.AnchorChainLengthMeters, 0.0, normalize: v => Math.Max(0, v), format: "F1");
+        SettingKeys.AnchorChainLengthMeters, 0.0, normalize: v => Math.Max(0, v));
     public double AnchorIncompleteAlarmMinutes => _anchorIncompleteAlarmMinutes.Value;
     // Whole minutes, as the Settings input steps. At least 1 so the alarm
     // can't fire on the drop tick itself, at most 60: a longer gap with
@@ -547,8 +549,7 @@ public sealed class AppSettingsService : IAppSettings
     private readonly Setting<double> _distanceRingsBaseNm = Setting.Number(
         SettingKeys.DistanceRingsBaseNm,
         0.5,
-        normalize: v => Math.Clamp(double.IsFinite(v) ? v : 0.5, 0.05, 50.0),
-        format: "F2");
+        normalize: v => Math.Clamp(double.IsFinite(v) ? v : 0.5, 0.05, 50.0));
     /// <summary>How many concentric distance rings to draw. Default
     /// 4 (so the default config draws rings at 0.5/1.0/1.5/2.0 nm).
     /// Clamped 1..8 on the setter.</summary>
@@ -1044,11 +1045,11 @@ public sealed class AppSettingsService : IAppSettings
     private async Task SaveCpaAsync()
     {
         await Save(SettingKeys.CpaSailingArea, AreaText(CpaSailingArea));
-        // Harbour limits are fractions of a mile: three decimals keep
-        // 50 m (0.027 nm).
-        await Save(SettingKeys.CpaAlarmNm, CpaAlarmNm.ToString("0.###", CultureInfo.InvariantCulture));
+        // Every digit: a limit entered as 500 m must not change by being
+        // stored in miles.
+        await Save(SettingKeys.CpaAlarmNm, CpaAlarmNm.ToString(CultureInfo.InvariantCulture));
         await Save(SettingKeys.TcpaAlarmMin, TcpaAlarmMin.ToString("0.#", CultureInfo.InvariantCulture));
-        await Save(SettingKeys.CpaWarnNm, CpaWarnNm.ToString("0.###", CultureInfo.InvariantCulture));
+        await Save(SettingKeys.CpaWarnNm, CpaWarnNm.ToString(CultureInfo.InvariantCulture));
         await Save(SettingKeys.TcpaWarnMin, TcpaWarnMin.ToString("0.#", CultureInfo.InvariantCulture));
     }
 

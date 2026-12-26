@@ -74,7 +74,7 @@
                     disabled="@Busy">
                 @if (AutoPreviewRadius is int autoR)
                 {
-                    <span>Auto:&nbsp;@autoR<span class="hud-unit">m</span></span>
+                    <span>Auto:&nbsp;@Radius(autoR)<span class="hud-unit">@Units.Length.Symbol</span></span>
                 }
                 else
                 {
@@ -88,8 +88,8 @@
                         type="button" role="radio"
                         aria-checked="@(IsNumericActive(p) ? "true" : "false")"
                         @onclick="() => OnPickNumeric(p)"
-                        title="@p m swing radius"
-                        disabled="@Busy">@p<span class="hud-unit">m</span></button>
+                        title="@Radius(p) @Units.Length.Symbol swing radius"
+                        disabled="@Busy">@Radius(p)<span class="hud-unit">@Units.Length.Symbol</span></button>
             }
         </div>
 
@@ -102,13 +102,10 @@
         <label class="anchor-edit-chain"
                title="Deployed chain / rode length - feeds the Auto radius">
             <span class="anchor-edit-chain-label">Chain</span>
-            <input type="number" inputmode="numeric" min="0" max="300" step="5"
-                   class="anchor-edit-chain-input"
-                   value="@(ChainLengthMeters > 0 ? ChainLengthMeters.ToString() : "")"
-                   placeholder="–"
-                   @onchange="OnChainInputChanged"
-                   disabled="@Busy" />
-            <span class="hud-unit">m</span>
+            <UnitInput CssClass="anchor-edit-chain-input" UnitCssClass="hud-unit"
+                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Max="300"
+                       IsZeroEmpty="true" Placeholder="–" Disabled="@Busy"
+                       Value="ChainLengthMeters" OnChange="OnChainLengthChanged" />
         </label>
 
         @* Move toggles the on-map drag handle so the helm can nudge
@@ -139,7 +136,7 @@
                 type="button"
                 @onclick="OnSetClicked"
                 disabled="@(Busy || EffectiveRadius is null)"
-                title="@(EffectiveRadius is int er ? $"Set alarm radius to {er} m" : "Pick a chip first")">
+                title="@(EffectiveRadius is int er ? $"Set alarm radius to {Radius(er)} {Units.Length.Symbol}" : "Pick a chip first")">
             @(Busy ? "Setting..." : "Set")
         </button>
         @* Close: shown only when the panel was opened standalone
@@ -172,6 +169,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     /// <summary>Drives the two layouts. The parent picks the mode at
     /// open time off the current anchor state - not authoritative
     /// here, since a server-side raise mid-Set could move the panel
@@ -304,14 +303,14 @@
     /// parent-owned (persisted in settings). 0 renders the input blank
     /// ("not entered"). Feeds the parent's Auto radius computation -
     /// the panel just surfaces the field + relays edits.</summary>
-    [Parameter] public int ChainLengthMeters { get; set; }
+    [Parameter] public double ChainLengthMeters { get; set; }
 
-    /// <summary>Helm edited the chain field. Carries the parsed whole-
-    /// metre value (0 when cleared / invalid). Parent persists it and
+    /// <summary>Helm edited the chain field. Carries metres (0 when
+    /// cleared). Parent persists it and
     /// recomputes the Auto radius; the new <see cref="AutoPreviewRadius"/>
     /// flows back and, when Auto is the active pick, re-previews the
     /// on-map ring.</summary>
-    [Parameter] public EventCallback<int> OnChainLengthChanged { get; set; }
+    [Parameter] public EventCallback<double> OnChainLengthChanged { get; set; }
 
     /// <summary>Helm-tunable anchor-radius presets (metres). No 150 m
     /// chip: 5:1 scope at 30 m of water is already 150 m and that's
@@ -343,6 +342,10 @@
     /// since the last open.</summary>
     private int? _lastEmittedPreview;
 
+    // The chips are round numbers of metres whatever the unit: the plugin is
+    // given metres, and Auto counts in steps of 5.
+    private string Radius(int meters) => Units.Length.Text(meters, 0);
+
     private string TitleLabel => Mode switch
     {
         AnchorPanelMode.Drop => "Drop anchor",
@@ -361,10 +364,10 @@
     /// when no breakdown / no preview lands yet.</summary>
     private string AutoTooltip => (AutoPreviewRadius, AutoBreakdown) switch
     {
-        (int r, string b) when !string.IsNullOrEmpty(b) => $"Auto: {r} m = {b}",
-        (int r, _)                                       => $"Auto: {r} m",
+        (int r, string b) when !string.IsNullOrEmpty(b) => $"Auto: {Radius(r)} {Units.Length.Symbol} = {b}",
+        (int r, _)                                       => $"Auto: {Radius(r)} {Units.Length.Symbol}",
         (null, string b) when !string.IsNullOrEmpty(b)  => b,
-        _ => "Auto = swing + tide drop + 5 m margin (waiting for anchor pin / GPS)",
+        _ => "Auto = swing + tide drop + margin (waiting for anchor pin / GPS)",
     };
 
     /// <summary>The radius that will actually ship if the helm taps
@@ -485,24 +488,6 @@
     {
         if (Busy) return;
         await OnToggleMove.InvokeAsync(!MoveActive);
-    }
-
-    /// <summary>Parse the chain field and relay the whole-metre value
-    /// to the parent. Empty / non-numeric / negative all collapse to
-    /// 0 ("not entered"), which the heuristic treats as "no chain
-    /// term". Invariant parse so a comma-decimal locale on the number
-    /// input doesn't mis-read the digits.</summary>
-    private async Task OnChainInputChanged(ChangeEventArgs e)
-    {
-        if (Busy) return;
-        var raw = e.Value?.ToString();
-        if (!int.TryParse(raw, System.Globalization.NumberStyles.Integer,
-                System.Globalization.CultureInfo.InvariantCulture, out int meters)
-            || meters < 0)
-        {
-            meters = 0;
-        }
-        await OnChainLengthChanged.InvokeAsync(meters);
     }
 
     private async Task OnCancelClicked()
