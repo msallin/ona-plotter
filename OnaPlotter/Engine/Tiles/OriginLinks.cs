@@ -117,6 +117,11 @@ internal sealed class OriginLinks
         return true;
     }
 
+    /// <summary>No source uses the origin any more: its spell ends, as
+    /// nothing would probe it. The next source of it asks, and finds out
+    /// anew.</summary>
+    public void OnUnused(int origin) => OnNetworkOnline(origin);
+
     /// <summary>When a wait of the origin that is not in flight next needs
     /// a wake: its own due time while online, the origin's probe while
     /// offline with none in flight, never while a probe is in flight.</summary>

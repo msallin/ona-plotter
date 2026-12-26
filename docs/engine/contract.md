@@ -648,7 +648,10 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
   worker marks its offline responses `X-Ona-Offline: 1`, and `glTiles.js`
   reports them as status 0. `OnNetworkOnline` (the browser's `online`, the
   page shown again) ends every offline spell and asks anew for what is in
-  flight, but for a file of data that has arrived (§8.5). The link state survives `Invalidate`.
+  flight, but for a file of data that has arrived (§8.5). An origin whose
+  last source is removed has nothing to probe it, so its spell ends; a caller
+  that stages it again asks anew, as often as its own throttle allows. The
+  link state survives `Invalidate`.
 - **`NextWakeMs`** is null or later than `t` after every `Tick(t)`; the host
   arms its one timer from it (§2.3). A seeded fuzz test holds this.
 - **Texture budget.** JS keeps tiles as layers of texture pages
