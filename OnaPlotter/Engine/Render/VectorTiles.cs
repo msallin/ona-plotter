@@ -218,12 +218,16 @@ public sealed class VectorTiles
     /// for a style that does not tell what is enlarged.</summary>
     internal ReadOnlySpan<ulong> GapsOf(TileKey key) => _tiles.TryGetValue(key, out var tile) ? tile.Gaps : [];
 
-    /// <summary>Whether a place in a tile, in shares of its side, is in one of
-    /// <see cref="GapsOf"/>.</summary>
-    internal bool IsGap(TileKey key, double x, double y)
+    /// <summary>How far south of a place in a tile, both in shares of its side,
+    /// it has no gap (<see cref="GapsOf"/>): 1 for down to its edge, and
+    /// <paramref name="y"/> itself for a place in a gap.</summary>
+    internal double AreaTo(TileKey key, double x, double y)
     {
         var gaps = GapsOf(key);
-        return !gaps.IsEmpty && ((gaps[(int)(y * TileCoverage.Side)] >> (int)(x * TileCoverage.Side)) & 1) != 0;
+        if (gaps.IsEmpty) return 1;
+        int column = (int)(x * TileCoverage.Side), first = (int)(y * TileCoverage.Side), row = first;
+        while (row < TileCoverage.Side && ((gaps[row] >> column) & 1) == 0) row++;
+        return row == first ? y : (double)row / TileCoverage.Side;
     }
 
     /// <summary>Whether a tile that is here is drawn without some of its areas

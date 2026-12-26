@@ -2,7 +2,6 @@ using System.Numerics;
 using System.Runtime.InteropServices;
 using OnaPlotter.Engine.Charts;
 using OnaPlotter.Engine.Facades;
-using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
@@ -43,6 +42,10 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     private const int Columns = 8;
     private const int Rows = TileCoverage.Side;
     private const float LineWidth = 1;
+    // From the middle of a column to just inside its sides, in its widths.
+    private const double NearSide = 7.0 / 16;
+    // Along each side of what the view and a chart's bounds share.
+    private const int PlacesAcross = 8;
 
     // The points of one column from Top on, in world units and drawn 2^Levels
     // times too large; Missing for those nobody knows.
@@ -317,38 +320,105 @@ public sealed class ChartLimits : IFrameStage, IDisposable
     private ChartNotice NoticeOfView()
     {
         var notice = ChartNotice.None;
-        bool isAnyDrawn = false, isUndecided = false, isBelowFirstZoom = false;
+        bool isUndecided = false;
         foreach (var chart in _charts)
         {
-            isAnyDrawn |= !chart.Layer.Tiles.Selection.Draw.IsEmpty;
             isUndecided |= chart.IsUndecided;
-            isBelowFirstZoom |= IsBelowFirstZoom(chart);
+            double columnWidth = chart.Squares.Count > 0 ? chart.Squares[0].Size / Columns : 0;
             foreach (var piece in chart.Pieces)
             {
                 var says = piece.Levels == Piece.Missing ? new ChartNotice(ChartNoticeKind.PartsMissing) : new ChartNotice(ChartNoticeKind.Enlarged, 1 << piece.Levels);
-                if (says.CompareTo(notice) > 0 && IsSeen(chart.Layer, piece)) notice = says;
+                if (says.CompareTo(notice) > 0 && IsSeen(chart.Layer, piece, columnWidth)) notice = says;
             }
         }
-        // Not beside a chart that is there, or on its way.
-        if (isBelowFirstZoom && !isAnyDrawn && !isUndecided) notice = ChartNotice.Worse(notice, new ChartNotice(ChartNoticeKind.BelowFirstZoom));
+        // Another chart on its way may show the place.
+        if (notice == ChartNotice.None && !isUndecided)
+        {
+            foreach (var chart in _charts)
+                if (IsMissedBelowFirstZoom(chart)) return new ChartNotice(ChartNoticeKind.BelowFirstZoom);
+        }
         // What tiles said before may still be so, until the others are in.
         return isUndecided && Notice.Kind is ChartNoticeKind.Enlarged or ChartNoticeKind.PartsMissing ? ChartNotice.Worse(notice, Notice) : notice;
     }
 
-    private bool IsSeen(TileLayer layer, Piece piece)
+    // Whether any of a piece is on screen and not hidden. It stands for the width
+    // of its column, so both sides of that count too.
+    private bool IsSeen(TileLayer layer, Piece piece, double columnWidth) =>
+        IsSeenAt(layer, piece, piece.Top.X) || IsSeenAt(layer, piece, piece.Top.X - columnWidth * NearSide) || IsSeenAt(layer, piece, piece.Top.X + columnWidth * NearSide);
+
+    private bool IsSeenAt(TileLayer layer, Piece piece, double x)
     {
         var camera = _host.Camera;
-        var bottom = piece.Top with { Y = piece.Top.Y + piece.Length };
-        ScreenPoint from = camera.WorldToScreen(piece.Top), to = camera.WorldToScreen(bottom);
-        return LabelGrid.SegmentCrossesRect(from.X, from.Y, to.X, to.Y, 0, 0, camera.ViewportWidth, camera.ViewportHeight)
-            && !_host.Tiles.IsCovered(layer, piece.Top with { Y = piece.Top.Y + piece.Length / 2 }, byOpaque: true);
+        ScreenPoint top = camera.WorldToScreen(piece.Top with { X = x }), bottom = camera.WorldToScreen(new(x, piece.Top.Y + piece.Length));
+        double from = 0, to = 1;
+        ClipTo(top.X, bottom.X, camera.ViewportWidth, ref from, ref to);
+        ClipTo(top.Y, bottom.Y, camera.ViewportHeight, ref from, ref to);
+        double y = piece.Top.Y + piece.Length * from, end = piece.Top.Y + piece.Length * to;
+        // From one tile above it, or gap in one, to the next.
+        while (y < end)
+        {
+            double covered = _host.Tiles.CoveredTo(layer, new(x, y), byOpaque: true);
+            if (covered <= y) return true;
+            y = covered;
+        }
+        return false;
     }
 
-    private bool IsBelowFirstZoom(Chart chart)
+    // Narrows the shares of the way from a to b to those between 0 and most.
+    private static void ClipTo(double a, double b, double most, ref double from, ref double to)
+    {
+        if (a == b)
+        {
+            if (a <= 0 || a >= most) to = from;
+            return;
+        }
+        double at0 = -a / (b - a), atMost = (most - a) / (b - a);
+        from = Math.Max(from, Math.Min(at0, atMost));
+        to = Math.Min(to, Math.Max(at0, atMost));
+    }
+
+    // Whether the chart is off at this zoom and has a place in the view, going by
+    // its bounds, where neither another electronic chart is drawn nor one lies over
+    // it. The places are a grid over what the view and the bounds share.
+    private bool IsMissedBelowFirstZoom(Chart chart)
     {
         var camera = _host.Camera;
         var source = chart.Layer.Tiles.Chart;
-        return camera.IsVisible && ViewZoom(source) < source.MinZoom && source.Contains(camera.Center);
+        if (!camera.IsVisible || ViewZoom(source) >= source.MinZoom) return false;
+        double width = camera.ViewportWidth, height = camera.ViewportHeight;
+        WorldPoint a = camera.ScreenToWorld(new(0, 0)), b = camera.ScreenToWorld(new(width, 0)),
+            c = camera.ScreenToWorld(new(0, height)), d = camera.ScreenToWorld(new(width, height));
+        double west = Math.Min(Math.Min(a.X, b.X), Math.Min(c.X, d.X)), east = Math.Max(Math.Max(a.X, b.X), Math.Max(c.X, d.X));
+        double north = Math.Min(Math.Min(a.Y, b.Y), Math.Min(c.Y, d.Y)), south = Math.Max(Math.Max(a.Y, b.Y), Math.Max(c.Y, d.Y));
+        if (source.WorldBounds is not var (northWest, southEast)) return HasMissedPlace(chart.Layer, new(west, north), new(east, south));
+        // Each copy of the world.
+        for (double shift = Math.Ceiling(west - southEast.X); northWest.X + shift <= east; shift++)
+        {
+            if (HasMissedPlace(chart.Layer, new(Math.Max(west, northWest.X + shift), Math.Max(north, northWest.Y)),
+                new(Math.Min(east, southEast.X + shift), Math.Min(south, southEast.Y)))) return true;
+        }
+        return false;
+    }
+
+    private bool HasMissedPlace(TileLayer layer, WorldPoint northWest, WorldPoint southEast)
+    {
+        if (northWest.X >= southEast.X || northWest.Y >= southEast.Y) return false;
+        for (int i = 0; i < PlacesAcross * PlacesAcross; i++)
+        {
+            var place = new WorldPoint(
+                northWest.X + (southEast.X - northWest.X) * (i % PlacesAcross + 0.5) / PlacesAcross,
+                northWest.Y + (southEast.Y - northWest.Y) * (i / PlacesAcross + 0.5) / PlacesAcross);
+            var at = _host.Camera.WorldToScreen(place);
+            if (at.X > 0 && at.Y > 0 && at.X < _host.Camera.ViewportWidth && at.Y < _host.Camera.ViewportHeight
+                && !IsAnyDrawnAt(place) && !_host.Tiles.IsCovered(layer, place, byOpaque: true)) return true;
+        }
+        return false;
+    }
+
+    private bool IsAnyDrawnAt(WorldPoint place)
+    {
+        foreach (var chart in _charts) if (_host.Tiles.DrawnTo(chart.Layer, place) > place.Y) return true;
+        return false;
     }
 
     public void Dispose()

@@ -134,17 +134,21 @@ an official chart system.
   zoom of 14 or less a dredged channel can so disappear under a rougher
   chart's shoal. Zoom in to see it.
 - **Not shown yet**: buoys, beacons and lights; wrecks, rocks, obstructions and
-  piles that are points; kelp; dumping grounds; landmarks; soundings; clearances of bridges and cables; restricted,
-  anchorage and caution areas and traffic separation; submarine cables and
-  pipelines, recommended tracks, currents; the nature of the seabed; names and
-  notes; the quality of the survey; and whatever the conversion leaves out at a
-  zoom.
+  piles that are points; kelp; dumping grounds; landmarks; soundings; clearances of
+  bridges and cables; restricted, anchorage and caution areas and traffic
+  separation; submarine cables and pipelines, recommended tracks, currents; the
+  nature of the seabed; names and notes; the quality of the survey; and whatever
+  the conversion leaves out at a zoom.
 - **Thin upright lines** and *Chart enlarged* mean that the chart has no finer
   data there and is drawn larger than it was made for. With
   signalk-charts-provider-simple they appear only past the chart's last zoom:
-  it fills holes from coarser tiles itself and does not say so. *Parts missing* means that
-  tiles could not be fetched or read, so dangers may be missing. *Zoom in* means
-  that the chart is not drawn at this zoom.
+  it fills holes from coarser tiles itself and does not say so. *Parts
+  missing* means that tiles could not be fetched or read, so dangers may be
+  missing. *Zoom in* means that a part of the view has a chart that is not drawn at
+  this zoom.
+- **Where a chart ends**: a chart states only a rough rectangle, which is larger
+  than what it covers. Inside it, but beyond the chart's data, you see the map
+  below, and no notice says that the chart has nothing there.
 
 ## Keyboard shortcuts (Map page)
 
