@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json.Nodes;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Routes;
 using TUnit.Assertions.Enums;
 
@@ -398,11 +399,11 @@ public class RouteEndFlowTests
     [Arguments("GET course", 1, HttpStatusCode.InternalServerError, "HTTP 500")]
     [Arguments("GET course", 1, null, "no link")]
     [Arguments("GET route", 1, null, "no link")]
-    [Arguments("PUT route", 1, HttpStatusCode.Unauthorized, RouteEndFlow.NoAccess)]
-    [Arguments("PUT route", 1, HttpStatusCode.Forbidden, RouteEndFlow.NoAccess)]
+    [Arguments("PUT route", 1, HttpStatusCode.Unauthorized, CourseApi.WriteAccessError)]
+    [Arguments("PUT route", 1, HttpStatusCode.Forbidden, CourseApi.WriteAccessError)]
     [Arguments("PUT route", 1, null, "no answer from the server")]
     [Arguments("GET course", 2, null, "no link")]
-    [Arguments("PUT activeRoute", 1, HttpStatusCode.Forbidden, RouteEndFlow.NoAccess)]
+    [Arguments("PUT activeRoute", 1, HttpStatusCode.Forbidden, CourseApi.WriteAccessError)]
     [Arguments("PUT activeRoute", 1, HttpStatusCode.BadRequest, "HTTP 400")]
     public async Task A_Step_That_Fails_Leaves_The_Course_As_It_Was(string step, int time, HttpStatusCode? answer, string why)
     {

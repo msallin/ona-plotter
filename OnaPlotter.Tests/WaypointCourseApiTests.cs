@@ -260,6 +260,36 @@ public class WaypointCourseApiTests
         await Assert.That(capturedBody).Contains("/resources/routes/my%20route%2F01");
     }
 
+    /// <summary>The server answers with a link to its login page, which a toast
+    /// would show as it is written.</summary>
+    [Test]
+    [Arguments("activeRoute")]
+    [Arguments("replace")]
+    [Arguments("pointIndex")]
+    [Arguments("restart")]
+    [Arguments("waypoint")]
+    [Arguments("position")]
+    [Arguments("clear")]
+    public async Task CourseApi_ALoginWithoutWriteAccess_IsToldInWords(string command)
+    {
+        var http = ApiTestHelpers.JsonClient(_ =>
+            "You do not have permission to view this resource, <a href='/admin/#/login'>Please Login</a>", HttpStatusCode.Unauthorized);
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
+
+        var r = await (command switch
+        {
+            "activeRoute" => api.SetActiveRouteAsync("r1"),
+            "replace" => api.ReplaceActiveRouteAsync("r1", 1),
+            "pointIndex" => api.SetPointIndexAsync(1),
+            "restart" => api.RestartAsync(),
+            "waypoint" => api.SetDestinationAsync("w1"),
+            "position" => api.SetDestinationPositionAsync(47, 8),
+            _ => api.ClearAsync(),
+        });
+
+        await Assert.That((r.Error, r.StatusCode)).IsEqualTo((CourseApi.WriteAccessError, 401));
+    }
+
     /// <summary>The arrival circle can be another plotter's: a body without
     /// one leaves it.</summary>
     [Test]
@@ -330,8 +360,8 @@ public class WaypointCourseApiTests
 
     [Test]
     [Arguments(HttpStatusCode.OK, "{}", null)]
-    [Arguments(HttpStatusCode.Unauthorized, "{}", CourseApi.AutoAdvanceAccessError)]
-    [Arguments(HttpStatusCode.Forbidden, """{"state":"FAILED","message":"Unauthorised"}""", CourseApi.AutoAdvanceAccessError)]
+    [Arguments(HttpStatusCode.Unauthorized, "{}", CourseApi.WriteAccessError)]
+    [Arguments(HttpStatusCode.Forbidden, """{"state":"FAILED","message":"Unauthorised"}""", CourseApi.WriteAccessError)]
     [Arguments(HttpStatusCode.InternalServerError, """{"state":"FAILED","message":"Unable to save the setting."}""", "Unable to save the setting.")]
     public async Task CourseApi_SetAutoAdvance_PutsTheMode_AndTellsWhyNot(HttpStatusCode status, string answer, string? error)
     {

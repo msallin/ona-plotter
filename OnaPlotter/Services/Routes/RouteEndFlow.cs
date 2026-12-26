@@ -58,7 +58,6 @@ public readonly record struct RouteEndResult(bool IsEnded, string? Error, bool I
 public sealed class RouteEndFlow(
     CourseQueue queue, RouteRequests requests, ResourceStore store, ISignalkClient client, StopNavigationFlow stop)
 {
-    internal const string NoAccess = "it needs a login with write access on the server";
     internal const string LegChanged = "the route moved on meanwhile, try again";
     internal const string LineUnknown = "the server does not tell where the leg began, its line could not be kept";
     internal const string PastFirst = "the boat is past WP 1, make the next waypoint next first";
@@ -97,7 +96,7 @@ public sealed class RouteEndFlow(
         var made = await store.CreateRouteAsync(id, copy);
         if (!made.Success)
             return RouteEndResult.Refused(made.Outcome is WriteOutcome.Unknown ? "no answer from the server"
-                : made.StatusCode is 401 or 403 ? NoAccess : made.Error);
+                : made.StatusCode is 401 or 403 ? CourseApi.WriteAccessError : made.Error);
 
         string? refusal = await requests.CheckCopyAsync(watch, id, copy);
         if (refusal is null)
@@ -129,7 +128,7 @@ public sealed class RouteEndFlow(
         // stops at its next waypoint.
         if (isOutcomeUnknown) return new(false, followed.Error ?? "no answer from the server", IsUnknown: true);
         await requests.DeleteTemporaryAsync(queue.Watch(), id);
-        return RouteEndResult.Refused(followed.StatusCode is 401 or 403 ? NoAccess : followed.Error ?? "server rejected");
+        return RouteEndResult.Refused(followed.Error ?? "server rejected");
 
         // On the same route it is worth another try.
         string Reason(string why) =>
