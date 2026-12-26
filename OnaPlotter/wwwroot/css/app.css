@@ -6465,6 +6465,13 @@ button.hud-card-progress {
     margin-left: auto;
 }
 
+/* A map too short for a route's popup and what lies over it: the active route's
+   card, which it repeats, and the chart chips step aside while it is open. */
+@container map (max-height: 440px) {
+    .map-container:has(.route-popup) .route-panel,
+    .map-container:has(.route-popup) .chart-quick-chip { display: none; }
+}
+
 /* The list of a route's points: as wide as five columns need, the whole map
    width (less the margins) on a compact map. Only the rows scroll, so the
    heads and the actions stay in view. */
@@ -8913,6 +8920,22 @@ div.rotation-fallback-chip { cursor: default; }
 }
 .ctx-menu-danger { color: var(--sk-red); }
 .ctx-menu-primary { font-weight: 600; }
+
+/* A short map (a phone held sideways) has room for a few rows on either side
+   of the press: the menu takes three columns there, and the height of the map
+   down to the control bar, so that no action hides below a fold. */
+@container map (max-height: 440px) {
+    .map-context-menu {
+        --ctx-width: min(34rem, 100cqi);
+        width: var(--ctx-width);
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        /* Over the place by the press (ContextMenuPlacement), which is inline. */
+        top: var(--hud-edge) !important;
+        bottom: auto !important;
+        max-height: calc(100cqb - var(--hud-edge) - var(--panel-bottom));
+    }
+}
 
 /* ===== Waypoint Dialog ===== */
 
