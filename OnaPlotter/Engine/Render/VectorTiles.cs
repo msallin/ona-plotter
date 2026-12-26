@@ -36,8 +36,9 @@ public sealed class VectorTiles
 
     /// <summary>Zooms past the last one with data: as many as take the map to
     /// the chart's deepest zoom, a tile zoom being one less than the camera's.
-    /// The shapes stay sharp, so this is not the helm's chart upscaling, which
-    /// blurs.</summary>
+    /// Its edges stay crisp, drawn anew at every zoom (a tile of the last data
+    /// zoom is not thinned, so its shapes are as exact as the data), so this is
+    /// not the helm's chart upscaling, which blurs.</summary>
     public const int OverzoomLevels = ChartUpscale.MapMaxZoom - 1 - OsmBaseStyle.MaxZoom;
 
     /// <summary>What the heaviest tiles known take, in both copies.</summary>

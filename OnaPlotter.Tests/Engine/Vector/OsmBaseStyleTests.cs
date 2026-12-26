@@ -51,6 +51,8 @@ public class OsmBaseStyleTests
         ("transportation", "pier", Area, null, PaletteColor.Land, 12),
         ("transportation", "pier", Way, null, PaletteColor.Coast, 12),
         ("transportation", "ferry", Way, null, PaletteColor.Ferry, 8),
+        ("aeroway", "runway", Way, null, PaletteColor.RoadMajor, 10),
+        ("park", "national_park", Area, null, PaletteColor.Reserve, 10),
         ("place", "wood", Area, null, null, 0),
     ];
 
@@ -157,7 +159,7 @@ public class OsmBaseStyleTests
         await Assert.That(string.Join(" ", fills)).IsEqualTo("Land Water Sand Sand Wetland Water BuiltUp Ice Land");
         await Assert.That(style.Rules[style.FillWriteOrder[^1]].Layer).IsEqualTo("");
         var lines = style.LineWriteOrder.ToArray().Select(i => style.Rules[i].Color);
-        await Assert.That(string.Join(" ", lines)).IsEqualTo("Coast RoadMajor RoadMajor RoadMajor RoadMinor Ferry Land Water Water Water");
+        await Assert.That(string.Join(" ", lines)).IsEqualTo("Reserve Coast RoadMajor RoadMajor RoadMajor RoadMajor RoadMinor Ferry Land Water Water Water");
     }
 
     [Test]

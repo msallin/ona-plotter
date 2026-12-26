@@ -437,6 +437,60 @@ public class TileGeometryBuilderTests
     private static int VerticesOf(float[] batch) => BitConverter.SingleToInt32Bits(batch[IndexedTriangles.VertexCount]);
 
     [Test]
+    public async Task A_Reserve_Has_A_Dashed_Line_All_Round_And_No_Fill()
+    {
+        var built = BuiltTile.Of(Tile("park", l => l.Polygon([Rect(1024, 1024, 3072, 3072)], ("class", "national_park"))), 12);
+
+        await Assert.That(built.LineSegments.Count).IsEqualTo(4);
+        await Assert.That(built.LineSegments.Sum(s => Math.Abs(s.X1 - s.X0) + Math.Abs(s.Y1 - s.Y0))).IsEqualTo(2).Within(1e-6);
+        await Assert.That(built.LineSegments.All(s => s.Color == Palette.Reserve && s.Dash > 0)).IsTrue();
+        await Assert.That(built.Area(Palette.Land)).IsEqualTo(1).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments("National Wildlife Refuge", 4)]
+    [Arguments("Vogelschutzgebiet", 4)]
+    [Arguments("game_land", 0)]
+    [Arguments("State Beach", 0)]
+    public async Task Every_Class_Of_The_Park_Layer_Is_Outlined_But_The_Few_That_Are_No_Reserve(string kind, int lines)
+    {
+        var built = BuiltTile.Of(Tile("park", l => l.Polygon([Rect(1024, 1024, 3072, 3072)], ("class", kind))), 12);
+
+        await Assert.That(built.LineSegments.Count).IsEqualTo(lines);
+    }
+
+    [Test]
+    public async Task A_Reserve_With_A_Hole_Is_Outlined_Round_Both()
+    {
+        int[] hole = [1536, 1536, 1536, 2560, 2560, 2560, 2560, 1536];
+        var built = BuiltTile.Of(Tile("park", l => l.Polygon([Rect(1024, 1024, 3072, 3072), hole], ("class", "nature_reserve"))), 12);
+
+        await Assert.That(built.LineSegments.Count).IsEqualTo(8);
+        await Assert.That(built.LineSegments.Sum(s => Math.Abs(s.X1 - s.X0) + Math.Abs(s.Y1 - s.Y0))).IsEqualTo(2 + 1).Within(1e-6);
+    }
+
+    // The last data zoom is stretched to the chart's deepest, a thousandfold.
+    [Test]
+    public async Task The_Last_Data_Zoom_Keeps_Every_Point_But_A_Repeated_One()
+    {
+        var built = BuiltTile.Of(Tile("waterway", l => l
+            .Line([[0, 100, 100, 100, 101, 100, 101, 100, 200, 100]], ("class", "river"))), OsmBaseStyle.MaxZoom);
+
+        await Assert.That(built.LineSegments.Count).IsEqualTo(3);
+    }
+
+    // What the tiles' cut through a reserve leaves lies past the tile and is
+    // not drawn.
+    [Test]
+    public async Task A_Reserve_Cut_At_The_Tiles_Edge_Has_No_Line_Along_It()
+    {
+        var built = BuiltTile.Of(Tile("park", l => l.Polygon([Rect(2048, -64, 4160, 4160)], ("class", "nature_reserve"))), 12);
+
+        await Assert.That(built.LineSegments.Count).IsEqualTo(1);
+        await Assert.That(built.LineSegments[0].X0).IsEqualTo(0.5).Within(1e-6);
+    }
+
+    [Test]
     public async Task Each_Point_Is_Written_Once_And_A_Trapezoid_As_Four()
     {
         // By ears; and two squares filled as one polygon, by trapezoids.

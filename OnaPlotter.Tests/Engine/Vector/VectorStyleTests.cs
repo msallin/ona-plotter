@@ -11,7 +11,7 @@ public class VectorStyleTests
     public async Task Every_Colour_Has_Its_Own_Place_In_The_Palette()
     {
         static Rgba C(byte n) => new(n, 0, 0, 200);
-        var palette = new StylePalette(C(0), C(1), C(2), C(3), C(4), C(5), C(6), C(7), C(8), C(9));
+        var palette = new StylePalette(C(0), C(1), C(2), C(3), C(4), C(5), C(6), C(7), C(8), C(9), C(10));
         var half = palette.WithOpacity(0.5);
         foreach (var color in Enum.GetValues<PaletteColor>())
         {

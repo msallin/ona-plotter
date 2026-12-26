@@ -183,8 +183,16 @@ public sealed class NameReader
         if (value.Kind != MvtValueKind.String) return rule;
         var rules = OsmBaseNames.Rules;
         for (int i = _firstRule; i < _endRule && rule == Absent; i++)
-            if (OsmBaseNames.IsShownAt(rules[i].Class, _tile.Z) && Ascii.Equals(MvtTileIndex.Text(tile, value), rules[i].Value)) rule = i;
+            if (OsmBaseNames.IsShownAt(rules[i].Class, _tile.Z) && Takes(rules[i], MvtTileIndex.Text(tile, value))) rule = i;
         return rule;
+    }
+
+    private static bool Takes(in NameRule rule, ReadOnlySpan<byte> value)
+    {
+        if (rule.Value != NameRule.AnyValue) return Ascii.Equals(value, rule.Value);
+        foreach (string except in rule.Except)
+            if (Ascii.Equals(value, except)) return false;
+        return true;
     }
 
     private void Read(ReadOnlySpan<byte> tile, MvtTileIndex index, int rule)
@@ -203,7 +211,10 @@ public sealed class NameReader
         var anchor = new WorldPoint((_tile.X + x / _extent) * size, (_tile.Y + y / _extent) * size);
         long textKey = Hash(text);
         long key = Mix(Mix(textKey, (long)(anchor.X * KeyCells)), (long)(anchor.Y * KeyCells));
-        _names.Add(new TileName(key, textKey, anchor, rules[rule].Class, rank, (float)(length / _extent * size), text));
+        // The symbol is no part of the text's key: an airport and a ferry dock
+        // of one name are still one.
+        var kind = rules[rule].Class;
+        _names.Add(new TileName(key, textKey, anchor, kind, rank, (float)(length / _extent * size), OsmBaseNames.SymbolOf(kind) + text));
     }
 
     // Of the feature's lines the longest is named, in its middle.

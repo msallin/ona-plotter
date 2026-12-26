@@ -6,7 +6,10 @@ namespace OnaPlotter.Engine.Vector;
 
 /// <summary>How <see cref="TileGeometryBuilder"/> works.</summary>
 /// <param name="ThinPx">Points nearer than this on screen are dropped
-/// (<see cref="PointThinning"/>).</param>
+/// (<see cref="PointThinning"/>), at the tile's own zoom. A tile of the last
+/// data zoom (<see cref="OsmBaseStyle.MaxZoom"/>) keeps every point but a
+/// repeated one: it is stretched to the deepest zoom, where what was half a
+/// pixel is some hundred.</param>
 /// <param name="DisplayTilePx">The CSS px a tile is drawn over at its own
 /// zoom.</param>
 /// <param name="LargePolygonPoints">A polygon of more points waits until
@@ -41,6 +44,10 @@ public sealed class TileGeometryBuilder
 {
     // Of the line that closes the seam between two polygons.
     private const float SeamPx = 1;
+
+    // In tile units, which are whole numbers: drops a point said twice and no
+    // other.
+    private const double SamePoint = 1e-3;
 
     // Where the sea is cut inside the tiles, and from which share of a tile's
     // side on an edge there is a cut and not a bit of coast.
@@ -95,6 +102,8 @@ public sealed class TileGeometryBuilder
     private int _extent;
     private TileScale _scale;
     private double _minDistance;
+    // Borders this near each other are one, in tile units.
+    private double _reach;
     private int _nextFeature;
     private int _nextPart;
     private int _rule;
@@ -277,7 +286,8 @@ public sealed class TileGeometryBuilder
         {
             _extent = layer.Extent;
             _scale = new TileScale(layer.Extent, _tileSize);
-            _minDistance = PointThinning.DistanceFor(_options.ThinPx, layer.Extent, _options.DisplayTilePx);
+            _reach = PointThinning.DistanceFor(_options.ThinPx, layer.Extent, _options.DisplayTilePx);
+            _minDistance = _dataZoom < OsmBaseStyle.MaxZoom ? _reach : Math.Min(_reach, SamePoint);
             _nextFeature = 0;
             _step = Step.Feature;
         }
@@ -289,10 +299,11 @@ public sealed class TileGeometryBuilder
     {
         if (_nextFeature == index.Layer(_layer).FeatureCount)
         {
-            // Two polygons with a border in common are thinned each on its
-            // own, so their edges may lie this far apart.
+            // Two polygons with a border in common are two rings, thinned each
+            // on its own (but in a tile of the last data zoom), so their edges
+            // are one outline up to this far apart.
             _step = Step.Outline;
-            _outlines.Start(_extent, _minDistance);
+            _outlines.Start(_extent, _reach);
             return 1;
         }
         // The points only of what is drawn: most tiles have more of woods and
@@ -491,11 +502,15 @@ public sealed class TileGeometryBuilder
         {
             var line = _feature.Part(_nextPart++);
             read += line.Length / 2;
-            Buffers.EnsureCapacityDiscarding(ref _points, line.Length / 2);
+            Buffers.EnsureCapacityDiscarding(ref _points, line.Length / 2 + 1);
             _pointCount = 0;
-            for (int i = 2; i < line.Length; i += 2)
+            // A polygon's ring, of a border rule, has no point for its closing
+            // edge.
+            int end = _feature.Type == MvtGeometryType.Polygon ? line.Length + 2 : line.Length;
+            for (int i = 2; i < end; i += 2)
             {
-                double x0 = line[i - 2], y0 = line[i - 1], x1 = line[i], y1 = line[i + 1];
+                int next = i % line.Length;
+                double x0 = line[i - 2], y0 = line[i - 1], x1 = line[next], y1 = line[next + 1];
                 if (!TileClip.ClipSegment(ref x0, ref y0, ref x1, ref y1, _extent)) continue;
                 WorldPoint from = new(x0, y0), to = new(x1, y1);
                 // Where the line came back into the tile, the next piece

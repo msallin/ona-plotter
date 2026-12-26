@@ -187,11 +187,12 @@ public class MapNamesTests
         var rig = new Rig(Math.Max(from, 2));
         rig.World.Add(new(layer, kind, "Name", Center, rank, Key: layer == "poi" ? "subclass" : "class"));
         rig.Settle();
-        await Assert.That(rig.Drawn).IsEquivalentTo(["Name"]);
+        string shown = kind == "marina" ? "\u2693\uFE0E Name" : "Name";
+        await Assert.That(rig.Drawn).IsEquivalentTo([shown]);
         if (from == 0) return;
         // The tiles are for the nearest whole zoom, and so are the names.
         rig.Look(0, 0, from - 0.5);
-        await Assert.That(rig.Drawn).IsEquivalentTo(["Name"]);
+        await Assert.That(rig.Drawn).IsEquivalentTo([shown]);
         rig.Look(0, 0, from - 0.6);
         await Assert.That(rig.Drawn).IsEmpty();
         await Assert.That(rig.Offered).IsEmpty();
@@ -206,9 +207,10 @@ public class MapNamesTests
         rig.WithPoi("dock", "Dock").WithPoi("ferry_terminal", "Ferry").WithPoi("marina", "Second", rank: 9).WithPoi("marina", "Marina", rank: 2)
             .With("city", "Small city", rank: 20).With("city", "City", rank: 3).Settle();
 
-        await Assert.That(rig.Offered).IsEquivalentTo(["Marina", "Second", "City", "Small city", "Island", "Town", "Bay", "Sound", "Dock", "Village", "Quarter", "Ferry", "Basin"],
+        const string marina = "\u2693\uFE0E Marina";
+        await Assert.That(rig.Offered).IsEquivalentTo([marina, "\u2693\uFE0E Second", "City", "Small city", "Island", "Town", "Bay", "Sound", "Dock", "Village", "Quarter", "Ferry", "Basin"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(rig.Drawn).IsEquivalentTo(["Marina"]);
+        await Assert.That(rig.Drawn).IsEquivalentTo([marina]);
     }
 
     [Test]
@@ -493,10 +495,10 @@ public class MapNamesTests
         await Assert.That(rig.Drawn.Count).IsEqualTo(5);
         rig.Others.NamesMarinas = true;
         rig.Settle();
-        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "Harbour", "Dock", "Ferry"]);
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "\u2693\uFE0E Harbour", "Dock", "Ferry"]);
         (rig.Others.NamesMarinas, rig.Others.NamesHarbours) = (false, true);
         rig.Settle();
-        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "Marina", "Dock", "Ferry"]);
+        await Assert.That(rig.Drawn).IsEquivalentTo(["Town", "\u2693\uFE0E Marina", "Dock", "Ferry"]);
         rig.Others.NamesHarbours = false;
         int draws = rig.Bridge.MapNameDraws.Count;
         rig.Settle();

@@ -21,7 +21,11 @@ public enum NameClass : byte
     Sea,
     Bay,
     Strait,
-    /// <summary>A dock or a quay.</summary>
+    /// <summary>A national park or a nature reserve, where anchoring and
+    /// fishing may have rules.</summary>
+    Park,
+    Airport,
+    /// <summary>A dock, a quay, a harbour master or a place of sailing.</summary>
     Dock,
     /// <summary>A river with banks on the map.</summary>
     River,
@@ -45,13 +49,16 @@ public enum NameClass : byte
 /// <param name="Key">The same in the tiles of every zoom that have the name of
 /// the same thing, and hardly ever another's. Two names of one text close
 /// together share it.</param>
-/// <param name="TextKey">The same for the same <paramref name="Text"/>.</param>
+/// <param name="TextKey">The same for the same name, whatever the symbol before
+/// it.</param>
 /// <param name="Anchor">Where its middle belongs, in the world copy from
 /// 0 to 1.</param>
 /// <param name="Rank">The importance within the class, the lowest first; 0
 /// where the tiles have none.</param>
 /// <param name="Length">Of the line it names, in world units; 0 for a name of
 /// a point.</param>
+/// <param name="Text">What is drawn: the name, with what says its class before
+/// it (<see cref="OsmBaseNames.SymbolOf"/>).</param>
 public readonly record struct TileName(long Key, long TextKey, WorldPoint Anchor, NameClass Class, ushort Rank,
     float Length, string Text)
 {
@@ -67,4 +74,12 @@ public readonly record struct TileName(long Key, long TextKey, WorldPoint Anchor
 /// <param name="Value">Its value.</param>
 /// <param name="MaxRank">Only features of this rank or a lower one; the
 /// others take the next rule that fits.</param>
-public readonly record struct NameRule(string Layer, string Key, string Value, NameClass Class, ushort MaxRank = ushort.MaxValue);
+public readonly record struct NameRule(string Layer, string Key, string Value, NameClass Class, ushort MaxRank = ushort.MaxValue)
+{
+    /// <summary>The <see cref="Value"/> of a rule that takes every value but
+    /// those in <see cref="Except"/>.</summary>
+    public const string AnyValue = "";
+
+    /// <summary>The values a rule for <see cref="AnyValue"/> leaves out.</summary>
+    public string[] Except { get; init; } = [];
+}
