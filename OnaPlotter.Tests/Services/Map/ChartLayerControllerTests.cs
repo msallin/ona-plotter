@@ -1539,7 +1539,7 @@ public class ChartLayerControllerTests
 
         await ctrl.ToggleAsync(VectorChart("v1"), true);
 
-        await Assert.That(errors).IsEquivalentTo([("Vector v1", "vector charts are not supported yet")]);
+        await Assert.That(errors).IsEquivalentTo([("Vector v1", "only S-57 vector charts are supported")]);
         await Assert.That(layers.Calls).IsEmpty();
         await Assert.That(layers.OrderPushAttempts).IsEqualTo(0);
         await Assert.That(ctrl.EnabledCharts).IsEmpty();
@@ -1571,7 +1571,7 @@ public class ChartLayerControllerTests
 
         await ctrl.EnableAsync([VectorChart("v1"), Chart("r1"), VectorChart("v2")]);
 
-        await Assert.That(errors).IsEquivalentTo([("Vector v1 and Vector v2", "vector charts are not supported yet")]);
+        await Assert.That(errors).IsEquivalentTo([("Vector v1 and Vector v2", "only S-57 vector charts are supported")]);
         await Assert.That(layers.Added).IsEquivalentTo(["r1"]);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["r1"]);
         await Assert.That(ctrl.QuickBarCharts).IsEquivalentTo(["r1"]);
@@ -1716,7 +1716,7 @@ public class ChartLayerControllerTests
 
         await Assert.That(layers.Removed).IsEquivalentTo(["c1"]);
         await Assert.That(ctrl.EnabledCharts).IsEmpty();
-        await Assert.That(_infos).IsEquivalentTo([("Chart", "vector charts are not supported yet; hidden")]);
+        await Assert.That(_infos).IsEquivalentTo([("Chart", "only S-57 vector charts are supported; hidden")]);
         await Assert.That(settings.EnabledChartIds).IsEquivalentTo(["c1"]);
     }
 
@@ -1754,7 +1754,7 @@ public class ChartLayerControllerTests
 
         await Assert.That(ctrl.SavedNotDrawn).IsEquivalentTo(
             [
-                new ChartLayerController.SavedChart("v1", "Vector v1", "vector charts are not supported yet"),
+                new ChartLayerController.SavedChart("v1", "Vector v1", "only S-57 vector charts are supported"),
                 new ChartLayerController.SavedChart("sk-alpha", "sk-alpha", "not offered by the server right now"),
                 new ChartLayerController.SavedChart("sk-zulu", "sk-zulu", "not offered by the server right now"),
             ],
@@ -1866,7 +1866,7 @@ public class ChartLayerControllerTests
         await ctrl.RestoreAsync([vector, Chart("c2")]);
 
         await ctrl.ToggleAsync(raster, true);
-        await Assert.That(errors.Select(e => e.msg)).IsEquivalentTo(["vector charts are not supported yet"]);
+        await Assert.That(errors.Select(e => e.msg)).IsEquivalentTo(["only S-57 vector charts are supported"]);
         await Assert.That(settings.EnabledChartIds).IsEmpty();
 
         var vectorC2 = Chart("c2");
@@ -1892,6 +1892,24 @@ public class ChartLayerControllerTests
 
         await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo("osm-vector,osm,sk-a,sk-b");
         await Assert.That(layers.Added).Contains("osm-vector");
+        await Assert.That(errors).IsEmpty();
+    }
+
+    [Test]
+    public async Task An_S57_Chart_Goes_On_Top_And_Is_Drawn_By_Its_Style()
+    {
+        var saved = new ChartFakeSettings(enabled: ["sk-a"], quickBar: ["sk-a"], order: ["osm", "sk-a"]);
+        var (ctrl, layers, settings, toasts, errors) = New(saved);
+        var enc = Chart("enc");
+        (enc.Type, enc.Format, enc.MinZoom, enc.MaxZoom) = ("S-57", "pbf", 9, 16);
+        await ctrl.RestoreAsync([.. BuiltInCharts.All, Chart("sk-a"), enc]);
+
+        await ctrl.ToggleAsync(enc, true);
+
+        await Assert.That(string.Join(",", settings.ChartOrder)).IsEqualTo("osm,sk-a,enc");
+        await Assert.That(layers.VectorStyleCalls[^1]).IsEqualTo("s57");
+        await Assert.That((layers.MinZoomCalls[^1], layers.MaxZoomCalls[^1], layers.OverlayCalls[^1])).IsEqualTo((9, 16, false));
+        await Assert.That(ctrl.EnabledCharts).IsEquivalentTo(["sk-a", "enc"]);
         await Assert.That(errors).IsEmpty();
     }
 

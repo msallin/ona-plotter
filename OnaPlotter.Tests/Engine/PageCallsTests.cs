@@ -23,6 +23,7 @@ public class PageCallsTests
             double centerLon, double zoom) => Add("bounds");
 
         public Task SetFollowWaiting(bool value) => Task.CompletedTask;
+        public Task OnChartNotice(OnaPlotter.Engine.Charts.ChartNotice notice) => Task.CompletedTask;
 
         public Task SetFollowFromMap(bool value)
         {

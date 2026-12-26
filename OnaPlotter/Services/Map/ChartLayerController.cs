@@ -1,6 +1,5 @@
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Engine.Layers.Charts;
-using OnaPlotter.Engine.Vector;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Settings;
 using OnaPlotter.Utilities;
@@ -45,8 +44,8 @@ namespace OnaPlotter.Services.Map;
 /// (chip, Layers untick, the "saved, not drawn" row's remove) removes
 /// the wanted id.</para>
 ///
-/// <para>Charts Ona cannot draw (the server's vector ones, style, S-57,
-/// WMS, ...): switching one on is refused with a toast and changes no
+/// <para>Charts Ona cannot draw (vector ones it has no style for, style
+/// documents, WMS, ...): switching one on is refused with a toast and changes no
 /// desired state, so it never gets a chip, an order slot or a saved id; a
 /// raster tile layer would draw it blank without an error. A saved id whose chart the list
 /// describes as one is skipped quietly and stays saved, so a later
@@ -435,7 +434,7 @@ public sealed class ChartLayerController
         if (appended.Count == 0) return;
         // The vector base map covers whole land areas: it starts below every
         // chart, never over a nautical one drawn already.
-        var below = appended.Where(id => _listed.TryGetValue(id, out var chart) && chart.HasVectorStyle).ToList();
+        var below = appended.Where(id => _listed.TryGetValue(id, out var chart) && chart.IsVectorBase).ToList();
         await SaveOrderAsync([.. below, .. _settings.ChartOrder, .. appended.Except(below)]);
     }
 
@@ -467,7 +466,7 @@ public sealed class ChartLayerController
 
     /// <summary>The vector base map to draw; null for none.</summary>
     private SignalkChart? VectorBaseTarget =>
-        Target(BuiltInCharts.OsmVectorIdentifier) is { HasVectorStyle: true } chart ? chart : null;
+        Target(BuiltInCharts.OsmVectorIdentifier) is { IsVectorBase: true } chart ? chart : null;
 
     /// <summary>The vector base map is drawn in the raster one's place.</summary>
     private bool VectorBaseTakesOver =>
@@ -616,7 +615,7 @@ public sealed class ChartLayerController
         // render nothing and make the calibrator's floor misfire.
         // Force a positive int with a sane default.
         // The vector base map's descriptor is Ona's own and starts at 0.
-        int safeMin = chart.MinZoom is int mn && (mn > 0 || chart.HasVectorStyle) ? mn : 1;
+        int safeMin = chart.MinZoom is int mn && (mn > 0 || chart.IsVectorBase) ? mn : 1;
         int safeMax = chart.MaxZoom is int mx and > 0 ? mx : 18;
         // Attribution lands in the chart's credit line which uses innerHTML -
         // a SK chart provider is an in-scope trust boundary, so untrusted
@@ -627,7 +626,7 @@ public sealed class ChartLayerController
         string safeAttribution = AttributionSanitizer.Sanitize(chart.Attribution, chart.IsTrustedAttribution);
         _map.Layers.Charts.AddChartLayer(new ChartSource(chart.Identifier, tileUrl, safeMin, safeMax,
             chart.Bounds, upscale, safeAttribution, chart.IsOverlay,
-            chart.HasVectorStyle ? OsmBaseStyle.Id : null));
+            chart.VectorStyleId));
     }
 
     private async Task SaveOrderAsync(IEnumerable<string> order)

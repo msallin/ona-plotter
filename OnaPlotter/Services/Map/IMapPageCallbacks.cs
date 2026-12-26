@@ -1,3 +1,4 @@
+using OnaPlotter.Engine.Charts;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Services.Map;
@@ -25,6 +26,11 @@ public interface IMapPageCallbacks
     /// <summary>Whether the chart will follow the boat again by itself, after
     /// a pan (<c>FollowResume</c>).</summary>
     Task SetFollowWaiting(bool value);
+
+    /// <summary>What the electronic charts do not show of the view, or show
+    /// enlarged; <see cref="ChartNotice.None"/> once there is nothing to
+    /// say.</summary>
+    Task OnChartNotice(ChartNotice notice);
 
     /// <summary>A long-press or right-click on open chart: the point, where
     /// the menu goes in the map's CSS px (<c>ContextMenuPlacement</c>), the

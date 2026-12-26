@@ -84,21 +84,27 @@ public sealed class TileLayers
         if (HasVector) _requestFrame();
     }
 
-    /// <summary>Whether a base chart above <paramref name="layer"/> draws a
-    /// tile at <paramref name="point"/>. The chart's bounds do not tell: where
-    /// it has no tiles the layer below shows. A tile standing in for others
-    /// while they load counts, so a hole in the chart is known as one only
+    /// <summary>Whether a base chart above <paramref name="layer"/>, of images
+    /// or of vector tiles, draws a tile at <paramref name="point"/>. The chart's
+    /// bounds do not tell: where it has no tiles the layer below shows, and so it
+    /// does in the gaps of an electronic chart's tiles. A tile standing in for
+    /// others while they load counts, so a hole in the chart is known as one only
     /// once its tiles are in.</summary>
-    internal bool IsCovered(TileLayer layer, WorldPoint point)
+    /// <param name="byOpaque">Only a chart that lets nothing through
+    /// counts.</param>
+    internal bool IsCovered(TileLayer layer, WorldPoint point, bool byOpaque = false)
     {
         double x = point.X - Math.Floor(point.X);
         foreach (var other in _layers)
         {
-            if (other.Slot != SceneSlot.BaseCharts || other.IsVector || other.Order <= layer.Order) continue;
+            if (other.Slot != SceneSlot.BaseCharts || other.Order <= layer.Order) continue;
+            if (byOpaque && other.Opacity < 1 && other.Style is not { MayFade: false }) continue;
             foreach (var place in other.Tiles.Selection.Draw)
             {
                 int n = place.Id.Dimension;
-                if ((int)(x * n) == place.Id.X && (int)(point.Y * n) == place.Id.Y) return true;
+                double inX = x * n - place.Id.X, inY = point.Y * n - place.Id.Y;
+                if (inX is < 0 or >= 1 || inY is < 0 or >= 1) continue;
+                if (!_vectors.IsGap(new TileKey(other.Tiles.Source, place.Id), inX, inY)) return true;
             }
         }
         return false;

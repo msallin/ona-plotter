@@ -79,8 +79,16 @@ and saved ids are never pruned against a fetched list: a charts plugin that is
 still starting looks the same as a deleted chart. `ChartCatalog` owns the list
 and its retries.
 
-The vector base map is the only vector chart Ona draws.
-`SignalkChart.HasVectorStyle` is set in code, never read from JSON.
+Ona draws two kinds of vector chart, each by a style of its own
+(`SignalkChart.VectorStyleId`): the vector base map, whose id is set in code and
+never read from JSON, and the server's S-57 charts, known by their type or
+their layers. A server's vector chart without a style is listed and refused.
+
+An S-57 chart (`S57Style`) is what the helm navigates by. It must never look
+deeper or safer than its data: where charts overlap the shallowest is on top,
+what has no depth looks shallow, and it is opaque in every stack. What it leaves
+out is said in Layers (`ChartRenderKindText.NotShown`), what is enlarged or
+missing on the chart (`ChartLimits`).
 
 ### Alarms
 

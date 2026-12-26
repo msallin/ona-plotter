@@ -1,0 +1,54 @@
+@* Map chip saying that an electronic chart shows less than it seems to: it is
+   enlarged, incomplete, or off at this zoom (ChartLimits). *@
+@using OnaPlotter.Engine.Charts
+
+@if (Notice != ChartNotice.None)
+{
+    <div class="harbor-chip chart-notice-chip" role="status" title="@Tooltip(Notice)">
+        <span class="harbor-chip-label">@Label(Notice)</span>
+        <span class="harbor-chip-detail">@Detail(Notice)</span>
+    </div>
+}
+
+@code {
+    /// <summary>Nothing renders for <see cref="ChartNotice.None"/>.</summary>
+    [Parameter] public ChartNotice Notice { get; set; } = ChartNotice.None;
+
+    internal static string Label(ChartNotice notice) => notice.Kind switch
+    {
+        ChartNoticeKind.Enlarged => $"Chart enlarged ×{notice.Factor}",
+        ChartNoticeKind.PartsMissing => "Parts missing",
+        ChartNoticeKind.Unchecked => "Not checked",
+        ChartNoticeKind.BelowFirstZoom => "Zoom in",
+        ChartNoticeKind.None => "",
+        _ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
+    };
+
+    internal static string Detail(ChartNotice notice) => notice.Kind switch
+    {
+        ChartNoticeKind.Enlarged => "where lined",
+        ChartNoticeKind.PartsMissing => "of the S-57 chart",
+        ChartNoticeKind.Unchecked => "whether the S-57 chart is complete",
+        ChartNoticeKind.BelowFirstZoom => "for the S-57 chart",
+        ChartNoticeKind.None => "",
+        _ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
+    };
+
+    /// <summary>What it means and what would help.</summary>
+    internal static string Tooltip(ChartNotice notice) => notice.Kind switch
+    {
+        ChartNoticeKind.Enlarged =>
+            $"Under the thin vertical lines the S-57 chart is drawn up to about {notice.Factor} times larger than its data are made for. "
+            + "It has no finer data there, so it shows less detail than its size suggests.",
+        ChartNoticeKind.PartsMissing =>
+            "Tiles of the S-57 chart in this view could not be fetched or read, so dangers may be missing. "
+            + "Ona keeps asking for those it could not fetch.",
+        ChartNoticeKind.Unchecked =>
+            "Ona could not find out where the S-57 chart is enlarged or lacks parts. "
+            + "Switch the S-57 charts off and on again to have it try again.",
+        ChartNoticeKind.BelowFirstZoom =>
+            "The S-57 chart is not drawn at this zoom. What you see is of other maps, which may show no depths. Zoom in to see the chart.",
+        ChartNoticeKind.None => "",
+        _ => throw new ArgumentOutOfRangeException(nameof(notice), notice, null),
+    };
+}

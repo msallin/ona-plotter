@@ -38,7 +38,8 @@ and enter your SignalK server's URL. Two requirements on the server side:
 ## Features
 
 - **Charts**: raster charts from your SignalK server, overzoomed past
-  their native max zoom; OpenStreetMap as a raster or a vector base map,
+  their native max zoom; S-57 vector charts (see [below](#s-57-charts));
+  OpenStreetMap as a raster or a vector base map,
   the latter down to the deepest zoom, with harbours, marinas, airports and
   nature reserves where OpenStreetMap has them (a missing one means
   nothing); OpenSeaMap seamarks and rain radar.
@@ -116,6 +117,34 @@ them.
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) | History and Stats pages, server-side track, Wind Rose history |
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [Signal K plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+, and a true heading for the overlay), radar ARPA targets alongside AIS |
 | [signalk-flags](https://github.com/panaaj/signalk-flags) | Country flags in AIS popups |
+
+## S-57 charts
+
+Charts converted from official S-57 cells to vector tiles
+([@signalk/charts-plugin](https://www.npmjs.com/package/@signalk/charts-plugin),
+[signalk-charts-provider-simple](https://www.npmjs.com/package/signalk-charts-provider-simple))
+have the badge **S-57** in *Layers*, *Charts*. They are an aid, not a replacement for
+an official chart system.
+
+- **Shown so far**: depth areas in four shades (from 0, 1.8, 5 and 9.1 m), what
+  dries (green), contours, dredged and unsurveyed areas, land, coast, and what
+  is built in the water. The shades say how deep it is on the chart, not where
+  your boat may go: OnaPlotter does not compare them with your draught.
+- **Where charts of several scales overlap**, the shallowest is shown. At a
+  zoom of 14 or less a dredged channel can so disappear under a rougher
+  chart's shoal. Zoom in to see it.
+- **Not shown yet**: buoys, beacons and lights; wrecks, rocks, obstructions and
+  piles that are points; kelp; dumping grounds; landmarks; soundings; clearances of bridges and cables; restricted,
+  anchorage and caution areas and traffic separation; submarine cables and
+  pipelines, recommended tracks, currents; the nature of the seabed; names and
+  notes; the quality of the survey; and whatever the conversion leaves out at a
+  zoom.
+- **Thin upright lines** and *Chart enlarged* mean that the chart has no finer
+  data there and is drawn larger than it was made for. With
+  signalk-charts-provider-simple they appear only past the chart's last zoom:
+  it fills holes from coarser tiles itself and does not say so. *Parts missing* means that
+  tiles could not be fetched or read, so dangers may be missing. *Zoom in* means
+  that the chart is not drawn at this zoom.
 
 ## Keyboard shortcuts (Map page)
 

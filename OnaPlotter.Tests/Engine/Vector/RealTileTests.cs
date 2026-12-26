@@ -4,9 +4,9 @@ using OnaPlotter.Engine.Vector;
 namespace OnaPlotter.Tests.Engine.Vector;
 
 /// <summary>
-/// Six real tiles (<c>fixtures/mvt</c>) read and built whole: the counts are
-/// those of another parser, and the sizes hold the memory the reference map
-/// was planned with.
+/// Real tiles (<c>fixtures/mvt</c>), of the base map and of an electronic
+/// chart, read and built whole: the counts are those of another parser, and the
+/// sizes hold the memory the reference map was planned with.
 /// </summary>
 public class RealTileTests
 {
@@ -76,5 +76,43 @@ public class RealTileTests
         var parts = BuiltTile.Of(tile, 8, quantum: () => rng.Next(1, 10_000));
         await Assert.That(parts.Calls).IsGreaterThan(10);
         await Assert.That(parts.SameRecordsAs(built)).IsTrue();
+    }
+
+    // Cape Lookout, where charts of three scales lie one over the other, and
+    // the river at Norfolk. What another program finds at 64 x 64 points: the
+    // shallowest chart of the place.
+    [Test]
+    [Arguments(12, 1177, 1627, "Deep 656, Medium 1170, Shallow 24, VeryShallow 1345, Drying 100, Land 801")]
+    [Arguments(14, 4719, 6385, "VeryShallow 1525, Drying 4, Land 2555, Hazard 2, Structure 10")]
+    public async Task A_Real_Chart_Shows_The_Shallowest_Of_What_Its_Charts_Have(int z, int x, int y, string expected)
+    {
+        var built = BuiltTile.Of(Tile(z, x, y), z, S57Style.Style, S57Style.LightPalette, new(DisplayTilePx: 256, KeepsEveryPoint: true));
+        await Assert.That((built.Failure, built.DroppedPolygons, built.HasGaps)).IsEqualTo((DecodeFailure.None, 0, false));
+
+        const int Side = 64;
+        // The first area drawn at a point stays.
+        var seen = new Rgba?[Side, Side];
+        foreach (var t in built.Triangles)
+        {
+            var (minX, maxX) = Points(t.Corners.Min(c => c.X), t.Corners.Max(c => c.X));
+            var (minY, maxY) = Points(t.Corners.Min(c => c.Y), t.Corners.Max(c => c.Y));
+            for (int row = minY; row <= maxY; row++)
+            {
+                for (int column = minX; column <= maxX; column++)
+                {
+                    if (seen[row, column] is null && IsIn(t, (column + 0.5) / Side, (row + 0.5) / Side + 0.013 / 4096)) seen[row, column] = t.Color;
+                }
+            }
+        }
+        var counts = Enum.GetValues<S57Color>().Select(c => (Color: c, Count: seen.Cast<Rgba?>().Count(s => s == S57Style.LightPalette[(byte)c])));
+        await Assert.That(string.Join(", ", counts.Where(c => c.Count > 0).Select(c => $"{c.Color} {c.Count}"))).IsEqualTo(expected);
+
+        static (int, int) Points(double from, double to) => (Math.Max(0, (int)(from * Side - 0.5)), Math.Min(Side - 1, (int)(to * Side + 0.5)));
+        static bool IsIn(Triangle t, double x, double y)
+        {
+            bool a = Turn(t.X0, t.Y0, t.X1, t.Y1) > 0, b = Turn(t.X1, t.Y1, t.X2, t.Y2) > 0, c = Turn(t.X2, t.Y2, t.X0, t.Y0) > 0;
+            return a == b && b == c;
+            double Turn(double x0, double y0, double x1, double y1) => (x1 - x0) * (y - y0) - (y1 - y0) * (x - x0);
+        }
     }
 }

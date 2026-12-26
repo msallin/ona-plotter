@@ -50,7 +50,8 @@
     var enabledInOrder = Charts.Where(c => Enabled.Contains(c.Identifier)).ToList();
     @foreach (var chart in Charts)
     {
-        @* A chart Ona cannot draw (server vector, style, S-57, WMS, ...) stays
+        @* A chart Ona cannot draw (vector without a style of Ona's,
+           style document, WMS, ...) stays
            listed so the helm sees the server has it, but greyed with a
            format badge, the reason in plain text (touch screens show no
            tooltip) and a disabled, unticked checkbox: enabling it would
@@ -60,6 +61,7 @@
         bool renderable = chart.IsRenderable;
         string? badge = ChartRenderKindText.Badge(chart, kind);
         string? refusal = ChartRenderKindText.Refusal(chart);
+        string? notShown = ChartRenderKindText.NotShown(chart);
         @* Only of a chart switched on: nothing looks for the tiles of
            another. *@
         string? missing = refusal is null && SavedNotDrawn.Any(s => s.Id == chart.Identifier)
@@ -94,6 +96,10 @@
                 @if (missing is not null)
                 {
                     <div class="chart-desc chart-refusal">@missing</div>
+                }
+                @if (notShown is not null)
+                {
+                    <div class="chart-desc chart-not-shown">@notShown</div>
                 }
                 @if (chart.Description is not null)
                 {

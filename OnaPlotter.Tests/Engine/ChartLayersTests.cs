@@ -6,6 +6,7 @@ using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Render;
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
+using OnaPlotter.Tests.Engine.Vector;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine;
@@ -63,8 +64,8 @@ public class ChartLayersTests
 
         /// <summary>A chart of vector tiles, as the controller adds
         /// it.</summary>
-        public void AddVector(string id, string url = Vector, bool overlay = false) =>
-            Charts.AddChartLayer(new ChartSource(id, url, 0, 14, null, 0, "credit", overlay, OsmBaseStyle.Id));
+        public void AddVector(string id, string url = Vector, bool overlay = false, string style = OsmBaseStyle.Id) =>
+            Charts.AddChartLayer(new ChartSource(id, url, 0, 14, null, 0, "credit", overlay, style));
 
         /// <summary>What each batch drawn is of, bottom to top.</summary>
         public List<(SceneSlot Slot, int ChartZ, BatchKind Kind)> Stack =>
@@ -876,6 +877,28 @@ public class ChartLayersTests
         await Assert.That(rig.Stack.Select(s => s.Kind)).IsEquivalentTo(
             [BatchKind.IndexedTriangles, BatchKind.IndexedTriangles, BatchKind.TexturedQuads, BatchKind.TexturedQuads], TUnit.Assertions.Enums.CollectionOrdering.Matching);
         await Assert.That(rig.Host.Frame.ActiveSource).IsEqualTo(rig.Host.Tiles.SourceOf(rig.Chart("nautical")));
+    }
+
+    // Mixed with the chart below, a shade would be that of another depth.
+    [Test]
+    [Arguments("enc", "a", "b")]
+    [Arguments("a", "enc", "b")]
+    [Arguments("a", "b", "enc")]
+    public async Task An_Electronic_Chart_Is_Opaque_Wherever_It_Is_In_The_Stack(params string[] order)
+    {
+        var rig = new Rig();
+        rig.Bridge.TileFile = _ => new MvtWriter().Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 3.0))).ToArray();
+        rig.Add("a");
+        rig.Add("b");
+        rig.AddVector("enc", style: S57Style.Id);
+        rig.Charts.SetChartLayerOrder(order);
+        rig.Settle();
+        var colors = rig.Bridge.Batches.Values.Where(b => b is { Kind: BatchKind.IndexedTriangles, Records.Length: > 0 })
+            .SelectMany(b => b.Records.Skip(IndexedTriangles.HeaderFloats).Take(TriangleVertex.Floats))
+            .Where((_, i) => i % TriangleVertex.Floats == TriangleVertex.Color).Select(c => Rgba.FromPacked(BitConverter.SingleToInt32Bits(c))).Distinct();
+        await Assert.That(colors).IsEquivalentTo([S57Style.DarkPalette[(byte)S57Color.Shallow]]);
+        // The others keep the ramp.
+        await Assert.That(rig.Host.Tiles.Find(rig.Chart(order.First(id => id != "enc")))!.Opacity).IsEqualTo(order[0] == "enc" ? 0.725 : 1).Within(1e-9);
     }
 
     [Test]

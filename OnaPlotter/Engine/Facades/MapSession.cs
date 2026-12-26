@@ -179,6 +179,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
         track.Animator = view.Animator;
         context.Own(new RangeScaleLayer(context.Host, view, Interop.BrowserPage.RangeScale(context.ElementId, context.Logger)));
         var names = context.Own(new MapNames(context.Host, context.Logger, pois));
+        context.Own(new ChartLimits(context.Host, context.Page, context.Logger));
         var ais = context.Own(new AisLayer(context.Host, context.Glyphs, view.Animator, context.Logger, marks: [atons, pois]));
         var waypoints = context.Own(new WaypointLayer(context.Host, context.Glyphs));
         var radar = context.Own(new RadarLayer(context.Host, context.Glyphs, context.Logger,

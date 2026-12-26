@@ -122,6 +122,8 @@ public class ChartListMergeTests
         Attribution = "Explorer",
         IsTrustedAttribution = false,
         Opacity = 0.8,
+        Layers = ["water"],
+        ChartLayers = ["roads"],
     };
 
     private static readonly System.Reflection.PropertyInfo[] ChartProperties =
@@ -137,6 +139,7 @@ public class ChartListMergeTests
         int i => i + 1,
         double d => d + 0.1,
         bool b => !b,
+        string[] names => names.Select(name => name + " (new)").ToArray(),
         double[] a => a.Select(x => x + 1).ToArray(),
         null when p.PropertyType == typeof(string) => "set",
         _ => throw new InvalidOperationException(

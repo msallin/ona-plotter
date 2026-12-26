@@ -376,9 +376,9 @@ public class ChartLayerControllerFuzzTests
         await Assert.That(ctrl.SavedNotDrawn.Select(r => r.Id))
             .IsEquivalentTo(wanted.Where(id => !expected.ContainsKey(id) && id != BuiltInCharts.OsmIdentifier));
         // Every refusal named the chart Ona can't draw.
-        foreach (var error in errors.Where(e => e.Message == "vector charts are not supported yet"))
+        foreach (var error in errors.Where(e => e.Message == "only S-57 vector charts are supported"))
             await Assert.That(error.Name).IsEqualTo(NameOf(FlippingId));
-        return new RunResult(outOfLine.Count, errors.Count(e => e.Message == "vector charts are not supported yet"));
+        return new RunResult(outOfLine.Count, errors.Count(e => e.Message == "only S-57 vector charts are supported"));
     }
 
     /// <summary>The last order push came after the last add and ranks the

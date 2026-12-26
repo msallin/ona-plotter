@@ -36,6 +36,11 @@ public sealed class VectorChartStyle
     /// other depths.</summary>
     public required bool MayFade { get; init; }
 
+    /// <summary>The colour, at its place in the palettes, of the lines over what
+    /// is drawn larger than its data are made for; null for a map nobody
+    /// navigates by, which does not tell.</summary>
+    public byte? EnlargedLine { get; init; }
+
     /// <summary>The CSS px one of its tiles is wide at the tile's own
     /// zoom.</summary>
     public int DisplayTilePx => (int)MapCamera.TileSizePx << -ZoomOffset;
@@ -44,7 +49,7 @@ public sealed class VectorChartStyle
 /// <summary>The styles vector charts can be drawn in.</summary>
 public static class VectorStyles
 {
-    private static readonly VectorChartStyle[] AllStyles = [OsmBaseStyle.Chart];
+    private static readonly VectorChartStyle[] AllStyles = [OsmBaseStyle.Chart, S57Style.Chart];
 
     public static ReadOnlySpan<VectorChartStyle> All => AllStyles;
 

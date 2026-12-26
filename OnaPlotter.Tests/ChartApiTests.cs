@@ -289,7 +289,7 @@ public class ChartApiTests
                 "osm-vector": { "name": "Server vector", "format": "pbf", "tilemapUrl": "https://x/{z}/{x}/{y}" },
                 "other": {
                     "name": "Other vector", "format": "pbf", "tilemapUrl": "https://y/{z}/{x}/{y}",
-                    "hasVectorStyle": true, "HasVectorStyle": true, "isRenderable": true
+                    "vectorStyleId": "osm-base", "VectorStyleId": "s57", "isRenderable": true
                 }
             }
             """));
@@ -298,7 +298,7 @@ public class ChartApiTests
 
         await Assert.That(charts.Select(c => c.Name)).IsEquivalentTo(
             ["OpenStreetMap", "OpenSeaMap", "OpenStreetMap vector", "Other vector"], TUnit.Assertions.Enums.CollectionOrdering.Matching);
-        await Assert.That(charts[^1].HasVectorStyle).IsFalse();
+        await Assert.That(charts[^1].VectorStyleId).IsNull();
         await Assert.That(charts[^1].IsRenderable).IsFalse();
     }
 }

@@ -8332,12 +8332,14 @@ button.hud-card-progress {
    line, not a button. It scrolls with the chart chips on compact maps
    (the sticky slot is Harbor mode's), and keeps its full text in the
    title when the row clips it. The rotation fallback chip (course-up /
-   head-up showing north up) is the same kind of status line. */
+   head-up showing north up) and the chart notice (an S-57 chart enlarged,
+   incomplete or off) are the same kind of status line. */
 .collision-quiet-headline { font-weight: 700; }
 div.collision-quiet-chip,
-div.rotation-fallback-chip { cursor: default; }
+div.rotation-fallback-chip,
+div.chart-notice-chip { cursor: default; }
 @container map (max-width: 719px) {
-    .map-container :is(.collision-quiet-chip, .rotation-fallback-chip) { position: static; max-width: 18em; }
+    .map-container :is(.collision-quiet-chip, .rotation-fallback-chip, .chart-notice-chip) { position: static; max-width: 18em; }
     /* The headline ellipsizes inside the cap instead of holding its
        width like the Harbor label. The "CPA alarm is active" detail is
        left to the title on a compact map; "switched off" stays, and

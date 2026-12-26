@@ -10,8 +10,10 @@ namespace OnaPlotter.Engine.Render;
 /// world copy it is drawn in. It is drawn by saying where it is on screen
 /// (<see cref="DrawAt"/>, then <see cref="EndPass"/>), and costs a comparison
 /// when that did not change. Out of the draw list its batches are hidden, not
-/// gone, so a pan back uploads nothing. New colours and a new place in the stack are written when it is next drawn.
-/// It keeps the tile's names, which <c>MapNames</c> draws.
+/// gone, so a pan back uploads nothing. New colours and a new place in the stack
+/// are written when it is next drawn.
+/// It keeps the tile's names, which <c>MapNames</c> draws, and its gaps, which
+/// <c>ChartLimits</c> goes by.
 /// </summary>
 internal sealed class VectorTileBatches
 {
@@ -37,6 +39,15 @@ internal sealed class VectorTileBatches
     }
 
     public TileName[] Names { get; set; } = [];
+
+    /// <summary>Where the tile has no area
+    /// (<see cref="TileCoverage.CopyGapsTo"/>); empty for one without
+    /// gaps.</summary>
+    public ulong[] Gaps { get; set; } = [];
+
+    /// <summary>Some of the tile's areas are not drawn
+    /// (<see cref="TileGeometryBuilder.LostPolygons"/>).</summary>
+    public bool LacksAreas { get; set; }
 
     /// <summary>Takes a tile's records, hidden until it is drawn.</summary>
     public void Fill(TileId id, TileGeometryBuilder tile, int chartZ, StylePalette palette)

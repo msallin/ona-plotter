@@ -576,9 +576,11 @@ out another label, so they share nothing with those:
   tokens (`--map-name-*`) that night mode redefines.
 
 Which names and when are on `MapNameList` and `MapNames`. A base chart above
-the map hides its names where it draws tiles (`TileLayers.IsCovered`), and the
-marine POI layer's harbours are not named twice (`IHarbourNames`). A failure
-takes the names off, never the chart (`MapNames.Guard`, §2.2).
+the map, of images or an electronic one, hides its names where it draws tiles
+(`TileLayers.IsCovered`), but for the gaps of an electronic one's: a name could
+lie on a wreck. The marine POI layer's harbours are not named twice
+(`IHarbourNames`). A failure takes the names off, never the chart
+(`MapNames.Guard`, §2.2).
 
 ## 7. Hit testing
 
@@ -667,6 +669,10 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
 - **What covers the view** (`CoversView`, §8.4) is `TileSelection.Shown`: with
   `MissingTile.Coarser` a loaded tile counts once nothing that belongs under
   it is still to come, a hole once a coarser tile fills it.
+- **A missing tile that may exist** (`MapFrame.HasTrouble`): it is no use, its
+  last request failed, or its origin is offline. A 404 is no trouble.
+  `TroubleVersion` changes with it, but not when a tile loads: that is
+  `ChartTiles.TileGeneration`.
 - **Link down, per origin.** Status-0 failures in a row take an origin
   offline; it then gets one probe at a time on the wake grid. The service
   worker marks its offline responses `X-Ona-Offline: 1`, and `glTiles.js`
@@ -738,7 +744,8 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   `PolygonOutlines`.
 - **Styles** (`VectorChartStyle`, listed in `VectorStyles`). A layer has one for
   its life, and everything that differs between vector charts is on it: rules,
-  palettes, tile size, holes, and whether it may be see-through. Each style has
+  palettes, tile size, holes, whether it may be see-through, and the lines over
+  what is enlarged (`ChartLimits`, §10.0). Each style has
   its own decoder, which goes with its last layer. A rule takes a feature by a
   text or by a range of numbers; both are looked up once per layer of a tile,
   never per feature.
@@ -750,9 +757,16 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   chart tells what dries. Nor does a missing reserve outline or runway: they
   are drawn where OpenStreetMap has them. The `park` layer's class is free
   text, so every one is a reserve but `OsmBaseStyle.NotReserveClasses`.
-- **Deepest zoom.** A tile of the last zoom a style's rules draw at
-  (`VectorStyle.LastZoom`) is stretched to the chart's deepest and is not
-  thinned (`BuilderOptions.ThinPx`).
+- **The look of an electronic chart** (`S57Style`). A tile can have charts of
+  several scales one over the other and does not tell them apart, so the order of
+  the rules puts the shallowest on top, whatever the order in the tile; what has
+  no depth looks shallow. Whoever adds a rule keeps to that: the deeper, the
+  further down. Its shades keep their order in brightness on every theme.
+- **Stretched tiles are not thinned** (`BuilderOptions`): those of the last zoom
+  a style's rules draw at (`VectorStyle.LastZoom`), and every tile of a style with
+  `MissingTile.Coarser`, as any of them may stand in for a finer one.
+- **Dashed outlines** (`StyleOutline.DashPx`) run around each area on its own;
+  solid ones are drawn once between two areas (`PolygonOutlines`).
 - **No stall.** Tiles being decoded, or waiting for a gesture to end, are in
   flight; a frame with such work counts as progress for `TilesStalled`.
 - **The night palette** is far apart in brightness, because the night chain
@@ -923,7 +937,18 @@ the same for the data and the link, once per waking.
   map in the raster OpenStreetMap's place; the raster one stays when the
   vector one cannot be added. The vector server answers an empty file
   where it has no data, which counts as loaded, so a base-map switch
-  completes there too.
+  completes there too. The server's S-57 charts are switched on like its
+  charts of images and go on top.
+- **What an electronic chart lacks** (`ChartLimits`), for a style with a
+  `VectorChartStyle.EnlargedLine`. Upright lines, in the chart's slot and order,
+  lie over what is drawn from tiles coarser than the view's; they follow the view
+  in every frame that changes its tiles. One notice goes to the page
+  (`IMapPageCallbacks.OnChartNotice`), only in a frame at rest: tiles missing
+  (`MapFrame.HasTrouble`) or drawn without some areas
+  (`TileGeometryBuilder.LostPolygons`), enlarged by how much, or off below the
+  chart's first zoom. It goes by the tiles' gaps (`VectorTiles.GapsOf`), not by the
+  chart's bounds, which are wider than its data. A server that fills its holes
+  itself, as charts-provider-simple does, does not tell, so nor does the notice.
 - **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
   `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.
 - **Filter and night** are slot chains (§5.5, `SlotColorFilters`). The

@@ -1,4 +1,6 @@
 using System.Text.Json.Serialization;
+using OnaPlotter.Engine.Vector;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Models;
 
@@ -8,10 +10,11 @@ namespace OnaPlotter.Models;
 /// When adding a property, compare it in
 /// <c>ChartListMerge.SameChart</c> too, or a re-fetched chart whose new
 /// field changed is taken for the one already listed.
-/// <para><see cref="RenderKind"/> and <see cref="IsOverlay"/> are worked out
+/// <para><see cref="RenderKind"/>, <see cref="VectorStyleId"/> and
+/// <see cref="IsOverlay"/> are worked out
 /// from the descriptor on their first read and stored, not recomputed on
 /// every read. Changing <see cref="Identifier"/>, <see cref="Type"/>,
-/// <see cref="Format"/> or a tile URL marks the chart for a fresh
+/// <see cref="Format"/>, a tile URL or a list of layers marks the chart for a fresh
 /// classification on the next read, so a value is never stale: a chart
 /// <c>ChartApi</c> deserialised and then resolved against the server
 /// origin classifies by its final URL. One mechanism, no call to forget.</para>
@@ -23,9 +26,13 @@ public sealed class SignalkChart
     private string? _format;
     private string? _tilemapUrl;
     private string? _url;
+    private string[]? _layers;
+    private string[]? _chartLayers;
+    private readonly string? _ownStyleId;
 
     private bool _classified;
     private ChartRenderKind _renderKind;
+    private string? _vectorStyleId;
     private bool _isOverlay;
 
     [JsonPropertyName("identifier")]
@@ -54,6 +61,21 @@ public sealed class SignalkChart
     /// </summary>
     [JsonPropertyName("url")]
     public string? Url { get => _url; set { _url = value; _classified = false; } }
+
+    /// <summary>
+    /// The layers in the tiles of a vector chart, as V2 lists them, e.g.
+    /// ["DEPARE", "SOUNDG"].
+    /// </summary>
+    [JsonPropertyName("layers")]
+    [JsonConverter(typeof(LenientStringArrayJsonConverter))]
+    public string[]? Layers { get => _layers; set { _layers = value; _classified = false; } }
+
+    /// <summary>
+    /// The same list in V1.
+    /// </summary>
+    [JsonPropertyName("chartLayers")]
+    [JsonConverter(typeof(LenientStringArrayJsonConverter))]
+    public string[]? ChartLayers { get => _chartLayers; set { _chartLayers = value; _classified = false; } }
 
     [JsonPropertyName("minzoom")]
     public int? MinZoom { get; set; }
@@ -115,14 +137,42 @@ public sealed class SignalkChart
     public bool IsTrustedAttribution { get; set; } = false;
 
     /// <summary>
-    /// Ona has a style of its own for this chart's vector tiles, so it can
-    /// draw them (<see cref="IsRenderable"/>). Only
-    /// <see cref="OnaPlotter.Utilities.BuiltInCharts.VectorBase"/> sets it.
-    /// JSON-ignored: a chart from the server is never drawn with it, whatever
-    /// its descriptor claims.
+    /// Id of the style of Ona's its vector tiles are drawn with
+    /// (<see cref="VectorStyles"/>); null for a chart of any other kind and for
+    /// vector tiles Ona has no style for.
+    /// <list type="bullet">
+    /// <item><see cref="S57Style.Id"/> for the vector tiles of an electronic
+    /// chart: of <see cref="Type"/> "S-57", or with a layer every such chart
+    /// has (<see cref="Layers"/>, <see cref="ChartLayers"/>), as some servers
+    /// list one as a plain "tilelayer".</item>
+    /// <item><see cref="OsmBaseStyle.Id"/> only where
+    /// <see cref="BuiltInCharts.VectorBase"/> sets it.</item>
+    /// </list>
+    /// JSON-ignored: a server cannot ask for a style by its id.
+    /// <para>Example: type "S-57", format "pbf" -> s57;
+    /// type "tilelayer", format "pbf", layers ["DEPARE", "LNDARE"] -> s57;
+    /// type "tilelayer", format "pbf", layers ["water", "roads"] -> null;
+    /// type "S-57", no format -> null.</para>
     /// </summary>
     [JsonIgnore]
-    public bool HasVectorStyle { get; init; }
+    public string? VectorStyleId
+    {
+        get
+        {
+            if (!_classified) Classify();
+            return _vectorStyleId;
+        }
+        init { _ownStyleId = value; _classified = false; }
+    }
+
+    /// <summary>Whether it is Ona's vector base map, a map to find one's way
+    /// by and not a nautical chart.</summary>
+    [JsonIgnore]
+    public bool IsVectorBase => VectorStyleId == OsmBaseStyle.Id;
+
+    /// <summary>Whether it is an electronic chart Ona draws.</summary>
+    [JsonIgnore]
+    public bool IsS57 => VectorStyleId == S57Style.Id;
 
     /// <summary>
     /// Descriptor opacity (0..1): 0.8 by default, 1.0 for the built-in
@@ -160,6 +210,8 @@ public sealed class SignalkChart
     /// do not count, so the rule stays a single documented spelling and a
     /// base chart bundle named e.g. "noaa-with-overlays" is not lifted
     /// above the radar by accident.
+    /// An S-57 chart (<see cref="IsS57"/>) is never one, whatever its name: it
+    /// is opaque, and above the radar it would hide the rain.
     /// <para>Example: type "overlay", id "usace-cwbl-2026" -> overlay;
     /// id "usace-surveys-overlay" -> overlay;
     /// id "signalk-charts:depth_overlay" -> overlay;
@@ -187,7 +239,8 @@ public sealed class SignalkChart
     /// costs the helm a chart, and tile servers name their tiles freely.
     /// <list type="number">
     /// <item>Type "mapstyleJSON" -> StyleJson. The other known non-tile
-    /// types ("tileJSON", "S-57", "WMS", "WMTS") -> Unsupported. Any other
+    /// types ("tileJSON", "WMS", "WMTS") -> Unsupported, and so is "S-57"
+    /// unless the format or extension says vector tiles. Any other
     /// type, known ("tilelayer", the MBTiles "overlay" / "baselayer") or not
     /// ("raster", "xyz"), lets the format or extension decide.</item>
     /// <item>An explicit format is strict: png / jpg / jpeg / webp / gif ->
@@ -205,6 +258,7 @@ public sealed class SignalkChart
     /// no format, url ".../tile.php?z={z}&amp;x={x}&amp;y={y}" -> RasterXyz;
     /// no format, url ".../{z}/{x}/{y}.mvt?key=k" -> VectorPbf;
     /// type "raster", format "png" -> RasterXyz;
+    /// type "S-57", format "pbf" -> VectorPbf;
     /// type "WMS", format "png" -> Unsupported.</para>
     /// </summary>
     [JsonIgnore]
@@ -219,30 +273,45 @@ public sealed class SignalkChart
 
     /// <summary>True when Ona can draw the chart: a
     /// <see cref="ChartRenderKind.RasterXyz"/> one, or vector tiles it has a
-    /// style for (<see cref="HasVectorStyle"/>). Anything else is listed but
+    /// style for (<see cref="VectorStyleId"/>). Anything else is listed but
     /// cannot be enabled.</summary>
     [JsonIgnore]
     public bool IsRenderable => RenderKind switch
     {
         ChartRenderKind.RasterXyz => true,
-        ChartRenderKind.VectorPbf => HasVectorStyle,
+        ChartRenderKind.VectorPbf => VectorStyleId is not null,
         _ => false,
     };
 
-    // Works out RenderKind and IsOverlay from the descriptor as it is now.
+    // Works out RenderKind, VectorStyleId and IsOverlay from the descriptor as it is now.
     private void Classify()
     {
         string? tileUrl = GetTileUrl();
         _renderKind = ClassifyRenderKind(_type, _format, tileUrl);
-        _isOverlay = ClassifyOverlay(_identifier, _type, tileUrl);
+        _vectorStyleId = _ownStyleId ?? (_renderKind == ChartRenderKind.VectorPbf && IsElectronicChart() ? S57Style.Id : null);
+        _isOverlay = _vectorStyleId != S57Style.Id && ClassifyOverlay(_identifier, _type, tileUrl);
         _classified = true;
     }
+
+    private bool IsElectronicChart() => IsS57Type(_type.AsSpan().Trim()) || HasChartLayer(_layers) || HasChartLayer(_chartLayers);
+
+    // The land, the depth areas, their contours, the coastline and the
+    // soundings: no electronic chart is without all of them.
+    private static bool HasChartLayer(string[]? layers) =>
+        layers is not null && layers.Any(layer => IsAny(layer, "LNDARE", "DEPARE", "DEPCNT", "COALNE", "SOUNDG"));
+
+    private static bool IsS57Type(ReadOnlySpan<char> trimmedType) => trimmedType.Equals("S-57", StringComparison.OrdinalIgnoreCase);
 
     private static ChartRenderKind ClassifyRenderKind(string? type, string? format, string? tileUrl)
     {
         var t = type.AsSpan().Trim();
         if (t.Equals("mapstyleJSON", StringComparison.OrdinalIgnoreCase)) return ChartRenderKind.StyleJson;
-        if (IsNonTileType(t)) return ChartRenderKind.Unsupported;
+        if (IsS57Type(t)) return ClassifyTiles(format, tileUrl) == ChartRenderKind.VectorPbf ? ChartRenderKind.VectorPbf : ChartRenderKind.Unsupported;
+        return IsNonTileType(t) ? ChartRenderKind.Unsupported : ClassifyTiles(format, tileUrl);
+    }
+
+    private static ChartRenderKind ClassifyTiles(string? format, string? tileUrl)
+    {
         var f = format.AsSpan().Trim();
         if (!f.IsEmpty)
         {

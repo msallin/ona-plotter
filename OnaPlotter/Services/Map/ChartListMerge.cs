@@ -50,12 +50,17 @@ public static class ChartListMerge
         && a.Url == b.Url
         && a.MinZoom == b.MinZoom
         && a.MaxZoom == b.MaxZoom
-        && (a.Bounds is null ? b.Bounds is null : b.Bounds is not null && a.Bounds.SequenceEqual(b.Bounds))
+        && SameList(a.Bounds, b.Bounds)
         && a.AllowUpscale == b.AllowUpscale
         && a.Attribution == b.Attribution
         && a.IsTrustedAttribution == b.IsTrustedAttribution
-        && a.HasVectorStyle == b.HasVectorStyle
+        && SameList(a.Layers, b.Layers)
+        && SameList(a.ChartLayers, b.ChartLayers)
+        && a.VectorStyleId == b.VectorStyleId
         && a.Opacity.Equals(b.Opacity);
+
+    private static bool SameList<T>(T[]? a, T[]? b) where T : IEquatable<T> =>
+        a is null ? b is null : b is not null && a.AsSpan().SequenceEqual(b);
 
     private sealed class ChartComparer : IEqualityComparer<SignalkChart>
     {
