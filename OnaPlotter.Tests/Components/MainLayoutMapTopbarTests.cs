@@ -66,6 +66,7 @@ public class MainLayoutMapTopbarTests
         public Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0, bool reverse = false, CancellationToken ct = default) => Ok;
         /// <summary>The next waypoints asked for, oldest first.</summary>
         public List<int> PointIndexes { get; } = [];
+        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
         {
             PointIndexes.Add(pointIndex);

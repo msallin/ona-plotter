@@ -339,6 +339,33 @@ public class MapPopupHostTests
     }
 
     [Test]
+    public async Task A_Saved_Route_Starts_At_The_Waypoint_The_Button_Named_When_It_Opened()
+    {
+        using var rig = new Rig();
+        rig.Page.Nearest = 2;
+        rig.Show(new RoutePopup("r1", "A", 5, 12, false), 1);
+        // The boat sails on.
+        rig.Page.Nearest = 3;
+
+        var button = rig.Cut.FindAll(".route-activate-btn")[1];
+        await Assert.That(button.TextContent.Trim()).IsEqualTo("From WP 3");
+        button.Click();
+
+        await Assert.That(rig.Page.Calls).Contains("StartRouteAt r1 2");
+        await Assert.That(rig.Control.Closes).IsEquivalentTo(new[] { 1 });
+    }
+
+    [Test]
+    public async Task Without_A_Position_A_Saved_Route_Starts_At_Its_Beginning_Only()
+    {
+        using var rig = new Rig();
+        rig.Show(new RoutePopup("r1", "A", 5, 12, false), 1);
+
+        await Assert.That(rig.Cut.FindAll(".route-activate-btn").Select(b => b.HasAttribute("disabled")))
+            .IsEquivalentTo(new[] { false, true }, CollectionOrdering.Matching);
+    }
+
+    [Test]
     public async Task An_Activation_That_Answers_Late_Closes_Its_Own_Popup_Only()
     {
         using var rig = new Rig();

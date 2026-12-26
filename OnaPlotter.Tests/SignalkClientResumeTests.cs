@@ -631,6 +631,7 @@ public class SignalkClientResumeTests
             return Task.FromResult(ApiResult<ServerCourse>.Ok(
                 new(new("/resources/routes/a", 3, false), ServerAutoAdvance.Absent)));
         }
+        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
         {
             Calls.Add($"pointIndex={pointIndex}");

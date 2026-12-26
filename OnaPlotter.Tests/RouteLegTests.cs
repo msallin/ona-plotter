@@ -17,6 +17,7 @@ public class RouteLegTests
         public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) => Task.FromResult(at.Success
             ? ApiResult<ServerCourse>.Ok(new(at.Value, ServerAutoAdvance.Absent))
             : ApiResult<ServerCourse>.Fail(at.Error, at.StatusCode));
+        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default)
         {
             Sent.Add(pointIndex);

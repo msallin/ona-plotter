@@ -62,6 +62,67 @@ public static class RouteProgress
         return found;
     }
 
+    /// <summary>Legs that are this much further away than the nearest one are
+    /// as near: less than what a GPS tells. A route that comes back the way
+    /// it went has two everywhere.</summary>
+    private const double SameDistanceMeters = 10;
+
+    /// <summary>A route that ends this close to its start is a round
+    /// trip.</summary>
+    private const double RoundTripMeters = 200;
+
+    /// <summary>
+    /// Where a boat at (<paramref name="lat"/>, <paramref name="lon"/>) joins
+    /// a route: the waypoint at the end of the nearest leg, of several as near
+    /// that of the first. Before its start that is the first waypoint, past
+    /// its end the last one, and in the harbour of a round trip the first: the
+    /// trip begins there, it is not over.
+    /// <code>
+    /// A(0,0) B(0,1) C(0,2); boat at (0.1, 0.5) -> 1, at (0.1, -1) -> 0, at (0, 3) -> 2
+    /// </code>
+    /// Measured on a plane about the boat, which is exact enough for the leg
+    /// nearest to it.
+    /// </summary>
+    /// <param name="coords">The route's <c>[lat, lon]</c> points.</param>
+    /// <param name="lat">The boat's latitude.</param>
+    /// <param name="lon">The boat's longitude.</param>
+    /// <returns>0-based index of the waypoint.</returns>
+    public static int JoinIndex(double[][] coords, double lat, double lon)
+    {
+        if (coords.Length < 2) return 0;
+        double nearest = double.PositiveInfinity;
+        for (int leg = 1; leg < coords.Length; leg++)
+            nearest = Math.Min(nearest, LegFrom(coords[leg - 1], coords[leg], lat, lon).Meters);
+
+        int join = 1;
+        (double Meters, double Part) at = LegFrom(coords[0], coords[1], lat, lon);
+        while (at.Meters > nearest + SameDistanceMeters)
+        {
+            at = LegFrom(coords[join], coords[join + 1], lat, lon);
+            join++;
+        }
+        if (join == 1 && at.Part <= 0) return 0;
+        double[] first = coords[0], last = coords[^1];
+        return join == coords.Length - 1
+            && GeoMath.HaversineMeters(first[0], first[1], last[0], last[1]) <= RoundTripMeters
+            && GeoMath.HaversineMeters(lat, lon, last[0], last[1]) <= RoundTripMeters ? 0 : join;
+    }
+
+    /// <summary>How far the boat is from the leg <paramref name="a"/> to
+    /// <paramref name="b"/>, and which part of it, 0 to 1, lies before the
+    /// point nearest to the boat.</summary>
+    private static (double Meters, double Part) LegFrom(double[] a, double[] b, double lat, double lon)
+    {
+        const double metersPerDegree = GeoMath.EarthRadiusMeters * GeoMath.DegToRad;
+        double metersPerDegreeLon = metersPerDegree * Math.Cos(lat * GeoMath.DegToRad);
+        double ax = GeoMath.LongitudeDelta(lon, a[1]) * metersPerDegreeLon, ay = (a[0] - lat) * metersPerDegree;
+        double dx = GeoMath.LongitudeDelta(a[1], b[1]) * metersPerDegreeLon, dy = (b[0] - a[0]) * metersPerDegree;
+        double length2 = dx * dx + dy * dy;
+        // Two waypoints on one spot: the leg is that spot, passed.
+        double part = length2 > 0 ? Math.Clamp(-(ax * dx + ay * dy) / length2, 0, 1) : 1;
+        return (double.Hypot(ax + part * dx, ay + part * dy), part);
+    }
+
     /// <summary>
     /// Total leg-by-leg distance of the route in metres. Used by the
     /// HUD's "Route total" line to display passed / total NM in one

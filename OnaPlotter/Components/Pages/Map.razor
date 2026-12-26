@@ -357,12 +357,16 @@
     {
         <HoldsChart />
         <div class="map-context-menu" style="@ContextMenuPlacement.Style(contextMenuX, contextMenuY, contextMenuMapHeight)">
-            @if (contextMenuWp is { } wp)
+            @if (contextMenuWp is { IsNext: false } wp)
             {
                 @* A press on a waypoint of the active route: re-route onto it.
                    Chosen from a menu, so no extra confirm (the single-tap skip
                    keeps its confirm); the toast offers Undo instead. *@
                 <button class="ctx-menu-item ctx-menu-primary" @onclick="MakeWaypointNext">Make WP @(wp.Index + 1) next</button>
+            }
+            @if (contextMenuSavedWp is { } start)
+            {
+                <button class="ctx-menu-item ctx-menu-primary" @onclick="StartRouteFromMenu">Start route here (WP @(start.Index + 1))</button>
             }
             <button class="ctx-menu-item" @onclick="CreateWaypointHere">Create Waypoint</button>
             <button class="ctx-menu-item" @onclick="CreateNoteHere">Add Note</button>
@@ -2250,6 +2254,9 @@
         contextMenuMapHeight = mapHeight;
         // metersPerPixel is the map scale at the press.
         contextMenuWp = _activeRouteSync?.ResolvePressedWaypoint(Data, lat, lon, metersPerPixel);
+        contextMenuSavedWp = contextMenuWp is null
+            ? _savedRoutes?.ResolvePressedWaypoint(_routes.Items, lat, lon, metersPerPixel)
+            : null;
         contextMenuVisible = true;
         await InvokeAsync(StateHasChanged);
     }

@@ -76,6 +76,16 @@ public interface IMapPageCallbacks
     // --- Routes ---
 
     Task ActivateRouteById(string id);
+
+    /// <summary>The saved route is followed from its waypoint
+    /// <paramref name="pointIndex"/> on.</summary>
+    Task StartRouteAt(string id, int pointIndex);
+
+    /// <summary>The waypoint where the boat would join the saved route
+    /// (<c>RouteProgress.JoinIndex</c>); null without a live position, or a
+    /// route that can be read.</summary>
+    int? NearestRouteWaypoint(string id);
+
     Task DeleteRouteById(string id);
     Task EditRouteById(string id);
     Task DeactivateActiveRoute();

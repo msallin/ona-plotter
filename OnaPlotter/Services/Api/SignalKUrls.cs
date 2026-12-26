@@ -60,6 +60,9 @@ public static class SignalKUrls
     // the server only has to flip the leg, not re-resolve the route
     // href.
     public const string CourseActiveRoutePointIndexPath = "/signalk/v2/api/vessels/self/navigation/course/activeRoute/pointIndex";
+    /// <summary>PUT without a body: the current leg starts where the boat is
+    /// now.</summary>
+    public const string CourseRestartPath = "/signalk/v2/api/vessels/self/navigation/course/restart";
     /// <summary>PUT <c>{"value": mode}</c>: when the server moves a route on
     /// by itself. 404 on a server without the setting.</summary>
     public const string CourseAutoAdvancePath = "/signalk/v2/api/vessels/self/navigation/course/autoAdvance";

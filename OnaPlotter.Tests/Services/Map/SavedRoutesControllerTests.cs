@@ -184,4 +184,19 @@ public class SavedRoutesControllerTests
         await Assert.That(_chart.Lines).IsEmpty();
         await Assert.That(_settings.EnabledRouteIds).IsEquivalentTo(["kept", "new"]);
     }
+
+    [Test]
+    public async Task A_Press_Finds_The_Nearest_Waypoint_Of_The_Lines_On_The_Chart()
+    {
+        SignalkRoute near = Route("near"), far = Route("far", "[[8.0,47.0],[8.1,47.101]]"), off = Route("off"),
+            active = Route("active"), broken = Route("broken", Unreadable);
+        SignalkRoute[] all = [far, near, off, active, broken];
+        foreach (var route in new[] { far, near, active, broken }) await _sut.ToggleAsync(route, true);
+        _drawnAsActive.Add("active");
+
+        await Assert.That(_sut.ResolvePressedWaypoint(all, 47.1, 8.1, 10)).IsEqualTo(new PressedSavedWaypoint(near, 1));
+        await Assert.That(_sut.ResolvePressedWaypoint(all, 47.101, 8.1, 10)?.Route).IsEqualTo(far);
+        await Assert.That(_sut.ResolvePressedWaypoint(all, 47.05, 8.05, 10)).IsNull();
+        await Assert.That(_sut.ResolvePressedWaypoint([off, active, broken], 47.1, 8.1, 10)).IsNull();
+    }
 }

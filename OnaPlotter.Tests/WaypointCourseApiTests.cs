@@ -261,6 +261,21 @@ public class WaypointCourseApiTests
     }
 
     [Test]
+    public async Task CourseApi_Restart_PutsToTheCourse()
+    {
+        (string? Path, HttpMethod? Method) sent = default;
+        var http = ApiTestHelpers.MockClient(req =>
+        {
+            sent = (req.RequestUri?.AbsolutePath, req.Method);
+            return new HttpResponseMessage(HttpStatusCode.OK);
+        });
+        var api = new CourseApi(http, ApiTestHelpers.FixedBaseUrl(), NewNavPrefs(), NullLogger<CourseApi>.Instance);
+
+        await Assert.That((await api.RestartAsync()).Success).IsTrue();
+        await Assert.That(sent).IsEqualTo(("/signalk/v2/api/vessels/self/navigation/course/restart", HttpMethod.Put));
+    }
+
+    [Test]
     [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":3,"reverse":true},"autoAdvance":"off"}""", true, 3, true, "off")]
     [Arguments("""{"activeRoute":{"href":"/resources/routes/a","pointIndex":0}}""", true, 0, false, null)]
     [Arguments("""{"activeRoute":null,"autoAdvance":"either"}""", false, null, false, "either")]
