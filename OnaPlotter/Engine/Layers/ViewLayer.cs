@@ -37,7 +37,8 @@ namespace OnaPlotter.Engine.Layers;
 /// boat more than a chart away is shown at once. A move that shows something
 /// else (a fit, a search, a focus, a MOB's GO) ends the wait, and the helm's
 /// next pan starts one. After the helm switched follow off nothing
-/// does.</para>
+/// does. While the page is hidden (a screen gone dark) the wait stands
+/// still.</para>
 ///
 /// <para><b>Hold.</b> While the helm edits, measures, reads a popup or has a
 /// menu open the chart does not move by itself: no resume, and the follow
@@ -116,6 +117,8 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     private readonly FollowResume _resume;
     private bool _helmBusy;
     private bool _popupOpen;
+    private bool _pageHidden;
+    private readonly IDisposable? _visibility;
     // The view at the last settle: a settle elsewhere is a move.
     private (WorldPoint Center, double Zoom) _rested;
     private bool _disposed;
@@ -129,9 +132,10 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// nothing.</param>
     /// <param name="time">The bounds report's debounce clock; the system's
     /// when null.</param>
+    /// <param name="visibility">Whether the page shows; null for always.</param>
     public ViewLayer(GlEngineHost host, IMapPageCallbacks page, ILogger logger, IEditSessionState edits,
         IKeyboardInput? keyboard = null, IPageOverlay? overlay = null,
-        TimeProvider? time = null)
+        TimeProvider? time = null, IPageVisibility? visibility = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
         _camera = host.Camera;
@@ -154,6 +158,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
         host.IsCameraAnimated = () => _animator.IsMoving;
         host.AddStage(FramePhase.Input, _animator);
         ReportBounds();
+        _visibility = visibility?.Watch(OnPageHidden);
     }
 
     /// <summary>The place-search pin, or null; a layer draws it.</summary>
@@ -365,6 +370,7 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        _visibility?.Dispose();
         _page.Close();
         _reportTimer.Dispose();
         _resume.Dispose();
@@ -427,10 +433,18 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
 
     private void HoldChanged()
     {
-        bool held = _helmBusy || _popupOpen;
-        if (_disposed || held == _resume.IsHeld) return;
-        _resume.Hold(held);
-        _anchor.Hold(held);
+        if (_disposed) return;
+        bool busy = _helmBusy || _popupOpen;
+        _resume.Hold(busy || _pageHidden);
+        _anchor.Hold(busy);
+    }
+
+    // Nobody looks at a dark screen: the wait stands still, so whoever wakes
+    // the device finds the chart where they left it.
+    private void OnPageHidden(bool hidden)
+    {
+        _pageHidden = hidden;
+        HoldChanged();
     }
 
     // The wait after a pan is over.

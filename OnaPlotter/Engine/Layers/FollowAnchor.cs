@@ -68,6 +68,7 @@ public sealed class FollowAnchor(MapCamera camera, CameraAnimator animator, Func
     /// <summary>Whether the helm is at something.</summary>
     public void Hold(bool held)
     {
+        if (held == _held) return;
         _held = held;
         if (held) animator.CancelShift();
         else Place();
