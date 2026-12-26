@@ -41,6 +41,10 @@ public sealed class TidalCurrentSource
         _time = time;
     }
 
+    /// <summary>The frame of this server that was asked for or shown last;
+    /// null without any.</summary>
+    public TidalCurrentFrame? LastUsed => _held.FindLast(h => h.Server == _server.BaseUrl).Frame;
+
     /// <summary>The newest frame held of <paramref name="timeUtc"/> whose box
     /// serves <paramref name="view"/>, when it is younger than
     /// <paramref name="maxAge"/>. Asks nobody.</summary>

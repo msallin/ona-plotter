@@ -292,7 +292,7 @@ BASE_URL=http://localhost:5282 FUZZ_CLICKS=200 npm run test:fuzz
 
 ```bash
 scripts/dev-sk.sh up              # signalk-server + fake data (down, logs)
-scripts/dev-sk-plugins.sh         # anchor, tides, collision alerts, weather, charts
+scripts/dev-sk-plugins.sh         # anchor, tides, collision alerts, weather, currents, charts
 dotnet run --project OnaPlotter   # http://localhost:5282/
 ```
 
@@ -544,6 +544,14 @@ same routes and the same course; a waypoint's number alone is then another place
 so retry it with backoff, never treat it as permanent
 (`WeatherPoller.IsWarningsNotImplemented` is the one exception). Never key on the
 provider's plugin id. Every forecast goes through `PointForecastSource`.
+
+**The tidal current is a prediction for one time.** It comes from the
+signalk-tidal-currents plugin.
+- Never show arrows of another hour: the chart is cleared until those of the
+  chosen one are there (`CurrentOverlayController`).
+- 404 is no plugin, 503 a plugin without a dataset. Ask on
+  `/signalk/v2/api/currents` only: its `/plugins` mount needs an admin.
+- A second source of currents goes behind `TidalCurrentSource`.
 
 **Chart overlays are recognised by name.** @signalk/charts-plugin lists every
 `.mbtiles` file as a `tilelayer`, so an overlay needs `overlay` as a whole word

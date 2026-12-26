@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Weather;
@@ -5,8 +6,9 @@ using OnaPlotter.Services.Weather;
 namespace OnaPlotter.Tests.Components;
 
 /// <summary>
-/// Pins the value column of the Paths page's Weather group: what the
-/// helm reads about the provider, the held forecast and the warnings.
+/// Pins the value column of the Paths page's Weather and Tidal current
+/// groups: what the helm reads about the provider, what is held and the
+/// warnings.
 /// </summary>
 public class PathsWeatherTests
 {
@@ -40,6 +42,23 @@ public class PathsWeatherTests
 
         await Assert.That(Paths.WeatherForecastValue(store, TestClock.FixedUtcNow, TimeZoneInfo.Utc))
             .IsEqualTo("36 h, fetched 12:00");
+    }
+
+    [Test]
+    public async Task TidalCurrentValue_PlacesAndFetchTime()
+    {
+        var api = new FakeCurrentsApi();
+        var source = new TidalCurrentSource(api, new FakeBaseUrl(), new FakeTimeProvider(TestClock.FixedUtcNow));
+        await Assert.That(Paths.TidalCurrentValue(source, TestClock.FixedUtcNow, TimeZoneInfo.Utc)).IsNull();
+
+        await source.GetAsync(new CurrentBox(54, 55, 10, 1, 100), TestClock.FixedUtcNow);
+        await Assert.That(Paths.TidalCurrentValue(source, TestClock.FixedUtcNow, TimeZoneInfo.Utc))
+            .IsEqualTo("1 place, fetched 12:00");
+
+        api.Grid = (_, _) => FakeCurrentsApi.Ok(new TidalCurrent(54.3, 10.1, 1, 1), new TidalCurrent(54.4, 10.1, 1, 1));
+        await source.GetAsync(new CurrentBox(54, 55, 10, 1, 100), TestClock.FixedUtcNow);
+        await Assert.That(Paths.TidalCurrentValue(source, TestClock.FixedUtcNow, TimeZoneInfo.Utc))
+            .IsEqualTo("2 places, fetched 12:00");
     }
 
     [Test]

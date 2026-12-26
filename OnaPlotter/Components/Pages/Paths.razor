@@ -12,6 +12,7 @@
 @inject OnaPlotter.Services.ServerNotifications.ServerNotificationStore NotificationStore
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject OnaPlotter.Services.Weather.WeatherForecastStore Weather
+@inject OnaPlotter.Services.Weather.TidalCurrentSource TidalCurrents
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Radar.RadarStateStore RadarState
 @inject OnaPlotter.Services.Radar.RadarOverlayManager RadarOverlay
@@ -236,6 +237,14 @@
         int hours = (int)Math.Round((f.Points[^1].TimeUtc - f.Points[0].TimeUtc).TotalHours) + 1;
         return $"{hours} h, fetched {WeatherFormat.Clock(f.FetchedUtc, nowUtc, zone)}";
     }
+
+    /// <summary>The tidal current row: what the chart showed last, e.g. "212
+    /// places, fetched 14:20"; null before the first answer.</summary>
+    internal static string? TidalCurrentValue(OnaPlotter.Services.Weather.TidalCurrentSource source,
+        DateTime nowUtc, TimeZoneInfo zone) =>
+        source.LastUsed is { } frame
+            ? $"{(frame.Currents.Count == 1 ? "1 place" : $"{frame.Currents.Count} places")}, fetched {WeatherFormat.Clock(frame.FetchedUtc, nowUtc, zone)}"
+            : null;
 
     /// <summary>The warnings row: "2 active", "none", or that the
     /// provider has no warnings; null before the first answer.</summary>
@@ -621,6 +630,13 @@
                     "WEATHER alarm",
                     "<code>signalk-openweather-provider</code>",
                     GetValue: _ => WeatherWarningsValue(Weather)),
+            ]),
+            new PathGroup("Tidal current (REST)",
+            [
+                new(SignalKUrls.CurrentsGridPath,
+                    "Tidal current overlay on the chart",
+                    "<code>signalk-tidal-currents</code> v0.4.0+, with a dataset from its Tidal Currents Manager",
+                    GetValue: _ => TidalCurrentValue(TidalCurrents, Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone)),
             ]),
             // Radar: live status, range and antenna offset ride the v1
             // stream (the plugin relays mayara's controls onto it); REST
