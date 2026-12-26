@@ -85,6 +85,9 @@ public sealed class CourseApi : ICourseApi
         return ResourceHttp.PutAsync(_http, url, body: new { value = pointIndex }, ct);
     }
 
+    public Task<ApiResult> RestartAsync(CancellationToken ct = default) =>
+        ResourceHttp.PutAsync(_http, _baseUrl.Combine(SignalKUrls.CourseRestartPath), new { }, ct);
+
     public Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default) =>
         ResourceHttp.GetJsonAsync(_http, _baseUrl.Combine(SignalKUrls.CoursePath), _logger,
             static course => new ServerCourse(ParseActiveRoute(course), ServerAutoAdvance.Read(course)), ct);

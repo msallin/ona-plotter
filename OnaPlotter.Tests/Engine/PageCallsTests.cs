@@ -60,6 +60,8 @@ public class PageCallsTests
         public Task DeleteRegion(string id) => Task.CompletedTask;
         public Task EditRegion(string id) => Task.CompletedTask;
         public Task ActivateRouteById(string id) => Task.CompletedTask;
+        public Task StartRouteAt(string id, int pointIndex) => Task.CompletedTask;
+        public int? NearestRouteWaypoint(string id) => null;
         public Task DeleteRouteById(string id) => Task.CompletedTask;
         public Task EditRouteById(string id) => Task.CompletedTask;
         public Task DeactivateActiveRoute() => Task.CompletedTask;

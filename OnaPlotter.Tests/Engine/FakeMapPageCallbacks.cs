@@ -77,6 +77,10 @@ internal sealed class FakeMapPageCallbacks : IMapPageCallbacks
     public Task DeleteRegion(string id) => Record($"DeleteRegion {id}");
     public Task EditRegion(string id) => Record($"EditRegion {id}");
     public Task ActivateRouteById(string id) => Record($"ActivateRouteById {id}");
+    public Task StartRouteAt(string id, int pointIndex) => Record($"StartRouteAt {id} {pointIndex}");
+    /// <summary>Where the boat would join a saved route.</summary>
+    public int? Nearest { get; set; }
+    public int? NearestRouteWaypoint(string id) => Nearest;
     public Task DeleteRouteById(string id) => Record($"DeleteRouteById {id}");
     public Task EditRouteById(string id) => Record($"EditRouteById {id}");
     public Task DeactivateActiveRoute() => Record("DeactivateActiveRoute");

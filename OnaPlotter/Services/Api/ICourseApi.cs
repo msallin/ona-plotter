@@ -49,6 +49,11 @@ public interface ICourseApi
     /// calcValues for the new leg.</summary>
     Task<ApiResult> SetPointIndexAsync(int pointIndex, CancellationToken ct = default);
 
+    /// <summary>Has the current leg start where the boat is now, for the
+    /// cross-track error and the perpendicular; the next waypoint stays. The
+    /// server starts a leg at the waypoint before it.</summary>
+    Task<ApiResult> RestartAsync(CancellationToken ct = default);
+
     /// <summary>The leg the server is on, and whether it moves the route on
     /// by itself.</summary>
     Task<ApiResult<ServerCourse>> GetCourseAsync(CancellationToken ct = default);

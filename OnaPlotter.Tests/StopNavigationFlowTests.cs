@@ -57,6 +57,7 @@ public class StopNavigationFlowTests
 
         public Task<ApiResult> SetDestinationAsync(string id, CancellationToken ct = default)
             => throw new NotImplementedException();
+        public Task<ApiResult> RestartAsync(CancellationToken ct = default) => throw new NotSupportedException();
         public Task<ApiResult> SetPointIndexAsync(int p, CancellationToken ct = default)
             => throw new NotImplementedException();
     }

@@ -29,8 +29,7 @@ internal sealed class FakeSignalkClient : ISignalkClient
     /// test can pin that an owner unsubscribed.</summary>
     public bool HasConnectionListeners => OnConnectionChanged is not null;
 
-    /// <summary>No test sends resource deltas through this fake.</summary>
-    public event Action<string, string, JsonElement>? OnResourceDelta { add { } remove { } }
+    public event Action<string, string, JsonElement>? OnResourceDelta;
 
     public void Connect()
     {
@@ -50,4 +49,9 @@ internal sealed class FakeSignalkClient : ISignalkClient
         : SelfContext is null ? null : context == SelfContext;
 
     public void RaiseDataChanged() => OnDataChanged?.Invoke();
+
+    /// <summary>The server tells of a resource, "null" for one that is
+    /// gone.</summary>
+    public void RaiseResourceDelta(string type, string id, string json) =>
+        OnResourceDelta?.Invoke(type, id, JsonDocument.Parse(json).RootElement);
 }

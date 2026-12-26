@@ -345,38 +345,7 @@ public partial class Map
 
     // --- Route popup actions -------------------------------------------
     //
-    // Activated from the tap-to-popup on a saved route polyline. The
-    // popup surfaces Activate + Delete in a single tap on the line so
-    // the helm doesn't have to open the Layers panel and walk through
-    // half a dozen taps for the common "pick this route" flow.
-
-    public async Task ActivateRouteById(string id)
-    {
-        var route = _routes.Find(id);
-        if (route is null) { Toasts.Error("Route not found"); return; }
-
-        // If a DIFFERENT route is already the active course, don't
-        // silently switch - one stray tap on the route-popup Activate
-        // button would drop whatever navigation is running. Prompt so
-        // the intent is explicit. No prompt when:
-        //   - nothing is active (first activation)
-        //   - this exact route is already active (re-activating is a no-op)
-        // EndsWith on `/{id}` rather than Contains: a substring match
-        // could mis-classify an unrelated route whose id happens to
-        // sit inside the active href as "already active" and skip the
-        // prompt.
-        if (Data.HasActiveCourse && !string.IsNullOrEmpty(Data.ActiveRouteHref)
-            && !IsActiveRoute(id))
-        {
-            var prompt = !string.IsNullOrEmpty(Data.ActiveRouteName)
-                ? $"Replace active course '{Data.ActiveRouteName}' with '{route.Name ?? route.Id}'?"
-                : $"Replace the active course with '{route.Name ?? route.Id}'?";
-            bool ok = await Confirmations.ConfirmAsync(prompt);
-            if (!ok) return;
-        }
-
-        await NavigateRoute(route);
-    }
+    // Starting a route is in Map.RouteFollowing.razor.cs.
 
     /// <summary>
     /// Jumps the active route to a specific 0-based leg index. Wired to a
@@ -479,47 +448,6 @@ public partial class Map
     /// "I'm already pointing at the route I want to dismiss".
     /// </summary>
     public Task DeactivateActiveRoute() => StopNavigation();
-
-    // Activates a saved route on the SignalK server. The course stream then
-    // drives the route HUD card leg by leg, and the approach alarm.
-    //
-    // Note on anchor / route relationship: route activation does NOT
-    // auto-raise the anchor. The reverse direction stays (dropping the
-    // anchor clears any active course - see
-    // AnchorWatchFlow.DropAsync) because anchoring is the more decisive intent: a
-    // boat that just dropped the hook is unambiguously not under way.
-    // Going the other direction (activating a route) does NOT mean the
-    // helm has actually lifted the anchor yet - they may be planning
-    // the next leg while still on the hook. Auto-raising on activate
-    // would be wrong for that workflow and surprise users who aren't
-    // ready to leave.
-    private async Task NavigateRoute(SignalkRoute route)
-    {
-        if (!await Toasts.CommandAsync("Start route",
-                () => SetOwnCourseAsync(() => CourseApi.SetActiveRouteAsync(route.Id)),
-                success: $"Navigating route '{route.Name ?? route.Id}'"))
-            return;
-
-        // Reminder, not an action: if the helm activates a
-        // route while still anchored, the boat will start
-        // moving but the server's anchor watch is still armed.
-        // The drag alarm rule fires the moment the boat leaves
-        // the anchor radius, blasting ANCHOR DRAG repeatedly.
-        // We deliberately don't auto-raise (per user spec -
-        // they may be planning the next leg from the hook),
-        // but we DO surface a non-blocking note so the helm
-        // remembers to raise before getting under way.
-        if (Data.AnchorActive)
-        {
-            Toasts.Show("Anchor still active - raise it before getting under way to silence the drag alarm",
-                ToastLevel.Info, durationSec: 8);
-        }
-        // Force an immediate route draw instead of waiting for
-        // the next delta tick to notice the href change.
-        if (_activeRouteSync is null) return;
-        try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items); }
-        catch (Exception ex) { Toasts.LogException(ex, "Start route"); }
-    }
 
     private async Task FocusRegion(SignalkRegion region)
     {

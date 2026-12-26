@@ -161,16 +161,15 @@ public sealed class ActiveRouteController
     /// <summary>
     /// The active-route waypoint a long-press / right-click at
     /// (<paramref name="lat"/>, <paramref name="lon"/>) landed on, for the
-    /// chart menu's "Make WP N next" row, with the id of the route it
+    /// chart menu's rows, with the id of the route it
     /// belongs to. Null when no route overlay is drawn for
     /// <paramref name="data"/>'s active route (none active, a Navigate-Here
     /// course, fetch not landed, no leg known yet, or the course switched
     /// and the drawing is still the previous route's), while the drawing is
     /// known to be stale (a refetch of the same route failed and is due
     /// again), while a Stop Navigation is pending
-    /// (re-routing a course the server is clearing could revive it), when
-    /// nothing is in reach, or when the hit is the waypoint already drawn
-    /// as next.
+    /// (re-routing a course the server is clearing could revive it), or when
+    /// nothing is in reach.
     /// </summary>
     /// <param name="data">Current course state.</param>
     /// <param name="lat">Latitude of the press.</param>
@@ -182,9 +181,9 @@ public sealed class ActiveRouteController
         var href = data.ActiveRouteHref;
         if (string.IsNullOrEmpty(href) || href != _drawnRouteHref || !IsHeldRoute(data)) return null;
         if (_activeRouteCoords is not { Length: > 0 } coords) return null;
-        // Excludes the waypoint drawn as the marker: what the helm sees.
-        return ActiveRouteWaypointHit.Resolve(coords, _drawnNextIndex, lat, lon, metersPerPixel) is int index
-            ? new PressedWaypoint(index, SignalKUrls.ExtractRouteId(href), _reverse)
+        // By the waypoint drawn as the marker: what the helm sees.
+        return RouteWaypointHit.Resolve(coords, _drawnNextIndex, lat, lon, metersPerPixel) is { } hit
+            ? new PressedWaypoint(hit.Index, SignalKUrls.ExtractRouteId(href), _reverse, hit.Index == _drawnNextIndex)
             : null;
     }
 
@@ -661,4 +660,5 @@ public sealed class ActiveRouteController
 /// <param name="RouteId">SignalK resource id of the active route.</param>
 /// <param name="Reverse">The direction it was counted in: the route is
 /// followed from its end.</param>
-public readonly record struct PressedWaypoint(int Index, string RouteId, bool Reverse);
+/// <param name="IsNext">It is the waypoint the boat heads for.</param>
+public readonly record struct PressedWaypoint(int Index, string RouteId, bool Reverse, bool IsNext = false);

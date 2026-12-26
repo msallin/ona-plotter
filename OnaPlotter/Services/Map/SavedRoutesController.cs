@@ -73,6 +73,28 @@ internal sealed class SavedRoutesController(
         map.Layers.Routes.UpdateRoute(route.Id, route.Name, line, totalNm, RoutePointLabels.Any(labels) ? labels : null);
     }
 
+    /// <summary>The waypoint of a saved line that a long-press / right-click
+    /// at (<paramref name="lat"/>, <paramref name="lon"/>) landed on, the
+    /// nearest when several lines are in reach; null without one.</summary>
+    /// <param name="routes">The routes there are.</param>
+    /// <param name="lat">Latitude of the press.</param>
+    /// <param name="lon">Longitude of the press.</param>
+    /// <param name="metersPerPixel">Map scale at the press point.</param>
+    public PressedSavedWaypoint? ResolvePressedWaypoint(
+        IReadOnlyList<SignalkRoute> routes, double lat, double lon, double metersPerPixel)
+    {
+        SignalkRoute? pressed = null;
+        RouteWaypointHit nearest = default;
+        foreach (var route in routes)
+        {
+            if (!_enabled.Contains(route.Id) || isDrawnAsActive(route.Id)
+                || RouteWaypointHit.Resolve(RouteShape.Of(route).Line, null, lat, lon, metersPerPixel) is not { } hit
+                || (pressed is not null && hit.Meters >= nearest.Meters)) continue;
+            (pressed, nearest) = (route, hit);
+        }
+        return pressed is null ? null : new(pressed, nearest.Index);
+    }
+
     /// <summary>Takes a route that left the store off the chart. The settings
     /// keep it: whether it is gone for good is not known here.</summary>
     public void Drop(string id)
@@ -96,3 +118,8 @@ internal sealed class SavedRoutesController(
         return settings.SetEnabledRoutesAsync(_enabled);
     }
 }
+
+/// <summary>A waypoint of a saved route the helm picked on the chart.</summary>
+/// <param name="Route">The route as it was drawn.</param>
+/// <param name="Index">0-based waypoint index in the stored order.</param>
+internal readonly record struct PressedSavedWaypoint(SignalkRoute Route, int Index);

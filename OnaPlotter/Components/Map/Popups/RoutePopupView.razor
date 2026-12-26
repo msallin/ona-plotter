@@ -1,6 +1,8 @@
-@* A route's popup: a saved route's (Activate, closing once the server
-   has the course) or the active one's (Deactivate, closing first). Edit closes first (the edit toolbar takes the
-   chart); Delete confirms. No ETA: the route card shows it. *@
+@* A route's popup: a saved route's (Activate from its first waypoint, or
+   from the one where the boat would join it, closing once the server has the
+   course) or the active one's (Deactivate, closing first). Edit closes first
+   (the edit toolbar takes the chart); Delete confirms. No ETA: the route card
+   shows it. *@
 
 <div class="route-popup-body">
     <div class="route-popup-title">@(string.IsNullOrEmpty(Popup.Name) ? "Route " + PopupText.Prefix(Popup.Id, 6) : Popup.Name)</div>
@@ -13,6 +15,12 @@
         else
         {
             <button class="route-activate-btn" type="button" @onclick="Activate">Activate</button>
+            @* It says where: near a crossing or on the way back of a round trip
+               the nearest leg need not be the one the helm means. *@
+            <button class="route-activate-btn" type="button" @onclick="StartNearest" disabled="@(_nearest is null)"
+                    title="@(_nearest is null ? "No position" : "Start at the nearest leg's waypoint, straight from the boat")">
+                @(_nearest is { } index ? $"From WP {index + 1}" : "From nearest")
+            </button>
         }
         <button class="route-edit-btn" type="button" @onclick="Edit">Edit</button>
         <PopupConfirmButton CssClass="route-delete-btn"
@@ -27,11 +35,23 @@
 
     [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;
 
-    private async Task Activate()
+    // As the popup opened, or the route changed: what the helm reads is what
+    // is started, also when the boat sails on meanwhile.
+    private int? _nearest;
+
+    protected override void OnParametersSet() =>
+        _nearest = Popup.Active ? null : Host.Callbacks.NearestRouteWaypoint(Popup.Id);
+
+    private Task Activate() => Start(p => p.ActivateRouteById(Popup.Id));
+
+    private Task StartNearest() =>
+        _nearest is { } index ? Start(p => p.StartRouteAt(Popup.Id, index)) : Task.CompletedTask;
+
+    private async Task Start(Func<IMapPageCallbacks, Task> start)
     {
         // The helm may have opened another popup by the time it answers.
         var shown = Host.PopupId;
-        await Host.Call(p => p.ActivateRouteById(Popup.Id), "route activate");
+        await Host.Call(start, "route activate");
         Host.ClosePopup(shown);
     }
 

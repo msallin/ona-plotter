@@ -192,4 +192,55 @@ public class RouteProgressTests
         await Assert.That(total).IsGreaterThan(40_000);   // > 40 km
         await Assert.That(total).IsLessThan(60_000);      // < 60 km
     }
+
+    // --- JoinIndex ---
+
+    // Along the equator, a degree (60 nm) a leg.
+    private static readonly double[][] East = [[0, 0], [0, 1], [0, 2], [0, 3]];
+
+    [Test]
+    [Arguments(0.1, -0.5, 0)]   // before the start
+    [Arguments(0.0, 0.0, 0)]    // on it
+    [Arguments(0.1, 0.5, 1)]
+    [Arguments(-0.1, 1.6, 2)]
+    [Arguments(0.0, 2.0, 2)]    // on a waypoint
+    [Arguments(0.2, 3.5, 3)]    // past the end
+    public async Task JoinIndex_IsTheEndOfTheNearestLeg(double lat, double lon, int expected) =>
+        await Assert.That(RouteProgress.JoinIndex(East, lat, lon)).IsEqualTo(expected);
+
+    [Test]
+    public async Task JoinIndex_AcrossTheAntimeridian()
+    {
+        double[][] route = [[0, 178], [0, 179.5], [0, -179.5], [0, -178]];
+        await Assert.That(RouteProgress.JoinIndex(route, 0.1, 179.9)).IsEqualTo(2);
+        await Assert.That(RouteProgress.JoinIndex(route, 0.1, -179)).IsEqualTo(3);
+    }
+
+    [Test]
+    public async Task JoinIndex_OnTheWayOutAndBack_IsOnTheWayOut()
+    {
+        // The way back lies 5 m north of the way out.
+        double[][] route = [[54.0, 10.0], [54.0, 10.1], [54.1, 10.1], [54.000045, 10.1], [54.000045, 10.0]];
+        await Assert.That(RouteProgress.JoinIndex(route, 54.000045, 10.05)).IsEqualTo(1);
+    }
+
+    /// <summary>A day sail round an island from a harbour, which it ends in
+    /// 100 m from where it began: it does not start with its last
+    /// waypoint.</summary>
+    [Test]
+    [Arguments(54.0005, 10.0, 0)]
+    [Arguments(54.02, 10.0, 4)]   // well up the last leg
+    public async Task JoinIndex_InTheHarbourOfARoundTrip_IsItsStart(double lat, double lon, int expected)
+    {
+        double[][] route = [[54.0, 10.0], [54.0, 10.1], [54.1, 10.1], [54.1, 10.0], [54.0009, 10.0]];
+        await Assert.That(RouteProgress.JoinIndex(route, lat, lon)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task JoinIndex_WithTwoWaypointsOnOneSpot()
+    {
+        double[][] route = [[0, 0], [0, 1], [0, 1], [0, 2]];
+        await Assert.That(RouteProgress.JoinIndex(route, 0.1, 1.5)).IsEqualTo(3);
+        await Assert.That(RouteProgress.JoinIndex([[0, 0], [0, 0]], 1, 1)).IsEqualTo(1);
+    }
 }

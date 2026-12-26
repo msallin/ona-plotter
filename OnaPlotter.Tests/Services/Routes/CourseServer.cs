@@ -1,0 +1,227 @@
+using System.Globalization;
+using System.Net;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging.Abstractions;
+using OnaPlotter.Models;
+using OnaPlotter.Services.Api;
+using OnaPlotter.Tests.Services.Resources;
+using OnaPlotter.Utilities;
+
+namespace OnaPlotter.Tests.Services.Routes;
+
+/// <summary>
+/// The course and the routes of a signalk-server (its src/api/course), shared by
+/// any number of plotters. A route is read when it is set and at every step; a
+/// leg starts at the waypoint before it, at the boat for the first one or after
+/// a restart; a request that is refused changes nothing.
+/// </summary>
+internal sealed class CourseServer : HttpMessageHandler
+{
+    private const string CoursePath = "/signalk/v2/api/vessels/self/navigation/course";
+
+    private readonly FakeResourceServer _routes = new("routes");
+    private readonly List<FakeSignalkClient> _plotters = [];
+
+    public CourseServer() => Http = new HttpClient(this);
+
+    public HttpClient Http { get; }
+
+    public CourseApi Course => new(Http, ApiTestHelpers.FixedBaseUrl(), new FakeSettings(), NullLogger<CourseApi>.Instance);
+    public RouteApi RouteApi => new(Http, ApiTestHelpers.FixedBaseUrl(), NullLogger<RouteApi>.Instance);
+
+    /// <summary>The routes stored, by id.</summary>
+    public Dictionary<string, JsonNode> Routes => _routes.Server;
+
+    /// <summary>Every request that changes something, oldest first: "PUT
+    /// activeRoute r1 2", "PUT restart", "PUT route x", "DELETE course".</summary>
+    public List<string> Changes { get; } = [];
+
+    /// <summary>Runs before each request is carried out, with its name as in
+    /// <see cref="Changes"/> or "GET course" and "GET route x"; an answer it
+    /// gives is given instead of carrying it out.</summary>
+    public Func<string, HttpResponseMessage?>? Before { get; set; }
+
+    /// <summary>Requests that start with one of these are carried out, but
+    /// their answer is lost.</summary>
+    public HashSet<string> Unanswered { get; } = [];
+
+    // --- The course ---------------------------------------------------------------------------
+
+    public string? ActiveId { get; private set; }
+    public int Index { get; private set; }
+    public bool Reverse { get; private set; }
+    public (double Lat, double Lon)? Next { get; private set; }
+    public (double Lat, double Lon)? Previous { get; private set; }
+    public (double Lat, double Lon) Boat { get; set; }
+
+    /// <summary>A plotter that hears of every change from now on.</summary>
+    public FakeSignalkClient Join()
+    {
+        var client = new FakeSignalkClient();
+        _plotters.Add(client);
+        client.Connect();
+        Tell(client);
+        return client;
+    }
+
+    /// <summary>Stores a route along 8 E, a waypoint at each latitude.</summary>
+    public void Store(string id, params double[] latitudes) => Store(id, new JsonObject(), latitudes);
+
+    /// <summary>Stores a route with these feature properties.</summary>
+    public void Store(string id, JsonObject properties, params double[] latitudes)
+    {
+        Routes[id] = new JsonObject
+        {
+            ["name"] = "Route " + id,
+            ["feature"] = new JsonObject
+            {
+                ["type"] = "Feature",
+                ["geometry"] = new JsonObject
+                {
+                    ["type"] = "LineString",
+                    ["coordinates"] = new JsonArray([.. latitudes.Select(lat => (JsonNode)new JsonArray(8.0, lat))]),
+                },
+                ["properties"] = properties,
+            },
+        };
+        foreach (var plotter in _plotters) plotter.RaiseResourceDelta("routes", id, Routes[id].ToJsonString());
+    }
+
+    /// <summary>Follows a route, as any client may.</summary>
+    public bool Follow(string id, int index, bool reverse = false)
+    {
+        if (Points(id, reverse) is not { } points) return false;
+        ActiveId = id;
+        Reverse = reverse;
+        return Go(index, points);
+    }
+
+    /// <summary>Makes a waypoint of the active route the next one, as any
+    /// client or the server itself may.</summary>
+    public bool Step(int to) => Points(ActiveId, Reverse) is { } points && Go(to, points);
+
+    /// <summary>The leg starts where the boat is.</summary>
+    public bool Restart()
+    {
+        if (Next is null) return false;
+        Previous = Boat;
+        return true;
+    }
+
+    /// <summary>A course to a point, or none.</summary>
+    public void Go((double Lat, double Lon)? to)
+    {
+        ActiveId = null;
+        Next = to;
+        Previous = to is null ? null : Boat;
+        TellAll();
+    }
+
+    private bool Go(int to, (double Lat, double Lon)[] points)
+    {
+        Index = Math.Clamp(to, 0, points.Length - 1);
+        Next = points[Index];
+        Previous = Index == 0 ? Boat : points[Index - 1];
+        TellAll();
+        return true;
+    }
+
+    private (double Lat, double Lon)[]? Points(string? id, bool reverse)
+    {
+        if (id is null || !Routes.TryGetValue(id, out var route)) return null;
+        var points = route["feature"]!["geometry"]!["coordinates"]!.AsArray()
+            .Select(p => (p![1]!.GetValue<double>(), p[0]!.GetValue<double>())).ToArray();
+        if (reverse) Array.Reverse(points);
+        return points;
+    }
+
+    // --- The requests -------------------------------------------------------------------------
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+    {
+        string path = request.RequestUri!.AbsolutePath;
+        bool isRoute = _routes.Has(request);
+        var body = request.Content is null ? null : JsonNode.Parse(await request.Content.ReadAsStringAsync(ct));
+        string name = isRoute ? $"{request.Method} route {request.RequestUri.Segments[^1]}"
+            : path == CoursePath ? $"{request.Method} course"
+            : path == CoursePath + "/activeRoute"
+                ? $"PUT activeRoute {Id(body!)} {body!["pointIndex"]}{((bool)body["reverse"]! ? " reverse" : "")}"
+            : path == CoursePath + "/activeRoute/pointIndex" ? $"PUT pointIndex {body!["value"]}"
+            : path == CoursePath + "/restart" ? "PUT restart"
+            : throw new NotSupportedException(path);
+        if (Before?.Invoke(name) is { } instead) return instead;
+        if (request.Method != HttpMethod.Get) Changes.Add(name);
+
+        HttpResponseMessage answer;
+        if (isRoute)
+        {
+            answer = await _routes.AnswerAsync(request, ct);
+            string id = request.RequestUri.Segments[^1];
+            if (request.Method != HttpMethod.Get && answer.IsSuccessStatusCode)
+                foreach (var plotter in _plotters)
+                    plotter.RaiseResourceDelta("routes", id, Routes.TryGetValue(id, out var kept) ? kept.ToJsonString() : "null");
+        }
+        else if (request.Method == HttpMethod.Get)
+        {
+            answer = new(HttpStatusCode.OK) { Content = new StringContent(CourseJson()) };
+        }
+        else
+        {
+            bool done = name switch
+            {
+                "DELETE course" => Clear(),
+                "PUT restart" => Restart(),
+                _ when name.StartsWith("PUT pointIndex") => Step((int)body!["value"]!),
+                _ => Follow(Id(body!), (int)body!["pointIndex"]!, (bool)body["reverse"]!),
+            };
+            answer = new(done ? HttpStatusCode.OK : HttpStatusCode.BadRequest) { Content = new StringContent("{}") };
+        }
+        if (Unanswered.Any(u => name.StartsWith(u, StringComparison.Ordinal))) throw new HttpRequestException("no answer");
+        return answer;
+
+        static string Id(JsonNode body) => SignalKUrls.ExtractRouteId((string)body["href"]!);
+
+        bool Clear()
+        {
+            Go(null);
+            return true;
+        }
+    }
+
+    private string CourseJson() => $$"""
+        {
+          "activeRoute": {{(ActiveId is null ? "null" : $$"""{"href":"/resources/routes/{{ActiveId}}","pointIndex":{{Index}},"reverse":{{(Reverse ? "true" : "false")}}}""")}},
+          "nextPoint": {{Point(Next)}},
+          "previousPoint": {{Point(Previous)}}
+        }
+        """;
+
+    private static string Point((double Lat, double Lon)? at) => at is not { } p ? "null" : string.Create(
+        CultureInfo.InvariantCulture, $$$"""{"position":{"latitude":{{{p.Lat}}},"longitude":{{{p.Lon}}}}}""");
+
+    // --- The stream ---------------------------------------------------------------------------
+
+    private void TellAll()
+    {
+        foreach (var plotter in _plotters) Tell(plotter);
+    }
+
+    private void Tell(FakeSignalkClient plotter)
+    {
+        if (!plotter.IsConnected) return;
+        var data = plotter.Data;
+        if (Next is not { } next) data.ClearCourse();
+        else
+        {
+            if (ActiveId is null) data.ClearActiveRoute();
+            else
+            {
+                data.ApplyString(SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/" + ActiveId);
+                data.ApplyBool(SkPaths.Navigation.Course.ActiveRouteReverse, Reverse);
+                data.Apply(SkPaths.Navigation.Course.ActiveRoutePointIndex, Index);
+            }
+            data.ApplyCourseNextPointPosition(next.Lat, next.Lon);
+        }
+        plotter.RaiseDataChanged();
+    }
+}
