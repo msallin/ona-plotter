@@ -28,8 +28,14 @@ public partial class Map
     {
         _forecasts = new ForecastOverlays(map, PointForecasts, WeatherStore, TidalCurrents, PageVisibility, Time, ForecastLogger);
         _forecasts.Current.StatusChanged += TellOfMissingCurrents;
-        // At the start of the app the link is not up yet, which is no failure.
-        if (WeatherStore.Availability != WeatherAvailability.Unknown) _forecasts.SetConnected(SignalkClient.IsConnected);
+        SyncForecastLink();
+    }
+
+    // The link as it is, for when no change of it is heard. At the start of the
+    // app it is not up yet, which is no failure.
+    private void SyncForecastLink()
+    {
+        if (SignalkClient.IsConnected || WeatherStore.Availability != WeatherAvailability.Unknown) ConnectForecasts();
     }
 
     /// <summary>Puts what the helm had on at the last visit on the

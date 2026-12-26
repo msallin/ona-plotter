@@ -261,6 +261,14 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public IReadOnlyList<object?>? LastCall(string function) =>
         Log.LastOrDefault(c => c.Function == function)?.Arguments;
 
+    /// <summary>Does this while the page calls the chart's function of
+    /// that name, which returns nothing.</summary>
+    public void During(string function, Action action) => _recorder.Answers[function] = () =>
+    {
+        action();
+        return null;
+    };
+
     /// <summary>The calls of this function fail.</summary>
     public void Fail(string function) =>
         _recorder.Answers[function] = () => throw new InvalidOperationException("chart broke");
