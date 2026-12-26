@@ -403,6 +403,27 @@ public class RouteRequestsTests
         await Assert.That((await ona.Requests.MakeNextAsync(ona.Shown(), 2)).Success).IsTrue();
     }
 
+    // --- Delete -----------------------------------------------------------------------------------
+
+    /// <summary>Its course would be stuck at its next waypoint.</summary>
+    [Test]
+    [Arguments("followed", RouteRequests.Followed)]
+    [Arguments("followed, as the stream tells", RouteRequests.Followed)]
+    [Arguments("no answer", null)]
+    [Arguments("", null)]
+    public async Task A_Route_Is_Not_Deleted_While_It_Is_Followed(string course, string? why)
+    {
+        using var ona = await Plotter.OnAsync(_server);
+        if (course.StartsWith("followed")) _server.Follow("r1", 1);
+        if (course is "followed") ona.Client.Data.ClearCourse();
+        else if (course is not "") On("GET course", () => new(HttpStatusCode.InternalServerError));
+
+        var deleted = await ona.Requests.DeleteAsync("r1");
+
+        await Assert.That((deleted.Error, deleted.IsOutcomeUnknown)).IsEqualTo((why, false));
+        await Assert.That(_server.Routes.ContainsKey("r1")).IsEqualTo(why is not null);
+    }
+
     // --- Delete a temporary route ----------------------------------------------------------------
 
     [Test]

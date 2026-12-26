@@ -396,7 +396,7 @@ public class MapPopupHostTests
     }
 
     [Test]
-    public async Task The_Active_Routes_Popup_Deactivates_And_Deletes_After_Confirming()
+    public async Task Only_A_Route_That_Is_Not_Followed_Is_Deleted_After_Confirming()
     {
         using var rig = new Rig();
         rig.Control.OnClosed = id => rig.Page.Calls.Enqueue($"closed {id}");
@@ -407,11 +407,13 @@ public class MapPopupHostTests
         rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, true));
         await Assert.That(rig.Text(".route-popup-meta")).IsEqualTo("3 WP · 1.1 nm · active · temporary");
         await Assert.That(rig.Cut.FindAll(".route-activate-btn")).IsEmpty();
-        rig.Cut.Find(".route-delete-btn").Click();
-        rig.Cut.Find(".route-delete-btn").Click();
+        await Assert.That(rig.Cut.FindAll(".route-delete-btn")).IsEmpty();
         rig.Cut.Find(".route-deactivate-btn").Click();
+        rig.Show(new RoutePopup("r1", "Bermuda", 3, 1.05, false), 8);
+        rig.Cut.Find(".route-delete-btn").Click();
+        rig.Cut.Find(".route-delete-btn").Click();
 
-        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "DeleteRouteById r1 temporary", "closed 7", "DeactivateActiveRoute" }, CollectionOrdering.Matching);
+        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "closed 7", "DeactivateActiveRoute", "DeleteRouteById r1 temporary" }, CollectionOrdering.Matching);
         await Assert.That(rig.Control.Closes).IsEquivalentTo(new[] { 7 }, CollectionOrdering.Matching);
     }
 

@@ -16,7 +16,7 @@ public readonly record struct RouteStartResult(ApiResult Course, string? Warning
 
 /// <summary>
 /// The requests that act on a route the helm chose something of: start it at a
-/// waypoint, make a waypoint the next one, delete a temporary one. To end it
+/// waypoint, make a waypoint the next one, delete it. To end it
 /// early is <see cref="RouteEndFlow"/>'s, by the same rule:
 ///
 /// <para><b>What the helm saw goes along with the request, and is compared once
@@ -113,6 +113,21 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
     /// travel.</param>
     public Task<ApiResult> StepAsync(SeenLeg seen, int to) => queue.RunAsync(watch => watch.MoveLegAsync(seen, to));
 
+    /// <summary>Deletes a route, unless it is followed: the course would be stuck
+    /// at its next waypoint. A server that does not tell its course keeps nobody
+    /// from deleting.</summary>
+    /// <param name="id">The route's id.</param>
+    public Task<ApiResult> DeleteAsync(string id) => queue.RunAsync(async watch =>
+    {
+        var asked = await watch.AskAsync();
+        if (IsFollowed(id, asked.Value)) return CourseWatch.NotSent(Followed);
+        return asked.Value is null ? await store.DeleteRouteAsync(id)
+            : await watch.SendAsync(now => now.Leg.RouteId != id, _ => store.DeleteRouteAsync(id), alsoStopped: true);
+    });
+
+    private bool IsFollowed(string id, ServerCourse? answer) =>
+        answer?.Route is { } at && RouteLeg.Of(at).RouteId == id || RouteLeg.Of(client.Data).RouteId == id;
+
     /// <summary>Deletes a copy this app made (<see cref="TemporaryRoute"/>),
     /// unless the server follows it, or somebody has made it their own.</summary>
     /// <param name="id">The route's id.</param>
@@ -136,8 +151,7 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
         // Without the setting an answer is no course: it tells nothing.
         if (asked.Value is not { AutoAdvance: not null } answer)
             return CourseWatch.NotSent(asked.Error ?? "the server did not tell its course");
-        if (answer.Route is { } at && RouteLeg.Of(at).RouteId == id || RouteLeg.Of(client.Data).RouteId == id)
-            return CourseWatch.NotSent(Followed);
+        if (IsFollowed(id, answer)) return CourseWatch.NotSent(Followed);
         return await watch.SendAsync(now => now.Leg.RouteId != id, _ => store.DeleteRouteAsync(id), alsoStopped: true);
     }
 

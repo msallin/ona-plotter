@@ -459,9 +459,9 @@ written.
 question, to the helm or to the server, takes time, and other plotters change the
 same routes and the same course; a waypoint's number alone is then another place.
 
-- Requests about a chosen waypoint, a step, and the delete of a temporary route go
-  through `RouteRequests` (ending early through `RouteEndFlow`). They take what the
-  helm saw, the route (`RoutePoints`) or the leg with the place of its waypoint
+- Requests about a chosen waypoint, a step, and the delete of a route, which is
+  refused while it is followed, go through `RouteRequests` (ending early through
+  `RouteEndFlow`). They take what the helm saw, the route (`RoutePoints`) or the leg with the place of its waypoint
   (`SeenLeg`), never an id and a number.
 - Every request about the course goes through `CourseQueue`, one after the other: two
   at a time would each act on a course the other is changing. The helm goes before

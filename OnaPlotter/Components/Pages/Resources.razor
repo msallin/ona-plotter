@@ -538,7 +538,7 @@
         DeleteAsync("route", route.Id, route.Name, id => RouteRequests.DeleteTemporaryAsync(id));
 
     private Task DeleteRoute(string id, string? name) =>
-        DeleteAsync("route", id, name, ResourceStore.DeleteRouteAsync);
+        DeleteAsync("route", id, name, RouteRequests.DeleteAsync);
 
     // Delete IS allowed on MOB waypoints from the Resources page: it is
     // the "manage history" surface, so an explicit table-row Delete is the
