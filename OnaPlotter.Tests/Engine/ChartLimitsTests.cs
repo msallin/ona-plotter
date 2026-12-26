@@ -31,6 +31,10 @@ public class ChartLimitsTests
     private static byte[] Depths(double share = 1) => new MvtWriter()
         .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, (int)(4096 * share), 4096)], ("DRVAL1", 3.0))).ToArray();
 
+    // The same from the north.
+    private static byte[] NorthernDepths(double share) => new MvtWriter()
+        .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, (int)(4096 * share))], ("DRVAL1", 3.0))).ToArray();
+
     private static readonly byte[] Damaged = [0x1A, 99];
 
     private readonly record struct Line(WorldPoint Top, WorldPoint Bottom, Rgba Color);
@@ -238,6 +242,36 @@ public class ChartLimitsTests
         await Assert.That(await rig.Told()).IsEquivalentTo([Enlarged(4)]);
     }
 
+    // The middle of every column is hidden, or not on screen, and a part is not.
+    [Test]
+    [Arguments(0.6, false)]
+    [Arguments(0.95, false)]
+    [Arguments(1.0, true)]
+    public async Task What_Is_Partly_Hidden_By_Another_Chart_Is_Told(double share, bool isHidden)
+    {
+        var rig = new Rig();
+        rig.Add("upper", first: 12, last: 12);
+        rig.File = (source, _) => source.Contains("upper") ? NorthernDepths(share) : null;
+        rig.Server = (z, _, _) => z == 12 ? 500 : Depths();
+        rig.Charts.SetChartLayerOrder(["enc", "upper"]);
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(isHidden ? ChartNotice.None : MissingParts);
+    }
+
+    // Deep in one tile, whose middle is far off the screen.
+    [Test]
+    [Arguments(0)]
+    [Arguments(40)]
+    public async Task A_Piece_Whose_Middle_Is_Off_The_Screen_Is_Told(double bearing)
+    {
+        var rig = new Rig { Server = (z, _, _) => z < 13 ? Depths() : 500 };
+        rig.Host.Camera.SetViewport(60, 60, 1);
+        // A tenth of a tile of zoom 13 from its corner.
+        rig.Host.Camera.JumpTo(new WorldPoint(Center.X + 0.1 / 8192, Center.Y + 0.1 / 8192), 13, bearing);
+        rig.Settle();
+        await Assert.That(await rig.Told()).IsEquivalentTo([MissingParts]);
+    }
+
     [Test]
     public async Task The_Lines_Have_The_Colour_Of_The_Theme()
     {
@@ -345,21 +379,59 @@ public class ChartLimitsTests
     {
         var (lat, lon) = Projection.ToLatLon(Center);
         var rig = new Rig(7, chart: false);
-        rig.Add("enc", bounds: [lon + 1, lat - 1, lon + 3, lat + 1]);
+        rig.Add("enc", bounds: [lon + 10, lat - 1, lon + 14, lat + 1]);
         rig.Settle();
         await Assert.That(await rig.Told()).IsEmpty();
-        // Two degrees to the east.
-        rig.Look(7, dx: 2.0 / 360);
+        // Twelve degrees to the east.
+        rig.Look(7, dx: 12.0 / 360);
         await Assert.That(await rig.Told()).IsEquivalentTo([ZoomIn]);
     }
 
     [Test]
-    public async Task Beside_An_Electronic_Chart_That_Is_Drawn_None_Is_Missed()
+    public async Task Where_Another_Electronic_Chart_Is_Drawn_None_Is_Missed()
     {
         var rig = new Rig(8);
         rig.Add("overview", first: 4, last: 8);
         rig.Settle();
         await Assert.That(await rig.Told()).IsEmpty();
+    }
+
+    // It has tiles in the view, and in them nothing, or something in a part.
+    [Test]
+    [Arguments(0.0)]
+    [Arguments(0.5)]
+    public async Task Where_Another_Electronic_Chart_Has_Nothing_It_Says_Zoom_In(double share)
+    {
+        var rig = new Rig(8);
+        rig.Add("overview", first: 8, last: 8);
+        rig.File = (source, _) => source.Contains("overview") ? share == 0 ? new MvtWriter().ToArray() : Depths(share) : null;
+        rig.Settle();
+        await Assert.That(await rig.Told()).IsEquivalentTo([ZoomIn]);
+    }
+
+    // Raster on top hides whatever zooming in would bring.
+    [Test]
+    public async Task Under_An_Opaque_Chart_Zooming_In_Would_Not_Help()
+    {
+        var rig = new Rig(8);
+        rig.Host.Tiles.Add("opaque/{z}/{x}/{y}", new ChartTileSource(1, 18, 0), SceneSlot.BaseCharts, 1000, 1);
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
+    }
+
+    // The chart lies beside the middle of the view, or on the other side of the
+    // date line.
+    [Test]
+    [Arguments(0.3, 0)]
+    [Arguments(0.3, 1)]
+    [Arguments(0.3, -1)]
+    public async Task A_Chart_At_The_Side_Of_The_View_Says_Zoom_In(double degreesEast, int world)
+    {
+        var (lat, lon) = Projection.ToLatLon(Center);
+        var rig = new Rig(8, chart: false);
+        rig.Add("enc", bounds: [lon + degreesEast, lat - 1, lon + 3, lat + 1]);
+        rig.Look(8, dx: world);
+        await Assert.That(await rig.Told()).IsEquivalentTo([ZoomIn]);
     }
 
     // --- When ------------------------------------------------------------------------------------

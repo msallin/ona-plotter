@@ -946,8 +946,11 @@ the same for the data and the link, once per waking.
   (`IMapPageCallbacks.OnChartNotice`), only in a frame at rest: tiles missing
   (`MapFrame.HasTrouble`) or drawn without some areas
   (`TileGeometryBuilder.LostPolygons`), enlarged by how much, or off below the
-  chart's first zoom. It goes by the tiles' gaps (`VectorTiles.GapsOf`), not by the
-  chart's bounds, which are wider than its data. A server that fills its holes
+  chart's first zoom where no other electronic chart is drawn. Any part on screen
+  that no opaque chart above hides counts (`TileLayers.CoveredTo`). It goes by the
+  tiles' gaps (`VectorTiles.GapsOf`), not by the chart's bounds, which are wider
+  than its data: only for *off* there is nothing better than the bounds. That a
+  chart has nothing at a place within them is not told. A server that fills its holes
   itself, as charts-provider-simple does, does not tell, so nor does the notice.
 - **Weather** (`WeatherLayer`): one frame staged at a time (§8.4), under
   `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.

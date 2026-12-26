@@ -92,22 +92,36 @@ public sealed class TileLayers
     /// once its tiles are in.</summary>
     /// <param name="byOpaque">Only a chart that lets nothing through
     /// counts.</param>
-    internal bool IsCovered(TileLayer layer, WorldPoint point, bool byOpaque = false)
+    internal bool IsCovered(TileLayer layer, WorldPoint point, bool byOpaque = false) => CoveredTo(layer, point, byOpaque) > point.Y;
+
+    /// <summary>How far south of <paramref name="point"/> one of the charts of
+    /// <see cref="IsCovered"/> surely goes on, as a world Y: at least to the end of
+    /// a tile or to a gap in it. The point's own for one that is not
+    /// covered.</summary>
+    internal double CoveredTo(TileLayer layer, WorldPoint point, bool byOpaque)
     {
-        double x = point.X - Math.Floor(point.X);
         foreach (var other in _layers)
         {
             if (other.Slot != SceneSlot.BaseCharts || other.Order <= layer.Order) continue;
             if (byOpaque && other.Opacity < 1 && other.Style is not { MayFade: false }) continue;
-            foreach (var place in other.Tiles.Selection.Draw)
-            {
-                int n = place.Id.Dimension;
-                double inX = x * n - place.Id.X, inY = point.Y * n - place.Id.Y;
-                if (inX is < 0 or >= 1 || inY is < 0 or >= 1) continue;
-                if (!_vectors.IsGap(new TileKey(other.Tiles.Source, place.Id), inX, inY)) return true;
-            }
+            if (DrawnTo(other, point) is var to && to > point.Y) return to;
         }
-        return false;
+        return point.Y;
+    }
+
+    /// <summary><see cref="CoveredTo"/> for what <paramref name="layer"/> itself
+    /// draws.</summary>
+    internal double DrawnTo(TileLayer layer, WorldPoint point)
+    {
+        double x = point.X - Math.Floor(point.X);
+        foreach (var place in layer.Tiles.Selection.Draw)
+        {
+            int n = place.Id.Dimension;
+            double inX = x * n - place.Id.X, inY = point.Y * n - place.Id.Y;
+            if (inX is < 0 or >= 1 || inY is < 0 or >= 1) continue;
+            if (_vectors.AreaTo(new TileKey(layer.Tiles.Source, place.Id), inX, inY) is var end && end > inY) return (place.Id.Y + end) / n;
+        }
+        return point.Y;
     }
 
     /// <summary>Whether any layer is a vector one.</summary>
