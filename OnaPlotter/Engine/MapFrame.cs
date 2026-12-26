@@ -491,6 +491,10 @@ public sealed class MapFrame
     /// recently used).</summary>
     public IReadOnlyList<ChartTiles> Charts => _charts;
 
+    /// <summary>Another number whenever <see cref="HasTrouble"/> may answer
+    /// otherwise without a change of what is drawn.</summary>
+    internal long TroubleVersion { get; private set; }
+
     /// <summary>Selections that changed (tests).</summary>
     internal long SelectCount { get; private set; }
 
@@ -723,6 +727,13 @@ public sealed class MapFrame
     /// requested, or in flight).</summary>
     internal TileState StateOf(TileKey key) => _retries.StateOf(key);
 
+    /// <summary>A tile that is not here is missing for another reason than that
+    /// the server has none: it cannot be used, its last request failed, or the
+    /// link to its origin is down. It may exist, and nobody knows what it
+    /// shows.</summary>
+    internal bool HasTrouble(TileKey key) =>
+        _retries.HasTrouble(key) || (StateOf(key) == TileState.Pending && IsOffline(key.Source));
+
     /// <summary>The tile a request is for; false for a stale id.</summary>
     internal bool TryGetRequested(int id, out TileKey key) => _ids.TryGetKey(id, out key) && _inFlight.Contains(key);
 
@@ -825,6 +836,7 @@ public sealed class MapFrame
         Advance(nowMs);
         if (!_ids.TryGetKey(id, out var key) || !_inFlight.Remove(key)) return;
         _retryWakeMs = null;
+        TroubleVersion++;
         _ids.Release(key, out _);
         bool arrived = _arrived.Remove(key);
         // Every request in flight is retained: requests come only from the
@@ -885,6 +897,7 @@ public sealed class MapFrame
     // out while the origin was offline).
     private void LinkChanged(int origin)
     {
+        TroubleVersion++;
         foreach (var chart in _charts)
             if (chart.Origin == origin) chart.RequestsStale = true;
         _resumeRequests = true;

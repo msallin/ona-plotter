@@ -36,11 +36,19 @@ internal sealed class TileRetryPolicy
     /// grid's base interval and the least spacing of two link probes.</summary>
     public const double RetryMaxMs = 30_000;
 
+    // Why a tile that was answered is not here.
+    private enum Mark : byte
+    {
+        // A ring prefetch's 404: not asked again while it stays a ring tile.
+        RingNotFound,
+        // A visible tile's, which is Failed.
+        NotFound,
+        // The server has the tile, but it is no use: Failed.
+        Unusable,
+    }
+
     private readonly TileCache _cache;
-    // 404s and unusable tiles: value true for a visible tile's (drawn as
-    // Failed), false for a ring prefetch's (not re-requested while it stays a
-    // ring tile).
-    private readonly Dictionary<TileKey, bool> _notFound = [];
+    private readonly Dictionary<TileKey, Mark> _notFound = [];
     private readonly Dictionary<TileKey, TileRetry> _retries = [];
     // Scratch keys (entries to forget, waits to pull in, waits due).
     private readonly List<TileKey> _keys = [];
@@ -73,14 +81,14 @@ internal sealed class TileRetryPolicy
     public Dictionary<TileKey, TileRetry>.Enumerator GetEnumerator() => _retries.GetEnumerator();
 
     /// <summary>The tiles with a 404 mark, visible or ring.</summary>
-    public Dictionary<TileKey, bool>.KeyCollection NotFoundKeys => _notFound.Keys;
+    public IReadOnlyCollection<TileKey> NotFoundKeys => _notFound.Keys;
 
     /// <summary>A tile's residency: loaded or gapped (in the cache), failed (a
     /// visible tile's 404, or that of a coarser one it needs), or pending (not
     /// yet requested, in flight, or waiting).</summary>
     public TileState StateOf(TileKey key) =>
         _cache.StateOf(key) is { } resident ? resident
-        : _notFound.TryGetValue(key, out bool visible) && visible ? TileState.Failed
+        : TryGetNotFound(key, out bool visible) && visible ? TileState.Failed
         : TileState.Pending;
 
     /// <summary><see cref="StateOf"/> for a selection, which passes over a
@@ -95,7 +103,17 @@ internal sealed class TileRetryPolicy
 
     /// <summary>The tile has a 404 mark; <paramref name="visible"/> tells
     /// whether it was visible when it answered.</summary>
-    public bool TryGetNotFound(TileKey key, out bool visible) => _notFound.TryGetValue(key, out visible);
+    public bool TryGetNotFound(TileKey key, out bool visible)
+    {
+        bool isMarked = _notFound.TryGetValue(key, out var mark);
+        visible = isMarked && mark != Mark.RingNotFound;
+        return isMarked;
+    }
+
+    /// <summary>The tile is missing for another reason than that the server has
+    /// none: it is no use, or its last request failed.</summary>
+    public bool HasTrouble(TileKey key) =>
+        _notFound.TryGetValue(key, out var mark) ? mark == Mark.Unusable : _retries.TryGetValue(key, out var retry) && retry.Attempts > 0;
 
     /// <summary>Drops a ring prefetch's 404 mark once the tile is visible,
     /// so it is asked again.</summary>
@@ -138,7 +156,7 @@ internal sealed class TileRetryPolicy
     public void OnNotFound(TileKey key, bool visible, bool freshness, int origin, double nowMs)
     {
         bool hadRetry = _retries.Remove(key, out var previous);
-        _notFound[key] = visible;
+        _notFound[key] = visible ? Mark.NotFound : Mark.RingNotFound;
         if (!visible || !freshness) return;
         int refreshes = hadRetry ? previous.Refreshes + 1 : 1;
         Set(key, new TileRetry(GridDue(nowMs, RefreshInterval(refreshes)), 0, refreshes, origin));
@@ -151,7 +169,7 @@ internal sealed class TileRetryPolicy
     public void OnUnusable(TileKey key)
     {
         _retries.Remove(key);
-        _notFound[key] = true;
+        _notFound[key] = Mark.Unusable;
     }
 
     /// <summary>The network is back: every wait after a transient failure

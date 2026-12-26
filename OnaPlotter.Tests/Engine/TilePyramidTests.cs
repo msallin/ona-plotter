@@ -383,6 +383,19 @@ public class TilePyramidTests
         await Assert.That(TilePyramid.Covering(cam, 8, 0, chart).Count).IsEqualTo(TilePyramid.Covering(cam, 8, 0).Count);
     }
 
+    [Test]
+    public async Task A_Chart_Contains_The_Places_In_Its_Bounds_In_Every_World_Copy()
+    {
+        var across = new ChartTileSource(0, 18, 0, new GeoBounds(South: -20, West: 177, North: -15, East: -178));
+        foreach (var (lat, lon, isIn) in new[] { (-17.0, 178.0, true), (-17, -179, true), (-17, 0, false), (-17, 176, false), (-17, -177, false), (-14, 178, false), (-21, 178, false) })
+        {
+            var point = Projection.ToWorld(lat, lon);
+            foreach (int copy in new[] { -1, 0, 1 })
+                await Assert.That(across.Contains(point with { X = point.X + copy })).IsEqualTo(isIn).Because($"{lat} {lon} {copy}");
+        }
+        await Assert.That(World.Contains(new WorldPoint(3.2, 0.9))).IsTrue();
+    }
+
     // --- Draw list and fallback ---------------------------------------------
 
     [Test]
