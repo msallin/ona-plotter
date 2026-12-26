@@ -196,4 +196,62 @@ test.describe('on a phone', () => {
         for (const target of await page.locator('.route-points-foot .map-btn, .route-points-list .route-point-row').all())
             expect((await target.boundingBox()).height).toBeGreaterThanOrEqual(43.9);
     });
+
+    for (const bigType of [false, true]) {
+        test(`a passage in statute miles fits the route card and the list of the smallest phone${bigType ? ', in Big screen mode' : ''}`, async ({ page }) => {
+            await page.setViewportSize({ width: 320, height: 568 });
+            await page.addInitScript(big => {
+                localStorage.setItem('ona.units.v1', 'imperial-us');
+                localStorage.setItem('ona.bigType.v1', String(big));
+                localStorage.setItem('ona.followBoat.v1', 'false');
+            }, bigType);
+            const mocked = await mockRoute(page, { next: 3 });
+            const route = mocked.routes[ROUTE.id] = structuredClone(mocked.routes[ROUTE.id]);
+            // To the Caribbean; the first waypoint is in view, so Layers lists it.
+            route.feature.geometry.coordinates = Array.from({ length: 12 }, (_, i) => [7.86 - i * 6, 48.05 - i * 1.5]);
+            await openChart(page);
+
+            const value = (leaf, v) => ({ path: `navigation.course.calcValues.${leaf}`, value: v });
+            const sail = () => mocked.send([
+                { path: 'navigation.position', value: { latitude: 46, longitude: 0 } }, { path: 'navigation.speedOverGround', value: 3.1 },
+                value('distance', 1_987_654), value('bearingTrue', 2.1), value('crossTrackError', 18_520), value('velocityMadeGood', 5.5),
+                value('timeToGo', 400_000), value('route.distance', 5_400_000), value('route.timeToGo', 1_700_000),
+            ]);
+            const card = page.locator('.route-panel');
+            await expect(async () => {
+                sail();
+                await expect(card).toContainText('1235.1mi', { timeout: 500 });
+                await expect(card).toContainText('11.51miSTBD', { timeout: 500 });
+            }).toPass();
+            // No text of the card leaves it or goes under a button.
+            expect(await card.evaluate(c => {
+                const box = c.getBoundingClientRect();
+                const buttons = [...c.querySelectorAll('.route-wp-step-btn')].map(b => b.getBoundingClientRect());
+                return [...c.querySelectorAll('.route-info-item, .route-total-value')].filter(e => {
+                    const text = document.createRange();
+                    text.selectNodeContents(e);
+                    const t = text.getBoundingClientRect();
+                    return t.width > 0 && (t.left < box.left || t.right > box.right
+                        || buttons.some(b => t.left < b.right && t.right > b.left && t.top < b.bottom && t.bottom > b.top));
+                }).map(e => e.textContent.trim());
+            })).toEqual([]);
+
+            await page.locator('.ctrl-btn', { hasText: 'Layers' }).click();
+            await page.locator('.section-toggle', { hasText: 'Routes' }).click();
+            await page.locator('.route-action-btn', { hasText: 'Points' }).click();
+            const next = page.locator('.route-point-next');
+            await expect(async () => {
+                sail();
+                await expect(next).toContainText('1235.1', { timeout: 500 });
+                await expect(next).toContainText('111h06', { timeout: 500 });
+            }).toPass();
+            // Each figure in its column.
+            expect(await page.locator('.route-points-card').evaluate(c => [...c.querySelectorAll('.route-points-list .route-point-row > span:not(.route-point-name)')]
+                .filter(s => {
+                    const text = document.createRange();
+                    text.selectNodeContents(s);
+                    return s.getClientRects().length > 0 && text.getBoundingClientRect().width > s.getBoundingClientRect().width + 0.5;
+                }).map(s => s.textContent))).toEqual([]);
+        });
+    }
 });
