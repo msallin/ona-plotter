@@ -292,7 +292,7 @@ test.describe('context loss on the chart', () => {
                 chartBrightnessPercent: '70', nightMode: 'true',
             });
             await openChart(page);
-            await (await openLayersAt(page, 'Misc', 'Rain radar')).locator('input').check();
+            await (await openLayersAt(page, 'Weather', 'Rain radar')).locator('input').check();
             await page.addStyleTag({ content: CANVAS_ONLY });
             const canvas = page.locator('[data-ona-map] canvas');
             const everythingDrawn = async (message) => {

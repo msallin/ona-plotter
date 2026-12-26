@@ -86,7 +86,10 @@ public class MapPageLayersPanelTests
     [Test]
     public Task Misc() => FlipAsync("Misc",
         ("AtoNs (AIS)", nameof(FakeSettings.AtonsVisible)),
-        ("AIS labels", nameof(FakeSettings.AisLabelsVisible)),
+        ("AIS labels", nameof(FakeSettings.AisLabelsVisible)));
+
+    [Test]
+    public Task Weather() => FlipAsync("Weather",
         ("Forecast on route waypoints", nameof(FakeSettings.RouteForecastLabels)));
 
     [Test]
