@@ -472,7 +472,6 @@ same routes and the same course; a waypoint's number alone is then another place
   counts, also when it stands where it stood before (moved on and back). A stream
   that is only behind has told nothing. Each request says which part of the course it
   depends on; a route that moves on refuses a step, not a waypoint the helm chose.
-- Not yet through it: Save & Go.
 - An arrival stays with its leg. Only a route ended early takes it over
   (`TemporaryRoute.GoesOnFrom`), no other route to the same place.
 - Open, as Signal K has no conditional write: what another client does while a

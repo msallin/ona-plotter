@@ -52,7 +52,9 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
     /// <param name="index">0-based index of the waypoint in the stored
     /// order.</param>
     /// <param name="replaced">The course when the helm chose.</param>
-    public Task<RouteStartResult> StartAsync(string id, RoutePoints? seen, int index, SeenLeg replaced) => queue.RunAsync(async watch =>
+    /// <param name="ct">Gives the start up.</param>
+    public Task<RouteStartResult> StartAsync(
+        string id, RoutePoints? seen, int index, SeenLeg replaced, CancellationToken ct = default) => queue.RunAsync(async watch =>
     {
         if (seen is not null && (await ReadAsync(watch, seen)).Refusal is { } changed) return NotStarted(changed);
         var asked = await watch.AskAsync();
@@ -60,7 +62,7 @@ public sealed class RouteRequests(CourseQueue queue, IRouteApi routes, ResourceS
         if (replaced.IsReplacedBy(SeenLeg.Of(before))) return NotStarted(RouteLegMoves.CourseChanged);
 
         var leg = new RouteLeg(id, Reverse: false, index);
-        var started = await watch.SendAsync(now => !replaced.IsReplacedBy(now), course => course.SetActiveRouteAsync(id, index));
+        var started = await watch.SendAsync(now => !replaced.IsReplacedBy(now), course => course.SetActiveRouteAsync(id, index, ct: ct));
         if (started.IsOutcomeUnknown && (await watch.AskAsync()).Value?.Route is { } at && RouteLeg.Of(at) == leg)
             started = ApiResult.Ok;
         return !started.Success || index == 0 ? new(started) : new(started, await StartLegAtBoatAsync(watch, leg));
