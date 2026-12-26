@@ -854,8 +854,8 @@ test('a slot colour matrix outlives a context loss: the restored programs draw w
     const d = r.gl.draws.at(-1);
     assert.equal(d.uniforms.get('u_batch')[3], 1);
     assert.equal(d.uniforms.get('u_colorMatrix')[0], 0.5);
-    assert.throws(() => r.renderer.uploadBatch(2, BATCH_LINES, 13, 1, 0, 0, byteView(new Float32Array(LINE_FLOATS))),
-        /no scene slot 13/);
+    assert.throws(() => r.renderer.uploadBatch(2, BATCH_LINES, 14, 1, 0, 0, byteView(new Float32Array(LINE_FLOATS))),
+        /no scene slot 14/);
 });
 
 function drawnRig() {

@@ -503,8 +503,9 @@ binds units 3 to 8 sets 1 active again before the next batch.
   the background colour (§9).
 - **Who sets it** is `Layers/Charts/SlotColorFilters`: the chart filter on
   the chart slots, night mode on the chart, weather and radar slots, the
-  night wash on the base charts of the chart page. Icons, labels and tracks
-  keep their C# night palettes, so the alarm colours are never filtered.
+  night wash on the base charts of the chart page. Icons, labels, tracks and
+  the forecast symbols keep their own night colours, so the alarm colours
+  are never filtered.
 - It is the renderer's state, not the GPU's: it survives a context loss,
   and C# sends it once per change.
 - See `SlotColorChainsTests`, `glColorMatrix.test.mjs`,
@@ -1213,6 +1214,23 @@ the same for the data and the link, once per waking.
   the search pin).
 - See `RouteLayerTests`, `active-route-nav.spec.js`, `route-popup.spec.js`
   and `route-wp-next.spec.js` (through `routeScene.js`).
+
+### 10.7a Forecast flows (`Engine/Layers/Forecast`)
+
+- **Wiring.** `FlowLayer` (`IFlowLayer`) draws any flow over the chart; its
+  `IFlowLook` is what differs between two of them. `Wind` is one with
+  `WindBarbs`. It draws the symbols it is handed: which positions, which
+  hour and when to ask the server are the page's controllers'.
+- **Slot.** `SceneSlot.Forecast`, over the charts and their names and under
+  the radar, the routes and the targets. Two flows take their `Order` in it.
+- **Barbs** stand on the position and point where the wind comes from, true
+  north up whatever the chart's turn. Knots in every unit system. A sprite
+  per 5 kn (`WindBarbs.ShapeFor`), asked of the atlas when it is first
+  drawn; the southern hemisphere mirrors the same sprite.
+- **A push** is compared by index: equal symbols cost nothing, another hour
+  at the same positions projects nothing.
+- No label, no hit: a tap goes through to the chart.
+- See `FlowLayerTests` and `glFlowSprites.test.mjs`.
 
 ### 10.8 Notes, regions, circle preview, search pin
 

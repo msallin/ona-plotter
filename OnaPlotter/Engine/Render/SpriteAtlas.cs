@@ -112,6 +112,17 @@ public enum SpriteShape
     /// <summary>The place-search pin: a 14 px dot edged in
     /// <see cref="SpriteSpec.Stroke"/> in a light blue halo.</summary>
     SearchPin = 32,
+
+    // The wind barbs (glFlowSprites.js), one per 5 kn from WindBarb0 to
+    // WindBarb100; those between have no name (WindBarb0 + knots / 5).
+
+    /// <summary>A calm: a ring, 40 px square as every barb
+    /// (<see cref="SpriteSpec.SizePx"/>), in <see cref="SpriteSpec.Fill"/>
+    /// edged in <see cref="SpriteSpec.Stroke"/>.</summary>
+    WindBarb0 = 33,
+    /// <summary>100 kn: a staff that stands on the middle of the box's foot
+    /// with two pennants on its right.</summary>
+    WindBarb100 = 53,
 }
 
 /// <summary>The looks a shape comes in: <see cref="SpriteShape.Chevron"/>'s

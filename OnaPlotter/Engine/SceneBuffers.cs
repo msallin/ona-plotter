@@ -17,15 +17,18 @@ public enum SceneSlot
     /// everything the helm steers by lies over them. In a slot of their own,
     /// as the night filter of the charts would leave them unreadable.</summary>
     MapNames = 3,
-    RadarSweep = 4,
-    Regions = 5,
-    Tracks = 6,
-    Routes = 7,
-    CpaOverlays = 8,
-    Icons = 9,
-    Labels = 10,
-    EditHandles = 11,
-    Measure = 12,
+    /// <summary>Forecast wind over the chart, under the radar and everything
+    /// the helm steers by.</summary>
+    Forecast = 4,
+    RadarSweep = 5,
+    Regions = 6,
+    Tracks = 7,
+    Routes = 8,
+    CpaOverlays = 9,
+    Icons = 10,
+    Labels = 11,
+    EditHandles = 12,
+    Measure = 13,
 }
 
 /// <summary>Primitive kind of a batch; each is drawn by one GPU program.</summary>

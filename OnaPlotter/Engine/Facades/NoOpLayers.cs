@@ -15,7 +15,7 @@ namespace OnaPlotter.Engine.Facades;
 /// </summary>
 public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLayer, IAtonLayer, IMarinePoiLayer,
     IChartLayers, IWeatherLayer, IWaypointLayer, INotesRegionsLayer, IRouteLayer, IAnchorLayer, IEditLayer,
-    IRadarLayer, IMapStyleLayer
+    IRadarLayer, IMapStyleLayer, IFlowLayer
 {
 
     private NoOpLayers() { }
@@ -87,6 +87,10 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
     public void SetWeatherOverlay(string tileUrl, double opacity) { }
     public void SetWeatherOverlayOpacity(double opacity) { }
     public void ClearWeatherOverlay() { }
+
+    // Flows.
+    public void Set(IReadOnlyList<FlowSymbol> symbols) { }
+    public void Clear() { }
 
     // Waypoints, notes, regions.
     public void AddWaypointMarker(string id, double lat, double lon, string? name, string? createdAtIso, bool isMob,

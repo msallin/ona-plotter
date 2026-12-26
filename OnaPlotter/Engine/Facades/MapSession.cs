@@ -4,6 +4,7 @@ using OnaPlotter.Engine.Layers.Ais;
 using OnaPlotter.Engine.Layers.Charts;
 using OnaPlotter.Engine.Layers.Editing;
 using OnaPlotter.Engine.Layers.Anchor;
+using OnaPlotter.Engine.Layers.Forecast;
 using OnaPlotter.Engine.Layers.Marks;
 using OnaPlotter.Engine.Layers.OwnShip;
 using OnaPlotter.Engine.Layers.Radar;
@@ -209,6 +210,7 @@ public sealed class MapSession : IMapLayerSource, IDisposable
             MarinePoi = pois,
             Charts = context.Own(new ChartLayers(context.Host, attribution, context.Logger)),
             Weather = context.Own(new WeatherLayer(context.Host, attribution, context.Logger)),
+            Wind = context.Own(new FlowLayer(context.Host, WindBarbs.Look, FlowLayer.WindOrder)),
             Waypoints = waypoints,
             NotesRegions = notes,
             Routes = routes,

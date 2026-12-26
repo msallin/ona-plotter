@@ -265,6 +265,27 @@ public interface IChartLayers
     void SetChartFilter(ChartFilter filter);
 }
 
+/// <summary>One symbol of a flow over the chart.</summary>
+/// <param name="Lat">Its position, decimal degrees.</param>
+/// <param name="Lon">See <paramref name="Lat"/>.</param>
+/// <param name="SpeedMs">How fast it flows.</param>
+/// <param name="DirectionRad">Its direction from true north, in the convention
+/// of its kind: a wind comes FROM it. NaN when it is not known.</param>
+public readonly record struct FlowSymbol(double Lat, double Lon, float SpeedMs, float DirectionRad);
+
+/// <summary>A forecast flow drawn as a symbol at each of a number of
+/// positions.</summary>
+public interface IFlowLayer
+{
+    /// <summary>Draws these symbols in place of the ones before. The list is
+    /// read during the call only, so the caller may fill it anew for the next
+    /// one. A symbol without a finite position or speed is left out.</summary>
+    void Set(IReadOnlyList<FlowSymbol> symbols);
+
+    /// <summary>Takes every symbol off the chart.</summary>
+    void Clear();
+}
+
 /// <summary>The weather radar tiles.</summary>
 public interface IWeatherLayer
 {
@@ -659,6 +680,7 @@ public sealed record MapLayers
     public required IMarinePoiLayer MarinePoi { get; init; }
     public required IChartLayers Charts { get; init; }
     public required IWeatherLayer Weather { get; init; }
+    public required IFlowLayer Wind { get; init; }
     public required IWaypointLayer Waypoints { get; init; }
     public required INotesRegionsLayer NotesRegions { get; init; }
     public required IRouteLayer Routes { get; init; }
@@ -689,7 +711,7 @@ public sealed record MapLayers
     private static MapLayers All(NoOpLayers layers) => new()
     {
         View = layers, OwnShip = layers, Track = layers, Ais = layers, Aton = layers, MarinePoi = layers,
-        Charts = layers, Weather = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
+        Charts = layers, Weather = layers, Wind = layers, Waypoints = layers, NotesRegions = layers, Routes = layers,
         Anchor = layers, Edit = layers, Radar = layers, Style = layers,
     };
 }
