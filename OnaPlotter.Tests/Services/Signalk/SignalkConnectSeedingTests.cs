@@ -1,7 +1,9 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Signalk;
 
 namespace OnaPlotter.Tests.Services.Signalk;
@@ -9,8 +11,8 @@ namespace OnaPlotter.Tests.Services.Signalk;
 /// <summary>
 /// Pins that the connect-time seeders log through real category
 /// loggers from the injected factory, so a failing REST seed is visible
-/// in diagnostics under its own class name, and how often the vessel
-/// names are read again.
+/// in diagnostics under its own class name, how often the vessel
+/// names are read again, and that the course is asked for until answered.
 /// </summary>
 public class SignalkConnectSeedingTests
 {
@@ -46,6 +48,40 @@ public class SignalkConnectSeedingTests
         await Assert.That(factory.Entries.Any(e =>
             e.Level == Microsoft.Extensions.Logging.LogLevel.Warning
             && e.Message.Contains("unreachable"))).IsTrue();
+    }
+
+    /// <summary>A bad link on reconnect: a server that goes on moving the route on
+    /// is still known to, and an older one that took its place is found
+    /// out.</summary>
+    [Test]
+    public async Task Course_IsAskedForUntilTheServerAnswers_AndTheSettingStaysUntilThen()
+    {
+        using var cts = new CancellationTokenSource();
+        var clock = new TimerAwareFakeTimeProvider(new DateTimeOffset(TestClock.FixedUtcNow));
+        var data = new NavigationData(clock);
+        data.ApplyString("navigation.course.autoAdvance", "either");
+        data.EndConnection();
+        int asked = 0;
+        var answered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var http = ApiTestHelpers.MockClient(request =>
+            request.RequestUri!.AbsolutePath != SignalKUrls.CoursePath ? new(HttpStatusCode.NotFound)
+            : ++asked < 3 ? new(HttpStatusCode.GatewayTimeout)
+            : new(HttpStatusCode.OK) { Content = new StringContent("{}") });
+        var seeding = new SignalkConnectSeeding(http, ApiTestHelpers.FixedBaseUrl(), data, new AisStore(clock),
+            setSelfContext: _ => { }, onDataChanged: () => answered.TrySetResult(), NullLoggerFactory.Instance, clock);
+
+        seeding.StartOnConnect(cts.Token);
+        for (int wait = 1; wait <= 2; wait++)
+        {
+            await clock.WaitForTimerAsync(SignalkConnectSeeding.CourseRetryWait, wait);
+            await Assert.That(data.ServerAutoAdvance?.Mode).IsEqualTo(RouteAdvanceMode.Either);
+            clock.Advance(SignalkConnectSeeding.CourseRetryWait);
+        }
+
+        await answered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Assert.That(data.ServerAutoAdvance).IsEqualTo(ServerAutoAdvance.Absent);
+        await Assert.That(asked).IsEqualTo(3);
+        await cts.CancelAsync();
     }
 
     private const string Unnamed = "vessels.urn:mrn:imo:mmsi:111111111";

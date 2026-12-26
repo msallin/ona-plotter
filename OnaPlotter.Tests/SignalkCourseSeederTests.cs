@@ -181,9 +181,10 @@ public class SignalkCourseSeederTests
     [Arguments("""{"autoAdvance":"perpendicular"}""", HttpStatusCode.OK, false, "perpendicular")]
     // The server has become one without the setting.
     [Arguments("{}", HttpStatusCode.OK, false, null)]
-    // It does not say: only what an earlier connection told no longer counts.
-    [Arguments("", HttpStatusCode.BadGateway, false, null)]
-    [Arguments("", HttpStatusCode.BadGateway, true, "either")]
+    // It has no Course API: only what an earlier connection told no longer
+    // counts.
+    [Arguments("", HttpStatusCode.NotFound, false, null)]
+    [Arguments("", HttpStatusCode.NotFound, true, "either")]
     public async Task SeedAsync_TellsWhetherTheServerMovesRoutesOn_AlsoWithoutACourse(string body, HttpStatusCode status,
         bool toldOnThisConnection, string? raw)
     {

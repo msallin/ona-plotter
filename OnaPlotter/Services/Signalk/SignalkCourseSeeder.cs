@@ -39,8 +39,9 @@ namespace OnaPlotter.Services.Signalk;
 /// </para>
 /// <para>autoAdvance is a setting of the server, not of the course: it is
 /// taken also when the course is not, and what an earlier connection told is
-/// forgotten when the server does not answer
-/// (<see cref="NavigationData.SeedServerAutoAdvance"/>).</para>
+/// forgotten when the server answers without it
+/// (<see cref="NavigationData.SeedServerAutoAdvance"/>). No answer says nothing
+/// about the server: the setting stays, and the caller asks again.</para>
 /// <para>Transport, timeout and malformed-body failures follow
 /// <see cref="ResourceHttp"/>'s policy (logged at Warning; the course
 /// then arrives through live deltas).</para>
@@ -73,7 +74,8 @@ public sealed class SignalkCourseSeeder
     /// Best-effort: 404 (no v2 Course API or no course-provider plugin) is
     /// silent at Debug level.
     /// </summary>
-    public async Task SeedAsync(CancellationToken ct)
+    /// <returns>False when no answer came.</returns>
+    public async Task<bool> SeedAsync(CancellationToken ct)
     {
         try
         {
@@ -81,7 +83,8 @@ public sealed class SignalkCourseSeeder
             int courseRevision = _data.CourseRevision;
             int autoAdvanceRevision = _data.ServerAutoAdvanceRevision;
             var result = await ResourceHttp.GetJsonAsync(_http, url, _logger, static root => root.Clone(), ct);
-            bool changed = _data.SeedServerAutoAdvance(
+            bool isAnswer = result.Success || !ApiResult.IsNoAnswer(result.StatusCode);
+            bool changed = isAnswer && _data.SeedServerAutoAdvance(
                 result.Success ? ServerAutoAdvance.Read(result.Value) : null, autoAdvanceRevision);
             if (result.Success)
             {
@@ -96,8 +99,9 @@ public sealed class SignalkCourseSeeder
                 _logger.LogDebug("v2 course endpoint {Url} failed: {Status} {Error}", url, result.StatusCode, result.Error);
             }
             if (changed) _onDataChanged.Invoke();
+            return isAnswer;
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException) { return false; }
     }
 
     /// <summary>Applies the answer's course. Returns whether anything was
