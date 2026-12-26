@@ -584,8 +584,8 @@ public sealed class AutoAdvanceService : IDisposable
     /// visible.</summary>
     public async Task NextWaypointAsync(AlarmInfo alarm)
     {
-        var leg = RouteLeg.Of(_signalk.Data);
-        if (!CanMoveOn(alarm) || leg.Index is not int index)
+        var seen = SeenLeg.Of(_signalk.Data);
+        if (!CanMoveOn(alarm) || seen.Leg.Index is not int index)
         {
             _toasts.Error($"Next waypoint failed: {RouteLegMoves.CourseChanged}");
             return;
@@ -593,7 +593,7 @@ public sealed class AutoAdvanceService : IDisposable
         try
         {
             string? passed = NextPointKey();
-            var r = await _course.MoveLegAsync(_signalk.Data, leg, index + 1);
+            var r = await _course.MoveLegAsync(_signalk.Data, seen, index + 1);
             if (!r.Success)
             {
                 _toasts.Error($"Next waypoint failed: {r.Error ?? "server rejected"}");

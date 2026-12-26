@@ -72,7 +72,7 @@ public class MapPageRouteFollowingTests
         await using var page = await OpenAsync();
         _course.Before = name => name == "PUT restart" ? new(System.Net.HttpStatusCode.BadRequest) : null;
 
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt("r1", 2));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt(new(page.Resources.GetRoute("r1")!, 2)));
 
         var told = page.Toasts.Active.Single(t => t.Message.StartsWith("The leg to WP 3 starts at WP 2"));
         await Assert.That(told.Level).IsEqualTo(OnaPlotter.Models.ToastLevel.Warning);
@@ -82,7 +82,7 @@ public class MapPageRouteFollowingTests
     public async Task The_Boat_Joins_The_Route_At_The_Nearest_Leg()
     {
         await using var page = await OpenAsync();
-        await Assert.That(page.Cut.Instance.NearestRouteWaypoint("r1")).IsEqualTo(1);
+        await Assert.That(page.Cut.Instance.NearestRouteWaypoint("r1")?.Index).IsEqualTo(1);
         await Assert.That(page.Cut.Instance.NearestRouteWaypoint("gone")).IsNull();
 
         // The GPS falls silent.
@@ -98,7 +98,7 @@ public class MapPageRouteFollowingTests
         await using var page = await OpenAsync(followed: "other");
         page.Confirmations.AutoConfirm = confirmed;
 
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt("r1", 1));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt(new(page.Resources.GetRoute("r1")!, 1)));
 
         await Assert.That(page.Confirmations.LastMessage).IsEqualTo("Replace active course 'Passage' with 'Route r1'?");
         await Assert.That(_course.ActiveId).IsEqualTo(confirmed ? "r1" : "other");
@@ -109,13 +109,85 @@ public class MapPageRouteFollowingTests
     {
         await using var page = await OpenAsync(followed: "other");
         // Another plotter takes the first waypoint out: WP 2 is another place now.
-        page.Confirmations.WhileAsked = () => page.Resources.HandleResourceDelta("routes", "r1", System.Text.Json.JsonDocument.Parse(
-            """{"name":"Route r1","feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[8,47.1],[8,47.2]]}}}""").RootElement);
+        page.Confirmations.WhileAsked = () => Change(page, 47.1, 47.2);
 
-        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt("r1", 1));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt(new(page.Resources.GetRoute("r1")!, 1)));
 
-        await Assert.That(page.Told).Contains(m => m.StartsWith("Start route failed: 'Route r1' was changed"));
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Start route failed: the route was changed on another plotter"));
         await Assert.That(_course.ActiveId).IsEqualTo("other");
+    }
+
+    /// <summary>What another plotter makes of the route, heard at once, but
+    /// before the next data tick.</summary>
+    private void Change(MapPageFixture page, params double[] latitudes)
+    {
+        _course.Store("r1", latitudes);
+        page.Kept("routes").Server["r1"] = _course.Routes["r1"].DeepClone();
+        page.Resources.HandleResourceDelta("routes", "r1", System.Text.Json.JsonElement.Parse(_course.Routes["r1"].ToJsonString()));
+    }
+
+    /// <summary>Turned round, the route has as many points and is as long: the
+    /// popup stays as it is.</summary>
+    [Test]
+    public async Task The_Popups_From_WP_N_Is_The_Waypoint_The_Helm_Saw()
+    {
+        await using var page = await OpenAsync();
+        var shown = page.Cut.Instance.NearestRouteWaypoint("r1")!.Value;
+        await page.Cut.InvokeAsync(() => Change(page, 47.2, 47.1, 47.0));
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt(shown));
+
+        await Assert.That(page.Told).Contains("Start route failed: the route was changed on another plotter, choose the waypoint again");
+        await Assert.That(_course.Changes).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_Undo_Of_Make_Next_Is_Refused_On_A_Changed_Route()
+    {
+        await using var page = await ListActiveAsync();
+        await ChooseAsync(page, 1);
+        await page.ClickAsync("Make WP 3 next", within: ".route-points-foot");
+        await TellCourseAsync(page);
+        // The boat's leg stays, the waypoint before it is another one.
+        await page.Cut.InvokeAsync(() => Change(page, 47.0, 46.5, 47.2));
+
+        await page.Cut.InvokeAsync(() => page.Toasts.Active.Single(t => t.ActionLabel == "Undo").Action!());
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Undo failed: the route was changed"));
+        await Assert.That(_course.Index).IsEqualTo(2);
+    }
+
+    /// <summary>The list hears of the change at once; a tap that was faster is
+    /// refused.</summary>
+    [Test]
+    public async Task The_List_Takes_Up_A_Changed_Route_Without_A_Data_Tick()
+    {
+        await using var page = await ListActiveAsync();
+        await ChooseAsync(page, 1);
+
+        await page.Cut.InvokeAsync(() => Change(page, 47.0, 47.1, 47.15, 47.2));
+
+        await page.Until(() => Rows(page).Length == 3);
+        await Assert.That(Foot(page)).IsEquivalentTo(["Close"]);
+    }
+
+    /// <summary>The helm was asked about another course than the one there is by
+    /// now.</summary>
+    [Test]
+    public async Task A_Course_Set_While_The_Helm_Was_Asked_Is_Not_Replaced()
+    {
+        await using var page = await OpenAsync(followed: "other");
+        _course.Store("third", 50, 51);
+        page.Confirmations.WhileAsked = () =>
+        {
+            _course.Follow("third", 1);
+            page.Signalk.Data.ApplyString(OnaPlotter.Utilities.SkPaths.Navigation.Course.ActiveRouteHref, "/resources/routes/third");
+        };
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.ActivateRouteById("r1"));
+
+        await Assert.That(page.Told).Contains("Start route failed: the course has changed, check the next waypoint");
+        await Assert.That(_course.ActiveId).IsEqualTo("third");
     }
 
     // --- Ending the active route early (the flow itself: RouteEndFlowTests) ---
@@ -193,6 +265,23 @@ public class MapPageRouteFollowingTests
             $"failed: this shortened route does not go back to WP {to + 1}. Start 'Route r1' at WP {to + 1} instead"));
         await Assert.That(page.Confirmations.LastMessage).IsNull();
         await Assert.That(_course.State).IsEqualTo(before);
+    }
+
+    /// <summary>From its popup or from Layers: without it the course is stuck at
+    /// its next waypoint.</summary>
+    [Test]
+    public async Task The_Shortened_Route_Is_Not_Deleted_While_It_Is_Followed()
+    {
+        await using var page = await OpenAsync(followed: "r1");
+        ShareRoutes(page);
+        await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+        await MenuAt(page, 47.1);
+        await page.ClickAsync("End route here (WP 2)");
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.DeleteRouteById(_course.ActiveId!, isTemporary: true));
+
+        await Assert.That(page.Told).Contains(m => m.EndsWith("failed: it is being followed, stop the navigation first"));
+        await Assert.That(page.Kept("routes").Server.Keys).Contains(_course.ActiveId!);
     }
 
     [Test]

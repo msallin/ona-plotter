@@ -21,22 +21,20 @@ public partial class Map
     // none, or when it was one of the active route.
     private PressedSavedWaypoint? contextMenuSavedWp;
 
-    // The active route as it was when the menu was opened on a waypoint of it.
-    private RoutePoints? contextMenuPoints;
-
-    public Task ActivateRouteById(string id) => StartRouteAt(id, 0);
-
-    public Task StartRouteAt(string id, int pointIndex)
+    public Task ActivateRouteById(string id)
     {
-        if (_routes.Find(id) is { } route) return StartRouteAsync(route, pointIndex);
+        if (_routes.Find(id) is { } route) return StartRouteAt(new(route, 0));
         Toasts.Error("Route not found");
         return Task.CompletedTask;
     }
 
-    public int? NearestRouteWaypoint(string id) =>
+    public Task StartRouteAt(PressedSavedWaypoint waypoint) =>
+        StartRouteAsync(waypoint.Route.Id, RouteShape.PointsOf(waypoint.Route), waypoint.Index);
+
+    public PressedSavedWaypoint? NearestRouteWaypoint(string id) =>
         !Data.IsPositionStale && Data.Latitude is { } lat && Data.Longitude is { } lon
             && _routes.Find(id) is { } route && RouteShape.Of(route).Line is { Length: > 1 } line
-            ? RouteProgress.JoinIndex(line, lat, lon)
+            ? new(route, RouteProgress.JoinIndex(line, lat, lon))
             : null;
 
     // --- The list of a route's points ------------------------------------------
@@ -65,7 +63,7 @@ public partial class Map
     private void OpenRoutePoints(string? savedId)
     {
         _listedRouteId = savedId;
-        _listedNearest = savedId is null ? null : NearestRouteWaypoint(savedId);
+        _listedNearest = savedId is null ? null : NearestRouteWaypoint(savedId)?.Index;
         _routePointsOpen = true;
         StateHasChanged();
     }
@@ -103,17 +101,16 @@ public partial class Map
         else _routePointsSheet?.Refresh();
     }
 
-    private Task StartListedRouteAsync(int index)
+    private Task StartListedRouteAsync((RoutePoints Route, int Index) at)
     {
-        var id = _listedRouteId;
         CloseRoutePoints();
-        return id is null ? Task.CompletedTask : StartRouteAt(id, index);
+        return StartRouteAsync(at.Route.RouteId, at.Route, at.Index);
     }
 
     private Task MakeListedNextAsync(PressedWaypoint waypoint)
     {
         CloseRoutePoints();
-        return SetNextWaypointAsync(waypoint, confirm: false);
+        return SetNextWaypointAsync(waypoint.Index, waypoint.Route, confirm: false);
     }
 
     // --- Ending the active route early ----------------------------------------
@@ -121,9 +118,7 @@ public partial class Map
     private Task EndRouteFromMenu()
     {
         contextMenuVisible = false;
-        return contextMenuPoints is { } points && contextMenuWp is { } wp
-            ? EndRouteAsync(points, wp.Index)
-            : Task.CompletedTask;
+        return contextMenuWp is { } wp ? EndRouteAsync(wp.Route, wp.Index) : Task.CompletedTask;
     }
 
     private Task EndListedRouteAsync((RoutePoints Route, int Index) at)
@@ -160,40 +155,33 @@ public partial class Map
     private Task StartRouteFromMenu()
     {
         contextMenuVisible = false;
-        return contextMenuSavedWp is { } wp ? StartRouteAsync(wp.Route, wp.Index) : Task.CompletedTask;
+        return contextMenuSavedWp is { } wp ? StartRouteAt(wp) : Task.CompletedTask;
     }
 
     /// <summary>Starts a route at one of its waypoints.</summary>
-    /// <param name="route">The route as the helm saw it.</param>
+    /// <param name="id">The route's id.</param>
+    /// <param name="seen">The route as the helm saw it; null when its points
+    /// cannot be read.</param>
     /// <param name="pointIndex">0-based waypoint index in the stored
     /// order.</param>
-    private async Task StartRouteAsync(SignalkRoute route, int pointIndex)
+    private async Task StartRouteAsync(string id, RoutePoints? seen, int pointIndex)
     {
+        string label = _routes.Find(id) is { } route ? RouteLabel(route) : id;
+        var replaced = SeenCourse.Of(Data);
         // If a DIFFERENT route is already the active course, don't
         // silently switch - one stray tap on the route-popup Activate
         // button would drop whatever navigation is running. Prompt so
         // the intent is explicit. No prompt when nothing is active, or
         // this exact route is.
-        if (Data.HasActiveCourse && !string.IsNullOrEmpty(Data.ActiveRouteHref)
-            && !IsActiveRoute(route.Id))
+        if (Data.HasActiveCourse && !string.IsNullOrEmpty(Data.ActiveRouteHref) && !IsActiveRoute(id))
         {
             var prompt = !string.IsNullOrEmpty(Data.ActiveRouteName)
-                ? $"Replace active course '{Data.ActiveRouteName}' with '{RouteLabel(route)}'?"
-                : $"Replace the active course with '{RouteLabel(route)}'?";
+                ? $"Replace active course '{Data.ActiveRouteName}' with '{label}'?"
+                : $"Replace the active course with '{label}'?";
             bool ok = await Confirmations.ConfirmAsync(prompt);
             if (!ok) return;
         }
-
-        // The menu or the question may have been open for long. In a route
-        // that was changed the number can be another place.
-        if (pointIndex > 0 && !(ResourceStore.GetRoute(route.Id) is { } now
-            && StoredPoints.Same(RouteShape.Of(now).Line, RouteShape.Of(route).Line)))
-        {
-            Toasts.Error($"Start route failed: '{RouteLabel(route)}' was changed on another plotter, choose the waypoint again");
-            return;
-        }
-
-        await NavigateRouteAsync(route, pointIndex);
+        await NavigateRouteAsync(id, label, seen, pointIndex, replaced);
     }
 
     // Activates a saved route on the SignalK server. The course stream then
@@ -209,18 +197,19 @@ public partial class Map
     // the next leg while still on the hook. Auto-raising on activate
     // would be wrong for that workflow and surprise users who aren't
     // ready to leave.
-    private Task NavigateRoute(SignalkRoute route) => NavigateRouteAsync(route, 0);
+    private Task NavigateRoute(SignalkRoute route) =>
+        NavigateRouteAsync(route.Id, RouteLabel(route), RouteShape.PointsOf(route), 0, SeenCourse.Of(Data));
 
-    private async Task NavigateRouteAsync(SignalkRoute route, int pointIndex)
+    private async Task NavigateRouteAsync(string id, string label, RoutePoints? seen, int pointIndex, SeenCourse replaced)
     {
         RouteStartResult started = default;
         if (!await Toasts.CommandAsync("Start route",
                 () => SetOwnCourseAsync(async () =>
                 {
-                    started = await CourseApi.StartRouteAsync(Data, new(route.Id, Reverse: false, pointIndex));
+                    started = await RouteRequests.StartAsync(id, seen, pointIndex, replaced);
                     return started.Course;
                 }),
-                success: $"Navigating route '{RouteLabel(route)}'{(pointIndex > 0 ? $" from WP {pointIndex + 1}" : "")}"))
+                success: $"Navigating route '{label}'{(pointIndex > 0 ? $" from WP {pointIndex + 1}" : "")}"))
             return;
         if (!started.IsLegFromBoat)
             Toasts.Warning($"The leg to WP {pointIndex + 1} starts at WP {pointIndex}, not at the boat: the server did not start it anew");

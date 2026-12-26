@@ -245,8 +245,19 @@ public sealed class ResourceStore : IAsyncDisposable, IWaypointReader, IRegionSt
 
     /// <summary>Writes an edit over the route as the server has it now and
     /// puts the result in the cache.</summary>
-    public Task<ResourceWriteResult<SignalkRoute>> UpdateRouteAsync(string id, RouteChanges changes, CancellationToken ct = default) =>
-        _routeWrites.UpdateAsync(id, stored => _routesApi.UpdateAsync(stored, changes, ct), ct);
+    public async Task<ResourceWriteResult<SignalkRoute>> UpdateRouteAsync(string id, RouteChanges changes, CancellationToken ct = default)
+    {
+        _routesBeingUpdated.Add(id);
+        try { return await _routeWrites.UpdateAsync(id, stored => _routesApi.UpdateAsync(stored, changes, ct), ct); }
+        finally { _routesBeingUpdated.Remove(id); }
+    }
+
+    // An id once for each update under way.
+    private readonly List<string> _routesBeingUpdated = [];
+
+    /// <summary>Whether a change of the helm's to the route is on its way to the
+    /// server.</summary>
+    public bool IsRouteBeingUpdated(string id) => _routesBeingUpdated.Contains(id);
 
     /// <summary>Deletes a route on the server, then from the cache.</summary>
     public Task<ApiResult> DeleteRouteAsync(string id) => _routeWrites.DeleteAsync(id);

@@ -174,8 +174,8 @@ public class RouteEndFlowTests
     [Arguments(Meanwhile.GoTo, RouteLegMoves.CourseChanged)]
     [Arguments(Meanwhile.Stopped, RouteLegMoves.CourseChanged)]
     [Arguments(Meanwhile.StartedAnew, RouteEndFlow.LegChanged)]
-    [Arguments(Meanwhile.Changed, RouteEndFlow.RouteChanged)]
-    [Arguments(Meanwhile.Removed, RouteEndFlow.RouteChanged)]
+    [Arguments(Meanwhile.Changed, RouteRequests.RouteChanged)]
+    [Arguments(Meanwhile.Removed, RouteRequests.RouteChanged)]
     public async Task A_Course_That_Is_Another_One_By_Then_Stays(Meanwhile what, string why)
     {
         _server.Store("r2", 50, 51);
@@ -217,6 +217,26 @@ public class RouteEndFlowTests
         }
     }
 
+    /// <summary>The answer is the route as it was, and overtaken by the
+    /// change.</summary>
+    [Test]
+    public async Task A_Route_Changed_While_It_Is_Read_Is_Not_Copied()
+    {
+        _server.Follow("r1", 2);
+        using var ona = await Plotter.OnAsync(_server);
+        var changed = JsonNode.Parse(_stored)!;
+        changed["feature"]!["geometry"]!["coordinates"]![3]![1] = 47.35;
+        On("GET route", () =>
+        {
+            _server.Change("r1", changed);
+            return new(HttpStatusCode.OK) { Content = new StringContent(_stored) };
+        });
+
+        await Assert.That((await ona.EndAtAsync(4)).Error).IsEqualTo(RouteRequests.RouteChanged);
+        await Assert.That(_server.ActiveId).IsEqualTo("r1");
+        await Assert.That(CopyId).IsNull();
+    }
+
     [Test]
     public async Task A_Route_That_Was_Changed_Unheard_Is_Not_Copied()
     {
@@ -225,7 +245,7 @@ public class RouteEndFlowTests
         var shown = ona.Shown();
         _server.Routes["r1"]["feature"]!["geometry"]!["coordinates"]![5]![1] = 47.12;
 
-        await Assert.That((await ona.End.EndAtAsync(shown, 4)).Error).IsEqualTo(RouteEndFlow.RouteChanged);
+        await Assert.That((await ona.End.EndAtAsync(shown, 4)).Error).IsEqualTo(RouteRequests.RouteChanged);
         _server.Routes.Remove("r1");
         await Assert.That((await ona.End.EndAtAsync(shown, 4)).Error).IsEqualTo("the route is not on the server any more");
         await Assert.That(_server.Changes).IsEmpty();

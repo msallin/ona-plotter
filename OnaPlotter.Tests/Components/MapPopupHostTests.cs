@@ -411,7 +411,7 @@ public class MapPopupHostTests
         rig.Cut.Find(".route-delete-btn").Click();
         rig.Cut.Find(".route-deactivate-btn").Click();
 
-        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "DeleteRouteById r1", "closed 7", "DeactivateActiveRoute" }, CollectionOrdering.Matching);
+        await Assert.That(rig.Page.Calls).IsEquivalentTo(new[] { "DeleteRouteById r1 temporary", "closed 7", "DeactivateActiveRoute" }, CollectionOrdering.Matching);
         await Assert.That(rig.Control.Closes).IsEquivalentTo(new[] { 7 }, CollectionOrdering.Matching);
     }
 

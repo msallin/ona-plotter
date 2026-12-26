@@ -23,8 +23,9 @@ internal sealed class Plotter : IDisposable
         Store = new ResourceStore(server.RouteApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
             Client, NullLogger<ResourceStore>.Instance, time);
         Stop = new StopNavigationFlow(server.Course, Client, Warnings.Add, time);
-        End = new RouteEndFlow(server.Course, server.RouteApi, Store, Client, Stop);
-        Sweeper = new TemporaryRouteSweeper(Client, server.Course, server.RouteApi, Store, time,
+        Requests = new RouteRequests(server.Course, server.RouteApi, Store, Client);
+        End = new RouteEndFlow(server.Course, Requests, Store, Client, Stop);
+        Sweeper = new TemporaryRouteSweeper(Client, Requests, Store, time,
             NullLogger<TemporaryRouteSweeper>.Instance);
     }
 
@@ -39,6 +40,7 @@ internal sealed class Plotter : IDisposable
     public FakeSignalkClient Client { get; }
     public ResourceStore Store { get; }
     public StopNavigationFlow Stop { get; }
+    public RouteRequests Requests { get; }
     public RouteEndFlow End { get; }
     public TemporaryRouteSweeper Sweeper { get; }
     public List<string> Warnings { get; } = [];

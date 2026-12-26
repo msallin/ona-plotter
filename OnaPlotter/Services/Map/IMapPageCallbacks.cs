@@ -79,14 +79,13 @@ public interface IMapPageCallbacks
 
     Task ActivateRouteById(string id);
 
-    /// <summary>The saved route is followed from its waypoint
-    /// <paramref name="pointIndex"/> on.</summary>
-    Task StartRouteAt(string id, int pointIndex);
+    /// <summary>A saved route is followed from one of its waypoints on.</summary>
+    Task StartRouteAt(PressedSavedWaypoint waypoint);
 
     /// <summary>The waypoint where the boat would join the saved route
     /// (<c>RouteProgress.JoinIndex</c>); null without a live position, or a
     /// route that can be read.</summary>
-    int? NearestRouteWaypoint(string id);
+    PressedSavedWaypoint? NearestRouteWaypoint(string id);
 
     /// <summary>Whether the route is stored only as long as it is
     /// followed.</summary>
@@ -101,7 +100,10 @@ public interface IMapPageCallbacks
     /// route.</summary>
     PointProgress ProgressTo(string routeId, int pointIndex);
 
-    Task DeleteRouteById(string id);
+    /// <param name="id">The route's id.</param>
+    /// <param name="isTemporary">The helm was asked about a route that is stored
+    /// only as long as it is followed; one that is kept by now stays.</param>
+    Task DeleteRouteById(string id, bool isTemporary);
     Task EditRouteById(string id);
     Task DeactivateActiveRoute();
 

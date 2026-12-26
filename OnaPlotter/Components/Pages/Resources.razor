@@ -16,6 +16,7 @@
 @inject TimeProvider Time
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject Microsoft.JSInterop.IJSRuntime JS
+@inject OnaPlotter.Services.Routes.RouteRequests RouteRequests
 @inject OnaPlotter.Services.IAppSettings Settings
 @inject ILogger<Resources> Logger
 @using OnaPlotter.Services.Json
@@ -177,7 +178,7 @@
                     </tr>
                 }
             </ResourceTable>
-            <TemporaryRoutes Routes="temporaryRoutes" OnKeep="KeepRoute" OnDelete="(r) => DeleteRoute(r.Id, r.Name)" />
+            <TemporaryRoutes Routes="temporaryRoutes" OnKeep="KeepRoute" OnDelete="DeleteTemporaryRoute" />
         }
         else if (activeTab == "waypoints")
         {
@@ -532,6 +533,9 @@
     private Task KeepRoute(SignalkRoute route) =>
         Toasts.CommandAsync("Keep route", () => ResourceStore.UpdateRouteAsync(route.Id, RouteChanges.Keep),
             success: $"Kept route '{NameOrId(route.Name, route.Id)}'");
+
+    private Task DeleteTemporaryRoute(SignalkRoute route) =>
+        DeleteAsync("route", route.Id, route.Name, id => RouteRequests.DeleteTemporaryAsync(id));
 
     private Task DeleteRoute(string id, string? name) =>
         DeleteAsync("route", id, name, ResourceStore.DeleteRouteAsync);

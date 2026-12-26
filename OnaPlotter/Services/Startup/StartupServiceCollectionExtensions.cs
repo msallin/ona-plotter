@@ -10,7 +10,7 @@ public static class StartupServiceCollectionExtensions
     /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>ISignalKBaseUrl</c>, <c>TimeProvider</c>,
     /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>,
     /// <c>WeatherForecastStore</c>, <c>RouteForecastService</c>,
-    /// <c>VectorBaseMap</c>, <c>ICourseApi</c> and <c>IRouteApi</c> to be
+    /// <c>VectorBaseMap</c> and <c>RouteRequests</c> to be
     /// registered as singletons.
     /// <para>
     /// Hosted services start sequentially in registration order, before

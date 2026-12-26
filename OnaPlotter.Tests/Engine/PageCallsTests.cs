@@ -61,12 +61,12 @@ public class PageCallsTests
         public Task DeleteRegion(string id) => Task.CompletedTask;
         public Task EditRegion(string id) => Task.CompletedTask;
         public Task ActivateRouteById(string id) => Task.CompletedTask;
-        public Task StartRouteAt(string id, int pointIndex) => Task.CompletedTask;
-        public int? NearestRouteWaypoint(string id) => null;
+        public Task StartRouteAt(PressedSavedWaypoint waypoint) => Task.CompletedTask;
+        public PressedSavedWaypoint? NearestRouteWaypoint(string id) => null;
         public bool IsTemporaryRoute(string id) => false;
         public void ShowRoutePoints(string id) { }
         public PointProgress ProgressTo(string routeId, int pointIndex) => default;
-        public Task DeleteRouteById(string id) => Task.CompletedTask;
+        public Task DeleteRouteById(string id, bool isTemporary) => Task.CompletedTask;
         public Task EditRouteById(string id) => Task.CompletedTask;
         public Task DeactivateActiveRoute() => Task.CompletedTask;
         public Task JumpToRouteWaypoint(string routeId, int pointIndex) => Task.CompletedTask;

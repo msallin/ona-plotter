@@ -1,4 +1,3 @@
-using System.Net;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
 using OnaPlotter.Services.Map;
@@ -49,15 +48,14 @@ public readonly record struct RouteEndResult(bool IsEnded, string? Error, bool I
 /// up.</para>
 /// </summary>
 /// <param name="course">The server's course.</param>
-/// <param name="routes">Reads the route.</param>
+/// <param name="requests">Compares the route with what the helm saw.</param>
 /// <param name="store">Stores and deletes the copy.</param>
 /// <param name="client">The course as the stream tells it.</param>
 /// <param name="stop">The owner of a Stop Navigation.</param>
 public sealed class RouteEndFlow(
-    ICourseApi course, IRouteApi routes, ResourceStore store, ISignalkClient client, StopNavigationFlow stop)
+    ICourseApi course, RouteRequests requests, ResourceStore store, ISignalkClient client, StopNavigationFlow stop)
 {
     internal const string NoAccess = "it needs a login with write access on the server";
-    internal const string RouteChanged = "the route was changed on another plotter, choose the waypoint again";
     internal const string LegChanged = "the route moved on meanwhile, try again";
     internal const string PastFirst = "the boat is past WP 1, make the next waypoint next first";
 
@@ -79,26 +77,15 @@ public sealed class RouteEndFlow(
 
     private async Task<RouteEndResult> EndAsync(RoutePoints route, int end)
     {
+        var watch = requests.Watch(route.RouteId);
         var before = await AskAsync(route, end);
         if (before.Refusal is { } moved) return RouteEndResult.Refused(moved);
 
-        var read = await routes.GetAsync(route.RouteId);
-        if (read.Value is not { } stored)
-            return RouteEndResult.Refused(read.StatusCode switch
-            {
-                (int)HttpStatusCode.NotFound => "the route is not on the server any more",
-                (int)HttpStatusCode.OK => RouteChanged,
-                _ => read.Error ?? "the server did not send the route",
-            });
-        // The helm chose a waypoint of the route on the chart.
-        if (RouteGeometry.Of(stored).Value is not { } geometry
-            || !StoredPoints.Same(RouteProgress.InTravelOrder(geometry.Coords, route.Reverse), route.Coords))
-            return RouteEndResult.Refused(RouteChanged);
+        var (stored, changed) = await requests.ReadAsync(route);
+        if (stored is null) return RouteEndResult.Refused(changed!);
 
         var copy = TemporaryRouteCopy.Of(stored, route.Coords, route.Reverse, end, before.Next, before.Start);
         string id = ResourceId.New();
-        // The store hears of every change to the route from here on.
-        var held = store.GetRoute(route.RouteId);
         var made = await store.CreateRouteAsync(id, copy);
         if (!made.Success)
             return RouteEndResult.Refused(made.Outcome is WriteOutcome.Unknown ? "no answer from the server"
@@ -106,7 +93,7 @@ public sealed class RouteEndFlow(
 
         var now = await AskAsync(route, end);
         string? refusal = now.Refusal
-            ?? (!ReferenceEquals(store.GetRoute(route.RouteId), held) ? RouteChanged
+            ?? (watch.HasChanged ? RouteRequests.RouteChanged
                 : now != before ? LegChanged
                 : now.Next == 0 && IsPastFirst(route, now.Start) ? PastFirst
                 : stop.StopInProgress ? "navigation is being stopped"
@@ -154,7 +141,7 @@ public sealed class RouteEndFlow(
         if (at.Index is not { } next) return Refused(RouteLegMoves.LegUnknown);
         if (next > end) return Refused($"the boat is past WP {end + 1}");
         // The server goes by the route as it is stored now.
-        if (next < 0 || answer.NextPoint is { } to && !IsAt(route.Coords[next], to)) return Refused(RouteChanged);
+        if (next < 0 || answer.NextPoint is { } to && !IsAt(route.Coords[next], to)) return Refused(RouteRequests.RouteChanged);
         return new(next, answer.PreviousPoint, null);
 
         static Leg Refused(string why) => new(0, null, why);

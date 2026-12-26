@@ -370,7 +370,7 @@ public class ActiveRouteControllerTests
         gate.SetResult();
         await fetching;
 
-        await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)?.RouteId).IsEqualTo("r2");
+        await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)?.Route.RouteId).IsEqualTo("r2");
         time.Advance(TimeSpan.FromMinutes(1));
         await sync.SyncAsync(data, new HashSet<string>(), []);
         await Assert.That(api.FetchCount).IsEqualTo(2);
@@ -398,7 +398,7 @@ public class ActiveRouteControllerTests
             nextGate.SetResult();
             await nextSync;
             // The first one's answer, still out, holds up no press.
-            await Assert.That(sync.ResolvePressedWaypoint(data, 48.10, 7.80, PressMpp)?.RouteId).IsEqualTo("r2");
+            await Assert.That(sync.ResolvePressedWaypoint(data, 48.10, 7.80, PressMpp)?.Route.RouteId).IsEqualTo("r2");
             firstGate.SetResult();
             await firstSync;
         }
@@ -908,7 +908,7 @@ public class ActiveRouteControllerTests
         await Assert.That(layer.Labels[^1].Select(l => l is not null)).IsEquivalentTo(new[] { false, false, false, true });
         // The index sent for "Make WP N next" counts the same way.
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp))
-            .IsEqualTo(new PressedWaypoint(2, "r1", Reverse: true));
+            .IsEqualTo(new PressedWaypoint(sync.DrawnPoints(data)!, 2));
         await Assert.That(sync.DrawnReverse).IsTrue();
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.03, 7.86, PressMpp)?.Index).IsEqualTo(0);
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp)?.IsNext).IsTrue();
@@ -1163,10 +1163,10 @@ public class ActiveRouteControllerTests
         await sync.SyncAsync(data, new HashSet<string>(), []);
 
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.02, 7.84, PressMpp))
-            .IsEqualTo(new PressedWaypoint(2, "r1", Reverse: false));
+            .IsEqualTo(new PressedWaypoint(sync.DrawnPoints(data)!, 2));
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.00, 7.80, PressMpp)?.Index).IsEqualTo(0);
         await Assert.That(sync.ResolvePressedWaypoint(data, 48.01, 7.82, PressMpp))
-            .IsEqualTo(new PressedWaypoint(1, "r1", Reverse: false, IsNext: true));
+            .IsEqualTo(new PressedWaypoint(sync.DrawnPoints(data)!, 1));
     }
 
     [Test]

@@ -40,7 +40,10 @@ public interface ICourseApi
     /// active-course delta stream through it leg-by-leg. Sets the active
     /// waypoint to <paramref name="pointIndex"/> (0-based, in the
     /// direction of travel). Matches the shape peer SignalK clients send
-    /// so every client can start the same route.</summary>
+    /// so every client can start the same route. One the helm chose on the
+    /// chart or in a list goes through
+    /// <see cref="Routes.RouteRequests.StartAsync"/>, which compares it with
+    /// what the helm saw.</summary>
     Task<ApiResult> SetActiveRouteAsync(string routeId, int pointIndex = 0,
         bool reverse = false, CancellationToken ct = default);
 
@@ -52,7 +55,9 @@ public interface ICourseApi
 
     /// <summary>Jumps the active route to an absolute leg index. A move
     /// the helm asks for goes through
-    /// <see cref="RouteLegMoves.MoveLegAsync"/>, which checks the leg first.
+    /// <see cref="RouteLegMoves.MoveLegAsync"/>, which checks the leg first, and
+    /// to a waypoint the helm chose through
+    /// <see cref="Routes.RouteRequests.MakeNextAsync"/>.
     /// <paramref name="pointIndex"/> is 0-based, in the direction of travel
     /// (see <see cref="ActiveRoutePoint"/>); the server clamps to
     /// the valid range and recomputes nextPoint / previousPoint /
