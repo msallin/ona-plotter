@@ -183,6 +183,9 @@ internal sealed class FlowLayer : IFlowLayer, IFrameStage, IDisposable
     {
         _theme++;
         for (int i = 0; i < _count; i++) SpriteOf(_marks[i].Look.Shape);
+        // Colours the atlas has seen do not change its version, which alone
+        // would have the batch written.
+        _dirty |= _count > 0;
     }
 
     /// <summary>Takes the layer off the engine. Idempotent.</summary>

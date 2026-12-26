@@ -167,6 +167,28 @@ public class FlowLayerTests
         await Assert.That(rig.SpriteSpecOf(rig.Quad(rig.Wind.Batch))[3]).IsEqualTo((double)night.Packed);
     }
 
+    // The atlas holds the day's sprite already, so nothing but the layer itself
+    // says that the barbs are to be written again.
+    [Test]
+    public async Task A_Theme_Seen_Before_Draws_The_Barbs_In_Its_Colours_Again()
+    {
+        var rig = new Rig();
+        rig.Show(new FlowSymbol(Lat, Lon, Ms(10), 1));
+        double day = rig.SpriteSpecOf(rig.Quad(rig.Wind.Batch))[3];
+        string ink = WindBarbs.Look.InkToken;
+        var dayInk = rig.Bridge.Colors.GetValueOrDefault(ink);
+        rig.Bridge.Colors[ink] = new Rgba(255, 154, 122, 255).Packed;
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Settle();
+
+        if (dayInk == default) rig.Bridge.Colors.Remove(ink);
+        else rig.Bridge.Colors[ink] = dayInk;
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Settle();
+
+        await Assert.That(rig.SpriteSpecOf(rig.Quad(rig.Wind.Batch))[3]).IsEqualTo(day);
+    }
+
     [Test]
     public async Task A_Disposed_Layer_Is_Off_The_Chart_And_Stays_Off()
     {
