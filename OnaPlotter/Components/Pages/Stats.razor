@@ -17,10 +17,10 @@
 @using OnaPlotter.Models
 @using System.Globalization
 @inject ITrackApi TrackApi
-@inject Microsoft.JSInterop.IJSRuntime JS
+@inject OnaPlotter.Services.ShareService ShareService
 @inject IToastService Toasts
 @inject OnaPlotter.Services.State.StatsPageState State
-@implements IAsyncDisposable
+@implements IDisposable
 
 <PageTitle>Stats</PageTitle>
 
@@ -473,7 +473,7 @@
     // the StatsPageState singleton on OnInitialized so a helm who
     // navigates to /map and back finds the page exactly where they
     // left it. Save back happens in
-    // DisposeAsync.
+    // Dispose.
     private string rangeMode = "preset";
     private string selectedTimespan = "7d";
     private DateTime customFromLocal = DateTime.Now.Date.AddDays(-7);
@@ -505,7 +505,7 @@
 
     /// <summary>Snapshot the current UI state into the singleton
     /// cache so the next visit sees the same values. Called from
-    /// DisposeAsync (page teardown) and after Compute (so a forced
+    /// Dispose (page teardown) and after Compute (so a forced
     /// reload mid-compute doesn't lose freshly-loaded results).</summary>
     private void SaveToState()
     {
@@ -519,13 +519,6 @@
         State.Totals = totals;
         State.Daily = daily;
     }
-
-    // Lazy-loaded JS helper for navigator.share + clipboard fallback.
-    // Same disposal pattern as Resources / Settings; the import
-    // happens on first Share click so a helm who never shares pays
-    // no module-load cost. _shareLock serialises rapid taps.
-    private Microsoft.JSInterop.IJSObjectReference? _fileTransfer;
-    private readonly System.Threading.SemaphoreSlim _shareLock = new(1, 1);
 
     private void OnModeChanged(ChangeEventArgs e)
         => rangeMode = e.Value?.ToString() == "custom" ? "custom" : "preset";
@@ -657,7 +650,7 @@
             daily = StatsAggregator.AggregateDaily(segments);
             // Snapshot eagerly: a forced reload (UpdateChecker chip)
             // mid-Compute would otherwise drop the freshly computed
-            // result. DisposeAsync's save catches the slow path.
+            // result. Dispose's save catches the slow path.
             SaveToState();
         }
         catch (OperationCanceledException) when (cts.IsCancellationRequested)
@@ -674,39 +667,9 @@
         }
     }
 
-    /// <summary>Compose a plain-text summary and hand it to the
-    /// browser's share-or-copy primitive. Web Share opens the system
-    /// sheet on iPad / Android / Win10+ (WhatsApp / iMessage / Mail
-    /// appear there); on Firefox / desktop Safari without the API
-    /// the same content lands on the clipboard. Toast tells the helm
-    /// which path ran so they can paste themselves if needed.</summary>
-    private async Task ShareSummary(StatsTotals t)
-    {
-        string text = BuildShareText(t);
-        await _shareLock.WaitAsync();
-        try
-        {
-            _fileTransfer ??= await JS.ImportModuleAsync("./js/platform/fileTransfer.js");
-            string outcome = await _fileTransfer.InvokeAsync<string>(
-                "shareOrCopy", "Voyage stats", text);
-            switch (outcome)
-            {
-                case "shared":      Toasts.Success("Shared"); break;
-                case "copied":      Toasts.Success("Summary copied to clipboard"); break;
-                case "cancelled":   /* helm dismissed the sheet - no toast */ break;
-                default:            Toasts.Error("Couldn't share or copy on this browser"); break;
-            }
-        }
-        catch (Microsoft.JSInterop.JSDisconnectedException) { /* page teardown */ }
-        catch (Exception ex)
-        {
-            Toasts.LogException(ex, "Share");
-        }
-        finally
-        {
-            _shareLock.Release();
-        }
-    }
+    /// <summary>Compose a plain-text summary and hand it to
+    /// <see cref="OnaPlotter.Services.ShareService"/>.</summary>
+    private Task ShareSummary(StatsTotals t) => ShareService.ShareTextAsync("Voyage stats", BuildShareText(t));
 
     /// <summary>Markdown-flavoured plain text summary. Headline +
     /// bullet list; WhatsApp / iMessage / Mail render <c>**bold**</c>
@@ -750,14 +713,13 @@
         return sb.ToString().TrimEnd();
     }
 
-    public async ValueTask DisposeAsync()
+    public void Dispose()
     {
         // Persist the helm's last-seen state so the next visit
         // restores the same view. Catches the case where they
         // navigated away without tapping Compute (eg. tweaked the
         // range then jumped to /map) - the new range survives.
         SaveToState();
-        await _fileTransfer.DisposeQuietlyAsync();
     }
 
     /// <summary>Map a relative shorthand back to an absolute start time

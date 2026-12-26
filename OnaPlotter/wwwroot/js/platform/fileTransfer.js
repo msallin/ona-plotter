@@ -21,23 +21,15 @@ export function triggerFileDownload(filename, content) {
 }
 
 /**
- * Share text via the browser's Web Share API, falling back to a
- * clipboard copy when the API is unavailable or the helm cancels
- * the system sheet. Returns the actual outcome so the C# caller
- * can render the right toast: "Shared" vs "Copied to clipboard"
- * vs "Couldn't share".
+ * Shares `text` through the system's share sheet (iPad, Android, Edge and
+ * Chrome on Windows), or copies it where there is none (Firefox, desktop
+ * Safari, a server on plain http) or where the sheet fails.
  *
- * Web Share API support: iOS Safari 12.2+, Android
- * Chrome 89+, Edge / Chrome on Win10+. Firefox + desktop Safari
- * lack it -> the helm gets the clipboard fallback. Native share
- * sheet on iPad / Android lists WhatsApp / iMessage / Mail / etc;
- * one button covers them all without a per-target link.
- *
- * Returns the string outcome:
- *   'shared'       - Web Share completed (system sheet picked + sent)
- *   'cancelled'    - helm tapped Cancel on the share sheet
- *   'copied'       - fallback path; text is now on the clipboard
- *   'unavailable'  - neither share nor clipboard worked
+ * Returns what happened:
+ *   'shared'       - sent through the share sheet
+ *   'cancelled'    - the helm closed the sheet
+ *   'copied'       - the text is on the clipboard
+ *   'unavailable'  - neither worked
  */
 export async function shareOrCopy(title, text) {
     // Web Share first. AbortError = the helm cancelled the sheet
@@ -53,15 +45,38 @@ export async function shareOrCopy(title, text) {
             // DataError on bad payload, etc.) - try clipboard.
         }
     }
-    // Clipboard API requires a secure context (https / localhost)
-    // AND, on some browsers, a user gesture. Wrap defensively;
-    // a thrown SecurityError downgrades to 'unavailable' so the
-    // C# caller can show "couldn't share".
+    // The Clipboard API needs a secure context (https or localhost) and on
+    // some browsers a tap; where it is missing or refuses, copy a selection.
     if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
         try {
             await navigator.clipboard.writeText(text);
             return 'copied';
         } catch { /* fall through */ }
     }
-    return 'unavailable';
+    return copyBySelection(text) ? 'copied' : 'unavailable';
+}
+
+// A server on plain http, as on many boats, gets neither Web Share nor the
+// Clipboard API; copying a selection still works there, after a tap.
+function copyBySelection(text) {
+    const box = document.createElement('textarea');
+    box.value = text;
+    box.readOnly = true;   // no on-screen keyboard
+    box.style.position = 'fixed';
+    box.style.top = '0';
+    box.style.left = '0';
+    box.style.opacity = '0';
+    box.style.fontSize = '16px';   // iOS zooms the page to a smaller one
+    const focused = document.activeElement;
+    document.body.appendChild(box);
+    box.select();
+    box.setSelectionRange(0, text.length);   // select() alone is not enough on iOS
+    try {
+        return document.execCommand('copy');
+    } catch {
+        return false;
+    } finally {
+        box.remove();
+        focused?.focus?.({ preventScroll: true });
+    }
 }
