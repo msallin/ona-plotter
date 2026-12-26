@@ -37,7 +37,7 @@ function fakeCanvasFactory() {
 function draw(shape, box, variant = 0, dpr = 1) {
     const f = fakeCanvasFactory();
     const side = (box + 2) * dpr;
-    const canvas = rasterizeSprites(f.create, side + 2, side + 2, dpr, Float64Array.of(shape, box, 0, 0, 0, variant, 0),
+    const canvas = rasterizeSprites(f.create, side + 2, side + 2, dpr, Float64Array.of(shape, box, 0, 0, 0, variant, 0, 0, 0, 0),
         Float64Array.of(1, 1, side, side));
     return { ops: canvas.ctx.ops };
 }
@@ -123,7 +123,7 @@ test('a POI is its category\'s shape and colour with a white edge and its letter
 
 test('every mark shape draws something in its own save and restore', () => {
     const specs = [];
-    for (let s = SHAPE_ATON_NORTH; s <= SHAPE_POI_PUMP_OUT; s++) specs.push(s, 28, 0, 0, 0, 0, 0);
+    for (let s = SHAPE_ATON_NORTH; s <= SHAPE_POI_PUMP_OUT; s++) specs.push(s, 28, 0, 0, 0, 0, 0, 0, 0, 0);
     const f = fakeCanvasFactory();
     const count = specs.length / SPRITE_STRIDE;
     const rects = Float64Array.from(Array.from({ length: count }, (_, i) => [1 + i * 31, 1, 30, 30]).flat());

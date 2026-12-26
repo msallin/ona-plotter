@@ -48,7 +48,7 @@ const MARGIN = { [SHAPE_NOTE_PIN]: 4, [SHAPE_REGION_HAZARD]: 4, [SHAPE_SEARCH_PI
 function draw(shape, box, dpr = 1) {
     const f = fakeCanvasFactory();
     const side = (box + 2 + 2 * MARGIN[shape]) * dpr;
-    const canvas = rasterizeSprites(f.create, side + 2, side + 2, dpr, Float64Array.of(shape, box, 0, FILL, STROKE, 0, 0),
+    const canvas = rasterizeSprites(f.create, side + 2, side + 2, dpr, Float64Array.of(shape, box, 0, FILL, STROKE, 0, 0, 0, 0, 0),
         Float64Array.of(1, 1, side, side));
     return { ops: canvas.ctx.ops };
 }

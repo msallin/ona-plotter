@@ -381,7 +381,9 @@ binds units 3 to 8 sets 1 active again before the next batch.
   (`SizePx`), packs them (`ShelfPacker`) and hands `BuildSprites` the specs
   with the layout (sheet size, drawn extent, one rect each); JS rasterises
   each into its rect with Canvas 2D at the device pixel ratio (`glAtlas.js`
-  `rasterizeSprites`, `glMarkSprites.js`, `glAnnotationSprites.js`). The
+  `rasterizeSprites`, `glMarkSprites.js`, `glAnnotationSprites.js`,
+  `glChartSprites.js`, the symbols of an electronic chart, in colours C# hands
+  over). The
   texture's largest side is `MaxAtlasSize()`, read at each whole build. The
   doc comment of `SpriteAtlas` holds the rules for room, whole builds and
   theme changes. See `SpritePackingTests`.
