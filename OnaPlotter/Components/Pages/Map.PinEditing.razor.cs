@@ -88,7 +88,8 @@ public partial class Map
             Toasts.LogException(ex, $"Save {draft.What} '{label}'");
             return;
         }
-        if (r.Outcome is WriteOutcome.Stored or WriteOutcome.Unknown) draft.MayBeStored(entered);
+        if (r.Success) draft.WasStored(entered);
+        else if (r.Outcome is WriteOutcome.Unknown) draft.MayBeStored(entered);
         if (!r.Success)
         {
             // The helm may have closed the dialog meanwhile.

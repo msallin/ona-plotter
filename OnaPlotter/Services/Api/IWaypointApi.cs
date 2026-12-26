@@ -63,8 +63,9 @@ public interface IWaypointApi
 /// <param name="Longitude">Degrees.</param>
 /// <param name="From">Where the helm knows it to be, null for nowhere. More than
 /// one after a save without an answer: it may be at the place that sent, too.
-/// At any other place another client put it there, which the move must not undo
-/// unseen.</param>
+/// At any other place another client put it, and the move is refused. It is
+/// looked at just before the write, and the server writes without conditions:
+/// of two moves at the same moment the later one stands.</param>
 public sealed record WaypointMove(double Latitude, double Longitude, IReadOnlyList<(double Lat, double Lon)?> From);
 
 /// <summary>A waypoint to create.</summary>

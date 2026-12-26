@@ -314,7 +314,8 @@ without its server. `AuthHandler` sends the token to the server's own origin onl
 mandatory for interop, even when near-empty. Notes are the exception: a bare
 `position: { latitude, longitude }`. An edit writes a waypoint's `geometry` only
 when the helm changed the position, exactly as entered, and only from where the
-helm knows it to be (`WaypointMove.From`); never a note's `position`.
+helm knows it to be (`WaypointMove.From`, read just before the write: the server
+has no conditional one); never a note's `position`.
 
 **Positions.** `CoordinateText` is the one place that writes them, in the helm's
 `PositionFormat`, and `CoordinateParser` the one that reads what the helm enters.
