@@ -90,6 +90,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     private bool _harborMode;
     private bool _labelsVisible = true;
     private double _labelZoom;
+    private Unit _distanceUnit = Unit.NauticalMiles;
     // What is due is marked done after it was done: a frame that fails is
     // run again.
     private bool _geometryDirty;
@@ -196,6 +197,13 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
     {
         _labelsVisible = visible;
         ShowMarkNames();
+        _host.RequestFrame();
+    }
+
+    /// <summary>The unit of the distance on the CPA chips.</summary>
+    public void SetUnits(UnitSystem units)
+    {
+        _distanceUnit = units.Distance;
         _host.RequestFrame();
     }
 
@@ -318,7 +326,7 @@ public sealed class AisLayer : IAisLayer, IHitSource, IFrameStage, IWakeSource, 
         // Names follow the zoom once it rests: no finger is on it and no
         // animated zoom is under way.
         if (_host.Gestures.IsIdle && _animator.TargetZoom == camera.Zoom) _labelZoom = camera.Zoom;
-        Candidates.Rebuild(new AisLabelView(_harborMode, _labelsVisible, _labelZoom, _hoveredChip ?? _pinnedChip));
+        Candidates.Rebuild(new AisLabelView(_harborMode, _labelsVisible, _labelZoom, _hoveredChip ?? _pinnedChip) { Distance = _distanceUnit });
         long sprites = _host.Atlas.Version;
         if (_geometryDirty || sprites != _spriteVersion)
         {

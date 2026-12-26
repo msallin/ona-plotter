@@ -37,18 +37,23 @@ internal sealed class DistanceRings
     // Metres per degree of latitude, for the label's north offset.
     private const double MetersPerLatDegree = 111320;
 
-    private static readonly double[] UnitCos = Unit(Math.Cos);
-    private static readonly double[] UnitSin = Unit(Math.Sin);
+    private static readonly double[] UnitCos = Around(Math.Cos);
+    private static readonly double[] UnitSin = Around(Math.Sin);
 
     private readonly string[] _labels = new string[MaxCount];
     private int _labelsCount = -1;
     private double _labelsBaseNm;
+    private Unit _labelsUnit = Unit.NauticalMiles;
 
     /// <summary>Whether the helm turned the rings on.</summary>
     public bool Enabled { get; private set; }
 
     /// <summary>The first ring's radius, nautical miles.</summary>
     public double BaseNm { get; private set; } = 0.5;
+
+    /// <summary>The unit of the labels. The rings themselves stay where the
+    /// helm put them.</summary>
+    public Unit LabelUnit { get; set; } = Unit.NauticalMiles;
 
     /// <summary>How many rings the helm asked for (1 .. <see cref="MaxCount"/>).</summary>
     public int Count { get; private set; } = 4;
@@ -73,14 +78,15 @@ internal sealed class DistanceRings
     public double RadiusMeters(int ring) => BaseNm * (ring + 1) * Format.MetersPerNm;
 
     /// <summary>Ring <paramref name="ring"/>'s label ("0.5 nm"), built once
-    /// per change of the settings.</summary>
+    /// per change of the settings and the unit.</summary>
     public string Label(int ring)
     {
-        if (_labelsCount != Count || _labelsBaseNm != BaseNm)
+        if (_labelsCount != Count || _labelsBaseNm != BaseNm || _labelsUnit != LabelUnit)
         {
-            for (int i = 0; i < Count; i++) _labels[i] = LabelText(BaseNm * (i + 1));
+            for (int i = 0; i < Count; i++) _labels[i] = LabelText(RadiusMeters(i), LabelUnit);
             _labelsCount = Count;
             _labelsBaseNm = BaseNm;
+            _labelsUnit = LabelUnit;
         }
         return _labels[ring];
     }
@@ -120,33 +126,34 @@ internal sealed class DistanceRings
     }
 
     /// <summary>
-    /// The ring's reading: below 1 nm two decimals without trailing zeros,
-    /// below 10 nm one decimal without a trailing ".0", else whole miles.
-    /// Example: 0.5 -> "0.5 nm"; 0.25 -> "0.25 nm"; 1.5 -> "1.5 nm"; 2 -> "2
+    /// The ring's reading in <paramref name="unit"/>: below 1 two decimals without trailing zeros,
+    /// below 10 one decimal without a trailing ".0", else a whole number.
+    /// Example, in nautical miles: 0.5 -> "0.5 nm"; 0.25 -> "0.25 nm"; 1.5 -> "1.5 nm"; 2 -> "2
     /// nm"; 12.4 -> "12 nm".
     /// </summary>
-    internal static string LabelText(double nm)
+    internal static string LabelText(double meters, Unit unit)
     {
-        if (!double.IsFinite(nm) || nm <= 0) return "";
+        double radius = unit.FromSi(meters);
+        if (!double.IsFinite(radius) || radius <= 0) return "";
         string digits;
-        if (nm < 1)
+        if (radius < 1)
         {
-            digits = CogVector.ToFixedValue(nm, 200).ToString("F2", CultureInfo.InvariantCulture).TrimEnd('0').TrimEnd('.');
+            digits = CogVector.ToFixedValue(radius, 200).ToString("F2", CultureInfo.InvariantCulture).TrimEnd('0').TrimEnd('.');
         }
-        else if (nm < 10)
+        else if (radius < 10)
         {
-            digits = CogVector.ToFixedValue(nm, 20).ToString("F1", CultureInfo.InvariantCulture);
+            digits = CogVector.ToFixedValue(radius, 20).ToString("F1", CultureInfo.InvariantCulture);
             if (digits.EndsWith(".0", StringComparison.Ordinal)) digits = digits[..^2];
         }
         else
         {
-            digits = Math.Floor(nm + 0.5).ToString(CultureInfo.InvariantCulture);
+            digits = Math.Floor(radius + 0.5).ToString(CultureInfo.InvariantCulture);
         }
-        return digits + " nm";
+        return digits + " " + unit.Symbol;
     }
 
     // The unit circle, clockwise from north (sin east, cos north).
-    private static double[] Unit(Func<double, double> f)
+    private static double[] Around(Func<double, double> f)
     {
         var values = new double[Segments];
         for (int i = 0; i < Segments; i++) values[i] = f(2 * Math.PI * i / Segments);

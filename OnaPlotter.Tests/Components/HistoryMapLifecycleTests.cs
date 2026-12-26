@@ -20,6 +20,7 @@ using OnaPlotter.Services.ServerNotifications;
 using OnaPlotter.Services.State;
 using OnaPlotter.Tests.Engine;
 using OnaPlotter.Tests.Services.Resources;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -337,5 +338,40 @@ public class HistoryMapLifecycleTests
 
         await Assert.That(sent).IsEquivalentTo([(sent[0].Id, "Out"), (sent[0].Id, "Out and back")]);
         await Assert.That(Guid.Parse(sent[0].Id).Version).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Another_Unit_Is_In_The_Table_And_In_The_Trips_Tooltip_On_The_Map()
+    {
+        var gl = new FakeGlBridge();
+        await using var ctx = NewContext(Loaded(gl), new OneTripApi(), new FakeChartApi());
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
+        var cut = ctx.Render<History>();
+        await Eventually.Is(() => gl.Events is not null && cut.FindAll("button").Any(b => b.TextContent.Trim() == "Table"));
+        // The trip runs through the middle of the map that shows all of it.
+        gl.Settle();
+        await Eventually.Is(() => Tooltip().Contains("7.8"));
+        units.Set(UnitSystem.ImperialUs);
+        await Eventually.Is(() => Tooltip().Contains("mph"));
+        await Assert.That(ShownUnits.InOnasOwnUnits(Tooltip())).IsEmpty();
+        units.Set(UnitSystem.NauticalMetric);
+
+        await cut.InvokeAsync(() => cut.FindAll("button").First(b => b.TextContent.Trim() == "Table").ClickAsync(new()));
+        await Eventually.Is(() => cut.FindAll(".history-trip-row").Count > 0);
+        string Tooltip()
+        {
+            gl.Pointer(PointerEventType.Move, 1, 10, 10, PointerKind.Mouse, buttons: 0);
+            gl.Settle();
+            gl.Pointer(PointerEventType.Move, 1, gl.Width / 2.0, gl.Height / 2.0, PointerKind.Mouse, buttons: 0);
+            gl.Settle();
+            return gl.Tooltip ?? "";
+        }
+        string Row() => cut.Find(".history-trip-row").TextContent;
+        await Assert.That(Row()).Contains("7.8 kn");
+
+        units.Set(UnitSystem.ImperialUs);
+
+        await Assert.That(Row()).Contains("8.9 mph");
+        await Assert.That(Row()).Contains(" mi");
     }
 }

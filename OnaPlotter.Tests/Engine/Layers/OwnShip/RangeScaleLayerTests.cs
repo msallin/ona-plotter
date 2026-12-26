@@ -79,7 +79,7 @@ public class RangeScaleLayerTests
         rig.Host.RequestFrame();
         rig.Bridge.Frame();
         await Assert.That(rig.Chip.Calls[0]).IsEqualTo("show");
-        var pick = RangeScale.ForCamera(camera);
+        var pick = new RangeScale(Unit.NauticalMiles).ForCamera(camera);
         await Assert.That(rig.Chip.Reading).IsEqualTo((pick.Label, pick.WidthPx, 14.6));
         await Assert.That(rig.Chip.Calls.Count(c => c == "show")).IsEqualTo(1);
         await Assert.That(rig.Chip.Calls.Any(c => c.StartsWith("linger", StringComparison.Ordinal))).IsFalse();
@@ -159,5 +159,16 @@ public class RangeScaleLayerTests
         // At 60° north a mile spans twice the pixels it does at the equator.
         if (lat == 60.0) await Assert.That(label).IsEqualTo("1 nm");
         else await Assert.That(label).IsEqualTo("2 nm");
+    }
+
+    [Test]
+    public async Task Another_Unit_Rewrites_The_Reading_Without_Showing_The_Chip()
+    {
+        var rig = new Rig();
+        rig.View.SetUnits(UnitSystem.Metric);
+        rig.Bridge.Frame();
+        var pick = new RangeScale(Unit.Kilometers).ForCamera(rig.Host.Camera);
+        await Assert.That(rig.Chip.Calls).IsEquivalentTo([$"update {pick.Label} {pick.WidthPx} 14"]);
+        await Assert.That(pick.Label).EndsWith(" km");
     }
 }

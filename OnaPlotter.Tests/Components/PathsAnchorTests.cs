@@ -1,4 +1,5 @@
 using OnaPlotter.Components.Pages;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -11,7 +12,7 @@ public class PathsAnchorTests
     [Test]
     public async Task MaxRadiusValue_NoAnchor_IsDash()
     {
-        await Assert.That(Paths.AnchorMaxRadiusValue(anchorIncomplete: false, maxRadius: null)).IsNull();
+        await Assert.That(Paths.AnchorMaxRadiusValue(anchorIncomplete: false, maxRadius: null, Unit.Meters)).IsNull();
     }
 
     [Test]
@@ -19,7 +20,7 @@ public class PathsAnchorTests
     [Arguments(true, null, "not set - alarm not armed")] // the pin is down, no radius set yet
     public async Task MaxRadiusValue(bool anchorIncomplete, int? maxRadius, string expected)
     {
-        await Assert.That(Paths.AnchorMaxRadiusValue(anchorIncomplete: anchorIncomplete, maxRadius: maxRadius))
+        await Assert.That(Paths.AnchorMaxRadiusValue(anchorIncomplete: anchorIncomplete, maxRadius: maxRadius, Unit.Meters))
             .IsEqualTo(expected);
     }
 

@@ -214,10 +214,10 @@
                                         <td data-label="From">@s.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture)</td>
                                         <td data-label="To">@s.EndUtc.ToLocalTime().ToString("HH:mm")</td>
                                         <td class="text-end" data-label="Duration">@Format.TimeToGo(s.Duration.TotalSeconds)</td>
-                                        <td class="text-end" data-label="Distance">@Format.Nm(s.DistanceMetres) nm</td>
-                                        <td class="text-end" data-label="SOG avg">@(s.SogAvgMs is null ? "—" : Format.Speed(s.SogAvgMs))</td>
-                                        <td class="text-end" data-label="SOG max">@(s.SogMaxMs is null ? "—" : Format.Speed(s.SogMaxMs))</td>
-                                        <td class="text-end" data-label="TWS avg">@(s.WindSpeedAvgMs is null ? "—" : Format.Speed(s.WindSpeedAvgMs))</td>
+                                        <td class="text-end" data-label="Distance">@Units.Distance.Text(s.DistanceMetres) @Units.Distance.Symbol</td>
+                                        <td class="text-end" data-label="SOG avg">@(s.SogAvgMs is null ? "—" : $"{Units.Speed.Text(s.SogAvgMs)} {Units.Speed.Symbol}")</td>
+                                        <td class="text-end" data-label="SOG max">@(s.SogMaxMs is null ? "—" : $"{Units.Speed.Text(s.SogMaxMs)} {Units.Speed.Symbol}")</td>
+                                        <td class="text-end" data-label="TWS avg">@(s.WindSpeedAvgMs is null ? "—" : $"{Units.Speed.Text(s.WindSpeedAvgMs)} {Units.Speed.Symbol}")</td>
                                         <td data-label="Type">@(s.IsStationary ? "Stationary" : "Moving")</td>
                                         <td class="text-end history-trip-actions">
                                             @* Action buttons. stopPropagation
@@ -419,6 +419,16 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    // The units the map's tooltips are written in.
+    private UnitSystem? _mapUnits;
+
+    protected override void OnParametersSet()
+    {
+        if (_mapUnits is { } drawn && drawn != Units) RerenderMapSegments();
+    }
+
     // The map and its module; disposed with the page.
     private IHistoryMap? _map;
     private readonly MapReadyHook _mapReady = new();
@@ -839,7 +849,7 @@
         string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
         var chosen = await Confirmations.PromptAsync(
             $"Save this trip ({Format.TimeToGo(s.Duration.TotalSeconds)}, "
-            + $"{Format.Nm(s.DistanceMetres)} nm) as a route. Name:",
+            + $"{Units.Distance.Text(s.DistanceMetres)} {Units.Distance.Symbol}) as a route. Name:",
             initialValue: suggested,
             confirmLabel: "Save");
         if (chosen is null) return;
@@ -1030,7 +1040,7 @@
             return;
         }
         string suggested = $"Trip {s.StartUtc.ToLocalTime():yyyy-MM-dd HH:mm}";
-        string content = TripSummary.Build(suggested, s, Settings.PositionFormat);
+        string content = TripSummary.Build(suggested, s, Settings.PositionFormat, Units);
         await ShareService.ShareTextAsync(suggested, content);
     }
 
@@ -1218,10 +1228,11 @@
             || segments is null || segments.Length == 0) return;
 
         if (_map is null) return;
+        _mapUnits = Units;
         // Style, colour and tooltip are all decided by HistorySegmentRender;
         // the map only draws the payload.
         var segPayload = HistorySegmentRender.BuildSegmentPayload(
-            points, segments, stationaryAsDot: mapStationaryAsDot);
+            points, segments, Units, stationaryAsDot: mapStationaryAsDot);
         _map.RenderSegments(segPayload, fitBounds);
         var pt = points[Math.Clamp(playbackIndex, 0, points.Length - 1)];
         _map.SetPlaybackMarker(pt.Latitude, pt.Longitude, HistorySegmentRender.PlaybackColor);

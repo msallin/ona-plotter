@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Engine.Map;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Render;
@@ -35,6 +34,7 @@ internal sealed class HistoryTrackLayer : IHitSource
         public required int Index;
         public required string Tooltip;
         public required double?[]? Depths;
+        public required Unit DepthUnit;
         public required WorldPoint[] World;
         public required WorldPoint Min;
         public required WorldPoint Max;
@@ -94,6 +94,7 @@ internal sealed class HistoryTrackLayer : IHitSource
                 Index = s.Index,
                 Tooltip = s.Tooltip,
                 Depths = s.Depths,
+                DepthUnit = s.DepthUnit,
                 World = world,
                 Min = min,
                 Max = max,
@@ -253,6 +254,6 @@ internal sealed class HistoryTrackLayer : IHitSource
         if (s.Depths is null || point < 0 || point >= s.Depths.Length || s.Depths[point] is not { } depth
             || !double.IsFinite(depth))
             return s.Tooltip;
-        return string.Create(CultureInfo.InvariantCulture, $"{s.Tooltip}<br>Depth here: {depth:F1} m");
+        return $"{s.Tooltip}<br>Depth here: {s.DepthUnit.Text(depth)} {s.DepthUnit.Symbol}";
     }
 }

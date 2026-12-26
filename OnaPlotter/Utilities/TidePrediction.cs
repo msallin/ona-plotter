@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Models;
 
 namespace OnaPlotter.Utilities;
@@ -160,24 +159,22 @@ public static class TidePrediction
     public static bool IsStationFar(double? distanceMeters) =>
         distanceMeters is double d && d > FarStationMeters;
 
-    /// <summary>Station distance for display: "4.2 km" below 10 km,
-    /// "42 km" above; null when not published.</summary>
-    public static string? FormatDistance(double? distanceMeters)
+    /// <summary>Station distance for display (<see cref="UnitSystem.Ashore"/>):
+    /// "4.2 km" below 10 km, "42 km" above; null when not published.</summary>
+    public static string? FormatDistance(double? distanceMeters, UnitSystem units)
     {
         if (distanceMeters is not double d || !double.IsFinite(d) || d < 0) return null;
-        double km = d / 1000.0;
-        return km < 10
-            ? km.ToString("F1", CultureInfo.InvariantCulture) + " km"
-            : km.ToString("F0", CultureInfo.InvariantCulture) + " km";
+        var unit = units.Ashore;
+        return $"{unit.Text(d, unit.FromSi(d) < 10 ? 1 : 0)} {unit.Symbol}";
     }
 
     /// <summary>Station name with its distance when both are known, e.g.
     /// "Eleuthera Island, east coast · 42 km"; just the name, or just the
     /// distance, when only one is.</summary>
-    public static string? StationLabel(string? stationName, double? distanceMeters)
+    public static string? StationLabel(string? stationName, double? distanceMeters, UnitSystem units)
     {
         string? name = string.IsNullOrWhiteSpace(stationName) ? null : stationName;
-        string? dist = FormatDistance(distanceMeters);
+        string? dist = FormatDistance(distanceMeters, units);
         if (name is null) return dist;
         return dist is null ? name : $"{name} · {dist}";
     }

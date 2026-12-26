@@ -654,4 +654,20 @@ public class WaypointLayerTests
         await Assert.That(rig.Layer.Count).IsEqualTo(count);
         await Assert.That(rig.Bridge.FrameRequested).IsFalse();
     }
+
+    [Test]
+    public async Task The_Line_To_An_Active_Mob_Reads_Its_Distance_In_The_Helms_Unit()
+    {
+        var rig = new Rig();
+        rig.Add("mob", 400, 300, mob: true, active: true);
+        var (lat, lon) = rig.At(500, 600);
+        rig.Layer.SetBoatPosition(lat, lon);
+        rig.Bridge.Frame();
+        string Line() => rig.Source.LabelCandidates[1].Text;
+        await Assert.That(Line()).EndsWith(" nm");
+
+        rig.Layer.SetUnits(UnitSystem.Metric);
+        rig.Bridge.Frame();
+        await Assert.That(Line()).EndsWith(" km");
+    }
 }

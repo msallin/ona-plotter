@@ -55,14 +55,16 @@ public static class HistorySegmentRender
     /// <para><c>Depths</c> is the parallel per-point depth array (m, null
     /// element when a point had no depth sample) used for the "Depth here"
     /// hover line; null for a segment with no depth at all, so the hover
-    /// skips the per-point lookup.</para></summary>
+    /// skips the per-point lookup. <c>DepthUnit</c> is the unit it is
+    /// written in.</para></summary>
     public sealed record SegmentPayload(
         int Index,
         double[][] Coords,
         string Style,
         string Color,
         string Tooltip,
-        double?[]? Depths);
+        double?[]? Depths,
+        Unit DepthUnit);
 
     /// <summary>Slice each segment's points out of the chronological
     /// <paramref name="points"/> array and pair them with style, colour
@@ -77,7 +79,7 @@ public static class HistorySegmentRender
     /// </para>
     /// </summary>
     public static List<SegmentPayload> BuildSegmentPayload(
-        TrackPoint[] points, TrackSegment[] segments,
+        TrackPoint[] points, TrackSegment[] segments, UnitSystem units,
         TimeZoneInfo? tooltipTimeZone = null, bool stationaryAsDot = true)
     {
         var tz = tooltipTimeZone ?? TimeZoneInfo.Local;
@@ -118,8 +120,9 @@ public static class HistorySegmentRender
                 Coords: coords,
                 Style: style,
                 Color: color,
-                Tooltip: BuildTooltip(s, tz),
-                Depths: depths));
+                Tooltip: BuildTooltip(s, units, tz),
+                Depths: depths,
+                DepthUnit: units.Depth));
         }
         return output;
     }
@@ -135,7 +138,7 @@ public static class HistorySegmentRender
     /// <see cref="TimeZoneInfo.Local"/>); tests inject
     /// <see cref="TimeZoneInfo.Utc"/> so the assertion doesn't drift
     /// per CI runner zone.</summary>
-    public static string BuildTooltip(TrackSegment s, TimeZoneInfo? tooltipTimeZone = null)
+    public static string BuildTooltip(TrackSegment s, UnitSystem units, TimeZoneInfo? tooltipTimeZone = null)
     {
         var tz = tooltipTimeZone ?? TimeZoneInfo.Local;
         // ConvertTimeFromUtc requires a UTC-kind input; segments
@@ -152,13 +155,13 @@ public static class HistorySegmentRender
             return $"<b>Stationary</b> · {duration}<br>{when}<br>Pts: "
                 + s.PointCount.ToString(CultureInfo.InvariantCulture);
         }
-        string nm = Format.Nm(s.DistanceMetres);
+        Unit speed = units.Speed, depth = units.Depth, distance = units.Distance;
         string sogLine = s.SogAvgMs is null
             ? string.Empty
-            : $"<br>SOG: {Format.Speed(s.SogAvgMs)} avg / {Format.Speed(s.SogMaxMs)} max / {Format.Speed(s.SogMinMs)} min kn";
+            : $"<br>SOG: {speed.Text(s.SogAvgMs)} avg / {speed.Text(s.SogMaxMs)} max / {speed.Text(s.SogMinMs)} min {speed.Symbol}";
         string windLine = s.WindSpeedAvgMs is null
             ? string.Empty
-            : $"<br>TWS avg: {Format.Speed(s.WindSpeedAvgMs)} kn";
+            : $"<br>TWS avg: {speed.Text(s.WindSpeedAvgMs)} {speed.Symbol}";
         // Depth aggregates: helm reads "did this leg ever shoal?"
         // off this single line. Min before max so the leg's
         // shallowest moment (closest to grounding) is the eye-catch
@@ -166,7 +169,7 @@ public static class HistorySegmentRender
         // trip over the same route.
         string depthLine = s.DepthAvgM is null
             ? string.Empty
-            : $"<br>Depth: {Format.Depth(s.DepthAvgM)} avg / {Format.Depth(s.DepthMinM)} min / {Format.Depth(s.DepthMaxM)} max m";
-        return $"<b>Moving</b> · {duration} · {nm} nm<br>{when}{sogLine}{windLine}{depthLine}";
+            : $"<br>Depth: {depth.Text(s.DepthAvgM)} avg / {depth.Text(s.DepthMinM)} min / {depth.Text(s.DepthMaxM)} max {depth.Symbol}";
+        return $"<b>Moving</b> · {duration} · {distance.Text(s.DistanceMetres)} {distance.Symbol}<br>{when}{sogLine}{windLine}{depthLine}";
     }
 }

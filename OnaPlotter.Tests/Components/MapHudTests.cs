@@ -470,7 +470,7 @@ public class MapHudTests
         var cut = Render(ctx, data, time);
         var avg = new NavigationAverages(time, data);
         HudSnapshot.AnchorPart Part() =>
-            HudSnapshot.From(data, avg, new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm), TestClock.FixedUtcNow).Anchor;
+            HudSnapshot.From(data, avg, new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm, UnitSystem.NauticalMetric), TestClock.FixedUtcNow).Anchor;
 
         void Age30(bool gps)
         {
@@ -542,7 +542,7 @@ public class MapHudTests
         var (data, time) = LiveBoat();
         var avg = new NavigationAverages(time, data);
         HudSnapshot Shown(CoordinateFormat format) => HudSnapshot.From(data, avg,
-            new HudLiveInputs(null, false, null, 0, false, null, format), TestClock.FixedUtcNow);
+            new HudLiveInputs(null, false, null, 0, false, null, format, UnitSystem.NauticalMetric), TestClock.FixedUtcNow);
         data.ApplyPosition(54.00001, 11);
         var (dd, ddm) = (Shown(CoordinateFormat.Dd), Shown(CoordinateFormat.Ddm));
         data.ApplyPosition(54.00002, 11);
@@ -569,7 +569,7 @@ public class MapHudTests
         // The last fix stays the same number; only the staleness in the
         // snapshot can tell the HUD to strike it through.
         var (data, time) = LiveBoat();
-        var live = new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm);
+        var live = new HudLiveInputs(null, false, null, 0, false, null, CoordinateFormat.Ddm, UnitSystem.NauticalMetric);
         var avg = new NavigationAverages(time, data);
         var before = HudSnapshot.From(data, avg, live, TestClock.FixedUtcNow);
         Age(data, time, OnaPlotter.Models.InstrumentFreshness.PositionStaleAfter);
@@ -861,10 +861,10 @@ public class MapHudTests
 
     // - RefreshAsync (page-independent repaint) -----------------------
 
-    private static HudLiveInputs Live(double? heading = null) => new(
+    private static HudLiveInputs Live(double? heading = null, UnitSystem? units = null) => new(
         LastHeading: heading is double h ? new DirectionReading(h, NorthReference.True) : null, AnchorDragging: false, DepthTrendMetersPerMinute: null,
         WaypointArrivalRadiusMeters: 0, CourseStopping: false, ActiveRouteDistanceTotal: null,
-        PositionFormat: CoordinateFormat.Ddm);
+        PositionFormat: CoordinateFormat.Ddm, Units: units ?? UnitSystem.NauticalMetric);
 
     [Test]
     public async Task Refresh_SnapshotUnchanged_DoesNotRepaint()
@@ -1088,7 +1088,7 @@ public class MapHudTests
         // Same 3-8 m warning tint as the depth card.
         await Assert.That(depth.ClassList).Contains("depth-warn");
         await Assert.That(cut.Find(".hud-safety-strip .hud-safety-sog").TextContent)
-            .Contains(Format.Speed(sogMs));
+            .Contains(Unit.Knots.Text(sogMs));
     }
 
     [Test]
@@ -1099,8 +1099,8 @@ public class MapHudTests
         using var ctx = new Bunit.BunitContext();
         var cut = Render(ctx, new NavigationData(), editing: true);
 
-        await Assert.That(cut.Find(".hud-safety-depth").TextContent).Contains(Format.Depth(null));
-        await Assert.That(cut.Find(".hud-safety-sog").TextContent).Contains(Format.Speed(null));
+        await Assert.That(cut.Find(".hud-safety-depth").TextContent).Contains(Unit.Missing);
+        await Assert.That(cut.Find(".hud-safety-sog").TextContent).Contains(Unit.Knots.Text(null));
     }
 
     [Test]
@@ -1176,7 +1176,7 @@ public class MapHudTests
         data.Apply("navigation.speedOverGround", 2.5);
         await cut.InvokeAsync(() => cut.Instance.RefreshAsync(Live()));
 
-        await Assert.That(cut.Find(".hud-safety-sog").TextContent).Contains(Format.Speed(2.5));
+        await Assert.That(cut.Find(".hud-safety-sog").TextContent).Contains(Unit.Knots.Text(2.5));
     }
 
     [Test]
@@ -1621,5 +1621,50 @@ public class MapHudTests
         data.Apply("navigation.course.activeRoute.pointIndex", 1);
         cut.Render();
         await Assert.That(cut.FindAll(".route-wx-row").Count).IsEqualTo(0);
+    }
+
+    // --- The helm's units ------------------------------------------------------------
+
+    [Test]
+    public async Task InFeetAndMiles_NoFigureOfTheHudStaysInOnasOwnUnits()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var units = ctx.ShowIn(UnitSystem.ImperialUs);
+        var (data, time) = LiveBoat();
+        data.Apply("environment.depth.belowKeel", 3.0);
+        data.Apply("navigation.speedThroughWater", 2.8);
+        data.Apply("environment.tide.heightNow", 1.5);
+        data.Apply("environment.tide.heightHigh", 3.0);
+        data.ApplyString("environment.tide.timeHigh", TestClock.FixedUtcNow.AddHours(2).ToString("o"));
+        data.Apply("environment.tide.stationDistance", 42_000);
+        var cut = Render(ctx, data, time);
+        cut.Render(p => p.Add(x => x.ExpandAllHud, true).Add(x => x.DepthAlarmThreshold, 3).Add(x => x.TideVisible, true)
+            .Add(x => x.DepthTrendMetersPerMinute, -0.5));
+        string text = cut.Find(".hud-stack-bl").TextContent;
+
+        await Assert.That(text).Contains("9.8ft");
+        await Assert.That(text).Contains("alarm <9.8ft");
+        await Assert.That(text).Contains("1.6ft/min");
+        await Assert.That(text).Contains("26 mi");
+        await Assert.That(cut.Find(".hud-stack-tl").TextContent).Contains("6.7mph");
+        await Assert.That(ShownUnits.InOnasOwnUnits(cut.Markup.Replace("30 s", ""))).IsEmpty();
+
+        units.Set(UnitSystem.NauticalMetric);
+        await Assert.That(cut.Find(".hud-stack-bl").TextContent).Contains("alarm <3.0m");
+    }
+
+    [Test]
+    public async Task ADepthThatShowsAnotherTenthOfAFoot_Repaints_AndAChangeOfUnitsDoes()
+    {
+        var (data, time) = LiveBoat();
+        var avg = new NavigationAverages(time, data);
+        HudSnapshot Shown(UnitSystem units) => HudSnapshot.From(data, avg, Live(units: units), TestClock.FixedUtcNow);
+        data.Apply("environment.depth.belowKeel", 3.00);
+        var (metres, feet) = (Shown(UnitSystem.NauticalMetric), Shown(UnitSystem.NauticalImperialUs));
+        await Assert.That(metres).IsNotEqualTo(feet);
+
+        data.Apply("environment.depth.belowKeel", 3.04);
+        await Assert.That(Shown(UnitSystem.NauticalMetric)).IsEqualTo(metres);
+        await Assert.That(Shown(UnitSystem.NauticalImperialUs)).IsNotEqualTo(feet).Because("9.8 ft has become 10.0 ft");
     }
 }

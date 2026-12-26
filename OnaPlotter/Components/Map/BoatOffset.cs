@@ -14,12 +14,11 @@ public static class BoatOffset
 
     /// <param name="at">The position.</param>
     /// <param name="boat">The live fix.</param>
-    public static string Text((double Lat, double Lon) at, (double Lat, double Lon) boat)
+    public static string Text((double Lat, double Lon) at, (double Lat, double Lon) boat, UnitSystem units)
     {
         double meters = GeoMath.HaversineMeters(boat.Lat, boat.Lon, at.Lat, at.Lon);
         if (meters < AtTheBoatMeters) return "at the boat";
-        var distance = Format.Distance(meters);
         string direction = Directions.CompassPoint(GeoMath.BearingDeg(boat.Lat, boat.Lon, at.Lat, at.Lon));
-        return $"{distance.Magnitude} {distance.Unit} {direction} of the boat";
+        return $"{units.NearOrFar(meters)} {direction} of the boat";
     }
 }

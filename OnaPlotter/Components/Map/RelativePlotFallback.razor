@@ -37,11 +37,11 @@
            lines only as far as the budget allows. *@
         @foreach (var mob in Model.Mobs)
         {
-            <div class="relative-plot-mob">@MobText(mob, Model.Shown)</div>
+            <div class="relative-plot-mob">@MobText(mob, Model.Shown, Units.Distance)</div>
         }
         @foreach (var beacon in Model.Beacons)
         {
-            <div class="relative-plot-mob">@BeaconText(beacon, Model.Shown)</div>
+            <div class="relative-plot-mob">@BeaconText(beacon, Model.Shown, Units.Distance)</div>
         }
         @for (int i = 0; i < plan.ShownSecondary; i++)
         {
@@ -55,6 +55,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     internal const string ModulePath = "./js/relativePlot.js";
 
     /// <summary>First wait before re-trying a failed attach; doubled per
@@ -231,7 +233,7 @@
         var lines = new List<(string, string)>(4)
         {
             ("relative-plot-scale",
-                $"{OrientationText(Model.Orientation)} · range {Nm(Model.Range.RangeNm)} nm · rings {Nm(Model.Range.RingNm)} nm"),
+                $"{OrientationText(Model.Orientation)} · range {Scale(Model.Range.RangeNm, Units.Distance)} · rings {Scale(Model.Range.RingNm, Units.Distance)}"),
         };
         if (!Model.HasOwnPosition) lines.Add(("relative-plot-warn", "No own position: nothing can be placed"));
         else if (Model.PositionStale) lines.Add(("relative-plot-warn", "Position stale: relative to the last fix"));
@@ -257,9 +259,11 @@
         _ => throw new ArgumentOutOfRangeException(nameof(o), o, null),
     };
 
-    /// <summary>A scale in nautical miles without trailing zeros.
-    /// <code>0.125 -> "0.125", 1.5 -> "1.5", 12 -> "12"</code></summary>
-    internal static string Nm(double nm) => nm.ToString("0.###", CultureInfo.InvariantCulture);
+    /// <summary>A step of the plot's scale, which is in nautical miles,
+    /// without trailing zeros.
+    /// <code>0.125 -> "0.125 nm", 1.5 -> "1.5 nm"; in kilometres 1.5 -> "2.778 km"</code></summary>
+    internal static string Scale(double nm, Unit unit) =>
+        Unit.NauticalMiles.To(unit, nm).ToString("0.###", CultureInfo.InvariantCulture) + " " + unit.Symbol;
 
     /// <summary>A true bearing as the helm reads it, the chart's way
     /// (<see cref="ShownReference.Text"/>): magnetic with an "M" when the
@@ -270,18 +274,18 @@
 
     /// <summary>One MOB as the helm reads it off the plot.
     /// <code>"MOB 135°T 0.23 nm · 4:30 ago"; unplaced: "MOB · position unknown · 4:30 ago"</code></summary>
-    internal static string MobText(in RelativePlotMob mob, ShownReference shown)
+    internal static string MobText(in RelativePlotMob mob, ShownReference shown, Unit distance)
     {
         string since = mob.Elapsed is TimeSpan e ? " · " + Elapsed(e) + " ago" : "";
         if (!mob.Placed) return "MOB · position unknown" + since;
-        return "MOB " + Bearing(mob.BearingDeg, shown) + " " + Format.Nm(mob.DistanceM) + " nm" + since;
+        return "MOB " + Bearing(mob.BearingDeg, shown) + " " + distance.Text(mob.DistanceM) + " " + distance.Symbol + since;
     }
 
     /// <summary>A distress beacon on the plot.
     /// <code>"AIS-MOB 045°T 0.32 nm"; unplaced: "AIS-MOB · position unknown relative to own boat"</code></summary>
-    internal static string BeaconText(in RelativePlotBeacon beacon, ShownReference shown) =>
+    internal static string BeaconText(in RelativePlotBeacon beacon, ShownReference shown, Unit distance) =>
         beacon.Placed
-            ? "AIS-" + beacon.Category + " " + Bearing(beacon.BearingDeg, shown) + " " + Format.Nm(beacon.DistanceM) + " nm"
+            ? "AIS-" + beacon.Category + " " + Bearing(beacon.BearingDeg, shown) + " " + distance.Text(beacon.DistanceM) + " " + distance.Symbol
             : "AIS-" + beacon.Category + " · position unknown relative to own boat";
 
     /// <summary><code>4 min 30 s -> "4:30"; 1 h 2 min 5 s -> "1:02:05"</code></summary>

@@ -62,7 +62,7 @@ public class DistressBeaconPipelineTests
             _ = new AlarmEvaluationDriver(_manager, Client, Ais, new ServerNotificationStore(Time), Time,
                 NullLogger<AlarmEvaluationDriver>.Instance);
             var tracker = new MooredVesselTracker();
-            _chart = new AisLayerController(_layer.Chart, Ais, tracker, new CpaThreatEvaluator(tracker), _settings,
+            _chart = new AisLayerController(_layer.Chart, Ais, tracker, new CpaThreatEvaluator(tracker), _settings, new FakeUnitPreferences(),
                 FakeCollisionAlertSource.None, new ServerNotificationStore(Time), FakeSnoozeLedger.None, Time,
                 NullLogger<AisLayerController>.Instance);
         }

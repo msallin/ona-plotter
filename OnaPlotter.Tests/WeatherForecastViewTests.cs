@@ -1,5 +1,6 @@
 using OnaPlotter.Components.Weather;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -24,9 +25,9 @@ public class WeatherForecastViewTests
     private static WeatherForecastView Build(
         WeatherAvailability availability = WeatherAvailability.Available,
         WeatherPointForecast? forecast = null,
-        WeatherFailure? failure = null, string? message = null, int maxRows = 5) =>
+        WeatherFailure? failure = null, string? message = null, int maxRows = 5, UnitSystem? units = null) =>
         WeatherForecastView.Build("Forecast", availability, "OpenMeteo", forecast, failure, message,
-            Now, TimeZoneInfo.Utc, maxRows, Step);
+            Now, TimeZoneInfo.Utc, units ?? UnitSystem.NauticalMetric, maxRows, Step);
 
     [Test]
     public async Task Ok_ThreeHourlyRowsFromTheCurrentHour()
@@ -36,7 +37,7 @@ public class WeatherForecastViewTests
         await Assert.That(view.State).IsEqualTo(WeatherCardState.Ok);
         await Assert.That(view.Rows.Select(r => r.Time)).IsEquivalentTo(new[] { "12:00", "15:00", "18:00", "21:00", "14.12 00:00" });
         var first = view.Rows[0];
-        await Assert.That(first.WindKn).IsEqualTo("14");
+        await Assert.That(first.Wind).IsEqualTo("14");
         await Assert.That(first.WindFromDeg).IsEqualTo(180);
         await Assert.That(first.Gust).IsEqualTo("g35");
         await Assert.That(first.GustClass).IsEqualTo("wx-strong");

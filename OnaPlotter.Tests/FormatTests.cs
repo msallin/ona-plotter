@@ -5,19 +5,6 @@ namespace OnaPlotter.Tests;
 public class FormatTests
 {
     [Test]
-    public async Task Speed_Null_ReturnsDashes()
-    {
-        await Assert.That(Format.Speed(null)).IsEqualTo("--");
-    }
-
-    [Test]
-    public async Task Speed_MsToKnots_OneDecimal()
-    {
-        // 5 m/s ~= 9.7 knots
-        await Assert.That(Format.Speed(5.0)).IsEqualTo("9.7");
-    }
-
-    [Test]
     public async Task Degrees_Null_ReturnsDashes()
     {
         await Assert.That(Format.Degrees(null)).IsEqualTo("--");
@@ -81,51 +68,6 @@ public class FormatTests
     }
 
     [Test]
-    public async Task Nm_Under10_TwoDecimals()
-    {
-        // 1852m = 1.00 nm
-        await Assert.That(Format.Nm(1852.0)).IsEqualTo("1.00");
-    }
-
-    [Test]
-    public async Task Nm_Over10_OneDecimal()
-    {
-        // 20 nm = 37040 m
-        await Assert.That(Format.Nm(37040.0)).IsEqualTo("20.0");
-    }
-
-    [Test]
-    [Arguments(0.0, "0", "m")]
-    [Arguments(500.0, "500", "m")]
-    [Arguments(999.4, "999", "m")]
-    [Arguments(999.6, "0.54", "nm")]
-    [Arguments(999.99, "0.54", "nm")]
-    [Arguments(1000.0, "0.54", "nm")]
-    [Arguments(1852.0, "1.00", "nm")]
-    [Arguments(18520.0, "10.00", "nm")]
-    public async Task Distance_MetersUnder1000_NmFrom1000(double m, string magnitude, string unit)
-    {
-        await Assert.That(Format.Distance(m)).IsEqualTo(new DistanceText(magnitude, unit));
-        await Assert.That(Format.Distance(m).ToString()).IsEqualTo(magnitude + " " + unit);
-    }
-
-    [Test]
-    [Arguments(null)]
-    [Arguments(double.NaN)]
-    [Arguments(double.PositiveInfinity)]
-    public async Task Distance_Missing_DashesNoUnit(double? m)
-    {
-        await Assert.That(Format.Distance(m)).IsEqualTo(DistanceText.Missing);
-        await Assert.That(Format.Distance(m).ToString()).IsEqualTo("--");
-    }
-
-    [Test]
-    public async Task Depth_OneDecimal()
-    {
-        await Assert.That(Format.Depth(12.345)).IsEqualTo("12.3");
-    }
-
-    [Test]
     public async Task TimeToGo_UnderHour_MinutesSeconds()
     {
         // 5m30s = 330s
@@ -137,34 +79,6 @@ public class FormatTests
     {
         // 1h 30m 45s = 5445s
         await Assert.That(Format.TimeToGo(5445)).IsEqualTo("1h30m");
-    }
-
-    [Test]
-    [Arguments(296.0, "296", "m", "STBD", "296 m STBD")]
-    [Arguments(100.0, "100", "m", "STBD", "100 m STBD")]
-    [Arguments(-50.0, "50", "m", "PORT", "50 m PORT")]
-    [Arguments(1852.0, "1.00", "nm", "STBD", "1.00 nm STBD")]
-    [Arguments(-3704.0, "2.00", "nm", "PORT", "2.00 nm PORT")]
-    [Arguments(0.0, "0", "m", "", "0 m")]
-    [Arguments(0.3, "0", "m", "", "0 m")]
-    [Arguments(-0.3, "0", "m", "", "0 m")]
-    public async Task Xte_MagnitudeUnitSide(double m, string magnitude, string unit, string side, string text)
-    {
-        // The report read "296m S": no space, undimmed unit, and an "S"
-        // that reads as South. Sides are spelled like the HUD's angles.
-        var xte = Format.Xte(m);
-        await Assert.That(xte).IsEqualTo(new XteText(magnitude, unit, side));
-        await Assert.That(xte.ToString()).IsEqualTo(text);
-    }
-
-    [Test]
-    [Arguments(null)]
-    [Arguments(double.NaN)]
-    [Arguments(double.NegativeInfinity)]
-    public async Task Xte_Missing_Dashes(double? m)
-    {
-        await Assert.That(Format.Xte(m)).IsEqualTo(XteText.Missing);
-        await Assert.That(Format.Xte(m).ToString()).IsEqualTo("--");
     }
 
     [Test]
@@ -224,6 +138,8 @@ public class FormatTests
 
     // - RadarRange -----------------------------------------------
 
+    private static readonly Dictionary<string, OnaPlotter.Models.RadarCapabilities?> NoCaps = [];
+
     [Test]
     [Arguments(int.MinValue, "-2147483648 m")]
     [Arguments(-1, "-1 m")]
@@ -236,7 +152,7 @@ public class FormatTests
     [Arguments(int.MaxValue, "1159548.4 nm")]
     public async Task RadarRange_MetresBelowOneKmElseNm(int metres, string expected)
     {
-        await Assert.That(Format.RadarRange(metres)).IsEqualTo(expected);
+        await Assert.That(Format.RadarRange(new OnaPlotter.Models.RadarInfo { Id = "r1" }, metres, NoCaps, UnitSystem.NauticalMetric)).IsEqualTo(expected);
     }
 
     // - DateTimeLocalInput ---------------------------------------
@@ -295,7 +211,7 @@ public class FormatTests
     {
         var radar = new OnaPlotter.Models.RadarInfo { Id = "r1" };
 
-        await Assert.That(Format.RadarRange(radar, 463, RangeCaps("r1", 463, "1/4 nm"))).IsEqualTo("1/4 nm");
+        await Assert.That(Format.RadarRange(radar, 463, RangeCaps("r1", 463, "1/4 nm"), UnitSystem.NauticalMetric)).IsEqualTo("1/4 nm");
     }
 
     [Test]
@@ -303,11 +219,11 @@ public class FormatTests
     {
         var radar = new OnaPlotter.Models.RadarInfo { Id = "r1" };
 
-        await Assert.That(Format.RadarRange(radar, 1852, RangeCaps("r1", 463, "1/4 nm"))).IsEqualTo("1.0 nm");
-        await Assert.That(Format.RadarRange(radar, 463, RangeCaps("r1", 463, "  "))).IsEqualTo("463 m");
-        await Assert.That(Format.RadarRange(radar, 250, RangeCaps("other", 250, "x"))).IsEqualTo("250 m");
+        await Assert.That(Format.RadarRange(radar, 1852, RangeCaps("r1", 463, "1/4 nm"), UnitSystem.NauticalMetric)).IsEqualTo("1.0 nm");
+        await Assert.That(Format.RadarRange(radar, 463, RangeCaps("r1", 463, "  "), UnitSystem.NauticalMetric)).IsEqualTo("463 m");
+        await Assert.That(Format.RadarRange(radar, 250, RangeCaps("other", 250, "x"), UnitSystem.NauticalMetric)).IsEqualTo("250 m");
         await Assert.That(Format.RadarRange(radar, 250,
-            new Dictionary<string, OnaPlotter.Models.RadarCapabilities?> { ["r1"] = null })).IsEqualTo("250 m");
+            new Dictionary<string, OnaPlotter.Models.RadarCapabilities?> { ["r1"] = null }, UnitSystem.NauticalMetric)).IsEqualTo("250 m");
     }
 
     // - Interval ------------------------------------------------------

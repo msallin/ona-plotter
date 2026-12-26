@@ -7,27 +7,28 @@ namespace OnaPlotter.Utilities;
 /// Composes a human-readable text summary of a single trip segment
 /// for the system share sheet or clipboard. This is what the helm
 /// types into a chat to tell a friend "look what we did today" -
-/// readable lines, knots and nautical miles, no GeoJSON or other
+/// readable lines in the helm's units, no GeoJSON or other
 /// programmer artefacts.
 ///
 /// <para>Pure: takes the segment's already-computed aggregates and
 /// a name header, returns the formatted string. Lines whose source
 /// aggregate is null (no SOG plumbing, no depth transducer) elide so
 /// the helm doesn't ship a wall of "--" placeholders. Numeric
-/// formatting reuses <see cref="Format"/> so the share text aligns
+/// formatting reuses <see cref="UnitSystem"/> so the share text aligns
 /// with the on-screen trip-detail panel down to the decimal places.
 /// </para>
 /// </summary>
 public static class TripSummary
 {
-    public static string Build(string name, TrackSegment s, CoordinateFormat positions)
+    public static string Build(string name, TrackSegment s, CoordinateFormat positions, UnitSystem units)
     {
+        Unit speed = units.Speed, depth = units.Depth, distance = units.Distance;
         var sb = new StringBuilder();
         sb.AppendLine(name);
         sb.AppendLine();
         sb.Append("From: ").AppendLine(CoordinateText.Position(s.StartLat, s.StartLon, positions));
         sb.Append("To: ").AppendLine(CoordinateText.Position(s.EndLat, s.EndLon, positions));
-        sb.Append("Distance: ").Append(Format.Nm(s.DistanceMetres)).AppendLine(" nm");
+        sb.Append("Distance: ").Append(distance.Text(s.DistanceMetres)).Append(' ').AppendLine(distance.Symbol);
         sb.Append("Duration: ").AppendLine(Format.TimeToGo(s.Duration.TotalSeconds));
 
         // SOG aggregates render as a single composite line so the helm
@@ -36,9 +37,9 @@ public static class TripSummary
         // dropped min mid-trip still surfaces avg + max rather than
         // hiding the whole row.
         var sogParts = new List<string>(3);
-        if (s.SogAvgMs is not null) sogParts.Add($"avg {Format.Speed(s.SogAvgMs)} kn");
-        if (s.SogMinMs is not null) sogParts.Add($"min {Format.Speed(s.SogMinMs)} kn");
-        if (s.SogMaxMs is not null) sogParts.Add($"max {Format.Speed(s.SogMaxMs)} kn");
+        if (s.SogAvgMs is not null) sogParts.Add($"avg {speed.Text(s.SogAvgMs)} {speed.Symbol}");
+        if (s.SogMinMs is not null) sogParts.Add($"min {speed.Text(s.SogMinMs)} {speed.Symbol}");
+        if (s.SogMaxMs is not null) sogParts.Add($"max {speed.Text(s.SogMaxMs)} {speed.Symbol}");
         if (sogParts.Count > 0)
         {
             sb.Append("SOG: ").AppendLine(string.Join(", ", sogParts));
@@ -49,7 +50,7 @@ public static class TripSummary
         // headline a passage recap actually wants.
         if (s.DepthMinM is not null)
         {
-            sb.Append("Min depth: ").Append(Format.Depth(s.DepthMinM)).AppendLine(" m");
+            sb.Append("Min depth: ").Append(depth.Text(s.DepthMinM)).Append(' ').AppendLine(depth.Symbol);
         }
 
         // Wind: composite line shape matches SOG. Each aggregate
@@ -61,8 +62,8 @@ public static class TripSummary
         // last because it's the smaller-font number on the panel and
         // reads as a tag on the speed pair.
         var twsParts = new List<string>(2);
-        if (s.WindSpeedAvgMs is not null) twsParts.Add($"avg {Format.Speed(s.WindSpeedAvgMs)} kn");
-        if (s.WindSpeedTrueMaxMs is not null) twsParts.Add($"max {Format.Speed(s.WindSpeedTrueMaxMs)} kn");
+        if (s.WindSpeedAvgMs is not null) twsParts.Add($"avg {speed.Text(s.WindSpeedAvgMs)} {speed.Symbol}");
+        if (s.WindSpeedTrueMaxMs is not null) twsParts.Add($"max {speed.Text(s.WindSpeedTrueMaxMs)} {speed.Symbol}");
         if (twsParts.Count > 0)
         {
             sb.Append("TWS: ").AppendLine(string.Join(", ", twsParts));
@@ -72,8 +73,8 @@ public static class TripSummary
             sb.Append("Avg TWD: ").AppendLine(Directions.Text(Directions.AsTrue(s.WindDirectionTrueAvgRad)));
         }
         var awsParts = new List<string>(2);
-        if (s.WindSpeedApparentAvgMs is not null) awsParts.Add($"avg {Format.Speed(s.WindSpeedApparentAvgMs)} kn");
-        if (s.WindSpeedApparentMaxMs is not null) awsParts.Add($"max {Format.Speed(s.WindSpeedApparentMaxMs)} kn");
+        if (s.WindSpeedApparentAvgMs is not null) awsParts.Add($"avg {speed.Text(s.WindSpeedApparentAvgMs)} {speed.Symbol}");
+        if (s.WindSpeedApparentMaxMs is not null) awsParts.Add($"max {speed.Text(s.WindSpeedApparentMaxMs)} {speed.Symbol}");
         if (awsParts.Count > 0)
         {
             sb.Append("AWS: ").AppendLine(string.Join(", ", awsParts));

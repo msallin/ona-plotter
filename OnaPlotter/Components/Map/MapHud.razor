@@ -44,11 +44,11 @@
                 }
             </div>
             @* Fixed Format.DepthClass bands, not DepthAlarmThreshold: the depth alarm itself is the MainLayout banner. *@
-            <div class="hud-value hud-safety-depth @Format.DepthClass(stripDepth) @(stripDepthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Format.Depth(stripDepth)<span class="hud-unit">m</span>@if (Format.IsShallow(stripDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }</div>
+            <div class="hud-value hud-safety-depth @Format.DepthClass(stripDepth) @(stripDepthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Units.Depth.Text(stripDepth)<span class="hud-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(stripDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }</div>
         </div>
         <div class="hud-safety-cell">
             <div class="hud-label">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</div>
-            <div class="hud-value hud-safety-sog">@Format.Speed(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">kn</span></div>
+            <div class="hud-value hud-safety-sog">@Units.Speed.Text(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">@Units.Speed.Symbol</span></div>
         </div>
     </div>
 }
@@ -78,7 +78,7 @@
            helm steers / trims to. *@
         <div class="hud-value hud-primary"
              title="@(Avg.SogMean30Sec is not null ? "30s mean SOG" : "Live SOG (smoothed value pending)")">
-            @Format.Speed(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">kn</span>
+            @Units.Speed.Text(Avg.SogMean30Sec ?? Data.SpeedOverGround)<span class="hud-unit">@Units.Speed.Symbol</span>
         </div>
         <div class="hud-label" style="margin-top:4px;">COG @StaleBadges.Cog(Data, _cog?.Rad)</div>
         <div class="hud-value"
@@ -102,7 +102,7 @@
                 {
                     <div class="hud-extra-row" title="Speed through water (paddlewheel / sonic log). SOG-STW =~ current along track.">
                         <span class="hud-extra-k">STW</span>
-                        <span class="hud-extra-v">@Format.Speed(Data.SpeedThroughWater)<span class="hud-unit">kn</span>@StaleBadges.For(Data, InstrumentChannel.SpeedThroughWater)</span>
+                        <span class="hud-extra-v">@Units.Speed.Text(Data.SpeedThroughWater)<span class="hud-unit">@Units.Speed.Symbol</span>@StaleBadges.For(Data, InstrumentChannel.SpeedThroughWater)</span>
                     </div>
                 }
                 @{ var nextFormat = PositionFormat.Next().Label(); }
@@ -181,7 +181,7 @@
         {
             <div class="hud-value"
                  title="@(Avg.AwsMean1Min is not null ? "1 min mean AWS" : "Live AWS (smoothed value pending)")">
-                @Format.Speed(Avg.AwsMean1Min ?? Data.WindSpeedApparent)<span class="hud-unit">kn</span>
+                @Units.Speed.Text(Avg.AwsMean1Min ?? Data.WindSpeedApparent)<span class="hud-unit">@Units.Speed.Symbol</span>
             </div>
         }
         @if (IsExpanded(CornerTopRight))
@@ -204,7 +204,7 @@
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k" title="Apparent Wind Speed: wind you feel underway (vector sum of true wind + boat motion).">AWS</span>
-                        <span class="hud-extra-v">@Format.Speed(Avg.AwsMean1Min ?? Data.WindSpeedApparent)<span class="hud-unit">kn</span></span>
+                        <span class="hud-extra-v">@Units.Speed.Text(Avg.AwsMean1Min ?? Data.WindSpeedApparent)<span class="hud-unit">@Units.Speed.Symbol</span></span>
                     </div>
                 }
                 @if (SignedTwa is not null || Stale(InstrumentChannel.WindAngleTrue))
@@ -218,7 +218,7 @@
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k" title="True Wind Speed: wind speed independent of boat motion.">TWS</span>
-                        <span class="hud-extra-v">@Format.Speed(Avg.TwsMean1Min ?? Data.WindSpeedTrue)<span class="hud-unit">kn</span></span>
+                        <span class="hud-extra-v">@Units.Speed.Text(Avg.TwsMean1Min ?? Data.WindSpeedTrue)<span class="hud-unit">@Units.Speed.Symbol</span></span>
                     </div>
                 }
                 @if (Data.WindDirectionTrue is not null || Stale(InstrumentChannel.WindDirectionTrue))
@@ -289,7 +289,7 @@
         @{
             var displayDepth = Data.DepthBelowKeel ?? Data.Depth;
         }
-        <div class="hud-value @Format.DepthClass(displayDepth) @(depthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Format.Depth(displayDepth)<span class="hud-unit">m</span>@if (Format.IsShallow(displayDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }@if (IsExpanded(CornerBottomLeft) && FormatDepthTrend() is string trendLabel)
+        <div class="hud-value @Format.DepthClass(displayDepth) @(depthFreshness == FieldFreshness.Dead ? "hud-value-dead" : "")">@Units.Depth.Text(displayDepth)<span class="hud-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(displayDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }@if (IsExpanded(CornerBottomLeft) && FormatDepthTrend() is string trendLabel)
             {
                 @* Trend arrow is only meaningful when the user has room
                    to parse it - compact card stays to just "depth &
@@ -303,7 +303,7 @@
         {
             <div class="hud-threshold @(IsBelowDepthThreshold ? "threshold-active" : "")"
                  title="Depth alarm threshold (from Settings)">
-                alarm &lt;@DepthAlarmThreshold.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)m
+                alarm &lt;@Units.Depth.Text(DepthAlarmThreshold)@Units.Depth.Symbol
             </div>
         }
         @if (HasTideData && NextExtreme is var (label, height, time))
@@ -322,7 +322,7 @@
                     <span class="depth-tide-far" aria-label="Tide station far away, prediction less reliable">~</span>
                 }
                 <span class="depth-tide-height">
-                    @height.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)m
+                    @Units.Height.Text(height)@Units.Height.Symbol
                 </span>
             </div>
         }
@@ -333,7 +333,7 @@
                 {
                     <div class="hud-extra-row">
                         <span class="hud-extra-k">Tide now</span>
-                        <span class="hud-extra-v">@th.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)<span class="hud-unit">m</span></span>
+                        <span class="hud-extra-v">@Units.Height.Text(th)<span class="hud-unit">@Units.Height.Symbol</span></span>
                     </div>
                 }
                 @if (!string.IsNullOrWhiteSpace(Data.TideStationName))
@@ -345,12 +345,12 @@
                        desktop hover (no helm benefit on touch but
                        cheap). Dashboard renders the full name - it
                        has the room. *@
-                    <div class="hud-extra-row @(TideStationFar ? "tide-far" : "")" title="@TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance)">
+                    <div class="hud-extra-row @(TideStationFar ? "tide-far" : "")" title="@TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units)">
                         <span class="hud-extra-k">Station</span>
                         <span class="hud-extra-v">@TruncateStation(Data.TideStationName!)</span>
                     </div>
                 }
-                @if (TidePrediction.FormatDistance(Data.TideStationDistance) is { } stationDistance)
+                @if (TidePrediction.FormatDistance(Data.TideStationDistance, Units) is { } stationDistance)
                 {
                     <div class="hud-extra-row @(TideStationFar ? "tide-far" : "")"
                          title="@(TideStationFar ? "Tide station far away: prediction less reliable" : "Distance to the tide station")">
@@ -370,7 +370,7 @@
                     <div class="hud-extra-row" title="Tidal-current set (direction) and drift (speed)">
                         <span class="hud-extra-k">Current</span>
                         <span class="hud-extra-v">
-                            @((drift * Format.MsToKnots).ToString("F1", System.Globalization.CultureInfo.InvariantCulture))<span class="hud-unit">kn</span>
+                            @Units.Speed.Text(drift)<span class="hud-unit">@Units.Speed.Symbol</span>
                             &nbsp;<DirectionValue Reading="Directions.AsTrue(set)" />
                         </span>
                     </div>
@@ -468,11 +468,11 @@
             {
                 <div class="race-row">
                     <span class="race-k">Target</span>
-                    <span class="race-v">@targetKn.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)<span class="hud-unit">kn</span></span>
+                    <span class="race-v">@Units.Speed.Text(Unit.Knots.ToSi(targetKn.Value))<span class="hud-unit">@Units.Speed.Symbol</span></span>
                 </div>
                 <div class="race-row @perfClass">
                     <span class="race-k">SOG</span>
-                    <span class="race-v">@actualKn.Value.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)<span class="hud-unit">kn</span></span>
+                    <span class="race-v">@Units.Speed.Text(sogMs)<span class="hud-unit">@Units.Speed.Symbol</span></span>
                     @if (perf is not null)
                     {
                         <span class="race-perf">@((perf.Value * 100).ToString("F0"))%</span>
@@ -481,7 +481,7 @@
             }
             @if (opt is { } o)
             {
-                <div class="race-opt" title="@($"VMG {o.VmgKn:F1}kn @ {o.BspKn:F1}kn BSP")">
+                <div class="race-opt" title="@($"VMG {PolarSpeed(o.VmgKn)} @ {PolarSpeed(o.BspKn)} BSP")">
                     <span class="race-k">Opt TWA</span>
                     <span class="race-v">@((int)Math.Round(o.TwaDeg))&deg;</span>
                     <span class="race-opt-delta @OptDeltaClass(twaDeg, (int)Math.Round(o.TwaDeg))">
@@ -796,6 +796,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public NavigationData Data { get; set; } = null!;
     [Parameter, EditorRequired] public IAutopilotApi Autopilot { get; set; } = null!;
 
@@ -888,7 +890,7 @@
     [Parameter] public bool AnchorDragging { get; set; }
 
     /// <summary>Depth alarm threshold in metres. Rendered as a small
-    /// "alarm &lt;3.0m" label under the depth value so the captain knows
+    /// "alarm &lt;3.0m" label (in the helm's unit) under the depth value so the captain knows
     /// exactly what number will trigger the audible alarm. 0 to hide.</summary>
     [Parameter] public double DepthAlarmThreshold { get; set; }
 
@@ -1021,6 +1023,9 @@
         && DepthAlarmThreshold > 0
         && d < DepthAlarmThreshold;
 
+    // A polar's speed is in knots, whatever the helm reads: "5.2kn".
+    private string PolarSpeed(double knots) => Units.Speed.Text(Unit.Knots.ToSi(knots)) + Units.Speed.Symbol;
+
     // --- Depth trend glyph -------------------------------------------
     // Arrows (not colour) carry the main signal so a colour-blind
     // helmsman reads "deeper" / "shallower" at a glance. A small
@@ -1032,8 +1037,8 @@
         if (double.IsNaN(mpm) || double.IsInfinity(mpm)) return null;
         if (Math.Abs(mpm) < 0.05) return null;
         string arrow = mpm < 0 ? "\u2193" : "\u2191";          // ↓ ↑
-        string mag = $"{Math.Abs(mpm):F1}";
-        return $"<span class=\"depth-trend-arrow\">{arrow}</span>&thinsp;{mag}<span class=\"hud-unit\">m/min</span>";
+        string mag = Units.Depth.Text(Math.Abs(mpm));
+        return $"<span class=\"depth-trend-arrow\">{arrow}</span>&thinsp;{mag}<span class=\"hud-unit\">{Units.Depth.Symbol}/min</span>";
     }
 
     // Shallower at a fast rate is the alarm-adjacent case; highlight it
@@ -1326,7 +1331,7 @@
     {
         get
         {
-            var station = TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance);
+            var station = TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units);
             var title = station is null ? "Tide" : $"Tide - {station}";
             return TideStationFar ? title + " (far station, less reliable)" : title;
         }

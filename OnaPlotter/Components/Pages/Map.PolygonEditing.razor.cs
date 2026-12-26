@@ -113,19 +113,9 @@ public partial class Map
         StateHasChanged();
     }
 
-    private static string RegionStats(double[][] coords) => coords.Length < 3
+    private string RegionStats(double[][] coords) => coords.Length < 3
         ? $"{coords.Length} vertices"
-        : $"{coords.Length} vertices / {FormatArea(PolygonGeometry.AreaSquareMeters(coords))}";
-
-    // Metric area formatter. Under 1 ha show square metres; above,
-    // switch to hectares or km^2 - matches what sailors expect for
-    // anchorage / no-go zones.
-    private static string FormatArea(double squareMeters)
-    {
-        if (squareMeters < 10_000) return $"{squareMeters:F0} m\u00B2";
-        if (squareMeters < 1_000_000) return $"{squareMeters / 10_000:F2} ha";
-        return $"{squareMeters / 1_000_000:F2} km\u00B2";
-    }
+        : $"{coords.Length} vertices / {Units.Area(PolygonGeometry.AreaSquareMeters(coords))}";
 
     private void RemovePolygonVertex(int index) => ChangeDrawing(edit => edit.RemovePolygonEditVertex(index));
 

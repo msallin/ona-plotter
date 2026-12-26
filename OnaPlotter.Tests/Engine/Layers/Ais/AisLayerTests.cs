@@ -692,7 +692,7 @@ public class AisLayerTests
                 return taken;
             },
         };
-        var controller = new AisLayerController(chart.Chart, store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
+        var controller = new AisLayerController(chart.Chart, store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(), new FakeUnitPreferences(),
             FakeCollisionAlertSource.None, new OnaPlotter.Services.ServerNotifications.ServerNotificationStore(),
             FakeSnoozeLedger.None, time, NullLogger<AisLayerController>.Instance);
         void Fix(string context, double lat, double lon, string? name = null)

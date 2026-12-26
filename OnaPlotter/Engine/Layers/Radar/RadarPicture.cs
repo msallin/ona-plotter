@@ -113,9 +113,10 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     private uint _writtenRange;
     private int _writtenExtent;
     private int _writtenTrim;
-    // The ring texts: built for this count and range.
+    // The ring texts: built for this count, range and unit.
     private int _textsCount;
     private uint _textsRange;
+    private Unit _textsUnit = Unit.NauticalMiles;
 
     public RadarPicture(RadarLayer layer, GlEngineHost host, RadarOverlayStartConfig cfg, long labelKeyBase, Uri url,
         RadarPolarImage image, bool paused, IRadarSpokeTransport transport, TimeProvider time, ILogger logger)
@@ -176,17 +177,19 @@ internal sealed class RadarPicture : IRadarFrameHandler, IDisposable
     public WorldPoint RingTop(int ring) => new(_centre.X, _centre.Y + _rings.TopOffset(ring));
 
     /// <summary>Ring <paramref name="ring"/>'s label ("0.5 nm"), built once
-    /// per count and range.</summary>
+    /// per count, range and unit.</summary>
     public string RingText(int ring)
     {
+        var unit = _layer.DistanceUnit;
         uint range = _processor.Range;
         int count = _rings.RingCount;
-        if (_textsCount != count || _textsRange != range)
+        if (_textsCount != count || _textsRange != range || _textsUnit != unit)
         {
             for (int i = 0; i < count; i++)
-                _ringTexts[i] = DistanceRings.LabelText(RadarRings.RadiusMetres(i, count, range) / Format.MetersPerNm);
+                _ringTexts[i] = DistanceRings.LabelText(RadarRings.RadiusMetres(i, count, range), unit);
             _textsCount = count;
             _textsRange = range;
+            _textsUnit = unit;
         }
         return _ringTexts[ring];
     }

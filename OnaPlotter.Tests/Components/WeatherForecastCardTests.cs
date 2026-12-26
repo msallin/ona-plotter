@@ -1,5 +1,6 @@
 using Bunit;
 using OnaPlotter.Components.Weather;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -17,7 +18,7 @@ public class WeatherForecastCardTests
     private static WeatherForecastView View(
         WeatherCardState state = WeatherCardState.Ok, bool waves = false, bool precip = false,
         string? message = null, params WeatherForecastRow[] rows) =>
-        new("Forecast at the boat", state, rows, waves, precip, null, message, "OpenMeteo · 12:00");
+        new("Forecast at the boat", state, rows, waves, precip, null, message, "OpenMeteo · 12:00", UnitSystem.NauticalMetric);
 
     [Test]
     public async Task Rows_RenderWithTheFourBaseColumns()

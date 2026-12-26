@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Services.Map;
+using OnaPlotter.Services;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Services.Map;
@@ -13,15 +14,21 @@ namespace OnaPlotter.Tests.Services.Map;
 public class MapDisplaySettingsControllerTests
 {
     private static (MapDisplaySettingsController sut, FakeSettings settings, ChartCallRecorder chart) New(
-        Action<Exception, string>? report = null)
+        Action<Exception, string>? report = null, IUnitPreferences? units = null)
     {
         var settings = new FakeSettings();
         var chart = new ChartCallRecorder();
-        return (new MapDisplaySettingsController(settings, new FakeMapLayers(chart.Around(MapLayers.Silent)),
+        return (new MapDisplaySettingsController(settings, units ?? new FakeUnitPreferences(), new FakeMapLayers(chart.Around(MapLayers.Silent)),
             report ?? ((ex, action) => throw new InvalidOperationException(action, ex))), settings, chart);
     }
 
     private static string[] Sent(ChartCallRecorder chart) => [.. chart.Calls.Select(c => c.ToString())];
+
+    // The view, the boat, the AIS, the waypoints, the radar and the edit tools.
+    private const int UnitLayers = 6;
+    private const int ValueCount = 13 + UnitLayers;
+
+    private static string UnitsCall(UnitSystem units) => new ChartCall("SetUnits", [units]).ToString();
 
     private static string Filter(int contrast, int saturation, int brightness) =>
         new ChartCall("SetChartFilter", [new ChartFilter(contrast, saturation, brightness)]).ToString();
@@ -33,8 +40,8 @@ public class MapDisplaySettingsControllerTests
 
         sut.PushAll();
 
-        await Assert.That(Sent(chart)).IsEquivalentTo(new[]
-        {
+        await Assert.That(Sent(chart)).IsEquivalentTo((string[])
+        [
             "SetCogVectorMinutes[10]",
             "SetFollowLookAhead[0.25]",
             $"{new ChartCall("SetFollowResume", [TimeSpan.Zero])}",
@@ -47,8 +54,9 @@ public class MapDisplaySettingsControllerTests
             "SetAisLabelsVisible[true]",
             "SetBigType[false]",
             "SetPositionFormat[0]",
+            .. Enumerable.Repeat(UnitsCall(UnitSystem.NauticalMetric), UnitLayers),
             Filter(100, 100, 100),
-        }, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        ], TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     [Test]
@@ -59,7 +67,7 @@ public class MapDisplaySettingsControllerTests
 
         sut.PushChanged();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(13);
+        await Assert.That(chart.Calls.Count).IsEqualTo(ValueCount);
     }
 
     [Test]
@@ -100,7 +108,7 @@ public class MapDisplaySettingsControllerTests
         settings.RadarBearingCorrectionDeg = 5;
         settings.RadarRangeRingsCount = 0;
         settings.FollowResumeSeconds = 30;
-                sut.PushAll();
+        sut.PushAll();
         chart.Calls.Clear();
 
         switch (call.Split('[')[0])
@@ -133,6 +141,20 @@ public class MapDisplaySettingsControllerTests
         sut.PushChanged();
 
         await Assert.That(Sent(chart)).IsEquivalentTo(new[] { "SetDistanceRings[true,0.5,4]" });
+    }
+
+    [Test]
+    public async Task UnitsChange_GoesToEveryLayerWithUnits()
+    {
+        var units = new FakeUnitPreferences();
+        var (sut, _, chart) = New(units: units);
+        sut.PushAll();
+        chart.Calls.Clear();
+
+        units.Set(UnitSystem.ImperialUs);
+        sut.PushChanged();
+
+        await Assert.That(Sent(chart)).IsEquivalentTo(Enumerable.Repeat(UnitsCall(UnitSystem.ImperialUs), UnitLayers));
     }
 
     [Test]
@@ -187,7 +209,7 @@ public class MapDisplaySettingsControllerTests
 
         sut.PushAll();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(13);
+        await Assert.That(chart.Calls.Count).IsEqualTo(ValueCount);
     }
 
     [Test]
@@ -317,7 +339,7 @@ public class MapDisplaySettingsControllerTests
         chart.Calls.Clear();
 
         sut.PushAll();
-        await Assert.That(chart.Calls.Count).IsEqualTo(13);
+        await Assert.That(chart.Calls.Count).IsEqualTo(ValueCount);
         await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(150, 100, 100));
 
         chart.Calls.Clear();
@@ -334,7 +356,7 @@ public class MapDisplaySettingsControllerTests
         sut.PreviewChartFilter(150, 100, 100);
         sut.PushAll();
 
-        await Assert.That(chart.Calls.Count).IsEqualTo(14);
+        await Assert.That(chart.Calls.Count).IsEqualTo(ValueCount + 1);
         await Assert.That(Sent(chart)[^1]).IsEqualTo(Filter(100, 100, 100));
     }
 

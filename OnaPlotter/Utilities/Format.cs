@@ -5,7 +5,8 @@ namespace OnaPlotter.Utilities;
 
 /// <summary>
 /// Display formatting shared by HUD cards, panels and pages, so one
-/// reading renders the same way wherever the helm sees it.
+/// reading renders the same way wherever the helm sees it. What has a unit
+/// that the helm chooses is <see cref="UnitSystem"/>'s.
 /// </summary>
 public static class Format
 {
@@ -14,10 +15,6 @@ public static class Format
 
     /// <summary>Meters per nautical mile.</summary>
     public const double MetersPerNm = 1852.0;
-
-    /// <summary>Formats a speed value in m/s as knots, one decimal. Returns "--" for null.</summary>
-    public static string Speed(double? ms) =>
-        ms is null ? "--" : (ms.Value * MsToKnots).ToString("F1");
 
     /// <summary>
     /// Formats an angle in radians as whole degrees 0..359. Rounds before
@@ -48,36 +45,14 @@ public static class Format
         return deg < 0 ? deg + 360 : deg;
     }
 
-    /// <summary>Formats a distance in meters as nautical miles (2 decimals under 10nm, 1 above).</summary>
-    public static string Nm(double? meters)
-    {
-        if (meters is null) return "--";
-        double nm = meters.Value / MetersPerNm;
-        return nm < 10 ? nm.ToString("F2") : nm.ToString("F1");
-    }
+    /// <summary>A speed in knots, for the surfaces without the helm's units.</summary>
+    public static string Speed(double? ms) => Unit.Knots.Text(ms);
 
-    /// <summary>
-    /// A distance in meters, split into magnitude and unit so markup can
-    /// dim the unit (<c>.hud-unit</c>): whole meters under 1000, nautical
-    /// miles with two decimals from what rounds to 1000 m. Null or
-    /// non-finite -> "--" and no unit.
-    /// <code>
-    /// 500 -> ("500", "m")    1852 -> ("1.00", "nm")    null -> ("--", "")
-    /// </code>
-    /// </summary>
-    public static DistanceText Distance(double? m)
-    {
-        if (m is not double v || !double.IsFinite(v)) return DistanceText.Missing;
-        // Compare the rounded meters the helm would read: 999.6 m is
-        // "0.54 nm", never "1000 m".
-        return Math.Round(v) < 1000
-            ? new DistanceText(v.ToString("F0", CultureInfo.InvariantCulture), "m")
-            : new DistanceText((v / MetersPerNm).ToString("F2", CultureInfo.InvariantCulture), "nm");
-    }
+    /// <summary>A distance in nautical miles, for the surfaces without the helm's units.</summary>
+    public static string Nm(double? meters) => Unit.NauticalMiles.Text(meters);
 
-    /// <summary>Formats a depth in meters, one decimal. Returns "--" for null.</summary>
-    public static string Depth(double? m) =>
-        m is null ? "--" : m.Value.ToString("F1");
+    /// <summary>Cross-track error, for the surfaces without the helm's units.</summary>
+    public static XteText Xte(double? meters) => UnitSystem.NauticalMetric.Xte(meters);
 
     /// <summary>Formats remaining time in seconds as "1h23m" or "5m30s".</summary>
     public static string TimeToGo(double? seconds)
@@ -102,24 +77,6 @@ public static class Format
         return eta.Date == nowLocal.Date
             ? eta.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)
             : eta.ToString("dd.MM HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-    }
-
-    /// <summary>
-    /// Cross-track error as magnitude, unit and side, the side spelled
-    /// the way the HUD names sides elsewhere ("35° STBD"), so it can't be
-    /// read as South. Signal K convention: positive = starboard. No side
-    /// when the shown magnitude is zero; null or non-finite -> "--".
-    /// <code>
-    /// 296 -> ("296", "m", "STBD")    -50 -> ("50", "m", "PORT")
-    /// 1852 -> ("1.00", "nm", "STBD")    0.3 -> ("0", "m", "")
-    /// </code>
-    /// </summary>
-    public static XteText Xte(double? meters)
-    {
-        if (meters is not double v || !double.IsFinite(v)) return XteText.Missing;
-        var d = Distance(Math.Abs(v));
-        string side = d.Magnitude == "0" ? "" : v > 0 ? "STBD" : "PORT";
-        return new XteText(d.Magnitude, d.Unit, side);
     }
 
     /// <summary>XTE severity class name for CSS colour coding, from the
@@ -150,21 +107,14 @@ public static class Format
     /// hue alone.</summary>
     public static bool IsShallow(double? depth) => depth is < 8;
 
-    /// <summary>Radar range label from metres. Short ranges read better
-    /// in metres ("250 m" vs "0.1 nm"); from 1000 m up, nautical miles
-    /// with one decimal for open-water scales.</summary>
-    public static string RadarRange(int meters) =>
-        meters < 1000
-            ? string.Create(CultureInfo.InvariantCulture, $"{meters} m")
-            : string.Create(CultureInfo.InvariantCulture, $"{meters / MetersPerNm:F1} nm");
-
     /// <summary>Label for one radar range option. Prefers the radar's own
     /// per-value description ("1/4 nm", "1.5 nm", "24 nm") so the control
-    /// matches what the helm sees on a brand-native MFD; falls back to
-    /// <see cref="RadarRange(int)"/> when the description for that exact
-    /// metres value is absent.</summary>
+    /// matches what the helm sees on a brand-native MFD; without
+    /// one for that exact metres value whole <see cref="UnitSystem.Length"/>
+    /// units under 1000 m ("250 m" reads better than "0.1 nm"), then one
+    /// decimal of <see cref="UnitSystem.Distance"/>.</summary>
     public static string RadarRange(RadarInfo radar, int meters,
-        IReadOnlyDictionary<string, RadarCapabilities?> capabilities)
+        IReadOnlyDictionary<string, RadarCapabilities?> capabilities, UnitSystem units)
     {
         if (capabilities.TryGetValue(radar.Id, out var caps)
             && caps?.Controls.TryGetValue("range", out var rangeCtl) == true
@@ -174,7 +124,9 @@ public static class Format
         {
             return label;
         }
-        return RadarRange(meters);
+        return UnitSystem.IsNear(meters)
+            ? $"{units.Length.Text(meters, 0)} {units.Length.Symbol}"
+            : $"{units.Distance.Text(meters, 1)} {units.Distance.Symbol}";
     }
 
     /// <summary>Compact time until <paramref name="futureUtc"/>: "now",

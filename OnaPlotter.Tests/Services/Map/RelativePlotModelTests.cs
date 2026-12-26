@@ -674,7 +674,7 @@ public class RelativePlotModelTests
     {
         var tracker = new MooredVesselTracker();
         return new AisLayerController(new FakeAisLayer().Chart, store, tracker,
-            new CpaThreatEvaluator(tracker), new FakeSettings(), FakeCollisionAlertSource.None,
+            new CpaThreatEvaluator(tracker), new FakeSettings(), new FakeUnitPreferences(), FakeCollisionAlertSource.None,
             new ServerNotificationStore(), FakeSnoozeLedger.None, time, NullLogger<AisLayerController>.Instance);
     }
 

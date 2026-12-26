@@ -1,5 +1,5 @@
-@* The wind rose's rings and labels, drawn inside its SVG. Without
-   parameters it renders once: nothing on it depends on the wind. *@
+@* The wind rose's rings and labels, drawn inside its SVG. It
+   renders once per unit: nothing on it depends on the wind. *@
 
 @* Background circles. Stroke uses the theme token so the
    grid follows night / light / high-contrast modes. *@
@@ -33,7 +33,7 @@
         fontWeight: isCardinal ? "700" : null)
 }
 
-@* Speed ring labels (knots). Placed just INSIDE each ring at
+@* Speed ring labels. Placed just INSIDE each ring at
    the top so the outermost ("30 kn") doesn't crowd the
    cardinal label sitting outside the ring. Token colour, no
    hex literal. *@
@@ -41,11 +41,13 @@
 {
     double r = i * WindRoseScale.MaxRadius / WindRoseScale.RingCount;
     double kn = i * WindRoseScale.MaxSpeedKn / WindRoseScale.RingCount;
-    @SvgText(WindRoseScale.Center + 4, WindRoseScale.Center - r + 12, $"{kn:F0} kn",
+    @SvgText(WindRoseScale.Center + 4, WindRoseScale.Center - r + 12, $"{WindRoseScale.Label(kn, Units.Speed)} {Units.Speed.Symbol}",
         "var(--sk-text-muted)", 10, anchor: "start")
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private static readonly int[] CompassDegrees = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
 
     private static string CompassLabel(int deg) => deg switch

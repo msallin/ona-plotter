@@ -86,6 +86,8 @@
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public IReadOnlyList<RadarInfo> Radars { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlySet<string> Enabled { get; set; } = new HashSet<string>();
     [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> Capabilities { get; set; } =
@@ -133,7 +135,7 @@
         return ranges.OrderBy(v => v);
     }
 
-    private string FormatRangeFor(RadarInfo r, int meters) => Format.RadarRange(r, meters, Capabilities);
+    private string FormatRangeFor(RadarInfo r, int meters) => Format.RadarRange(r, meters, Capabilities, Units);
 
     private bool expanded = false;
 

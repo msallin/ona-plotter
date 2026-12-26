@@ -55,7 +55,7 @@
                 <div class="card-body text-center">
                     <h6 class="card-subtitle mb-1 text-muted">SOG @StaleBadges.For(Data, InstrumentChannel.SpeedOverGround)</h6>
                     <p class="card-text metric-xl">
-                        @Format.Speed(Data.SpeedOverGround)<span class="dash-unit">kn</span>
+                        @Units.Speed.Text(Data.SpeedOverGround)<span class="dash-unit">@Units.Speed.Symbol</span>
                     </p>
                 </div>
             </div>
@@ -74,7 +74,7 @@
                         var dashDepth = Data.DepthBelowKeel ?? Data.Depth;
                     }
                     <p class="card-text metric-xl @Format.DepthClass(dashDepth)">
-                        @Format.Depth(dashDepth)<span class="dash-unit">m</span>@if (Format.IsShallow(dashDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }
+                        @Units.Depth.Text(dashDepth)<span class="dash-unit">@Units.Depth.Symbol</span>@if (Format.IsShallow(dashDepth)) { <span class="depth-warn-glyph" role="img" aria-label="Shallow water" title="Shallow water">&#9888;</span> }
                     </p>
                 </div>
             </div>
@@ -125,8 +125,8 @@
                     <div class="card">
                         <div class="card-body text-center">
                             <h6 class="card-subtitle mb-1 text-muted">Target BSP</h6>
-                            <p class="card-text display-6">@TargetSpeedKn</p>
-                            <small class="text-muted">kn</small>
+                            <p class="card-text display-6">@TargetSpeed</p>
+                            <small class="text-muted">@Units.Speed.Symbol</small>
                         </div>
                     </div>
                 </div>
@@ -171,7 +171,7 @@
             <div class="card">
                 <div class="card-body text-center">
                     <h6 class="card-subtitle mb-1 text-muted">AWS @StaleBadges.For(Data, InstrumentChannel.WindSpeedApparent)</h6>
-                    <p class="card-text display-6">@Format.Speed(Data.WindSpeedApparent)<span class="dash-unit">kn</span></p>
+                    <p class="card-text display-6">@Units.Speed.Text(Data.WindSpeedApparent)<span class="dash-unit">@Units.Speed.Symbol</span></p>
                 </div>
             </div>
         </div>
@@ -187,7 +187,7 @@
             <div class="card">
                 <div class="card-body text-center">
                     <h6 class="card-subtitle mb-1 text-muted">TWS @StaleBadges.For(Data, InstrumentChannel.WindSpeedTrue)</h6>
-                    <p class="card-text display-6">@Format.Speed(Data.WindSpeedTrue)<span class="dash-unit">kn</span></p>
+                    <p class="card-text display-6">@Units.Speed.Text(Data.WindSpeedTrue)<span class="dash-unit">@Units.Speed.Symbol</span></p>
                 </div>
             </div>
         </div>
@@ -268,7 +268,7 @@
                  @onclick:preventDefault @onclick='() => Toggle("tide")'>
             <span class="page-section-header">
                 Tide
-                @if (TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance) is { } station)
+                @if (TidePrediction.StationLabel(Data.TideStationName, Data.TideStationDistance, Units) is { } station)
                 {
                     <span class="tide-station-name">@station</span>
                 }
@@ -296,11 +296,11 @@
                            convention for non-sailors. *@
                         <h6 class="card-subtitle mb-1 text-muted">Height now</h6>
                         <p class="card-text display-6">
-                            @hNow.ToString("F1", System.Globalization.CultureInfo.InvariantCulture)
+                            @Units.Height.Text(hNow)
                         </p>
                         <small class="text-muted"
-                               title="Metres above chart datum (the reference depth used on charts; usually Lowest Astronomical Tide)">
-                            m above chart datum
+                               title="Above chart datum (the reference depth used on charts; usually Lowest Astronomical Tide)">
+                            @Units.Height.Symbol above chart datum
                         </small>
                     </div>
                 </div>
@@ -318,7 +318,7 @@
                         <small class="text-muted">
                             @if (Data.TideHeightHigh is double hh)
                             {
-                                @:@hh.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) m,
+                                @:@Units.Height.Text(hh) @Units.Height.Symbol,
                             }
                             @FormatDashInterval(th)
                         </small>
@@ -338,7 +338,7 @@
                         <small class="text-muted">
                             @if (Data.TideHeightLow is double hl)
                             {
-                                @:@hl.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) m,
+                                @:@Units.Height.Text(hl) @Units.Height.Symbol,
                             }
                             @FormatDashInterval(tl)
                         </small>
@@ -380,7 +380,7 @@
             <div class="card">
                 <div class="card-body text-center">
                     <h6 class="card-subtitle mb-1 text-muted">DTG</h6>
-                    <p class="card-text display-6">@Format.Nm(Data.CourseNextPointDistance)<span class="dash-unit">nm</span></p>
+                    <p class="card-text display-6">@Units.Distance.Text(Data.CourseNextPointDistance)<span class="dash-unit">@Units.Distance.Symbol</span></p>
                 </div>
             </div>
         </div>
@@ -398,7 +398,7 @@
                 <div class="card">
                     <div class="card-body text-center">
                         <h6 class="card-subtitle mb-1 text-muted">VMG</h6>
-                        <p class="card-text display-6">@Format.Speed(Data.CourseNextPointVmg)<span class="dash-unit">kn</span></p>
+                        <p class="card-text display-6">@Units.Speed.Text(Data.CourseNextPointVmg)<span class="dash-unit">@Units.Speed.Symbol</span></p>
                     </div>
                 </div>
             </div>
@@ -409,7 +409,7 @@
                 <div class="card">
                     <div class="card-body text-center">
                         <h6 class="card-subtitle mb-1 text-muted">XTE</h6>
-                        @{ var xte = Format.Xte(Data.CrossTrackError); }
+                        @{ var xte = Units.Xte(Data.CrossTrackError); }
                         <p class="card-text display-6 @Format.XteClass(Data.CrossTrackError)">@xte.Magnitude@if (xte.Unit.Length > 0) {<span class="dash-unit">@xte.Unit</span>}@if (xte.Side.Length > 0) {<span class="dash-unit">@xte.Side</span>}</p>
                     </div>
                 </div>
@@ -462,6 +462,8 @@
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private Models.NavigationData Data => SignalkClient.Data;
 
     /// <summary>The depth card's chip: the shown depth (keel, else
@@ -543,7 +545,7 @@
         }
     }
 
-    private string TargetSpeedKn
+    private string TargetSpeed
     {
         get
         {
@@ -551,7 +553,7 @@
             double twaDeg = Data.WindAngleTrue.Value * GeoMath.RadToDeg;
             double twsKn = Data.WindSpeedTrue.Value * Format.MsToKnots;
             var target = Polar.GetTargetSpeed(twaDeg, twsKn);
-            return target is not null ? target.Value.ToString("F1") : "--";
+            return Units.Speed.Text(Unit.Knots.ToSi(target));
         }
     }
 
@@ -580,7 +582,7 @@
         OnaPlotter.Components.Weather.WeatherForecastView.Build(
             "Forecast at the boat", Weather.Availability, Weather.ProviderName, Weather.OwnForecast,
             Weather.LastFailure, Weather.LastFailureMessage,
-            Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, maxRows: 8, step: TimeSpan.FromHours(3));
+            Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Units, maxRows: 8, step: TimeSpan.FromHours(3));
 
     protected override async Task OnInitializedAsync()
     {
@@ -601,18 +603,18 @@
     /// doesn't fire a full re-render of the 30+ Bootstrap cards.
     /// Each field is quantised at or below the precision the Format.*
     /// helpers display (angles to 0.01 rad, about 0.6 deg; speeds to the
-    /// displayed 0.1 kn), so equal snapshots mean identical HTML. Every
+    /// displayed tenth of the unit), so equal snapshots mean identical HTML. Every
     /// value the markup reads belongs in here; a missing one is a card
     /// that silently stops updating.</summary>
     private readonly record struct DashboardSnapshot(
-        long SogKn, long Cog, long Hdg,
+        long Sog, long Cog, long Hdg,
         // T / M of the shown heading and COG: the number can stay while
         // the reference behind it changes.
         string? CogRef, string? HdgRef, OnaPlotter.Utilities.ShownReference Shown,
         long DisplayDepth,
-        long Awa, long AwsKn, long Twa, long TwsKn, long Twd,
+        long Awa, long Aws, long Twa, long Tws, long Twd,
         CoordinateFormat PositionFormat, long Lat, long Lon,
-        long VmgKn, long Xte, long Distance, long Brg, long Ttg,
+        long Vmg, long Xte, long Distance, long Brg, long Ttg,
         bool HasCourse, string? RouteName,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
         string? TideStation, string? TideStationDistance, bool TideStationFar, long LastReceivedSecond);
@@ -624,22 +626,24 @@
         var d = SignalkClient.Data;
         var positions = DisplaySettings.PositionFormat;
         static long Q(double? v, int dec) => OnaPlotter.Components.Map.HudSnapshot.Q(v, dec);
-        static long Kn(double? ms) => Q(ms * Format.MsToKnots, 1);
+        long Speed(double? ms) => OnaPlotter.Components.Map.HudSnapshot.Tenths(Units.Speed, ms);
+        long Depth(double? m) => OnaPlotter.Components.Map.HudSnapshot.Tenths(Units.Depth, m);
+        long Height(double? m) => OnaPlotter.Components.Map.HudSnapshot.Tenths(Units.Height, m);
         static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
         return new DashboardSnapshot(
-            Kn(d.SpeedOverGround), Q(d.CourseOverGround, 2), Q(d.Heading, 2),
+            Speed(d.SpeedOverGround), Q(d.CourseOverGround, 2), Q(d.Heading, 2),
             d.CourseOverGroundReading?.Suffix, d.HeadingReading?.Suffix, d.ShownReference,
-            Q(d.DepthBelowKeel ?? d.Depth, 1),
-            Q(d.WindAngleApparent, 2), Kn(d.WindSpeedApparent),
-            Q(d.WindAngleTrue, 2), Kn(d.WindSpeedTrue), Q(d.WindDirectionTrue, 2),
+            Depth(d.DepthBelowKeel ?? d.Depth),
+            Q(d.WindAngleApparent, 2), Speed(d.WindSpeedApparent),
+            Q(d.WindAngleTrue, 2), Speed(d.WindSpeedTrue), Q(d.WindDirectionTrue, 2),
             positions, CoordinateText.ShownLat(d.Latitude, positions), CoordinateText.ShownLon(d.Longitude, positions),
-            Kn(d.CourseNextPointVmg), Q(d.CrossTrackError, 1),
+            Speed(d.CourseNextPointVmg), Q(d.CrossTrackError, 1),
             Q(d.CourseNextPointDistance, 0), Q(d.CourseNextPointBearing, 2),
             Q(d.CourseNextPointTimeToGo, 0),
             d.HasActiveCourse, d.ActiveRouteName,
-            Q(d.TideHeightNow, 1), Q(d.TideHeightHigh, 1), Q(d.TideHeightLow, 1),
+            Height(d.TideHeightNow), Height(d.TideHeightHigh), Height(d.TideHeightLow),
             Ticks(d.TideTimeHigh), Ticks(d.TideTimeLow), d.TideStationName,
-            TidePrediction.FormatDistance(d.TideStationDistance), TidePrediction.IsStationFar(d.TideStationDistance),
+            TidePrediction.FormatDistance(d.TideStationDistance, Units), TidePrediction.IsStationFar(d.TideStationDistance),
             // The "Last update" footer shows seconds.
             d.LastReceivedUtc is DateTime rx ? rx.Ticks / TimeSpan.TicksPerSecond : long.MinValue);
     }

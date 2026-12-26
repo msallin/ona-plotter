@@ -1,5 +1,6 @@
 using Bunit;
 using OnaPlotter.Components.Map.Hud;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -280,5 +281,14 @@ public class HudAnchorCardTests
         await Assert.That(cut.Find(".anchor-bearing-value").TextContent.Trim()).IsEqualTo("80°M");
         await Assert.That(cut.Find(".anchor-bearing").GetAttribute("title")).IsEqualTo("Bearing back to anchor: 80°M");
         await Assert.That(cut.Find(".anchor-bearing g").GetAttribute("style")).Contains("rotate(90deg)");
+    }
+
+    [Test]
+    public async Task InFeet_EveryRadiusIsInFeet()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.ShowIn(UnitSystem.NauticalImperialUs);
+        var cut = ctx.Render<HudAnchorCard>(p => p.Add(x => x.Snapshot, Snap(currentRadius: 12, maxRadius: 30, peakRadius: 20)));
+        await Assert.That(cut.FindAll(".hud-value").Select(v => v.TextContent)).IsEquivalentTo(["39ft", "66ft", "98ft"]);
     }
 }

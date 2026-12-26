@@ -166,6 +166,14 @@ public sealed class EditLayer : IEditLayer, IOwnFrameListener, IOwnPositionListe
         if (_ruler.SetReference(frame.BearingRef) && _measure.IsActive) _host.RequestFrame();
     }
 
+    /// <summary>The units of the legs, the ruler and a drag.</summary>
+    public void SetUnits(UnitSystem units)
+    {
+        if (_disposed) return;
+        foreach (var tool in _tools) tool.SetUnits(units);
+        _host.RequestFrame();
+    }
+
     private T? Read<T>(Func<EditLayer, T?> read) where T : class
     {
         if (_disposed) return null;

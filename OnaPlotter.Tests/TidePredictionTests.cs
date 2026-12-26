@@ -243,7 +243,7 @@ public class TidePredictionTests
     [Arguments(41_600.0, "42 km")]
     public async Task FormatDistance(double? metres, string? expected)
     {
-        await Assert.That(TidePrediction.FormatDistance(metres)).IsEqualTo(expected);
+        await Assert.That(TidePrediction.FormatDistance(metres, UnitSystem.NauticalMetric)).IsEqualTo(expected);
     }
 
     [Test]
@@ -253,6 +253,13 @@ public class TidePredictionTests
     [Arguments("  ", null, null)]
     public async Task StationLabel(string? name, double? metres, string? expected)
     {
-        await Assert.That(TidePrediction.StationLabel(name, metres)).IsEqualTo(expected);
+        await Assert.That(TidePrediction.StationLabel(name, metres, UnitSystem.NauticalMetric)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task FormatDistance_InTheHelmsDistances()
+    {
+        await Assert.That(TidePrediction.FormatDistance(42_000, UnitSystem.ImperialUs)).IsEqualTo("26 mi");
+        await Assert.That(TidePrediction.FormatDistance(4_200, UnitSystem.NauticalImperialUs)).IsEqualTo("2.3 nm");
     }
 }

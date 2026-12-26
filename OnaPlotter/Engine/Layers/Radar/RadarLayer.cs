@@ -248,6 +248,18 @@ public sealed class RadarLayer : IRadarLayer, IRadarOverlayHost, IOwnFrameListen
         if (_pictures.Count > 0) _host.RequestFrame();
     }
 
+    /// <summary>The unit of the rings' labels.</summary>
+    internal Unit DistanceUnit { get; private set; } = Unit.NauticalMiles;
+
+    public void SetUnits(UnitSystem units)
+    {
+        if (units.Distance == DistanceUnit) return;
+        DistanceUnit = units.Distance;
+        if (_pictures.Count == 0) return;
+        _candidatesDirty = true;
+        _host.RequestFrame();
+    }
+
     public void SetRadarUseWireBearing(bool value)
     {
         foreach (var p in _pictures) p.SetUseWireBearing(value);

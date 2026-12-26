@@ -185,7 +185,7 @@
                     <div class="card-body">
                         <h6 class="page-section-header">Distance</h6>
                         <div class="metric-lg">
-                            @Format.Nm(t.TotalDistanceMetres)<span class="dash-unit">nm</span>
+                            @Units.Distance.Text(t.TotalDistanceMetres)<span class="dash-unit">@Units.Distance.Symbol</span>
                         </div>
                         <small class="text-muted">underway only (stationary excluded)</small>
                     </div>
@@ -198,7 +198,7 @@
                         <div class="metric-lg">
                             @(t.MaxTripDistanceMetres is null
                                 ? "--"
-                                : Format.Nm(t.MaxTripDistanceMetres))<span class="dash-unit">nm</span>
+                                : Units.Distance.Text(t.MaxTripDistanceMetres))<span class="dash-unit">@Units.Distance.Symbol</span>
                         </div>
                         <small class="text-muted">single longest moving segment</small>
                     </div>
@@ -209,7 +209,7 @@
                     <div class="card-body">
                         <h6 class="page-section-header">Peak speed</h6>
                         <div class="metric-lg">
-                            @(t.MaxSogMs is null ? "--" : Format.Speed(t.MaxSogMs))<span class="dash-unit">kn</span>
+                            @(t.MaxSogMs is null ? "--" : Units.Speed.Text(t.MaxSogMs))<span class="dash-unit">@Units.Speed.Symbol</span>
                         </div>
                         <small class="text-muted">max SOG observed</small>
                     </div>
@@ -228,9 +228,9 @@
                     <div class="card-body">
                         <h6 class="page-section-header">Avg underway speed</h6>
                         <div class="metric-lg">
-                            @(t.AvgSogMs is null ? "--" : Format.Speed(t.AvgSogMs))<span class="dash-unit">kn</span>
+                            @(t.AvgSogMs is null ? "--" : Units.Speed.Text(t.AvgSogMs))<span class="dash-unit">@Units.Speed.Symbol</span>
                         </div>
-                        <small class="text-muted">total nm &divide; time underway (excludes time at anchor)</small>
+                        <small class="text-muted">total @Units.Distance.Symbol &divide; time underway (excludes time at anchor)</small>
                     </div>
                 </div>
             </div>
@@ -239,7 +239,7 @@
                     <div class="card-body">
                         <h6 class="page-section-header">Best 24 h</h6>
                         <div class="metric-lg">
-                            @(t.Best24hMetres is null ? "--" : Format.Nm(t.Best24hMetres))<span class="dash-unit">nm</span>
+                            @(t.Best24hMetres is null ? "--" : Units.Distance.Text(t.Best24hMetres))<span class="dash-unit">@Units.Distance.Symbol</span>
                         </div>
                         <small class="text-muted">most underway distance in any rolling 24-hour window</small>
                     </div>
@@ -269,7 +269,7 @@
                             <div class="card-body">
                                 <h6 class="page-section-header">Avg TWS</h6>
                                 <div class="metric-lg">
-                                    @Format.Speed(t.AvgTwsMs)<span class="dash-unit">kn</span>
+                                    @Units.Speed.Text(t.AvgTwsMs)<span class="dash-unit">@Units.Speed.Symbol</span>
                                 </div>
                                 <small class="text-muted">duration-weighted mean across trips</small>
                             </div>
@@ -283,7 +283,7 @@
                             <div class="card-body">
                                 <h6 class="page-section-header">Max TWS</h6>
                                 <div class="metric-lg">
-                                    @Format.Speed(t.MaxTwsMs)<span class="dash-unit">kn</span>
+                                    @Units.Speed.Text(t.MaxTwsMs)<span class="dash-unit">@Units.Speed.Symbol</span>
                                 </div>
                                 <small class="text-muted">biggest gust observed in the window</small>
                             </div>
@@ -297,7 +297,7 @@
                             <div class="card-body">
                                 <h6 class="page-section-header">Avg AWS</h6>
                                 <div class="metric-lg">
-                                    @Format.Speed(t.AvgAwsMs)<span class="dash-unit">kn</span>
+                                    @Units.Speed.Text(t.AvgAwsMs)<span class="dash-unit">@Units.Speed.Symbol</span>
                                 </div>
                                 <small class="text-muted">duration-weighted; the "felt wind"</small>
                             </div>
@@ -311,7 +311,7 @@
                             <div class="card-body">
                                 <h6 class="page-section-header">Max AWS</h6>
                                 <div class="metric-lg">
-                                    @Format.Speed(t.MaxAwsMs)<span class="dash-unit">kn</span>
+                                    @Units.Speed.Text(t.MaxAwsMs)<span class="dash-unit">@Units.Speed.Symbol</span>
                                 </div>
                                 <small class="text-muted">peak rig load</small>
                             </div>
@@ -388,7 +388,7 @@
             <div class="alert alert-info mt-2 py-2" style="font-size:0.85rem;">
                 Zero trips with @CoveragePct(t).ToString("F0", CultureInfo.InvariantCulture) % coverage:
                 the segmenter classified every fix as stationary - SOG below the
-                <code>~1 kn</code> moving threshold for the whole window.
+                <code>~@Units.Speed.Brief(Unit.Knots.ToSi(1)) @Units.Speed.Symbol</code> moving threshold for the whole window.
                 Common causes: a day in port, a slow drift at anchor, or a SOG feed
                 that wasn't reporting (every fix has zero speed, so the segmenter
                 falls back to inter-sample distance and finds nothing above noise).
@@ -437,9 +437,9 @@
                                 <tr>
                                     <td>@d.LocalDate.ToString("ddd yyyy-MM-dd", CultureInfo.CurrentCulture)</td>
                                     <td class="text-end">@d.TripCount</td>
-                                    <td class="text-end">@Format.Nm(d.DistanceMetres) nm</td>
-                                    <td class="text-end">@(d.AvgSogMs is null ? "—" : $"{Format.Speed(d.AvgSogMs)} kn")</td>
-                                    <td class="text-end">@(d.MaxSogMs is null ? "—" : $"{Format.Speed(d.MaxSogMs)} kn")</td>
+                                    <td class="text-end">@Units.Distance.Text(d.DistanceMetres) @Units.Distance.Symbol</td>
+                                    <td class="text-end">@(d.AvgSogMs is null ? "—" : $"{Units.Speed.Text(d.AvgSogMs)} {Units.Speed.Symbol}")</td>
+                                    <td class="text-end">@(d.MaxSogMs is null ? "—" : $"{Units.Speed.Text(d.MaxSogMs)} {Units.Speed.Symbol}")</td>
                                     <td class="text-end">@FormatHours(d.MovingDurationSeconds)</td>
                                     <td class="text-end">@FormatHours(d.StationaryDurationSeconds)</td>
                                 </tr>
@@ -465,6 +465,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     // Window state. Mirrors History.razor's split: presets for the
     // common glance ("this week", "this year") + custom for the
     // deliberate analysis ("April only"). Defaults restored from
@@ -712,7 +714,7 @@
     /// in every common share target. Window dates rendered in the
     /// helm's local timezone (<c>ToLocalTime</c>) since they're
     /// reading the share preview on the same tablet.</summary>
-    private static string BuildShareText(StatsTotals t)
+    private string BuildShareText(StatsTotals t)
     {
         var sb = new System.Text.StringBuilder();
         string fromLocal = t.From.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.CurrentCulture);
@@ -720,29 +722,29 @@
         sb.AppendLine($"*Voyage stats* {fromLocal} → {toLocal}");
         sb.AppendLine();
         sb.AppendLine($"- Trips: {t.TripCount}");
-        sb.AppendLine($"- Distance underway: {Format.Nm(t.TotalDistanceMetres)} nm");
+        sb.AppendLine($"- Distance underway: {Units.Distance.Text(t.TotalDistanceMetres)} {Units.Distance.Symbol}");
         sb.AppendLine($"- Time underway: {FormatHours(t.MovingDurationSeconds)}");
         sb.AppendLine($"- Time at anchor / berth: {FormatHours(t.StationaryDurationSeconds)}");
         if (t.AvgSogMs is not null)
-            sb.AppendLine($"- Avg speed: {Format.Speed(t.AvgSogMs)} kn");
+            sb.AppendLine($"- Avg speed: {Units.Speed.Text(t.AvgSogMs)} {Units.Speed.Symbol}");
         if (t.MaxSogMs is not null)
-            sb.AppendLine($"- Peak speed: {Format.Speed(t.MaxSogMs)} kn");
+            sb.AppendLine($"- Peak speed: {Units.Speed.Text(t.MaxSogMs)} {Units.Speed.Symbol}");
         if (t.Best24hMetres is not null)
-            sb.AppendLine($"- Best 24 h: {Format.Nm(t.Best24hMetres)} nm");
+            sb.AppendLine($"- Best 24 h: {Units.Distance.Text(t.Best24hMetres)} {Units.Distance.Symbol}");
         if (t.MaxTripDistanceMetres is not null)
-            sb.AppendLine($"- Longest trip: {Format.Nm(t.MaxTripDistanceMetres)} nm");
+            sb.AppendLine($"- Longest trip: {Units.Distance.Text(t.MaxTripDistanceMetres)} {Units.Distance.Symbol}");
         // Wind bullets. Mirror the on-page card row so a helm pasting
         // into chat sees the same numbers they read on screen. Each
         // metric elides on null so a TWS-only server doesn't leak
         // empty AWS lines, and vice versa.
         if (t.AvgTwsMs is not null)
-            sb.AppendLine($"- Avg TWS: {Format.Speed(t.AvgTwsMs)} kn");
+            sb.AppendLine($"- Avg TWS: {Units.Speed.Text(t.AvgTwsMs)} {Units.Speed.Symbol}");
         if (t.MaxTwsMs is not null)
-            sb.AppendLine($"- Max TWS: {Format.Speed(t.MaxTwsMs)} kn");
+            sb.AppendLine($"- Max TWS: {Units.Speed.Text(t.MaxTwsMs)} {Units.Speed.Symbol}");
         if (t.AvgAwsMs is not null)
-            sb.AppendLine($"- Avg AWS: {Format.Speed(t.AvgAwsMs)} kn");
+            sb.AppendLine($"- Avg AWS: {Units.Speed.Text(t.AvgAwsMs)} {Units.Speed.Symbol}");
         if (t.MaxAwsMs is not null)
-            sb.AppendLine($"- Max AWS: {Format.Speed(t.MaxAwsMs)} kn");
+            sb.AppendLine($"- Max AWS: {Units.Speed.Text(t.MaxAwsMs)} {Units.Speed.Symbol}");
         sb.AppendLine();
         sb.AppendLine($"Coverage: {CoveragePct(t).ToString("F0", CultureInfo.InvariantCulture)}%");
         return sb.ToString().TrimEnd();

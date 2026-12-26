@@ -21,6 +21,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     internal const int Rows = 8;
     internal static readonly TimeSpan Step = TimeSpan.FromHours(3);
 
@@ -31,13 +33,13 @@
 
     private readonly CancellationTokenSource _cts = new();
     private WeatherForecastView _view = null!;
+    private (WeatherPointForecast? Forecast, WeatherFailure? Failure, string? Message) _answer;
 
-    protected override void OnInitialized() => _view = Build(null, null, null);
+    // Drawn while the forecast is asked for, before the parameters' turn.
+    protected override void OnInitialized() => _view = Build();
 
-    // The helm may change the format while the sheet is open.
-    protected override void OnParametersSet() => _view = _view with { Title = Title };
-
-    private string Title => OnaPlotter.Utilities.CoordinateText.Position(Latitude, Longitude, PositionFormat);
+    // The helm may change the position format or the units while it is open.
+    protected override void OnParametersSet() => _view = Build();
 
     protected override async Task OnInitializedAsync()
     {
@@ -45,9 +47,10 @@
         {
             var result = await Forecasts.GetAsync(Latitude, Longitude, WeatherPoller.ForecastCount,
                 WeatherPoller.ForecastRefresh, _cts.Token);
-            _view = result.Success
-                ? Build(result.Value, null, null)
-                : Build(null, OnaPlotter.Services.Api.WeatherApi.ClassifyFailure(result.StatusCode, result.Error), result.Error);
+            _answer = result.Success
+                ? (result.Value, null, null)
+                : (null, OnaPlotter.Services.Api.WeatherApi.ClassifyFailure(result.StatusCode, result.Error), result.Error);
+            _view = Build();
         }
         catch (OperationCanceledException)
         {
@@ -55,11 +58,11 @@
         }
     }
 
-    private WeatherForecastView Build(WeatherPointForecast? forecast, WeatherFailure? failure, string? message) =>
+    private WeatherForecastView Build() =>
         WeatherForecastView.Build(
-            Title,
-            WeatherAvailability.Available, Store.ProviderName, forecast, failure, message,
-            Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Rows, Step);
+            OnaPlotter.Utilities.CoordinateText.Position(Latitude, Longitude, PositionFormat),
+            WeatherAvailability.Available, Store.ProviderName, _answer.Forecast, _answer.Failure, _answer.Message,
+            Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Units, Rows, Step);
 
     public void Dispose()
     {

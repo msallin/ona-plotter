@@ -2,6 +2,7 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using OnaPlotter.Components.Map.Layers;
 using OnaPlotter.Models;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -86,5 +87,18 @@ public class BuddiesSectionTests
 
         await Assert.That(cut.FindAll("button[title='Re-fetch the buddy list from the plugin']").Count)
             .IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task InKilometres_TheDistanceAndSpeedAre()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.ShowIn(UnitSystem.Metric);
+        var cut = ctx.Render<BuddiesSection>(p => p
+            .Add(x => x.Buddies, new[] { Buddy("urn:mrn:imo:mmsi:1234", "Friend") })
+            .Add(x => x.Vessels, new[] { Vessel("vessels.urn:mrn:imo:mmsi:1234", "Friend", "1234", distNm: 2) with { SogKn = 5 } }));
+        Expand(cut);
+        await Assert.That(cut.Find(".chart-desc").TextContent).Contains("3.7 km");
+        await Assert.That(cut.Find(".chart-desc").TextContent).Contains("9.3 km/h");
     }
 }

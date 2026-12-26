@@ -479,7 +479,7 @@
                                 @if (TidePrediction.IsStationFar(tideData.TideStationDistance))
                                 {
                                     <span class="tide-station-far d-block">
-                                        Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters) away: the prediction may differ from the tide here.
+                                        Station over @TidePrediction.FormatDistance(TidePrediction.FarStationMeters, Units) away: the prediction may differ from the tide here.
                                     </span>
                                 }
                                 <span class="text-muted d-block">
@@ -1685,6 +1685,8 @@
 </div> @* /.app-page *@
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private string settingsFilter = "";
 
     // Advanced section starts collapsed: the four cards inside it

@@ -34,10 +34,10 @@ else
                     {
                         <span class="wx-wind" role="cell">
                             <WindArrow FromDeg="Format.WholeDegrees(p.WindDirectionRad)" />
-                            <span class="wx-kn">@WeatherFormat.Knots(p.WindSpeedMs)</span>
+                            <span class="wx-kn">@WeatherFormat.Wind(p.WindSpeedMs, UnitSystem.NauticalMetric)</span>
                         </span>
-                        <span class="wx-gust @WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs)" role="cell">@WeatherFormat.Gust(p.GustMs, p.WindSpeedMs)</span>
-                        <span class="wx-waves" role="cell">@WeatherFormat.Waves(p)</span>
+                        <span class="wx-gust @WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs, UnitSystem.NauticalMetric)" role="cell">@WeatherFormat.Gust(p.GustMs, p.WindSpeedMs, UnitSystem.NauticalMetric)</span>
+                        <span class="wx-waves" role="cell">@WeatherFormat.Waves(p, UnitSystem.NauticalMetric)</span>
                     }
                 </div>
             }

@@ -15,12 +15,14 @@ public sealed record HudLiveInputs(
     double WaypointArrivalRadiusMeters,
     bool CourseStopping,
     double? ActiveRouteDistanceTotal,
-    CoordinateFormat PositionFormat);
+    CoordinateFormat PositionFormat,
+    UnitSystem Units);
 
 /// <summary>
 /// Everything the HUD displays, quantised to just below what the helm can
-/// see: angles to ~0.6 deg (0.01 rad), speeds to 0.1 m/s, positions and
-/// distances to the displayed precision. Equal
+/// see: angles to ~0.6 deg (0.01 rad), speeds, depths and heights to the
+/// displayed tenth of their unit, positions to the displayed precision,
+/// distances to a metre or less. Equal
 /// snapshots mean an identical HUD, so <see cref="MapHud"/> repaints only
 /// when this changes; sensor noise (a fluxgate compass wobbling 0.1 deg,
 /// GPS SOG jitter at rest) doesn't. Every value MapHud or its child cards
@@ -38,6 +40,7 @@ public readonly record struct HudSnapshot(
     HudSnapshot.AnchorPart Anchor,
     HudSnapshot.AutopilotPart Autopilot,
     HudSnapshot.LivePart Live,
+    UnitSystem Units,
     long StaleInstruments,
     long MinuteBucket)
 {
@@ -88,6 +91,10 @@ public readonly record struct HudSnapshot(
         return (long)Math.Round(d * Math.Pow(10, decimals));
     }
 
+    /// <summary>An SI value quantised to a tenth of the unit it is shown
+    /// in.</summary>
+    public static long Tenths(Unit unit, double? si) => Q(si is double v ? unit.FromSi(v) : null, 1);
+
     private static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
 
     public static HudSnapshot From(
@@ -103,9 +110,14 @@ public readonly record struct HudSnapshot(
             ? nowUtc.Ticks / TimeSpan.TicksPerMinute
             : 0;
 
+        var units = live.Units;
+        long Speed(double? ms) => Tenths(units.Speed, ms);
+        long Depth(double? m) => Tenths(units.Depth, m);
+        long Height(double? m) => Tenths(units.Height, m);
+
         return new(
             new MotionPart(
-                Q(data.SpeedOverGround, 1), Q(avg.SogMean30Sec, 1), Q(data.SpeedThroughWater, 1),
+                Speed(data.SpeedOverGround), Speed(avg.SogMean30Sec), Speed(data.SpeedThroughWater),
                 Q(data.CourseOverGround, 2), Q(avg.CogTrueMean30Sec, 2), Q(avg.CogMagneticMean30Sec, 2),
                 Q(data.CourseOverGroundTrue, 2), Q(data.CourseOverGroundMagnetic, 2),
                 data.PreferMagneticCourse, Q(data.MagneticVariation, 3),
@@ -117,24 +129,24 @@ public readonly record struct HudSnapshot(
                 data.IsPositionStale, data.IsHeadingStale),
             new WindPart(
                 Q(data.WindAngleApparent, 2), Q(avg.AwaMean30Sec, 2),
-                Q(data.WindSpeedApparent, 1), Q(avg.AwsMean1Min, 1),
+                Speed(data.WindSpeedApparent), Speed(avg.AwsMean1Min),
                 Q(data.WindAngleTrue, 2), Q(avg.TwaMean30Sec, 2),
-                Q(data.WindSpeedTrue, 1), Q(avg.TwsMean1Min, 1),
+                Speed(data.WindSpeedTrue), Speed(avg.TwsMean1Min),
                 Q(data.WindDirectionTrue, 2)),
             new DepthPart(
-                Q(data.DepthBelowKeel, 1), Q(data.Depth, 1),
+                Depth(data.DepthBelowKeel), Depth(data.Depth),
                 data.DepthFreshness, Q(data.DraftFromSignalK, 1),
-                Q(data.TideHeightNow, 1), Q(data.TideHeightHigh, 1), Q(data.TideHeightLow, 1),
+                Height(data.TideHeightNow), Height(data.TideHeightHigh), Height(data.TideHeightLow),
                 Ticks(data.TideTimeHigh), Ticks(data.TideTimeLow),
                 // The text the HUD shows, so "10 km" -> "11 km" repaints
                 // and 10.49 -> 10.51 km (both "10 km") doesn't.
-                data.TideStationName, TidePrediction.FormatDistance(data.TideStationDistance),
+                data.TideStationName, TidePrediction.FormatDistance(data.TideStationDistance, units),
                 TidePrediction.IsStationFar(data.TideStationDistance),
-                Q(data.CurrentDrift, 1), Q(data.CurrentSet, 2)),
+                Speed(data.CurrentDrift), Q(data.CurrentSet, 2)),
             new CoursePart(
                 data.HasActiveCourse,
                 Q(data.CourseNextPointDistance, 0), Q(data.CourseNextPointBearing, 2),
-                Q(data.CourseNextPointVmg, 1), Q(data.CourseNextPointTimeToGo, 0),
+                Speed(data.CourseNextPointVmg), Q(data.CourseNextPointTimeToGo, 0),
                 Q(data.CrossTrackError, 1),
                 data.ActiveRouteHref, data.ActiveRouteName,
                 // Route-level fields drive the "WP 3 of 7" chip and route-total
@@ -156,9 +168,10 @@ public readonly record struct HudSnapshot(
                 data.IsLive(InstrumentChannel.AutopilotTargetWindAngle),
                 Q(data.RudderAngle, 2)),
             new LivePart(
-                Q(live.LastHeading?.Rad, 2), live.LastHeading?.Reference, live.AnchorDragging, Q(live.DepthTrendMetersPerMinute, 1),
+                Q(live.LastHeading?.Rad, 2), live.LastHeading?.Reference, live.AnchorDragging, Depth(live.DepthTrendMetersPerMinute),
                 Q(live.WaypointArrivalRadiusMeters, 0), live.CourseStopping,
                 Q(live.ActiveRouteDistanceTotal, 0)),
+            units,
             data.StaleInstruments,
             minute);
     }

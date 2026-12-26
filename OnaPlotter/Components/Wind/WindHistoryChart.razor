@@ -9,18 +9,23 @@
     [Parameter, EditorRequired] public required ChartSeries Series { get; set; }
     [Parameter, EditorRequired] public WindChartView View { get; set; }
 
+    /// <summary>What the values of a speed series are in.</summary>
+    [Parameter, EditorRequired] public required Unit SpeedUnit { get; set; }
+
     private MarkupString _svg;
     private ChartSeries? _drawnSeries;
     private WindChartView _drawnView;
+    private Unit? _drawnUnit;
     private bool _changed;
 
     protected override void OnParametersSet()
     {
-        _changed = !ReferenceEquals(Series, _drawnSeries) || View != _drawnView;
+        _changed = !ReferenceEquals(Series, _drawnSeries) || View != _drawnView || SpeedUnit != _drawnUnit;
         if (!_changed) return;
         _drawnSeries = Series;
         _drawnView = View;
-        _svg = BuildHistoryChartSvg(Series, View);
+        _drawnUnit = SpeedUnit;
+        _svg = BuildHistoryChartSvg(Series, View, SpeedUnit);
     }
 
     protected override bool ShouldRender() => _changed;
@@ -131,14 +136,14 @@
     ///   <item>One MarkupString is a single diff for Blazor instead of
     ///   one per grid line, label and polyline.</item>
     /// </list>
-    /// The series is in the view's display unit (kn or deg) already.
+    /// The series is in the view's display unit (speed or deg) already.
     /// <para>Speed view fills the area below the polyline so the
     /// helm distinguishes the two charts from peripheral vision -
     /// without that the direction and speed charts look identical
     /// (same blue line on same dark background) and require reading
     /// the axis unit label to tell apart.</para>
     /// </summary>
-    private static MarkupString BuildHistoryChartSvg(ChartSeries series, WindChartView view)
+    private static MarkupString BuildHistoryChartSvg(ChartSeries series, WindChartView view, Unit speedUnit)
     {
         var (yMin, yMax, yMean) = ComputeYAxis(series, view);
         var samples = series.Vertices;
@@ -146,7 +151,7 @@
         DateTime newest = samples[^1].Time;
         double timeSpanSecs = Math.Max((newest - oldest).TotalSeconds, 1);
         double yRange = yMax - yMin;
-        string axisUnit = view == WindChartView.Speed ? "kn" : "°";
+        string axisUnit = view == WindChartView.Speed ? speedUnit.Symbol : "°";
         string axisFmt = view == WindChartView.Speed ? "F1" : "F0";
         bool isSpeed = view == WindChartView.Speed;
         var ci = System.Globalization.CultureInfo.InvariantCulture;
