@@ -2,6 +2,8 @@
 //   - ticked in Layers, one is drawn over the base map in the shades of its
 //     depths, and the list says what it does not show;
 //   - where two of its charts lie in one tile, the shallower one is seen;
+//   - its buoys, beacons, lights and hazards are drawn over it, upright, also at
+//     night, and a hazard only a coarser tile has stays;
 //   - a chart of images over it does not change it, and it lets nothing through;
 //   - a hole is filled from the coarser tile, lined, and "Chart enlarged" said;
 //   - a tile the server fails on is said to be missing until it comes;
@@ -19,7 +21,7 @@ import { CORS_HEADERS, centreOn, openChartWithoutServer } from './helpers.js';
 import { openLayersAt, toggleLayers } from './editScene.js';
 import { colorsAt, near, solidPng, startAt } from './chartPixels.js';
 import { tileOf } from './gridChart.js';
-import { chartTile } from './vectorTile.js';
+import { chartTile, marksTile } from './vectorTile.js';
 
 const OSM = [200, 60, 60];
 // S57Style.LightPalette.
@@ -27,6 +29,9 @@ const LIGHT = {
     deep: [0xF4, 0xFA, 0xFD], medium: [0xCD, 0xE5, 0xF5], shallow: [0xA3, 0xCF, 0xEF], veryShallow: [0x72, 0xB2, 0xE4],
     drying: [0x94, 0xBF, 0x96], land: [0xEB, 0xD7, 0x9C],
 };
+// S57MarkLooks, light: the colours of the marks. A dangerous hazard is filled as
+// S57Style.LightPalette's Hazard.
+const MARK = { red: [0xD6, 0x2F, 0x2F], green: [0x12, 0x91, 0x4A], hazard: [0x6A, 0xAB, 0xDD] };
 const FIRST_ZOOM = 9;
 const ZOOM = 13;
 const CENTRE = { latitude: 36.9, longitude: -76.3 };
@@ -54,6 +59,16 @@ const CHART = {
     identifier: 'enc', name: 'NOAA ENC', type: 'S-57', format: 'pbf', minzoom: FIRST_ZOOM, maxzoom: 16, scale: 250000,
     tilemapUrl: '/signalk/chart-tiles/enc/{z}/{x}/{y}', chartLayers: ['DEPARE', 'LNDARE', 'SOUNDG'],
 };
+
+const redCan = at => ({ layer: 'BOYLAT', at, tags: { BOYSHP: 2, COLOUR: '3' } });
+const greenCone = at => ({ layer: 'BOYLAT', at, tags: { BOYSHP: 1, COLOUR: '4' } });
+const redTower = at => ({ layer: 'BCNLAT', at, tags: { BCNSHP: 3, COLOUR: '3' } });
+const redLight = at => ({ layer: 'LIGHTS', at, tags: { COLOUR: '3' } });
+const wreck = at => ({ layer: 'WRECKS', at, tags: { WATLEV: 3 } });
+const DEEP = [{ depth: 20 }];
+
+/** A point some CSS px from one of the middle tile, at its own zoom. */
+const beside = ([x, y], dx, dy) => pointIn(ZOOM, tile.x, tile.y, x + dx / 256, y + dy / 256);
 
 const map = page => page.locator('[data-ona-map]');
 const notice = page => page.locator('.chart-notice-chip');
@@ -113,6 +128,50 @@ test.describe('An S-57 chart', () => {
             await expectColors(page, [LIGHT.veryShallow, LIGHT.deep], [0.25, 0.75].map(dx => pointIn(ZOOM, tile.x, tile.y, dx)));
         });
     }
+
+    test('shows a red and a green buoy, a lit beacon and a wreck where the chart has them', async ({ page }) => {
+        const red = [0.5, 0.5], green = [0.3, 0.5], beacon = [0.7, 0.5], hull = [0.5, 0.25];
+        const marks = marksTile(DEEP, [redCan(red), greenCone(green), redTower(beacon), redLight(beacon), wreck(hull)]);
+        await open(page, (z, x, y) => z === ZOOM && x === tile.x && y === tile.y ? marks : chartTile(DEEP));
+
+        // Above each position, the flare to the lower right of its beacon, and
+        // the wreck between the ribs of its hull.
+        const inside = [beside(red, 0, -7), beside(green, 0, -7), beside(beacon, 0, -7), beside(beacon, 12, 4), beside(hull, 5, -3)];
+        const colors = [MARK.red, MARK.green, MARK.red, MARK.red, MARK.hazard];
+        await expectColors(page, colors, inside, 6);
+        await centreOn(page, beside(red, 30, 20), ZOOM);
+        await expectColors(page, colors, inside, 6);
+
+        // Turned, a mark stands upright over its position still.
+        await centreOn(page, pointIn(ZOOM, tile.x, tile.y, ...red), ZOOM);
+        await page.evaluate(([at, zoom]) => {
+            window.__onaMap.setCamera(at.latitude, at.longitude, zoom, 90);
+            window.__onaMap.endCamera();
+        }, [pointIn(ZOOM, tile.x, tile.y, ...red), ZOOM]);
+        await expectColors(page, [MARK.red, LIGHT.deep], [beside(red, 0, -7), beside(red, 0, 0 - 40)], 6);
+    });
+
+    test('keeps a hazard only the coarser chart has when zoomed in, and leaves out its buoys', async ({ page }) => {
+        // The finer tiles have depths in their western halves, where both are.
+        const coarse = marksTile(DEEP, [wreck([0.1, 0.25]), redCan([0.18, 0.25])]);
+        await open(page, z => z > ZOOM ? chartTile([{ depth: 20, east: 0.5 }]) : coarse, { zoom: ZOOM + 1 });
+        await centreOn(page, pointIn(ZOOM, tile.x, tile.y, 0.14, 0.25), ZOOM + 1);
+        // At this zoom a share of the tile is twice as many pixels.
+        const at = (x, dx, dy) => pointIn(ZOOM, tile.x, tile.y, x + dx / 512, 0.25 + dy / 512);
+        await expectColors(page, [MARK.hazard, LIGHT.deep], [at(0.1, 5, -3), at(0.18, 0, -7)], 6);
+    });
+
+    test('tells a red buoy from a green one at night', async ({ page }) => {
+        const red = [0.4, 0.5], green = [0.6, 0.5];
+        await open(page, () => marksTile(DEEP, [redCan(red), greenCone(green)]));
+        const inside = [beside(red, 0, -7), beside(green, 0, -7)];
+        await expectColors(page, [MARK.red, MARK.green], inside, 6);
+        await page.locator('.topbar-night-btn').click();
+        await expect.poll(async () => {
+            const [a, b] = await colorsAt(page, map(page), inside);
+            return a[0] > 2 * a[1] && b[1] > 2 * b[0];
+        }, { timeout: 10_000, message: 'red stays red and green stays green' }).toBe(true);
+    });
 
     test('stays opaque on top of a chart of images', async ({ page }) => {
         await page.route(/\/signalk\/chart-tiles\/harbour\//, route =>
