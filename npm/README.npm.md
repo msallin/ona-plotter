@@ -18,6 +18,7 @@ large tap targets.
   with GPX import and export.
 - **Weather** forecasts at any position and along the active route, and the
   forecast wind on the chart up to 48 hours ahead.
+- **Tidal currents** on the chart with their set and drift, for the same hours.
 - **Radar overlay** and radar targets from Mayara.
 - **Instruments**, **alarms** and **night modes**.
 
@@ -48,6 +49,7 @@ alternatives and requirements.
 | [signalk-anchoralarm-plugin](https://github.com/sbender9/signalk-anchoralarm-plugin) v2.0.0+ | Anchor watch |
 | [signalk-tides](https://github.com/openwatersio/signalk-tides) | Tides and the grounding alarm at anchor |
 | [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) | Weather forecasts |
+| [signalk-tidal-currents](https://github.com/marcelrv/signalk-tidal-currents) v0.4.0+ | Tidal current overlay |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) | Track history and passage stats |
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [Signal K plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay and radar targets |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |

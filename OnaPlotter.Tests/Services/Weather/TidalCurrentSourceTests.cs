@@ -34,8 +34,10 @@ public class TidalCurrentSourceTests
         await Assert.That(_source.GetHeld(View(12, 13), Noon, Day)).IsNull();
         _clock.Advance(TimeSpan.FromMinutes(5));
         await Assert.That(_source.GetHeld(View(), Noon, TimeSpan.FromMinutes(5))).IsNull();
+        await Assert.That(_source.LastUsed).IsSameReferenceAs(frame);
         _server.BaseUrl = "http://other.local";
         await Assert.That(_source.GetHeld(View(), Noon, Day)).IsNull();
+        await Assert.That(_source.LastUsed).IsNull();
     }
 
     [Test]

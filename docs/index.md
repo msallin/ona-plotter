@@ -79,6 +79,9 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Weather**: forecast wind on the chart as barbs, up to 48 hours ahead;
   forecasts on the Dashboard, for any position ("Forecast here") and along the
   active route per waypoint; weather warnings as alarms.
+- **Tidal currents**: the predicted set and drift on the chart, as arrows with
+  the drift beside them, for the same hours and on the same slider as the wind;
+  from data on the server, so also without internet.
 - **Radar overlay** from Mayara with HUD controls, and its ARPA targets
   alongside AIS.
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
@@ -113,6 +116,7 @@ them.
 | [@signalk/open-meteo-provider](https://github.com/SignalK/openmeteo-provider-plugin) | Weather card, wind forecast on the chart, Dashboard and route waypoint forecast, Forecast here (no API key; no weather warnings; all weather providers need signalk-server 2.10+) |
 | [signalk-openweather-provider](https://github.com/panaaj/signalk-openweather-provider) | Same forecast (API key) plus WEATHER alarms from weather warnings. The wind forecast on the chart asks for up to 48 places a view, again every 3 hours: up to about 400 requests a day for a chart left on one view, more when you pan. OpenWeather gives 1,000 a day for free and bills the rest |
 | [signalk-grib-weather-provider](https://github.com/macjl/signalk-grib-weather-provider) with [Forecast Dataset Provider](https://github.com/macjl/signalk-forecast-dataset-provider) | Same forecast offline from GRIB files (no waves or warnings) |
+| [signalk-tidal-currents](https://github.com/marcelrv/signalk-tidal-currents) v0.4.0+ | Tidal current overlay. Download the data of your area in its *Tidal Currents Manager* (*Webapps* page) first, as Forecast (GRIB2) or Astronomical (UTCEF); the legacy harmonic stations are not drawn. It also publishes its prediction for the boat as `environment.current`, which OnaPlotter shows like a measured current; if you have a sensor for that, switch *Publish environment.current* off in the plugin |
 | [signalk-buddylist-plugin](https://github.com/sbender9/signalk-buddylist-plugin) | Buddy boats |
 | [signalk-parquet](https://github.com/motamman/signalk-parquet) | History and Stats pages, server-side track, Wind Rose history |
 | [Mayara](https://github.com/MarineYachtRadar/mayara-server) via its [Signal K plugin](https://github.com/MarineYachtRadar/mayara-server-signalk-plugin) | Radar overlay with HUD controls (needs a signalk-server with Radar API 3.4.0+, and a true heading for the overlay), radar ARPA targets alongside AIS |

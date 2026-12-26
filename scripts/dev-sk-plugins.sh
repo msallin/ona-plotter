@@ -19,6 +19,11 @@
 #   * @signalk/open-meteo-provider - Weather API provider (no API key,
 #     needs internet): the weather HUD card, Dashboard and route
 #     forecast, Forecast here. Reports no weather warnings.
+#   * signalk-tidal-currents - the tidal current overlay. Its grid
+#     answers 503 until a dataset is downloaded in its webapp (Tidal
+#     Currents Manager; needs internet) or put into
+#     <config>/plugin-config-data/signalk-tidal-currents. Publishes a
+#     predicted environment.current then.
 #   * @signalk/charts-plugin - the charts resource and tile server
 #     (/signalk/chart-tiles/<id>/<z>/<x>/<y>), for the charts in its
 #     default <config>/charts directory.
@@ -42,7 +47,7 @@
 # Verify after running: log into http://localhost:3000/admin/ as
 # admin / admin (dev creds in security.json). The Plugin Config page
 # should show anchoralarm, Tides, Collision Alerts, Automatic Vessel
-# State, Open-Meteo and SK Charts enabled.
+# State, Open-Meteo, Tidal Currents and SK Charts enabled.
 set -euo pipefail
 
 CONTAINER=${CONTAINER:-ona-sk-dev}
@@ -50,9 +55,9 @@ CONTAINER=${CONTAINER:-ona-sk-dev}
 SK_URL=${SK_URL:-http://localhost:3000}
 PLUGINS=("signalk-anchoralarm-plugin" "signalk-tides"
          "@signalk/collision-alerts" "@meri-imperiumi/signalk-autostate"
-         "@signalk/open-meteo-provider" "@signalk/charts-plugin")
+         "@signalk/open-meteo-provider" "signalk-tidal-currents" "@signalk/charts-plugin")
 # Plugin ids (plugin-config-data/<id>.json) of the packages above.
-PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate" "open-meteo" "charts")
+PLUGIN_IDS=("anchoralarm" "tides" "collision-alerts" "signalk-autostate" "open-meteo" "signalk-tidal-currents" "charts")
 
 echo "==> Fixing node_modules ownership in $CONTAINER..."
 docker exec --user 0 "$CONTAINER" \
@@ -104,6 +109,7 @@ echo "  - signalk-tides (nearest station to the vessel; pick another via http://
 echo "  - @signalk/collision-alerts (Along the coast limits; CPA alarms for the fake AIS targets)"
 echo "  - @meri-imperiumi/signalk-autostate (navigation.state from own movement)"
 echo "  - @signalk/open-meteo-provider (Weather API forecasts; needs internet)"
+echo "  - signalk-tidal-currents (no currents until a dataset is downloaded: $SK_URL/plugins/signalk-tidal-currents/)"
 echo "  - @signalk/charts-plugin (charts in <config>/charts)"
 echo
 echo "Open OnaPlotter:        http://localhost:5282/  (dotnet run --project OnaPlotter)"
