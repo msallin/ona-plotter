@@ -105,12 +105,26 @@ public class AutoAdvanceServiceTests
         var rule = new ApproachRule();
         var alarms = AlarmManagerFactory.Create([alarmRule?.Invoke(notifications) ?? rule], time, settings);
         var toasts = new ToastService();
-        var svc = new AutoAdvanceService(signalk, settings, course, alarms, notifications, toasts, time);
+        var routes = OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore();
+        // One route of its own, and one that was ended early.
+        routes.HandleResourceDelta("routes", "b", Route());
+        routes.HandleResourceDelta("routes", "early-end", Route(copyOf: "a"));
+        var svc = new AutoAdvanceService(signalk, settings, course, alarms, notifications, toasts, routes, time);
         signalk.MarkConnectionOpened();
         signalk.RaiseConnectionChanged();
         _ = svc.OnDataChanged();
         time.Advance(AutoAdvanceService.LiveSettle);
         return new Fixture(svc, signalk, course, rule, alarms, toasts, time, settings, notifications);
+    }
+
+    private static System.Text.Json.JsonElement Route(string? copyOf = null)
+    {
+        var route = System.Text.Json.Nodes.JsonNode.Parse("""
+            {"name":"Day sail","feature":{"type":"Feature","properties":{},
+             "geometry":{"type":"LineString","coordinates":[[8,47],[8,48],[8,49],[8,50],[8,51],[8,52],[8,53]]}}}
+            """)!.AsObject();
+        if (copyOf is not null) TemporaryRoute.Set(route, "Day sail", copyOf);
+        return System.Text.Json.JsonSerializer.SerializeToElement(route);
     }
 
     private static void ActiveLeg(NavigationData d, int index = 1, int total = 5)
@@ -893,29 +907,52 @@ public class AutoAdvanceServiceTests
         await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
     }
 
-    /// <summary>The server tells a route first and its next point after it: the
-    /// point held until then is the one of the route before.</summary>
+    /// <summary>A route of its own to the same place is another leg: the arrival
+    /// was not at its end.</summary>
     [Test]
-    [Arguments(3)]
-    [Arguments(4)]
-    public async Task ABanner_IsNotOfferedOnAnotherRoute_BeforeOrAfterItsWaypointIsTold(int next)
+    [Arguments("/resources/routes/b", 3)]
+    [Arguments(EarlyEnd, 4)]
+    public async Task ABannerAndAnArrival_AreNotOfAnotherLegToTheSamePlace(string href, int index)
     {
         var f = await OnLeg3();
-        f.Settings.AutoAdvanceWaypoints = false;
+        await Flag(f, Arrival, true);
+        await Flag(f, Arrival, false);
+        ActiveLeg(f.Data, index: 3, total: 9);
+        await Flag(f, Arrival, true);
         var banner = ServerBanner(f);
+        await Assert.That(f.Service.CanMoveOn(banner)).IsTrue();
 
+        f.Data.ApplyString("navigation.course.activeRoute.href", href);
+        f.Data.Apply("navigation.course.activeRoute.pointIndex", index);
+        f.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+        f.Data.ApplyCourseNextPointPosition(50.0, 8.0);
+        await Tick(f);
+        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
+        await Flag(f, Arrival, false);
+        Quiet(f, AutoAdvanceService.Cooldown);
+
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+    }
+
+    /// <summary>The copy's route is told while the server is asked, its next point
+    /// after the answer, which is still of the route before.</summary>
+    [Test]
+    public async Task AnArrivalAskedAbout_WhileTheShortenedRouteIsToldInHalves_IsNotLost()
+    {
+        var (f, advance) = await Asking(ApiResult<ActiveRoutePoint?>.Ok(new(RouteA, 3, false)));
         f.Data.ApplyString("navigation.course.activeRoute.href", EarlyEnd);
         f.Data.Apply("navigation.course.activeRoute.pointIndex", 3);
-        f.Data.Apply("navigation.course.activeRoute.pointTotal", 9);
+        f.Data.Apply("navigation.course.activeRoute.pointTotal", 7);
         await Tick(f);
-        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
-        // Moved on already, to a spot the route before had as its next.
-        f.Data.Apply("navigation.course.activeRoute.pointIndex", next);
-        await Tick(f);
-        f.Data.ApplyCourseNextPointPosition(next == 3 ? 52.0 : 50.0, 8.0);
+        await Answered(f, advance);
+        f.Data.ApplyCourseNextPointPosition(50.0, 8.0);
+        f.Course.Server = null;
+
+        Quiet(f, AutoAdvanceService.Cooldown);
         await Tick(f);
 
-        await Assert.That(f.Service.CanMoveOn(banner)).IsFalse();
+        await Assert.That(f.Course.Calls).IsEquivalentTo(["pointIndex=4"]);
+        await Assert.That(Warned(f)).IsFalse();
     }
 
     /// <summary>The client's own banner goes by the point held, which is the one

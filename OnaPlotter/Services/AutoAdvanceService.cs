@@ -1,6 +1,8 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Resources;
+using OnaPlotter.Services.Routes;
 using OnaPlotter.Services.ServerNotifications;
 
 namespace OnaPlotter.Services;
@@ -92,6 +94,7 @@ public sealed class AutoAdvanceService : IDisposable
     private readonly IAlarmManager _alarms;
     private readonly ServerNotificationStore _notifications;
     private readonly IToastService _toasts;
+    private readonly ResourceStore _routes;
     private readonly TimeProvider _time;
 
     private bool _prevPerp;
@@ -131,6 +134,9 @@ public sealed class AutoAdvanceService : IDisposable
     private readonly record struct Arrival(SeenLeg Seen, string Reason, bool Doubtful = false, bool Retry = false)
     {
         public RouteLeg Leg => Seen.Leg;
+
+        /// <summary>The same arrival on the route ended early.</summary>
+        public Arrival On(RouteLeg leg) => this with { Seen = Seen with { Leg = leg } };
     }
 
     /// <summary>An arrival that has not been acted on yet; gone when the
@@ -143,16 +149,9 @@ public sealed class AutoAdvanceService : IDisposable
     /// helm.</summary>
     private RouteLeg _lastLeg;
 
-    /// <summary>The last leg of a route the data held in full, and its
-    /// waypoint, see <see cref="FollowRouteSwitch"/>.</summary>
-    private SeenLeg _heldLeg;
-
-    /// <summary><see cref="NavigationData.NextPointRevision"/> then.</summary>
-    private int _heldPoint;
-
-    /// <summary>The leg of another route, whose waypoint is not told
-    /// yet.</summary>
-    private RouteLeg? _switchedTo;
+    /// <summary>The last leg of a route the data held in full, see
+    /// <see cref="FollowShortenedRoute"/>.</summary>
+    private RouteLeg _heldLeg;
 
     /// <summary>Since when the flags are true for a leg that no arrival is
     /// known of; null once they are reset or the helm was told.</summary>
@@ -177,7 +176,7 @@ public sealed class AutoAdvanceService : IDisposable
     public event Action? OnOffersChanged;
 
     public AutoAdvanceService(ISignalkClient signalk, IAppSettings settings, ICourseApi course,
-        IAlarmManager alarms, ServerNotificationStore notifications, IToastService toasts, TimeProvider time)
+        IAlarmManager alarms, ServerNotificationStore notifications, IToastService toasts, ResourceStore routes, TimeProvider time)
     {
         _signalk = signalk;
         _settings = settings;
@@ -185,6 +184,7 @@ public sealed class AutoAdvanceService : IDisposable
         _alarms = alarms;
         _notifications = notifications;
         _toasts = toasts;
+        _routes = routes;
         _time = time;
         _lookAgain = time.CreateTimer(static s => ((AutoAdvanceService)s!).HandleDataChanged(), this,
             Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -204,7 +204,7 @@ public sealed class AutoAdvanceService : IDisposable
     {
         try
         {
-            FollowRouteSwitch();
+            FollowShortenedRoute();
             FollowLeg();
             var advance = DetectArrival();
             ClearPassedWaypoints();
@@ -340,40 +340,31 @@ public sealed class AutoAdvanceService : IDisposable
         OnOffersChanged?.Invoke();
     }
 
-    /// <summary>A route replaced by another on the way to the same waypoint is
-    /// the same leg, as when the route is ended early
-    /// (<see cref="Routes.RouteEndFlow"/>), here or on another plotter: an
-    /// arrival at its end that was told is not told again, and one that is
-    /// still to be acted on counts for the route followed now.
-    /// <para>The server tells the route first and its next point after it, also
-    /// when that is the same: until then the point held is the one of the route
-    /// before.</para></summary>
-    private void FollowRouteSwitch()
+    /// <summary>A route that was ended early (<see cref="RouteEndFlow"/>), here or
+    /// on another plotter, goes on on the same leg: an arrival at its end that was
+    /// told is not told again, and one that is still to be acted on counts for the
+    /// shortened route. No other route takes an arrival over, also not one to the
+    /// same place.</summary>
+    private void FollowShortenedRoute()
     {
-        var data = _signalk.Data;
-        var leg = RouteLeg.Of(data);
+        var leg = RouteLeg.Of(_signalk.Data);
         if (leg is not { RouteId.Length: > 0, Index: not null }) return;
-        var held = _heldLeg;
-        var was = held.Leg;
-        bool isSwitch = was.Index is not null && leg.RouteId != was.RouteId;
-        if (isSwitch && data.NextPointRevision == _heldPoint && (_switchedTo is null || _switchedTo == leg))
-        {
-            _switchedTo = leg;
-            return;
-        }
-        // Moved on before its waypoint was told: that one is of a later leg.
-        bool isLater = _switchedTo is { } first && first != leg;
-        _switchedTo = null;
-        _heldLeg = SeenLeg.Of(data);
-        _heldPoint = data.NextPointRevision;
-        if (!isSwitch || isLater || held.End is null || _heldLeg.End is null || held.EndsElsewhere(_heldLeg.End)) return;
+        var was = _heldLeg;
+        _heldLeg = leg;
+        if (!GoesOn(was, leg)) return;
         foreach (var (path, raisedOn) in _raisedOn)
             if (raisedOn == was) _raisedOn[path] = leg;
-        if (_arrival is { } arrival && arrival.Leg == was) _arrival = arrival with { Seen = _heldLeg };
+        if (_arrival is { } arrival && arrival.Leg == was) _arrival = arrival.On(leg);
         if (_lastLeg != was) return;
         _lastLeg = leg;
         _movedOnAt = null;
     }
+
+    /// <summary>Whether <paramref name="leg"/> is the leg <paramref name="was"/>
+    /// on the route ended early.</summary>
+    private bool GoesOn(RouteLeg was, RouteLeg leg) =>
+        was.Index is not null && leg.Index == was.Index && leg.RouteId != was.RouteId && !leg.Reverse
+        && TemporaryRoute.GoesOnFrom(_routes.GetRoute(leg.RouteId), was.RouteId, _routes.GetRoute(was.RouteId));
 
     /// <summary>False also after the clock was set back, so that no wait
     /// lasts until it has caught up.</summary>
@@ -524,12 +515,11 @@ public sealed class AutoAdvanceService : IDisposable
         var held = SeenLeg.Of(_signalk.Data);
         if (serverLeftIt || held.Leg != arrival.Leg || arrival.Seen.EndsElsewhere(held.End))
         {
-            // Another route to the same waypoint, which the data may not tell
-            // yet: the arrival is still to be acted on, there.
-            if (_lastLeg != arrival.Leg || r.Value is { Route: { } switched, NextPoint: { } to }
-                && RouteLeg.Of(switched).RouteId != arrival.Leg.RouteId && arrival.Seen.End is not null && !arrival.Seen.EndsElsewhere(to))
+            // The route was ended early, which either the data or the answer may
+            // not tell yet: the arrival is still to be acted on, there.
+            if (GoesOn(arrival.Leg, held.Leg) || r.Value?.Route is { } ended && GoesOn(arrival.Leg, RouteLeg.Of(ended)))
             {
-                _arrival ??= arrival with { Seen = arrival.Seen with { Leg = _lastLeg }, Doubtful = true };
+                _arrival ??= (_lastLeg == arrival.Leg ? arrival : arrival.On(_lastLeg)) with { Doubtful = true };
                 return false;
             }
             // Mostly another plotter was quicker and the server resets its

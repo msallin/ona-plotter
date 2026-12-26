@@ -1565,10 +1565,6 @@ public sealed class NavigationData
         ActiveRouteTimeToGo = null;
     }
 
-    /// <summary>Changes each time the next point is told, also the same one: the
-    /// server tells it after the route it belongs to.</summary>
-    public int NextPointRevision { get; private set; }
-
     public void ApplyCourseNextPointPosition(double latitude, double longitude)
     {
         lock (_lock)
@@ -1587,7 +1583,6 @@ public sealed class NavigationData
                 _perpendicularMayRepeat = false;
             }
             _courseClearedUtc = null;
-            NextPointRevision++;
             NoteArrivalBehind(_routeSteps.NotePoint(latitude, longitude, isArrivalKnown, OwnPlace(), UtcNow()));
             if (_arrivalLacksWaypoint) NoteArrivalOnceKnown();
             _courseRevision++;
