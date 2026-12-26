@@ -1,5 +1,6 @@
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Services.Routes;
 
 namespace OnaPlotter.Services;
 
@@ -43,8 +44,10 @@ public readonly record struct StopNavigationResult(
 /// <param name="Reverse">The route was followed in reverse.</param>
 /// <param name="Latitude">Next-point latitude.</param>
 /// <param name="Longitude">Next-point longitude.</param>
+/// <param name="Points">The route's points at the stop, in the order they are
+/// followed: in a route changed since, the leg is another one. Null when they are not known.</param>
 public readonly record struct StoppedCourse(
-    string? RouteId, int? PointIndex, bool Reverse, double Latitude, double Longitude)
+    string? RouteId, int? PointIndex, bool Reverse, double Latitude, double Longitude, double[][]? Points = null)
 {
     /// <summary>Whether the course can be set again as it was. A route on
     /// an unknown leg cannot: any leg would be a guess.</summary>
@@ -132,6 +135,7 @@ public sealed class StopNavigationFlow : IDisposable
     public const string StopAlreadyInProgress = "Stop already in progress";
 
     private readonly CourseQueue _queue;
+    private readonly RouteRequests _requests;
     private readonly ISignalkClient _client;
     private readonly Action<string> _warning;
     private readonly TimeProvider _time;
@@ -164,14 +168,16 @@ public sealed class StopNavigationFlow : IDisposable
     /// </summary>
     private readonly record struct SupersededStop(PendingStop? Pending, int GenerationBefore);
 
-    /// <param name="queue">Clears and sets the course.</param>
+    /// <param name="queue">Clears the course.</param>
+    /// <param name="requests">Brings a stopped course back.</param>
     /// <param name="client">The live connection: its course state, data
     /// changes and connection edges.</param>
     /// <param name="warning">Shows a warning to the helm.</param>
     /// <param name="time">Clock and timers.</param>
-    public StopNavigationFlow(CourseQueue queue, ISignalkClient client, Action<string> warning, TimeProvider time)
+    public StopNavigationFlow(CourseQueue queue, RouteRequests requests, ISignalkClient client, Action<string> warning, TimeProvider time)
     {
         _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+        _requests = requests ?? throw new ArgumentNullException(nameof(requests));
         _client = client ?? throw new ArgumentNullException(nameof(client));
         _warning = warning ?? throw new ArgumentNullException(nameof(warning));
         _time = time ?? throw new ArgumentNullException(nameof(time));
@@ -217,6 +223,7 @@ public sealed class StopNavigationFlow : IDisposable
         var data = _client.Data;
         var course = CourseKey.Of(data);
         var stopped = StoppedCourse.Of(data);
+        if (stopped is { RouteId: { } id } route) stopped = route with { Points = _requests.PointsOf(id, route.Reverse) };
         int generation = _generation;
         ApiResult result;
         _requestInFlight = true;
@@ -252,8 +259,9 @@ public sealed class StopNavigationFlow : IDisposable
     /// <summary>
     /// Undo: brings back the course the last stop cleared, the same route
     /// in the same direction on the leg it was on when the clear landed,
-    /// or the same point. Supersedes a stop still pending, and puts it
-    /// back if the request fails.
+    /// or the same point. Refused when somebody has set another course since, or
+    /// changed the route (<see cref="RouteRequests.ResumeAsync"/>). Supersedes a
+    /// stop still pending, and puts it back if the request fails.
     /// </summary>
     public Task<ApiResult> UndoAsync()
     {
@@ -261,9 +269,7 @@ public sealed class StopNavigationFlow : IDisposable
             return Task.FromResult(ApiResult.Fail("nothing to restore"));
         if (!stopped.CanRestore)
             return Task.FromResult(ApiResult.Fail("the leg of the route is not known"));
-        return SupersedeWithAsync(() => _queue.SetAsync(course => stopped.RouteId is { } routeId
-            ? course.SetActiveRouteAsync(routeId, stopped.PointIndex!.Value, stopped.Reverse)
-            : course.SetDestinationPositionAsync(stopped.Latitude, stopped.Longitude)));
+        return SupersedeWithAsync(() => _requests.ResumeAsync(stopped));
     }
 
     /// <summary>
@@ -361,7 +367,8 @@ public sealed class StopNavigationFlow : IDisposable
         }
         // The stopped course is reported: the leg Undo restores is the
         // one it is on now.
-        if (!halfCleared) _undo = StoppedCourse.Of(data);
+        if (!halfCleared && StoppedCourse.Of(data) is { } current)
+            _undo = current with { Points = _undo is { } was && was.Reverse == current.Reverse ? was.Points : null };
         p = p with { AbsentSince = null };
         if (!_client.IsConnected)
         {

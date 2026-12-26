@@ -403,8 +403,9 @@ Known gaps:
 
 **Stop Navigation has one owner.** Every course clear goes through
 `StopNavigationFlow`, and commands that set a course run through its
-`SupersedeWithAsync`. "A course is active" is `NavigationData.HasActiveCourse`,
-nothing else.
+`SupersedeWithAsync`. Its Undo brings back the course only while there is no other,
+and only on the route as it was. "A course is active" is
+`NavigationData.HasActiveCourse`, nothing else.
 
 **Route legs count in the direction of travel.** Turn stored coordinates with
 `RouteProgress.InTravelOrder` before indexing them with
@@ -459,10 +460,11 @@ written.
 question, to the helm or to the server, takes time, and other plotters change the
 same routes and the same course; a waypoint's number alone is then another place.
 
-- Requests about a chosen waypoint, a step, and the delete of a route, which is
-  refused while it is followed, go through `RouteRequests` (ending early through
-  `RouteEndFlow`). They take what the helm saw, the route (`RoutePoints`) or the leg with the place of its waypoint
-  (`SeenLeg`), never an id and a number.
+- Requests about a chosen waypoint, a step, the Undo of a Stop, and the delete of a
+  route, which is refused while it is followed, go through `RouteRequests` (ending
+  early through `RouteEndFlow`). They take what the helm saw, the route
+  (`RoutePoints`) or the leg with the place of its waypoint (`SeenLeg`), never an id
+  and a number.
 - Every request about the course goes through `CourseQueue`, one after the other: two
   at a time would each act on a course the other is changing. The helm goes before
   what the plotter does by itself, and a Stop waits for nothing: what was asked for

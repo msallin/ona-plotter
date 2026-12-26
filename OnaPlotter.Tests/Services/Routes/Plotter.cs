@@ -23,11 +23,24 @@ internal sealed class Plotter : IDisposable
         Store = new ResourceStore(server.RouteApi, new FakeWaypointApi(), new FakeNoteApi(), new FakeRegionApi(),
             Client, NullLogger<ResourceStore>.Instance, time);
         Queue = new CourseQueue(server.Course, Client);
-        Stop = new StopNavigationFlow(Queue, Client, Warnings.Add, time);
         Requests = new RouteRequests(Queue, server.RouteApi, Store, Client);
+        Stop = new StopNavigationFlow(Queue, Requests, Client, Warnings.Add, time);
         End = new RouteEndFlow(Queue, Requests, Store, Client, Stop);
         Sweeper = new TemporaryRouteSweeper(Client, Requests, Store, time,
             NullLogger<TemporaryRouteSweeper>.Instance);
+    }
+
+    /// <summary>The requests of a plotter on another course; it knows only the
+    /// routes of <paramref name="routes"/>, by asking.</summary>
+    public static RouteRequests RequestsOf(CourseQueue queue, ISignalkClient client, FakeRouteApi? routes = null) =>
+        new(queue, routes ?? new FakeRouteApi(), ResourceStoreTests.NewStore(), client);
+
+    /// <summary>The owner of a Stop on another course.</summary>
+    public static StopNavigationFlow StopOf(OnaPlotter.Services.Api.ICourseApi course, ISignalkClient client,
+        Action<string> warning, TimeProvider time, FakeRouteApi? routes = null)
+    {
+        var queue = new CourseQueue(course, client);
+        return new(queue, RequestsOf(queue, client, routes), client, warning, time);
     }
 
     public static async Task<Plotter> OnAsync(CourseServer server, FakeTimeProvider? time = null)

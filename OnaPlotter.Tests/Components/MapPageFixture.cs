@@ -173,7 +173,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<AnchorDropFlow>();
         s.AddSingleton<HarborModeFlow>();
         s.AddSingleton(sp => new StopNavigationFlow(sp.GetRequiredService<CourseQueue>(),
-            sp.GetRequiredService<ISignalkClient>(), Toasts.Warning, Time));
+            sp.GetRequiredService<OnaPlotter.Services.Routes.RouteRequests>(), sp.GetRequiredService<ISignalkClient>(), Toasts.Warning, Time));
 
         s.AddSingleton<OnaPlotter.Services.Routes.RouteRequests>();
         s.AddSingleton<OnaPlotter.Services.Routes.RouteEndFlow>();

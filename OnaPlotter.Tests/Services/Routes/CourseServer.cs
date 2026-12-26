@@ -199,6 +199,7 @@ internal sealed class CourseServer : HttpMessageHandler
                 ? $"PUT activeRoute {Id(body!)} {body!["pointIndex"]}{((bool)body["reverse"]! ? " reverse" : "")}"
             : path == CoursePath + "/activeRoute/pointIndex" ? $"PUT pointIndex {body!["value"]}"
             : path == CoursePath + "/restart" ? "PUT restart"
+            : path == CoursePath + "/destination" ? "PUT destination"
             : throw new NotSupportedException(path);
         if (Hold is { } hold) await hold(name);
         if (Before?.Invoke(name) is { } instead) return instead;
@@ -222,6 +223,7 @@ internal sealed class CourseServer : HttpMessageHandler
             {
                 "DELETE course" => Clear(),
                 "PUT restart" => Restart(),
+                "PUT destination" => GoTo(body!["position"]!),
                 _ when name.StartsWith("PUT pointIndex") => Step((int)body!["value"]!),
                 _ => Follow(Id(body!), (int)body!["pointIndex"]!, (bool)body["reverse"]!),
             };
@@ -231,6 +233,12 @@ internal sealed class CourseServer : HttpMessageHandler
         return answer;
 
         static string Id(JsonNode body) => SignalKUrls.ExtractRouteId((string)body["href"]!);
+
+        bool GoTo(JsonNode position)
+        {
+            Go(((double)position["latitude"]!, (double)position["longitude"]!));
+            return true;
+        }
 
         bool Clear()
         {
