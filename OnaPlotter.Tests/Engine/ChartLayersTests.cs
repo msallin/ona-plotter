@@ -811,11 +811,11 @@ public class ChartLayersTests
     }
 
     [Test]
-    public async Task A_Vector_Chart_Shows_From_Half_Zoom_To_Four_Zooms_Past_Its_Data()
+    public async Task A_Vector_Chart_Shows_From_Half_Zoom_To_The_Deepest_The_Chart_Goes()
     {
         var rig = new Rig();
         rig.AddVector("base");
-        foreach (var (zoom, tile) in ((double, int?)[])[(0.5, 0), (9, 8), (15, 14), (19.4, 14), (19.6, null)])
+        foreach (var (zoom, tile) in ((double, int?)[])[(0.5, 0), (9, 8), (15, 14), (19.6, 14), (ChartUpscale.MapMaxZoom, 14)])
         {
             rig.Host.MoveCamera(static (c, z) => c.JumpTo(c.Center, z), zoom);
             rig.Settle();

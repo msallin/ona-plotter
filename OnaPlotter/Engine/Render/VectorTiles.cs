@@ -1,5 +1,6 @@
 using OnaPlotter.Engine.Tiles;
 using OnaPlotter.Engine.Vector;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Render;
 
@@ -33,9 +34,11 @@ public sealed class VectorTiles
     public const double StillBudgetMs = 10;
     public const double BusyBudgetMs = 3;
 
-    /// <summary>Zooms past the last one with data. The shapes stay sharp, so
-    /// this is not the helm's chart upscaling, which blurs.</summary>
-    public const int OverzoomLevels = 4;
+    /// <summary>Zooms past the last one with data: as many as take the map to
+    /// the chart's deepest zoom, a tile zoom being one less than the camera's.
+    /// The shapes stay sharp, so this is not the helm's chart upscaling, which
+    /// blurs.</summary>
+    public const int OverzoomLevels = ChartUpscale.MapMaxZoom - 1 - OsmBaseStyle.MaxZoom;
 
     /// <summary>What the heaviest tiles known take, in both copies.</summary>
     public const long HeaviestTileBytes = 4_400_000;
