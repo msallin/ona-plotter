@@ -103,6 +103,27 @@ public class UnitPreferencesTests
     }
 
     [Test]
+    public async Task NotFound_AfterAnOffer_KeepsTheUnits_ButAnotherServersAnswerCounts()
+    {
+        var rig = new Rig();
+        rig.Client.Connect();
+
+        rig.Answer = new ApiResult<ServerUnits>(true, null);
+        await rig.Sut.RefreshAsync();
+        await Assert.That(rig.Sut.Current).IsEqualTo(UnitSystem.NauticalImperialUs);
+        await Assert.That(rig.Sut.Server).IsEqualTo(InFeet);
+        await Assert.That(rig.Sut.State).IsEqualTo(ServerUnitsState.Failed);
+        int asked = rig.Asked;
+        rig.Time.Advance(UnitPreferences.RetryInterval);
+        await Assert.That(rig.Asked).IsEqualTo(asked + 1);
+
+        rig.Server.BaseUrl = "http://other.local";
+        await rig.Sut.RefreshAsync();
+        await Assert.That(rig.Sut.Current).IsEqualTo(UnitSystem.NauticalMetric);
+        await Assert.That(rig.Sut.State).IsEqualTo(ServerUnitsState.NotOffered);
+    }
+
+    [Test]
     public async Task ThePreferenceIsReadAgainNowAndThen_AndTellsOnlyOfAChange()
     {
         var rig = new Rig();
