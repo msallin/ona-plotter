@@ -49,7 +49,9 @@ public enum DecodeFailure : byte
 public static class DecodeLimits
 {
     public const int MaxBytes = 8 * 1024 * 1024;
-    public const int MaxLayers = 64;
+    /// <summary>A nautical chart has a layer for every class of object, some
+    /// hundred.</summary>
+    public const int MaxLayers = 256;
     /// <summary>Per tile.</summary>
     public const int MaxFeatures = 500_000;
     /// <summary>Keys and values per tile, over all layers: the index keeps

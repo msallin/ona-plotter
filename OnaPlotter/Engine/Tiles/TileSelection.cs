@@ -18,6 +18,11 @@ public sealed class TileSelection
     private List<PlacedTile> _nextRing = [];
     private readonly List<PlacedTile> _draw = [];
     private readonly HashSet<PlacedTile> _drawSet = [];
+    // In the order found, and the same as a set: holes side by side need the
+    // same ones.
+    private readonly List<PlacedTile> _coarser = [];
+    private readonly HashSet<PlacedTile> _coarserSet = [];
+    private int _fallbackLevels;
 
     /// <summary>Zoom of the tiles requested, or null when the chart is
     /// hidden at this camera zoom or the camera is not visible.</summary>
@@ -32,12 +37,33 @@ public sealed class TileSelection
 
     /// <summary>Tiles to draw this frame, lowest zoom first: every loaded
     /// visible tile, plus the nearest loaded ancestor or loaded children
-    /// standing in for a visible tile that is still pending.</summary>
+    /// standing in for a visible tile that is still pending, or a hole
+    /// (<see cref="MissingTile.Coarser"/>).</summary>
     public ReadOnlySpan<PlacedTile> Draw => CollectionsMarshal.AsSpan(_draw);
 
-    /// <summary>Whether the tile is in the visible set (not a ring
-    /// prefetch): what <see cref="Charts.ChartNativeZoomCalibrator.OnTileFailed"/>
-    /// asks. Scans the visible set: once per tile event, not per frame.</summary>
+    /// <summary>The coarser tiles the holes in the view need that are not
+    /// loaded: those the server does not have either, and for each hole the
+    /// next one to ask for. They are requested and kept like visible
+    /// ones.</summary>
+    public ReadOnlySpan<PlacedTile> Coarser => CollectionsMarshal.AsSpan(_coarser);
+
+    /// <summary>The visible tiles that failed and show a coarser one
+    /// instead.</summary>
+    public int FilledHoles { get; internal set; }
+
+    /// <summary>Whether the view needs the tile itself: one of the visible
+    /// set, or one that is to fill a hole in it, not a ring prefetch. Scans the
+    /// visible set, as <see cref="IsVisible"/> does.</summary>
+    public bool IsWanted(TileId id)
+    {
+        if (id.Z == TileZoom) return IsVisible(id);
+        foreach (var t in _coarser)
+            if (t.Id == id) return true;
+        return false;
+    }
+
+    /// <summary>Whether the tile is in the visible set. Scans that set: once
+    /// per tile event, not per frame.</summary>
     public bool IsVisible(TileId id)
     {
         foreach (var t in _visible)
@@ -49,7 +75,7 @@ public sealed class TileSelection
     /// Whether a change of this tile's residency can change
     /// <see cref="Draw"/>, which reads exactly: the visible tiles, their
     /// children (one zoom up) and their ancestors up to
-    /// <see cref="TilePyramid.MaxFallbackLevels"/> down. A ring prefetch,
+    /// <see cref="ChartTileSource.FallbackLevels"/> down. A ring prefetch,
     /// a tile off screen, or a tile from a zoom left behind that stands
     /// in for nothing on screen cannot. With no tile zoom (chart hidden)
     /// nothing can. Scans the visible set: once per tile event.
@@ -60,7 +86,7 @@ public sealed class TileSelection
         if (id.Z == z) return IsVisible(id);
         if (id.Z == z + 1) return IsVisible(id.Parent());
         int k = z - id.Z;
-        if (k < 1 || k > TilePyramid.MaxFallbackLevels) return false;
+        if (k < 1 || k > _fallbackLevels) return false;
         foreach (var t in _visible)
             if (t.Id.X >> k == id.X && t.Id.Y >> k == id.Y) return true;
         return false;
@@ -70,8 +96,8 @@ public sealed class TileSelection
     /// Appends the keys <see cref="TileCache.Retain"/> must protect for
     /// this chart: the draw list (fallback ancestors and children
     /// included, or they would be evicted while they stand in for a pending
-    /// tile), then the rings, then the visible set, so the visible tiles end
-    /// up most recently used.
+    /// tile) and the coarser tiles asked for, then the rings, then the visible
+    /// set, so the visible tiles end up most recently used.
     /// </summary>
     internal void AppendRetainKeys(int source, List<TileKey> destination)
     {
@@ -80,6 +106,7 @@ public sealed class TileSelection
         // with the visible set below; only the stand-ins come from here.
         foreach (var t in _draw)
             if (t.Id.Z != TileZoom) destination.Add(new TileKey(source, t.Id));
+        foreach (var t in _coarser) destination.Add(new TileKey(source, t.Id));
         foreach (var t in _ring) destination.Add(new TileKey(source, t.Id));
         foreach (var t in _visible) destination.Add(new TileKey(source, t.Id));
     }
@@ -88,6 +115,11 @@ public sealed class TileSelection
     internal List<PlacedTile> NextRing => _nextRing;
     internal List<PlacedTile> DrawBuffer => _draw;
     internal HashSet<PlacedTile> DrawSet => _drawSet;
+
+    internal void AddCoarser(PlacedTile tile)
+    {
+        if (_coarserSet.Add(tile)) _coarser.Add(tile);
+    }
 
     // Whether the covering just built into the next lists, at tile zoom
     // `tileZoom`, is the current one tile for tile. PlacedTile is four
@@ -98,13 +130,17 @@ public sealed class TileSelection
         && MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_nextRing)).SequenceEqual(MemoryMarshal.AsBytes(CollectionsMarshal.AsSpan(_ring)));
 
     // Makes the next covering current (swapping, so neither pair of
-    // lists is reallocated) and empties the draw list for a rebuild.
-    internal void CommitNext(int? tileZoom)
+    // lists is reallocated) and empties what is built from their states.
+    internal void CommitNext(int? tileZoom, int fallbackLevels)
     {
         (_visible, _nextVisible) = (_nextVisible, _visible);
         (_ring, _nextRing) = (_nextRing, _ring);
         TileZoom = tileZoom;
         _draw.Clear();
         _drawSet.Clear();
+        _coarser.Clear();
+        _coarserSet.Clear();
+        FilledHoles = 0;
+        _fallbackLevels = fallbackLevels;
     }
 }

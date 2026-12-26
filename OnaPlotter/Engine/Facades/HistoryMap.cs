@@ -249,10 +249,10 @@ public sealed class HistoryMap : IHistoryMap, IFrameStage, IWakeSource
             ForgetStalled();
             return;
         }
-        var source = VectorTiles.SourceOf(0, OsmBaseStyle.MaxZoom, null);
+        var source = VectorTiles.SourceOf(OsmBaseStyle.Chart, 0, OsmBaseStyle.MaxZoom, null);
         if (_vectorBatch.IsNone)
         {
-            _vectorBatch = host.Tiles.Add(url, source, SceneSlot.BaseCharts, vector.Order, vector.Layer.Opacity, TileSourceKind.Bytes);
+            _vectorBatch = host.Tiles.Add(url, source, SceneSlot.BaseCharts, vector.Order, vector.Layer.Opacity, OsmBaseStyle.Chart);
             if (vector.Layer.Url.Length == 0) _credits!.Add(vector.Layer.Attribution);
             _drawnUrl = url;
         }

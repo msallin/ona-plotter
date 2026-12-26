@@ -44,6 +44,10 @@ public sealed class VectorTileEntry
 
     /// <summary>The size of its records, once ready.</summary>
     public long RecordBytes { get; internal set; }
+
+    /// <summary><see cref="TileGeometryBuilder.HasGround"/>, once
+    /// ready.</summary>
+    public bool HasGround { get; internal set; }
 }
 
 /// <summary>
@@ -184,12 +188,13 @@ public sealed class VectorTileStore
 
     /// <summary>The scene has the tile's records; its buffer goes
     /// back.</summary>
-    public void MarkReady(TileKey key, long recordBytes)
+    public void MarkReady(TileKey key, long recordBytes, bool hasGround)
     {
         if (!TryGetUndecoded(key, out var entry)) return;
         ReturnBytes(entry);
         entry.State = VectorTileState.Ready;
         entry.RecordBytes = recordBytes;
+        entry.HasGround = hasGround;
     }
 
     /// <summary>Forgets a tile; false for one it does not have.</summary>
