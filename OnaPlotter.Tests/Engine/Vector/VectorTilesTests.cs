@@ -327,6 +327,29 @@ public class VectorTilesTests
     }
 
     [Test]
+    public async Task The_Base_Map_Has_Names_And_No_Marks_And_An_S57_Chart_The_Other_Way_Round()
+    {
+        var rig = new Rig();
+        var chart = rig.Add(order: 51, style: S57Style.Chart);
+        int source = rig.Host.Tiles.SourceOf(chart)!.Value;
+        byte[] place = new MvtWriter()
+            .Layer("place", l => l.Points([100, 100], ("class", "town"), ("name", "Ona")))
+            .Layer("BOYLAT", l => l.Points([200, 200], ("BOYSHP", 2)))
+            .ToArray();
+        rig.Bridge.TileFile = _ => place;
+        rig.Settle();
+
+        var tiles = rig.Host.VectorTiles;
+        var ofBase = rig.Host.Vectors.Keys.Where(k => k.Source != source).ToList();
+        var ofChart = rig.Host.Vectors.Keys.Where(k => k.Source == source).ToList();
+
+        await Assert.That(ofBase.Any(k => tiles.NamesOf(k).Length == 1)).IsTrue();
+        await Assert.That(ofBase.All(k => tiles.MarksOf(k).IsEmpty)).IsTrue();
+        await Assert.That(ofChart.Any(k => tiles.MarksOf(k).Length == 1)).IsTrue();
+        await Assert.That(ofChart.All(k => tiles.NamesOf(k).IsEmpty)).IsTrue();
+    }
+
+    [Test]
     public async Task Tiles_Without_Areas_And_Unreadable_Ones_Lie_On_The_Coarser_Ones_Also_After_A_Lost_Context()
     {
         var rig = new Rig();

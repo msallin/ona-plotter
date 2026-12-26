@@ -6,8 +6,10 @@ namespace OnaPlotter.Engine.Vector;
 /// Makes records of the tiles of one style, those
 /// <see cref="VectorTileStore"/> says are next, one tile at a time and in
 /// small steps: it reads the file, has
-/// <see cref="TileGeometryBuilder"/> build it and <see cref="NameReader"/> read
-/// its names. A tile that went back to the
+/// <see cref="TileGeometryBuilder"/> build it, then has its names
+/// (<see cref="NameReader"/>) or, of an electronic chart
+/// (<see cref="VectorChartStyle.HasMarks"/>), its marks
+/// (<see cref="S57MarkReader"/>) read. A tile that went back to the
 /// queue meanwhile, or came anew, is started over. Not thread safe.
 /// </summary>
 public sealed class VectorTileDecoder
@@ -18,8 +20,10 @@ public sealed class VectorTileDecoder
 
     private readonly VectorTileStore _store;
     private readonly MvtTileIndex _index = new();
-    private readonly NameReader _names = new();
-    // The records are made and the names are being read.
+    // One of the two, by the style.
+    private readonly NameReader? _names;
+    private readonly S57MarkReader? _marks;
+    // The records are made and the names or marks are being read.
     private bool _built;
 
     public VectorTileDecoder(VectorTileStore store, VectorChartStyle style)
@@ -27,6 +31,8 @@ public sealed class VectorTileDecoder
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(style);
         _store = store;
+        if (style.HasMarks) _marks = new S57MarkReader(style.DisplayTilePx);
+        else _names = new NameReader();
         Tile = new TileGeometryBuilder(style.Rules, new BuilderOptions(DisplayTilePx: style.DisplayTilePx, KeepsEveryPoint: style.Missing == MissingTile.Coarser));
         Palette = style.Light;
     }
@@ -36,7 +42,13 @@ public sealed class VectorTileDecoder
     public TileGeometryBuilder Tile { get; }
 
     /// <summary>The names of that tile, as long.</summary>
-    public ReadOnlySpan<TileName> Names => _names.Names;
+    public ReadOnlySpan<TileName> Names => _names is null ? [] : _names.Names;
+
+    /// <summary>The marks of that tile, as long.</summary>
+    public ReadOnlySpan<S57Mark> Marks => _marks is null ? [] : _marks.Marks;
+
+    /// <summary>Some of that tile's marks could not be read.</summary>
+    public bool LacksMarks => _marks?.LacksMarks == true;
 
     /// <summary>The colours that tile has.</summary>
     public StylePalette Palette { get; private set; }
@@ -67,13 +79,14 @@ public sealed class VectorTileDecoder
             if (Failure != DecodeFailure.None) return true;
             Tile.Start(_index, entry.Key.Tile.Z, palette);
         }
-        if (_built) return _names.Continue(file, _index, WorkPerStep);
+        if (_built) return _names?.Continue(file, _index, WorkPerStep) ?? _marks!.Continue(file, _index, WorkPerStep);
         if (Tile.Continue(file, _index, WorkPerStep, allowLargePolygons: !cameraBusy))
         {
             Failure = Tile.Failure;
             if (Failure != DecodeFailure.None) return true;
             _built = true;
-            _names.Start(entry.Key.Tile);
+            _names?.Start(entry.Key.Tile);
+            _marks?.Start();
         }
         else if (Tile.IsParked) _store.MarkParked(entry.Key);
         return false;
