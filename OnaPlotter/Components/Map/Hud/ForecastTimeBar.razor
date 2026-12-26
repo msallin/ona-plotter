@@ -34,7 +34,7 @@
                     @onclick="() => Choose(0)">Now</button>
             <button type="button" class="forecast-bar-btn" disabled="@(!later)" aria-label="One hour earlier"
                     @onclick="() => Move(-1)">-1 h</button>
-            <input type="range" class="forecast-bar-slider" min="0" max="@ForecastTime.MaxSteps" step="1" value="@step"
+            <input type="range" class="range-slider forecast-bar-slider" min="0" max="@ForecastTime.MaxSteps" step="1" value="@step"
                    aria-label="Forecast time" aria-valuetext="@time"
                    @oninput="OnSlide" />
             <button type="button" class="forecast-bar-btn" disabled="@(step >= ForecastTime.MaxSteps)" aria-label="One hour later"
