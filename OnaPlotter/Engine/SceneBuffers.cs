@@ -13,22 +13,27 @@ public enum SceneSlot
     BaseCharts = 0,
     WeatherTiles = 1,
     ChartOverlays = 2,
+    /// <summary>The marks of the electronic charts: buoys, beacons, lights and
+    /// hazards, over every tile. In a slot of their own: quads of a tile slot
+    /// draw with single coverage, so one symbol would cut a hole in another,
+    /// and the night filter of the charts leaves red and green alike.</summary>
+    ChartMarks = 3,
     /// <summary>The names of the vector base map: part of the chart, so
     /// everything the helm steers by lies over them. In a slot of their own,
     /// as the night filter of the charts would leave them unreadable.</summary>
-    MapNames = 3,
+    MapNames = 4,
     /// <summary>Forecast wind over the chart, under the radar and everything
     /// the helm steers by.</summary>
-    Forecast = 4,
-    RadarSweep = 5,
-    Regions = 6,
-    Tracks = 7,
-    Routes = 8,
-    CpaOverlays = 9,
-    Icons = 10,
-    Labels = 11,
-    EditHandles = 12,
-    Measure = 13,
+    Forecast = 5,
+    RadarSweep = 6,
+    Regions = 7,
+    Tracks = 8,
+    Routes = 9,
+    CpaOverlays = 10,
+    Icons = 11,
+    Labels = 12,
+    EditHandles = 13,
+    Measure = 14,
 }
 
 /// <summary>Primitive kind of a batch; each is drawn by one GPU program.</summary>
