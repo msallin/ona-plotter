@@ -467,8 +467,8 @@ same routes and the same course; a waypoint's number alone is then another place
   routes and what else is required against what the stream told since the question:
   the answer can be overtaken on its way. What the stream was only behind with is no
   change. Never send past it.
-- The server tells a route first and its next point after it: until then the point
-  held is the one of the route before (`NextPointRevision`).
+- An arrival stays with its leg. Only a route ended early takes it over
+  (`TemporaryRoute.GoesOnFrom`), no other route to the same place.
 - Open, as Signal K has no conditional write: what another client does while a
   request itself is on its way. A move or a Stop is lost under an early end or a
   start, a new start of the leg can hit another course, and a copy that is changed

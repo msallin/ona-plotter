@@ -46,6 +46,16 @@ public static class TemporaryRoute
     internal static bool IsSame(SignalkRoute route, JsonObject body) =>
         route.IsTemporary && TextOf(route, Content) == (string?)body["feature"]?["properties"]?[Mark]?[Content];
 
+    /// <summary>Whether <paramref name="route"/> is the route that was followed
+    /// before, but for its end: a copy of it, or both of the same one. Their
+    /// waypoints have the same numbers.</summary>
+    /// <param name="route">The route followed now.</param>
+    /// <param name="beforeId">Id of the route followed before.</param>
+    /// <param name="before">That route; null when it is not known.</param>
+    internal static bool GoesOnFrom(SignalkRoute? route, string beforeId, SignalkRoute? before) =>
+        route is { IsTemporary: true } && SourceIdOf(route) is { } source
+        && (source == beforeId || before is { IsTemporary: true } && SourceIdOf(before) == source);
+
     /// <summary>The name of the route it was copied from; null for a route
     /// without the mark.</summary>
     internal static string? SourceNameOf(SignalkRoute route) => TextOf(route, CopyOf);

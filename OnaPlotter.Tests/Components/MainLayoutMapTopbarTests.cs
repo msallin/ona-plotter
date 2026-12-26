@@ -139,7 +139,8 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton<IAppSettings>(settings);
         ctx.Services.AddSingleton<IToastService>(toasts);
         ctx.Services.AddSingleton<IAlarmManager>(alarms);
-        ctx.Services.AddSingleton(new AutoAdvanceService(signalk, settings, course, alarms, notifications, toasts, time));
+        ctx.Services.AddSingleton(new AutoAdvanceService(signalk, settings, course, alarms, notifications, toasts,
+            OnaPlotter.Tests.Services.Resources.ResourceStoreTests.NewStore(), time));
         ctx.Services.AddSingleton(new UpdateChecker(new HttpClient(), new FakeNav("http://localhost/"), time));
         ctx.Services.AddSingleton(new AppUpdateService(ctx.JSInterop.JSRuntime, NullLogger<AppUpdateService>.Instance));
         ctx.Services.AddSingleton(new StaleDataMonitor(signalk, time));
