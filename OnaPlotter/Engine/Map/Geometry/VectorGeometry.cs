@@ -174,6 +174,20 @@ public sealed class CogVector
     private double? _cogRad;
     private double? _sogMs;
     private double _minutes;
+    private Unit _labelUnit = Unit.NauticalMiles;
+
+    /// <summary>The unit of the label's distance; the next
+    /// <see cref="Update"/> writes it.</summary>
+    public Unit LabelUnit
+    {
+        get => _labelUnit;
+        set
+        {
+            if (value == _labelUnit) return;
+            _labelUnit = value;
+            _updated = false;
+        }
+    }
 
     /// <summary>Whether the vector is shown.</summary>
     public bool IsVisible { get; private set; }
@@ -256,9 +270,9 @@ public sealed class CogVector
     // text differs.
     private CogVectorChanges WriteLabel(double minutes, double sogMs)
     {
-        double distNm = sogMs * minutes * 60.0 * (1.0 / Format.MetersPerNm);
+        double distance = _labelUnit.FromSi(sogMs * minutes * 60.0);
         int written;
-        while (!TryFormatLabel(_next, minutes, distNm, out written))
+        while (!TryFormatLabel(_next, minutes, distance, _labelUnit, out written))
         {
             _next = new char[_next.Length * 2];
             _label = new char[_next.Length];
@@ -271,11 +285,11 @@ public sealed class CogVector
     }
 
     /// <summary>
-    /// Writes <c>`${minutes.toFixed(0)}min / ${distNm.toFixed(1)}nm`</c>;
+    /// Writes <c>`${minutes.toFixed(0)}min / ${distance.toFixed(1)}nm`</c>;
     /// false when <paramref name="destination"/> is too short.
     /// Example: minutes 10, distance 1.62 nm -> "10min / 1.6nm".
     /// </summary>
-    internal static bool TryFormatLabel(Span<char> destination, double minutes, double distNm, out int written)
+    internal static bool TryFormatLabel(Span<char> destination, double minutes, double distance, Unit unit, out int written)
     {
         written = 0;
         if (!ToFixedValue(minutes, HalvesOfWholes).TryFormat(destination, out int n, "F0", CultureInfo.InvariantCulture)) return false;
@@ -283,11 +297,10 @@ public sealed class CogVector
         ReadOnlySpan<char> separator = "min / ";
         if (!separator.TryCopyTo(destination[written..])) return false;
         written += separator.Length;
-        if (!ToFixedValue(distNm, HalvesOfTenths).TryFormat(destination[written..], out n, "F1", CultureInfo.InvariantCulture)) return false;
+        if (!ToFixedValue(distance, HalvesOfTenths).TryFormat(destination[written..], out n, "F1", CultureInfo.InvariantCulture)) return false;
         written += n;
-        ReadOnlySpan<char> unit = "nm";
-        if (!unit.TryCopyTo(destination[written..])) return false;
-        written += unit.Length;
+        if (!unit.Symbol.TryCopyTo(destination[written..])) return false;
+        written += unit.Symbol.Length;
         return true;
     }
 

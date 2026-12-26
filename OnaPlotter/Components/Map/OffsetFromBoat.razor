@@ -14,6 +14,8 @@
     [Parameter, EditorRequired] public double Latitude { get; set; }
     [Parameter, EditorRequired] public double Longitude { get; set; }
 
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private string? _text;
     private RenderThrottle? _throttle;
 
@@ -43,7 +45,7 @@
         string? was = _text;
         var data = Client.Data;
         _text = !data.IsPositionStale && data.Latitude is { } lat && data.Longitude is { } lon
-            ? BoatOffset.Text((Latitude, Longitude), (lat, lon))
+            ? BoatOffset.Text((Latitude, Longitude), (lat, lon), Units)
             : null;
         return _text != was;
     }

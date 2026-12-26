@@ -42,8 +42,9 @@ public class MapPopupHostTests
 
     private sealed class Rig : IDisposable
     {
-        public Rig()
+        public Rig(UnitSystem? units = null)
         {
+            Ctx.ShowIn(units ?? UnitSystem.NauticalMetric);
             Ctx.Services.AddSingleton<TimeProvider>(Time);
             Ctx.Services.AddSingleton<ILogger<MapPopupHost>>(Log);
             Cut = Ctx.Render<MapPopupHost>(p => p.Add(x => x.Callbacks, Page));
@@ -693,12 +694,31 @@ public class MapPopupHostTests
         await Assert.That(PopupText.Ago(-1)).IsNull();
         await Assert.That(PopupText.LastSeen("nonsense", Now, utc)).IsNull();
         await Assert.That(PopupText.LastSeen("2026-12-21T13:00:00Z", Now, utc)).IsEqualTo("13:00");
-        await Assert.That(PopupText.Area(9_999.5)).IsEqualTo("10,000 m²");
-        await Assert.That(PopupText.Area(2_000_000)).IsEqualTo("2.00 km²");
+        await Assert.That(UnitSystem.NauticalMetric.Area(9_999.5)).IsEqualTo("10,000 m²");
+        await Assert.That(UnitSystem.NauticalMetric.Area(2_000_000)).IsEqualTo("2.00 km²");
         await Assert.That(PopupText.CreatedLocal("", utc)).IsEqualTo("—");
         await Assert.That(PopupText.CreatedUtc("bad")).IsNull();
         await Assert.That(PopupText.FlagUrl(null, "2 3")).IsEqualTo("/signalk/v2/api/resources/flags/mmsi/2%203");
         await Assert.That(PopupText.OsmUrl("q1")).IsNull();
-        await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0, CoordinateFormat.Ddm)).IsNull();
+        await Assert.That(PopupText.RegionCoords(null, null, null, null, null, 0, CoordinateFormat.Ddm, Unit.Meters)).IsNull();
+    }
+
+    // --- The helm's units ------------------------------------------------------------------------
+
+    [Test]
+    public async Task In_Feet_And_Miles_The_Popups_Are_Too()
+    {
+        using var rig = new Rig(UnitSystem.ImperialUs);
+        var ais = rig.Show(new AisPopup(Vessel(v => v with { CpaNm = 0.42, TcpaMin = 7.4 }), Identity(), null));
+        await Assert.That(ais.TextContent).Contains("0.48mi in 7min");
+        await Assert.That(ais.TextContent).Contains("SOG6.0 mph");
+        await Assert.That(ais.TextContent).Contains("Dist1.42 mi");
+
+        var own = rig.Show(new OwnBoatPopup(new FramePos(47.5, -8.25, null, null, 2.5, null, default), null, null, null), 8);
+        await Assert.That(own.TextContent).Contains("SOG5.6 mph");
+
+        var region = rig.Show(new RegionPopup("g1", "Shoal", null, true, 24_000, 47.4, 8.55, 250.4, 47.4, 8.55, 32, null), 9);
+        await Assert.That(region.TextContent).Contains("Area: 5.9 ac");
+        await Assert.That(region.TextContent).Contains(", r 822 ft");
     }
 }

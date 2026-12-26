@@ -190,7 +190,7 @@ public sealed class AnchorTideAlarmRule : IAlarmRule
                 : $"; {worstClearance:F1}m at LW {Clock(wl.TimeUtc, ctx.Now)}"
             : "";
         string far = TidePrediction.IsStationFar(d.TideStationDistance)
-            ? $" - tide station {TidePrediction.FormatDistance(d.TideStationDistance)} away, prediction less reliable"
+            ? $" - tide station {TidePrediction.FormatDistance(d.TideStationDistance, UnitSystem.NauticalMetric)} away, prediction less reliable"
             : "";
 
         double minutesToLw = hoursToLw * 60;

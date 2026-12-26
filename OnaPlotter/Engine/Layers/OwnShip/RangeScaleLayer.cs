@@ -82,6 +82,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
     private bool _lingering;
     private bool _rested;
     private bool _hidden;
+    private RangeScale _scale;
     private string? _label;
     private double _widthPx = double.NaN;
     private double _zoomSent = double.NaN;
@@ -97,6 +98,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
         _chip = chip ?? throw new ArgumentNullException(nameof(chip));
         _zoom = host.Camera.Zoom;
         _hidden = view.RangeScaleHidden;
+        _scale = new RangeScale(view.Units.Distance);
         if (_hidden) chip.SetHidden(true);
         // The reading is there before the first zoom.
         Send(exact: true);
@@ -111,6 +113,11 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
         {
             _hidden = _view.RangeScaleHidden;
             _chip.SetHidden(_hidden);
+        }
+        if (_view.Units.Distance != _scale.Unit)
+        {
+            _scale = new RangeScale(_view.Units.Distance);
+            Send(exact: false);
         }
         var camera = _host.Camera;
         if (camera.Zoom != _zoom)
@@ -149,7 +156,7 @@ public sealed class RangeScaleLayer : IFrameStage, IDisposable
 
     private void Send(bool exact)
     {
-        var pick = RangeScale.ForCamera(_host.Camera);
+        var pick = _scale.ForCamera(_host.Camera);
         double zoom = _host.Camera.Zoom;
         if (ReferenceEquals(pick.Label, _label) && pick.WidthPx == _widthPx
             && (exact ? zoom == _zoomSent : WholeZoom(zoom) == WholeZoom(_zoomSent))) return;

@@ -78,6 +78,8 @@
 </div> @* /.app-page *@
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private string filter = "";
     private HashSet<string> liveState = new(StringComparer.Ordinal);
 
@@ -161,10 +163,13 @@
 
     private static string? DegFromRad(double? rad) =>
         rad is double v ? $"{v * GeoMath.RadToDeg:F1}°" : null;
-    private static string? KnFromMs(double? ms) =>
-        ms is double v ? $"{v * Format.MsToKnots:F2} kn" : null;
-    private static string? Metres(double? m, string fmt = "F2") =>
-        m is double v ? v.ToString(fmt, System.Globalization.CultureInfo.InvariantCulture) + " m" : null;
+    private string? Speed(double? ms) =>
+        ms is double v ? $"{Units.Speed.Text(v, 2)} {Units.Speed.Symbol}" : null;
+    private string? Depth(double? m, int decimals = 1) => In(Units.Depth, m, decimals);
+    private string? Height(double? m) => In(Units.Height, m, 2);
+    private string? Length(double? m, int decimals = 0) => In(Units.Length, m, decimals);
+    private static string? In(Unit unit, double? si, int decimals) =>
+        si is double v ? $"{unit.Text(v, decimals)} {unit.Symbol}" : null;
     private static string? Utc(DateTime? t) =>
         t is DateTime d ? d.ToUniversalTime().ToString("HH:mm'Z'") : null;
     // In decimal degrees whatever the helm's format: this page is compared with
@@ -187,9 +192,6 @@
     internal static string RadarGroupTitle(bool unsupported, string? serverVersion) =>
         $"Radar API {RadarApiVersion.Minimum}+ REQUIRED (signalk-server with the mayara plugin)"
         + (unsupported ? $" - server reports {serverVersion ?? "no version"}, radar overlay off" : "");
-
-    private static string? AntennaValue(double? metres) =>
-        metres is double m ? m.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m" : null;
 
     /// <summary>One stream-fed radar field per radar, e.g.
     /// "nav0231A transmit, nav0231B standby"; null until the stream
@@ -248,8 +250,8 @@
     /// <summary><c>navigation.anchor.maxRadius</c>: the radius, or that it
     /// is not set while the pin is down without one (the plugin does no
     /// drag check then); null (a dash) without an anchor.</summary>
-    internal static string? AnchorMaxRadiusValue(bool anchorIncomplete, double? maxRadius) =>
-        anchorIncomplete ? "not set - alarm not armed" : Metres(maxRadius, "F1");
+    internal static string? AnchorMaxRadiusValue(bool anchorIncomplete, double? maxRadius, Unit length) =>
+        anchorIncomplete ? "not set - alarm not armed" : In(length, maxRadius, 1);
 
     /// <summary><c>navigation.collisionAlerts.paused</c>: 1 -> "1 (paused)",
     /// 0 -> "0 (running)", unseen -> null.</summary>
@@ -323,10 +325,10 @@
                     GetValue: d => LatLon(d.Latitude, d.Longitude)),
                 new("navigation.speedOverGround", "SOG HUD, auto night, CPA projection",
                     "GPS (SOG NMEA RMC / PGN 129026)",
-                    GetValue: d => KnFromMs(d.SpeedOverGround)),
+                    GetValue: d => Speed(d.SpeedOverGround)),
                 new("navigation.speedThroughWater", "STW row in SOG HUD details (current effect at a glance)",
                     "Paddlewheel / sonic-log via NMEA 0183 VHW / PGN 128259",
-                    GetValue: d => KnFromMs(d.SpeedThroughWater)),
+                    GetValue: d => Speed(d.SpeedThroughWater)),
                 new("navigation.courseOverGroundTrue", "COG HUD when Settings prefers True",
                     "GPS (RMC / PGN 129026)",
                     GetValue: d => DegFromRad(d.CourseOverGroundTrue)),
@@ -356,17 +358,17 @@
                     GetValue: d => d.AnchorActive ? LatLon(d.AnchorLatitude, d.AnchorLongitude) : null),
                 new("navigation.anchor.maxRadius", "Anchor-watch alarm circle size",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+ (PUT navigation.anchor.maxRadius)",
-                    GetValue: d => AnchorMaxRadiusValue(d.AnchorIncomplete, d.AnchorMaxRadius),
+                    GetValue: d => AnchorMaxRadiusValue(d.AnchorIncomplete, d.AnchorMaxRadius, Units.Length),
                     IsWarning: d => d.AnchorIncomplete),
                 new("navigation.anchor.currentRadius", "Distance-from-anchor HUD, drag detection",
                     "<code>signalk-anchoralarm-plugin</code> v2.0.0+",
-                    GetValue: d => Metres(d.AnchorCurrentRadius, "F1")),
+                    GetValue: d => Length(d.AnchorCurrentRadius, 1)),
             ]),
             new PathGroup("Environment (sensors)",
             [
                 new("environment.depth.belowTransducer", "Depth HUD, shallow alarm",
                     "Depth sounder via NMEA 0183 DPT / PGN 128267",
-                    GetValue: d => Metres(d.Depth, "F1")),
+                    GetValue: d => Depth(d.Depth)),
                 new("environment.wind.angleApparent",
                     "AWA HUD, WindRose, SailSteer; pulled from history to "
                     + "seed the WindRose polar scatter and the History trip "
@@ -378,7 +380,7 @@
                     + "pulled from history for History trip detail / share "
                     + "and Stats page avg + max AWS",
                     "Wind transducer (MWV / PGN 130306)",
-                    GetValue: d => KnFromMs(d.WindSpeedApparent)),
+                    GetValue: d => Speed(d.WindSpeedApparent)),
                 new("environment.wind.directionTrue",
                     "Laylines, wind-shift alarm, WindRose direction history "
                     + "chart; pulled from history for History trip detail "
@@ -391,7 +393,7 @@
                     + "detail / share (avg + max TWS) and Stats page "
                     + "duration-weighted avg + peak TWS",
                     "Derived by <code>signalk-derived-data</code> from AWS + SOG",
-                    GetValue: d => KnFromMs(d.WindSpeedTrue)),
+                    GetValue: d => Speed(d.WindSpeedTrue)),
                 new("environment.wind.angleTrueWater", "Race TWA, polar target speed",
                     "<code>signalk-derived-data</code>",
                     GetValue: d => DegFromRad(d.WindAngleTrue)),
@@ -403,13 +405,13 @@
             [
                 new("environment.tide.heightNow", "Tide HUD, anchor-tide prediction",
                     TidesPlugins,
-                    GetValue: d => Metres(d.TideHeightNow, "F2")),
+                    GetValue: d => Height(d.TideHeightNow)),
                 new("environment.tide.heightHigh", "Next HW display",
                     TidesPlugins,
-                    GetValue: d => Metres(d.TideHeightHigh, "F2")),
+                    GetValue: d => Height(d.TideHeightHigh)),
                 new("environment.tide.heightLow", "Anchor-tide alarm LW forecast; checks the tides resource is in the same datum",
                     TidesPlugins,
-                    GetValue: d => Metres(d.TideHeightLow, "F2")),
+                    GetValue: d => Height(d.TideHeightLow)),
                 new("environment.tide.timeHigh", "Next-HW countdown",
                     TidesPlugins,
                     GetValue: d => Utc(d.TideTimeHigh)),
@@ -422,7 +424,7 @@
                 new(OnaPlotter.Utilities.SkPaths.Environment.Tide.StationDistance,
                     "Distance shown with the station; over 30 km flags the prediction as less reliable",
                     "<code>signalk-tides</code> (station chosen by position)",
-                    GetValue: d => TidePrediction.FormatDistance(d.TideStationDistance)),
+                    GetValue: d => TidePrediction.FormatDistance(d.TideStationDistance, Units)),
                 new(OnaPlotter.Services.Api.SignalKUrls.TidesPath + " (REST)",
                     "Anchor-tide alarm: lowest low over the look-ahead (default 24 h)",
                     TidesPlugins,
@@ -435,7 +437,7 @@
                 new("design.draft.current / .maximum",
                     "Anchor-tide alarm, auto-fill Settings draft",
                     "Hard-coded in server <code>vessel.json</code> OR <code>signalk-load-data</code>",
-                    GetValue: d => Metres(d.DraftFromSignalK, "F2")),
+                    GetValue: d => Length(d.DraftFromSignalK, 2)),
             ]),
             new PathGroup("Active course / routing",
             [
@@ -445,7 +447,7 @@
                         : ShortRouteHref(d.ActiveRouteHref)),
                 new("navigation.course.calcValues.distance", "Next-waypoint HUD, APPROACH alarm judged by this plotter",
                     "<code>course-provider-plugin</code>",
-                    GetValue: d => Metres(d.CourseNextPointDistance, "F0")),
+                    GetValue: d => Length(d.CourseNextPointDistance)),
                 new("navigation.course.calcValues.bearingTrue", "Next-waypoint HUD, SailSteer waypoint line",
                     "<code>course-provider-plugin</code>",
                     GetValue: d => DegFromRad(d.CourseNextPointBearing)),
@@ -454,16 +456,16 @@
                     GetValue: d => d.CourseNextPointTimeToGo is double s ? $"{s / 60:F0} min" : null),
                 new("navigation.course.calcValues.velocityMadeGood", "VMG HUD",
                     "<code>course-provider-plugin</code>",
-                    GetValue: d => KnFromMs(d.CourseNextPointVmg)),
+                    GetValue: d => Speed(d.CourseNextPointVmg)),
                 new("navigation.course.calcValues.crossTrackError", "XTE HUD, course-deviation alarm",
                     "<code>course-provider-plugin</code>",
-                    GetValue: d => Metres(d.CrossTrackError, "F0")),
+                    GetValue: d => Length(d.CrossTrackError)),
                 new("navigation.course.calcValues.route.distance", "Route-total distance-to-go",
                     "<code>course-provider-plugin</code>",
-                    GetValue: d => Metres(d.ActiveRouteDistanceRemaining, "F0")),
+                    GetValue: d => Length(d.ActiveRouteDistanceRemaining)),
                 new("navigation.course.arrivalCircle", "Chart arrival ring + APPROACH alarm threshold",
                     "SK v2 Course API (<code>signalk-server</code> &gt;= 2.x). Required - no client-side fallback radius (chart ring + APPROACH alarm both stay dormant when absent)",
-                    GetValue: d => Metres(d.CourseArrivalCircleMeters, "F0")),
+                    GetValue: d => Length(d.CourseArrivalCircleMeters)),
                 new("navigation.course.autoAdvance", "Whether the server moves the route on, and Ona then does not",
                     "SK v2 Course API, newer servers only. Absent: the auto-advance switch in Settings counts",
                     GetValue: d => d.ServerAutoAdvance?.Raw),
@@ -637,15 +639,15 @@
                     + "follow the range each spoke carries",
                     RadarPlugin + " (relayed onto <code>/signalk/v1/stream</code>)",
                     GetValue: _ => RadarStreamValue(RadarState.Entries,
-                        e => e.Range is int m ? m.ToString(System.Globalization.CultureInfo.InvariantCulture) + " m" : null)),
+                        e => Length(e.Range))),
                 new("radars.*.controls.antennaForward",
                     "Metres the radar antenna sits forward of the GPS (negative aft); the picture is centred on the antenna",
                     RadarPlugin + " (radars that have the control)",
-                    GetValue: _ => RadarStreamValue(RadarState.Entries, e => AntennaValue(e.AntennaForward))),
+                    GetValue: _ => RadarStreamValue(RadarState.Entries, e => Length(e.AntennaForward, 1))),
                 new("radars.*.controls.antennaStarboard",
                     "Metres the radar antenna sits to starboard of the GPS (negative port)",
                     RadarPlugin + " (radars that have the control)",
-                    GetValue: _ => RadarStreamValue(RadarState.Entries, e => AntennaValue(e.AntennaStarboard))),
+                    GetValue: _ => RadarStreamValue(RadarState.Entries, e => Length(e.AntennaStarboard, 1))),
                 new("radars.*.targets.*",
                     "Radar ARPA targets beside AIS (a lost target is removed)",
                     RadarPlugin,

@@ -1298,12 +1298,12 @@
                 "The active route cannot be read from the server, so it is not drawn. The course to the next waypoint goes on."),
         };
         _aisController = new AisLayerController(
-            map, AisStore, MooredVessels, CpaEvaluator, Settings, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
+            map, AisStore, MooredVessels, CpaEvaluator, Settings, UnitPreferences, CollisionSource, NotificationStore, Alarms, Time, AisLayerLogger);
         _atonController = new AtonLayerController(map, Atons, AtonLayerLogger);
         _marinePoi = new MarinePoiController(
             MarinePois, MarinePoiCache, map, Settings, MarinePoiLogger, Time);
         _weather = new WeatherOverlayController(map, Settings);
-        _displaySettings = new MapDisplaySettingsController(Settings, map, ReportFailure);
+        _displaySettings = new MapDisplaySettingsController(Settings, UnitPreferences, map, ReportFailure);
         // Seed from persisted settings so a helm's last picked window /
         // resolution / clip-to-bounds choice carries across reloads.
         _serverTrack = new ServerTrackController(
@@ -1880,7 +1880,8 @@
         WaypointArrivalRadiusMeters: Data.CourseArrivalCircleMeters ?? 0.0,
         CourseStopping: CourseStopping,
         ActiveRouteDistanceTotal: _activeRouteSync?.ActiveRouteDistanceTotal,
-        PositionFormat: Settings.PositionFormat);
+        PositionFormat: Settings.PositionFormat,
+        Units: Units);
 
     /// <summary>
     /// Closes the seed-vs-subscribe race in <c>OnAfterRenderAsync</c>:

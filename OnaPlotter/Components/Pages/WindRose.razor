@@ -108,7 +108,7 @@
             <div class="wind-hero-readouts">
                 <div class="wind-hero-primary">
                     <span class="wind-hero-value">@HeroSpeedDisplay</span>
-                    <span class="wind-hero-unit">kn</span>
+                    <span class="wind-hero-unit">@Units.Speed.Symbol</span>
                 </div>
                 <div class="wind-hero-secondary">
                     <span class="wind-hero-angle">@HeroAngleDisplay</span>
@@ -149,22 +149,22 @@
                     <span class="instrument-badge @(gust > gustWarnAt ? "instrument-badge-warn" : "")"
                           title="Peak @speedSourceLabel above mean over the last @windowLabel">
                         <span class="instrument-badge-label">Gust</span>
-                        @gust.ToString("F1") kn
+                        @Speed(gust) @Units.Speed.Symbol
                     </span>
                     <span class="instrument-badge"
                           title="Lowest @speedSourceLabel below mean over the last @windowLabel">
                         <span class="instrument-badge-label">Lull</span>
-                        @lull.ToString("F1") kn
+                        @Speed(lull) @Units.Speed.Symbol
                     </span>
                     <span class="instrument-badge"
                           title="Mean @speedSourceLabel over the last @windowLabel">
                         <span class="instrument-badge-label">Mean</span>
-                        @mean.ToString("F1") kn
+                        @Speed(mean) @Units.Speed.Symbol
                     </span>
                     <span class="instrument-badge @(sigma > varWarnAt ? "instrument-badge-warn" : "")"
                           title="Standard deviation of @speedSourceLabel over the last @windowLabel - higher = gustier / more variable">
                         <span class="instrument-badge-label">Var</span>
-                        @sigma.ToString("F1") kn
+                        @Speed(sigma) @Units.Speed.Symbol
                     </span>
                 </div>
             }
@@ -212,7 +212,7 @@
                 }
                 <polyline fill="none" style="stroke: var(--sk-cyan);" stroke-width="2" opacity="0.7"
                           stroke-dasharray="4,3" points="@sb.ToString()">
-                    <title>Boat polar: target boat speed at each TWA for the current TWS (@twsKn.ToString("F1") kn)</title>
+                    <title>Boat polar: target boat speed at each TWA for the current TWS (@Speed(twsKn) @Units.Speed.Symbol)</title>
                 </polyline>
             }
         }
@@ -233,7 +233,7 @@
                    a stale cached gradient would otherwise paint the second
                    instance's rect grey. *@
                 <div class="wind-legend">
-                    <span class="wind-legend-label">Wind (kn)</span>
+                    <span class="wind-legend-label">Wind (@Units.Speed.Symbol)</span>
                     @* "Wind" not "Speed" - the rose's radial axis is wind
                        speed, not boat speed. The optional polar overlay
                        uses the same radial axis but encodes BOAT speed
@@ -267,8 +267,8 @@
                             </linearGradient>
                         </defs>
                         <rect class="wind-rose-speed" x="0" y="0" width="16" height="180" fill="url(#@GradientId)" rx="2" />
-                        @SvgText(20, 12, $"{WindRoseScale.MaxSpeedKn:F0}", "currentColor", 10, anchor: "start")
-                        @SvgText(20, 95, $"{WindRoseScale.MaxSpeedKn / 2:F0}", "currentColor", 10, anchor: "start")
+                        @SvgText(20, 12, WindRoseScale.Label(WindRoseScale.MaxSpeedKn, Units.Speed), "currentColor", 10, anchor: "start")
+                        @SvgText(20, 95, WindRoseScale.Label(WindRoseScale.MaxSpeedKn / 2, Units.Speed), "currentColor", 10, anchor: "start")
                         @SvgText(20, 178, "0", "currentColor", 10, anchor: "start")
                     </svg>
                 </div>
@@ -358,7 +358,7 @@
 
                 @if (hasDirHistory)
                 {
-                    <WindHistoryChart Series="visibleDir" View="WindChartView.Direction" />
+                    <WindHistoryChart Series="visibleDir" View="WindChartView.Direction" SpeedUnit="Units.Speed" />
                 }
                 else
                 {
@@ -381,7 +381,7 @@
 
                 @if (hasSpdHistory)
                 {
-                    <WindHistoryChart Series="visibleSpd" View="WindChartView.Speed" />
+                    <WindHistoryChart Series="visibleSpd" View="WindChartView.Speed" SpeedUnit="Units.Speed" />
                 }
                 else
                 {
@@ -396,12 +396,18 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     // Per-instance gradient id so the <linearGradient> in the legend
     // defs doesn't collide if two WindRose components render in the
     // same DOM (unlikely today but cheap defence).
     private readonly string GradientId = "speedGrad-" + Guid.NewGuid().ToString("N")[..8];
 
+    // The rose's space and the thresholds are in knots; only texts are in the
+    // helm's unit.
     private const double MsToKnots = Format.MsToKnots;
+
+    private string Speed(double? knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
 
     // Polar-scatter samples for the rose. The page owns this buffer -
     // historical samples come from the SignalK history API
@@ -549,7 +555,7 @@
     /// boat's actual sail-trim feel and cruisers reading the ambient
     /// wind field. All values in knots; gust/lull are non-negative
     /// magnitudes. Backed by the shared <see cref="INavigationAverages"/>
-    /// rolling buffer (m/s); converted to knots here for display.
+    /// rolling buffer (m/s).
     /// </summary>
     private (double Gust, double Lull, double Mean, double Sigma)? WindStats
     {
@@ -619,8 +625,8 @@
     /// or "--" when the chosen wind reference (apparent / true) lacks
     /// a value. Driven by <see cref="heroMode"/>.</summary>
     private string HeroSpeedDisplay => heroMode == "true"
-        ? (currentTrueWind?.TwsKn.ToString("F1") ?? "--")
-        : (currentWind?.SpeedKn.ToString("F1") ?? "--");
+        ? Speed(currentTrueWind?.TwsKn)
+        : Speed(currentWind?.SpeedKn);
 
     /// <summary>Hero angle display. In apparent mode shows AWA in
     /// 0..360 (0 = dead ahead). In true mode shows TWD (compass
@@ -814,12 +820,12 @@
     /// trailing edge slides with the clock even when no sample lands, so
     /// the second bucket forces a rebuild at most once a second while the
     /// buffer is idle; otherwise a rebuild happens only when the buffer
-    /// changed (Version), the source flipped (apparent / true) or the helm
-    /// picked another window.</summary>
-    private readonly record struct HistorySeriesKey(object Source, long Version, int WindowMinutes, long Second);
+    /// changed (Version), the source flipped (apparent / true), the unit did
+    /// or the helm picked another window.</summary>
+    private readonly record struct HistorySeriesKey(object Source, long Version, int WindowMinutes, long Second, Unit SpeedUnit);
 
     private HistorySeriesKey KeyFor(object source, long version)
-        => new(source, version, windowMinutes, Environment.TickCount64 / 1000);
+        => new(source, version, windowMinutes, Environment.TickCount64 / 1000, Units.Speed);
 
     private HistorySeriesKey _dirSeriesKey;
     private HistorySeriesKey _spdSeriesKey;
@@ -828,7 +834,7 @@
 
     /// <summary>Trailing-window chart series from
     /// <see cref="INavigationAverages"/>, projected into the view's
-    /// display unit (kn for speed, deg [0, 360) for direction) and
+    /// display unit (the helm's for speed, deg [0, 360) for direction) and
     /// decimated to <see cref="MaxRenderedChartPoints"/> vertices.
     /// Source buffer follows the unified mode:
     ///   apparent + speed     -> AWS
@@ -846,7 +852,7 @@
             var key = KeyFor(source, source.Version);
             if (key != _spdSeriesKey)
             {
-                _spdSeries = source.ChartIn(window, MaxRenderedChartPoints, MsToKnotsProjection);
+                _spdSeries = source.ChartIn(window, MaxRenderedChartPoints, Units.Speed.FromSi);
                 _spdSeriesKey = key;
             }
             return _spdSeries;
@@ -860,8 +866,6 @@
         }
         return _dirSeries;
     }
-
-    private static double MsToKnotsProjection(double ms) => ms * MsToKnots;
 
     /// <summary>rad to deg in [0, 360). AWA is bow-relative ±π in the
     /// buffer; the same normalisation shows port wind as 270..359.</summary>

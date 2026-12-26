@@ -1,4 +1,5 @@
 using OnaPlotter.Engine.Layers;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine;
 
@@ -57,7 +58,7 @@ public class MobTextTests
     {
         var buffer = new char[MobText.MaxBearingChars];
 
-        bool fits = MobText.TryWriteBearing(buffer, bearing, nm, out int written);
+        bool fits = MobText.TryWriteBearing(buffer, bearing, nm * 1852, Unit.NauticalMiles, out int written);
 
         await Assert.That(fits).IsTrue();
         await Assert.That(new string(buffer, 0, written)).IsEqualTo(text);
@@ -67,7 +68,7 @@ public class MobTextTests
     public async Task A_Buffer_Too_Short_For_The_Line_Label_Says_So()
     {
         var buffer = new char[MobText.MaxBearingChars];
-        await Assert.That(MobText.TryWriteBearing(buffer, 123, 1, out _)).IsTrue();
-        await Assert.That(MobText.TryWriteBearing(new char[4], 123, 1, out _)).IsFalse();
+        await Assert.That(MobText.TryWriteBearing(buffer, 123, 1852, Unit.NauticalMiles, out _)).IsTrue();
+        await Assert.That(MobText.TryWriteBearing(new char[4], 123, 1852, Unit.NauticalMiles, out _)).IsFalse();
     }
 }

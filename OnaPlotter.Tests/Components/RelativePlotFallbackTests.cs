@@ -348,7 +348,7 @@ public class RelativePlotFallbackTests
         var cut = rig.Render(Plot(orientation: OrientationMode.Course, mobBearing: 135, mobMeters: 420, mobAgo: TimeSpan.FromSeconds(270)), visible: true);
 
         await Assert.That(cut.Find(".relative-plot-scale").TextContent).IsEqualTo("Course up · range 1.5 nm · rings 0.25 nm");
-        await Assert.That(cut.Find(".relative-plot-mob").TextContent).IsEqualTo($"MOB 135°T {Format.Nm(420)} nm · 4:30 ago");
+        await Assert.That(cut.Find(".relative-plot-mob").TextContent).IsEqualTo($"MOB 135°T {Unit.NauticalMiles.Text(420)} nm · 4:30 ago");
         await Assert.That(cut.FindAll(".relative-plot-warn").Count).IsEqualTo(0);
     }
 
@@ -377,7 +377,7 @@ public class RelativePlotFallbackTests
 
         var lines = cut.FindAll(".relative-plot-mob").Select(e => e.TextContent).ToArray();
         await Assert.That(lines).IsEquivalentTo(
-            ["MOB · position unknown · 0:30 ago", $"AIS-SART 45°T {Format.Nm(600)} nm"],
+            ["MOB · position unknown · 0:30 ago", $"AIS-SART 45°T {Unit.NauticalMiles.Text(600)} nm"],
             TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
@@ -495,12 +495,12 @@ public class RelativePlotFallbackTests
     }
 
     [Test]
-    [Arguments(0.125, "0.125")]
-    [Arguments(1.5, "1.5")]
-    [Arguments(12.0, "12")]
+    [Arguments(0.125, "0.125 nm")]
+    [Arguments(1.5, "1.5 nm")]
+    [Arguments(12.0, "12 nm")]
     public async Task Scales_Print_Without_Trailing_Zeros(double nm, string expected)
     {
-        await Assert.That(RelativePlotFallback.Nm(nm)).IsEqualTo(expected);
+        await Assert.That(RelativePlotFallback.Scale(nm, Unit.NauticalMiles)).IsEqualTo(expected);
     }
 
     [Test]
@@ -599,5 +599,15 @@ public class RelativePlotFallbackTests
             @"\.map-container\.chart-engine-lost \.ona-map-controls,\s*\.map-container\.chart-engine-lost \.ona-range-scale\s*\{\s*visibility:\s*hidden;\s*\}");
 
         await Assert.That(rule.Success).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Text_Is_In_The_Helms_Distances()
+    {
+        using var rig = MakeRig();
+        rig.Ctx.ShowIn(UnitSystem.Metric);
+        var cut = rig.Render(Plot(mobBearing: 135, mobMeters: 420, mobAgo: TimeSpan.FromSeconds(270)), visible: true);
+        await Assert.That(cut.Find(".relative-plot-scale").TextContent).Contains("range 2.778 km · rings 0.463 km");
+        await Assert.That(cut.Find(".relative-plot-mob").TextContent).IsEqualTo("MOB 135°T 0.42 km · 4:30 ago");
     }
 }

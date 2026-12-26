@@ -145,7 +145,13 @@ public class StaleBadgesTests
         ctx.Services.AddSingleton<IAppSettings>(new FakeSettings());
         ctx.Services.AddSingleton<INavigationAverages>(avg);
         ctx.Services.AddSingleton<ITrackApi>(new NullTrackApi());
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
         var cut = ctx.Render<WindRose>();
+        await Assert.That(cut.Find(".wind-hero-primary").TextContent).Contains("kn");
+        units.Set(UnitSystem.Metric);
+        await Assert.That(cut.Markup).Contains("Wind (km/h)");
+        await Assert.That(cut.Markup).Contains(">56 km/h<").Because("the outer ring is 30 kn");
+        await Assert.That(cut.FindAll("text, .wind-badges, .wind-hero").Any(e => e.TextContent.Contains("kn"))).IsFalse();
         await Assert.That(cut.Markup).DoesNotContain("History");
         await Assert.That(cut.Markup).DoesNotContain("shift detection paused");
 
@@ -173,8 +179,13 @@ public class StaleBadgesTests
         nav.Apply("environment.depth.belowKeel", 4.0);
         await using var client = ClientOver(nav, clock);
         AddDashboardServices(ctx, client, clock, new FakeSettings());
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
         var cut = ctx.Render<Dashboard>();
         await Assert.That(cut.Markup).DoesNotContain("No live");
+        await Assert.That(ShownUnits.InOnasOwnUnits(cut.Markup)).IsNotEmpty();
+        units.Set(UnitSystem.ImperialUs);
+        await Assert.That(ShownUnits.InOnasOwnUnits(cut.Markup)).IsEmpty();
+        await Assert.That(cut.FindAll(".dash-unit").Select(u => u.TextContent).Distinct()).Contains("mph").And.Contains("ft");
         await Assert.That(cut.FindAll(".dash-stale").Count).IsEqualTo(0);
 
         Age(nav, clock, InstrumentFreshness.PositionStaleAfter);

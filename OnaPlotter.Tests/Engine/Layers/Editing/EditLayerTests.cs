@@ -690,6 +690,11 @@ public class EditLayerTests
         await Assert.That(texts[0]).IsEqualTo($"90°T / {first}\ntotal {first}");
         await Assert.That(texts[1]).StartsWith("0°T / ");
 
+        rig.Edit.SetUnits(UnitSystem.ImperialUs);
+        rig.Run();
+        first = $"{legs[0].Meters / 1609.344:F2} mi / {legs[0].Meters / 0.3048:F0} ft";
+        await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).IsEqualTo($"90°T / {first}\ntotal {first}");
+
         rig.Edit.ApplyFrame(new FramePayload(null, null, null, null, null, new ShownReference(NorthReference.Magnetic, -7 * GeoMath.DegToRad), default));
         rig.Run();
         await Assert.That(Rig.Texts(rig.Edit.RulerTool, LabelLook.Measure)[0]).StartsWith("83°M / ");

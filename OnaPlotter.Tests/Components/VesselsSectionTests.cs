@@ -236,4 +236,22 @@ public class VesselsSectionTests
 
         await Assert.That(cut.Markup).Contains("2.0 nm 350°<span class=\"\">M</span>");
     }
+
+    [Test]
+    public async Task InMiles_EveryFigureOfARowIs()
+    {
+        using var ctx = new Bunit.BunitContext();
+        ctx.ShowIn(UnitSystem.ImperialUs);
+        var cut = ctx.Render<VesselsSection>(p => p.Add(x => x.Vessels, new[]
+        {
+            V("c1", "Near", cpa: 0.25, tcpa: 5, loa: 10, beam: 3) with { SogKn = 10 },
+            V("c2", "Far", distNm: 2, loa: 20),
+        }));
+        Expand(cut);
+        await Assert.That(cut.Markup).Contains("CPA 0.29 mi");
+        await Assert.That(cut.Markup).Contains("11.5 mph");
+        await Assert.That(cut.Markup).Contains("32.8 × 9.8 ft");
+        await Assert.That(cut.Markup).Contains("2.3 mi");
+        await Assert.That(cut.Markup).Contains("L 65.6 ft");
+    }
 }

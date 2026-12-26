@@ -48,7 +48,7 @@ public class AisSceneControllerTests
                     return applied;
                 },
             };
-            Controller = new AisLayerController(chart.Chart, Store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(),
+            Controller = new AisLayerController(chart.Chart, Store, tracker, new CpaThreatEvaluator(tracker), new FakeSettings(), new FakeUnitPreferences(),
                 FakeCollisionAlertSource.None, new ServerNotificationStore(), FakeSnoozeLedger.None, Time, NullLogger<AisLayerController>.Instance);
         }
 

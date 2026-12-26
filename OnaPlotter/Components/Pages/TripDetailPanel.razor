@@ -32,19 +32,19 @@
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Distance</span>
-                <span class="trip-stat-value">@Format.Nm(Segment.DistanceMetres) <span class="trip-stat-unit">nm</span></span>
+                <span class="trip-stat-value">@Units.Distance.Text(Segment.DistanceMetres) <span class="trip-stat-unit">@Units.Distance.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Avg SOG</span>
-                <span class="trip-stat-value">@(Segment.SogAvgMs is null ? "—" : Format.Speed(Segment.SogAvgMs)) <span class="trip-stat-unit">kn</span></span>
+                <span class="trip-stat-value">@(Segment.SogAvgMs is null ? "—" : Units.Speed.Text(Segment.SogAvgMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Max SOG</span>
-                <span class="trip-stat-value">@(Segment.SogMaxMs is null ? "—" : Format.Speed(Segment.SogMaxMs)) <span class="trip-stat-unit">kn</span></span>
+                <span class="trip-stat-value">@(Segment.SogMaxMs is null ? "—" : Units.Speed.Text(Segment.SogMaxMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Min SOG</span>
-                <span class="trip-stat-value">@(Segment.SogMinMs is null ? "—" : Format.Speed(Segment.SogMinMs)) <span class="trip-stat-unit">kn</span></span>
+                <span class="trip-stat-value">@(Segment.SogMinMs is null ? "—" : Units.Speed.Text(Segment.SogMinMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
             </div>
             @* True wind: avg + peak speed + circular-mean direction.
                TWS comes from history when the server has it derived
@@ -54,11 +54,11 @@
                "where was the wind coming from?" for the leg. *@
             <div class="trip-stat">
                 <span class="trip-stat-label">Avg TWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedAvgMs is null ? "—" : Format.Speed(Segment.WindSpeedAvgMs)) <span class="trip-stat-unit">kn</span></span>
+                <span class="trip-stat-value">@(Segment.WindSpeedAvgMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedAvgMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Max TWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedTrueMaxMs is null ? "—" : Format.Speed(Segment.WindSpeedTrueMaxMs)) <span class="trip-stat-unit">kn</span></span>
+                <span class="trip-stat-value">@(Segment.WindSpeedTrueMaxMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedTrueMaxMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Avg TWD</span>
@@ -70,11 +70,11 @@
                useful for sail-trim debriefs after a passage. *@
             <div class="trip-stat">
                 <span class="trip-stat-label">Avg AWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedApparentAvgMs is null ? "—" : Format.Speed(Segment.WindSpeedApparentAvgMs)) <span class="trip-stat-unit">kn</span></span>
+                <span class="trip-stat-value">@(Segment.WindSpeedApparentAvgMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedApparentAvgMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Max AWS</span>
-                <span class="trip-stat-value">@(Segment.WindSpeedApparentMaxMs is null ? "—" : Format.Speed(Segment.WindSpeedApparentMaxMs)) <span class="trip-stat-unit">kn</span></span>
+                <span class="trip-stat-value">@(Segment.WindSpeedApparentMaxMs is null ? "—" : Units.Speed.Text(Segment.WindSpeedApparentMaxMs)) <span class="trip-stat-unit">@Units.Speed.Symbol</span></span>
             </div>
             @* Depth aggregates only render when the leg's underlying
                samples carried at least one environment.depth.belowTransducer
@@ -86,15 +86,15 @@
                typical "what was depth like for this trip" answer. *@
             <div class="trip-stat">
                 <span class="trip-stat-label">Avg Depth</span>
-                <span class="trip-stat-value">@(Segment.DepthAvgM is null ? "—" : Format.Depth(Segment.DepthAvgM)) <span class="trip-stat-unit">m</span></span>
+                <span class="trip-stat-value">@(Segment.DepthAvgM is null ? "—" : Units.Depth.Text(Segment.DepthAvgM)) <span class="trip-stat-unit">@Units.Depth.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Min Depth</span>
-                <span class="trip-stat-value">@(Segment.DepthMinM is null ? "—" : Format.Depth(Segment.DepthMinM)) <span class="trip-stat-unit">m</span></span>
+                <span class="trip-stat-value">@(Segment.DepthMinM is null ? "—" : Units.Depth.Text(Segment.DepthMinM)) <span class="trip-stat-unit">@Units.Depth.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Max Depth</span>
-                <span class="trip-stat-value">@(Segment.DepthMaxM is null ? "—" : Format.Depth(Segment.DepthMaxM)) <span class="trip-stat-unit">m</span></span>
+                <span class="trip-stat-value">@(Segment.DepthMaxM is null ? "—" : Units.Depth.Text(Segment.DepthMaxM)) <span class="trip-stat-unit">@Units.Depth.Symbol</span></span>
             </div>
             <div class="trip-stat">
                 <span class="trip-stat-label">Points</span>
@@ -195,6 +195,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     /// <summary>Headline segment driving the title + stats grid.
     /// Required.</summary>
     [Parameter, EditorRequired] public TrackSegment Segment { get; set; } = default!;
@@ -216,7 +218,7 @@
 
     private string Title => Segment.IsStationary
         ? $"Stationary · {Format.TimeToGo(Segment.Duration.TotalSeconds)}"
-        : $"Trip · {Format.Nm(Segment.DistanceMetres)} nm";
+        : $"Trip · {Units.Distance.Text(Segment.DistanceMetres)} {Units.Distance.Symbol}";
 
     private string SubTitle =>
         Segment.StartUtc.ToLocalTime().ToString("ddd yyyy-MM-dd HH:mm",

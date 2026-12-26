@@ -39,6 +39,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     /// <summary>Hours covered when expanded and their spacing: five rows.</summary>
     internal const int Rows = 5;
     internal static readonly TimeSpan Step = TimeSpan.FromHours(3);
@@ -62,7 +64,7 @@
     private WeatherForecastView BuildView() => WeatherForecastView.Build(
         "Weather forecast", Store.Availability, Store.ProviderName, Store.OwnForecast,
         Store.LastFailure, Store.LastFailureMessage,
-        Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Rows, Step);
+        Time.GetUtcNow().UtcDateTime, Time.LocalTimeZone, Units, Rows, Step);
 
     private static string StateLabel(WeatherCardState state) => state switch
     {

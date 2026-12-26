@@ -31,10 +31,10 @@
                 <div class="chart-desc">
                     @if (live?.DistanceNm is not null)
                     {
-                        <span>@live.DistanceNm.Value.ToString("F1") nm</span>
+                        <span>@Units.Distance.Text(Unit.NauticalMiles.ToSi(live.DistanceNm.Value), 1) @Units.Distance.Symbol</span>
                         if (live.SogKn is not null)
                         {
-                            <span> · @live.SogKn.Value.ToString("F1") kn</span>
+                            <span> · @Units.Speed.Text(Unit.Knots.ToSi(live.SogKn.Value)) @Units.Speed.Symbol</span>
                         }
                     }
                     else
@@ -48,6 +48,8 @@
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public IReadOnlyList<SignalkBuddy> Buddies { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<VesselListEntry> Vessels { get; set; } = [];
     [Parameter] public EventCallback<string> OnFocus { get; set; }

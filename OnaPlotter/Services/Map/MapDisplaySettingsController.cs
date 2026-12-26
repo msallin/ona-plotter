@@ -8,7 +8,7 @@ namespace OnaPlotter.Services.Map;
 /// Pushes the display settings the chart renderer holds as state (COG
 /// vector length, follow look-ahead and resume, radar and distance rings,
 /// radar bearing options, AtoN and AIS-label visibility, big type, position
-/// format, chart CSS filter) and skips the ones that
+/// format, units, chart CSS filter) and skips the ones that
 /// have not changed since the last push.
 ///
 /// <para><b>Why a single snapshot.</b> <see cref="IAppSettings.OnSettingsChanged"/>
@@ -29,6 +29,7 @@ namespace OnaPlotter.Services.Map;
 /// <param name="report">Is told of a failure and of what failed.</param>
 public sealed class MapDisplaySettingsController(
     IMapDisplaySettings settings,
+    IUnitPreferences units,
     IMapLayerSource map,
     Action<Exception, string> report)
 {
@@ -54,7 +55,7 @@ public sealed class MapDisplaySettingsController(
 
     private void Push(bool everything)
     {
-        var now = Pushed.Of(settings);
+        var now = Pushed.Of(settings, units.Current);
         var last = _pushed;
         if (_previewBase is { } previewBase)
         {
@@ -107,6 +108,10 @@ public sealed class MapDisplaySettingsController(
             () => layers.Style.SetBigType(now.BigType));
         Set(l.PositionFormat != now.PositionFormat, "Set the position format",
             () => layers.Waypoints.SetPositionFormat(now.PositionFormat));
+        ReadOnlySpan<IShowsUnits> labelled =
+            [layers.View, layers.OwnShip, layers.Ais, layers.Waypoints, layers.Radar, layers.Edit];
+        foreach (var layer in labelled)
+            Set(l.Units != now.Units, "Set the units", () => layer.SetUnits(now.Units));
         Set(l.ChartFilter != now.ChartFilter, SetFilter,
             () => layers.Charts.SetChartFilter(now.ChartFilter));
         return sent;
@@ -162,9 +167,10 @@ public sealed class MapDisplaySettingsController(
         bool AisLabelsVisible,
         bool BigType,
         CoordinateFormat PositionFormat,
+        UnitSystem Units,
         ChartFilter ChartFilter)
     {
-        public static Pushed Of(IMapDisplaySettings s) => new(
+        public static Pushed Of(IMapDisplaySettings s, UnitSystem units) => new(
             s.OwnCogVectorMinutes,
             s.FollowLookAheadPercent,
             s.FollowResumeSeconds,
@@ -177,6 +183,7 @@ public sealed class MapDisplaySettingsController(
             s.AisLabelsVisible,
             s.BigType,
             s.PositionFormat,
+            units,
             FilterOf(s));
     }
 }

@@ -70,7 +70,7 @@ internal sealed class MeasureTool : EditTool
         {
             var end = Shape.Drawn(k + 1);
             if (InRegion(end))
-                AddLabel(end, LabelOffsetPx + TipGapPx, 0, LabelAlign.Right, LabelLook.Measure, _legs.Of(k, ShownLeg.Of(legs[k], _north)));
+                AddLabel(end, LabelOffsetPx + TipGapPx, 0, LabelAlign.Right, LabelLook.Measure, _legs.Of(k, ShownLeg.Of(legs[k], _north, Units)));
         }
     }
 

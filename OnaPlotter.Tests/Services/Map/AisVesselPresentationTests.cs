@@ -50,21 +50,21 @@ public class AisVesselPresentationTests
     public async Task Subtitle_AllParts()
     {
         // Typical class A target with full static data.
-        await Assert.That(AisVesselPresentation.Subtitle("538071935", "V7A6238", "Sailing", 12.5, 4.2))
+        await Assert.That(AisVesselPresentation.Subtitle("538071935", "V7A6238", "Sailing", 12.5, 4.2, Unit.Meters))
             .IsEqualTo("MMSI 538071935 · Call V7A6238 · Sailing · 12.5 × 4.2 m");
     }
 
     [Test]
     public async Task Subtitle_OnlyLengthOrBeam()
     {
-        await Assert.That(AisVesselPresentation.Subtitle(null, null, null, 32.0, null)).IsEqualTo("L 32.0 m");
-        await Assert.That(AisVesselPresentation.Subtitle(null, null, null, null, 6.24)).IsEqualTo("B 6.2 m");
+        await Assert.That(AisVesselPresentation.Subtitle(null, null, null, 32.0, null, Unit.Meters)).IsEqualTo("L 32.0 m");
+        await Assert.That(AisVesselPresentation.Subtitle(null, null, null, null, 6.24, Unit.Meters)).IsEqualTo("B 6.2 m");
     }
 
     [Test]
     public async Task Subtitle_NonFiniteDimensionsIgnored_NothingKnownIsNull()
     {
-        await Assert.That(AisVesselPresentation.Subtitle(null, "", null, double.NaN, double.PositiveInfinity)).IsNull();
+        await Assert.That(AisVesselPresentation.Subtitle(null, "", null, double.NaN, double.PositiveInfinity, Unit.Meters)).IsNull();
     }
 
     // - Colour roles ---------------------------------------------
@@ -171,4 +171,19 @@ public class AisVesselPresentationTests
         await Assert.That(AisVesselPresentation.Round(null, 1)).IsNull();
         await Assert.That(AisVesselPresentation.Round(double.PositiveInfinity, 1)).IsNull();
     }
+
+    [Test]
+    public async Task RoundAsShown_RoundsInTheUnitOnScreen_AndGivesTheValueBackInItsOwn()
+    {
+        // 50 m: hundredths of a mile would make 56 m of it, 0.06 km.
+        double? miles = AisVesselPresentation.RoundAsShown(50 / 1852.0, Unit.NauticalMiles, Unit.Kilometers, 2);
+        await Assert.That(Unit.Kilometers.Text(Unit.NauticalMiles.ToSi(miles), 2)).IsEqualTo("0.05");
+        await Assert.That(AisVesselPresentation.RoundAsShown(0.127, Unit.NauticalMiles, Unit.NauticalMiles, 2)).IsEqualTo(0.13);
+        await Assert.That(AisVesselPresentation.RoundAsShown(double.NaN, Unit.Knots, Unit.Knots, 1)).IsNull();
+        await Assert.That(AisVesselPresentation.RoundAsShown(null, Unit.Knots, Unit.Feet, 1)).IsNull();
+    }
+
+    [Test]
+    public async Task Subtitle_InFeet() =>
+        await Assert.That(AisVesselPresentation.Subtitle(null, null, null, 12.5, 4.2, Unit.Feet)).IsEqualTo("41.0 × 13.8 ft");
 }

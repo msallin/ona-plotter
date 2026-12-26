@@ -74,25 +74,25 @@ public static class MobText
     /// Writes the line label, <c>"123°T / 0.45 nm"</c>, into
     /// <paramref name="destination"/> without allocating: the true bearing
     /// from the boat to the casualty in whole degrees (0 to 359) and the
-    /// distance to two decimals. The caller compares the characters with
+    /// distance in <paramref name="unit"/> to two decimals. The caller compares the characters with
     /// the text it shows and allocates a new string only when they differ.
     /// False when <paramref name="destination"/> is too short
     /// (<see cref="MaxBearingChars"/> always fits).
     /// </summary>
-    public static bool TryWriteBearing(Span<char> destination, double bearingDeg, double distanceNm, out int written)
+    public static bool TryWriteBearing(Span<char> destination, double bearingDeg, double distanceMeters, Unit unit, out int written)
     {
         int degrees = (int)Math.Round(double.IsFinite(bearingDeg) ? bearingDeg : 0, MidpointRounding.AwayFromZero) % 360;
         if (degrees < 0) degrees += 360;
-        double nm = double.IsFinite(distanceNm) ? Math.Max(0, distanceNm) : 0;
+        double distance = double.IsFinite(distanceMeters) ? unit.FromSi(Math.Max(0, distanceMeters)) : 0;
         // Each part on its own: an interpolated double with a format boxes
         // on the span handler's path.
         written = 0;
         if (!degrees.TryFormat(destination, out int n, default, CultureInfo.InvariantCulture)
             || !Append(destination, ref n, "°T / ")
-            || !nm.TryFormat(destination[n..], out int m, "F2", CultureInfo.InvariantCulture))
+            || !distance.TryFormat(destination[n..], out int m, "F2", CultureInfo.InvariantCulture))
             return false;
         n += m;
-        if (!Append(destination, ref n, " nm")) return false;
+        if (!Append(destination, ref n, " ") || !Append(destination, ref n, unit.Symbol)) return false;
         written = n;
         return true;
     }

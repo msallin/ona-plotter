@@ -111,6 +111,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public IReadOnlyList<RadarInfo> Radars { get; set; } = [];
 
     [Parameter] public IReadOnlyDictionary<string, RadarCapabilities?> Capabilities { get; set; } =
@@ -225,7 +227,7 @@
         return sorted;
     }
 
-    private string FormatRangeFor(RadarInfo r, int meters) => Format.RadarRange(r, meters, Capabilities);
+    private string FormatRangeFor(RadarInfo r, int meters) => Format.RadarRange(r, meters, Capabilities, Units);
 
     // Generic spread of metric ranges in metres. Used only as a
     // placeholder while /capabilities is in flight; once caps arrive

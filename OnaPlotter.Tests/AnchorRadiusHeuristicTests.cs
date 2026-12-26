@@ -18,7 +18,7 @@ public class AnchorRadiusHeuristicTests
     [Arguments(-3.0, null)] // sign flipped by a plugin config
     [Arguments(1000.0, null)] // the transducer has lost the bottom
     public async Task DescribeDepth_OnlyWithAUsableDepth(double? depth, string? expected) =>
-        await Assert.That(AnchorRadiusHeuristic.DescribeDepth(depth)).IsEqualTo(expected);
+        await Assert.That(AnchorRadiusHeuristic.DescribeDepth(depth, UnitSystem.NauticalMetric)).IsEqualTo(expected);
 
     // --- ChainHorizontalProjection -----------------------------------
     // Taut-rode horizontal reach: sqrt(rode^2 - depth^2), with
@@ -187,7 +187,7 @@ public class AnchorRadiusHeuristicTests
     [Arguments(38d, 0.4, "swing 38 m + 5 m margin")] // a tide that rounds to zero is left out
     public async Task DescribeAuto_ListsTheTermsThatCount(double swing, double tideDrop, string expected)
     {
-        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(swing, tideDrop), 5))
+        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(swing, tideDrop), 5, UnitSystem.NauticalMetric))
             .IsEqualTo(expected);
     }
 
@@ -197,7 +197,16 @@ public class AnchorRadiusHeuristicTests
     [Arguments(AnchorRadiusHeuristic.SwingSource.Current, "current")]
     public async Task DescribeAuto_LabelFollowsSource(AnchorRadiusHeuristic.SwingSource source, string label)
     {
-        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(20, 0, source), 5))
+        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(20, 0, source), 5, UnitSystem.NauticalMetric))
             .IsEqualTo($"{label} 20 m + 5 m margin");
+    }
+
+    [Test]
+    public async Task Descriptions_InFeet()
+    {
+        var units = UnitSystem.NauticalImperialUs;
+        await Assert.That(AnchorRadiusHeuristic.DescribeDepth(6, units)).IsEqualTo("5x 19.7 ft depth");
+        await Assert.That(AnchorRadiusHeuristic.DescribeAuto(Parts(38, 4), 5, units))
+            .IsEqualTo("swing 125 ft + tide drop 13 ft + 16 ft margin");
     }
 }

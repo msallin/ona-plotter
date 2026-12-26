@@ -2100,6 +2100,7 @@ html:fullscreen .hud-stack-br { right: max(24px, var(--safe-right)); }
     margin-top: 3px;
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.02em;
+    white-space: nowrap;
 }
 .hud-threshold.threshold-active {
     color: var(--sev-danger);

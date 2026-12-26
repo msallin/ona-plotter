@@ -85,7 +85,7 @@
             <li>The classification is a hint. The helm always retains responsibility for collision avoidance
                 under Rule 2 (responsibility) and the requirements of good seamanship - if the rule's action
                 doesn't fit the situation, deviate from it.</li>
-            <li>"Indeterminate" appears when one or both vessels are stationary or moving slower than ~0.2 kn,
+            <li>"Indeterminate" appears when one or both vessels are stationary or moving slower than ~@Units.Speed.Brief(Unit.Knots.ToSi(0.2)) @Units.Speed.Symbol,
                 or when the encounter geometry doesn't resolve into a rule (parallel courses, etc.). No
                 give-way / stand-on label is shown in that case.</li>
         </ul>
@@ -105,3 +105,7 @@
         </p>
     </section>
 </article>
+
+@code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+}

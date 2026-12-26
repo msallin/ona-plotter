@@ -171,6 +171,9 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     /// card in its place); the range scale reads it.</summary>
     public bool RangeScaleHidden { get; private set; }
 
+    /// <summary>The units the range scale is in; it reads them.</summary>
+    public UnitSystem Units { get; private set; } = UnitSystem.NauticalMetric;
+
     /// <summary>Whether follow is on (the page's toggle, off once a pan
     /// broke it).</summary>
     public bool IsFollowing => _follow;
@@ -338,6 +341,14 @@ public sealed class ViewLayer : IViewLayer, IOwnFrameListener, IDisposable
     {
         if (_disposed || hidden == RangeScaleHidden) return;
         RangeScaleHidden = hidden;
+        _host.RequestFrame();
+    }
+
+    /// <summary>The units of the range scale.</summary>
+    public void SetUnits(UnitSystem units)
+    {
+        if (_disposed || units == Units) return;
+        Units = units;
         _host.RequestFrame();
     }
 

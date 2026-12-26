@@ -88,24 +88,15 @@ public static class PopupText
     public static string? CreatedUtc(string? iso) =>
         ParseInstant(iso) is { } at ? at.UtcDateTime.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC" : null;
 
-    /// <summary>A region's area: "1,234 m²" under a hectare, "2.4 ha" under a
-    /// square kilometre, then "3.21 km²".</summary>
-    public static string Area(double sqm)
-    {
-        if (sqm < 10_000) return Math.Round(sqm, MidpointRounding.AwayFromZero).ToString("#,0", CultureInfo.InvariantCulture) + " m²";
-        if (sqm < 1_000_000) return (sqm / 10_000).ToString("F1", CultureInfo.InvariantCulture) + " ha";
-        return (sqm / 1_000_000).ToString("F2", CultureInfo.InvariantCulture) + " km²";
-    }
-
     /// <summary>A region's place: a circle's "47°24.000'N 008°33.000'E, r 250 m",
     /// else a polygon's centroid and vertex count "47°24.000'N 008°33.000'E, 5
     /// vertices"; null for neither.</summary>
     public static string? RegionCoords(double? centerLat, double? centerLon, double? radiusMeters,
-        double? centroidLat, double? centroidLon, int vertexCount, CoordinateFormat format)
+        double? centroidLat, double? centroidLon, int vertexCount, CoordinateFormat format, Unit length)
     {
         if (centerLat is double la && centerLon is double lo && radiusMeters is double r)
             return CoordinateText.Position(la, lo, format)
-                + string.Create(CultureInfo.InvariantCulture, $", r {Math.Round(r, MidpointRounding.AwayFromZero):0} m");
+                + $", r {length.Text(r, 0)} {length.Symbol}";
         if (centroidLat is double cla && centroidLon is double clo)
             return CoordinateText.Position(cla, clo, format)
                 + (vertexCount != 0 ? string.Create(CultureInfo.InvariantCulture, $", {vertexCount} vertices") : "");

@@ -22,6 +22,9 @@ public sealed class NoOpLayers : IViewLayer, IOwnShipLayer, ITrackLayer, IAisLay
 
     public static NoOpLayers Silent { get; } = new();
 
+    // The layers with units.
+    public void SetUnits(UnitSystem units) { }
+
     // View.
     public void SetMapOrientation(OrientationMode mode) { }
     public void SetFollow(bool follow) { }

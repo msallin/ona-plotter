@@ -44,7 +44,7 @@ internal sealed class RouteEditTool : EditTool
             var b = Shape.Drawn(k + 1);
             var middle = new WorldPoint((a.X + b.X) / 2, (a.Y + b.Y) / 2);
             if (InRegion(middle))
-                AddLabel(middle, 0, 0, LabelAlign.Center, LabelLook.RouteLeg, _legs.Of(k, ShownDistance.Of(meters[k])));
+                AddLabel(middle, 0, 0, LabelAlign.Center, LabelLook.RouteLeg, _legs.Of(k, ShownDistance.Of(meters[k], Units)));
         }
     }
 

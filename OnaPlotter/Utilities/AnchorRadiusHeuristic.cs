@@ -11,8 +11,9 @@ public static class AnchorRadiusHeuristic
 
     /// <summary>The rule of thumb for the depth ("5x 6.0 m depth"), for the
     /// panel's eyebrow; null without a usable depth.</summary>
-    public static string? DescribeDepth(double? depthMeters) =>
-        depthMeters is double d && IsUsableDepth(d) ? $"{ScopeMultiplier}x {d:F1} m depth" : null;
+    public static string? DescribeDepth(double? depthMeters, UnitSystem units) =>
+        depthMeters is double d && IsUsableDepth(d)
+            ? $"{ScopeMultiplier}x {units.Depth.Text(d)} {units.Depth.Symbol} depth" : null;
 
     /// <summary>Positive, finite and below 1000 m: over that the transducer has
     /// lost the bottom.</summary>
@@ -166,18 +167,19 @@ public static class AnchorRadiusHeuristic
     /// "swing 38 m + tide drop 4 m + 5 m margin". The tide term is
     /// omitted when it rounds to zero so the line carries no
     /// "+ 0 m" noise.</summary>
-    public static string DescribeAuto(in AutoParts parts, double marginMeters)
+    public static string DescribeAuto(in AutoParts parts, double marginMeters, UnitSystem units)
     {
-        int swing = (int)Math.Round(parts.SwingMeters);
-        int tide = (int)Math.Round(parts.TideDropMeters);
+        var unit = units.Length;
+        string swing = unit.Text(parts.SwingMeters, 0), tide = unit.Text(parts.TideDropMeters, 0);
+        string margin = $"{unit.Text(marginMeters, 0)} {unit.Symbol} margin";
         string swingLabel = parts.Source switch
         {
             SwingSource.Peak => "swing",
             SwingSource.Chain => "rode",
             _ => "current",
         };
-        return tide > 0
-            ? $"{swingLabel} {swing} m + tide drop {tide} m + {marginMeters:F0} m margin"
-            : $"{swingLabel} {swing} m + {marginMeters:F0} m margin";
+        return tide != "0"
+            ? $"{swingLabel} {swing} {unit.Symbol} + tide drop {tide} {unit.Symbol} + {margin}"
+            : $"{swingLabel} {swing} {unit.Symbol} + {margin}";
     }
 }

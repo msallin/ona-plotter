@@ -980,6 +980,11 @@ public class RadarLayerTests
         await Assert.That(labels[^1].Anchor.Y).IsEqualTo(top).Within(1e-9);
         await Assert.That(labels[^1].Anchor.X).IsEqualTo(centre.X).Within(1e-12);
 
+        rig.Layer.SetUnits(OnaPlotter.Utilities.UnitSystem.Metric);
+        rig.Bridge.Settle();
+        await Assert.That(source.LabelCandidates.ToArray().Select(l => l.Text)).IsEquivalentTo(new[] { "0.46 km", "0.93 km", "1.4 km", "1.9 km" },
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+
         rig.Layer.SetRadarRangeRings(true, 2);
         rig.Bridge.Settle();
         await Assert.That(rig.Bridge.Batches[p.Rings.Value].Records.Length).IsEqualTo(2 * RadarRings.Segments * LineRecord.Floats);

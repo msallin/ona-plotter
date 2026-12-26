@@ -148,6 +148,7 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
     private long _lastKey;
 
     private CoordinateFormat _positionFormat = CoordinateFormats.Default;
+    private Unit _distanceUnit = Unit.NauticalMiles;
     private (double Lat, double Lon)? _boat;
     private WorldPoint? _boatWorld;
     private readonly char[] _text = new char[MobText.MaxBearingChars];
@@ -293,6 +294,18 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             pin.Position = CoordinateText.Position(pin.Lat, pin.Lon, format);
             pin.PinText = MobText.Pin(pin.Clock, pin.ShownSeconds, pin.Position);
         }
+        _candidatesDirty = true;
+        _host.RequestFrame();
+    }
+
+    /// <summary>The unit of the distance to the active MOBs.</summary>
+    public void SetUnits(UnitSystem units)
+    {
+        if (_disposed || units.Distance == _distanceUnit) return;
+        _distanceUnit = units.Distance;
+        var mobs = ActiveMobs;
+        if (mobs.Count == 0) return;
+        for (int i = 0; i < mobs.Count; i++) UpdateLineText(mobs[i]);
         _candidatesDirty = true;
         _host.RequestFrame();
     }
@@ -499,8 +512,8 @@ public sealed class WaypointLayer : IWaypointLayer, ILabelSource, IFrameStage, I
             return;
         }
         double bearing = GeoMath.BearingDeg(boat.Lat, boat.Lon, pin.Lat, pin.Lon);
-        double nm = GeoMath.HaversineMeters(boat.Lat, boat.Lon, pin.Lat, pin.Lon) / Format.MetersPerNm;
-        if (!MobText.TryWriteBearing(_text, bearing, nm, out int written)) return;
+        double meters = GeoMath.HaversineMeters(boat.Lat, boat.Lon, pin.Lat, pin.Lon);
+        if (!MobText.TryWriteBearing(_text, bearing, meters, _distanceUnit, out int written)) return;
         var text = _text.AsSpan(0, written);
         if (!text.SequenceEqual(pin.LineText)) pin.LineText = _lineTexts.Get(text);
     }

@@ -3,9 +3,9 @@
    Edit (closing first: the polygon-edit panel takes over) / Delete. *@
 
 @{
-    var area = Popup.AreaSqM is double sqm && sqm > 0 ? PopupText.Area(sqm) : null;
+    var area = Popup.AreaSqM is double sqm && sqm > 0 ? Units.Area(sqm) : null;
     var coords = PopupText.RegionCoords(Popup.CenterLat, Popup.CenterLon, Popup.RadiusMeters,
-        Popup.CentroidLat, Popup.CentroidLon, Popup.VertexCount, Host.PositionFormat);
+        Popup.CentroidLat, Popup.CentroidLon, Popup.VertexCount, Host.PositionFormat, Units.Length);
     var created = PopupText.CreatedUtc(Popup.CreatedAtIso);
 }
 <div class="resource-popup-inner @(Popup.IsHazard ? "region-popup-hazard-bg" : "")">
@@ -38,6 +38,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private const string WhatDelete = "region delete";
 
     [Parameter, EditorRequired] public RegionPopup Popup { get; set; } = null!;

@@ -47,7 +47,7 @@ public sealed class WindRosePartsTests
     {
         using var ctx = new BunitContext();
         var first = Series(10, 12);
-        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, first).Add(c => c.View, WindChartView.Speed));
+        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, first).Add(c => c.View, WindChartView.Speed).Add(c => c.SpeedUnit, Unit.Knots));
         string line = cut.Find("polyline").GetAttribute("points")!;
         int renders = cut.RenderCount;
 
@@ -61,15 +61,19 @@ public sealed class WindRosePartsTests
     }
 
     [Test]
-    public async Task Chart_SpeedHasAFilledAreaAndKnots_DirectionALineAndDegrees()
+    public async Task Chart_SpeedHasAFilledAreaAndItsUnit_DirectionALineAndDegrees()
     {
         using var ctx = new BunitContext();
-        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, Series(200, 240)).Add(c => c.View, WindChartView.Direction));
+        var cut = ctx.Render<WindHistoryChart>(p => p.Add(c => c.Series, Series(200, 240)).Add(c => c.View, WindChartView.Direction)
+            .Add(c => c.SpeedUnit, Unit.Knots));
         await Assert.That(cut.FindAll("polygon")).IsEmpty();
         await Assert.That(cut.FindAll("text").Select(t => t.TextContent)).Contains("°");
 
         cut.Render(p => p.Add(c => c.View, WindChartView.Speed));
         await Assert.That(cut.FindAll("polygon").Count).IsEqualTo(1);
         await Assert.That(cut.FindAll("text").Select(t => t.TextContent)).Contains("kn");
+
+        cut.Render(p => p.Add(c => c.SpeedUnit, Unit.KilometersPerHour));
+        await Assert.That(cut.FindAll("text").Select(t => t.TextContent)).Contains("km/h");
     }
 }

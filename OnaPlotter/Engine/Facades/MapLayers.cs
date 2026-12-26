@@ -12,9 +12,17 @@ namespace OnaPlotter.Engine.Facades;
 // a feature to the chart is an implementation of its contract and one line of
 // MapSession's wiring.
 
+/// <summary>A layer whose labels name a length, a distance or a speed.</summary>
+public interface IShowsUnits
+{
+    /// <summary>The helm's units, of what is on the chart already
+    /// too.</summary>
+    void SetUnits(UnitSystem units);
+}
+
 /// <summary>Camera, follow, orientation, the keyboard and the range
 /// scale.</summary>
-public interface IViewLayer
+public interface IViewLayer : IShowsUnits
 {
     /// <summary>Set the map orientation. North up is the default; the
     /// other two rotate the chart so the boat icon stays pointing up.</summary>
@@ -108,7 +116,7 @@ public interface IViewLayer
 /// <summary>The own boat and its lines: the per-tick frame (position,
 /// course line, current arrow, laylines), the COG vector, the distance
 /// rings and the own-boat popup's identity.</summary>
-public interface IOwnShipLayer
+public interface IOwnShipLayer : IShowsUnits
 {
     /// <summary>Push a per-tick frame snapshot (position, track
     /// segment, course line, current arrow, laylines).</summary>
@@ -180,7 +188,7 @@ public interface ITrackLayer
 
 /// <summary>AIS targets, their labels, harbor mode and their popups'
 /// flag images.</summary>
-public interface IAisLayer
+public interface IAisLayer : IShowsUnits
 {
     /// <summary>Takes an AIS update (full snapshot or versioned delta,
     /// see <see cref="AisUpdatePayload"/>).
@@ -274,7 +282,7 @@ public interface IWeatherLayer
 }
 
 /// <summary>Waypoint pins, MOB pins included.</summary>
-public interface IWaypointLayer
+public interface IWaypointLayer : IShowsUnits
 {
     /// <summary>Draws a waypoint pin, or replaces the one drawn under this
     /// id. One without a finite position is not drawn.</summary>
@@ -456,7 +464,7 @@ public readonly record struct AnchorLatLng(double Lat, double Lon);
 /// <summary>The radar overlay's display settings, and the overlays
 /// themselves (<see cref="Overlays"/>), which the app's
 /// <see cref="Services.Radar.RadarOverlayHost"/> forwards to.</summary>
-public interface IRadarLayer
+public interface IRadarLayer : IShowsUnits
 {
     /// <summary>Opens and stops each radar's overlay
     /// (<see cref="Services.Radar.RadarOverlayManager"/>'s calls).</summary>
@@ -510,7 +518,7 @@ public interface IMapStyleLayer
 
 /// <summary>The drawing of a route or a polygon the helm edits on the chart,
 /// and the ruler. Coordinates are <c>[lat, lon]</c> pairs.</summary>
-public interface IEditLayer
+public interface IEditLayer : IShowsUnits
 {
     /// <summary>The route or the polygon being edited has changed, by the
     /// helm on the chart or by a call. Raised within the frame that draws the
