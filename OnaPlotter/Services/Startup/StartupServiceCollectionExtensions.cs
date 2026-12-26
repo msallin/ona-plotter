@@ -10,7 +10,8 @@ public static class StartupServiceCollectionExtensions
     /// <c>ISignalkClient</c>, <c>IAuthApi</c>, <c>ISignalKBaseUrl</c>, <c>TimeProvider</c>,
     /// <c>ResourceStore</c>, <c>IWeatherApi</c>, <c>PointForecastSource</c>,
     /// <c>WeatherForecastStore</c>, <c>RouteForecastService</c>,
-    /// <c>VectorBaseMap</c> and <c>RouteRequests</c> to be
+    /// <c>VectorBaseMap</c>, <c>RouteRequests</c> and
+    /// <c>UnitPreferences</c> to be
     /// registered as singletons.
     /// <para>
     /// Hosted services start sequentially in registration order, before
@@ -48,6 +49,8 @@ public static class StartupServiceCollectionExtensions
         services.AddHostedService(sp => sp.GetRequiredService<Map.VectorBaseMap>());
         // Clears up the temporary copies of routes that ended early.
         services.AddHostedService<Routes.TemporaryRouteSweeper>();
+        // The units on screen, asked of the server on every connect.
+        services.AddHostedService(sp => sp.GetRequiredService<UnitPreferences>());
         return services;
     }
 }

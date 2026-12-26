@@ -9,8 +9,8 @@ namespace OnaPlotter.Utilities;
 /// here and nowhere else.
 /// <para>Two units are the same when they are the same instance.</para>
 /// </summary>
-/// <remarks>A new unit needs an instance here, and a digit count that suits
-/// it.</remarks>
+/// <remarks>A new unit needs an instance here, its name on the server in
+/// <see cref="ServerUnitNames"/>, and a digit count that suits it.</remarks>
 public sealed class Unit
 {
     public static readonly Unit Knots = new("kn", "knots", 1 / Format.MsToKnots, 1);

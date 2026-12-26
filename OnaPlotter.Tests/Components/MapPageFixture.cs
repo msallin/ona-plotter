@@ -54,6 +54,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
     public FakeGlBridge Bridge { get; } = new();
     public FakePageVisibility Visibility { get; } = new() { Initially = false };
     public FakeSettings Settings { get; } = new() { ServerTrackVisible = false };
+    public FakeUnitPreferences Units { get; } = new();
     public ToastService Toasts { get; }
     public FakeConfirmationService Confirmations { get; } = new();
     public TimerAwareFakeTimeProvider Time { get; }
@@ -117,6 +118,7 @@ internal sealed class MapPageFixture : IAsyncDisposable
         s.AddSingleton<IClientCapabilities, ClientCapabilitiesService>();
 
         s.AddSingleton<IAppSettings>(Settings);
+        s.AddSingleton<IUnitPreferences>(Units);
         s.AddSingleton<IMapDisplaySettings>(Settings);
         s.AddSingleton<INavPreferences>(Settings);
         s.AddSingleton<IChartSettings>(Settings);
