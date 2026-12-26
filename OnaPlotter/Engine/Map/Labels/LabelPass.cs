@@ -4,7 +4,8 @@ namespace OnaPlotter.Engine.Map.Labels;
 
 /// <summary>
 /// The budgeted pass of <see cref="LabelPlacer"/> over every label but
-/// Danger (the names of the map have one of their own, <c>MapNamePlacer</c>):
+/// Danger (the lower labels have one of their own,
+/// <see cref="LowerLabelPlacer"/>):
 /// started for one camera, it reads and projects its candidates
 /// once, starts from the Danger stage's obstacles for that camera (symbols,
 /// Danger labels, leaders: <see cref="DangerLabels.AddObstaclesTo"/>), and

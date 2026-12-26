@@ -14,7 +14,7 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <para><b>Apart from the other labels.</b> The names of the map must never
 /// cost a vessel, a mark or an alarm its label. They have an atlas of their own
 /// (<see cref="Glyphs"/>), are placed after and around everything the
-/// <see cref="LabelPlacer"/> has placed (<see cref="MapNamePlacer"/>), and are
+/// <see cref="LabelPlacer"/> has placed (<see cref="LowerLabels"/>), and are
 /// drawn under all of it (<see cref="SceneSlot.MapNames"/>).</para>
 ///
 /// <para><b>When.</b> They are on the chart whenever the vector map is, drawn
@@ -57,12 +57,9 @@ public sealed class MapNames : IWakeSource, IDisposable
 
     private readonly GlEngineHost _host;
     private readonly MapNameList _list = new();
-    private readonly MapNamePlacer _placer;
     private readonly IHarbourNames? _others;
     private readonly ILogger _logger;
     private readonly Stage _listStage, _glyphStage, _drawStage;
-    private readonly CameraOrigin _origin = new();
-    private readonly BatchHandle _batch;
     private View _view;
     private long _base;
     private WorldPoint _center;
@@ -72,8 +69,6 @@ public sealed class MapNames : IWakeSource, IDisposable
     // Since when the list waits for tiles; NaN while it does not.
     private double _waitsFromMs = double.NaN;
     private bool _failed;
-    private float[] _records = [];
-    private long _drawnSizes = -1;
     private bool _disposed;
 
     /// <param name="host">The chart's engine, which places labels.</param>
@@ -84,17 +79,15 @@ public sealed class MapNames : IWakeSource, IDisposable
     public MapNames(GlEngineHost host, ILogger logger, IHarbourNames? others = null, TimeProvider? budgetClock = null)
     {
         _host = host ?? throw new ArgumentNullException(nameof(host));
-        if (host.Labels is not { } labels) throw new ArgumentException("the engine places no labels", nameof(host));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _others = others;
         _listStage = new Stage(this, List);
-        _drawStage = new Stage(this, Draw);
         Glyphs = new GlyphAtlas(host.Bridge, logger, texture: QuadRecord.MapNameTexture, newPerFrame: NewPerFrame, maxHeightPx: MaxAtlasHeightPx);
         _glyphStage = new Stage(this, Glyphs.Update);
         Glyphs.Attach(host, _glyphStage);
         Glyphs.AddSource(_list);
-        _placer = new MapNamePlacer(host.Camera, labels, _list, Glyphs, budgetClock);
-        _batch = host.Scene.Create(SceneSlot.MapNames, BatchKind.TexturedQuads);
+        Labels = new LowerLabels(host, _list, Glyphs, QuadRecord.MapNameTexture, SceneSlot.MapNames, budgetClock: budgetClock);
+        _drawStage = new Stage(this, Labels.Draw);
         host.AddStage(FramePhase.Layers, _listStage);
         host.AddStage(FramePhase.Labels, _drawStage);
         host.AddWakeSource(this);
@@ -104,20 +97,23 @@ public sealed class MapNames : IWakeSource, IDisposable
     /// labels'.</summary>
     internal GlyphAtlas Glyphs { get; }
 
+    /// <summary>The names on the chart, for lower labels to go around.</summary>
+    internal LowerLabels Labels { get; }
+
     /// <summary>The names there are for the view, placed or not
     /// (tests).</summary>
     internal ReadOnlySpan<LabelCandidate> Offered => _list.LabelCandidates;
 
     /// <summary>The names on the chart (tests).</summary>
-    internal ReadOnlySpan<PlacedLabel> Placed => _placer.Placed;
+    internal ReadOnlySpan<PlacedLabel> Placed => Labels.Placed;
 
     internal bool IsDisposed => _disposed;
 
     /// <summary>Their batch (tests).</summary>
-    internal BatchHandle Batch => _batch;
+    internal BatchHandle Batch => Labels.Batch;
 
     double? IWakeSource.NextWakeMs =>
-        _listDueMs is { } list && _placer.NextWorkMs is { } labels ? Math.Min(list, labels) : _listDueMs ?? _placer.NextWorkMs;
+        _listDueMs is { } list && Labels.NextWorkMs is { } labels ? Math.Min(list, labels) : _listDueMs ?? Labels.NextWorkMs;
 
     // The Layers stage: the list of names.
     private void List(double t)
@@ -183,47 +179,10 @@ public sealed class MapNames : IWakeSource, IDisposable
             _failed = true;
             _logger.LogHandledError("[map names] the names of the map failed and are off until the map is switched on again", ex);
             _list.Clear();
-            _placer.Clear();
-            _host.Scene.Remove(_batch);
+            Labels.Clear();
             _view = default;
             _listDueMs = null;
-            _drawnSizes = -1;
         }
-    }
-
-    // The Labels stage: after the placer, whose labels it reads.
-    private void Draw(double t)
-    {
-        if (_list.LabelCandidates.IsEmpty)
-        {
-            if (_drawnSizes < 0) return;
-            _placer.Clear();
-            _host.Scene.Remove(_batch);
-            _drawnSizes = -1;
-            return;
-        }
-        bool placed = _placer.Tick(t);
-        if (_placer.NextWorkMs is 0) _host.RequestFrame();
-        bool moved = _origin.Update(_host.Camera);
-        if (!placed && !moved && Glyphs.MetricsVersion == _drawnSizes) return;
-        Write();
-        _drawnSizes = Glyphs.MetricsVersion;
-    }
-
-    private void Write()
-    {
-        var origin = _origin.Value;
-        var names = _placer.Placed;
-        Buffers.EnsureCapacityDiscarding(ref _records, names.Length * QuadRecord.Floats);
-        int n = 0;
-        foreach (ref readonly var name in names)
-        {
-            // One the texture lost since: the next pass leaves it out too.
-            if (!Glyphs.TryGetRect(name.Text, name.Look, out var rect)) continue;
-            QuadRecord.WriteSprite(_records.AsSpan(n++ * QuadRecord.Floats), (float)(name.Anchor.X - origin.X), (float)(name.Anchor.Y - origin.Y),
-                rect, name.OffsetX + name.Width / 2, name.OffsetY + name.Height / 2, 0, northUp: false, Rgba.White, QuadRecord.MapNameTexture);
-        }
-        _host.Scene.SetOrRemove(_batch, origin, _records.AsSpan(0, n * QuadRecord.Floats), 0);
     }
 
     public void Dispose()
@@ -233,7 +192,7 @@ public sealed class MapNames : IWakeSource, IDisposable
         _host.RemoveStage(FramePhase.Layers, _listStage);
         _host.RemoveStage(FramePhase.Labels, _drawStage);
         _host.RemoveWakeSource(this);
-        _host.Scene.Destroy(_batch);
+        Labels.Dispose();
         Glyphs.Dispose();
     }
 

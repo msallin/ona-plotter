@@ -569,8 +569,8 @@ out another label, so they share nothing with those:
 
 - **An atlas** of their own: a view full of names takes no room, no rebuild
   and no `MetricsVersion` of the labels'.
-- **A pass** of their own (`MapNamePlacer`), after `LabelPlacer.Tick`, around
-  what it placed. The placer does not know of it: what it places is the same
+- **A pass** of their own (`LowerLabels`, `LowerLabelPlacer`), after
+  `LabelPlacer.Tick`, around what it placed. The placer does not know of it: what it places is the same
   in every frame with names and without (`MapNamesTests`).
 - **A slot** of their own (`SceneSlot.MapNames`), over the charts and under
   everything else. No slot chain touches it: their ink and halo are CSS
