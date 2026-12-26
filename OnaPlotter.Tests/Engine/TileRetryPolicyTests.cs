@@ -216,4 +216,22 @@ public class TileRetryPolicyTests
         await Assert.That(policy.Count).IsEqualTo(0);
         await Assert.That(policy.NotFoundKeys.Count).IsEqualTo(0);
     }
+
+    // A tile the server says it has not is no trouble; any other missing one is.
+    [Test]
+    public async Task HasTrouble_OfATileThatMayExist_UntilItIsAnswered()
+    {
+        var (policy, _) = Make();
+        await Assert.That(policy.HasTrouble(A)).IsFalse();
+        policy.OnTransientFailure(A, Origin, 0);
+        await Assert.That(policy.HasTrouble(A)).IsTrue();
+        await Assert.That(policy.HasTrouble(B)).IsFalse();
+        // Its 404 brings a wait of its own.
+        policy.OnNotFound(A, visible: true, freshness: true, Origin, 1000);
+        await Assert.That(policy.HasTrouble(A)).IsFalse();
+        policy.OnUnusable(B);
+        await Assert.That(policy.HasTrouble(B)).IsTrue();
+        await Assert.That(policy.StateOf(B)).IsEqualTo(TileState.Failed);
+        await Assert.That(policy.TryGetNotFound(B, out bool visible) && visible).IsTrue();
+    }
 }

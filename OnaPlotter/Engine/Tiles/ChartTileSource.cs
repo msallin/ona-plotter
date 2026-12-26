@@ -85,6 +85,15 @@ public sealed record ChartTileSource
     /// lon 170 to lon 190.</summary>
     internal (WorldPoint NorthWest, WorldPoint SouthEast)? WorldBounds { get; }
 
+    /// <summary>Whether a place, in any world copy, is in the chart's
+    /// <see cref="WorldBounds"/>; every one is for a chart without.</summary>
+    internal bool Contains(WorldPoint point)
+    {
+        if (WorldBounds is not var (northWest, southEast)) return true;
+        double east = point.X - northWest.X;
+        return point.Y >= northWest.Y && point.Y <= southEast.Y && east - Math.Floor(east) <= southEast.X - northWest.X;
+    }
+
     /// <summary>Pixel edge of one tile image.</summary>
     public int TileSizePx { get; }
 
