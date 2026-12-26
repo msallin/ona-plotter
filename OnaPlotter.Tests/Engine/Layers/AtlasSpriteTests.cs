@@ -23,7 +23,7 @@ public class AtlasSpriteTests
         var was = sprite.Rect;
         await Assert.That(was.IsEmpty).IsFalse();
 
-        rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
+        rig.FillSpriteAtlas();
         sprite.Ask(new SpriteSpec(shape, 28, 0, AnnotationRig.NoteFill, Rgba.White, variant));
         rig.Host.RequestFrame();
         rig.Bridge.Settle();

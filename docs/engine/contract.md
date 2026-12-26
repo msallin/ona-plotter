@@ -376,11 +376,14 @@ binds units 3 to 8 sets 1 active again before the next batch.
 
 ### 5.2 Sprite atlas
 
-- **`SpriteAtlas`** holds the fixed set of sprites (no labels), rasterised in
-  JS with Canvas 2D at the device pixel ratio (`glAtlas.js`
-  `rasterizeSprites`, `glMarkSprites.js`, `glAnnotationSprites.js`) and
-  reported back as rects (`BuildSprites`). Its doc comment holds the rules for
-  room, whole builds and theme changes.
+- **`SpriteAtlas`** holds the fixed set of sprites (no labels). C# sizes each
+  (`SizePx`), packs them (`ShelfPacker`) and hands `BuildSprites` the specs
+  with the layout (sheet size, drawn extent, one rect each); JS rasterises
+  each into its rect with Canvas 2D at the device pixel ratio (`glAtlas.js`
+  `rasterizeSprites`, `glMarkSprites.js`, `glAnnotationSprites.js`). The
+  texture's largest side is `MaxAtlasSize()`, read at each whole build. The
+  doc comment of `SpriteAtlas` holds the rules for room, whole builds and
+  theme changes. See `SpritePackingTests`.
 - New sprites are added in the Layers phase (§2.1). With no new sprite
   nothing crosses. `Version` counts builds and additions; a layer that wrote
   rects rewrites them on a new version. See `RenderPartsTests`.

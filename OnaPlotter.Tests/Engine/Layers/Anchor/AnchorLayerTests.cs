@@ -1316,7 +1316,7 @@ public class AnchorLayerTests
         rig.Drop(500, 380);
         rig.Bridge.Settle();
         var was = rig.SpriteOf(rig.F.Pin).Fill;
-        rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
+        rig.FillSpriteAtlas();
         rig.Bridge.Colors[AnchorLook.OkToken] = new Rgba(255, 154, 154, 255).Packed;
         rig.Host.Theme.Refresh();
         rig.Bridge.Frame();

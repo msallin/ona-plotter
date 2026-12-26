@@ -34,13 +34,13 @@ public class WaypointLayerTests
         public Rig(double zoom = 16, int atlasCapacity = int.MaxValue)
         {
             var log = new RecordingLogger<WaypointLayerTests>();
-            Bridge.AtlasCapacity = atlasCapacity;
             Clock.SetLocalTimeZone(TimeZoneInfo.CreateCustomTimeZone("helm", TimeSpan.FromHours(1), "helm", "helm"));
             Glyphs = new GlyphAtlas(Bridge, log);
             Host = new GlEngineHost(Bridge, new MapEngineHealth(), new TileBudget(400 * TileBudget.StandardTileBytes, 1.0, 1),
                 log, 0, ChartUpscale.MapMaxZoom, gridPhaseMs: 0, labelMetrics: Glyphs,
                 labelBudgetClock: new SteppingTimeProvider(TimeSpan.FromMilliseconds(0.001)));
             Glyphs.Attach(Host);
+            CappedPacking.On(Host.Atlas, atlasCapacity);
             Host.Mount("map");
             Host.Camera.JumpTo(Projection.ToWorld(Lat, Lon), zoom, 0);
             Layer = new WaypointLayer(Host, Glyphs, Clock);
@@ -413,8 +413,8 @@ public class WaypointLayerTests
             var r = rig.Records(rig.Layer.Overlay.Pulses);
             var (scale, opacity) = MobPulse.At(rig.Bridge.Clock);
             await Assert.That(r.Length).IsEqualTo(QuadRecord.Floats);
-            // The sprite is the largest ping (the fake's rects are 20 px).
-            double width = rig.Bridge.AtlasEntryPx * scale / MobPulse.MaxScale;
+            // The sprite is the largest ping, with a clear pixel on each side.
+            double width = (WaypointLayer.MobDiameterPx * MobPulse.MaxScale + 2) * scale / MobPulse.MaxScale;
             await Assert.That((double)r[QuadRecord.OffsetW]).IsEqualTo(width).Within(1e-4);
             int alpha = BitConverter.SingleToInt32Bits(r[QuadRecord.Color]) >>> 24;
             await Assert.That(alpha).IsEqualTo((int)Math.Round(255 * opacity));
@@ -543,15 +543,16 @@ public class WaypointLayerTests
         var rig = new Rig();
         rig.Add("mob", 400, 300, mob: true, active: true);
         rig.Bridge.Frame();
-        var disc = rig.Records(rig.Layer.Batches.Mobs).ToArray();
+        var disc = rig.SpriteSpecOf(rig.Quad(rig.Layer.Batches.Mobs)).ToArray();
 
-        rig.Bridge.AtlasCapacity = rig.Bridge.AtlasSprites.Length / SpriteSpec.Stride;
+        rig.FillSpriteAtlas();
         rig.Bridge.Colors[WaypointLayer.MobColor] = new Rgba(255, 74, 74, 255).Packed;
         rig.Host.Theme.Refresh();
         rig.Bridge.Frame();
         rig.Bridge.Frame();
 
-        await Assert.That(rig.Records(rig.Layer.Batches.Mobs)).IsEquivalentTo(disc, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(rig.SpriteSpecOf(rig.Quad(rig.Layer.Batches.Mobs)).ToArray())
+            .IsEquivalentTo(disc, TUnit.Assertions.Enums.CollectionOrdering.Matching);
     }
 
     // --- Hits ----------------------------------------------------------------------------------

@@ -138,6 +138,9 @@ public class RenderPartsTests
         var js = ReadJs("glAtlas.js");
 
         await Assert.That(Regex.Match(js, @"SPRITE_STRIDE = (\d+)").Groups[1].Value).IsEqualTo(SpriteSpec.Stride.ToString());
+        await Assert.That(Regex.Match(js, @"SPRITE_LAYOUT_HEADER = (\d+)").Groups[1].Value)
+            .IsEqualTo(SpriteAtlas.LayoutHeader.ToString());
+        await Assert.That(Regex.Match(js, @"PADDING = (\d+)").Groups[1].Value).IsEqualTo(ShelfPacker.Padding.ToString());
         await Assert.That(Regex.Match(js, @"SHAPE_CIRCLE = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.Circle).ToString());
         await Assert.That(Regex.Match(js, @"SHAPE_CHEVRON = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.Chevron).ToString());
         await Assert.That(Regex.Match(js, @"SHAPE_RADAR_TARGET = (\d+)").Groups[1].Value).IsEqualTo(((int)SpriteShape.RadarTarget).ToString());
@@ -205,7 +208,7 @@ public class RenderPartsTests
     public async Task The_Atlas_Builds_When_Stale_And_Maps_Device_Rects_To_Uv_And_Css_Px()
     {
         var atlas = new SpriteAtlas();
-        var bridge = new FakeGlBridge { AtlasEntryPx = 40 };
+        var bridge = new FakeGlBridge();
         int circle = atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 14, 2, Rgba.White, Rgba.Black));
         await Assert.That(atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 14, 2, Rgba.White, Rgba.Black))).IsEqualTo(circle);
 
@@ -213,8 +216,8 @@ public class RenderPartsTests
         await Assert.That(atlas.EnsureBuilt(bridge, 2, 0)).IsFalse();
 
         var s = atlas.SpriteRect(circle);
-        await Assert.That(s.WidthPx).IsEqualTo(20f);
-        await Assert.That(s.U1 - s.U0).IsEqualTo(40f / 1024);
+        await Assert.That(s.WidthPx).IsEqualTo(18f);
+        await Assert.That(s.U1 - s.U0).IsEqualTo(36f / 256);
         await Assert.That(atlas.SpriteRect(1).IsEmpty).IsTrue();
         await Assert.That(atlas.SpriteRect(-1).IsEmpty).IsTrue();
         await Assert.That(bridge.AtlasSprites).IsEquivalentTo(new double[] { 0, 14, 2, Rgba.White.Packed, Rgba.Black.Packed, 0, 0 }, CollectionOrdering.Matching);
@@ -256,7 +259,7 @@ public class RenderPartsTests
         atlas.EnsureBuilt(bridge, 1, 0);
         await Assert.That((bridge.AtlasBuilds, bridge.AtlasAdditions)).IsEqualTo((1, 1));
         await Assert.That(atlas.SpriteRect(first)).IsEqualTo(rect);
-        await Assert.That(atlas.SpriteRect(second).U0).IsEqualTo(32f / 1024);
+        await Assert.That(atlas.SpriteRect(second).U0).IsEqualTo(15f / 256);
 
         await Assert.That(atlas.NeedsBuild(1)).IsTrue();
         atlas.EnsureBuilt(bridge, 2, 1);
@@ -272,7 +275,8 @@ public class RenderPartsTests
     public async Task A_Whole_Build_Leaves_Out_The_Sprites_Of_The_Old_Theme_Until_They_Are_Read_Again()
     {
         var atlas = new SpriteAtlas();
-        var bridge = new FakeGlBridge { AtlasCapacity = 3 };
+        var bridge = new FakeGlBridge();
+        var room = CappedPacking.On(atlas, 3);
         int day = atlas.Sprite(Dot(10));
         int plain = atlas.Sprite(Dot(20));
         atlas.EnsureBuilt(bridge, 1, 0);
@@ -291,7 +295,7 @@ public class RenderPartsTests
         foreach (int kept in new[] { plain, night, late }) await Assert.That(atlas.Holds(kept)).IsTrue();
         await Assert.That(atlas.NeedsBuild(0)).IsFalse();
 
-        bridge.AtlasCapacity = 4;
+        room.Capacity = 4;
         await Assert.That(atlas.Sprite(Dot(10))).IsEqualTo(day);
         await Assert.That(atlas.NeedsBuild(0)).IsTrue();
         atlas.EnsureBuilt(bridge, 1, 0);
@@ -302,7 +306,8 @@ public class RenderPartsTests
     public async Task A_Theme_Change_That_Overflows_The_Atlas_Keeps_The_Old_Sprites_For_The_One_Build_The_Layers_Need_To_Read_Them()
     {
         var atlas = new SpriteAtlas();
-        var bridge = new FakeGlBridge { AtlasCapacity = 2 };
+        var bridge = new FakeGlBridge();
+        CappedPacking.On(atlas, 2);
         int day = atlas.Sprite(Dot(10));
         int plain = atlas.Sprite(Dot(20));
         atlas.EnsureBuilt(bridge, 1, 0);
@@ -324,7 +329,7 @@ public class RenderPartsTests
     public async Task An_Entry_That_Did_Not_Fit_Is_Empty()
     {
         var atlas = new SpriteAtlas();
-        var bridge = new FakeGlBridge { AtlasEntryPx = 0 };
+        var bridge = new FakeGlBridge { MaxAtlasSizePx = 8 };
         int s = atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 10, 1, Rgba.White, Rgba.White));
 
         atlas.EnsureBuilt(bridge, 1, 0);
@@ -342,7 +347,7 @@ public class RenderPartsTests
         atlas.EnsureBuilt(bridge, 1, 0);
         var before = atlas.SpriteRect(a);
         long version = atlas.Version;
-        atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 12, 1, Rgba.White, Rgba.White));
+        int b = atlas.Sprite(new SpriteSpec(SpriteShape.Circle, 12, 1, Rgba.White, Rgba.White));
         bridge.ThrowOnBuildAtlas = true;
 
         await Assert.That(() => atlas.EnsureBuilt(bridge, 1, 0)).Throws<InvalidOperationException>();
@@ -352,6 +357,10 @@ public class RenderPartsTests
         bridge.ThrowOnBuildAtlas = false;
         await Assert.That(atlas.EnsureBuilt(bridge, 1, 0)).IsTrue();
         await Assert.That(atlas.SpriteRect(a)).IsEqualTo(before);
+        // Beside the first: the failed build took none of the free room.
+        await Assert.That(atlas.SpriteRect(b).IsEmpty).IsFalse();
+        await Assert.That(bridge.AtlasLayout.Skip(SpriteAtlas.LayoutHeader).ToArray())
+            .IsEquivalentTo(new double[] { 15, 1, 15, 15 }, CollectionOrdering.Matching);
     }
 
     [Test]

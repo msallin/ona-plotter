@@ -1,8 +1,8 @@
 // The engine's two atlases, drawn with Canvas 2D at the device pixel ratio.
 //
-// Sprites (SpriteAtlas.cs): the markers and vessel chevrons C# asks for,
-// packed here into one texture. A new one goes into the free room after the
-// last (addSprites); without room C# asks for a new sheet of all.
+// Sprites (SpriteAtlas.cs): the markers and vessel chevrons C# asks for, in
+// one texture. C# sizes and places each; this module draws it into its rect:
+// all of them for a new sheet, or new ones into its free room (addSprites).
 //
 // Labels (GlyphAtlas.cs): whole strings in a look (font, padding, fill,
 // border), drawn by the browser's text engine (shaping, kerning, font
@@ -10,10 +10,13 @@
 // measures a string and draws it into the box it is given, so the renderer
 // can upload one new label into its own slot without touching the rest.
 
-import { annotationMargin, drawAnnotationSprite, isAnnotationSprite } from './glAnnotationSprites.js';
+import { drawAnnotationSprite, isAnnotationSprite } from './glAnnotationSprites.js';
 import { drawMarkSprite, isMarkSprite } from './glMarkSprites.js';
 
 export const SPRITE_STRIDE = 7;
+// The layout array of buildSprites (SpriteAtlas.LayoutHeader): sheet w, h,
+// drawn w, h, then x, y, w, h per sprite.
+export const SPRITE_LAYOUT_HEADER = 4;
 export const SHAPE_CIRCLE = 0;
 export const SHAPE_CHEVRON = 2;
 export const SHAPE_RADAR_TARGET = 3;
@@ -30,7 +33,7 @@ export const CATEGORY_COMMERCIAL = 3;
 export const CATEGORY_SERVICE = 4;
 
 // One device pixel of clear space around every entry, so linear filtering
-// never reads a neighbour (GlyphAtlas.PaddingPx for labels).
+// never reads a neighbour (GlyphAtlas.PaddingPx, ShelfPacker.Padding).
 export const PADDING = 1;
 
 // The look table (LabelLooks.WriteTable): LOOK_STRIDE doubles per look.
@@ -63,77 +66,11 @@ export function cssRgba(packed) {
     return `rgba(${r}, ${g}, ${b}, ${a / 255})`;
 }
 
-/** Where packing starts in an empty sheet: { x, y, shelf } (the next free
- *  spot on the shelf at y, and that shelf's height). */
-const SHEET_START = Object.freeze({ x: PADDING, y: PADDING, shelf: 0 });
-
-/**
- * Shelf packing of the sprites: entries (device px sizes, [w0, h0, w1, h1,
- * ...]) placed tallest first, left to right, a new shelf when a row is
- * full, from `start` on. Returns { width, height, rects: Float64Array
- * [x, y, w, h] per entry, dropped, end } with a zero rect for an entry that
- * does not fit `maxWidth` x `maxHeight`; `dropped` counts those, and `end`
- * is where the next packing starts.
- * Example: sizes [10, 10, 4, 20], max 64 -> entry 1 (the taller) at
- * (1, 1), entry 0 beside it at (6, 1); width 17, height 22.
- */
-export function packShelves(sizes, maxWidth, maxHeight = maxWidth, start = SHEET_START) {
-    const count = sizes.length / 2;
-    const indices = [];
-    for (let i = 0; i < count; i++) if (sizes[2 * i] > 0 && sizes[2 * i + 1] > 0) indices.push(i);
-    indices.sort((a, b) => sizes[2 * b + 1] - sizes[2 * a + 1] || a - b);
-    let dropped = 0;
-    const rects = new Float64Array(count * 4);
-    let { x, y, shelf } = start;
-    let width = 0;
-    for (const i of indices) {
-        const w = sizes[2 * i];
-        const h = sizes[2 * i + 1];
-        if (w + 2 * PADDING > maxWidth) {
-            dropped++;
-            continue;
-        }
-        if (x + w + PADDING > maxWidth) {
-            x = PADDING;
-            y += shelf + PADDING;
-            shelf = 0;
-        }
-        if (y + h + PADDING > maxHeight) {
-            dropped++;
-            continue;
-        }
-        rects[i * 4] = x;
-        rects[i * 4 + 1] = y;
-        rects[i * 4 + 2] = w;
-        rects[i * 4 + 3] = h;
-        x += w + PADDING;
-        shelf = Math.max(shelf, h);
-        width = Math.max(width, x);
-    }
-    return { width, height: y + shelf + PADDING, rects, dropped, end: { x, y, shelf } };
-}
-
 // What a beacon's category reads as inside its bullseye, by shape.
 const BEACON_TEXT = { [SHAPE_SART_BEACON]: 'SART', [SHAPE_MOB_BEACON]: 'MOB', [SHAPE_EPIRB_BEACON]: 'EPIRB' };
 
 function isBeacon(shape) {
     return shape >= SHAPE_BEACON && shape <= SHAPE_EPIRB_BEACON;
-}
-
-// CSS px a shape's glow or shadow reaches past its box on each side: the
-// beacon's 6 px red drop shadow, the cross's 4 px text shadow, an
-// annotation's.
-function spriteMargin(shape) {
-    if (isBeacon(shape)) return 8;
-    if (isAnnotationSprite(shape)) return annotationMargin(shape);
-    return shape === SHAPE_CROSS ? 4 : 0;
-}
-
-function spriteSize(specs, i, dpr) {
-    const o = i * SPRITE_STRIDE;
-    const size = specs[o + 1];
-    const stroke = specs[o + 2];
-    return Math.ceil((size + stroke + 2 + 2 * spriteMargin(specs[o])) * dpr);
 }
 
 // A radar target in a size x size box: the dark halo, the open
@@ -330,64 +267,35 @@ function drawSprite(ctx, specs, i, x, y, px, dpr) {
     ctx.restore();
 }
 
-function spriteSizes(specs, dpr) {
-    const sizes = new Float64Array(2 * specs.length / SPRITE_STRIDE);
-    for (let i = 0; 2 * i < sizes.length; i++) sizes[2 * i] = sizes[2 * i + 1] = spriteSize(specs, i, dpr);
-    return sizes;
-}
-
-// The smallest power of two from `min` on that is at least `value`, at most `max`.
-function powerOfTwo(value, min, max) {
-    let side = min;
-    while (side < value) side *= 2;
-    return Math.min(side, max);
-}
-
 /**
- * Rasterises the sprites into a canvas from `createCanvas(w, h)` for a new
- * sheet. Returns { canvas, width, height, rects, dropped, end } with rects
- * [x, y, w, h] in device px per sprite; the canvas is only as large as what
- * was drawn, the sheet (width x height) has free room for more: powers of
- * two that hold twice the sprites' area and a shelf below the last.
+ * Rasterises the sprites into a canvas of width x height from
+ * `createCanvas(w, h)`, sprite i into its square [x, y, w, h] in `rects`
+ * (device px; an empty one is not drawn). Returns that canvas.
  */
-export function rasterizeSprites(createCanvas, maxSize, dpr, specs) {
-    const sizes = spriteSizes(specs, dpr);
-    let area = 0;
-    let tallest = 0;
-    for (let i = 0; i < sizes.length; i += 2) {
-        area += sizes[i] * sizes[i + 1];
-        tallest = Math.max(tallest, sizes[i + 1]);
-    }
-    const width = powerOfTwo(Math.max(Math.sqrt(2 * area), tallest + 2 * PADDING), Math.min(256, maxSize), maxSize);
-    const { width: right, height: bottom, rects, dropped, end } = packShelves(sizes, width, maxSize);
-    const canvas = createCanvas(Math.max(1, right), bottom);
+export function rasterizeSprites(createCanvas, width, height, dpr, specs, rects) {
+    const canvas = createCanvas(width, height);
     const ctx = canvas.getContext('2d');
-    for (let i = 0; i < sizes.length / 2; i++) {
+    for (let i = 0; i < specs.length / SPRITE_STRIDE; i++) {
         const r = i * 4;
         if (rects[r + 2] > 0) drawSprite(ctx, specs, i, rects[r], rects[r + 1], rects[r + 2], dpr);
     }
-    return { canvas, width, height: powerOfTwo(bottom + tallest, width, maxSize), rects, dropped, end };
+    return canvas;
 }
 
 /**
- * Draws more sprites into the free room of a sheet { width, height, end }
- * (rasterizeSprites's), each into `slot`, a canvas resized to the sprite and
- * its clear padding, handed to `upload(slot, x, y)`. Returns their rects and
- * moves `sheet.end` on; null, with nothing drawn, when not all fit.
+ * Draws more sprites into the free room of a sheet, each at its square in
+ * `rects`: into `slot`, a canvas resized to the sprite and its clear padding,
+ * handed to `upload(slot, x, y)`.
  */
-export function addSprites(sheet, slot, dpr, specs, upload) {
-    const { rects, dropped, end } = packShelves(spriteSizes(specs, dpr), sheet.width, sheet.height, sheet.end);
-    if (dropped > 0) return null;
+export function addSprites(slot, dpr, specs, rects, upload) {
     const ctx = slot.getContext('2d');
-    for (let i = 0; i < rects.length / 4; i++) {
+    for (let i = 0; i < specs.length / SPRITE_STRIDE; i++) {
         const side = rects[i * 4 + 2];
         // Resizing clears the canvas, padding included.
         slot.width = slot.height = side + 2 * PADDING;
         drawSprite(ctx, specs, i, PADDING, PADDING, side, dpr);
         upload(slot, rects[i * 4] - PADDING, rects[i * 4 + 1] - PADDING);
     }
-    sheet.end = end;
-    return rects;
 }
 
 // ------------------------------------------------------------------ labels
