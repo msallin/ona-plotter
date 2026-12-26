@@ -199,6 +199,22 @@ public class MapPageStartTests
     }
 
     [Test]
+    public async Task The_Chart_Reads_Its_Colours_Again_Once_The_Theme_Is_Announced()
+    {
+        await using var page = await Page().RenderAsync();
+        var theme = page.Theme;
+        int Reads() => page.Calls.GetValueOrDefault("RefreshPalette");
+
+        int before = Reads();
+        await page.Cut.InvokeAsync(theme.Announce);
+        await Assert.That(Reads()).IsEqualTo(before + 1);
+
+        await page.LeaveAsync();
+        theme.Announce();
+        await Assert.That(Reads()).IsEqualTo(before + 1);
+    }
+
+    [Test]
     public async Task A_Setting_The_Chart_Does_Not_Take_Keeps_No_Other_One_Back()
     {
         await using var page = await Page().RenderAsync();

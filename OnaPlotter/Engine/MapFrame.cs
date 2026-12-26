@@ -464,6 +464,10 @@ public sealed class MapFrame
     /// handle. A facade may show it per layer.</summary>
     internal bool IsOffline(int source) => ChartOf(source) is { } chart && _links.IsOffline(chart.Origin);
 
+    /// <summary><see cref="IsOffline"/> for a URL template no source need
+    /// have.</summary>
+    internal bool IsOriginOffline(string urlTemplate) => _links.IsOffline(_links.IdOf(urlTemplate));
+
     // The link state (tests read a demand).
     internal OriginLinks Links => _links;
 

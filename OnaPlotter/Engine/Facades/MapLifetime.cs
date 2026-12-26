@@ -97,9 +97,11 @@ public sealed class MapLifetime
     /// start failed (logged, the renderer let go), both raising
     /// <see cref="IMapEngineHealth.Failed"/>, or when the page already left.
     /// </summary>
-    /// <param name="placesLabels">Whether the map places labels (the chart:
-    /// its layers add label sources to <see cref="GlEngineHost.Labels"/>);
-    /// without, it has no placer and no atlas.</param>
+    /// <param name="placesLabels">Whether the map has a label placer and atlas:
+    /// the chart, whose layers add label sources to
+    /// <see cref="GlEngineHost.Labels"/>, and a History map with the vector
+    /// base map, whose names are placed around what it holds. Without, it has
+    /// neither.</param>
     /// <exception cref="InvalidOperationException">Started twice.</exception>
     public GlEngineHost? Start(string elementId, TileBudget budget, double minZoom, double maxZoom,
         Action<GlEngineHost> attach, bool placesLabels = false)

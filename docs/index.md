@@ -75,7 +75,7 @@ and enter your SignalK server's URL. Two requirements on the server side:
 - **Radar overlay** from Mayara with HUD controls, and its ARPA targets
   alongside AIS.
 - **Instruments**: dashboard, gauges, SailSteer, wind rose, track history
-  replay, passage stats, live SignalK path inventory.
+  replay on the vector base map, passage stats, live SignalK path inventory.
 - **Units**: every reading, entry and alarm text in the units of the server's
   preset (*Server*, *Settings*, *Unit Preferences* in its admin UI), your own if
   you are signed in, or in a set you pick on the device (*Settings*,

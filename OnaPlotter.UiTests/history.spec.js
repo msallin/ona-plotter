@@ -1,17 +1,23 @@
 // The History page's map: it mounts its canvas, draws the trip from a stubbed
-// History API over fixture tiles, answers the test handle, survives a forced
-// context loss and restore with the same picture, and never shows
-// #blazor-error-ui. Night mode on History is checked too.
+// History API over fixture tiles of the vector base map, with a raster map in
+// its place until the vector address is known, answers the test handle,
+// survives a forced context loss and restore with the same picture, and never
+// shows #blazor-error-ui. Night mode on History is checked too.
 //
 //   BASE_URL=http://localhost:5282 npx playwright test history.spec.js --project chromium
 
 import { test, expect, chromiumOnly } from './fixtures.js';
 import { CORS_HEADERS, drawnCamera } from './helpers.js';
 import { STREAM, installPixelReader, solidPng } from './chartPixels.js';
+import { waterTile } from './vectorTile.js';
 
-const TILE_RGB = [200, 204, 208];
-// The tile in night mode.
-const NIGHT_RGB = [141, 74, 50];
+// The water of the vector map's light look.
+const TILE_RGB = [193, 212, 222];
+const TEMPLATE = 'https://tiles.openfreemap.org/planet/test_build/{z}/{x}/{y}.pbf';
+// The same water in night mode.
+const NIGHT_RGB = [16, 8, 6];
+// The raster map that stands in.
+const RASTER_RGB = [60, 200, 90];
 
 // A 3-hour passage with a dwell off Kiel, as signalk-parquet returns it.
 function history() {
@@ -57,23 +63,50 @@ async function census(page, canvas, tile = TILE_RGB) {
     }, [png, tile]);
 }
 
-/** The trip, the tiles and a silent stream, from no server. */
-async function stubTrip(page) {
-    const tile = solidPng(TILE_RGB);
+/** The trip, the tiles and a silent stream, from no server. The vector map's
+ *  address is answered once `address` settles. */
+async function stubTrip(page, address) {
+    const tile = waterTile();
+    const raster = solidPng([...RASTER_RGB, 255]);
     const seamark = solidPng([0, 0, 0, 0]);
     await page.routeWebSocket(STREAM, (ws) => { ws.onMessage(() => {}); });
+    // The base map has the colours of the theme.
+    await page.addInitScript(() => localStorage.setItem('ona.theme.v1', 'light'));
     await page.route(/\/signalk\/v2\/api\/history\/values.*/, (route) =>
         route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(history()) }));
+    await page.route(/tiles\.openfreemap\.org\//, async (route) => {
+        if (route.request().url().endsWith('.pbf')) {
+            return route.fulfill({ status: 200, contentType: 'application/vnd.mapbox-vector-tile', body: tile, headers: CORS_HEADERS });
+        }
+        await address;
+        return route.fulfill({ json: { tiles: [TEMPLATE] }, headers: CORS_HEADERS });
+    });
     await page.route(/tile\.openstreetmap\.org\//, (route) =>
-        route.fulfill({ status: 200, contentType: 'image/png', body: tile, headers: CORS_HEADERS }));
+        route.fulfill({ status: 200, contentType: 'image/png', body: raster, headers: CORS_HEADERS }));
     await page.route(/tiles\.openseamap\.org\//, (route) =>
         route.fulfill({ status: 200, contentType: 'image/png', body: seamark, headers: CORS_HEADERS }));
 }
 
 test.describe('The History map', () => {
-    test.beforeEach(({ page }) => stubTrip(page));
+    test('draws a raster map until the vector address is known', async ({ page }) => {
+        let answer;
+        await stubTrip(page, new Promise((resolve) => { answer = resolve; }));
+        await page.goto('history');
+        const canvas = page.locator('[data-ona-map] canvas');
+        await expect(canvas).toBeVisible({ timeout: 30_000 });
+        const share = async (rgb) => {
+            const seen = await census(page, canvas, rgb);
+            return seen.tiles / seen.total;
+        };
+
+        await expect.poll(() => share(RASTER_RGB), { timeout: 15_000 }).toBeGreaterThan(0.5);
+        answer();
+        await expect.poll(() => share(TILE_RGB), { timeout: 15_000 }).toBeGreaterThan(0.5);
+        await expect.poll(() => share(RASTER_RGB), { timeout: 5_000 }).toBe(0);
+    });
 
     test('draws the trip on WebGL, answers the test handle and recovers a lost context', async ({ page, browserName }) => {
+        await stubTrip(page);
         chromiumOnly(browserName, 'a lost canvas goes blank only without the preserved buffer of fixtures.js');
         await page.goto('history');
 

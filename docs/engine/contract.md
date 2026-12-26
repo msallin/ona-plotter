@@ -397,7 +397,8 @@ binds units 3 to 8 sets 1 active again before the next batch.
   releases it after the session's layers and before the host. The chart
   session starts with `placesLabels: true`, so the atlas is the host's label
   metrics, a layer that labels only adds its source, and the layers reach it
-  as `MapLayerContext.Glyphs`. The History map places no labels. See
+  as `MapLayerContext.Glyphs`. The History map places none; it has a placer
+  for the names of its base map alone (§6.4). See
   `MapSessionTests` and `HistoryMapTests`.
 - **Per frame.** It runs in the Glyphs phase (§2.1): every new pair is
   measured and drawn in one call each, before `LabelPlacer.Tick` in the same
@@ -665,6 +666,11 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
 - **Rules for its callers:**
   - Label the step or edition from the drawn handle.
   - Step weather only while no swap is pending.
+  - Nothing asks for a cancelled address again, so the caller remembers it
+    and stages it at the next sign that it may load (`StalledSwapRetry`). A
+    settled move counts only after a wait that doubles with every stall of
+    that address (`StalledAddress`, frame time); the network coming back and
+    a doubted address count at once. Each address is logged once.
   - Check `IsOffline` before re-staging a stalled swap.
   - `CancelReplacement` keeps the drawn chart. `RemoveChart` removes the
     chain.
@@ -701,6 +707,11 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 - **The look** is a nautical chart's, with water in one greyed colour: the
   tiles have no depths, and no style rule may look as if they had. Flats
   OpenStreetMap lacks mean nothing; only a nautical chart tells what dries.
+  Nor does a missing reserve outline or runway: they are drawn where
+  OpenStreetMap has them. The `park` layer's class is free text, so every one
+  is a reserve but `OsmBaseStyle.NotReserveClasses`.
+- **Deepest zoom.** A tile of the last data zoom is stretched to the chart's
+  deepest and is not thinned (`BuilderOptions.ThinPx`).
 - **No stall.** Tiles being decoded, or waiting for a gesture to end, are in
   flight; a frame with such work counts as progress for `TilesStalled`.
 - **The night palette** is far apart in brightness, because the night chain
@@ -709,8 +720,9 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
   (`TileReply.Unusable`); the frame goes on.
 - **The address.** Tiles in view missing one after another raise
   `AddressDoubted`. With `GlEngineHost.NetworkOnline` it is what `MapSession`
-  has the app look the tile address up again on; a new one comes as a source
-  swap (§8.4).
+  and `HistoryMap` have the app look the tile address up again on; a new one
+  comes as a source swap (§8.4), and a stalled one is cancelled
+  (`TileLayers.SettleSwap`) and staged again later.
 
 ## 9. Context loss
 
@@ -872,6 +884,17 @@ the same for the data and the link, once per waking.
   `SwapPolicy.Freshness`, refreshed on the `TimeProvider`.
 - **Filter and night** are slot chains (§5.5, `SlotColorFilters`). The
   History map has the night chain but no chart filter and no wash.
+- **The History map's base** is the vector map and its names, big type
+  included, with the seamarks over it. Only where the page starts with no
+  known vector address does the raster OpenStreetMap stand in, and it goes
+  once the vector map's tiles cover the view. The address is asked for while
+  the page is there (`VectorBaseMap.Hold`), not for a map that failed to
+  start. The seamarks and the raster map end at their last zoom (19), as on
+  the chart page; only the vector map goes deeper. A fit goes no closer than
+  `HistoryMap.MaxFitZoom`.
+- **The theme.** The layout sets the page's theme classes and announces it
+  (`PageTheme`); the Map and the History page then have their map read its
+  palette again.
 - **A lost context.** The layers are the engine's state: the restore
   re-requests every tile and re-uploads every batch (§9); the chains are
   the renderer's.
@@ -1151,7 +1174,7 @@ the same for the data and the link, once per waking.
   open popup stays.
 - **Theme.** `ChartTheme` (`GlEngineHost.Theme`) is the one source of the
   page's colours and of night mode on a chart. `RefreshPalette` and
-  `SetNightMode` of `IMapStyleLayer`, and `SetNightMode` of `HistoryMap`,
+  `SetNightMode` of `IMapStyleLayer`, and the same two of `HistoryMap`,
   tell it, and it tells nobody but the host and the label looks. Most
   layers follow it through `ThemeColors`, so the first frame after a change
   is drawn in the new colours; the own track, the edit tools and the charts'

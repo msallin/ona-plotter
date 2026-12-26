@@ -19,6 +19,8 @@
 @inject OnaPlotter.Services.State.HistoryPageState State
 @inject ILogger<History> Logger
 @inject MapEngineFactory MapEngines
+@inject OnaPlotter.Services.Map.VectorBaseMap VectorBase
+@inject OnaPlotter.Services.Map.PageTheme PageTheme
 @inject IAppSettings Settings
 
 <PageTitle>History</PageTitle>
@@ -553,12 +555,21 @@
         Settings.OnSettingsChanged += HandleSettingsChanged;
     }
 
-    // Night mode as last told to the map.
+    // Night mode and big type as last told to the map.
     private bool _mapNight;
+    private bool _mapBigType;
 
     private void HandleSettingsChanged()
     {
-        if (_map is not null && Settings.NightMode != _mapNight) TellNightMode(_map);
+        if (_map is null) return;
+        if (Settings.NightMode != _mapNight) TellNightMode(_map);
+        if (Settings.BigType != _mapBigType) TellBigType(_map);
+    }
+
+    private void TellBigType(IHistoryMap map)
+    {
+        _mapBigType = Settings.BigType;
+        map.SetBigType(_mapBigType);
     }
 
     private void TellNightMode(IHistoryMap map)
@@ -566,6 +577,8 @@
         _mapNight = Settings.NightMode;
         map.SetNightMode(_mapNight);
     }
+
+    private void RefreshPalette() => _map?.RefreshPalette();
 
     /// <summary>Snapshot the current input state into the page-state
     /// cache so the next visit restores the same window + view
@@ -607,8 +620,18 @@
             // The page is the map's callback target: viewport changes refresh
             // the bbox-filtered chart picker, segment taps open the trip.
             _map.Init("historyMapDiv", lat, lon, zoom,
-                HistoryBaseLayer.Defaults, this);
+                HistoryBaseLayer.For(VectorBase.Chart.GetTileUrl()), this);
             TellNightMode(_map);
+            TellBigType(_map);
+            PageTheme.Applied += RefreshPalette;
+            // The base map's address, known now or once it is read; not for a
+            // map that draws nothing.
+            if (!_map.Health.HasFailed)
+            {
+                _vectorHold = VectorBase.Hold();
+                VectorBase.Changed += ShowVectorBase;
+                ShowVectorBase();
+            }
 
             // Draw boat position if available.
             if (SignalkClient.Data.Latitude is not null && SignalkClient.Data.Longitude is not null)
@@ -623,7 +646,7 @@
             // empty list - the Charts button just doesn't render.
             try
             {
-                // The vector base map is drawn on the chart page only.
+                // The vector base map is this map's base layer already.
                 availableCharts = [.. (await ChartApi.GetAllAsync()).Where(c => !c.HasVectorStyle)];
             }
             catch (HttpRequestException) { availableCharts = []; }
@@ -654,6 +677,12 @@
             // error UI. A page that has left has nothing to say.
             if (!_disposed) Toasts.LogException(ex, "Show the history");
         }
+    }
+
+    private void ShowVectorBase()
+    {
+        if (_disposed || VectorBase.Chart.GetTileUrl() is not { Length: > 0 } url) return;
+        _map?.SetVectorTileUrl(url);
     }
 
     private void DrawBoatMarker()
@@ -1363,11 +1392,15 @@
     // Set first in DisposeAsync, so a map still importing when the page
     // leaves is released by OnAfterRenderAsync instead of leaking.
     private bool _disposed;
+    private IDisposable? _vectorHold;
 
     public async ValueTask DisposeAsync()
     {
         _disposed = true;
         Settings.OnSettingsChanged -= HandleSettingsChanged;
+        VectorBase.Changed -= ShowVectorBase;
+        PageTheme.Applied -= RefreshPalette;
+        _vectorHold?.Dispose();
         // Persist the helm's last-seen inputs so the next visit
         // restores the same window + view. Catches a helm who
         // tweaked the range and navigated away without tapping

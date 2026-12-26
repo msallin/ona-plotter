@@ -4,6 +4,17 @@ using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Engine.Render;
 
+/// <summary>What <see cref="TileLayers.SettleSwap"/> found.</summary>
+public enum SwapState
+{
+    /// <summary>Nothing staged: any replacement took over.</summary>
+    Done,
+    /// <summary>Still loading.</summary>
+    Pending,
+    /// <summary>It stalled and is cancelled.</summary>
+    Cancelled,
+}
+
 /// <summary>
 /// The tile layers in the scene (base maps, charts, weather): one
 /// <see cref="MapFrame"/> chart and one <see cref="BatchKind.TexturedQuads"/>
@@ -229,6 +240,22 @@ public sealed class TileLayers
 
     /// <summary><see cref="MapFrame.IsSwapStalled"/> for the layer.</summary>
     public bool IsSwapStalled(BatchHandle batch) => Find(batch) is { } layer && _frame.IsSwapStalled(layer.Source);
+
+    /// <summary>What became of the layer's staged replacement. A stalled one
+    /// is cancelled here, so the drawn chart stays; the caller says so and
+    /// stages it again when there is a sign that it may load
+    /// (<see cref="StalledSwapRetry"/>).</summary>
+    public SwapState SettleSwap(BatchHandle batch)
+    {
+        if (!IsSwapPending(batch)) return SwapState.Done;
+        if (!IsSwapStalled(batch)) return SwapState.Pending;
+        CancelReplacement(batch);
+        return SwapState.Cancelled;
+    }
+
+    /// <summary>Whether the link to these tiles' origin is down, so that
+    /// staging them now would only stall (contract §8.4).</summary>
+    public bool IsOffline(string urlTemplate) => _frame.IsOriginOffline(urlTemplate);
 
     /// <summary>The share of the layer's staged replacement that is loaded
     /// (progress for a weather step), or of the drawn chart when nothing is

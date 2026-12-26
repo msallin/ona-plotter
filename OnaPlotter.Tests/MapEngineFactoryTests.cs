@@ -51,7 +51,7 @@ public class MapEngineFactoryTests
     private static Func<ILogger, Task<IGlBridge>> Gl(IGlBridge bridge) => _ => Task.FromResult(bridge);
 
     private static void InitHistory(IHistoryMap map) =>
-        map.Init("historyMapDiv", 54.3, 10.1, 13, HistoryBaseLayer.Defaults, new NoCallbacks());
+        map.Init("historyMapDiv", 54.3, 10.1, 13, HistoryBaseLayer.For(null), new NoCallbacks());
 
     // The Map page's or the History page's map, started; why it failed.
     private static async Task<MapEngineFailure?> FailureAtStartAsync(Rig rig, bool history)
