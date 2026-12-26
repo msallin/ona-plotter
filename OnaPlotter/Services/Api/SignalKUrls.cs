@@ -10,6 +10,14 @@ public static class SignalKUrls
     public const string StreamPath = "/signalk/v1/stream";
     public const string SelfVesselPath = "/signalk/v1/api/vessels/self";
 
+    /// <summary>The unit preset for everybody, whoever asks.</summary>
+    public const string ActiveUnitPreferencesPath = "/signalk/v1/unitpreferences/active";
+    /// <summary>The signed-in user's own choice of preset.</summary>
+    public const string UserUnitPreferencesPath = "/signalk/v1/applicationData/user/unitpreferences/1.0.0";
+    /// <summary>One unit preset, shipped or custom.</summary>
+    public static string UnitPreset(string name) =>
+        "/signalk/v1/unitpreferences/presets/" + Uri.EscapeDataString(name);
+
     public const string ChartsPath = "/signalk/v1/api/resources/charts";
     public const string RoutesPath = "/signalk/v2/api/resources/routes";
     public const string WaypointsPath = "/signalk/v2/api/resources/waypoints";

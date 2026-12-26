@@ -159,8 +159,12 @@ public class StartupBootstrapTests
         }
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod?.Name == nameof(IAppSettings.InitializeAsync)
-                ? _init()
-                : throw new NotSupportedException(targetMethod?.Name);
+            targetMethod?.Name switch
+            {
+                nameof(IAppSettings.InitializeAsync) => _init(),
+                "get_" + nameof(IAppSettings.Units) => OnaPlotter.Utilities.UnitChoice.Server,
+                "add_" + nameof(IAppSettings.OnSettingsChanged) => null,
+                _ => throw new NotSupportedException(targetMethod?.Name),
+            };
     }
 }

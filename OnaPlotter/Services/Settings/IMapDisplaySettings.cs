@@ -156,6 +156,12 @@ public interface IMapDisplaySettings
     /// VHF.</summary>
     CoordinateFormat PositionFormat { get; }
 
+    /// <summary>Whose units this device shows and takes: the server's (the
+    /// default) or a set of its own. What they are now is
+    /// <see cref="IUnitPreferences.Current"/>'s. No value of a setting
+    /// ever depends on it.</summary>
+    UnitChoice Units { get; }
+
     /// <summary>When true, every corner HUD panel renders expanded
     /// regardless of click.</summary>
     bool ExpandAllHud { get; }
@@ -315,6 +321,7 @@ public interface IMapDisplaySettings
     Task SetHarborModeAsync(bool value);
     Task SetBigTypeAsync(bool value);
     Task SetPositionFormatAsync(CoordinateFormat value);
+    Task SetUnitsAsync(UnitChoice value);
     Task SetExpandAllHudAsync(bool value);
     Task SetShowAutopilotHudAsync(bool value);
     Task SetShowRadarHudAsync(bool value);

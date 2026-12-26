@@ -65,6 +65,7 @@ public static class SettingKeys
     public const string SnoozeDurationMinutes = "snoozeDurationMinutes.v1";
     public const string BigType = "bigType.v1";
     public const string PositionFormat = "positionFormat.v1";
+    public const string Units = "units.v1";
     public const string ExpandAllHud = "expandAllHud.v1";
     public const string SailingMode = "sailingMode.v1";
     public const string OwnVesselType = "ownVesselType.v1";
