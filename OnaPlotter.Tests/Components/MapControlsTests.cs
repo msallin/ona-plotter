@@ -1,6 +1,8 @@
 using Bunit;
 using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Map;
+using OnaPlotter.Services.State;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
@@ -18,6 +20,8 @@ public class MapControlsTests
     private static IRenderedComponent<MapControls> Render(Bunit.BunitContext ctx,
         Action<ComponentParameterCollectionBuilder<MapControls>>? configure = null)
     {
+        ctx.Services.AddSingleton<ChartHold>();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         return ctx.Render<MapControls>(p => configure?.Invoke(p));
     }
 
@@ -74,10 +78,12 @@ public class MapControlsTests
 
         // Measure on by itself must NOT light the dot (its bar button
         // shows the state directly).
-        var meas = Render(ctx, p => p.Add(x => x.MeasureActive, true));
+        using var measCtx = new Bunit.BunitContext();
+        var meas = Render(measCtx, p => p.Add(x => x.MeasureActive, true));
         await Assert.That(meas.Find(".ctrl-more-wrap > button").ClassList.Contains("ctrl-btn-dot")).IsFalse();
 
-        var none = Render(ctx);
+        using var noneCtx = new Bunit.BunitContext();
+        var none = Render(noneCtx);
         await Assert.That(none.Find(".ctrl-more-wrap > button").ClassList.Contains("ctrl-btn-dot")).IsFalse();
     }
 
@@ -97,7 +103,8 @@ public class MapControlsTests
         await Assert.That(off.Find(".ctrl-more-wrap > button").GetAttribute("title"))
             .IsEqualTo("More: Legend, Night, Harbor, Orient");
 
-        var some = Render(ctx, p => p
+        using var someCtx = new Bunit.BunitContext();
+        var some = Render(someCtx, p => p
             .Add(x => x.NightMode, true)
             .Add(x => x.HarborMode, true));
         await Assert.That(some.Find(".ctrl-more-wrap > button").GetAttribute("title"))
@@ -105,7 +112,8 @@ public class MapControlsTests
 
         // Measure being on by itself should leave the title at the
         // default catalogue, not surface "(on: Measure)".
-        var measOn = Render(ctx, p => p.Add(x => x.MeasureActive, true));
+        using var measOnCtx = new Bunit.BunitContext();
+        var measOn = Render(measOnCtx, p => p.Add(x => x.MeasureActive, true));
         await Assert.That(measOn.Find(".ctrl-more-wrap > button").GetAttribute("title"))
             .IsEqualTo("More: Legend, Night, Harbor, Orient");
     }

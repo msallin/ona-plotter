@@ -6659,6 +6659,14 @@ html:fullscreen .chart-panel {
     box-shadow: 0 0 4px var(--sev-warn);
 }
 .ctrl-btn { position: relative; }  /* anchor for ::after */
+/* HoldsChart's marker: takes no room and no taps, and has a width only while
+   what it stands in is shown (js/holdsChart.js). */
+.holds-chart {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+}
 /* Dot on Free while the chart will follow the boat again by itself: calm, as
    nothing is wrong. */
 .ctrl-btn-waiting::after {

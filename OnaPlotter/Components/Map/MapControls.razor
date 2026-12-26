@@ -309,6 +309,8 @@
         @if (FabMenuOpen)
         {
             <div class="ctrl-more-menu" @onclick:stopPropagation>
+                @* The compact tier has no Add button, and hides the menu. *@
+                <HoldsChart OnHidden="OnToggleFab" />
                 <button class="ctrl-more-item" @onclick="() => SelectFab(OnFabCreateWaypoint)">
                     <span class="ctrl-more-ico">&#9675;</span>
                     <span>Waypoint</span>

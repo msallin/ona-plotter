@@ -18,6 +18,7 @@ public class ConfirmationDialogTests
         ctx.Services.AddSingleton<IConfirmationService>(confirmations);
         var chart = new ChartHold();
         ctx.Services.AddSingleton(chart);
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         var navigation = ctx.Services.GetRequiredService<NavigationManager>();
         navigation.NavigateTo("map");
         ctx.Render<ConfirmationDialog>();
