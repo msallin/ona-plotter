@@ -120,7 +120,7 @@ public class AnchorAlarmApiTests
         using var doc = JsonDocument.Parse(log[0].Body);
         await Assert.That(doc.RootElement.TryGetProperty("value", out var value)).IsTrue();
         await Assert.That(value.ValueKind).IsEqualTo(JsonValueKind.Number);
-        await Assert.That(value.GetInt32()).IsEqualTo(50);
+        await Assert.That(value.GetRawText()).IsEqualTo("50");
     }
 
     [Test]
@@ -144,9 +144,10 @@ public class AnchorAlarmApiTests
 
     [Test]
     [Arguments(0)] // sent as 0, not left out as a default value
+    [Arguments(30.48)] // 100 ft, with every digit
     [Arguments(int.MaxValue)]
     [Arguments(-30)] // the plugin refuses it and the helm sees why: no silent clamp here
-    public async Task SetMaxRadius_SendsTheValueAsItIs(int metres)
+    public async Task SetMaxRadius_SendsTheValueAsItIs(double metres)
     {
         var (client, log) = CapturingClient();
 
@@ -155,7 +156,7 @@ public class AnchorAlarmApiTests
         using var doc = JsonDocument.Parse(log[0].Body);
         var value = doc.RootElement.GetProperty("value");
         await Assert.That(value.ValueKind).IsEqualTo(JsonValueKind.Number);
-        await Assert.That(value.GetInt32()).IsEqualTo(metres);
+        await Assert.That(value.GetDouble()).IsEqualTo(metres);
     }
 
     // ---- RaiseAsync (PUT navigation.anchor.position with null) ----

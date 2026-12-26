@@ -52,7 +52,7 @@ public interface IAnchorAlarmApi
     /// <c>navigation.anchor.currentRadius</c> for drift monitoring.
     /// Subsequent calls adjust the radius in place (no raise +
     /// re-drop needed).</summary>
-    Task<ApiResult> SetMaxRadiusAsync(int radiusMeters, CancellationToken ct = default);
+    Task<ApiResult> SetMaxRadiusAsync(double radiusMeters, CancellationToken ct = default);
 
     /// <summary>Raise: PUT <c>{value: null}</c> on
     /// <c>navigation.anchor.position</c>. Plugin clears position +

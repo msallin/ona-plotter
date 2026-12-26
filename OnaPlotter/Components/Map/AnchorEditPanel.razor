@@ -72,7 +72,7 @@
                     @onclick="OnPickAuto"
                     title="@AutoTooltip"
                     disabled="@Busy">
-                @if (AutoPreviewRadius is int autoR)
+                @if (AutoPreviewRadius is double autoR)
                 {
                     <span>Auto:&nbsp;@Radius(autoR)<span class="hud-unit">@Units.Length.Symbol</span></span>
                 }
@@ -81,7 +81,7 @@
                     <span>Auto</span>
                 }
             </button>
-            @foreach (var preset in RadiusPresets)
+            @foreach (double preset in RadiusPresets)
             {
                 var p = preset;
                 <button class="map-btn @(IsNumericActive(p) ? "active" : "")"
@@ -136,7 +136,7 @@
                 type="button"
                 @onclick="OnSetClicked"
                 disabled="@(Busy || EffectiveRadius is null)"
-                title="@(EffectiveRadius is int er ? $"Set alarm radius to {Radius(er)} {Units.Length.Symbol}" : "Pick a chip first")">
+                title="@(EffectiveRadius is double er ? $"Set alarm radius to {Radius(er)} {Units.Length.Symbol}" : "Pick a chip first")">
             @(Busy ? "Setting..." : "Set")
         </button>
         @* Close: shown only when the panel was opened standalone
@@ -185,7 +185,7 @@
     /// Sentinel <see cref="UnseededInitialRadius"/> means "no opinion"
     /// - panel skips the snap-to-preset step and the chip row opens
     /// without an active numeric chip (Auto becomes the default).</summary>
-    [Parameter] public int InitialRadiusMeters { get; set; } = UnseededInitialRadius;
+    [Parameter] public double InitialRadiusMeters { get; set; } = UnseededInitialRadius;
 
     /// <summary>Sentinel for "parent has no initial-radius opinion"
     /// (e.g. Drop mode or no depth). Distinct from any valid preset.
@@ -193,7 +193,7 @@
     /// 0 still re-seeds correctly. An in-range sentinel such as 0
     /// would silently behave like "snap to lowest preset" because of
     /// the round-up rule - a footgun for Drop-mode chip preview.</summary>
-    public const int UnseededInitialRadius = int.MinValue;
+    public const double UnseededInitialRadius = int.MinValue;
 
     /// <summary>Parent's continuously-recomputed "Auto would commit
     /// this many metres" value. Renders inline on the Auto chip
@@ -204,7 +204,7 @@
     /// the ring grow in 5 m steps as the boat drifts. Null = no
     /// preview available (no GPS or no anchor pin); Set is disabled
     /// in that state when Auto is the pick.</summary>
-    [Parameter] public int? AutoPreviewRadius { get; set; }
+    [Parameter] public double? AutoPreviewRadius { get; set; }
 
     /// <summary>Parent-supplied helm-readable breakdown of the
     /// <see cref="AutoPreviewRadius"/> components, e.g.
@@ -214,6 +214,10 @@
     /// fallback). Null = no breakdown available; chip falls back to
     /// a generic explanation in <see cref="AutoTooltip"/>.</summary>
     [Parameter] public string? AutoBreakdown { get; set; }
+
+    /// <summary>The margin Auto adds (metres), for the explanation in
+    /// <see cref="AutoTooltip"/> until there is a breakdown.</summary>
+    [Parameter] public double AutoMarginMeters { get; set; }
 
     /// <summary>True while the parent's drop / set callback is in
     /// flight (REST round-trip). Disables every button so a double-
@@ -238,7 +242,7 @@
     /// Distinct from <see cref="OnSetRadius"/> so the wire round-trip
     /// only fires on the explicit Set tap; the helm can hover chips
     /// and see the ring change without spamming PUTs.</summary>
-    [Parameter] public EventCallback<int> OnPreviewRadius { get; set; }
+    [Parameter] public EventCallback<double> OnPreviewRadius { get; set; }
 
     /// <summary>Set button tapped - commit the picked value via
     /// PUT maxRadius. Carries the effective radius AND whether the
@@ -256,7 +260,7 @@
     /// carries the helm's intent (Auto vs numeric chip) so the
     /// parent can pre-select Auto on a future Adjust reopen instead
     /// of snapping the saved value to the closest preset chip.</summary>
-    public readonly record struct AnchorSetCommit(int RadiusMeters, bool FromAuto);
+    public readonly record struct AnchorSetCommit(double RadiusMeters, bool FromAuto);
 
     /// <summary>When true, seed the panel with Auto pre-selected
     /// regardless of <see cref="InitialRadiusMeters"/>. Parent flips
@@ -312,20 +316,27 @@
     /// on-map ring.</summary>
     [Parameter] public EventCallback<double> OnChainLengthChanged { get; set; }
 
-    /// <summary>Helm-tunable anchor-radius presets (metres). No 150 m
+    /// <summary>The chips' radii in metres, round in metres. No 150 m
     /// chip: 5:1 scope at 30 m of water is already 150 m and that's
     /// deeper than the helm's typical anchorage; field study showed it
     /// was almost never picked and it crowds the row visually.</summary>
-    private static readonly int[] RadiusPresets = [20, 30, 50, 75, 100];
+    private static readonly double[] MeterPresets = [20, 30, 50, 75, 100];
+
+    /// <summary>The same for a helm who reads feet, round in feet and about as
+    /// far apart. The last is above 100 m, so that no chip in metres lands on a
+    /// smaller one here.</summary>
+    private static readonly double[] FootPresets = [.. new double[] { 75, 100, 150, 250, 350 }.Select(Unit.Feet.ToSi)];
+
+    private double[] RadiusPresets => Units.Length == Unit.Feet ? FootPresets : MeterPresets;
 
     /// <summary>Internal pick state. Null = Auto picked (default for
-    /// freshly-dropped anchor); int = numeric chip picked. Seeded
+    /// freshly-dropped anchor); a radius = numeric chip picked. Seeded
     /// from <see cref="InitialRadiusMeters"/> on first parameter set
     /// AND whenever InitialRadiusMeters changes externally (server
     /// echoed back a new MaxRadius). Helm chip taps update this
     /// without going through the parent so the panel can preview
     /// the new ring without the PUT round-trip.</summary>
-    private int? _pickedNumeric;
+    private double? _pickedNumeric;
 
     /// <summary>Last-seen InitialRadiusMeters; lets us detect external
     /// changes (vs. our own re-renders after a tap). When the parent
@@ -333,18 +344,16 @@
     /// <see cref="_pickedNumeric"/>; when our re-render is just a
     /// consequence of our own state change, _lastSeenInitial matches
     /// and we leave the pick alone.</summary>
-    private int _lastSeenInitial = UnseededInitialRadius;
+    private double _lastSeenInitial = UnseededInitialRadius;
 
     /// <summary>Last preview value we emitted to the parent. Lets us
     /// dedupe the OnParametersSet re-emit path (boat-drift Auto)
     /// against the click-handler emit so the parent doesn't get a
     /// double-fire for one chip tap. Null = nothing emitted yet
     /// since the last open.</summary>
-    private int? _lastEmittedPreview;
+    private double? _lastEmittedPreview;
 
-    // The chips are round numbers of metres whatever the unit: the plugin is
-    // given metres, and Auto counts in steps of 5.
-    private string Radius(int meters) => Units.Length.Text(meters, 0);
+    private string Radius(double meters) => Units.Length.Text(meters, 0);
 
     private string TitleLabel => Mode switch
     {
@@ -364,10 +373,10 @@
     /// when no breakdown / no preview lands yet.</summary>
     private string AutoTooltip => (AutoPreviewRadius, AutoBreakdown) switch
     {
-        (int r, string b) when !string.IsNullOrEmpty(b) => $"Auto: {Radius(r)} {Units.Length.Symbol} = {b}",
-        (int r, _)                                       => $"Auto: {Radius(r)} {Units.Length.Symbol}",
+        (double r, string b) when !string.IsNullOrEmpty(b) => $"Auto: {Radius(r)} {Units.Length.Symbol} = {b}",
+        (double r, _)                                    => $"Auto: {Radius(r)} {Units.Length.Symbol}",
         (null, string b) when !string.IsNullOrEmpty(b)  => b,
-        _ => "Auto = swing + tide drop + margin (waiting for anchor pin / GPS)",
+        _ => $"Auto = swing + tide drop + {Radius(AutoMarginMeters)} {Units.Length.Symbol} margin (waiting for anchor pin / GPS)",
     };
 
     /// <summary>The radius that will actually ship if the helm taps
@@ -375,7 +384,7 @@
     /// "whatever AutoPreviewRadius currently is". Null when Auto is
     /// picked but no preview has landed (Set is disabled until
     /// then).</summary>
-    private int? EffectiveRadius => _pickedNumeric ?? AutoPreviewRadius;
+    private double? EffectiveRadius => _pickedNumeric ?? AutoPreviewRadius;
 
     /// <summary>Auto chip is "active" when no numeric pick has been
     /// made. Auto is the default (UnseededInitialRadius seeds null);
@@ -383,12 +392,10 @@
     /// passes an InitialRadiusMeters that snaps to a numeric preset.</summary>
     private bool IsAutoActive => _pickedNumeric is null;
 
-    /// <summary>Numeric chip is "active" when its preset value matches
-    /// the panel's pick. Snap-to-preset (round UP) so a server-armed
-    /// value of e.g. 47 m highlights the 50 m chip (closest helm-
-    /// friendly approximation).</summary>
-    private bool IsNumericActive(int preset) =>
-        _pickedNumeric is int n && SnapToPreset(n) == preset;
+    /// <summary>Numeric chip is "active" when it is the panel's pick. A
+    /// change of units while the panel is open keeps the pick: none of the
+    /// new chips is it then.</summary>
+    private bool IsNumericActive(double preset) => _pickedNumeric == preset;
 
     /// <summary>Re-seed the pick whenever the parent pushes a new
     /// InitialRadiusMeters (panel just opened, or server echoed
@@ -426,7 +433,7 @@
 
         if (Busy) return;       // see XML doc - avoid PUT-vs-preview race.
 
-        if (EffectiveRadius is int e && e != _lastEmittedPreview)
+        if (EffectiveRadius is double e && e != _lastEmittedPreview)
         {
             _lastEmittedPreview = e;
             await OnPreviewRadius.InvokeAsync(e);
@@ -436,7 +443,7 @@
     /// <summary>Tap a numeric chip. Updates the panel's pick and
     /// emits OnPreviewRadius so the parent resizes the on-map ring.
     /// Does NOT commit (no PUT) - helm has to tap Set for that.</summary>
-    private async Task OnPickNumeric(int radius)
+    private async Task OnPickNumeric(double radius)
     {
         if (Busy) return;
         _pickedNumeric = radius;
@@ -452,7 +459,7 @@
     {
         if (Busy) return;
         _pickedNumeric = null;
-        if (AutoPreviewRadius is int r)
+        if (AutoPreviewRadius is double r)
         {
             _lastEmittedPreview = r;
             await OnPreviewRadius.InvokeAsync(r);
@@ -471,7 +478,7 @@
     private async Task OnSetClicked()
     {
         if (Busy) return;
-        if (EffectiveRadius is not int e) return;
+        if (EffectiveRadius is not double e) return;
         await OnSetRadius.InvokeAsync(new AnchorSetCommit(e, IsAutoActive));
     }
 
@@ -497,15 +504,17 @@
     }
 
 
-    /// <summary>Smallest preset >= radius. Same round-up rationale as
-    /// v1 - 5:1 scope is the cruising-rule-of-thumb minimum, rounding
-    /// down would silently drop below that.</summary>
-    private static int SnapToPreset(int radius)
+    /// <summary>Smallest preset >= radius, to the half metre. Same round-up
+    /// rationale as v1 - 5:1 scope is the cruising-rule-of-thumb minimum,
+    /// rounding down would silently drop below that.
+    /// <code>47 -> 50 (in feet: 250 ft)    50.3 -> 50</code></summary>
+    private double SnapToPreset(double radius)
     {
-        for (int i = 0; i < RadiusPresets.Length; i++)
+        double[] presets = RadiusPresets;
+        foreach (double preset in presets)
         {
-            if (RadiusPresets[i] >= radius) return RadiusPresets[i];
+            if (preset >= radius - 0.5) return preset;
         }
-        return RadiusPresets[^1];
+        return presets[^1];
     }
 }
