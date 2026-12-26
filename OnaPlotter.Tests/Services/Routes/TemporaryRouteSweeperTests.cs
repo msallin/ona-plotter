@@ -43,12 +43,31 @@ public class TemporaryRouteSweeperTests
         _server.Routes["renamed elsewhere"]["name"] = "Tonight";
         using var ona = await Plotter.OnAsync(_server, _time);
 
-        await PassMinutesAsync(9, ona);
+        await PassMinutesAsync(10, ona);
         await Assert.That(_server.Changes).IsEmpty();
 
         await PassMinutesAsync(60, ona);
         await Assert.That(_server.Changes).IsEquivalentTo(["DELETE route copy"]);
         await Assert.That(ona.Store.GetRoute("copy")).IsNull();
+    }
+
+    /// <summary>Ten whole minutes, also when it was left just before a
+    /// look.</summary>
+    [Test]
+    public async Task The_First_Look_Is_The_Start_Of_The_Ten_Minutes()
+    {
+        StoreCopy("copy");
+        _server.Follow("copy", 1);
+        using var ona = await Plotter.OnAsync(_server, _time);
+        _time.Advance(TimeSpan.FromSeconds(59));
+        _server.Go(((double, double)?)null);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        await ona.Sweeper.Looking;
+
+        await PassMinutesAsync(9, ona);
+        await Assert.That(_server.Routes.Keys).Contains("copy");
+        await PassMinutesAsync(1, ona);
+        await Assert.That(_server.Routes.Keys).DoesNotContain("copy");
     }
 
     /// <summary>Two plotters: one ended its route early and follows the copy,
@@ -68,13 +87,13 @@ public class TemporaryRouteSweeperTests
         await Assert.That(_server.Routes.Keys).Contains(copy);
 
         await ona.Stop.RequestStopAsync();
-        await PassMinutesAsync(9, ona, other);
+        await PassMinutesAsync(10, ona, other);
         await Assert.That((await ona.Stop.UndoAsync()).Success).IsTrue();
         await Assert.That(_server.ActiveId).IsEqualTo(copy);
 
         // For good now: both see it, and one deletes it.
         await ona.Stop.RequestStopAsync();
-        await PassMinutesAsync(9, ona, other);
+        await PassMinutesAsync(10, ona, other);
         await Assert.That(_server.Routes.Keys).Contains(copy);
         await PassMinutesAsync(1, ona, other);
         await Assert.That(_server.Routes.Keys).IsEquivalentTo(["r1"]);
@@ -85,11 +104,11 @@ public class TemporaryRouteSweeperTests
     {
         StoreCopy("copy");
         using var ona = await Plotter.OnAsync(_server, _time);
-        await PassMinutesAsync(9, ona);
+        await PassMinutesAsync(10, ona);
         _server.Follow("copy", 1);
         _server.Go(((double, double)?)null);
 
-        await PassMinutesAsync(9, ona);
+        await PassMinutesAsync(10, ona);
 
         await Assert.That(_server.Routes.Keys).Contains("copy");
     }
@@ -99,17 +118,17 @@ public class TemporaryRouteSweeperTests
     {
         StoreCopy("copy");
         using var ona = await Plotter.OnAsync(_server, _time);
-        await PassMinutesAsync(9, ona);
+        await PassMinutesAsync(10, ona);
         ona.Client.Disconnect();
         await PassMinutesAsync(30, ona);
         ona.Client.Connect();
-        await PassMinutesAsync(9, ona);
+        await PassMinutesAsync(10, ona);
         await Assert.That(_server.Changes).IsEmpty();
 
         // The tablet sleeps: its timer fires once when it wakes.
         _time.Advance(TimeSpan.Zero);
         _time.AdjustTime(_time.GetUtcNow() + TimeSpan.FromHours(3));
-        await PassMinutesAsync(9, ona);
+        await PassMinutesAsync(10, ona);
         await Assert.That(_server.Changes).IsEmpty();
     }
 
@@ -152,17 +171,20 @@ public class TemporaryRouteSweeperTests
         StoreCopy("copy");
         using var ona = await Plotter.OnAsync(_server, _time);
         Task? keeping = null;
+        var looked = new TaskCompletionSource();
         _server.Before = name =>
         {
             if (name is not "GET course" || keeping is not null) return null;
-            // Its answer comes after the one to the course.
-            if (!heard) _server.Hold = held => held is "PUT route copy" ? Task.Delay(50) : Task.CompletedTask;
+            if (!heard) _server.Hold = held => held is "PUT route copy" ? looked.Task : Task.CompletedTask;
             keeping = ona.Store.UpdateRouteAsync("copy", RouteChanges.Keep);
             return null;
         };
 
-        await PassMinutesAsync(12, ona);
-        await keeping!;
+        await PassMinutesAsync(11, ona);
+        // Its request has not reached the server yet when the sweeper is done.
+        await Assert.That(keeping!.IsCompleted).IsEqualTo(heard);
+        looked.SetResult();
+        await keeping;
 
         await Assert.That(_server.Changes).IsEquivalentTo(["PUT route copy"]);
     }
@@ -185,7 +207,7 @@ public class TemporaryRouteSweeperTests
 
         ona.Client.Disconnect();
         ona.Client.Connect();
-        await PassMinutesAsync(10, ona);
+        await PassMinutesAsync(11, ona);
         await Assert.That(asked).IsEqualTo(2);
     }
 

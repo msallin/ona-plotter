@@ -70,6 +70,11 @@ public class RoutePointProgressTests
         data.ApplyCourseNextPointPosition(47.1, 8);
         data.Apply(SkPaths.Navigation.Course.CalcValues.Distance, 11_000);
         await Assert.That(RouteApproach.Of(data, [47.1, 8], 3).MetersToNext).IsEqualTo(11_000);
+        // The number of the next one can come before its place: the distance and
+        // the time are still to the waypoint before.
+        data.Apply(SkPaths.Navigation.Course.CalcValues.TimeToGo, 900);
+        await Assert.That(RouteApproach.Of(data, [47.2, 8], 3))
+            .IsEqualTo(new RouteApproach(GeoMath.HaversineMeters(47, 8, 47.2, 8), null, null, 3));
         // No distance at all; the times would lie in the past.
         data.Apply(SkPaths.Navigation.Course.CalcValues.Distance, -1);
         await Assert.That(RouteApproach.Of(data, [47.1, 8], 3).MetersToNext).IsEqualTo(own);

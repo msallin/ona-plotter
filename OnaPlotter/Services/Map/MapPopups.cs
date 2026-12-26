@@ -105,7 +105,7 @@ public sealed record RouteVertexTooltip(string Text) : MapTooltip;
 /// forecast ("14:20 · 14 kn g20"), which a compact map leaves out. The host adds
 /// how far it is as the tooltip opens
 /// (<see cref="IMapPageCallbacks.ProgressTo"/>).</summary>
-public sealed record RouteWaypointTooltip(string RouteId, int Index, string Text, string? Forecast) : MapTooltip;
+public sealed record RouteWaypointTooltip(string RouteId, int Index, string Text, string? Forecast, bool TellsForecast = false) : MapTooltip;
 
 /// <summary>A note's hover tooltip: its title.</summary>
 public sealed record NoteTooltip(string? Title) : MapTooltip;

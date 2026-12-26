@@ -2681,6 +2681,7 @@
             try { await _activeRouteSync.SyncAsync(Data, EnabledRoutes, _routes.Items); }
             catch (Exception ex) { Logger.LogHandledError("[map] taking the removed active route off the chart failed", ex); }
         }
+        RefreshRoutePoints();
 
         await InvokeAsync(StateHasChanged);
     }
