@@ -42,16 +42,24 @@ public class CoordinateTextTests
     public async Task What_Is_No_Position_Is_A_Dash(double? lat, double? lon) =>
         await Assert.That(CoordinateText.Position(lat, lon, Ddm)).IsEqualTo("--");
 
+    // A readout repaints on a change of the units, so they change exactly when
+    // the text does.
     [Test]
-    public async Task Coordinates_With_The_Same_Shown_Units_Read_The_Same()
+    [Arguments(47.6375, 1e-7)]
+    [Arguments(47.6375, 3e-5)]
+    [Arguments(90, 1)]
+    [Arguments(180 - 1e-7, 2e-7)] // 180°00.000'E, then W
+    [Arguments(180, 1e-3)]
+    [Arguments(-180, 1e-7)]
+    [Arguments(0, -1e-7)]
+    public async Task The_Shown_Units_Change_Exactly_When_The_Text_Does(double from, double step)
     {
         foreach (var format in CoordinateFormats.All)
         {
-            long units = CoordinateText.ShownUnits(47.6375, format);
-            await Assert.That(CoordinateText.ShownUnits(47.6375 + 1e-7, format)).IsEqualTo(units);
-            await Assert.That(CoordinateText.Lat(47.6375 + 1e-7, format)).IsEqualTo(CoordinateText.Lat(47.6375, format));
-            await Assert.That(CoordinateText.ShownUnits(47.6375 + 3e-5, format)).IsNotEqualTo(units);
-            await Assert.That(CoordinateText.Lat(47.6375 + 3e-5, format)).IsNotEqualTo(CoordinateText.Lat(47.6375, format));
+            await Assert.That(CoordinateText.ShownLat(from, format) == CoordinateText.ShownLat(from + step, format))
+                .IsEqualTo(CoordinateText.Lat(from, format) == CoordinateText.Lat(from + step, format));
+            await Assert.That(CoordinateText.ShownLon(from, format) == CoordinateText.ShownLon(from + step, format))
+                .IsEqualTo(CoordinateText.Lon(from, format) == CoordinateText.Lon(from + step, format));
         }
     }
 

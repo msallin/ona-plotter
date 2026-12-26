@@ -611,7 +611,7 @@
         string? CogRef, string? HdgRef, OnaPlotter.Utilities.ShownReference Shown,
         long DisplayDepth,
         long Awa, long AwsKn, long Twa, long TwsKn, long Twd,
-        long LatMinutes, long LonMinutes,
+        CoordinateFormat PositionFormat, long Lat, long Lon,
         long VmgKn, long Xte, long Distance, long Brg, long Ttg,
         bool HasCourse, string? RouteName,
         long TideNow, long TideHigh, long TideLow, long TideTimeHigh, long TideTimeLow,
@@ -622,6 +622,7 @@
     private DashboardSnapshot CurrentSnapshot()
     {
         var d = SignalkClient.Data;
+        var positions = DisplaySettings.PositionFormat;
         static long Q(double? v, int dec) => OnaPlotter.Components.Map.HudSnapshot.Q(v, dec);
         static long Kn(double? ms) => Q(ms * Format.MsToKnots, 1);
         static long Ticks(DateTime? t) => t?.Ticks ?? long.MinValue;
@@ -631,7 +632,7 @@
             Q(d.DepthBelowKeel ?? d.Depth, 1),
             Q(d.WindAngleApparent, 2), Kn(d.WindSpeedApparent),
             Q(d.WindAngleTrue, 2), Kn(d.WindSpeedTrue), Q(d.WindDirectionTrue, 2),
-            Q(d.Latitude * 60, 3), Q(d.Longitude * 60, 3),
+            positions, CoordinateText.ShownLat(d.Latitude, positions), CoordinateText.ShownLon(d.Longitude, positions),
             Kn(d.CourseNextPointVmg), Q(d.CrossTrackError, 1),
             Q(d.CourseNextPointDistance, 0), Q(d.CourseNextPointBearing, 2),
             Q(d.CourseNextPointTimeToGo, 0),
