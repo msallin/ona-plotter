@@ -33,7 +33,7 @@
        state mismatch. The dim resolves naturally when the delta
        lands and the whole card unmounts (Snapshot.Visible flips
        false). *@
-    <div class="hud-card route-panel @(Snapshot.Stopping ? "route-stopping" : "") @(BigHud ? "" : "route-panel-compact")">
+    <div class="hud-card route-panel @(Snapshot.Stopping ? "route-stopping" : "") @(BigHud ? "" : "route-panel-compact") @RoomClasses">
             <div class="hud-card-title">
                 @* Route name in the title row only in Big HUD. The
                    small HUD layout drops it so the metrics row gets
@@ -184,6 +184,25 @@
 
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    /// <summary>What makes the metrics wider than "nm", "kn" and "HH:mm" do;
+    /// app.css then lets them go to a second row.</summary>
+    private string RoomClasses
+    {
+        get
+        {
+            bool isLong = Units.Distance != Unit.NauticalMiles || Units.Speed != Unit.Knots;
+            var now = Time.GetLocalNow();
+            bool isNextDay = Snapshot.TimeToGo is { } s && now.AddSeconds(s).Date != now.Date;
+            return (isLong, isNextDay) switch
+            {
+                (true, true) => "route-panel-long-units route-panel-next-day",
+                (true, false) => "route-panel-long-units",
+                (false, true) => "route-panel-next-day",
+                _ => "",
+            };
+        }
+    }
 
     [Parameter, EditorRequired] public RouteHudSnapshot Snapshot { get; set; }
 

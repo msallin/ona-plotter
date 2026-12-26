@@ -12,7 +12,7 @@
    is wide enough to hit on a rocking boat, and a stray tap re-routes nothing.
    Same dismissal contract as the Legend. *@
 <div class="shortcuts-overlay" @onclick="OnDismiss">
-    <div class="shortcuts-card route-points-card @(_shown?.Next is null ? "route-points-saved" : "")" role="dialog" aria-label="Route points" @onclick:stopPropagation>
+    <div class="shortcuts-card route-points-card @(_shown?.Next is null ? "route-points-saved" : IsLong ? "route-points-long" : "")" role="dialog" aria-label="Route points" @onclick:stopPropagation>
         <h5>@(string.IsNullOrEmpty(Title) ? "Route points" : Title)</h5>
         @if (_shown is not { } points)
         {
@@ -224,6 +224,10 @@
             { Seconds: null } => "Too slow to tell the times",
             _ => null,
         };
+
+    // A passage: its distances have four digits, or its hours three.
+    private bool IsLong => _rows.All is [.., { Progress: var last }]
+        && (last.Meters is { } meters && Units.Distance.FromSi(meters) >= 999.95 || last.Seconds >= 100 * 3600);
 
     // A row as a screen reader says it, which has no heads to go by:
     // "WP 3, Buoy A, next, 0.73 nautical miles, in 7m, ETA 14:20".

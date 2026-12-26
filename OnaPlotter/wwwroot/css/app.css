@@ -5074,6 +5074,11 @@ html, body {
         width: calc(100cqi - 2 * var(--hud-edge));
     }
 }
+/* On the narrowest phones "11.51 mi STBD" and "12.3 mph" are wider together
+   than the room between the chevrons: the second goes to the next line. */
+@container map (max-width: 359px) and (min-height: 441px) {
+    .map-container .route-panel-compact.route-panel-long-units .route-info-row { display: flex; }
+}
 
 /* === Compact device ===
    Viewport-level rules for chrome that lives outside the map (topbar,
@@ -6538,7 +6543,7 @@ button.hud-card-progress {
 }
 .route-point-row {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 3.4rem 4rem 3.6rem 6.4rem;
+    grid-template-columns: minmax(0, 1fr) 3.4rem 4rem 3.9rem 6.4rem;
     gap: 6px;
     align-items: center;
     padding: 0 6px;
@@ -6604,9 +6609,11 @@ button.hud-card-progress {
 @container map (max-width: 719px) or (max-height: 440px) {
     .route-points-card { padding: 12px; }
     .route-point-row {
-        grid-template-columns: minmax(0, 1fr) 2.8rem 2.9rem 2.7rem;
+        grid-template-columns: minmax(0, 1fr) 2.8rem 2.9rem 3rem;
         font-size: 0.85rem;
     }
+    /* "3466.3", "111h06": only a passage takes this room from the names. */
+    .route-points-long .route-point-row { grid-template-columns: minmax(0, 1fr) 3.5rem 3.9rem 3rem; }
     /* Names are what a helm knows a waypoint by. The next one is the first
        row, in bold; an arrival on another day takes two lines. */
     .route-point-mark-next { display: none; }
@@ -6726,9 +6733,9 @@ button.hud-card-progress {
    the card eats width (plentiful on landscape) instead of height
    (scarce on the helm screen). flex-wrap: nowrap keeps every metric
    visible at once, all fields beside each other, so one glance
-   covers distance + bearing + speed + time + cross-track. Each metric sits in its own .route-info-item; the gap
-   tightens on narrow viewports rather than wrapping (the card
-   itself can outgrow .hud-stack-bc's max-width when needed). */
+   covers distance + bearing + speed + time + cross-track. Each metric sits
+   whole in its own .route-info-item. Units longer than nm and kn, or a date in
+   the arrival, may not fit: a metric then goes to a second row. */
 .route-info-row {
     display: flex;
     flex-wrap: nowrap;
@@ -6736,6 +6743,8 @@ button.hud-card-progress {
     margin-top: 4px;
     align-items: baseline;
 }
+.route-panel-long-units .route-info-row,
+.route-panel-next-day .route-info-row { flex-wrap: wrap; }
 .route-info-item {
     /* Label + value inline so a "DTW 1.5 nm" pair reads as one line
        of text. A 2-line column variant (label above value) reads
