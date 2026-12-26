@@ -1,5 +1,11 @@
 namespace OnaPlotter.Services.Map;
 
+/// <summary>What a <see cref="ForecastOverlay"/> forecasts.</summary>
+public enum ForecastKind
+{
+    Wind,
+}
+
 /// <summary>What the helm should know about a forecast on the chart.</summary>
 public enum ForecastState
 {
