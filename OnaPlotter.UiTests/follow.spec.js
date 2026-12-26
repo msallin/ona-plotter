@@ -18,15 +18,18 @@ const BOAT = { latitude: 48.0, longitude: 7.85 };
 const NORTH_EAST = Math.PI / 4;
 const RESUME_S = 10;
 
-/** Opens a chart that follows the boat, at 6 kn to the north-east. */
+/** Opens a chart that follows the boat, at 6 kn to the north-east. Answers
+ * `freshReadings()`, which sends every reading and waits until the page has
+ * taken them in: until the HUD shows the depth that came with them. */
 async function followBoat(page, { orientation = 'north', resume = 0, clock = false } = {}) {
     if (clock) await page.clock.install();
+    const depth = { path: 'environment.depth.belowTransducer', value: 12 };
     const motion = [
         { path: 'navigation.position', value: BOAT },
         { path: 'navigation.speedOverGround', value: 3 },
         { path: 'navigation.courseOverGroundTrue', value: NORTH_EAST },
         { path: 'navigation.headingTrue', value: NORTH_EAST },
-        { path: 'environment.depth.belowTransducer', value: 12 },
+        depth,
         { path: 'environment.wind.angleApparent', value: 0.6 },
         { path: 'environment.wind.speedApparent', value: 7 },
     ];
@@ -40,11 +43,17 @@ async function followBoat(page, { orientation = 'north', resume = 0, clock = fal
     await waitForMapReady(page);
     const timer = setInterval(() => send(motion), 500);
     page.once('close', () => clearInterval(timer));
+    return async () => {
+        // As wide as the one before, so that no card changes its size.
+        depth.value = depth.value === 12 ? 12.1 : 12;
+        send(motion);
+        await expect(page.locator('.hud-stack-bl .hud-value').first()).toContainText(depth.value.toFixed(1));
+    };
 }
 
 /** The boat's place on the page, and the chart's box. */
 async function boatOnChart(page) {
-    const chart = await page.locator('.map-viewport').boundingBox();
+    const chart = await page.locator('#mapDiv').boundingBox();
     const at = await screenPointOf(page, BOAT);
     return { ...at, chart, dx: at.x - (chart.x + chart.width / 2), dy: at.y - (chart.y + chart.height / 2) };
 }
@@ -75,13 +84,31 @@ async function openChart(page) {
     }, [x, y]);
 }
 
-/** Lets `seconds` pass for the page in steps in which its readings stay live:
- * the stream sends in real time, and a reading missing for longer raises an
- * alarm, whose banner moves the boat. */
-async function pass(page, seconds) {
+/** Lets `seconds` pass for the page in steps in which its readings stay live
+ * (`freshReadings` of followBoat): one missing for longer raises an alarm, whose
+ * banner moves the boat. */
+async function pass(page, freshReadings, seconds) {
     for (let left = seconds; left > 0; left -= 2) {
         await page.clock.fastForward(Math.min(left, 2) * 1000);
-        await page.waitForTimeout(600);
+        await freshReadings();
+    }
+}
+
+/** Lets time pass until the HUD has been still for longer than the 10 s after
+ * which the boat takes up the room a card gave back (FollowAnchor.HudSettles),
+ * and has slid there. The cards get their size as the first readings, the fonts
+ * and the list of charts come in, on a slow machine one after the other. */
+async function hudSettled(page, freshReadings) {
+    const boxes = () => page.evaluate(async () => {
+        const { measureOverlays } = await import('./js/hudLayout.js');
+        return measureOverlays('mapDiv').map(Math.round).join();
+    });
+    let last = await boxes();
+    for (let still = 0; still < 14; still += 2) {
+        await pass(page, freshReadings, 2);
+        const now = await boxes();
+        if (now !== last) still = -2;
+        last = now;
     }
 }
 
@@ -121,9 +148,8 @@ test('north up, the boat sits against its course', async ({ page }) => {
 });
 
 test('after a pan the chart comes back to the boat, later when the helm goes on', async ({ page }) => {
-    await followBoat(page, { resume: RESUME_S, clock: true });
-    // The cards have their size, and the boat the room they leave.
-    await pass(page, 12);
+    const freshReadings = await followBoat(page, { resume: RESUME_S, clock: true });
+    await hudSettled(page, freshReadings);
     const before = await boatAtRest(page);
 
     await mouseDrag(page, BOAT, { latitude: BOAT.latitude + 0.004, longitude: BOAT.longitude + 0.01 });
@@ -132,13 +158,13 @@ test('after a pan the chart comes back to the boat, later when the helm goes on'
     // An open menu holds it, and the wait starts anew after that.
     await page.mouse.click(before.x, before.y, { button: 'right' });
     await expect(page.locator('.map-context-menu')).toBeVisible();
-    await pass(page, 2 * RESUME_S);
+    await pass(page, freshReadings, 2 * RESUME_S);
     await page.keyboard.press('Escape');
     await expect(page.locator('.map-context-menu')).toBeHidden();
-    await pass(page, RESUME_S - 6);
+    await pass(page, freshReadings, RESUME_S - 6);
     await expect(button(page, 'Free')).toHaveClass(/ctrl-btn-waiting/);
 
-    await pass(page, RESUME_S);
+    await pass(page, freshReadings, RESUME_S);
     await expect(button(page, 'Follow')).not.toHaveClass(/ctrl-btn-waiting/);
     const after = await boatAtRest(page);
     expect(Math.hypot(after.x - before.x, after.y - before.y)).toBeLessThan(2);
@@ -147,15 +173,14 @@ test('after a pan the chart comes back to the boat, later when the helm goes on'
 test('the boat comes out from under the Layers panel and goes back after it', async ({ page }) => {
     // Low enough that the panel reaches over the boat's place in any font.
     await page.setViewportSize({ width: 375, height: 667 });
-    await followBoat(page, { orientation: 'course', clock: true });
-    // The cards have their size, and the boat its place among them.
-    await pass(page, 14);
+    const freshReadings = await followBoat(page, { orientation: 'course', clock: true });
+    await hudSettled(page, freshReadings);
     const y = async () => (await boatOnChart(page)).y;
     const before = await y();
 
     await button(page, 'Layers').click();
     const panel = page.locator('.chart-panel');
-    await pass(page, 4);
+    await pass(page, freshReadings, 4);
     const top = (await panel.boundingBox()).y;
     expect(before).toBeGreaterThan(top);
     // The place in the free part above the panel keeps 48 px from its edge.
@@ -163,8 +188,7 @@ test('the boat comes out from under the Layers panel and goes back after it', as
 
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
-    // Longer than the free part takes to grow back.
-    await pass(page, 14);
+    await hudSettled(page, freshReadings);
     expect(Math.abs(await y() - before)).toBeLessThan(2);
 });
 
@@ -175,4 +199,20 @@ test('unless the helm asked for it, a panned chart stays', async ({ page }) => {
     await expect(button(page, 'Free')).not.toHaveClass(/ctrl-btn-waiting/);
     await page.clock.fastForward(180_000);
     await expect(button(page, 'Free')).toBeVisible();
+});
+
+test('a drawer that a wider window takes away no longer holds the chart', async ({ page }) => {
+    await page.setViewportSize({ width: 590, height: 900 });
+    const freshReadings = await followBoat(page, { resume: RESUME_S, clock: true });
+    await boatAtRest(page);
+    await mouseDrag(page, BOAT, { latitude: BOAT.latitude + 0.004, longitude: BOAT.longitude + 0.01 });
+    await expect(button(page, 'Free')).toHaveClass(/ctrl-btn-waiting/);
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(page.getByRole('button', { name: 'Close menu' })).toBeVisible();
+
+    await page.setViewportSize({ width: 1194, height: 834 });
+    await expect(page.locator('.nav-drawer-backdrop')).toHaveCount(0);
+
+    await pass(page, freshReadings, RESUME_S + 2);
+    await expect(button(page, 'Follow')).toBeVisible();
 });
