@@ -367,7 +367,7 @@ public sealed class AisScene
 
         // The figures only show on a chip, so they count only with an overlay.
         bool chipFigures = (_cpaOverlay[slot] != AisCpaOverlay.None || d.Overlay != AisCpaOverlay.None)
-            && (!Nullable.Equals(previous.CpaNm, v.CpaNm) || !Nullable.Equals(previous.TcpaMin, v.TcpaMin));
+            && (previous.Cpa != v.Cpa || !Nullable.Equals(previous.TcpaMin, v.TcpaMin));
         if (_cpaBand[slot] != v.CpaThreat || _cpaOverlay[slot] != d.Overlay || _cpaPoint[slot] != d.CpaPoint
             || _hasOwnCpaPoint[slot] != d.HasOwnCpaPoint || _ownCpaPoint[slot] != d.OwnCpaPoint || chipFigures)
         {

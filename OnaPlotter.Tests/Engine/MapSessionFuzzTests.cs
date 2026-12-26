@@ -249,7 +249,7 @@ public class MapSessionFuzzTests
                 VectorTone = (AisTone)_rng.Next(4),
                 Label = (AisLabel)_rng.Next(3),
                 Opacity = _rng.Next(3) == 0 ? 0.55 : 1,
-                SogKn = _rng.Next(20),
+                Sog = new(_rng.Next(20), Unit.Knots, 1),
             };
             if (_rng.Next(2) == 0) v = v with { VectorEndLat = lat + 0.003, VectorEndLon = lon };
             if (_rng.Next(4) == 0)

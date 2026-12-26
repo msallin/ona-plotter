@@ -26,9 +26,9 @@
     }
     <table class="popup-table">
         <tbody>
-            @if (v.CpaNm is double cpa && v.TcpaMin is double tcpa)
+            @if (v.Cpa is { } cpa && v.TcpaMin is double tcpa)
             {
-                <tr><td>CPA</td><td class="@(v.CpaThreat == Cpa.Threat.Alarm ? "ais-popup-cpa-danger" : "ais-popup-cpa")"><strong>@Units.Distance.Text(Unit.NauticalMiles.ToSi(cpa), 2)</strong>@Units.Distance.Symbol in <strong>@PopupText.Fixed(tcpa, 0)</strong>min</td></tr>
+                <tr><td>CPA</td><td class="@(v.CpaThreat == Cpa.Threat.Alarm ? "ais-popup-cpa-danger" : "ais-popup-cpa")"><strong>@cpa.Number</strong>@cpa.Unit.Symbol in <strong>@PopupText.Fixed(tcpa, 0)</strong>min</td></tr>
             }
             @if (!string.IsNullOrEmpty(v.ColregsLabel))
             {
@@ -42,10 +42,10 @@
                         }<div class="ais-popup-colregs-label">@v.ColregsLabel</div></td>
                 </tr>
             }
-            <tr><td>SOG</td><td>@Units.Speed.Text(Unit.Knots.ToSi(v.SogKn)) @Units.Speed.Symbol</td></tr>
+            <tr><td>SOG</td><td>@Printed(v.Sog, Units.Speed)</td></tr>
             <tr><td>COG</td><td>@(v.CogText ?? "--°")</td></tr>
             <tr><td>HDG</td><td>@(v.HeadingText ?? "--°")</td></tr>
-            <tr><td>Dist</td><td>@Units.Distance.Text(Unit.NauticalMiles.ToSi(v.RangeNm), 2) @Units.Distance.Symbol</td></tr>
+            <tr><td>Dist</td><td>@Printed(v.Range, Units.Distance)</td></tr>
             <tr><td>BRG</td><td>@(v.BearingText ?? "--°")</td></tr>
             @if (last is not null)
             {
@@ -75,6 +75,10 @@
 </div>
 
 @code {
+    // "5.2 kn", "-- kn".
+    private static string Printed(Figure? reading, Unit unit) =>
+        reading is { } f ? $"{f.Number} {f.Unit.Symbol}" : $"{Unit.Missing} {unit.Symbol}";
+
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
     [Parameter, EditorRequired] public AisPopup Popup { get; set; } = null!;

@@ -188,7 +188,7 @@ public interface ITrackLayer
 
 /// <summary>AIS targets, their labels, harbor mode and their popups'
 /// flag images.</summary>
-public interface IAisLayer : IShowsUnits
+public interface IAisLayer
 {
     /// <summary>Takes an AIS update (full snapshot or versioned delta,
     /// see <see cref="AisUpdatePayload"/>).
@@ -669,6 +669,18 @@ public sealed record MapLayers
 
     /// <summary>The layers' teardowns (<see cref="MapLayerContext.Owned"/>).</summary>
     public IReadOnlyList<IDisposable> Disposables { get; init; } = [];
+
+    /// <summary>The helm's units, for every layer with a figure in its labels.
+    /// The AIS has none of its own: its targets come with theirs
+    /// (<see cref="Figure"/>).</summary>
+    public void SetUnits(UnitSystem units)
+    {
+        View.SetUnits(units);
+        OwnShip.SetUnits(units);
+        Waypoints.SetUnits(units);
+        Radar.SetUnits(units);
+        Edit.SetUnits(units);
+    }
 
     /// <summary>The page is going: it hears no more bounds reports, keys or
     /// menus from the chart.</summary>

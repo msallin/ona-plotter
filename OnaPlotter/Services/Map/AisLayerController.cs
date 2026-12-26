@@ -687,12 +687,11 @@ public sealed class AisLayerController
 
         var colregs = threat.Colregs is { Category: not Colregs.Category.Indeterminate } r ? r : (Colregs.Result?)null;
 
-        double? rangeNm = null, bearingRad = null;
+        Figure? range = null;
+        double? bearingRad = null;
         if (tick.OwnLat is double oLat && tick.OwnLon is double oLon)
         {
-            rangeNm = AisVesselPresentation.RoundAsShown(
-                GeoMath.HaversineMeters(oLat, oLon, vLat, vLon) / Format.MetersPerNm,
-                Unit.NauticalMiles, tick.Units.Distance, 2);
+            range = Figure.Of(GeoMath.HaversineMeters(oLat, oLon, vLat, vLon), Unit.Meters, tick.Units.Distance, 2);
             bearingRad = GeoMath.BearingDeg(oLat, oLon, vLat, vLon) * GeoMath.DegToRad;
         }
 
@@ -715,7 +714,7 @@ public sealed class AisLayerController
             VectorEndLon = vec?.Lon,
             CpaThreat = threat.Threat,
             CpaOverlay = overlay,
-            CpaNm = closing ? AisVesselPresentation.RoundAsShown(threat.CpaNm, Unit.NauticalMiles, tick.Units.Distance, 2) : null,
+            Cpa = closing ? Figure.Of(threat.CpaNm, Unit.NauticalMiles, tick.Units.Distance, 2) : null,
             TcpaMin = closing ? AisVesselPresentation.Round(threat.TcpaMin, 0) : null,
             CpaPointLat = overlay == AisCpaOverlay.None ? null : cpaLat,
             CpaPointLon = overlay == AisCpaOverlay.None ? null : cpaLon,
@@ -726,12 +725,12 @@ public sealed class AisLayerController
             ColregsGiveWay = colregs is { Role: Colregs.Role.GiveWay },
             Snoozable = !v.IsBuddy && threat.Threat != Cpa.Threat.None && threat.SnoozedUntil is null,
             SnoozedUntil = threat.SnoozedUntil?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-            SogKn = AisVesselPresentation.RoundAsShown(v.SpeedOverGround * Format.MsToKnots, Unit.Knots, tick.Units.Speed, 1),
+            Sog = Figure.Of(v.SpeedOverGround, Unit.MetersPerSecond, tick.Units.Speed, 1),
             // AIS courses and the bearing are true; printed in the helm's
             // course reference with its T / M (Directions).
             CogText = tick.Shown.Text(v.CourseOverGround),
             HeadingText = tick.Shown.Text(v.Heading),
-            RangeNm = rangeNm,
+            Range = range,
             BearingText = bearingRad is null ? null : tick.Shown.Text(bearingRad),
             // Formatted once per new AIS report rather than per vessel per
             // push; the wire text has whole-second precision.
