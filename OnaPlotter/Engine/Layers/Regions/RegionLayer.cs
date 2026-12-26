@@ -32,7 +32,8 @@ namespace OnaPlotter.Engine.Layers.Regions;
 /// by its first point, a ring wider than the chart would leave the chart
 /// while the camera is over its far end. A ring wider than half the world
 /// can still leave part of the view to its next copy, so it is drawn in
-/// every copy the view reaches. It is written relative to an origin near the
+/// every copy the view reaches; where the copies of one wider than the world
+/// overlap, its fill is darker. It is written relative to an origin near the
 /// camera (<see cref="CameraOrigin"/>); a pan that moves none of these
 /// writes nothing.</para>
 ///

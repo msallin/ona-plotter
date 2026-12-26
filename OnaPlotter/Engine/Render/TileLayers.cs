@@ -74,7 +74,9 @@ public sealed class TileLayers
 
     /// <summary>Whether a base chart above <paramref name="layer"/> draws a
     /// tile at <paramref name="point"/>. The chart's bounds do not tell: where
-    /// it has no tiles the layer below shows.</summary>
+    /// it has no tiles the layer below shows. A tile standing in for others
+    /// while they load counts, so a hole in the chart is known as one only
+    /// once its tiles are in.</summary>
     internal bool IsCovered(TileLayer layer, WorldPoint point)
     {
         double x = point.X - Math.Floor(point.X);

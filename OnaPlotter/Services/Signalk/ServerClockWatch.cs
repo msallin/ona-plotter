@@ -27,6 +27,8 @@ namespace OnaPlotter.Services.Signalk;
 /// clock was set. The next hello then tells the same as the last, and they
 /// aren't believed again until one tells otherwise or they were on time for
 /// <see cref="BelievedAgainAfter"/>.</para>
+/// <para>A step within <see cref="OnTimeWithin"/> goes unnoticed, and so
+/// does any while no source carries timestamps from the server's clock.</para>
 /// </summary>
 internal sealed class ServerClockWatch
 {

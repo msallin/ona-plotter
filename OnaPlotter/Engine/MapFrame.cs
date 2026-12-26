@@ -42,7 +42,8 @@ public interface IMapFrameSink
 {
     /// <summary>A tile source exists from now on: JS keeps its URL
     /// template (with <c>{z}</c>, <c>{x}</c>, <c>{y}</c>) under the handle.
-    /// Sent once per source, from <see cref="MapFrame.AddChart"/>.</summary>
+    /// Sent once per source: from <see cref="MapFrame.AddChart"/>, or when a
+    /// replacement is staged.</summary>
     /// <param name="kind">What JS does with a tile: uploads it and replies
     /// <see cref="MapFrame.OnTileLoaded(int, int, int, int, int, double)"/>, or
     /// hands its bytes over (<see cref="MapFrame.OnTileArrived"/>).</param>
@@ -50,7 +51,9 @@ public interface IMapFrameSink
 
     /// <summary>The source is gone: JS drops its template, and the host
     /// removes the chart's batch in the same frame. Its textures and
-    /// requests have been freed and cancelled already.</summary>
+    /// requests have been freed and cancelled already. Also sent for a staged
+    /// replacement that is dropped: that source has no batch of its own, and
+    /// the drawn chart's stays.</summary>
     void SourceRemoved(int source);
 
     /// <summary>A replacement (<see cref="MapFrame.ReplaceSource"/>) took
@@ -879,7 +882,8 @@ public sealed class MapFrame
     /// event), or the page is shown again: no origin is offline any more
     /// and every wait after a transient failure is due now (a refresh after
     /// a 404 keeps its time). The requests in flight are dropped for new
-    /// ones: one into a link that died hangs until its timeout, and those
+    /// ones, but for a tile of data whose file has arrived, whose decoding
+    /// goes on: one into a link that died hangs until its timeout, and those
     /// would take the origin offline again. One that is only slow can't be
     /// told from it. The host requests a frame after it, as after a
     /// reply.</summary>

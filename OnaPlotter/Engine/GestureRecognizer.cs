@@ -147,7 +147,10 @@ public readonly record struct GestureEvent(GestureKind Kind, ScreenPoint Positio
 /// pinch, and past the slop it reports <see cref="GestureKind.DragStart"/>,
 /// <see cref="GestureKind.DragMove"/> and <see cref="GestureKind.DragEnd"/>
 /// instead of moving the camera. A cancel ends the drag
-/// (<see cref="GestureEvent.Cancelled"/>) and releases the capture.</para>
+/// (<see cref="GestureEvent.Cancelled"/>) and releases the capture; so does
+/// every lift. A captured press lifted inside the slop is a tap whose double
+/// tap never zooms the chart; one that is no tap (it caught a coast, or came
+/// up outside the slop) ends with a cancelled drag end.</para>
 ///
 /// <para><b>Time.</b> The recognizer never reads a clock. Every event
 /// carries its <c>performance.now()</c> timestamp and the render loop calls

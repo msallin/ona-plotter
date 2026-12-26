@@ -41,7 +41,8 @@ namespace OnaPlotter.Engine.Layers.Ais;
 /// target moved or changed, the sprites were rebuilt, the camera shows a
 /// target in another world copy or the origin moved; the animated targets are
 /// rewritten every frame while one is in view, unless the system asks for
-/// less motion, and while every ring in view has faded out the engine rests
+/// less motion, and while every ring in view has faded out and no beacon is
+/// in view the engine rests
 /// until the next one starts (<see cref="IWakeSource"/>). The Labels stage
 /// draws what the placer placed. A frame with no push, no change and nothing
 /// animating writes nothing.</para>

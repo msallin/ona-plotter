@@ -16,7 +16,9 @@ namespace OnaPlotter.Engine.Layers.Charts;
 /// <see cref="LabelPlacer"/> has placed (<see cref="MapNamePlacer"/>), and are
 /// drawn under all of it (<see cref="SceneSlot.MapNames"/>).</para>
 ///
-/// <para><b>When.</b> They are on the chart whenever the vector map is. Which ones
+/// <para><b>When.</b> They are on the chart whenever the vector map is, drawn
+/// opaque at any opacity of its layer; the AIS labels switch and harbour mode,
+/// which hide the names of vessels and marks, leave them alone. Which ones
 /// (<see cref="MapNameList"/>) is read again in the first frame at rest after the
 /// tiles drawn, the zoom or the size of the view changed, or the view moved some
 /// way; never during a gesture or an animated move, when the names there are ride

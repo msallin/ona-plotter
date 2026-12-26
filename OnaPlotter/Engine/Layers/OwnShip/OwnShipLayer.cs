@@ -22,10 +22,12 @@ namespace OnaPlotter.Engine.Layers.OwnShip;
 /// pending (<see cref="FrameCourseLine.Stopping"/>); the laylines; the
 /// distance rings with their labels.</item>
 /// <item><b>The fix</b> goes to every <see cref="IOwnPositionListener"/>
-/// (the MOB line, the AIS own CPA projection), none while it is stale, and
+/// (the MOB line, the AIS own CPA projection, the anchor, the edit tools),
+/// none while it is stale, and
 /// each frame's track segment to the trail (<see cref="OwnTrackLayer.AppendFix"/>).</item>
 /// <item><b>The frame</b> goes to every <see cref="IOwnFrameListener"/> first
-/// (the view, the radar), so the boat is drawn in the view that follows it.</item>
+/// (the edit tools, for the ruler's north; the view; the radar), so the boat
+/// is drawn in the view that follows it.</item>
 /// </list>
 ///
 /// <para><b>Freshness.</b> The frame decides what is drawn
