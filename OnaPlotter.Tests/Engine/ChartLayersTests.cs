@@ -550,6 +550,18 @@ public class ChartLayersTests
     }
 
     [Test]
+    public async Task The_Marks_Of_A_Chart_Keep_Their_Colours_At_Night()
+    {
+        var rig = new Rig();
+        rig.Add("a");
+        rig.Charts.SetChartFilter(new ChartFilter(130, 110, 95));
+        rig.Host.Theme.SetNight(true);
+        rig.Settle();
+
+        await Assert.That(rig.Bridge.SlotMatrices.ContainsKey(SceneSlot.ChartMarks)).IsFalse();
+    }
+
+    [Test]
     public async Task The_Same_Filter_Or_Mode_Again_Sends_Nothing()
     {
         var rig = new Rig();

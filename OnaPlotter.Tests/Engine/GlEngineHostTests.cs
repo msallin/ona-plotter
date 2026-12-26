@@ -1830,7 +1830,7 @@ public class GlEngineHostTests
     }
 
     [Test]
-    [Arguments(14)]
+    [Arguments(15)]
     [Arguments(-1)]
     public async Task A_Slot_Chain_Of_No_Scene_Slot_Throws_And_Sends_Nothing(int slot)
     {

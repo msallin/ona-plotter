@@ -303,6 +303,10 @@ named below hold the thresholds.
 
 - Draw order is (slot, `Order`, coverage group, handle). The slots, bottom to
   top, are `SceneSlot`'s; the renderer draws them in numeric order.
+- **The marks of electronic charts** (`SceneSlot.ChartMarks`) lie over every
+  tile slot and under the names of the map. A quad in a tile slot draws with
+  single coverage, so one symbol would cut a hole in another, and no slot chain
+  touches them (§5.5).
 - **Tiles** of every chart in a slot take their `Order` from one scale,
   `ChartOrder.Of`.
 - **Coverage groups** (`SceneBatch.CoverageGroup`): a group's pixels are
@@ -506,8 +510,8 @@ binds units 3 to 8 sets 1 active again before the next batch.
 - **Who sets it** is `Layers/Charts/SlotColorFilters`: the chart filter on
   the chart slots, night mode on the chart, weather and radar slots, the
   night wash on the base charts of the chart page. Icons, labels, tracks and
-  the forecast symbols keep their own night colours, so the alarm colours
-  are never filtered.
+  the forecast symbols and the marks of electronic charts (`ChartMarks`) keep
+  their C# night palettes, so the alarm colours are never filtered.
 - It is the renderer's state, not the GPU's: it survives a context loss,
   and C# sends it once per change.
 - See `SlotColorChainsTests`, `glColorMatrix.test.mjs`,

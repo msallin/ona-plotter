@@ -231,6 +231,7 @@ public class RenderPartsTests
     [Arguments(SceneSlot.BaseCharts, true)]
     [Arguments(SceneSlot.WeatherTiles, true)]
     [Arguments(SceneSlot.ChartOverlays, true)]
+    [Arguments(SceneSlot.ChartMarks, false)]
     [Arguments(SceneSlot.RadarSweep, false)]
     [Arguments(SceneSlot.Labels, false)]
     public async Task Tile_Slots_Are_The_Chart_And_Weather_Slots(SceneSlot slot, bool tile)
