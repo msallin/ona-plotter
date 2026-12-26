@@ -242,7 +242,9 @@ public sealed class MapFrameBuilder
             CourseUpRad: positionStale ? null : CogSourceResolver.ResolveTrue(
                 sources.Vector, data, sources.CogTrueMean, sources.CogMagneticMean),
             HeadingStale: data.IsHeadingStale,
-            PositionStale: positionStale);
+            PositionStale: positionStale,
+            SteadyCourseRad: positionStale ? null : CogSourceResolver.ResolveTrue(
+                CogSource.TrueSmoothed, data, sources.CogTrueMean, sources.CogMagneticMean));
 
         return new FramePayload(pos, track, course, current, laylines, data.ShownReference, rotation);
     }

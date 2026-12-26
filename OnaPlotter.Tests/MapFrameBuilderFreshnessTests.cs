@@ -90,6 +90,7 @@ public class MapFrameBuilderFreshnessTests
         await Assert.That(stale.Pos!.Value.CogTrueRad).IsNull();
         await Assert.That(stale.Pos!.Value.Readout.Cog).IsEqualTo(Directions.Text(null));
         await Assert.That(stale.Rotation.CourseUpRad).IsNull();
+        await Assert.That(stale.Rotation.SteadyCourseRad).IsNull();
         await Assert.That(stale.Rotation.PositionStale).IsTrue();
         // The live compass still turns the icon; no COG does.
         await Assert.That(stale.Pos!.Value.IconTrueRad).IsEqualTo(0.7);

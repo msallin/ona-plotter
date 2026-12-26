@@ -141,7 +141,7 @@ public class FollowFuzzTests
         private void Apply(double? course, double speed)
         {
             var (lat, lon) = Projection.ToLatLon(_boat);
-            _view.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(course + 0.2, course), speed));
+            _view.ApplyFrame(new ViewFrame(true, lat, lon, new UpAngles(course + 0.2, course), speed, course));
         }
 
         // Cards along the edges, now and then over nearly everything.

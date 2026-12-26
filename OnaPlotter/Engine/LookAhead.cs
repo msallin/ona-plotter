@@ -17,7 +17,8 @@ namespace OnaPlotter.Engine;
 ///   every wave;</item>
 ///   <item>without a course, or slower than <see cref="StopMps"/>, the boat
 ///   sits in the middle: at anchor and adrift the course is noise. It looks
-///   ahead again from <see cref="StartMps"/>.</item>
+///   ahead again from <see cref="StartMps"/>. The two are far apart, so
+///   manoeuvring in a marina does not cross both.</item>
 /// </list>
 /// <para>Example: 25 % on a free part of 1000 x 600 px whose middle is the
 /// chart's. Course up, the boat is 150 px below the middle, with 450 px of
@@ -35,8 +36,8 @@ public sealed class LookAhead
     /// <summary>The boat looks ahead from this speed on, 1.5 kn.</summary>
     public const double StartMps = 1.5 / Format.MsToKnots;
 
-    /// <summary>Below this speed it no longer does, 1 kn.</summary>
-    public const double StopMps = 1.0 / Format.MsToKnots;
+    /// <summary>Below this speed it no longer does, 0.5 kn.</summary>
+    public const double StopMps = 0.5 / Format.MsToKnots;
 
     /// <summary>The least distance of the boat from the edges of the free
     /// part, CSS px.</summary>
@@ -60,8 +61,8 @@ public sealed class LookAhead
     }
 
     /// <summary>Takes the frame's course and speed.</summary>
-    /// <param name="courseRad">The true course over ground; null without a
-    /// live one.</param>
+    /// <param name="courseRad">The true course over ground, a mean over the
+    /// yaw of the boat; null without a live one.</param>
     /// <param name="speedMps">The speed over ground; null without a live
     /// one.</param>
     /// <param name="aheadIsUp">The chart is turned to the boat's course or

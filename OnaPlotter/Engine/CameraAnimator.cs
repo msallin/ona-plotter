@@ -118,6 +118,8 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     private ScreenPoint? _shiftTo;
     private ScreenPoint _shiftFrom;
     private double _shiftStartT = double.NaN;
+    // How much of the way it has gone, 0 to 1.
+    private double _shiftDone;
 
     private bool _settlePending;
     // The frame time of the last Run.
@@ -301,14 +303,27 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
     /// Moves the follow anchor to <paramref name="offset"/>
     /// (<see cref="MapCamera.FollowOffset"/>), eased over
     /// <see cref="ShiftDurationMs"/>; the boat goes along and follow stays
-    /// on. A shift ends where it is when follow does.
+    /// on. A shift ends where it is when follow does. One asked for in the
+    /// first half of another goes on at its pace, so a run of them is one
+    /// shift rather than a string of slow starts.
     /// </summary>
     public void ShiftFollowTo(ScreenPoint offset)
     {
         if (!double.IsFinite(offset.X) || !double.IsFinite(offset.Y)) return;
-        _shiftFrom = _camera.FollowOffset;
+        var at = _camera.FollowOffset;
+        if (_shiftTo is not null && _shiftDone <= 0.5)
+        {
+            // The start from which this much of the new way ends where it is.
+            double left = 1 - _shiftDone;
+            _shiftFrom = new ScreenPoint((at.X - offset.X * _shiftDone) / left, (at.Y - offset.Y * _shiftDone) / left);
+        }
+        else
+        {
+            _shiftFrom = at;
+            _shiftStartT = double.NaN;
+            _shiftDone = 0;
+        }
         _shiftTo = offset;
-        _shiftStartT = double.NaN;
         _requestFrame();
     }
 
@@ -522,7 +537,7 @@ public sealed class CameraAnimator : IFrameStage, IDisposable
             return;
         }
         if (p <= 0) return;
-        double e = Easing.EaseInOut(p);
+        double e = _shiftDone = Easing.EaseInOut(p);
         _camera.SetFollowOffset(new ScreenPoint(_shiftFrom.X + (to.X - _shiftFrom.X) * e, _shiftFrom.Y + (to.Y - _shiftFrom.Y) * e));
     }
 

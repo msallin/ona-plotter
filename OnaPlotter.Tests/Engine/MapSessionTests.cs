@@ -425,7 +425,7 @@ public class MapSessionTests
         rig.Session.Layers.OwnShip.ApplyFrame(
             new OnaPlotter.Utilities.FramePayload(
                 new OnaPlotter.Utilities.FramePos(60.16, 24.96, null, 1.4, 3, Math.PI / 2, default), null, null, null, null, default,
-                new OnaPlotter.Utilities.FrameRotation(Math.PI / 2, 1.4)));
+                new OnaPlotter.Utilities.FrameRotation(Math.PI / 2, 1.4, SteadyCourseRad: 1.4)));
         rig.Bridge.Settle(200);
 
         var cam = rig.Host.Camera;

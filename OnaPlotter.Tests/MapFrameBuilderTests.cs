@@ -94,6 +94,19 @@ public class MapFrameBuilderTests
     }
 
     [Test]
+    public async Task The_Steady_Course_Is_The_Mean_Also_For_A_Vector_Of_The_Live_Course()
+    {
+        // A boat that yaws downwind: the vector swings, the look-ahead not.
+        var nav = new NavigationData();
+        nav.Apply("navigation.courseOverGroundTrue", Rad(130));
+        var rotation = new MapFrameBuilder().Build(nav,
+            new FrameSources(default, CogSource.TrueRealtime, default, CogTrueMean: Rad(95), null, null)).Rotation;
+
+        await Assert.That(Deg(rotation.CourseUpRad!.Value)).IsEqualTo(130).Within(1e-9);
+        await Assert.That(Deg(rotation.SteadyCourseRad!.Value)).IsEqualTo(95).Within(1e-9);
+    }
+
+    [Test]
     public async Task MagneticPreference_WithoutVariation_TrueCogStillTurnsCourseUp()
     {
         // Fluxgate without variation, GPS COG true: course-up and the
