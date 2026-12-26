@@ -100,8 +100,11 @@ internal sealed class RouteStepWatch
     public Reached? NoteDistance(in Sighting boat, DateTime nowUtc)
     {
         if (_next is { } next) _next = next.SeenFrom(boat, nowUtc);
-        // Without an own position, one that follows both halves in the order
-        // the server sends them is not to the point left.
+        // Without an own position, one that follows index and point is taken for
+        // the next waypoint's: it is after every step, and counting it for the
+        // point left would tell an arrival for each step by hand close to the
+        // next waypoint. The other way round takes an edit and a step in one
+        // full send buffer.
         if (_left is { } left && (boat.Latitude is not null || !left.HasStep))
             _left = left with { Point = left.Point.SeenFrom(boat, nowUtc) };
         return Complete(nowUtc);
@@ -146,7 +149,9 @@ internal sealed class RouteStepWatch
 
     /// <summary>The index of the next point held; null while it is not known: no
     /// route, or a point that came just now ahead of any index. The index held is
-    /// then that of the waypoint before, unless it was an edit.</summary>
+    /// then that of the waypoint before, unless it was an edit. An index that
+    /// comes much later is not waited for: no server sends it so, and after an
+    /// edit it is that of the next leg.</summary>
     public int? IndexOfPoint(DateTime nowUtc)
     {
         if (_left is { HasStep: false } left && Within(Together, left.Utc, nowUtc)) return null;

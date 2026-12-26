@@ -467,25 +467,24 @@ public class WaypointApproachAlarmRuleTests
     }
 
     /// <summary>The course moves on to the last waypoint, with overlapping
-    /// circles: its flag can come with any part of the move, F at the waypoint
-    /// before and L at the last one. The server sends F I P L; the other orders
-    /// are of a slow link's or an unknown server's.</summary>
+    /// circles: the flag comes at the waypoint before (F) and at the last one
+    /// (L), the index (I) and the position (P) between them. The rule looks after
+    /// every part. The server sends F I P L, and P I in place of I P from a full
+    /// send buffer, but nothing between the two.</summary>
     [Test]
-    // Told before the move is complete: the waypoint left.
     [Arguments("F", "Waypoint reached")]
-    [Arguments("FI", "Waypoint reached")]
-    [Arguments("FP", "Waypoint reached")]
     [Arguments("FIP", "Waypoint reached")]
     [Arguments("FPI", "Waypoint reached")]
-    [Arguments("IF", "Waypoint reached")]
-    // At the last one.
     [Arguments("IPL", "Final waypoint reached")]
-    [Arguments("PLI", "Final waypoint reached")]
     [Arguments("PIL", "Final waypoint reached")]
-    [Arguments("FIPL", "Final waypoint reached")]
-    [Arguments("FPLI", "Final waypoint reached")]
-    [Arguments("FPIL", "Final waypoint reached")]
-    public async Task OnlyTheLastWaypoint_IsToldAsTheFinalOne_InEveryOrder(string order, string message)
+    [Arguments("FIPL", "Waypoint reached, Final waypoint reached")]
+    [Arguments("FPIL", "Waypoint reached, Final waypoint reached")]
+    // Not sent by the server: the flag of the waypoint before after the index.
+    [Arguments("IFP", "Waypoint reached")]
+    // Nor that of the last one before its index. By then the point is one with
+    // the index before, as after an edit, and it stays an ordinary waypoint.
+    [Arguments("PLI", "Waypoint reached")]
+    public async Task OnlyTheLastWaypoint_IsToldAsTheFinalOne_InEveryOrder(string order, string messages)
     {
         var s = new Server();
         s.Nav.ApplyString("navigation.course.activeRoute.href", "/resources/routes/a");
@@ -493,6 +492,7 @@ public class WaypointApproachAlarmRuleTests
         s.Nav.Apply("navigation.course.activeRoute.pointTotal", 3);
         s.Nav.Apply("navigation.course.arrivalCircle", 100);
         s.Time.Advance(TimeSpan.FromMinutes(10));
+        List<string> told = [];
         foreach (char part in order)
         {
             if (part == 'I') s.Nav.Apply("navigation.course.activeRoute.pointIndex", 2);
@@ -502,9 +502,10 @@ public class WaypointApproachAlarmRuleTests
                 s.Nav.ApplyBool(Arrival, true);
                 s.Nav.Apply("navigation.course.calcValues.distance", 60);
             }
+            if (s.Check() is { } alarm) told.Add(alarm.Message);
         }
 
-        await Assert.That(s.Check()?.Message).IsEqualTo(message);
+        await Assert.That(string.Join(", ", told)).IsEqualTo(messages);
     }
 
     [Test]
