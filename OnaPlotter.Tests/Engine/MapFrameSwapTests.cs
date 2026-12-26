@@ -14,6 +14,20 @@ namespace OnaPlotter.Tests.Engine;
 public class MapFrameSwapTests
 {
     [Test]
+    public async Task CoversView_IsNotSaidOfAViewNoTickHasSelectedFor()
+    {
+        var r = new FrameRig();
+        r.Tick();
+        r.LoadVisible(Osm);
+        r.Tick();
+        await Assert.That(r.Frame.CoversView(Osm)).IsTrue();
+
+        // A pan far off, seen by a layer before the frame's tick.
+        r.Cam.PanByScreen(5000, 0);
+        await Assert.That(r.Frame.CoversView(Osm)).IsFalse();
+    }
+
+    [Test]
     public async Task ReplaceSource_OldKeepsDrawingUntilTheNewVisibleTilesAreIn_ThenSwapsInOneFrame()
     {
         // A weather step or a republished chart: new URLs, new handle.

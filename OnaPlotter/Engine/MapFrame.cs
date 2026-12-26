@@ -545,9 +545,12 @@ public sealed class MapFrame
     public double? CoverageOf(int source) => ChartOf(source) is { } chart ? _swaps.Coverage(chart) : null;
 
     /// <summary>Whether a chart has every tile of the view: what is below it
-    /// can go without a gap. Not one that shows nothing at this zoom. Scans
+    /// can go without a gap. Not one that shows nothing at this zoom, nor
+    /// before a <see cref="Tick"/> has selected for the camera as it is: the
+    /// tiles of the view before a pan say nothing of the one after it. Scans
     /// the visible set.</summary>
-    public bool CoversView(int source) => ChartOf(source) is { } chart && _swaps.CoversView(chart);
+    public bool CoversView(int source) =>
+        ChartOf(source) is { } chart && chart.ComputedForVersion == _camera.Version && _swaps.CoversView(chart);
 
     /// <summary>Whether the chart behind <paramref name="source"/> (any of
     /// its handles) has a staged replacement that is stalled (see the class
