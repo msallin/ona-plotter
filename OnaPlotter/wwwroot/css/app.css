@@ -10441,6 +10441,55 @@ div.chart-notice-chip { cursor: default; }
     }
     .map-container.editing .forecast-bar-time { margin-left: auto; }
 }
+/* Short, wide map: above the edit bar there is no room between the
+   waypoint list and a safety chip, so the time takes the bottom corner
+   left of the control bar (four buttons, 250 px), which editing leaves
+   free. An anchor drag alarm shares the stack and keeps its place. */
+@container map (max-height: 440px) and (min-width: 560px) {
+    .map-container.editing > .hud-stack.hud-stack-bc:not(:has(> .anchor-alarm)) {
+        left: max(var(--hud-edge), var(--safe-left));
+        bottom: var(--ctrl-bar-offset);
+        transform: none;
+        align-items: flex-start;
+        max-width: calc(50% - 125px - var(--hud-edge) - var(--hud-gap));
+    }
+    /* Nothing is left above the edit bar for the others to clear. */
+    .map-container.editing:not(:has(> .hud-stack-bc > .anchor-alarm)) > * {
+        --bc-stack-h: 0px;
+    }
+    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) > .forecast-bar {
+        width: max-content;
+        min-height: var(--ctrl-bar-height);
+        flex-direction: column;
+        flex-wrap: nowrap;
+        align-items: flex-start;
+        justify-content: center;
+        padding-block: 4px;
+    }
+    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar-head {
+        flex: 0 0 auto;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0;
+        white-space: normal;
+    }
+    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar-time {
+        margin-left: 0;
+        white-space: nowrap;
+    }
+    /* What is wrong stands in for the name, small: the corner is narrow.
+       It goes above the time, so that what does not fit goes under the edit
+       bar and the time stays in the corner. */
+    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar:has(.forecast-bar-problem) .hud-card-name {
+        display: none;
+    }
+    .map-container.editing > .hud-stack-bc:not(:has(> .anchor-alarm)) .forecast-bar-problem {
+        order: -1;
+        flex: 0 0 auto;
+        font-size: 0.7rem;
+        line-height: 1.15;
+    }
+}
 
 /* ===== Anchor Alarm HUD Panel =====
    Shares the .hud-stack-bc stack with the route card, above it when
