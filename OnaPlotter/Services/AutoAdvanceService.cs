@@ -123,12 +123,15 @@ public sealed class AutoAdvanceService : IDisposable
     private DateTimeOffset _liveSince = DateTimeOffset.MinValue;
 
     /// <summary>The boat reached the end of a leg.</summary>
-    /// <param name="Leg">The leg held then.</param>
+    /// <param name="Seen">The leg held then, and the waypoint.</param>
     /// <param name="Reason">For the helm.</param>
     /// <param name="Doubtful">It had to wait: the flags may be of another
     /// leg, and if they are reset it was none.</param>
     /// <param name="Retry">Moving on from it has failed.</param>
-    private readonly record struct Arrival(RouteLeg Leg, string Reason, bool Doubtful = false, bool Retry = false);
+    private readonly record struct Arrival(SeenLeg Seen, string Reason, bool Doubtful = false, bool Retry = false)
+    {
+        public RouteLeg Leg => Seen.Leg;
+    }
 
     /// <summary>An arrival that has not been acted on yet; gone when the
     /// server's flags are reset.</summary>
@@ -142,7 +145,14 @@ public sealed class AutoAdvanceService : IDisposable
 
     /// <summary>The last leg of a route the data held in full, and its
     /// waypoint, see <see cref="FollowRouteSwitch"/>.</summary>
-    private (RouteLeg Leg, (double? Lat, double? Lon) End) _heldLeg;
+    private SeenLeg _heldLeg;
+
+    /// <summary><see cref="NavigationData.NextPointRevision"/> then.</summary>
+    private int _heldPoint;
+
+    /// <summary>The leg of another route, whose waypoint is not told
+    /// yet.</summary>
+    private RouteLeg? _switchedTo;
 
     /// <summary>Since when the flags are true for a leg that no arrival is
     /// known of; null once they are reset or the helm was told.</summary>
@@ -334,18 +344,32 @@ public sealed class AutoAdvanceService : IDisposable
     /// the same leg, as when the route is ended early
     /// (<see cref="Routes.RouteEndFlow"/>), here or on another plotter: an
     /// arrival at its end that was told is not told again, and one that is
-    /// still to be acted on counts for the route followed now.</summary>
+    /// still to be acted on counts for the route followed now.
+    /// <para>The server tells the route first and its next point after it, also
+    /// when that is the same: until then the point held is the one of the route
+    /// before.</para></summary>
     private void FollowRouteSwitch()
     {
         var data = _signalk.Data;
         var leg = RouteLeg.Of(data);
         if (leg is not { RouteId.Length: > 0, Index: not null }) return;
-        var (was, end) = _heldLeg;
-        _heldLeg = (leg, (data.CourseNextPointLatitude, data.CourseNextPointLongitude));
-        if (was.Index is null || leg.RouteId == was.RouteId || !NavigationData.IsSameWaypoint(end, _heldLeg.End)) return;
+        var held = _heldLeg;
+        var was = held.Leg;
+        bool isSwitch = was.Index is not null && leg.RouteId != was.RouteId;
+        if (isSwitch && data.NextPointRevision == _heldPoint && (_switchedTo is null || _switchedTo == leg))
+        {
+            _switchedTo = leg;
+            return;
+        }
+        // Moved on before its waypoint was told: that one is of a later leg.
+        bool isLater = _switchedTo is { } first && first != leg;
+        _switchedTo = null;
+        _heldLeg = SeenLeg.Of(data);
+        _heldPoint = data.NextPointRevision;
+        if (!isSwitch || isLater || held.End is null || _heldLeg.End is null || held.EndsElsewhere(_heldLeg.End)) return;
         foreach (var (path, raisedOn) in _raisedOn)
             if (raisedOn == was) _raisedOn[path] = leg;
-        if (_arrival is { } arrival && arrival.Leg == was) _arrival = arrival with { Leg = leg };
+        if (_arrival is { } arrival && arrival.Leg == was) _arrival = arrival with { Seen = _heldLeg };
         if (_lastLeg != was) return;
         _lastLeg = leg;
         _movedOnAt = null;
@@ -390,7 +414,7 @@ public sealed class AutoAdvanceService : IDisposable
             // The second flag of an arrival is no arrival of its own.
             if (!(flagged || _asking) || leg != _lastLeg)
             {
-                _arrival ??= new(leg, perpEdge ? "perpendicular passed" : "arrival circle");
+                _arrival ??= new(SeenLeg.Of(data), perpEdge ? "perpendicular passed" : "arrival circle");
                 _movedOnAt = null;
             }
         }
@@ -404,9 +428,9 @@ public sealed class AutoAdvanceService : IDisposable
 
         // After a connect the index may come later than the flags, which
         // then need the time to be reset from there on.
-        if (settling && _arrival is { Leg.Index: null } early && data.ActiveRoutePointIndex is not null)
+        if (settling && _arrival is { Seen.Leg.Index: null } early && data.ActiveRoutePointIndex is not null)
         {
-            _arrival = early with { Leg = leg };
+            _arrival = early with { Seen = SeenLeg.Of(data) };
             _liveSince = now;
         }
 
@@ -494,15 +518,18 @@ public sealed class AutoAdvanceService : IDisposable
             Failed(arrival, r.Error ?? "course unknown");
             return false;
         }
-        bool serverLeftIt = r.Success && (r.Value?.Route is not { } at || RouteLeg.Of(at) != arrival.Leg);
-        if (serverLeftIt || RouteLeg.Of(_signalk.Data) != arrival.Leg)
+        // A changed route can have another waypoint at the same number.
+        bool serverLeftIt = r.Success && (r.Value?.Route is not { } at || RouteLeg.Of(at) != arrival.Leg
+            || arrival.Seen.EndsElsewhere(r.Value.NextPoint));
+        var held = SeenLeg.Of(_signalk.Data);
+        if (serverLeftIt || held.Leg != arrival.Leg || arrival.Seen.EndsElsewhere(held.End))
         {
             // Another route to the same waypoint, which the data may not tell
             // yet: the arrival is still to be acted on, there.
             if (_lastLeg != arrival.Leg || r.Value is { Route: { } switched, NextPoint: { } to }
-                && RouteLeg.Of(switched).RouteId != arrival.Leg.RouteId && NavigationData.IsSameWaypoint(_heldLeg.End, to))
+                && RouteLeg.Of(switched).RouteId != arrival.Leg.RouteId && arrival.Seen.End is not null && !arrival.Seen.EndsElsewhere(to))
             {
-                _arrival ??= arrival with { Leg = _lastLeg, Doubtful = true };
+                _arrival ??= arrival with { Seen = arrival.Seen with { Leg = _lastLeg }, Doubtful = true };
                 return false;
             }
             // Mostly another plotter was quicker and the server resets its
