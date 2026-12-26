@@ -60,7 +60,7 @@ function painted(shape) {
         },
     });
     rasterizeSprites((width, height) => ({ width, height, getContext: () => ctx }), 64, 64, 1,
-        Float64Array.of(shape, BOX, 0, INK, HALO, 0, 0), Float64Array.of(1, 1, BOX + 2, BOX + 2));
+        Float64Array.of(shape, BOX, 0, INK, HALO, 0, 0, 0, 0, 0), Float64Array.of(1, 1, BOX + 2, BOX + 2));
     return out;
 }
 

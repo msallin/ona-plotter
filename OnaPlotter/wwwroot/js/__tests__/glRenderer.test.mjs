@@ -560,7 +560,7 @@ test('a hidden page, which runs no frames, uploads its tiles as they come', asyn
 });
 
 // One 14 px circle sprite (SpriteSpec.Stride doubles).
-const CIRCLE = Float64Array.of(SHAPE_CIRCLE, 14, 2, -1, -1, 0, 0);
+const CIRCLE = Float64Array.of(SHAPE_CIRCLE, 14, 2, -1, -1, 0, 0, 0, 0, 0);
 // buildSprites' layout for it: a 256 x 128 sheet, 20 x 20 drawn, at (1, 1).
 const LAYOUT = Float64Array.of(256, 128, 20, 20, 1, 1, 18, 18);
 
