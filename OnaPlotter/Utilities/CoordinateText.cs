@@ -47,10 +47,20 @@ public static class CoordinateText
         return TryWriteLon(text, ref length, lon, format) ? new string(text[..length]) : Missing;
     }
 
-    /// <summary>The coordinate in the smallest unit its text shows: two with
-    /// the same number read the same. For a readout that repaints only when
-    /// its text changes.</summary>
-    public static long ShownUnits(double degrees, CoordinateFormat format) =>
+    /// <summary>The latitude in the smallest unit <see cref="Lat"/> shows: two
+    /// with the same number read the same. For a readout that repaints only
+    /// when its text changes.</summary>
+    public static long ShownLat(double? degrees, CoordinateFormat format) =>
+        degrees is double lat && IsLatitude(lat) ? Units(lat, format) : long.MinValue;
+
+    /// <summary>The longitude in the smallest unit <see cref="Lon"/> shows, on
+    /// the side of 180° it shows it on.</summary>
+    public static long ShownLon(double? degrees, CoordinateFormat format) =>
+        degrees is double lon && double.IsFinite(lon) ? Units(ChartPosition.WithinHalfTurn(lon), format) : long.MinValue;
+
+    private static bool IsLatitude(double degrees) => Math.Abs(degrees) <= 90;
+
+    private static long Units(double degrees, CoordinateFormat format) =>
         (long)Math.Round(degrees * UnitsPerDegree(format), MidpointRounding.AwayFromZero);
 
     private static int UnitsPerDegree(CoordinateFormat format) => format switch
@@ -63,7 +73,7 @@ public static class CoordinateText
 
     private static bool TryWriteLat(Span<char> text, ref int at, double? degrees, CoordinateFormat format)
     {
-        if (degrees is not double lat || !(Math.Abs(lat) <= 90)) return false;
+        if (degrees is not double lat || !IsLatitude(lat)) return false;
         Write(text, ref at, lat, format, degreeDigits: 2, 'N', 'S');
         return true;
     }
@@ -78,7 +88,7 @@ public static class CoordinateText
     private static void Write(Span<char> text, ref int at, double value, CoordinateFormat format, int degreeDigits,
         char positive, char negative)
     {
-        long units = ShownUnits(value, format);
+        long units = Units(value, format);
         (long degrees, long rest) = Math.DivRem(Math.Abs(units), UnitsPerDegree(format));
         Digits(text, ref at, degrees, degreeDigits);
         switch (format)

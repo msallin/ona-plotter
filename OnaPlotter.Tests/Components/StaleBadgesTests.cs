@@ -7,6 +7,7 @@ using OnaPlotter.Components.Shared;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Api;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -171,16 +172,7 @@ public class StaleBadgesTests
         var (nav, clock) = LiveBoat();
         nav.Apply("environment.depth.belowKeel", 4.0);
         await using var client = ClientOver(nav, clock);
-        var source = new OnaPlotter.Services.Weather.PointForecastSource(new FakeWeatherApi(),
-            new OnaPlotter.Services.Weather.PointForecastCache(clock), clock);
-        ctx.Services.AddSingleton(client);
-        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv()));
-        ctx.Services.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(new FakeSettings());
-        ctx.Services.AddSingleton<TimeProvider>(clock);
-        ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.WeatherForecastStore());
-        ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
-            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), source, new FakeSignalkClient(), () => null, clock,
-            NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
+        AddDashboardServices(ctx, client, clock, new FakeSettings());
         var cut = ctx.Render<Dashboard>();
         await Assert.That(cut.Markup).DoesNotContain("No live");
         await Assert.That(cut.FindAll(".dash-stale").Count).IsEqualTo(0);
@@ -191,5 +183,39 @@ public class StaleBadgesTests
                      "No live TWA", "No live TWS", "No live COG", "No live TWD", "No live fix" })
             await Assert.That(cut.Markup).Contains(chip);
         await Assert.That(cut.FindAll(".dash-stale").Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Dashboard_ShowsAStepOfTheFix_ThatOnlyDecimalDegreesShow()
+    {
+        using var ctx = new BunitContext();
+        var (nav, clock) = LiveBoat();
+        await using var client = ClientOver(nav, clock);
+        AddDashboardServices(ctx, client, clock, new FakeSettings { PositionFormat = CoordinateFormat.Dd });
+        var cut = ctx.Render<Dashboard>();
+        // Both within the same second: nothing else on the page changes.
+        void Fix(string lat) => client.ProcessMessage(
+            $$"""{"context":"vessels.self","updates":[{"$source":"gps","timestamp":"{{clock.GetUtcNow():O}}","values":[{"path":"navigation.position","value":{"latitude":{{lat}},"longitude":11} }]}]}""");
+        await cut.InvokeAsync(() => Fix("54.000014"));
+        await Assert.That(cut.Find(".dash-position").TextContent).IsEqualTo("54.00001°N");
+
+        await cut.InvokeAsync(() => Fix("54.000016"));
+
+        await Assert.That(cut.Find(".dash-position").TextContent).IsEqualTo("54.00002°N");
+    }
+
+    private static void AddDashboardServices(BunitContext ctx, SignalkClient client, FakeTimeProvider clock, FakeSettings settings)
+    {
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var source = new OnaPlotter.Services.Weather.PointForecastSource(new FakeWeatherApi(),
+            new OnaPlotter.Services.Weather.PointForecastCache(clock), clock);
+        ctx.Services.AddSingleton(client);
+        ctx.Services.AddSingleton<IPolarService>(new PolarService(new InMemoryKv()));
+        ctx.Services.AddSingleton<OnaPlotter.Services.Settings.IMapDisplaySettings>(settings);
+        ctx.Services.AddSingleton<TimeProvider>(clock);
+        ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.WeatherForecastStore());
+        ctx.Services.AddSingleton(new OnaPlotter.Services.Weather.RouteForecastService(
+            new OnaPlotter.Tests.Services.Resources.FakeRouteApi(), source, new FakeSignalkClient(), () => null, clock,
+            NullLogger<OnaPlotter.Services.Weather.RouteForecastService>.Instance));
     }
 }

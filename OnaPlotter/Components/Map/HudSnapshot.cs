@@ -103,9 +103,6 @@ public readonly record struct HudSnapshot(
             ? nowUtc.Ticks / TimeSpan.TicksPerMinute
             : 0;
 
-        long Shown(double? degrees) =>
-            degrees is double d && double.IsFinite(d) ? CoordinateText.ShownUnits(d, live.PositionFormat) : long.MinValue;
-
         return new(
             new MotionPart(
                 Q(data.SpeedOverGround, 1), Q(avg.SogMean30Sec, 1), Q(data.SpeedThroughWater, 1),
@@ -114,7 +111,9 @@ public readonly record struct HudSnapshot(
                 data.PreferMagneticCourse, Q(data.MagneticVariation, 3),
                 Q(data.Heading, 2), Q(data.HeadingTrue, 2), Q(data.HeadingMagnetic, 2),
                 data.PreferMagneticHeading,
-                live.PositionFormat, Shown(data.Latitude), Shown(data.Longitude),
+                live.PositionFormat,
+                CoordinateText.ShownLat(data.Latitude, live.PositionFormat),
+                CoordinateText.ShownLon(data.Longitude, live.PositionFormat),
                 data.IsPositionStale, data.IsHeadingStale),
             new WindPart(
                 Q(data.WindAngleApparent, 2), Q(avg.AwaMean30Sec, 2),
