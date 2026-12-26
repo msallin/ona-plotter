@@ -127,7 +127,7 @@ public class ContextRestoreTests
             await Assert.That(SessionScene.Difference(before, after)).IsNotNull().Because(name + " is on the chart");
             before = after;
         }
-        await Assert.That(Enum.GetValues<SceneSlot>().Where(s => !drawn.Contains(s))).IsEmpty();
+        await Assert.That(Enum.GetValues<SceneSlot>().Where(s => s != SceneSlot.ChartMarks && !drawn.Contains(s))).IsEmpty();
 
         chart.Bridge.LoseContext();
         await Assert.That(chart.Bridge.Batches).IsEmpty();

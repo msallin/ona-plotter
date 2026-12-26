@@ -19,9 +19,9 @@ import { createDrawer } from '../gl/glDraw.js';
 import { createTextureStore } from '../gl/glTextures.js';
 
 const BASE_CHARTS = 0;
-const RADAR_SWEEP = 3;
-const TRACKS = 5;
-const ICONS = 8;
+const RADAR_SWEEP = 4;
+const TRACKS = 6;
+const ICONS = 9;
 
 // Uniforms as C# lays them out (mat4s, then offsets), every float distinct.
 const SOME = Float32Array.from({ length: UNIFORM_LENGTH }, (_, i) => (i + 1) / 128);
