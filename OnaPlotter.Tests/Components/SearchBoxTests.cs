@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
 using OnaPlotter.Components.Layout;
+using OnaPlotter.Components.Shared;
 using OnaPlotter.Services.Places;
 using OnaPlotter.Services.State;
 
@@ -50,6 +51,7 @@ public class SearchBoxTests
     {
         ctx.Services.AddSingleton<IPlaceSearchService>(search);
         ctx.Services.AddSingleton<ChartHold>();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         var onExpanded = expandedLog is null
             ? EventCallback<bool>.Empty
             : EventCallback.Factory.Create<bool>(new object(), expandedLog.Add);
@@ -97,6 +99,22 @@ public class SearchBoxTests
     }
 
     [Test]
+    public async Task The_Results_Hold_The_Chart_And_Close_When_The_Layout_Hides_Them()
+    {
+        using var ctx = new Bunit.BunitContext();
+        var cut = Render(ctx, new StubSearch { NextResults = [Pl("Berlin")] });
+        await cut.Find(".topbar-search-input").InputAsync(new() { Value = "ber" });
+        var chart = ctx.Services.GetRequiredService<ChartHold>();
+        await Assert.That(chart.IsHeld).IsTrue();
+
+        // A phone's width hides them with the field.
+        await cut.InvokeAsync(() => cut.FindComponent<HoldsChart>().Instance.OnShown(false));
+
+        await Assert.That(chart.IsHeld).IsFalse();
+        await Assert.That(cut.FindAll(".topbar-search-dropdown")).IsEmpty();
+    }
+
+    [Test]
     public async Task Typing_Triggers_Search_And_Renders_Results()
     {
         using var ctx = new Bunit.BunitContext();
@@ -110,8 +128,6 @@ public class SearchBoxTests
             new() { Value = "ber" });
 
         await Assert.That(search.CallCount).IsEqualTo(1);
-        // The chart stays put while the helm reads them.
-        await Assert.That(ctx.Services.GetRequiredService<ChartHold>().IsHeld).IsTrue();
         await Assert.That(search.LastQuery).IsEqualTo("ber");
 
         var rows = cut.FindAll(".topbar-search-row");

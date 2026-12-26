@@ -191,6 +191,20 @@ public class MainLayoutMapTopbarTests
     }
 
     [Test]
+    public async Task The_Navigation_Drawer_Closes_When_The_Window_Leaves_Its_Layout()
+    {
+        // A tablet turned on its side: CSS hides the drawer's backdrop.
+        await using var rig = await MakeAsync(withMap: false);
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(".topbar-menu-btn").ClickAsync(new()));
+
+        await rig.Cut.InvokeAsync(() => rig.Cut.FindComponent<HoldsChart>().Instance.OnShown(false));
+
+        await Assert.That(rig.Ctx.Services.GetRequiredService<ChartHold>().IsHeld).IsFalse();
+        await Assert.That(rig.Cut.FindAll(".nav-drawer-open, .nav-drawer-backdrop")).IsEmpty();
+        await Assert.That(rig.Cut.Find(".topbar-menu-btn").GetAttribute("aria-expanded")).IsEqualTo("false");
+    }
+
+    [Test]
     public async Task Next_WP_On_The_Arrival_Banner_Moves_The_Route_On_And_Takes_The_Banner_Away()
     {
         await using var rig = await MakeAsync(withMap: false);

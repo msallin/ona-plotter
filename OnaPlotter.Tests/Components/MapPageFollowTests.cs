@@ -1,5 +1,6 @@
 using Bunit;
 using OnaPlotter.Components.Map;
+using OnaPlotter.Components.Shared;
 using OnaPlotter.Engine.Layers;
 using OnaPlotter.Models;
 
@@ -61,6 +62,20 @@ public class MapPageFollowTests
         }
 
         await Assert.That(await BusyAsync(page)).IsTrue();
+    }
+
+    [Test]
+    public async Task The_Add_Menu_Closes_On_A_Map_Too_Small_For_Its_Button()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.FindComponent<MapControls>().FindAll("button.ctrl-btn")
+            .First(b => b.TextContent.Contains("Add")).ClickAsync(new()));
+
+        await page.Cut.InvokeAsync(() => page.Cut.FindComponent<HoldsChart>().Instance.OnShown(false));
+
+        await Assert.That(await BusyAsync(page)).IsFalse();
+        // Nor a backdrop that would take the next tap on the chart.
+        await Assert.That(page.Cut.FindAll(".ctrl-more-menu, .menu-backdrop")).IsEmpty();
     }
 
     [Test]

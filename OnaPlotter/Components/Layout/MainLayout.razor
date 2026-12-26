@@ -28,8 +28,9 @@
 
     @if (_navDrawerOpen)
     {
-        <HoldsChart />
-        <div class="nav-drawer-backdrop" @onclick="CloseNavDrawer"></div>
+        <div class="nav-drawer-backdrop" @onclick="CloseNavDrawer">
+            <HoldsChart OnHidden="() => _navDrawerOpen = false" />
+        </div>
     }
 
     <main id="main-content">
@@ -996,7 +997,8 @@
 
     /// <summary>Navigation drawer state on compact devices, where the
     /// sidebar rail is replaced by a drawer opened from the topbar.
-    /// Wider layouts never render the menu button, so it stays false.</summary>
+    /// Wider layouts have no menu button; the drawer closes when the window
+    /// leaves the drawer's tier (<see cref="HoldsChart.OnHidden"/>).</summary>
     private bool _navDrawerOpen;
 
     /// <summary>Shape of viewport.js screenProbe().</summary>

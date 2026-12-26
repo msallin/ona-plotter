@@ -62,7 +62,7 @@
 
     @if (_open)
     {
-        <HoldsChart />
+        <HoldsChart OnHidden="() => _open = false" />
         <ul class="topbar-search-dropdown" role="listbox">
             @if (_results.Count == 0 && !_loading)
             {

@@ -205,8 +205,8 @@
        dismissal flag is stored in KV so it only shows once per device. *@
     @if (touchCoachmarkVisible)
     {
-        <HoldsChart />
         <div class="touch-coachmark" @onclick="DismissTouchCoachmark">
+            <HoldsChart />
             <span>Tip: long-press the map for options</span>
         </div>
     }
@@ -344,7 +344,6 @@
        full-screen backdrop for outside-click dismissal lives here. *@
     @if (fabMenuOpen)
     {
-        <HoldsChart />
         <div class="menu-backdrop" @onclick="() => fabMenuOpen = false"></div>
     }
 
