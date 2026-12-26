@@ -197,28 +197,3 @@ public static class Format
     public static string DateTimeLocalInput(DateTime t) =>
         t.ToString("yyyy-MM-ddTHH:mm", CultureInfo.InvariantCulture);
 }
-
-/// <summary>A formatted distance: magnitude and unit apart, so markup can
-/// dim the unit. <see cref="ToString"/> gives the plain-text form
-/// ("500 m", "1.00 nm", "--").</summary>
-public readonly record struct DistanceText(string Magnitude, string Unit)
-{
-    /// <summary>No distance: "--", no unit.</summary>
-    public static readonly DistanceText Missing = new("--", "");
-
-    public override string ToString() => Unit.Length == 0 ? Magnitude : Magnitude + " " + Unit;
-}
-
-/// <summary>A formatted cross-track error: magnitude, unit and side
-/// ("STBD" / "PORT" / ""). <see cref="ToString"/> gives the plain-text
-/// form ("296 m STBD", "0 m", "--").</summary>
-public readonly record struct XteText(string Magnitude, string Unit, string Side)
-{
-    /// <summary>No XTE: "--", no unit, no side.</summary>
-    public static readonly XteText Missing = new("--", "", "");
-
-    public override string ToString() =>
-        Unit.Length == 0 ? Magnitude
-        : Side.Length == 0 ? Magnitude + " " + Unit
-        : Magnitude + " " + Unit + " " + Side;
-}
