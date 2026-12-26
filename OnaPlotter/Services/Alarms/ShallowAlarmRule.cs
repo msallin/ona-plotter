@@ -88,10 +88,11 @@ public sealed class ShallowAlarmRule : IAlarmRule
         if (d is null || d >= threshold) return null;
         // SHALLOW is happening now - TTI=0 pins it above any pending
         // danger alarm (a CPA still 5min out).
+        var unit = ctx.Units.Depth;
         return new AlarmInfo(
             RuleId: Id,
             Title: Title,
-            Message: $"Depth {d:F1}m < {threshold:F1}m",
+            Message: $"Depth {unit.Text(d)}{unit.Symbol} < {unit.Text(threshold)}{unit.Symbol}",
             Severity: AlarmSeverity.Danger,
             TimeToEventMinutes: 0);
     }

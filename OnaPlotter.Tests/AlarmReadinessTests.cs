@@ -3,6 +3,7 @@ using OnaPlotter.Models;
 using OnaPlotter.Services;
 using OnaPlotter.Services.Alarms;
 using OnaPlotter.Services.Weather;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests;
 
@@ -12,9 +13,9 @@ namespace OnaPlotter.Tests;
 public class AlarmReadinessTests
 {
     private static AlarmReadinessLine? For(AlarmRuleId rule, FakeSettings? settings = null,
-        NavigationData? data = null, WeatherForecastStore? weather = null) =>
+        NavigationData? data = null, WeatherForecastStore? weather = null, UnitSystem? units = null) =>
         AlarmReadiness.For(rule, settings ?? new FakeSettings(), data ?? new NavigationData(),
-            weather ?? new WeatherForecastStore(), DateTime.UtcNow);
+            weather ?? new WeatherForecastStore(), DateTime.UtcNow, units ?? UnitSystem.NauticalMetric);
 
     private static NavigationData Data(params (string Path, DeltaValue Value)[] values)
     {
@@ -81,7 +82,8 @@ public class AlarmReadinessTests
     public async Task Shallow_AfterADismissal_SaysItStaysQuiet()
     {
         var line = AlarmReadiness.For(AlarmRuleId.Shallow, new FakeSettings { DepthAlarmThreshold = 2 },
-            Data(("environment.depth.belowKeel", 1.2)), new WeatherForecastStore(), DateTime.UtcNow, waitingToRearm: true);
+            Data(("environment.depth.belowKeel", 1.2)), new WeatherForecastStore(), DateTime.UtcNow,
+            UnitSystem.NauticalMetric, waitingToRearm: true);
         await Assert.That(line).IsEqualTo(new AlarmReadinessLine(
             "Dismissed: stays quiet until the depth has been clear for 5 min.", Blocked: true));
     }

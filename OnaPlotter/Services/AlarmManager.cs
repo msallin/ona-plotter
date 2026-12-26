@@ -89,6 +89,7 @@ public sealed class AlarmManager : IAlarmManager
     private readonly ILogger<AlarmManager> _logger;
     private readonly IKeyValueStore _kv;
     private readonly IAppSettings _settings;
+    private readonly IUnitPreferences _units;
     private bool _initialized;
 
     // Active alarms keyed by (RuleId, TargetKey) so the same rule firing on
@@ -294,12 +295,13 @@ public sealed class AlarmManager : IAlarmManager
     // per-alarm IAlarmAcknowledger handle the bridge rule attaches to
     // AlarmInfo, not through a SignalK API held here.
     public AlarmManager(IEnumerable<IAlarmRule> rules, IKeyValueStore kv, IAppSettings settings,
-        TimeProvider time, ILogger<AlarmManager> logger)
+        IUnitPreferences units, TimeProvider time, ILogger<AlarmManager> logger)
     {
         _rules = rules.OrderBy(r => r.Priority).ToList();
         _time = time;
         _kv = kv;
         _settings = settings;
+        _units = units;
         _logger = logger;
     }
 
@@ -380,7 +382,7 @@ public sealed class AlarmManager : IAlarmManager
         SweepExpiredSnoozes(now);
         SweepExpiredDismissCooldowns(now);
 
-        var ctx = new AlarmEvaluationContext(data, vessels, _settings, now, IsSnoozed);
+        var ctx = new AlarmEvaluationContext(data, vessels, _settings, now, IsSnoozed) { Units = _units.Current };
         var disabledRules = _settings.DisabledAlarmRules;
 
         // Every rule gets a chance to produce an alarm. Rather than a
