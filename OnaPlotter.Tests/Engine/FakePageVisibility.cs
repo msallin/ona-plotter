@@ -17,15 +17,16 @@ internal sealed class FakePageVisibility : IPageVisibility
         // The engine and the page each watch.
         OnHidden += onHidden;
         if (Initially is { } hidden) onHidden(hidden);
-        return new Stop(this);
+        return new Stop(this, onHidden);
     }
 
-    private sealed class Stop(FakePageVisibility v) : IDisposable
+    private sealed class Stop(FakePageVisibility v, Action<bool> watcher) : IDisposable
     {
         public void Dispose()
         {
             v.Stopped = true;
             if (v.ThrowOnStop) throw new InvalidOperationException("the watch does not end");
+            v.OnHidden -= watcher;
         }
     }
 }
