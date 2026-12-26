@@ -50,8 +50,11 @@ public class MapPageForecastTests
         await page.Until(() => Bar(page) && Shown(page).Count > 8);
         await Assert.That(Covers(page)).IsEqualTo((RangeScaleCover.ForecastBar, true));
 
+        var now = Shown(page);
         await page.Cut.InvokeAsync(() => page.Cut.Find(".forecast-bar input").Input("7"));
-        await page.Until(() => Shown(page).All(s => s.SpeedMs == 7));
+        await page.Until(() => Shown(page).Count == now.Count && Shown(page).All(s => s.SpeedMs == 7));
+        // A call keeps what it was made with.
+        await Assert.That(now.All(s => s.SpeedMs == 0)).IsTrue();
 
         await page.ToggleLayerAsync("Weather", "Wind forecast", false);
         await page.Until(() => !Bar(page));
