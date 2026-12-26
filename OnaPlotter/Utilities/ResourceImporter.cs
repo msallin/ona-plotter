@@ -296,28 +296,11 @@ public static class ResourceImporter
         var inv = CultureInfo.InvariantCulture;
         if (!double.TryParse(raw, NumberStyles.Float, inv, out value))
         {
-            if (!IsDecimalCommaNumber(raw)
+            if (!NumberText.IsDecimalComma(raw)
                 || !double.TryParse(raw.Replace(',', '.'), NumberStyles.Float, inv, out value))
                 return false;
         }
         return value >= -limit && value <= limit;
-    }
-
-    // True for "[ws][+|-]digits,digits[ws]", e.g. "-80,63417" or " 32,5 ".
-    private static bool IsDecimalCommaNumber(string s)
-    {
-        var t = s.AsSpan().Trim();
-        if (t.Length > 0 && (t[0] == '+' || t[0] == '-')) t = t[1..];
-        int comma = t.IndexOf(',');
-        if (comma <= 0 || comma == t.Length - 1) return false;
-        return IsAsciiDigits(t[..comma]) && IsAsciiDigits(t[(comma + 1)..]);
-
-        static bool IsAsciiDigits(ReadOnlySpan<char> part)
-        {
-            foreach (var c in part)
-                if (!char.IsAsciiDigit(c)) return false;
-            return true;
-        }
     }
 
     // ---------------- GeoJSON -------------------------------------
