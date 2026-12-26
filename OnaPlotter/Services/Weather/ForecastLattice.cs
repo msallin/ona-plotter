@@ -47,21 +47,13 @@ public static class ForecastLattice
     /// <summary>
     /// Fills <paramref name="into"/> with the points of
     /// <paramref name="view"/>, the ones nearest its middle first. An empty
-    /// one for a view without an extent. The view may cross the antimeridian,
-    /// unwrapped (West 170, East 190) or not (West 170, East -170).
+    /// one for a view without an extent (<see cref="ViewSpan"/>).
     /// </summary>
     public static void Fill(GeoBounds view, List<LatticePoint> into)
     {
         into.Clear();
-        double south = Math.Max(view.South, -Projection.MaxLatitude);
-        double north = Math.Min(view.North, Projection.MaxLatitude);
-        double width = view.East - view.West;
-        if (width < 0) width += 360;
-        width = Math.Min(width, 360);
-        // Also false for a NaN.
-        if (!(north > south && width > 0)) return;
-
-        double west = Projection.NormalizeLongitude(view.West);
+        if (ViewSpan.Of(view) is not { } span) return;
+        var (south, north, west, width) = span;
         double midLat = (south + north) / 2, midLon = west + width / 2;
         double squash = Math.Cos(midLat * GeoMath.DegToRad);
         // Not in a row: the finest one that fits, going up.

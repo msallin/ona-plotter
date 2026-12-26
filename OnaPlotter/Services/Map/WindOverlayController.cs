@@ -1,4 +1,3 @@
-using OnaPlotter.Engine;
 using OnaPlotter.Engine.Facades;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Api;
@@ -12,10 +11,9 @@ namespace OnaPlotter.Services.Map;
 /// the points of <see cref="ForecastLattice"/>, from the shared
 /// <see cref="PointForecastSource"/>.
 ///
-/// <para><b>One pass</b> (<see cref="Show"/>) does it all: it looks each cell
-/// of the view up once, draws what is held and lists what is to be asked for.
-/// It runs for a new view, another time and each answer. A forecast is a
-/// whole series of hours, so another time asks the server nothing.</para>
+/// <para><b>One pass</b> looks each cell of the view up once, draws what is
+/// held and lists what is to be asked for. A forecast is a whole series of
+/// hours, so another time asks the server nothing.</para>
 ///
 /// <para><b>Requests.</b> The cells nearest the middle of the view first,
 /// <see cref="MaxInFlight"/> at a time: the chart's tiles share the
@@ -32,13 +30,11 @@ namespace OnaPlotter.Services.Map;
 /// of what it covers, with places it knows still to come. The cells that failed
 /// go last, so they do not hold up the others. A reconnect asks again at once.
 /// A server that wants a login is asked again on a reconnect only. What is held
-/// stays on the chart up to <see cref="KeepFor"/>, and <see cref="Status"/> says
+/// stays on the chart up to <see cref="KeepFor"/>, and
+/// <see cref="ForecastOverlay.Status"/> says
 /// how old it is.</para>
-///
-/// <para>Not thread safe: the page, the timers and the answers share the one
-/// WASM thread.</para>
 /// </summary>
-public sealed class WindOverlayController : IDisposable
+public sealed class WindOverlayController : ForecastOverlay
 {
     private const int RefreshHours = 3;
 
@@ -75,13 +71,9 @@ public sealed class WindOverlayController : IDisposable
     private readonly IMapLayerSource _map;
     private readonly PointForecastSource _forecasts;
     private readonly WeatherForecastStore _weather;
-    private readonly ForecastTime _when;
-    private readonly TimeProvider _time;
     private readonly ILogger _logger;
-    private readonly ITimer _retry;
 
     // The view: its points, the cell of each, and the cells, nearest first.
-    private GeoBounds? _view;
     private readonly List<LatticePoint> _points = [];
     private readonly List<int> _cellOfPoint = [];
     private readonly List<(int Lat, int Lon)> _cells = [];
@@ -101,7 +93,6 @@ public sealed class WindOverlayController : IDisposable
     private readonly List<(int Lat, int Lon)> _failedInQueue = [];
     private int _nextInQueue;
     private readonly HashSet<(int Lat, int Lon)> _inFlight = [];
-    private CancellationTokenSource _cts = new();
 
     // The cells whose last request failed: how often in a row, and when to ask
     // again. The queue: the cells that failed in a row, how far the pause has grown
@@ -113,91 +104,35 @@ public sealed class WindOverlayController : IDisposable
     private bool _loginNeeded;
 
     private (WeatherAvailability, string?) _provider;
-    private bool _hidden;
-    private bool _connected = true;
-    private bool _disposed;
 
     public WindOverlayController(IMapLayerSource map, PointForecastSource forecasts, WeatherForecastStore weather,
-        ForecastTime when, TimeProvider time, ILogger logger)
+        ForecastTime when, TimeProvider time, ILogger logger) : base(ForecastKind.Wind, when, time, logger)
     {
         _map = map;
         _forecasts = forecasts;
         _weather = weather;
-        _when = when;
-        _time = time;
         _logger = logger;
         _provider = (weather.Availability, weather.ProviderName);
-        _retry = time.CreateTimer(_ => ShowUnasked(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _weather.Changed += HandleWeatherChanged;
-        _when.Changed += ShowUnasked;
     }
 
-    /// <summary>Whether the wind is on the chart.</summary>
-    public bool Enabled { get; private set; }
-
-    /// <summary>What the helm should know about it.</summary>
-    public ForecastStatus Status { get; private set; }
-
-    /// <summary><see cref="Status"/> is another one.</summary>
-    public event Action? StatusChanged;
-
-    /// <summary>Puts the wind on the chart or takes it off.</summary>
-    public void SetEnabled(bool enabled)
+    public override void Dispose()
     {
-        if (_disposed || enabled == Enabled) return;
-        Enabled = enabled;
-        if (enabled)
-        {
-            LayOut();
-            Show();
-            return;
-        }
-        ForgetRequests();
-        _map.Layers.Wind.Clear();
-        UpdateStatus();
-    }
-
-    /// <summary>The chart shows another view.</summary>
-    public void SetView(GeoBounds view)
-    {
-        _view = view;
-        if (!Enabled) return;
-        LayOut();
-        Show();
-    }
-
-    /// <summary>Whether nobody sees the page. Who shows it again has the time
-    /// refreshed (<see cref="ForecastTime.Refresh"/>), which catches
-    /// up.</summary>
-    public void SetHidden(bool hidden) => _hidden = hidden;
-
-    /// <summary>Whether the server answers. A reconnect asks again at
-    /// once, whatever failed before.</summary>
-    public void SetConnected(bool connected)
-    {
-        if (connected == _connected && _pauses == 0 && _failed.Count == 0 && !_loginNeeded) return;
-        _connected = connected;
-        // The failures of the old link, and those it still has to come.
-        if (connected) ForgetRequests();
-        Show();
-    }
-
-    public void Dispose()
-    {
-        if (_disposed) return;
-        _disposed = true;
         _weather.Changed -= HandleWeatherChanged;
-        _when.Changed -= ShowUnasked;
-        _cts.Cancel();
-        _cts.Dispose();
-        _retry.Dispose();
+        base.Dispose();
     }
+
+    protected override DateTime? NextTryUtc => _nextRetry;
+
+    protected override bool HasFailures => _pauses > 0 || _failed.Count > 0 || _loginNeeded;
+
+    protected override void TakeOff() => _map.Layers.Wind.Clear();
 
     // The points of the view and their cells, nearest first.
-    private void LayOut()
+    protected override void LayOut()
     {
         _points.Clear();
-        if (_view is { } view) ForecastLattice.Fill(view, _points);
+        if (View is { } view) ForecastLattice.Fill(view, _points);
         _cells.Clear();
         _cellIndex.Clear();
         _cellOfPoint.Clear();
@@ -213,47 +148,17 @@ public sealed class WindOverlayController : IDisposable
         }
     }
 
-    // Draws what is held for the view and the time, and asks for the rest.
-    private void Show()
+    protected override void Pass()
     {
-        if (!Enabled || _disposed) return;
         LookUp();
         Draw();
         AskNext();
-        ArmRetry();
-        UpdateStatus();
-    }
-
-    private void ArmRetry()
-    {
-        var wait = Timeout.InfiniteTimeSpan;
-        if (_nextRetry is { } retry)
-        {
-            // Drawing took time: the moment may have passed since LookUp.
-            wait = retry - _time.GetUtcNow().UtcDateTime;
-            if (wait < TimeSpan.Zero) wait = TimeSpan.Zero;
-        }
-        _retry.Change(wait, Timeout.InfiniteTimeSpan);
-    }
-
-    // For a timer, an event or an answer: nobody is there to tell the helm
-    // that the chart failed.
-    private void ShowUnasked()
-    {
-        try
-        {
-            Show();
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Showing the wind forecast failed");
-        }
     }
 
     private void LookUp()
     {
-        var now = _time.GetUtcNow().UtcDateTime;
-        var target = _when.TargetUtc;
+        var now = NowUtc;
+        var target = When.TargetUtc;
         _windOfCell.Clear();
         _queue.Clear();
         _failedInQueue.Clear();
@@ -320,13 +225,13 @@ public sealed class WindOverlayController : IDisposable
 
     private bool HasNoProvider => _weather.Availability is WeatherAvailability.NoProvider or WeatherAvailability.NoWeatherApi;
 
-    private bool MayAsk => Enabled && !_disposed && !_hidden && _connected && !_loginNeeded
-        && _weather.Availability == WeatherAvailability.Available && _pausedUntil <= _time.GetUtcNow().UtcDateTime;
+    private bool MayAskNow => MayAsk && !_loginNeeded
+        && _weather.Availability == WeatherAvailability.Available && _pausedUntil <= NowUtc;
 
     private void AskNext()
     {
-        while (MayAsk && _inFlight.Count < MaxInFlight && _nextInQueue < _queue.Count)
-            _ = AskAsync(_queue[_nextInQueue++], _cts.Token);
+        while (MayAskNow && _inFlight.Count < MaxInFlight && _nextInQueue < _queue.Count)
+            _ = AskAsync(_queue[_nextInQueue++], Requests);
     }
 
     private async Task AskAsync((int Lat, int Lon) cell, CancellationToken ct)
@@ -365,7 +270,7 @@ public sealed class WindOverlayController : IDisposable
     private void NoteFailure((int Lat, int Lon) cell, WeatherFailure failure)
     {
         if (failure == WeatherFailure.Auth) _loginNeeded = true;
-        var now = _time.GetUtcNow().UtcDateTime;
+        var now = NowUtc;
         int failures = _failed.GetValueOrDefault(cell).Failures + 1;
         _failed[cell] = (failures, now + Wait(failures));
         // While it pauses, those that were on their way fail for the same reason.
@@ -379,8 +284,7 @@ public sealed class WindOverlayController : IDisposable
         _pausedUntil = now + Wait(_pauses);
     }
 
-    private static TimeSpan Wait(int level) =>
-        TimeSpan.FromMilliseconds(Backoff.Delay(BackoffMin.TotalMilliseconds, level, BackoffMax.TotalMilliseconds));
+    private static TimeSpan Wait(int failures) => Wait(failures, BackoffMin, BackoffMax);
 
     private void EndPause()
     {
@@ -388,15 +292,12 @@ public sealed class WindOverlayController : IDisposable
         _pausedUntil = default;
     }
 
-    private void ForgetRequests()
+    protected override void ForgetRequests()
     {
+        base.ForgetRequests();
         _failed.Clear();
         _loginNeeded = false;
         EndPause();
-        _retry.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        _cts.Cancel();
-        _cts.Dispose();
-        _cts = new CancellationTokenSource();
         _inFlight.Clear();
     }
 
@@ -412,17 +313,8 @@ public sealed class WindOverlayController : IDisposable
         else UpdateStatus();
     }
 
-    private void UpdateStatus()
+    protected override ForecastStatus StatusNow()
     {
-        var status = StatusNow();
-        if (status == Status) return;
-        Status = status;
-        StatusChanged?.Invoke();
-    }
-
-    private ForecastStatus StatusNow()
-    {
-        if (!Enabled) return new(ForecastState.Off);
         if (HasNoProvider) return new(ForecastState.NoProvider);
         // Whether there is a provider: the weather poller's question.
         var unasked = _weather.Availability == WeatherAvailability.Unknown ? _weather.LastFailure : null;
@@ -431,10 +323,10 @@ public sealed class WindOverlayController : IDisposable
         // Without a provider yet, the link says nothing: its answer comes over
         // HTTP. Failures count until a success, so also while it asks again.
         bool stuck = unasked is not null
-            || (_weather.Availability == WeatherAvailability.Available && (!_connected || _pauses > 0));
+            || (_weather.Availability == WeatherAvailability.Available && (!Connected || _pauses > 0));
         if (!stuck && (_anyOnItsWay || _cells.Count == 0)) return new(ForecastState.Loading, _oldest);
         if (_symbols.Count == 0) return new(_anyMissing || _cells.Count == 0 ? ForecastState.NotLoaded : ForecastState.NoForecast, _oldest);
-        bool old = _time.GetUtcNow().UtcDateTime - _oldest > StaleAfter;
+        bool old = NowUtc - _oldest > StaleAfter;
         if (stuck || old) return new(ForecastState.Stale, _oldest);
         return new(_anyGivenUp ? ForecastState.Incomplete : ForecastState.Ready, _oldest);
     }
