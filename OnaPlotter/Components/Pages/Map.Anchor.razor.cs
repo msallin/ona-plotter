@@ -42,7 +42,7 @@ public partial class Map
         _anchor.SetRadiusAsync(commit.RadiusMeters, commit.FromAuto);
 
     // Kept for the next drop's Auto.
-    private Task SetAnchorChainAsync(int meters) => Settings.SetAnchorChainLengthMetersAsync(meters);
+    private Task SetAnchorChainAsync(double meters) => Settings.SetAnchorChainLengthMetersAsync(meters);
 
     private void ShowAnchorNotice(AnchorNotice notice)
     {

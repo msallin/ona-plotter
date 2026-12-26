@@ -1,0 +1,138 @@
+@* A number the helm enters in the units of this device, and its unit beside
+   it. The one place where a stored value becomes a displayed one and back:
+   whoever uses it hands over and gets the stored unit, never another.
+
+   - What is typed is read in the unit that stood beside it. That unit is held
+     from the first touch until the field is left, whatever becomes of the
+     helm's units meanwhile.
+   - Only another number is stored. The text rounds (3 m reads "9.84" ft), so
+     leaving, or entering again what stands there, stores nothing.
+   - What is no number, or has two readings ("1,500"), is not taken, and the
+     field shows the stored value again. The setting's own limits are its
+     setter's.
+
+   A text field, not type="number": there a browser drops the comma of "10,5"
+   and hands over 105. *@
+
+<input id="@Id" type="text" inputmode="decimal" autocomplete="off" class="@CssClass"
+       aria-label="@(Label is null ? null : $"{Label} in {_unit.Name}")"
+       placeholder="@Placeholder" disabled="@Disabled"
+       @bind:get="_text" @bind:set="OnTyped" @bind:event="oninput"
+       @onchange="e => EnterAsync(e.Value?.ToString())"
+       @onfocus="Hold" @onblur="Release" @onkeydown="OnKeyAsync" />
+<span class="@UnitCssClass">@_unit.Symbol@ChildContent</span>
+
+@code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    /// <summary>The unit of <see cref="Value"/>, <see cref="Step"/>,
+    /// <see cref="Min"/>, <see cref="Max"/> and what <see cref="OnChange"/>
+    /// gets.</summary>
+    [Parameter, EditorRequired] public Unit StoredIn { get; set; } = Unit.Meters;
+
+    /// <summary>Which of the helm's units the field is in.</summary>
+    [Parameter, EditorRequired] public Func<UnitSystem, Unit> Quantity { get; set; } = static units => units.Length;
+
+    [Parameter, EditorRequired] public double Value { get; set; }
+
+    [Parameter, EditorRequired] public EventCallback<double> OnChange { get; set; }
+
+    /// <summary>What an arrow key adds. In another unit than the stored one it
+    /// is a round number near it, as the ends of the range are.</summary>
+    [Parameter, EditorRequired] public double Step { get; set; }
+
+    /// <summary>The range of the arrow keys.</summary>
+    [Parameter] public double Min { get; set; }
+
+    /// <inheritdoc cref="Min"/>
+    [Parameter, EditorRequired] public double Max { get; set; }
+
+    /// <summary>Zero stands for "not entered": it shows, and is entered, as an
+    /// empty field.</summary>
+    [Parameter] public bool IsZeroEmpty { get; set; }
+
+    [Parameter] public string? Id { get; set; }
+
+    /// <summary>What the value is, for a screen reader; the unit is
+    /// added.</summary>
+    [Parameter] public string? Label { get; set; }
+
+    [Parameter] public string? Placeholder { get; set; }
+    [Parameter] public bool Disabled { get; set; }
+    [Parameter] public string CssClass { get; set; } = "form-control";
+    [Parameter] public string UnitCssClass { get; set; } = "input-group-text";
+
+    /// <summary>More text in the unit's box: "nm ahead in".</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    // The unit on screen, and the text it stands beside.
+    private Unit _unit = Unit.Meters;
+    private string _text = "";
+    // The field has the helm's attention: the unit stays.
+    private bool _isHeld;
+    // The text is the helm's and not taken yet: it stays too.
+    private bool _isTyped;
+
+    protected override void OnParametersSet()
+    {
+        if (!_isHeld) _unit = Quantity(Units);
+        if (!_isTyped) _text = Write(Value);
+    }
+
+    private void Hold() => _isHeld = true;
+
+    private void OnTyped(string? text)
+    {
+        _isHeld = _isTyped = true;
+        _text = text ?? "";
+    }
+
+    // The browser tells of a change before this.
+    private void Release()
+    {
+        _isHeld = _isTyped = false;
+        OnParametersSet();
+    }
+
+    private Task EnterAsync(string? typed)
+    {
+        typed = typed?.Trim() ?? "";
+        return typed != Write(Value) && Read(typed) is double entered ? TakeAsync(entered) : TakeAsync(null);
+    }
+
+    private double? Read(string typed) =>
+        typed.Length == 0 && IsZeroEmpty ? 0
+        : NumberText.TryParse(typed, out double value) && value >= 0 ? value
+        : null;
+
+    // Stores a number of the unit on screen, unless it reads as what is stored;
+    // null keeps that. The field then shows what the setting made of it.
+    private async Task TakeAsync(double? entered)
+    {
+        _isTyped = false;
+        _text = Write(Value);
+        if (entered is not double shown) return;
+        double stored = _unit.To(StoredIn, shown);
+        if (Write(stored) != _text) await OnChange.InvokeAsync(stored);
+    }
+
+    private Task OnKeyAsync(KeyboardEventArgs e) => e.Key switch
+    {
+        "ArrowUp" => StepAsync(+1),
+        "ArrowDown" => StepAsync(-1),
+        _ => Task.CompletedTask,
+    };
+
+    // To the next round number up or down, as a number field does.
+    private Task StepAsync(int direction)
+    {
+        double from = _isTyped && Read(_text.Trim()) is double typed ? typed : StoredIn.To(_unit, Value);
+        return TakeAsync(StepRange.Of(StoredIn, _unit, Min, Max, Step).Next(from, direction));
+    }
+
+    private string Write(double stored) =>
+        IsZeroEmpty && stored == 0 ? "" : Text(StoredIn.To(_unit, stored));
+
+    private string Text(double shown) => shown.ToString(_unit == StoredIn ? "0.###" : _unit.EntryFormat,
+        System.Globalization.CultureInfo.InvariantCulture);
+}

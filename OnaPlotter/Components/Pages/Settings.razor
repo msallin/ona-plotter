@@ -117,11 +117,10 @@
                 <SettingField Name="Depth less than" For="depth-alarm">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="depth-alarm" type="number" class="form-control" step="0.5" min="0" max="50"
-                                   aria-label="Depth alarm threshold in meters"
-                                   value="@AppSettings.DepthAlarmThreshold"
-                                   @onchange="(e) => OnDepthChanged(e)" />
-                            <span class="input-group-text">m</span>
+                            <UnitInput Id="depth-alarm" Label="Depth alarm threshold"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.5" Max="50"
+                                       Value="AppSettings.DepthAlarmThreshold"
+                                       OnChange="AppSettings.SetDepthAlarmThresholdAsync" />
                         </div>
                     </ChildContent>
                 </SettingField>
@@ -283,11 +282,10 @@
                 <SettingField Name="Minimum true wind" For="wind-shift-min">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="wind-shift-min" type="number" class="form-control" step="0.5" min="0" max="20"
-                                   aria-label="Wind shift minimum true wind speed in knots"
-                                   value="@AppSettings.WindShiftMinTrueWindSpeed"
-                                   @onchange="(e) => OnWindShiftMinTwsChanged(e)" />
-                            <span class="input-group-text">kn</span>
+                            <UnitInput Id="wind-shift-min" Label="Wind shift minimum true wind speed"
+                                       StoredIn="Unit.Knots" Quantity="u => u.Speed" Step="0.5" Max="20"
+                                       Value="AppSettings.WindShiftMinTrueWindSpeed"
+                                       OnChange="AppSettings.SetWindShiftMinTrueWindSpeedAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -451,11 +449,10 @@
                 <SettingField Name="Water under the keel at low tide" For="anchor-tide-margin">
                     <ChildContent>
                         <div class="input-group">
-                            <input id="anchor-tide-margin" type="number" class="form-control" step="0.1" min="0" max="5"
-                                   aria-label="Anchor tide safety margin in meters"
-                                   value="@AppSettings.AnchorTideSafetyMargin"
-                                   @onchange="(e) => OnAnchorTideMarginChanged(e)" />
-                            <span class="input-group-text">m</span>
+                            <UnitInput Id="anchor-tide-margin" Label="Anchor tide safety margin"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Depth" Step="0.1" Max="5"
+                                       Value="AppSettings.AnchorTideSafetyMargin"
+                                       OnChange="AppSettings.SetAnchorTideSafetyMarginAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
@@ -507,22 +504,20 @@
     <div class="col-sm-6">
         <div class="card">
             <div class="card-body">
-                <SettingField Name="Extra metres on the Auto circle" For="anchor-auto-margin">
+                <SettingField Name="@($"Extra {(Units.Length == Unit.Meters ? "metres" : Units.Length.Name)} on the Auto circle")" For="anchor-auto-margin">
                     <ChildContent>
                         <div class="input-group">
-                            <input type="number" id="anchor-auto-margin"
-                                   class="form-control" step="0.5" min="0" max="20"
-                                   aria-label="Anchor auto radius safety margin in meters"
-                                   value="@AppSettings.AnchorAutoRadiusSafetyMargin"
-                                   @onchange="(e) => OnAnchorAutoRadiusMarginChanged(e)" />
-                            <span class="input-group-text">m</span>
+                            <UnitInput Id="anchor-auto-margin" Label="Anchor auto radius safety margin"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="0.5" Max="20"
+                                       Value="AppSettings.AnchorAutoRadiusSafetyMargin"
+                                       OnChange="AppSettings.SetAnchorAutoRadiusSafetyMarginAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
                         Added when you tap Auto on the anchor panel. Enter your chain length there, or tap Auto after the boat has swung.
                     </Hint>
                     <More>
-                        <p>Default 5 m; raise it in windy anchorages. Auto circle = swing + fall of tide + these metres, rounded up to 5 m and at least 20 m.</p>
+                        <p>Default @Length(5); raise it in windy anchorages. Auto circle = swing + fall of tide + this margin, rounded up to @Length(5) and at least @Length(20).</p>
                         <ul class="mb-0 ps-3">
                             <li>Swing: the furthest the boat has been from the anchor since the drop, or what the chain length allows if that is more.</li>
                             <li>Fall of tide: from now to the lowest low tide within the ANCHOR TIDE look-ahead (@AppSettings.AnchorTideHorizonHours.ToString("F0") h). 0 without tide data.</li>
@@ -1182,12 +1177,11 @@
                     <ChildContent>
                         <div class="input-group mb-2">
                             <span class="input-group-text">Spacing</span>
-                            <input type="number" class="form-control" step="0.1" min="0.05" max="50"
-                                   aria-label="Distance ring spacing in nautical miles"
-                                   value="@AppSettings.DistanceRingsBaseNm.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)"
-                                   disabled="@(!AppSettings.DistanceRingsEnabled)"
-                                   @onchange="(e) => OnDistanceRingsBaseNmChanged(e)" />
-                            <span class="input-group-text">nm</span>
+                            <UnitInput Id="distance-ring-spacing" Label="Distance ring spacing"
+                                       StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.1" Min="0.05" Max="50"
+                                       Disabled="@(!AppSettings.DistanceRingsEnabled)"
+                                       Value="AppSettings.DistanceRingsBaseNm"
+                                       OnChange="AppSettings.SetDistanceRingsBaseNmAsync" />
                         </div>
                         <div class="input-group">
                             <span class="input-group-text">Rings</span>
@@ -1332,18 +1326,17 @@
                 <SettingField Name="Arrival circle" For="arrival-circle-input">
                     <ChildContent>
                         <div class="input-group">
-                            <input type="number" class="form-control" id="arrival-circle-input"
-                                   min="5" max="1000" step="5"
-                                   value="@AppSettings.ArrivalCircleMeters.ToString("0", System.Globalization.CultureInfo.InvariantCulture)"
-                                   @onchange="OnArrivalCircleChanged" />
-                            <span class="input-group-text">m</span>
+                            <UnitInput Id="arrival-circle-input" Label="Arrival circle"
+                                       StoredIn="Unit.Meters" Quantity="u => u.Length" Step="5" Min="5" Max="1000"
+                                       Value="AppSettings.ArrivalCircleMeters"
+                                       OnChange="AppSettings.SetArrivalCircleMetersAsync" />
                         </div>
                     </ChildContent>
                     <Hint>
                         Counts as arrived within this distance. Applies from the next destination or route, on every plotter.
                     </Hint>
                     <More>
-                        Default 50 m, range 5-1000 m. Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
+                        Default @Length(50), range @Units.Length.Brief(5)-@Length(1000). Sent to the server's Course API as <code>arrivalCircle</code> and read back from <code>navigation.course.arrivalCircle</code>.
                     </More>
                 </SettingField>
             </div>
@@ -1687,6 +1680,8 @@
 @code {
     [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
 
+    private string Length(double meters) => $"{Units.Length.Brief(meters)} {Units.Length.Symbol}";
+
     private string settingsFilter = "";
 
     // Advanced section starts collapsed: the four cards inside it
@@ -2013,9 +2008,6 @@
         await set(clamped);
     }
 
-    private Task OnDepthChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetDepthAlarmThresholdAsync, min: 0);
-
 
     private async Task OnHeadingPrefChanged(bool magnetic)
         => await AppSettings.SetPreferMagneticHeadingAsync(magnetic);
@@ -2034,11 +2026,6 @@
 
     private Task OnShipOrientationSourceChanged(ChangeEventArgs e)
         => SetTextAsync(e, AppSettings.SetShipOrientationSourceAsync);
-
-    // The service clamps to 5..1000 m so an out-of-range typed value
-    // doesn't drive a server request the spec might reject.
-    private Task OnArrivalCircleChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetArrivalCircleMetersAsync);
 
     private Task OnServerSideApproachAlarmsChanged(ChangeEventArgs e)
         => AppSettings.SetServerSideApproachAlarmsAsync(IsOn(e));
@@ -2097,9 +2084,6 @@
     private Task OnWindShiftLookbackChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetWindShiftLookbackMinutesAsync, min: 1);
 
-    private Task OnWindShiftMinTwsChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetWindShiftMinTrueWindSpeedAsync, min: 0);
-
     private Task OnOwnCogVectorChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetOwnCogVectorMinutesAsync);
 
@@ -2121,9 +2105,6 @@
     private Task OnDistanceRingsEnabledChanged(ChangeEventArgs e)
         => AppSettings.SetDistanceRingsEnabledAsync(IsOn(e));
 
-    private Task OnDistanceRingsBaseNmChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetDistanceRingsBaseNmAsync);
-
     private Task OnDistanceRingsCountChanged(ChangeEventArgs e)
         => SetIntAsync(e, AppSettings.SetDistanceRingsCountAsync);
 
@@ -2135,9 +2116,6 @@
 
     private Task OnRadarBearingCorrectionChanged(ChangeEventArgs e)
         => SetNumAsync(e, AppSettings.SetRadarBearingCorrectionDegAsync);
-
-    private Task OnAnchorTideMarginChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetAnchorTideSafetyMarginAsync, min: 0);
 
     // Whole hours, 1..168 like the setting's own normalisation; say so
     // when the entry was changed so the input never shows a value the
@@ -2176,9 +2154,6 @@
             Toasts.Show($"Set to {minutes:F0} min (whole minutes, range 1–60)");
         await AppSettings.SetAnchorIncompleteAlarmMinutesAsync(minutes);
     }
-
-    private Task OnAnchorAutoRadiusMarginChanged(ChangeEventArgs e)
-        => SetNumAsync(e, AppSettings.SetAnchorAutoRadiusSafetyMarginAsync, min: 0);
 
     private async Task OnOwnVesselTypeChanged(string value)
         => await AppSettings.SetOwnVesselTypeAsync(value);

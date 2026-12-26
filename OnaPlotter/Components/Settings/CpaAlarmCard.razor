@@ -31,11 +31,9 @@
         {
             <div class="input-group mt-2 cpa-tier-alarm">
                 <span class="input-group-text">Alarm within</span>
-                <input type="number" class="form-control" step="0.01" min="0.01" max="5"
-                       id="cpa-alarm-nm" aria-label="Alarm distance in nautical miles"
-                       value="@Nm(AppSettings.CpaAlarmNm)"
-                       @onchange="e => SetNumAsync(e, AppSettings.SetCpaAlarmNmAsync)" />
-                <span class="input-group-text">nm@(MetresHint(AppSettings.CpaAlarmNm)) ahead in</span>
+                <UnitInput Id="cpa-alarm-nm" Label="Alarm distance"
+                           StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="5"
+                           Value="AppSettings.CpaAlarmNm" OnChange="AppSettings.SetCpaAlarmNmAsync">@(LengthHint(AppSettings.CpaAlarmNm)) ahead in</UnitInput>
                 <input type="number" class="form-control" step="1" min="1" max="120"
                        id="cpa-alarm-min" aria-label="Alarm time in minutes"
                        value="@Min(AppSettings.TcpaAlarmMin)"
@@ -44,11 +42,9 @@
             </div>
             <div class="input-group mt-2 cpa-tier-warn">
                 <span class="input-group-text">Warning within</span>
-                <input type="number" class="form-control" step="0.01" min="0.01" max="10"
-                       id="cpa-warn-nm" aria-label="Warning distance in nautical miles"
-                       value="@Nm(AppSettings.CpaWarnNm)"
-                       @onchange="e => SetNumAsync(e, AppSettings.SetCpaWarnNmAsync)" />
-                <span class="input-group-text">nm@(MetresHint(AppSettings.CpaWarnNm)) ahead in</span>
+                <UnitInput Id="cpa-warn-nm" Label="Warning distance"
+                           StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="10"
+                           Value="AppSettings.CpaWarnNm" OnChange="AppSettings.SetCpaWarnNmAsync">@(LengthHint(AppSettings.CpaWarnNm)) ahead in</UnitInput>
                 <input type="number" class="form-control" step="1" min="1" max="120"
                        id="cpa-warn-min" aria-label="Warning time in minutes"
                        value="@Min(AppSettings.TcpaWarnMin)"
@@ -73,12 +69,12 @@
     </Hint>
     <More>
         <p>CPA is the closest a boat will come to you, TCPA the time until then.</p>
-        <p>Harbour limits apply when both boats are under 3 kn, to stopped and moored boats, and while you are
-        stopped or at anchor. A boat making 6 kn or more towards you while you are stopped, and one that is not
+        <p>Harbour limits apply when both boats are under @Speed(3), to stopped and moored boats, and while you are
+        stopped or at anchor. A boat making @Speed(6) or more towards you while you are stopped, and one that is not
         under command or restricted, keeps the limits above.</p>
         <p>While you overtake a slower boat, the alarm and warning distances shrink to harbour distances; the
         times stay.</p>
-        <p>While you are stopped, a boat that will pass within 50 m alarms; one making 6 kn or more, within the
+        <p>While you are stopped, a boat that will pass within @Length(50) alarms; one making @Speed(6) or more, within the
         full alarm distance. At anchor, your anchor circle is the measure.</p>
     </More>
 </SettingField>
@@ -103,6 +99,8 @@
 <CollisionAlertsSourceToggle />
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     private static readonly (CpaSailingArea Area, string Label)[] Areas =
     [
         (CpaSailingArea.Harbour, "In harbour"),
@@ -112,20 +110,20 @@
     ];
 
     /// <summary>"15 m" / "50 m" / "100 m": the chosen set's passing
-    /// distance, rounded to the metre.</summary>
-    private string PassingText => $"{AppSettings.CpaZoneSet.PassingM:F0} m";
+    /// distance.</summary>
+    private string PassingText => Length(AppSettings.CpaZoneSet.PassingM);
 
-    // Three decimals keep 50 m (0.027 nm) in a custom input.
-    private static string Nm(double v) => v.ToString("0.###", CultureInfo.InvariantCulture);
+    /// <summary>A short distance reads in the unit of lengths: "50 m" below 0.1
+    /// nm, else "0.25 nm".</summary>
+    private string Distance(double nm) =>
+        nm < 0.1 ? Length(nm * Format.MetersPerNm) : $"{Units.Distance.Brief(nm * Format.MetersPerNm)} {Units.Distance.Symbol}";
 
-    /// <summary>A short distance reads in metres: "50 m" below 0.1 nm,
-    /// else "0.25 nm".</summary>
-    private static string Distance(double nm) => nm < 0.1
-        ? $"{Math.Round(nm * Format.MetersPerNm):F0} m"
-        : $"{Nm(nm)} nm";
+    private string Length(double meters) => $"{Units.Length.Text(meters, 0)} {Units.Length.Symbol}";
+
+    private string Speed(double knots) => $"{Units.Speed.Brief(Unit.Knots.ToSi(knots))} {Units.Speed.Symbol}";
 
     /// <summary>" (50 m)" after a custom value below 0.1 nm.</summary>
-    private static string MetresHint(double nm) => nm < 0.1 ? $" ({Math.Round(nm * Format.MetersPerNm):F0} m)" : "";
+    private string LengthHint(double nm) => nm < 0.1 ? $" ({Length(nm * Format.MetersPerNm)})" : "";
     private static string Min(double v) => v.ToString("0.#", CultureInfo.InvariantCulture);
 
     /// <summary>Non-numeric input keeps the existing value; the service
