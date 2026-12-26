@@ -1,4 +1,6 @@
 using OnaPlotter.Engine;
+using OnaPlotter.Models;
+using OnaPlotter.Services;
 using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine;
@@ -19,7 +21,8 @@ public class LookAheadTests
     private static LookAhead New(double? courseDeg, double? knots = 5, bool aheadIsUp = false, double fraction = 0.25)
     {
         var look = new LookAhead { Fraction = fraction };
-        look.Update(courseDeg is { } c ? Rad(c) : null, knots * Knot, aheadIsUp);
+        double? course = courseDeg is { } c ? Rad(c) : null;
+        look.Update(course, course, knots * Knot, aheadIsUp);
         return look;
     }
 
@@ -60,12 +63,12 @@ public class LookAheadTests
         var look = New(90, knots: 1.6);
         foreach (double knots in new[] { 1.4, 0.8, 1.8, 0.51 })
         {
-            look.Update(Rad(90), knots * Knot, aheadIsUp: false);
+            look.Update(Rad(90), Rad(90), knots * Knot, aheadIsUp: false);
             await At(look.Place(W, H, default), -250, 0);
         }
         foreach (double knots in new[] { 0.4, 1.4 })
         {
-            look.Update(Rad(90), knots * Knot, aheadIsUp: false);
+            look.Update(Rad(90), Rad(90), knots * Knot, aheadIsUp: false);
             await At(look.Place(W, H, default), 0, 0);
         }
     }
@@ -76,14 +79,80 @@ public class LookAheadTests
         var look = New(0);
         foreach (double wander in new[] { 25.0, 340.0, 29.0, 331.0 })
         {
-            look.Update(Rad(wander), 5 * Knot, aheadIsUp: false);
+            look.Update(Rad(wander), Rad(wander), 5 * Knot, aheadIsUp: false);
             await At(look.Place(W, H, default), 0, 150);
         }
-        look.Update(Rad(90), 5 * Knot, aheadIsUp: false);
+        look.Update(Rad(90), Rad(90), 5 * Knot, aheadIsUp: false);
         await At(look.Place(W, H, default), -250, 0);
         // A chart turned to the course after that has the boat straight below.
-        look.Update(Rad(90), 5 * Knot, aheadIsUp: true);
+        look.Update(Rad(90), Rad(90), 5 * Knot, aheadIsUp: true);
         await At(look.Place(W, H, default), 0, 150);
+    }
+
+    [Test]
+    public async Task In_A_Turn_The_Boat_Stays_Placed_For_The_Course_Before_It()
+    {
+        var look = New(0);
+        look.Update(Rad(90), null, 5 * Knot, aheadIsUp: false);
+        await At(look.Place(W, H, default), 0, 150);
+        // One that starts in a turn is placed for the course it has.
+        look = new LookAhead { Fraction = 0.25 };
+        look.Update(Rad(90), null, 5 * Knot, aheadIsUp: false);
+        await At(look.Place(W, H, default), -250, 0);
+        // That may have been a glimpse of its yaw: 20° off is put right, once.
+        foreach (double settled in new[] { 110.0, 130.0 })
+        {
+            look.Update(Rad(90), Rad(settled), 5 * Knot, aheadIsUp: false);
+            await At(look.Place(W, H, default), -250 * Math.Sin(Rad(110)), 150 * Math.Cos(Rad(110)));
+        }
+    }
+
+    // The boat's course second by second, through the averages the page takes it
+    // from, with the yaw of a following sea and the noise of a GPS on it.
+    [Test]
+    [Arguments("tack", 90, 10, 0, 3)]
+    [Arguments("tack in waves", 90, 10, 20, 5)]
+    [Arguments("gybe", -60, 6, 0, 3)]
+    [Arguments("gybe that yaws", -60, 6, 35, 5)]
+    [Arguments("U-turn", 180, 20, 0, 3)]
+    [Arguments("U-turn on the spot", 180, 1, 0, 3)]
+    [Arguments("slow turn", 90, 60, 0, 3)]
+    [Arguments("yaw", 0, 1, 35, 5)]
+    [Arguments("noisy GPS", 0, 1, 0, 15)]
+    public async Task A_Manoeuvre_Moves_The_Boat_Once_Soon_After_It_Waves_Do_Not(
+        string what, double turnDeg, int turnSeconds, double yawDeg, double noiseDeg)
+    {
+        const double Before = 45;
+        for (int seed = 0; seed < 20; seed++)
+        {
+            var rng = new Random(seed);
+            var clock = TestClock.New();
+            using var averages = new NavigationAverages(clock);
+            var data = new NavigationData();
+            var look = new LookAhead { Fraction = 0.25 };
+            var moves = new List<(int Second, ScreenPoint To)>();
+            for (int second = -60; second < 180; second++)
+            {
+                double noise = noiseDeg * Math.Sqrt(-2 * Math.Log(1 - rng.NextDouble())) * Math.Cos(Math.Tau * rng.NextDouble());
+                double course = Rad(Before + turnDeg * Math.Clamp((double)second / turnSeconds, 0, 1)
+                    + yawDeg * Math.Sin(Math.Tau * second / 8 + seed) + noise);
+                data.Apply("navigation.speedOverGround", 5 * Knot);
+                data.Apply("navigation.courseOverGroundTrue", course);
+                averages.SampleForTest(data);
+                var at = look.Place(W, H, default);
+                look.Update(course, averages.CogTrueSettled, 5 * Knot, aheadIsUp: false);
+                if (second >= 0 && look.Place(W, H, default) != at) moves.Add((second - turnSeconds, look.Place(W, H, default)));
+                clock.Advance(TimeSpan.FromSeconds(1));
+            }
+
+            await Assert.That(moves.Count).IsEqualTo(turnDeg == 0 ? 0 : 1).Because($"{what}, seed {seed}: {string.Join(", ", moves)}");
+            if (turnDeg == 0) continue;
+            await Assert.That(moves[0].Second).IsBetween(5, 25).Because($"{what}, seed {seed}");
+            var to = moves[0].To;
+            double placedFor = Math.Atan2(-to.X / W, to.Y / H) * 180 / Math.PI;
+            await Assert.That(Math.Abs(ChartOrientation.NormalizeDeltaDeg(placedFor - Before - turnDeg))).IsLessThan(12)
+                .Because($"{what}, seed {seed}");
+        }
     }
 
     [Test]

@@ -326,4 +326,60 @@ public class RollingDirectionSeriesTests
         await Assert.That(v2).IsEqualTo(v1);
         await Assert.That(v3).IsGreaterThan(v2);
     }
+
+    // --- Settled ---------------------------------------------------------------
+
+    // One sample a second of each direction, degrees, oldest first.
+    private static RollingDirectionSeries Seconds(params IEnumerable<double>[] directions)
+    {
+        var clock = TestClock.New();
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(5), clock);
+        foreach (double d in directions.SelectMany(d => d))
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            s.Add(d * Pi / 180);
+        }
+        return s;
+    }
+
+    private static double? SettledDeg(RollingDirectionSeries s) => s.Settled(TimeSpan.FromSeconds(10), 6 * Pi / 180) * 180 / Pi;
+
+    [Test]
+    public async Task Settled_Needs_Both_Spans()
+    {
+        await Assert.That(SettledDeg(Seconds())).IsNull();
+        await Assert.That(SettledDeg(Seconds(Enumerable.Repeat(90.0, 12)))).IsNull();
+        await Assert.That(SettledDeg(Seconds(Enumerable.Repeat(90.0, 22)))!.Value).IsEqualTo(90).Within(1e-9);
+    }
+
+    [Test]
+    [Arguments(5, null)]
+    [Arguments(12, null)]
+    [Arguments(21, 90.0)]
+    public async Task Settled_Is_Null_After_A_Turn_Until_The_Span_Before_Has_The_New_Direction(int secondsAfter, double? expected)
+    {
+        double? settled = SettledDeg(Seconds(Enumerable.Repeat(0.0, 30), Enumerable.Repeat(90.0, secondsAfter)));
+        if (expected is null) await Assert.That(settled).IsNull();
+        else await Assert.That(settled!.Value).IsEqualTo(expected.Value).Within(1e-9);
+    }
+
+    [Test]
+    public async Task Settled_Reads_Across_North_And_South()
+    {
+        await AssertAngleNearAsync(SettledDeg(Seconds(Enumerable.Repeat(358.0, 11), Enumerable.Repeat(2.0, 10))) * Pi / 180, 2 * Pi / 180);
+        await AssertAngleNearAsync(SettledDeg(Seconds(Enumerable.Repeat(-178.0, 11), Enumerable.Repeat(178.0, 10))) * Pi / 180, 178 * Pi / 180);
+    }
+
+    [Test]
+    public async Task Settled_Counts_No_Sample_Without_Weight()
+    {
+        var clock = TestClock.New();
+        var s = new RollingDirectionSeries(TimeSpan.FromMinutes(5), clock);
+        for (int i = 0; i < 25; i++)
+        {
+            clock.Advance(TimeSpan.FromSeconds(1));
+            s.Add(1, weight: 0);
+        }
+        await Assert.That(SettledDeg(s)).IsNull();
+    }
 }

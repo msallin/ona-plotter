@@ -1301,7 +1301,7 @@ public class ViewLayerTests
         // The angles the chart turns by, not the frame's icon or
         // radar heading: course-up gets the own COG vector's true angle.
         var frame = new FramePayload(new FramePos(54.3, 10.1, 0.1, 0.2, 3, 0.3, default), null, null, null, null,
-            default, new FrameRotation(0.25, 0.2, SteadyCourseRad: 0.15));
+            default, new FrameRotation(0.25, 0.2, SettledCourseRad: 0.15));
 
         var view = ViewFrame.From(frame);
 

@@ -94,16 +94,23 @@ public class MapFrameBuilderTests
     }
 
     [Test]
-    public async Task The_Steady_Course_Is_The_Mean_Also_For_A_Vector_Of_The_Live_Course()
+    [Arguments(95.0, 80.0, 95.0)]
+    // A server with the magnetic course alone: turned to true.
+    [Arguments(null, 85.0, 95.0)]
+    // A turn.
+    [Arguments(null, null, null)]
+    public async Task The_Settled_Course_Is_True_Whatever_The_Vector_Shows(double? trueDeg, double? magneticDeg, double? expected)
     {
-        // A boat that yaws downwind: the vector swings, the look-ahead not.
-        var nav = new NavigationData();
-        nav.Apply("navigation.courseOverGroundTrue", Rad(130));
-        var rotation = new MapFrameBuilder().Build(nav,
-            new FrameSources(default, CogSource.TrueRealtime, default, CogTrueMean: Rad(95), null, null)).Rotation;
+        var (nav, sources) = MagneticBoat(variationDeg: 10);
+        var rotation = new MapFrameBuilder().Build(nav, sources with
+        {
+            CogTrueSettled = trueDeg is { } t ? Rad(t) : null,
+            CogMagneticSettled = magneticDeg is { } m ? Rad(m) : null,
+        }).Rotation;
 
-        await Assert.That(Deg(rotation.CourseUpRad!.Value)).IsEqualTo(130).Within(1e-9);
-        await Assert.That(Deg(rotation.SteadyCourseRad!.Value)).IsEqualTo(95).Within(1e-9);
+        await Assert.That(rotation.CourseUpRad).IsNotNull();
+        if (expected is null) await Assert.That(rotation.SettledCourseRad).IsNull();
+        else await Assert.That(Deg(rotation.SettledCourseRad!.Value)).IsEqualTo(expected.Value).Within(1e-9);
     }
 
     [Test]

@@ -1945,7 +1945,9 @@
                 Readout: CogSourceResolver.Parse(Settings.CogReadoutSource),
                 CogTrueMean: Avg.CogTrueMean30Sec,
                 CogMagneticMean: Avg.CogMagneticMean30Sec,
-                SogMean: Avg.SogMean30Sec));
+                SogMean: Avg.SogMean30Sec,
+                CogTrueSettled: Avg.CogTrueSettled,
+                CogMagneticSettled: Avg.CogMagneticSettled));
             _lastRotation = frame.Rotation;
             _lastCourse = frame.Course;
             // Before the frame, which puts the boat on the follow anchor of
