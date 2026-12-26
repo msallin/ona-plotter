@@ -8948,12 +8948,15 @@ div.rotation-fallback-chip { cursor: default; }
 @media (pointer: coarse) {
     .position-entry .map-btn { min-width: 44px; min-height: 44px; }
     .position-field .route-name-input { min-height: 44px; }
+    /* As in the place search: under 16 px iOS Safari zooms the page on focus. */
+    .waypoint-dialog .route-name-input { font-size: 16px; }
 }
 /* A landscape phone: the fields side by side and a low description, so that
    the position and Save are on screen together. */
 @container map (max-height: 440px) and (min-width: 560px) {
     .waypoint-dialog:has(.position-entry) {
-        width: 460px;
+        width: 500px;
+        max-width: calc(100cqi - 2 * var(--hud-edge));
         padding-block: 10px;
     }
     .position-entry {

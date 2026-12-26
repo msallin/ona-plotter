@@ -148,4 +148,24 @@ test.describe('Waypoints, notes and circles', () => {
         await expect(dialog).toHaveCount(0);
         expect(stored.waypoints.w1.feature.geometry.coordinates).toEqual([7.85, 48.003]);
     });
+
+    test.describe('by touch', () => {
+        test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+        test('the fields are large enough that iOS does not zoom, and hold a whole position', async ({ page }) => {
+            const dialog = await createWaypoint(page);
+            await dialog.getByRole('button', { name: 'DMS' }).click();
+            await dialog.getByLabel('Longitude').fill('179 59 59.9 W');
+            await dialog.getByLabel('Longitude').blur();
+            for (const viewport of [{ width: 390, height: 844 }, { width: 844, height: 390 }]) {
+                await page.setViewportSize(viewport);
+                await expect(save(dialog)).toBeInViewport({ ratio: 1 });
+                for (const field of await dialog.locator('input, textarea').all()) {
+                    expect(await field.evaluate(e => parseFloat(getComputedStyle(e).fontSize))).toBeGreaterThanOrEqual(16);
+                    expect(await field.evaluate(e => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+                }
+                if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}touch-${viewport.width}.png` });
+            }
+        });
+    });
 });
