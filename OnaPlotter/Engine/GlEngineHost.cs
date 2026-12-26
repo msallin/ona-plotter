@@ -48,10 +48,10 @@ namespace OnaPlotter.Engine;
 ///   holds back, <see cref="LabelPlacer.NextWorkMs"/>, and the next step of
 ///   a pulse, <see cref="RequestPulseFrame"/>).</item>
 /// </list>
-/// A frame in which nothing changed crosses nothing to JS. Measured on the
-/// .NET heap in the host tests: an idle frame and steady pan, pinch, wheel
-/// and coast frames allocate 0 bytes once the working buffers have grown
-/// (the JS side and the interop marshalling are not part of that number).
+/// A frame in which nothing changed crosses nothing to JS. By design, kept
+/// in review rather than by test: an idle frame and steady pan, pinch, wheel
+/// and coast frames allocate nothing on the .NET heap once the working
+/// buffers have grown.
 /// The loop runs while the gestures are busy (a press waiting for
 /// its long-press, a coast) or the label placer has work for the next frame
 /// (a pass its interval holds back is a wake, not frames), and stops at
@@ -723,6 +723,13 @@ public sealed class GlEngineHost : IMapFrameSink, IGlRendererEvents, IDisposable
         return true;
     }
 
+    /// <summary>Arms the one wake timer for the earliest of the frame's
+    /// <see cref="MapFrame.NextWakeMs"/>, the stages' due work and the tile
+    /// stall deadline (raising <see cref="IMapEngineHealth.TilesStalled"/>
+    /// once it has passed). The timer is set only for a deadline earlier than
+    /// the one it is armed for, from <see cref="IGlBridge.Now"/>, never with a
+    /// zero delay; one that fires early is set again for the rest, without a
+    /// frame (<see cref="OnWake"/>). No deadline clears it.</summary>
     private void ArmWake(double t, double? stagesAt)
     {
         double? wake = Frame.NextWakeMs;

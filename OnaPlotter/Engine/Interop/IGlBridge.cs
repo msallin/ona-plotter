@@ -235,7 +235,9 @@ public interface IGlRendererEvents
     void OnRendererFailed(double nowMs);
 
     /// <summary>The test handle's <c>__onaMap.setCamera</c>: one
-    /// gesture step to this view, without the end-of-move work.</summary>
+    /// gesture step to this view, without the end-of-move work. It stops a
+    /// running move and turn, and its bearing stays until the orientation's
+    /// angle next changes.</summary>
     void OnCameraStep(double lat, double lon, double zoom, double bearingDeg);
 
     /// <summary>The end of a run of <see cref="OnCameraStep"/> calls

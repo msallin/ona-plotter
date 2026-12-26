@@ -18,6 +18,16 @@ namespace OnaPlotter.Services;
 /// set back from 12:00:00 to 11:50:00, 10 min later:
 /// 11:59:00 -> 12:09:00, Live; no age, Ageless out of the cache
 /// </code></para>
+/// <para>Left wrong until the target's next report: after a step forward a
+/// silent target reads older than it is, and one not held yet can go at
+/// once; a value from before a step back that wasn't held, stamped with a
+/// time the new clock had passed by the hello or passes within
+/// <see cref="ReplayTime"/> of it, or repeated live with its old stamp,
+/// reads too young by the step; a radar target lost while the link was down
+/// stays, with its age, when the clock was set back meanwhile and had passed
+/// the time of its last position again by the hello (it goes with the
+/// remove window); and the device's own clock set forward counts as a step
+/// back.</para>
 /// </summary>
 internal sealed class ServerTime
 {

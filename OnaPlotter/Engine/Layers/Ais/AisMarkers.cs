@@ -278,9 +278,10 @@ internal sealed class AisMarkers
     }
 
     /// <summary>
-    /// Offers every target's marker and crosses near the query: each is
-    /// rejected by a box of the tester's reach around it first. A
-    /// beacon is its bullseye in the animated batch.
+    /// Offers every target's marker and crosses near the query, where they
+    /// were last drawn and only once drawn: each is rejected by a box of the
+    /// tester's reach around it first. A beacon is its bullseye in the
+    /// animated batch.
     /// </summary>
     public void Test(HitTester tester, AisScene scene)
     {
