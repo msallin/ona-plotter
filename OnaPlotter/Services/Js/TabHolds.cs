@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Microsoft.JSInterop;
 
 namespace OnaPlotter.Services.Js;
@@ -39,7 +40,8 @@ public sealed class TabHolds(IJSRuntime js, ILogger<TabHolds> logger) : ITabHold
 
     public Task<string[]> HeldElsewhereAsync() => CallAsync<string[]>("heldElsewhere", [], Name, WaitMs);
 
-    private async Task<T> CallAsync<T>(string identifier, T whenFailed, params object?[] args)
+    private async Task<T> CallAsync<[DynamicallyAccessedMembers(JsAnswer.ResultMembers)] T>(
+        string identifier, T whenFailed, params object?[] args)
     {
         try
         {

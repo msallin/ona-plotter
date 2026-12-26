@@ -1008,9 +1008,6 @@
     /// leaves the drawer's tier (<see cref="HoldsChart.OnHidden"/>).</summary>
     private bool _navDrawerOpen;
 
-    /// <summary>Shape of viewport.js screenProbe().</summary>
-    internal sealed record ScreenProbe(double Width, double Height, bool CoarsePrimaryPointer);
-
     private ElementReference _sidebarRef;
     private ElementReference _menuBtnRef;
     // Set when the drawer opens or closes from the menu button, the
@@ -1140,9 +1137,12 @@
                     await Settings.ApplyMobileFirstRunDefaultsAsync(collapseRail);
                     // A 24" helm touchscreen starts in Big screen mode; the
                     // helm's own toggle wins on every later visit.
-                    var screen = await viewportModule.InvokeAsync<ScreenProbe>("screenProbe");
-                    await Settings.ApplyLargeScreenFirstRunDefaultsAsync(
-                        DisplayClass.IsLargeTouchScreen(screen.Width, screen.Height, screen.CoarsePrimaryPointer));
+                    var answer = await viewportModule.InvokeAsync<System.Text.Json.JsonElement>("screenProbe");
+                    if (answer.ReadObject(OnaPlotter.Services.Json.OnaJsonContext.Default.ScreenProbe) is { } screen)
+                    {
+                        await Settings.ApplyLargeScreenFirstRunDefaultsAsync(
+                            DisplayClass.IsLargeTouchScreen(screen.Width, screen.Height, screen.CoarsePrimaryPointer));
+                    }
                 }
                 catch (JSException ex) { WarnWiringFailed("Screen layout defaults", ex); }
                 StateHasChanged();

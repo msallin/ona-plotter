@@ -51,6 +51,19 @@ public class ClientCapabilitiesServiceTests
     }
 
     [Test]
+    [Arguments("null")]
+    // An object that cannot be read must not get past the caller's guard.
+    [Arguments("""{"hardwareConcurrency":2.5,"userAgent":"armv7l"}""")]
+    public async Task A_Browser_Without_A_Readable_Answer_Is_Fast(string answer)
+    {
+        var capabilities = new ClientCapabilitiesService(new NavigatorRuntime(answer));
+
+        await capabilities.InitializeAsync();
+
+        await Assert.That(capabilities.IsSlowClient).IsFalse();
+    }
+
+    [Test]
     public async Task A_Browser_That_Fails_To_Answer_Is_Fast()
     {
         var capabilities = new ClientCapabilitiesService(new NavigatorRuntime(null));

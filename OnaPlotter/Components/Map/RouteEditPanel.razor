@@ -293,6 +293,10 @@
     /// tier. app.css publishes the tier as the --map-tier token; the
     /// threshold lives only there. Any interop failure reads as the
     /// wide tier, which only leaves the list expanded.</summary>
+    // The synchronous call is marked unsafe for trimming whatever its result;
+    // it stays so that the first render has the right tier.
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "The result is a string, which interop reads without members to trim.")]
     private bool IsCompactMap(IJSInProcessRuntime inProcess)
     {
         try

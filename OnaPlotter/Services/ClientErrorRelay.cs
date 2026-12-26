@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Microsoft.JSInterop;
 
 namespace OnaPlotter.Services;
@@ -40,10 +41,11 @@ public sealed class ClientErrorRelay
     {
         try
         {
-            await _js.InvokeVoidAsync("__onaErrorRelay.report", new
+            // A JsonObject, not a type of ours, which interop would write by reflection.
+            await _js.InvokeVoidAsync("__onaErrorRelay.report", new JsonObject
             {
-                message,
-                stack = ex?.ToString() ?? "",
+                ["message"] = message,
+                ["stack"] = ex?.ToString() ?? "",
             });
             return true;
         }

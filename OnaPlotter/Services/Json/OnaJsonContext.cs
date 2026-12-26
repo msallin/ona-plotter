@@ -8,8 +8,9 @@ namespace OnaPlotter.Services.Json;
 /// reads and writes besides the Signal K REST API
 /// (<see cref="SignalkJsonContext"/>) and the GeoJSON it exports
 /// (<see cref="OnaGeoJsonContext"/>, indented): the WebSocket messages, the
-/// login, what is kept in localStorage, and other services' answers. Compact,
-/// and a null member is written.
+/// login, what is kept in localStorage, other services' answers and the
+/// objects page functions return (<see cref="Js.JsAnswer"/>). Compact, and a
+/// null member is written.
 ///
 /// <para>
 /// <b>Adding a new type</b> (the common contributor task): drop a
@@ -28,11 +29,9 @@ namespace OnaPlotter.Services.Json;
 /// </para>
 /// </summary>
 // PropertyNameCaseInsensitive: AuthApi needs it so a server that
-// capitalises LoginStatus fields still parses. Other types in the
-// context all carry [JsonPropertyName] attributes that pin the
-// canonical name, so the case-insensitive fallback is a no-op for
-// them in practice; setting it once here keeps the policy uniform
-// across all generated converters.
+// capitalises LoginStatus fields still parses, and so do the records that
+// name no member (the page's probes, OpenFreeMap's TileJSON), which would
+// otherwise read every value as its default.
 [JsonSourceGenerationOptions(PropertyNameCaseInsensitive = true)]
 [JsonSerializable(typeof(SignalkDelta))]
 [JsonSerializable(typeof(LoginStatus))]
@@ -63,6 +62,9 @@ namespace OnaPlotter.Services.Json;
 [JsonSerializable(typeof(OnaPlotter.Models.MarinePoi[]))]
 // The vector base map's tile address.
 [JsonSerializable(typeof(OnaPlotter.Services.Map.OpenFreeMapTileJson))]
+// What page functions return.
+[JsonSerializable(typeof(NavigatorProbe))]
+[JsonSerializable(typeof(ScreenProbe))]
 internal sealed partial class OnaJsonContext : JsonSerializerContext
 {
 }

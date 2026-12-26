@@ -1,5 +1,8 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.JSInterop;
+using OnaPlotter.Services.Js;
+using OnaPlotter.Services.Json;
 
 namespace OnaPlotter.Services;
 
@@ -9,7 +12,7 @@ namespace OnaPlotter.Services;
 /// once per bootstrap and decides on the C# side, so the Map page's
 /// rendering choices and the rest of the C# logic share one answer.
 /// </summary>
-public sealed class ClientCapabilitiesService : IClientCapabilities
+public sealed partial class ClientCapabilitiesService : IClientCapabilities
 {
     private readonly IJSRuntime _js;
 
@@ -18,16 +21,13 @@ public sealed class ClientCapabilitiesService : IClientCapabilities
     public bool IsSlowClient { get; private set; }
 
     /// <summary>Matches "arm", "armv6"/"armv7"/"armv8", or "raspberry"
-    /// case-insensitively. Compiled because we evaluate it once per
-    /// bootstrap; the cost is amortised by the multiple sites that
-    /// later read <see cref="IsSlowClient"/>.
+    /// case-insensitively.
     /// <para>
     /// Example UAs that match: <c>Raspbian armv7l</c>,
     /// <c>Mozilla/5.0 (Linux; ARM; Tizen ...)</c>.
     /// </para></summary>
-    private static readonly Regex SlowUaPattern = new(
-        @"\barm\b|\barmv|raspberry",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
+    [GeneratedRegex(@"\barm\b|\barmv|raspberry", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex SlowUaPattern { get; }
 
     /// <summary>Pure heuristic: maps a (hardwareConcurrency, userAgent)
     /// pair to the slow-client flag. Exposed as a static helper so the
@@ -54,14 +54,14 @@ public sealed class ClientCapabilitiesService : IClientCapabilities
         // leaves the desktop-class default (IsSlowClient = false).
         try
         {
-            var probe = await _js.InvokeAsync<NavigatorProbe?>("readNavigator");
-            if (probe is null) return;
+            var answer = await _js.InvokeAsync<JsonElement>("readNavigator");
+            if (answer.ReadObject(OnaJsonContext.Default.NavigatorProbe) is not { } probe) return;
             IsSlowClient = ResolveIsSlowClient(probe.HardwareConcurrency, probe.UserAgent);
         }
         catch (JSException) { /* leave at default */ }
         catch (JSDisconnectedException) { /* page tore down mid-bootstrap */ }
     }
-
-    /// <summary>What <c>readNavigator</c> in index.html returns.</summary>
-    private sealed record NavigatorProbe(int HardwareConcurrency, string UserAgent);
 }
+
+/// <summary>What <c>readNavigator</c> in index.html returns.</summary>
+internal sealed record NavigatorProbe(int HardwareConcurrency, string UserAgent);

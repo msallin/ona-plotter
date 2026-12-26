@@ -112,7 +112,8 @@ public class MainLayoutMapTopbarTests
         var ctx = new BunitContext();
         ctx.JSInterop.Mode = JSRuntimeMode.Loose;
         ctx.JSInterop.SetupModule("./js/platform/viewport.js")
-            .Setup<MainLayout.ScreenProbe>("screenProbe").SetResult(new MainLayout.ScreenProbe(1280, 800, false));
+            .Setup<System.Text.Json.JsonElement>("screenProbe").SetResult(System.Text.Json.JsonElement.Parse(
+                """{"width":1280,"height":800,"coarsePrimaryPointer":false}"""));
         var themeModule = ctx.JSInterop.SetupModule("./js/platform/themeApply.js");
         themeModule.Mode = JSRuntimeMode.Loose;
         var observe = themeModule.Setup<bool>("observeSystemScheme", _ => true);
