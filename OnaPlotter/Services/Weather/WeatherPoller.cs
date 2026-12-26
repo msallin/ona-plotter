@@ -17,7 +17,8 @@ namespace OnaPlotter.Services.Weather;
 /// sees one GET per 10 minutes. A probe that fails (transport, 5xx) is
 /// retried with backoff, also while a provider is held (then without
 /// marking the held forecast failed); one that finds another default
-/// provider drops everything the old one forecast.</item>
+/// provider, there or on another server, drops everything the old one
+/// forecast.</item>
 /// <item><b>Own-position forecast</b> when none is held, the held one is
 /// <see cref="ForecastRefresh"/> old, or the boat moved
 /// <see cref="MoveRefetchMeters"/> from where it was fetched.</item>
@@ -87,6 +88,8 @@ public sealed class WeatherPoller : IHostedService, IDisposable
     private DateTime _warningsDueUtc = DateTime.MinValue;
     private TimeSpan _warningsBackoff = BackoffMin;
     private (double Lat, double Lon)? _warningsFetchedAt;
+    // Whose forecasts are in the cache, also while no provider answers.
+    private (string Server, string Provider)? _forecastsFrom;
     // The server whose default provider said it has no warnings, and
     // when to look again whether that provider is still the default
     // (see WarningsParked).
@@ -245,11 +248,13 @@ public sealed class WeatherPoller : IHostedService, IDisposable
             // plugin id is never keyed on): what the old one forecast is
             // not this one's forecast.
             bool replaced = !appeared && _store.ProviderName != provider.Name;
-            if (replaced)
+            var from = (_server.BaseUrl, provider.Name);
+            if (_forecastsFrom is { } before && before != from)
             {
                 _forecasts.ClearCache();
                 _route.Clear();
             }
+            _forecastsFrom = from;
             // A provider that (re)appeared or replaced another starts with a
             // clean slate, not the backoff the previous one ran up.
             if (appeared || replaced) ResetFetchSchedules();

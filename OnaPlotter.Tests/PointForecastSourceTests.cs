@@ -41,7 +41,8 @@ public class PointForecastSourceTests
         time.Advance(TimeSpan.FromMinutes(30));
         var r = await source.GetAsync(47.35, 8.55, 36, TimeSpan.FromMinutes(30));
 
-        await Assert.That(api.ForecastCalls.Select(c => c.Count)).IsEquivalentTo(new[] { 36, 72, 36 });
+        // A refresh for fewer hours leaves the reader of the later ones his.
+        await Assert.That(api.ForecastCalls.Select(c => c.Count)).IsEquivalentTo(new[] { 36, 72, 72 });
         await Assert.That(r.Value!.FetchedUtc).IsEqualTo(TestClock.FixedUtcNow.AddMinutes(30));
     }
 
@@ -58,5 +59,33 @@ public class PointForecastSourceTests
         await Assert.That(r.StatusCode).IsEqualTo(400);
         await Assert.That(r.Error).IsEqualTo("open-meteo");
         await Assert.That(api.ForecastCalls.Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task TryGetHeld_GivesWhatIsHeld_UpToItsAge_AndAsksNobody()
+    {
+        var (source, api, time) = Create();
+        await Assert.That(source.TryGetHeld(47.35, 8.55, TimeSpan.FromHours(24), out _)).IsFalse();
+        await source.GetAsync(47.35, 8.55, 36, TimeSpan.FromMinutes(30));
+        time.Advance(TimeSpan.FromHours(23));
+
+        await Assert.That(source.TryGetHeld(47.36, 8.56, TimeSpan.FromHours(24), out var held)).IsTrue();
+        await Assert.That((held.FetchedUtc, held.Count)).IsEqualTo((TestClock.FixedUtcNow, 36));
+        await Assert.That(source.TryGetHeld(47.36, 8.56, TimeSpan.FromHours(23), out _)).IsFalse();
+        await Assert.That(api.ForecastCalls.Count).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task AnAnswerOnItsWayWhenTheCacheIsCleared_IsNotHeld()
+    {
+        var (source, api, _) = Create();
+        var pending = api.Pending = new TaskCompletionSource();
+        var asked = source.GetAsync(47.35, 8.55, 36, TimeSpan.FromMinutes(30));
+
+        source.ClearCache();
+        pending.SetResult();
+
+        await Assert.That((await asked).Success).IsTrue();
+        await Assert.That(source.TryGetHeld(47.35, 8.55, TimeSpan.FromHours(24), out _)).IsFalse();
     }
 }

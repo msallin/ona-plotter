@@ -140,6 +140,19 @@ public class RouteForecastTests
     }
 
     [Test]
+    [Arguments(30, 0)] // as near to both: the earlier one
+    [Arguments(31, 1)]
+    [Arguments(240, 4)]
+    [Arguments(331, 7)] // over a gap in the records
+    [Arguments(450, 7)]
+    public async Task NearestPoint_InALongForecast(int minutes, int hour)
+    {
+        int[] hours = [0, 1, 2, 3, 4, 5, 6, 7];
+        WeatherPoint[] points = [.. hours.Where(h => h is not (5 or 6)).Select(h => new WeatherPoint(Now.AddHours(h), WindSpeedMs: h))];
+        await Assert.That(RouteForecast.NearestPoint(points, Now.AddMinutes(minutes))!.WindSpeedMs).IsEqualTo(hour);
+    }
+
+    [Test]
     public async Task NearestPoint_PastTheForecast_IsNull()
     {
         await Assert.That(RouteForecast.NearestPoint(TwoRecords, Now.AddMinutes(90))).IsNotNull();
