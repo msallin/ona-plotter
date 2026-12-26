@@ -8538,7 +8538,7 @@ div.rotation-fallback-chip { cursor: default; }
        during normal-flow radius adjustment. */
     border-color: var(--anchor-edit-border);
     /* Override the inherited flex-wrap: nowrap on .route-edit-bar.
-       Anchor's SetRadius mode renders title + Auto chip + 5 numeric
+       Anchor's SetRadius mode renders title + Auto chip + 5 or 6 numeric
        chips + Arm + Close which won't fit on one line at iPad-portrait
        widths without chips running off the right edge. Wrap to a
        second line when needed; the .anchor-edit-stats
@@ -8597,7 +8597,8 @@ div.rotation-fallback-chip { cursor: default; }
 }
 .anchor-edit-chips {
     display: flex;
-    /* Radii in feet are a digit longer: on a phone the last goes below. */
+    /* On a phone the last ones go below: radii in feet are a digit longer,
+       and an anchor's own radius may be one chip more. */
     flex: 0 1 auto;
     flex-wrap: wrap;
     gap: 4px;

@@ -61,6 +61,12 @@ public sealed record UnitSystem(Unit Speed, Unit Depth, Unit Length, Unit Distan
         return IsNear(v) ? new(Length.Text(v, 0), Length.Symbol) : new(Distance.Text(v, 2), Distance.Symbol);
     }
 
+    /// <summary>An anchor's alarm radius in <see cref="Length"/> units: whole
+    /// ones, with a decimal below ten.
+    /// <code>50 -> "50"    0.4 -> "0.4"    in feet: 50 -> "164"</code></summary>
+    public string Radius(double meters) =>
+        Length.Text(meters, Math.Round(Length.FromSi(meters), 1) < 10 ? 1 : 0);
+
     /// <summary>Whether a distance is read in the <see cref="Length"/> unit.
     /// The metres are rounded first: 999.6 m is "0.54 nm", never "1000 m".</summary>
     public static bool IsNear(double meters) => Math.Round(meters) < 1000;
