@@ -197,9 +197,9 @@ public class MapPageAnchorTests
     /// <summary>The page with an armed anchor and the panel the helm opened
     /// from its HUD card.</summary>
     private static async Task<(MapPageFixture Page, List<string> Writes)> AdjustAsync(
-        Dictionary<string, Func<Task<HttpResponseMessage>>> answers)
+        Dictionary<string, Func<Task<HttpResponseMessage>>> answers, string radius = "50")
     {
-        var (page, writes) = await PageAsync(answers, Boat, Pin, Radius("50"));
+        var (page, writes) = await PageAsync(answers, Boat, Pin, Radius(radius));
         await page.Until(() => page.Cut.FindAll(".anchor-panel-tappable").Count == 1);
         await OpenAdjustAsync(page);
         return (page, writes);
@@ -935,6 +935,23 @@ public class MapPageAnchorTests
 
         await page.Until(() => Says(page, "Alarm radius changed elsewhere to 80 m"));
         await Assert.That(HasPanel(page)).IsTrue();
+    }
+
+    [Test]
+    public async Task A_Move_Alone_Sends_The_Radius_The_Anchor_Has_Also_One_Changed_Elsewhere_Meanwhile()
+    {
+        var (page, writes) = await AdjustAsync([], "60.25");
+        await using var _ = page;
+        await DragAsync(page);
+        await PressAsync(page, ".anchor-edit-set");
+        await Assert.That(writes[^1]).EndsWith(MaxRadius + """ {"value":60.25}""");
+
+        await OpenAdjustAsync(page);
+        await DragAsync(page, 47.0009);
+        await page.ReceiveAsync(Self, Radius("62.25"));
+        await page.Until(() => page.Cut.Find(Panel + " [aria-checked=true]").TextContent.Contains("62"));
+        await PressAsync(page, ".anchor-edit-set");
+        await Assert.That(writes[^1]).EndsWith(MaxRadius + """ {"value":62.25}""");
     }
 
     [Test]

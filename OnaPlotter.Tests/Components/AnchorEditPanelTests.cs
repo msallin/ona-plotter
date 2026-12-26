@@ -220,7 +220,6 @@ public class AnchorEditPanelTests
 
     [Test]
     [Arguments(30, null, "30")]
-    [Arguments(65, null, "75")] // rounds up, which keeps the scope at 5:1 or more
     [Arguments(50, 47, "50")] // set by number: Auto's value does not matter
     public async Task SetRadiusMode_InitialRadius_LandsOnAPresetChip(double initial, int? autoPreview, string chip)
     {
@@ -235,8 +234,8 @@ public class AnchorEditPanelTests
 
     [Test]
     [Arguments(AnchorEditPanel.UnseededInitialRadius, null, false)]
-    // Set through Auto at 47 m, adjusted later: not snapped to the 50 m chip,
-    // which would read as a changed choice.
+    // Set through Auto at 47 m, adjusted later: its own chip is there, but the
+    // choice was Auto.
     [Arguments(47, 47, true)]
     public async Task SetRadiusMode_AutoIsTheOnlyActiveChip(double initial, int? autoPreview, bool initialPickIsAuto)
     {
@@ -828,7 +827,7 @@ public class AnchorEditPanelTests
         using var ctx = new Bunit.BunitContext();
         ctx.ShowIn(UnitSystem.NauticalImperialUs);
         var sent = new List<double>();
-        var cut = RenderSetRadius(ctx, initial: 30, autoPreview: 45, chainLengthMeters: 45.72, onSetRadius: r => sent.Add(r));
+        var cut = RenderSetRadius(ctx, initial: 30.48, autoPreview: 45, chainLengthMeters: 45.72, onSetRadius: r => sent.Add(r));
         await Assert.That(cut.FindAll(".anchor-edit-chips button").Select(b => b.TextContent.Trim()))
             .IsEquivalentTo(["Auto:\u00A0148ft", "75ft", "100ft", "150ft", "250ft", "350ft"],
                 TUnit.Assertions.Enums.CollectionOrdering.Matching);
@@ -846,14 +845,66 @@ public class AnchorEditPanelTests
     [Test]
     [Arguments(30.48, "100")] // as this chip set it
     [Arguments(30.479999, "100")] // the server's rounding
-    [Arguments(50, "250")] // a chip in metres: the next one up
-    [Arguments(100, "350")]
-    public async Task InFeet_ARadiusLandsOnTheChipAtOrAboveIt(double initial, string chip)
+    public async Task InFeet_ARadiusOfAChipIsThatChip(double initial, string chip)
     {
         using var ctx = new Bunit.BunitContext();
         ctx.ShowIn(UnitSystem.NauticalImperialUs);
         var cut = RenderSetRadius(ctx, initial: initial);
-        await Assert.That(cut.FindAll(".anchor-edit-chips .map-btn.active").Single().TextContent.Trim()).IsEqualTo(chip + "ft");
+        await Assert.That(ActiveChip(cut)).IsEqualTo(chip + "ft");
+        await Assert.That(Chips(cut)).Count().IsEqualTo(6);
+    }
+
+    private static string[] Chips(IRenderedComponent<AnchorEditPanel> cut) =>
+        [.. cut.FindAll(".anchor-edit-chips button").Select(b => b.TextContent.Trim())];
+
+    private static string ActiveChip(IRenderedComponent<AnchorEditPanel> cut) =>
+        cut.FindAll(".anchor-edit-chips .map-btn.active").Single().TextContent.Trim();
+
+    [Test]
+    [Arguments(60, false, new[] { "Auto", "20m", "30m", "50m", "60m", "75m", "100m" }, "60m")]
+    [Arguments(12.345, false, new[] { "Auto", "12m", "20m", "30m", "50m", "75m", "100m" }, "12m")]
+    [Arguments(150, false, new[] { "Auto", "20m", "30m", "50m", "75m", "100m", "150m" }, "150m")]
+    [Arguments(50.5, false, new[] { "Auto", "20m", "30m", "50m", "75m", "100m" }, "50m")] // reads as one
+    [Arguments(0.4, false, new[] { "Auto", "0.4m", "20m", "30m", "50m", "75m", "100m" }, "0.4m")]
+    [Arguments(2.5, true, new[] { "Auto", "8.2ft", "75ft", "100ft", "150ft", "250ft", "350ft" }, "8.2ft")]
+    [Arguments(50, true, new[] { "Auto", "75ft", "100ft", "150ft", "164ft", "250ft", "350ft" }, "164ft")]
+    public async Task ARadiusThatIsNoneOfTheChips_HasItsOwn_AndSetSendsItAsItWas(
+        double radius, bool isInFeet, string[] chips, string active)
+    {
+        using var ctx = new Bunit.BunitContext();
+        if (isInFeet) ctx.ShowIn(UnitSystem.NauticalImperialUs);
+        var sent = new List<double>();
+        var cut = RenderSetRadius(ctx, initial: radius, onSetRadius: r => sent.Add(r));
+        await Assert.That(Chips(cut)).IsEquivalentTo(chips, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ActiveChip(cut)).IsEqualTo(active);
+
+        cut.Find(".anchor-edit-set").Click();
+        // Another chip, and back.
+        cut.FindAll(".anchor-edit-chips button")[^1].Click();
+        cut.FindAll(".anchor-edit-chips button").Single(b => b.TextContent.Trim() == active).Click();
+        cut.Find(".anchor-edit-set").Click();
+        await Assert.That(sent).IsEquivalentTo(new[] { radius, radius });
+    }
+
+    [Test]
+    [Arguments(null, new[] { "Auto", "20m", "30m", "50m", "65m", "75m", "100m" }, "65m", 65)] // follows
+    [Arguments("60m", new[] { "Auto", "20m", "30m", "50m", "60m", "65m", "75m", "100m" }, "60m", 60.25)] // the anchor's own then
+    [Arguments("75m", new[] { "Auto", "20m", "30m", "50m", "65m", "75m", "100m" }, "75m", 75)]
+    [Arguments("Auto", new[] { "Auto:\u00A045m", "20m", "30m", "50m", "65m", "75m", "100m" }, "Auto:\u00A045m", 45)]
+    public async Task ARadiusThatChangesOnTheServer_MovesItsChip_ButNeverWhatTheHelmTapped(
+        string? tapped, string[] chips, string active, double set)
+    {
+        using var ctx = new Bunit.BunitContext();
+        double? sent = null;
+        var cut = RenderSetRadius(ctx, initial: 60.25, autoPreview: tapped == "Auto" ? 45 : null, onSetRadius: r => sent = r);
+        if (tapped is not null) cut.FindAll(".anchor-edit-chips button").Single(b => b.TextContent.Trim().StartsWith(tapped)).Click();
+
+        cut.Render(p => p.Add(x => x.InitialRadiusMeters, 65));
+
+        await Assert.That(Chips(cut)).IsEquivalentTo(chips, TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        await Assert.That(ActiveChip(cut)).IsEqualTo(active);
+        cut.Find(".anchor-edit-set").Click();
+        await Assert.That(sent).IsEqualTo(set);
     }
 
     [Test]
@@ -865,6 +916,7 @@ public class AnchorEditPanelTests
         var cut = RenderSetRadius(ctx, initial: 50, onSetRadius: r => sent.Add(r));
         units.Set(UnitSystem.NauticalImperialUs);
         await Assert.That(cut.Find(".anchor-edit-set").GetAttribute("title")).IsEqualTo("Set alarm radius to 164 ft");
+        await Assert.That(ActiveChip(cut)).IsEqualTo("164ft");
         cut.Find(".anchor-edit-set").Click();
         await Assert.That(sent.Single()).IsEqualTo(50);
     }
