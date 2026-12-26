@@ -154,7 +154,7 @@
                 <div xmlns="http://www.w3.org/1999/xhtml" class="sailsteer-vmg-bar"
                      title="VMG vs polar target">
                     <div class="sailsteer-vmg-bar-label">
-                        <span>VMG @PolarSpeed(actual) @Units.Speed.Symbol</span>
+                        <span>VMG @PolarSpeed(actual)</span>
                         <span>@PolarSpeed(target) tgt</span>
                     </div>
                     <div class="perf-meter">
@@ -547,7 +547,8 @@
 
     private string SpeedWord => Units.Speed == Unit.Knots ? "knots" : Units.Speed.Symbol;
 
-    // The meter's figures come from the polar, in knots.
+    // The meter's figures come from the polar, in knots. It is too narrow for a
+    // unit: they are in that of the speeds around it.
     private string PolarSpeed(double knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
 
     private const double Cx = 250;
