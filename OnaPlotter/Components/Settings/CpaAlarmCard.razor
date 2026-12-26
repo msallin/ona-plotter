@@ -29,27 +29,37 @@
 
         @if (AppSettings.CpaSailingArea == CpaSailingArea.Custom)
         {
-            <div class="input-group mt-2 cpa-tier-alarm">
-                <span class="input-group-text">Alarm within</span>
-                <UnitInput Id="cpa-alarm-nm" Label="Alarm distance"
-                           StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="5"
-                           Value="AppSettings.CpaAlarmNm" OnChange="AppSettings.SetCpaAlarmNmAsync">@(LengthHint(AppSettings.CpaAlarmNm)) ahead in</UnitInput>
-                <input type="number" class="form-control" step="1" min="1" max="120"
-                       id="cpa-alarm-min" aria-label="Alarm time in minutes"
-                       value="@Min(AppSettings.TcpaAlarmMin)"
-                       @onchange="e => SetNumAsync(e, AppSettings.SetTcpaAlarmMinAsync)" />
-                <span class="input-group-text">min</span>
+            <div class="cpa-tier cpa-tier-alarm">
+                <span>Alarm within</span>
+                <div class="input-group">
+                    <UnitInput Id="cpa-alarm-nm" Label="Alarm distance"
+                               StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="5"
+                               Value="AppSettings.CpaAlarmNm" OnChange="AppSettings.SetCpaAlarmNmAsync">@LengthHint(AppSettings.CpaAlarmNm)</UnitInput>
+                </div>
+                <div class="input-group">
+                    <span class="input-group-text">ahead in</span>
+                    <input type="number" class="form-control" step="1" min="1" max="120"
+                           id="cpa-alarm-min" aria-label="Alarm time in minutes"
+                           value="@Min(AppSettings.TcpaAlarmMin)"
+                           @onchange="e => SetNumAsync(e, AppSettings.SetTcpaAlarmMinAsync)" />
+                    <span class="input-group-text">min</span>
+                </div>
             </div>
-            <div class="input-group mt-2 cpa-tier-warn">
-                <span class="input-group-text">Warning within</span>
-                <UnitInput Id="cpa-warn-nm" Label="Warning distance"
-                           StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="10"
-                           Value="AppSettings.CpaWarnNm" OnChange="AppSettings.SetCpaWarnNmAsync">@(LengthHint(AppSettings.CpaWarnNm)) ahead in</UnitInput>
-                <input type="number" class="form-control" step="1" min="1" max="120"
-                       id="cpa-warn-min" aria-label="Warning time in minutes"
-                       value="@Min(AppSettings.TcpaWarnMin)"
-                       @onchange="e => SetNumAsync(e, AppSettings.SetTcpaWarnMinAsync)" />
-                <span class="input-group-text">min</span>
+            <div class="cpa-tier cpa-tier-warn">
+                <span>Warning within</span>
+                <div class="input-group">
+                    <UnitInput Id="cpa-warn-nm" Label="Warning distance"
+                               StoredIn="Unit.NauticalMiles" Quantity="u => u.Distance" Step="0.01" Min="0.01" Max="10"
+                               Value="AppSettings.CpaWarnNm" OnChange="AppSettings.SetCpaWarnNmAsync">@LengthHint(AppSettings.CpaWarnNm)</UnitInput>
+                </div>
+                <div class="input-group">
+                    <span class="input-group-text">ahead in</span>
+                    <input type="number" class="form-control" step="1" min="1" max="120"
+                           id="cpa-warn-min" aria-label="Warning time in minutes"
+                           value="@Min(AppSettings.TcpaWarnMin)"
+                           @onchange="e => SetNumAsync(e, AppSettings.SetTcpaWarnMinAsync)" />
+                    <span class="input-group-text">min</span>
+                </div>
             </div>
         }
         else
