@@ -12,7 +12,8 @@ namespace OnaPlotter.Services.Signalk;
 /// again, ever less often, while any target is unnamed, and the tide
 /// forecast is refreshed while a tide plugin publishes.
 /// Every call is fire-and-forget and best-effort: a failure leaves the
-/// value to arrive through live deltas.
+/// value to arrive through live deltas. Only the course is asked for until the
+/// server answers.
 /// </summary>
 internal sealed class SignalkConnectSeeding
 {
@@ -29,6 +30,9 @@ internal sealed class SignalkConnectSeeding
     /// </summary>
     private static readonly TimeSpan VesselNamesFirstWait = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan VesselNamesLongestWait = TimeSpan.FromMinutes(16);
+
+    /// <summary>Wait before the course is asked for again.</summary>
+    internal static readonly TimeSpan CourseRetryWait = TimeSpan.FromSeconds(10);
 
     private readonly AisStore _ais;
     private readonly TimeProvider _time;
@@ -88,7 +92,7 @@ internal sealed class SignalkConnectSeeding
 
         // A route activated before our socket opened (another plotter, a
         // previous session) never arrives on the delta stream.
-        _ = _course.SeedAsync(ct);
+        _ = SeedCourseUntilAnsweredAsync(ct);
 
         _ = _draft.SeedAsync(ct);
 
@@ -105,6 +109,18 @@ internal sealed class SignalkConnectSeeding
     /// <summary>Runs the course seed on its own; exposed for tests that
     /// drive it with a mock HttpClient.</summary>
     internal Task SeedCourseAsync(CancellationToken ct) => _course.SeedAsync(ct);
+
+    /// <summary>Until the answer an earlier connection's word counts for whether
+    /// the server moves routes on (<see cref="NavigationData.ServerAutoAdvance"/>).
+    /// If this is another version of the server by now, nobody does.</summary>
+    private async Task SeedCourseUntilAnsweredAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!await _course.SeedAsync(ct)) await Task.Delay(CourseRetryWait, _time, ct);
+        }
+        catch (OperationCanceledException) { }
+    }
 
     private async Task PeriodicVesselNamesReseedAsync(CancellationToken ct)
     {

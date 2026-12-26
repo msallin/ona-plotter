@@ -1657,7 +1657,7 @@ public sealed class NavigationData
 
     /// <summary>Takes <see cref="ServerAutoAdvance"/> from a REST answer unless
     /// something newer is known.</summary>
-    /// <param name="answer">Null when the server did not say. What an earlier
+    /// <param name="answer">Null when the server answered without it. What an earlier
     /// connection told is then forgotten, as this may be another version of the
     /// server; what this one told stays.</param>
     /// <param name="revisionBefore"><see cref="ServerAutoAdvanceRevision"/>
