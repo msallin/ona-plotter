@@ -5,6 +5,7 @@ using OnaPlotter.Engine.Map.Editing;
 using OnaPlotter.Engine.Map.Geometry;
 using OnaPlotter.Engine.Map.Labels;
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Engine.Layers.Editing;
 
@@ -102,6 +103,16 @@ internal abstract class EditTool : ILabelSource, IDisposable
 
     public IEditSession Session => _session;
 
+    /// <summary>The units of the labels.</summary>
+    protected UnitSystem Units { get; private set; } = UnitSystem.NauticalMetric;
+
+    public void SetUnits(UnitSystem units)
+    {
+        if (units == Units) return;
+        Units = units;
+        TextsChanged();
+    }
+
     protected GlEngineHost Host { get; }
 
     /// <summary>The session's vertices, projected.</summary>
@@ -188,7 +199,7 @@ internal abstract class EditTool : ILabelSource, IDisposable
         AddLabels();
         if (_session.IsDragging)
             AddLabel(Shape.Drawn(_session.DragIndex), 0, -(Ghost.LabelRisePx + TipGapPx), LabelAlign.Above, LabelLook.Measure,
-                _delta.Of(0, ShownDistance.Of(_session.DragDeltaMeters)));
+                _delta.Of(0, ShownDistance.Of(_session.DragDeltaMeters, Units)));
     }
 
     /// <summary>Writes the batches when something they show changed.</summary>

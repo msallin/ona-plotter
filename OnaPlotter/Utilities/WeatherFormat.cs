@@ -4,7 +4,8 @@ using OnaPlotter.Models;
 namespace OnaPlotter.Utilities;
 
 /// <summary>
-/// Display formatting for Weather API values, which arrive in SI units.
+/// Display formatting for Weather API values, which arrive in SI units and
+/// are written in the helm's; rain stays in millimetres.
 /// Shared by the forecast card, the route forecast and the WEATHER alarm
 /// so a forecast reads the same wherever the helm sees it. Every helper
 /// returns "--" (readings) or "" (optional columns) for a missing value.
@@ -38,15 +39,17 @@ public static class WeatherFormat
             : local.ToString("dd.MM HH:mm", CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Whole knots: 7.2 m/s -> "14"; null -> "--".</summary>
-    public static string Knots(double? ms) =>
+    /// <summary>A wind speed in whole units: 7.2 m/s -> "14" (kn); null -> "--".</summary>
+    public static string Wind(double? ms, UnitSystem units) =>
         ms is double v && double.IsFinite(v)
-            ? Math.Round(v * Format.MsToKnots).ToString("0", CultureInfo.InvariantCulture)
-            : "--";
+            ? Whole(v, units).ToString("0", CultureInfo.InvariantCulture)
+            : Unit.Missing;
+
+    private static double Whole(double ms, UnitSystem units) => Math.Round(units.Speed.FromSi(ms));
 
     /// <summary>
     /// Gust suffix, shown only when the gust exceeds the mean wind after
-    /// both are rounded to the whole knots the helm reads: a gust equal
+    /// both are rounded to the whole units the helm reads: a gust equal
     /// to the mean is no gust ("12 kn g12" says nothing), and an empty
     /// gust cell already means "no gust". Without a mean wind a finite
     /// gust still prints.
@@ -55,37 +58,31 @@ public static class WeatherFormat
     /// (6.9, 6.2)  -> "g13"    (10.3, null) -> "g20"    (null, 7.2) -> ""
     /// </code>
     /// </summary>
-    public static string Gust(double? gustMs, double? windMs) =>
-        IsShownGust(gustMs, windMs, out double gustKn)
-            ? "g" + gustKn.ToString("0", CultureInfo.InvariantCulture)
+    public static string Gust(double? gustMs, double? windMs, UnitSystem units) =>
+        IsShownGust(gustMs, windMs, units, out double gust)
+            ? "g" + gust.ToString("0", CultureInfo.InvariantCulture)
             : "";
 
     /// <summary>CSS class for a gust that <see cref="Gust"/> prints:
     /// "wx-gale" from <see cref="GaleGustKn"/>, "wx-strong" from
     /// <see cref="StrongGustKn"/>, else "". "" whenever the gust is not
     /// printed, so an empty cell never carries a severity class.</summary>
-    public static string GustClass(double? gustMs, double? windMs)
+    public static string GustClass(double? gustMs, double? windMs, UnitSystem units)
     {
-        if (!IsShownGust(gustMs, windMs, out _)) return "";
+        if (!IsShownGust(gustMs, windMs, units, out _)) return "";
         double kn = gustMs!.Value * Format.MsToKnots;
         return kn >= GaleGustKn ? "wx-gale" : kn >= StrongGustKn ? "wx-strong" : "";
     }
 
     // The one rule both Gust and GustClass follow: finite, and above the
-    // mean once both are rounded to whole knots (no mean: shown).
-    private static bool IsShownGust(double? gustMs, double? windMs, out double gustKn)
+    // mean once both are rounded to whole units (no mean: shown).
+    private static bool IsShownGust(double? gustMs, double? windMs, UnitSystem units, out double gust)
     {
-        gustKn = 0;
+        gust = 0;
         if (gustMs is not double g || !double.IsFinite(g)) return false;
-        gustKn = Math.Round(g * Format.MsToKnots);
-        return !(windMs is double w && double.IsFinite(w) && gustKn <= Math.Round(w * Format.MsToKnots));
+        gust = Whole(g, units);
+        return !(windMs is double w && double.IsFinite(w) && gust <= Whole(w, units));
     }
-
-    /// <summary>Hectopascal, whole: 101320 Pa -> "1013"; null -> "--".</summary>
-    public static string Pressure(double? pa) =>
-        pa is double v && double.IsFinite(v)
-            ? Math.Round(v / 100).ToString("0", CultureInfo.InvariantCulture)
-            : "--";
 
     /// <summary>
     /// Significant wave height and period, falling back to the swell when
@@ -96,17 +93,20 @@ public static class WeatherFormat
     /// (1.24, 7.1) -> "1.2 m 7 s"    (1.2, null) -> "1.2 m"    (null, _) -> ""
     /// </code>
     /// </summary>
-    public static string Waves(WeatherPoint p)
+    public static string Waves(WeatherPoint p, UnitSystem units)
     {
         var (height, period) = p.WaveHeightM is not null
             ? (p.WaveHeightM, p.WavePeriodS)
             : (p.SwellHeightM, p.SwellPeriodS);
         if (height is not double h || !double.IsFinite(h)) return "";
-        string s = h.ToString("0.0", CultureInfo.InvariantCulture) + " m";
+        string s = WaveHeight(h, units);
         return period is double t && double.IsFinite(t)
             ? s + " " + Math.Round(t).ToString("0", CultureInfo.InvariantCulture) + " s"
             : s;
     }
+
+    /// <summary>A wave height: 1.24 m -> "1.2 m".</summary>
+    public static string WaveHeight(double meters, UnitSystem units) => $"{units.Height.Text(meters)} {units.Height.Symbol}";
 
     /// <summary>Precipitation in millimetres: 0.0004 m -> "0.4 mm"; dry
     /// (rounds to 0.0) or unknown -> "".</summary>
@@ -131,19 +131,19 @@ public static class WeatherFormat
     /// (7.2 m/s, no direction, no gust)  -> "14 kn"
     /// </code>
     /// </summary>
-    public static string WindSummary(WeatherPoint p)
+    public static string WindSummary(WeatherPoint p, UnitSystem units)
     {
         // Forecast wind is true north; labelled T like every direction.
         string dir = Directions.AsTrue(p.WindDirectionRad) is { } d ? Directions.Text(d) : "";
-        string gust = Gust(p.GustMs, p.WindSpeedMs);
+        string gust = Gust(p.GustMs, p.WindSpeedMs, units);
         return string.Concat([
-            Knots(p.WindSpeedMs), Nbsp, "kn",
+            Wind(p.WindSpeedMs, units), Nbsp, units.Speed.Symbol,
             dir.Length > 0 ? Nbsp : "", dir,
             gust.Length > 0 ? Nbsp : "", gust]);
     }
 
     /// <summary>
-    /// Pressure in hPa led by its tendency arrow, the way the depth trend
+    /// Pressure led by its tendency arrow, the way the depth trend
     /// reads (arrow, then the number it qualifies), so a summary never
     /// ends in an arrow that looks like "open"; joined by no-break spaces.
     /// "" without a pressure.
@@ -152,13 +152,12 @@ public static class WeatherFormat
     /// (101300, null)    -> "1013 hPa"      (null, _) -> ""
     /// </code>
     /// </summary>
-    public static string PressureSummary(double? pa, WeatherTendency? tendency)
+    public static string PressureSummary(double? pa, WeatherTendency? tendency, UnitSystem units)
     {
         if (pa is not double v || !double.IsFinite(v)) return "";
         string glyph = TendencyGlyph(tendency);
-        return glyph.Length > 0
-            ? string.Concat(glyph, Nbsp, Pressure(v), Nbsp, "hPa")
-            : Pressure(v) + Nbsp + "hPa";
+        string pressure = units.Pressure.Text(v) + Nbsp + units.Pressure.Symbol;
+        return glyph.Length > 0 ? glyph + Nbsp + pressure : pressure;
     }
 
     /// <summary>Arrow for a pressure tendency: rising "↗", falling "↘",

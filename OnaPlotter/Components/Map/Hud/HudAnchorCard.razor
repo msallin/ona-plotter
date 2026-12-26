@@ -86,7 +86,7 @@ else if (Snapshot.Visible)
                 @if (Snapshot.CurrentRadius is not null)
                 {
                     var distClass = Snapshot.Dragging ? "depth-danger" : "depth-ok";
-                    var dist = Format.Distance(Snapshot.CurrentRadius);
+                    var dist = Units.NearOrFar(Snapshot.CurrentRadius);
                     <div>
                         <div class="hud-label">Dist</div>
                         <div class="hud-value route-value @distClass">@dist.Magnitude@if (dist.Unit.Length > 0) {<span class="hud-unit">@dist.Unit</span>}</div>
@@ -94,7 +94,7 @@ else if (Snapshot.Visible)
                 }
                 @if (Snapshot.PeakRadius is not null)
                 {
-                    var peak = Format.Distance(Snapshot.PeakRadius);
+                    var peak = Units.NearOrFar(Snapshot.PeakRadius);
                     @* Peak observed distance during this anchor watch.
                        Helm uses it to answer "how close did we get to
                        the alarm threshold?" without remembering the
@@ -107,7 +107,7 @@ else if (Snapshot.Visible)
                 }
                 @if (Snapshot.MaxRadius is not null)
                 {
-                    var radius = Format.Distance(Snapshot.MaxRadius);
+                    var radius = Units.NearOrFar(Snapshot.MaxRadius);
                     <div>
                         <div class="hud-label">Radius</div>
                         <div class="hud-value route-value">@radius.Magnitude@if (radius.Unit.Length > 0) {<span class="hud-unit">@radius.Unit</span>}</div>
@@ -118,6 +118,8 @@ else if (Snapshot.Visible)
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public AnchorHudSnapshot Snapshot { get; set; }
 
     /// <summary>Tap on the card opens the SetRadius panel for

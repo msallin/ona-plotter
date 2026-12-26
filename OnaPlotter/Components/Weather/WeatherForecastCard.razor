@@ -1,4 +1,4 @@
-@* Point-forecast table: time, wind (arrow points downwind) + knots, gust,
+@* Point-forecast table: time, wind (arrow points downwind), gust,
    pressure, and waves / rain when the provider sends them. Pure: it
    renders the WeatherForecastView it is handed and decides nothing, so
    the HUD card, the Dashboard and the "Forecast here" sheet show the
@@ -19,9 +19,9 @@
         <div class="wx-table wx-cols-@Columns" role="table" aria-label="@View.Title">
             <div class="wx-head" role="row">
                 <span role="columnheader">Time</span>
-                <span role="columnheader">Wind kn</span>
+                <span role="columnheader">Wind @View.Units.Speed.Symbol</span>
                 <span role="columnheader">Gust</span>
-                <span role="columnheader">hPa</span>
+                <span role="columnheader">@View.Units.Pressure.Symbol</span>
                 @if (View.ShowWaves)
                 {
                     <span role="columnheader">Waves</span>
@@ -37,7 +37,7 @@
                     <span class="wx-time" role="cell">@row.Time</span>
                     <span class="wx-wind" role="cell">
                         <WindArrow FromDeg="row.WindFromDeg" />
-                        <span class="wx-kn">@row.WindKn</span>
+                        <span class="wx-kn">@row.Wind</span>
                     </span>
                     <span class="wx-gust @row.GustClass" role="cell">@row.Gust</span>
                     <span class="wx-pres" role="cell">@row.Pressure</span>

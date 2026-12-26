@@ -32,8 +32,8 @@ public class AisLayerControllerTests
     private static AisLayerController NewServiceWith(
         AisStore store, FakeAisLayer layer, IAppSettings? settings, IMooredVesselTracker tracker,
         TimeProvider? time, ICollisionAlertSource? source, ServerNotificationStore? notifications,
-        ISnoozeLedger? snoozes, ICpaThreatEvaluator? evaluator = null) =>
-        new(layer.Chart, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(),
+        ISnoozeLedger? snoozes, ICpaThreatEvaluator? evaluator = null, IUnitPreferences? units = null) =>
+        new(layer.Chart, store, tracker, evaluator ?? new CpaThreatEvaluator(tracker), settings ?? new FakeSettings(), units ?? new FakeUnitPreferences(),
             source ?? FakeCollisionAlertSource.None, notifications ?? new ServerNotificationStore(),
             snoozes ?? FakeSnoozeLedger.None,
             time ?? new FakeTimeProvider(new DateTimeOffset(2026, 1, 1, 12, 0, 0, TimeSpan.Zero)),
@@ -1087,6 +1087,29 @@ public class AisLayerControllerTests
     }
 
     [Test]
+    public async Task AnotherUnit_IsSentAtOnce_WithTheHullInIt()
+    {
+        var store = new AisStore();
+        SeedVessel(store, "vessels.a", 47.01, 8, name: "ALPHA");
+        store.Apply("vessels.a", "design.length", JsonSerializer.SerializeToElement(new { overall = 10.0 }));
+        store.Apply("vessels.a", "design.beam", 3.0);
+        var layer = new FakeAisLayer();
+        var units = new FakeUnitPreferences();
+        var sut = NewServiceWith(store, layer, null, new MooredVesselTracker(), null, null, null, null, units: units);
+        var own = new NavigationData();
+        own.ApplyPosition(47, 8);
+        sut.Push(own);
+        await Assert.That(layer.V(0)[0].Static!.Subtitle).EndsWith("10.0 × 3.0 m");
+
+        units.Set(UnitSystem.ImperialUs);
+        sut.Push(own);
+
+        await Assert.That(layer.Updates.Count).IsEqualTo(2);
+        await Assert.That(layer.V(1)[0].Static!.Subtitle).EndsWith("32.8 × 9.8 ft");
+        await Assert.That(Unit.Miles.Text(Unit.NauticalMiles.ToSi(layer.V(1)[0].RangeNm), 3)).IsEqualTo("0.690");
+    }
+
+    [Test]
     public async Task PopupDirections_HelmOnMagneticWithVariation_ReadMagnetic()
     {
         // AIS COG and the bearing are true; a helm on magnetic COG reads
@@ -1353,5 +1376,4 @@ public class AisLayerControllerTests
 internal static class AisUpdatePayloadTestExtensions
 {
     public static AisVesselPayload V0(this AisUpdatePayload u) => u.Vessels[0];
-
 }

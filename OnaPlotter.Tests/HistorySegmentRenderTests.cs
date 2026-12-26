@@ -37,7 +37,7 @@ public class HistorySegmentRenderTests
     public async Task BuildTooltip_Stationary_LeadsWithDurationAndPointCount()
     {
         var s = Seg(T0, T0.AddHours(2).AddMinutes(15), stationary: true, pts: 270);
-        var tip = HistorySegmentRender.BuildTooltip(s);
+        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric);
 
         await Assert.That(tip).StartsWith("<b>Stationary</b>");
         // Format.TimeToGo on 2h15m = "2h15m"
@@ -58,7 +58,7 @@ public class HistorySegmentRenderTests
             distanceM: 12 * 1852.0,
             sogAvg: 3.0, sogMax: 4.5, sogMin: 1.5,
             twsAvg: 6.0);
-        var tip = HistorySegmentRender.BuildTooltip(s);
+        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric);
 
         await Assert.That(tip).StartsWith("<b>Moving</b>");
         await Assert.That(tip).Contains("12.0 nm");
@@ -83,7 +83,7 @@ public class HistorySegmentRenderTests
             distanceM: 5 * 1852.0,
             sogAvg: null, sogMax: null, sogMin: null,
             twsAvg: null);
-        var tip = HistorySegmentRender.BuildTooltip(s);
+        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric);
 
         await Assert.That(tip).Contains("Moving");
         await Assert.That(tip).Contains("5.00 nm");
@@ -98,7 +98,7 @@ public class HistorySegmentRenderTests
             distanceM: 5 * 1852.0,
             sogAvg: 3.0, sogMax: 4.0, sogMin: 2.0,
             twsAvg: null);
-        var tip = HistorySegmentRender.BuildTooltip(s);
+        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric);
 
         await Assert.That(tip).Contains("SOG:");
         await Assert.That(tip.Contains("TWS")).IsFalse();
@@ -122,7 +122,7 @@ public class HistorySegmentRenderTests
             Seg(pts[20].Timestamp, pts[29].Timestamp, stationary: true,  pts: 10),
         };
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
 
         await Assert.That(payloads.Count).IsEqualTo(3);
         await Assert.That(payloads[0].Coords.Length).IsEqualTo(10);
@@ -154,7 +154,7 @@ public class HistorySegmentRenderTests
             distanceM: 12 * 1852.0,
             sogAvg: 3.0, sogMax: 4.5, sogMin: 1.5);
 
-        var tip = HistorySegmentRender.BuildTooltip(s, TimeZoneInfo.Utc);
+        var tip = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric, TimeZoneInfo.Utc);
 
         await Assert.That(tip).Contains("2024-06-01 12:00 → 14:15");
         // Sanity: with a non-UTC zone the rendered hour would shift.
@@ -162,7 +162,7 @@ public class HistorySegmentRenderTests
         var fixedZone = TimeZoneInfo.CreateCustomTimeZone(
             "TestZone+04:00", TimeSpan.FromHours(4),
             "Test +04:00", "Test +04:00");
-        var tipPlus4 = HistorySegmentRender.BuildTooltip(s, fixedZone);
+        var tipPlus4 = HistorySegmentRender.BuildTooltip(s, UnitSystem.NauticalMetric, fixedZone);
         await Assert.That(tipPlus4).Contains("16:00");
     }
 
@@ -179,7 +179,7 @@ public class HistorySegmentRenderTests
             Seg(pts[0].Timestamp, pts[1].Timestamp, stationary: false, pts: 2)
         };
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, TimeZoneInfo.Utc);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric, TimeZoneInfo.Utc);
 
         await Assert.That(payloads.Count).IsEqualTo(1);
         // T0 is 2024-06-01 12:00 UTC; tooltip rendered in UTC is
@@ -206,7 +206,7 @@ public class HistorySegmentRenderTests
             Seg(pts[1].Timestamp, pts[1].Timestamp, stationary: true, pts: 1),
         };
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
 
         await Assert.That(payloads.Count).IsEqualTo(0);
     }
@@ -226,7 +226,7 @@ public class HistorySegmentRenderTests
             Seg(pts[0].Timestamp, pts[1].Timestamp, stationary: false, pts: 2)
         };
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
 
         await Assert.That(payloads[0].Coords[0][0]).IsEqualTo(47.4);   // lat
         await Assert.That(payloads[0].Coords[0][1]).IsEqualTo(8.5);    // lon
@@ -246,7 +246,7 @@ public class HistorySegmentRenderTests
             Seg(pts[1].Timestamp, pts[3].Timestamp, stationary: false, pts: 3),
         };
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric);
 
         await Assert.That(payloads.Count).IsEqualTo(1);
         await Assert.That(payloads[0].Index).IsEqualTo(1);
@@ -269,7 +269,7 @@ public class HistorySegmentRenderTests
             segs.Add(Seg(pts[t * 4 + 2].Timestamp, pts[t * 4 + 3].Timestamp, stationary: false));
         }
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, [.. segs]);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, [.. segs], UnitSystem.NauticalMetric);
 
         var moving = payloads.Where(p => p.Style == HistorySegmentRender.StyleMoving).ToList();
         var stationary = payloads.Where(p => p.Style != HistorySegmentRender.StyleMoving).ToList();
@@ -293,7 +293,7 @@ public class HistorySegmentRenderTests
         };
         var segs = new[] { Seg(pts[0].Timestamp, pts[1].Timestamp, stationary: true) };
 
-        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, stationaryAsDot: asDot);
+        var payloads = HistorySegmentRender.BuildSegmentPayload(pts, segs, UnitSystem.NauticalMetric, stationaryAsDot: asDot);
 
         await Assert.That(payloads[0].Style).IsEqualTo(expected);
     }

@@ -1,5 +1,6 @@
 using OnaPlotter.Engine;
 using OnaPlotter.Engine.Map.Geometry;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Engine.Map.Geometry;
 
@@ -12,6 +13,11 @@ public class RangeScaleTests
 {
     private const int Seed = 0x5CA1E;
 
+    private static readonly RangeScale InMiles = new(Unit.NauticalMiles);
+
+    private static RangeScalePick Pick(double sampleNm, double widthPx, double minPx) =>
+        InMiles.Pick(sampleNm * 1852, widthPx, minPx);
+
     // --- ladder pick ---
 
     [Test]
@@ -20,7 +26,7 @@ public class RangeScaleTests
     [Arguments(750d, "500 nm")] // over the top entry
     public async Task Pick_TakesTheLadderEntryAtOrBelowTheSample(double sampleNm, string label)
     {
-        await Assert.That(RangeScale.Pick(sampleNm, 200, 8).Label).IsEqualTo(label);
+        await Assert.That(Pick(sampleNm, 200, 8).Label).IsEqualTo(label);
     }
 
     // --- width ---
@@ -31,7 +37,7 @@ public class RangeScaleTests
     [Arguments(1.7, "1 nm", 118.0)] // 1 nm of a 1.7 nm sample: round(200 / 1.7)
     public async Task Pick_ScalesTheBar_ButNeverPastTheSample(double sampleNm, string label, double widthPx)
     {
-        var p = RangeScale.Pick(sampleNm, 200, 8);
+        var p = Pick(sampleNm, 200, 8);
         await Assert.That(p.Label).IsEqualTo(label);
         await Assert.That(p.WidthPx).IsEqualTo(widthPx);
     }
@@ -39,16 +45,16 @@ public class RangeScaleTests
     [Test]
     public async Task Pick_AnExactLadderEntry_RendersTheFullSampleWidth()
     {
-        await Assert.That(RangeScale.Pick(2.0, 200, 8).WidthPx).IsEqualTo(200.0);
+        await Assert.That(Pick(2.0, 200, 8).WidthPx).IsEqualTo(200.0);
     }
 
     [Test]
     public async Task Pick_HonoursTheMinPxFloor()
     {
-        await Assert.That(RangeScale.Pick(100, 200, 8).WidthPx).IsEqualTo(200.0);
+        await Assert.That(Pick(100, 200, 8).WidthPx).IsEqualTo(200.0);
         // 500 nm of a 20000 nm sample is 5 px, floored to 8.
-        await Assert.That(RangeScale.Pick(20000, 200, 8).WidthPx).IsEqualTo(8.0);
-        await Assert.That(RangeScale.Pick(20000, 200, 12).WidthPx).IsEqualTo(12.0);
+        await Assert.That(Pick(20000, 200, 8).WidthPx).IsEqualTo(8.0);
+        await Assert.That(Pick(20000, 200, 12).WidthPx).IsEqualTo(12.0);
     }
 
     [Test]
@@ -58,7 +64,7 @@ public class RangeScaleTests
     public async Task Pick_GivesTheStepLabelAndWidth(double sample, string label, double width)
     {
         // Computed outside the class.
-        await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick(label, width));
+        await Assert.That(Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick(label, width));
     }
 
     [Test]
@@ -66,8 +72,8 @@ public class RangeScaleTests
     {
         // 2 nm of a 4 nm sample over 201 px is 100.5 px: Math.round gives
         // 101 where banker's rounding would give 100.
-        await Assert.That(RangeScale.Pick(4, 201, 8).WidthPx).IsEqualTo(101.0);
-        await Assert.That(RangeScale.Pick(4, 203, 8).WidthPx).IsEqualTo(102.0);
+        await Assert.That(Pick(4, 201, 8).WidthPx).IsEqualTo(101.0);
+        await Assert.That(Pick(4, 203, 8).WidthPx).IsEqualTo(102.0);
     }
 
     // --- degenerate samples ---
@@ -79,7 +85,7 @@ public class RangeScaleTests
     [Arguments(double.PositiveInfinity)]
     public async Task Pick_DegenerateSample_ReturnsTheFloorAtMinPx(double sample)
     {
-        await Assert.That(RangeScale.Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick("0.02 nm", 8));
+        await Assert.That(Pick(sample, 200, 8)).IsEqualTo(new RangeScalePick("0.02 nm", 8));
     }
 
     // --- labels ---
@@ -87,19 +93,19 @@ public class RangeScaleTests
     [Test]
     public async Task Labels_Below1_TrimTrailingZerosAndTheOrphanDot_From1Up_AreIntegers()
     {
-        await Assert.That(RangeScale.Pick(0.5, 200, 8).Label).IsEqualTo("0.5 nm");
-        await Assert.That(RangeScale.Pick(0.1, 200, 8).Label).IsEqualTo("0.1 nm");
-        await Assert.That(RangeScale.Pick(0.05, 200, 8).Label).IsEqualTo("0.05 nm");
-        await Assert.That(RangeScale.Pick(1.0, 200, 8).Label).IsEqualTo("1 nm");
-        await Assert.That(RangeScale.Pick(5.0, 200, 8).Label).IsEqualTo("5 nm");
-        await Assert.That(RangeScale.Label(0.0)).IsEqualTo("0 nm");
-        await Assert.That(RangeScale.Label(0.25)).IsEqualTo("0.25 nm");
+        await Assert.That(Pick(0.5, 200, 8).Label).IsEqualTo("0.5 nm");
+        await Assert.That(Pick(0.1, 200, 8).Label).IsEqualTo("0.1 nm");
+        await Assert.That(Pick(0.05, 200, 8).Label).IsEqualTo("0.05 nm");
+        await Assert.That(Pick(1.0, 200, 8).Label).IsEqualTo("1 nm");
+        await Assert.That(Pick(5.0, 200, 8).Label).IsEqualTo("5 nm");
+        await Assert.That(RangeScale.Label(0.0, Unit.NauticalMiles)).IsEqualTo("0 nm");
+        await Assert.That(RangeScale.Label(0.25, Unit.NauticalMiles)).IsEqualTo("0.25 nm");
     }
 
     // --- camera sample ---
 
     [Test]
-    public async Task SampleNm_IsTheGreatCircleDistanceBetweenTheSampleEnds()
+    public async Task SampleMeters_IsTheGreatCircleDistanceBetweenTheSampleEnds()
     {
         // The two ends are 100 px west and east of the centre on its
         // parallel; their great-circle distance comes here from the chord
@@ -118,8 +124,8 @@ public class RangeScaleTests
             // Both ends at latitude phi, longitudes -halfLon and +halfLon
             // about the centre: the chord is 2 cos(phi) sin(halfLon).
             double chord = 2 * Math.Cos(phi) * Math.Sin(halfLon);
-            double expectedNm = 2 * Math.Asin(chord / 2) * 6_371_000 / 1852;
-            await Assert.That(RangeScale.SampleNm(center, scale, 100)).IsEqualTo(expectedNm).Within(expectedNm * 1e-9);
+            double expected = 2 * Math.Asin(chord / 2) * 6_371_000;
+            await Assert.That(RangeScale.SampleMeters(center, scale, 100)).IsEqualTo(expected).Within(expected * 1e-9);
         }
     }
 
@@ -130,11 +136,19 @@ public class RangeScaleTests
         // shows 0.5 nm over round(200 * 0.5 / sample) px.
         var camera = new MapCamera(800, 600);
         camera.JumpTo(Projection.ToWorld(54.4, 10.2), 14, 0);
-        double sample = RangeScale.SampleNm(camera.Center, camera.Scale, RangeScale.SampleHalfPx);
-        var pick = RangeScale.ForCamera(camera);
-        await Assert.That(pick).IsEqualTo(RangeScale.Pick(sample, 200, 8));
+        double sample = RangeScale.SampleMeters(camera.Center, camera.Scale, RangeScale.SampleHalfPx);
+        var pick = InMiles.ForCamera(camera);
+        await Assert.That(pick).IsEqualTo(InMiles.Pick(sample, 200, 8));
         await Assert.That(pick.Label).IsEqualTo("0.5 nm");
         camera.SetBearing(135);
-        await Assert.That(RangeScale.ForCamera(camera)).IsEqualTo(pick);
+        await Assert.That(InMiles.ForCamera(camera)).IsEqualTo(pick);
+    }
+
+    [Test]
+    public async Task InAnotherUnit_TheStepsAreRoundInThatOne()
+    {
+        // 1.7 nm are 3.15 km: 2 km is the step below.
+        await Assert.That(new RangeScale(Unit.Kilometers).Pick(1.7 * 1852, 200, 8)).IsEqualTo(new RangeScalePick("2 km", 127));
+        await Assert.That(Pick(1.7, 200, 8).Label).IsEqualTo("1 nm");
     }
 }

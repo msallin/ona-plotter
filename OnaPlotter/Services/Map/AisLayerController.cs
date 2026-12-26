@@ -49,6 +49,7 @@ public sealed class AisLayerController
     private readonly AisStore _aisStore;
     private readonly IMooredVesselTracker _mooredTracker;
     private readonly ICpaThreatEvaluator _evaluator;
+    private readonly IUnitPreferences _units;
     private readonly IAppSettings _settings;
     private readonly ICollisionAlertSource _collisionSource;
     private readonly ServerNotificationStore _notifications;
@@ -84,7 +85,7 @@ public sealed class AisLayerController
     /// <summary>Inputs to <see cref="AisVesselStatic"/>.</summary>
     internal readonly record struct StaticKey(
         string? Name, string? Mmsi, string? Callsign, string? ShipType,
-        double? LoaM, double? BeamM, bool Buddy, bool Radar, string Context);
+        double? LoaM, double? BeamM, bool Buddy, bool Radar, string Context, Unit Length);
 
     private int _seq;
     /// <summary>True until the renderer has accepted a full snapshot, and
@@ -104,6 +105,7 @@ public sealed class AisLayerController
     // The popups' T / M and offset: a preference flip or the first
     // variation changes every popup's text without any AIS delta.
     private ShownReference _lastShown;
+    private UnitSystem? _lastUnits;
     private bool _lastAnchorActive;
     private double? _lastAnchorMaxRadius;
     private double _lastInactiveMinutes = double.NaN;
@@ -120,6 +122,7 @@ public sealed class AisLayerController
         IMooredVesselTracker mooredTracker,
         ICpaThreatEvaluator evaluator,
         IAppSettings settings,
+        IUnitPreferences units,
         ICollisionAlertSource collisionSource,
         ServerNotificationStore notifications,
         ISnoozeLedger snoozes,
@@ -131,6 +134,7 @@ public sealed class AisLayerController
         _mooredTracker = mooredTracker ?? throw new ArgumentNullException(nameof(mooredTracker));
         _evaluator = evaluator ?? throw new ArgumentNullException(nameof(evaluator));
         _settings = settings ?? throw new ArgumentNullException(nameof(settings));
+        _units = units ?? throw new ArgumentNullException(nameof(units));
         _collisionSource = collisionSource ?? throw new ArgumentNullException(nameof(collisionSource));
         _notifications = notifications ?? throw new ArgumentNullException(nameof(notifications));
         _snoozes = snoozes ?? throw new ArgumentNullException(nameof(snoozes));
@@ -222,6 +226,7 @@ public sealed class AisLayerController
             && snoozeVersion == _lastSnoozeVersion
             && quiet == _lastQuiet
             && shown == _lastShown
+            && _units.Current == _lastUnits
             && (nowUtc - _lastPushedAtUtc) < MaxSkipInterval)
         {
             return;
@@ -253,6 +258,7 @@ public sealed class AisLayerController
             _lastSnoozeVersion = snoozeVersion;
             _lastQuiet = quiet;
             _lastShown = shown;
+            _lastUnits = _units.Current;
             _lastPushedAtUtc = nowUtc;
         }
         catch (Exception ex)
@@ -289,10 +295,12 @@ public sealed class AisLayerController
     /// (the same one the alarm rule builds), null without an own fix.</param>
     /// <param name="Shown">The reference the popup's COG / HDG / BRG are
     /// printed in (the helm's course reference).</param>
+    /// <param name="Units">The helm's units, for the texts and what the numbers
+    /// are rounded to.</param>
     private readonly record struct TickContext(
         OwnContext? Own, CpaOwnState? CpaOwn, double? OwnLat, double? OwnLon, DateTime NowUtc,
         double CogVectorMinutes, double InactiveSeconds,
-        bool LocalCpaOff, ShownReference Shown);
+        bool LocalCpaOff, ShownReference Shown, UnitSystem Units);
 
     /// <summary>Builds this tick's state, diffs it against
     /// <see cref="_sent"/> (unless <paramref name="full"/>), and sends.
@@ -337,7 +345,7 @@ public sealed class AisLayerController
                 if (snoozedUntil is not null) threat = threat with { SnoozedUntil = snoozedUntil };
                 _sent.TryGetValue(v.Context, out var prev);
                 var payload = BuildPayload(v, vLat, vLon, in threat, in tick, prev?.Payload);
-                var key = StaticKeyFor(v);
+                var key = StaticKeyFor(v, tick.Units.Length);
                 var stat = prev is not null && prev.StaticKey == key ? prev.Static : BuildStatic(v, key);
 
                 // Trail bookkeeping runs every tick so expiry is tracked
@@ -516,7 +524,8 @@ public sealed class AisLayerController
             CogVectorMinutes: _settings.AisCogVectorMinutes,
             InactiveSeconds: _settings.AisInactiveMinutes * 60.0,
             LocalCpaOff: LocalCpaOff(ownship),
-            Shown: ownship.ShownReference);
+            Shown: ownship.ShownReference,
+            Units: _units.Current);
     }
 
     /// <summary>Returns true with the unwrapped finite lat/lon when the
@@ -613,10 +622,10 @@ public sealed class AisLayerController
         return new VesselThreat(p.CpaNm, p.TcpaMin, threat, colregs, tgt.Latitude, tgt.Longitude);
     }
 
-    private static StaticKey StaticKeyFor(AisVessel v) => new(
+    private static StaticKey StaticKeyFor(AisVessel v, Unit length) => new(
         v.Name, v.Mmsi, v.Callsign, v.ShipType,
         v.LengthOverallMeters, v.BeamMeters,
-        v.IsBuddy, AisVesselPresentation.IsRadar(v), v.Context);
+        v.IsBuddy, AisVesselPresentation.IsRadar(v), v.Context, length);
 
     private static AisVesselStatic BuildStatic(AisVessel v, StaticKey key) => new()
     {
@@ -630,7 +639,7 @@ public sealed class AisLayerController
         DisplayName = AisVesselPresentation.DisplayName(v.Name, v.Mmsi, key.Buddy),
         Title = AisVesselPresentation.Title(v.Name, v.Callsign, v.Mmsi, key.Buddy),
         Subtitle = AisVesselPresentation.Subtitle(v.Mmsi, v.Callsign, v.ShipType,
-            v.LengthOverallMeters, v.BeamMeters),
+            v.LengthOverallMeters, v.BeamMeters, key.Length),
     };
 
     /// <summary>The point, or none when a coordinate is not finite: a finite
@@ -681,8 +690,9 @@ public sealed class AisLayerController
         double? rangeNm = null, bearingRad = null;
         if (tick.OwnLat is double oLat && tick.OwnLon is double oLon)
         {
-            rangeNm = AisVesselPresentation.Round(
-                GeoMath.HaversineMeters(oLat, oLon, vLat, vLon) / Format.MetersPerNm, 2);
+            rangeNm = AisVesselPresentation.RoundAsShown(
+                GeoMath.HaversineMeters(oLat, oLon, vLat, vLon) / Format.MetersPerNm,
+                Unit.NauticalMiles, tick.Units.Distance, 2);
             bearingRad = GeoMath.BearingDeg(oLat, oLon, vLat, vLon) * GeoMath.DegToRad;
         }
 
@@ -705,7 +715,7 @@ public sealed class AisLayerController
             VectorEndLon = vec?.Lon,
             CpaThreat = threat.Threat,
             CpaOverlay = overlay,
-            CpaNm = closing ? AisVesselPresentation.Round(threat.CpaNm, 2) : null,
+            CpaNm = closing ? AisVesselPresentation.RoundAsShown(threat.CpaNm, Unit.NauticalMiles, tick.Units.Distance, 2) : null,
             TcpaMin = closing ? AisVesselPresentation.Round(threat.TcpaMin, 0) : null,
             CpaPointLat = overlay == AisCpaOverlay.None ? null : cpaLat,
             CpaPointLon = overlay == AisCpaOverlay.None ? null : cpaLon,
@@ -716,7 +726,7 @@ public sealed class AisLayerController
             ColregsGiveWay = colregs is { Role: Colregs.Role.GiveWay },
             Snoozable = !v.IsBuddy && threat.Threat != Cpa.Threat.None && threat.SnoozedUntil is null,
             SnoozedUntil = threat.SnoozedUntil?.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-            SogKn = AisVesselPresentation.Round(v.SpeedOverGround * Format.MsToKnots, 1),
+            SogKn = AisVesselPresentation.RoundAsShown(v.SpeedOverGround * Format.MsToKnots, Unit.Knots, tick.Units.Speed, 1),
             // AIS courses and the bearing are true; printed in the helm's
             // course reference with its T / M (Directions).
             CogText = tick.Shown.Text(v.CourseOverGround),

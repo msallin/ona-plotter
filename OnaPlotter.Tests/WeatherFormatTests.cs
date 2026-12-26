@@ -41,7 +41,7 @@ public class WeatherFormatTests
     [Arguments(double.NaN, "--")]
     public async Task Knots(double? ms, string expected)
     {
-        await Assert.That(WeatherFormat.Knots(ms)).IsEqualTo(expected);
+        await Assert.That(WeatherFormat.Wind(ms, UnitSystem.NauticalMetric)).IsEqualTo(expected);
     }
 
     [Test]
@@ -57,7 +57,7 @@ public class WeatherFormatTests
     [Arguments(double.PositiveInfinity, null, "")]
     public async Task Gust_OnlyAboveTheMean(double? gust, double? wind, string expected)
     {
-        await Assert.That(WeatherFormat.Gust(gust, wind)).IsEqualTo(expected);
+        await Assert.That(WeatherFormat.Gust(gust, wind, UnitSystem.NauticalMetric)).IsEqualTo(expected);
     }
 
     [Test]
@@ -69,8 +69,8 @@ public class WeatherFormatTests
     public async Task GustClass_Bands(double? ms, string expected)
     {
         // A light mean, so every gust here is shown.
-        await Assert.That(WeatherFormat.GustClass(ms, 5.0)).IsEqualTo(expected);
-        await Assert.That(WeatherFormat.GustClass(ms, null)).IsEqualTo(expected);
+        await Assert.That(WeatherFormat.GustClass(ms, 5.0, UnitSystem.NauticalMetric)).IsEqualTo(expected);
+        await Assert.That(WeatherFormat.GustClass(ms, null, UnitSystem.NauticalMetric)).IsEqualTo(expected);
     }
 
     [Test]
@@ -80,8 +80,8 @@ public class WeatherFormatTests
     [Arguments(double.NaN, 5.0)]
     public async Task GustClass_Empty_When_The_Gust_Is_Not_Printed(double gust, double wind)
     {
-        await Assert.That(WeatherFormat.Gust(gust, wind)).IsEqualTo("");
-        await Assert.That(WeatherFormat.GustClass(gust, wind)).IsEqualTo("");
+        await Assert.That(WeatherFormat.Gust(gust, wind, UnitSystem.NauticalMetric)).IsEqualTo("");
+        await Assert.That(WeatherFormat.GustClass(gust, wind, UnitSystem.NauticalMetric)).IsEqualTo("");
     }
 
     [Test]
@@ -90,17 +90,17 @@ public class WeatherFormatTests
     [Arguments(null, "--")]
     public async Task Pressure(double? pa, string expected)
     {
-        await Assert.That(WeatherFormat.Pressure(pa)).IsEqualTo(expected);
+        await Assert.That(UnitSystem.NauticalMetric.Pressure.Text(pa)).IsEqualTo(expected);
     }
 
     [Test]
     public async Task Waves_PrefersWindSea_FallsBackToSwell()
     {
         var t = TestClock.FixedUtcNow;
-        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.24, WavePeriodS: 7.1))).IsEqualTo("1.2 m 7 s");
-        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.2))).IsEqualTo("1.2 m");
-        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, SwellHeightM: 0.8, SwellPeriodS: 9.6))).IsEqualTo("0.8 m 10 s");
-        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t))).IsEqualTo("");
+        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.24, WavePeriodS: 7.1), UnitSystem.NauticalMetric)).IsEqualTo("1.2 m 7 s");
+        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, WaveHeightM: 1.2), UnitSystem.NauticalMetric)).IsEqualTo("1.2 m");
+        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t, SwellHeightM: 0.8, SwellPeriodS: 9.6), UnitSystem.NauticalMetric)).IsEqualTo("0.8 m 10 s");
+        await Assert.That(WeatherFormat.Waves(new WeatherPoint(t), UnitSystem.NauticalMetric)).IsEqualTo("");
     }
 
     [Test]
@@ -119,15 +119,15 @@ public class WeatherFormatTests
     {
         var t = TestClock.FixedUtcNow;
         double sw = 230 * Math.PI / 180;
-        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, WindDirectionRad: sw, GustMs: 10.3)))
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, WindDirectionRad: sw, GustMs: 10.3), UnitSystem.NauticalMetric))
             .IsEqualTo("14\u00A0kn\u00A0230°T\u00A0g20");
-        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2))).IsEqualTo("14\u00A0kn");
-        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t))).IsEqualTo("--\u00A0kn");
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2), UnitSystem.NauticalMetric)).IsEqualTo("14\u00A0kn");
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t), UnitSystem.NauticalMetric)).IsEqualTo("--\u00A0kn");
         // The report: "12 kn 37° g12" - a gust equal to the mean is dropped.
-        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 6.2, WindDirectionRad: 37 * Math.PI / 180, GustMs: 6.2)))
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 6.2, WindDirectionRad: 37 * Math.PI / 180, GustMs: 6.2), UnitSystem.NauticalMetric))
             .IsEqualTo("12\u00A0kn\u00A037°T");
-        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, GustMs: 10.3))).IsEqualTo("14\u00A0kn\u00A0g20");
-        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, WindDirectionRad: double.NaN))).IsEqualTo("14\u00A0kn");
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, GustMs: 10.3), UnitSystem.NauticalMetric)).IsEqualTo("14\u00A0kn\u00A0g20");
+        await Assert.That(WeatherFormat.WindSummary(new WeatherPoint(t, WindSpeedMs: 7.2, WindDirectionRad: double.NaN), UnitSystem.NauticalMetric)).IsEqualTo("14\u00A0kn");
     }
 
     [Test]
@@ -139,7 +139,7 @@ public class WeatherFormatTests
     [Arguments(double.NaN, WeatherTendency.Steady, "")]
     public async Task PressureSummary_ArrowLeads_UnitNamed(double? pa, WeatherTendency? tendency, string expected)
     {
-        await Assert.That(WeatherFormat.PressureSummary(pa, tendency)).IsEqualTo(expected);
+        await Assert.That(WeatherFormat.PressureSummary(pa, tendency, UnitSystem.NauticalMetric)).IsEqualTo(expected);
     }
 
     // --- Tendency -------------------------------------------------------
@@ -210,5 +210,18 @@ public class WeatherFormatTests
     public async Task Beaufort_Boundaries(double? ms, string? expected)
     {
         await Assert.That(WeatherFormat.Beaufort(ms)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task InImperialUnits_WindWavesAndPressureAre_AndRainStaysInMillimetres()
+    {
+        var units = UnitSystem.ImperialUs;
+        var p = new WeatherPoint(TestClock.FixedUtcNow, WindSpeedMs: 7.2, GustMs: 10.3, WaveHeightM: 1.24, WavePeriodS: 7);
+        await Assert.That(WeatherFormat.WindSummary(p, units)).IsEqualTo("16\u00A0mph\u00A0g23");
+        await Assert.That(WeatherFormat.Waves(p, units)).IsEqualTo("4.1 ft 7 s");
+        await Assert.That(WeatherFormat.PressureSummary(101_325, WeatherTendency.Falling, units)).IsEqualTo("↘\u00A029.92\u00A0inHg");
+        await Assert.That(WeatherFormat.Precip(0.0012)).IsEqualTo("1.2 mm");
+        // 34 kn is a gale in any unit.
+        await Assert.That(WeatherFormat.GustClass(18, 5, units)).IsEqualTo("wx-strong");
     }
 }

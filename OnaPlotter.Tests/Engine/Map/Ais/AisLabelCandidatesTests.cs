@@ -310,6 +310,9 @@ public class AisLabelCandidatesTests
         var own = scene.OwnCpaPoints[0];
         var target = scene.CpaPoints[0];
         await Assert.That(chip.Text).IsEqualTo("Freya\n0.12nm  T -9′");
+        // Another unit: the same scene, another text.
+        labels.Rebuild(Open with { Distance = OnaPlotter.Utilities.Unit.Kilometers });
+        await Assert.That(labels.LabelCandidates[0].Text).IsEqualTo("Freya\n0.22km  T -9′");
         await Assert.That(chip.Priority).IsEqualTo(LabelPriority.Danger);
         await Assert.That(chip.Look).IsEqualTo(LabelLook.CpaDanger);
         await Assert.That(chip.Align).IsEqualTo(LabelAlign.Center);

@@ -26,15 +26,15 @@
                 <div class="chart-desc">
                     @if (vessel.CpaNm is not null && vessel.TcpaMin is not null)
                     {
-                        <span>CPA @vessel.CpaNm.Value.ToString("F2") nm · T-@vessel.TcpaMin.Value.ToString("F0")m</span>
+                        <span>CPA @Units.Distance.Text(Unit.NauticalMiles.ToSi(vessel.CpaNm.Value), 2) @Units.Distance.Symbol · T-@vessel.TcpaMin.Value.ToString("F0")m</span>
                     }
                     else if (vessel.DistanceNm is not null)
                     {
-                        <span>@vessel.DistanceNm.Value.ToString("F1") nm <DirectionValue Reading="vessel.Bearing" UnitClass="" /></span>
+                        <span>@Units.Distance.Text(Unit.NauticalMiles.ToSi(vessel.DistanceNm.Value), 1) @Units.Distance.Symbol <DirectionValue Reading="vessel.Bearing" UnitClass="" /></span>
                     }
                     @if (vessel.SogKn is not null)
                     {
-                        <span> · @vessel.SogKn.Value.ToString("F1") kn</span>
+                        <span> · @Units.Speed.Text(Unit.Knots.ToSi(vessel.SogKn.Value)) @Units.Speed.Symbol</span>
                     }
                     @* AIS-static dimensions (LOA + beam). Same
                        "show nothing if absent" rule the popup uses -
@@ -46,15 +46,15 @@
                        segment. *@
                     @if (vessel.LengthOverallMeters is double loa && vessel.BeamMeters is double beam)
                     {
-                        <span> · @loa.ToString("F1") × @beam.ToString("F1") m</span>
+                        <span> · @Units.Length.Text(loa) × @Units.Length.Text(beam) @Units.Length.Symbol</span>
                     }
                     else if (vessel.LengthOverallMeters is double loaOnly)
                     {
-                        <span> · L @loaOnly.ToString("F1") m</span>
+                        <span> · L @Units.Length.Text(loaOnly) @Units.Length.Symbol</span>
                     }
                     else if (vessel.BeamMeters is double beamOnly)
                     {
-                        <span> · B @beamOnly.ToString("F1") m</span>
+                        <span> · B @Units.Length.Text(beamOnly) @Units.Length.Symbol</span>
                     }
                 </div>
                 @if (vessel.ColregsLabel is not null)
@@ -75,6 +75,8 @@
 }
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public IReadOnlyList<VesselListEntry> Vessels { get; set; } = [];
     [Parameter] public EventCallback<string> OnFocus { get; set; }
 

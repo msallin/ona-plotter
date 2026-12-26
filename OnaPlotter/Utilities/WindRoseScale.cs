@@ -16,6 +16,10 @@ public static class WindRoseScale
 
     public static double RadiusOf(double speedKn) => Math.Min(speedKn / MaxSpeedKn, 1.0) * MaxRadius;
 
+    /// <summary>A speed on the scale in whole units of
+    /// <paramref name="unit"/>. The rings stay where they are.</summary>
+    public static string Label(double speedKn, Unit unit) => unit.Text(Unit.Knots.ToSi(speedKn), 0);
+
     /// <param name="angleRad">Clockwise from up.</param>
     /// <param name="radius">From the centre, in SVG units.</param>
     public static (double X, double Y) At(double angleRad, double radius)

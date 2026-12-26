@@ -65,10 +65,10 @@
             string cogLabel = CogStale ? "No live COG" : "COG";
             string cogUnit = ReferenceWord(Data.CourseOverGroundReading);
             string twaText = FormatWindAngle(Data.WindAngleTrue);
-            string twsText = Format.Speed(Data.WindSpeedTrue);
+            string twsText = Units.Speed.Text(Data.WindSpeedTrue);
             string awaText = FormatWindAngle(Data.WindAngleApparent);
-            string awsText = Format.Speed(Data.WindSpeedApparent);
-            string sogText = Format.Speed(Data.SpeedOverGround);
+            string awsText = Units.Speed.Text(Data.WindSpeedApparent);
+            string sogText = Units.Speed.Text(Data.SpeedOverGround);
             // In the helm's reference with the T / M of the value shown.
             string cogText = Directions.Text(Data.CourseOverGroundReading);
             // Fixed chrome the outside labels (TWD / S / P) move beside
@@ -84,14 +84,14 @@
                 ReadoutBox(ReadoutLeftX, TopLabelY, twLabel, LabelRow(TwStale)),
                 ReadoutBox(ReadoutLeftX, TopValueY, twaText, ReadoutRow.Value),
                 ReadoutBox(ReadoutLeftX, TopSpeedY, twsText, ReadoutRow.Value),
-                ReadoutBox(ReadoutLeftX, TopUnitY, "TWS knots", ReadoutRow.Unit),
+                ReadoutBox(ReadoutLeftX, TopUnitY, "TWS " + SpeedWord, ReadoutRow.Unit),
                 ReadoutBox(ReadoutRightX, TopLabelY, awLabel, LabelRow(AwStale)),
                 ReadoutBox(ReadoutRightX, TopValueY, awaText, ReadoutRow.Value),
                 ReadoutBox(ReadoutRightX, TopSpeedY, awsText, ReadoutRow.Value),
-                ReadoutBox(ReadoutRightX, TopUnitY, "AWS knots", ReadoutRow.Unit),
+                ReadoutBox(ReadoutRightX, TopUnitY, "AWS " + SpeedWord, ReadoutRow.Unit),
                 ReadoutBox(ReadoutLeftX, BottomLabelY, sogLabel, LabelRow(SogStale)),
                 ReadoutBox(ReadoutLeftX, BottomValueY, sogText, ReadoutRow.Value),
-                ReadoutBox(ReadoutLeftX, BottomUnitY, "knots", ReadoutRow.Unit),
+                ReadoutBox(ReadoutLeftX, BottomUnitY, SpeedWord, ReadoutRow.Unit),
                 ReadoutBox(ReadoutRightX, BottomLabelY, cogLabel, LabelRow(CogStale)),
                 ReadoutBox(ReadoutRightX, BottomValueY, cogText, ReadoutRow.Value),
                 ReadoutBox(ReadoutRightX, BottomUnitY, cogUnit, ReadoutRow.Unit),
@@ -118,21 +118,21 @@
         @Txt(ReadoutLeftX, TopLabelY, twLabel, LabelCls(TwStale))
         @Txt(ReadoutLeftX, TopValueY, twaText, Vcls(Data.WindAngleTrue))
         @Txt(ReadoutLeftX, TopSpeedY, twsText, Vcls(Data.WindSpeedTrue))
-        @Txt(ReadoutLeftX, TopUnitY, "TWS knots", "sailsteer-unit")
+        @Txt(ReadoutLeftX, TopUnitY, "TWS " + SpeedWord, "sailsteer-unit")
 
         @* Top-right: AWA + AWS cluster. Same port / stbd convention
            on AWA so the helm pattern-matches the two clusters. *@
         @Txt(ReadoutRightX, TopLabelY, awLabel, LabelCls(AwStale))
         @Txt(ReadoutRightX, TopValueY, awaText, Vcls(Data.WindAngleApparent))
         @Txt(ReadoutRightX, TopSpeedY, awsText, Vcls(Data.WindSpeedApparent))
-        @Txt(ReadoutRightX, TopUnitY, "AWS knots", "sailsteer-unit")
+        @Txt(ReadoutRightX, TopUnitY, "AWS " + SpeedWord, "sailsteer-unit")
 
         @* Bottom-left: SOG with unit. The unit subscript matches the
            TWS / AWS clusters so the helm doesn't have to remember
            which readouts include units and which don't. *@
         @Txt(ReadoutLeftX, BottomLabelY, sogLabel, LabelCls(SogStale))
         @Txt(ReadoutLeftX, BottomValueY, sogText, Vcls(Data.SpeedOverGround))
-        @Txt(ReadoutLeftX, BottomUnitY, "knots", "sailsteer-unit")
+        @Txt(ReadoutLeftX, BottomUnitY, SpeedWord, "sailsteer-unit")
 
         @* Bottom-right: COG in the helm's reference, with the T / M and
            the unit line of the value actually shown (the preferred path
@@ -154,8 +154,8 @@
                 <div xmlns="http://www.w3.org/1999/xhtml" class="sailsteer-vmg-bar"
                      title="VMG vs polar target">
                     <div class="sailsteer-vmg-bar-label">
-                        <span>VMG @actual.ToString("F1")</span>
-                        <span>@target.ToString("F1") tgt</span>
+                        <span>VMG @PolarSpeed(actual) @Units.Speed.Symbol</span>
+                        <span>@PolarSpeed(target) tgt</span>
                     </div>
                     <div class="perf-meter">
                         <div class="perf-meter-fill @(onPolar ? "" : "off-polar")"
@@ -543,6 +543,13 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    private string SpeedWord => Units.Speed == Unit.Knots ? "knots" : Units.Speed.Symbol;
+
+    // The meter's figures come from the polar, in knots.
+    private string PolarSpeed(double knots) => Units.Speed.Text(Unit.Knots.ToSi(knots));
+
     private const double Cx = 250;
     private const double Cy = 250;
     private const double R = 195;

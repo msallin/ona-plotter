@@ -255,5 +255,5 @@ public class PositionEntryTests
     [Arguments(47.4995, -3.5, "56 m S of the boat")]
     [Arguments(47.50005, -3.5, "at the boat")]
     public async Task The_Offset_Says_Where_It_Is_From_The_Boat(double lat, double lon, string expected) =>
-        await Assert.That(BoatOffset.Text((lat, lon), (47.5, -3.5))).IsEqualTo(expected);
+        await Assert.That(BoatOffset.Text((lat, lon), (47.5, -3.5), UnitSystem.NauticalMetric)).IsEqualTo(expected);
 }

@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using OnaPlotter.Components.Pages;
 using OnaPlotter.Models;
 using OnaPlotter.Services;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -159,5 +160,21 @@ public class SailSteerTests
         data.Apply("navigation.courseOverGroundMagnetic", 0.0);
         var cut = Render(ctx, data);
         await Assert.That(cut.FindAll("line").Count(l => l.GetAttribute("stroke-dasharray") == "6,4")).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task InKilometres_TheSpeedsAndTheirUnitsAre()
+    {
+        using var ctx = new BunitContext();
+        ctx.ShowIn(UnitSystem.Metric);
+        var data = new NavigationData();
+        data.Apply("navigation.speedOverGround", 3.0);
+        data.Apply("environment.wind.speedTrue", 6.0);
+        var texts = Texts(Render(ctx, data));
+        await Assert.That(texts).Contains("10.8");
+        await Assert.That(texts).Contains("21.6");
+        await Assert.That(texts).Contains("TWS km/h");
+        await Assert.That(texts).Contains("AWS km/h");
+        await Assert.That(texts).Contains("km/h");
     }
 }

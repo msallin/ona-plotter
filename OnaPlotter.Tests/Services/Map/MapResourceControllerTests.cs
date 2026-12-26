@@ -36,6 +36,7 @@ public class MapResourceControllerTests
         }
 
         public void SetPositionFormat(CoordinateFormat format) { }
+        public void SetUnits(UnitSystem units) { }
         public void RemoveWaypointMarker(string id) => WaypointRemoves.Add(id);
 
         public void AddNoteMarker(string id, double lat, double lon, string? title, string? description,

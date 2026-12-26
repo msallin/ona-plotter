@@ -238,6 +238,16 @@ public sealed class OwnShipLayer : IOwnShipLayer, ILabelSource, IHitSource, IFra
         _host.RequestFrame();
     }
 
+    /// <summary>The unit of the COG vector's label and the rings'.</summary>
+    public void SetUnits(UnitSystem units)
+    {
+        if (_disposed || units.Distance == _rings.LabelUnit) return;
+        _rings.LabelUnit = _vector.LabelUnit = units.Distance;
+        UpdateVector();
+        _candidatesDirty = true;
+        _host.RequestFrame();
+    }
+
     /// <summary>The COG vector's look-ahead; a value that is not positive and
     /// finite keeps the last one. The AIS vectors' is the AIS
     /// controller's.</summary>

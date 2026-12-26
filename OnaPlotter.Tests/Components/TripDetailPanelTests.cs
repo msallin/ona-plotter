@@ -42,4 +42,23 @@ public sealed class TripDetailPanelTests
         await Assert.That(FullBucket(cut)).IsEqualTo("S");
         await Assert.That(cut.Markup).Contains(CoordinateText.Position(50.03, 8, CoordinateFormat.Ddm));
     }
+
+    [Test]
+    public async Task In_Feet_And_Miles_Every_Figure_Is()
+    {
+        await using var ctx = new BunitContext();
+        ctx.ShowIn(UnitSystem.ImperialUs);
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var points = Points(47, 90);
+        var trip = Stay(points) with
+        {
+            IsStationary = false, DistanceMetres = 5000, SogAvgMs = 2, SogMaxMs = 3, SogMinMs = 1, WindSpeedAvgMs = 5,
+            WindSpeedTrueMaxMs = 8, WindSpeedApparentAvgMs = 6, WindSpeedApparentMaxMs = 9, DepthAvgM = 10, DepthMinM = 3, DepthMaxM = 20,
+        };
+        var cut = ctx.Render<TripDetailPanel>(p => p.Add(c => c.Segment, trip).Add(c => c.Points, points));
+        string text = cut.Markup;
+        await Assert.That(text).Contains("Trip · 3.11 mi");
+        await Assert.That(cut.FindAll(".trip-stat-value").Select(v => v.TextContent.Trim())).Contains("9.8 ft");
+        await Assert.That(cut.FindAll(".trip-stat-unit").Select(u => u.TextContent).Distinct()).IsEquivalentTo(["mi", "mph", "ft"]);
+    }
 }

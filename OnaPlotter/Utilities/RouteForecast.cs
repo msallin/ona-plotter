@@ -143,7 +143,7 @@ public static class RouteForecast
         string when = etaUtc is DateTime eta ? WeatherFormat.Clock(eta, nowUtc, zone) : "ETA --";
         if (beyondForecast) return $"{when} · beyond forecast";
         if (point is null) return $"{when} · no forecast";
-        string text = $"{when} · {WeatherFormat.WindSummary(point)}";
+        string text = $"{when} · {WeatherFormat.WindSummary(point, UnitSystem.NauticalMetric)}";
         string waves = point.WaveHeightM is double h && double.IsFinite(h)
             ? h.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " m"
             : "";
@@ -155,8 +155,8 @@ public static class RouteForecast
     public static string? ShortLabelFor(WeatherPoint? point)
     {
         if (point is null) return null;
-        string gust = WeatherFormat.Gust(point.GustMs, point.WindSpeedMs);
-        return gust.Length > 0 ? $"{WeatherFormat.Knots(point.WindSpeedMs)} kn {gust}" : $"{WeatherFormat.Knots(point.WindSpeedMs)} kn";
+        string gust = WeatherFormat.Gust(point.GustMs, point.WindSpeedMs, UnitSystem.NauticalMetric);
+        return gust.Length > 0 ? $"{WeatherFormat.Wind(point.WindSpeedMs, UnitSystem.NauticalMetric)} kn {gust}" : $"{WeatherFormat.Wind(point.WindSpeedMs, UnitSystem.NauticalMetric)} kn";
     }
 
     /// <summary>Joins a plan with the forecasts fetched for its waypoints

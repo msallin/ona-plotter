@@ -1,4 +1,3 @@
-using System.Globalization;
 using OnaPlotter.Models;
 using OnaPlotter.Utilities;
 
@@ -47,7 +46,7 @@ public static class AisVesselPresentation
     /// "MMSI 538071935 · Call V7A6238 · Sailing · 12.5 × 4.2 m"</para>
     /// </summary>
     public static string? Subtitle(string? mmsi, string? callsign, string? shipType,
-        double? loaM, double? beamM)
+        double? loaM, double? beamM, Unit length)
     {
         var parts = new List<string>(4);
         if (!string.IsNullOrEmpty(mmsi)) parts.Add("MMSI " + mmsi);
@@ -55,13 +54,11 @@ public static class AisVesselPresentation
         if (!string.IsNullOrEmpty(shipType)) parts.Add(shipType);
         double? loa = loaM is double l && double.IsFinite(l) ? l : null;
         double? beam = beamM is double b && double.IsFinite(b) ? b : null;
-        if (loa is not null && beam is not null) parts.Add($"{F1(loa.Value)} × {F1(beam.Value)} m");
-        else if (loa is not null) parts.Add($"L {F1(loa.Value)} m");
-        else if (beam is not null) parts.Add($"B {F1(beam.Value)} m");
+        if (loa is not null && beam is not null) parts.Add($"{length.Text(loa)} × {length.Text(beam)} {length.Symbol}");
+        else if (loa is not null) parts.Add($"L {length.Text(loa)} {length.Symbol}");
+        else if (beam is not null) parts.Add($"B {length.Text(beam)} {length.Symbol}");
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
-
-    private static string F1(double v) => v.ToString("F1", CultureInfo.InvariantCulture);
 
     /// <summary>Marker colour role. Radar targets keep the radar tone
     /// unless in CPA alarm; buddies always win over the alarm (friendly
@@ -121,6 +118,13 @@ public static class AisVesselPresentation
         v is double d && double.IsFinite(d)
             ? Math.Round(d, decimals, MidpointRounding.AwayFromZero)
             : null;
+
+    /// <summary>Rounds a value to <paramref name="decimals"/> of the unit it
+    /// will be shown in, and gives it back in its own: the figure on screen is
+    /// rounded once, and one too small to read changes nothing.
+    /// <code>(0.027 nm, shown in km, 2) -> 0.05 km as nautical miles</code></summary>
+    public static double? RoundAsShown(double? value, Unit unit, Unit shown, int decimals) =>
+        value is double v && Round(unit.To(shown, v), decimals) is double rounded ? shown.To(unit, rounded) : null;
 
     /// <summary>True when the target is a radar ARPA track.</summary>
     public static bool IsRadar(AisVessel v) => v.Source == TargetSource.Radar;

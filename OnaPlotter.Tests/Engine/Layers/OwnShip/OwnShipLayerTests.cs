@@ -199,6 +199,11 @@ public class OwnShipLayerTests
         rig.Session.Layers.OwnShip.SetCogVectorMinutes(20);
         rig.Run();
         await Assert.That(VectorLabel(rig)).IsEqualTo("20min / 1.9nm");
+        rig.Session.Layers.OwnShip.SetUnits(UnitSystem.ImperialUs);
+        rig.Run();
+        await Assert.That(VectorLabel(rig)).IsEqualTo("20min / 2.2mi");
+        rig.Session.Layers.OwnShip.SetUnits(UnitSystem.NauticalMetric);
+        rig.Run();
         var (endLat, endLon) = GeoMath.VectorEnd(Lat, Lon, 0, 3, 20)!.Value;
         await IsAt(rig.LineEnd(rig.Layer.Lines.Vector, 0), rig.ScreenOf(endLat, endLon));
         rig.Session.Layers.OwnShip.SetCogVectorMinutes(double.NaN);
@@ -432,6 +437,14 @@ public class OwnShipLayerTests
         var labels = rig.Placed.Where(p => p.Look == LabelLook.RangeRing).OrderBy(p => p.Key).Select(p => p.Text).ToArray();
         await Assert.That(labels).IsEquivalentTo(["0.5 nm", "1 nm", "1.5 nm"], CollectionOrdering.Matching);
 
+        // In kilometres the rings stay where they are.
+        rig.Session.Layers.OwnShip.SetUnits(UnitSystem.Metric);
+        rig.Run();
+        labels = rig.Placed.Where(p => p.Look == LabelLook.RangeRing).OrderBy(p => p.Key).Select(p => p.Text).ToArray();
+        await Assert.That(labels).IsEquivalentTo(["0.93 km", "1.9 km", "2.8 km"], CollectionOrdering.Matching);
+        await Assert.That(rig.LineStart(batch, 0).Y).IsEqualTo(boat.Y - 926 / perPx).Within(0.5);
+        rig.Session.Layers.OwnShip.SetUnits(UnitSystem.NauticalMetric);
+
         // A bad base keeps the last one; off takes rings and labels off.
         rig.Session.Layers.OwnShip.SetDistanceRings(true, double.NaN, 2);
         rig.Run();
@@ -473,7 +486,7 @@ public class OwnShipLayerTests
     [Arguments(12.5, "13 nm")]
     public async Task A_Ring_Label_Reads_As_RangeRingLabel_Prints_It(double nm, string expected)
     {
-        await Assert.That(DistanceRings.LabelText(nm)).IsEqualTo(expected);
+        await Assert.That(DistanceRings.LabelText(nm * 1852, Unit.NauticalMiles)).IsEqualTo(expected);
     }
 
     // --- Listeners ---------------------------------------------------------------------------

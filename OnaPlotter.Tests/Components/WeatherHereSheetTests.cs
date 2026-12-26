@@ -4,6 +4,7 @@ using Microsoft.Extensions.Time.Testing;
 using OnaPlotter.Components.Weather;
 using OnaPlotter.Models;
 using OnaPlotter.Services.Weather;
+using OnaPlotter.Utilities;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -60,6 +61,20 @@ public class WeatherHereSheetTests
     }
 
     [Test]
+    public async Task WhileTheForecastIsAskedFor_TheSheetSaysSo()
+    {
+        var (ctx, api) = Context();
+        using var _ = ctx;
+        api.Pending = new();
+
+        var cut = ctx.Render<WeatherHereSheet>(p => p.Add(x => x.Latitude, 47.5).Add(x => x.Longitude, -8.25).Add(x => x.OnDismiss, () => { }));
+
+        await Assert.That(cut.Find(".wx-message").TextContent).IsEqualTo("Loading forecast…");
+        api.Pending.SetResult();
+        await Eventually.Is(() => cut.FindAll(".wx-row").Count == WeatherHereSheet.Rows);
+    }
+
+    [Test]
     public async Task ProviderFailure_ShowsItsMessage()
     {
         var (ctx, api) = Context();
@@ -94,5 +109,22 @@ public class WeatherHereSheetTests
         await Assert.That(dismissed).IsEqualTo(1);
         cut.Find(".wx-here-actions button").Click();
         await Assert.That(dismissed).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task UnitsThatArriveLater_AreInTheRowsAndTheirHeads()
+    {
+        var (ctx, _) = Context();
+        using var _2 = ctx;
+        var units = ctx.ShowIn(UnitSystem.NauticalMetric);
+        var cut = ctx.Render<WeatherHereSheet>(p => p.Add(x => x.Latitude, 47.5).Add(x => x.Longitude, -8.25).Add(x => x.OnDismiss, () => { }));
+        await Eventually.Is(() => cut.FindAll(".wx-row").Count > 0);
+        await Assert.That(cut.Find(".wx-kn").TextContent).IsEqualTo("14");
+
+        units.Set(UnitSystem.ImperialUs);
+
+        await Assert.That(cut.Find(".wx-kn").TextContent).IsEqualTo("16");
+        await Assert.That(cut.Find(".wx-head").TextContent).Contains("Wind mph");
+        await Assert.That(cut.Find(".wx-head").TextContent).Contains("inHg");
     }
 }

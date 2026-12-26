@@ -81,7 +81,7 @@ public partial class Map
         AnchorNotice.Superseded s => (Toasts.Warning, Describe(s)),
         AnchorNotice.AnchorGone =>
             (Toasts.Warning, "Anchor was raised by another plotter or the server - panel closed"),
-        AnchorNotice.RadiusChanged r => (Toasts.Warning, $"Alarm radius changed elsewhere to {r.Meters:0} m"),
+        AnchorNotice.RadiusChanged r => (Toasts.Warning, $"Alarm radius changed elsewhere to {Units.Length.Text(r.Meters, 0)} {Units.Length.Symbol}"),
         _ => throw new ArgumentOutOfRangeException(nameof(notice)),
     };
 
@@ -126,7 +126,7 @@ public partial class Map
     /// radius, the rule of thumb for the depth, if there is one.</summary>
     private string? AnchorEyebrow(AnchorPanelStep step) => step == AnchorPanelStep.Drop
         ? "Drop Anchor, let out chain, then set radius."
-        : AutoRadiusBreakdown() ?? AnchorRadiusHeuristic.DescribeDepth(Data.Depth);
+        : AutoRadiusBreakdown() ?? AnchorRadiusHeuristic.DescribeDepth(Data.Depth, Units);
 
     /// <summary>Auto chip preview: the radius the next tap on Auto will
     /// commit; null (chip renders as plain "Auto") when no signal is
@@ -141,7 +141,7 @@ public partial class Map
     /// preview is available.</summary>
     private string? AutoRadiusBreakdown() =>
         AutoRadiusParts() is { } p
-            ? AnchorRadiusHeuristic.DescribeAuto(p, Settings.AnchorAutoRadiusSafetyMargin)
+            ? AnchorRadiusHeuristic.DescribeAuto(p, Settings.AnchorAutoRadiusSafetyMargin, Units)
             : null;
 
     private AnchorRadiusHeuristic.AutoParts? AutoRadiusParts() =>

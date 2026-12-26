@@ -14,7 +14,7 @@
                 {
                     @(" ")<span class="popup-stale">(last fix, not live)</span>
                 }</td></tr>
-            <tr><td>SOG</td><td>@(fix.SogMs is double sog ? PopupText.Fixed(sog * OnaPlotter.Utilities.Format.MsToKnots, 1) : PopupText.Missing) kn</td></tr>
+            <tr><td>SOG</td><td>@Units.Speed.Text(fix.SogMs) @Units.Speed.Symbol</td></tr>
             <tr><td>COG</td><td>@(fix.Readout.Cog ?? "--°")</td></tr>
             <tr><td>HDG</td><td>@(fix.Readout.Heading ?? "--°")</td></tr>
             @if (!string.IsNullOrEmpty(mmsi))
@@ -30,6 +30,8 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
     [Parameter, EditorRequired] public OwnBoatPopup Popup { get; set; } = null!;
 
     [Parameter, EditorRequired] public MapPopupHost Host { get; set; } = null!;

@@ -20,12 +20,13 @@ public enum WeatherCardState
 }
 
 /// <summary>One forecast row, already formatted.</summary>
+/// <param name="Wind">Whole units of the view's speed.</param>
 /// <param name="WindFromDeg">Direction the wind blows from, whole
 /// degrees, for the arrow; null when unknown.</param>
 /// <param name="GustClass">"", "wx-strong" or "wx-gale".</param>
 public sealed record WeatherForecastRow(
     string Time,
-    string WindKn,
+    string Wind,
     int? WindFromDeg,
     string Gust,
     string GustClass,
@@ -43,6 +44,7 @@ public sealed record WeatherForecastRow(
 /// <param name="Message">State text for a card without rows, or the
 /// "offline" note above held rows; null when there is nothing to say.</param>
 /// <param name="Footer">Provider and fetch time, e.g. "OpenMeteo · 14:20".</param>
+/// <param name="Units">What the rows are in, for the column heads.</param>
 public sealed record WeatherForecastView(
     string Title,
     WeatherCardState State,
@@ -51,7 +53,8 @@ public sealed record WeatherForecastView(
     bool ShowPrecip,
     string? Summary,
     string? Message,
-    string? Footer)
+    string? Footer,
+    UnitSystem Units)
 {
     // Value equality over the rows too, so an unchanged view skips a render.
     public bool Equals(WeatherForecastView? other) =>
@@ -59,6 +62,7 @@ public sealed record WeatherForecastView(
         && Title == other.Title && State == other.State
         && ShowWaves == other.ShowWaves && ShowPrecip == other.ShowPrecip
         && Summary == other.Summary && Message == other.Message && Footer == other.Footer
+        && Units == other.Units
         && Rows.SequenceEqual(other.Rows);
 
     public override int GetHashCode() => HashCode.Combine(Title, State, Summary, Message, Footer, Rows.Count);
@@ -81,11 +85,12 @@ public sealed record WeatherForecastView(
         string? failureMessage,
         DateTime nowUtc,
         TimeZoneInfo zone,
+        UnitSystem units,
         int maxRows,
         TimeSpan step)
     {
         WeatherForecastView Bare(WeatherCardState state, string message) =>
-            new(title, state, [], false, false, null, message, null);
+            new(title, state, [], false, false, null, message, null, units);
 
         switch (availability)
         {
@@ -107,9 +112,9 @@ public sealed record WeatherForecastView(
         string footer = string.Join(" · ",
             new[] { providerName, WeatherFormat.Clock(forecast.FetchedUtc, nowUtc, zone) }.Where(s => !string.IsNullOrEmpty(s)));
         if (picked.Count == 0)
-            return new(title, WeatherCardState.Empty, [], false, false, null, "No forecast for the coming hours.", footer);
+            return new(title, WeatherCardState.Empty, [], false, false, null, "No forecast for the coming hours.", footer, units);
 
-        var rows = picked.Select(p => Row(p, nowUtc, zone)).ToList();
+        var rows = picked.Select(p => Row(p, nowUtc, zone, units)).ToList();
         string? message = failure is null ? null : $"Offline, forecast from {WeatherFormat.Clock(forecast.FetchedUtc, nowUtc, zone)}";
         return new(
             title,
@@ -117,9 +122,10 @@ public sealed record WeatherForecastView(
             rows,
             ShowWaves: rows.Any(r => r.Waves.Length > 0),
             ShowPrecip: picked.Any(p => p.PrecipitationM is not null),
-            Summary: SummaryLine(picked[0], forecast.Points),
+            Summary: SummaryLine(picked[0], forecast.Points, units),
             Message: message,
-            Footer: footer);
+            Footer: footer,
+            Units: units);
     }
 
     /// <summary>
@@ -146,14 +152,14 @@ public sealed record WeatherForecastView(
         return picked;
     }
 
-    private static WeatherForecastRow Row(WeatherPoint p, DateTime nowUtc, TimeZoneInfo zone) => new(
+    private static WeatherForecastRow Row(WeatherPoint p, DateTime nowUtc, TimeZoneInfo zone, UnitSystem units) => new(
         Time: WeatherFormat.Clock(p.TimeUtc, nowUtc, zone),
-        WindKn: WeatherFormat.Knots(p.WindSpeedMs),
+        Wind: WeatherFormat.Wind(p.WindSpeedMs, units),
         WindFromDeg: Format.WholeDegrees(p.WindDirectionRad),
-        Gust: WeatherFormat.Gust(p.GustMs, p.WindSpeedMs),
-        GustClass: WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs),
-        Pressure: WeatherFormat.Pressure(p.PressurePa),
-        Waves: WeatherFormat.Waves(p),
+        Gust: WeatherFormat.Gust(p.GustMs, p.WindSpeedMs, units),
+        GustClass: WeatherFormat.GustClass(p.GustMs, p.WindSpeedMs, units),
+        Pressure: units.Pressure.Text(p.PressurePa),
+        Waves: WeatherFormat.Waves(p, units),
         Precip: WeatherFormat.Precip(p.PrecipitationM));
 
     // "14 kn 230°T g20 · ↘ 1013 hPa"; the pressure part is dropped without
@@ -161,10 +167,10 @@ public sealed record WeatherForecastView(
     // summary wrap (a short phone), the line can only break after it, so
     // the dot trails the wind ("14 kn 230°T g20 ·" over "↘ 1013 hPa") and
     // each line starts with a reading, the arrow first on the pressure's.
-    private static string SummaryLine(WeatherPoint first, IReadOnlyList<WeatherPoint> all)
+    private static string SummaryLine(WeatherPoint first, IReadOnlyList<WeatherPoint> all, UnitSystem units)
     {
-        string wind = WeatherFormat.WindSummary(first);
+        string wind = WeatherFormat.WindSummary(first, units);
         if (first.PressurePa is not double pa || !double.IsFinite(pa)) return wind;
-        return $"{wind}\u00A0· {WeatherFormat.PressureSummary(pa, WeatherFormat.Tendency(all, first.TimeUtc))}";
+        return $"{wind}\u00A0· {WeatherFormat.PressureSummary(pa, WeatherFormat.Tendency(all, first.TimeUtc), units)}";
     }
 }

@@ -244,7 +244,7 @@ public class VectorGeometryTests
         // 4, 0.2, 0.8 and 2.2); 0.15 and 0.35 sit just below a tie, 0.05,
         // 0.45 and 1.05 just above.
         var buffer = new char[32];
-        await Assert.That(CogVector.TryFormatLabel(buffer, minutes, distNm, out int written)).IsTrue();
+        await Assert.That(CogVector.TryFormatLabel(buffer, minutes, distNm, Unit.NauticalMiles, out int written)).IsTrue();
         await Assert.That(new string(buffer, 0, written)).IsEqualTo(expected);
     }
 
@@ -253,8 +253,8 @@ public class VectorGeometryTests
     {
         // "10min / 1.6nm" is 13 characters; every part must fit.
         for (int length = 0; length < 13; length++)
-            await Assert.That(CogVector.TryFormatLabel(new char[length], 10, 1.62, out _)).IsFalse();
-        await Assert.That(CogVector.TryFormatLabel(new char[13], 10, 1.62, out int written)).IsTrue();
+            await Assert.That(CogVector.TryFormatLabel(new char[length], 10, 1.62, Unit.NauticalMiles, out _)).IsFalse();
+        await Assert.That(CogVector.TryFormatLabel(new char[13], 10, 1.62, Unit.NauticalMiles, out int written)).IsTrue();
         await Assert.That(written).IsEqualTo(13);
     }
 

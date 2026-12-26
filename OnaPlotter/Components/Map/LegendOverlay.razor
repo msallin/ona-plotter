@@ -49,8 +49,8 @@
                     Red line + X overlay drawn from the AIS target's current
                     position to where it will be at the closest-approach
                     moment (TCPA). The boat crosses ahead inside the alarm
-                    limits of your sailing area (along the coast 0.25 nm /
-                    6 min) or passes within the passing distance (50 m).
+                    limits of your sailing area (along the coast @Miles(0.25) /
+                    6 min) or passes within the passing distance (@Units.NearOrFar(50)).
                     Audible klaxon + always-on label. Tap the X for vessel
                     name, CPA distance, and time-to-encounter.
                 </span>
@@ -60,7 +60,7 @@
                 <span class="legend-name">CPA warning</span>
                 <span class="legend-desc">
                     Same shape as alarm but amber: inside the warning limits
-                    (along the coast 0.5 nm / 12 min). A banner row without
+                    (along the coast @Miles(0.5) / 12 min). A banner row without
                     sound unless you turn it on in Settings. Label hidden
                     until you tap the X. A snoozed boat shows here too.
                 </span>
@@ -103,7 +103,7 @@
             <li>
                 <span class="legend-swatch legend-current"></span>
                 <span class="legend-name">Tidal current</span>
-                <span class="legend-desc">Violet dashed line from own-boat along the set; length grows with drift. Magnitude in knots is in the bottom-right HUD.</span>
+                <span class="legend-desc">Violet dashed line from own-boat along the set; length grows with drift. The drift is in the bottom-right HUD.</span>
             </li>
             <li>
                 <span class="legend-swatch legend-laylines"></span>
@@ -164,5 +164,10 @@
 </div>
 
 @code {
+    [CascadingParameter] public UnitSystem Units { get; set; } = UnitSystem.NauticalMetric;
+
+    // The limits are set in nautical miles: "0.25 nm".
+    private string Miles(double nm) => $"{Units.Distance.Brief(Unit.NauticalMiles.ToSi(nm))} {Units.Distance.Symbol}";
+
     [Parameter, EditorRequired] public EventCallback OnDismiss { get; set; }
 }
