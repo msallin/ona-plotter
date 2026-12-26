@@ -6,7 +6,8 @@ namespace OnaPlotter.Engine.Vector;
 /// </summary>
 internal sealed class TileCoverage
 {
-    private const int Side = 64;
+    /// <summary>The points along a side of the tile.</summary>
+    public const int Side = 64;
 
     // A row of points each, the westernmost the lowest bit.
     private readonly ulong[] _covered = new ulong[Side];
@@ -57,12 +58,32 @@ internal sealed class TileCoverage
         {
             if (_isFull) return false;
             for (int row = 1; row < Side; row++)
-            {
-                ulong open = ~(_covered[row - 1] | _covered[row]);
-                if ((open & (open >> 1)) != 0) return true;
-            }
+                if (OpenPairs(row) != 0) return true;
             return false;
         }
+    }
+
+    /// <summary>The points in places without an area (<see cref="HasGaps"/>), a
+    /// row of them each, the westernmost the lowest bit.</summary>
+    /// <param name="gaps"><see cref="Side"/> rows.</param>
+    public void CopyGapsTo(Span<ulong> gaps)
+    {
+        gaps[..Side].Clear();
+        if (_isFull) return;
+        for (int row = 1; row < Side; row++)
+        {
+            ulong pairs = OpenPairs(row), open = pairs | (pairs << 1);
+            gaps[row - 1] |= open;
+            gaps[row] |= open;
+        }
+    }
+
+    // The points that are open with their neighbour to the east and the two
+    // north of them.
+    private ulong OpenPairs(int row)
+    {
+        ulong open = ~(_covered[row - 1] | _covered[row]);
+        return open & (open >> 1);
     }
 
     private void AddRing(ReadOnlySpan<WorldPoint> ring, double scale)

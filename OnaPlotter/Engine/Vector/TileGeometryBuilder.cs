@@ -14,10 +14,13 @@ namespace OnaPlotter.Engine.Vector;
 /// zoom.</param>
 /// <param name="LargePolygonPoints">A polygon of more points waits until
 /// large ones are allowed, so a gesture stays smooth.</param>
+/// <param name="KeepsEveryPoint">No tile is thinned, at any zoom, for a chart
+/// whose coarse tiles are stretched where it has no finer ones.</param>
 public sealed record BuilderOptions(
     double ThinPx = 0.5,
     int DisplayTilePx = 512,
-    int LargePolygonPoints = 5_000);
+    int LargePolygonPoints = 5_000,
+    bool KeepsEveryPoint = false);
 
 /// <summary>
 /// Turns one indexed tile into what the renderer draws: batches of
@@ -161,6 +164,16 @@ public sealed class TileGeometryBuilder
     /// one, and lines.</summary>
     public bool HasGaps => _step == Step.Done && _coverage.HasGaps;
 
+    /// <summary>Where those parts are (<see cref="TileCoverage.CopyGapsTo"/>);
+    /// empty for a tile without.</summary>
+    internal ulong[] Gaps()
+    {
+        if (!HasGaps) return [];
+        var gaps = new ulong[TileCoverage.Side];
+        _coverage.CopyGapsTo(gaps);
+        return gaps;
+    }
+
     /// <summary>The size of the fills and lines together.</summary>
     public long RecordBytes => _step == Step.Done ? sizeof(float) * ((long)_fills.Floats + _lines.Count) : 0;
 
@@ -168,6 +181,10 @@ public sealed class TileGeometryBuilder
     /// often, have more points than <see cref="DecodeLimits"/> allows or are
     /// too small to see.</summary>
     public int DroppedPolygons { get; private set; }
+
+    /// <summary>Those of them that would be seen: too many points, or too often
+    /// crossed.</summary>
+    public int LostPolygons { get; private set; }
 
     /// <summary>Starts a tile, dropping one not finished.</summary>
     /// <param name="index">What <see cref="MvtReader.Index"/> found in
@@ -226,7 +243,7 @@ public sealed class TileGeometryBuilder
         _step = Step.Idle;
         IsParked = false;
         Failure = DecodeFailure.None;
-        DroppedPolygons = 0;
+        DroppedPolygons = LostPolygons = 0;
         _pointsDecoded = _layer = _nextFeature = _nextPart = 0;
         _recordBytes = 0;
         ClearRecords();
@@ -297,7 +314,7 @@ public sealed class TileGeometryBuilder
             _extent = layer.Extent;
             _scale = new TileScale(layer.Extent, _tileSize);
             _reach = PointThinning.DistanceFor(_options.ThinPx, layer.Extent, _options.DisplayTilePx);
-            _minDistance = _dataZoom < _style.LastZoom ? _reach : Math.Min(_reach, SamePoint);
+            _minDistance = _dataZoom < _style.LastZoom && !_options.KeepsEveryPoint ? _reach : Math.Min(_reach, SamePoint);
             _nextFeature = 0;
             _step = Step.Feature;
         }
@@ -349,7 +366,13 @@ public sealed class TileGeometryBuilder
     {
         if (_nextPart == _feature.PartCount)
         {
-            _step = Step.Feature;
+            // Its dashes run along whole rings, which the fill does not keep.
+            if (_style.Rules[_rule].Outline is { IsDashed: true })
+            {
+                _nextPart = 0;
+                _step = Step.Lines;
+            }
+            else _step = Step.Feature;
             return 0;
         }
         _pointCount = _ringCount = 0;
@@ -372,7 +395,7 @@ public sealed class TileGeometryBuilder
             outside = ofRoles && _ringCount == 0;
         }
         while (_nextPart < _feature.PartCount && !(ofRoles && _feature.PartIsExterior[_nextPart] == _feature.PartIsExterior[0]));
-        if (_pointCount > most) DroppedPolygons++;
+        if (_pointCount > most) LosePolygon();
         else if (_ringCount > 0) _step = Step.StartFill;
         else if (thinnedAway) DroppedPolygons++;
         return 1 + read;
@@ -407,7 +430,7 @@ public sealed class TileGeometryBuilder
         long before = _fill.Work;
         if (_fill.Continue(Points, RingStarts, workLeft))
         {
-            if (_fill.TooTangled) DroppedPolygons++;
+            if (_fill.TooTangled) LosePolygon();
             else WriteFill();
             _step = Step.Polygon;
         }
@@ -426,7 +449,13 @@ public sealed class TileGeometryBuilder
             ? _ruleFills[_rule].AddTriangles(_fill.Triangles, _scale, color)
             : _ruleFills[_rule].AddPolygon(Points, _fill.Corners, _scale, color);
         _coverage.Add(Points, RingStarts, _extent);
-        if (rule.Outline is { } outline) _outlines.Add(_rule, OutlineWidth(outline), Points, RingStarts, firstIsExterior: _feature.WindingReliable);
+        if (rule.Outline is { IsDashed: false } outline) _outlines.Add(_rule, OutlineWidth(outline), Points, RingStarts, firstIsExterior: _feature.WindingReliable);
+    }
+
+    private void LosePolygon()
+    {
+        DroppedPolygons++;
+        LostPolygons++;
     }
 
     // The line's width around the polygon.
@@ -515,8 +544,8 @@ public sealed class TileGeometryBuilder
             read += line.Length / 2;
             Buffers.EnsureCapacityDiscarding(ref _points, line.Length / 2 + 1);
             _pointCount = 0;
-            // A polygon's ring, of a border rule, has no point for its closing
-            // edge.
+            // A polygon's ring, of a border or a dashed outline, has no point
+            // for its closing edge.
             int end = _feature.Type == MvtGeometryType.Polygon ? line.Length + 2 : line.Length;
             for (int i = 2; i < end; i += 2)
             {
@@ -548,8 +577,11 @@ public sealed class TileGeometryBuilder
         if (left < 2 || left == 2 && points[0] == points[1]) return;
         foreach (ref var p in points) p = _scale.ToWorld(p);
         var rule = _style.Rules[_rule];
+        var (width, dash, gap, color) = rule.Outline is { } edge
+            ? (edge.Width, edge.DashPx, edge.GapPx, edge.Color)
+            : (rule.Width, rule.DashPx, rule.GapPx, rule.Color);
         _recordBytes += (left - 1) * LineBytes;
-        Polylines.WriteRecords(points, default, rule.Width.At(_dataZoom), rule.DashPx, rule.GapPx, _palette[rule.Color], _ruleLines[_rule].Append((left - 1) * LineRecord.Floats));
+        Polylines.WriteRecords(points, default, width.At(_dataZoom), dash, gap, _palette[color], _ruleLines[_rule].Append((left - 1) * LineRecord.Floats));
     }
 
     // Joins the rules' records to the tile's streams, top first.

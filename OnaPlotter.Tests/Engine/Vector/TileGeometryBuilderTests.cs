@@ -491,6 +491,38 @@ public class TileGeometryBuilderTests
         await Assert.That(built.LineSegments.Count).IsEqualTo(segments);
     }
 
+    // Where a chart has no finer tile a coarse one is stretched there.
+    [Test]
+    [Arguments(false, 2)]
+    [Arguments(true, 3)]
+    public async Task No_Tile_Of_A_Chart_That_Is_Stretched_Is_Thinned(bool keepsEveryPoint, int segments)
+    {
+        var built = BuiltTile.Of(Tile("waterway", l => l
+            .Line([[0, 100, 100, 100, 101, 100, 101, 100, 200, 100]], ("class", "river"))), 9, options: new(KeepsEveryPoint: keepsEveryPoint));
+
+        await Assert.That(built.LineSegments.Count).IsEqualTo(segments);
+    }
+
+    // A dashed edge runs round each area of a feature and round its holes, but
+    // not along the tile's edge, and the area below it is filled.
+    [Test]
+    public async Task A_Dashed_Edge_Goes_Round_Each_Area_On_Its_Own()
+    {
+        var style = new VectorStyle("s", [new("a", new("", []), 0, 16, StylePart.Fill, 0, Outline: new(1, new(0, 2, 1, 2), DashPx: 6, GapPx: 4))]);
+        int[] left = Rect(-64, 1024, 1024, 2048), right = Rect(2048, 1024, 3072, 2048), hole = Reversed(Rect(2248, 1224, 2448, 1424));
+        byte[] tile = Tile("a", l => l.Polygon([left, right, hole]).Polygon([Rect(3072, 1024, 3500, 2048)]));
+
+        var whole = BuiltTile.Of(tile, 16, style, options: new(DisplayTilePx: 256));
+
+        await Assert.That(whole.LineSegments.Count).IsEqualTo(3 + 4 + 4 + 4);
+        await Assert.That(whole.LineSegments.All(s => s is { Width: 2, Dash: 6, Gap: 4 } && s.Color == Palette[1])).IsTrue();
+        // The dashes of a ring go on at its corners.
+        await Assert.That(whole.LineSegments.Skip(3).Take(4).Select(s => s.Length)).IsEquivalentTo([0, 0.25, 0.5, 0.75]);
+        double filled = (1024 * 1024 + 1024 * 1024 - 200 * 200 + 428 * 1024) / (4096.0 * 4096);
+        await Assert.That(whole.Area(Palette[0])).IsEqualTo(filled).Within(1e-9);
+        await Assert.That(BuiltTile.Of(tile, 16, style, options: new(DisplayTilePx: 256), quantum: () => 1).SameRecordsAs(whole)).IsTrue();
+    }
+
     // What the tiles' cut through a reserve leaves lies past the tile and is
     // not drawn.
     [Test]
@@ -708,7 +740,27 @@ public class TileGeometryBuilderTests
             .ToArray();
         var built = BuiltTile.Of(tile, 16, NoBackground, options: new(DisplayTilePx: 256));
         await Assert.That(built.HasGaps).IsEqualTo(hasGaps).Because(what);
+        await Assert.That(built.Gaps.Length > 0).IsEqualTo(hasGaps);
         await Assert.That(built.LineSegments.Count).IsEqualTo(1);
+    }
+
+    // A bit for each of 64 x 64 points, the first row the northernmost and its
+    // lowest bit the westernmost.
+    [Test]
+    public async Task The_Gaps_Are_The_Points_Without_An_Area_But_For_Slits()
+    {
+        byte[] tile = Tile("land", l => l
+            .Polygon([Rect(1000, 0, 4096, 2030)])
+            // A slit a point wide.
+            .Polygon([Rect(1000, 2100, 4096, 4096)]));
+        var gaps = BuiltTile.Of(tile, 16, NoBackground, options: new(DisplayTilePx: 256)).Gaps;
+
+        await Assert.That(gaps.Length).IsEqualTo(64);
+        // 1000 of the 4096 units are 15.4 of 63 points and a half.
+        ulong west = gaps[10];
+        await Assert.That(west is 0xFFFF or 0x7FFF).IsTrue().Because($"{west:X}");
+        await Assert.That(gaps.All(row => row == west)).IsTrue();
+        await Assert.That(BuiltTile.Of([], 16, NoBackground, options: new(DisplayTilePx: 256)).Gaps.All(row => row == ulong.MaxValue)).IsTrue();
     }
 
     [Test]
