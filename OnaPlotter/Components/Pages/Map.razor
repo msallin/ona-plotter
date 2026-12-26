@@ -1506,6 +1506,8 @@
 
         SignalkClient.OnDataChanged += HandleDataChangedThrottled;
         SignalkClient.OnConnectionChanged += HandleConnectionChanged;
+        // It may have changed while the page started.
+        SyncForecastLink();
         AnchorDrop.Changed += HandleAnchorDropChanged;
         CollisionPause.Changed += Refresh;
         RouteForecasts.Changed += HandleRouteForecastChanged;

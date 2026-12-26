@@ -13,7 +13,8 @@ namespace OnaPlotter.Tests.Components;
 public class MapPageForecastTests
 {
     // A server whose forecast is n m/s in the nth hour from now.
-    private static async Task<MapPageFixture> OpenAsync(bool on = false, WeatherAvailability availability = WeatherAvailability.Available)
+    private static async Task<MapPageFixture> OpenAsync(bool on = false, WeatherAvailability availability = WeatherAvailability.Available,
+        bool render = true)
     {
         var page = new MapPageFixture();
         page.Settings.WindForecastVisible = on;
@@ -21,7 +22,7 @@ public class MapPageForecastTests
         page.Answer = request => request.RequestUri!.AbsolutePath.EndsWith("/forecasts/point", StringComparison.Ordinal)
             ? Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(Hours(page), Encoding.UTF8, "application/json") })
             : null;
-        return await page.RenderAsync();
+        return render ? await page.RenderAsync() : page;
     }
 
     private static string Hours(MapPageFixture page)
@@ -136,6 +137,23 @@ public class MapPageForecastTests
             page.Signalk.RaiseConnectionChanged();
         });
         await page.Until(() => page.Cut.FindAll(".forecast-bar-problem").Count == 0);
+    }
+
+    [Test]
+    public async Task A_Link_That_Comes_While_The_Page_Starts_Is_Not_Missed()
+    {
+        await using var page = await OpenAsync(on: true, render: false);
+        var engine = new TaskCompletionSource();
+        page.EngineGate = engine.Task;
+        await page.OpenAsync();
+        page.Signalk.MarkConnectionClosed();
+        // After the forecasts were told of the link, before the page listens to it.
+        page.During("SetSignalKBaseUrl", page.Signalk.MarkConnectionOpened);
+
+        engine.SetResult();
+        await page.ReadyAsync();
+
+        await page.Until(() => Shown(page).Count > 8 && page.Cut.FindAll(".forecast-bar-problem").Count == 0);
     }
 
     // A server with the plugin, whose current is in the middle of what it is
