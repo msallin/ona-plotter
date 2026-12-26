@@ -67,8 +67,8 @@ SignalK server  --WS deltas-->  SignalkClient
 - A browser that can't run the chart shows `ChartUnavailable`, and the page goes
   on without it. Nothing reloads by itself.
 - The chart does not move by itself while the helm is at something, but for the
-  boat it follows (contract §3.3c, Hold). A new menu, panel or dialog of the Map
-  page joins `Map.IsHelmBusy`.
+  boat it follows (contract §3.3c, Hold). A new menu, panel or dialog over
+  the chart has `<HoldsChart />` in its markup.
 - A steady frame allocates nothing, by design and review, not by test.
 
 ### Charts

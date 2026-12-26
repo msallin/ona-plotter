@@ -28,6 +28,7 @@
 
 @if (Confirm.IsPending)
 {
+    <HoldsChart />
     <div class="confirm-backdrop" @onclick="OnCancel"></div>
     <div class="confirm-dialog"
          role="alertdialog"

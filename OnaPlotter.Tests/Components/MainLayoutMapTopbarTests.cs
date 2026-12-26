@@ -146,6 +146,7 @@ public class MainLayoutMapTopbarTests
         ctx.Services.AddSingleton<ILogger<MainLayout>>(NullLogger<MainLayout>.Instance);
         ctx.Services.AddSingleton(new DeadmanTracker(time));
         ctx.Services.AddSingleton(new MapChromeState());
+        ctx.Services.AddSingleton<ChartHold>();
         ctx.Services.AddSingleton<IMapSessionHolder>(holder);
         ctx.Services.AddSingleton<IPageVisibility>(page);
 
@@ -175,6 +176,19 @@ public class MainLayoutMapTopbarTests
 
     private static Task FlipOsSchemeAsync(Rig rig, bool dark)
         => rig.Cut.InvokeAsync(() => rig.Cut.Instance.OnSystemColorSchemeChanged(dark));
+
+    [Test]
+    [Arguments(".topbar-menu-btn", ".nav-drawer-backdrop")]
+    [Arguments(".alarm-log-btn", ".alarm-log-backdrop")]
+    public async Task An_Open_Drawer_Holds_The_Chart(string opens, string closes)
+    {
+        await using var rig = await MakeAsync(withMap: false);
+        var chart = rig.Ctx.Services.GetRequiredService<ChartHold>();
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(opens).ClickAsync(new()));
+        await Assert.That(chart.IsHeld).IsTrue();
+        await rig.Cut.InvokeAsync(() => rig.Cut.Find(closes).ClickAsync(new()));
+        await Assert.That(chart.IsHeld).IsFalse();
+    }
 
     [Test]
     public async Task Next_WP_On_The_Arrival_Banner_Moves_The_Route_On_And_Takes_The_Banner_Away()

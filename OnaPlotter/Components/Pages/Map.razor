@@ -21,6 +21,7 @@
 @implements IMapPageCallbacks
 @inject SignalkClient SignalkClient
 @inject MapChromeState MapChrome
+@inject ChartHold ChartHold
 @inject TrackBuffer TrackBuffer
 @inject AisStore AisStore
 @inject AtonStore Atons
@@ -173,16 +174,19 @@
 
     @if (shortcutsVisible)
     {
+        <HoldsChart />
         <MapShortcutsOverlay OnDismiss="() => shortcutsVisible = false" />
     }
 
     @if (legendOpen)
     {
+        <HoldsChart />
         <LegendOverlay OnDismiss="() => legendOpen = false" />
     }
 
     @if (forecastHere is { } here)
     {
+        <HoldsChart />
         <OnaPlotter.Components.Weather.WeatherHereSheet Latitude="here.Lat" Longitude="here.Lon"
                                                         OnDismiss="() => forecastHere = null" />
     }
@@ -192,6 +196,7 @@
        LegendOverlay. *@
     @if (colregsHelpOpen)
     {
+        <HoldsChart />
         <ColregsHelpOverlay OnDismiss="() => colregsHelpOpen = false" />
     }
 
@@ -200,6 +205,7 @@
        dismissal flag is stored in KV so it only shows once per device. *@
     @if (touchCoachmarkVisible)
     {
+        <HoldsChart />
         <div class="touch-coachmark" @onclick="DismissTouchCoachmark">
             <span>Tip: long-press the map for options</span>
         </div>
@@ -212,6 +218,7 @@
        and more. *@
     @if (welcomeVisible)
     {
+        <HoldsChart />
         <div class="welcome-backdrop" @onclick="DismissWelcome"></div>
         <div class="welcome-card" @onclick:stopPropagation role="dialog"
              aria-labelledby="welcome-title">
@@ -249,6 +256,7 @@
 
     @if (_anchor.Panel is { } anchorPanel)
     {
+        <HoldsChart />
         <AnchorEditPanel Mode="@(anchorPanel.Step == AnchorPanelStep.Drop
                              ? AnchorEditPanel.AnchorPanelMode.Drop
                              : AnchorEditPanel.AnchorPanelMode.SetRadius)"
@@ -269,6 +277,17 @@
                          OnPreviewRadius="_anchor.PreviewRadius"
                          OnSetRadius="SetAnchorRadiusAsync"
                          OnCancel="_anchor.Close" />
+    }
+
+    @if (IsEditing(anchorMove: true))
+    {
+        <HoldsChart />
+    }
+
+    @* The menu is MapControls' own. *@
+    @if (moreMenuOpen)
+    {
+        <HoldsChart />
     }
 
     @if (ShapeEditing)
@@ -325,12 +344,14 @@
        full-screen backdrop for outside-click dismissal lives here. *@
     @if (fabMenuOpen)
     {
+        <HoldsChart />
         <div class="menu-backdrop" @onclick="() => fabMenuOpen = false"></div>
     }
 
     @* === Context Menu (right-click) === *@
     @if (contextMenuVisible)
     {
+        <HoldsChart />
         <div class="map-context-menu" style="@ContextMenuPlacement.Style(contextMenuX, contextMenuY, contextMenuMapHeight)">
             @if (contextMenuWp is { } wp)
             {
@@ -367,6 +388,7 @@
 
     @if (_pinDraft is { } pin)
     {
+        <HoldsChart />
         <PinDialog Draft="pin" Saving="PinSaves.InFlight" OnSave="SavePinAsync" OnCancel="CancelPinDialog" />
     }
 
@@ -377,6 +399,7 @@
        starts with what was entered here. *@
     @if (regionDialogVisible)
     {
+        <HoldsChart />
         <div class="waypoint-dialog note-dialog">
             <div class="hud-label" style="margin-bottom:8px;">Add Region</div>
             <div class="region-mode-toggle" role="tablist" aria-label="Region shape">
@@ -517,6 +540,7 @@
 
     @if (chartPanelOpen)
     {
+        <HoldsChart />
         @* Click-outside-to-close: invisible backdrop covers the map beneath
            the panel. The panel sits at z-index:var(--z-controls), backdrop
            one layer under. LayersPanel itself stops click propagation via
@@ -739,6 +763,7 @@
         _catalog = new ChartCatalog(
             ChartApi, SignalkClient, Settings, Time, ChartCatalogLogger);
         _ = _catalog.StartAsync();
+        ChartHold.Changed += HoldChart;
         CreateAnchorFlow();
         _raceTimer = new RaceTimer(Time, Refresh);
         _layerLists = new(ResourceStore);
@@ -1154,8 +1179,6 @@
         MapChrome.Set(ShapeEditing || AnchorPanelOpen, AnchorDragging);
         // An edit ends with a render: a reinit it held runs now.
         PollDeferredReinit();
-        // So does a menu.
-        _map?.Layers.View.SetHelmBusy(IsHelmBusy);
         if (!firstRender) return;
 
         // Initial-render setup is a long sequence of awaits
@@ -1411,6 +1434,7 @@
         // The rest are pushed whatever the value, so the page does not
         // depend on the engine's own defaults.
         PushHudBoxes();
+        HoldChart();
         Attempt("Follow the boat", () => map.Layers.View.SetFollow(follow));
         Attempt("Turn the chart", () => map.Layers.View.SetMapOrientation(mapOrientation));
         Attempt("Show the ship lines", () => map.Layers.OwnShip.SetShipLinesVisible(Settings.ShipLinesVisible));
@@ -2054,13 +2078,8 @@
         return InvokeAsync(StateHasChanged);
     }
 
-    /// <summary>The helm works on the chart or picks from something over it,
-    /// so the chart is not to move by itself. The engine knows of its popups
-    /// itself.</summary>
-    private bool IsHelmBusy => IsEditing(anchorMove: true) || AnchorPanelOpen
-        || contextMenuVisible || moreMenuOpen || fabMenuOpen || chartPanelOpen
-        || _pinDraft is not null || regionDialogVisible
-        || forecastHere is not null || legendOpen || shortcutsVisible || colregsHelpOpen;
+    // The engine knows of its popups itself.
+    private void HoldChart() => Attempt("Hold the chart still", () => _map?.Layers.View.SetHelmBusy(ChartHold.IsHeld));
 
     private async Task CycleMapOrientation()
     {
@@ -2777,6 +2796,7 @@
         _notes.Stop();
         _regions.Stop();
         SignalkClient.OnDataChanged -= HandleDataChangedThrottled;
+        ChartHold.Changed -= HoldChart;
         _dataThrottleInstance?.Dispose();
         SignalkClient.OnConnectionChanged -= HandleConnectionChanged;
         AnchorDrop.Changed -= HandleAnchorDropChanged;

@@ -1,6 +1,7 @@
 using Bunit;
 using OnaPlotter.Components.Map;
 using OnaPlotter.Engine.Layers;
+using OnaPlotter.Models;
 
 namespace OnaPlotter.Tests.Components;
 
@@ -14,44 +15,88 @@ public class MapPageFollowTests
 {
     private static async Task<bool> BusyAsync(MapPageFixture page)
     {
-        // What the last render told.
         await page.Cut.InvokeAsync(() => { });
         return (bool)page.LastCall(nameof(ViewLayer.SetHelmBusy))![0]!;
     }
 
     [Test]
-    [Arguments("menu")]
-    [Arguments("dialog")]
+    [Arguments("the context menu")]
+    [Arguments("Create Waypoint")]
+    [Arguments("Add Region")]
+    [Arguments("Add Route")]
+    [Arguments("Measure from here")]
+    [Arguments("Forecast here")]
     [Arguments("Layers panel")]
     [Arguments("Add")]
     [Arguments("More")]
-    [Arguments("measure")]
-    [Arguments("route")]
+    [Arguments("Legend")]
+    [Arguments("Tips / Shortcuts")]
+    [Arguments("the COLREGS help")]
+    [Arguments("the anchor panel")]
     public async Task The_Chart_Hears_While_The_Helm_Is_At_Something(string what)
     {
         await using var page = await new MapPageFixture().RenderAsync();
+        page.Weather.ApplyAvailability(WeatherAvailability.Available, "OpenMeteo");
         await Assert.That(await BusyAsync(page)).IsFalse();
+        Task Bar(string label) => page.Cut.InvokeAsync(() => page.Cut.FindComponent<MapControls>().FindAll("button.ctrl-btn")
+            .First(b => b.TextContent.Contains(label)).ClickAsync(new()));
 
-        await page.OpenContextMenuAsync();
         switch (what)
         {
-            case "menu": break;
-            case "dialog": await page.ClickAsync("Create Waypoint", ".map-context-menu"); break;
-            case "measure": await page.ClickAsync("Measure from here", ".map-context-menu"); break;
-            case "route": await page.ClickAsync("Add Route", ".map-context-menu"); break;
+            case "Layers panel" or "Add" or "More": await Bar(what.Split(' ')[0]); break;
+            case "Legend" or "Tips / Shortcuts":
+                await Bar("More");
+                await page.ClickAsync(what, ".ctrl-more-menu");
+                // The menu has closed: it is the overlay that holds.
+                await Assert.That(page.Cut.FindAll(".ctrl-more-menu")).IsEmpty();
+                break;
+            case "the COLREGS help": await page.Cut.InvokeAsync(page.Cut.Instance.OnShowColregsHelp); break;
+            case "the anchor panel":
+                await page.ReceiveAsync("vessels.self", ("navigation.position", """{"latitude":47,"longitude":8}"""));
+                await page.ClickAsync("Drop anchor (A)"); break;
             default:
-                await page.Cut.InvokeAsync(() => page.Cut.Instance.OnDismissContextMenu());
-                await Assert.That(await BusyAsync(page)).IsFalse();
-                if (what == "Layers panel") await page.ClickAsync(what);
-                else await page.Cut.InvokeAsync(() => page.Cut.FindComponent<MapControls>().FindAll("button.ctrl-btn")
-                    .First(b => b.TextContent.Contains(what)).ClickAsync(new()));
+                await page.OpenContextMenuAsync();
+                if (what != "the context menu") await page.ClickAsync(what, ".map-context-menu");
                 break;
         }
 
         await Assert.That(await BusyAsync(page)).IsTrue();
-        if (what != "menu") return;
+    }
+
+    [Test]
+    public async Task It_Hears_When_The_Helm_Is_Done()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        await page.OpenContextMenuAsync();
         await page.Cut.InvokeAsync(() => page.Cut.Instance.OnDismissContextMenu());
         await Assert.That(await BusyAsync(page)).IsFalse();
+    }
+
+    [Test]
+    [Arguments("hints.welcome.v1.dismissed")]
+    [Arguments("hints.mapLongPress.v1.dismissed")]
+    public async Task A_First_Visits_Card_Holds_The_Chart(string unread)
+    {
+        await using var page = new MapPageFixture();
+        page.Storage.Values.Remove(unread);
+        await page.RenderAsync();
+        await page.Until(() => page.Cut.FindAll(".welcome-card, .touch-coachmark").Count == 1);
+        await Assert.That(await BusyAsync(page)).IsTrue();
+    }
+
+    [Test]
+    public async Task What_The_Layout_Has_Open_Holds_The_Chart_Until_The_Page_Leaves()
+    {
+        await using var page = await new MapPageFixture().RenderAsync();
+        // As the alarm log, the navigation, the search and a question do.
+        await page.Cut.InvokeAsync(page.Hold.Hold);
+        await Assert.That(await BusyAsync(page)).IsTrue();
+        await page.Cut.InvokeAsync(page.Hold.Release);
+        await Assert.That(await BusyAsync(page)).IsFalse();
+
+        await page.OpenContextMenuAsync();
+        await page.LeaveAsync();
+        await Assert.That(page.Hold.IsHeld).IsFalse();
     }
 
     [Test]
