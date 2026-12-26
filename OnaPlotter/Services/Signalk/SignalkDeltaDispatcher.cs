@@ -87,6 +87,12 @@ internal sealed class SignalkDeltaDispatcher
     /// </summary>
     public event Action<string, string, JsonElement>? OnResourceDelta;
 
+    /// <inheritdoc cref="ISignalkClient.OwnIdentity"/>
+    public VesselIdentity OwnIdentity => new(_self.OwnName, OwnMmsi ?? _self.ToldMmsi, _self.OwnCallsign);
+
+    /// <inheritdoc cref="SelfDeltaHandler.SeedIdentity"/>
+    public void SeedOwnIdentity(VesselIdentity identity) => _self.SeedIdentity(identity);
+
     /// <summary>Own-boat VHF callsign, see <see cref="SelfDeltaHandler.OwnCallsign"/>.</summary>
     public string? OwnCallsign => _self.OwnCallsign;
 

@@ -6,6 +6,9 @@ namespace OnaPlotter.Tests;
 
 public class SharedPinTests
 {
+    private static readonly DateTimeOffset At = new(2026, 12, 26, 16, 5, 33, TimeSpan.FromHours(2));
+    private static readonly ShareStamp Nobody = new(new(null, " ", null), At);
+
     private const string Feature =
         """{"type":"Feature","geometry":{"type":"Point","coordinates":[-77.0,26.6]},"properties":{"name":"Good holding"}}""";
 
@@ -14,11 +17,11 @@ public class SharedPinTests
     {
         var mob = new SignalkWaypoint { Name = "MOB 12:58:30", Description = "Red jacket\nport side", IsMob = true, IsMobActive = true };
 
-        string text = SharedPin.Text(mob, 26.6412345678, -77.0123456789);
+        string text = SharedPin.Text(mob, 26.6412345678, -77.0123456789, Nobody);
 
         await Assert.That(text).DoesNotContain("isMob");
         await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
-        await Assert.That(pin).IsEqualTo(new SharedPin("MOB 12:58:30", "Red jacket\nport side", 26.6412345678, -77.0123456789));
+        await Assert.That(pin).IsEqualTo(new SharedPin("MOB 12:58:30", "Red jacket\nport side", 26.6412345678, -77.0123456789, "Shared 2026-12-26 14:05 UTC"));
     }
 
     [Test]
@@ -26,8 +29,8 @@ public class SharedPinTests
     {
         var note = new SignalkNote { Title = "Fuel dock", Description = "VHF 16" };
 
-        await Assert.That(SharedPin.TryRead(SharedPin.Text(note, 26.5, -77.1), out var pin)).IsTrue();
-        await Assert.That(pin).IsEqualTo(new SharedPin("Fuel dock", "VHF 16", 26.5, -77.1));
+        await Assert.That(SharedPin.TryRead(SharedPin.Text(note, 26.5, -77.1, Nobody), out var pin)).IsTrue();
+        await Assert.That(pin).IsEqualTo(new SharedPin("Fuel dock", "VHF 16", 26.5, -77.1, "Shared 2026-12-26 14:05 UTC"));
     }
 
     [Test]
@@ -70,7 +73,7 @@ public class SharedPinTests
     [Arguments(-360, 0)]
     public async Task A_Longitude_Across_The_Antimeridian_Is_Taken_Back_Within_Half_A_Turn(double sent, double read)
     {
-        string text = SharedPin.Text(new SignalkWaypoint(), 47, sent);
+        string text = SharedPin.Text(new SignalkWaypoint(), 47, sent, Nobody);
 
         await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
         await Assert.That(pin!.Lon).IsEqualTo(read).Within(1e-9);
@@ -79,7 +82,7 @@ public class SharedPinTests
     [Test]
     public async Task A_Name_Is_One_Line_Of_Limited_Length()
     {
-        string text = SharedPin.Text(new SignalkWaypoint { Name = "Bad\r\nplace\u0007\u202e  " + new string('x', 200) }, 47, 8);
+        string text = SharedPin.Text(new SignalkWaypoint { Name = "Bad\r\nplace\u0007\u202e  " + new string('x', 200) }, 47, 8, Nobody);
 
         await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
         await Assert.That(pin!.Name).IsEqualTo("Bad place " + new string('x', 90));
@@ -99,13 +102,13 @@ public class SharedPinTests
         draft.Name = "Mine";
         draft.Description = "Typed";
 
-        draft.Take(new SharedPin("A's", "A's notes", 47, 8));
-        draft.Take(new SharedPin(null, null, 47, 8));
-        await Assert.That((draft.Name, draft.Description)).IsEqualTo(("Mine", "Typed"));
+        draft.Take(new SharedPin("A's", "A's notes", 47, 8, "From A"));
+        draft.Take(new SharedPin(null, null, 47, 8, "From B"));
+        await Assert.That((draft.Name, draft.Description)).IsEqualTo(("Mine", "Typed\nFrom B"));
 
-        draft.Take(new SharedPin("C's", null, 47, 8));
+        draft.Take(new SharedPin("C's", null, 47, 8, null));
         draft.Name = "Corrected";
-        draft.Take(new SharedPin(null, null, 47, 8));
+        draft.Take(new SharedPin(null, null, 47, 8, null));
         await Assert.That((draft.Name, draft.Description)).IsEqualTo(("Corrected", "Typed"));
     }
 
@@ -123,5 +126,101 @@ public class SharedPinTests
 
         await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
         await Assert.That(pin).IsEqualTo(new SharedPin(null, null, 47, 8));
+    }
+
+    [Test]
+    [Arguments("Ona", "269123456", "HE1234", "From Ona (MMSI 269123456, call sign HE1234), shared 2026-12-26 14:05 UTC")]
+    [Arguments("Ona", null, null, "From Ona, shared 2026-12-26 14:05 UTC")]
+    [Arguments(null, "269123456", "HE1234", "From MMSI 269123456, call sign HE1234, shared 2026-12-26 14:05 UTC")]
+    [Arguments(null, null, "HE1234", "From call sign HE1234, shared 2026-12-26 14:05 UTC")]
+    public async Task The_Sender_And_The_Time_Of_Sharing_Are_A_Line_Of_What_Is_Known(
+        string? name, string? mmsi, string? callSign, string line)
+    {
+        var waypoint = new SignalkWaypoint { Name = "Dock", CreatedAt = new DateTime(2025, 1, 2, 3, 4, 5, DateTimeKind.Utc) };
+
+        string text = SharedPin.Text(waypoint, 47, 8, new ShareStamp(new(name, mmsi, callSign), At));
+
+        await Assert.That(text).Contains("\"createdAt\": \"2025-01-02T03:04:05.0000000Z\"");
+        await Assert.That(text).Contains("\"sharedAt\": \"2026-12-26T14:05:33.0000000Z\"");
+        await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
+        await Assert.That(pin!.From).IsEqualTo(line);
+    }
+
+    [Test]
+    public async Task An_Unknown_Vessel_Has_No_SharedBy()
+    {
+        await Assert.That(SharedPin.Text(new SignalkWaypoint(), 47, 8, Nobody)).DoesNotContain("sharedBy");
+    }
+
+    [Test]
+    [Arguments("""{"name":"Bad\r\nBoat\u0007\u202e  x","mmsi":"12 34","callSign":5}""", "From Bad Boat x")]
+    [Arguments("""{"name":"0123456789012345678901234567890123456789TOOLONG","mmsi":"1234567890"}""", "From 0123456789012345678901234567890123456789")]
+    [Arguments("""{"name":"\n\t"}""", null)]
+    [Arguments("\"Ona\"", null)]
+    public async Task What_A_Sender_Says_Of_Itself_Is_Cut_To_Size(string sharedBy, string? line)
+    {
+        string text = """{"type":"Feature","geometry":{"type":"Point","coordinates":[8,47]},"properties":{"sharedAt":"soon","sharedBy":"""
+            + sharedBy + "}}";
+
+        await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
+        await Assert.That(pin!.From).IsEqualTo(line);
+    }
+
+    [Test]
+    public async Task Only_The_Senders_Line_As_A_Whole_Is_Taken_For_It()
+    {
+        var draft = PinDraft.NewWaypoint(47, 8, CoordinateFormat.Ddm);
+        draft.Description = "From Anna's list";
+
+        draft.Take(new SharedPin(null, null, 47, 8, "From Ann"));
+        await Assert.That(draft.Description).IsEqualTo("From Anna's list\nFrom Ann");
+
+        draft.Description += "\nasked From Ann";
+        draft.Take(new SharedPin(null, null, 47, 8, "From B"));
+        await Assert.That(draft.Description).IsEqualTo("From Anna's list\nasked From Ann\nFrom B");
+    }
+
+    [Test]
+    [Arguments("2026-12-26T14:05:00Z", "Shared 2026-12-26 14:05 UTC")]
+    [Arguments("2026-12-26T16:05+02:00", "Shared 2026-12-26 14:05 UTC")]
+    [Arguments("2026-12-26T14:05:00.1234567", "Shared 2026-12-26 14:05 UTC")]
+    [Arguments("14:05", null)]
+    [Arguments("March 3", null)]
+    [Arguments("1/2/2026", null)]
+    [Arguments("2026-12-26", null)]
+    public async Task Only_A_Time_Written_Out_In_Full_Is_Taken_Over(string sharedAt, string? line)
+    {
+        string text = """{"type":"Feature","geometry":{"type":"Point","coordinates":[8,47]},"properties":{"sharedAt":"""
+            + $"\"{sharedAt}\"}}}}";
+
+        await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
+        await Assert.That(pin!.From).IsEqualTo(line);
+    }
+
+    [Test]
+    public async Task Half_A_Surrogate_Pair_Is_No_Text_And_The_Rest_Is_Read()
+    {
+        string text = """{"type":"Feature","geometry":{"type":"Point","coordinates":[8,47]},"properties":{"name":"\ud800","description":"Sand","sharedBy":{"name":"\ud800","callSign":"HE1234"}}}""";
+
+        await Assert.That(SharedPin.TryRead(text, out var pin)).IsTrue();
+        await Assert.That(pin).IsEqualTo(new SharedPin(null, "Sand", 47, 8, "From call sign HE1234"));
+    }
+
+    [Test]
+    public async Task The_Senders_Line_Goes_Under_The_Description_Once_And_Gives_Way_To_The_Next()
+    {
+        var draft = PinDraft.NewWaypoint(47, 8, CoordinateFormat.Ddm);
+        draft.Description = "Typed";
+
+        draft.Take(new SharedPin(null, null, 47, 8, "From A"));
+        draft.Take(new SharedPin(null, null, 47, 8, "From A"));
+        await Assert.That(draft.Description).IsEqualTo("Typed\nFrom A");
+
+        draft.Take(new SharedPin(null, null, 47, 8, "From B"));
+        await Assert.That(draft.Description).IsEqualTo("Typed\nFrom B");
+
+        // As saved by one plotter and shared on.
+        draft.Take(new SharedPin(null, "Sand\nFrom A", 47, 8, "From A"));
+        await Assert.That(draft.Description).IsEqualTo("Sand\nFrom A");
     }
 }

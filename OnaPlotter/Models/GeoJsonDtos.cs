@@ -58,6 +58,14 @@ internal sealed record GeoJsonWaypointProperties(
     [JsonPropertyName("description")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Description { get; init; }
+
+    [JsonPropertyName("sharedBy")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public GeoJsonSharedBy? SharedBy { get; init; }
+
+    [JsonPropertyName("sharedAt")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? SharedAt { get; init; }
 }
 
 /// <summary>Region export properties; <c>isHazard</c> only for a hazard, so
@@ -158,13 +166,27 @@ internal sealed record GeoJsonRegionMultiPolygonFeature(
 // same order: GeoJSON consumers parse by key, but the exact byte
 // sequence of each is the field-tested one.
 
+/// <summary>The vessel a point was shared or exported from
+/// (<see cref="OnaPlotter.Utilities.ShareStamp"/>).</summary>
+internal sealed record GeoJsonSharedBy(
+    [property: JsonPropertyName("name"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name,
+    [property: JsonPropertyName("mmsi"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Mmsi,
+    [property: JsonPropertyName("callSign"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CallSign);
+
 internal sealed record GeoJsonShareWaypointProperties(
     [property: JsonPropertyName("name"),
         JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Name,
     [property: JsonPropertyName("description"),
         JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description,
     [property: JsonPropertyName("createdAt"),
-        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CreatedAt);
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CreatedAt,
+    [property: JsonPropertyName("sharedBy"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GeoJsonSharedBy? SharedBy,
+    [property: JsonPropertyName("sharedAt"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharedAt);
 
 internal sealed record GeoJsonShareNoteProperties(
     [property: JsonPropertyName("title"),
@@ -172,7 +194,11 @@ internal sealed record GeoJsonShareNoteProperties(
     [property: JsonPropertyName("description"),
         JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Description,
     [property: JsonPropertyName("createdAt"),
-        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CreatedAt);
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? CreatedAt,
+    [property: JsonPropertyName("sharedBy"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] GeoJsonSharedBy? SharedBy,
+    [property: JsonPropertyName("sharedAt"),
+        JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SharedAt);
 
 internal sealed record GeoJsonShareWaypointFeature(
     [property: JsonPropertyName("type")] string Type,

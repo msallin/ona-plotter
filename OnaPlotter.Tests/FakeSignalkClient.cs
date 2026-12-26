@@ -48,6 +48,8 @@ internal sealed class FakeSignalkClient : ISignalkClient
         string.IsNullOrEmpty(context) || context == "vessels.self" ? true
         : SelfContext is null ? null : context == SelfContext;
 
+    public VesselIdentity OwnIdentity { get; set; } = new(null, null, null);
+
     public void RaiseDataChanged() => OnDataChanged?.Invoke();
 
     /// <summary>The server tells of a resource, "null" for one that is

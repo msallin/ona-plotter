@@ -10,6 +10,11 @@ public static class SignalKUrls
     public const string StreamPath = "/signalk/v1/stream";
     public const string SelfVesselPath = "/signalk/v1/api/vessels/self";
 
+    /// <summary>One value of this vessel in the data model:
+    /// <c>communication.callsignVhf</c> is read at
+    /// <c>.../vessels/self/communication/callsignVhf</c>.</summary>
+    public static string SelfValue(string path) => $"{SelfVesselPath}/{path.Replace('.', '/')}";
+
     /// <summary>The unit preset for everybody, whoever asks.</summary>
     public const string ActiveUnitPreferencesPath = "/signalk/v1/unitpreferences/active";
     /// <summary>The signed-in user's own choice of preset.</summary>

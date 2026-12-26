@@ -91,20 +91,34 @@ public sealed class PinDraft
     // before it.
     private (string Filled, string Own)? _takenName, _takenDescription;
 
+    // The sender's line added by the last Take.
+    private string? _from;
+
     /// <summary>Takes what another plotter shared. What that leaves out is what
-    /// the helm entered, not what a share taken before filled in.</summary>
+    /// the helm entered, not what a share taken before filled in. Who shared it
+    /// goes under the description, to be saved or edited with it.</summary>
     public void Take(SharedPin shared)
     {
         string name = _takenName is { } filled && Name == filled.Filled ? filled.Own : Name;
         Name = shared.Name ?? name;
         _takenName = (Name, name);
 
-        string description = _takenDescription is { } taken && Description == taken.Filled ? taken.Own : Description;
-        Description = shared.Description ?? description;
+        string description = _takenDescription is { } taken && Description == taken.Filled ? taken.Own
+            : _from is null ? Description : WithoutLine(Description, _from);
+        string text = shared.Description ?? description;
+        _from = shared.From;
+        Description = _from is null || Lines(text).Contains(_from) ? text
+            : text.Length == 0 ? _from : $"{text.TrimEnd()}\n{_from}";
         _takenDescription = (Description, description);
 
         Position?.Take(shared.Lat, shared.Lon);
     }
+
+    private static IEnumerable<string> Lines(string text) => text.Split('\n').Select(line => line.TrimEnd('\r'));
+
+    // Example: ("Sand\nFrom A", "From A") -> "Sand", while "From Anna's list" stays.
+    private static string WithoutLine(string text, string line) =>
+        string.Join('\n', Lines(text).Where(other => other != line)).TrimEnd();
 
     /// <summary>What a save writes.</summary>
     /// <param name="defaultName">For a name left blank.</param>

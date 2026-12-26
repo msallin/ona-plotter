@@ -17,6 +17,7 @@
 @inject OnaPlotter.Services.Resources.ResourceStore ResourceStore
 @inject Microsoft.JSInterop.IJSRuntime JS
 @inject ShareService ShareService
+@inject ISignalkClient Boat
 @inject OnaPlotter.Services.Routes.RouteRequests RouteRequests
 @inject OnaPlotter.Services.IAppSettings Settings
 @inject ILogger<Resources> Logger
@@ -805,6 +806,8 @@
         await DownloadAsync(content, NameOrId(r.Name, r.Id), format);
     }
 
+    private ShareStamp Stamp() => ShareStamp.Now(Boat, Time);
+
     private async Task ExportWaypoint(SignalkWaypoint w)
     {
         var format = await AskFormat($"Export waypoint '{NameOrId(w.Name, w.Id)}' as:");
@@ -813,7 +816,7 @@
         try
         {
             content = format == FormatGeoJson
-                ? ResourceExporter.WaypointGeoJson(w)
+                ? ResourceExporter.WaypointGeoJson(w, Stamp())
                 : ResourceExporter.WaypointGpx(w);
         }
         catch (Exception ex) { Toasts.LogException(ex, "Export"); return; }
@@ -829,7 +832,7 @@
             Toasts.Error("Nothing to share - this waypoint has no position.");
             return;
         }
-        await ShareService.ShareTextAsync(NameOrId(w.Name, w.Id), SharedPin.Text(w, lat, lon));
+        await ShareService.ShareTextAsync(NameOrId(w.Name, w.Id), SharedPin.Text(w, lat, lon, Stamp()));
     }
 
     private async Task ExportNote(SignalkNote n)
@@ -877,7 +880,7 @@
             return;
         }
         await ShareService.ShareTextAsync(NameOrId(n.Title, n.Id),
-            SharedPin.Text(n, at.Latitude, at.Longitude));
+            SharedPin.Text(n, at.Latitude, at.Longitude, Stamp()));
     }
 
     /// <summary>Regions always export as GeoJSON (GPX 1.1 has no

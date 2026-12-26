@@ -90,7 +90,7 @@ public partial class Map
             Toasts.Warning("Waypoint not found"); return;
         }
         string title = string.IsNullOrWhiteSpace(wp.Name) ? "Waypoint" : wp.Name!;
-        await ShareService.ShareTextAsync(title, SharedPin.Text(wp, lat, lon));
+        await ShareService.ShareTextAsync(title, SharedPin.Text(wp, lat, lon, ShareStamp.Now(SignalkClient, Time)));
     }
 
     // ---- Note (delete, go, edit, share, focus, show/hide) ------------
@@ -138,7 +138,7 @@ public partial class Map
         var note = _notes.Find(id);
         if (note?.Position is not { } at) { Toasts.Warning("Note not found"); return; }
         string title = string.IsNullOrWhiteSpace(note.Title) ? "Note" : note.Title!;
-        await ShareService.ShareTextAsync(title, SharedPin.Text(note, at.Latitude, at.Longitude));
+        await ShareService.ShareTextAsync(title, SharedPin.Text(note, at.Latitude, at.Longitude, ShareStamp.Now(SignalkClient, Time)));
     }
 
     private async Task FocusNote(SignalkNote note)

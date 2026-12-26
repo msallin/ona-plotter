@@ -16,6 +16,8 @@ public class ResourceExporterTests
 {
     // ---------------- Route -----------------------------------------
 
+    private static readonly ShareStamp Nobody = new(new(null, null, null), DateTimeOffset.UnixEpoch);
+
     [Test]
     public async Task RouteGpx_EmitsRteWithRteptsInLatLonOrder()
     {
@@ -147,7 +149,7 @@ public class ResourceExporterTests
         var note = new SignalkNote { Title = "A", Position = new() { Latitude = lat, Longitude = lon } };
 
         await Assert.That(ResourceExporter.WaypointGpx(waypoint)).IsNull();
-        await Assert.That(ResourceExporter.WaypointGeoJson(waypoint)).IsNull();
+        await Assert.That(ResourceExporter.WaypointGeoJson(waypoint, Nobody)).IsNull();
         await Assert.That(ResourceExporter.NoteGeoJson(note)).IsNull();
     }
 
@@ -235,12 +237,26 @@ public class ResourceExporterTests
         var w = new SignalkWaypoint { Name = "A", Description = "Sand", Latitude = 47.2, Longitude = 8.7 };
         var bare = new SignalkWaypoint { Name = "B", Latitude = 47.2, Longitude = 8.7 };
 
-        using var doc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(w)!);
+        using var doc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(w, Nobody)!);
         await Assert.That(doc.RootElement.GetProperty("properties").GetProperty("description").GetString())
             .IsEqualTo("Sand");
-        using var bareDoc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(bare)!);
+        using var bareDoc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(bare, Nobody)!);
         await Assert.That(bareDoc.RootElement.GetProperty("properties").EnumerateObject().Select(p => p.Name).ToArray())
-            .IsEquivalentTo(new[] { "name" });
+            .IsEquivalentTo(new[] { "name", "sharedAt" });
+    }
+
+    [Test]
+    public async Task WaypointGeoJson_SaysWhoExportedItAndWhen()
+    {
+        var w = new SignalkWaypoint { Name = "A", Latitude = 47.2, Longitude = 8.7 };
+        var stamp = new ShareStamp(new("Ona", null, "HE1234"), new DateTimeOffset(2026, 12, 26, 14, 5, 0, TimeSpan.Zero));
+
+        using var doc = JsonDocument.Parse(ResourceExporter.WaypointGeoJson(w, stamp)!);
+        var properties = doc.RootElement.GetProperty("properties");
+
+        await Assert.That(properties.GetProperty("sharedBy").GetRawText().ReplaceLineEndings("").Replace(" ", ""))
+            .IsEqualTo("""{"name":"Ona","callSign":"HE1234"}""");
+        await Assert.That(properties.GetProperty("sharedAt").GetString()).IsEqualTo("2026-12-26T14:05:00.0000000Z");
     }
 
     [Test]
@@ -281,7 +297,7 @@ public class ResourceExporterTests
             Latitude = 47.4,
             Longitude = 8.5,
         };
-        var json = ResourceExporter.WaypointGeoJson(w);
+        var json = ResourceExporter.WaypointGeoJson(w, Nobody);
         using var doc = JsonDocument.Parse(json!);
         var coords = doc.RootElement.GetProperty("geometry").GetProperty("coordinates");
         await Assert.That(coords[0].GetDouble()).IsEqualTo(8.5);   // lon
@@ -293,7 +309,7 @@ public class ResourceExporterTests
     {
         var w = new SignalkWaypoint { Name = "No-pos" };
         await Assert.That(ResourceExporter.WaypointGpx(w)).IsNull();
-        await Assert.That(ResourceExporter.WaypointGeoJson(w)).IsNull();
+        await Assert.That(ResourceExporter.WaypointGeoJson(w, Nobody)).IsNull();
     }
 
     // ---------------- Note ------------------------------------------

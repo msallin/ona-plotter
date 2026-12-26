@@ -229,7 +229,7 @@ public class ResourceExportRoundTripTests
     {
         var w = new SignalkWaypoint { Name = "Anchorage", Description = "Sand, 6 m", Latitude = 47.25, Longitude = 8.75 };
 
-        var back = ResourceImporter.ParseGeoJson(ResourceExporter.WaypointGeoJson(w)!).Waypoints.Single();
+        var back = ResourceImporter.ParseGeoJson(ResourceExporter.WaypointGeoJson(w, new ShareStamp(new(null, null, null), DateTimeOffset.UnixEpoch))!).Waypoints.Single();
 
         await Assert.That(back.Name).IsEqualTo("Anchorage");
         await Assert.That(back.Description).IsEqualTo("Sand, 6 m");

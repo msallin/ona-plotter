@@ -8,6 +8,15 @@ namespace OnaPlotter.Utilities;
 /// </summary>
 public static class JsonElementExtensions
 {
+    /// <summary>The text of a string; null for anything else, and for one with
+    /// half a surrogate pair (<c>"\ud800"</c>), which is no text.</summary>
+    public static string? TextOrNull(this JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.String) return null;
+        try { return element.GetString(); }
+        catch (InvalidOperationException) { return null; }
+    }
+
     /// <summary>
     /// Recursively walks an object tree and returns dotted paths to every
     /// leaf that has a 'value' property (SignalK convention for data paths).

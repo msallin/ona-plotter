@@ -126,7 +126,11 @@ test.describe('Waypoints, notes and circles', () => {
             name: 'MOB 12:58', description: 'Red jacket',
             feature: { type: 'Feature', properties: { isMob: true }, geometry: { type: 'Point', coordinates: [-77.25, 26.5] } },
         };
+        await page.route(/\/signalk\/v1\/api\/vessels\/self\/name$/, route => fulfillJson(route, 200, 'Ona'));
+        await page.route(/\/vessels\/self\/communication\/callsignVhf$/, route => fulfillJson(route, 200, 'HE1234'));
+        const identified = ['name', 'callsignVhf'].map(value => page.waitForResponse(new RegExp(`vessels/self/.*${value}$`)));
         await page.goto('resources');
+        await Promise.all(identified);
         await page.getByRole('tab', { name: /Waypoints/ }).click();
         await page.getByRole('button', { name: 'Share' }).click();
         await expect(page.locator('.toast-stack')).toContainText('Copied to clipboard');
@@ -136,7 +140,8 @@ test.describe('Waypoints, notes and circles', () => {
         await dialog.getByLabel('Latitude').click();
         await page.keyboard.press('ControlOrMeta+v');
         await expect(dialog.getByLabel('Waypoint name')).toHaveValue('MOB 12:58');
-        await expect(dialog.getByLabel('Waypoint description')).toHaveValue('Red jacket');
+        await expect(dialog.getByLabel('Waypoint description'))
+            .toHaveValue(/^Red jacket\nFrom Ona \(call sign HE1234\), shared \d{4}-\d\d-\d\d \d\d:\d\d UTC$/);
         await expect(dialog.getByLabel('Latitude')).toHaveValue('26°30.000\'N');
         await expect(dialog.getByLabel('Longitude')).toHaveValue('077°15.000\'W');
     });
