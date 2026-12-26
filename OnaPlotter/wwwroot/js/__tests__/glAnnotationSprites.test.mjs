@@ -80,22 +80,21 @@ test('a sprite has room for its shadow or glow on every side, at the device pixe
     }
 });
 
-test('the note pin is a card with a tail in its colours, the tip at the bottom of the box', () => {
+test('the note pin is a pin with a sheet of paper, the tip at the bottom of the box', () => {
     const { ops } = draw(SHAPE_NOTE_PIN, 28);
     const scaled = ops.findIndex((o) => o[0] === 'scale');
     assert.deepEqual(ops.slice(scaled).find((o) => o[0] === 'translate'), ['translate', -11, -14]);
     const p = painted(ops);
-    const [shadowed, card, lines, tail, tailEdge] = p;
+    const [shadowed, edge, sheet, fold, lines] = p;
     assert.equal(p.length, 5);
-    // One silhouette throws the shadow, so the tail has none on the card.
-    assert.ok(shadowed.blur > 0 && shadowed.d === `${card.d} ${tail.d}`);
-    assert.ok(p.slice(1).every((s) => s.blur === 0), 'only the silhouette has a shadow');
-    assert.ok(tail.d.includes('11,26'), 'the tail ends on the note');
-    assert.equal(tail.style, shadowed.style);
-    assert.equal(tailEdge.style, card.style);
-    assert.notEqual(shadowed.style, card.style);
-    assert.deepEqual([card.width, lines.width, tailEdge.width], [1.2, 1.4, 1.2]);
-    assert.equal(lines.d, 'M6,8 H16 M6,12 H16 M6,16 H12');
+    assert.ok(shadowed.blur > 0);
+    assert.ok(p.slice(1).every((s) => s.blur === 0), 'only the pin has a shadow');
+    assert.equal(edge.d, shadowed.d);
+    assert.ok(shadowed.d.startsWith('M11,27 '), 'the tip is at the bottom middle');
+    assert.notEqual(shadowed.style, edge.style);
+    assert.deepEqual([sheet.op, sheet.style], ['fill', '#ffffff']);
+    assert.deepEqual([fold.style, lines.style], [edge.style, edge.style]);
+    assert.deepEqual([edge.width, fold.width, lines.width], [1.4, 1, 1.2]);
 });
 
 test('a shadow is given in device px, which a canvas does not scale', () => {

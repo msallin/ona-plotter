@@ -13,9 +13,11 @@ export const SHAPE_NOTE_PIN = 30;
 export const SHAPE_REGION_HAZARD = 31;
 export const SHAPE_SEARCH_PIN = 32;
 
-const NOTE_CARD = 'M6,2 H16 A4,4 0 0 1 20,6 V16 A4,4 0 0 1 16,20 H6 A4,4 0 0 1 2,16 V6 A4,4 0 0 1 6,2 Z';
-const NOTE_TAIL = 'M8,20 Q11,20 11,26 Q11,20 14,20 Z';
-const NOTE_LINES = 'M6,8 H16 M6,12 H16 M6,16 H12';
+// A map pin, and on its head a sheet of paper with a folded corner.
+const NOTE_PIN = 'M11,27 C8,22 1.5,17.5 1.5,11 A9.5,9.5 0 0 1 20.5,11 C20.5,17.5 14,22 11,27 Z';
+const NOTE_SHEET = 'M7,5.5 H12.5 L15.5,8.5 V16 H7 Z';
+const NOTE_FOLD = 'M12.5,5.5 V8.5 H15.5';
+const NOTE_LINES = 'M8.8,11 H13.7 M8.8,13.5 H13.7';
 const HAZARD_INK = '#fff7ed';
 
 /** Whether `shape` is an annotation symbol drawn here. */
@@ -47,14 +49,15 @@ function drawNotePin(ctx, fill, stroke, dpr) {
     // The CSS drop-shadow's radius is a standard deviation, a canvas
     // shadowBlur twice one.
     shadow(ctx, 'rgba(0,0,0,0.35)', 1.5, 4, dpr);
-    paint(ctx, `${NOTE_CARD} ${NOTE_TAIL}`, fill, null);
+    paint(ctx, NOTE_PIN, fill, null);
     noShadow(ctx);
     ctx.lineJoin = 'round';
-    paint(ctx, NOTE_CARD, null, stroke, 1.2);
     ctx.lineCap = 'round';
-    paint(ctx, NOTE_LINES, null, 'rgba(255,255,255,0.92)', 1.4);
+    paint(ctx, NOTE_PIN, null, stroke, 1.4);
+    paint(ctx, NOTE_SHEET, '#ffffff', null);
+    paint(ctx, NOTE_FOLD, null, stroke, 1);
+    paint(ctx, NOTE_LINES, null, stroke, 1.2);
     ctx.lineCap = 'butt';
-    paint(ctx, NOTE_TAIL, fill, stroke, 1.2);
 }
 
 function drawRegionHazard(ctx, dpr) {
