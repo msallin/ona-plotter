@@ -80,6 +80,17 @@ public class RouteWaypointHitTests
         await Assert.That(RouteWaypointHit.Resolve(dayTrip, next, 48.01, 7.82, Mpp)?.Index).IsEqualTo(buoy);
     }
 
+    /// <summary>Two waypoints about as far from the finger, one just out of its
+    /// reach.</summary>
+    [Test]
+    public async Task AWaypointOutOfReach_DoesNotHideOneInReach()
+    {
+        const double mpp = 0.01;   // a reach of 0.24 m, less than what is one spot
+        double[] north = [48.0 + 0.245 / MetersPerDegLat, 7.8], south = [48.0 - 0.238 / MetersPerDegLat, 7.8];
+
+        await Assert.That(RouteWaypointHit.Resolve([north, south], null, 48.0, 7.8, mpp)?.Index).IsEqualTo(1);
+    }
+
     [Test]
     public async Task WithoutAUsableRoute_ReturnsNull()
     {

@@ -47,6 +47,8 @@ public sealed class RoutePointRows
             return changed;
         }
         if (_all.Length != points.Coords.Length) _all = new RoutePointRow[points.Coords.Length];
+        // An arrival on another day than today is shown with its date.
+        changed |= nowLocal.Date != AsOf.Date;
         var progress = points.Next is { } next ? new RoutePointProgress(points.Along, next, boat) : default;
         for (int i = 0; !changed && i < _all.Length; i++) changed = !ReadsTheSame(_all[i].Progress, ProgressAt(i), nowLocal);
         if (!changed) return false;
