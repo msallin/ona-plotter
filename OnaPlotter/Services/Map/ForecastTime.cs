@@ -12,8 +12,8 @@ public sealed class ForecastTime : IDisposable
     public const int MaxSteps = 48;
 
     /// <summary>How often "now" moves on while the clock runs
-    /// (<see cref="Run"/>), and at each full hour besides: the steps count
-    /// from there.</summary>
+    /// (<see cref="Run"/>): at 11:00, 11:10 and so on, so also at each full
+    /// hour, from which the steps count.</summary>
     internal static readonly TimeSpan Tick = TimeSpan.FromMinutes(10);
 
     private readonly TimeProvider _time;
@@ -96,15 +96,7 @@ public sealed class ForecastTime : IDisposable
         if (_running) Refresh();
     }
 
-    // The next tick, or the next full hour, when a chosen one may begin.
-    private void Schedule()
-    {
-        var due = Timeout.InfiniteTimeSpan;
-        if (_running)
-        {
-            var toFullHour = TimeSpan.FromTicks(TimeSpan.TicksPerHour - NowUtc.Ticks % TimeSpan.TicksPerHour);
-            due = toFullHour < Tick ? toFullHour : Tick;
-        }
-        _timer.Change(due, Timeout.InfiniteTimeSpan);
-    }
+    private void Schedule() => _timer.Change(
+        _running ? TimeSpan.FromTicks(Tick.Ticks - NowUtc.Ticks % Tick.Ticks) : Timeout.InfiniteTimeSpan,
+        Timeout.InfiniteTimeSpan);
 }

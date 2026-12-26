@@ -60,7 +60,6 @@ public class ForecastTimeTests
         clock.Advance(TimeSpan.FromMinutes(59));
         int before = changes();
         await Assert.That(when.ChosenUtc).IsEqualTo(At(13));
-        // At the hour, not at the next ten minutes.
         clock.Advance(TimeSpan.FromMinutes(1));
         await Assert.That(changes()).IsEqualTo(before + 1);
         await Assert.That((when.ChosenUtc, when.TargetUtc, when.Step)).IsEqualTo((null, At(13), 0));
@@ -87,14 +86,13 @@ public class ForecastTimeTests
     }
 
     [Test]
-    public async Task At_The_Full_Hour_The_Steps_Count_From_The_New_One()
+    public async Task The_Ticks_Are_On_The_Clock_So_The_Steps_Count_From_The_New_Hour_At_Once()
     {
         var (when, clock, changes) = Create();
         clock.Advance(TimeSpan.FromMinutes(5));
         when.Run(true);
         when.Choose(3);
 
-        // The next ten minutes would end at 12:05.
         clock.Advance(TimeSpan.FromMinutes(5));
 
         await Assert.That((when.ChosenUtc, when.Step, changes())).IsEqualTo((At(14), 2, 2));
