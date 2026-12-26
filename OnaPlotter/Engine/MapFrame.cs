@@ -674,7 +674,18 @@ public sealed class MapFrame
         CallSink(SinkCall.Cancel, null);
         CallSink(SinkCall.Free, null);
         if (reportRemoved) CallSink(SinkCall.SourceRemoved, chart);
+        // Only a source's tiles probe its origin: with none left, an offline
+        // spell would never end, and whoever waits for it to (§8.4) would
+        // wait for good.
+        if (!HasSourceOf(chart.Origin)) _links.OnUnused(chart.Origin);
         _retainStale = true;
+    }
+
+    private bool HasSourceOf(int origin)
+    {
+        foreach (var chart in _charts)
+            if (chart.Origin == origin) return true;
+        return false;
     }
 
     /// <summary>The source <see cref="SetActiveChart"/> named last (tests).</summary>

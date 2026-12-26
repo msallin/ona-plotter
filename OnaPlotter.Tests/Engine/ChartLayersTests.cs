@@ -737,6 +737,30 @@ public class ChartLayersTests
     }
 
     [Test]
+    public async Task A_Stalled_Edition_On_Another_Origin_That_Went_Offline_Is_Staged_Again()
+    {
+        var rig = new Rig();
+        rig.Add("a", "https://a.test/{z}/{x}/{y}");
+        rig.Settle();
+        var batch = rig.Chart("a");
+        await Rebuild(rig, "a", "https://b.test/{z}/{x}/{y}");
+        rig.Bridge.Frame();
+        for (int i = 0; i < 200 && rig.Host.Tiles.IsSwapPending(batch); i++)
+        {
+            if (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+            else rig.Bridge.FireWake();
+            rig.Bridge.FailAll(0);
+        }
+        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsFalse();
+
+        rig.Bridge.Clock += StalledAddress.FirstWaitMs;
+        rig.Host.MoveCamera(static (cam, _) => cam.JumpTo(cam.Center, cam.Zoom - 1, 0), 0);
+        rig.Bridge.Frame();
+
+        await Assert.That(rig.Host.Tiles.IsSwapPending(batch)).IsTrue();
+    }
+
+    [Test]
     public async Task A_Rebuild_Back_To_The_Drawn_Edition_Drops_The_Staged_One()
     {
         var rig = new Rig();

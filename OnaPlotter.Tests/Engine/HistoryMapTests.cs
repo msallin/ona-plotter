@@ -232,16 +232,16 @@ public class HistoryMapTests
 
     // Asks for another address whose every tile fails with that status, until
     // it is given up.
-    private static void Stall(Rig rig, int status = 404)
+    private static void Stall(Rig rig, int status = 404, string url = Next)
     {
         rig.Bridge.Settle(5000);
-        rig.Map.SetVectorTileUrl(Next);
-        GiveUp(rig, status);
+        rig.Map.SetVectorTileUrl(url);
+        GiveUp(rig, status, url);
     }
 
-    private static void GiveUp(Rig rig, int status = 404)
+    private static void GiveUp(Rig rig, int status = 404, string url = Next)
     {
-        for (int i = 0; i < 200 && rig.Bridge.Sources.Values.Contains(Next); i++)
+        for (int i = 0; i < 200 && rig.Bridge.Sources.Values.Contains(url); i++)
         {
             if (rig.Bridge.FrameRequested) rig.Bridge.Frame();
             else rig.Bridge.FireWake();
@@ -349,6 +349,22 @@ public class HistoryMapTests
         rig.Host.OnNetworkOnline(rig.Bridge.Clock);
         rig.Bridge.Frame();
         await Assert.That(rig.Bridge.Sources.Values).Contains(Next);
+    }
+
+    // Nothing asks an origin without a source, so nothing would find its link
+    // up again.
+    [Test]
+    public async Task A_Stalled_Address_On_Another_Origin_That_Went_Offline_Is_Staged_Again()
+    {
+        const string elsewhere = "https://elsewhere.test/{z}/{x}/{y}.pbf";
+        var rig = new Rig();
+        Stall(rig, status: 0, elsewhere);
+        await Assert.That(rig.Bridge.Sources.Values).DoesNotContain(elsewhere);
+
+        rig.Bridge.Clock += StalledAddress.FirstWaitMs;
+        ZoomOut(rig);
+
+        await Assert.That(rig.Bridge.Sources.Values).Contains(elsewhere);
     }
 
     [Test]
