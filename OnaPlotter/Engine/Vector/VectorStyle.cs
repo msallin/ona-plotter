@@ -95,8 +95,15 @@ public readonly record struct StyleMatch(string Key, string[] AnyOf, params Styl
 /// every area.</param>
 /// <param name="HasCuts">Its areas are pieces of one that was cut up when the
 /// tiles were made: a line along such a cut is none.</param>
-public sealed record StyleOutline(byte Color, WidthStops Width, float FullAtPx = 0, bool HasCuts = false)
+/// <param name="DashPx">Dashes run around each area on its own, so where two
+/// meet both have theirs; the two params before do not count then. 0 draws
+/// solid.</param>
+public sealed record StyleOutline(byte Color, WidthStops Width, float FullAtPx = 0, bool HasCuts = false, float DashPx = 0, float GapPx = 0)
 {
+    /// <summary>Whether it is drawn as the edges of a
+    /// <see cref="StylePart.Border"/> rule are, one area after the other.</summary>
+    internal bool IsDashed => DashPx > 0;
+
     /// <summary>The least share of the width a narrow area has.</summary>
     public const float LeastShare = 0.35f;
 }

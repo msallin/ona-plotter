@@ -29,6 +29,9 @@ internal sealed class BuiltTile
     public required DecodeFailure Failure { get; init; }
     public required long RecordBytes { get; init; }
     public required int DroppedPolygons { get; init; }
+    /// <summary>The points without an area, as <see cref="TileCoverage.CopyGapsTo"/>
+    /// has them; empty without gaps.</summary>
+    public required ulong[] Gaps { get; init; }
     public required bool HasGaps { get; init; }
     public required int Calls { get; init; }
     private double Side { get; init; }
@@ -55,6 +58,7 @@ internal sealed class BuiltTile
         Failure = builder.Failure,
         RecordBytes = builder.RecordBytes,
         DroppedPolygons = builder.DroppedPolygons,
+        Gaps = builder.Gaps(),
         HasGaps = builder.HasGaps,
         Calls = calls,
         Side = 1.0 / (1 << zoom),

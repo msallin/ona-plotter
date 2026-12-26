@@ -1,3 +1,5 @@
+using OnaPlotter.Engine.Tiles;
+
 namespace OnaPlotter.Engine.Vector;
 
 /// <summary>
@@ -25,7 +27,7 @@ public sealed class VectorTileDecoder
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(style);
         _store = store;
-        Tile = new TileGeometryBuilder(style.Rules, new BuilderOptions(DisplayTilePx: style.DisplayTilePx));
+        Tile = new TileGeometryBuilder(style.Rules, new BuilderOptions(DisplayTilePx: style.DisplayTilePx, KeepsEveryPoint: style.Missing == MissingTile.Coarser));
         Palette = style.Light;
     }
 
