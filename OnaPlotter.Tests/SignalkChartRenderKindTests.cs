@@ -260,7 +260,7 @@ public class SignalkChartRenderKindTests
         await Assert.That(chart.VectorStyleId).IsEqualTo(S57Style.Id);
         await Assert.That(chart.IsRenderable && chart.IsS57 && !chart.IsVectorBase).IsTrue();
         await Assert.That(ChartRenderKindText.Badge(chart, chart.RenderKind)).IsEqualTo("S-57");
-        await Assert.That(ChartRenderKindText.NotShown(chart)).Contains("wrecks");
+        await Assert.That(ChartRenderKindText.NotShown(chart)).Contains("landmarks");
     }
 
     [Test]

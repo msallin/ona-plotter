@@ -1,0 +1,337 @@
+using OnaPlotter.Engine;
+using OnaPlotter.Engine.Charts;
+using OnaPlotter.Engine.Layers.Charts;
+using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
+using OnaPlotter.Engine.Vector;
+using OnaPlotter.Services.Map;
+using OnaPlotter.Tests.Engine.Vector;
+
+namespace OnaPlotter.Tests.Engine;
+
+/// <summary>
+/// <see cref="S57Marks"/> on the engine and <see cref="FakeGlBridge"/>: which
+/// marks of the tiles drawn are on the chart, and how.
+/// </summary>
+public class S57MarksTests
+{
+    private static WorldPoint Center => S57Rig.Center;
+
+    // A mark of the chart in the world, and the zooms whose tiles have it.
+    private sealed record Sighted(string Layer, WorldPoint At, (string, object)[] Tags, int[]? Zooms = null);
+
+    // A place so many tiles of zoom 12 from the middle of the view, which is the
+    // middle of such a tile.
+    private static WorldPoint At(double east, double south) => new(Center.X + east / 4096, Center.Y + south / 4096);
+
+    private static Sighted RedCan(WorldPoint at, params int[] zooms) => new("BOYLAT", at, [("BOYSHP", 2), ("COLOUR", "3")], zooms.Length == 0 ? null : zooms);
+    private static Sighted GreenCone(WorldPoint at, params int[] zooms) => new("BOYLAT", at, [("BOYSHP", 1), ("COLOUR", "4")], zooms.Length == 0 ? null : zooms);
+    private static Sighted Wreck(WorldPoint at, params int[] zooms) => new("WRECKS", at, [("WATLEV", 3)], zooms.Length == 0 ? null : zooms);
+    private static Sighted DeepRock(WorldPoint at) => new("UWTROC", at, [("WATLEV", 3), ("VALSOU", 30.0)]);
+    private static Sighted Islet(WorldPoint at, params int[] zooms) => new("LNDARE", at, [], zooms.Length == 0 ? null : zooms);
+
+    // A tile with depths over a share of its width, from the west, and the marks
+    // that lie in it.
+    private static byte[] Tile(int z, int x, int y, double share, Sighted[] marks)
+    {
+        var tile = new MvtWriter();
+        if (share > 0) tile.Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, (int)(4096 * share), 4096)], ("DRVAL1", 3.0)));
+        foreach (var layer in marks.Where(m => m.Zooms?.Contains(z) != false).GroupBy(m => m.Layer))
+        {
+            var inside = layer.Select(m => (Mark: m, X: (int)Math.Round((m.At.X * (1 << z) - x) * 4096), Y: (int)Math.Round((m.At.Y * (1 << z) - y) * 4096)))
+                .Where(m => m.X is >= 0 and < 4096 && m.Y is >= 0 and < 4096).ToList();
+            if (inside.Count == 0) continue;
+            tile.Layer(layer.Key, l => { foreach (var m in inside) l.Points([m.X, m.Y], m.Mark.Tags); });
+        }
+        return tile.ToArray();
+    }
+
+    // The chart's marks, and how much of the tiles of a zoom have depths.
+    private static S57Rig Rig(Sighted[] marks, Func<int, double>? share = null, double zoom = 12) =>
+        new S57Rig(zoom) { Server = (z, x, y) => Tile(z, x, y, share?.Invoke(z) ?? 1, marks) }.Settle();
+
+    // The finest tiles have depths in their western half only, so that the next
+    // coarser ones are drawn under them.
+    private static Func<int, double> WestOnly => z => z == 12 ? 0.5 : 1;
+
+    private static List<(S57Shape Shape, WorldPoint At)> Chosen(S57Rig rig) =>
+        [.. rig.Marks.Chosen.ToArray().Select(m => (m.Symbol.Shape, m.At))];
+
+    // The marks in the view, to a unit of a coarse tile.
+    private static int Near(S57Rig rig, S57Shape shape, WorldPoint at) =>
+        Chosen(rig).Count(m => m.Shape == shape && Math.Abs(m.At.X - at.X) < 1e-6 && Math.Abs(m.At.Y - at.Y) < 1e-6);
+
+    // Each quad's sprite and place; not where the atlas keeps it.
+    private static List<(double Shape, ScreenPoint At)> Drawn(S57Rig rig) =>
+        [.. rig.QuadPoints(rig.Marks.Batch).Select((at, i) => (rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, i))[0], at))];
+
+    // --- Which ------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task A_Mark_Is_Drawn_Where_The_Chart_Has_It()
+    {
+        var at = At(0.1, 0.05);
+        var rig = Rig([RedCan(at)]);
+
+        await Assert.That(Near(rig, S57Shape.BuoyCan, at)).IsEqualTo(1);
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+        var screen = rig.QuadAt(rig.Marks.Batch);
+        await Assert.That(Math.Abs(screen.X - rig.Camera.WorldToScreen(at).X)).IsLessThan(0.1);
+        await Assert.That(Math.Abs(screen.Y - rig.Camera.WorldToScreen(at).Y)).IsLessThan(0.1);
+    }
+
+    [Test]
+    public async Task A_Mark_Of_A_Coarser_Tile_Is_Left_Out_Where_A_Finer_One_Has_An_Area()
+    {
+        var rig = Rig([RedCan(At(-0.2, 0), 11)], WestOnly);
+
+        await Assert.That(Near(rig, S57Shape.BuoyCan, At(-0.2, 0))).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task In_A_Gap_Of_The_Finer_Tile_The_Coarser_Ones_Marks_Are_Drawn()
+    {
+        var rig = Rig([RedCan(At(0.2, 0), 11)], WestOnly);
+
+        await Assert.That(Near(rig, S57Shape.BuoyCan, At(0.2, 0))).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Hazard_Or_An_Islet_Only_The_Coarser_Tile_Has_Is_Drawn()
+    {
+        var rig = Rig([Wreck(At(-0.2, 0), 11), Islet(At(-0.3, 0.2), 11)], WestOnly);
+
+        await Assert.That(Near(rig, S57Shape.WreckDanger, At(-0.2, 0))).IsEqualTo(1);
+        await Assert.That(Near(rig, S57Shape.Islet, At(-0.3, 0.2))).IsEqualTo(1);
+    }
+
+    // Each zoom rounds the place to its own units.
+    [Test]
+    public async Task The_Same_Mark_Of_Two_Zooms_Is_Drawn_Once()
+    {
+        var rig = Rig([RedCan(At(0.20013, 0.00017)), Wreck(At(0.30013, 0.10017))], WestOnly);
+
+        await Assert.That(Chosen(rig).Count(m => m.Shape == S57Shape.BuoyCan)).IsEqualTo(1);
+        await Assert.That(Chosen(rig).Count(m => m.Shape == S57Shape.WreckDanger)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task The_Same_Mark_Of_Two_Charts_Is_Drawn_Once()
+    {
+        Sighted[] marks = [RedCan(At(0.1, 0)), Wreck(At(0.2, 0))];
+        var rig = new S57Rig { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        rig.Add("second");
+        rig.Settle();
+
+        await Assert.That(Chosen(rig).Count).IsEqualTo(2);
+    }
+
+    [Test]
+    public async Task Two_Marks_Close_Together_Are_Both_Drawn()
+    {
+        // A few units of zoom 12 apart, and one place with two colours.
+        var rig = Rig([RedCan(At(0.1, 0)), RedCan(At(0.101, 0)), GreenCone(At(0.1, 0)), DeepRock(At(0.1, 0))]);
+
+        await Assert.That(Chosen(rig).Count).IsEqualTo(4);
+    }
+
+    [Test]
+    public async Task Hazards_Lie_On_Top_The_Dangerous_Last()
+    {
+        var rig = Rig([Wreck(At(0.1, 0)), DeepRock(At(0.1, 0)), RedCan(At(0.1, 0)), Islet(At(0.1, 0))]);
+
+        await Assert.That(Chosen(rig).Select(m => m.Shape))
+            .IsEquivalentTo([S57Shape.Islet, S57Shape.BuoyCan, S57Shape.RockDeep, S57Shape.WreckDanger], TUnit.Assertions.Enums.CollectionOrdering.Matching);
+        // The quads in that order.
+        var shapes = Enumerable.Range(0, rig.Quads(rig.Marks.Batch)).Select(i => (int)rig.SpriteSpecOf(rig.Quad(rig.Marks.Batch, i))[0]).ToList();
+        await Assert.That(shapes).IsEquivalentTo(Chosen(rig).Select(m => S57MarkLooks.FirstShape + (int)m.Shape),
+            TUnit.Assertions.Enums.CollectionOrdering.Matching);
+    }
+
+    // --- When -------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task While_Finer_Tiles_Come_The_Marks_Stay()
+    {
+        var rig = Rig([RedCan(At(0.1, 0))], zoom: 11);
+        rig.Host.MoveCamera(static (camera, zoom) => camera.JumpTo(Center, zoom, 0), 12.0);
+        while (rig.Bridge.FrameRequested) rig.Bridge.Frame();
+
+        await Assert.That(rig.Bridge.Pending.Count).IsGreaterThan(0);
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task A_Pan_Within_The_Same_Tiles_Writes_Nothing()
+    {
+        var rig = Rig([RedCan(At(0.1, 0))], zoom: 15).Look(15, dx: 1e-6);
+        rig.Bridge.ClearLog();
+        rig.Look(15, dx: 2e-6);
+
+        await Assert.That(rig.Bridge.Log.Where(l => l.StartsWith("upload")).Select(l => l.Split(' ')[1])).DoesNotContain($"{rig.Marks.Batch.Value}");
+    }
+
+    [Test]
+    public async Task Switched_Off_The_Marks_Go_And_Come_Again()
+    {
+        var rig = Rig([RedCan(At(0.1, 0))]);
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Settle();
+        await Assert.That(rig.Marks.Batch).IsEqualTo(BatchHandle.None);
+        await Assert.That(rig.Host.Scene.HandleCount).IsEqualTo(0);
+
+        rig.Add("enc");
+        rig.Settle();
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+    }
+
+    [Test]
+    public async Task After_A_Lost_Context_They_Are_Back()
+    {
+        var rig = Rig([RedCan(At(0.1, 0)), Wreck(At(0.2, 0))]);
+        var before = Drawn(rig);
+        rig.Bridge.LoseContext();
+        rig.Bridge.RestoreContext();
+        rig.Settle();
+
+        await Assert.That(before.Count).IsEqualTo(2);
+        await Assert.That(Drawn(rig)).IsEquivalentTo(before);
+    }
+
+    [Test]
+    public async Task Disposed_It_Leaves_Nothing()
+    {
+        var rig = Rig([RedCan(At(0.1, 0))]);
+        var batch = rig.Marks.Batch;
+        rig.Marks.Dispose();
+        rig.Look(13);
+
+        await Assert.That(rig.Has(batch)).IsFalse();
+        await Assert.That(rig.Marks.Batch).IsEqualTo(BatchHandle.None);
+    }
+
+    // --- How --------------------------------------------------------------------------------------
+
+    [Test]
+    public async Task Marks_Stay_Upright_And_In_Place_On_A_Turned_Chart()
+    {
+        var at = At(0.1, 0.1);
+        var rig = Rig([RedCan(at)]);
+        rig.Camera.JumpTo(Center, 12, 40);
+        rig.Settle();
+
+        var quad = rig.Quad(rig.Marks.Batch);
+        await Assert.That((quad[QuadRecord.Rotation], quad[QuadRecord.NorthUp])).IsEqualTo((0f, 0f));
+        var screen = rig.QuadAt(rig.Marks.Batch);
+        await Assert.That(Math.Abs(screen.X - rig.Camera.WorldToScreen(at).X)).IsLessThan(0.1);
+    }
+
+    [Test]
+    public async Task Across_The_Date_Line_Each_Copy_Has_Its_Marks()
+    {
+        var rig = new S57Rig { Server = (z, x, y) => Tile(z, x, y, 1, []) };
+        rig.Server = (z, x, y) => new MvtWriter()
+            .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 3.0)))
+            .Layer("BOYLAT", l => l.Points([2048, 2048], ("BOYSHP", 2))).ToArray();
+        rig.Camera.JumpTo(new WorldPoint(1.0, Center.Y), 12, 0);
+        rig.Settle();
+
+        var marks = Chosen(rig);
+        await Assert.That(marks.Any(m => m.At.X < 1) && marks.Any(m => m.At.X > 1)).IsTrue();
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(marks.Count);
+    }
+
+    [Test]
+    public async Task Under_An_Opaque_Chart_Marks_Are_Hidden_And_Under_A_See_Through_One_Not()
+    {
+        Sighted[] marks = [RedCan(At(0.1, 0)), Wreck(At(0.2, 0))];
+        var rig = new S57Rig { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        rig.Settle();
+        var raster = rig.Host.Tiles.Add("r/{z}/{x}/{y}", new ChartTileSource(1, 18, 0), SceneSlot.BaseCharts, 1000, 0.5);
+        rig.Settle();
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(2);
+
+        rig.Host.Tiles.SetOpacity(raster, 1);
+        rig.Settle();
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(0);
+    }
+
+    [Test]
+    public async Task Each_Theme_Has_Its_Colours_And_Red_Green_And_Yellow_Differ()
+    {
+        var edges = new List<Rgba>();
+        foreach (var (light, night) in new[] { (true, false), (false, false), (false, true) })
+        {
+            var specs = new[] { 3, 4, 6, 1 }.Select(c => S57MarkLooks.Of(S57Symbol.Of(S57Shape.BuoyCan, c1: c), light, night)).ToList();
+            await Assert.That(specs.Select(s => s.Fill).Distinct().Count()).IsEqualTo(4);
+            edges.Add(specs[0].Stroke);
+        }
+        await Assert.That(edges.Distinct().Count()).IsEqualTo(3);
+    }
+
+    [Test]
+    [Arguments(true, false)]
+    [Arguments(false, false)]
+    [Arguments(false, true)]
+    public async Task A_Dangerous_Hazard_Is_Filled_And_A_Deep_One_Is_Not(bool light, bool night)
+    {
+        foreach (var shape in new[] { S57Shape.WreckDanger, S57Shape.RockDanger, S57Shape.ObstructionDanger, S57Shape.RockAwash,
+            S57Shape.RockCovers, S57Shape.ObstructionCovers, S57Shape.WreckShowing, S57Shape.RockDry, S57Shape.ObstructionDry })
+            await Assert.That(S57MarkLooks.Of(S57Symbol.Of(shape), light, night).Fill.A).IsEqualTo((byte)255);
+        foreach (var shape in new[] { S57Shape.WreckDeep, S57Shape.RockDeep, S57Shape.ObstructionDeep })
+            await Assert.That(S57MarkLooks.Of(S57Symbol.Of(shape), light, night).Fill.A).IsEqualTo((byte)0);
+    }
+
+    // The atlas and the chart number them alike.
+    [Test]
+    public async Task Every_Symbol_Has_Its_Sprite()
+    {
+        foreach (var shape in Enum.GetValues<S57Shape>())
+            await Assert.That($"{(SpriteShape)(S57MarkLooks.FirstShape + (int)shape)}").IsEqualTo($"Chart{shape}");
+        foreach (var pattern in Enum.GetValues<S57Pattern>())
+            await Assert.That($"{(SpritePattern)(int)pattern}").IsEqualTo($"{pattern}");
+    }
+
+    [Test]
+    public async Task More_Looks_Than_Are_Kept_Are_Drawn_In_Grey()
+    {
+        var marks = new List<Sighted>();
+        // Three colours of 13 each: more looks than are kept.
+        for (int i = 0; i <= S57Marks.MaxLooks; i++)
+            marks.Add(new Sighted("BOYLAT", At(-0.3 + i % 30 * 0.02, -0.3 + i / 30 * 0.02),
+                [("BOYSHP", 2), ("COLOUR", $"{1 + i % 13},{1 + i / 13 % 13},{1 + i / 169 % 13}")]));
+        var rig = Rig([.. marks]);
+
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(marks.Count);
+    }
+
+    // --- Failing ----------------------------------------------------------------------------------
+
+    // At night only the marks ask for the light theme, so that answer stands for
+    // any fault of theirs.
+    [Test]
+    public async Task A_Failure_Is_Told_And_Tried_Again_With_The_Chart()
+    {
+        Sighted[] marks = [RedCan(At(0.1, 0))];
+        var rig = new S57Rig(chart: false) { Server = (z, x, y) => Tile(z, x, y, 1, marks) };
+        rig.Host.Theme.SetNight(true);
+        rig.Bridge.ThrowOnIsLightTheme = true;
+        rig.Add("enc");
+        rig.Settle();
+
+        await Assert.That(rig.Marks.HasFailed).IsTrue();
+        await Assert.That(await rig.Told()).IsEquivalentTo([new ChartNotice(ChartNoticeKind.MarksMissing)]);
+        await Assert.That(rig.Log.Entries.Count(e => e.Exception is not null)).IsEqualTo(1);
+        await Assert.That(rig.Marks.Batch).IsEqualTo(BatchHandle.None);
+        // The chart goes on.
+        await Assert.That(rig.Host.Tiles.Layers[0].Tiles.Selection.Draw.IsEmpty).IsFalse();
+
+        rig.Bridge.ThrowOnIsLightTheme = false;
+        rig.Charts.RemoveChartLayer("enc");
+        rig.Settle();
+        await Assert.That(rig.Limits.Notice).IsEqualTo(ChartNotice.None);
+        rig.Add("enc");
+        rig.Settle();
+        await Assert.That(rig.Quads(rig.Marks.Batch)).IsEqualTo(1);
+    }
+}

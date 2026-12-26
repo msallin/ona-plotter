@@ -216,9 +216,8 @@ public class S57StyleTests
         await Assert.That(built.LineSegments.Count).IsEqualTo(4);
     }
 
-    // Over 200 islets of the Abacos are points and nothing else.
+    // An islet that is a point is a mark (S57MarkReader), not one of these.
     [Test]
-    [Arguments("LNDARE", S57Color.Coast)]
     [Arguments("PILPNT", S57Color.StructureEdge)]
     [Arguments("MORFAC", S57Color.StructureEdge)]
     [Arguments("OFSPLF", S57Color.StructureEdge)]

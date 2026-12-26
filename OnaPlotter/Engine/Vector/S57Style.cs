@@ -35,10 +35,10 @@ public enum S57Color : byte
 /// <summary>
 /// Electronic navigational charts (S-57) as vector tiles, whose layers and
 /// tags are named as the standard's objects and attributes: depth areas in
-/// shades, their contours, land, coast and what is built on it. Islets, piles and
-/// the like that are points are plain dots. Buoys, lights, soundings, and the
-/// wrecks, rocks and obstructions that are points are not drawn, and neither are
-/// areas that say what is allowed.
+/// shades, their contours, land, coast and what is built on it. Piles and the like
+/// that are points are plain dots. Buoys, beacons, lights, wrecks, rocks,
+/// obstructions and islets are marks over the tiles (<see cref="S57MarkReader"/>).
+/// Soundings and areas that say what is allowed are not drawn.
 ///
 /// <para><b>Shallow on top.</b> A tile can have charts of several scales one
 /// over the other, in no order and without a word of which is which. So the
@@ -111,7 +111,6 @@ public static class S57Style
         // Too small on the chart for an area or a line, and still in the way of a
         // boat, so over everything.
         .. Dots(S57Color.StructureEdge, 3.5f, "PILPNT", "MORFAC", "OFSPLF", "PYLONS", "SLCONS", "PONTON", "HULKES", "FSHFAC", "MARCUL"),
-        .. Dots(S57Color.Coast, 5, "LNDARE"),
     ]);
 
     /// <summary>The colours on the page's light theme: the deeper the water, the

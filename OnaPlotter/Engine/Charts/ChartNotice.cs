@@ -15,6 +15,9 @@ public enum ChartNoticeKind : byte
     /// <summary>Tiles in view, or some of their areas, could not be fetched or
     /// read, and nobody knows what they show.</summary>
     PartsMissing,
+    /// <summary>The buoys, lights and hazards of the chart could not be
+    /// drawn.</summary>
+    MarksMissing,
     /// <summary>Whether any of these is so could not be found out.</summary>
     Unchecked,
 }
