@@ -27,7 +27,7 @@ internal sealed class VectorTileBatches
         public readonly List<(BatchHandle Batch, ChartTilePart Part)> Parts = [];
         public PlacedTile Place;
         public int ChartZ;
-        public StylePalette Palette;
+        public required StylePalette Palette;
     }
 
     public VectorTileBatches(SceneBuffers scene, SceneSlot slot)
@@ -39,7 +39,7 @@ internal sealed class VectorTileBatches
     public TileName[] Names { get; set; } = [];
 
     /// <summary>Takes a tile's records, hidden until it is drawn.</summary>
-    public void Fill(TileId id, TileGeometryBuilder tile, int chartZ, in StylePalette palette)
+    public void Fill(TileId id, TileGeometryBuilder tile, int chartZ, StylePalette palette)
     {
         var copy = new Copy { Place = new PlacedTile(id, id.X), ChartZ = chartZ, Palette = palette };
         _copies.Add(copy);
@@ -62,11 +62,11 @@ internal sealed class VectorTileBatches
 
     /// <summary>Draws the tile here, once more than in this pass so
     /// far.</summary>
-    public void DrawAt(PlacedTile place, int chartZ, in StylePalette palette)
+    public void DrawAt(PlacedTile place, int chartZ, StylePalette palette)
     {
         if (_drawn == _copies.Count) _copies.Add(CopyOf(_copies[0]));
         var copy = _copies[_drawn++];
-        if (copy.Palette != palette) Paint(copy, palette);
+        if (!copy.Palette.SameAs(palette)) Paint(copy, palette);
         if (copy.Place != place || copy.ChartZ != chartZ)
         {
             copy.Place = place;
@@ -114,11 +114,9 @@ internal sealed class VectorTileBatches
         foreach (var (batch, _) in copy.Parts) _scene.Destroy(batch);
     }
 
-    private void Paint(Copy copy, in StylePalette palette)
+    private void Paint(Copy copy, StylePalette palette)
     {
-        Span<int> from = stackalloc int[StylePalette.Count], to = stackalloc int[StylePalette.Count];
-        copy.Palette.CopyPacked(from);
-        palette.CopyPacked(to);
+        ReadOnlySpan<int> from = copy.Palette.Packed, to = palette.Packed;
         copy.Palette = palette;
         foreach (var (batch, part) in copy.Parts)
         {

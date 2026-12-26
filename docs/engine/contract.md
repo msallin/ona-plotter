@@ -310,7 +310,8 @@ named below hold the thresholds.
   group when the batch is made; a group's batches are contiguous in the draw
   order, which `FakeGlBridge` checks in every test and the host's
   `Debug.Assert` checks too.
-- Opacity is per chart layer (the tile layer's tint), never per tile.
+- Opacity is per chart layer (the tile layer's tint), never per tile. A vector
+  chart whose style may not fade (`VectorChartStyle.MayFade`) stays opaque.
 - **Hidden batches** (`SceneBuffers.Show`) keep their data and their renderer
   buffer and leave the draw order. Layers of many batches hide those the
   viewport does not touch (`Layers/ViewBox`): the AIS trails (§10.1) and the
@@ -642,6 +643,12 @@ swaps), `TileCache` and `TileBudget` (budget, pages, rings) and `glTiles.js`
 - **Only a 404 means "no such tile".** Every other status is transient and
   retried. `TileReply.Unusable` (damaged, too large) is failed while retained,
   in the view as in the ring, and never downshifts.
+- **Holes** (`ChartTileSource.Missing`). Where a tile failed, a source shows
+  nothing, or with `MissingTile.Coarser` the nearest coarser tile there is,
+  down to its first zoom. `TileSelection.Coarser` has the tiles that takes and
+  are not loaded: they are requested one level at a time and kept, failures
+  included, like visible ones. A tile that is `TileState.Bare` is drawn and
+  filled below. A hole that is filled counts as covered (`CoversView`, §8.4).
 - **Link down, per origin.** Status-0 failures in a row take an origin
   offline; it then gets one probe at a time on the wake grid. The service
   worker marks its offline responses `X-Ona-Offline: 1`, and `glTiles.js`
@@ -683,6 +690,9 @@ replacements', and everything else of §8 holds for both kinds.
   The link hears from the file, not from the decoding. What has arrived is
   neither dropped with the queue of an origin gone offline nor asked anew on
   `OnNetworkOnline`.
+- **Bare.** `OnTileLoaded` and `Restore` say whether a tile has ground, an area
+  in its own square; the store remembers it for a restore
+  (`VectorTileEntry.HasGround`).
 - **Budget.** Such a tile counts in the same `TileBudget` by the bytes of its
   records in both copies, as a page of its own.
 
@@ -696,11 +706,19 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 
 - **Owners.** The pyramid and decoding budget: `VectorTiles`; the next tile:
   `VectorTileStore`; the batches per tile and world copy: `VectorTileBatches`;
-  the names: `NameReader`, drawn by `MapNames` (§6.4); the look and its
-  palettes: `OsmBaseStyle`; the outlines of waters: `PolygonOutlines`.
-- **The look** is a nautical chart's, with water in one greyed colour: the
-  tiles have no depths, and no style rule may look as if they had. Flats
-  OpenStreetMap lacks mean nothing; only a nautical chart tells what dries.
+  the names: `NameReader`, drawn by `MapNames` (§6.4); the outlines of waters:
+  `PolygonOutlines`.
+- **Styles** (`VectorChartStyle`, listed in `VectorStyles`). A layer has one for
+  its life, and everything that differs between vector charts is on it: rules,
+  palettes, tile size, holes, and whether it may be see-through. Each style has
+  its own decoder. A rule takes a feature by a text or by a range of numbers;
+  both are looked up once per layer of a tile, never per feature.
+- **Palettes.** Those of a style have the same colours in the same places, and
+  the colours of one all differ: tiles are painted anew in place.
+- **The look of the base map** (`OsmBaseStyle`) is a nautical chart's, with
+  water in one greyed colour: the tiles have no depths, and no style rule may
+  look as if they had. Flats OpenStreetMap lacks mean nothing; only a nautical
+  chart tells what dries.
 - **No stall.** Tiles being decoded, or waiting for a gesture to end, are in
   flight; a frame with such work counts as progress for `TilesStalled`.
 - **The night palette** is far apart in brightness, because the night chain
@@ -708,9 +726,9 @@ one, swaps and removes it. Its batch is only its key; its tiles are drawn by
 - **Failures.** A tile that does not decode is logged and left out
   (`TileReply.Unusable`); the frame goes on.
 - **The address.** Tiles in view missing one after another raise
-  `AddressDoubted`. With `GlEngineHost.NetworkOnline` it is what `MapSession`
-  has the app look the tile address up again on; a new one comes as a source
-  swap (§8.4).
+  `AddressDoubted`, but not those of a chart that fills its holes. With
+  `GlEngineHost.NetworkOnline` it is what `MapSession` has the app look the tile
+  address up again on; a new one comes as a source swap (§8.4).
 
 ## 9. Context loss
 

@@ -8,7 +8,8 @@ namespace OnaPlotter.Engine.Render;
 /// file to the picture: per frame it decodes for a while what waits in the
 /// <see cref="VectorTileStore"/> (<see cref="Run"/>), hands each finished tile
 /// to the scene and the <see cref="MapFrame"/>, and draws a layer's selection
-/// (<see cref="Draw"/>). Pan, zoom and rotation move the camera alone.
+/// (<see cref="Draw"/>). What a tile looks like is its layer's
+/// <see cref="VectorChartStyle"/>. Pan, zoom and rotation move the camera alone.
 ///
 /// <para><b>Time.</b> <see cref="StillBudgetMs"/> of a frame, or
 /// <see cref="BusyBudgetMs"/> under a gesture or an animated move; a step runs
@@ -60,8 +61,8 @@ public sealed class VectorTiles
     private readonly ILogger _logger;
     private readonly Action _requestFrame;
     private readonly TimeProvider _budgetClock;
-    // Made with the first tile: a map without a vector layer needs none.
-    private VectorTileDecoder? _decoder;
+    // One per style, made with its first tile: most maps need one or none.
+    private readonly Dictionary<VectorChartStyle, VectorTileDecoder> _decoders = [];
     private readonly Dictionary<TileKey, VectorTileBatches> _tiles = [];
     private readonly List<TileKey> _held = [];
     private int _missing;
@@ -86,11 +87,14 @@ public sealed class VectorTiles
     /// data may have moved to another address.</summary>
     public event Action? AddressDoubted;
 
-    /// <summary>The pyramid of vector tiles made to be shown 512 CSS px wide,
-    /// with data from <paramref name="minZoom"/> to
-    /// <paramref name="maxZoom"/>.</summary>
-    public static ChartTileSource SourceOf(int minZoom, int maxZoom, GeoBounds? bounds) =>
-        new(minZoom, maxZoom, OverzoomLevels, bounds, ChartTileSource.RetinaTileSizePx, zoomOffset: -1) { RingTileBytes = HeaviestTileBytes };
+    /// <summary>The pyramid of a chart in this style, with data from
+    /// <paramref name="minZoom"/> to <paramref name="maxZoom"/>.</summary>
+    public static ChartTileSource SourceOf(VectorChartStyle style, int minZoom, int maxZoom, GeoBounds? bounds) =>
+        new(minZoom, maxZoom, OverzoomLevels, bounds, style.DisplayTilePx, style.ZoomOffset)
+        {
+            RingTileBytes = HeaviestTileBytes,
+            Missing = style.Missing,
+        };
 
     /// <summary>
     /// Decodes for this frame's share of time, before
@@ -118,14 +122,14 @@ public sealed class VectorTiles
 
     private void Work(VectorTileEntry entry, TileLayer? layer, double t, bool cameraBusy)
     {
-        var decoder = _decoder ??= new VectorTileDecoder(_store, OsmBaseStyle.Style);
         var (key, id) = (entry.Key, entry.Id);
+        VectorTileDecoder decoder;
         try
         {
             // The frame cancels the tiles of a source with the source.
-            if (layer is null) throw new InvalidOperationException($"no layer draws source {key.Source}");
-            var palette = entry.State == VectorTileState.Queued ? PaletteOf(layer) : default;
-            if (!decoder.Step(entry, palette, cameraBusy)) return;
+            if (layer?.Style is not { } style) throw new InvalidOperationException($"no vector layer draws source {key.Source}");
+            decoder = DecoderFor(style);
+            if (!decoder.Step(entry, PaletteOf(layer, style), cameraBusy)) return;
             if (decoder.Failure == DecodeFailure.None)
             {
                 var tile = new VectorTileBatches(_scene, layer.Slot);
@@ -144,8 +148,8 @@ public sealed class VectorTiles
         }
         if (decoder.Failure == DecodeFailure.None)
         {
-            _store.MarkReady(key, decoder.Tile.RecordBytes);
-            _frame.OnTileLoaded(id, HeldBytes(decoder.Tile.RecordBytes), t);
+            _store.MarkReady(key, decoder.Tile.RecordBytes, decoder.Tile.HasGround);
+            _frame.OnTileLoaded(id, HeldBytes(decoder.Tile.RecordBytes), t, bare: !decoder.Tile.HasGround);
             return;
         }
         Drop(key);
@@ -155,16 +159,30 @@ public sealed class VectorTiles
     // The scene's copy and the GPU's.
     private static long HeldBytes(long recordBytes) => 2 * recordBytes;
 
-    private StylePalette PaletteOf(TileLayer layer) =>
-        (_theme.IsNight ? OsmBaseStyle.NightPalette : _theme.IsLight ? OsmBaseStyle.LightPalette : OsmBaseStyle.DarkPalette)
-        .WithOpacity(layer.Opacity);
+    private VectorTileDecoder DecoderFor(VectorChartStyle style)
+    {
+        if (!_decoders.TryGetValue(style, out var decoder)) _decoders.Add(style, decoder = new VectorTileDecoder(_store, style));
+        return decoder;
+    }
+
+    private StylePalette PaletteOf(TileLayer layer, VectorChartStyle style)
+    {
+        var full = _theme.IsNight ? style.Night : _theme.IsLight ? style.Light : style.Dark;
+        if (!style.MayFade || layer.Opacity == 1) return full;
+        // Kept until one of the two changes: this is asked for every step of the
+        // decoding.
+        if (layer.Faded is not { } faded || faded.Of != full || faded.Opacity != layer.Opacity)
+            layer.Faded = faded = (full, layer.Opacity, full.WithOpacity(layer.Opacity));
+        return faded.Palette;
+    }
 
     /// <summary>Draws the layer's selection in its opacity, order and the
     /// page's theme, and hides its other tiles.</summary>
     internal void Draw(TileLayer layer)
     {
+        if (layer.Style is not { } style) return;
         int source = layer.Source;
-        var palette = PaletteOf(layer);
+        var palette = PaletteOf(layer, style);
         foreach (var place in layer.Tiles.Selection.Draw)
             if (_tiles.TryGetValue(new TileKey(source, place.Id), out var tile)) tile.DrawAt(place, layer.Order, palette);
         foreach (var (key, tile) in _tiles)
@@ -240,17 +258,18 @@ public sealed class VectorTiles
             // One restored before may have been evicted for this one.
             if (!_store.TryGet(key, out var entry)) continue;
             long? bytes = entry.State == VectorTileState.Ready ? HeldBytes(entry.RecordBytes) : null;
-            if (_frame.Restore(key, bytes, out int id)) _store.Rekey(key, id);
+            if (_frame.Restore(key, bytes, out int id, bare: entry.State == VectorTileState.Ready && !entry.HasGround)) _store.Rekey(key, id);
             else Drop(key);
         }
         _held.Clear();
     }
 
     /// <summary>The server does not have a tile, which is still
-    /// requested.</summary>
-    internal void OnNotFound(TileKey key, double nowMs)
+    /// requested. That a chart has holes, and fills them, says nothing about
+    /// its address.</summary>
+    internal void OnNotFound(TileKey key, VectorChartStyle style, double nowMs)
     {
-        if (!_frame.IsVisible(key)) return;
+        if (style.Missing == MissingTile.Coarser || !_frame.IsVisible(key)) return;
         if (nowMs - _missingFromMs > MissingWindowMs)
         {
             _missingFromMs = nowMs;

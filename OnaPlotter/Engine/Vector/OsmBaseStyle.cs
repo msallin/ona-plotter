@@ -1,6 +1,15 @@
 using OnaPlotter.Engine.Render;
+using OnaPlotter.Engine.Tiles;
 
 namespace OnaPlotter.Engine.Vector;
+
+/// <summary>The colours of <see cref="OsmBaseStyle"/>, at their places in its
+/// palettes.</summary>
+// A new colour also needs its value in every palette there.
+public enum OsmColor : byte
+{
+    Land, Water, Coast, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMinor, Ferry,
+}
 
 /// <summary>
 /// The reference map drawn under the nautical charts from OpenStreetMap data
@@ -28,40 +37,39 @@ public static class OsmBaseStyle
     // tile of OsmBaseStyleTests wants a feature for it.
     public static VectorStyle Style { get; } = new(Id,
     [
-        new("", new("", []), 0, MaxZoom, StylePart.Fill, PaletteColor.Land),
-        Cover("landcover", 0, PaletteColor.Ice, "ice"),
-        Cover("landuse", 9, PaletteColor.BuiltUp, "residential", "commercial", "industrial", "retail"),
+        Area("", new("", []), 0, OsmColor.Land),
+        Cover("landcover", 0, OsmColor.Ice, "ice"),
+        Cover("landuse", 9, OsmColor.BuiltUp, "residential", "commercial", "industrial", "retail"),
         // The sea's shore is the clearest line of the map; other waters have a
         // thinner one where they are narrow.
-        Water(new(PaletteColor.Coast, Shore, HasCuts: true), "ocean"),
+        Water(Shoreline(Shore) with { HasCuts = true }, "ocean"),
         // The sea reaches to the high water line, so what dries lies in it: tidal
         // flats in the green of marshes, sandbanks and rocks as pale as beaches.
         // A lake or a river lies over the marsh around it.
-        Cover("landcover", 7, PaletteColor.Wetland, "wetland"),
-        Cover("landcover", 8, PaletteColor.Sand, "sand"),
-        Cover("landcover", 11, PaletteColor.Sand, "rock"),
-        Water(new(PaletteColor.Coast, Shore, FullAtPx: 5)),
+        Cover("landcover", 7, OsmColor.Wetland, "wetland"),
+        Cover("landcover", 8, OsmColor.Sand, "sand"),
+        Cover("landcover", 11, OsmColor.Sand, "rock"),
+        Water(Shoreline(Shore) with { FullAtPx = 5 }),
         // In the colour of the water: one runs down the middle of every river
         // and basin that is an area as well.
-        new("waterway", new("class", ["river", "canal"]), 9, MaxZoom, StylePart.Line, PaletteColor.Water, new(9, 0.75f, MaxZoom, 1.5f)),
+        Way("waterway", new("class", ["river", "canal"]), 9, OsmColor.Water, new(9, 0.75f, MaxZoom, 1.5f)),
         // The water lies under them too.
-        new("transportation", new("class", ["pier"]), 12, MaxZoom, StylePart.Fill, PaletteColor.Land,
-            Outline: new(PaletteColor.Coast, new(12, 1, MaxZoom, 1.25f))),
-        new("transportation", new("class", ["ferry"]), 8, MaxZoom, StylePart.Line, PaletteColor.Ferry, new(8, 1, MaxZoom, 1), DashPx: 4, GapPx: 3),
-        Road(13, PaletteColor.RoadMinor, new(13, 0.75f, MaxZoom, 1), "minor", "service"),
-        Road(10, PaletteColor.RoadMajor, new(10, 0.5f, MaxZoom, 1), "secondary", "tertiary"),
-        Road(8, PaletteColor.RoadMajor, new(8, 0.6f, MaxZoom, 1.25f), "primary"),
-        Road(5, PaletteColor.RoadMajor, new(5, 0.5f, MaxZoom, 1.5f), "motorway", "trunk"),
-        new("transportation", new("class", ["pier"]), 12, MaxZoom, StylePart.Line, PaletteColor.Coast, new(12, 1, MaxZoom, 1.5f)),
+        Area("transportation", new("class", ["pier"]), 12, OsmColor.Land, Shoreline(new(12, 1, MaxZoom, 1.25f))),
+        Way("transportation", new("class", ["ferry"]), 8, OsmColor.Ferry, new(8, 1, MaxZoom, 1)) with { DashPx = 4, GapPx = 3 },
+        Road(13, OsmColor.RoadMinor, new(13, 0.75f, MaxZoom, 1), "minor", "service"),
+        Road(10, OsmColor.RoadMajor, new(10, 0.5f, MaxZoom, 1), "secondary", "tertiary"),
+        Road(8, OsmColor.RoadMajor, new(8, 0.6f, MaxZoom, 1.25f), "primary"),
+        Road(5, OsmColor.RoadMajor, new(5, 0.5f, MaxZoom, 1.5f), "motorway", "trunk"),
+        Way("transportation", new("class", ["pier"]), 12, OsmColor.Coast, new(12, 1, MaxZoom, 1.5f)),
     ]);
 
     /// <summary>The colours on the page's light theme.</summary>
-    public static StylePalette LightPalette { get; } = new(
+    public static StylePalette LightPalette { get; } = Palette(
         Land: Rgb(0xF5EACB), Water: Rgb(0xC1D4DE), Coast: Rgb(0x3F667F), Ice: Rgb(0xF6F5EE), Sand: Rgb(0xFAF4E1),
         Wetland: Rgb(0xBFCBA3), BuiltUp: Rgb(0xE8DAB0), RoadMajor: Rgb(0xC9B58A), RoadMinor: Rgb(0xDDD1AE), Ferry: Rgb(0x7E9BAE));
 
     /// <summary>The colours on its dark theme.</summary>
-    public static StylePalette DarkPalette { get; } = new(
+    public static StylePalette DarkPalette { get; } = Palette(
         Land: Rgb(0x4A4636), Water: Rgb(0x1B2A35), Coast: Rgb(0x8AA9BA), Ice: Rgb(0x585A5A), Sand: Rgb(0x55503F),
         Wetland: Rgb(0x3D5943), BuiltUp: Rgb(0x5A5440), RoadMajor: Rgb(0x7A7260), RoadMinor: Rgb(0x5F5A49), Ferry: Rgb(0x5C7B8D));
 
@@ -69,18 +77,44 @@ public static class OsmBaseStyle
     /// a chart of images. It leaves brightness only, white at 1.6 times black
     /// (WCAG contrast), so water, tidal flats, land and shore share that evenly,
     /// from black up, for each to be told from the next.</summary>
-    public static StylePalette NightPalette { get; } = new(
+    public static StylePalette NightPalette { get; } = Palette(
         Land: Rgb(0xDCC79A), Water: Rgb(0x0E1A20), Coast: Rgb(0xFFFFFF), Ice: Rgb(0xEAE4D0), Sand: Rgb(0xE6D4AC),
         Wetland: Rgb(0x929276), BuiltUp: Rgb(0xC9B68B), RoadMajor: Rgb(0xAA966C), RoadMinor: Rgb(0xC0AC80), Ferry: Rgb(0x64808F));
 
-    private static StyleRule Cover(string layer, byte minZoom, PaletteColor color, params string[] classes) =>
-        new(layer, new("class", classes), minZoom, MaxZoom, StylePart.Fill, color);
+    /// <summary>The map as a chart. Its tiles are made to be shown 512 CSS px
+    /// wide, and it covers the world: a missing one is no hole to fill.</summary>
+    public static VectorChartStyle Chart { get; } = new()
+    {
+        Rules = Style,
+        Light = LightPalette,
+        Dark = DarkPalette,
+        Night = NightPalette,
+        ZoomOffset = -1,
+        Missing = MissingTile.Nothing,
+        MayFade = true,
+    };
+
+    // In the order of OsmColor.
+    private static StylePalette Palette(Rgba Land, Rgba Water, Rgba Coast, Rgba Ice, Rgba Sand,
+        Rgba Wetland, Rgba BuiltUp, Rgba RoadMajor, Rgba RoadMinor, Rgba Ferry) =>
+        new([Land, Water, Coast, Ice, Sand, Wetland, BuiltUp, RoadMajor, RoadMinor, Ferry]);
+
+    private static StyleRule Area(string layer, StyleMatch match, byte minZoom, OsmColor color, StyleOutline? outline = null) =>
+        new(layer, match, minZoom, MaxZoom, StylePart.Fill, (byte)color, Outline: outline);
+
+    private static StyleRule Way(string layer, StyleMatch match, byte minZoom, OsmColor color, WidthStops width) =>
+        new(layer, match, minZoom, MaxZoom, StylePart.Line, (byte)color, width);
+
+    private static StyleOutline Shoreline(WidthStops width) => new((byte)OsmColor.Coast, width);
+
+    private static StyleRule Cover(string layer, byte minZoom, OsmColor color, params string[] classes) =>
+        Area(layer, new("class", classes), minZoom, color);
 
     private static StyleRule Water(StyleOutline shore, params string[] classes) =>
-        new("water", new("class", classes, Tunnel, new("class", "swimming_pool")), 0, MaxZoom, StylePart.Fill, PaletteColor.Water, Outline: shore);
+        Area("water", new("class", classes, Tunnel, new("class", "swimming_pool")), 0, OsmColor.Water, shore);
 
-    private static StyleRule Road(byte minZoom, PaletteColor color, WidthStops width, params string[] classes) =>
-        new("transportation", new("class", classes, Tunnel), minZoom, MaxZoom, StylePart.Line, color, width);
+    private static StyleRule Road(byte minZoom, OsmColor color, WidthStops width, params string[] classes) =>
+        Way("transportation", new("class", classes, Tunnel), minZoom, color, width);
 
     // 0xRRGGBB, opaque.
     private static Rgba Rgb(int rgb) => new((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb, 255);

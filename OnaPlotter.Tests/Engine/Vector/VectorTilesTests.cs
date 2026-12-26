@@ -50,8 +50,8 @@ public class VectorTilesTests
         public BatchHandle Layer { get; }
         public int Stalls { get; private set; }
 
-        public BatchHandle Add(int order = 50, double opacity = 1) =>
-            Host.Tiles.Add(Url, VectorTiles.SourceOf(0, 14, null), SceneSlot.BaseCharts, order, opacity, TileSourceKind.Bytes);
+        public BatchHandle Add(int order = 50, double opacity = 1, VectorChartStyle? style = null) =>
+            Host.Tiles.Add(Url, VectorTiles.SourceOf(style ?? OsmBaseStyle.Chart, 0, 14, null), SceneSlot.BaseCharts, order, opacity, style ?? OsmBaseStyle.Chart);
 
         public Rig Settle()
         {
@@ -258,9 +258,103 @@ public class VectorTilesTests
         rig.Bridge.LightTheme = true;
         rig.Host.Theme.Refresh();
         rig.Settle();
-        var light = new int[StylePalette.Count];
-        OsmBaseStyle.LightPalette.CopyPacked(light);
+        int[] light = OsmBaseStyle.LightPalette.Packed.ToArray();
         await Assert.That(Colors(rig).All(c => light.Contains(c.Packed))).IsTrue();
+    }
+
+    // --- Two styles, and holes ---------------------------------------------------------------------
+
+    private static StylePalette Greens(byte step) => new([new(0, (byte)(100 + step), 0, 255), new(0, (byte)(200 + step), 0, 255)]);
+
+    // Like a nautical chart: it fills its holes and is never see-through.
+    private static readonly VectorChartStyle Nautical = new()
+    {
+        Rules = new VectorStyle("nautical",
+        [
+            new("DEPARE", new("DRVAL1", []) { Range = new(0, 5) }, 0, 14, StylePart.Fill, 0),
+            new("COALNE", new("", []), 0, 14, StylePart.Line, 1, new(0, 1, 14, 1)),
+        ]),
+        Light = Greens(1), Dark = Greens(2), Night = Greens(3),
+        ZoomOffset = 0,
+        Missing = MissingTile.Coarser,
+        MayFade = false,
+    };
+
+    private static byte[] Depths() => new MvtWriter()
+        .Layer("DEPARE", l => l.Polygon([TestRings.Rect(0, 0, 4096, 4096)], ("DRVAL1", 2.5)))
+        .Layer("COALNE", l => l.Line([[0, 2000, 4096, 2000]]))
+        .ToArray();
+
+    // Only the next tile's depths reach over.
+    private static readonly byte[] BareTile = new MvtWriter()
+        .Layer("DEPARE", l => l.Polygon([TestRings.Rect(4096, 0, 5000, 4096)], ("DRVAL1", 2.5)))
+        .Layer("COALNE", l => l.Line([[0, 2000, 4096, 2000]]))
+        .ToArray();
+
+    [Test]
+    public async Task Two_Charts_Keep_Their_Own_Style()
+    {
+        var rig = new Rig();
+        var nautical = rig.Add(order: 51, opacity: 0.45, Nautical);
+        int source = rig.Host.Tiles.SourceOf(nautical)!.Value;
+        rig.Bridge.TileFile = tile => tile.Source == source ? Depths() : Coast();
+        rig.Settle();
+        Rgba[] Both(StylePalette osm, StylePalette other) => [.. CoastIn(osm), other[0], other[1]];
+        await Assert.That(Colors(rig)).IsEquivalentTo(Both(OsmBaseStyle.DarkPalette, Nautical.Dark));
+        // Tiles of 256 px beside those of 512.
+        await Assert.That(rig.Host.Tiles.Find(nautical)!.Tiles.Selection.TileZoom).IsEqualTo(9);
+        await Assert.That(rig.Host.Tiles.Find(rig.Layer)!.Tiles.Selection.TileZoom).IsEqualTo(8);
+
+        rig.Host.Tiles.SetOpacity(rig.Layer, 0.45);
+        rig.Bridge.LightTheme = true;
+        rig.Host.Theme.Refresh();
+        rig.Bridge.Settle();
+        await Assert.That(Colors(rig)).IsEquivalentTo(Both(OsmBaseStyle.LightPalette.WithOpacity(0.45), Nautical.Light));
+
+        rig.Host.Theme.SetNight(true);
+        rig.Bridge.Settle();
+        await Assert.That(Colors(rig)).IsEquivalentTo(Both(OsmBaseStyle.NightPalette.WithOpacity(0.45), Nautical.Night));
+    }
+
+    [Test]
+    public async Task Tiles_Without_Ground_And_Unreadable_Ones_Lie_On_The_Coarser_Ones_Also_After_A_Lost_Context()
+    {
+        var rig = new Rig();
+        rig.Host.Tiles.Remove(rig.Layer);
+        var chart = rig.Add(style: Nautical);
+        byte[] damaged = [0x1A, 99];
+        rig.Bridge.TileFile = tile => tile.Z < 9 ? Depths() : (tile.X + tile.Y) % 2 == 0 ? BareTile : damaged;
+        rig.Settle();
+
+        async Task IsFilled()
+        {
+            var selection = rig.Host.Tiles.Find(chart)!.Tiles.Selection;
+            await Assert.That(selection.Draw.ToArray().Where(t => t.Id.Z == 8).Select(t => t.Id))
+                .IsEquivalentTo(selection.Visible.ToArray().Select(t => t.Id.Parent()).Distinct());
+            await Assert.That(selection.Draw.ToArray().Where(t => t.Id.Z == 9))
+                .IsEquivalentTo(selection.Visible.ToArray().Where(t => (t.Id.X + t.Id.Y) % 2 == 0));
+        }
+        await IsFilled();
+        LoseAndRestore(rig);
+        rig.Bridge.Frame();
+        await IsFilled();
+        rig.Settle();
+        await IsFilled();
+    }
+
+    [Test]
+    public async Task The_Holes_Of_A_Chart_That_Fills_Them_Do_Not_Doubt_The_Address()
+    {
+        var rig = new Rig();
+        rig.Host.Tiles.Remove(rig.Layer);
+        rig.Add(style: Nautical);
+        int doubts = 0;
+        rig.Host.VectorTiles.AddressDoubted += () => doubts++;
+        rig.Host.RequestFrame();
+        rig.Bridge.Frame();
+        await Assert.That(rig.Bridge.Pending.Count).IsGreaterThan(VectorTiles.MissingTiles);
+        rig.Bridge.FailAll(404);
+        await Assert.That(doubts).IsEqualTo(0);
     }
 
     // --- Spreading the work ----------------------------------------------------------------------

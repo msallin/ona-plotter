@@ -13,44 +13,44 @@ public class OsmBaseStyleTests
 
     // Every class the style draws, by layer, with its colour and the first
     // zoom it shows at; and some it leaves out.
-    private static readonly (string Layer, string Class, MvtGeometryType Type, string? Brunnel, PaletteColor? Color, int From)[] Features =
+    private static readonly (string Layer, string Class, MvtGeometryType Type, string? Brunnel, OsmColor? Color, int From)[] Features =
     [
-        ("landcover", "ice", Area, null, PaletteColor.Ice, 0),
+        ("landcover", "ice", Area, null, OsmColor.Ice, 0),
         ("landcover", "wood", Area, null, null, 0),
         ("landcover", "grass", Area, null, null, 0),
         ("landcover", "farmland", Area, null, null, 0),
-        ("landcover", "sand", Area, null, PaletteColor.Sand, 8),
-        ("landcover", "wetland", Area, null, PaletteColor.Wetland, 7),
-        ("landcover", "rock", Area, null, PaletteColor.Sand, 11),
-        ("landuse", "residential", Area, null, PaletteColor.BuiltUp, 9),
-        ("landuse", "commercial", Area, null, PaletteColor.BuiltUp, 9),
-        ("landuse", "industrial", Area, null, PaletteColor.BuiltUp, 9),
-        ("landuse", "retail", Area, null, PaletteColor.BuiltUp, 9),
+        ("landcover", "sand", Area, null, OsmColor.Sand, 8),
+        ("landcover", "wetland", Area, null, OsmColor.Wetland, 7),
+        ("landcover", "rock", Area, null, OsmColor.Sand, 11),
+        ("landuse", "residential", Area, null, OsmColor.BuiltUp, 9),
+        ("landuse", "commercial", Area, null, OsmColor.BuiltUp, 9),
+        ("landuse", "industrial", Area, null, OsmColor.BuiltUp, 9),
+        ("landuse", "retail", Area, null, OsmColor.BuiltUp, 9),
         ("landuse", "cemetery", Area, null, null, 0),
-        ("water", "ocean", Area, null, PaletteColor.Water, 0),
-        ("water", "lake", Area, "bridge", PaletteColor.Water, 0),
-        ("water", "dock", Area, null, PaletteColor.Water, 0),
+        ("water", "ocean", Area, null, OsmColor.Water, 0),
+        ("water", "lake", Area, "bridge", OsmColor.Water, 0),
+        ("water", "dock", Area, null, OsmColor.Water, 0),
         ("water", "river", Area, "tunnel", null, 0),
         ("water", "swimming_pool", Area, null, null, 0),
-        ("waterway", "river", Way, null, PaletteColor.Water, 9),
-        ("waterway", "canal", Way, null, PaletteColor.Water, 9),
+        ("waterway", "river", Way, null, OsmColor.Water, 9),
+        ("waterway", "canal", Way, null, OsmColor.Water, 9),
         ("waterway", "ditch", Way, null, null, 0),
-        ("transportation", "motorway", Way, null, PaletteColor.RoadMajor, 5),
-        ("transportation", "trunk", Way, "bridge", PaletteColor.RoadMajor, 5),
+        ("transportation", "motorway", Way, null, OsmColor.RoadMajor, 5),
+        ("transportation", "trunk", Way, "bridge", OsmColor.RoadMajor, 5),
         ("transportation", "trunk", Way, "tunnel", null, 0),
-        ("transportation", "primary", Way, null, PaletteColor.RoadMajor, 8),
-        ("transportation", "secondary", Way, null, PaletteColor.RoadMajor, 10),
-        ("transportation", "tertiary", Way, null, PaletteColor.RoadMajor, 10),
-        ("transportation", "minor", Way, null, PaletteColor.RoadMinor, 13),
-        ("transportation", "service", Way, null, PaletteColor.RoadMinor, 13),
+        ("transportation", "primary", Way, null, OsmColor.RoadMajor, 8),
+        ("transportation", "secondary", Way, null, OsmColor.RoadMajor, 10),
+        ("transportation", "tertiary", Way, null, OsmColor.RoadMajor, 10),
+        ("transportation", "minor", Way, null, OsmColor.RoadMinor, 13),
+        ("transportation", "service", Way, null, OsmColor.RoadMinor, 13),
         ("transportation", "minor", Way, "tunnel", null, 0),
         ("transportation", "track", Way, null, null, 0),
         ("transportation", "path", Way, null, null, 0),
         ("transportation", "path", Area, null, null, 0),
         ("transportation", "rail", Way, null, null, 0),
-        ("transportation", "pier", Area, null, PaletteColor.Land, 12),
-        ("transportation", "pier", Way, null, PaletteColor.Coast, 12),
-        ("transportation", "ferry", Way, null, PaletteColor.Ferry, 8),
+        ("transportation", "pier", Area, null, OsmColor.Land, 12),
+        ("transportation", "pier", Way, null, OsmColor.Coast, 12),
+        ("transportation", "ferry", Way, null, OsmColor.Ferry, 8),
         ("place", "wood", Area, null, null, 0),
     ];
 
@@ -102,8 +102,8 @@ public class OsmBaseStyleTests
             {
                 MvtDecoding.Decode(tile, index, layer, at++, buffer);
                 int match = matcher.Match(buffer);
-                PaletteColor? expected = zoom is <= 14 && zoom >= feature.From ? feature.Color : null;
-                PaletteColor? color = match < 0 ? null : OsmBaseStyle.Style.Rules[match].Color;
+                OsmColor? expected = zoom is <= 14 && zoom >= feature.From ? feature.Color : null;
+                OsmColor? color = match < 0 ? null : (OsmColor)OsmBaseStyle.Style.Rules[match].Color;
                 await Assert.That(color).IsEqualTo(expected).Because($"{feature} at {zoom}");
                 if (match < 0) continue;
                 drawn.Add(match);
@@ -153,10 +153,10 @@ public class OsmBaseStyleTests
     public async Task Piers_Lie_Over_Water_And_What_Dries_Over_The_Sea_But_Under_Lakes_And_Roads_Cross_All()
     {
         var style = OsmBaseStyle.Style;
-        var fills = style.FillWriteOrder.ToArray().Select(i => style.Rules[i].Color);
+        var fills = style.FillWriteOrder.ToArray().Select(i => (OsmColor)style.Rules[i].Color);
         await Assert.That(string.Join(" ", fills)).IsEqualTo("Land Water Sand Sand Wetland Water BuiltUp Ice Land");
         await Assert.That(style.Rules[style.FillWriteOrder[^1]].Layer).IsEqualTo("");
-        var lines = style.LineWriteOrder.ToArray().Select(i => style.Rules[i].Color);
+        var lines = style.LineWriteOrder.ToArray().Select(i => (OsmColor)style.Rules[i].Color);
         await Assert.That(string.Join(" ", lines)).IsEqualTo("Coast RoadMajor RoadMajor RoadMajor RoadMinor Ferry Land Water Water Water");
     }
 
@@ -165,7 +165,7 @@ public class OsmBaseStyleTests
     {
         foreach (var palette in new[] { OsmBaseStyle.LightPalette, OsmBaseStyle.DarkPalette, OsmBaseStyle.NightPalette })
         {
-            await Assert.That(Enum.GetValues<PaletteColor>().All(c => palette[c].A == 255)).IsTrue();
+            await Assert.That(Enum.GetValues<OsmColor>().All(c => palette[(byte)c].A == 255)).IsTrue();
         }
     }
 
@@ -197,7 +197,7 @@ public class OsmBaseStyleTests
         // By night the filter leaves brightness only: water darkest, shore
         // brightest.
         var night = OsmBaseStyle.NightPalette;
-        var others = Enum.GetValues<PaletteColor>().Where(c => c is not (PaletteColor.Water or PaletteColor.Coast)).Select(c => Luminance(night[c])).ToList();
+        var others = Enum.GetValues<OsmColor>().Where(c => c is not (OsmColor.Water or OsmColor.Coast)).Select(c => Luminance(night[(byte)c])).ToList();
         await Assert.That(Luminance(night.Water)).IsLessThan(others.Min());
         await Assert.That(Luminance(night.Coast)).IsGreaterThan(others.Max());
         // Ground that dries is told from both.

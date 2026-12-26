@@ -159,7 +159,7 @@ public class MvtReaderTests
     }
 
     [Test]
-    public async Task At_Most_64_Layers()
+    public async Task At_Most_256_Layers()
     {
         var writer = new MvtWriter();
         for (int i = 0; i < DecodeLimits.MaxLayers; i++) writer.Layer("l", _ => { });

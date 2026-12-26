@@ -84,7 +84,7 @@ public sealed class TileGeometryBuilder
     private Step _step;
     private int _dataZoom;
     private double _tileSize;
-    private StylePalette _palette;
+    private StylePalette _palette = null!;
     private int _layerCount;
     private int _pointsDecoded;
     private long _recordBytes;
@@ -146,6 +146,11 @@ public sealed class TileGeometryBuilder
     /// included.</summary>
     public ReadOnlySpan<float> Lines => _step == Step.Done ? _lines.Items : [];
 
+    /// <summary>Whether there is any area in the tile's own square. A tile at
+    /// the edge of the data may have only what reaches over from the next
+    /// one, and lines.</summary>
+    public bool HasGround => FillBatches > 0;
+
     /// <summary>The size of the fills and lines together.</summary>
     public long RecordBytes => _step == Step.Done ? sizeof(float) * ((long)_fills.Floats + _lines.Count) : 0;
 
@@ -158,9 +163,10 @@ public sealed class TileGeometryBuilder
     /// <param name="index">What <see cref="MvtReader.Index"/> found in
     /// it.</param>
     /// <param name="dataZoom">Its zoom, 0 to 30.</param>
-    public void Start(MvtTileIndex index, int dataZoom, in StylePalette palette)
+    public void Start(MvtTileIndex index, int dataZoom, StylePalette palette)
     {
         ArgumentNullException.ThrowIfNull(index);
+        ArgumentNullException.ThrowIfNull(palette);
         ArgumentOutOfRangeException.ThrowIfNegative(dataZoom);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(dataZoom, 30);
         Reset();

@@ -75,11 +75,11 @@ internal sealed class TileRetryPolicy
     /// <summary>The tiles with a 404 mark, visible or ring.</summary>
     public Dictionary<TileKey, bool>.KeyCollection NotFoundKeys => _notFound.Keys;
 
-    /// <summary>A tile's residency: loaded (in the cache), failed (a
-    /// visible tile's 404), or pending (not yet requested, in flight, or
-    /// waiting).</summary>
+    /// <summary>A tile's residency: loaded or bare (in the cache), failed (a
+    /// visible tile's 404, or that of a coarser one it needs), or pending (not
+    /// yet requested, in flight, or waiting).</summary>
     public TileState StateOf(TileKey key) =>
-        _cache.Contains(key) ? TileState.Loaded
+        _cache.StateOf(key) is { } resident ? resident
         : _notFound.TryGetValue(key, out bool visible) && visible ? TileState.Failed
         : TileState.Pending;
 
