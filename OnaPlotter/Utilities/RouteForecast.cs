@@ -40,15 +40,6 @@ public sealed record RouteWaypointLabel(string? Full, string? Short, string? Poi
 /// </summary>
 public static class RouteForecast
 {
-    /// <summary>Below this the ETAs mean nothing (drifting, hove to,
-    /// alongside); 0.5 kn.</summary>
-    internal const double MinSpeedMs = 0.5 / Format.MsToKnots;
-
-    /// <summary>The server's route time-to-go overrides the SOG chain when
-    /// the two differ by more than this fraction (tide, a speed change
-    /// the 30 s mean hasn't caught up with).</summary>
-    internal const double TtgScaleThreshold = 0.25;
-
     /// <summary>Waypoints right ahead that are always kept when a long
     /// route is thinned.</summary>
     internal const int KeepNext = 4;
@@ -57,58 +48,27 @@ public static class RouteForecast
     /// The waypoints from <paramref name="legIdx"/> (the next one) to the
     /// end, at most <paramref name="maxWaypoints"/> (the next
     /// <see cref="KeepNext"/>, the rest thinned evenly, always the last),
-    /// with ETAs:
-    /// <list type="bullet">
-    /// <item>next waypoint: now + <paramref name="ttgNextSec"/> (the
-    /// course provider's time-to-go), else its distance at
-    /// <paramref name="speedMs"/>;</item>
-    /// <item>each later one: the previous ETA plus the leg's length at
-    /// <paramref name="speedMs"/>;</item>
-    /// <item>when <paramref name="routeTtgSec"/> differs from the chain's
-    /// total by more than <see cref="TtgScaleThreshold"/>, every offset
-    /// is scaled so the last ETA matches it;</item>
-    /// <item>no ETAs at all below <see cref="MinSpeedMs"/>.</item>
-    /// </list>
-    /// <code>
-    /// legs of 6 nm, 6 kn, next WP 1 h away -> ETAs now+1h, now+2h, now+3h
-    /// </code>
+    /// with their ETAs by <see cref="RoutePointProgress"/>.
     /// </summary>
+    /// <param name="coords">The route's points in travel order.</param>
+    /// <param name="along">Metres to each of them
+    /// (<see cref="RouteProgress.AlongMeters"/>).</param>
+    /// <param name="legIdx">Index of the next waypoint.</param>
+    /// <param name="boat">Where the boat is on the way to it.</param>
+    /// <param name="nowUtc">The time.</param>
+    /// <param name="maxWaypoints">How many at most.</param>
     public static IReadOnlyList<RouteWaypointEta> PlanWaypoints(
-        double[][] coords, int legIdx, double ownLat, double ownLon,
-        double? speedMs, double? ttgNextSec, double? routeTtgSec,
-        DateTime nowUtc, int maxWaypoints)
+        double[][] coords, double[] along, int legIdx, in RouteApproach boat, DateTime nowUtc, int maxWaypoints)
     {
         if (coords.Length == 0 || legIdx < 0 || legIdx >= coords.Length || maxWaypoints <= 0) return [];
 
-        int count = coords.Length - legIdx;
-        var offsets = new double?[count];
-        if (speedMs is double v && double.IsFinite(v) && v >= MinSpeedMs)
-        {
-            double first = ttgNextSec is double t && double.IsFinite(t) && t >= 0
-                ? t
-                : GeoMath.HaversineMeters(ownLat, ownLon, coords[legIdx][0], coords[legIdx][1]) / v;
-            offsets[0] = first;
-            for (int i = 1; i < count; i++)
-            {
-                var a = coords[legIdx + i - 1];
-                var b = coords[legIdx + i];
-                offsets[i] = offsets[i - 1] + GeoMath.HaversineMeters(a[0], a[1], b[0], b[1]) / v;
-            }
-            double total = offsets[count - 1]!.Value;
-            if (routeTtgSec is double ttg && double.IsFinite(ttg) && ttg > 0 && total > 0
-                && Math.Abs(total - ttg) / ttg > TtgScaleThreshold)
-            {
-                double scale = ttg / total;
-                for (int i = 0; i < count; i++) offsets[i] *= scale;
-            }
-        }
-
-        var keep = Thin(count, maxWaypoints);
+        var progress = new RoutePointProgress(along, legIdx, boat);
+        var keep = Thin(coords.Length - legIdx, maxWaypoints);
         var list = new List<RouteWaypointEta>(keep.Count);
         foreach (int k in keep)
         {
             var c = coords[legIdx + k];
-            DateTime? eta = offsets[k] is double s ? nowUtc.AddSeconds(s) : null;
+            DateTime? eta = progress.At(legIdx + k).Seconds is { } s ? nowUtc.AddSeconds(s) : null;
             list.Add(new RouteWaypointEta(legIdx + k, c[0], c[1], eta));
         }
         return list;

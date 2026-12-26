@@ -62,7 +62,10 @@ public sealed class ActiveRouteController
     // reader pairing the two must check they still match.
     private string? _drawnRouteHref;
     private int _drawnNextIndex;
-    private double? _activeRouteDistanceTotal;
+    // Metres from the first point to each one, parallel to _activeRouteCoords.
+    private double[]? _activeRouteAlong;
+    // The list of what is drawn; null until it is asked for.
+    private RoutePoints? _drawnPoints;
     // A geometry fetch for the active route failed. The last good
     // geometry (if any) stays drawn, and a later tick fetches again once
     // _refetchAfterUtc has passed, even when nothing in the course moved.
@@ -152,11 +155,11 @@ public sealed class ActiveRouteController
     public bool DrawnReverse => _drawnReverse;
 
     /// <summary>Total leg-by-leg distance (metres) of the active route's
-    /// geometry, computed once when the geometry lands. Read by the HUD
+    /// geometry, worked out once when the geometry lands. Read by the HUD
     /// card so it can show "passed / total nm" instead of just the SK
     /// course payload's remaining-only value. Null when no active route
     /// or before the fetch completes.</summary>
-    public double? ActiveRouteDistanceTotal => _activeRouteDistanceTotal;
+    public double? ActiveRouteDistanceTotal => _activeRouteAlong?[^1];
 
     /// <summary>
     /// The active-route waypoint a long-press / right-click at
@@ -175,16 +178,26 @@ public sealed class ActiveRouteController
     /// <param name="lat">Latitude of the press.</param>
     /// <param name="lon">Longitude of the press.</param>
     /// <param name="metersPerPixel">Map scale at the press point.</param>
-    public PressedWaypoint? ResolvePressedWaypoint(NavigationData data, double lat, double lon, double metersPerPixel)
+    public PressedWaypoint? ResolvePressedWaypoint(NavigationData data, double lat, double lon, double metersPerPixel) =>
+        // By the waypoint drawn as the marker: what the helm sees.
+        !_isCourseStopping() && DrawnPoints(data) is { } points
+            && RouteWaypointHit.Resolve(points.Coords, points.Next, lat, lon, metersPerPixel) is { } hit
+            ? points.Pressed(hit.Index)
+            : null;
+
+    /// <summary>The points of the route drawn, with the leg it is drawn on.
+    /// Null when that is not <paramref name="data"/>'s active route, or known
+    /// to be stale. The same object until either changes.</summary>
+    /// <param name="data">Current course state.</param>
+    public RoutePoints? DrawnPoints(NavigationData data)
     {
-        if (_isCourseStopping() || _refetchPending || _fetchInFlight) return null;
+        if (_refetchPending || _fetchInFlight) return null;
         var href = data.ActiveRouteHref;
         if (string.IsNullOrEmpty(href) || href != _drawnRouteHref || !IsHeldRoute(data)) return null;
-        if (_activeRouteCoords is not { Length: > 0 } coords) return null;
-        // By the waypoint drawn as the marker: what the helm sees.
-        return RouteWaypointHit.Resolve(coords, _drawnNextIndex, lat, lon, metersPerPixel) is { } hit
-            ? new PressedWaypoint(hit.Index, SignalKUrls.ExtractRouteId(href), _reverse, hit.Index == _drawnNextIndex)
-            : null;
+        if (_activeRouteCoords is not { Length: > 0 } coords || _activeRouteAlong is not { } along) return null;
+        if (_drawnPoints is { } held && ReferenceEquals(held.Coords, coords) && held.Next == _drawnNextIndex) return held;
+        return _drawnPoints = new(SignalKUrls.ExtractRouteId(href), coords, along, _activeRoutePointLabels,
+            _drawnNextIndex, _reverse);
     }
 
     /// <summary>Optional callback to redraw a previously-suppressed
@@ -277,6 +290,7 @@ public sealed class ActiveRouteController
     {
         _drawnCoords = null;
         _activeRouteCoords = null;
+        _activeRouteAlong = null;
         _activeRoutePointLabels = null;
         _drawnRouteHref = null;
         _pushedLabels = null;
@@ -289,6 +303,7 @@ public sealed class ActiveRouteController
     {
         if (_activeRouteCoords is not { } coords) return;
         _activeRouteCoords = RouteProgress.InTravelOrder(coords, reverse: true);
+        _activeRouteAlong = RouteProgress.AlongMeters(_activeRouteCoords);
         if (_activeRoutePointLabels is { } labels)
             _activeRoutePointLabels = RouteProgress.InTravelOrder(labels, reverse: true);
         _drawnRouteHref = null;
@@ -493,7 +508,6 @@ public sealed class ActiveRouteController
         if (!sameRoute)
         {
             ForgetActiveOverlay();
-            _activeRouteDistanceTotal = null;
             _missingTold = false;
         }
         // Geometry still held is of this route: what is drawn of it stays
@@ -544,7 +558,6 @@ public sealed class ActiveRouteController
             // be read, so what is drawn of it is no plan to steer by.
             _refetchPending = true;
             _refetchAfterUtc = UtcNow() + MissingRetryDelay;
-            _activeRouteDistanceTotal = null;
             bool held = _activeRouteCoords is not null;
             ForgetActiveOverlay();
             if (!_missingTold)
@@ -570,7 +583,7 @@ public sealed class ActiveRouteController
         _activeRoutePointLabels = RoutePointLabels.Build(geometry.PointMeta, geometry.Coords.Length) is { } labels
             ? RouteProgress.InTravelOrder(labels, _reverse)
             : null;
-        _activeRouteDistanceTotal = RouteProgress.TotalDistanceMeters(geometry.Coords);
+        _activeRouteAlong = RouteProgress.AlongMeters(_activeRouteCoords);
         return true;
     }
 
@@ -632,7 +645,7 @@ public sealed class ActiveRouteController
         _drawnWpIndex = idx;
         _drawnRouteId = routeId;
         _drawnRouteName = routeName;
-        _drawnTotalNm = (_activeRouteDistanceTotal ?? 0) / Format.MetersPerNm;
+        _drawnTotalNm = (ActiveRouteDistanceTotal ?? 0) / Format.MetersPerNm;
         _drawnReverse = _reverse;
         // The renderer clamps the next index into the route. While a fetch
         // is in flight this geometry is about to be replaced: drawn, but not

@@ -412,6 +412,10 @@ nothing else.
 `AutoAdvanceService` and `RouteLegMoves.MoveLegAsync` ask the server which leg it
 is on before they move it.
 
+**One chain of distances and times along the active route**,
+`RoutePointProgress`: the list of the route's points, the waypoints' tooltips and
+the weather along the route. Nothing else adds up legs to tell an arrival.
+
 **Only one moves a route on.** Two that do can skip a waypoint. A server with
 `navigation.course.autoAdvance` does it alone, also with a mode Ona doesn't know;
 Ona's switch counts only on a server without it. Never decide by the server's

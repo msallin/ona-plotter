@@ -2661,6 +2661,9 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
   mouse over it, or a finger's tap, which has the touch target) names a saved
   vertex (`RouteVertexTooltip`) and an active waypoint with its forecast
   (`RouteWaypointTooltip`); for the next one, what its label may leave out.
+  How far an active waypoint is, and when the boat is there, the host asks
+  the page as it renders (`IMapPageCallbacks.ProgressTo`): the engine is
+  pushed no text that changes with every fix.
 - **Bad data.** A route with a point that is missing or no position (not
   finite, past a pole, half a pair) is not drawn at all, its older drawing
   goes, and a toast (`MapLayerContext.Notify`) and the log say so, once
@@ -2682,7 +2685,7 @@ targets, aged by the wall clock, are pushed again within the usual 3 s.
 - **Taps, the date line and the label.**
   - Slots decide a tap (§7), so an AIS target, the own boat, a waypoint
     pin or a note's pin over a route's waypoint wins it;
-    the context menu's "Make WP N next" still reaches the waypoint.
+    the context menu's rows for the waypoint still reach it.
   - A tap on a saved vertex opens the route's popup, with a finger along
     with the vertex's tooltip.
   - A tap on the next waypoint's marker closes an open popup.

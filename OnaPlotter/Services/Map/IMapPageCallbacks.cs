@@ -1,3 +1,5 @@
+using OnaPlotter.Utilities;
+
 namespace OnaPlotter.Services.Map;
 
 /// <summary>
@@ -85,6 +87,15 @@ public interface IMapPageCallbacks
     /// (<c>RouteProgress.JoinIndex</c>); null without a live position, or a
     /// route that can be read.</summary>
     int? NearestRouteWaypoint(string id);
+
+    /// <summary>Lists the route's points, the active one's or a saved
+    /// one's.</summary>
+    void ShowRoutePoints(string id);
+
+    /// <summary>How far and how long it is to the active route's waypoint
+    /// <paramref name="pointIndex"/>; empty for one passed, or on another
+    /// route.</summary>
+    PointProgress ProgressTo(string routeId, int pointIndex);
 
     Task DeleteRouteById(string id);
     Task EditRouteById(string id);

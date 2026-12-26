@@ -6305,6 +6305,14 @@ html:fullscreen .chart-panel {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
 }
+/* On the route card it opens the list of the route's points. */
+button.hud-card-progress {
+    background: transparent;
+    border: 0;
+    padding: 0 4px;
+    text-decoration: underline dotted;
+    text-underline-offset: 3px;
+}
 /* Alarm variant of the progress chip: paints in the severity-danger
    token instead of the accent. Used by HudAnchorCard when the anchor
    is dragging outside its max radius. Defined as a class so markup
@@ -6434,6 +6442,130 @@ html:fullscreen .chart-panel {
        padding trimmed so the table fits a 360 px phone unscrolled. */
     .wx-here-card { width: calc(100% - 32px); padding: 16px 12px; }
     .wx-here-card .wx-table { column-gap: 6px; font-size: 0.85rem; }
+}
+
+/* A route's buttons in Layers go under its name where the panel is too narrow
+   for both. */
+.chart-item:has(> .route-actions) { flex-wrap: wrap; }
+.route-actions {
+    display: flex;
+    gap: 6px;
+    margin-left: auto;
+}
+
+/* The list of a route's points: as wide as five columns need, the whole map
+   width (less the margins) on a compact map. Only the rows scroll, so the
+   heads and the actions stay in view. */
+.route-points-card {
+    width: min(560px, calc(100% - 32px));
+    max-width: none;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+}
+.route-points-card h5 {
+    margin-bottom: 8px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex-shrink: 0;
+}
+.route-points-list {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-height: 44px;
+}
+.route-point-row,
+.route-points-passed {
+    width: 100%;
+    min-height: 44px;
+    border: 0;
+    border-top: 1px solid var(--panel-border);
+    background: transparent;
+    color: var(--panel-text);
+    font-size: 0.9rem;
+    text-align: right;
+    touch-action: manipulation;
+}
+.route-point-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 3.4rem 4rem 3.6rem 6.4rem;
+    gap: 6px;
+    align-items: center;
+    padding: 0 6px;
+    font-variant-numeric: tabular-nums;
+}
+.route-points-saved .route-point-row { grid-template-columns: minmax(0, 1fr) 3.4rem 6rem; }
+.route-points-head {
+    min-height: 0;
+    border-top: 0;
+    padding-bottom: 4px;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    color: var(--panel-text-muted);
+    flex-shrink: 0;
+}
+.route-point-name {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    text-align: left;
+    min-width: 0;
+}
+.route-point-number { font-weight: 600; }
+.route-point-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.route-point-mark {
+    padding: 1px 6px;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    font-size: 0.7rem;
+}
+.route-point-leg { color: var(--panel-text-muted); }
+.route-point-passed { color: var(--panel-text-muted); }
+.route-point-next { font-weight: 600; }
+.route-point-row[aria-pressed="true"] { background: rgba(var(--sk-accent-rgb), 0.25); }
+.route-points-passed {
+    text-align: left;
+    padding: 0 6px;
+    color: var(--panel-text-muted);
+}
+.route-points-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding-top: 12px;
+    flex-shrink: 0;
+}
+.route-points-foot .map-btn { min-height: 44px; }
+.route-points-close { margin-left: auto; }
+.route-points-chosen {
+    flex-basis: 100%;
+    color: var(--panel-text);
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
+}
+.route-points-none { margin: 8px 0 0; font-size: 0.85rem; flex-shrink: 0; }
+.route-points-hint { color: var(--panel-text-muted); font-size: 0.85rem; }
+@container map (max-width: 719px) or (max-height: 440px) {
+    .route-points-card { padding: 12px; }
+    .route-point-row {
+        grid-template-columns: minmax(0, 1fr) 2.8rem 2.9rem 2.7rem;
+        font-size: 0.85rem;
+    }
+    /* Names are what a helm knows a waypoint by. The next one is the first
+       row, in bold; an arrival on another day takes two lines. */
+    .route-point-mark-next { display: none; }
+    .route-points-saved .route-point-row { grid-template-columns: minmax(0, 1fr) 6rem; }
+    .route-point-leg { display: none; }
+    /* Two actions and Close on one line of a 390 px phone. */
+    .route-points-foot { gap: 6px; }
+    .map-container .route-points-foot .map-btn { padding: 0 9px; }
 }
 
 /* Anchor-bearing needle on the anchor HUD card: tiny SVG compass
@@ -9185,8 +9317,9 @@ div.rotation-fallback-chip { cursor: default; }
     border: 1px solid var(--route-popup-border);
 }
 .route-popup .ona-popup-tip { background: var(--route-popup-bg); }
-/* min-width 260 so the three action buttons (Deactivate / Edit /
-   Delete) sit on a single row at coarse-pointer (touch) sizing.
+/* min-width 260 so the active route's action buttons (Deactivate /
+   Points / Edit / Delete) take two rows at most at coarse-pointer
+   (touch) sizing.
    Narrower (e.g. 180 px) forces a wrap onto two rows AND breaks the
    word "Deactivate" mid-letter ("De-/activate"); white-space:
    nowrap on the buttons themselves stops the intra-word break
@@ -9202,6 +9335,7 @@ div.rotation-fallback-chip { cursor: default; }
 .route-popup-actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .route-activate-btn,
 .route-deactivate-btn,
+.route-points-btn,
 .route-edit-btn,
 .route-delete-btn {
     background: transparent;
@@ -9227,16 +9361,20 @@ div.rotation-fallback-chip { cursor: default; }
    different heights. */
 .route-activate-btn,
 .route-deactivate-btn {
-    color: #f1c47c;
+    /* The popup's own ink: amber on cream is not read in sunlight. */
+    color: var(--route-popup-title);
     border-color: rgba(var(--ann-route-rgb), 0.55);
 }
 .route-activate-btn:hover,
 .route-deactivate-btn:hover {
     background: rgba(var(--ann-route-rgb), 0.18);
-    color: #fde0a8;
+    color: var(--route-popup-fg);
     border-color: var(--ann-route);
 }
+.route-points-btn,
 .route-edit-btn { border-color: rgba(var(--sk-accent-rgb), 0.45); color: rgba(var(--sk-accent-rgb), 0.95); }
+.night-mode-global :is(.route-points-btn, .route-edit-btn) { color: var(--route-popup-fg); }
+.route-points-btn:hover,
 .route-edit-btn:hover {
     background: rgba(var(--sk-accent-rgb), 0.15);
     border-color: rgba(var(--sk-accent-rgb), 0.8);
@@ -9256,6 +9394,7 @@ div.rotation-fallback-chip { cursor: default; }
 @media (pointer: coarse) {
     .route-activate-btn,
     .route-deactivate-btn,
+    .route-points-btn,
     .route-edit-btn,
     .route-delete-btn { min-height: 44px; padding: 11px 16px; font-size: 0.85rem; }
 }

@@ -28,6 +28,7 @@ public partial class MapPopupHost
     [Parameter, EditorRequired] public CoordinateFormat PositionFormat { get; set; }
 
     [Inject] private ILogger<MapPopupHost> Logger { get; set; } = null!;
+    [Inject] private TimeProvider Time { get; set; } = null!;
 
     private IMapPopupControl? _control;
     private Shown<MapPopup>? _popup;
@@ -160,6 +161,18 @@ public partial class MapPopupHost
         }
         catch (ObjectDisposedException) { }
         catch (Exception ex) { Logger.LogHandledError("[map] the popup host failed to show a change", ex); }
+    }
+
+    /// <summary>"12.4 nm · ETA 14:20"; without the time when the forecast says
+    /// it. Null for a waypoint passed.</summary>
+    private string? ProgressText(RouteWaypointTooltip waypoint)
+    {
+        var (meters, seconds) = Callbacks.ProgressTo(waypoint.RouteId, waypoint.Index);
+        if (meters is null) return null;
+        string distance = $"{Format.Nm(meters)} nm";
+        return seconds is null || waypoint.Forecast is { Length: > 0 }
+            ? distance
+            : $"{distance} · ETA {Format.Eta(seconds, Time.GetLocalNow())}";
     }
 
     // --- Chrome --------------------------------------------------------------------------------

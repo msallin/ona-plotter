@@ -130,6 +130,7 @@
             ActiveRouteDistanceTotal="@(_activeRouteSync?.ActiveRouteDistanceTotal)"
             OnPrevWaypoint="PrevWaypoint"
             OnNextWaypoint="NextWaypoint"
+            OnShowRoutePoints="ShowActiveRoutePoints"
             OnAdjustAnchor="_anchor.OpenRadiusPanel" />
 
     <MapControls Follow="follow"
@@ -192,6 +193,14 @@
         <OnaPlotter.Components.Weather.WeatherHereSheet Latitude="here.Lat" Longitude="here.Lon"
                                                         PositionFormat="Settings.PositionFormat"
                                                         OnDismiss="() => forecastHere = null" />
+    }
+
+    @if (_routePointsOpen)
+    {
+        <HoldsChart />
+        <RoutePointsSheet @ref="_routePointsSheet" Points="_listedPoints" Title="@ListedRouteName"
+                          Nearest="_listedNearest" Stopping="CourseStopping"
+                          OnStart="StartListedRouteAsync" OnMakeNext="MakeListedNextAsync" OnDismiss="CloseRoutePoints" />
     }
 
     @* COLREGS quick-reference modal. Opened from the AIS popup's
@@ -363,6 +372,12 @@
                    Chosen from a menu, so no extra confirm (the single-tap skip
                    keeps its confirm); the toast offers Undo instead. *@
                 <button class="ctx-menu-item ctx-menu-primary" @onclick="MakeWaypointNext">Make WP @(wp.Index + 1) next</button>
+            }
+            @if (contextMenuWp is not null)
+            {
+                @* The small route card has no room for it, and lies over the
+                   route's popup on a phone held sideways. *@
+                <button class="ctx-menu-item" @onclick="ListRouteFromMenu">Route points</button>
             }
             @if (contextMenuSavedWp is { } start)
             {
@@ -614,6 +629,7 @@
                      OnToggleRoute="(t) => ToggleRoute(t.route, t.enabled)"
                      OnEditRoute="EditRoute"
                      OnNavigateRoute="NavigateRoute"
+                     OnRoutePoints="(r) => ShowRoutePoints(r.Id)"
                      OnDeleteRoute="(r) => DeleteRouteById(r.Id)"
                      OnNavigateToWaypoint="NavigateToWaypoint"
                      OnEditWaypoint="OpenWaypointEditDialog"
@@ -1744,6 +1760,7 @@
         if (polygonEditMode) await CancelPolygonEdit();
         fabMenuOpen = false;
         legendOpen = false;
+        CloseRoutePoints();
         shortcutsVisible = false;
         // Esc closes whatever floats over the chart, so a notebook user
         // never has to hunt for the outside-click target.
@@ -1990,6 +2007,7 @@
         // Sync active route visualization (href-diff -> fetch + draw).
         await _dataTick.RunAsync("active route", () =>
             _activeRouteSync?.SyncAsync(Data, EnabledRoutes, _routes.Items) ?? Task.CompletedTask);
+        _dataTick.Run("route points", RefreshRoutePoints);
         // The drawn route's stop dim, kept in line every tick (pushes
         // only a change) so no missed Changed can leave it wrong.
         _dataTick.Run("stop dim", () => _stopDim?.Sync());
@@ -2589,6 +2607,7 @@
 
     public Map()
     {
+        _listedPoints = ListedPoints;
         static Func<T, Task> Now<T>(Action<T> redraw) => item => { redraw(item); return Task.CompletedTask; };
         var bootstrapped = _resourceBootstrapDone.Task;
         _routes = new("route", r => r.Id, id => ResourceStore.GetRoute(id),

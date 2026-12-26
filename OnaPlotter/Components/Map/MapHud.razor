@@ -791,7 +791,8 @@
         Snapshot="@BuildRouteSnapshot()"
         BigHud="@BigType"
         OnPrevWaypoint="OnPrevWaypoint"
-        OnNextWaypoint="OnNextWaypoint" />
+        OnNextWaypoint="OnNextWaypoint"
+        OnShowPoints="OnShowRoutePoints" />
 </div>
 
 @code {
@@ -916,6 +917,9 @@
     [Parameter] public EventCallback OnPrevWaypoint { get; set; }
     [Parameter] public EventCallback OnNextWaypoint { get; set; }
 
+    /// <summary>Helm tapped the route card's "WP 2 of 7": the page lists the
+    /// route's points.</summary>
+    [Parameter] public EventCallback OnShowRoutePoints { get; set; }
 
     /// <summary>Helm tapped the Anchor Watch HUD card - parent
     /// opens the SetRadius panel for radius adjustment.</summary>

@@ -58,8 +58,8 @@ internal sealed class SavedRoutesController(
     {
         if (!_enabled.Contains(route.Id) || isDrawnAsActive(route.Id)) return;
 
-        double[][] line = RouteShape.Of(route).Line;
-        if (line.Length == 0)
+        var shape = RouteShape.Of(route);
+        if (shape.Line.Length == 0)
         {
             if (_unreadable.Add(route.Id)) onUnreadable(route);
             map.Layers.Routes.RemoveRoute(route.Id);
@@ -67,10 +67,8 @@ internal sealed class SavedRoutesController(
         }
         _unreadable.Remove(route.Id);
 
-        double totalNm = RouteProgress.TotalDistanceMeters(line) / Format.MetersPerNm;
-        // Null when no point has a label, so a plain route holds nothing extra.
-        var labels = RoutePointLabels.Build(RoutePointMetaMerge.ForParsedRoute(route), line.Length);
-        map.Layers.Routes.UpdateRoute(route.Id, route.Name, line, totalNm, RoutePointLabels.Any(labels) ? labels : null);
+        map.Layers.Routes.UpdateRoute(route.Id, route.Name, shape.Line, shape.Along[^1] / Format.MetersPerNm,
+            RouteShape.LabelsOf(route));
     }
 
     /// <summary>The waypoint of a saved line that a long-press / right-click

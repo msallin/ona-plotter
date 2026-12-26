@@ -69,6 +69,10 @@
                     break;
                 case RouteWaypointTooltip routeWp:
                     @routeWp.Text
+                    @if (ProgressText(routeWp) is { } progress)
+                    {
+                        @($" · {progress}")
+                    }
                     @if (routeWp.Forecast is { Length: > 0 } forecast)
                     {
                         <span class="route-wx-label"> · @forecast</span>

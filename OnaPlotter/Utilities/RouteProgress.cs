@@ -124,6 +124,23 @@ public static class RouteProgress
     }
 
     /// <summary>
+    /// Metres along the route from its first point to each one: the last is
+    /// its length.
+    /// <code>
+    /// legs of 5 and 7 km -> [0, 5000, 12000]
+    /// </code>
+    /// </summary>
+    /// <param name="coords">The route's <c>[lat, lon]</c> points.</param>
+    public static double[] AlongMeters(double[][] coords)
+    {
+        var along = new double[coords.Length];
+        for (int i = 1; i < coords.Length; i++)
+            along[i] = along[i - 1]
+                + GeoMath.HaversineMeters(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+        return along;
+    }
+
+    /// <summary>
     /// Total leg-by-leg distance of the route in metres. Used by the
     /// HUD's "Route total" line to display passed / total NM in one
     /// chip rather than just the remaining distance the SignalK course

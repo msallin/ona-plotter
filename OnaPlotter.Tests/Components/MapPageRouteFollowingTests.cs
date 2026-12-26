@@ -1,0 +1,266 @@
+using System.Text.Json.Nodes;
+using Bunit;
+using OnaPlotter.Tests.Services.Routes;
+using TUnit.Assertions.Enums;
+
+namespace OnaPlotter.Tests.Components;
+
+/// <summary>
+/// The helm follows a route: starts it somewhere along it, at the waypoint
+/// pressed on the chart or where the boat would join it, and reads in the list
+/// of its points how far and how long it is to each. The requests themselves are
+/// in RouteStartTests, which waypoint is the nearest in RouteProgressTests, the
+/// figures of the list in RoutePointProgressTests.
+/// </summary>
+public class MapPageRouteFollowingTests
+{
+    private readonly CourseServer _course = new();
+
+    /// <summary>The page with a route along 8 E on the chart, 47.0, 47.1 and
+    /// 47.2 N, and the boat near its second waypoint.</summary>
+    private async Task<MapPageFixture> OpenAsync(string? followed = null, int index = 0, bool reverse = false)
+    {
+        var page = new MapPageFixture(keepsResources: true);
+        page.Settings.EnabledRouteIds = new HashSet<string> { "r1" };
+        _course.Store("r1", 47.0, 47.1, 47.2);
+        _course.Store("other", 50, 51);
+        foreach (var (id, route) in _course.Routes) page.Kept("routes").Server[id] = route.DeepClone();
+        if (followed is not null) _course.Follow(followed, index, reverse);
+        page.Answer = r => r.RequestUri!.AbsolutePath.Contains("/navigation/course") ? _course.Http.SendAsync(Copy(r)) : null;
+        await page.RenderAsync();
+        await page.ReceiveAsync("vessels.self",
+            ("navigation.position", """{"latitude":47.09,"longitude":8.01}"""),
+            ("navigation.speedOverGround", "3.0867"));
+        await TellCourseAsync(page);
+        return page;
+
+        static HttpRequestMessage Copy(HttpRequestMessage r) => new(r.Method, r.RequestUri) { Content = r.Content };
+    }
+
+    /// <summary>The stream tells of the course as the server has it.</summary>
+    private Task TellCourseAsync(MapPageFixture page) => page.ReceiveAsync("vessels.self",
+        ("navigation.course.activeRoute", _course.ActiveId is null ? "null"
+            : $$"""{"href":"/resources/routes/{{_course.ActiveId}}","name":"Passage","pointIndex":{{_course.Index}},"pointTotal":3,"reverse":{{(_course.Reverse ? "true" : "false")}}}"""),
+        ("navigation.course.nextPoint.position", _course.Next is not { } next ? "null"
+            : string.Create(System.Globalization.CultureInfo.InvariantCulture, $$"""{"latitude":{{next.Lat}},"longitude":{{next.Lon}}}""")));
+
+    private static async Task<IReadOnlyList<string>> MenuAt(MapPageFixture page, double lat)
+    {
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.OnMapContextMenu(lat, 8, 100, 100, 768, 10));
+        return [.. page.Cut.FindAll(".ctx-menu-item").Select(i => i.TextContent.Trim())];
+    }
+
+    [Test]
+    public async Task The_Menu_Starts_The_Route_At_The_Pressed_Waypoint()
+    {
+        await using var page = await OpenAsync();
+        await Assert.That(await MenuAt(page, 47.05)).DoesNotContain(i => i.StartsWith("Start route"));
+        await MenuAt(page, 47.2);
+
+        await page.ClickAsync("Start route here (WP 3)");
+
+        await Assert.That(_course.Changes).IsEquivalentTo(["PUT activeRoute r1 2", "PUT restart"], CollectionOrdering.Matching);
+        await Assert.That(page.Told).Contains("Navigating route 'Route r1' from WP 3");
+        await Assert.That(page.Cut.FindAll(".map-context-menu")).IsEmpty();
+    }
+
+    /// <summary>An autopilot may steer for the line from the waypoint before,
+    /// which the boat can be far off.</summary>
+    [Test]
+    public async Task A_Leg_That_Does_Not_Start_At_The_Boat_Is_A_Warning()
+    {
+        await using var page = await OpenAsync();
+        _course.Before = name => name == "PUT restart" ? new(System.Net.HttpStatusCode.BadRequest) : null;
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt("r1", 2));
+
+        var told = page.Toasts.Active.Single(t => t.Message.StartsWith("The leg to WP 3 starts at WP 2"));
+        await Assert.That(told.Level).IsEqualTo(OnaPlotter.Models.ToastLevel.Warning);
+    }
+
+    [Test]
+    public async Task The_Boat_Joins_The_Route_At_The_Nearest_Leg()
+    {
+        await using var page = await OpenAsync();
+        await Assert.That(page.Cut.Instance.NearestRouteWaypoint("r1")).IsEqualTo(1);
+        await Assert.That(page.Cut.Instance.NearestRouteWaypoint("gone")).IsNull();
+
+        // The GPS falls silent.
+        page.Time.Advance(TimeSpan.FromMinutes(1));
+        await page.Until(() => page.Cut.Instance.NearestRouteWaypoint("r1") is null);
+    }
+
+    [Test]
+    [Arguments(true)]
+    [Arguments(false)]
+    public async Task Another_Active_Route_Is_Replaced_Only_After_A_Question(bool confirmed)
+    {
+        await using var page = await OpenAsync(followed: "other");
+        page.Confirmations.AutoConfirm = confirmed;
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt("r1", 1));
+
+        await Assert.That(page.Confirmations.LastMessage).IsEqualTo("Replace active course 'Passage' with 'Route r1'?");
+        await Assert.That(_course.ActiveId).IsEqualTo(confirmed ? "r1" : "other");
+    }
+
+    [Test]
+    public async Task A_Route_Changed_While_The_Helm_Was_Asked_Is_Not_Started_At_That_Number()
+    {
+        await using var page = await OpenAsync(followed: "other");
+        // Another plotter takes the first waypoint out: WP 2 is another place now.
+        page.Confirmations.WhileAsked = () => page.Resources.HandleResourceDelta("routes", "r1", System.Text.Json.JsonDocument.Parse(
+            """{"name":"Route r1","feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[8,47.1],[8,47.2]]}}}""").RootElement);
+
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.StartRouteAt("r1", 1));
+
+        await Assert.That(page.Told).Contains(m => m.StartsWith("Start route failed: 'Route r1' was changed"));
+        await Assert.That(_course.ActiveId).IsEqualTo("other");
+    }
+
+    // --- The list of a route's points ---
+
+    /// <summary>What the list shows of each point: its number, label and mark,
+    /// distance, time and arrival.</summary>
+    private static string[][] Rows(MapPageFixture page) =>
+        [.. page.Cut.FindAll(".route-points-list .route-point-row").Select(row =>
+            row.QuerySelectorAll(":scope > span:not(.route-point-leg), .route-point-name > span")
+                .Where(s => !s.ClassList.Contains("route-point-name")).Select(s => s.TextContent.Trim())
+                .Where(t => t.Length > 0).ToArray())];
+
+    private static IEnumerable<string> Foot(MapPageFixture page) =>
+        page.Cut.FindAll(".route-points-foot button").Select(b => b.TextContent.Trim());
+
+    private static Task ChooseAsync(MapPageFixture page, int row) =>
+        page.Cut.InvokeAsync(() => page.Cut.FindAll(".route-points-list .route-point-row")[row].ClickAsync(new()));
+
+    /// <summary>The boat at 47.09 N on the way to the second waypoint, half a
+    /// mile on, at 6 knots; the list open.</summary>
+    private async Task<MapPageFixture> ListActiveAsync(bool reverse = false)
+    {
+        var page = await OpenAsync(followed: "r1", index: 1, reverse);
+        await page.Until(() => page.Calls.ContainsKey("SetActiveRoute"));
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.ShowRoutePoints("r1"));
+        return page;
+    }
+
+    [Test]
+    public async Task The_List_Tells_How_Far_And_How_Long_It_Is_To_Each_Waypoint_Ahead()
+    {
+        await using var page = await ListActiveAsync();
+        string Eta(double minutes) => page.Time.GetLocalNow().AddMinutes(minutes).ToString("HH:mm");
+
+        await Assert.That(page.Cut.Find(".route-points-card h5").TextContent).IsEqualTo("Passage");
+        await Assert.That(Rows(page).Select(r => string.Join(' ', r))).IsEquivalentTo(
+            [$"2 next 0.73 7m {Eta(7.25)}", $"3 6.73 1h07 {Eta(67.3)}"], CollectionOrdering.Matching);
+
+        await page.ClickElementAsync(".route-points-passed");
+        await Assert.That(Rows(page)[0]).IsEquivalentTo(["1"]);
+
+        // A mile on, the figures follow.
+        await page.ReceiveAsync("vessels.self", ("navigation.position", """{"latitude":47.095,"longitude":8.0}"""));
+        await page.Until(() => Rows(page)[1].Contains("0.30"));
+    }
+
+    /// <summary>Both say when the boat is at the next waypoint and at the end,
+    /// also when the server and the speed do not agree.</summary>
+    [Test]
+    public async Task The_List_And_The_Route_Card_Tell_The_Same_Arrivals()
+    {
+        await using var page = await ListActiveAsync();
+        await page.ReceiveAsync("vessels.self",
+            ("navigation.course.calcValues.timeToGo", "900"),
+            ("navigation.course.calcValues.route.distance", "12400"),
+            ("navigation.course.calcValues.route.timeToGo", "4900"));
+        string Eta(int seconds) => page.Time.GetLocalNow().AddSeconds(seconds).ToString("HH:mm");
+
+        await page.Until(() => Rows(page)[0][^1] == Eta(900) && Rows(page)[1][^1] == Eta(4900));
+        await page.Until(() => page.Cut.Find(".route-total-row").TextContent.Contains("ETA " + Eta(4900)));
+        await Assert.That(page.Cut.FindAll(".route-info-item-leg-time").Last().TextContent).Contains(Eta(900));
+    }
+
+    [Test]
+    public async Task The_List_Says_Why_It_Has_No_Times_Or_Distances()
+    {
+        await using var page = await ListActiveAsync();
+        await page.ReceiveAsync("vessels.self", ("navigation.speedOverGround", "0.1"));
+        await page.Until(() => page.Cut.FindAll(".route-points-none").Any(n => n.TextContent.StartsWith("Too slow")));
+
+        page.Time.Advance(TimeSpan.FromMinutes(1));
+        await page.Until(() => page.Cut.FindAll(".route-points-none").Any(n => n.TextContent.StartsWith("No live position")));
+    }
+
+    [Test]
+    public async Task A_Waypoint_Chosen_In_The_List_Becomes_The_Next_One()
+    {
+        await using var page = await ListActiveAsync();
+        // The chart does not move away under what the helm reads.
+        await Assert.That(page.Hold.IsHeld).IsTrue();
+        await page.ClickAsync("Close", within: ".route-points-foot");
+        await Assert.That(page.Hold.IsHeld).IsFalse();
+        await MenuAt(page, 47.1);
+        await page.ClickAsync("Route points");
+        await Assert.That(Foot(page)).IsEquivalentTo(["Close"]);
+        await ChooseAsync(page, 1);
+
+        await page.ClickAsync("Make WP 3 next", within: ".route-points-foot");
+
+        await Assert.That(_course.Index).IsEqualTo(2);
+        await Assert.That(page.Told).Contains("Skipped to WP 3");
+        await Assert.That(page.Cut.FindAll(".route-points-card")).IsEmpty();
+    }
+
+    [Test]
+    public async Task The_List_Of_A_Route_Followed_In_Reverse_Counts_From_Its_End()
+    {
+        await using var page = await ListActiveAsync(reverse: true);
+        await ChooseAsync(page, 1);
+
+        await page.ClickAsync("Make WP 3 next", within: ".route-points-foot");
+
+        await Assert.That(_course.Next).IsEqualTo((47.0, 8.0));
+    }
+
+    [Test]
+    public async Task A_Choice_Does_Not_Outlive_The_Points_It_Was_Made_In()
+    {
+        await using var page = await ListActiveAsync();
+        await ChooseAsync(page, 1);
+
+        // Another plotter puts a waypoint in before it.
+        await page.Cut.InvokeAsync(() => page.Resources.HandleResourceDelta("routes", "r1", System.Text.Json.JsonDocument.Parse(
+            """{"name":"Route r1","feature":{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":[[8,47],[8,47.1],[8,47.15],[8,47.2]]}}}""").RootElement));
+        page.PassDataTick();
+        await page.ReceiveAsync("vessels.self", ("navigation.position", """{"latitude":47.0901,"longitude":8.01}"""));
+
+        await page.Until(() => Rows(page).Length == 3);
+        await Assert.That(Foot(page)).IsEquivalentTo(["Close"]);
+    }
+
+    [Test]
+    public async Task The_List_Goes_With_The_Route_It_Lists()
+    {
+        await using var page = await ListActiveAsync();
+        _course.Go(((double, double)?)null);
+
+        await TellCourseAsync(page);
+
+        await page.Until(() => page.Cut.FindAll(".route-points-card").Count == 0);
+    }
+
+    [Test]
+    public async Task A_Saved_Route_Is_Started_From_Its_List_At_The_Nearest_Or_Any_Waypoint()
+    {
+        await using var page = await OpenAsync();
+        await page.Cut.InvokeAsync(() => page.Cut.Instance.ShowRoutePoints("r1"));
+        await Assert.That(Rows(page).Select(r => string.Join(' ', r))).IsEquivalentTo(
+            ["1 0.00", "2 nearest 6.00", "3 12.0"], CollectionOrdering.Matching);
+        await Assert.That(Foot(page)).Contains("Start at WP 2");
+
+        await ChooseAsync(page, 2);
+        await page.ClickAsync("Start at WP 3", within: ".route-points-foot");
+
+        await Assert.That((_course.ActiveId, _course.Index)).IsEqualTo(("r1", 2));
+        await Assert.That(page.Cut.FindAll(".route-points-card")).IsEmpty();
+    }
+}
